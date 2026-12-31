@@ -1,5 +1,27 @@
 /* The small window over any app, and the choice of its keys. */
 @layer screens {
+  .quick-window {
+    width: 640px;
+    max-width: 100%;
+    padding-bottom: var(--stays-below, 0px);
+    background: var(--card);
+    --ko: var(--card);
+  }
+
+  /* A picker opens over the page, outside the form that the Mac measures. */
+  .quick-window:has(.quick-picks [aria-expanded="true"]) {
+    min-height: 370px;
+  }
+
+  body:has(.veil) .quick-window {
+    min-height: 560px;
+  }
+
+  .quick-window .quick {
+    border: 0;
+    box-shadow: none;
+  }
+
   .quick {
     box-sizing: border-box;
     width: 640px;

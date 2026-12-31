@@ -22,7 +22,7 @@ pub(crate) struct Links {
     pub files: BTreeMap<String, BTreeMap<String, i64>>,
 }
 
-const UPLOAD: &str = "https://uploads.linear.app/";
+pub(crate) const UPLOAD: &str = "https://uploads.linear.app/";
 const LINEAR: &str = "https://linear.app/";
 
 #[derive(Default)]

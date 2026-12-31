@@ -6,7 +6,7 @@
 
 **Architecture:** Nothing here is a second truth. A look is a set of values for the color and font names that 1b already uses: 17 colors, 7 fonts, one icon set. A view is a filter plus a layout over the same rows: every layout gets its rows from 1b's `arrange` and changes them through 1b's `edit`, which takes many issues at once, each with its own values. The core learns a few new things (start dates, snooze, own fields, saved views with favorites and reactions, looks with their fonts), and every rule about them lives there. The Mac parts stay behind 1b's `Desk`, so the page still can't reach the Mac.
 
-**Tech Stack:** as in 1b, and: colorjs.io 0.7, @xyflow/react 13.1 (React Flow), @dagrejs/dagre 3.1, global-hotkey 0.11, skrifa 0.50.
+**Tech Stack:** as in 1b, and: colorjs.io 0.7, @xyflow/react 13.1 (React Flow), @dagrejs/dagre 3.1, the Mac’s RegisterEventHotKey, skrifa 0.50.
 
 **Spec:** `docs/superpowers/specs/2026-12-24-nonlinear-design.md`, sections 1.9, 1.10, 2.1, 2.5, 2.11 and 2.13 (stage 4). It builds on `2026-12-26-stage-1b-the-window.md`, mainly its Tasks 3, 4, 5, 7, 8, 9 and 12, and on lane E in `README.md` beside this file. The look: `docs/mockups/yours.py` (being drawn since 2026-12-26; it takes the place of the Appearance page in `more.py`) and `kit.py`. Features: the rows marked 4 in `docs/linear-parity.md`.
 
@@ -37,7 +37,7 @@ Read: `web/src/{theme,icons,parts}` and `web/tests/look.spec.ts` as they are on 
 | Fonts that the owner adds | Whatever each one says | They stay in the data folder and in the backups, and go to the owner's own phone. Beside the button: "Only add fonts you may use." |
 | Pencil, Stamp, Yarn | Ours, drawn in `kit.py`, under this repository's MIT license | Nothing comes from anybody else's icon set |
 | colorjs.io 0.7.1, @xyflow/react 13.1.0, @dagrejs/dagre 3.1.5 | MIT (npm registry, and each repository's `LICENSE`). | Allowed. React Flow asks for its small credit to stay visible, so it stays. |
-| global-hotkey 0.11.0, skrifa 0.50.0 | MIT or Apache-2.0 (crates.io). The newest | Allowed |
+| skrifa 0.50.0 | MIT or Apache-2.0 (crates.io). The newest | Allowed |
 
 ## The short design
 ### What you get, and how it works
@@ -70,7 +70,7 @@ Read: `web/src/{theme,icons,parts}` and `web/tests/look.spec.ts` as they are on 
 | Length of the longest chain (the "critical path") | Estimates: come in 9a. Planned days: wrong while most issues have no dates. **Steps:** always true | Steps, with a switch to planned days |
 | Tabs | The Mac's own window tabs: each is a window with a page of its own in memory. **Our own:** one page, more to build, can be pinned, and can be tested in a browser | Our own |
 | Menu bar | **A plain Mac menu** that opens the right place: light, works with VoiceOver. A small window to answer in: a second page, and a slip of the hand is an answer | The menu |
-| The key combination | Tauri's plugin 2.4 (`v2.tauri.app/plugin/global-shortcut`): documented, but it is built on global-hotkey 0.8, which says "done" even when the keys never arrive. **global-hotkey 0.11** itself, from the same people: says "taken" more often (its changelog, 0.10) | global-hotkey, and the owner presses it once to prove it |
+| The key combination | Tauri’s global shortcut plugin adds a dependency and uses global-hotkey 0.8. The Mac already offers exclusive registration for ordinary keys. | RegisterEventHotKey on the main thread, followed by a test press. No keyboard tap or new page permissions. |
 
 **Pieces that exist already,** looked at on 2026-12-26 (versions and licences from the npm registry and crates.io). A piece has to have a free licence, load nothing from the internet, work under 1b's page policy (`style-src 'self'`: no styles added by code) and work with the keyboard alone.
 
@@ -119,7 +119,7 @@ Those of 1b, and:
 - **A reaction is never an answer, a proof or a permission.** Agents see it as what it is.
 - **What goes from the app to the page** is one of a fixed list of words, or an address made of IDs. Never text.
 - **Nothing asks for Accessibility, Input Monitoring or "System & App Protection Override"** (its name since macOS 27.3, Apple's release notes). If something seems to need it, stop and ask the owner.
-- New pinned versions: colorjs.io `0.7.1`, @xyflow/react `13.1.0`, @dagrejs/dagre `3.1.5` (all MIT), global-hotkey `0.11.0`, skrifa `0.50.0` (both MIT or Apache-2.0). `@internationalized/date` (Apache-2.0, 3.12.4) is there already.
+- New pinned versions: colorjs.io `0.7.1`, @xyflow/react `13.1.0`, @dagrejs/dagre `3.1.5` (all MIT), skrifa `0.50.0` (MIT or Apache-2.0). `@internationalized/date` (Apache-2.0, 3.12.4) is there already.
 
 ## Review Focus
 1. **Colors where nothing can be read,** such as a white page beside a black sidebar, or a middle gray. "Fix it for me" ends, and ends readable. Pinned in Task 7b.
@@ -134,7 +134,7 @@ crates/wire/src/      yours.rs (saved views, fields, snooze, favorites and react
 crates/core/src/      snooze.rs own_fields.rs views_saved.rs favorites.rs reactions.rs looks.rs fonts.rs
 crates/core/src/migrations/  0003_issue_starts.sql 0006_looks.sql 0007_triage.sql 0010_saved_views.sql 0011_snooze.sql 0012_reactions.sql 0013_own_fields.sql
 crates/server/src/    tabs.rs   (pages.rs: the look comes with the page)
-crates/app/src/       hotkey.rs quick.rs waiting_menu.rs        crates/non/src/  args.rs commands.rs
+crates/app/src/       hotkey.rs mac.rs waiting_menu.rs        crates/non/src/  args.rs commands.rs
 web/src/theme/        rules.ts blocks.ts derive.ts fix.ts own-fonts.ts    changed: look.ts fonts.ts palettes.ts themes.css
 web/src/icons/        ink.tsx (one drawing, three inks)         changed: icons.ts icon.tsx
 web/src/screens/      appearance/ table/ calendar/ timeline/ map/ views/ fields/ tabs/ quick/
@@ -199,8 +199,8 @@ The core tasks wait for 1b's Task 20, because from then on tables change by numb
 
 | Question | If it doesn't work |
 |---|---|
-| On a fresh Mac user: does `⇧⌥⌘N` arrive with another app in front, without the Mac asking for anything? (We found no Apple page that says. Two write-ups from 2026 report that signing up for keys works without a permission on macOS 15 and 27.2, but nobody pressed them there.) Also while a password field has the cursor | The menu bar's "New issue" only |
-| Does global-hotkey 0.11 work inside Tauri's own loop, made on the main thread as its page asks? | Tauri's plugin, with the same "press it once" |
+| On a fresh Mac user: does `⇧⌥⌘N` arrive with another app in front, without the Mac asking for anything? (We found no Apple page that says. Two write-ups from 2026 report that signing up for keys works without a permission on macOS 15 and 27.2, but nobody pressed them there.) Also while a password field has the cursor | The menu bar’s "Quick Add" |
+| Does RegisterEventHotKey deliver the shortcut to the application event target inside Tauri’s loop? | Keep the shortcut off and use Quick Add from the menu bar. |
 | Keys that another app holds: what does the call say, and who gets them? | The "press it once" check decides, not the call |
 | A window with `always_on_top`, `decorations(false)`, `visible_on_all_workspaces`: does it show over another app in full screen, with the cursor in its field? | tauri-nspanel 2.1 (MIT or Apache-2.0); else it opens on the desktop |
 | After it closes, is the app from before in front again, with our main window open or hidden, with `AppHandle::hide` or without? How long from the keys to a blinking cursor, and how much memory does the hidden page hold? | Our app stays in front, and the notes say so; make the page at each use |
@@ -402,11 +402,11 @@ Team and project issues use `web/src/screens/issues/screen.tsx`. Each of the fou
 - [ ] **Step 3: Commit.** `git commit -m "app: list what is waiting in the menu bar"`
 
 ### Task 16: The small window, from any app
-**Files:** Create: `crates/app/src/{hotkey,quick}.rs`, `web/src/screens/quick/`. Modify: `crates/server/src/desk.rs`, `screens/appearance/` or Preferences (the key combination). Test: `crates/app/src/hotkey.rs`, `web/tests/quick.spec.ts`
-**Interfaces — Produces:** `Desk` gets `fn quick(&self, show: bool)` and `fn hotkey(&self, keys: Option<&str>) -> Result<Hotkey, String>`; `enum Hotkey { Off, Waiting, Works }`: it is `Works` only after it was pressed once.
-- [ ] **Step 1: Write the failing tests for the keys:** a combination needs `⌘` or `⌃`; `⌃⌥` together says "VoiceOver uses these keys" (Apple's VoiceOver guide) and has "Use it anyway"; keys for sound and playing are refused, because global-hotkey listens for those in the way that the Mac asks permission for; keys that are taken are said to be, with "Choose others"; "Now press it once" changes to "It works", or after 15 seconds to "It didn't arrive. Another app may be using it."; off means given back; test and trial copies never sign up.
-- [ ] **Step 2: Write the failing browser tests:** typing finds issues and shows likely duplicates; `Enter` with nothing chosen creates, in the last team and project; an arrow and `Enter` open the found one in the main window; `⌘Enter` creates and opens; `Esc` closes and keeps the words as a draft; "TST-41 is added" shows for a moment, then it closes; if the disk is gone or saving fails, the words stay and it says why; pressing the combination again closes it.
-- [ ] **Step 3: Implement** as the trial showed. The page is the same web app at `/quick`, with the window's key as in 1b. The window is made by `build` in `windows.rs` like every other (`tests/rules.rs` holds that), and `StandIn` in `desk.rs` gets the two new calls.
+**Files** — `crates/app/src/{hotkey,mac,app,windows,menu}.rs`, `crates/server/src/{desk,window,call}.rs`, `crates/wire/src/window.rs`, `web/src/screens/{quick,new,preferences,command}/`. Tests in `hotkey.rs`, `crates/app/tests/tries.rs`, `crates/server/tests/window.rs`, `web/tests/{quick,real}.spec.ts`.
+**Interface** — `Desk::quick(Quick) -> Result<QuickReply, String>` handles the window and its shortcut. Only the main window can set the shortcut. The Mac keeps it after the test press arrives. Test copies never register one.
+- [x] **Step 1: Check the keys.** A shortcut needs ⌘ or ⌃. The picker explains conflicts, warns about VoiceOver and refuses media keys. The old shortcut stays until the new one arrives. The test expires after 15 seconds. Turn off releases the shortcut.
+- [x] **Step 2: Write browser and window tests.** The gallery covers the keyboard, matches and confirmation. The live browser test covers reopening a draft, a refusal, filing once and opening a match. `quick_add_keeps_its_draft_and_has_its_own_key` checks the window with the main window hidden. Both live tests still need a run.
+- [x] **Step 3: Implement.** The same web app at `/quick` has a separate key for reading issues, saving drafts, filing and controlling this window. `windows::build` applies the usual protections. `StandIn` records `Quick` requests. The shortcut starts off. File, the menu bar and ⌘K can open the window without it.
 - [ ] **Step 4 (owner):** Choose the combination, and use it from three apps, one of them in full screen.
 - [ ] **Step 5: Commit.** `git commit -m "app, web: add an issue from any app"`
 

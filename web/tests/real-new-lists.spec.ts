@@ -27,6 +27,9 @@ const paste = async (page: Page, text: string) => {
   }, text)
 }
 
+/** The line that the keys go to. A list that came with a paste takes them one picture later. */
+const hasKeys = (page: Page) => page.getByRole('dialog', { name: 'New issues' }).locator('[role="row"]:focus')
+
 test('pasting a list into New issue lets you toggle parents and parts, keep a draft, add with ⌘Enter and undo all at once by keyboard', async ({ nonlinear, openWindow }) => {
   const existing = await file(nonlinear.call, 'Wash the wool')
   const page = await openWindow({ path: '/drafts' })
@@ -101,6 +104,7 @@ test('pasting a list into New issue lets you toggle parents and parts, keep a dr
   await page.keyboard.press('Backspace')
   await paste(page, listText)
   await expect(rows).toHaveCount(5)
+  await expect(hasKeys(page)).toHaveCount(1)
 
   // Add all 4 ticked lines with ⌘Enter, verify parent-part links, then take all back with one Undo.
   await page.keyboard.press('Meta+Enter')
@@ -164,6 +168,7 @@ test('what is written right after a paste stays, and a list that was added befor
     await route.fetch()
     await route.abort()
   })
+  await expect(hasKeys(page)).toHaveCount(1)
   await page.keyboard.press('Meta+Enter')
   await expect.poll(async () => (await currentRows(nonlinear)).rows.length).toBe(2)
   await page.reload()

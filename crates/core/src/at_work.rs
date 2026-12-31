@@ -64,7 +64,7 @@ impl Store {
             let mut pulls = HashMap::new();
             if only.is_some() {
                 ties.extend(did_and_owns(conn, only, now - LATELY)?);
-                pulls = pulls_by_crew(conn, only)?;
+                pulls = pulls_by_crew(self, conn, only)?;
             }
             let issues: Vec<i64> = ties.iter().map(|tie| tie.issue).collect();
             let rows = rows_of(conn, &issues, quiet)?;

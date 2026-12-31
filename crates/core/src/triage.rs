@@ -147,7 +147,7 @@ impl Store {
                 let id = row.get(0)?;
                 let found_at = visible_issue_id(conn, ctx.actor, row.get(1)?)?;
                 waiting.push(InTriage {
-                    issue: crate::views::issue_view(conn, id, before, ctx.actor)?,
+                    issue: crate::views::issue_view(self, conn, id, before, ctx.actor)?,
                     found_at,
                     away: snoozed(conn, id, now)?,
                 });

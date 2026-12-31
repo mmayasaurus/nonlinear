@@ -210,6 +210,14 @@
     }
   }
 
+  .pull-badge, .pull-badge > span {
+    flex-wrap: wrap;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+  }
+
   /* A portrait to press. It is small, but as easy to press as the others. */
   .issue-face {
     display: inline-flex;

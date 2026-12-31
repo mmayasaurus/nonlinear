@@ -5,7 +5,7 @@
 //! Looking and marking are two steps, because a reply can get lost on its way:
 //! a notice may be heard twice, and is never lost.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use rusqlite::{Connection, OptionalExtension, named_params, params};
 use serde_json::{Value, json};
@@ -50,7 +50,7 @@ impl Store {
             return Ok(None);
         }
         let when = (self.now(), self.limits());
-        let found = self.read(|conn| notice(conn, crew, spot, when, said))?;
+        let found = self.read(|conn| notice(self, conn, crew, spot, when, said))?;
         Ok((!self.is_going_back()).then_some(found).flatten())
     }
 
@@ -79,7 +79,7 @@ impl Store {
             if pending {
                 Ok(None)
             } else {
-                Ok(Some(notice(conn, crew, spot, when, said)?))
+                Ok(Some(notice(self, conn, crew, spot, when, said)?))
             }
         })?;
         if let Some(answer) = answer {
@@ -92,7 +92,7 @@ impl Store {
             if self.is_going_back() {
                 return Ok(());
             }
-            answer = notice(tx.conn, crew, spot, (tx.now, tx.limits), said)?;
+            answer = notice(self, tx.conn, crew, spot, (tx.now, tx.limits), said)?;
             if let Some(notice) = &answer {
                 let given: Vec<_> = notice
                     .news
@@ -138,7 +138,8 @@ impl Store {
             }
         }
         // Three things can be said about each claim.
-        if notice.rooms.len() > NEWS
+        if notice.pulls.len() > NEWS
+            || notice.rooms.len() > NEWS
             || notice.triage.len() > NEWS
             || notice.notes.len() > NEWS
             || notice.moves.len() > NEWS
@@ -151,6 +152,24 @@ impl Store {
         // Looked at first, so that nothing is written when nothing is left.
         let left = self.read(|conn| {
             let recipient = Recipient::new(conn, crew, spot, (self.now(), self.limits()))?;
+            if !notice.pulls.is_empty() {
+                // A reply can be confirmed only from the shift that heard it.
+                let mut query = conn.prepare_cached(&claimed_pulls())?;
+                let mut linked = query.query([crew])?;
+                let mut looks = self.pull_looks();
+                while let Some(row) = linked.next()? {
+                    if recipient.hears(row)? {
+                        let (claim, repo, number) = (row.get(0)?, row.get(2)?, row.get(3)?);
+                        if let Some(one) = notice
+                            .pulls
+                            .iter()
+                            .find(|&&(c, r, n, _, _)| (c, r, n) == (claim, repo, number))
+                        {
+                            looks.heard(crew, *one);
+                        }
+                    }
+                }
+            }
             if !notice.triage.is_empty()
                 && conn.query_row(
                     "SELECT EXISTS(SELECT 1 FROM comments WHERE triage_for=?1
@@ -176,6 +195,15 @@ impl Store {
                     return Ok(true);
                 }
             }
+            if !notice.rules.is_empty() {
+                let unheard =
+                    crate::house_rules::unheard(conn, crew, recipient.session.as_deref(), None)?;
+                // There is no limit to how many rules somebody writes.
+                let told: BTreeSet<_> = notice.rules.iter().collect();
+                if unheard.rules.iter().any(|one| told.contains(one)) {
+                    return Ok(true);
+                }
+            }
             Ok(!notice.notes.is_empty() || !notice.rooms.is_empty())
         })?;
         if !left {
@@ -185,6 +213,10 @@ impl Store {
             crate::notes::heard(tx, crew, &notice.notes)?;
             let recipient = Recipient::new(tx.conn, crew, spot, (tx.now, tx.limits))?;
             crate::rooms::told::heard(tx, crew, &notice.rooms)?;
+            if !notice.rules.is_empty() {
+                let session = recipient.session.as_deref();
+                crate::house_rules::heard(tx, crew, session, &notice.rules)?;
+            }
             for &comment in &notice.triage {
                 let issue = tx.conn.query_row(
                     "UPDATE comments SET triage_for=NULL WHERE id=?1 AND triage_for=?2 RETURNING issue_id",
@@ -265,6 +297,7 @@ impl Store {
 }
 
 fn notice(
+    store: &Store,
     conn: &Connection,
     crew: i64,
     spot: Option<&Spot>,
@@ -298,12 +331,46 @@ fn notice(
     }
     let notes = crate::notes::waiting(conn, crew, None)?;
     let (rooms, from_owner) = crate::rooms::told::notice(conn, crew, when.0)?;
-    if news.is_empty()
+    let mut pulls = Vec::new();
+    let looks = store.pull_looks();
+    if !looks.is_empty() {
+        let elapsed = store.elapsed().1;
+        let mut query = conn.prepare_cached(&claimed_pulls())?;
+        let mut linked = query.query([crew])?;
+        while let Some(row) = linked.next()? {
+            if !recipient.hears(row)? {
+                continue;
+            }
+            let (claim, issue, repo, number): (i64, String, i64, u32) =
+                (row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?);
+            let commit: String = row.get(4)?;
+            let state = crate::pulls::state_of(&row.get::<_, String>(5)?)?;
+            let Some(one) = looks.get(repo, number, &commit, state) else {
+                continue;
+            };
+            let status = one.current(when.0, elapsed);
+            if one.heard.get(&(crew, claim)) == Some(&status.verdict) {
+                continue;
+            }
+            let says = status.standing(when.0, Some(&one.details));
+            words.push(format!("{issue}, pull request {number}. {says}"));
+            pulls.push((claim, repo, number, status.looked_at, status.verdict));
+            // Keep the last line short even when a claim has many pull requests.
+            if pulls.len() == 3 {
+                break;
+            }
+        }
+    }
+    drop(looks);
+    let rules = crate::house_rules::unheard(conn, crew, recipient.session.as_deref(), said)?;
+    if pulls.is_empty()
+        && news.is_empty()
         && moves.is_empty()
         && claims.is_empty()
         && notes.is_empty()
         && rooms.is_empty()
         && triage.is_empty()
+        && rules.rules.is_empty()
     {
         return Ok(None);
     }
@@ -330,16 +397,29 @@ fn notice(
     }
     let given = claims.iter().filter(|one| one.about.given);
     parts.extend(given.map(|one| one.says.clone()));
-    for (note, _, canvas) in &notes {
-        parts.push(format!("New note or reply on canvas {canvas}. Run `non notes --canvas {canvas}` to read note {note}."));
+    for one in &notes {
+        let note = one.note;
+        parts.push(match &one.on {
+            crate::notes::On::Canvas(canvas) => format!("New note or reply on canvas {canvas}. Run `non notes --canvas {canvas}` to read note {note}."),
+            // The name of a file is somebody's words too, so it has a line of its own.
+            crate::notes::On::Lines(spot) => format!(
+                "New code note or reply on {0}, saved on {1}. Run `non notes --issue {0}` to read note {note}. File:\n{2}",
+                spot.issue,
+                nonlinear_wire::lines_called(spot.from, spot.to),
+                nonlinear_wire::quoted("", &spot.path),
+            ),
+        });
     }
     parts.extend(words);
+    // The owner's rules come first.
+    if !rules.line.is_empty() {
+        parts.insert(0, rules.line);
+    }
     Ok(Some(Notice {
+        pulls,
+        rules: rules.rules,
         triage,
-        notes: notes
-            .into_iter()
-            .map(|(note, reply, _)| (note, reply))
-            .collect(),
+        notes: notes.into_iter().map(|one| (one.note, one.reply)).collect(),
         rooms,
         from_owner,
         line: parts.join("\n"),
@@ -407,6 +487,22 @@ impl<'a> Recipient<'a> {
     fn issue(&self, row: &rusqlite::Row) -> rusqlite::Result<Option<i64>> {
         Ok(self.hears(row)?.then_some(row.get(0)?))
     }
+}
+
+fn claimed_pulls() -> String {
+    use crate::pulls::LIVE_REPO;
+    format!(
+        "SELECT claims.id, t.prefix || '-' || i.number, repos.github_id, p.number,
+            p.commit_id, p.state, {CLAIM_SHIFT}
+         FROM claims JOIN {SHIFTS} s ON s.id = claims.session_id
+         JOIN issues i ON i.id=claims.issue_id JOIN teams t ON t.id=i.team_id
+         JOIN issue_pulls ip ON ip.issue_id=i.id AND ip.kind <> 'not'
+         JOIN pull_requests p ON p.id=ip.pull_id JOIN repos ON repos.id=p.repo_id
+         WHERE claims.crew_id=?1 AND claims.ended_at IS NULL AND i.trashed_at IS NULL
+         AND t.trashed_at IS NULL AND repos.github_id IS NOT NULL AND p.state IN ('open','draft')
+         AND {LIVE_REPO}
+         ORDER BY claims.id, p.number"
+    )
 }
 
 /// What a crew member hasn't heard about its claims: which issues the owner gave it, on

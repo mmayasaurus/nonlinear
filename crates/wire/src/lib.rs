@@ -13,6 +13,7 @@ mod crew;
 mod edit;
 mod folders;
 mod hooks;
+mod house_rules;
 mod inbox;
 mod looks;
 mod notes;
@@ -37,6 +38,7 @@ mod shell;
 mod show;
 mod shown;
 pub use automation::*;
+pub use house_rules::*;
 mod template;
 mod text;
 mod time;
@@ -71,7 +73,7 @@ pub use chats::{
     ChatSaid, ChatSent, ChatSetting, ChatState, ChatStep, ChatWait, ModelView, NewChat,
     NewChatFile, SaidBy, SaidState, Tuning,
 };
-pub use code::{Against, CodeChange, CodeFile, CodeFolder, CodeHow, CodeKind, CodeLook};
+pub use code::{Against, CodeChange, CodeFile, CodeFolder, CodeHow, CodeKind, CodeLook, NotePlace};
 pub use company_keys::*;
 pub use crew::{
     AccountMove, AccountRemoved, AccountView, Accounts, AgentWork, AtWorkOn, Became, CrewMember,
@@ -102,10 +104,10 @@ pub use path::{plain, repository_at};
 pub use practice::*;
 pub use process::{ChildProcess, Process};
 pub use programs::{AiProgram, ChatEngine, Facts, HookFormat};
-pub use pulls::{GhState, GitHubNow, PullKind, PullMark, PullState, PullView, RepoChoice, RepoNow};
+pub use pulls::*;
 pub use quote::{
-    OUTSIDE, breaks_line, by_an_agent, lines_by_agents, quoted, quoted_by, quoted_choice,
-    quoted_from,
+    FROM_A_FILE, OUTSIDE, breaks_line, by_an_agent, lines_by_agents, lines_called, quoted,
+    quoted_by, quoted_choice, quoted_code, quoted_from,
 };
 pub use reads::{BrainPage, CanGoBack, FactAsk, FactView, HistoryBy, HowMany, InSettings, Spent};
 pub use rooms::*;
@@ -152,8 +154,8 @@ pub use walk::{
 };
 pub use window::{
     BackupsView, BeforeGoingBack, Cloud, Fit, FitWhat, FromBefore, GO_BACK_PAGE, KeptCopies,
-    Leftover, LinearKey, MacShows, NonLink, PageSource, PlaceKind, PlaceState, Point, SecondPlace,
-    SignInTo, Since, ToldInPage, WaitingOnYou, WindowOp,
+    Leftover, LinearKey, MacShows, NonLink, PageSource, PlaceKind, PlaceState, Point, Quick,
+    QuickReply, SecondPlace, SignInTo, Since, ToldInPage, WaitingOnYou, WindowOp,
 };
 // What the screens asked for.
 pub use asked::{Filed, NewFile};

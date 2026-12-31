@@ -134,7 +134,7 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         | "issue.area" | "issue.description" | "issue.done_means" | "issue.starts_on"
         | "issue.due_on" | "issue.estimate" | "issue.flag" | "issue.order" | "issue.owners"
         | "issue.priority" | "issue.not_related" | "issue.relate" | "issue.title"
-        | "issue.unrelate" | "proof.add" => (&[], Others::None),
+        | "issue.unrelate" | "pull.verdict" | "proof.add" => (&[], Others::None),
         "check.fail" | "check.pass" | "check.wait" | "pull.change" | "pull.new" => {
             (&[Part::Inbox], Others::None)
         }
@@ -150,6 +150,8 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
             (&[Part::Teams, Part::Trash, Part::Inbox], Others::None)
         }
         "template.trash" | "template.put_back" => (&[Part::Teams, Part::Trash], Others::None),
+        "house_rule.save" => (&[Part::Rules], Others::None),
+        "house_rule.trash" | "house_rule.put_back" => (&[Part::Rules, Part::Trash], Others::None),
         "team.triage" => (&[Part::Teams], Others::None),
         "issue.outside" => (&[], Others::Tied),
         "issue.create" => (&[Part::Inbox], Others::Tied),
@@ -243,8 +245,8 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         }
         "draft.set" => (&[Part::Drafts], Others::None),
         // Nothing of these is shown.
-        "triage.told" | "claim.ask_handoff" | "claim.told" | "requests.forget"
-        | "session.watch" => (&[], Others::None),
+        "house_rule.told" | "triage.told" | "claim.ask_handoff" | "claim.told"
+        | "requests.forget" | "session.watch" => (&[], Others::None),
         // The Mac slept, or its clock was set. For whoever works on or checks something the
         // time stood still meanwhile: what was spent on it isn't what the clock says, and the
         // claim ends later.
@@ -300,7 +302,7 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         }
         "canvas.new" | "canvas.change" | "canvas.issue" | "canvas.link" | "canvas.pick"
         | "canvas.title" => (&[Part::Canvases], Others::None),
-        "note.add" | "note.answer" | "note.issue" | "note.settle" | "note.seen" => {
+        "note.add" | "note.answer" | "note.issue" | "note.place" | "note.settle" | "note.seen" => {
             (&[Part::Notes], Others::None)
         }
         "canvas.trash" | "canvas.put_back" | "note.trash" | "note.put_back" => {

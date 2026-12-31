@@ -3123,6 +3123,7 @@ fn to_ask(name: &str, known_until: Option<Ms>) -> RepoToAsk {
     RepoToAsk {
         name: name.into(),
         whole: known_until.is_none(),
+        active: false,
         known_until,
     }
 }
@@ -3716,6 +3717,7 @@ fn titles_from_github_are_outside_text() {
     assert_eq!(view.pulls[0].branch, "tst-1");
     let row = common::edits::row(&b, &id);
     let mark = PullMark {
+        status: None,
         repo: REPO.into(),
         number: 1,
         state: Open,
@@ -4274,4 +4276,180 @@ fn an_imported_address_is_only_a_link_until_the_repository_names_the_issue() {
     assert_eq!(s.import(&owner_ctx(), d).unwrap().changed, 1);
     assert_eq!(shown(&b, "TST-1"), [(1, Open)]);
     assert_eq!(count(&b, "SELECT count(*) FROM issue_pulls"), 1);
+}
+
+#[test]
+fn a_claim_does_not_give_access_to_an_unlinked_repository() {
+    let b = bench();
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    link(&b, "OTH", &[], &[REPO]);
+    let id = b.issue("One");
+    let agent = common::edits::agent_in(&b, "agent-a", &["TST"]);
+    claim(&b, &agent, &id);
+    let one = pull(7, &id, 1);
+    look(&b, slice::from_ref(&one));
+    b.store
+        .saw_checks(
+            5,
+            &[one],
+            [(7, nonlinear_core::PullFacts::default())].into(),
+        )
+        .unwrap();
+    let view = || b.store.view_issue_for(&agent.ctx(), &id).unwrap();
+    assert!(view().pulls[0].status.is_some());
+    link(&b, "TST", &[REPO], &[]);
+    assert!(b.store.view_issue(&id).unwrap().pulls[0].status.is_some());
+    let issue = view();
+    assert!(issue.pulls[0].status.is_none() && issue.pulls[0].details.is_none());
+    let block = b.store.issues_block(&agent.ctx(), "").unwrap();
+    assert!(block.rows[0].pulls[0].status.is_none());
+    assert!(
+        b.store
+            .list_issues(&agent.ctx(), Default::default())
+            .unwrap()[0]
+            .pulls[0]
+            .status
+            .is_none()
+    );
+    assert!(
+        b.store
+            .notice_for(agent.id)
+            .unwrap()
+            .is_none_or(|notice| notice.pulls.is_empty())
+    );
+}
+
+#[test]
+fn clean_needs_two_looks_at_the_same_commit_and_expires() {
+    let b = bench();
+    let id = b.issue("One");
+    let agent = b.agent("agent-a", "one");
+    claim(&b, &agent, &id);
+    assert!(b.store.repos_to_ask().unwrap()[0].active);
+    let one = pull(7, &id, 1);
+    look(&b, slice::from_ref(&one));
+    let brief = || b.store.brief(&agent.ctx(), &id, None).unwrap();
+    assert!(brief().contains("Merge status unknown"), "{}", brief());
+    use nonlinear_wire::{CheckResult, PullCheck, PullDetails, PullVerdict};
+    let mut facts = nonlinear_core::PullFacts {
+        details: PullDetails {
+            checks: vec![PullCheck {
+                name: "Build".into(),
+                result: CheckResult::Passed,
+                duration: None,
+            }],
+            ..Default::default()
+        },
+        checks_complete: true,
+        threads_complete: true,
+        conflicts: Some(false),
+        changes_asked: Some(false),
+        rules_known: true,
+        held: Vec::new(),
+    };
+    let see = |one: &SeenPull, facts: &nonlinear_core::PullFacts| {
+        b.store
+            .saw_checks(5, slice::from_ref(one), [(7, facts.clone())].into())
+            .unwrap();
+    };
+    let verdict = || {
+        let view = b.store.view_issue(&id).unwrap();
+        let row = common::edits::row(&b, &id);
+        assert_eq!(row.pulls[0].status, view.pulls[0].status);
+        row.pulls[0].status.as_ref().unwrap().verdict
+    };
+    see(&one, &facts);
+    b.clock.advance(44_000);
+    see(&one, &facts);
+    assert_eq!(verdict(), PullVerdict::Waiting);
+    b.clock.advance(1000);
+    let was = newest_event(&b);
+    see(&one, &facts);
+    assert!(
+        newest_event(&b) > was,
+        "the change to clean belongs in history"
+    );
+    assert_eq!(verdict(), PullVerdict::Clean);
+    let before = newest_event(&b);
+    see(&one, &facts);
+    assert_eq!(newest_event(&b), before);
+    let mut pushed = one.clone();
+    pushed.commit = "another".into();
+    look(&b, slice::from_ref(&pushed));
+    assert!(!brief().contains("Ready to merge"));
+    see(&pushed, &facts);
+    assert_eq!(verdict(), PullVerdict::Waiting);
+    b.clock.advance(46_000);
+    facts.threads_complete = false;
+    see(&pushed, &facts);
+    assert_eq!(verdict(), PullVerdict::Unknown);
+    facts.details.checks[0].result = CheckResult::Failed;
+    see(&pushed, &facts);
+    assert_eq!(verdict(), PullVerdict::Blocked);
+    let notice = b.store.notice_for(agent.id).unwrap().unwrap();
+    let other = nonlinear_core::Spot::look_up(&nonlinear_wire::Place {
+        program: "test".into(),
+        folder: b.dir.path().into(),
+        worktree: None,
+        session: None,
+        program_run: None,
+        settings: None,
+    })
+    .unwrap();
+    b.store.told_in(agent.id, Some(&other), &notice).unwrap();
+    let view =
+        nonlinear_wire::Show::to_paste_at(b.store.now()).view(&b.store.view_issue(&id).unwrap());
+    assert!(b.store.notice_for(agent.id).unwrap().is_some());
+    for text in [brief(), notice.line.clone(), view] {
+        assert!(
+            text.contains("1 check failed")
+                && text.contains("> Build")
+                && text.contains("review threads"),
+            "{text}"
+        );
+    }
+    b.store.told(agent.id, &notice).unwrap();
+    assert!(b.store.notice_for(agent.id).unwrap().is_none());
+    facts.threads_complete = true;
+    facts.details.checks[0].result = CheckResult::Passed;
+    see(&pushed, &facts);
+    assert_eq!(verdict(), PullVerdict::Waiting);
+    b.clock.advance(45_000);
+    see(&pushed, &facts);
+    assert_eq!(verdict(), PullVerdict::Clean);
+    let clean = b.store.notice_for(agent.id).unwrap().unwrap();
+    let at = b.store.now();
+    b.clock.advance(600_001);
+    b.clock.set(at);
+    b.store.told(agent.id, &clean).unwrap();
+    // A second repository is still answering. The first one keeps its age.
+    b.store.saw_checks(6, &[], Default::default()).unwrap();
+    assert_eq!(verdict(), PullVerdict::Unknown);
+    let expired = b
+        .store
+        .view_issue(&id)
+        .unwrap()
+        .pulls
+        .remove(0)
+        .status
+        .unwrap();
+    assert!(!expired.checks_complete && expired.valid_until < at);
+    let old = b
+        .store
+        .notice_for(agent.id)
+        .unwrap()
+        .expect("the earlier clean verdict expired");
+    assert!(old.line.contains("Current status unknown"));
+    b.store.told(agent.id, &old).unwrap();
+    assert!(b.store.notice_for(agent.id).unwrap().is_none());
+    see(&pushed, &facts);
+    assert_eq!(verdict(), PullVerdict::Clean);
+    assert!(
+        b.store
+            .notice_for(agent.id)
+            .unwrap()
+            .unwrap()
+            .line
+            .contains("Ready to merge")
+    );
 }

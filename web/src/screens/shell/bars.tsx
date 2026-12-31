@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import type { IconName } from '../../icons/icons.ts'
-import { useClock, when } from '../../parts/ago.tsx'
+import { useAnswer } from '../../store/hooks.tsx'
+import { When, useClock, when } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
 import { listed } from '../../parts/listed.ts'
 import type { Standing } from '../../store/store.ts'
@@ -100,4 +101,35 @@ export function AwayBar({ standing, onTryNow }: { standing: Standing; onTryNow: 
     )
   }
   return null
+}
+
+/** One message for all linked teams. The GitHub settings page shows its own help. */
+export function GitHubBar({ href }: { href: string }) {
+  const { answer } = useAnswer({ window: 'github' }, { parts: ['teams'] })
+  const gh = answer?.gh
+  const resumed = useClock((now) => typeof gh === 'object' && 'waits' in gh && now >= gh.waits.until)
+  if (resumed || !gh || gh === 'fine' || gh === 'off') return null
+  if (typeof gh === 'string') {
+    const missing = gh === 'not_there'
+    return (
+      <Bar
+        color="check"
+        icon="pr"
+        label="GitHub"
+        name={missing ? 'GitHub CLI not found' : 'Your GitHub sign-in ended'}
+        actions={<Button href={href}>Open GitHub settings</Button>}
+      >
+        {missing ? 'Install it to resume updates.' : 'Sign in again to resume updates.'}
+      </Bar>
+    )
+  }
+  return 'waits' in gh ? (
+    <Bar color="prog" icon="pr" label="GitHub" name="GitHub paused requests">
+      Nonlinear will try again <When at={gh.waits.until} form="at" />.
+    </Bar>
+  ) : (
+    <Bar color="prog" icon="away" label="GitHub" name="Can’t reach GitHub">
+      Updates paused <When at={gh.away.since} form="at" />. Nonlinear will keep trying.
+    </Bar>
+  )
 }

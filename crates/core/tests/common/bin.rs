@@ -43,6 +43,34 @@ pub fn annotated(b: &Bench, issue: &str) -> (i64, i64) {
     )
 }
 
+/// A note on lines of the code of an issue.
+pub fn code_note(b: &Bench, issue: &str, words: &str) -> i64 {
+    let spot = nonlinear_wire::CodeSpot {
+        issue: issue.into(),
+        folder: "f".into(),
+        path: "src/a.rs".into(),
+        side: nonlinear_wire::CodeSide::Now,
+        from: 4,
+        to: 4,
+        quote: nonlinear_wire::QuotedCode {
+            lines: format!("let {words} = 1;"),
+            above: String::new(),
+            below: String::new(),
+        },
+        seen: None,
+    };
+    let new = nonlinear_wire::NewNote {
+        pin: nonlinear_wire::PinnedTo::Lines(spot.clone()),
+        body: format!("Why {words}?"),
+        for_who: None,
+        picture: None,
+        plain: None,
+    };
+    b.store
+        .add_note_on_lines(&owner_ctx(), &new, Ok(spot))
+        .unwrap()
+}
+
 pub fn issue(id: &str) -> What {
     What::Issue(id.into())
 }

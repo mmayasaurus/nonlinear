@@ -554,6 +554,13 @@ fn owner_ops() -> Vec<OwnerOp> {
             note: 1,
             settled: true,
         },
+        OwnerOp::PlaceNote {
+            note: 1,
+            at: serde_json::from_value(
+                json!({"issue":"TST-1","path":"a.rs","side":"now","from":1,"to":1}),
+            )
+            .unwrap(),
+        },
         OwnerOp::ChangePart(
             serde_json::from_value(
                 json!({"canvas":1,"thing":2,"version":1,"part":"0","to":{"hidden":true}}),
@@ -720,6 +727,16 @@ fn owner_ops() -> Vec<OwnerOp> {
             rule: 1,
             events: vec![1],
         },
+        OwnerOp::SaveHouseRule {
+            from: None,
+            to: nonlinear_wire::HouseRule {
+                id: 0,
+                words: "Let me merge".into(),
+                is_for: vec![nonlinear_wire::RuleFor::Everybody],
+                on: true,
+            },
+            not_a_key: true,
+        },
         OwnerOp::SaveTemplate {
             from: None,
             to: nonlinear_wire::IssueTemplate {
@@ -831,7 +848,9 @@ fn agent_ops() -> Vec<(Op, bool)> {
     let id = || "TST-1".to_owned();
     let text = || "Some words.".to_owned();
     let notice = Notice {
+        pulls: Vec::new(),
         notes: Vec::new(),
+        rules: Vec::new(),
         triage: Vec::new(),
         line: String::new(),
         asks: Vec::new(),
@@ -891,6 +910,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
         ),
         (Op::Automations { team: "TST".into() }, true),
         (Op::Templates { team: None }, true),
+        (Op::Rules, true),
         (Op::Triage { team: None }, true),
         (
             Op::Judge {
@@ -1516,6 +1536,8 @@ async fn the_owner_may_do_what_agents_do_and_its_own() {
             OwnerOp::Answer { .. } | OwnerOp::RejectReport { .. } | OwnerOp::Undo { .. } => 404,
             // This rule has no schedule or runs yet.
             OwnerOp::SkipAutomation { .. } | OwnerOp::UndoAutomation { .. } => 400,
+            // Nobody has worked on the issue in a folder.
+            OwnerOp::PlaceNote { .. } => 400,
             // No font was sent.
             OwnerOp::AddFont { .. } | OwnerOp::RenameFont { .. } => 404,
             // There is one label only.
@@ -3774,6 +3796,7 @@ async fn the_window_key_opens_everything_the_owner_may_do() {
 /// Whether a call of the window changes something: in Nonlinear, on the Mac, or in the
 /// settings of another program. A new one doesn't compile here until somebody has said so.
 fn sets_something(op: &WindowOp) -> bool {
+    use nonlinear_wire::Quick;
     match op {
         WindowOp::Chats(chat) => match chat {
             ChatOp::Models
@@ -3832,6 +3855,9 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::PracticeStop
         | WindowOp::SignIn { .. }
         | WindowOp::LinkNon
+        | WindowOp::Quick(
+            Quick::Try { .. } | Quick::Check { .. } | Quick::Cancel { .. } | Quick::Off,
+        )
         | WindowOp::AtLogin { on: Some(_) }
         | WindowOp::AskForNotices
         | WindowOp::CountTokens { .. }
@@ -3855,6 +3881,9 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::SavedViews
         | WindowOp::Favorites
         | WindowOp::AutomationRuns { .. }
+        | WindowOp::HouseRules
+        | WindowOp::HouseRuleVersions { .. }
+        | WindowOp::RulesOf { .. }
         | WindowOp::TryAutomation(_)
         | WindowOp::Snoozed
         | WindowOp::WaitingOnYou
@@ -3900,6 +3929,9 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::OpenLink { .. }
         | WindowOp::OpenFile { .. }
         | WindowOp::ShowInFinder { .. }
+        | WindowOp::Quick(
+            Quick::Show | Quick::Hide | Quick::Open { .. } | Quick::Fit { .. } | Quick::Shortcut,
+        )
         | WindowOp::NewWindow { .. }
         | WindowOp::Running(_)
         | WindowOp::RunningCounts
@@ -4193,7 +4225,7 @@ async fn a_copy_that_can_only_be_looked_at_changes_nothing() {
         ) {
             // The copy has no backups of its own, and no folder from before.
             answer.refused(404);
-        } else if matches!(op, WindowOp::NewWindow { .. }) {
+        } else if matches!(op, WindowOp::NewWindow { .. } | WindowOp::Quick(_)) {
             // The Mac would show that address in the Nonlinear of every day.
             let why = answer.refused(400);
             assert!(

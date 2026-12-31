@@ -452,10 +452,7 @@ fn with_gh_given_it_waits_until_a_repo_is_linked() {
     let calls = loop {
         if let Ok(text) = fs::read_to_string(&gh_log) {
             let lines: Vec<String> = text.lines().map(str::to_owned).collect();
-            if lines
-                .iter()
-                .any(|line| line.contains("repos/example/one/pulls"))
-            {
+            if lines.iter().any(|line| line.ends_with("graphql --input -")) {
                 break lines;
             }
         }
@@ -471,7 +468,8 @@ fn with_gh_given_it_waits_until_a_repo_is_linked() {
             "gh asked an unexpected host: {call}"
         );
         assert!(
-            call.contains("rate_limit") || call.contains("repos/example/one/pulls"),
+            call.contains("rate_limit")
+                || call == "api -i --method POST --hostname github.com graphql --input -",
             "gh asked an unexpected endpoint: {call}"
         );
     }

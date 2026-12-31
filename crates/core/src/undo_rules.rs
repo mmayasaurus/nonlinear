@@ -55,6 +55,7 @@ pub(crate) enum Way {
     MovedPage,
     Automation,
     Template,
+    HouseRule,
     Triage,
     // Removing a reason must also undo the decision that came with it.
     Reason,
@@ -105,6 +106,10 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
         "settle_note",
         Err("Reopen or settle the note in its thread."),
     ),
+    (
+        "place_note",
+        Err("Choose the right lines for the note in the Code tab."),
+    ),
     ("import", Err(IMPORTED)),
     ("keep_raw", Err(IMPORTED)),
     (
@@ -131,6 +136,7 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
         Err("Review the issue before making this change again."),
     ),
     ("save_template", Ok(())),
+    ("save_house_rule", Ok(())),
     ("set_triage_rule", Ok(())),
     ("pause", Ok(())),
     ("ask_pause", Ok(())),
@@ -422,6 +428,9 @@ pub(crate) fn way(kind: &str) -> Way {
         "automation.run" | "automation.tell" | "automation.stop" => Way::None,
         "automation.trash" => Way::PutBack,
         "automation.put_back" => Way::Trash,
+        "house_rule.save" => Way::HouseRule,
+        "house_rule.trash" => Way::PutBack,
+        "house_rule.put_back" => Way::Trash,
         "template.save" => Way::Template,
         "template.trash" => Way::PutBack,
         "template.put_back" => Way::Trash,

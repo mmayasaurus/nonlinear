@@ -252,6 +252,10 @@ pub struct CanvasNews {
     pub canvas: Option<i64>,
     pub note: Option<i64>,
     pub change: Option<i64>,
+    /// The issue whose code the note is on, if it isn't on a canvas.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub issue: Option<String>,
 }
 
 /// HTML and CSS on a canvas. A name that is taken there means a new version of that screen, which

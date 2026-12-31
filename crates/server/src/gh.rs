@@ -2,7 +2,7 @@
 //! starts the program with a question, and reads what it prints.
 //!
 //! `gh` can do far more than Nonlinear wants, writing included. So every question goes through
-//! `Question::to`, and that knows three addresses, all of them only for looking.
+//! `Question`. It accepts two read-only REST endpoints and a fixed GraphQL query.
 //!
 //! **Nobody ends a `gh` that hangs.** It can be renewing the sign-in, and by its manual
 //! (`gh auth login`) that can be lost if it is ended then. So after a while nobody waits for it
@@ -11,7 +11,7 @@
 //! name, so it never waits for a reader either.
 
 use std::fs::File;
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -72,8 +72,7 @@ pub(crate) fn find(places: &[PathBuf]) -> Option<&Path> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Question {
     address: String,
-    /// The answer is only wanted if it isn't this one any more.
-    pub unless: Option<String>,
+    input: Option<String>,
     /// What `gh` makes of the answer.
     pub only: Option<&'static str>,
 }
@@ -84,23 +83,41 @@ impl Question {
         let address = address.into();
         is_known(&address).then_some(Question {
             address,
-            unless: None,
+            input: None,
             only: None,
         })
     }
 
-    /// It is about one repository, so an error says nothing about the others.
+    /// Only values go into the variables. Neither a repository nor a cursor can supply
+    /// any part of the question itself.
+    pub(crate) fn look(repo: &str, open: Option<&str>, closed: Option<&str>) -> Option<Self> {
+        if !is_repo_name(repo) {
+            return None;
+        }
+        let (owner, name) = repo.split_once('/')?;
+        let input = serde_json::json!({
+            "query": include_str!("github/questions/look.graphql"),
+            "variables": { "owner": owner, "name": name, "open": open, "closed": closed },
+        });
+        Some(Self {
+            address: "graphql".into(),
+            input: Some(input.to_string()),
+            only: None,
+        })
+    }
+
     pub(crate) fn is_about_one(&self) -> bool {
-        self.address.starts_with("repos/") || self.address.starts_with("repositories/")
+        self.input.is_some()
     }
 
     fn words(&self) -> Vec<String> {
-        let mut words: Vec<String> = ["api", "-i", "--method", "GET", "--hostname", "github.com"]
+        let method = if self.is_about_one() { "POST" } else { "GET" };
+        let mut words: Vec<String> = ["api", "-i", "--method", method, "--hostname", "github.com"]
             .map(Into::into)
             .into();
         words.push(self.address.clone());
-        if let Some(tag) = &self.unless {
-            words.extend(["-H".into(), format!("If-None-Match: {tag}")]);
+        if self.is_about_one() {
+            words.extend(["--input".into(), "-".into()]);
         }
         if let Some(only) = self.only {
             words.extend(["--jq".into(), only.into()]);
@@ -109,23 +126,12 @@ impl Question {
     }
 }
 
-/// The three addresses, and the next pages of two of them. GitHub names those by the number of
-/// the repository.
+/// A next-page link can never select GraphQL or change the method.
 fn is_known(address: &str) -> bool {
-    // `gh` fills in what stands in such brackets by the folder it is in.
     let plain = address
         .bytes()
         .all(|b| b.is_ascii_graphic() && !matches!(b, b'{' | b'}' | b'\\' | b'#'));
-    let path = address.split('?').next().unwrap_or_default();
-    let of_a_repository = |path: &str| {
-        let Some(path) = path.strip_suffix("/pulls") else {
-            return false;
-        };
-        let number = path.strip_prefix("repositories/");
-        number.is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
-            || path.strip_prefix("repos/").is_some_and(is_repo_name)
-    };
-    plain && (address == "rate_limit" || path == "user/repos" || of_a_repository(path))
+    plain && (address == "rate_limit" || address.split('?').next() == Some("user/repos"))
 }
 
 // ---- An answer ----
@@ -237,9 +243,10 @@ impl Gate {
         }
         let places = places.to_vec();
         let words = question.words();
+        let input = question.input.clone();
         let start = move || {
             let program = find(&places).ok_or(NoAnswer::NoProgram)?;
-            start(program, &words).map_err(|_| NoAnswer::Silent)
+            start(program, &words, input.as_deref()).map_err(|_| NoAnswer::Silent)
         };
         let started = task::spawn_blocking(start).await;
         self.0 = Some(started.map_err(|_| NoAnswer::Silent)??);
@@ -252,7 +259,21 @@ impl Gate {
         let read = task::spawn_blocking(move || read(printed, MOST)).await;
         let answer = match read.map_err(|_| NoAnswer::Silent)? {
             // It failed on the way, and nobody can tell how much is missing.
-            Ok(answer) if answer.status == 200 && !ended.success() => Err(NoAnswer::Half),
+            // gh exits with an error for GraphQL errors even when HTTP succeeded.
+            Ok(answer)
+                if answer.status == 200
+                    && !ended.success()
+                    && !(question.is_about_one()
+                        && serde_json::from_str::<serde_json::Value>(&answer.body).is_ok_and(
+                            |body| {
+                                body["errors"]
+                                    .as_array()
+                                    .is_some_and(|errors| !errors.is_empty())
+                            },
+                        )) =>
+            {
+                Err(NoAnswer::Half)
+            }
             answer => answer,
         };
         answer.map_err(|why| match why {
@@ -291,8 +312,16 @@ impl Gate {
     }
 }
 
-fn start(program: &Path, words: &[String]) -> std::io::Result<Running> {
+fn start(program: &Path, words: &[String], input: Option<&str>) -> std::io::Result<Running> {
     let printed = tempfile::tempfile()?;
+    let stdin = if let Some(input) = input {
+        let mut file = tempfile::tempfile()?;
+        file.write_all(input.as_bytes())?;
+        file.rewind()?;
+        Stdio::from(file)
+    } else {
+        Stdio::null()
+    };
     let mut command = Command::new(program);
     for name in TAKEN_OUT {
         command.env_remove(name);
@@ -305,7 +334,7 @@ fn start(program: &Path, words: &[String]) -> std::io::Result<Running> {
         // In a group of its own, so that nothing that is sent to Nonlinear's reaches it, such
         // as Ctrl-C in Terminal.
         .process_group(0)
-        .stdin(Stdio::null())
+        .stdin(stdin)
         .stdout(printed.try_clone()?)
         // What it says there can name a repository, and nothing goes by it.
         .stderr(Stdio::null())

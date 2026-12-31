@@ -7,6 +7,7 @@ use jiff::{Timestamp, ZonedDateTime};
 
 /// Says when something was, as seen from one moment in one zone.
 pub struct Times {
+    pub(crate) now: Ms,
     today: Option<Date>,
     zone: TimeZone,
 }
@@ -18,6 +19,7 @@ impl Times {
 
     pub fn new(now: Ms, zone: TimeZone) -> Times {
         Times {
+            now,
             today: zoned(now, &zone).map(|now| now.date()),
             zone,
         }

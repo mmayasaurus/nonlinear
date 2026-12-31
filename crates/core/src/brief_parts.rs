@@ -3,7 +3,8 @@
 //! says.
 
 use nonlinear_wire::{
-    BRANCH_NAME, FILES, LET_GO, by_an_agent, lines_by_agents, name_key, quoted_by,
+    BRANCH_NAME, FILES, LET_GO, PinnedTo, by_an_agent, lines_by_agents, lines_called, name_key,
+    quoted_by, quoted_code,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 
@@ -26,6 +27,10 @@ const FILES_NAMED: i64 = 10;
 const PULLS_NAMED: usize = 5;
 /// How many of its canvases are.
 const CANVASES_NAMED: i64 = 5;
+/// How many of the open notes on its code are, and how many lines and letters of each.
+const NOTES_NAMED: i64 = 5;
+const NOTE_LINES: usize = 20;
+const NOTE_LETTERS: usize = 1000;
 /// How many handoffs are never left out.
 const HANDOFFS_WHOLE: usize = 2;
 /// How many accounts of how it was resolved a checker reads.
@@ -300,6 +305,7 @@ impl About<'_> {
         lines.extend(self.files()?);
         lines.extend(self.pulls());
         lines.extend(self.canvases()?);
+        lines.extend(self.notes_on_code()?);
         let comments = view.comments.len();
         if comments > 0 {
             let s = if comments == 1 { "" } else { "s" };
@@ -360,7 +366,15 @@ impl About<'_> {
         let all = &self.view.pulls;
         let named = all.iter().take(PULLS_NAMED);
         let mut lines: Vec<String> = named
-            .map(|pull| field(&pull.label(), &pull.title, true))
+            .map(|pull| {
+                let title = field(&pull.label(), &pull.title, true);
+                let status = pull.standing(self.now);
+                if status.is_empty() {
+                    title
+                } else {
+                    format!("{title}\n{status}")
+                }
+            })
             .collect();
         let more = all.len().saturating_sub(PULLS_NAMED);
         if more > 0 {
@@ -371,6 +385,59 @@ impl About<'_> {
             ));
         }
         lines
+    }
+
+    /// The newest open notes on its code. Where the lines are now only the disk could say.
+    fn notes_on_code(&self) -> Result<Vec<String>, CoreError> {
+        if let Actor::Crew(crew) = self.ctx.actor
+            && !crate::access::in_team_or_holds(self.conn, crew, self.issue)?
+        {
+            return Ok(Vec::new());
+        }
+        let mut statement = self.conn.prepare(
+            "SELECT id, pin, body, author, count(*) OVER () FROM notes WHERE pin_kind = 'lines'
+                 AND pin_ref = ?1 AND trashed_at IS NULL AND state = 'open'
+             ORDER BY id DESC LIMIT ?2",
+        )?;
+        let mut rows = statement.query([self.issue.id, NOTES_NAMED])?;
+        let mut lines = Vec::new();
+        let (mut named, mut all) = (0, 0);
+        while let Some(row) = rows.next()? {
+            let PinnedTo::Lines(spot) = serde_json::from_str(&row.get::<_, String>(1)?)? else {
+                continue;
+            };
+            named += 1;
+            all = row.get(4)?;
+            let id: i64 = row.get(0)?;
+            let label = format!(
+                "Open note {id}, saved on {} of this file",
+                lines_called(spot.from, spot.to)
+            );
+            lines.push(field(&label, &spot.path, self.view.outside));
+            let code = crate::search::cut(&spot.quote.lines, NOTE_LETTERS);
+            lines.push(format!(
+                "Original quote. {}",
+                quoted_code(&code, NOTE_LINES)
+            ));
+            let author = shown(self.conn, row.get(3)?)?;
+            lines.push(field_by(
+                &format!("Note {id} by {}", who(&author)),
+                &crate::search::cut(&row.get::<_, String>(2)?, NOTE_LETTERS),
+                self.view.outside,
+                self.another(&author),
+            ));
+        }
+        if named > 0 {
+            let more = match all - named {
+                0 => String::new(),
+                more => format!("{more} more on this issue’s code. "),
+            };
+            let id = &self.view.id;
+            lines.push(format!(
+                "{more}Run non notes --issue {id} to see the notes and current line numbers."
+            ));
+        }
+        Ok(lines)
     }
 
     /// What the owner decided on a canvas, and how many notes are still open there. The notes

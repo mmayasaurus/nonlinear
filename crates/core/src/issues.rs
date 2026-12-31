@@ -171,9 +171,7 @@ impl Store {
             // Notes and their replies share the canvas's outside mark.
             new.outside |= match from {
                 Some(MadeOf::Note(note)) => {
-                    crate::notes::place_of(tx.conn, ctx.actor, note)?
-                        .row
-                        .outside
+                    crate::notes::place_of(tx.conn, ctx.actor, note)?.outside(tx.conn)?
                 }
                 Some(MadeOf::Pick(canvas, _)) => {
                     crate::canvas::get(tx.conn, ctx.actor, canvas)?.row.outside

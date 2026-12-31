@@ -74,7 +74,53 @@ test('a saved file shows at once, whoever reads keeps their place, and a file wi
   await expect(page.getByRole('heading', { name: 'No changes yet' })).toBeVisible()
 })
 
-const states = ['none', 'empty', 'waits', 'unreadable', 'gone', 'reverted', 'text', 'same', 'new', 'deleted', 'generated', 'picture', 'other', 'hidden', 'long']
+test('a note on lines reaches the agent, stays at its lines, and is answered there', async ({ nonlinear, openWindow }) => {
+  const id = await file(nonlinear.call, 'Talk about lines', { status: await statusNamed(nonlinear, 'To do') })
+  const agent = await nonlinear.asAgent('agent-a')
+  await agent.call({ claim: { id, anyway: false, with: [] } })
+  const [place] = await nonlinear.call({ window: { code_folders: { id } } })
+  if (!place?.path.startsWith(join(nonlinear.folder, 'crew-'))) throw new Error('Expected the test work folder')
+  const cwd = place.path
+  execFileSync('git', ['init', '-q', '-b', 'main'], { cwd, env: { PATH: process.env['PATH'], GIT_CONFIG_SYSTEM: '/dev/null', GIT_CONFIG_GLOBAL: '/dev/null' } })
+  const lines = Array.from({ length: 30 }, (_, i) => `let line_${String(i + 1)} = store.take(${String(i + 1)});\n`)
+  const save = (all: readonly string[]) => { writeFileSync(join(cwd, 'one.rs'), all.join('')) }
+  save(lines)
+  const page = await openWindow({ path: `/issue/${id}?view=code` })
+  const box = page.getByRole('region', { name: 'Code', exact: true })
+  const row = (words: string) => box.locator('.code-line').filter({ hasText: words })
+  await row('line_10 ').locator('.code-gutter').click()
+  await row('line_11 ').locator('.code-gutter').click({ modifiers: ['Shift'] })
+  await page.keyboard.press('n')
+  const field = page.getByRole('textbox', { name: 'Your note' })
+  await expect(field).toBeFocused()
+  await field.fill('Why twice?')
+  // What is written survives leaving the page.
+  await page.getByRole('link', { name: 'Issue', exact: true }).click()
+  await page.getByRole('link', { name: 'Code', exact: true }).click()
+  await expect(field).toHaveValue('Why twice?')
+  await page.getByRole('button', { name: 'Send', exact: true }).click()
+  const sign = page.getByRole('button', { name: 'Open note 1: Why twice?' })
+  await expect(row('line_10 ').getByRole('button')).toHaveCount(1)
+  save(['// new\n', '// new\n', ...lines])
+  await expect(row('line_10 ').locator('.code-gutter')).toContainText('12')
+  await expect(row('line_10 ').getByRole('button')).toHaveCount(1)
+  await sign.click()
+  const thread = page.getByRole('dialog', { name: /Note 1, one\.rs, lines 12 to 13/ })
+  await expect(thread).toBeVisible()
+  await agent.call({ answer_note: { note: 1, text: 'Took one out.', did: true, change_ref: null } })
+  await expect(thread.getByText('Took one out.')).toBeVisible()
+  save(lines.filter((_, i) => i !== 9 && i !== 10))
+  await page.getByRole('button', { name: '1 note', exact: true }).click()
+  const list = page.getByRole('complementary', { name: 'Notes' })
+  await expect(list.getByText('Lines not found')).toBeVisible()
+  await expect(list.getByText('let line_10 = store.take(10);')).toBeVisible()
+  await expectNoBarriers(page)
+  // Its heading names other lines once those are gone.
+  await page.getByRole('dialog', { name: /Note 1, one\.rs/ }).getByRole('button', { name: 'Approve and resolve' }).click()
+  await expect(page.getByRole('button', { name: 'Notes', exact: true })).toBeVisible()
+})
+
+const states = ['none', 'empty', 'waits', 'unreadable', 'gone', 'reverted', 'text', 'same', 'new', 'deleted', 'generated', 'picture', 'other', 'hidden', 'long', 'writes', 'notes']
 for (const { name, theme, colorScheme, size, ...look } of looks) {
   test(`every state of Code: ${name}`, async ({ page }) => {
     test.slow()

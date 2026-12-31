@@ -8,6 +8,7 @@ import { Problem } from '../panes/sending.tsx'
 import { useSaidHere } from '../panes/said-here.ts'
 import { useIsBuilt } from '../shell/around.ts'
 import { useNotedEdit, useNotedField } from '../shell/noted.ts'
+import { rulesPageOf } from '../house-rules/live.tsx'
 import { addressOf } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import { Brain, factOf } from './brain.tsx'
@@ -117,6 +118,7 @@ function Inside({ project }: { project: ProjectView }) {
     <Brain
       {...{ project, crew, hrefOf, today, off, edit, useSend, useUnsaved, useDrafts, useAllDrafts }}
       useField={useNotedField}
+      rulesHref={rulesPageOf('for', `project-${String(project.id)}`)}
       lines={shown}
       everywhere={everywhere}
       write={store.write}

@@ -10,7 +10,7 @@ use std::time::Duration;
 use axum::http::StatusCode;
 use nonlinear_core::{CoreError, Ctx, ListFilter, Sign, SignOn, Spot, Store, ToldBy};
 use nonlinear_wire::{
-    BackedUp, Call, HeldForOwner, NameCounts, Newest, Op, OwnerOp, Place, Process, Report,
+    BackedUp, Call, HeldForOwner, NameCounts, Newest, NotesOf, Op, OwnerOp, Place, Process, Report,
     RunsWith, SettingsOf, WindowOp, is_readable_line,
 };
 use serde::{Deserialize, Serialize};
@@ -90,6 +90,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::AddNote(_) => ("add note", Works),
         Op::AnswerNote { .. } => ("answer note", Works),
         Op::Owner(OwnerOp::SettleNote { .. }) => ("settle note", Owner),
+        Op::Owner(OwnerOp::PlaceNote { .. }) => ("place note", Owner),
         Op::Owner(OwnerOp::NoteToIssue { .. }) => ("note to issue", Owner),
         Op::Owner(OwnerOp::PickToIssue { .. }) => ("pick to issue", Owner),
         Op::Window(WindowOp::CanvasSince { .. }) => ("canvas since", Shows),
@@ -111,6 +112,11 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Owner(OwnerOp::UndoAutomation { .. }) => ("undo automation", Owner),
         Op::Templates { .. } => ("templates", Looks),
         Op::Owner(OwnerOp::SaveTemplate { .. }) => ("save template", Owner),
+        Op::Rules => ("rules", Looks),
+        Op::Window(WindowOp::HouseRules) => ("house rules", Shows),
+        Op::Window(WindowOp::HouseRuleVersions { .. }) => ("house rule versions", Shows),
+        Op::Window(WindowOp::RulesOf { .. }) => ("rules of", Shows),
+        Op::Owner(OwnerOp::SaveHouseRule { .. }) => ("save house rule", Owner),
         Op::Triage { .. } => ("triage", Looks),
         Op::Judge { .. } => ("judge", Works),
         Op::Submit { .. } => ("submit", Works),
@@ -327,6 +333,15 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::OpenLink { .. }) => ("open link", Shows),
         Op::Window(WindowOp::OpenFile { .. }) => ("open file", Shows),
         Op::Window(WindowOp::ShowInFinder { .. }) => ("show in finder", Shows),
+        Op::Window(WindowOp::Quick(what)) => {
+            use nonlinear_wire::Quick;
+            match what {
+                Quick::Try { .. } | Quick::Check { .. } | Quick::Cancel { .. } | Quick::Off => {
+                    ("quick add", Sets)
+                }
+                _ => ("quick add", Shows),
+            }
+        }
         Op::Window(WindowOp::NewWindow { .. }) => ("new window", Shows),
         // What belongs to the everyday app isn't changed from a backup that is looked into.
         Op::Window(WindowOp::CompanyKeys) => ("company keys", Shows),
@@ -390,9 +405,11 @@ fn rule(op: &Op) -> (&'static str, Needs) {
 pub(crate) fn allowed(caller: Caller, needs: Needs) -> Result<(), Refusal> {
     match (caller, needs) {
         (Caller::Window, _)
+        | (Caller::Quick, Needs::Looks | Needs::Shows | Needs::Owner | Needs::Stores)
         | (Caller::Owner, Needs::Looks | Needs::Works | Needs::Shift | Needs::Owner)
         | (Caller::Crew(_), Needs::Looks | Needs::Works | Needs::Shift)
         | (Caller::ReadOnly, Needs::Looks) => Ok(()),
+        (Caller::Quick, _) => Err(only_the_window()),
         (Caller::Companion(_), _) => Err(CoreError::UnknownKey.into()),
         (Caller::Crew(_), Needs::Owner) => Err(Refusal::forbidden(
             "Only the owner can do this. Ask the owner if you need it.",
@@ -502,31 +519,72 @@ pub(crate) async fn answer(
     link: Option<&Link>,
     spot: &mut Option<Spot>,
 ) -> Result<Answered, Refusal> {
+    // Check the actual operation before a stored answer or a Mac request can be reached.
+    if caller == Caller::Quick {
+        use nonlinear_wire::{Quick, Rows};
+        let can = match &call.op {
+            Ok(Op::Window(
+                WindowOp::Basics
+                | WindowOp::Rows(Rows::Current { team: None })
+                | WindowOp::Looks
+                | WindowOp::Drafts
+                | WindowOp::DraftsNamed { .. }
+                | WindowOp::HasEvent(_)
+                | WindowOp::ChangesSince { .. }
+                | WindowOp::Alike { parent: None, .. }
+                | WindowOp::Quick(
+                    Quick::Hide | Quick::Fit { .. } | Quick::Open { .. } | Quick::Shortcut,
+                ),
+            )) => true,
+            Ok(Op::Window(WindowOp::MadeBy { requests })) => requests.len() == 1,
+            Ok(Op::Owner(OwnerOp::FileIssue {
+                issue,
+                template: None,
+                blocked_by,
+                ..
+            })) => issue.files.is_empty() && issue.parent.is_none() && blocked_by.is_empty(),
+            Ok(Op::Window(WindowOp::SetPref { key, value })) => {
+                key == "new.last"
+                    || (key == "quick.open"
+                        && value.as_str().is_some_and(|id| id.starts_with("quick-")))
+            }
+            Ok(Op::Window(WindowOp::SetDraft { key, .. })) => key.starts_with("draft.new-"),
+            _ => false,
+        };
+        if !can {
+            return Err(Refusal::forbidden(
+                "Open the main Nonlinear window to do that.",
+            ));
+        }
+    }
     if app.is_practice()
         && matches!(
             &call.op,
-            Ok(Op::Window(WindowOp::FinishShapes { .. })
-                | Op::CanvasNew(_)
-                | Op::CanvasDraw(_)
-                | Op::CanvasUndo { .. }
-                | Op::CanvasScreen(_)
-                | Op::CanvasPicture(_)
-                | Op::Owner(
-                    OwnerOp::ChangePart(_)
-                        | OwnerOp::ScreenBack { .. }
-                        | OwnerOp::AskScreens(_)
-                        | OwnerOp::AskOpinions(_)
-                )
-                | Op::AddNote(_)
-                | Op::AnswerNote { .. }
-                | Op::Owner(
-                    OwnerOp::SettleNote { .. }
-                        | OwnerOp::NoteToIssue { .. }
-                        | OwnerOp::PickToIssue { .. }
-                )
-                | Op::Run(_)
-                | Op::Runs(_)
-                | Op::Owner(OwnerOp::BackUpNow | OwnerOp::SetSecondBackupFolder { .. }))
+            Ok(
+                Op::Window(WindowOp::Quick(_) | WindowOp::FinishShapes { .. })
+                    | Op::CanvasNew(_)
+                    | Op::CanvasDraw(_)
+                    | Op::CanvasUndo { .. }
+                    | Op::CanvasScreen(_)
+                    | Op::CanvasPicture(_)
+                    | Op::Owner(
+                        OwnerOp::ChangePart(_)
+                            | OwnerOp::ScreenBack { .. }
+                            | OwnerOp::AskScreens(_)
+                            | OwnerOp::AskOpinions(_)
+                    )
+                    | Op::AddNote(_)
+                    | Op::AnswerNote { .. }
+                    | Op::Owner(
+                        OwnerOp::SettleNote { .. }
+                            | OwnerOp::PlaceNote { .. }
+                            | OwnerOp::NoteToIssue { .. }
+                            | OwnerOp::PickToIssue { .. }
+                    )
+                    | Op::Run(_)
+                    | Op::Runs(_)
+                    | Op::Owner(OwnerOp::BackUpNow | OwnerOp::SetSecondBackupFolder { .. })
+            )
         )
     {
         return Err(crate::practice::everyday_only());
@@ -580,7 +638,7 @@ pub(crate) async fn answer(
             return Ok((answer, false, None, None));
         }
         (
-            Caller::Window,
+            Caller::Window | Caller::Quick,
             Some(window),
             Arrived {
                 op: Ok(Op::Window(op)),
@@ -594,7 +652,16 @@ pub(crate) async fn answer(
                 request_id: Some(request_id),
             };
             let mut newest = None;
-            let answer = window::answer(app, window, op, ctx, link, &mut newest).await?;
+            let answer = window::answer(
+                app,
+                window,
+                op,
+                ctx,
+                link,
+                &mut newest,
+                caller == Caller::Quick,
+            )
+            .await?;
             return Ok((answer, false, newest, None));
         }
         (_, _, call) => call,
@@ -656,6 +723,7 @@ pub(crate) async fn answer(
         // Looking changes nothing, so it waits for nobody.
         Caller::Crew(crew) if call.needs != Needs::Looks => Some(app.turns.wait_for(crew).await),
         Caller::Crew(_)
+        | Caller::Quick
         | Caller::Window
         | Caller::Owner
         | Caller::ReadOnly
@@ -1066,9 +1134,11 @@ impl Asked<'_> {
     fn crew(&self) -> Result<i64, Refusal> {
         match self.caller {
             Caller::Crew(id) => Ok(id),
-            Caller::Window | Caller::Owner | Caller::ReadOnly | Caller::Companion(_) => {
-                Err(not_an_agent())
-            }
+            Caller::Quick
+            | Caller::Window
+            | Caller::Owner
+            | Caller::ReadOnly
+            | Caller::Companion(_) => Err(not_an_agent()),
         }
     }
 
@@ -1141,10 +1211,22 @@ impl Asked<'_> {
                 value(store.put_picture(ctx, new))
             }
             Op::CanvasLook(canvas) => value(store.canvas_look(ctx.actor, canvas)),
-            Op::Notes(of) => value(store.notes(ctx.actor, of)),
+            Op::Notes(of) => {
+                // The window only counts all of them. It asks for those of an issue to show them.
+                let counts = self.caller == Caller::Window && matches!(of, NotesOf::All);
+                let mut notes = store.notes(ctx.actor, of)?;
+                if !counts {
+                    crate::code::find_all(self.app, &mut notes);
+                }
+                value(Ok(notes))
+            }
             Op::AddNote(new) => {
                 if self.caller != Caller::Window && (new.picture.is_some() || new.plain.is_some()) {
                     return Err(only_the_window());
+                }
+                if let nonlinear_wire::PinnedTo::Lines(spot) = &new.pin {
+                    let spot = crate::code::lines_of(self.app, ctx, spot);
+                    return value(store.add_note_on_lines(ctx, &new, spot));
                 }
                 value(store.add_note(ctx, new))
             }
@@ -1195,9 +1277,11 @@ impl Asked<'_> {
                 let crew = match self.caller {
                     Caller::Crew(id) => Some(id),
                     // They run on none.
-                    Caller::Window | Caller::Owner | Caller::ReadOnly | Caller::Companion(_) => {
-                        None
-                    }
+                    Caller::Quick
+                    | Caller::Window
+                    | Caller::Owner
+                    | Caller::ReadOnly
+                    | Caller::Companion(_) => None,
                 };
                 value(Ok(accounts::runs_on(store, places, crew)?))
             }
@@ -1221,6 +1305,7 @@ impl Asked<'_> {
             }
             Op::Automations { team } => value(store.automations(&team)),
             Op::Templates { team } => value(store.templates(ctx.actor, team.as_deref())),
+            Op::Rules => value(store.rules_for(ctx)),
             Op::Triage { team } => value(store.triage(ctx, team.as_deref())),
             Op::Judge { ids, verdict } => value(store.judge(ctx, &ids, &verdict)),
             Op::Submit {
@@ -1491,6 +1576,11 @@ impl Asked<'_> {
                 events,
                 anyway,
             } => value(store.undo_automation(ctx, rule, &events, anyway.as_deref())),
+            OwnerOp::SaveHouseRule {
+                from,
+                to,
+                not_a_key,
+            } => value(store.save_house_rule(ctx, from.as_ref(), &to, not_a_key)),
             OwnerOp::SaveTemplate { from, to } => {
                 value(store.save_template(ctx, from.as_ref(), &to))
             }
@@ -1502,6 +1592,10 @@ impl Asked<'_> {
                 value(store.add_team_like(ctx, &prefix, &name, &like))
             }
             OwnerOp::SettleNote { note, settled } => value(store.settle_note(ctx, note, settled)),
+            OwnerOp::PlaceNote { note, at } => {
+                let spot = crate::code::lines_of(self.app, ctx, &at);
+                value(store.place_note(ctx, note, &at, spot))
+            }
             OwnerOp::ChangePart(change) => value(store.change_part(ctx, change)),
             OwnerOp::ScreenBack {
                 canvas,

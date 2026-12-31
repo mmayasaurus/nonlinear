@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{GoneFile, Ms, NameFolder, PullView, SetFor, WhoChecks};
+use crate::{GoneFile, Ms, NameFolder, PullVerdict, PullView, SetFor, WhoChecks};
 
 /// Who checks an agent's work on one issue. It counts at the level "Another agent", and for
 /// work that waits for a check at the level "Checks". At the level "You" it is the owner.
@@ -376,12 +376,19 @@ pub struct AskView {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct Notice {
+    /// Claim, repository, pull request and the observation that was delivered.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pulls: Vec<(i64, i64, u32, Ms, PullVerdict)>,
     /// A note and the last reply heard, or zero for the original note.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<(i64, i64)>,
     /// Triage comments to acknowledge after the reply arrives.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub triage: Vec<i64>,
+    /// The owner's rules that it tells, each with its version. Zero if the rule doesn't
+    /// count for the agent any more.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rules: Vec<(i64, i64)>,
     /// One line for the agent. Empty if the answer that it comes with says all of it
     /// already: then it is only there to be marked as heard.
     pub line: String,

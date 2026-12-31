@@ -1,0 +1,68 @@
+query Look($owner: String!, $name: String!, $open: String, $closed: String) {
+  rateLimit { cost limit remaining resetAt }
+  repository(owner: $owner, name: $name) {
+    databaseId
+    nameWithOwner
+    isPrivate
+    defaultBranchRef { name }
+    open: pullRequests(first: 30, after: $open, states: OPEN, orderBy: {field: UPDATED_AT, direction: DESC}) {
+      pageInfo { hasNextPage endCursor }
+      nodes {
+        ...Pull
+        mergeable
+        mergeStateStatus
+        isInMergeQueue
+        reviewDecision
+        latestOpinionatedReviews(first: 20) {
+          totalCount
+          nodes { state author { login } }
+        }
+        reviewThreads(first: 100) {
+          totalCount
+          nodes { isResolved isOutdated path line }
+        }
+        comments(last: 1) { totalCount nodes { updatedAt } }
+        commits(last: 1) {
+          nodes {
+            commit {
+              oid
+              statusCheckRollup {
+                contexts(first: 100) {
+                  totalCount
+                  nodes {
+                    __typename
+                    ... on CheckRun { name status conclusion startedAt completedAt }
+                    ... on StatusContext { context state }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    closed: pullRequests(first: 20, after: $closed, states: [CLOSED, MERGED], orderBy: {field: UPDATED_AT, direction: DESC}) {
+      pageInfo { hasNextPage endCursor }
+      nodes { ...Pull }
+    }
+  }
+}
+
+fragment Pull on PullRequest {
+  number
+  title
+  body
+  state
+  isDraft
+  createdAt
+  closedAt
+  mergedAt
+  updatedAt
+  headRefName
+  headRefOid
+  baseRefName
+  stack { baseRefName }
+  isCrossRepository
+  headRepository { nameWithOwner }
+  author { __typename }
+}

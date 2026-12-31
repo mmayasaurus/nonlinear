@@ -77,6 +77,9 @@ pub struct PullMark {
     /// It comes from a copy of the repository, so anybody can have opened it. It moves
     /// nothing until it is merged.
     pub from_outside: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub status: Option<PullStatus>,
 }
 
 /// A pull request as its issue shows it.
@@ -87,8 +90,14 @@ pub struct PullView {
     pub number: u32,
     pub state: PullState,
     pub from_outside: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub status: Option<PullStatus>,
     /// Always a text from outside.
     pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub details: Option<PullDetails>,
     /// The same.
     pub branch: String,
     /// Where it is on GitHub. Nonlinear makes this from the repository and the number, and
@@ -120,6 +129,9 @@ impl PullView {
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct GitHubNow {
     pub gh: GhState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub allowance: Option<GitHubAllowance>,
     /// The repositories of all teams, each once, by name.
     pub repos: Vec<RepoNow>,
 }
@@ -172,4 +184,130 @@ pub struct RepoChoice {
     pub private: bool,
     /// When somebody last pushed to it, if ever.
     pub pushed_at: Option<Ms>,
+}
+
+/// No text from outside goes on the board or into the history.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct PullStatus {
+    pub verdict: PullVerdict,
+    pub reasons: Vec<String>,
+    pub passed: u32,
+    pub running: u32,
+    pub failed: u32,
+    pub checks_complete: bool,
+    pub total: u32,
+    pub looked_at: Ms,
+    pub valid_until: Ms,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum PullVerdict {
+    Clean,
+    Blocked,
+    Waiting,
+    Unknown,
+}
+
+/// Check names, paths and reviewer logins are always outside text.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct PullDetails {
+    pub checks: Vec<PullCheck>,
+    pub threads: Vec<PullThread>,
+    pub requested_by: Vec<String>,
+    pub other_comments: Option<u32>,
+    pub last_comment_at: Option<Ms>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct PullCheck {
+    pub name: String,
+    pub result: CheckResult,
+    pub duration: Option<Ms>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum CheckResult {
+    Passed,
+    Failed,
+    Running,
+    Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct PullThread {
+    pub path: Option<String>,
+    pub line: Option<u32>,
+    pub outdated: Option<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct GitHubAllowance {
+    pub limit: u32,
+    pub remaining: u32,
+    pub used_here: u32,
+    pub share: u32,
+    pub reset_at: Ms,
+}
+
+impl PullView {
+    /// The same facts in a brief, a view and the notice after a command.
+    pub fn standing(&self, now: Ms) -> String {
+        let unknown = match self.state {
+            PullState::Merged | PullState::Closed => return String::new(),
+            PullState::Draft => "Draft. Check results unknown.",
+            PullState::Open => "Merge status unknown.",
+        };
+        let Some(status) = &self.status else {
+            return unknown.into();
+        };
+        status.standing(now, self.details.as_ref())
+    }
+}
+
+impl PullStatus {
+    pub fn standing(&self, now: Ms, details: Option<&PullDetails>) -> String {
+        let status = self;
+        let age = now.saturating_sub(status.looked_at);
+        let ago = if age < 0 {
+            "Last check time unknown".into()
+        } else if age < 60_000 {
+            format!("Checked {} sec ago", age / 1000)
+        } else {
+            format!("Checked {} min ago", age / 60_000)
+        };
+        if age < 0 || now > status.valid_until {
+            return format!("Current status unknown. {ago}.");
+        }
+        let mut text = match status.verdict {
+            PullVerdict::Clean => "Ready to merge".to_owned(),
+            _ => status.reasons.join(". "),
+        };
+        text.push_str(&format!(". {ago}."));
+        if status.verdict != PullVerdict::Unknown
+            && let Some(details) = details
+        {
+            let failed: Vec<_> = details
+                .checks
+                .iter()
+                .filter(|check| check.result == CheckResult::Failed)
+                .map(|check| check.name.as_str())
+                .collect();
+            if !failed.is_empty() {
+                text.push_str(&format!(
+                    "\nFailed checks on GitHub:\n{}",
+                    crate::quoted_from(&failed.join("\n"), true)
+                ));
+            }
+        }
+        text
+    }
 }

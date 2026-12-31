@@ -348,13 +348,14 @@ fn only_one_file_reaches_other_programs() {
     // The key on the keyboard may have that name, but nothing that starts a program.
     let key = with("NSEventModifierFlags::Command");
     assert_eq!(with_word("Command"), key, "Command");
-    only_in("NSWorkspace", &[("outside.rs", 2)]);
+    only_in("NSWorkspace", &[("outside.rs", 3)]);
     for other in ["NSTask", "posix_spawn", "execv", "execve"] {
         only_in(other, &[]);
     }
     // No try gets as far as this, because it would open something on the screen.
     let outside = &sources()["outside.rs"];
     let (_, the_mac) = outside.split_once("impl Outside for TheMac {").unwrap();
+    assert!(the_mac.contains("NSWorkspace::sharedWorkspace().frontmostApplication()"));
     for (what, how) in [
         ("open_link", "open_url(url, None::<&str>)"),
         ("open_file", "open_path(path, None::<&str>)"),

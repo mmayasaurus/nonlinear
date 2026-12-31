@@ -15,6 +15,7 @@ import { CrewPage } from '../../crew/crew-page.tsx'
 import { CrewScreen } from '../../crew/head.tsx'
 import { HooksPage } from '../../crew/hooks-page.tsx'
 import type { CrewLinks } from '../../crew/types.ts'
+import { HouseRulesPage } from '../../house-rules/house-rules.tsx'
 import { KeysSection } from '../../keys/keys-section.tsx'
 import { Preferences } from '../../preferences/general.tsx'
 import { PreferencesHead } from '../../preferences/head.tsx'
@@ -23,6 +24,7 @@ import { usualWhole } from '../../appearance/wear.ts'
 import type { WholeLook } from '../../yours/made-of.ts'
 import { useChoice } from '../router.tsx'
 import { tellings, type Telling } from '../../preferences/telling.ts'
+import { QuickShortcut } from '../../quick/quick-keys.tsx'
 import { useAddress } from '../router.tsx'
 import type { ScreenProps } from '../screen.ts'
 
@@ -164,6 +166,7 @@ export function MadeUpPreferences({ page }: ScreenProps) {
       }}
       atLogin={atLogin}
       onAtLogin={setAtLogin}
+      quick={<QuickShortcut keys={null} onChange={nothing} onNone={nothing} />}
       sendWith={sendWith}
       onSendWith={setSendWith}
       practice={<PracticeExample page="Find" off={undefined} />}
@@ -178,11 +181,35 @@ export function MadeUpPreferences({ page }: ScreenProps) {
   )
 }
 
+const ruleKnown = { crew: members.map(({ crew }) => crew), retired, projects: [], teams: [], models: [] }
+const saves = { sending: { isSaving: false, refused: undefined }, save: nothing, looksLike: undefined, letGo: nothing }
+
+function MadeUpRules() {
+  const [chosen, choose] = useState('')
+  return (
+    <HouseRulesPage
+      rules={[{ id: 1, words: 'Explain new words the first time you use them', is_for: ['everybody'], on: true }]}
+      known={ruleKnown}
+      chosen={chosen}
+      onChoose={choose}
+      saved={null}
+      off={undefined}
+      useDrafts={() => emptyDrafting}
+      useAllDrafts={() => []}
+      useSaving={() => saves}
+      useActs={() => ({ turn: nothing, trash: nothing, notTurned: undefined, notTrashed: undefined })}
+      useVersions={() => ({ versions: [], problem: undefined })}
+      write={nothing}
+    />
+  )
+}
+
 export function MadeUpCrew({ page }: ScreenProps) {
   const mode = useSettingsMode()
-  const pageId = page === 'accounts' || page === 'hooks' || page === 'folders' ? page : 'crew'
+  const pageId = page === 'rules' || page === 'accounts' || page === 'hooks' || page === 'folders' ? page : 'crew'
   const isLoaded = useLoaded(useSettingsDelay(), pageId)
   if (!isLoaded) return <CrewScreen page={pageId} isLoading />
+  if (page === 'rules') return <MadeUpRules />
   const isEmpty = mode === 'empty'
   if (page === 'accounts') {
     return (

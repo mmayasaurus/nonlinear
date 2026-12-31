@@ -81,6 +81,7 @@ fn seen_by(op: &Op) -> fn() {
         | Op::AttachToPage { .. } => what_is_read,
         Op::Projects => what_is_added_to_a_team,
         Op::Links { .. } | Op::View { .. } | Op::Comments { .. } | Op::Brief { .. } => what_is_read,
+        Op::Rules => what_agents_have_to_follow,
         Op::Templates { .. }
         | Op::Triage { .. }
         | Op::Judge { .. }
@@ -119,6 +120,7 @@ fn seen_by(op: &Op) -> fn() {
             | OwnerOp::MovePage { .. }
             | OwnerOp::DuplicatePage { .. } => what_is_read,
             OwnerOp::SettleNote { .. }
+            | OwnerOp::PlaceNote { .. }
             | OwnerOp::NoteToIssue { .. }
             | OwnerOp::ChangePart(_)
             | OwnerOp::ScreenBack { .. }
@@ -138,6 +140,7 @@ fn seen_by(op: &Op) -> fn() {
                 what_is_added_to_a_team
             }
             OwnerOp::JoinLabels { .. } => two_labels_that_become_one,
+            OwnerOp::SaveHouseRule { .. } => what_agents_have_to_follow,
             OwnerOp::SaveTemplate { .. } | OwnerOp::TriageRule { .. } => a_new_issue,
             OwnerOp::FileIssue { .. } => a_new_issue,
             OwnerOp::Place { .. } => a_card_that_is_dragged,
@@ -166,6 +169,9 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::IssuesLines { .. }
             // It gives back a text, and only the everyday copy asks for one.
             | WindowOp::FarPicture { .. } => what_is_read,
+            WindowOp::HouseRules
+            | WindowOp::HouseRuleVersions { .. }
+            | WindowOp::RulesOf { .. } => what_agents_have_to_follow,
             WindowOp::AutomationRuns { .. }
             | WindowOp::TryAutomation(_)
             | WindowOp::SavedViews
@@ -279,6 +285,7 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::OpenLink { .. }
             | WindowOp::OpenFile { .. }
             | WindowOp::ShowInFinder { .. }
+            | WindowOp::Quick(_)
             | WindowOp::NewWindow { .. }
             | WindowOp::SignIn { .. }
             | WindowOp::NonLink
@@ -1799,7 +1806,9 @@ async fn a_question_and_its_answers() {
     assert_eq!(notice.asks[0].ask, number);
     // One about something else leaves it due.
     let nothing = Notice {
+        pulls: Vec::new(),
         notes: Vec::new(),
+        rules: Vec::new(),
         triage: Vec::new(),
         line: String::new(),
         asks: Vec::new(),
@@ -1813,6 +1822,59 @@ async fn a_question_and_its_answers() {
         let due = s.call(&a, json!("whoami")).await.notice().is_some();
         assert_eq!(due, still_due);
     }
+}
+
+#[tokio::test]
+async fn what_agents_have_to_follow() {
+    let (s, window, _) = with_a_window(CopyKind::Test);
+    let a = s.agent("agent-a").await;
+    let mut rule = nonlinear_wire::HouseRule {
+        id: 0,
+        words: "Say what you didn’t test".into(),
+        is_for: vec![nonlinear_wire::RuleFor::Crew(1)],
+        on: true,
+    };
+    let save = |from: Option<&nonlinear_wire::HouseRule>, to: &nonlinear_wire::HouseRule| {
+        Op::Owner(OwnerOp::SaveHouseRule {
+            from: from.cloned(),
+            to: to.clone(),
+            not_a_key: false,
+        })
+    };
+    let mine = serde_json::to_value(save(None, &rule)).unwrap();
+    s.call(&a, mine).await.refused(403);
+    let saved: nonlinear_wire::SavedHouseRule = ask(&s, &window, save(None, &rule)).await;
+    rule.id = saved.id;
+
+    let told: nonlinear_wire::RulesTold = ask(&s, &a, Op::Rules).await;
+    assert!(told.text.ends_with("> Say what you didn’t test"));
+    let of = Op::Window(WindowOp::RulesOf {
+        crew: 1,
+        project: None,
+    });
+    assert_eq!(told, ask(&s, &window, of).await);
+    // It comes with the answer to the sign-on, until the agent says that it was heard.
+    let on = json!({ "sign_on": { "take_over": false } });
+    let notice = s.call(&a, on).await.body["notice"].clone();
+    let notice: Notice = serde_json::from_value(notice).unwrap();
+    assert_eq!(notice.line, told.text);
+    // Whoever reads all of it doesn't hear it again beside that.
+    let read = s.call(&a, json!("rules")).await.body["notice"].clone();
+    assert_eq!(
+        (&read["line"], &read["rules"]),
+        (&json!(""), &json!([[1, 1]]))
+    );
+    let () = ask(&s, &a, Op::Told { notice }).await;
+    assert!(s.call(&a, json!("whoami")).await.notice().is_none());
+
+    let mut off = rule.clone();
+    off.on = false;
+    let _: nonlinear_wire::SavedHouseRule = ask(&s, &window, save(Some(&rule), &off)).await;
+    let all: nonlinear_wire::HouseRules = ask(&s, &window, Op::Window(WindowOp::HouseRules)).await;
+    assert_eq!(all.rules, [off]);
+    let versions = Op::Window(WindowOp::HouseRuleVersions { id: rule.id });
+    let versions: Vec<nonlinear_wire::HouseRuleVersion> = ask(&s, &window, versions).await;
+    assert_eq!(versions.len(), 2);
 }
 
 #[tokio::test]
@@ -3569,6 +3631,11 @@ async fn what_the_window_asks_of_the_mac() {
     let url = "https://example.com/a?b#c".to_owned();
     let (answer, asked) = asks(WindowOp::OpenLink { url: url.clone() }).await;
     assert_eq!((answer, asked), (Value::Null, AskedOfMac::OpenLink { url }));
+    let quick = nonlinear_wire::Quick::Show;
+    assert_eq!(
+        asks(WindowOp::Quick(quick.clone())).await,
+        (json!("done"), AskedOfMac::Quick(quick))
+    );
     let address = "/issues/TST-1?a=b#c".to_owned();
     let op = WindowOp::NewWindow {
         address: address.clone(),

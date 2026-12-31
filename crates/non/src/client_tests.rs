@@ -725,7 +725,9 @@ fn a_long_answer_is_read_to_its_end() {
 fn what_was_told_is_said_once_and_briefly() {
     let home = home();
     let notice = Notice {
+        pulls: Vec::new(),
         notes: Vec::new(),
+        rules: Vec::new(),
         triage: Vec::new(),
         line: "Answered: TST-1.".into(),
         asks: vec![NoticeAsk {

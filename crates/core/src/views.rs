@@ -58,6 +58,7 @@ impl Store {
         let quiet_before = quiet_before(conn, self.now(), self.limits())?;
         let issue = find_issue(conn, id)?.id;
         let view = issue_view(
+            self,
             conn,
             issue,
             quiet_before,
@@ -165,14 +166,14 @@ impl Store {
                     candidates.push((issue, team));
                     continue;
                 }
-                issues.push(issue_view(conn, issue, quiet_before, ctx.actor)?);
+                issues.push(issue_view(self, conn, issue, quiet_before, ctx.actor)?);
                 if issues.len() == limit {
                     break;
                 }
             }
             if !candidates.is_empty() {
                 for issue in crate::own_fields::matching(conn, &candidates, &f.fields, limit)? {
-                    issues.push(issue_view(conn, issue, quiet_before, ctx.actor)?);
+                    issues.push(issue_view(self, conn, issue, quiet_before, ctx.actor)?);
                 }
             }
             Ok(issues)
@@ -208,15 +209,24 @@ impl Store {
 
 /// What `quiet_before` gives decides whether a claim is running but quiet.
 pub(crate) fn issue_view(
+    store: &Store,
     conn: &Connection,
     issue: i64,
     quiet_before: Ms,
     actor: Actor,
 ) -> Result<IssueView, CoreError> {
-    issue_view_for(conn, issue, quiet_before, actor, crate::named_in::For::Page)
+    issue_view_for(
+        store,
+        conn,
+        issue,
+        quiet_before,
+        actor,
+        crate::named_in::For::Page,
+    )
 }
 
 pub(crate) fn issue_view_for(
+    store: &Store,
     conn: &Connection,
     issue: i64,
     quiet_before: Ms,
@@ -338,7 +348,7 @@ pub(crate) fn issue_view_for(
     view.links = links(conn, issue)?;
     (view.named_in, view.named_in_total, view.related_by_name) =
         crate::named_in::read(conn, issue, crew, names)?;
-    view.pulls = pulls_on(conn, issue)?;
+    view.pulls = pulls_on(store, conn, issue, crew)?;
     view.fields = crate::own_fields::filled(conn, issue)?;
     view.reactions = crate::reactions::on(conn, issue)?;
     view.comments = comments(conn, issue)?;

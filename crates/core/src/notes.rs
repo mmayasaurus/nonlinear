@@ -1,13 +1,14 @@
 //! One thread regardless of what it is pinned to. The pin decides who can see
 //! it, where it is now and what to do when its subject disappears.
 use nonlinear_wire::{
-    AskOpinions, CanvasNews, NewNote, NoteReply, NoteSeen, NoteState, NoteView, NotesOf, PinnedTo,
+    AskOpinions, CanvasNews, CodeSpot, NewNote, NoteReply, NoteSeen, NoteState, NoteView, NotesOf,
+    PinnedTo,
 };
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, named_params, params};
 use serde_json::{Value, json};
 
 use crate::sizes::{NEWS, WHOLE, at_most};
-use crate::{Actor, CoreError, Ctx, Store, Tx, canvas, claims, people, views::shown};
+use crate::{Actor, CoreError, Ctx, Store, Tx, canvas, claims, code, people, views::shown};
 
 /// So many can be asked for at once.
 const OPINIONS: usize = 10;
@@ -23,14 +24,69 @@ fn missing() -> CoreError {
     CoreError::NotFound("This note isn’t available. Check the list of notes.".into())
 }
 
+/// Where a note is, for whoever may see it.
+pub(crate) enum Place {
+    Canvas(Box<canvas::Canvas>),
+    /// On lines of the code of this issue.
+    Code(crate::issues::Found),
+}
+
+impl Place {
+    fn allowed(&self, conn: &Connection, actor: Actor) -> Result<bool, CoreError> {
+        match (self, actor) {
+            (Place::Canvas(canvas), _) => canvas.allowed(conn, actor),
+            (Place::Code(issue), Actor::Crew(id)) => {
+                crate::access::in_team_or_holds(conn, id, issue)
+            }
+            (Place::Code(_), _) => Ok(true),
+        }
+    }
+
+    fn issue(&self) -> Option<i64> {
+        match self {
+            Place::Canvas(canvas) => canvas.issue,
+            Place::Code(issue) => Some(issue.id),
+        }
+    }
+
+    /// Whether what the note is about came from outside.
+    pub(crate) fn outside(&self, conn: &Connection) -> Result<bool, CoreError> {
+        Ok(match self {
+            Place::Canvas(canvas) => canvas.row.outside,
+            Place::Code(issue) => conn
+                .prepare_cached("SELECT outside FROM issues WHERE id=?1")?
+                .query_row([issue.id], |r| r.get(0))?,
+        })
+    }
+
+    /// What the history says of a note here.
+    fn event(&self, mut about: Value) -> Value {
+        if let Place::Canvas(canvas) = self {
+            about["canvas"] = json!(canvas.row.id);
+        }
+        about
+    }
+}
+
+/// The issue with this number of a row, if this one may see its code.
+fn code_of(conn: &Connection, actor: Actor, issue: i64) -> Result<Place, CoreError> {
+    let name = crate::access::visible_issue_id(conn, Actor::Owner, Some(issue))?;
+    let place = Place::Code(crate::issues::find_issue(conn, &name.ok_or_else(missing)?)?);
+    if place.allowed(conn, actor)? {
+        Ok(place)
+    } else {
+        Err(missing())
+    }
+}
+
 pub(crate) fn member(
     conn: &Connection,
-    place: &canvas::Canvas,
+    allowed: impl Fn(Actor) -> Result<bool, CoreError>,
     name: &str,
 ) -> Result<people::Person, CoreError> {
     let person = people::person(conn, &json!(name))?.can_be_chosen()?;
     if let Some(id) = person.crew
-        && !place.allowed(conn, Actor::Crew(id))?
+        && !allowed(Actor::Crew(id))?
     {
         return Err(CoreError::Invalid("Choose a member of this team.".into()));
     }
@@ -39,26 +95,37 @@ pub(crate) fn member(
 
 fn recipient(
     conn: &Connection,
-    place: &canvas::Canvas,
+    place: &Place,
     explicit: Option<&str>,
     made_by: Option<String>,
     author: &str,
 ) -> Result<Option<String>, CoreError> {
     if let Some(name) = explicit {
-        let person = member(conn, place, name)?;
+        let person = member(conn, |who| place.allowed(conn, who), name)?;
         return Ok(Some(
             person.crew.map_or(Actor::Owner, Actor::Crew).author()?,
         ));
     }
     let mut choices = vec![made_by];
-    if let Some(id) = place.issue {
-        choices.push(claims::holder(conn, id)?.map(|held| format!("crew:{}", held.crew)));
+    let is_code = matches!(place, Place::Code(_));
+    if let Some(id) = place.issue() {
+        // Whoever only checks the work changes nothing in it.
+        let held = claims::holder(conn, id)?.filter(|held| !(is_code && held.check));
+        choices.push(held.map(|held| format!("crew:{}", held.crew)));
         choices.push(
             conn.query_row("SELECT 'crew:'||crew_id FROM issue_owners WHERE issue_id=?1 AND crew_id IS NOT NULL ORDER BY crew_id LIMIT 1", [id], |r| r.get(0))
                 .optional()?,
         );
     }
-    if let Some(project) = place.project {
+    if let (true, Some(id)) = (is_code, place.issue()) {
+        choices.push(
+            conn.query_row("SELECT 'crew:'||s.crew_id FROM work_places p JOIN sessions s ON s.id=p.session_id WHERE p.issue_id=?1 ORDER BY p.id DESC LIMIT 1", [id], |r| r.get(0))
+                .optional()?,
+        );
+    }
+    if let Place::Canvas(canvas) = place
+        && let Some(project) = canvas.project
+    {
         choices.push(
             conn.query_row("SELECT 'crew:'||crew_id FROM project_roles WHERE project_id=?1 AND role='orchestrator'", [project], |r| r.get(0))
                 .optional()?,
@@ -79,20 +146,17 @@ fn recipient(
     Ok(None)
 }
 
-pub(crate) fn place_of(
-    conn: &Connection,
-    actor: Actor,
-    note: i64,
-) -> Result<canvas::Canvas, CoreError> {
-    let canvas = conn
-        .query_row(
-            "SELECT pin_ref FROM notes WHERE id=?1 AND trashed_at IS NULL AND pin_kind='canvas'",
-            [note],
-            |r| r.get(0),
-        )
+pub(crate) fn place_of(conn: &Connection, actor: Actor, note: i64) -> Result<Place, CoreError> {
+    let (kind, at): (String, i64) = conn
+        .prepare_cached("SELECT pin_kind,pin_ref FROM notes WHERE id=?1 AND trashed_at IS NULL")?
+        .query_row([note], |r| Ok((r.get(0)?, r.get(1)?)))
         .optional()?
         .ok_or_else(missing)?;
-    canvas::get(conn, actor, canvas)
+    match kind.as_str() {
+        "canvas" => Ok(Place::Canvas(Box::new(canvas::get(conn, actor, at)?))),
+        "lines" => code_of(conn, actor, at),
+        _ => Err(missing()),
+    }
 }
 
 /// The issue that was made of a note, for whoever may see it.
@@ -116,7 +180,7 @@ pub(crate) fn becomes(tx: &Tx, note: i64, issue: i64) -> Result<(), CoreError> {
         "note.issue",
         Some(issue),
         Value::Null,
-        json!({"note":note,"canvas":place.row.id}),
+        place.event(json!({"note":note})),
     )
 }
 
@@ -153,6 +217,38 @@ pub(crate) fn add_for(
         json!({"note":id,"canvas":canvas}),
     )?;
     Ok(id)
+}
+
+/// What stands in `pin` for a note on code. The issue is the row's own, because its ID can change.
+fn kept(spot: &CodeSpot) -> Result<String, CoreError> {
+    Ok(serde_json::to_string(&PinnedTo::Lines(CodeSpot {
+        issue: String::new(),
+        ..spot.clone()
+    }))?)
+}
+
+/// What stands in a note now, whoever sent it.
+fn check(spot: &CodeSpot) -> Result<(), CoreError> {
+    let count = u32::try_from(spot.quote.lines.split('\n').count()).unwrap_or(u32::MAX);
+    if spot.from == 0 || spot.to < spot.from || spot.to - spot.from != count - 1 {
+        return Err(CoreError::Invalid(
+            "The selected lines don’t match the quote. Select them again.".into(),
+        ));
+    }
+    code::may_be_quoted(&spot.path, &spot.quote)
+}
+
+fn no_issue() -> CoreError {
+    CoreError::NotFound("This issue isn’t available. Check its ID.".into())
+}
+
+/// The same words for an issue that isn't there and for one that this agent may not see.
+fn code_named(conn: &Connection, actor: Actor, issue: &str) -> Result<Place, CoreError> {
+    let place = crate::issues::find_issue(conn, issue).and_then(|it| code_of(conn, actor, it.id));
+    place.map_err(|error| match error {
+        CoreError::NotFound(_) => no_issue(),
+        other => other,
+    })
 }
 
 impl Store {
@@ -199,7 +295,7 @@ impl Store {
             };
             let mut notes = Vec::new();
             for one in &ask.asks {
-                let who = member(tx.conn, &place, &one.who)?;
+                let who = member(tx.conn, |who| place.allowed(tx.conn, who), &one.who)?;
                 let who = who.crew.map_or(Actor::Owner, Actor::Crew).author()?;
                 let id = add_for(tx, &place, &pin, &one.text, Some(&who))?;
                 if let Some(sha) = picture {
@@ -218,6 +314,98 @@ impl Store {
         })
     }
 
+    /// To ask before the disk is: nobody learns anything of code that they may not see.
+    pub fn may_see_code(&self, actor: Actor, issue: &str) -> Result<(), CoreError> {
+        self.read(|conn| code_named(conn, actor, issue).map(drop))
+    }
+
+    /// `spot`: what was found on the disk, or why that didn't work. Whoever asks again gets the first
+    /// answer, even if the file has gone since.
+    pub fn add_note_on_lines(
+        &self,
+        ctx: &Ctx,
+        new: &NewNote,
+        spot: Result<CodeSpot, CoreError>,
+    ) -> Result<i64, CoreError> {
+        self.write(ctx, "add_note", new, |tx| {
+            let author = ctx.actor.author()?;
+            let PinnedTo::Lines(asked) = &new.pin else {
+                return Err(CoreError::Invalid("This note is on a canvas.".into()));
+            };
+            // First of all: what the disk said is only for those who may see the code.
+            let place = code_named(tx.conn, ctx.actor, &asked.issue)?;
+            let issue = place.issue();
+            // Only the owner says later that a place is right.
+            let spot = CodeSpot {
+                seen: None,
+                ..spot?
+            };
+            check(&spot)?;
+            words(&new.body)?;
+            if new.picture.is_some() || new.plain.is_some() {
+                return Err(CoreError::Invalid(
+                    "Code notes can’t include pictures. Attach the picture to the issue instead."
+                        .into(),
+                ));
+            }
+            let who = recipient(tx.conn, &place, new.for_who.as_deref(), None, &author)?;
+            tx.conn.execute(
+                "INSERT INTO notes(issue_id,pin_kind,pin_ref,pin,body,author,for_who,state,at)
+                VALUES(?1,'lines',?1,?2,?3,?4,?5,'open',?6)",
+                params![issue, kept(&spot)?, new.body, author, who, tx.now],
+            )?;
+            let id = tx.conn.last_insert_rowid();
+            crate::pages::link_text(tx.conn, nonlinear_wire::PageSource::Note(id), &new.body)?;
+            tx.event("note.add", issue, Value::Null, json!({ "note": id }))?;
+            Ok(id)
+        })
+    }
+
+    /// The owner says where the lines of a note are now. What it quoted first stays.
+    pub fn place_note(
+        &self,
+        ctx: &Ctx,
+        note: i64,
+        at: &CodeSpot,
+        spot: Result<CodeSpot, CoreError>,
+    ) -> Result<(), CoreError> {
+        self.write(ctx, "place_note", &(note, at), |tx| {
+            if ctx.actor != Actor::Owner {
+                return Err(CoreError::Forbidden("Only the owner can do this.".into()));
+            }
+            let place = place_of(tx.conn, ctx.actor, note)?;
+            if code_named(tx.conn, ctx.actor, &at.issue)?.issue() != place.issue() {
+                return Err(CoreError::Invalid(
+                    "Choose lines from the same issue as the note.".into(),
+                ));
+            }
+            let spot = spot?;
+            check(&spot)?;
+            let was: String =
+                tx.conn
+                    .query_row("SELECT pin FROM notes WHERE id=?1", [note], |r| r.get(0))?;
+            let PinnedTo::Lines(was) = serde_json::from_str(&was)? else {
+                return Err(CoreError::Invalid("This note is on a canvas.".into()));
+            };
+            let now = CodeSpot {
+                quote: was.quote,
+                seen: Some(spot.quote),
+                ..spot
+            };
+            tx.conn.execute(
+                "UPDATE notes SET pin=?1 WHERE id=?2",
+                params![kept(&now)?, note],
+            )?;
+            let lines = |from, to| json!({"note": note, "from": from, "to": to});
+            tx.event(
+                "note.place",
+                place.issue(),
+                lines(was.from, was.to),
+                lines(now.from, now.to),
+            )
+        })
+    }
+
     pub fn add_note(&self, ctx: &Ctx, new: NewNote) -> Result<i64, CoreError> {
         let hashes: Vec<_> = [&new.picture, &new.plain]
             .into_iter()
@@ -227,11 +415,17 @@ impl Store {
         self.write_naming(ctx, "add_note", &new, &hashes, |tx| {
             let author = ctx.actor.author()?;
             let mut pin = new.pin.clone();
-            let PinnedTo::Canvas { canvas, spot } = &mut pin;
+            let PinnedTo::Canvas { canvas, spot } = &mut pin else {
+                return Err(CoreError::Invalid(
+                    "Specify the file and line numbers for this note.".into(),
+                ));
+            };
             let canvas = *canvas;
             let place = canvas::get(tx.conn, ctx.actor, canvas)?;
             let made_by = canvas::spots::check(tx.conn, &place, spot)?;
+            let place = Place::Canvas(Box::new(place));
             let who = recipient(tx.conn, &place, new.for_who.as_deref(), made_by, &author)?;
+            let place = canvas::get(tx.conn, ctx.actor, canvas)?;
             let id = add_for(tx, &place, &pin, &new.body, who.as_deref())?;
             if !hashes.is_empty() {
                 if ctx.actor != Actor::Owner {
@@ -251,6 +445,8 @@ impl Store {
         })
     }
 
+    /// The lines of a note on code are those of the day it was written. Only whoever may read the disk
+    /// can say where they are now.
     pub fn notes(&self, actor: Actor, of: NotesOf) -> Result<Vec<NoteView>, CoreError> {
         self.read(|conn| {
             let mut canvas = None;
@@ -273,11 +469,12 @@ impl Store {
             let mut result = Vec::new();
             while let Some(r) = rows.next()? {
                 let id = r.get(0)?;
-                let outside = match place_of(conn, actor, id) {
-                    Ok(place) => place.row.outside,
+                let place = match place_of(conn, actor, id) {
+                    Ok(place) => place,
                     Err(CoreError::NotFound(_)) => continue,
                     Err(err) => return Err(err),
                 };
+                let outside = place.outside(conn)?;
                 let mut pin = serde_json::from_str(&r.get::<_, String>(1)?)?;
                 let (found, to_fill, part_by) = match &mut pin {
                     PinnedTo::Canvas { canvas, spot } => {
@@ -288,6 +485,12 @@ impl Store {
                         };
                         (found, canvas::to_fill(conn, *canvas, spot)?, part_by)
                     }
+                    PinnedTo::Lines(spot) => {
+                        if let Place::Code(issue) = &place {
+                            spot.issue.clone_from(&issue.name);
+                        }
+                        (nonlinear_wire::Found::Sure, vec![], None)
+                    }
                 };
                 let state = match r.get::<_, String>(2)?.as_str() {
                     "settled" => NoteState::Settled,
@@ -296,6 +499,7 @@ impl Store {
                 };
                 let mut note = NoteView {
                     outside,
+                    now: None,
                     part_by,
                     id,
                     pin,
@@ -349,10 +553,12 @@ impl Store {
         self.write(ctx, "answer_note", &(note, text, did, change_ref), |tx| {
             let place = place_of(tx.conn, ctx.actor, note)?;
             words(text)?;
-            if let Some(reference) = change_ref
-                && !reference.parse::<i64>().is_ok_and(|n| n > 0 && n <= place.row.change)
-            {
-                return Err(CoreError::Invalid("Use a change number from this canvas.".into()));
+            if let Some(reference) = change_ref {
+                match &place {
+                    Place::Canvas(canvas) if reference.parse::<i64>().is_ok_and(|n| n > 0 && n <= canvas.row.change) => (),
+                    Place::Canvas(_) => return Err(CoreError::Invalid("Use a change number from this canvas.".into())),
+                    Place::Code(_) => return Err(CoreError::Invalid("Only canvas notes use change numbers. Send your reply without one.".into())),
+                }
             }
             tx.conn.execute(
                 "INSERT INTO note_replies(note_id,author,body,change_ref,at) VALUES(?1,?2,?3,?4,?5)",
@@ -361,7 +567,7 @@ impl Store {
             let id = tx.conn.last_insert_rowid();
             tx.conn.execute("UPDATE notes SET state=?1 WHERE id=?2 AND state<>'settled'", (if did { "did" } else { "open" }, note))?;
             crate::pages::link_text(tx.conn, nonlinear_wire::PageSource::Reply(id), text)?;
-            tx.event("note.answer", place.issue, Value::Null, json!({"note":note,"reply":id,"canvas":place.row.id}))?;
+            tx.event("note.answer", place.issue(), Value::Null, place.event(json!({"note":note,"reply":id})))?;
             Ok(id)
         })
     }
@@ -384,9 +590,9 @@ impl Store {
             )?;
             tx.event(
                 "note.settle",
-                place.issue,
+                place.issue(),
                 Value::Null,
-                json!({"note":note,"canvas":place.row.id,"settled":settled}),
+                place.event(json!({"note":note,"settled":settled})),
             )
         })
     }
@@ -407,19 +613,23 @@ impl Store {
                 canvas: None,
                 note: None,
                 change: None,
+                issue: None,
             };
             if let Actor::Crew(crew) = actor
-                && let Some(&(note, _, id)) = waiting(conn, crew, canvas)?.first()
+                && let Some(first) = waiting(conn, crew, canvas)?.into_iter().next()
             {
-                news.canvas = Some(id);
-                news.note = Some(note);
+                news.note = Some(first.note);
+                match first.on {
+                    On::Canvas(id) => news.canvas = Some(id),
+                    On::Lines(spot) => news.issue = Some(spot.issue),
+                }
                 return Ok(news);
             }
             let Some(after) = after else { return Ok(news) };
             let mut stmt = conn.prepare(
                 "SELECT id,after ->> 'canvas',after ->> 'note',after ->> 'change' FROM events WHERE id>?1
                 AND kind IN ('canvas.change','canvas.pick','note.add','note.answer','note.settle') AND actor IS NOT ?2 AND (?3 IS NULL OR after ->> 'canvas'=?3)
-                AND after ->> 'canvas' IS NOT NULL ORDER BY id",
+                ORDER BY id",
             )?;
             let author = match actor {
                 Actor::ReadOnly => None,
@@ -427,7 +637,19 @@ impl Store {
             };
             let mut rows = stmt.query(params![after, author, canvas])?;
             while let Some(r) = rows.next()? {
-                let id = r.get(1)?;
+                let Some(id) = r.get(1)? else {
+                    let note = r.get(2)?;
+                    match place_of(conn, actor, note) {
+                        Ok(Place::Code(issue)) if concerns(conn, actor, note)? => {
+                            news.at = r.get(0)?;
+                            news.note = Some(note);
+                            news.issue = Some(issue.name);
+                            break;
+                        }
+                        Ok(_) | Err(CoreError::NotFound(_)) => continue,
+                        Err(err) => return Err(err),
+                    }
+                };
                 match canvas::get(conn, actor, id) {
                     Ok(_) => {
                         news.at = r.get(0)?;
@@ -445,30 +667,74 @@ impl Store {
     }
 }
 
+/// A note that its agent hasn't heard of.
+pub(crate) struct Due {
+    pub note: i64,
+    /// The last reply, or 0 for the note itself.
+    pub reply: i64,
+    pub on: On,
+}
+
+pub(crate) enum On {
+    Canvas(i64),
+    Lines(Box<CodeSpot>),
+}
+
+/// Whom a note on code is for besides its author: whoever works on the issue now, and whoever it was
+/// written for, unless that one had the issue and somebody else has it since.
+const FOR_CREW: &str = "(n.author=:who OR n.for_who=:who AND (n.pin_kind<>'lines'
+        OR NOT EXISTS(SELECT 1 FROM claims WHERE issue_id=n.issue_id AND crew_id=:crew AND ended_at IS NOT NULL)
+        OR NOT EXISTS(SELECT 1 FROM claims WHERE issue_id=n.issue_id AND crew_id<>:crew AND kind='work' AND ended_at IS NULL))
+    OR n.pin_kind='lines' AND n.state='open' AND n.for_who IS NOT 'owner'
+        AND EXISTS(SELECT 1 FROM claims WHERE issue_id=n.issue_id AND crew_id=:crew AND kind='work' AND ended_at IS NULL))";
+
+fn concerns(conn: &Connection, actor: Actor, note: i64) -> Result<bool, CoreError> {
+    let Actor::Crew(crew) = actor else {
+        return Ok(true);
+    };
+    let sql = format!("SELECT 1 FROM notes n WHERE n.id=:note AND {FOR_CREW}");
+    let who = actor.author()?;
+    Ok(conn
+        .prepare_cached(&sql)?
+        .exists(named_params! {":note":note,":who":who,":crew":crew})?)
+}
+
 // A receipt covers only the replies already there when the notice was made.
 pub(crate) fn waiting(
     conn: &Connection,
     crew: i64,
     canvas: Option<i64>,
-) -> Result<Vec<(i64, i64, i64)>, CoreError> {
+) -> Result<Vec<Due>, CoreError> {
     let who = Actor::Crew(crew).author()?;
-    let mut stmt = conn.prepare_cached(
+    let mut stmt = conn.prepare_cached(&format!(
         "SELECT n.id,coalesce((SELECT max(id) FROM note_replies r WHERE r.note_id=n.id
-        AND r.author<>?1 AND r.trashed_at IS NULL),0) AS last_reply,n.pin_ref FROM notes n
-        LEFT JOIN note_seen s ON s.note_id=n.id AND s.who=?1
-        WHERE n.trashed_at IS NULL AND n.pin_kind='canvas' AND (n.for_who=?1 OR n.author=?1)
-        AND (?2 IS NULL OR n.pin_ref=?2) AND (n.author<>?1 OR last_reply>0)
-        AND last_reply>coalesce(s.reply_id,-1) ORDER BY n.id",
-    )?;
-    let mut rows = stmt.query(params![who, canvas])?;
+        AND r.author<>:who AND r.trashed_at IS NULL),0) AS last_reply,n.pin FROM notes n
+        LEFT JOIN note_seen s ON s.note_id=n.id AND s.who=:who
+        WHERE n.trashed_at IS NULL AND {FOR_CREW}
+        AND (:canvas IS NULL OR (n.pin_kind='canvas' AND n.pin_ref=:canvas)) AND (n.author<>:who OR last_reply>0)
+        AND last_reply>coalesce(s.reply_id,-1) ORDER BY n.id"
+    ))?;
+    let mut rows = stmt.query(named_params! {":who":who,":crew":crew,":canvas":canvas})?;
     let mut pending = Vec::new();
     while let Some(r) = rows.next()? {
-        let id = r.get(2)?;
-        match canvas::get(conn, Actor::Crew(crew), id) {
-            Ok(_) => pending.push((r.get(0)?, r.get(1)?, id)),
+        let note = r.get(0)?;
+        let on = match place_of(conn, Actor::Crew(crew), note) {
+            Ok(Place::Canvas(canvas)) => On::Canvas(canvas.row.id),
+            Ok(Place::Code(issue)) => match serde_json::from_str(&r.get::<_, String>(2)?)? {
+                PinnedTo::Lines(spot) => On::Lines(Box::new(CodeSpot {
+                    issue: issue.name,
+                    ..spot
+                })),
+                PinnedTo::Canvas { .. } => continue,
+            },
             Err(CoreError::NotFound(_)) => continue,
             Err(err) => return Err(err),
-        }
+        };
+        pending.push(Due {
+            note,
+            reply: r.get(1)?,
+            on,
+        });
         if pending.len() == NEWS {
             break;
         }
@@ -481,7 +747,10 @@ pub(crate) fn heard(tx: &Tx, crew: i64, notes: &[(i64, i64)]) -> Result<(), Core
         return Ok(());
     }
     let who = Actor::Crew(crew).author()?;
-    for (id, reply, _) in waiting(tx.conn, crew, None)? {
+    for Due {
+        note: id, reply, ..
+    } in waiting(tx.conn, crew, None)?
+    {
         if !notes.contains(&(id, reply)) {
             continue;
         }

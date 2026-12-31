@@ -3,6 +3,7 @@ import { Button as Pressed } from 'react-aria-components/Button'
 import { Icon } from '../../icons/icon.tsx'
 import type { IconName } from '../../icons/icons.ts'
 import { Flag, FlagMark, FromOutside, LabelDot, PriorityMark, ProjectMark, StatusMark, type FlagKind } from '../../icons/marks.tsx'
+import { PullBadge } from '../issue/pulls.tsx'
 import { Day, Lasting, When } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
 import { Found } from '../../parts/found.tsx'
@@ -83,7 +84,7 @@ export function RowInside({ row, isChosen }: InsideProps) {
         <TitleOf row={row} />
       </span>
       <span className="issue-row-facts">
-        <Facts row={row} />
+        <Facts row={row} tinted={isChosen} />
         <Flags row={row} isTinted={isChosen} isRow />
         {estimates && size !== undefined && <Size value={size} estimates={estimates.as} />}
       </span>
@@ -129,7 +130,7 @@ export function cardLook(row: IssueRow, { show, known, showsProject, movedOn }: 
   return JSON.stringify([
     title, project, shown('who', [claim?.crew, claim?.kind]), shown('labels', [labels.slice(0, LABELS), labels.length]), shown('due', due_on),
     shown('done_means', done_means), shown('files', files), shown('comments', comments),
-    pulls[0] ? [pulls[0].number, pulls_in_all] : null, outside, flags,
+    pulls[0] ? [pulls[0].number, pulls_in_all, pulls[0].state, pulls[0].status?.verdict, pulls[0].status?.total, pulls[0].status?.reasons] : null, outside, flags,
     movedWords(movedOn?.get(row.id)),
   ])
 }
@@ -168,7 +169,7 @@ export function CardInside({ row, isChosen }: InsideProps) {
           <span className="issue-card-does"><Does row={row} /></span>
         </span>
       )}
-      <Facts row={row} isCard />
+      <Facts row={row} tinted={isChosen} isCard />
       <Flags row={row} isTinted={isChosen} />
     </>
   )
@@ -230,7 +231,7 @@ const LABELS = 2
 const labelsOf = (row: IssueRow, known: Known) => row.labels.flatMap((id) => known.labels.find((one) => one.id === id) ?? [])
 
 /** What the Display menu can add. */
-function Facts({ row, isCard = false }: { row: IssueRow; isCard?: boolean }) {
+function Facts({ row, tinted, isCard = false }: { row: IssueRow; tinted: boolean; isCard?: boolean }) {
   const { show, known, movedOn } = use(Look)
   const moved = movedWords(movedOn?.get(row.id))
   const count = (icon: IconName, much: string, said: string) => (
@@ -271,6 +272,7 @@ function Facts({ row, isCard = false }: { row: IssueRow; isCard?: boolean }) {
           Pull request {firstPull.number}
           {extraPulls > 0 && ` +${String(extraPulls)}`}
         </span>
+        <PullBadge pull={firstPull} tinted={tinted} />
       </span>
     ),
     moved !== null && <span key="moved" className="issue-fact"><Icon name="cycle" size={15} /><span>{moved}</span></span>,

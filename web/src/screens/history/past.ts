@@ -126,7 +126,7 @@ const others: Record<string, string> = {
 
 /** What isn't an issue, as it is called after "of" or before "in the trash". */
 const things: Record<string, string> = {
-  automation: 'an automation', template: 'a template', project: 'a project', team: 'a team', status: 'a status', label: 'a label', crew: 'an agent',
+  automation: 'an automation', house_rule: 'a rule for agents', template: 'a template', project: 'a project', team: 'a team', status: 'a status', label: 'a label', crew: 'an agent',
   brain: 'an entry of the shared brain', fact: 'an entry of the shared brain', comment: 'a comment',
   attachment: 'a file', link: 'a link', chat: 'a chat', message: 'a room message', page: 'a page', canvas: 'a canvas', note: 'a note', look: 'a saved look',
   // eslint-disable-next-line no-restricted-syntax -- a thing that is called so
@@ -150,6 +150,8 @@ const deeds: Record<string, string> = {
   'automation.tell': 'sent an Inbox notification',
   'automation.undo': 'undid an automation',
   'template.save': 'saved an issue template',
+  'house_rule.save': 'saved a rule for agents',
+  'house_rule.told': 'told an agent your rules',
   'team.triage': 'changed Triage settings',
   'triage.told': 'notified the agent who filed the issue',
   'issue.create': 'filed it',
@@ -224,6 +226,7 @@ const deeds: Record<string, string> = {
   'folder.name': 'decided whether to use an agent name from a folder',
   'folders.ask': 'changed whether you are asked about new folders',
   'draft.set': 'changed a draft',
+  'pull.verdict': 'checked whether a pull request can merge',
   'pull.new': 'saw a new pull request',
   'pull.change': 'saw that a pull request has changed',
   'repo.name': 'detected a repository rename',
@@ -243,6 +246,7 @@ const deeds: Record<string, string> = {
   'note.add': 'added a note',
   'note.answer': 'replied to a note',
   'note.settle': 'changed the status of a note',
+  'note.place': 'confirmed where a note belongs',
   'note.seen': 'received a note or reply',
   'chat.new': 'began a chat',
   'room.say': 'sent a message in Rooms',
@@ -384,7 +388,7 @@ export function whyNotUndone(lines: readonly PastLine[]): string[] {
       if (imported) return fromImport
       if (undo_reason === 'came_along') return []
       if (undo_reason === 'removed') return gone
-      if (why_not && (undo_reason === 'check_in_trash' || what === 'room.say' || what === 'note.answer' || what === 'note.settle')) return why_not
+      if (why_not && (undo_reason === 'check_in_trash' || what === 'room.say' || what === 'note.answer' || what === 'note.settle' || what === 'note.place')) return why_not
       return reasons.find(([kind]) => kind.test(what))?.[1] ?? []
     })
   return [...new Set(said)]

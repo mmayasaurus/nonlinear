@@ -310,6 +310,15 @@ fn some_of_everything(place: &Place) -> (Running, Made) {
     let project = store
         .add_project(&owner_ctx(), serde_json::from_value(project).unwrap())
         .unwrap();
+    let rule = nonlinear_wire::HouseRule {
+        id: 0,
+        words: "Say what you didn’t test.".into(),
+        is_for: vec![nonlinear_wire::RuleFor::Everybody],
+        on: true,
+    };
+    store
+        .save_house_rule(&owner_ctx(), None, &rule, false)
+        .unwrap();
     let canvas = store
         .add_canvas(
             &owner_ctx(),

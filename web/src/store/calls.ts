@@ -118,6 +118,7 @@ import type { Undone } from '../wire/Undone.ts'
 import type { Waiting } from '../wire/Waiting.ts'
 import type { WaitingOnYou } from '../wire/WaitingOnYou.ts'
 import type { WebLink } from '../wire/WebLink.ts'
+import type { QuickReply } from '../wire/QuickReply.ts'
 import type { WindowOp } from '../wire/WindowOp.ts'
 import type { WorkStats } from '../wire/WorkStats.ts'
 
@@ -158,6 +159,7 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
   next: NextItem[]
   automations: import('../wire/Automation.ts').Automation[]
   templates: import('../wire/IssueTemplate.ts').IssueTemplate[]
+  rules: import('../wire/RulesTold.ts').RulesTold
   triage: import('../wire/Triage.ts').Triage
   judge: number[]
   submit: Filed
@@ -218,6 +220,7 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
 
 interface OwnerAnswers extends Record<Name<OwnerOp>, unknown> {
   settle_note: null
+  place_note: null
   change_part: ScreenSaved
   screen_back: ScreenSaved
   ask_screens: ScreensAsked
@@ -260,6 +263,7 @@ interface OwnerAnswers extends Record<Name<OwnerOp>, unknown> {
   skip_automation: null
   undo_automation: number[]
   save_template: import('../wire/SavedTemplate.ts').SavedTemplate
+  save_house_rule: import('../wire/SavedHouseRule.ts').SavedHouseRule
   triage_rule: number[]
   set_waits_for_me: number[]
   set_look: number[]
@@ -318,6 +322,9 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   basics: Basics
   automation_runs: import('../wire/AutomationRun.ts').AutomationRun[]
   try_automation: import('../wire/AutomationTrial.ts').AutomationTrial
+  house_rules: import('../wire/HouseRules.ts').HouseRules
+  house_rule_versions: import('../wire/HouseRuleVersion.ts').HouseRuleVersion[]
+  rules_of: import('../wire/RulesTold.ts').RulesTold
   saved_views: SavedView[]
   favorites: FavoriteItem[]
   snoozed: [string, number | null][]
@@ -392,6 +399,7 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   open_link: null
   open_file: null
   show_in_finder: null
+  quick: QuickReply
   new_window: null
   ask_linear_key: LinearKey | null
   linear_key: LinearKey | null
@@ -492,6 +500,7 @@ const kinds = {
   next: 'looks',
   automations: 'looks',
   templates: 'looks',
+  rules: 'looks',
   triage: 'looks',
   judge: 'changes',
   submit: 'changes',
@@ -550,6 +559,7 @@ const kinds = {
 
 const ownerKinds = {
   settle_note: 'changes',
+  place_note: 'changes',
   change_part: 'changes',
   screen_back: 'changes',
   ask_screens: 'changes',
@@ -592,6 +602,7 @@ const ownerKinds = {
   skip_automation: 'changes',
   undo_automation: 'changes',
   save_template: 'changes',
+  save_house_rule: 'changes',
   triage_rule: 'changes',
   set_waits_for_me: 'changes',
   set_look: 'changes',
@@ -650,6 +661,9 @@ const windowKinds = {
   basics: 'looks',
   automation_runs: 'looks',
   try_automation: 'looks',
+  house_rules: 'looks',
+  house_rule_versions: 'looks',
+  rules_of: 'looks',
   saved_views: 'looks',
   favorites: 'looks',
   snoozed: 'looks',
@@ -726,6 +740,7 @@ const windowKinds = {
   open_link: 'once',
   open_file: 'once',
   show_in_finder: 'once',
+  quick: 'once',
   new_window: 'once',
   ask_linear_key: 'once',
   linear_key: 'looks',
@@ -811,7 +826,7 @@ const askOthers: ReadonlySet<string> = new Set<Name<WindowOp> | Name<ChatOp>>([
   'models', 'mac_models', 'mac_engines', 'mac_before', 'non_link', 'link_non', 'show_kept_copies',
   'show_docs_item', 'pick_docs_folder', 'add_docs_folder', 'change_docs_folder', 'read_docs_folder',
   'code_look', 'code_file', 'code_tree', 'open_tool',
-  'running_text', 'stop_running',
+  'quick', 'running_text', 'stop_running',
   'accounts', 'github', 'repos_to_choose', 'fit', 'mac_shows', 'backups', 'look_at_folder', 'before_going_back', 'kept_in_copies',
 ])
 
@@ -859,8 +874,15 @@ export function kindOf(op: Op): Kind {
 }
 
 /** Nothing else that a window loads may wait for this one. */
+/** Notes on code are looked for in their files, and git is asked. Those of a canvas aren't. */
+function readsCode(op: Op): boolean {
+  if (typeof op !== 'object') return false
+  if ('notes' in op) return typeof op.notes === 'object' && !('canvas' in op.notes)
+  return 'add_note' in op ? 'lines' in op.add_note.pin : callName(op) === 'place_note'
+}
+
 export function asksOthers(op: Op): boolean {
-  return callName(op) === 'ask_pause' || askOthers.has(chatName(op) ?? callName(op))
+  return readsCode(op) || callName(op) === 'ask_pause' || askOthers.has(chatName(op) ?? callName(op))
 }
 
 /** Its answer can take minutes, and the server is at work on it all that time. */

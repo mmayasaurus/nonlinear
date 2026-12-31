@@ -20,6 +20,11 @@ export const preferencesSearch: Readonly<Record<PreferencesPage, SettingsPageMet
         words: ['when you log in to this mac', 'start by itself', 'start at login', 'autostart', 'auto start', 'login', 'log in', 'startup', 'launch', 'boot', 'mac starts'],
       },
       {
+        id: 'quick-add-shortcut',
+        name: 'Quick Add shortcut',
+        words: ['keyboard', 'hotkey', 'new issue', 'any app'],
+      },
+      {
         id: 'send-with',
         name: 'Send with',
         words: ['enter', 'command enter', 'keyboard', 'comment', 'reply', 'message', 'chat', 'chats', 'send', 'everywhere'],

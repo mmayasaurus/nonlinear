@@ -39,6 +39,8 @@ export interface BrainProps extends Pick<FromStore, 'useSend' | 'useUnsaved' | '
   crew: readonly CrewView[]
   /** The page of an issue. Nothing if these words name none. */
   hrefOf: (issue: string) => string | undefined
+  /** The page "Rules", with this project chosen. */
+  rulesHref?: string
   /** Like "2026-12-26": for what is due for a new check. */
   today: string
   /** Puts a line in the trash. It fails with the server's words if the server says no.
@@ -70,7 +72,10 @@ function Inside(props: BrainProps) {
         <Lost {...props} />
         <div className="brain-columns">
           <section>
-            <div className="brain-head"><h2>How to work here</h2></div>
+            <div className="brain-head">
+              <h2>How to work here</h2>
+              {props.rulesHref !== undefined && <TextLink href={props.rulesHref}>Your rules for this project</TextLink>}
+            </div>
             <p className="brain-sub">Every agent reads this before it starts.</p>
             <Agreement {...props} />
             <Adding {...props} there={rules ?? []} kind="rule" head={<h3>Rules</h3>} words="Add a rule" does="Every agent gets this in its next brief." />

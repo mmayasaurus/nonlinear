@@ -164,12 +164,15 @@ pub(crate) enum Command {
         #[arg(required = true, value_name = "NUMBER")]
         id: Option<i64>,
     },
-    /// Read canvas notes and replies
-    #[command(after_help = "Example:\n  non notes --canvas 7")]
+    /// Read notes on canvases and code, with replies
+    #[command(after_help = "Example:\n  non notes --issue ABC-12")]
     Notes {
         /// Canvas number
         #[arg(long)]
         canvas: Option<i64>,
+        /// Notes on this issue's code and canvases
+        #[arg(long, conflicts_with = "canvas")]
+        issue: Option<String>,
     },
     /// Reply to a note
     ///
@@ -231,6 +234,9 @@ pub(crate) enum Command {
         #[arg(long)]
         team: Option<String>,
     },
+    /// Read the owner's rules that apply to you
+    #[command(after_help = "Example:\n  non rules --json")]
+    Rules,
     /// List issues in Triage or review one for your team
     #[command(after_help = "Example:\n  non triage take ABC-12 --to \"To do\"")]
     Triage {
@@ -1171,11 +1177,20 @@ Example:
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum NoteCommand {
-    /// Add a note to a canvas
+    /// Add a note to a canvas or to lines of code
+    #[command(
+        after_help = "Example:\n  non note new --issue ABC-12 --file src/a.rs:40-42 \"Why twice?\""
+    )]
     New {
         /// Canvas number
-        #[arg(long)]
-        canvas: i64,
+        #[arg(long, required_unless_present = "file")]
+        canvas: Option<i64>,
+        /// File in the work folder and its lines, like src/a.rs:40-42
+        #[arg(help = "Path in the work folder and line numbers, like src/a.rs:40-42", long, value_name = "FILE:LINES", requires = "issue", conflicts_with_all = ["canvas", "thing", "part"])]
+        file: Option<String>,
+        /// Issue whose code it is
+        #[arg(help = "Issue ID for this file", long, requires = "file")]
+        issue: Option<String>,
         /// Shape number
         #[arg(long)]
         thing: Option<u32>,

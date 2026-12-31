@@ -3,8 +3,10 @@ import type { AskOpinions } from "./AskOpinions.ts";
 import type { AskScreens } from "./AskScreens.ts";
 import type { Automation } from "./Automation.ts";
 import type { ChangePart } from "./ChangePart.ts";
+import type { CodeSpot } from "./CodeSpot.ts";
 import type { EmptyTrash } from "./EmptyTrash.ts";
 import type { Had } from "./Had.ts";
+import type { HouseRule } from "./HouseRule.ts";
 import type { IssueTemplate } from "./IssueTemplate.ts";
 import type { Look } from "./Look.ts";
 import type { NewCrew } from "./NewCrew.ts";
@@ -25,7 +27,7 @@ import type { TriageRule } from "./TriageRule.ts";
 /**
  * What only the owner may ask for.
  */
-export type OwnerOp = { "save_view": SavedView } | { "set_favorites": SetFavorites } | { "snooze": Snooze } | { "save_field": OwnField } | { "settle_note": { note: number, settled: boolean, } } | { "change_part": ChangePart } | { "screen_back": { canvas: number, thing: number, version: number, } } | { "ask_screens": AskScreens } | { "ask_opinions": AskOpinions } | { "note_to_issue": { note: number, issue: NewIssue, anyway: boolean, } } | { "pick_to_issue": { canvas: number, thing: number, issue: NewIssue, anyway: boolean, } } | { "save_automation": { from: Automation | null, to: Automation, before: number | null, } } | { "skip_automation": { rule: number, at: number, } } | { "undo_automation": { anyway: string | null, rule: number, events: Array<number>, } } | { "save_template": { from: IssueTemplate | null, to: IssueTemplate, } } | { "triage_rule": { team: string, from: TriageRule, to: TriageRule, } } | { "add_team": { prefix: string, name: string, } } | { "add_project": NewProject } | { "add_status": { 
+export type OwnerOp = { "save_view": SavedView } | { "set_favorites": SetFavorites } | { "snooze": Snooze } | { "save_field": OwnField } | { "settle_note": { note: number, settled: boolean, } } | { "place_note": { note: number, at: CodeSpot, } } | { "change_part": ChangePart } | { "screen_back": { canvas: number, thing: number, version: number, } } | { "ask_screens": AskScreens } | { "ask_opinions": AskOpinions } | { "note_to_issue": { note: number, issue: NewIssue, anyway: boolean, } } | { "pick_to_issue": { canvas: number, thing: number, issue: NewIssue, anyway: boolean, } } | { "save_automation": { from: Automation | null, to: Automation, before: number | null, } } | { "skip_automation": { rule: number, at: number, } } | { "undo_automation": { anyway: string | null, rule: number, events: Array<number>, } } | { "save_template": { from: IssueTemplate | null, to: IssueTemplate, } } | { "save_house_rule": { from: HouseRule | null, to: HouseRule, not_a_key: boolean, } } | { "triage_rule": { team: string, from: TriageRule, to: TriageRule, } } | { "add_team": { prefix: string, name: string, } } | { "add_project": NewProject } | { "add_status": { 
 /**
  * The team's prefix.
  */

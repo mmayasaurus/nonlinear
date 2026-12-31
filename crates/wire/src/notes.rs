@@ -7,6 +7,50 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum PinnedTo {
     Canvas { canvas: i64, spot: Spot },
+    Lines(CodeSpot),
+}
+
+/// Lines of a file in a work folder of an issue.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(deny_unknown_fields)]
+pub struct CodeSpot {
+    pub issue: String,
+    /// `CodeFolder::n`. If whoever writes the note leaves it empty, it is the folder that they work in.
+    #[serde(default)]
+    pub folder: String,
+    pub path: String,
+    pub side: CodeSide,
+    /// The first and the last line, counted from 1. Whoever reads a note gets where they are now.
+    pub from: u32,
+    pub to: u32,
+    /// As the lines were when the note was written. Only a window sends them: it knows what was marked
+    /// even if the file has changed since. For everybody else they are read from the file.
+    #[serde(default)]
+    pub quote: QuotedCode,
+    /// As they were when the owner last said that this is still the right place.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub seen: Option<QuotedCode>,
+}
+
+/// Which of the two versions that the Code tab compares.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum CodeSide {
+    Before,
+    Now,
+}
+
+/// Lines of a file, with up to three above and below them. Those say which of several equal places is meant.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(deny_unknown_fields)]
+pub struct QuotedCode {
+    pub lines: String,
+    pub above: String,
+    pub below: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -153,6 +197,11 @@ pub struct NoteView {
     pub id: i64,
     pub pin: PinnedTo,
     pub found: Found,
+    /// The lines of a file that were found, if that is only a guess: whoever is asked whether it is right
+    /// has to see them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub now: Option<QuotedCode>,
     pub state: NoteState,
     pub body: String,
     pub author: String,

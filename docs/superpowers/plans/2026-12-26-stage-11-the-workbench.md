@@ -240,6 +240,17 @@ a_brief_quotes_the_lines_with_the_note()         // file, lines, the words as so
 ```
 - [ ] **Step 2: Run them.** `cargo test -p nonlinear-core --test fence --test line_notes`. Expected: they don't compile. **Step 3: Implement.** The fence opens the file without following links and then asks the Mac for the true path of what it opened (`rustix::fs::getpath`), so a link that is swapped in between gains nothing. `pin_ref` is `<clone>:<branch>:<path>`. `repo` is the repository as GitHub names it, so somebody else who has it can place the note (9f). **Step 4: Run them.** Expected: 6 and 8 passed. **Step 5: Commit.** `git commit -m "core: fence off the files, and keep notes on their lines"`
 
+**As the notes were built (2026-12-31).** Where this differs from what stands above, this counts:
+- There is no new table. A note on lines is a row of `notes` with `pin_kind` `lines`, and `pin_ref` is the number of the issue's row, because that column takes only numbers. Folder, path, side, lines and quote are in `pin`: `PinnedTo::Lines(CodeSpot)`.
+- Where the lines are now is saved nowhere. `find_lines` in `crates/core/src/code/lines.rs` works it out from the first words each time somebody reads: `find_all` for lists of notes, `in_file` for the open file. So there is no `lines_moved`, and the history isn't filled with moves. `seen` is saved only when the owner says that a place is right (`OwnerOp::PlaceNote`, `note.place`).
+- Two rules of `find_lines` are stricter: lines that stand once are sure only if they have 20 letters or the same neighbors, because a lone bracket can be another one. Lines between the same neighbors as before are a guess, and none between them means lost.
+- Two places that are equally good are always a guess, also if one of them stands where the note was. `NoteView::now` has the guessed lines, and "Yes" sends exactly those back.
+- A note opens wherever its file went: under its lines, at the top of its file, or above the empty page (`loose` in `use-notes.tsx`).
+- A note is shown in its own work folder. If that has gone, in the newest one that is there.
+- The brief and the notice give the lines as of when the note was written. `non notes --issue` reads the disk.
+- Whoever has the issue now hears of its open notes, besides whom a note was written for. Someone who had it before doesn't, while somebody else has it.
+- Notes aren't in the search. Neither are those on a canvas.
+
 ### Task 4: Server: what changed, live
 **Files:** Create: `crates/server/src/code/{git,look,live}.rs`. Modify: `watch.rs`, `call.rs`. Test: `crates/server/tests/code.rs`, in throwaway repositories
 **Interfaces — Consumes:** 1a's `watch.rs`, stage 3's `worktrees/git.rs` (one way to call git; `code/git.rs` only adds commands). **Produces:** `WindowOp::{CodeFolders, CodeLook, CodeFile, CodeTree}`; live, `GET /v1/folders/<n>/live`, `text/event-stream` as in 1b, with names of files and a number, never contents; and
@@ -287,6 +298,8 @@ nobody_looks_nobody_watches()                        // after the last window cl
 - [ ] **Step 1: Write the failing tests:** `non notes` lists notes on code with file, lines, how sure, the quoted lines and the thread; `non note 4 "…" --did` answers with the newest commit of the worktree as `change_ref`; `non note new --file src/a.rs:40-42 "…"` writes one, for the owner or `--for agent-b`; `non notes --file src/a.rs`; `non wait` ends when one comes; the words around it are quoted, and a note by an agent is never told as the owner's; the last line of a reply says "1 note on src/a.rs, lines 40 to 42"; a note reaches whoever has the issue now, not who had it; the MCP tools `notes` and `note` take the same fields, and there is no new tool.
 - [ ] **Step 2: Implement, run, commit.** `git commit -m "non: tell agents about notes on lines and let them answer"`
 
+**As it was built (2026-12-31).** `non notes --issue ABC-12`, `non note 4 "…" --did` and `non note new --issue ABC-12 --file src/a.rs:40-42 "…"`. An answer names no commit: most changes aren't committed yet when an agent answers, and an older commit would say something wrong. The window compares the quoted lines with those that are there now. Missing: `--for` on a new note, and `non notes --file`.
+
 ### Task 6: Web: the Code screen
 
 *Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 2 shows here what each turn of a chat changed, with each file as it was, and its Task 27, Step 3, adds "Agents may still read it" at a hidden password file.*
@@ -294,6 +307,7 @@ nobody_looks_nobody_watches()                        // after the last window cl
 **Files:** Create: `web/src/screens/code/{Code,Files,Changes}.tsx`, `editor.ts` (the only file that calls CodeMirror). Modify: `screens/issue/`, `keys.ts` (`⌘S` and `⌘P` go out of `taken` with the tasks that answer them, 10 and 13). Test: `web/tests/code.spec.ts`
 **Interfaces — Consumes:** `web/src/parts/notes/` (stage 8), `<AgentWork>` (1b). **Produces:** `openText(root: ShadowRoot, two: Two, how: { side: "one" | "two", readOnly: boolean }): Shown`, used by 10, 20 and the phone; the entries for a folder in the list of tools of 9h's Task 19, and its call `Desk::open_tool`: an editor is an app that the owner picked in a window of the Mac. Whichever of the two tasks comes first makes the list and the call as they are written there.
 **As it was built (2026-12-30).** CodeMirror isn’t in the page yet. `compare.ts` compares lines with `diff`. `changes.tsx` colors the displayed lines in small pieces using the drawing’s rules. The file list has a search field. In small windows the file picker shows the position and “Follow along” stays available. `openText` and the shadow root come with the editor (Task 10). `compare.ts` gives each line a name that it keeps, and `stays.ts` keeps the place of whoever reads. "Open in…" asks for the app in the Mac's own window each time, until 9h's list of tools is there. See `gallery.html?only=code&show=text` and `gallery.html?only=code&show=gone`.
+- Notes (2026-12-31): `notes.tsx` draws them and asks for nothing, `use-notes.tsx` has the store. Marking is the same part as in the sidebar, in `changes.tsx`. The list of notes takes the place of the list of files, as drawn. A new note is a draft of the issue. The sidebar beside a chat shows no notes yet. See `gallery.html?only=code&show=writes` and `show=notes`.
 - “What this does” comes from a comment by an agent who worked in the folder, as shown in the guide for agents. For an issue with one folder the opening paragraph of the agent’s resolution can also describe the work. No model is asked.
 - Activity is an estimate from the current claim and file times. The marker shows the last new or changed line between two saves the page saw. Git supplies neither a live caret nor the identity of the person typing. Changes by turn belong to 9i, Task 2.
 

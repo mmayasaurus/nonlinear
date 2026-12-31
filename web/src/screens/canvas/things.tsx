@@ -15,7 +15,7 @@ import { Face, NoteSign, type People } from '../../parts/notes/notes.tsx'
 import { Popup } from '../../parts/popup.tsx'
 import type { CanvasPick } from '../../wire/CanvasPick.ts'
 import type { CanvasThing } from '../../wire/CanvasThing.ts'
-import type { NoteView } from '../../wire/NoteView.ts'
+import type { CanvasNote } from '../../parts/notes/said.ts'
 import type { ScreenPart } from '../../wire/ScreenPart.ts'
 import { counted } from '../said/said.ts'
 import { calledPart, chosenOf, lineOf, roleOf, titledPart, type Chosen } from './called.ts'
@@ -28,7 +28,7 @@ const icons: Record<string, IconName> = { text: 'text', freedraw: 'write', image
 
 export interface ThingsProps {
   things: readonly CanvasThing[]
-  notes: readonly NoteView[]
+  notes: readonly CanvasNote[]
   people: People
   picked: CanvasPick | null
   onShow: (id: string) => void
@@ -80,7 +80,7 @@ export function Things({ things, notes, people, picked, onShow, onPoint, onPick,
     return { all: things.filter((thing) => !isInBox(thing)).toSorted((one, other) => other.n - one.n), inside: insideOf(things), on: screensOf(things) }
   }, [things])
   const notesOn = useMemo(() => {
-    const byNumber = new Map<number, NoteView[]>()
+    const byNumber = new Map<number, CanvasNote[]>()
     for (const note of notes) {
       if (note.state === 'settled') continue
       for (const { thing } of note.pin.canvas.spot.on) {

@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 
 use nonlinear_wire::{
     AskView, Attached, AttachedFile, CommentView, HeldForOwner, Hit, IssueView, ListFilter, Me,
-    NameCounts, NewAsk, NewHandoff, NewIssue, NextItem, Notice, Op, Place, ProjectLine, ProofFile,
-    Reply, Saved, for_a_shell, quoted, quoted_from,
+    NameCounts, NewAsk, NewHandoff, NewIssue, NextItem, NotesOf, Notice, Op, Place, ProjectLine,
+    ProofFile, Reply, Saved, for_a_shell, quoted, quoted_from,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -162,6 +162,7 @@ pub(crate) fn changes(command: &Command) -> bool {
         | Command::Fields { .. }
         | Command::Automations { .. }
         | Command::Templates { .. }
+        | Command::Rules
         | Command::Triage { what: None, .. }
         | Command::List { .. }
         | Command::Areas { .. }
@@ -223,6 +224,7 @@ fn is_about_me(command: &Command) -> bool {
             | Command::Wait { .. }
             | Command::Next { .. }
             | Command::Mine
+            | Command::Rules
             | Command::List { mine: true, .. }
     )
 }
@@ -665,6 +667,10 @@ impl Ready {
             )?;
             let news: nonlinear_wire::CanvasNews = found(&ok, notice.as_ref())?;
             let text = match (news.canvas, news.note) {
+                (None, Some(note)) if news.issue.is_some() => {
+                    let id = news.issue.as_deref().unwrap_or_default();
+                    format!("Note {note} changed. Read it with non notes --issue {id}.")
+                }
                 (Some(id), Some(note)) => {
                     format!("Note {note} changed. Read it with non notes --canvas {id}.")
                 }
@@ -694,7 +700,14 @@ impl Ready {
             }),
             Command::Whoami => self.look(command, Op::Whoami, whoami),
             Command::Canvas { what, id } => self.drawing(command, what.as_ref(), *id),
-            Command::Notes { canvas } => self.threads(command, *canvas),
+            Command::Notes { canvas, issue } => {
+                let of = match (canvas, issue) {
+                    (Some(canvas), _) => NotesOf::Canvas(*canvas),
+                    (_, Some(issue)) => NotesOf::Issue(issue.clone()),
+                    _ => NotesOf::All,
+                };
+                self.threads(command, of)
+            }
             Command::Note {
                 what: Some(what), ..
             } => self.new_note(command, what),
@@ -781,6 +794,14 @@ impl Ready {
                         .join("\n")
                 },
             ),
+            Command::Rules => {
+                self.look(command, Op::Rules, |_, told: nonlinear_wire::RulesTold| {
+                    if told.text.is_empty() {
+                        return "No rules from the owner apply to you right now.".into();
+                    }
+                    told.text
+                })
+            }
             Command::Templates { team } => self.look(
                 command,
                 Op::Templates { team: team.clone() },

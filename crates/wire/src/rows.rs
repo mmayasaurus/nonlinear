@@ -204,10 +204,14 @@ pub enum Part {
     /// The looks that were saved, and the owner's own fonts. The look that is on is one of
     /// `Prefs`.
     Looks,
+    /// Fresh observations of linked pull requests.
+    Pulls,
+    /// What agents have to follow.
+    Rules,
 }
 
 impl Part {
-    pub const ALL: [Part; 24] = [
+    pub const ALL: [Part; 26] = [
         Part::Canvases,
         Part::Notes,
         Part::Teams,
@@ -232,6 +236,8 @@ impl Part {
         Part::Lately,
         Part::Running,
         Part::Looks,
+        Part::Pulls,
+        Part::Rules,
     ];
 }
 

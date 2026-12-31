@@ -1135,6 +1135,39 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
             ("owner", "canvas.issue", "", "Canvas 1"),
         ],
     );
+    says(
+        &|| {
+            common::bin::code_note(b, two, "here");
+        },
+        &[("owner", "note.add", "", "Note 2")],
+    );
+    let spot = nonlinear_wire::CodeSpot {
+        issue: two.into(),
+        folder: "f".into(),
+        path: "src/a.rs".into(),
+        side: nonlinear_wire::CodeSide::Now,
+        from: 9,
+        to: 9,
+        quote: Default::default(),
+        seen: None,
+    };
+    says(
+        &|| {
+            b.store
+                .place_note(&owner(), 2, &spot, Ok(spot.clone()))
+                .unwrap();
+        },
+        &[("owner", "note.place", "Note 2", "Note 2")],
+    );
+    // Whoever has the issue hears of it.
+    says(
+        &|| {
+            b.store
+                .told(id(0), &b.store.notice_for(id(0)).unwrap().unwrap())
+                .unwrap();
+        },
+        &[("system", "note.seen", "", "Note 2")],
+    );
     for (kind, name, title) in [
         (TrashKind::Note, "note", "Note 1"),
         (TrashKind::Canvas, "canvas", "Canvas 1"),
@@ -1358,6 +1391,26 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
                 "In review, because of pull request 7",
             ),
         ],
+    );
+    let pull = common::seen_pull("a/b", 7, &three, PullState::Open);
+    let checks = |conflicts| {
+        let facts = nonlinear_core::PullFacts {
+            conflicts,
+            ..Default::default()
+        };
+        b.store
+            .saw_checks(5, slice::from_ref(&pull), [(7, facts)].into())
+            .unwrap();
+    };
+    checks(None);
+    says(
+        &|| checks(Some(true)),
+        &[(
+            "system",
+            "pull.verdict",
+            "Pull request 7 of a/b has an unknown merge status",
+            "Pull request 7 of a/b needs attention before it can merge",
+        )],
     );
     says(
         &|| see(PullState::Merged),
@@ -2044,6 +2097,26 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
     });
     let at = b.store.automations("TST").unwrap()[0].next_at.unwrap();
     record(&|| b.store.skip_automation(&owner(), rule.id, at).unwrap());
+    record(&|| drop(common::edited::house_rule(b, "Explain new words")));
+    let folder = b.dir.path().join("crew-1");
+    std::fs::create_dir_all(&folder).unwrap();
+    let on = nonlinear_core::SignOn {
+        program: "codex".into(),
+        folder,
+        worktree: None,
+        external_id: None,
+        hooked: true,
+        wrapped: false,
+        take_over: false,
+    };
+    let reader = nonlinear_core::testing::Agent {
+        id: 1,
+        key: String::new(),
+        session: b.store.sign_on(&agent, on).unwrap(),
+    };
+    record(&|| drop(common::edited::hears(b, &reader)));
+    record(&|| trash(b, TrashKind::HouseRule, 1));
+    record(&|| put_back(b, TrashKind::HouseRule, 1));
     record(&|| trash(b, TrashKind::Automation, rule.id));
     record(&|| put_back(b, TrashKind::Automation, rule.id));
     let mut visible = all_kinds();

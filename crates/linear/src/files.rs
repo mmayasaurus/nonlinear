@@ -7,14 +7,16 @@ use tempfile::SpooledTempFile;
 
 use ureq::http::Uri;
 
+use crate::text::UPLOAD;
 use crate::{Error, Linear, Stop};
 
 fn upload(url: &str) -> Result<Uri, Error> {
     let uri = url.parse::<Uri>().map_err(|_| Error::Address)?;
-    if uri.scheme_str() != Some("https")
-        || uri.host() != Some("uploads.linear.app")
-        || uri.authority().map(|a| a.as_str()) != Some("uploads.linear.app")
-    {
+    // Alone, the name would stand right behind another text in the finished program,
+    // where `scripts/check-addresses.sh` takes the two for one address.
+    let scheme = uri.scheme_str().unwrap_or_default();
+    let place = uri.authority().map_or("", |a| a.as_str());
+    if format!("{scheme}://{place}/") != UPLOAD {
         return Err(Error::Address);
     }
     Ok(uri)

@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { join } from 'node:path'
 import { tone } from '../src/gallery/samples.ts'
+import type { PullView } from '../src/wire/PullView.ts'
 import type { NewIssue } from '../src/wire/NewIssue.ts'
 import { attach, hold } from './real-parts.ts'
 import { expect, expectBigEnough, expectNoBarriers, expectNothingCutOff, expectRefusalIsSaid, expectWellMade, looks, test, type Asks, type Nonlinear } from './nonlinear.ts'
@@ -21,6 +22,32 @@ const basics = (nonlinear: Nonlinear) => nonlinear.call({ window: 'basics' })
 /** The pointer goes somewhere else: what has just come up under one that rests takes no press. */
 const away = (page: Page) => page.mouse.move(3, 3)
 const message = (page: Page, text: string | RegExp) => page.locator('.toast').filter({ hasText: text })
+
+test('an open issue stops showing a clean pull request when GitHub stops answering', { tag: '@clock' }, async ({ nonlinear, openWindow }) => {
+  const id = await file(nonlinear.call, 'Review the change')
+  const page = await openWindow({ path: `/issue/${id}`, size: 'least', colorScheme: 'dark', mayComplain: true })
+  await page.clock.install()
+  const looked_at = await page.evaluate(() => Date.now())
+  const pull: PullView = {
+    repo: 'a/b', number: 7, state: 'open', title: '', branch: '', from_outside: false, url: '/pull/7',
+    status: { looked_at, valid_until: looked_at + 600_000, verdict: 'clean', running: 0, failed: 0, checks_complete: true, passed: 1, total: 1, reasons: [] },
+    details: { checks: [{ name: 'Build', result: 'passed', duration: 2_000 }], threads: [], requested_by: [], other_comments: 0, last_comment_at: null },
+  }
+  await page.route('**/v1/call', async (route) => {
+    const { op } = route.request().postDataJSON() as { op: { view?: { id: string } } }
+    if (op.view?.id !== id) return route.fallback()
+    const response = await route.fetch()
+    const answer = await response.json() as { ok: object }
+    await route.fulfill({ response, json: { ...answer, ok: { ...answer.ok, pulls: [pull] } } })
+  })
+  await page.reload()
+  const report = page.getByRole('region', { name: 'Pull request 7 in a/b' })
+  await expect(report).toContainText('Ready to merge')
+  await expect(report).toContainText('Build')
+  await page.clock.fastForward(660_000)
+  await expect(report).toContainText('Last checked 11 min ago')
+  await expect(report).not.toContainText('Ready to merge')
+})
 
 test('Triage reviews a manual filing and Undo puts it back in the queue', async ({ nonlinear, openWindow }) => {
   const page = await openWindow({ path: '/team/TST/settings' })

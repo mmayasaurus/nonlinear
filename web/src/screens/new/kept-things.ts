@@ -30,7 +30,7 @@ export interface KeptThing {
 function formOf({ about, name }: Kept): string | undefined {
   if (/^canvas-\d+$/.test(about) && ['note', 'note for', 'note place'].includes(name)) return 'note'
   if ((about.startsWith('room-') || isIssue(about)) && (name === WORDS || Object.hasOwn(roomExtras, name))) return WORDS
-  if (isIssue(about)) return undefined
+  if (isIssue(about)) return name.startsWith('code note') ? 'code note' : undefined
   if (about === 'welcome' && name === 'prefix') return 'team'
   if (about === 'add-team') return 'team'
   if (about.startsWith('team-') && name.startsWith('new project ')) return 'new project'
@@ -47,6 +47,8 @@ export const isIssue = (about: string) => /^[A-Z][A-Z0-9]*-\d+$/.test(about)
 /** A new issue that is on its way to the server is no draft now, and one with nothing but a team
     has nothing that anybody would write again. */
 export function isLeftOut({ id, about, drafts }: KeptThing, creating: string | undefined, unsure: Readonly<Record<string, string>>): boolean {
+  // Somebody chose a place for a note and wrote nothing.
+  if (drafts.some((one) => ['note', 'code note'].includes(formOf(one) ?? '')) && !drafts.some(({ name, text }) => (name === 'note' || name === 'code note') && text.trim() !== '')) return true
   if (idOfNew(about) === undefined) return drafts.every(({ text, from }) => text.trim() === '' && from.trim() === '')
   if (id === creating || id in unsure) return true
   return isEmpty(draftIn(id, textsIn(Object.fromEntries(drafts.map((one) => [one.name, one]))), { team: '', project: null, priority: 0, parent: null }))
@@ -203,6 +205,9 @@ export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begin
   if (/^note-\d+$/.test(about)) return { title: 'Reply to note ' + about.slice(5), words }
   if (/^template-(all|\d+)-(new|\d+)$/.test(about)) return { title: 'Issue template · ' + name, words }
   if (/^rules-\d+$/.test(about)) return { title: 'Triage rule', words }
+  if (/^rule-(new|\d+)$/.test(about)) {
+    return { title: about === 'rule-new' ? 'A new rule for agents' : 'Changes to a rule for agents', words, at: { screen: '/crew/:page?', parts: { page: 'rules' } } }
+  }
   if (/^room-(everyone|project-\d+|one-\d+|pair-\d+-\d+)$/.test(about) || (isIssue(about) && (name.startsWith('become ') || drafts.some((one) => Object.hasOwn(roomExtras, one.name))))) {
     const quotes = quotesIn(textOf(CODE_QUOTES_DRAFT)).map(quoteLabel)
     const message = [textOf(WORDS), ...quotes].filter(Boolean).join('\n')
@@ -220,6 +225,7 @@ export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begin
   /** "The goal of Wool". */
   const ofField = isField ? nameOfChange({ edit: [{ what, changes: [{ field: name as Field, from: null, to: null }] }] }, known) : undefined
   if ('issue' in what) {
+    if (name.startsWith('code note')) return { title: `Code note on ${about}`, words: textOf('code note'), at: { screen: '/issue/:issue', parts: { issue: about }, choices: { view: 'code' } } }
     const matched = ofIssue.find(([one]) => one.test(name))
     const canGo = shownIssueFields.includes(name) || matched?.[2] === true
     return {

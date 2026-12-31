@@ -184,7 +184,20 @@ pub(crate) async fn fetch(
     let find = move || {
         // It may have waited since its key was looked at.
         store.still_here(caller.actor())?;
-        if caller != Caller::Window && !store.is_on_a_canvas(caller.actor(), &sha)? {
+        if caller == Caller::Quick {
+            if as_it_is
+                || !store
+                    .looks()?
+                    .fonts
+                    .iter()
+                    .flat_map(|font| &font.files)
+                    .any(|file| file.sha == sha)
+            {
+                return Err(CoreError::Forbidden(
+                    "Quick Add can only load your fonts.".into(),
+                ));
+            }
+        } else if caller != Caller::Window && !store.is_on_a_canvas(caller.actor(), &sha)? {
             store.outside_chats(&ctx, &sha, false)?;
         }
         open(&store.blob_for(caller.actor(), &sha, as_it_is)?.path)

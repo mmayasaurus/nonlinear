@@ -400,6 +400,7 @@ fn same_as_the_issue(world: &World) -> Result<(), TestCaseError> {
         let met = view.done_means.iter().filter(|line| line.met_at.is_some());
         let with = warned.remove(id).unwrap_or_default();
         let marks = view.pulls.iter().map(|pull| PullMark {
+            status: pull.status.clone(),
             repo: pull.repo.clone(),
             number: pull.number,
             state: pull.state,

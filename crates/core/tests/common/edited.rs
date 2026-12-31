@@ -4,8 +4,8 @@
 
 use std::cell::Cell;
 
-use nonlinear_core::testing::{Bench, owner_ctx, shown};
-use nonlinear_core::{Actor, Ctx, Field, NewLabel, ToTrash, TrashId, TrashKind, What};
+use nonlinear_core::testing::{Agent, Bench, owner_ctx, shown};
+use nonlinear_core::{Actor, Ctx, Field, NewLabel, Spot, ToTrash, TrashId, TrashKind, What};
 use serde_json::{Value, json};
 
 use super::edits::{add, basics, change_it, drag, new_project, row, set, status, status_from};
@@ -16,6 +16,41 @@ pub type Said<'a> = (&'a str, &'a str, &'a str, &'a str);
 
 /// Lets one thing happen, and holds that it left these lines in the history.
 pub type Says<'a> = &'a mut dyn FnMut(&dyn Fn(), &[Said]);
+
+/// Where the bench signs its agents on.
+pub fn spot(b: &Bench, agent: &Agent) -> Spot {
+    Spot::look_up(&nonlinear_wire::Place {
+        program: "codex".into(),
+        folder: b.dir.path().join(format!("crew-{}", agent.id)),
+        worktree: None,
+        session: None,
+        program_run: None,
+        settings: None,
+    })
+    .unwrap()
+}
+
+/// What comes with the next reply, and the agent hears it.
+pub fn hears(b: &Bench, agent: &Agent) -> Option<String> {
+    let at = spot(b, agent);
+    let notice = b.store.notice_to_send(agent.id, Some(&at), None).unwrap();
+    let notice = notice?;
+    b.store.told_in(agent.id, Some(&at), &notice).unwrap();
+    Some(notice.line)
+}
+
+/// A rule for every agent.
+pub fn house_rule(b: &Bench, words: &str) -> nonlinear_wire::HouseRule {
+    let mut rule = nonlinear_wire::HouseRule {
+        id: 0,
+        words: words.into(),
+        is_for: vec![nonlinear_wire::RuleFor::Everybody],
+        on: true,
+    };
+    let saved = b.store.save_house_rule(&owner_ctx(), None, &rule, false);
+    rule.id = saved.unwrap().id;
+    rule
+}
 
 pub fn automation(name: &str) -> nonlinear_wire::Automation {
     nonlinear_wire::Automation {

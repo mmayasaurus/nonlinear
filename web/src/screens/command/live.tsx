@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import type { IconName } from '../../icons/icons.ts'
 import { capsFor, issueViews, mineViews } from '../../keys.ts'
 import { ProjectMark, StatusMark } from '../../icons/marks.tsx'
+import { toast } from '../../parts/toast.tsx'
 import { offToWrite } from '../../parts/away.ts'
 import { hasWords, plain } from '../../parts/plain.ts'
 import { useBasics, useNotNow, useRows, useStore } from '../../store/hooks.tsx'
@@ -180,6 +181,9 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
       icon: 'cloud', key: undefined, makes: false, isSearch: false,
     })
   }
+  if (isBuilt('/quick') && typeof basics.copy !== 'object') {
+    places.push({ name: 'Quick Add', address: '/quick', icon: 'write', key: undefined, makes: true, isSearch: false })
+  }
   const search = places.find(({ isSearch }) => isSearch)
   const canMake = places.some(({ key }) => key === 'new')
 
@@ -263,7 +267,11 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
           }] : []),
           ...(chat ? [chat] : []),
           ...anywhereAmong({ makes: places.filter(({ makes }) => makes), search, places: places.filter((one) => !one.makes && !one.isSearch) }, (does) => {
-            if (does.what === 'go') go.to(does.address)
+            if (does.what === 'go' && does.address === '/quick') {
+              store.call({ window: { quick: 'show' } }).catch((why: unknown) => {
+                toast({ text: 'Quick Add didn’t open.', note: why instanceof Error ? why.message : 'Try again.', wrong: true })
+              })
+            } else if (does.what === 'go') go.to(does.address)
             else if (does.what === 'pause') setPausing(true)
             else if (does.what === 'guide') openGuide()
             // The line goes as soon as another change is the last one. It says which one it is.
@@ -299,7 +307,7 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
 
 /** The issues that have all the words in their ID or title: the one with this very ID first, then
     those that are open, and in each the one that was changed last. */
-function findIn(rows: readonly IssueRow[], typed: string): IssueRow[] {
+export function findIn(rows: readonly IssueRow[], typed: string): IssueRow[] {
   const words = plain(typed.trim())
   if (words === '') return []
   const rank = (row: IssueRow) => (plain(row.id) === words ? 0 : row.finished_at === null ? 1 : 2)

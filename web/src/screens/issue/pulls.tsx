@@ -1,0 +1,132 @@
+import { Icon } from '../../icons/icon.tsx'
+import { FromOutside } from '../../icons/marks.tsx'
+import { Ago, lasting, useClock } from '../../parts/ago.tsx'
+import { useGoesAway } from '../../parts/hanging.ts'
+import { Leads } from '../../parts/link.tsx'
+import { Words } from '../../parts/long-words.tsx'
+import { formatDuration } from '../../parts/side-tabs/running.ts'
+import type { PullStatus } from '../../wire/PullStatus.ts'
+import type { PullMark } from '../../wire/PullMark.ts'
+import type { PullView } from '../../wire/PullView.ts'
+
+const marks = {
+  clean: { name: 'check', color: 'done' },
+  blocked: { name: 'close', color: 'stuck' },
+  waiting: { name: 'cycle', color: 'prog' },
+  unknown: { name: 'help', color: 'mut' },
+} as const
+
+const results = { passed: 'clean', failed: 'blocked', running: 'waiting', unknown: 'unknown' } as const
+const checkLabels = { passed: 'Passed', failed: 'Failed', running: 'Running', unknown: 'Unknown' }
+const labels = { clean: 'Ready', blocked: 'Not ready', waiting: 'Waiting', unknown: 'Status unknown' }
+
+// An open window can outlive the last answer it got from the server.
+function useStanding({ status, state }: PullMark) {
+  const stale = useClock((now) => status && (status.valid_until < status.looked_at || now > status.valid_until || now < status.looked_at - 10_000)
+    ? lasting(status.looked_at, now) : '')
+  const verdict = stale ? 'unknown' : status?.verdict ?? (state === 'draft' ? 'blocked' : 'unknown')
+  const label = stale === 'unknown' ? 'Current status unknown' : stale ? `Last checked ${stale} ago` : state === 'draft' && !status ? 'Draft' : labels[verdict]
+  return { verdict, label, stale }
+}
+
+function CheckRing({ passed, running, failed, total }: PullStatus) {
+  const counts = [
+    { count: passed, color: 'done', start: 0 },
+    { count: running, color: 'prog', start: passed },
+    { count: failed, color: 'stuck', start: passed + running },
+  ].filter(({ count }) => count > 0)
+  const around = 2 * Math.PI * 8
+  const gap = counts.length > 1 ? Math.min(3, around / total / 2) : 0
+  return (
+    <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true">
+      {counts.map(({ count, color, start }) => (
+        <circle key={color} cx="12" cy="12" r="8" fill="none" stroke={`var(--${color})`} strokeWidth="4"
+          strokeDasharray={`${String(around * count / total - gap)} ${String(around)}`} strokeDashoffset={-around * start / total} transform="rotate(-90 12 12)" />
+      ))}
+    </svg>
+  )
+}
+
+export function PullBadge({ pull, tinted }: { pull: PullMark; tinted: boolean }) {
+  const { verdict, label, stale } = useStanding(pull)
+  if (pull.state === 'closed' || pull.state === 'merged') return <span>{pull.state === 'merged' ? 'Merged' : 'Closed'}</span>
+  const status = stale ? undefined : pull.status
+  const reasons = status?.reasons ?? []
+  const more = reasons.length > 1 ? ` +${String(reasons.length - 1)}` : ''
+  return (
+    <span className="pull-badge" title={reasons.join(' · ') || label}>
+      {status?.checks_complete && status.total > 0 && (
+        <><CheckRing {...status} />{status.passed} of {status.total}</>
+      )}
+      <span style={{ color: tinted ? 'var(--ink)' : `var(--${marks[verdict].color})` }}>
+        <Icon {...marks[verdict]} size={15} />
+        {(reasons[0] ?? label) + more}
+      </span>
+    </span>
+  )
+}
+
+export function PullPanel({ pull }: { pull: PullView }) {
+  const { status, details, number, repo } = pull
+  const { verdict, label, stale } = useStanding(pull)
+  const panel = useGoesAway<HTMLElement>()
+  return (
+    <section ref={panel} className="pull-panel" aria-label={`Pull request ${String(number)} in ${repo}`}>
+      <header>
+        <Icon name="pr" color="rev" />
+        <strong>Pull request {number}</strong>
+        <Words>{repo}</Words>
+        {pull.from_outside && <FromOutside />}
+        <Leads href={pull.url} className="pull-open"><Icon name="link" size={15} />Open on GitHub</Leads>
+      </header>
+      <div className="pull-report">
+        <div className="pull-result">
+          <Icon {...marks[verdict]} size={20} />
+          <strong>{verdict === 'clean' ? 'Ready to merge' : label}</strong>
+          {status && (!stale || stale === 'unknown') && <span>Checked <Ago at={status.looked_at} short /></span>}
+        </div>
+        {!stale && status?.reasons.map((reason) => (
+          <p className="pull-reason" key={reason}>
+            <Icon {...marks[verdict]} size={16} />
+            {reason === 'A reviewer requested changes' && details?.requested_by.length
+              ? <span><bdi><Words>{details.requested_by.join(', ')}</Words></bdi> requested changes</span>
+              : reason}
+          </p>
+        ))}
+        {details && details.threads.length > 0 && (
+          <ul aria-label="Open review threads">
+            {details.threads.map(({ path, line, outdated }, i) => (
+              <li key={i}>
+                <Icon name="comment" color="check" size={16} />
+                <span><Words>{path ?? 'File unknown'}</Words>{line !== null && `, line ${String(line)}`}</span>
+                {outdated && <span>Outdated</span>}
+              </li>
+            ))}
+          </ul>
+        )}
+        {!!details?.other_comments && (
+          <p>{details.other_comments} other {details.other_comments === 1 ? 'comment' : 'comments'}
+            {details.last_comment_at !== null && <> · Last updated <Ago at={details.last_comment_at} short /></>}
+          </p>
+        )}
+      </div>
+      {status && details && details.checks.length > 0 && (
+        <div className="pull-checks">
+          <header>
+            <strong>{stale ? 'Last known results' : 'Checks'}</strong>
+            {!stale && <span>{status.checks_complete ? `${String(status.passed)} of ${String(status.total)} passed` : 'Partial results'}</span>}
+          </header>
+          <ul>
+            {details.checks.map(({ name, result, duration }, i) => (
+              <li key={i}>
+                <Icon {...marks[results[result]]} label={duration === null || result === 'failed' ? undefined : checkLabels[result]} size={16} />
+                <Words>{name}</Words>
+                <span>{result === 'failed' && duration !== null && 'Failed after '}{duration === null ? checkLabels[result] : formatDuration(duration)}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </section>
+  )
+}

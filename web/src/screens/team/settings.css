@@ -331,6 +331,17 @@
     flex-direction: column;
     align-items: flex-start;
   }
+  .github-allowance {
+    display: flex;
+    height: 8px;
+    margin-block: 9px;
+    border-radius: 4px;
+    overflow: hidden;
+    background: var(--well);
+
+    > :first-child { background: var(--acc); }
+    > :nth-child(2) { background: var(--mut); }
+  }
   .team-repos {
     margin: 0;
     padding: 0 13px;

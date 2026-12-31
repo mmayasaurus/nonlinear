@@ -757,6 +757,7 @@ fn words(
         "automation.run" | "automation.save" | "template.save" => {
             return its(text("name"), Text::Own);
         }
+        "house_rule.save" => return its(text("words"), Text::Own),
         "team.triage" => {
             let rule = &side["rule"];
             let intake = if rule["agents_wait"] == true {
@@ -805,7 +806,7 @@ fn words(
             (None, Some(pull)) => format!("{status}, because of pull request {pull}"),
             (None, None) => status,
         }),
-        "pull.change" | "pull.new" => about_a_pull(conn, side)?,
+        "pull.change" | "pull.new" | "pull.verdict" => about_a_pull(conn, side)?,
         "repo.name" => text("name"),
         // The level that applied, which isn't always one of its own.
         "issue.proof_level" => text("proof_level"),
@@ -865,7 +866,8 @@ fn words(
             return Ok(asked(ask.transpose()?.flatten()));
         }
         "ask.answer" | "ask.reopen" | "ask.report" => text("answer"),
-        "triage.told" | "ask.told" | "claim.told" | "room.told" | "crew.key" => crew()?,
+        "triage.told" | "ask.told" | "claim.told" | "room.told" | "house_rule.told"
+        | "crew.key" => crew()?,
         "room.say" => match number("message") {
             Some(id) => Some(
                 match one(
@@ -981,7 +983,7 @@ fn words(
         "canvas.new" | "canvas.change" | "canvas.issue" => {
             number("canvas").map(|id| format!("Canvas {id}"))
         }
-        "note.add" | "note.answer" | "note.issue" | "note.settle" | "note.seen" => {
+        "note.add" | "note.answer" | "note.issue" | "note.place" | "note.settle" | "note.seen" => {
             number("note").map(|id| format!("Note {id}"))
         }
         "chat.again" | "chat.model" | "chat.name" | "chat.new" | "chat.say" | "chat.tune" => {

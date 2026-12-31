@@ -262,9 +262,10 @@ pub fn parts(b: &Bench) -> BTreeMap<Part, String> {
                 let picks = b.store.key_picks().unwrap();
                 format!("{list:?} {pages:?} {usual} {mac} {keys:?} {picks:?}")
             }
+            Part::Rules => format!("{:?}", b.store.house_rules().unwrap()),
             Part::Looks => format!("{:?}", b.store.looks().unwrap()),
             // Kept in `lately.json` by the server, not in the database.
-            Part::Lately | Part::Running => String::new(),
+            Part::Lately | Part::Running | Part::Pulls => String::new(),
         }
     };
     Part::ALL.map(|part| (part, shown(part))).into()
@@ -317,7 +318,12 @@ fn seen_as(b: &Bench, repo: &str, name: &str) -> RepoSeen {
 
 /// GitHub says that the pull request of this branch is in this state now.
 pub fn see_a_pull(b: &Bench, repo: &str, number: u32, branch: &str, state: PullState) {
-    let pull = SeenPull {
+    let pull = seen_pull(repo, number, branch, state);
+    b.store.saw_pulls(&seen_as(b, repo, repo), &[pull]).unwrap();
+}
+
+pub fn seen_pull(repo: &str, number: u32, branch: &str, state: PullState) -> SeenPull {
+    SeenPull {
         number,
         title: "A title".into(),
         body: String::new(),
@@ -332,8 +338,7 @@ pub fn see_a_pull(b: &Bench, repo: &str, number: u32, branch: &str, state: PullS
         merged_at: (state == PullState::Merged).then_some(2000),
         closed_at: matches!(state, PullState::Merged | PullState::Closed).then_some(2000),
         updated_at: 2000,
-    };
-    b.store.saw_pulls(&seen_as(b, repo, repo), &[pull]).unwrap();
+    }
 }
 
 /// GitHub says that a repository has another name now.

@@ -881,6 +881,72 @@
     font-weight: 500;
   }
 
+  .pull-panel {
+    display: grid;
+    gap: 10px;
+    margin-block: 18px;
+    font-size: 14px;
+    overflow-wrap: anywhere;
+
+    header, li, .pull-result {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+    header, .pull-result {
+      flex-wrap: wrap;
+      color: var(--mut);
+    }
+    strong {
+      font-weight: 600;
+      color: var(--ink);
+    }
+    .mark {
+      flex: none;
+    }
+    .pull-open, .pull-result > span, .pull-checks :is(header, li) > span:last-child {
+      margin-inline-start: auto;
+      font-size: 13px;
+    }
+    .pull-open, .pull-reason {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .pull-open {
+      color: var(--acc);
+    }
+    .pull-report {
+      padding: 12px 14px;
+      border-radius: 9px;
+      border: 1px solid var(--line);
+      background: var(--card);
+      --ko: var(--card);
+    }
+    p {
+      margin: 6px 0 0 27px;
+    }
+    .pull-reason {
+      display: flex;
+      margin: 9px 0 0;
+      padding-top: 9px;
+      border-top: 1px solid var(--line);
+    }
+    ul {
+      padding: 0;
+      margin: 7px 0 0;
+      list-style: none;
+    }
+    li {
+      padding-block: 7px;
+      border-top: 1px solid var(--line);
+    }
+    .pull-checks li > span:last-child {
+      color: var(--mut);
+      flex: none;
+    }
+  }
+
   .issue-pulls {
     display: flex;
     flex-direction: column;

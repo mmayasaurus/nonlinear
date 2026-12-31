@@ -222,6 +222,20 @@ fn every_kind_of_edit_goes_back_and_there_again() {
         },
         &[],
     );
+    let was = common::edited::house_rule(&b, "Explain new words");
+    let now = nonlinear_wire::HouseRule {
+        on: false,
+        ..was.clone()
+    };
+    says(
+        &|| {
+            let saved = b
+                .store
+                .save_house_rule(&owner_ctx(), Some(&was), &now, false);
+            drop(saved.unwrap())
+        },
+        &[],
+    );
     let rule = nonlinear_wire::TriageRule {
         needs: vec![],
         agents_wait: true,
@@ -321,12 +335,12 @@ const GO_BACK: &str = "canvas.change canvas.link canvas.pick canvas.title accoun
     label.pick_one label.unjoin owner.name owner.pause owner.waits_for_me look.wear look.name font.name page.move project.agreement project.color project.due_on project.goal project.health project.labels
     project.lead project.look project.name project.orchestrator project.priority project.shown_name
     project.starts_on project.state status.hidden status.position status.rename
-    team.name team.proof_rules team.related_by_name team.repos template.save team.triage team.who_checks";
+    team.name team.proof_rules team.related_by_name team.repos template.save house_rule.save team.triage team.who_checks";
 
 /// Those of the trash go back too. `trash.rs` holds how.
 const OF_THE_TRASH: &str = "canvas.trash canvas.put_back note.trash note.put_back attachment.put_back attachment.trash brain.put_back brain.trash
     docs_folder.trash docs_folder.put_back page.trash page.put_back chat.put_back chat.trash look.put_back look.trash font.put_back font.trash comment.put_back comment.trash crew.bring_back crew.retire issue.put_back
-    automation.trash automation.put_back template.trash template.put_back issue.trash message.put_back message.trash link.put_back link.trash label.put_back label.trash project.put_back project.trash team.put_back
+    automation.trash automation.put_back house_rule.trash house_rule.put_back template.trash template.put_back issue.trash message.put_back message.trash link.put_back link.trash label.put_back label.trash project.put_back project.trash team.put_back
     team.trash view.trash view.put_back own_field.trash own_field.put_back";
 
 /// That an issue was filed has no way back in the history. Whoever has just filed it can
@@ -334,12 +348,12 @@ const OF_THE_TRASH: &str = "canvas.trash canvas.put_back note.trash note.put_bac
 const NOT_OFFERED: &str = "issue.create";
 
 /// And every kind that can't, or only goes along with another one.
-const STAY: &str = "canvas.new canvas.issue note.add note.answer note.issue note.seen note.settle triage.told account.add account.remove ask.answer ask.new ask.over ask.reopen ask.report ask.told attachment.add
-    automation.run automation.skip automation.stop automation.tell automation.undo
+const STAY: &str = "canvas.new canvas.issue note.add note.answer note.issue note.place note.seen note.settle triage.told account.add account.remove ask.answer ask.new ask.over ask.reopen ask.report ask.told attachment.add
+    house_rule.told automation.run automation.skip automation.stop automation.tell automation.undo
     import.page import.batch link.add backup.not_copied backup.second_folder board.renumber brain.add check.fail
     check.pass check.wait claim.ask_handoff claim.end claim.override claim.start claim.told clock.gap comment.add crew.add
     crew.key look.add font.add draft.set folder.name folders.ask handoff.add hooks.add hooks.take_away inbox.read label.create pref.set project.add
-    proof.add pull.change pull.new repo.name room.hide room.list room.read room.say room.told
+    proof.add pull.change pull.new pull.verdict repo.name room.hide room.list room.read room.say room.told
     requests.forget session.clear session.continue session.end session.lapse session.run
     session.run_end session.start session.take_over session.watch status.add team.add tokens.count
     issue.reaction issue.woke trash.empty trash.finished

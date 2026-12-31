@@ -7,8 +7,14 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use base64::{Engine, engine::general_purpose::STANDARD};
-use nonlinear_core::code::{Fenced, holds_passwords, inside};
-use nonlinear_wire::{Against, CodeChange, CodeFile, CodeHow, CodeKind, CodeLook, WindowOp};
+use nonlinear_core::code::{
+    Fenced, find_lines, holds_passwords, inside, may_be_quoted, quote, side,
+};
+use nonlinear_core::{Actor, CoreError, Ctx};
+use nonlinear_wire::{
+    Against, CodeChange, CodeFile, CodeFolder, CodeHow, CodeKind, CodeLook, CodeSide, CodeSpot,
+    Found, NotePlace, NoteState, NoteView, NotesOf, PinnedTo, QuotedCode, WindowOp,
+};
 use serde_json::{Value, json};
 
 use crate::door::App;
@@ -59,7 +65,12 @@ pub(crate) fn read(app: &App, op: WindowOp) -> Result<Value, Refusal> {
             path,
             was,
             anyway,
-        } => Folder::at(app, &folder(app, &id, &n)?)?.file(against, &path, was.as_deref(), anyway),
+        } => {
+            let root = folder(app, &id, &n)?;
+            let mut file = Folder::at(app, &root)?.file(against, &path, was.as_deref(), anyway)?;
+            file.notes = in_file(app, &id, &n, &root, [Some(&*path), was.as_deref()], &file)?;
+            Ok(json!(file))
+        }
         WindowOp::CodeTree { id, folder: n } => Folder::at(app, &folder(app, &id, &n)?)?.tree(),
         _ => Err(missing()),
     }
@@ -229,7 +240,7 @@ impl<'a> Folder<'a> {
         path: &str,
         was: Option<&str>,
         anyway: bool,
-    ) -> Result<Value, Refusal> {
+    ) -> Result<CodeFile, Refusal> {
         let (base, _) = self.base(against)?;
         let mut said = Said::default();
         // Whatever the page names: only what git calls changed here is opened.
@@ -238,7 +249,7 @@ impl<'a> Folder<'a> {
         let changes = self.changes(&base, &of, &mut said)?;
         let (was, how) = *changes.files.get(path).ok_or_else(missing)?;
         if !anyway && changes.hidden.contains(path) {
-            return Ok(json!(empty(CodeKind::Hidden)));
+            return Ok(empty(CodeKind::Hidden));
         }
         let old = was.unwrap_or(path);
         let before = self.saved_text(&base, old)?;
@@ -255,12 +266,12 @@ impl<'a> Folder<'a> {
         };
         let text = |side: &Option<Vec<u8>>| holds_passwords(path, side.as_deref().unwrap_or(&[]));
         if !anyway && (text(&before) || text(&now)) {
-            return Ok(json!(empty(CodeKind::Hidden)));
+            return Ok(empty(CodeKind::Hidden));
         }
         let mark = self.ask(&["check-attr", "-z", "linguist-generated", "--", path])?;
         self.still_there()?;
         let marked = mark.ends_with(b"\0set\0") || mark.ends_with(b"\0true\0");
-        Ok(json!(show(path, old, before, now, marked)))
+        Ok(show(path, old, before, now, marked))
     }
 
     /// Everything that differs from `base`, saved in git or not. With `of`, only check these files on disk.
@@ -455,7 +466,33 @@ fn empty(kind: CodeKind) -> CodeFile {
         before: None,
         now: None,
         cut: false,
+        notes: Vec::new(),
     }
+}
+
+/// The text of a file, as much of it as is shown, and whether that is only its beginning.
+fn as_text(mut bytes: Vec<u8>) -> Result<(String, bool), ()> {
+    let mut cut = false;
+    if bytes.len() > BYTES {
+        cut = true;
+        bytes.truncate(BYTES);
+        if let Err(e) = str::from_utf8(&bytes)
+            && e.error_len().is_none()
+        {
+            bytes.truncate(e.valid_up_to());
+        }
+    }
+    if bytes.contains(&0) {
+        return Err(());
+    }
+    let mut s = String::from_utf8(bytes).map_err(|_| ())?;
+    if let Some((end, _)) = s.match_indices('\n').nth(19_999)
+        && end + 1 < s.len()
+    {
+        s.truncate(end + 1);
+        cut = true;
+    }
+    Ok((s, cut))
 }
 
 fn show(
@@ -486,35 +523,20 @@ fn show(
             before: before.and_then(|b| image(old, b)),
             now: now.and_then(|b| image(path, b)),
             cut: false,
+            notes: Vec::new(),
         };
     }
-    let mut cut = false;
-    let mut text = |mut bytes: Vec<u8>| {
-        if bytes.len() > BYTES {
-            cut = true;
-            bytes.truncate(BYTES);
-            if let Err(e) = str::from_utf8(&bytes)
-                && e.error_len().is_none()
-            {
-                bytes.truncate(e.valid_up_to());
-            }
-        }
-        if bytes.contains(&0) {
-            return Err(());
-        }
-        let mut s = String::from_utf8(bytes).map_err(|_| ())?;
-        if let Some((end, _)) = s.match_indices('\n').nth(19_999)
-            && end + 1 < s.len()
-        {
-            s.truncate(end + 1);
-            cut = true;
-        }
-        Ok(s)
-    };
-    let (Ok(before), Ok(now)) = (before.map(&mut text).transpose(), now.map(text).transpose())
-    else {
+    let (Ok(before), Ok(now)) = (
+        before.map(as_text).transpose(),
+        now.map(as_text).transpose(),
+    ) else {
         return empty(CodeKind::Other);
     };
+    let cut = [&before, &now]
+        .into_iter()
+        .flatten()
+        .any(|(_, is_cut)| *is_cut);
+    let (before, now) = (before.map(|(text, _)| text), now.map(|(text, _)| text));
     let name = path.rsplit('/').next().unwrap_or_default();
     let first = now
         .as_ref()
@@ -546,8 +568,13 @@ fn show(
         before,
         now,
         cut,
+        notes: Vec::new(),
     }
 }
+
+mod notes;
+use notes::in_file;
+pub(crate) use notes::{find_all, lines_of};
 
 mod live;
 pub(crate) use live::follow;

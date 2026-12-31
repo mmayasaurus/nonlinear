@@ -33,6 +33,10 @@ non --agent NAME brief ABC-12 # all you need, with the last handoff
 - You are on shift in one folder at a time. A git worktree is a folder of its own: sign on
   where you work.
 
+**The owner's rules** arrive at sign-on or through your hooks and appear in each brief.
+Follow them as written. If the owner changes a rule while you work, you’ll get one notice
+with the next response. Run `non rules` to see all the rules that apply to you.
+
 ## While you work
 
 For text by somebody outside the crew, even in a file, use `non create --outside`, `non edit --outside` or
@@ -51,6 +55,10 @@ non learn --source ABC-12 "The build needs Xcode 27"      # what others should k
 
 - To explain a file in the Code tab, use its path from the top of the work folder in a comment.
   For example, `non comment TST-14 "What this does (src/claims.rs): The first agent gets the issue."`
+- **Notes on code:** the owner can select lines in the Code tab and leave a note. You’ll see a notice
+  with your next command, in the brief, or while `non wait` runs. `non notes --issue ABC-12` shows the
+  original code and where the lines are now. Reply with `non note 4 "Took it out." --did`, or without `--did` if you
+  only have a question. To leave a note yourself: `non note new --issue ABC-12 --file src/a.rs:40-42 "…"`.
 - **Proof:** `--line` is the number of a line under "Done means", as the brief shows it. Show
   each line.
 - **Files:** one from the folder where you work goes as it is. One from elsewhere, such as a

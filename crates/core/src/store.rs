@@ -79,6 +79,7 @@ pub(crate) const MIGRATIONS: &[TableFile] = &[
     TableFile::new(include_str!("migrations/0023_automation_trash.sql")),
     TableFile::new(include_str!("migrations/0024_automation_days.sql")),
     TableFile::new(include_str!("migrations/0025_canvas_picture.sql")),
+    TableFile::new(include_str!("migrations/0026_house_rules.sql")),
 ];
 
 /// Who Nonlinear's own doings are recorded as.
@@ -138,6 +139,7 @@ pub struct Store {
     /// The owner has been told of that.
     pub(crate) told: AtomicBool,
     pub(crate) home: Home,
+    pub(crate) pull_looks: Mutex<crate::ready::Looks>,
     pub(crate) github_time: Arc<Mutex<Option<crate::pulls::GitHubTime>>>,
     clock: Arc<dyn Clock>,
     limits: Limits,
@@ -353,6 +355,7 @@ impl Store {
             stopping: AtomicBool::new(false),
             no_changes: Arc::default(),
             github_time: Arc::default(),
+            pull_looks: Mutex::default(),
             running: Running::default(),
             news: News::since(newest),
             read: crate::brief::Read::default(),

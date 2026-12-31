@@ -11,7 +11,7 @@ import { Face, type People } from '../../parts/notes/notes.tsx'
 import { whoIs } from '../../parts/notes/said.ts'
 import { Picker } from '../../parts/picker.tsx'
 import type { CanvasChange } from '../../wire/CanvasChange.ts'
-import type { NoteView } from '../../wire/NoteView.ts'
+import type { CanvasNote } from '../../parts/notes/said.ts'
 import { Problem } from '../panes/sending.tsx'
 import { changeSaid } from './changes.tsx'
 import { isWhole } from './marks.ts'
@@ -41,7 +41,7 @@ export function AskWhom({ label, askable, value, onChange, people }: { label: st
 }
 
 /** What was said, the oldest first, with what the agents drew meanwhile. */
-function saidIn(notes: readonly NoteView[], changes: readonly CanvasChange[]) {
+function saidIn(notes: readonly CanvasNote[], changes: readonly CanvasChange[]) {
   const words = notes.flatMap((note) => [
     { key: `note ${String(note.id)}`, at: note.at, by: note.author, body: note.body, note },
     ...note.replies.map((reply) => ({ key: `reply ${String(reply.id)}`, at: reply.at, by: reply.author, body: reply.body, note })),
@@ -52,12 +52,12 @@ function saidIn(notes: readonly NoteView[], changes: readonly CanvasChange[]) {
 }
 
 /** The conversation that goes on without a spot: the newest one with this agent that isn't settled. */
-export const goesOnIn = (notes: readonly NoteView[], who: string): NoteView | undefined =>
+export const goesOnIn = (notes: readonly CanvasNote[], who: string): CanvasNote | undefined =>
   notes.findLast(({ pin, state, for_who: to, author }) => isWhole(pin.canvas.spot.mark) && state !== 'settled' && (to === who || author === who))
 
 export function Talk({ notes, isLoading, changes, people, askable, who, drafting, about, onAboutNothing, whereOf, onOpenNote, onTakeBack, onSend, isSending, problem, off }: {
   /** `undefined`: they aren't there yet, or couldn't be loaded. */
-  notes: readonly NoteView[] | undefined
+  notes: readonly CanvasNote[] | undefined
   isLoading: boolean
   changes: readonly CanvasChange[]
   people: People
@@ -68,7 +68,7 @@ export function Talk({ notes, isLoading, changes, people, askable, who, drafting
   /** What is selected on the drawing: it goes along. */
   about: string | null
   onAboutNothing: () => void
-  whereOf: (note: NoteView) => string
+  whereOf: (note: CanvasNote) => string
   onOpenNote: (id: number) => void
   onTakeBack: (change: CanvasChange) => void
   onSend: (text: string) => void
