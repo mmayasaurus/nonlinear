@@ -12500,6 +12500,55 @@
    "expand": "fill",
    "is_interactive": true
   },
+  "TokenUse.dc.html": {
+   "x": 0,
+   "y": 253160,
+   "w": 1440,
+   "h": 900,
+   "title": "Token use",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "TokenUseDark.dc.html": {
+   "x": 1520,
+   "y": 253160,
+   "w": 1440,
+   "h": 900,
+   "title": "Token use, dark",
+   "page": "later",
+   "expand": "fill"
+  },
+  "TokenUseSmall.dc.html": {
+   "x": 3040,
+   "y": 253160,
+   "w": 960,
+   "h": 640,
+   "title": "Token use, smallest window",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "TokenUseLess.dc.html": {
+   "x": 0,
+   "y": 254290,
+   "w": 1440,
+   "h": 900,
+   "title": "Use less, before confirming",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "TokenUseCustom.dc.html": {
+   "x": 1520,
+   "y": 254290,
+   "w": 1440,
+   "h": 900,
+   "title": "Token use for one project",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
   "PhoneAdd.dc.html": {
    "x": 0,
    "y": 1074,
@@ -14577,6 +14626,11 @@
   "ReviewRunning.dc.html",
   "PageShareAgents.dc.html",
   "PageShareAgentsSmall.dc.html",
+  "TokenUse.dc.html",
+  "TokenUseDark.dc.html",
+  "TokenUseSmall.dc.html",
+  "TokenUseLess.dc.html",
+  "TokenUseCustom.dc.html",
   "PhoneAdd.dc.html",
   "PhoneScan.dc.html",
   "PhoneDigits.dc.html",

@@ -409,6 +409,8 @@ words_about_a_wrong_page_stand_beside_it()      // with who and when; also on a 
 **Live implementation (2026-12-30).** The command names below are in `crates/non/src/args.rs` and `pages.rs`. MCP derives `pages`, `page` and `write_page` from them in `tools.rs`. Only the command line accepts a file. Sign on and read the page before writing it. CLI and MCP quote page text and identify contributions by other agents. Only `non page NUMBER --raw` returns the exact Markdown.
 **Files:** Create: `crates/non/src/pages.rs`. Modify: `args.rs`, `mcp.rs`, `help.txt`. Test: `crates/non/tests/pages.rs`
 
+**Only some…** Give each selected agent or AI its own choice next to its name. Start with "Can read". "Can suggest" sends changes to the owner for review (9i, Task 22). "Can write" lets that agent edit the page. Enforce each choice in `non` and MCP. Test `each_selected_agent_starts_with_read_access_and_keeps_its_own_rights` with two agents on the same page.
+
 **What an agent reads on a page (Task 9b).** Keep Markdown, including heading levels, lists and tables. In 194,041 characters of our notes and guide, stripping the formatting saved only 4.8%. Leave out column widths and other visual details. Give each picture's name and number in place of its data. Put each long web address once at the end of its section. These changes affect the reading copy only. Writing back must preserve the page's formatting.
 
 Above about 2,000 words, `non page` gives the headings and their sizes first, plus the section requested with `--section`. Choose "all" for the whole page. Keep `--raw` for exact Markdown. Tests: `a_big_page_gives_its_headings_first`, `what_an_agent_writes_back_keeps_the_formatting`.
@@ -564,7 +566,7 @@ What was tried and how is in [the note](../../notes/stage-7-trial.md), "The rule
 
 Pages and their versions are stored as Markdown in the database. Search and `non pages WORDS` find titles and text. Task 6 covers how much of the page an agent reads. Sharing with people comes in Stage 9f.
 
-- **Only some…** under "Your agents" lets the owner pick agents and AIs. For everyone else, enforce "Can’t see it" everywhere, including search, links and the shared brain. Test: `a_page_for_some_agents_is_nowhere_for_the_others`.
+- **Only some…** under "Your agents" lets the owner pick agents and AIs and set access for each (Task 6). For everyone else, enforce "Can’t see it" everywhere, including search, links and the shared brain. Test: `a_page_for_some_agents_is_nowhere_for_the_others`.
 - **Send to…** in the same window takes an agent, chat or room and a line from the owner. Send a link that opens the latest text. If the agent can't see the page, say so and offer to change access. Sending a link never grants access by itself. Test: `send_to_gives_a_link_and_the_newest_text`.
 
 Drawings: `PageShareAgents`, `PageShareAgentsSmall`.

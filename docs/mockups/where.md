@@ -432,6 +432,9 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `ChatGoAhead`, `ChatGoAheadDark` | Go ahead for an hour in this chat | not built | `/chats` | Only the owner can open the permissions panel. The remaining time stays visible. |
 | `ChatGoAheadAll` | Go ahead for all chats | not built | `/chats` | This chat still asks before risky actions. |
 | `ChatGoAheadTime` | Custom time in the smallest window | not built | `/chats` | Choose minutes, hours, days or a time to stop. |
+| `TokenUse`, `TokenUseDark`, `TokenUseSmall` | Preferences, Token use | not built | Preferences | Last seven days, shared settings and a suggestion for new chats. |
+| `TokenUseLess` | Use less | not built | Preferences | Compare the five changes before applying them to all chats. |
+| `TokenUseCustom` | Token use for one project | not built | Preferences | Tokens per finished issue and Reset for the project’s tool setting. |
 | `AgentsMay`, `AgentsMayDark`, `AgentsMaySmall` | Preferences, Permissions | not built | Preferences | “All chats” sets the default. Each AI, project, chat, team and agent can override it. |
 | `AgentsMayMatch` | When a project and an AI don’t match | not built | Preferences | Three choices, and an example that says what will happen. |
 | `AgentsMayProject` | One project’s permissions | not built | Preferences | “Different for one AI…” stands at the end. |
@@ -523,7 +526,7 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `LeadFailedButtonsSmall` | Small-window three-tries screen with Pause and Stop | `page ready` | several.tsx, plan-runs.tsx | |
 | `PageMove` | Moving and folding pages inside a nested tree | `built` | `/docs`, page-tree.tsx, moving.ts | |
 | `PageShare` | Sharing a page with agents and other people | `begun` | `/project/:project/pages`, article.tsx, share.tsx | Agents can be kept out, read only or edit. No `Can suggest` or sharing with people. |
-| `PageShareAgents`, `PageShareAgentsSmall` | Share a page with selected agents | not built | share.tsx | “Only some…” gives two agents access. “Send to…” sends one of them a link with a message. |
+| `PageShareAgents`, `PageShareAgentsSmall` | Share a page with selected agents | not built | share.tsx | “Only some…” gives Merino read access and lets Shetland suggest changes. “Send to…” sends one of them a link with a message. |
 | `DocsFileBoth`, `DocsFileBothDark` | Text file conflict picker and Open-in apps menu | `not built` | text-file.tsx, file-frame.tsx | Inline side-by-side file conflict picker, joined-lines notice, Versions button, and Open-in app dropdown menu |
 | `DocsFileVersions` | Side-by-side version history of a folder file | `not built` | text-file.tsx | Per-file versions view and diff comparison |
 | `DocsPasswords` | Choice before editing a file holding passwords | `page ready` | keys-file.tsx | |

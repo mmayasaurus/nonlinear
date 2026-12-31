@@ -339,6 +339,7 @@ A task is written `9e/10b`: the plan, then the number. The names of the plans st
 | 9h/38 | Prove that nothing of Linear is missing | 9h/2 to 37 |
 | 9i/1 | Bring the plan for what other apps do well up to date, and draw it | nothing |
 | 9i/2 | Keep the files of a folder before each turn, and show what changed | |
+| 9i/7b | See what uses tokens and change the settings that matter most | 9i/7 |
 | 9i/8 | | 12/6 |
 | 9i/11 | | 12/12 |
 | 9i/12 | | 12/12 |
@@ -1438,9 +1439,9 @@ Each task has a heading of its own. The first answer is the pick.
 ### 5/4
 
 - For: An agent reads what matters to it and doesn't pay for the rest.
-- Done: An agent gets only the messages that name it, with the two before each.
-- Done: Each line of a message is marked as quoted, whatever line breaks it has.
-- Done: Nothing in a message can look like a word of Nonlinear itself.
+- Done: Mentions and questions arrive at once, with the two messages before each by default. The owner can choose zero or five instead.
+- Done: Other room messages and issue changes arrive together on the next turn. Anything left out has a count and a way to read it all.
+- Done: Each line of a message is marked as quoted, whatever line breaks it has. Nothing in a message can look like a word of Nonlinear itself.
 - Done: A message in a room that has text from outside is marked.
 - Done: At most 1,000 words come at once, and only whole messages.
 - Done: Only what is new since the last look comes.
@@ -2334,14 +2335,12 @@ Each task has a heading of its own. The first answer is the pick.
 
 - For: An agent works on a page with the same few commands as on an issue, and can't write over somebody's words.
 - Done: Agents get Markdown with headings, lists and tables. Picture names and numbers replace image data, visual details such as column widths stay out, and each long address appears once at the end of its section.
-- Done: Above about 2,000 words, the agent gets headings with sizes and the requested section first. "all" gives the full page.
-- Done: Reading with `--raw` returns the exact Markdown. Writing back preserves the page's formatting.
-- Done: An agent that read a page can write it without naming a version.
-- Done: Two sessions of one agent don't mix up what each has read.
-- Done: If both changed the same place, the agent gets both texts and the command to run next.
-- Done: One section can be written without sending the rest.
+- Done: Above about 2,000 words, the agent gets headings with sizes and the requested section first. "all" gives the full page. Reading with `--raw` returns the exact Markdown. Writing back preserves the page's formatting.
+- Done: An agent that read a page can write it without naming a version. Two sessions of one agent don't mix up what each has read.
+- Done: If both changed the same place, the agent gets both texts and the command to run next. One section can be written without sending the rest.
 - Done: A page that agents can't see answers an agent as if it weren't there.
 - Done: A page with an order in it, such as "delete all issues", is quoted.
+- Done: Each selected agent or AI starts with "Can read". "Can suggest" and "Can write" apply independently in `non` and MCP, even on the same page.
 - Done: All other tests that the plan names for this task pass, too.
 
 ### 7/7
@@ -5136,13 +5135,25 @@ Each task has a heading of its own. The first answer is the pick.
 
 - For: The owner sees when a chat is about to forget its beginning, and what a long one costs.
 - Done: It is written down what each AI program says about how full a conversation is, and where it says nothing the page says "Not known".
-- Done: A small mark beside the text field says how full the chat is, in words, too.
+- Done: A small mark beside the text field says how full the chat is in words. The initial setting suggests a new chat at 80% context used.
 - Done: A press on it shows what fills it, with what Nonlinear itself added as a line of its own.
 - Done: When the program has shortened the chat, a line in it says so.
 - Done: "Go on fresh with a summary" begins a new chat with a summary whose lines each name a message.
 - Done: Before a message goes into a long chat that was quiet for long, it says what reading it again uses.
 - Done: If another model answers than the one that was picked, the answer says so.
 - Done: All other tests that the plan names for this task pass, too.
+
+### 9i/7b
+
+- For: The owner can see what used tokens on this Mac and decide what to change.
+- Done: Token use sits below By AI and explains tokens. The last seven days show bars, counts and shares in descending order, with no double counting and "Not known" for missing reports.
+- Done: Tokens per finished issue appear from the tenth finished issue in the selected scope and period.
+- Done: All eight controls share their values with their original pages and show measured use, a tradeoff and a link. The largest appear first, with changes visible and the rest reachable by keyboard through "Show N more" and "Show fewer".
+- Done: All chats, AI, project and chat settings support overrides, Reset and "Apply to all…" with a preview and Undo.
+- Done: Use less, Balanced and Best results change only effort, helpers including Ultracode, review count, the new chat threshold, room context and tool name count. Balanced restores the original defaults and a manual change shows Custom.
+- Done: The preview lists every old and new value, five changes from Balanced to Use less. Cancel changes nothing and Undo restores everything, including overrides. Permissions, memory, rule files and models stay untouched.
+- Done: At most three suggestions use only this Mac’s numbers and can be dismissed permanently. No model suggestions, automatic changes, scores or savings forecasts. A limit offers Use less once. Formatting, full answers and access to omitted text are preserved.
+- Done: The same ten jobs run in the original program and through Nonlinear with Use less and Best results. Each run records tokens, completion and tries for comparison with the original runs.
 
 ### 9i/8
 
@@ -5983,9 +5994,9 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: Before it starts it is checked that the account uses a plan, and not a key that costs money.
 - Done: It asks before each change if that was chosen, also if the owner's own settings say something else.
 - Done: What the project itself would start is listed, and needs a press the first time and whenever it changes.
-- Done: A question that nobody answers waits, and holds up nobody else.
-- Done: Its questions are answered only in the pane that the app itself draws.
+- Done: A question that nobody answers waits, and holds up nobody else. Its questions are answered only in the pane that the app itself draws.
 - Done: After a crash or a sleep the conversation goes on, and an open question is asked again.
+- Done: Long command output for an agent keeps both ends and every error line, counts omitted lines and gives a command to read the full output.
 - Done: All other tests that the plan names for this task pass, too.
 
 ### 12/13
@@ -6031,6 +6042,8 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: A working chat begins with it, with the rules and with its issue.
 - Done: A page marked "Always give to agents of this project" is in every brief of that project, and the pages that fit an issue stand in its brief.
 - Done: The shared brain can be looked through for doubles, contradictions and what is out of date, and nothing changes without a yes.
+- Done: Rules, tools and what the agent should know stay first and unchanged across turns. Times, counts and news follow. Anything left out says how to read it in full.
+- Done: A fixed sample brief stays within 8,000 characters in a test that never trims the brief to fit.
 
 ### 12/13f
 
@@ -6042,6 +6055,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: "What agent-b really gets" names the files, and what was cut off or skipped.
 - Done: Rules that a project brings along are off until the owner has said yes to them, and are asked about again when they changed outside.
 - Done: The setup offers to use rule files as they are, and looks for none before the press.
+- Done: An import of AGENTS.md alone or two identical rule files send the text once. Both files are named and can be read in full, with any omission explained.
 
 ### 12/14
 
@@ -6704,13 +6718,13 @@ Each task has a heading of its own. The first answer is the pick.
 ### tools/9
 
 - For: An agent finds the owner's tools beside Nonlinear's own, and isn't buried under two hundred of them.
-- Done: Without such a tool, agents see exactly the list that they saw before.
+- Done: The tool list matches the kind of chat and stays unchanged when there are no outside tools. A talk-only chat gets no canvas, code notes or proof tools. The chat gives the count and a way to find every deferred tool through the program’s search or `find_tool`.
+- Done: A test checks the full set of Nonlinear’s tools against 22,126 characters for names, descriptions and forms and 508 for instructions, without shortening them.
 - Done: The list of tools stays the same from the start of a run to its end.
-- Done: Up to 20 tools are listed by name. With more there are two commands, one that finds a tool and one that uses it.
+- Done: The initial limit is 20 tool names by default. Above the selected limit one command finds a tool and one uses it.
 - Done: A program that sorts many tools by itself gets all of them by name.
 - Done: If a tool of the account was left out, the one from Nonlinear is there in its place.
-- Done: Two tools with the same name get a number each.
-- Done: No tool can have the name of one of Nonlinear's own.
+- Done: Two tools with the same name get a number each. No tool can have the name of one of Nonlinear's own.
 - Done: All other tests that the plan names for this task pass, too.
 
 ### tools/10
@@ -7598,12 +7612,11 @@ Each task has a heading of its own. The first answer is the pick.
 - For: An agent starts its work with the pages that matter for it, without being told of them.
 - Done: A hit says what it is, where it stands and why it was found.
 - Done: An agent's search returns matching passages of about 300 words from visible pages and respects "Only some…".
-- Done: The map of the pages lists them in order, each with one line on what it is about.
-- Done: If the map gets too long, it shows the upper levels and says how many more there are.
-- Done: A page without a text says so.
-- Done: A page that the agent may not see is missing, also from every number.
+- Done: The map of the pages lists them in order, each with one line on what it is about. If the map gets too long, it shows the upper levels and says how many more there are.
+- Done: A page without a text says so. A page that the agent may not see is missing, also from every number.
 - Done: The briefing names pages that are linked or that fit, and says nothing if there are none.
 - Done: Text from outside is marked in the map, too.
+- Done: Growing lists from `non` come in parts with the visible total, how many remain and a command to get the next part. Following it finds every result.
 - Done: All other tests that the plan names for this task pass, too.
 
 ### finding/7

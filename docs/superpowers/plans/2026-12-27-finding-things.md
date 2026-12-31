@@ -377,6 +377,8 @@ ten_searches_a_second_with_50000_passages()      // each within 100 ms, not coun
 
 **Files:** Create: `crates/non/src/find.rs`, `crates/core/src/find/map.rs`. Modify: `args.rs`, `mcp.rs`, `help.txt`, `show.rs`, `brief_parts.rs`, `docs/guide/for-agents.md`. Test: `crates/non/tests/find.rs`, `crates/core/tests/map.rs`
 
+Test the shared `non` list output from Stage 1a, Task 13 here. `non_gives_the_total_and_a_way_to_every_part` follows each next command to the end and checks that no visible result is lost and no hidden result counts.
+
 Commands: `non search "…" [--words] [--limit 20]`; `non map [NAME] [--all]`. As MCP tools: `search` grows, `map` is new. The guide gets three sentences: look at the map first, search in your own words, open what fits.
 ```
 3 fit "how do we give money back":

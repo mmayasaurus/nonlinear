@@ -73,6 +73,7 @@ The approved look, and the scripts that draw it.
 - `chat_messages.py` (set `chats31`, December 18, 2026) shows message actions, chat add-ons and the controls around the text field.
 - `tool_store.py` (set `store31`, December 18, 2026) shows where to find tools, skills and plug-ins and how to change which ones a chat can use.
 - `reviewers.py` (set `review31`, December 18, 2026) shows reviewers in Proof, reviews on an issue and page sharing with agents.
+- `token_use.py` (set `tokens31`, December 18, 2026) shows token use and the settings that affect it.
 - `icon.py`: the app's icon, three proposals on one sheet (`AppIcon`, on the canvas page "Themes and icons"): at 512, 128, 32 and 16 pixels, in the Dock, and as the sign in the menu bar. **C, needle and thread, is the one**
 - What several of the new screens share is at the end of `kit.py`: every flag with its mark, color and word, menus, small windows, keys
 - `project/`: the finished screens, made to open in a Claude Design canvas
@@ -734,6 +735,16 @@ Find more takes the place of the suggestions and Registry search in `ToolsUpdate
 | --- | --- |
 | Stage 1b, Task 20 and Stage 6d, Task 49, Team settings > Proof | `Reviewers`, `ReviewersDark`, `ReviewersSmall` |
 | Stage 6d, Task 49, add a reviewer and follow reviews on an issue | `ReviewersAdd`, `ReviewRunning` |
-| Stage 7, Task 9b and Stage 9f, Task 11b, Share… | `PageShareAgents`, `PageShareAgentsSmall` |
+| Stage 7, Tasks 6 and 9b and Stage 9f, Task 11b, Share… | `PageShareAgents`, `PageShareAgentsSmall` |
 
-`Reviewers` updates `WhoChecks` and keeps the differences table. Proof is the only place to set the order before a pull request. `ReviewRunning` shows two reviews selected from a list of three. `PageShareAgents` shows who has access and who will get a link.
+`Reviewers` updates `WhoChecks` and keeps the differences table. Proof is the only place to set the order before a pull request. `ReviewRunning` shows two reviews selected from a list of three. `PageShareAgents` shows what each agent can do and who will get a link.
+
+### Set `tokens31` · Token use
+
+| Plan | Drawings |
+| --- | --- |
+| Stage 9i, Task 7b, Preferences > Token use | `TokenUse`, `TokenUseDark`, `TokenUseSmall` |
+| Preview the changes from Balanced to Use less | `TokenUseLess` |
+| One project with a custom setting | `TokenUseCustom` |
+
+The bars come from Usage and stats. Each control changes the same setting as on its own page. The project shows the average for 12 finished issues and a way to reset the number of tool names.

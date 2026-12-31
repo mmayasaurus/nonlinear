@@ -163,17 +163,19 @@ def PageShareAgents(small=False):
             row = row.replace("9px 14px 10px", "6px 14px").replace(f'<br><span style="{SMALL}; {MUT}">{note}</span>', "")
         return row
 
-    def picked(name):
-        return (f'<button aria-label="Remove {name}" style="{SEC}; height: 29px; padding: 0 9px; {SMALL}">'
-                f'{p.av(name, 19)}{name}{p.ic("close", 11, MUT)}</button>')
+    def picked(name, access="Can read"):
+        rights = rad(p, f"Access for {name}", access, "Can read", "Can suggest", "Can write", pad=8)
+        return (f'<li style="display: flex; align-items: center; gap: 9px; min-height: 35px">'
+                f'{p.av(name, 20)}<span style="flex: 1; {B}">{name}</span>{rights}'
+                f'<button aria-label="Remove {name}" style="{QUIET}; padding: 0 6px">{p.ic("close", 12, MUT)}</button></li>')
 
     agents = (f'<section aria-label="Your agents"><h3 style="font-size: 15px; margin: 0 0 9px">Your agents</h3>'
               f'<ul role="radiogroup" aria-label="Page access" style="{UL}; border: 1px solid var(--line); '
               f'border-radius: 9px; overflow: hidden">' +
               "".join(option(i, *c) for i, c in enumerate(choices)) +
-              f'</ul><div style="display: flex; align-items: center; gap: 8px; margin-top: 9px">'
-              f'{picked("Merino")}{picked("Shetland")}'
-              f'<button aria-haspopup="dialog" aria-expanded="false" style="{LINK}; {SMALL}">Add agent or AI…</button></div></section>')
+              f'</ul><ul aria-label="Selected agents" style="{UL}; margin: 6px 0">'
+              f'{picked("Merino")}{picked("Shetland", "Can suggest")}</ul>'
+              f'<button aria-haspopup="dialog" aria-expanded="false" style="{LINK}; {SMALL}">Add agent or AI…</button></section>')
     send = (f'<section aria-label="Send to…" style="border-top: 1px solid var(--line); padding-top: 12px">'
             f'<div style="display: flex; align-items: center; gap: 12px"><h3 style="margin: 0; font-size: 15px">Send to…</h3>'
             f'<button aria-label="Choose an agent, chat or room. Merino selected" aria-haspopup="listbox" aria-expanded="false" '
@@ -184,12 +186,14 @@ def PageShareAgents(small=False):
             f'<button style="{PRIM}">Send link</button></div></section>')
     label = f"Share “{docs.TITLE}”"
     people = swap(share.other_people_off(), " Nothing leaves this Mac.", "")
-    inner = (title(label, "Page in Claims and status") +
-             f'<div style="padding: 14px 20px 16px; display: flex; flex-direction: column; gap: {11 if small else 15}px">'
+    inner = (title(label, "" if small else "Page in Claims and status") +
+             f'<div role="region" aria-label="Sharing options" tabindex="0" style="overflow: auto; '
+             f'padding: {10 if small else 14}px 20px; display: flex; flex-direction: column; gap: {9 if small else 15}px">'
              f'{agents}{send}{people}</div>' +
              footer("What an agent reads goes to the company behind it.", "Close", ""))
     opened = [(p.ic("docs", 17), docs.TITLE, True), tabs.chat_tab(p, "Merino")]
-    return chat.window(p, label, body, small, over=veil(dialog(label, 580, inner), 36 if small else 76),
+    box = swap(dialog(label, 580, inner), "width: 580px", "width: 580px; max-height: 100%; display: flex; flex-direction: column")
+    return chat.window(p, label, body, small, over=veil(box, 18 if small else 76),
                        opened=opened, side=side)
 
 

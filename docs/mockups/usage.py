@@ -107,9 +107,11 @@ def table(heads, rows, high=28):
 def person(p, n): return f'<span style="display: flex; align-items: center; gap: 9px; font-weight: 600">{p.av(n, 20)}{n}</span>'
 def byagent(p):
     return table([("Agent", "auto", 0), ("Model", "88px", 0), ("Read", "62px", 1), ("Written", "68px", 1), ("Read again", "88px", 1), ("Sessions", "72px", 1)], [(person(p, n), m, big(r), big(w), big(c), s) for n, m, r, w, c, s in AGENTS] + [(person(p, n), f'<span style="{MUT}">Not counted</span>') for n in UNCOUNTED], 26)
+def token_bar(v, most, c=BAR, width=38, number=None):
+    return f'<span style="display: flex; align-items: center; gap: 9px"><span style="flex: 1; height: 8px"><span style="display: block; width: {v / most * 100 if c else 0:.1f}%; height: 100%; border-radius: 0 4px 4px 0; background: {c}"></span></span><span style="width: {width}px; text-align: right">{big(v) if number is None else number}</span></span>'
 def byissue(p):
     most = max(i[2] for i in ISSUES)
-    def much(v, c=BAR): return f'<span style="display: flex; align-items: center; gap: 9px"><span style="flex: 1; height: 8px"><span style="display: block; width: {v / most * 100 if c else 0:.1f}%; height: 100%; border-radius: 0 4px 4px 0; background: {c}"></span></span><span style="width: 38px; text-align: right">{big(v)}</span></span>'
+    def much(v, c=BAR): return token_bar(v, most, c)
     name = lambda n: f'<a {issue_link(n)} style="display: flex; align-items: center; gap: 8px">{p.st(ISS[n][0], 16)}<span style="{MUT}; font-size: 13px">NON-{n}</span><span style="flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 600">{ISS[n][2]}</span></a>'
     rows = [(name(n), f'<span style="display: flex">{p.av(w, 20)}</span>', much(v), s) for n, w, v, s in ISSUES] + [(f'<span style="{MUT}">{t}</span>', "", much(v, ""), s) for t, v, s in REST]
     return table([("Issue", "auto", 0), ("Who", "42px", 0), ("Read and written", "120px", 0), ("Sessions", "62px", 1)], rows, 26)
