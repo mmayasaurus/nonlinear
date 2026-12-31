@@ -24,6 +24,7 @@ import { usualWhole } from '../../appearance/wear.ts'
 import type { WholeLook } from '../../yours/made-of.ts'
 import { useChoice } from '../router.tsx'
 import { tellings, type Telling } from '../../preferences/telling.ts'
+import { QuickShortcut } from '../../quick/quick-keys.tsx'
 import { useAddress } from '../router.tsx'
 import type { ScreenProps } from '../screen.ts'
 
@@ -165,6 +166,7 @@ export function MadeUpPreferences({ page }: ScreenProps) {
       }}
       atLogin={atLogin}
       onAtLogin={setAtLogin}
+      quick={<QuickShortcut keys={null} onChange={nothing} onNone={nothing} />}
       sendWith={sendWith}
       onSendWith={setSendWith}
       practice={<PracticeExample page="Find" off={undefined} />}
