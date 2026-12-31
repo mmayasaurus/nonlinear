@@ -3129,7 +3129,9 @@ async fn what_the_owner_is_told() {
             ..rule
         }
     );
-    let id = create(&s, plain("Another")).await;
+    let mut another = plain("Another");
+    another.team = Some(team.clone());
+    let id = create(&s, another).await;
     let runs: Vec<nonlinear_wire::AutomationRun> = ask(
         &s,
         &window,

@@ -1477,14 +1477,31 @@ impl Store {
         })
     }
 
-    pub(crate) fn run_schedules(&self) -> Result<(), CoreError> {
+    /// No worker or local calendar lookup is needed without an active schedule.
+    pub fn has_schedules(&self) -> Result<bool, CoreError> {
+        self.read(|conn| {
+            Ok(conn
+                .prepare_cached(
+                    "SELECT EXISTS(SELECT 1 FROM automations a JOIN teams t ON t.id=a.team_id
+                 WHERE a.switched_on=1 AND a.trashed_at IS NULL AND a.next_at IS NOT NULL
+                 AND t.trashed_at IS NULL)",
+                )?
+                .query_row([], |r| r.get(0))?)
+        })
+    }
+
+    pub fn run_schedules(&self) -> Result<(), CoreError> {
+        let check = self.before_pause();
+        check()?;
         let scheduled = self.read(|conn| due(conn, self.now()))?;
         let ctx = Ctx {
             actor: Actor::Owner,
             ..crate::store::SYSTEM
         };
         for (team, id) in scheduled {
+            check()?;
             self.write(&ctx, "automation_run", &(), |tx| {
+                check()?;
                 // A second tick or Skip may have got here first.
                 let Some(rule) = list(tx.conn, team)?
                     .into_iter()

@@ -854,10 +854,15 @@ impl Store {
 
     /// The regular housekeeping, called every 30 seconds.
     pub fn tick(&self) -> Result<(), CoreError> {
+        self.housekeeping()?;
+        self.run_schedules()
+    }
+
+    /// The server saves its sign of life without waiting for scheduled issues.
+    pub fn housekeeping(&self) -> Result<(), CoreError> {
         self.save_doubted();
         // With the words of answers in chats that still wait, if there are any.
-        self.save_words(true)?;
-        self.run_schedules()
+        self.save_words(true).map(|_| ())
     }
 
     /// Does the housekeeping, then `f`, and saves both. Nothing checks that `f`
