@@ -315,6 +315,8 @@ fn also_changed_by(kind: &str) -> &'static [Part] {
         // Whoever came on shift by itself counts as being there only while it has something.
         "claim.end" | "claim.start" => &[Part::Crew, Part::Rooms],
         "claim.told" | "issue.status" | "issue.title" => &[Part::Rooms],
+        // A canvas of that issue and its notes say where the words come from.
+        "issue.outside" => &[Part::Canvases, Part::Notes],
         "comment.add" => &[Part::Rooms, Part::Inbox],
         "comment.body" | "comment.trash" | "comment.put_back" | "handoff.add" => &[Part::Rooms],
         // A decision says on which issue its question was asked, by the ID of today, and not

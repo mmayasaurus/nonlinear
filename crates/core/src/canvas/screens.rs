@@ -612,6 +612,8 @@ impl Store {
             at_most(LINE, &new.say, "A summary", "Use a shorter summary.")?;
             check_note(tx.conn, new.canvas, new.note)?;
             let Some((w, h)) = size.filter(|(w, h)| *w > 0 && *h > 0) else {
+                // If there is no such file, that is what it says.
+                crate::files::whole_file(tx.conn, self.dir(), &new.sha, checked)?;
                 return Err(invalid(
                     "Send a PNG, JPEG, or GIF. For other formats, include the dimensions with --size, such as --size 800x600.",
                 ));
