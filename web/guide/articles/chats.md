@@ -14,6 +14,7 @@ Chats let you talk directly with local models on your Mac or models on your AI a
 ## The sidebar beside a chat
 
 - Each new chat starts with its sidebar closed. Press `button:Show sidebar` (or `key:sidebar`) in the chat header to open or hide it; your open tabs, order, and width are saved per chat.
+- To follow an agent’s helpers and background commands, open a direct message or an issue in [Rooms](guide:rooms) and choose **Background tasks** from the sidebar’s plus menu.
 - Open a **Changes** tab to pick any visible issue that has a work folder and inspect its live diffs while you write.
 - Use `button:Quote in chat` on marked lines or a changed file to place a compact tag above the message box without losing what you typed. Sent messages keep the tag so you can jump back to those lines later.
 - If a file may hold passwords or keys, Nonlinear asks before quoting it and names the company when the chat runs on a company model.

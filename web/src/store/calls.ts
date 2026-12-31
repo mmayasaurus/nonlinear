@@ -74,6 +74,9 @@ import type { RoomReading } from '../wire/RoomReading.ts'
 import type { RoomView } from '../wire/RoomView.ts'
 import type { Said } from '../wire/Said.ts'
 import type { RowsPage } from '../wire/RowsPage.ts'
+import type { RunningCount } from '../wire/RunningCount.ts'
+import type { RunningNow } from '../wire/RunningNow.ts'
+import type { RunningText } from '../wire/RunningText.ts'
 import type { RunsOn } from '../wire/RunsOn.ts'
 import type { SecondPlace } from '../wire/SecondPlace.ts'
 import type { SessionFolder } from '../wire/SessionFolder.ts'
@@ -105,6 +108,7 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
   sign_on: string
   /** Only the companion of `non run` says this: whether it is noted. */
   runs_as: boolean
+  runs: boolean
   sign_off: null
   next: NextItem[]
   list: IssueView[]
@@ -240,6 +244,10 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   drafts_named: DraftView[]
   crew: CrewMember[]
   work_of: CrewMember
+  running: RunningNow
+  running_counts: RunningCount[]
+  running_text: RunningText
+  stop_running: null
   accounts: Accounts
   add_account: number | null
   rename_account: number[]
@@ -471,6 +479,10 @@ const windowKinds = {
   drafts_named: 'looks',
   crew: 'looks',
   work_of: 'looks',
+  running: 'looks',
+  running_counts: 'looks',
+  running_text: 'looks',
+  stop_running: 'once',
   accounts: 'looks',
   add_account: 'changes',
   rename_account: 'changes',
@@ -540,10 +552,6 @@ const windowKinds = {
   go_back: 'once',
   keep_lately: 'once',
   lately: 'looks',
-  running: 'looks',
-  running_counts: 'looks',
-  running_text: 'looks',
-  stop_running: 'once',
 } as const satisfies {
   [K in Name<WindowOp>]: K extends 'chats' ? Record<Name<ChatOp>, Kind> : Kind
 }
@@ -574,6 +582,7 @@ const askOthers: ReadonlySet<string> = new Set<Name<WindowOp> | Name<ChatOp>>([
   'practice_look', 'practice_open', 'practice_agents', 'practice_throw_away',
   'mac_models', 'mac_engines', 'mac_before', 'non_link', 'link_non', 'show_kept_copies',
   'code_look', 'code_file', 'code_tree', 'open_tool',
+  'running_text', 'stop_running',
   'accounts', 'github', 'repos_to_choose', 'fit', 'mac_shows', 'backups', 'look_at_folder', 'before_going_back', 'kept_in_copies',
 ])
 

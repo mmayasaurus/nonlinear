@@ -1,9 +1,10 @@
 import { lazy, Suspense, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { textOf } from '../../parts/drafts.ts'
 import { anId } from '../../parts/pieces.ts'
 import { toast } from '../../parts/toast.tsx'
 import { askKey } from '../../parts/question.tsx'
 import type { ChangesContext } from '../../parts/side-tabs/code-tabs.tsx'
-import { activeRunningCount, serverRunningNow } from '../../parts/side-tabs/running.ts'
+import { activeRunningCount, useRunningNow } from '../../parts/side-tabs/running.ts'
 import { useSidebarState } from '../../parts/side-tabs/state.ts'
 import type { AvailableFile } from '../../parts/side-tabs/tabs.tsx'
 import type { TalkSidebar } from '../../parts/side-tabs/talk-sidebar.ts'
@@ -34,6 +35,7 @@ import { RoomTools } from './find.tsx'
 import type { AgentNow, Line, RoomId, RoomPage, RoomView, SaidId, SaidView } from './made-of.ts'
 import { Room, Rooms, type RoomProps } from './rooms.tsx'
 import { hasSettled, lineAt, roomKey, saidKey } from './words.ts'
+import { WORDS } from './write.tsx'
 
 const LiveChangesTab = lazy(() => import('../../parts/side-tabs/code-tabs.tsx').then(({ LiveChangesTab }) => ({ default: LiveChangesTab })))
 const LiveDiffTab = lazy(() => import('../../parts/side-tabs/code-tabs.tsx').then(({ LiveDiffTab }) => ({ default: LiveDiffTab })))
@@ -151,12 +153,13 @@ function useRoom({ room, name }: Pick<RoomView, 'room' | 'name'>) {
   const id = typeof room === 'object' && 'issue' in room ? room.issue : undefined
   const oneAgentId = typeof room === 'object' && 'one' in room ? room.one : undefined
   const oneMember = oneAgentId !== undefined ? members.find((m) => m.crew.id === oneAgentId) : undefined
-  const running = serverRunningNow(oneAgentId)
+  const who = oneAgentId !== undefined ? { agent: oneAgentId } : id ? { issue: id } : undefined
   const sidebarController = useSidebarState(
     `room-${key}`,
     { open: !isSmall, width: 340 },
-    running.supported,
+    who !== undefined,
   )
+  const running = useRunningNow(who, sidebarController.state)
   const availableFiles = useIssueFiles(id)
   const changesContext: ChangesContext = useMemo(() => {
     if (id !== undefined) return { mode: 'issue', issueId: id }
@@ -179,7 +182,7 @@ function useRoom({ room, name }: Pick<RoomView, 'room' | 'name'>) {
     controller: sidebarController,
     defaultWidth: 340,
     isActiveSurface: true,
-    supportsTasks: running.supported,
+    supportsTasks: who !== undefined,
     runningCount: activeRunningCount(running.data),
     availableFiles,
     quoteIssue,
@@ -219,8 +222,13 @@ function useRoom({ room, name }: Pick<RoomView, 'room' | 'name'>) {
         case 'tasks':
           return (
             <TasksView
-              source={running}
-              agentName={oneMember?.crew.name ?? 'the agent'}
+              source={{ ...running, onAskAgentToStop: (item) => {
+                const draft = textOf(writing, WORDS)
+                saying.changed()
+                writing.write(WORDS, (draft ? draft + '\n' : '') + `Please stop “${item.what}”.`)
+                if (isSmall) sidebarController.toggle(false)
+              } }}
+              agentName="the agent"
               selectedId={tab.selected}
               onSelectId={(selected) => {
                 sidebarController.update(tab.id, (current) => (current.kind === 'tasks' ? { ...current, selected } : current))

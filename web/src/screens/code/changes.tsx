@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from 'react'
+import { memo, useDeferredValue, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from 'react'
 import { Button } from '../../parts/button.tsx'
 import { Empty } from '../../parts/empty.tsx'
 import { Words } from '../../parts/long-words.tsx'
@@ -24,6 +24,10 @@ export interface QuotedLines {
 }
 
 interface ChangesProps {
+  path: string
+  summary: ReactNode
+  writer: string | undefined
+  comparedWith: string
   file: CodeFile
   /** The name of the file, and what stands beside it. */
   head: (more: ReactNode) => ReactNode
@@ -47,12 +51,12 @@ const LETTERS = 4096
 const MAX_WHOLE_QUOTE_LINES = 120
 const many = (count: number) => count.toLocaleString('en-US')
 
-export function Changes({ file, head, side, onSide, stay, onQuote, highlightLines, forceUnified = false }: ChangesProps) {
+export function Changes({ file, head, stay, ...rest }: ChangesProps) {
   const [shown, show] = useState(false)
   if (file.kind === 'other') {
     return <>{head(null)}<Empty icon="file" title="No preview available">Open the folder in another app to see this file.</Empty></>
   }
-  if (file.kind === 'picture') return <>{head(null)}<Pictures file={file} /></>
+  if (file.kind === 'picture') return <>{head(null)}{rest.summary}<Pictures file={file} /></>
   if (file.kind === 'generated' && !shown) {
     return (
       <>
@@ -63,7 +67,7 @@ export function Changes({ file, head, side, onSide, stay, onQuote, highlightLine
       </>
     )
   }
-  return <Text {...{ file, head, side, onSide, stay, onQuote, highlightLines, forceUnified }} />
+  return <Text {...{ file, head, stay, ...rest }} />
 }
 
 function Pictures({ file: { before, now } }: { file: CodeFile }) {
@@ -106,14 +110,20 @@ function quoteWholeFile(rows: readonly Row[], beside: boolean): QuotedLines | nu
   return quoteFromRows(rows, 0, rows.length - 1, beside)
 }
 
-function Text({ file: { before, now, cut }, head, side, onSide, stay, onQuote, highlightLines, forceUnified }: ChangesProps) {
+function Text({ file: { before, now, cut }, head, side, onSide, stay, path, summary, writer, comparedWith, onQuote, highlightLines, forceUnified }: ChangesProps) {
   const wide = useMedia('(min-width: 1201px)') && !forceUnified
   const beside = wide && side === 'two'
   const [lines, setLines] = useState(() => named(now ?? ''))
   const [opened, open] = useState<ReadonlySet<string>>(new Set())
   const [most, more] = useState(ROWS)
   const next = lines.text === (now ?? '') ? lines : named(now ?? '', lines)
-  if (next !== lines) setLines(next)
+  const [edited, mark] = useState<number>()
+  if (next !== lines) {
+    // A save tells us which lines changed since the last one, never the editor’s caret.
+    mark(next.names.findLastIndex((name) => name >= lines.next) + 1)
+    setLines(next)
+  }
+  const color = /\.(?:rs|[cm]?[jt]sx?|swift|c|cpp|cc|h|hpp|m|mm|java|kt|cs|go|json|css|scala|dart)$/i.test(path)
   const { rows, added, removed, isGuess } = useMemo(() => compare(before ?? '', next, beside), [before, next, beside])
 
   // Track user-marked range (row indices) and highlightLines from a clicked chat quote tag.
@@ -214,7 +224,7 @@ function Text({ file: { before, now, cut }, head, side, onSide, stay, onQuote, h
   }
 
   const onCellClick = (event: MouseEvent<HTMLDivElement>, index: number) => {
-    if (!onQuote) return
+    if (!onQuote || (event.target as Element).closest('.code-gutter')) return
     // Do not hijack dragging across characters to copy text.
     const sel = window.getSelection()
     if (sel && !sel.isCollapsed && !event.shiftKey) return
@@ -296,9 +306,16 @@ function Text({ file: { before, now, cut }, head, side, onSide, stay, onQuote, h
           <Button size="snug" look="quiet" onPress={clearMark}>Clear</Button>
         </div>
       )}
+      {summary}
       {cut && <p className="code-message">Only the beginning is shown. Open the folder in another app to see the whole file.</p>}
       {isGuess && <p className="code-message">Too much changed to match the lines, so the old and new versions are shown one after the other.</p>}
-      {rows.length > 0 && added + removed === 0 && <p className="code-message">The text didn’t change. The file may have a new name or new permissions.</p>}
+      {!cut && rows.length > 0 && added + removed === 0 && <p className="code-message">The text didn’t change. The file may have a new name or new permissions.</p>}
+      {beside && (
+        <div className="code-columns">
+          <div><strong>Before</strong> {comparedWith.replace(/^Compared with /, '')}</div>
+          <div><strong>Now</strong> {many(added)} added, {many(removed)} removed</div>
+        </div>
+      )}
       <div
         className="code-reading"
         role="region"
@@ -310,12 +327,13 @@ function Text({ file: { before, now, cut }, head, side, onSide, stay, onQuote, h
         onKeyDown={onReadingKeyDown}
       >
         {rows.length === 0 && <p className="code-message">This file is empty.</p>}
-        {pieces.slice(0, most).map((piece) => 'folded' in piece ? (
-          <div className="code-fold" key={piece.id} data-line>
-            <span>{many(piece.folded.length)} unchanged lines</span>
-            <Button size="snug" onPress={() => { stay(); open(new Set([...opened, ...piece.folded.map(({ id }) => id)])) }}>Show them</Button>
-          </div>
-        ) : (() => {
+        {pieces.slice(0, most).map((piece) => {
+          if ('folded' in piece) return (
+            <div className="code-fold" key={piece.id} data-line>
+              <span>{many(piece.folded.length)} unchanged lines</span>
+              <Button size="snug" onPress={() => { stay(); open(new Set([...opened, ...piece.folded.map(({ id }) => id)])) }}>Show them</Button>
+            </div>
+          )
           const rowIndex = rowIndexById.get(piece.id) ?? -1
           const isMarked = activeMark !== null && rowIndex >= activeMark.start && rowIndex <= activeMark.end
           return (
@@ -328,6 +346,8 @@ function Text({ file: { before, now, cut }, head, side, onSide, stay, onQuote, h
             >
               <Cell
                 line={piece.left}
+                color={color}
+                writer={!beside && edited && piece.left?.after === edited ? writer : undefined}
                 side={beside ? 'before' : 'both'}
                 marked={!beside && isMarked}
                 onGutterDown={onQuote && !beside && rowIndex >= 0 ? (event) => { onGutterPointerDown(event, rowIndex) } : undefined}
@@ -336,6 +356,8 @@ function Text({ file: { before, now, cut }, head, side, onSide, stay, onQuote, h
               {beside && (
                 <Cell
                   line={piece.right}
+                  color={color}
+                  writer={edited && piece.right?.after === edited ? writer : undefined}
                   side="after"
                   marked={isMarked}
                   onGutterDown={onQuote && rowIndex >= 0 ? (event) => { onGutterPointerDown(event, rowIndex) } : undefined}
@@ -344,8 +366,8 @@ function Text({ file: { before, now, cut }, head, side, onSide, stay, onQuote, h
               )}
             </div>
           )
-        })())}
-        {pieces.length > most && <div className="code-more"><Button again onPress={() => { more(most + ROWS) }}>Show more lines</Button></div>}
+        })}
+        {pieces.length > most && <div className="code-more"><Button again onPress={() => { if (most + ROWS >= pieces.length) stay(); more(most + ROWS) }}>Show more lines</Button></div>}
       </div>
     </>
   )
@@ -354,12 +376,14 @@ function Text({ file: { before, now, cut }, head, side, onSide, stay, onQuote, h
 interface CellProps {
   line: Line | undefined
   side: 'before' | 'after' | 'both'
+  color: boolean
+  writer: string | undefined
   marked?: boolean
   onGutterDown?: ((event: PointerEvent<HTMLSpanElement>) => void) | undefined
   onClick?: ((event: MouseEvent<HTMLDivElement>) => void) | undefined
 }
 
-function Cell({ line, side, marked = false, onGutterDown, onClick }: CellProps) {
+function Cell({ line, side, color, writer, marked = false, onGutterDown, onClick }: CellProps) {
   if (!line) return <div className="code-nothing" />
   const { before, after, text } = line
   const change = before === undefined ? 'added' : after === undefined ? 'removed' : undefined
@@ -378,7 +402,33 @@ function Cell({ line, side, marked = false, onGutterDown, onClick }: CellProps) 
         {side !== 'before' && <span>{after}</span>}
         <b>{change === 'added' ? '+' : change === 'removed' ? '−' : ''}</b>
       </span>
-      <code><Words>{asOneLine(body.slice(0, LETTERS))}</Words>{body.length > LETTERS && '… [line shortened]'}{!text.endsWith('\n') && <small> No line break at the end</small>}</code>
+      <code>
+        <Source text={asOneLine(body.slice(0, LETTERS))} color={color} />
+        {body.length > LETTERS && '… [line shortened]'}
+        {writer && <span className="code-cursor" aria-hidden="true" />}
+        {!text.endsWith('\n') && <small> No line break at the end</small>}
+      </code>
+      {writer && <span className="code-writer"><Words>{writer}</Words> writes here</span>}
     </div>
   )
 }
+
+// The drawing’s colors, one displayed line at a time. A long generated line can contain
+// thousands of tiny tokens. Keep the rest as plain text, and let typing interrupt the work.
+const tokens = /(\/\/.*|\/\*.*?\*\/)|("(?:[^"\\]|\\.)*"?|'(?:[^'\\]|\\.)*'?|`(?:[^`\\]|\\.)*`?)|\b(pub|fn|let|mut|if|else|match|return|enum|struct|impl|use|for|in|assert|const|export|function|import|from|async|await|as|class|type|interface|var|switch|case|break|while|try|catch|throw|new|func|def|self|true|false|null)\b|\b(?:[A-Z]\w*|\d[\d_]*)\b/g
+
+const Source = memo(function Source({ text, color }: { text: string; color: boolean }) {
+  const ready = useDeferredValue(color ? text : '', '')
+  if (!color || ready !== text) return <Words>{text}</Words>
+  const pieces: ReactNode[] = []
+  let at = 0
+  for (const match of text.matchAll(tokens)) {
+    if (pieces.length >= 48) break
+    if (at < match.index) pieces.push(<Words key={at}>{text.slice(at, match.index)}</Words>)
+    const kind = match[1] ? 'comment' : match[2] ? 'string' : match[3] ? 'keyword' : 'type'
+    pieces.push(<span key={match.index} data-token={kind}><Words>{match[0]}</Words></span>)
+    at = match.index + match[0].length
+  }
+  if (at < text.length) pieces.push(<Words key={at}>{text.slice(at)}</Words>)
+  return pieces
+})

@@ -201,16 +201,20 @@ impl Desk for Mac {
             return Ok(());
         };
         let path = folder.path();
+        let invalid = "Choose an app from Applications, outside the work folder.";
+        if !app.is_absolute() || app.starts_with(path) {
+            return Err(invalid.into());
+        }
+        // Confirm and open the same bundle even if a link changes after the question.
+        let app = app
+            .canonicalize()
+            .map_err(|_| "Can’t find this app. Choose it again.")?;
         let Some(program) = app.to_str().filter(|s| is_readable_line(s)) else {
             return Err("Choose an app with a readable name.".into());
         };
-        if !app.is_absolute()
-            || !app.is_dir()
-            || app.extension().is_none_or(|ext| ext != "app")
-            || app.canonicalize().ok().as_ref() != Some(&app)
-            || app.starts_with(path)
+        if !app.is_dir() || app.extension().is_none_or(|ext| ext != "app") || app.starts_with(path)
         {
-            return Err("Choose an app from Applications, outside the work folder.".into());
+            return Err(invalid.into());
         }
         let Some(name) = path.to_str().filter(|s| is_readable_line(s)) else {
             return Err("Check the name of the work folder and try again.".into());
@@ -224,6 +228,9 @@ impl Desk for Mac {
         folder
             .check()
             .map_err(|_| "The folder changed. Choose it again.")?;
+        if app.canonicalize().ok().as_ref() != Some(&app) {
+            return Err("The app changed. Choose it again.".into());
+        }
         self.outside.open_in(path, program)
     }
 

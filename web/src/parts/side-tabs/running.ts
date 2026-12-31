@@ -1,29 +1,10 @@
-// Types and seam for watching an agent's helpers and background commands.
-// The engine branch wires `serverRunningNow` to the live server endpoint; until then it reports
-// `{ supported: false, data: null }` so the real app offers no dead tab, while the gallery passes
-// sample data through the same view.
+import { useAnswer } from '../../store/hooks.tsx'
+import type { Running } from '../../wire/Running.ts'
+import type { RunningFor } from '../../wire/RunningFor.ts'
+import type { RunningNow } from '../../wire/RunningNow.ts'
+import type { SidebarState } from './state.ts'
 
-export type Running = {
-  id: string
-  again: string | null
-  kind: 'helper' | 'own_model' | 'command'
-  what: string
-  model: string | null
-  since: number
-  state: 'works' | 'asks_you' | 'done' | 'failed' | 'stopped'
-  by: 'program' | { hook: { heard: number } } | 'process' | 'nonlinear'
-  under: string | null
-  port: number | null
-  last: string | null
-  tokens: number | null
-  stops: 'here' | 'ask_the_agent' | { no: { why: string } }
-}
-
-export type RunningNow = {
-  since: number
-  lines: Running[]
-  tells: 'helpers_and_commands' | 'helpers_only' | 'nothing'
-}
+export type { Running, RunningNow }
 
 /** Extra detail shown when one helper or command is opened in the sidebar. */
 export interface RunningDetail {
@@ -33,25 +14,30 @@ export interface RunningDetail {
   output?: string | undefined
   /** Another agent sharing the server port, shown before stopping a server. */
   usedBy?: { agent: string; portrait?: string | null | undefined; issue?: string | undefined; note: string } | undefined
-  /** Timestamp (seconds) when the item finished, used for the 5-minute fold into "N finished". */
+  /** Timestamp (milliseconds) when the item finished, used for the 5-minute fold into "N finished". */
   finishedAt?: number | undefined
 }
 
 export interface RunningSource {
-  supported: boolean
+  live?: boolean
+  problem?: string | undefined
   data: RunningNow | null
   details?: Readonly<Record<string, RunningDetail>> | undefined
   onStop?: ((item: Running) => void) | undefined
   onAskAgentToStop?: ((item: Running) => void) | undefined
 }
 
-/** Single integration seam for live background tasks. Replace this body when joining the engine branch. */
-export function serverRunningNow(agentId: number | undefined): RunningSource {
-  return agentId === undefined ? { supported: false, data: null } : { supported: false, data: null }
+// The badge follows the same list even when the sidebar is hidden. Closing the tab ends the watch.
+export function useRunningNow(who: RunningFor | undefined, state: SidebarState): RunningSource {
+  const open = state.tabs.some((tab) => tab.kind === 'tasks')
+  const { answer, problem } = useAnswer(open && who ? { window: { running: who } } : undefined, {
+    parts: ['running', 'crew'],
+    issues: who && 'issue' in who ? [who.issue] : [],
+  })
+  return { live: true, data: answer ?? null, problem }
 }
 
-/** Five minutes in seconds: finished items fold into "N finished" once they are older than this. */
-export const FINISHED_FOLD_AFTER = 300
+export const FINISHED_FOLD_AFTER = 5 * 60_000
 
 export function isRunningActive(item: Pick<Running, 'state'>): boolean {
   return item.state === 'works' || item.state === 'asks_you'
@@ -61,6 +47,13 @@ export function isRunningActive(item: Pick<Running, 'state'>): boolean {
 export function activeRunningCount(now: RunningNow | null | undefined): number {
   if (!now) return 0
   return now.lines.filter(isRunningActive).length
+}
+
+export function taskCounts(helpers: number, commands: number, background = false): string {
+  return [
+    helpers && `${String(helpers)} ${helpers === 1 ? 'helper' : 'helpers'}`,
+    commands && `${String(commands)} ${background ? 'in the background' : commands === 1 ? 'command' : 'commands'}`,
+  ].filter(Boolean).join(', ')
 }
 
 export interface PartitionedRunning {
@@ -73,7 +66,7 @@ export interface PartitionedRunning {
     finished items folded into "N finished" (after 5 minutes, or once already opened). */
 export function partitionRunning(
   lines: readonly Running[],
-  nowSec: number,
+  now: number,
   details: Readonly<Record<string, RunningDetail>> = {},
   openedIds: ReadonlySet<string> = new Set(),
 ): PartitionedRunning {
@@ -83,8 +76,9 @@ export function partitionRunning(
 
   for (const item of lines) {
     const active = isRunningActive(item)
-    const endedAt = details[item.id]?.finishedAt ?? item.since
-    const isOldFinished = !active && (nowSec - endedAt >= FINISHED_FOLD_AFTER || openedIds.has(item.id))
+    // The server drops finished lines after five minutes. Its “since” is the start, even for a long job.
+    const endedAt = details[item.id]?.finishedAt
+    const isOldFinished = !active && (openedIds.has(item.id) || (endedAt !== undefined && now - endedAt >= FINISHED_FOLD_AFTER))
     if (isOldFinished) {
       finished.push(item)
     } else if (item.kind === 'command') {
@@ -112,8 +106,8 @@ export function stripControlChars(text: string): string {
 }
 
 /** Concise duration label ("9 sec", "1 min 14 sec", "14 min", "2 hr 5 min"). */
-export function formatDuration(seconds: number): string {
-  const total = Math.max(0, Math.floor(seconds))
+export function formatDuration(milliseconds: number): string {
+  const total = Math.max(0, Math.floor(milliseconds / 1000))
   if (total < 60) return `${String(total)} sec`
   const mins = Math.floor(total / 60)
   const remSec = total % 60

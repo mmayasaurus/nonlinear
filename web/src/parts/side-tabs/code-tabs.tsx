@@ -3,7 +3,7 @@ import { Button } from '../button.tsx'
 import { Empty } from '../empty.tsx'
 import { Words } from '../long-words.tsx'
 import { Picker } from '../picker.tsx'
-import { useCalledNow, useRow, useRows, useStore, useWhichData } from '../../store/hooks.tsx'
+import { useBasics, useIssue, useCalledNow, useRow, useRows, useStore, useWhichData } from '../../store/hooks.tsx'
 import type { Against } from '../../wire/Against.ts'
 import type { CodeChange } from '../../wire/CodeChange.ts'
 import type { CodeFile } from '../../wire/CodeFile.ts'
@@ -11,9 +11,8 @@ import type { CodeFolder } from '../../wire/CodeFolder.ts'
 import type { CodeLook } from '../../wire/CodeLook.ts'
 import type { Side } from '../../screens/code/changes.tsx'
 import { CodeTab, NoFolder, OpenFile, type FileQuoteRequest } from '../../screens/code/code.tsx'
-import { first, inOrder, nameOf } from '../../screens/code/files.ts'
+import { first, inOrder } from '../../screens/code/files.ts'
 import { OpenIn, ReadFile, useCodeFolders, useLooks } from '../../screens/code/screen.tsx'
-import { AsNamed } from '../../screens/said/folder-name.tsx'
 import { asOneLine } from '../../screens/said/folders.ts'
 import type { CodeQuote } from './code-quote.ts'
 import type { SideTab } from './kinds.ts'
@@ -251,30 +250,36 @@ function PickedChangesTab({
 
 function IssueChangesBody({
   issueId,
+  tab,
   onOpenOwnTab,
   onQuote,
 }: {
   issueId: string
-  onOpenOwnTab: (issue: string, folder: string, change: CodeChange) => void
+  tab?: LiveDiffTabProps['tab'] | undefined
+  onOpenOwnTab?: ((issue: string, folder: string, change: CodeChange) => void) | undefined
   onQuote?: ((payload: SidebarQuotePayload) => void) | undefined
 }) {
   const data = useWhichData()
   const { answer, problem } = useCodeFolders(issueId)
   const [chosenFolder, setChosenFolder] = useState<string | undefined>(undefined)
   const [against, setAgainst] = useState<Against>('start')
-  const folder = answer?.find(({ n }) => n === chosenFolder) ?? answer?.[0]
+  const folder = tab?.folder !== undefined
+    ? answer?.find(({ n }) => n === tab.folder)
+    : answer?.find(({ n }) => n === chosenFolder) ?? answer?.[0]
 
   if (!answer) {
     return problem === undefined
       ? <p className="sfile-loading">Checking work folder…</p>
       : <Empty icon="folder" title="Can’t show the work folder">{problem}</Empty>
   }
+  if (!folder && tab) return <Empty icon="folder" title="Work folder unavailable">Open Changes to choose another file.</Empty>
   if (!folder) return <NoFolder issue={issueId} />
 
   return (
     <SidebarCodeWork
       key={JSON.stringify([data, issueId, folder.n, against])}
       issueId={issueId}
+      tab={tab}
       folders={answer}
       folder={folder}
       against={against}
@@ -288,6 +293,7 @@ function IssueChangesBody({
 
 function SidebarCodeWork({
   issueId,
+  tab,
   folders,
   folder,
   against,
@@ -297,25 +303,31 @@ function SidebarCodeWork({
   onQuote,
 }: {
   issueId: string
+  tab?: LiveDiffTabProps['tab'] | undefined
   folders: readonly CodeFolder[]
   folder: CodeFolder
   against: Against
   onFolder: (n: string) => void
   onAgainst: (against: Against) => void
-  onOpenOwnTab: (issue: string, folder: string, change: CodeChange) => void
+  onOpenOwnTab?: ((issue: string, folder: string, change: CodeChange) => void) | undefined
   onQuote?: ((payload: SidebarQuotePayload) => void) | undefined
 }) {
+  const { crew } = useBasics()
+  const { issue } = useIssue(issueId)
   const { look, problem } = useLooks(issueId, folder.n, against)
   const [path, setPath] = useState<string | undefined>(undefined)
   const [follows, setFollows] = useState(false)
   const [side, setSide] = useState<Side>('one')
 
-  useEffect(() => {
-    const opened = path === undefined && look ? first(inOrder(look.files)) : undefined
+  // Keep the first file in place when a later save adds one ahead of it.
+  if (!tab && path === undefined && look) {
+    const opened = first(inOrder(look.files))
     if (opened) setPath(opened.path)
-  }, [path, look])
+  }
 
-  const openOwn = (change: CodeChange) => { onOpenOwnTab(issueId, folder.n, change) }
+  const openOwn = onOpenOwnTab
+    ? (change: CodeChange) => { onOpenOwnTab(issueId, folder.n, change) }
+    : undefined
   const handleQuote = onQuote
     ? (req: FileQuoteRequest) => { onQuote({ ...req, issue: issueId, folder: folder.n }) }
     : undefined
@@ -323,6 +335,9 @@ function SidebarCodeWork({
   return (
     <CodeTab
       compact
+      single={tab && issueId}
+      crew={crew}
+      issue={issue}
       folders={folders}
       folder={folder}
       onFolder={onFolder}
@@ -330,7 +345,7 @@ function SidebarCodeWork({
       onAgainst={onAgainst}
       look={look}
       problem={problem}
-      path={path}
+      path={tab?.path ?? path}
       onOpen={(to) => {
         setFollows(false)
         setPath(to)
@@ -339,14 +354,14 @@ function SidebarCodeWork({
       follows={follows}
       onFollow={setFollows}
       openIn={<OpenIn id={issueId} folder={folder.n} />}
-      open={(change, heading) => look && (
+      open={(change, details) => look && (
         <ReadFile
-          key={JSON.stringify([change.path, change.was])}
           id={issueId}
           folder={folder.n}
           against={against}
           change={change}
-          heading={heading}
+          {...details}
+          highlightLines={tab?.lines}
           look={look}
           side={side}
           onSide={setSide}
@@ -379,100 +394,7 @@ export function LiveDiffTab({ tab, onQuote }: LiveDiffTabProps) {
       </div>
     )
   }
-  return <LiveDiffBody issueId={row.id} tab={tab} onQuote={onQuote} />
-}
-
-function LiveDiffBody({
-  issueId,
-  tab,
-  onQuote,
-}: {
-  issueId: string
-  tab: Extract<SideTab, { kind: 'diff' }>
-  onQuote?: ((payload: SidebarQuotePayload) => void) | undefined
-}) {
-  const { answer, problem } = useCodeFolders(issueId)
-  const [against, setAgainst] = useState<Against>('start')
-  const folder = answer?.find(({ n }) => n === tab.folder) ?? answer?.[0]
-
-  if (!answer) {
-    return problem === undefined
-      ? <p className="sfile-loading">Loading changes…</p>
-      : <Empty icon="folder" title="Can’t show the work folder">{problem}</Empty>
-  }
-  if (!folder) return <NoFolder issue={issueId} />
-
-  return <LiveDiffFile issueId={issueId} folder={folder.n} against={against} onAgainst={setAgainst} tab={tab} onQuote={onQuote} />
-}
-
-function LiveDiffFile({
-  issueId,
-  folder,
-  against,
-  onAgainst,
-  tab,
-  onQuote,
-}: {
-  issueId: string
-  folder: string
-  against: Against
-  onAgainst: (against: Against) => void
-  tab: Extract<SideTab, { kind: 'diff' }>
-  onQuote?: ((payload: SidebarQuotePayload) => void) | undefined
-}) {
-  const { look, problem } = useLooks(issueId, folder, against)
-  const [side, setSide] = useState<Side>('one')
-  const change: CodeChange =
-    look?.files.find((file) => file.path === tab.path) ?? {
-      path: tab.path,
-      was: tab.was ?? null,
-      how: 'changed',
-      at: null,
-    }
-
-  const handleQuote = onQuote
-    ? (req: FileQuoteRequest) => { onQuote({ ...req, issue: issueId, folder }) }
-    : undefined
-
-  return (
-    <div className="sfile-pane">
-      <div className="scode-head-bar">
-        <span className="scode-issue-label"><Words>{issueId}</Words></span>
-        <Picker<Against>
-          label="Compare changes"
-          none="Compare changes"
-          look="plain"
-          caret
-          choices={[
-            { id: 'start', name: 'Since work began' },
-            { id: 'last_commit', name: 'Since the last commit' },
-          ]}
-          value={against}
-          onChange={onAgainst}
-        />
-      </div>
-      {problem !== undefined && !look && <Empty icon="file" title="Can’t read this file">{problem}</Empty>}
-      {look ? (
-        <ReadFile
-          key={JSON.stringify([change.path, change.was])}
-          id={issueId}
-          folder={folder}
-          against={against}
-          change={change}
-          heading={<h2><AsNamed>{nameOf(change.path)}</AsNamed></h2>}
-          look={look}
-          side={side}
-          onSide={setSide}
-          onQuote={handleQuote}
-          highlightLines={tab.lines}
-          quiet
-          forceUnified
-        />
-      ) : (
-        problem === undefined && <p className="sfile-loading">Reading the file…</p>
-      )}
-    </div>
-  )
+  return <IssueChangesBody key={tab.id} issueId={row.id} tab={tab} onQuote={onQuote} />
 }
 
 // ---------- Gallery / pure wrappers (no store) ----------
@@ -488,12 +410,14 @@ export interface GalleryCodeData {
 export function GalleryChangesTab({
   data,
   initialPath,
+  single,
   highlightLines,
   onOpenOwnTab,
   onQuote,
 }: {
   data: GalleryCodeData
   initialPath?: string | undefined
+  single?: boolean
   highlightLines?: { from: number; to: number } | undefined
   onOpenOwnTab?: ((issue: string, folder: string, change: CodeChange) => void) | undefined
   onQuote?: ((payload: SidebarQuotePayload) => void) | undefined
@@ -502,7 +426,6 @@ export function GalleryChangesTab({
   const [against, setAgainst] = useState<Against>('start')
   const [follows, setFollows] = useState(false)
   const [side, setSide] = useState<Side>('one')
-  const [revealed, setRevealed] = useState<ReadonlySet<string>>(() => new Set())
 
   const openOwn = onOpenOwnTab
     ? (change: CodeChange) => { onOpenOwnTab(data.issueId, data.folder.n, change) }
@@ -511,6 +434,7 @@ export function GalleryChangesTab({
   return (
     <CodeTab
       compact
+      single={single ? data.issueId : undefined}
       folders={[data.folder]}
       folder={data.folder}
       onFolder={() => undefined}
@@ -527,19 +451,18 @@ export function GalleryChangesTab({
       follows={follows}
       onFollow={setFollows}
       openIn={<Button size="snug" onPress={() => undefined}>Open in…</Button>}
-      open={(change, heading) => {
+      open={(change, details) => {
         const raw = data.files[change.path]
         const shown: CodeFile | undefined =
-          raw?.kind === 'hidden' && revealed.has(change.path)
+          raw?.kind === 'hidden' && details.tries > 0
             ? { ...raw, kind: 'text', before: 'PORT=3000\n', now: 'PORT=3000\nAPI_KEY=example-value\n' }
             : raw
         return (
           <OpenFile
             change={change}
-            heading={heading}
+            {...details}
             file={shown}
             problem={undefined}
-            onShow={() => { setRevealed((prev) => new Set([...prev, change.path])) }}
             isShowing={false}
             side={side}
             onSide={setSide}
@@ -567,30 +490,5 @@ export function GalleryDiffTab({
   highlightLines?: { from: number; to: number } | undefined
   onQuote?: ((payload: SidebarQuotePayload) => void) | undefined
 }) {
-  const [side, setSide] = useState<Side>('one')
-  const change = data.look.files.find((file) => file.path === path) ?? {
-    path,
-    was: null,
-    how: 'changed' as const,
-    at: null,
-  }
-  const file = data.files[path]
-  return (
-    <div className="sfile-pane">
-      <OpenFile
-        change={change}
-        heading={<h2><AsNamed>{nameOf(change.path)}</AsNamed></h2>}
-        file={file}
-        problem={undefined}
-        onShow={() => undefined}
-        isShowing={false}
-        side={side}
-        onSide={setSide}
-        onQuote={onQuote ? (req) => { onQuote({ ...req, issue: data.issueId, folder: data.folder.n }) } : undefined}
-        highlightLines={highlightLines}
-        quiet
-        forceUnified
-      />
-    </div>
-  )
+  return <GalleryChangesTab key={path} single data={data} initialPath={path} highlightLines={highlightLines} onQuote={onQuote} />
 }

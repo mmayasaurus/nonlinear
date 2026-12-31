@@ -71,10 +71,14 @@ export const inOurThemes: readonly Rule[] = [
   ...bars.map((bar): Rule => ({
     what: `ink on the finished part of a bar of ${bar}`, needs: 4.5, text: 'ink', on: bar, onShare: 0.33, over: 'panel',
   })),
-  ...(['ink', 'mut'] as const).flatMap((text): Rule[] => [
-    { what: `${text} on a new line of code`, needs: 4.5, text, on: 'done', onShare: 0.11, over: 'card' },
-    { what: `${text} on a removed line of code`, needs: 4.5, text, on: 'stuck', onShare: 0.1, over: 'card' },
-  ]),
+  ...(['ink', 'mut', 'check', 'rev', 'done'] as const).flatMap((text): Rule[] => {
+    const ink = text === 'ink' || text === 'mut' ? {} : { share: 0.8, textOver: 'ink' as const }
+    return [
+      { what: `${text} on a new line of code`, needs: 4.5, text, ...ink, on: 'done', onShare: 0.11, over: 'card' },
+      { what: `${text} on a removed line of code`, needs: 4.5, text, ...ink, on: 'stuck', onShare: 0.1, over: 'card' },
+    ]
+  }),
+  { what: 'cursor on a new line of code', needs: 3, text: 'prog', on: 'done', onShare: 0.11, over: 'card' },
 ]
 
 /** How well the two colors of a rule can be told apart. Never rounded: 4.499 is not enough. */

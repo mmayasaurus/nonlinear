@@ -4,6 +4,7 @@ import type { Drafting } from '../../parts/drafts.ts'
 import type { ReturnTo } from '../../parts/hanging.ts'
 import { useThrowAway } from '../../parts/thrown-away.ts'
 import { isOnItsWay } from '../../parts/on-its-way.ts'
+import { taskCounts } from '../../parts/side-tabs/running.ts'
 import { toast } from '../../parts/toast.tsx'
 import { useAnswer, useBasics, useDrafts, useNotNow, useSend, useStore, useUnsaved } from '../../store/hooks.tsx'
 import { changesOf } from '../../store/ops.ts'
@@ -89,6 +90,12 @@ export function LiveCrew() {
   const off = useNotNow()
   const links = useCrewLinks()
   const { members, answer, problem } = useMembers()
+  const { answer: counts, problem: countsProblem } = useAnswer({ window: 'running_counts' }, { parts: ['running', 'crew'] })
+  const running = new Map(counts?.map(({ agent, helpers, commands }) => [agent, taskCounts(helpers, commands, true)]))
+  const total = taskCounts(
+    counts?.reduce((n, one) => n + one.helpers, 0) ?? 0,
+    counts?.reduce((n, one) => n + one.commands, 0) ?? 0,
+  )
   const asked = useAnswer(ACCOUNTS, byCrew)
   const accounts = asked.answer?.accounts ?? (asked.problem === undefined ? undefined : [])
   const writing = useDrafts('crew')
@@ -128,6 +135,9 @@ export function LiveCrew() {
     <>
       <CrewPage
         members={members}
+        running={running}
+        total={total}
+        countsProblem={countsProblem}
         retired={retired}
         accounts={accounts ?? []}
         links={links}
@@ -136,7 +146,7 @@ export function LiveCrew() {
         writing={writing}
         drop={drop}
         chosen={member?.crew.id ?? null}
-        beside={member && <Beside member={member} onClose={() => { choose('') }} />}
+        beside={member && <Beside member={member} running={running.get(member.crew.id)} onClose={() => { choose('') }} />}
         onAdd={() => { setOpen({ what: 'add' }) }}
         onChange={({ id }) => { setOpen({ what: 'change', id }) }}
         onShowSignOn={(one) => { setOpen({ what: 'sign-on', crew: one }) }}
@@ -177,7 +187,7 @@ export function LiveCrew() {
 
 /** The work of one agent, all of it: the list has only what each of them does now. Who that is,
     and when they were last heard from, is as the list has it, so the two never disagree. */
-export function Beside({ member, onClose, extra }: { member: CrewMember; onClose?: (() => void) | undefined; extra?: ReactNode }) {
+export function Beside({ member, onClose, extra, running }: { member: CrewMember; running?: string | undefined; onClose?: (() => void) | undefined; extra?: ReactNode }) {
   const { teams } = useBasics()
   const { answer, problem } = useAnswer({ window: { work_of: { crew: member.crew.id } } }, byWork)
   // An answer from before stays while the next one is on its way, also if that one fails.
@@ -187,7 +197,7 @@ export function Beside({ member, onClose, extra }: { member: CrewMember; onClose
     ? { ...answer, crew: { ...member.crew, on_shift: answer.crew.on_shift } }
     : { ...member, work: answer?.work ?? member.work }
   const names = useMemo(() => new Map(teams.flatMap(({ statuses }) => statuses).map(({ id, name }) => [id, name])), [teams])
-  return <WorkStrip member={shown} isKnown={shown.work !== noWork} missing={missing} links={useCrewLinks()} statusName={({ status }) => names.get(status)} onClose={onClose} extra={extra} place="crew-work" />
+  return <WorkStrip member={shown} running={running} isKnown={shown.work !== noWork} missing={missing} links={useCrewLinks()} statusName={({ status }) => names.get(status)} onClose={onClose} extra={extra} place="crew-work" />
 }
 
 interface FormProps {

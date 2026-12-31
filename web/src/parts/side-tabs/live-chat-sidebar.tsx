@@ -2,10 +2,8 @@ import { lazy, Suspense, useMemo } from 'react'
 import type { ChatPlace } from '../../wire/ChatPlace.ts'
 import type { RunsAt } from '../../screens/chats/not-in-wire.ts'
 import { programs } from '../../screens/crew/words.ts'
-import { activeRunningCount, serverRunningNow } from './running.ts'
 import { SIDEBAR_DEFAULT_WIDTH, useSidebarState } from './state.ts'
 import type { TalkSidebar } from './talk-sidebar.ts'
-import { TasksView } from './tasks.tsx'
 
 const LiveChangesTab = lazy(() => import('./code-tabs.tsx').then(({ LiveChangesTab }) => ({ default: LiveChangesTab })))
 const LiveDiffTab = lazy(() => import('./code-tabs.tsx').then(({ LiveDiffTab }) => ({ default: LiveDiffTab })))
@@ -28,11 +26,9 @@ export function useLiveChatSidebar(
     isActiveSurface?: boolean | undefined
   },
 ): TalkSidebar {
-  const running = serverRunningNow(undefined)
   const controller = useSidebarState(
     `chat-${String(chatId)}`,
     { open: false, width: SIDEBAR_DEFAULT_WIDTH },
-    running.supported,
   )
   const company = companyOfChat(options.place, options.runs)
   const activeChangesIssue = useMemo(() => {
@@ -49,8 +45,7 @@ export function useLiveChatSidebar(
     controller,
     defaultWidth: SIDEBAR_DEFAULT_WIDTH,
     isActiveSurface: options.isActiveSurface,
-    supportsTasks: running.supported,
-    runningCount: activeRunningCount(running.data),
+    supportsTasks: false,
     quoteIssue: activeChangesIssue,
     company,
     renderTab: (tab, { onQuote, onOpenOwnTab, defaultOverview }) => {
@@ -87,16 +82,8 @@ export function useLiveChatSidebar(
             </Suspense>
           )
         case 'tasks':
-          return (
-            <TasksView
-              source={running}
-              agentName="the assistant"
-              selectedId={tab.selected}
-              onSelectId={(selected) => {
-                controller.update(tab.id, (current) => (current.kind === 'tasks' ? { ...current, selected } : current))
-              }}
-            />
-          )
+          // A model chat has neither a crew member nor an issue.
+          return null
       }
     },
   }

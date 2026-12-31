@@ -1,8 +1,11 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { StatusMark } from '../../icons/marks.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
-import { useClock, When } from '../ago.tsx'
+import { useAnswer, useNotNow, useSend, useStore } from '../../store/hooks.tsx'
+import { useSentOnce } from '../../screens/rooms/taken.ts'
+import { toast } from '../toast.tsx'
+import { Ago, useClock, When } from '../ago.tsx'
 import { Button, MayBeOff } from '../button.tsx'
 import { Empty } from '../empty.tsx'
 import { Words } from '../long-words.tsx'
@@ -12,6 +15,7 @@ import {
   isRunningActive,
   partitionRunning,
   stripControlChars,
+  taskCounts,
   type Running,
   type RunningDetail,
   type RunningNow,
@@ -23,17 +27,17 @@ import {
 
 const STATE_LABEL: Record<Running['state'], string> = {
   works: 'Working',
-  asks_you: 'Waiting for your yes',
+  asks_you: 'Waiting for your approval',
   done: 'Done',
   failed: 'Failed',
   stopped: 'Stopped',
 }
 
-function sourceNote(by: Running['by']): string {
+function sourceNote(by: Running['by']) {
   if (by === 'program') return 'Reported by the agent’s program.'
   if (by === 'process') return 'Tracked from the running process.'
   if (by === 'nonlinear') return 'Started through Nonlinear.'
-  return 'Tracked from the helper hook.'
+  return <>Last reported by a hook <Ago at={by.hook.heard} />.</>
 }
 
 function HelperMark({ state }: { state: Running['state'] }) {
@@ -53,34 +57,30 @@ export interface TasksListProps {
 
 /** Grouped list of Helpers, In the background, and folded "N finished" (WatchSide.png). */
 export function TasksSummary({ data, details, openedIds, onSelect }: TasksListProps) {
-  const nowSec = useClock((ms) => Math.floor(ms / 1000))
+  const now = useClock((ms) => ms)
   const [showFinished, setShowFinished] = useState(false)
 
-  if (data.tells === 'nothing') {
-    return (
-      <p className="stasks-quiet">This program doesn’t report its helpers.</p>
-    )
-  }
+  const missing = data.tells === 'nothing'
+    ? 'The agent’s program doesn’t report helpers or background commands.'
+    : data.tells === 'helpers_only' ? 'The agent’s program reports helpers but doesn’t report background commands.' : undefined
 
-  const { helpers, commands, finished } = partitionRunning(data.lines, nowSec, details, openedIds)
+  const { helpers, commands, finished } = partitionRunning(data.lines, now, details, openedIds)
 
   if (helpers.length === 0 && commands.length === 0 && finished.length === 0) {
     return (
       <Empty icon="terminal" title="No background tasks">
-        Helpers and commands started by this agent will appear here while they run.
+        {missing ?? 'Helpers and background commands will appear here when they start.'}
       </Empty>
     )
   }
 
   const finishedHelpers = finished.filter((item) => item.kind !== 'command').length
   const finishedCommands = finished.filter((item) => item.kind === 'command').length
-  const finishedParts = [
-    finishedHelpers > 0 ? `${String(finishedHelpers)} ${finishedHelpers === 1 ? 'helper' : 'helpers'}` : '',
-    finishedCommands > 0 ? `${String(finishedCommands)} ${finishedCommands === 1 ? 'command' : 'commands'}` : '',
-  ].filter(Boolean).join(', ')
+  const finishedParts = taskCounts(finishedHelpers, finishedCommands)
 
   return (
     <div className="stasks-groups">
+      {missing && <p className="stasks-quiet">{missing}</p>}
       {helpers.length > 0 && (
         <section className="stasks-section" aria-label="Helpers">
           <h3 className="stasks-heading">
@@ -89,7 +89,7 @@ export function TasksSummary({ data, details, openedIds, onSelect }: TasksListPr
           </h3>
           <ul className="stasks-card">
             {helpers.map((item) => (
-              <HelperRow key={item.id} item={item} nowSec={nowSec} onSelect={onSelect} />
+              <HelperRow key={item.id} item={item} now={now} onSelect={onSelect} />
             ))}
           </ul>
         </section>
@@ -102,7 +102,7 @@ export function TasksSummary({ data, details, openedIds, onSelect }: TasksListPr
           </h3>
           <ul className="stasks-card">
             {commands.map((item) => (
-              <CommandRow key={item.id} item={item} nowSec={nowSec} onSelect={onSelect} />
+              <CommandRow key={item.id} item={item} now={now} onSelect={onSelect} />
             ))}
           </ul>
         </section>
@@ -123,8 +123,8 @@ export function TasksSummary({ data, details, openedIds, onSelect }: TasksListPr
             <ul className="stasks-card stasks-card-nested">
               {finished.map((item) =>
                 item.kind === 'command'
-                  ? <CommandRow key={item.id} item={item} nowSec={nowSec} onSelect={onSelect} />
-                  : <HelperRow key={item.id} item={item} nowSec={nowSec} onSelect={onSelect} />,
+                  ? <CommandRow key={item.id} item={item} now={now} onSelect={onSelect} />
+                  : <HelperRow key={item.id} item={item} now={now} onSelect={onSelect} />,
               )}
             </ul>
           )}
@@ -134,9 +134,9 @@ export function TasksSummary({ data, details, openedIds, onSelect }: TasksListPr
   )
 }
 
-function HelperRow({ item, nowSec, onSelect }: { item: Running; nowSec: number; onSelect: (id: string) => void }) {
+function HelperRow({ item, now, onSelect }: { item: Running; now: number; onSelect: (id: string) => void }) {
   const isWaiting = item.state === 'asks_you'
-  const elapsed = formatDuration(nowSec - item.since)
+  const elapsed = formatDuration(now - item.since)
   const lastLine = item.last ? stripControlChars(item.last) : null
   return (
     <li className="stasks-item" data-waiting={isWaiting || undefined}>
@@ -147,8 +147,7 @@ function HelperRow({ item, nowSec, onSelect }: { item: Running; nowSec: number; 
           <span className="stasks-meta">
             {item.model && <><span><Words>{item.model}</Words></span><span>·</span></>}
             <span data-loud={isWaiting || undefined}>{STATE_LABEL[item.state]}</span>
-            <span>·</span>
-            <span className="stasks-num">{elapsed}</span>
+            {isRunningActive(item) && <><span>·</span><span className="stasks-num">{elapsed}</span></>}
           </span>
           {lastLine && <span className="stasks-last"><Words>{lastLine}</Words></span>}
         </span>
@@ -158,8 +157,8 @@ function HelperRow({ item, nowSec, onSelect }: { item: Running; nowSec: number; 
   )
 }
 
-function CommandRow({ item, nowSec, onSelect }: { item: Running; nowSec: number; onSelect: (id: string) => void }) {
-  const elapsed = formatDuration(nowSec - item.since)
+function CommandRow({ item, now, onSelect }: { item: Running; now: number; onSelect: (id: string) => void }) {
+  const elapsed = formatDuration(now - item.since)
   const isServer = item.port !== null && isRunningActive(item)
   const lastLine = item.last ? stripControlChars(item.last) : null
   return (
@@ -173,13 +172,10 @@ function CommandRow({ item, nowSec, onSelect }: { item: Running; nowSec: number;
         <span className="stasks-main">
           <span className="stasks-cmd-head">
             <code className="stasks-cmd"><Words>{item.what}</Words></code>
-            <span className="stasks-num">{elapsed}</span>
+            <span className="stasks-num">{isRunningActive(item) ? elapsed : STATE_LABEL[item.state]}</span>
           </span>
-          {lastLine ? (
-            <code className="stasks-last-cmd"><Words>{lastLine}</Words></code>
-          ) : (
-            <span className="stasks-meta">{STATE_LABEL[item.state]}</span>
-          )}
+          {lastLine && <code className="stasks-last-cmd"><Words>{lastLine}</Words></code>}
+          {isRunningActive(item) && (!lastLine || item.state === 'asks_you') && <span className="stasks-meta">{STATE_LABEL[item.state]}</span>}
         </span>
         <span className="stasks-go" aria-hidden="true"><Icon name="chevron" size={13} color="mut" /></span>
       </MayBeOff>
@@ -195,7 +191,7 @@ export interface TasksViewProps {
 }
 
 /** Full "Background tasks" sidebar tab: list view + read-only detail view for helpers and commands
-    (WatchHelper & WatchCommand.png). Nothing inside uses a live region so it never interrupts the talk. */
+    (WatchHelper & WatchCommand.png). Output stays quiet so it never interrupts the talk. */
 export function TasksView({ source, agentName, selectedId, onSelectId }: TasksViewProps) {
   const [localSelected, setLocalSelected] = useState<string | undefined>(selectedId)
   const [openedIds, setOpenedIds] = useState<ReadonlySet<string>>(() => new Set())
@@ -213,21 +209,19 @@ export function TasksView({ source, agentName, selectedId, onSelectId }: TasksVi
     else setLocalSelected(id)
   }
 
-  if (!source.supported || !source.data) {
-    return (
-      <div className="stasks-pane">
-        <Empty icon="terminal" title="Background tasks aren’t available yet">
-          This server doesn’t report helpers or background commands yet.
-        </Empty>
-      </div>
-    )
+  if (!source.data) {
+    return <div className="stasks-pane"><p role="status">{source.problem ?? 'Loading background tasks…'}</p></div>
   }
 
   const chosen = currentId ? source.data.lines.find((line) => line.id === currentId) : undefined
   if (chosen) {
+    const Detail = source.live ? LiveTaskDetail : TaskDetail
     return (
-      <TaskDetail
+      <Detail
+        key={chosen.id}
         item={chosen}
+        parent={source.data.lines.find((line) => line.id === chosen.under)?.what}
+        problem={source.problem}
         detail={source.details?.[chosen.id]}
         agentName={agentName}
         onBack={() => { setCurrent(undefined) }}
@@ -239,6 +233,8 @@ export function TasksView({ source, agentName, selectedId, onSelectId }: TasksVi
 
   return (
     <div className="stasks-pane">
+      {source.problem && <p role="alert">{source.problem}</p>}
+      <p className="stasks-quiet">Since <When at={source.data.since} form="at" /></p>
       <TasksSummary
         data={source.data}
         details={source.details}
@@ -250,6 +246,11 @@ export function TasksView({ source, agentName, selectedId, onSelectId }: TasksVi
 }
 
 interface TaskDetailProps {
+  parent?: string | undefined
+  off?: string | undefined
+  stopping?: boolean
+  problem?: string | undefined
+  cut?: boolean
   item: Running
   detail?: RunningDetail | undefined
   agentName: string
@@ -258,12 +259,57 @@ interface TaskDetailProps {
   onAskAgentToStop?: ((item: Running) => void) | undefined
 }
 
-function TaskDetail({ item, detail, agentName, onBack, onStop, onAskAgentToStop }: TaskDetailProps) {
-  const nowSec = useClock((ms) => Math.floor(ms / 1000))
+// Mount only for the selected line. Closing it ends both the watch and the file reads.
+function LiveTaskDetail(props: TaskDetailProps) {
+  const { id, by } = props.item
+  const readsFile = by !== 'process'
+  const store = useStore()
+  const off = useNotNow()
+  // The list can drop a task before its refusal arrives.
+  const sending = useSend((answer) => {
+    answer.catch((error: unknown) => {
+      toast({ wrong: true, text: error instanceof Error ? error.message : 'Couldn’t stop the task. Check the list and try again.' })
+    })
+  })
+  const stop = useSentOnce(sending)
+  const { answer, problem } = useAnswer({ window: { running_text: { id } } }, { parts: ['running', 'crew'] })
+  useEffect(() => {
+    if (!readsFile || !answer?.live || problem || off) return
+    // File output can grow without a change notice. Leave a second between reads.
+    let closed = false
+    const read = () => {
+      store.askAgain({ window: { running_text: { id } } }).then(() => {
+        if (!closed) next = setTimeout(read, 1000)
+      }).catch(() => {
+        // The store retries and reports the problem beside the output.
+      })
+    }
+    let next = setTimeout(read, 1000)
+    return () => { closed = true; clearTimeout(next) }
+  }, [store, id, readsFile, answer?.live, problem, off])
+
+  return (
+    <TaskDetail
+      {...props}
+      detail={{ output: answer?.words }}
+      cut={answer?.cut ?? false}
+      problem={props.problem ?? problem}
+      off={off}
+      stopping={stop.isBusy}
+      onStop={(item) => {
+        if (stop.isBusy || item.stops !== 'here' || !isRunningActive(item)) return
+        stop.send((then) => { sending.send({ window: { stop_running: { id } } }, then) })
+      }}
+    />
+  )
+}
+
+function TaskDetail({ item, detail, agentName, onBack, onStop, onAskAgentToStop, parent, problem, off, stopping, cut }: TaskDetailProps) {
+  const now = useClock((ms) => ms)
   const [confirmServer, setConfirmServer] = useState(item.port !== null && detail?.usedBy !== undefined)
   const isCommand = item.kind === 'command'
   const active = isRunningActive(item)
-  const elapsed = formatDuration(nowSec - item.since)
+  const elapsed = formatDuration(now - item.since)
   const plainOutput = stripControlChars(detail?.output ?? item.last ?? '')
 
   const stopControl = () => {
@@ -274,6 +320,8 @@ function TaskDetail({ item, detail, agentName, onBack, onStop, onAskAgentToStop 
           size="snug"
           look="secondary"
           icon={<StopMark size={10} />}
+          off={off}
+          isPending={stopping}
           onPress={() => {
             if (item.port !== null && !confirmServer) {
               setConfirmServer(true)
@@ -282,7 +330,7 @@ function TaskDetail({ item, detail, agentName, onBack, onStop, onAskAgentToStop 
             }
           }}
         >
-          Stop
+          {stopping ? 'Stopping…' : 'Stop'}
         </Button>
       )
     }
@@ -311,6 +359,7 @@ function TaskDetail({ item, detail, agentName, onBack, onStop, onAskAgentToStop 
         {stopControl()}
       </div>
 
+      {problem && <p role="alert">{problem}</p>}
       <div className="stasks-ident">
         <div className="stasks-ident-title">
           {isCommand ? (
@@ -323,13 +372,14 @@ function TaskDetail({ item, detail, agentName, onBack, onStop, onAskAgentToStop 
           <h2 className={isCommand ? 'stasks-ident-cmd' : undefined}><Words>{item.what}</Words></h2>
         </div>
         <p className="stasks-ident-meta">
-          {active ? (isCommand ? `Running for ${elapsed}` : `${STATE_LABEL[item.state]} · ${elapsed}`) : `${STATE_LABEL[item.state]} · ${elapsed}`}
+          {STATE_LABEL[item.state]}{active && ` · ${elapsed}`}
           {item.model && <> · <Words>{item.model}</Words></>}
           {' · '}Started <When at={item.since} form="time" />
         </p>
         <p className="stasks-ident-meta">
-          {item.under && <>In <Words>{item.under}</Words>{item.port !== null ? ` · Listening on localhost:${String(item.port)}` : ''}</>}
-          {!item.under && (item.port !== null ? `Listening on localhost:${String(item.port)}` : sourceNote(item.by))}
+          {parent && <>In <Words>{parent}</Words> · </>}
+          {item.port !== null && <>Listening on port {item.port} · </>}
+          {sourceNote(item.by)}
         </p>
       </div>
 
@@ -345,13 +395,14 @@ function TaskDetail({ item, detail, agentName, onBack, onStop, onAskAgentToStop 
           <span>{isCommand ? 'Output' : 'Latest output'}</span>
           <span className="stasks-output-note">{active ? 'Read-only' : STATE_LABEL[item.state]}</span>
         </div>
+        {cut && <p className="stasks-quiet">Some output was omitted.</p>}
         {/* Deliberately role="region" (not role="log") so background output never interrupts the talk. */}
         <pre className="stasks-output" role="region" aria-label="Task output" tabIndex={0}>
-          {plainOutput === '' ? 'No output yet.' : plainOutput}
+          {plainOutput || (item.by === 'process' || !active ? 'No output available.' : 'No output yet.')}
         </pre>
       </div>
 
-      {confirmServer && active && item.port !== null && (
+      {confirmServer && active && item.stops === 'here' && !stopping && item.port !== null && (
         <section className="stasks-server-confirm" role="alertdialog" aria-label="Stop this server?">
           <div className="stasks-server-head">
             <Icon name="seal" size={15} color="acc" />
@@ -370,11 +421,11 @@ function TaskDetail({ item, detail, agentName, onBack, onStop, onAskAgentToStop 
             ) : (
               <p><Words>{`This command is listening on localhost:${String(item.port)}.`}</Words></p>
             )}
-            <p className="stasks-server-calm"><Words>{`${agentName} can start the server again later. Unsaved work isn’t lost.`}</Words></p>
+            <p className="stasks-server-calm">Stopping the server may interrupt work that depends on it.</p>
           </div>
           <div className="stasks-server-acts">
             <Button look="primary" size="snug" onPress={() => { setConfirmServer(false) }}>Keep it running</Button>
-            <Button look="danger" size="snug" onPress={() => { setConfirmServer(false); onStop?.(item) }}>Stop server anyway</Button>
+            <Button look="danger" size="snug" off={off} onPress={() => { setConfirmServer(false); onStop?.(item) }}>Stop server anyway</Button>
           </div>
         </section>
       )}

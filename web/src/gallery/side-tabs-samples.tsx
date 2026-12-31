@@ -19,7 +19,6 @@ import type { CodeFolder } from '../wire/CodeFolder.ts'
 // overview, changes, file, tasks, many, empty. Uses only agent-a / agent-b / TST-* names.
 
 const nowMs = Date.now()
-const nowSec = Math.floor(nowMs / 1000)
 const minMs = 60_000
 
 const folder: CodeFolder = {
@@ -159,7 +158,7 @@ export const sampleCodeData: GalleryCodeData = {
 }
 
 const sampleRunning: RunningNow = {
-  since: nowSec - 900,
+  since: nowMs - 900_000,
   tells: 'helpers_and_commands',
   lines: [
     {
@@ -168,14 +167,14 @@ const sampleRunning: RunningNow = {
       kind: 'helper',
       what: 'Check every caller of claim()',
       model: 'Haiku 5.5',
-      since: nowSec - 74,
+      since: nowMs - 74_000,
       state: 'works',
-      by: { hook: { heard: nowSec - 2 } },
-      under: 'crates/',
+      by: { hook: { heard: nowMs - 2_000 } },
+      under: null,
       port: null,
       last: 'Checking the two remaining callers in crates/server/tests/…',
       tokens: 18_400,
-      stops: 'here',
+      stops: 'ask_the_agent',
     },
     {
       id: 'helper-stress',
@@ -183,10 +182,10 @@ const sampleRunning: RunningNow = {
       kind: 'helper',
       what: 'Try 200 claims at once in a test',
       model: 'Sonnet 5.6',
-      since: nowSec - 38,
+      since: nowMs - 38_000,
       state: 'asks_you',
-      by: { hook: { heard: nowSec - 4 } },
-      under: 'crates/core/tests',
+      by: { hook: { heard: nowMs - 4_000 } },
+      under: null,
       port: null,
       last: 'Waiting for permission to write temporary stress test',
       tokens: 9_200,
@@ -198,7 +197,7 @@ const sampleRunning: RunningNow = {
       kind: 'own_model',
       what: 'Sum up the three lock logs',
       model: 'Local 80B',
-      since: nowSec - 9,
+      since: nowMs - 9_000,
       state: 'done',
       by: 'nonlinear',
       under: null,
@@ -213,10 +212,10 @@ const sampleRunning: RunningNow = {
       kind: 'command',
       what: 'cargo test -p nonlinear-core',
       model: null,
-      since: nowSec - 42,
+      since: nowMs - 42_000,
       state: 'works',
-      by: 'process',
-      under: 'nonlinear/.worktrees/tst-14',
+      by: 'program',
+      under: null,
       port: null,
       last: '140 of 200 passed · round_140 ok',
       tokens: null,
@@ -228,10 +227,10 @@ const sampleRunning: RunningNow = {
       kind: 'command',
       what: 'vite --port 5173',
       model: null,
-      since: nowSec - 862,
+      since: nowMs - 862_000,
       state: 'works',
-      by: 'process',
-      under: 'nonlinear/.worktrees/tst-14',
+      by: 'program',
+      under: null,
       port: 5173,
       last: 'Local: http://localhost:5173/',
       tokens: null,
@@ -244,10 +243,10 @@ const sampleRunning: RunningNow = {
       kind: 'helper',
       what: 'Read existing migration constraints',
       model: 'Haiku 5.5',
-      since: nowSec - 720,
+      since: nowMs - 720_000,
       state: 'done',
       by: 'program',
-      under: 'crates/core/src/migrations',
+      under: null,
       port: null,
       last: 'No migration needed; claims table already has UNIQUE(issue_id).',
       tokens: 3_100,
@@ -259,10 +258,10 @@ const sampleRunning: RunningNow = {
       kind: 'helper',
       what: 'List error variants returned to non',
       model: 'Haiku 5.5',
-      since: nowSec - 610,
+      since: nowMs - 610_000,
       state: 'done',
       by: 'program',
-      under: 'crates/wire',
+      under: null,
       port: null,
       last: 'Mapped ClaimReply::Refused to exit code 2.',
       tokens: 2_800,
@@ -274,10 +273,10 @@ const sampleRunning: RunningNow = {
       kind: 'command',
       what: 'cargo fmt --check',
       model: null,
-      since: nowSec - 500,
+      since: nowMs - 500_000,
       state: 'done',
-      by: 'process',
-      under: 'nonlinear/.worktrees/tst-14',
+      by: 'program',
+      under: null,
       port: null,
       last: 'Exited with status 0',
       tokens: null,
@@ -314,13 +313,12 @@ const sampleDetails: Readonly<Record<string, RunningDetail>> = {
       note: 'For TST-12, drag a card between columns. Stopping it will interrupt agent-b’s browser check.',
     },
   },
-  'old-helper-1': { finishedAt: nowSec - 660 },
-  'old-helper-2': { finishedAt: nowSec - 550 },
-  'old-cmd-1': { finishedAt: nowSec - 480 },
+  'old-helper-1': { finishedAt: nowMs - 660_000 },
+  'old-helper-2': { finishedAt: nowMs - 550_000 },
+  'old-cmd-1': { finishedAt: nowMs - 480_000 },
 }
 
 export const sampleRunningSource: RunningSource = {
-  supported: true,
   data: sampleRunning,
   details: sampleDetails,
   onStop: (item) => { toast({ text: `Stopped “${item.what}”` }) },
@@ -517,7 +515,7 @@ export function buildGallerySidebar({
   defaultWidth?: number | undefined
   highlightInChanges?: { from: number; to: number } | undefined
 }): TalkSidebar {
-  const running = isEmpty ? { supported: true, data: { since: nowSec, lines: [], tells: 'helpers_and_commands' as const } } : sampleRunningSource
+  const running = isEmpty ? { data: { since: nowMs, lines: [], tells: 'helpers_and_commands' as const } } : sampleRunningSource
   return {
     controller,
     defaultWidth,
