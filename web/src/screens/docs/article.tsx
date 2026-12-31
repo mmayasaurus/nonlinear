@@ -7,10 +7,13 @@ import { Button, IconButton } from '../../parts/button.tsx'
 import { stillThere } from '../../parts/changed.ts'
 import { dayAt } from '../../parts/days.ts'
 import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
+import { Keys } from '../../parts/keys.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import type { PageHref, Slot } from '../../parts/markdown.tsx'
-import { Menu, MenuItem, MenuRule } from '../../parts/menu.tsx'
+import { Menu, MenuItem, MenuRule, MenuSection, SubMenu } from '../../parts/menu.tsx'
 import { ChangedText } from '../../parts/page/changed-text.tsx'
+import { BlocksAround } from '../../parts/page/blocks.ts'
+import { FilesAround } from '../../parts/page/files.tsx'
 import { useKeepsFocus } from '../../parts/page/keeps-focus.ts'
 import { canWriteHere, PageText, type Writes } from '../../parts/page/page-text.tsx'
 import { PlainText } from '../../parts/page/plain-text.tsx'
@@ -27,9 +30,10 @@ import { Both } from './both.tsx'
 import { ChangeStrip } from './change-strip.tsx'
 import { Check } from './check.tsx'
 import { LeftOutStrip, leftOutSlots } from './left-out.tsx'
-import type { Access, OpenPage, PageBeside, PageChanges, PageView } from './made-of.ts'
+import type { Access, OpenPage, PageBeside, PageChanges, PageLine, PageView } from './made-of.ts'
 import { NameInPlace } from './name-in-place.tsx'
 import { OnlyMe } from './only-me.tsx'
+import { patterns } from './patterns.ts'
 import { Share } from './share.tsx'
 import { piecesInWords, placesInWords, stateOf, unseen, whoIs, whosePage, type State } from './words.ts'
 
@@ -62,6 +66,8 @@ export interface ArticleProps extends Omit<OpenPage, 'page'>, PageChanges {
   /** Shows the list again, where there is no room for it beside the page. */
   onList?: () => void
   onInside?: () => void
+  /** The pages that it can be put inside, from top to bottom, and which of them lie in it. */
+  places?: { list: readonly PageLine[]; inside: readonly number[]; onPut: (parent: number | null) => Promise<void> } | undefined
   /** Where a page of this name is, for `[[How claims work]]`. */
   pages?: PageHref | undefined
   crew: readonly string[]
@@ -176,6 +182,14 @@ export function Article(props: ArticleProps) {
   const mayWrite = enter !== undefined && offToWrite(textOff) === undefined
   // By the text that is saved, or each key would go through all of a long one.
   const isLong = useMemo(() => isAsText && mayWrite && !canWriteHere(page.text), [isAsText, mayWrite, page.text])
+  // The buttons go with the first word, and the text gets the focus. Not before it shows all of the
+  // words: what comes for the place of the cursor would wait.
+  const wantsText = useRef(false)
+  useEffect(() => {
+    if (!wantsText.current || value.trim() === '') return
+    wantsText.current = false
+    box.current?.querySelector<HTMLElement>('.page-write')?.focus()
+  }, [value, box])
   const early = useRef<{ before: string; after: string; at: number }>(null)
   const placed = { pages, slots: above === 0 ? inText : inText.map((one) => ({ ...one, line: Math.max(0, one.line - above) })) }
   const sharing = { page, what, inside: props.inside, off, returnTo: toName, onAccess: (to: Access) => props.onAccess(id, to) } as const
@@ -312,6 +326,8 @@ export function Article(props: ArticleProps) {
                 ))}
               </dl>
             )}
+            <FilesAround value={props.pageFiles}>
+            <BlocksAround value={props.blocks}>
             <div ref={around}>
               {/* In words that the server doesn't have, nobody knows where a question belongs. */}
               {!canMark && !writes && inText.map((one) => <div key={one.key} className="markdown-slot">{one.show}</div>)}
@@ -358,6 +374,25 @@ export function Article(props: ArticleProps) {
                 />
               )}
             </div>
+            {writes && !isMarked && text.value.trim() === '' && (
+              <div className="docs-patterns" role="group" aria-label="Begin with">
+                <span>Begin with</span>
+                {patterns.map(({ name: its, text: words }) => (
+                  <Button
+                    key={its}
+                    size="small"
+                    onPress={() => {
+                      wantsText.current = true
+                      text.onChange(words)
+                    }}
+                  >
+                    {its}
+                  </Button>
+                ))}
+              </div>
+            )}
+            </BlocksAround>
+            </FilesAround>
             <NotSavedYet writing={text} what="Your text" isQuiet={isIn === 'text' && !isRefused} {...{ isSaving }} returnTo={toName} off={textOff} />
           </div>
         </Scroller>
@@ -423,7 +458,12 @@ function SaveIt({ writing: { state }, what, isSaving, onSave, returnTo, off }: O
   )
 }
 
-interface MoreProps extends Pick<ArticleProps, 'page' | 'inside' | 'onTrash' | 'onExport' | 'onInside' | 'returnTo' | 'note' | 'off'> {
+function PutInside({ words, icon, off, onPut }: { words: string; icon: 'docs' | 'file'; off: string | undefined; onPut: () => Promise<void> }) {
+  // What was refused is said by the window.
+  return <MenuItem icon={icon} off={off} text={words} onAction={() => { onPut().catch(() => undefined) }}><Words>{words}</Words></MenuItem>
+}
+
+interface MoreProps extends Pick<ArticleProps, 'page' | 'inside' | 'places' | 'onTrash' | 'onExport' | 'onDuplicate' | 'onInside' | 'returnTo' | 'note' | 'off'> {
   isAsText: boolean
   /** "Show as text" was pressed, and the menu closes. */
   onBegin: () => void
@@ -433,7 +473,7 @@ interface MoreProps extends Pick<ArticleProps, 'page' | 'inside' | 'onTrash' | '
   onLetters: (letters: string) => void
 }
 
-function More({ page, inside, onInside, onExport, onTrash, returnTo, note, off, isAsText, onBegin, onAsText, onLetters }: MoreProps) {
+function More({ page, inside, places, onDuplicate, onInside, onExport, onTrash, returnTo, note, off, isAsText, onBegin, onAsText, onLetters }: MoreProps) {
   const [isAsking, setAsking] = useState(false)
   const around = useRef<HTMLSpanElement>(null)
   const button = useRef<HTMLButtonElement>(null)
@@ -467,6 +507,23 @@ function More({ page, inside, onInside, onExport, onTrash, returnTo, note, off, 
           {isAsText ? `Show as a ${what}` : 'Show as text'}
         </MenuItem>
         {onInside && <MenuItem icon="plus" off={off} onAction={onInside}>Add a subpage</MenuItem>}
+        {onDuplicate && <MenuItem icon="docs" off={off} onAction={() => { onDuplicate(page.id) }}>Duplicate</MenuItem>}
+        {places && (
+          <SubMenu label="Put inside…" icon="docs" width={290} off={off} search="Find a page" nothing="No page with that name." foot={<>Or move in the list with <Keys press={['⌥↑']} /> <Keys press={['⌥↓']} />.</>}>
+            <MenuSection label={`Put “${page.name}” inside`}>
+              <PutInside words="Top level" icon="docs" off={page.parent === null ? 'Already here' : undefined} onPut={() => places.onPut(null)} />
+              {places.list.map((one) => (
+                <PutInside
+                  key={one.id}
+                  words={one.name}
+                  icon="file"
+                  off={one.id === page.id ? 'This page' : one.id === page.parent ? 'Already here' : places.inside.includes(one.id) ? 'Inside this page' : undefined}
+                  onPut={() => places.onPut(one.id)}
+                />
+              ))}
+            </MenuSection>
+          </SubMenu>
+        )}
         {onExport && <MenuItem onAction={() => { onExport(page.id) }}>Export as Markdown…</MenuItem>}
         <MenuRule />
         <MenuItem

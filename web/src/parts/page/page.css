@@ -297,6 +297,51 @@
     }
   }
 
+  /* A part that folds: its title, and what is in it a little further in. */
+  .page-text .markdown .page-fold {
+    position: relative;
+    margin-block: 0 16px;
+
+    &:not(.page-callout) {
+      padding: 0 0 0 27px;
+      border: 0;
+      color: inherit;
+    }
+    > p:first-of-type {
+      font-weight: 600;
+    }
+    > :last-child,
+    &[data-open='false'] > p:first-of-type {
+      margin-bottom: 0;
+    }
+  }
+  .page-fold-sign {
+    position: absolute;
+    inset-inline-start: -2px;
+    top: 1px;
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    border-radius: 5px;
+    color: var(--mut);
+    cursor: pointer;
+
+    &:hover {
+      background: var(--well);
+    }
+    .page-callout > & {
+      inset-inline: auto 12px;
+      top: 13px;
+    }
+    .page-fold[data-open='true'] > & svg {
+      transform: rotate(90deg);
+    }
+  }
+  .page-folded-away {
+    display: none;
+  }
+
   /* What an empty paragraph can become. */
   .page-hint::before {
     content: attr(data-hint);
@@ -354,6 +399,73 @@
     vertical-align: -3px;
   }
 
+  /* A picture of the page, as wide as somebody made it, with what it shows below. */
+  .page-shot {
+    display: inline-block;
+    max-width: 100%;
+    vertical-align: top;
+
+    img {
+      display: block;
+      width: 100%;
+      min-height: 24px;
+      border-radius: 9px;
+      background: var(--well);
+    }
+  }
+  /* The line around a chosen picture says enough. */
+  .page-shot::selection,
+  .page-shot *::selection {
+    background: transparent;
+  }
+  .page-picture-bar {
+    align-items: center !important;
+  }
+  .page-file > :is(.ProseMirror-separator, .ProseMirror-trailingBreak) {
+    display: none !important;
+  }
+  .page-caption {
+    display: block;
+    padding-top: 6px;
+    color: var(--mut);
+    font-size: 14px;
+    line-height: 1.4;
+    text-align: start;
+    white-space: normal;
+  }
+  .page-shot-says {
+    color: var(--mut);
+    font-size: 13px;
+    white-space: normal;
+  }
+  /* A file that stands alone: what it is, its name, and how large. */
+  .page-text .markdown .page-file {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 42px;
+    padding: 8px 14px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    line-height: 1.4;
+  }
+  .page-file-icon {
+    display: flex;
+    flex: none;
+    color: var(--acc);
+  }
+  .page-file-size {
+    flex: none;
+    margin-inline-start: auto;
+    color: var(--mut);
+    font-size: 14px;
+  }
+  .page-write .files-going {
+    margin-block: 0 16px;
+    font-family: var(--font-app);
+    font-size: 14px;
+  }
+
   /* Below the last block: a press there goes on writing. */
   .page-end {
     min-height: 96px;
@@ -375,6 +487,40 @@
   }
   .page-grip {
     cursor: grab;
+  }
+  /* On the edge of the table, over the column and before the row that is meant. */
+  .page-table-grip {
+    position: absolute;
+    z-index: 1;
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    color: var(--mut);
+    cursor: grab;
+
+    .icon-button {
+      width: 24px !important;
+      height: 16px !important;
+      border: 1px solid var(--line);
+      border-radius: 5px;
+      background: var(--card);
+      overflow: hidden;
+    }
+    &[data-way='row'] .icon-button {
+      width: 16px !important;
+      height: 24px !important;
+    }
+    &[data-way='column'] svg {
+      transform: rotate(90deg);
+    }
+  }
+  .page-table-goes {
+    position: absolute;
+    z-index: 1;
+    border-radius: 1px;
+    background: var(--acc);
+    pointer-events: none;
   }
 
   .page-insert,

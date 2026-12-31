@@ -105,6 +105,78 @@ test('a page is made of blocks by the keyboard, and saved as Markdown', async ({
   for (let left = 'boxes'.length; left > 0; left--) await window.keyboard.press('Shift+ArrowLeft')
   await window.keyboard.press('ControlOrMeta+b')
   await expect.poll(async () => (await nonlinear.call(read(page))).text).toBe('- [ ] Count the **boxes**\n\nBefore.\n')
+  // Dragged by its grip, which also opens a menu when it is only pressed.
+  await field(window).getByText('Count the').hover()
+  const grip = await window.getByRole('button', { name: 'Change or move this block' }).boundingBox()
+  const last = await field(window).getByText('Before.').boundingBox()
+  if (!grip || !last) throw new Error('nothing to drag')
+  await window.mouse.move(grip.x + 12, grip.y + 12)
+  await window.mouse.down()
+  await window.mouse.move(grip.x + 14, grip.y + 18, { steps: 4 })
+  await window.mouse.move(last.x + 10, last.y + last.height - 2, { steps: 8 })
+  await window.mouse.up()
+  await expect.poll(async () => (await nonlinear.call(read(page))).text).toBe('Before.\n\n- [ ] Count the **boxes**\n')
+})
+
+test('a row goes where it is dragged, also before anybody wrote, and the grips go on afterwards', async ({ nonlinear, openWindow }) => {
+  const page = await make(nonlinear, '| A | B |\n| --- | --- |\n| 1 | 2 |\n| 3 | 4 |\n| 5 | 6 |\n')
+  const window = await openWindow({ path: `/docs?doc=${String(page)}` })
+  const cell = (words: string) => field(window).getByText(words, { exact: true })
+  const grip = window.getByRole('button', { name: 'Change or move this row' })
+  const topAt = async (words: string) => {
+    await cell(words).hover()
+    return (await grip.boundingBox())?.y ?? 0
+  }
+  await cell('5').hover()
+  const [from, to] = [await grip.boundingBox(), await cell('1').boundingBox()]
+  if (!from || !to) throw new Error('nothing to drag')
+  await window.mouse.move(from.x + 12, from.y + 12)
+  await window.mouse.down()
+  await window.mouse.move(from.x + 14, from.y + 6, { steps: 4 })
+  await window.mouse.move(to.x + 6, to.y + 8, { steps: 8 })
+  await window.mouse.up()
+  await expect.poll(async () => (await nonlinear.call(read(page))).text).toMatch(/5 \| 6 \|\n\| 1 \| 2 \|\n\| 3 \| 4/)
+  const first = await topAt('1')
+  await expect.poll(() => topAt('3')).toBeGreaterThan(first)
+  await grip.click()
+  await expect(window.getByRole('menuitem', { name: 'Delete row' })).toBeVisible()
+})
+
+test('a picture that is still on its way keeps its place while others write, and comes also after its page was left', async ({ nonlinear, openWindow }) => {
+  const page = await make(nonlinear, 'First.\n\nMiddle.\n\nLast.\n')
+  const other = await nonlinear.call({ new_page: { project: null, parent: null, private: false, name: 'Other', text: 'Something else.\n' } })
+  const agentWrites = await agentIn(nonlinear, page)
+  const window = await openWindow({ path: `/docs?doc=${String(page)}` })
+  let letGo: () => void = () => undefined
+  let isHeld = Promise.resolve()
+  const hold = () => { isHeld = new Promise((done) => { letGo = done }) }
+  await window.route('**/v1/blobs', async (route) => {
+    await isHeld
+    await route.continue()
+  })
+  const paste = async () => {
+    await field(window).getByText('Middle.').click()
+    await field(window).evaluate((text) => {
+      const has = new DataTransfer()
+      has.items.add(new File([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])], 'image.png', { type: 'image/png' }))
+      text.dispatchEvent(new ClipboardEvent('paste', { clipboardData: has, bubbles: true, cancelable: true }))
+    })
+  }
+  const text = async () => (await nonlinear.call(read(page))).text
+  hold()
+  await paste()
+  await agentWrites((now) => `On top.\n\n${now}`)
+  await expect(field(window)).toContainText('On top.')
+  expect(await text()).not.toContain('/file/')
+  letGo()
+  await expect.poll(text).toBe('On top.\n\nFirst.\n\nMiddle.\n\n![](/file/1)\n\nLast.\n')
+  hold()
+  await paste()
+  await window.getByRole('row', { name: 'Other' }).click()
+  await expect(window.getByRole('textbox', { name: 'Other, the text' })).toBeVisible()
+  letGo()
+  await expect.poll(text).toMatch(/Last\.\n\n!\[\]\(\/file\/2\)\n$/)
+  expect((await nonlinear.call(read(other))).text).toBe('Something else.\n')
 })
 
 for (const { name, ...look } of looks) {

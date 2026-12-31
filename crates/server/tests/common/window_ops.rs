@@ -161,6 +161,17 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
         },
         WindowOp::IssuePageLinks { id: "TST-1".into() },
         WindowOp::ProjectFiles { project: None },
+        WindowOp::PageFile { id: 99 },
+        WindowOp::PagesMap { project: None },
+        WindowOp::IssuesLines {
+            text: word.into(),
+            team: None,
+            view: None,
+            filter: vec![],
+        },
+        WindowOp::FarPicture {
+            url: format!("https://example.com/{word}.png"),
+        },
         WindowOp::PickFolder { why: word.into() },
         WindowOp::SaveAs {
             id: 1,

@@ -51,9 +51,16 @@ export function BlockMenu({ page, pos, button, isOpen, onOpenChange, onDone }: B
 const HEADER = 'The first row is the header'
 
 /** The row and the column that the cursor is in. */
-function TableLines({ page: { view, ctx, run }, onDone }: { page: OpenedPage; onDone: () => void }) {
-  const { top, left, map } = selectedRect(view.state)
-  const isHead = top === 0
+function TableLines(props: { page: OpenedPage; onDone: () => void }) {
+  return (
+    <>
+      <SubMenu label="Row" icon="list"><RowLines {...props} /></SubMenu>
+      <SubMenu label="Column" icon="board"><ColumnLines {...props} /></SubMenu>
+    </>
+  )
+}
+
+function useTable({ view, ctx, run }: OpenedPage, onDone: () => void) {
   const does = (command: Command) => () => {
     run(command)
     onDone()
@@ -62,24 +69,36 @@ function TableLines({ page: { view, ctx, run }, onDone }: { page: OpenedPage; on
     callCommand(...how)(ctx)
     onDone()
   }
+  return { ...selectedRect(view.state), does, call }
+}
+
+/** What can be done with the row that the cursor is in. */
+export function RowLines({ page, onDone }: { page: OpenedPage; onDone: () => void }) {
+  const { top, map, does, call } = useTable(page, onDone)
+  const isHead = top === 0
   return (
     <>
-      <SubMenu label="Row" icon="list">
-        <MenuItem off={isHead ? HEADER : undefined} onAction={call(addRowBeforeCommand.key)}>Add row above</MenuItem>
-        <MenuItem onAction={call(addRowAfterCommand.key)}>Add row below</MenuItem>
-        <MenuItem off={isHead ? HEADER : top === 1 ? 'It’s already first' : undefined} onAction={call(moveRowCommand.key, { from: top, to: top - 1 })}>Move row up</MenuItem>
-        <MenuItem off={isHead ? HEADER : top === map.height - 1 ? 'It’s already last' : undefined} onAction={call(moveRowCommand.key, { from: top, to: top + 1 })}>Move row down</MenuItem>
-        <MenuRule />
-        <MenuItem off={isHead ? HEADER : map.height === 2 ? 'A table needs one row' : undefined} onAction={does(deleteRow)}>Delete row</MenuItem>
-      </SubMenu>
-      <SubMenu label="Column" icon="board">
-        <MenuItem onAction={call(addColBeforeCommand.key)}>Add column to the left</MenuItem>
-        <MenuItem onAction={call(addColAfterCommand.key)}>Add column to the right</MenuItem>
-        <MenuItem off={left === 0 ? 'It’s already first' : undefined} onAction={call(moveColCommand.key, { from: left, to: left - 1 })}>Move column left</MenuItem>
-        <MenuItem off={left === map.width - 1 ? 'It’s already last' : undefined} onAction={call(moveColCommand.key, { from: left, to: left + 1 })}>Move column right</MenuItem>
-        <MenuRule />
-        <MenuItem off={map.width === 1 ? 'A table needs one column' : undefined} onAction={does(deleteColumn)}>Delete column</MenuItem>
-      </SubMenu>
+      <MenuItem off={isHead ? HEADER : undefined} onAction={call(addRowBeforeCommand.key)}>Add row above</MenuItem>
+      <MenuItem onAction={call(addRowAfterCommand.key)}>Add row below</MenuItem>
+      <MenuItem off={isHead ? HEADER : top === 1 ? 'It’s already first' : undefined} onAction={call(moveRowCommand.key, { from: top, to: top - 1 })}>Move row up</MenuItem>
+      <MenuItem off={isHead ? HEADER : top === map.height - 1 ? 'It’s already last' : undefined} onAction={call(moveRowCommand.key, { from: top, to: top + 1 })}>Move row down</MenuItem>
+      <MenuRule />
+      <MenuItem off={isHead ? HEADER : map.height === 2 ? 'A table needs one row' : undefined} onAction={does(deleteRow)}>Delete row</MenuItem>
+    </>
+  )
+}
+
+/** The same for its column. */
+export function ColumnLines({ page, onDone }: { page: OpenedPage; onDone: () => void }) {
+  const { left, map, does, call } = useTable(page, onDone)
+  return (
+    <>
+      <MenuItem onAction={call(addColBeforeCommand.key)}>Add column to the left</MenuItem>
+      <MenuItem onAction={call(addColAfterCommand.key)}>Add column to the right</MenuItem>
+      <MenuItem off={left === 0 ? 'It’s already first' : undefined} onAction={call(moveColCommand.key, { from: left, to: left - 1 })}>Move column left</MenuItem>
+      <MenuItem off={left === map.width - 1 ? 'It’s already last' : undefined} onAction={call(moveColCommand.key, { from: left, to: left + 1 })}>Move column right</MenuItem>
+      <MenuRule />
+      <MenuItem off={map.width === 1 ? 'A table needs one column' : undefined} onAction={does(deleteColumn)}>Delete column</MenuItem>
     </>
   )
 }

@@ -1,6 +1,6 @@
 //! What belongs to the pages without being one: the issues that link to a page, and the files of a
 //! project.
-use nonlinear_wire::{PageNamedIn, PageReader, PageSource, ProjectFile};
+use nonlinear_wire::{PageNamedIn, PageOnMap, PageReader, PageSource, ProjectFile};
 use rusqlite::{Connection, params};
 
 use super::{tree, write::linked_names};
@@ -38,6 +38,36 @@ pub(super) fn readers(c: &Connection, page: i64, now: i64) -> Result<Vec<PageRea
         }
     }
     Ok(readers)
+}
+
+/// The first words of a page that are no title, without the signs around them.
+fn first_sentence(text: &str) -> String {
+    let mut in_code = false;
+    for line in text.lines() {
+        let line = line.trim();
+        if line.starts_with("```") || line.starts_with("~~~") {
+            in_code = !in_code;
+            continue;
+        }
+        let words = line.trim_start_matches(['>', '-', '*', '+', ' ']);
+        if in_code || words.is_empty() || words.starts_with(['#', '|', '!', '<']) {
+            continue;
+        }
+        let words = match words
+            .strip_prefix("[!")
+            .and_then(|rest| rest.split_once(']'))
+        {
+            Some((_, title)) => title.trim_start_matches(['+', '-']).trim(),
+            None => words,
+        };
+        let plain: String = words.replace(['*', '_', '`', '[', ']'], "");
+        let end = plain.find(". ").map_or(plain.len(), |at| at + 1);
+        let short: String = plain[..end].chars().take(200).collect();
+        if !short.trim().is_empty() {
+            return short.trim().to_owned();
+        }
+    }
+    String::new()
 }
 
 /// Index the texts that already exist when the table is added, including those in the trash.
@@ -139,6 +169,32 @@ impl Store {
             let rows = q.query_map([page], |r| Ok(PageNamedIn {
                 issue: r.get(1)?, title: r.get(2)?, status_kind: r.get(3)?,
             }))?;
+            Ok(rows.collect::<Result<_, _>>()?)
+        })
+    }
+
+    /// For the map of the pages: how each begins, and how many pages and issues link to it.
+    pub fn pages_map(&self, ctx: &Ctx, project: Option<i64>) -> Result<Vec<PageOnMap>, CoreError> {
+        only_the_owner(ctx)?;
+        self.read(|c| {
+            let mut q = c.prepare_cached(&format!(
+                "{} SELECT p.id,t.text,
+                   (SELECT count(*) FROM page_links l JOIN live_pages f ON f.id=l.page_id WHERE l.to_page=p.id)
+                   + (SELECT count(DISTINCT coalesce(l.issue_id,c.issue_id)) FROM text_page_links l
+                      LEFT JOIN comments c ON c.id=l.comment_id AND c.trashed_at IS NULL
+                      JOIN issues i ON i.id=coalesce(l.issue_id,c.issue_id) JOIN teams m ON m.id=i.team_id
+                      WHERE l.to_page=p.id AND i.trashed_at IS NULL AND m.trashed_at IS NULL)
+                 FROM live_pages p JOIN page_versions v ON v.page_id=p.id AND v.version=p.current_version
+                 JOIN page_texts t USING(sha) WHERE p.project_id IS ?1",
+                tree::LIVE
+            ))?;
+            let rows = q.query_map([project], |r| {
+                Ok(PageOnMap {
+                    id: r.get(0)?,
+                    begins: first_sentence(&r.get::<_, String>(1)?),
+                    links: r.get(2)?,
+                })
+            })?;
             Ok(rows.collect::<Result<_, _>>()?)
         })
     }

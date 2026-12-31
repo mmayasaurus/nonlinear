@@ -221,7 +221,7 @@ impl Store {
             let issue = find_to_change(tx, issue)?;
             let under = under(tx, &issue)?;
             let saved = whole(tx.conn, self.dir(), sha, checked)?;
-            add_version(tx, self.dir(), issue.id, under, &saved, from)
+            add_version(tx, self.dir(), On::Issue(issue.id), under, &saved, from)
         })?;
         // Whoever attaches the newest version once more changes nothing, but has sent it again. It
         // is attached whatever comes of this. A note that stays goes a day later.
@@ -284,6 +284,21 @@ impl Store {
     /// Without a version it is the newest one. What is in the trash is as good as
     /// not there, as when an issue is looked at.
     pub fn attached_file(&self, id: i64, version: Option<u32>) -> Result<AttachedFile, CoreError> {
+        let owner = Ctx {
+            actor: Actor::Owner,
+            session: None,
+            request_id: None,
+        };
+        self.attached_file_for(&owner, id, version)
+    }
+
+    /// The same for this caller: a file of a page only with a page that they may read.
+    pub fn attached_file_for(
+        &self,
+        ctx: &Ctx,
+        id: i64,
+        version: Option<u32>,
+    ) -> Result<AttachedFile, CoreError> {
         self.read(|conn| {
             let unknown = || CoreError::NotFound(format!("There is no file number {id}."));
             let (issue, name, trashed, removed): (Option<i64>, String, bool, bool) = conn
@@ -295,9 +310,18 @@ impl Store {
                 )
                 .optional()?
                 .ok_or_else(unknown)?;
-            let issue = issue_name(conn, issue.ok_or_else(unknown)?)?;
-            // Refuses an issue in the trash in its own words.
-            find_issue(conn, &issue)?;
+            let (issue, page) = match issue {
+                Some(issue) => {
+                    let issue = issue_name(conn, issue)?;
+                    // Refuses an issue in the trash in its own words.
+                    find_issue(conn, &issue)?;
+                    (issue, None)
+                }
+                None => {
+                    let page = crate::pages::readable_with(conn, ctx, id, self.now())?;
+                    (String::new(), Some(page.ok_or_else(unknown)?))
+                }
+            };
             if removed {
                 return Err(CoreError::NotFound(format!(
                     "File number {id} was permanently removed."
@@ -331,6 +355,7 @@ impl Store {
             Ok(AttachedFile {
                 outside: name_from_outside(conn, id)?,
                 issue,
+                page,
                 name,
                 version,
                 newest,
@@ -342,8 +367,11 @@ impl Store {
 
     /// Outside the window a file needs a live issue the caller can see, or
     /// a receipt for an issue upload. The window never gets such receipts.
-    pub fn outside_chats(&self, sha: &str, actor: Actor, attaching: bool) -> Result<(), CoreError> {
+    /// A file of a page needs a page that shows it and that the caller can read.
+    pub fn outside_chats(&self, ctx: &Ctx, sha: &str, attaching: bool) -> Result<(), CoreError> {
         check_hash(sha)?;
+        let sha = sha.to_ascii_lowercase();
+        let actor = ctx.actor;
         let crew = match actor {
             Actor::Crew(id) => Some(id),
             _ => None,
@@ -369,10 +397,10 @@ impl Store {
             );
             let allowed: bool = conn.query_row(
                 &sql,
-                params![sha.to_ascii_lowercase(), crew, sender, since, attaching],
+                params![sha, crew, sender, since, attaching],
                 |r| r.get(0),
             )?;
-            if !allowed {
+            if !allowed && !crate::pages::readable_by_hash(conn, ctx, &sha, self.now())? {
                 return Err(missing_file());
             }
             Ok(())
@@ -488,12 +516,12 @@ impl Brought {
         let saved = whole(tx.conn, &self.dir, &self.sha, self.checked)?;
         // It was sent by itself, from nowhere that the history would have to name.
         let under = under_name(tx, issue, name)?;
-        add_version(tx, &self.dir, issue, under, &saved, None).map(drop)
+        add_version(tx, &self.dir, On::Issue(issue), under, &saved, None).map(drop)
     }
 }
 
 /// Refuses whoever may not put files in, whether by saving or attaching.
-fn may_attach(ctx: &Ctx) -> Result<(), CoreError> {
+pub(crate) fn may_attach(ctx: &Ctx) -> Result<(), CoreError> {
     if ctx.actor == Actor::System {
         return Err(CoreError::Forbidden(
             "Only the owner or an agent can save or attach a file. Leave it for one of them."
@@ -512,7 +540,7 @@ fn stamp(found: &Metadata) -> Stamp {
 }
 
 /// A file that is kept.
-struct Saved {
+pub(crate) struct Saved {
     /// In lowercase, as it is stored.
     sha: String,
     found: Metadata,
@@ -581,7 +609,7 @@ fn saved(dir: &Path, sha: &str) -> Result<Saved, CoreError> {
 
 /// The kept file with this hash, refused if it is missing, or damaged. `checked` is what
 /// `Store::checked` said about it before the change.
-fn whole(
+pub(crate) fn whole(
     conn: &Connection,
     dir: &Path,
     sha: &str,
@@ -1721,7 +1749,7 @@ pub(crate) fn files_in_use(conn: &Connection) -> rusqlite::Result<Vec<StoredFile
         let (table, _) = source.names();
         let sql = match source {
             FileTable::Versions => format!(
-                "SELECT a.id, v.sha, v.size, a.name
+                "SELECT a.id, v.sha, v.size, a.name, a.issue_id IS NULL
                  FROM {table} v JOIN attachments a ON a.id = v.attachment_id
                  WHERE a.emptied_at IS NULL ORDER BY a.id, v.version"
             ),
@@ -1741,6 +1769,7 @@ pub(crate) fn files_in_use(conn: &Connection) -> rusqlite::Result<Vec<StoredFile
         while let Some(row) = rows.next()? {
             let id = row.get(0)?;
             let (of, name) = match source {
+                FileTable::Versions if row.get(4)? => (Of::Attachment(id), file_of_page(id)),
                 FileTable::Versions => (Of::Attachment(id), row.get(3)?),
                 FileTable::Canvases => (Of::Canvas(id), file_of_canvas(id)),
                 FileTable::Chats => (Of::Chat(id), file_of_chat(id)),
@@ -1777,6 +1806,11 @@ pub(crate) fn file_of_font(id: i64) -> String {
     format!("a file for font {id}")
 }
 
+/// What a file of a page is called where others than the owner may read. The page can be private.
+pub(crate) fn file_of_page(id: i64) -> String {
+    format!("a file of a page (file {id})")
+}
+
 /// What a file that went along in a chat is called where others than the owner may read.
 pub(crate) fn file_of_chat(chat: i64) -> String {
     format!("a file of chat number {chat}")
@@ -1804,8 +1838,15 @@ pub fn file_name(given: &str) -> Result<String, CoreError> {
     Ok(name)
 }
 
+/// What a file is attached to.
+#[derive(Clone, Copy)]
+pub(crate) enum On {
+    Issue(i64),
+    Page(i64),
+}
+
 /// Where a file goes that is attached.
-enum Under {
+pub(crate) enum Under {
     /// It becomes the newest version of this one, by its number and how it was first spelled.
     File(i64, String),
     /// It is the first one of this name.
@@ -1879,10 +1920,10 @@ fn size_column(size: u64) -> i64 {
 
 /// Adds the file as the newest version of what it goes under. If the newest version
 /// holds this already, nothing changes.
-fn add_version(
+pub(crate) fn add_version(
     tx: &Tx,
     dir: &Path,
-    issue: i64,
+    on: On,
     under: Under,
     saved: &Saved,
     from: Option<&str>,
@@ -1904,24 +1945,46 @@ fn add_version(
             (id, first, newest.map_or(1, |(version, _)| version + 1))
         }
         Under::New(name) => {
+            let issue = match on {
+                On::Issue(issue) => Some(issue),
+                On::Page(_) => None,
+            };
             tx.conn.execute(
                 "INSERT INTO attachments(issue_id, name) VALUES(?1, ?2)",
                 params![issue, name],
             )?;
             let id = tx.conn.last_insert_rowid();
-            // A file is found by its name, which stays as it was first spelled.
-            search::add_file(tx.conn, id, &name)?;
+            match on {
+                // A file is found by its name, which stays as it was first spelled.
+                On::Issue(_) => search::add_file(tx.conn, id, &name)?,
+                // A page is found by its text, and that search knows who may read the page.
+                On::Page(page) => {
+                    tx.conn.execute(
+                        "INSERT INTO page_files(page_id, attachment_id) VALUES(?1, ?2)",
+                        params![page, id],
+                    )?;
+                }
+            }
             (id, name, 1)
         }
     };
     is_named_from_now(tx, dir, &saved.sha)?;
     keep_version(tx, id, version, saved, &tx.ctx.actor.author()?, tx.now)?;
-    touch(tx, issue)?;
     let mut after = json!({ "attachment": id, "name": name, "version": version, "sha": saved.sha });
     if let Some(from) = from {
         after["from"] = json!(from);
     }
-    tx.event("attachment.add", Some(issue), Value::Null, after)?;
+    let issue = match on {
+        On::Issue(issue) => {
+            touch(tx, issue)?;
+            Some(issue)
+        }
+        On::Page(page) => {
+            after["page"] = json!(page);
+            None
+        }
+    };
+    tx.event("attachment.add", issue, Value::Null, after)?;
     Ok(Attached {
         id,
         version,

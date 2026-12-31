@@ -405,6 +405,11 @@ pub(super) fn save(
     if how != "not_taken" {
         c.execute("UPDATE pages SET current_version=?2,changed_by=CASE WHEN checked_by<>?3 THEN ?3 ELSE changed_by END WHERE id=?1", params![page, n, author])?;
         links(c, page, text)?;
+        // What somebody wrote just now. An older text that comes back opens nothing new.
+        if how != "put_back" {
+            let before = old.map_or("", |v| v.text.as_str());
+            super::files::keep_named(tx, page, before, text)?;
+        }
     }
     tx.event(
         if old.is_none() {

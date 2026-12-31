@@ -356,6 +356,26 @@ pub enum WindowOp {
     PageNamedIn {
         page: i64,
     },
+    /// The text of a block named `issues` after another choice in its menus. Answers a text.
+    IssuesLines {
+        text: String,
+        team: Option<String>,
+        view: Option<i64>,
+        filter: Vec<serde_json::Value>,
+    },
+    /// Answers a list of `PageOnMap`: the pages of one project, or those of none.
+    PagesMap {
+        project: Option<i64>,
+    },
+    /// Gets a picture from the internet that a page links to, because somebody asked to see it.
+    /// Answers a `data:` address.
+    FarPicture {
+        url: String,
+    },
+    /// Answers a `PageFile`: a file of a page, with the page that has it.
+    PageFile {
+        id: i64,
+    },
     /// Saved page targets for one message, comment, note or reply.
     TextPageLinks {
         source: PageSource,

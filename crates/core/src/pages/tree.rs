@@ -247,6 +247,7 @@ impl Store {
                     .collect::<Result<_, _>>()?,
                 text: v.text,
                 at: newest_event(c)?,
+                files: super::files::files_of(c, page)?,
                 beside,
                 links,
                 targets,
@@ -382,21 +383,6 @@ impl Store {
                         ),
                     };
                     c.execute("UPDATE pages SET owner=?2 WHERE id=?1", params![page, owner])?;
-                }
-                PageAction::Move { parent, position } => {
-                    if let Some(id) = parent {
-                        let above = find(c, ctx, *id, tx.now, false)?;
-                        let cycle: bool = c.query_row(
-                            "WITH RECURSIVE up(id) AS (VALUES(?1) UNION SELECT parent_id FROM pages JOIN up ON pages.id=up.id)
-                            SELECT EXISTS(SELECT 1 FROM up WHERE id=?2)",
-                            params![id, page],
-                            |r| r.get(0),
-                        )?;
-                        if cycle || above.project != p.project {
-                            return Err(CoreError::Invalid("Choose another parent in this project.".into()));
-                        }
-                    }
-                    c.execute("UPDATE pages SET parent_id=?2,position=?3 WHERE id=?1", params![page, parent, position])?;
                 }
                 _ => return write::change(tx, page, change),
             }

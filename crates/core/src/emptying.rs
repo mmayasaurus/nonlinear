@@ -746,7 +746,13 @@ impl Going {
             (
                 TrashKind::File,
                 "SELECT id FROM attachments
-                 WHERE issue_id IN (SELECT value FROM json_each(:issues))",
+                 WHERE issue_id IN (SELECT value FROM json_each(:issues))
+                 UNION SELECT f.attachment_id FROM page_files f
+                 WHERE f.page_id IN (SELECT value FROM json_each(:pages))
+                   -- Another page can have it too, and keeps it.
+                   AND NOT EXISTS(SELECT 1 FROM page_files other JOIN pages p ON p.id=other.page_id
+                     WHERE other.attachment_id=f.attachment_id AND p.emptied_at IS NULL
+                       AND p.id NOT IN (SELECT value FROM json_each(:pages)))",
             ),
             (
                 TrashKind::Link,
@@ -1220,6 +1226,8 @@ const BLANK: &[(TrashKind, &str)] = &[
     (TrashKind::Comment,"DELETE FROM text_page_links WHERE comment_id IN (SELECT value FROM json_each(:these))"),
     (TrashKind::Page,"UPDATE text_page_links SET to_page=NULL WHERE to_page IN (SELECT value FROM json_each(:these))"),
     (TrashKind::Page,"UPDATE page_links SET to_page=NULL WHERE to_page IN (SELECT value FROM json_each(:these))"),
+    (TrashKind::Page,"DELETE FROM page_files WHERE page_id IN (SELECT value FROM json_each(:these))"),
+    (TrashKind::File,"DELETE FROM page_files WHERE attachment_id IN (SELECT value FROM json_each(:these))"),
     (TrashKind::Page,"DELETE FROM page_links WHERE page_id IN (SELECT value FROM json_each(:these))"),
     (TrashKind::Page,"DELETE FROM page_beside WHERE page_id IN (SELECT value FROM json_each(:these))"),
     (TrashKind::Page,"DELETE FROM page_reads WHERE page_id IN (SELECT value FROM json_each(:these))"),
@@ -2214,7 +2222,9 @@ fn blank_the_history(tx: &Tx, going: &Going) -> Result<(), CoreError> {
     for issue in going.of(TrashKind::Issue) {
         blank(conn, of_an_issue, issue)?;
     }
-    let of_issue = |table: &str| format!("issue_id = (SELECT issue_id FROM {table} WHERE id = ?2)");
+    // A file of a page is on no issue.
+    let of_issue =
+        |table: &str| format!("issue_id IS (SELECT issue_id FROM {table} WHERE id = ?2)");
     // Only what is about the thing itself. What else names it by its number belongs to
     // something that is still there.
     let either = |name: &str| format!("coalesce(after ->> '{name}', before ->> '{name}') = ?2");

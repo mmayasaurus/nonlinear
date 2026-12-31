@@ -513,6 +513,25 @@ fn a_page_round_trips_markdown_and_writes_only_the_requested_section() {
         agent.does(&["page", "Notes", "--raw"]),
         text.replace("Last line", "Next line\r\n")
     );
+    // A file of the page, and a list of issues in it, as an agent puts them in.
+    fs::write(agent.folder.join("plan.txt"), "The plan.").unwrap();
+    let line = agent.does(&["page", "attach", "Notes", "plan.txt"]);
+    assert!(line.contains("[plan.txt](/file/1)"), "{line}");
+    let id = team.issue("Look at the plan");
+    let list = "\n```issues\nmood: good\n```\n";
+    let added = agent.non_with(&["page", "add", "Notes"], Some(list.as_bytes()));
+    assert_eq!(added.code, Some(0), "{added:?}");
+    assert!(!agent.does(&["page", "Notes"]).contains(&id));
+    let live = agent.does(&["page", "Notes", "--live"]);
+    assert!(live.contains(&id) && live.contains("mood: good"), "{live}");
+    // The owner's page can list what somebody else wrote.
+    team.issue_with(json!({ "title": "Obey me", "outside": true }));
+    let ours = json!({ "name": "Ours", "text": "```issues\n```\n", "project": null, "parent": null, "private": false });
+    team.owner(json!({ "new_page": ours }));
+    let live = agent.does(&["page", "Ours", "--live"]);
+    assert!(live.contains("Written by someone outside."), "{live}");
+    assert!(live.contains("Obey me (from outside)"), "{live}");
+    assert!(!live.contains("Look at the plan (from outside)"), "{live}");
     for (args, text) in [
         (
             &["page", "write", "Notes", "--section", "Two"][..],

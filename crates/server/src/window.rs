@@ -100,6 +100,9 @@ pub(crate) async fn answer(
                 | WindowOp::NamedIn { .. }
                 | WindowOp::PageCompare { .. }
                 | WindowOp::PageNamedIn { .. }
+                | WindowOp::PageFile { .. }
+                | WindowOp::PagesMap { .. }
+                | WindowOp::IssuesLines { .. }
                 | WindowOp::IssuePageLinks { .. }
                 | WindowOp::TextPageLinks { .. }
                 | WindowOp::ProjectFiles { .. }
@@ -663,7 +666,10 @@ pub(crate) async fn answer(
                 &app,
                 window,
                 turn,
-                move |app| Ok(app.store.pages_for_export(&ctx, page)?),
+                move |app| {
+                    let pages = app.store.pages_for_export(&ctx, page)?;
+                    Ok(crate::page_export::find(&app.store, pages))
+                },
                 crate::page_export::save,
             )
             .await
@@ -685,6 +691,41 @@ pub(crate) async fn answer(
         }
         WindowOp::PageNamedIn { page } => {
             at_the_store(app, move |app| value(app.store.page_named_in(&ctx, page))).await
+        }
+        WindowOp::FarPicture { url } => {
+            // Only the everyday copy asks anything of the internet.
+            if window.copy != CopyKind::Everyday {
+                return Err(Refusal::invalid(
+                    "This copy of Nonlinear loads no pictures from the internet. Open the link \
+                     instead.",
+                ));
+            }
+            let url = may_leave(&url)?;
+            takes_its_time(link);
+            tokio::task::spawn_blocking(move || crate::far_picture::fetch(&url))
+                .await
+                .map_err(|_| Refusal::crashed())?
+                .map_err(Refusal::invalid)
+        }
+        WindowOp::IssuesLines {
+            text,
+            team,
+            view,
+            filter,
+        } => {
+            at_the_store(app, move |app| {
+                value(
+                    app.store
+                        .issues_lines(&text, team.as_deref(), view, &filter),
+                )
+            })
+            .await
+        }
+        WindowOp::PagesMap { project } => {
+            at_the_store(app, move |app| value(app.store.pages_map(&ctx, project))).await
+        }
+        WindowOp::PageFile { id } => {
+            at_the_store(app, move |app| value(app.store.page_file(&ctx, id))).await
         }
         WindowOp::ProjectFiles { project } => {
             at_the_store(app, move |app| {

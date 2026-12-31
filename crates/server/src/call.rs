@@ -116,11 +116,14 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Pages { .. } => ("pages", Looks),
         Op::Page { .. } => ("page", Looks),
         Op::PageVersions { .. } => ("page versions", Looks),
+        Op::IssuesBlock { .. } => ("issues block", Looks),
         Op::WritePage(_) => ("write page", Works),
         Op::NewPage(_) => ("new page", Works),
         Op::CheckPage { .. } => ("check page", Works),
         Op::PageWrong { .. } => ("page wrong", Works),
         Op::Owner(OwnerOp::ChangePage { .. }) => ("change page", Owner),
+        Op::Owner(OwnerOp::DuplicatePage { .. }) => ("duplicate page", Owner),
+        Op::Owner(OwnerOp::MovePage { .. }) => ("move page", Owner),
         Op::View { .. } => ("view", Looks),
         Op::Links { .. } => ("links", Looks),
         Op::Comments { .. } => ("comments", Looks),
@@ -151,6 +154,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Comment { .. } => ("comment", Works),
         Op::Handoff { .. } => ("handoff", Works),
         Op::Attach { .. } => ("attach", Works),
+        Op::AttachToPage { .. } => ("attach to page", Works),
         Op::Prove { .. } => ("prove", Works),
         Op::Check { .. } => ("check", Works),
         Op::Ask(_) => ("ask", Works),
@@ -296,6 +300,10 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::TextPageLinks { .. }) => ("text page links", Shows),
         Op::Window(WindowOp::IssuePageLinks { .. }) => ("issue page links", Shows),
         Op::Window(WindowOp::PageNamedIn { .. }) => ("page named in", Shows),
+        Op::Window(WindowOp::IssuesLines { .. }) => ("issues lines", Shows),
+        Op::Window(WindowOp::PagesMap { .. }) => ("pages map", Shows),
+        Op::Window(WindowOp::PageFile { .. }) => ("page file", Shows),
+        Op::Window(WindowOp::FarPicture { .. }) => ("far picture", Shows),
         Op::Window(WindowOp::ProjectFiles { .. }) => ("project files", Shows),
         Op::Window(WindowOp::PickFolder { .. }) => ("pick folder", Shows),
         Op::Window(WindowOp::SaveAs { .. }) => ("save as", Shows),
@@ -1115,7 +1123,7 @@ impl Asked<'_> {
             Op::CanvasPicture(new) => {
                 // Whoever names a picture has sent it, or may read it where it is.
                 if self.caller != Caller::Window && !store.is_on_a_canvas(ctx.actor, &new.sha)? {
-                    store.outside_chats(&new.sha, ctx.actor, true)?;
+                    store.outside_chats(ctx, &new.sha, true)?;
                 }
                 value(store.put_picture(ctx, new))
             }
@@ -1209,7 +1217,7 @@ impl Asked<'_> {
             } => {
                 if self.caller != Caller::Window {
                     for file in &issue.files {
-                        store.outside_chats(&file.sha, ctx.actor, true)?;
+                        store.outside_chats(ctx, &file.sha, true)?;
                     }
                 }
                 value(store.file_with_template(
@@ -1231,6 +1239,7 @@ impl Asked<'_> {
                 section,
             } => value(store.page_section(ctx, page, version, section.as_deref())),
             Op::PageVersions { page } => value(store.page_versions(ctx, page)),
+            Op::IssuesBlock { text } => value(store.issues_block(ctx, &text)),
             Op::NewPage(new) => value(store.new_page(ctx, &new)),
             Op::WritePage(w) => {
                 if w.start.is_some() && !matches!(self.caller, Caller::Window) {
@@ -1257,7 +1266,7 @@ impl Asked<'_> {
             Op::View { id } => value(store.view_issue_for(ctx, &id)),
             Op::Links { id } => value(store.links(&id)),
             Op::Comments { id } => value(store.view_issue(&id).map(|issue| issue.comments)),
-            Op::File { id, version } => value(store.attached_file(id, version)),
+            Op::File { id, version } => value(store.attached_file_for(ctx, id, version)),
             Op::Search { words, limit } => value(store.search_for(ctx, &words, limit)),
             // In a backup nothing is noted, not even who read a line of the shared brain.
             Op::Brief { id, part }
@@ -1288,12 +1297,24 @@ impl Asked<'_> {
                 from,
             } => {
                 if self.caller != Caller::Window {
-                    store.outside_chats(&sha, ctx.actor, true)?;
+                    store.outside_chats(ctx, &sha, true)?;
                 }
                 value(match file {
                     Some(file) => store.attach_to(ctx, &issue, file, &sha, from.as_deref()),
                     None => store.attach_from(ctx, &issue, &name, &sha, from.as_deref()),
                 })
+            }
+            Op::AttachToPage {
+                page,
+                name,
+                sha,
+                file,
+                from,
+            } => {
+                if self.caller != Caller::Window {
+                    store.outside_chats(ctx, &sha, true)?;
+                }
+                value(store.attach_to_page(ctx, page, &name, &sha, file, from.as_deref()))
             }
             Op::Prove {
                 id,
@@ -1320,7 +1341,7 @@ impl Asked<'_> {
             } => {
                 if self.caller != Caller::Window {
                     for file in &issue.files {
-                        store.outside_chats(&file.sha, ctx.actor, true)?;
+                        store.outside_chats(ctx, &file.sha, true)?;
                     }
                 }
                 value(store.file_issue(ctx, *issue, anyway, &blocked_by))
@@ -1332,7 +1353,7 @@ impl Asked<'_> {
             } => {
                 if self.caller != Caller::Window {
                     for file in issues.iter().flat_map(|issue| &issue.files) {
-                        store.outside_chats(&file.sha, ctx.actor, true)?;
+                        store.outside_chats(ctx, &file.sha, true)?;
                     }
                 }
                 value(store.create_many(ctx, issues, under, anyway))
@@ -1553,7 +1574,7 @@ impl Asked<'_> {
             } => {
                 if self.caller != Caller::Window {
                     for file in &issue.files {
-                        store.outside_chats(&file.sha, ctx.actor, true)?;
+                        store.outside_chats(ctx, &file.sha, true)?;
                     }
                 }
                 value(store.file_with_template(ctx, issue, anyway, &blocked_by, None, template))
@@ -1565,7 +1586,7 @@ impl Asked<'_> {
             } => {
                 if self.caller != Caller::Window {
                     for file in &issue.files {
-                        store.outside_chats(&file.sha, ctx.actor, true)?;
+                        store.outside_chats(ctx, &file.sha, true)?;
                     }
                 }
                 value(store.note_to_issue(ctx, note, issue, anyway))
@@ -1578,7 +1599,7 @@ impl Asked<'_> {
             } => {
                 if self.caller != Caller::Window {
                     for file in &issue.files {
-                        store.outside_chats(&file.sha, ctx.actor, true)?;
+                        store.outside_chats(ctx, &file.sha, true)?;
                     }
                 }
                 value(store.pick_to_issue(ctx, canvas, thing, issue, anyway))
@@ -1586,6 +1607,12 @@ impl Asked<'_> {
             OwnerOp::SetWaitsForMe { limit } => value(store.set_waits_for_me(ctx, limit)),
             OwnerOp::SetLook(look) => value(store.set_look(ctx, &look)),
             OwnerOp::SaveLook { name, look } => value(store.save_look(ctx, &name, &look)),
+            OwnerOp::DuplicatePage { page } => value(store.duplicate_page(ctx, page)),
+            OwnerOp::MovePage {
+                page,
+                parent,
+                above,
+            } => value(store.move_page(ctx, page, parent, above)),
             OwnerOp::RenameLook { id, name } => value(store.rename_look(ctx, id, &name)),
             OwnerOp::AddFont { sha, file_name } => value(store.add_font(ctx, &sha, &file_name)),
             OwnerOp::RenameFont { id, name } => value(store.rename_font(ctx, id, &name)),

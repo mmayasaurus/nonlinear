@@ -49,7 +49,7 @@ fn people(
     Ok(())
 }
 
-fn saved(conn: &Connection) -> Result<Vec<SavedView>, CoreError> {
+pub(crate) fn saved(conn: &Connection) -> Result<Vec<SavedView>, CoreError> {
     let mut views = stored(conn)?;
     for view in &mut views {
         people(&mut view.view, |name| {

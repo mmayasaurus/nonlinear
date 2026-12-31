@@ -348,6 +348,18 @@ pub enum Op {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         from: Option<String>,
     },
+    /// Puts a file that was sent before on a page, as a file of its own whatever its name, or with
+    /// `file` as the next version of that one. The text of the page stays as it is and shows the
+    /// file only once somebody writes `/file/` with its number there. Answers `Attached`.
+    AttachToPage {
+        page: i64,
+        name: String,
+        sha: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        file: Option<i64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from: Option<String>,
+    },
     Prove {
         id: String,
         line: Option<u32>,
@@ -485,6 +497,10 @@ pub enum Op {
     },
     PageVersions {
         page: i64,
+    },
+    /// What a code block named `issues` lists, by the text in it. Answers an `IssuesBlock`.
+    IssuesBlock {
+        text: String,
     },
     NewPage(crate::NewPage),
     WritePage(crate::WritePage),
@@ -765,6 +781,18 @@ pub enum OwnerOp {
     NotRelated {
         from: String,
         to: String,
+    },
+    /// Makes a copy of a page and of the pages in it. Answers the number of the first one.
+    DuplicatePage {
+        page: i64,
+    },
+    /// Puts a page inside another one, or beside the first ones without a `parent`. There it goes
+    /// above the page `above`, or below all others. The pages in it go along, and nobody may see
+    /// it afterwards who couldn't before. Answers the numbers of its events, for the undo.
+    MovePage {
+        page: i64,
+        parent: Option<i64>,
+        above: Option<i64>,
     },
     ChangePage {
         page: i64,

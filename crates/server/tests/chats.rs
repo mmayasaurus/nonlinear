@@ -722,6 +722,8 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
             | Op::WritePage(_)
             | Op::CheckPage { .. }
             | Op::PageWrong { .. }
+            | Op::IssuesBlock { .. }
+            | Op::AttachToPage { .. }
             | Op::Projects
             | Op::Mine
             | Op::View { .. }
@@ -775,6 +777,8 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | OwnerOp::NotRelated { .. }
                 | OwnerOp::AddTeamLike { .. }
                 | OwnerOp::ChangePage { .. }
+                | OwnerOp::MovePage { .. }
+                | OwnerOp::DuplicatePage { .. }
                 | OwnerOp::AddProject(_)
                 | OwnerOp::AddStatus { .. }
                 | OwnerOp::AddLabelToTeam(_)
@@ -834,6 +838,10 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | WindowOp::IssuePageLinks { .. }
                 | WindowOp::TextPageLinks { .. }
                 | WindowOp::ProjectFiles { .. }
+                | WindowOp::PageFile { .. }
+                | WindowOp::PagesMap { .. }
+                | WindowOp::IssuesLines { .. }
+                | WindowOp::FarPicture { .. }
                 | WindowOp::History { .. }
                 | WindowOp::Pauses
                 | WindowOp::PreviewUndo { .. }

@@ -33,6 +33,8 @@ export interface Goes {
   /** The number of the file whose next version they become. */
   file?: number | undefined
   takes: Takes
+  /** Hears of it once the file is there, also if the page that gave it has gone. */
+  lands?: ((attached: Attached, key: string) => void) | undefined
 }
 
 interface One extends Goes {
@@ -228,7 +230,7 @@ export class OnTheirWay {
       // First here: whoever asks looks for it as soon as the store has it.
       this.#beside.set(one.key, beside)
       beside.is({
-        op: { attach: { issue: one.place, name: one.bytes.name, sha: '' } },
+        op: opOf(one),
         state: 'refused', says: one.why, needsYou: true, canDrop: true, mayBeDone: this.#callOf(one)?.mayBeDone === true,
         again: () => { this.again(one.key) },
         drop: () => {
@@ -374,9 +376,13 @@ export class OnTheirWay {
   }
 
   #isThere(key: string, attached: Attached | undefined) {
+    const lands = this.#find(key)?.lands
     if (!this.#change(key, { state: 'attached', call: undefined })) this.#change(key, { state: 'attached', call: undefined }, 'refused')
     const waits = this.#tell(key)
-    if (attached) waits?.yes(attached)
+    if (attached) {
+      waits?.yes(attached)
+      lands?.(attached, key)
+    }
     else waits?.no(new Error('It is attached, but nobody said as what. Try again.'))
     this.#goOn()
   }
@@ -418,9 +424,16 @@ export class OnTheirWay {
     }
   }
 
+  /** The files of an issue, or of a page. */
+  async #filesOf(place: string): Promise<readonly FileView[]> {
+    const page = pageOf(place)
+    if (page !== undefined) return (await this.#store.call({ page: { page, version: null, section: null } })).files
+    return (await this.#store.call({ view: { id: place } })).attachments
+  }
+
   /** Whether a file isn't on its issue any more, though the issue is there. */
   async #isRemoved({ place, file }: One): Promise<boolean> {
-    const { attachments } = await this.#store.call({ view: { id: place } })
+    const attachments = await this.#filesOf(place)
     return attachments.every(({ id }) => id !== file)
   }
 
@@ -503,8 +516,10 @@ export class OnTheirWay {
       // All new issues have the same address, but each file names its own draft.
       if (idOfNew(first.place) !== undefined) return noted.filter((one) => !this.#hasFile(one))
       try {
-        const { attachments } = await this.#store.call({ view: { id: first.place } })
+        const attachments = await this.#filesOf(first.place)
         return noted.filter(({ file, name, sha }) => {
+          // On a page each file is one of its own, whatever its name.
+          if (pageOf(first.place) !== undefined) return !attachments.some(({ id, versions }) => (file === undefined || id === file) && versions.some((one) => one.sha === sha))
           const to = fileKey(attachments, name, file)
           return !attachments.some(({ id, versions }) => id === to && versions.some((one) => one.sha === sha))
         })
@@ -566,6 +581,16 @@ export class OnTheirWay {
       }, refused)
     }
   }
+}
+
+/** The place of the files that go to a page of Docs. */
+export const placeOfPage = (page: number) => `page-${String(page)}`
+const pageOf = (place: string) => (/^page-\d+$/.test(place) ? Number(place.slice('page-'.length)) : undefined)
+
+/** What the list of unsaved things says that it is. */
+function opOf({ place, bytes: { name } }: One): Op {
+  const page = pageOf(place)
+  return page === undefined ? { attach: { issue: place, name, sha: '' } } : { attach_to_page: { page, name, sha: '' } }
 }
 
 function asGoing({ key, bytes: { name, size }, file, state, part, why, inTrash, isGone, isBack }: One, isHeld = false): Going {

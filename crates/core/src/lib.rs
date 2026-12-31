@@ -153,7 +153,7 @@ pub use backup_known::{
 };
 pub use backup_let_go::{BackupFolder, LetGo};
 pub use backup_opened::{OpenedBackup, Stayed, close_backup, kept_in_copies, others_in_copy};
-pub use pages::PageForExport;
+pub use pages::{FileForExport, PageForExport, file_addresses};
 // Hooks for tests only.
 #[cfg(feature = "testing")]
 pub use backup_let_go::{LetGoStep, Meddle};

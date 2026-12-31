@@ -1717,6 +1717,18 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         &[("owner", "page.new", "", "Notes")],
     );
     let page = page.get();
+    let other = nonlinear_wire::NewPage {
+        name: "Below".into(),
+        ..Default::default()
+    };
+    says(
+        &|| assert!(b.store.new_page(&owner(), &other).is_ok()),
+        &[("owner", "page.new", "", "Below")],
+    );
+    says(
+        &|| drop(b.store.move_page(&owner(), page, None, None).unwrap()),
+        &[("owner", "page.move", "", "Notes")],
+    );
     let change_page = |change| b.store.change_page(&owner(), page, &change).unwrap();
     says(
         &|| {

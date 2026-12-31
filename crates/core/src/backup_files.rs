@@ -19,8 +19,8 @@ use crate::backup_notices::{
 use crate::brief::shown_safely;
 use crate::files::{
     FILE_OF_A_DRAFT, Of, PutBack, PutBackWhy, StoredFile, check_kept, checked_copy,
-    copy_kept_while, damaged_copies, file_of_canvas, file_of_chat, file_of_font, is_kept, is_whole,
-    still_ours,
+    copy_kept_while, damaged_copies, file_of_canvas, file_of_chat, file_of_font, file_of_page,
+    is_kept, is_whole, still_ours,
 };
 use crate::issues::{quoted, quoted_from};
 use crate::prefs::files_in_drafts;
@@ -391,7 +391,7 @@ impl Lacking {
         conn: &Connection,
     ) -> Result<Vec<(String, bool)>, CoreError> {
         let mut found = conn.prepare(&format!(
-            "SELECT DISTINCT a.id, a.name, t.prefix || '-' || i.number, {}
+            "SELECT DISTINCT a.id, a.name, t.prefix || '-' || i.number, {}, a.issue_id IS NULL
              FROM json_each(?1) lacking
              JOIN attachment_versions v ON v.sha = lacking.value
              JOIN attachments a ON a.id = v.attachment_id
@@ -401,6 +401,9 @@ impl Lacking {
             file_is_outside("a")
         ))?;
         let rows = found.query_map([serde_json::to_string(hashes)?], |r| {
+            if r.get(4)? {
+                return Ok((file_of_page(r.get(0)?), false));
+            }
             let name: String = r.get(1)?;
             let named = match r.get::<_, Option<String>>(2)? {
                 Some(issue) => format!("{name} ({issue})"),
@@ -409,7 +412,7 @@ impl Lacking {
             Ok((named, r.get(3)?))
         })?;
         let mut names: Vec<(String, bool)> = rows.collect::<Result<_, _>>()?;
-        // Others can read notices, so use numbers for chats, canvases and fonts.
+        // Others can read notices, so use numbers for chats, canvases and fonts, as for pages above.
         let mut found = conn.prepare(
             "SELECT DISTINCT s.chat_id FROM json_each(?1) lacking
              JOIN chat_files f ON f.sha = lacking.value

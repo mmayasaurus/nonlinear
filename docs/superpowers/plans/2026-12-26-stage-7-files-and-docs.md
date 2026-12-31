@@ -93,11 +93,11 @@ Everything on a page has a form in Markdown that other programs can live with:
 |---|---|
 | Headings, lists, boxes to tick, quotes, code, tables, footnotes | GitHub's Markdown |
 | A callout | `> [!note] Title`, as in Obsidian and close to GitHub's |
-| A link to a page or note; a picture | `[[How claims work]]`; `![[picture.png]]` for a note, `![](files/…)` for a page |
+| A link to a page or note; a picture | `[[How claims work]]`; `![[picture.png]]` for a note, `![caption](/file/12)` for a page, and `[brief.pdf](/file/13)` for any other file. The number is that of the file, as for an attachment of an issue. A size stands behind it, where other programs pass over it: `/file/12#width=50`. An export writes `files/…` |
 | A link to an issue | its ID. It shows with title and status, as in 1b |
 | Issues from the board, live | a code block named `issues` with lines such as `label: claims` |
 | A canvas (stage 8), a diagram | a code block named `canvas`, `mermaid` |
-| A part that folds | `<details>` |
+| A part that folds | `> [!fold]- Title`, and `+` instead of `-` if it is open at first; the lines below it begin with `>`. That is a callout of Obsidian that folds, so `[!tip]-` folds too. Not `<details>`: its end stands on a line of its own, which two writers at once can tear off, and then the rest of the page is folded away |
 
 What the editor doesn't know stays as it is and is shown as text. HTML is shown as text and never runs (tried: a `<script>` in a page made no script).
 
@@ -424,7 +424,7 @@ Checked until 2027-01-23.
 
 ### Task 7: Web: the page editor
 
-**Live implementation (2026-12-30).** `PageText` fetches the editor (`parts/page/editor.tsx`) for a page that can be written, and shows the Markdown until it is there. `milkdown.ts` opens it, `markdown.ts` has our rules, `keep.ts` puts a change into the old text, `carry.ts` brings in what others write, `commands.ts` says what can be done to a block, and `signs.ts` draws boxes, issues, links and callouts. The text lives in the store as before: `usePageWriting`. So `openPage` has no `text`, `chosen` or `undo`: `onText` gives the text after each change, and `show` gives back what the editor has then, which is what the next save starts from. `openPage` runs only where the store can say so (`text.enter`), so notes in folders are still read, and written as text. Not built: pictures and files, a part that folds.
+**Live implementation (2026-12-30).** `PageText` fetches the editor (`parts/page/editor.tsx`) for a page that can be written, and shows the Markdown until it is there. `milkdown.ts` opens it, `markdown.ts` has our rules, `keep.ts` puts a change into the old text, `carry.ts` brings in what others write, `commands.ts` says what can be done to a block, and `signs.ts` draws boxes, issues, links and callouts. The text lives in the store as before: `usePageWriting`. So `openPage` has no `text`, `chosen` or `undo`: `onText` gives the text after each change, and `show` gives back what the editor has then, which is what the next save starts from. `openPage` runs only where the store can say so (`text.enter`), so notes in folders are still read, and written as text. Files of a page are attachments without an issue, and `page_files` says which pages show them (`crates/core/src/pages/files.rs`, `uploads.ts`, `pictures.ts`). A part that folds is in `folds.ts`, and the grips of a table are in `table-grips.tsx`.
 
 *Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 20 adds asking about marked text, and its Task 23 a width for pictures.*
 
@@ -542,7 +542,7 @@ What was tried and how is in [the note](../../notes/stage-7-trial.md), "The rule
 
 ### Task 9: Web: Docs, the tree, a page's side, versions
 
-**Live implementation (2026-12-30).** `web/src/screens/docs/live.tsx` connects the existing `home.tsx`, `pages.tsx`, `article.tsx`, `about-page.tsx` and `versions.tsx`. Use Docs or Pages in a project. Find a title with ⌘K or search the text with Search. The list folds, begins with “Wiki home” and ends with the files on the project’s issues. Docs has a tab for files and a “Filter”. Versions stand beside each other piece by piece (`crates/core/src/pages/side_by_side.rs`), with who wrote each one. “About this page” names the issues that link here and the issue each reader is working on. The editor can suggest all issues while you type. Reordering by drag and keyboard remains planned. Mockups and “New mockup” come here with stage 8, rooms under “Pages that link here” with stage 5. Named sections such as “Guides” are only in the drawings: no table has them, so the list has “Pages”, “Only me” and “Files”.
+**Live implementation (2026-12-30).** `web/src/screens/docs/live.tsx` connects the existing `home.tsx`, `pages.tsx`, `article.tsx`, `about-page.tsx` and `versions.tsx`. Use Docs or Pages in a project. Find a title with ⌘K or search the text with Search. The list folds, begins with “Wiki home” and ends with the files on the project’s issues. Docs has a tab for files and a “Filter”. Versions stand beside each other piece by piece (`crates/core/src/pages/side_by_side.rs`), with who wrote each one. “About this page” names the issues that link here and the issue each reader is working on. The editor can suggest all issues while you type. A page is moved by dragging it, with `⌥↑` and `⌥↓`, or with “Put inside…” in its menu (`pages/place.rs`, `moving.ts`). It never becomes readable to more people by that. An empty page offers four patterns, and “Duplicate” copies a page with those inside it. A project’s pages also show as a map (`map.tsx`). Mockups and “New mockup” come here with stage 8, rooms under “Pages that link here” with stage 5. Named sections such as “Guides” are only in the drawings: no table has them, so the list has “Pages”, “Only me” and “Files”.
 
 *(The guide, 2026-12-29: "How Nonlinear works" stands first in this tree, as a book that can be read and not changed. It comes from the articles that are built into the app, so no table here has it: [the guide](2026-12-29-the-guide.md), Task 8.)*
 
@@ -578,6 +578,8 @@ What was tried and how is in [the note](../../notes/stage-7-trial.md), "The rule
 - [ ] **Step 2: Implement, run, commit.** `git commit -m "web, core: write issues with the page editor"`
 
 ### Task 12: Web: issues from the board, and diagrams
+
+**Live implementation (2026-12-30), first half.** A code block named `issues` is a list of open issues that updates by itself. Each line is one part of the filter: `priority: urgent, high`, `status not: Done`, `label: claims`, `view: My view`. The core reads and writes these lines (`crates/core/src/pages/issues.rs`), so there is no `readIssuesBlock` in the page. `live-blocks.ts` and `screens/docs/issues-block.tsx` show it, and `non page … --live` prints the rows. An issue that is snoozed counts as open. Own fields are only reached through a saved view. “Show it” loads one picture from the internet through the server (`far_picture.rs`), until the page is closed. Not built: diagrams, and cards for links to other apps.
 
 *Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 22 adds a live block of pages, and its Task 23 lets status and owner change in the live list.*
 

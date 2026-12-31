@@ -73,7 +73,9 @@ fn seen_by(op: &Op) -> fn() {
         | Op::NewPage(_)
         | Op::WritePage(_)
         | Op::CheckPage { .. }
-        | Op::PageWrong { .. } => what_is_read,
+        | Op::PageWrong { .. }
+        | Op::IssuesBlock { .. }
+        | Op::AttachToPage { .. } => what_is_read,
         Op::Projects => what_is_added_to_a_team,
         Op::Links { .. } | Op::View { .. } | Op::Comments { .. } | Op::Brief { .. } => what_is_read,
         Op::Templates { .. }
@@ -107,7 +109,9 @@ fn seen_by(op: &Op) -> fn() {
             | OwnerOp::SetFavorites(_)
             | OwnerOp::Snooze(_)
             | OwnerOp::SaveField(_) => what_the_owner_is_told,
-            OwnerOp::ChangePage { .. } => what_is_read,
+            OwnerOp::ChangePage { .. }
+            | OwnerOp::MovePage { .. }
+            | OwnerOp::DuplicatePage { .. } => what_is_read,
             OwnerOp::SettleNote { .. }
             | OwnerOp::NoteToIssue { .. }
             | OwnerOp::ChangePart(_)
@@ -150,7 +154,12 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::PageNamedIn { .. }
             | WindowOp::IssuePageLinks { .. }
             | WindowOp::TextPageLinks { .. }
-            | WindowOp::ProjectFiles { .. } => what_is_read,
+            | WindowOp::ProjectFiles { .. }
+            | WindowOp::PageFile { .. }
+            | WindowOp::PagesMap { .. }
+            | WindowOp::IssuesLines { .. }
+            // It gives back a text, and only the everyday copy asks for one.
+            | WindowOp::FarPicture { .. } => what_is_read,
             WindowOp::SavedViews | WindowOp::Favorites | WindowOp::Snoozed => {
                 what_the_owner_is_told
             }
@@ -930,6 +939,37 @@ async fn what_is_read() {
     assert!(named.is_empty());
     let files = WindowOp::ProjectFiles { project: None };
     let _: Vec<nonlinear_wire::ProjectFile> = ask(&s, &window, Op::Window(files)).await;
+    let map = WindowOp::PagesMap { project: None };
+    let map: Vec<nonlinear_wire::PageOnMap> = ask(&s, &window, Op::Window(map)).await;
+    assert_eq!(map[0].begins, "Second");
+    let sha = s.store.save_blob(&owner_ctx(), &b"one"[..]).unwrap().0;
+    let attach = Op::AttachToPage {
+        page,
+        name: "a.txt".into(),
+        sha,
+        file: None,
+        from: None,
+    };
+    let attached: Attached = ask(&s, &s.owner(), attach).await;
+    let file = WindowOp::PageFile { id: attached.id };
+    let file: nonlinear_wire::PageFile = ask(&s, &window, Op::Window(file)).await;
+    assert_eq!(file.page, page);
+    let lines = WindowOp::IssuesLines {
+        text: "mood: good".into(),
+        team: None,
+        view: None,
+        filter: vec![],
+    };
+    let text: String = ask(&s, &window, Op::Window(lines)).await;
+    let list: nonlinear_wire::IssuesBlock = ask(&s, &window, Op::IssuesBlock { text }).await;
+    assert_eq!(list.unknown, ["mood: good"]);
+    let copy: i64 = owner(&s, OwnerOp::DuplicatePage { page }).await;
+    let put = OwnerOp::MovePage {
+        page: copy,
+        parent: Some(page),
+        above: None,
+    };
+    let _: Vec<i64> = owner(&s, put).await;
     let _: () = ask(
         &s,
         &s.owner(),

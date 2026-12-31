@@ -14,6 +14,7 @@ mod copies;
 mod desk;
 mod door;
 mod downloaded;
+mod far_picture;
 pub mod fit;
 mod gh;
 mod git;

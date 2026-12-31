@@ -172,6 +172,7 @@ const deeds: Record<string, string> = {
   'page.new': 'created a page',
   'page.version': 'saved a page version',
   'page.change': 'changed a page',
+  'page.move': 'moved a page',
   'page.check': 'checked a page',
   'page.wrong': 'flagged a page for review',
   'page.settle': 'resolved a page conflict',

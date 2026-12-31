@@ -1,6 +1,10 @@
 //! A draft and a second writer must never silently cover one another.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+mod common;
+
+use common::bin::{empty, open, trash};
+use nonlinear_core::restore_into;
 use nonlinear_core::testing::{Bench, owner_ctx};
 use nonlinear_wire::{NewPage, PageAction, WritePage, Wrote};
 
@@ -151,15 +155,8 @@ fn a_hidden_parent_hides_its_children_and_a_restore_keeps_the_links() {
         )
         .unwrap();
     assert!(
-        s.change_page(
-            &owner_ctx(),
-            parent,
-            &PageAction::Move {
-                parent: Some(child),
-                position: 0
-            }
-        )
-        .is_err()
+        s.move_page(&owner_ctx(), parent, Some(child), None)
+            .is_err()
     );
     assert_eq!(
         s.pages(&agent.ctx(), None, "schedule plans").unwrap().len(),
@@ -372,6 +369,255 @@ fn taking_a_disputed_paragraph_keeps_its_neighbors() {
             "First\n\nEdited\n\nLast"
         );
     }
+}
+
+/// What somebody puts on a page is kept like an attachment. Only who may read the page gets at it,
+/// however they ask, and a passage that moves to another page takes its picture along.
+#[test]
+fn a_file_of_a_page_is_as_safe_and_as_private_as_the_page() {
+    use nonlinear_wire::TrashKind;
+    let b = Bench::new();
+    let s = &b.store;
+    let agent = b.agent("agent-a", "other");
+    let new = |name: &str, private| NewPage {
+        name: name.into(),
+        private,
+        ..Default::default()
+    };
+    let mine = s.new_page(&owner_ctx(), &new("Mine", true)).unwrap();
+    let ours = s.new_page(&owner_ctx(), &new("Ours", false)).unwrap();
+    let (sha, _) = s.save_blob(&owner_ctx(), &b"a cup"[..]).unwrap();
+    let cup = s
+        .attach_to_page(&owner_ctx(), mine, "image.png", &sha, None, None)
+        .unwrap();
+    // The next pasted picture has the same name and is another one.
+    let (other, _) = s.save_blob(&owner_ctx(), &b"a pot"[..]).unwrap();
+    let pot = s
+        .attach_to_page(&owner_ctx(), mine, "image.png", &other, None, None)
+        .unwrap();
+    assert_ne!(cup.id, pot.id);
+    let shown = format!("![A cup](/file/{}#width=50)\n", cup.id);
+    let write = |ctx: &nonlinear_core::Ctx, page, from: &str, text: &str| {
+        let done = s.write_page(
+            ctx,
+            &WritePage {
+                page,
+                start: (ctx.actor == nonlinear_core::Actor::Owner).then(|| from.into()),
+                text: text.into(),
+                ..Default::default()
+            },
+        );
+        assert!(matches!(done.unwrap(), Wrote::Done { .. }));
+    };
+    write(&owner_ctx(), mine, "", &shown);
+
+    // The number can be guessed, and written down. Neither shows an agent what is private, and
+    // neither does it when the owner changes something else on that page.
+    let can_see = || {
+        [
+            s.attached_file_for(&agent.ctx(), cup.id, None).is_ok(),
+            s.outside_chats(&agent.ctx(), &sha, false).is_ok(),
+        ]
+    };
+    assert_eq!(can_see(), [false; 2]);
+    s.page(&agent.ctx(), ours, None).unwrap();
+    write(&agent.ctx(), ours, "", &shown);
+    write(&owner_ctx(), ours, &shown, &format!("{shown}\nMore.\n"));
+    assert_eq!(can_see(), [false; 2]);
+    assert!(
+        s.attach_to_page(&agent.ctx(), mine, "a.png", &sha, None, None)
+            .is_err()
+    );
+    // The owner moves the passage over.
+    write(&owner_ctx(), ours, &format!("{shown}\nMore.\n"), "More.\n");
+    write(&owner_ctx(), ours, "More.\n", &format!("More.\n\n{shown}"));
+    assert_eq!(can_see(), [true; 2]);
+
+    // Everybody can read a notice, so it doesn't say what a file of a page is called.
+    let whole = s.blob_path(&other).unwrap();
+    std::fs::remove_file(&whole).unwrap();
+    s.back_up().unwrap();
+    let notices = s.open_asks().unwrap();
+    let says = notices.iter().find(|ask| ask.question.contains("Missing"));
+    let says = &says.unwrap().question;
+    let number = format!("a file of a page (file {})", pot.id);
+    assert!(
+        says.contains(&number) && !says.contains("image.png"),
+        "{says}"
+    );
+    s.save_blob(&owner_ctx(), &b"a pot"[..]).unwrap();
+
+    // Nobody attached it to an issue, and it stays all the same, in backups too.
+    b.clock.advance(3 * 24 * 60 * 60_000);
+    s.forget_unattached().unwrap();
+    let backup = s.back_up().unwrap();
+    let new = tempfile::tempdir().unwrap();
+    let folder = new.path().join("data");
+    restore_into(&backup.dir, &folder).unwrap();
+    let again = open(&folder);
+    let file = again.attached_file(pot.id, None).unwrap();
+    assert!(again.blob_path(&file.sha).is_ok());
+    // What a backup lacks is said in a notice, too.
+    let kept = backup.dir.parent().unwrap().join("files");
+    std::fs::remove_file(kept.join(&other[..2]).join(&other)).unwrap();
+    let lacks = restore_into(&backup.dir, &new.path().join("other")).unwrap();
+    assert_eq!(lacks.missing, [number]);
+
+    // One of them alone.
+    let id = pot.id.to_string();
+    s.trash(&owner_ctx(), TrashKind::File, &id).unwrap();
+    assert_eq!(s.trashed().unwrap().items.len(), 1);
+    s.put_back(&owner_ctx(), TrashKind::File, &id).unwrap();
+
+    trash(&b, TrashKind::Page, mine);
+    assert_eq!(s.trashed().unwrap().items[0].holds.files, 2);
+    assert!(s.attached_file(pot.id, None).is_err());
+    assert!(s.attached_file(cup.id, None).is_ok());
+    empty(&b, &[(TrashKind::Page, &mine)]);
+    assert!(s.blob_path(&other).is_err(), "nothing else has the pot");
+    assert!(s.blob_path(&sha).is_ok(), "the cup is on another page");
+    assert_eq!(can_see(), [true; 2]);
+}
+
+/// A page can be moved without a look at who sees it. So it never becomes readable that way, and
+/// ⌘Z puts all of it back.
+#[test]
+fn a_moved_page_shows_nobody_more_and_goes_back_to_its_place() {
+    let b = Bench::new();
+    let s = &b.store;
+    let agent = b.agent("agent-a", "other");
+    let new = |name: &str, parent, private| {
+        let new = NewPage {
+            name: name.into(),
+            parent,
+            private,
+            ..Default::default()
+        };
+        s.new_page(&owner_ctx(), &new).unwrap()
+    };
+    let secret = new("Secret", None, true);
+    let inside = new("Inside", Some(secret), false);
+    let deep = new("Deep", Some(inside), false);
+    let [one, two, three] = ["One", "Two", "Three"].map(|name| new(name, None, false));
+    let order = |of| {
+        let all = s.pages(&owner_ctx(), None, "").unwrap();
+        let its = all.into_iter().filter(|page| page.parent == of);
+        its.map(|page| page.id).collect::<Vec<_>>()
+    };
+    let go = |page, parent, above| s.move_page(&owner_ctx(), page, parent, above);
+    assert_eq!(order(None), [secret, one, two, three]);
+    go(three, None, Some(one)).unwrap();
+    assert_eq!(order(None), [secret, three, one, two]);
+    assert!(go(secret, Some(deep), None).is_err());
+    assert!(s.move_page(&agent.ctx(), two, None, Some(one)).is_err());
+
+    let reads = |page| s.page(&agent.ctx(), page, None).is_ok();
+    let events = go(inside, None, Some(two)).unwrap();
+    assert_eq!(order(None), [secret, three, one, inside, two]);
+    assert_eq!([reads(inside), reads(deep)], [false, false]);
+    // Whoever takes that back finds the page as it was, and not marked as private by itself.
+    s.undo(&owner_ctx(), events[0], None).unwrap();
+    assert_eq!(order(Some(secret)), [inside]);
+    // A copy comes with the pages in it, below its original, and shows nobody more either.
+    let copy = s.duplicate_page(&owner_ctx(), secret).unwrap();
+    assert_eq!(order(None), [secret, copy, three, one, two]);
+    let twin = order(Some(copy))[0];
+    assert_eq!(order(Some(twin)).len(), 1);
+    assert_eq!([reads(copy), reads(twin)], [false, false]);
+    let open = PageAction::Access {
+        private: false,
+        only_owner_writes: false,
+    };
+    s.change_page(&owner_ctx(), secret, &open).unwrap();
+    assert_eq!([reads(inside), reads(deep)], [true, true]);
+    assert!(go(inside, None, None).unwrap().len() == 1 && reads(inside));
+
+    // Nor does the way back, whatever has become of the pages since.
+    let hidden = PageAction::Access {
+        private: true,
+        only_owner_writes: false,
+    };
+    let undone = |events: Vec<i64>| s.undo(&owner_ctx(), events[0], None).unwrap().message;
+    let out = go(deep, None, None).unwrap();
+    s.change_page(&owner_ctx(), deep, &hidden).unwrap();
+    let says = undone(out);
+    assert_eq!((order(Some(inside)), reads(deep)), (vec![deep], false));
+    assert!(says.contains("Who can see it stays as it is now"), "{says}");
+
+    s.change_page(&owner_ctx(), secret, &hidden).unwrap();
+    let child = new("Child", Some(secret), false);
+    let out = go(child, None, None).unwrap();
+    s.change_page(&owner_ctx(), secret, &open).unwrap();
+    undone(out);
+    assert!(order(Some(secret)).contains(&child) && !reads(child));
+
+    // Two that differ only in their capitals would be one for a link.
+    s.new_page(
+        &owner_ctx(),
+        &NewPage {
+            name: "ONE COPY".into(),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let named = |id| s.page(&owner_ctx(), id, None).unwrap().line.name;
+    assert_eq!(
+        named(s.duplicate_page(&owner_ctx(), one).unwrap()),
+        "One copy 2"
+    );
+    let long = new(&"é".repeat(500), None, false);
+    let copy = named(s.duplicate_page(&owner_ctx(), long).unwrap());
+    assert!(copy.ends_with("é copy") && copy.chars().count() == 500);
+}
+
+/// Somebody typed the lines, or an agent did. What nobody understands is said and stays, and what
+/// is gone lists nothing instead of everything.
+#[test]
+fn a_live_list_shows_an_agent_only_its_issues_and_keeps_every_line() {
+    let b = Bench::new();
+    let s = &b.store;
+    let ours = b.issue("Ours");
+    s.add_team(&owner_ctx(), "SEC", "Secret").unwrap();
+    let mut new = common::new_issue("Theirs");
+    new.team = Some("SEC".into());
+    let theirs = s.file_issue(&owner_ctx(), new, true, &[]).unwrap();
+    let agent = b.agent("agent-a", "other");
+    let ids = |ctx: &nonlinear_core::Ctx, text: &str| {
+        let block = s.issues_block(ctx, text).unwrap();
+        let ids: Vec<_> = block.rows.into_iter().map(|row| row.id).collect();
+        (ids, block.unknown)
+    };
+    assert_eq!(ids(&owner_ctx(), ""), (vec![ours.clone(), theirs], vec![]));
+    assert_eq!(
+        ids(&owner_ctx(), "team: tst\nmood: good"),
+        (vec![ours.clone()], vec!["mood: good".into()])
+    );
+    assert_eq!(
+        ids(&owner_ctx(), "label: gone"),
+        (vec![], vec!["label: gone".into()])
+    );
+    for odd in ["none", "soon"] {
+        let line = format!("in status for more than: {odd}");
+        assert_eq!(ids(&owner_ctx(), &line), (vec![], vec![line]));
+    }
+    let crew = nonlinear_core::What::Crew(agent.id);
+    let one = serde_json::json!(["TST"]);
+    common::edits::change_it(
+        &b,
+        crew,
+        nonlinear_core::Field::Teams,
+        serde_json::json!([]),
+        one,
+    )
+    .unwrap();
+    assert_eq!(ids(&agent.ctx(), "").0, [ours]);
+
+    let text = "mood: good\npriority:  urgent,high\nstatus not: To do";
+    let block = s.issues_block(&owner_ctx(), text).unwrap();
+    let write = |filter: &[serde_json::Value]| s.issues_lines(text, None, None, filter).unwrap();
+    assert_eq!(write(&block.filter), text);
+    let low = serde_json::json!({"by":"priority","is":true,"any":[4]});
+    assert_eq!(write(&[low]), "mood: good\npriority: low");
 }
 
 #[test]

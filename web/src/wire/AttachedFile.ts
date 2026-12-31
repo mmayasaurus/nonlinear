@@ -6,9 +6,13 @@
  */
 export type AttachedFile = { 
 /**
- * The ID of the issue that it is on.
+ * The ID of the issue that it is on. Empty if it is on a page.
  */
-issue: string, name: string, version: number, 
+issue: string, 
+/**
+ * The number of a page that it is on.
+ */
+page?: number, name: string, version: number, 
 /**
  * The attachment's newest version by now.
  */
