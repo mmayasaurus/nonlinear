@@ -20,6 +20,7 @@ import { SendWithContext } from '../../parts/send-with.ts'
 import type { CopyKind } from '../../wire/CopyKind.ts'
 import { BackupActions } from '../backups/live-copy.tsx'
 import { PracticeActions } from '../practice/live.tsx'
+import { LiveProjectActions } from '../projects/live-actions.tsx'
 import { useLately } from '../command/lately.ts'
 import { isOfTeam } from '../issues/of-team.ts'
 import { searchFor } from '../find/leads.ts'
@@ -581,6 +582,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
                   projects={teamProjects}
                   favorites={<>{favorites}<SavedLinks views={views} here={shownPath} /></>}
                   projectFold={projectFold}
+                  ProjectActions={LiveProjectActions}
                   rows={rows}
                   snoozed={snoozed}
                   onShift={<LiveOnShift compact={hasFavorites} offered={offered} team={team} shiftFold={shiftFold} isSmall={isSmall} returnTo={() => main.current} />}

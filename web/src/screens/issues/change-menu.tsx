@@ -86,7 +86,7 @@ export function ChangeMenu({ what, rows, known, off, ...hung }: ChangeMenuProps)
     if ('submenu' in hung) {
       const { name, icon, caps } = hung.submenu
       return (
-        <SubMenu label={name} icon={icon} off={off} right={caps && <Keys press={caps} silent />} width={240} search={search}>
+        <SubMenu label={name} icon={icon} off={off} right={caps && <Keys press={caps} silent />} width={240} search={search} onOpenChange={seen.onOpenChange}>
           {children}
         </SubMenu>
       )

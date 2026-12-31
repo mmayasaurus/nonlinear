@@ -1,4 +1,4 @@
-import { createElement, useEffectEvent, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ComponentProps, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
+import { createElement, useEffectEvent, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ComponentProps, type ComponentType, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { Link } from 'react-aria-components/Link'
 import { Tooltip, TooltipTrigger } from 'react-aria-components/Tooltip'
 import { Icon } from '../../icons/icon.tsx'
@@ -13,8 +13,7 @@ import { Title } from '../../parts/title.tsx'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { ProjectView } from '../../wire/ProjectView.ts'
 import type { TeamView } from '../../wire/TeamView.ts'
-import { useProjectActions } from '../projects/actions.tsx'
-import { LiveProjectActions } from '../projects/live-actions.tsx'
+import { useProjectActions, type ActionProps } from '../projects/actions.tsx'
 import { Broke } from './broke.tsx'
 import { addressOf, entryOf, type Built } from './screen.ts'
 import type { OnShiftAgent } from './settings-find.ts'
@@ -87,6 +86,8 @@ export interface SidebarProps {
   /** The projects of that team. */
   projects: readonly ProjectView[]
   projectFold: SideFold
+  /** The menu of a project. Without it the projects are only links. */
+  ProjectActions?: ComponentType<ActionProps>
   /** Every issue that the window has, for the numbers beside a team. */
   rows: readonly IssueRow[]
   /** Snoozed issues are still open, but don't wait for the owner. */
@@ -106,14 +107,14 @@ export interface SidebarProps {
   onShift?: ReactNode
 }
 
-export function Sidebar({ tools, built, teams, team, onTeam, projects, projectFold, rows, snoozed, here, width, isUsual, onWidth, favorites, onShift }: SidebarProps) {
+export function Sidebar({ tools, built, teams, team, onTeam, projects, projectFold, ProjectActions, rows, snoozed, here, width, isUsual, onWidth, favorites, onShift }: SidebarProps) {
   const entries = (place: Built['place']) => built.filter((line) => line.place === place)
   const ofProject = built.find((line) => line.place === 'project')
   const allProjects = built.find((line) => line.address === '/projects')
   const [folded] = projectFold
   const shown = folded ? projects.filter(({ id }) => id === here?.project) : projects
   const list = useNextLine()
-  const actions = useProjectActions(shown, allProjects && LiveProjectActions, () => document.querySelector('#side-projects a'))
+  const actions = useProjectActions(shown, allProjects && ProjectActions, () => document.querySelector('#side-projects a'))
   // Where the projects will be, as long as the team has none.
   const firstProject = team !== undefined && projects.length === 0 ? built.find(({ is }) => is === 'new-project') : undefined
   const makesProject = team !== undefined ? built.find(({ is }) => is === 'new-project') : undefined
