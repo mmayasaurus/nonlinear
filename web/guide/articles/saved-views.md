@@ -5,18 +5,18 @@ screens: [/view/:view]
 does: [favorites, filter-issues, select-several]
 related: [issues, project]
 words: [filters, sorting, grouping, columns, layout]
-files: [web/src/screens/yours/saved-views.tsx, web/src/screens/issues/kept-view.ts, web/src/screens/yours/favorites-list.tsx]
+files: [web/src/screens/yours/saved-views.tsx, web/src/screens/issues/kept-view.ts, web/src/screens/yours/favorites-list.tsx, web/src/screens/shell/shell.tsx, web/src/screens/command/live.tsx, web/src/screens/issues/screen.tsx]
 gallery: []
-checked: 2026-12-31 f922f5c5a7
+checked: 2026-12-31 c2a2120e79
 tried: not yet
 ---
 A saved view keeps your filters, grouping, sort order, layout and table columns while the list of issues stays up to date.
 
 ## Good to know
 
-- Open a team’s or project’s issues. Choose what to show, then choose `button:Save as a view`.
+- Open a team’s or project’s issues. Choose what to show, then choose `button:Save as a view` beside the filters or in the toolbar.
 - Enter a **View name** and choose an **Icon**. Pick a team or **All teams**. A project view stays in its project. Choose `button:Save`.
-- Open it again under **Saved views** in the sidebar. Use the star to [add a favorite](guide:favorites), or the three-dot button beside it to rename the view.
+- Open it again under **Saved views** in the sidebar or find it by name in the [command menu](guide:command-menu). Use the star to [add a favorite](guide:favorites).
 - After changing the view, choose `button:Unsaved changes`. Choose `button:Save` to update it, `button:Save as new` to keep both or `button:Revert to saved view` to discard your changes.
-- To rename the view or move it to Trash, choose `button:Edit saved view`.
+- To rename the view, choose the three-dot button beside the star. In **Edit saved view**, you can also choose `button:Move to Trash`.
 - If the view changed in another window, reopen it to see the latest settings or save your changes as a new view.

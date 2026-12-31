@@ -5,18 +5,20 @@ screens: [/crew/rules]
 does: []
 related: [agents-and-non, crew, project]
 words: [custom instructions, instructions, system prompt, guidelines, what agents follow, one agent, one model, claude.md, agents.md]
-files: [web/src/screens/house-rules/, crates/core/src/house_rules.rs]
+files: [web/src/screens/house-rules/, crates/core/src/house_rules.rs, crates/core/src/brief_facts.rs, crates/server/src/door.rs]
 gallery: []
-checked: 2026-12-31 f922f5c5a7
+checked: 2026-12-31 c2a2120e79
 tried: not yet
 ---
-Rules tell agents how you want them to work, whether across all projects or on one team.
+Rules tell agents how you want them to work. Agents usually follow them, but there’s no guarantee.
 
 ## Good to know
 
-- Open **Crew and accounts** → **Rules**. Under **What should be different?**, write the instruction. Choose `button:Custom instructions…` for more space.
-- Keep passwords and keys out of rules. Your words go to the AI provider behind each agent the rule applies to and stay in your backups.
-- Choose **Every agent** or select agents, agent types, models, projects or teams. Choose `button:Add rule`. If you select several, one rule applies to all your choices.
-- Agents receive rules at startup and in issue briefs. Agents already working get changes with their next command. An agent can also read its rules with `non:rules`.
-- If an agent seems to be missing a rule, select it under **For some agents** and open **What … gets**. Then pick what it’s working on, such as **Current issues** or a project, and check the model used for the preview. More specific rules take priority when rules conflict.
-- Use the switch beside a rule to turn it off. Open its menu for `button:Earlier versions…` or `button:Move to Trash`. To have Nonlinear act on an event, use [automations](guide:automations).
+- Open **Crew and accounts** → **Rules**. Under **What should be different?**, write the instruction. Choose `button:Custom instructions…` for more space. Your text carries over.
+- Keep passwords and keys out of rules. Each rule goes to the AI provider behind every agent it applies to and stays in your backups. Nonlinear asks before saving text that looks like a password or key.
+- Choose **Every agent** or select agents, agent types, models, projects or teams. Choose `button:Add rule`. One rule can appear under several choices.
+- Team rules apply to team members and anyone working on the team’s issues. A rule for one agent takes priority over a project rule, which takes priority over a rule for everyone.
+- Agents get rules at startup and in issue briefs. A project’s **How to work here** also goes in the brief. If the rules don’t fit at startup, the agent gets directions to read them all with `non:rules`.
+- When you edit a rule, a working agent it applies to gets one notice with its next `non` command. The notice includes the changed rule if it fits. If a rule stops applying, the notice identifies it by number. The agent can read all its current rules with `non:rules`.
+- Under **For some agents**, select an agent and open **What … gets**. Pick **Current issues** or a project. Model rules apply once the program reports the model. The preview says when it uses the last conversation’s model.
+- Use the switch to turn a rule off. The three-dot menu has `button:Earlier versions…` and `button:Move to Trash`. Use `key:undo` to undo a change or restore a rule from `screen:/trash`. For actions triggered by events, see [automations](guide:automations).
