@@ -120,7 +120,7 @@ fn tell_of(tx: &Tx, kind: InboxKind, about: About, event: i64) -> Result<(), Cor
         .conn
         .query_row(
             "SELECT id FROM inbox
-             WHERE whose = 'owner' AND kind <> 'pull_merged' AND comment_id IS ?6
+             WHERE whose = 'owner' AND kind NOT IN ('pull_merged','named_you','went_in_circles') AND comment_id IS ?6
                AND issue_id IS ?1 AND ask_id IS ?2 AND kind = ?3 AND count > 0 AND first_at > ?4
                AND read_at IS NULL AND done_at IS NULL AND first_at <= ?5
              ORDER BY id DESC LIMIT 1",
@@ -430,6 +430,15 @@ fn list_of(kinds: impl Iterator<Item = InboxKind>) -> String {
     names.join(", ")
 }
 
+// An unavailable room stays unread until it comes back. Each room notice
+// has its own event, even when several arrive at the same time.
+const HIDDEN_ROOMS: &str = "SELECT n.event_id FROM rooms r
+    LEFT JOIN projects p ON p.id=r.project_id LEFT JOIN teams t ON t.id=p.team_id
+    LEFT JOIN crew a ON a.id=r.crew_a LEFT JOIN crew b ON b.id=r.crew_b
+    CROSS JOIN room_names n ON n.room_id=r.id
+    WHERE p.trashed_at IS NOT NULL OR t.trashed_at IS NOT NULL
+       OR a.trashed_at IS NOT NULL OR b.trashed_at IS NOT NULL";
+
 /// What one of the owner's lines needs of what it is about. Nothing of an issue or a team in
 /// the trash.
 const LINES: &str = "
@@ -444,11 +453,13 @@ const LINES: &str = "
             substr(e.after ->> 'answer', 1, ?1), NULL),
         i.title, coalesce(i.outside, 0),
         iif(l.kind = 'pull_merged' AND json_valid(e.after), e.after ->> 'number', NULL),
-        l.kind = 'finished' AND e.op IS 'check'
+        l.kind = 'finished' AND e.op IS 'check',
+        room.id, room.project_id, room.crew_a, room.crew_b
     FROM inbox l
     LEFT JOIN issues i ON i.id = l.issue_id
     LEFT JOIN teams t ON t.id = i.team_id
     LEFT JOIN events e ON e.id = l.event_id
+    LEFT JOIN rooms room ON room.id = iif(e.kind = 'room.say' AND json_valid(e.after), e.after ->> 'room', NULL)
     LEFT JOIN comments c ON c.id = l.comment_id AND c.trashed_at IS NULL
     LEFT JOIN asks a ON a.id = l.ask_id
     WHERE l.whose = 'owner' AND l.count > 0 AND i.trashed_at IS NULL AND t.trashed_at IS NULL";
@@ -486,9 +497,21 @@ fn line(conn: &Connection, r: &Row) -> Result<(InboxLine, Option<String>, bool),
         | InboxKind::SentBack
         | InboxKind::Finished
         | InboxKind::Other => (r.get(12)?, r.get(13)?),
-        InboxKind::PullMerged => (None, false),
+        InboxKind::NamedYou | InboxKind::WentInCircles | InboxKind::PullMerged => (None, false),
+    };
+    let room = if matches!(kind, InboxKind::NamedYou | InboxKind::WentInCircles) {
+        if let Some(issue) = r.get(3)? {
+            Some(crate::RoomId::Issue(issue))
+        } else if r.get::<_, Option<i64>>(20)?.is_some() {
+            Some(crate::rooms::room_id(r.get(21)?, r.get(22)?, r.get(23)?))
+        } else {
+            None
+        }
+    } else {
+        None
     };
     let line = InboxLine {
+        room,
         id: r.get(0)?,
         at: r.get(1)?,
         kind,
@@ -581,7 +604,8 @@ fn numbers(conn: &Connection) -> Result<Numbers, CoreError> {
         &format!(
             "SELECT
                  (SELECT count(*) FROM inbox
-                  WHERE whose = 'owner' AND read_at IS NULL AND count > 0 AND kind {happened})
+                  WHERE whose = 'owner' AND read_at IS NULL AND count > 0 AND kind {happened}
+                    AND event_id NOT IN ({HIDDEN_ROOMS}))
                - (SELECT count(*) FROM (
                       SELECT i.id FROM issues i WHERE i.trashed_at IS NOT NULL
                       UNION
@@ -613,7 +637,7 @@ impl Store {
         self.read(|conn| {
             let kinds = kinds_of(filter);
             let sql =
-                format!("{LINES} AND l.kind {kinds} AND l.id < ?2 ORDER BY l.id DESC LIMIT ?3");
+                format!("{LINES} AND l.event_id NOT IN ({HIDDEN_ROOMS}) AND l.kind {kinds} AND l.id < ?2 ORDER BY l.id DESC LIMIT ?3");
             let mut statement = conn.prepare(&sql)?;
             // One more character than is given, so that a longer text is known as one.
             let start = i64::try_from(START).unwrap_or(i64::MAX) + 1;
@@ -679,7 +703,7 @@ impl Store {
             let mut mark = tx.conn.prepare(&format!(
                 "UPDATE inbox SET read_at = ?1
                  WHERE whose = 'owner' AND read_at IS NULL AND count > 0
-                   AND event_id <= ?2 AND {selected}
+                   AND event_id <= ?2 AND {selected} AND event_id NOT IN ({HIDDEN_ROOMS})
                    AND NOT EXISTS(
                        SELECT 1 FROM issues i JOIN teams t ON t.id = i.team_id
                        WHERE i.id = inbox.issue_id
@@ -781,7 +805,7 @@ impl Store {
             };
             let open = open_condition("s.kind");
             let sql = format!(
-                "{LINES} AND l.kind IN ({}) AND l.id > ?2 AND l.read_at IS NULL
+                "{LINES} AND l.event_id NOT IN ({HIDDEN_ROOMS}) AND l.kind IN ({}) AND l.id > ?2 AND l.read_at IS NULL
                      AND l.done_at IS NULL
                      AND (l.kind <> 'needs_your_check'
                           OR l.issue_id IN (SELECT value FROM json_each(?4)))

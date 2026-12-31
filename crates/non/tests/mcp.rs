@@ -34,7 +34,7 @@ fn who_has(team: &Team, id: &str) -> Value {
 
 /// Exactly these. A new command shows up here by itself, and somebody has to decide
 /// whether agents need it as a tool.
-const TOOLS: [&str; 36] = [
+const TOOLS: [&str; 39] = [
     "areas",
     "ask",
     "ask_answered",
@@ -62,7 +62,10 @@ const TOOLS: [&str; 36] = [
     "notes",
     "projects",
     "prove",
+    "read",
     "resolve",
+    "rooms",
+    "say",
     "search",
     "sign_off",
     "sign_on",
@@ -112,6 +115,7 @@ fn it_offers_exactly_these_tools() {
         "mine",
         "view",
         "comments",
+        "rooms",
         "search",
         "brief",
         "ask_list",
@@ -130,13 +134,18 @@ fn an_agent_reads_no_more_of_it_than_it_has_to() {
     assert!(size <= 512, "{size}");
     // The hints are for the program, and no agent reads them.
     let listed = mcp.ask("tools/list", json!({}))["result"]["tools"].clone();
-    let read = listed.as_array().unwrap().iter().map(|tool| {
+    // Keep the existing budget and count the three room tools separately.
+    let (mut size, mut rooms) = (0, 0);
+    for tool in listed.as_array().unwrap() {
         let read = json!([tool["name"], tool["description"], tool["inputSchema"]]);
-        read.to_string().chars().count()
-    });
-    let size: usize = read.sum();
-    // Nine drawing, note and wait tools share another 2,500 characters.
+        let length = read.to_string().chars().count();
+        match tool["name"].as_str() {
+            Some("rooms" | "say" | "read") => rooms += length,
+            _ => size += length,
+        }
+    }
     assert!(size <= 13_000, "{size}");
+    assert!(rooms <= 900, "{rooms}");
 }
 
 #[test]

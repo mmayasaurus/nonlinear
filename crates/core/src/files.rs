@@ -1654,7 +1654,7 @@ impl FileTable {
 pub(crate) const FILE_TABLES: &[FileTable] =
     &[FileTable::Versions, FileTable::Chats, FileTable::Canvases];
 
-/// Versions 2 and 3 name the same files. Only the first version had no chats.
+/// Versions 2 and 3 include chats. Versions 4 and 5 also include canvases.
 /// Read the chat table whenever it exists, even if the version says otherwise.
 /// A wrong version must never hide a file.
 pub(crate) fn file_tables(

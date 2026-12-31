@@ -32,6 +32,18 @@ pub enum WindowOp {
         seen: i64,
         whole: Vec<Value>,
     },
+    RoomPage {
+        room: crate::RoomId,
+        before: Option<crate::SaidId>,
+        limit: u32,
+    },
+    SeenRoom {
+        room: crate::RoomId,
+        upto: crate::SaidId,
+    },
+    ListRoom {
+        issue: String,
+    },
     /// Only a window can see a chat or send a message.
     Chats(crate::ChatOp),
     /// Put a web link on an issue. Answers its number.

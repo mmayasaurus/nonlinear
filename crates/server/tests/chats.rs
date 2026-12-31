@@ -675,6 +675,10 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
             | Op::AddNote(_)
             | Op::AnswerNote { .. }
             | Op::Whoami
+            | Op::Say(_)
+            | Op::Rooms
+            | Op::ReadRoom { .. }
+            | Op::ReadNew
             | Op::LeftOut { .. }
             | Op::SignOn { .. }
             | Op::RunsAs { .. }
@@ -748,6 +752,9 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
             Op::Window(one) => match one {
                 WindowOp::CanvasSince { .. }
                 | WindowOp::FinishShapes { .. }
+                | WindowOp::RoomPage { .. }
+                | WindowOp::SeenRoom { .. }
+                | WindowOp::ListRoom { .. }
                 | WindowOp::AddLink { .. }
                 | WindowOp::Waiting
                 | WindowOp::Inbox { .. }

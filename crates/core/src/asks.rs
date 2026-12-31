@@ -630,7 +630,7 @@ pub(crate) fn waits(conn: &Connection, issue: i64, crew: i64) -> Result<bool, Co
 
 /// The questions that fit a condition, oldest first, each with whether it is
 /// open.
-fn views(
+pub(crate) fn views(
     conn: &Connection,
     condition: &'static str,
     values: impl Params,

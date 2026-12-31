@@ -123,93 +123,98 @@ impl Store {
         account: Option<i64>,
     ) -> Result<Option<KnownAllowances>, CoreError> {
         let (account, now) = (key(program, account), self.now());
-        self.read(|conn| {
-            let sql = "SELECT max(at) FROM limit_readings WHERE account = ?1 AND at <= ?2";
-            let at: Option<Ms> = conn.query_row(sql, params![account, now], |r| r.get(0))?;
-            let Some(at) = at else { return Ok(None) };
-            let mut statement = conn.prepare(
-                "SELECT name, models, left_kind, left_value, left_of, left_note,
-                        window_minutes, starts_anew, holds, costs_money
-                 FROM limit_readings WHERE account = ?1 AND at = ?2 ORDER BY name",
-            )?;
-            let mut rows = statement.query(params![account, at])?;
-            let mut allowances = Vec::new();
-            while let Some(row) = rows.next()? {
-                let name: String = row.get(0)?;
-                let models = serde_json::from_str(&row.get::<_, String>(1)?)?;
-                let mut left = match row.get::<_, String>(2)?.as_str() {
-                    "percent" => AllowanceLeft::Percent(row.get(3)?),
-                    "money" => AllowanceLeft::Money {
-                        left: u64::try_from(row.get::<_, i64>(3)?).map_err(|_| odd())?,
-                        of: row
-                            .get::<_, Option<i64>>(4)?
-                            .map(u64::try_from)
-                            .transpose()
-                            .map_err(|_| odd())?,
-                    },
-                    "credits" => AllowanceLeft::Credits(row.get(3)?),
-                    "requests" => AllowanceLeft::Requests {
-                        left: row.get(3)?,
-                        of: row.get(4)?,
-                    },
-                    "unknown" => {
-                        AllowanceLeft::NotKnown(serde_json::from_str(&row.get::<_, String>(5)?)?)
-                    }
-                    _ => return Err(odd()),
-                };
-                let starts_anew: Option<Ms> = row.get(7)?;
-                let holds = match row.get::<_, String>(8)?.as_str() {
-                    "together" => AllowanceHolds::Together,
-                    "after" => AllowanceHolds::After,
-                    _ => return Err(odd()),
-                };
-                let stale = now - at > USAGE_OLD || starts_anew.is_some_and(|reset| reset <= now);
-                if stale && !matches!(left, AllowanceLeft::NotKnown(_)) {
-                    left = AllowanceLeft::NotKnown(NotKnownWhy::Stale);
+        self.read(|conn| Self::allowances_at(conn, &account, now))
+    }
+
+    pub(crate) fn allowances_at(
+        conn: &Connection,
+        account: &str,
+        now: Ms,
+    ) -> Result<Option<KnownAllowances>, CoreError> {
+        let sql = "SELECT max(at) FROM limit_readings WHERE account = ?1 AND at <= ?2";
+        let at: Option<Ms> = conn.query_row(sql, params![account, now], |r| r.get(0))?;
+        let Some(at) = at else { return Ok(None) };
+        let mut statement = conn.prepare(
+            "SELECT name, models, left_kind, left_value, left_of, left_note,
+                    window_minutes, starts_anew, holds, costs_money
+             FROM limit_readings WHERE account = ?1 AND at = ?2 ORDER BY name",
+        )?;
+        let mut rows = statement.query(params![account, at])?;
+        let mut allowances = Vec::new();
+        while let Some(row) = rows.next()? {
+            let name: String = row.get(0)?;
+            let models = serde_json::from_str(&row.get::<_, String>(1)?)?;
+            let mut left = match row.get::<_, String>(2)?.as_str() {
+                "percent" => AllowanceLeft::Percent(row.get(3)?),
+                "money" => AllowanceLeft::Money {
+                    left: u64::try_from(row.get::<_, i64>(3)?).map_err(|_| odd())?,
+                    of: row
+                        .get::<_, Option<i64>>(4)?
+                        .map(u64::try_from)
+                        .transpose()
+                        .map_err(|_| odd())?,
+                },
+                "credits" => AllowanceLeft::Credits(row.get(3)?),
+                "requests" => AllowanceLeft::Requests {
+                    left: row.get(3)?,
+                    of: row.get(4)?,
+                },
+                "unknown" => {
+                    AllowanceLeft::NotKnown(serde_json::from_str(&row.get::<_, String>(5)?)?)
                 }
-                let runs_out = if matches!(left, AllowanceLeft::Percent(_)) && starts_anew.is_some()
-                {
-                    runs_out(&readings(conn, &account, &name, at)?, now)
-                } else {
-                    None
-                };
-                allowances.push(Allowance {
-                    name,
-                    models,
-                    left,
-                    window: row.get(6)?,
-                    starts_anew,
-                    holds,
-                    costs_money: row.get(9)?,
-                    runs_out,
-                });
-            }
-            // Used up first, then those predicted to run out, then the least left.
-            let order = |one: &Allowance| {
-                (
-                    matches!(one.left, AllowanceLeft::NotKnown(_)),
-                    one.holds == AllowanceHolds::After || one.costs_money,
-                    one.left.fraction() != Some(0.0),
-                    one.runs_out.unwrap_or(Ms::MAX),
-                )
+                _ => return Err(odd()),
             };
-            allowances.sort_by(|a, b| {
-                order(a)
-                    .cmp(&order(b))
-                    .then_with(|| {
-                        a.left
-                            .fraction()
-                            .unwrap_or(1.0)
-                            .total_cmp(&b.left.fraction().unwrap_or(1.0))
-                    })
-                    .then_with(|| {
-                        a.starts_anew
-                            .unwrap_or(Ms::MAX)
-                            .cmp(&b.starts_anew.unwrap_or(Ms::MAX))
-                    })
+            let starts_anew: Option<Ms> = row.get(7)?;
+            let holds = match row.get::<_, String>(8)?.as_str() {
+                "together" => AllowanceHolds::Together,
+                "after" => AllowanceHolds::After,
+                _ => return Err(odd()),
+            };
+            let stale = now - at > USAGE_OLD || starts_anew.is_some_and(|reset| reset <= now);
+            if stale && !matches!(left, AllowanceLeft::NotKnown(_)) {
+                left = AllowanceLeft::NotKnown(NotKnownWhy::Stale);
+            }
+            let runs_out = if matches!(left, AllowanceLeft::Percent(_)) && starts_anew.is_some() {
+                runs_out(&readings(conn, account, &name, at)?, now)
+            } else {
+                None
+            };
+            allowances.push(Allowance {
+                name,
+                models,
+                left,
+                window: row.get(6)?,
+                starts_anew,
+                holds,
+                costs_money: row.get(9)?,
+                runs_out,
             });
-            Ok(Some(KnownAllowances { at, allowances }))
-        })
+        }
+        // Used up first, then those predicted to run out, then the least left.
+        let order = |one: &Allowance| {
+            (
+                matches!(one.left, AllowanceLeft::NotKnown(_)),
+                one.holds == AllowanceHolds::After || one.costs_money,
+                one.left.fraction() != Some(0.0),
+                one.runs_out.unwrap_or(Ms::MAX),
+            )
+        };
+        allowances.sort_by(|a, b| {
+            order(a)
+                .cmp(&order(b))
+                .then_with(|| {
+                    a.left
+                        .fraction()
+                        .unwrap_or(1.0)
+                        .total_cmp(&b.left.fraction().unwrap_or(1.0))
+                })
+                .then_with(|| {
+                    a.starts_anew
+                        .unwrap_or(Ms::MAX)
+                        .cmp(&b.starts_anew.unwrap_or(Ms::MAX))
+                })
+        });
+        Ok(Some(KnownAllowances { at, allowances }))
     }
 }
 

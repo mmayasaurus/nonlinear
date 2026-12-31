@@ -55,6 +55,9 @@ Work on it:
   notes        Read notes and replies
   note         Add a note or reply to one
   wait         Wait for a note, reply or drawing change
+  rooms        List rooms and unread counts
+  read new     Read messages for you. Use read ROOM for one room
+  say          Send a message to everyone, an issue, a project or an agent
   ask          Ask the owner, list open questions, or pass on an answer
   create       File a new issue
   learn        Add a fact that others should know

@@ -559,7 +559,7 @@ export class Store {
     if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
     this.#refreshed = now
     for (const row of this.#rows.values()) {
-      if (row.claim) this.#isOld({ issues: [row.id] })
+      if (row.claim) this.#isOld({ issues: [row.id], clock: true })
       if (isCurrent(row, now)) continue
       this.#rows.delete(row.id)
       this.#isOfLongAgo(row)
@@ -720,7 +720,7 @@ export class Store {
   }
 
   /** Notes that these may be others by now. If nobody says which drafts, it is all of them. */
-  #isOld({ issues = [], parts = [], drafts = [] }: { issues?: readonly string[]; parts?: readonly Part[]; drafts?: readonly string[] }) {
+  #isOld({ issues = [], parts = [], drafts = [], clock = false }: { issues?: readonly string[]; parts?: readonly Part[]; drafts?: readonly string[]; clock?: boolean }) {
     this.#mayBeCalledAnew(issues)
     for (const id of issues) this.#old.issues.add(id)
     this.#old.basics ||= parts.some((part) => basicParts.has(part))
@@ -729,6 +729,8 @@ export class Store {
     const changed = new Set(issues.map((id) => this.#calledNow(id)))
     const touches = (id: string) => changed.has(this.#calledNow(id))
     for (const asked of this.#asked.values()) {
+      // A claim’s age changes on the clock. Rooms follow the claim events themselves.
+      if (clock && (asked.op === 'rooms' || callName(asked.op) === 'room_page')) continue
       // What nobody looks at is forgotten with the next change: nobody says what it goes by.
       asked.isOld ||= asked.watchers.size === 0 || goesBy(asked, touches, issues.length > 0, parts)
     }
@@ -2039,6 +2041,11 @@ function goesBy({ watchers, op, said }: Asked, touches: (id: string) => boolean,
     // A text that lost its last mention no longer names this issue on the server.
     if (view?.named_in?.some(({ id }) => touches(id))) return true
     if (any && view?.named_in && (view.named_in_total ?? 0) > view.named_in.length) return true
+  }
+  // A listed issue can change its title or leave the list when it closes.
+  if (any && op === 'rooms') {
+    const rooms = said.answer as AnswerTo<'rooms'> | undefined
+    if (rooms?.some(({ room }) => typeof room === 'object' && 'issue' in room && touches(room.issue))) return true
   }
   // A source that just lost its last mention is only in the previous answer.
   if (typeof op === 'object' && 'window' in op && typeof op.window === 'object' && 'named_in' in op.window) {

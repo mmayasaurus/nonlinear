@@ -147,7 +147,8 @@ pub(crate) fn dashes(command: &mut Command, dash_is_text: bool) -> Vec<&mut Stri
         } => (None, vec![text]),
         Command::Note { text, .. } => (None, text.iter_mut().collect()),
         Command::Wait { .. } | Command::Notes { .. } | Command::Canvas { .. } => (None, vec![]),
-        Command::Comment { text, .. }
+        Command::Say { text, .. }
+        | Command::Comment { text, .. }
         | Command::Resolve { text, .. }
         | Command::Done { text, .. }
         | Command::Unclaim { reason: text, .. }
@@ -203,6 +204,8 @@ pub(crate) fn dashes(command: &mut Command, dash_is_text: bool) -> Vec<&mut Stri
         | Command::Projects
         | Command::Mine
         | Command::View { .. }
+        | Command::Rooms
+        | Command::Read { .. }
         | Command::Comments { .. }
         | Command::Search { .. }
         | Command::Brief { .. }

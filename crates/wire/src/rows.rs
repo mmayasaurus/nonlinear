@@ -181,12 +181,13 @@ pub enum Part {
     /// Which chats there are, how each is set, and that something was said in one. The words
     /// of an answer come another way while it is written.
     Chats,
+    Rooms,
     /// Which pages were open lately, in `lately.json`.
     Lately,
 }
 
 impl Part {
-    pub const ALL: [Part; 17] = [
+    pub const ALL: [Part; 18] = [
         Part::Canvases,
         Part::Notes,
         Part::Teams,
@@ -203,6 +204,7 @@ impl Part {
         Part::Trash,
         Part::Usage,
         Part::Chats,
+        Part::Rooms,
         Part::Lately,
     ];
 }
@@ -446,6 +448,10 @@ pub struct ProjectView {
     pub orchestrator: Option<String>,
     /// What that crew member is called in this project only.
     pub shown_name: Option<String>,
+    // Other teams that share the project, by prefix.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub partner_teams: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

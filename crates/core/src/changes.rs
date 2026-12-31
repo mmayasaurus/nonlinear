@@ -242,12 +242,20 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         ),
         // A team shows who checks the work of each of its projects that isn't in the trash.
         "project.put_back" | "project.trash" => (
-            &[Part::Trash, Part::Projects, Part::Brain, Part::Teams],
+            &[
+                Part::Trash,
+                Part::Projects,
+                Part::Brain,
+                Part::Teams,
+                Part::Inbox,
+            ],
             Others::None,
         ),
         // Whoever is limited to it can work nowhere.
         "team.put_back" | "team.trash" => (&Part::ALL, Others::OfTeam),
-        "crew.bring_back" | "crew.retire" => (&[Part::Crew], Others::None),
+        "crew.bring_back" | "crew.retire" => {
+            (&[Part::Crew, Part::Inbox, Part::Names], Others::None)
+        }
         // ---- Chats with AI models. The words of an answer come another way as they are
         // written: only its end is an event. ----
         "chat.again" | "chat.answer" | "chat.model" | "chat.name" | "chat.new" | "chat.say"
@@ -260,6 +268,8 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         "canvas.trash" | "canvas.put_back" | "note.trash" | "note.put_back" => {
             (&[Part::Trash, Part::Canvases, Part::Notes], Others::None)
         }
+        "room.say" => (&[Part::Rooms, Part::Inbox], Others::None),
+        "room.read" | "room.list" | "room.told" => (&[Part::Rooms], Others::None),
         "chat.put_back" | "chat.trash" => (&[Part::Trash, Part::Chats], Others::None),
         _ => return None,
     })
@@ -270,7 +280,10 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
 fn also_changed_by(kind: &str) -> &'static [Part] {
     match kind {
         // Whoever came on shift by itself counts as being there only while it has something.
-        "claim.end" | "claim.start" => &[Part::Crew],
+        "claim.end" | "claim.start" => &[Part::Crew, Part::Rooms],
+        "claim.told" => &[Part::Rooms],
+        "comment.add" => &[Part::Rooms, Part::Inbox],
+        "comment.body" | "comment.trash" | "comment.put_back" | "handoff.add" => &[Part::Rooms],
         // A decision says on which issue its question was asked, by the ID of today, and not
         // while that issue is in the trash.
         "issue.put_back" | "issue.team" | "issue.trash" => &[Part::Brain],

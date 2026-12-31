@@ -77,6 +77,7 @@ export interface InboxProps extends Pick<FromStore, 'useSend' | 'useUnsaved' | '
   waitingHref: string
   /** Where the room is in which two agents went back and forth. */
   roomHref?: (circle: CircleView) => string
+  messageHref?: (room: CircleView['room']) => string
   /** "Leave it", at such a line: it is fine as it is. */
   onLeaveCircle?: (circle: CircleView, then: () => void) => void
   /** How far that has come, by `roomKey` of the room, also if it was sent before somebody looked at
@@ -234,7 +235,7 @@ function Line({ line, row }: { line: NewsLine; row: IssueRow | undefined }) {
           <span className="news-when"><When at={line.at} /></span>
         </span>
         <span className="news-second">
-          <span className="news-about"><Title>{line.circle ? inTheRoom(line.circle) : row ? `${row.id}, ${row.title}` : (line.issue ?? 'No issue')}</Title></span>
+          <span className="news-about"><Title>{line.circle ? inTheRoom(line.circle) : row ? `${row.id}, ${row.title}` : (line.issue ?? (line.room ? 'Rooms' : 'No issue'))}</Title></span>
           {now !== null && <span className="news-now"><Words>{now}</Words></span>}
           {isNew && <span className="news-dot" role="img" aria-label="New" />}
         </span>
@@ -248,6 +249,7 @@ function NewsMark({ line: { kind } }: { line: NewsLine }) {
     case 'finished': return <StatusMark kind="done" size={17} silent />
     case 'sent_back': return <Icon name="undo" size={17} color="prog" />
     case 'pull_merged': return <Icon name="pr" size={17} color="rev" />
+    case 'named_you':
     case 'went_in_circles': return <Icon name="rooms" size={17} color="prog" />
     case 'needs_somebody': return <FlagMark kind="needs_owner" size={17} silent />
     case 'other': return <Icon name="inbox" size={17} />
@@ -255,7 +257,7 @@ function NewsMark({ line: { kind } }: { line: NewsLine }) {
   }
 }
 
-function Shown({ line, crew, teams, crewNow, row: rowNamed, hrefOf, today, onGive, off, useSend, useUnsaved, useDrafts }: InboxProps & { line: NewsLine }) {
+function Shown({ line, crew, teams, crewNow, row: rowNamed, hrefOf, messageHref, today, onGive, off, useSend, useUnsaved, useDrafts }: InboxProps & { line: NewsLine }) {
   const row = rowOf(line, { row: rowNamed })
   // The server has the ID of today, and the window can have a newer one.
   const issue = row?.id ?? line.issue
@@ -276,6 +278,7 @@ function Shown({ line, crew, teams, crewNow, row: rowNamed, hrefOf, today, onGiv
       who={<h2><Words>{says}</Words></h2>}
       about={issue !== null && <TextLink href={hrefOf(issue)}><Words>{row ? `${issue}, ${row.title}` : issue}</Words></TextLink>}
     >
+      {line.room && messageHref && <Button icon="rooms" href={messageHref(line.room)}>Open room</Button>}
       {line.text && (
         <div className="news-said">
           <Quote text={line.text} outside={line.outside} />

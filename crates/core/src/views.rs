@@ -689,7 +689,7 @@ fn done_means(conn: &Connection, issue: i64) -> Result<Vec<DoneMeans>, CoreError
 
 /// The file in the five columns from `at`, its id, name, the version meant, its newest
 /// and whether its name is from outside, if there is one.
-fn attached(row: &Row, at: usize) -> rusqlite::Result<Option<AttachmentView>> {
+pub(crate) fn attached(row: &Row, at: usize) -> rusqlite::Result<Option<AttachmentView>> {
     row.get::<_, Option<i64>>(at)?
         .map(|id| {
             Ok(AttachmentView {

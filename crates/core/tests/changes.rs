@@ -349,7 +349,8 @@ fn changes_name_each_issue_once() {
         say(&two);
         b.store.stuck(&owner_ctx(), &two, Some("Why?")).unwrap();
     });
-    assert_eq!(many, with_inbox(&[&one, &two]));
+    let with_rooms = |ids: &[&str]| (only(ids).0, vec![Part::Inbox, Part::Rooms]);
+    assert_eq!(many, with_rooms(&[&one, &two]));
     // Both ends.
     assert_eq!(
         after(&b, || relate(&two, "related", &one)),
@@ -358,7 +359,7 @@ fn changes_name_each_issue_once() {
     // A claim that ends by itself.
     // Whoever came on shift by itself is there only while it has something, so the crew is
     // named with it.
-    let with_the_crew = |ids: &[&str]| (only(ids).0, vec![Part::Crew, Part::Inbox]);
+    let with_the_crew = |ids: &[&str]| (only(ids).0, vec![Part::Crew, Part::Inbox, Part::Rooms]);
     let claimed = after(&b, || claim(&b, &a, &one));
     assert_eq!(claimed, with_the_crew(&[&one]));
     assert_eq!(after(&b, || b.pass(QUIET + 60_000)), with_the_crew(&[&one]));
@@ -373,7 +374,7 @@ fn changes_name_each_issue_once() {
         after(&b, || set(&child, "done")),
         with_inbox(&[&one, &child])
     );
-    assert_eq!(after(&b, || say(&child)), only(&[&child]));
+    assert_eq!(after(&b, || say(&child)), with_rooms(&[&child]));
     // Once this one is finished, that one is free.
     assert_eq!(
         after(&b, || relate(&two, "blocks", &one)),
@@ -394,7 +395,7 @@ fn changes_name_each_issue_once() {
     );
     let let_go = after(&b, || b.store.unclaim(&a.ctx(), &mine, None).unwrap());
     assert_eq!(let_go, with_the_crew(&[&mine, &theirs]));
-    assert_eq!(after(&b, || say(&nobodys)), only(&[&nobodys]));
+    assert_eq!(after(&b, || say(&nobodys)), with_rooms(&[&nobodys]));
 
     // A name stands in the rows of what its bearer has and owns.
     let owns = format!(
@@ -545,18 +546,20 @@ fn whoever_asks_from_an_old_number_gets_everything_since() {
     assert_eq!((all.issues.len(), all.too_many), (500, false));
     // By number, not by letter.
     assert_eq!(all.issues[..3], ["TST-1", "TST-2", "TST-3"]);
-    assert_eq!(all.parts, [Part::Teams; 0]);
+    let comments = [Part::Inbox, Part::Rooms];
+    let from_start = [Part::Teams, Part::Inbox, Part::Rooms];
+    assert_eq!(all.parts, comments);
     // From the very beginning, and from before that.
     for at in [0, -1] {
         assert_eq!(since(&b, at).issues.len(), 500);
-        assert_eq!(since(&b, at).parts, [Part::Teams]);
+        assert_eq!(since(&b, at).parts, from_start);
     }
     assert_eq!(since(&b, all.at - 1).issues, ["TST-500"]);
 
     // One more is too many, but which parts changed is still said.
     b.issue("One more");
-    assert_eq!(everything(since(&b, at)), []);
-    assert_eq!(everything(since(&b, 0)), [Part::Teams]);
+    assert_eq!(everything(since(&b, at)), comments);
+    assert_eq!(everything(since(&b, 0)), from_start);
     assert_eq!(since(&b, at + 1).issues.len(), 500);
     // One that only came along counts as well.
     let mut below = new_issue("Below the first");
@@ -565,7 +568,7 @@ fn whoever_asks_from_an_old_number_gets_everything_since() {
     create(&b, below);
     assert_eq!(since(&b, before).issues, ["TST-1", "TST-502"]);
     assert_eq!(since(&b, at + 3).issues.len(), 500);
-    assert_eq!(everything(since(&b, at + 2)), []);
+    assert_eq!(everything(since(&b, at + 2)), comments);
 
     // A number that isn't there yet is from other data: a backup was restored.
     assert_eq!(everything(since(&b, newest_event(&b) + 1)), Part::ALL);
@@ -1121,6 +1124,34 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
             &[("owner", &format!("{name}.put_back"), "", title)],
         );
     }
+
+    // A private message leaves a number in the history, never its text.
+    let message = nonlinear_core::Say {
+        room: nonlinear_core::RoomId::One(id(0)),
+        text: "A private message".into(),
+        names: vec![],
+        answers: None,
+        files: vec![],
+    };
+    says(
+        &|| done(b.store.say(&owner(), &message).unwrap()),
+        &[("owner", "room.say", "", "Message m1")],
+    );
+    says(
+        &|| {
+            let notice = b.store.notice_for(id(0)).unwrap().unwrap();
+            b.store.told(id(0), &notice).unwrap();
+        },
+        &[("system", "room.told", "", "agent-a")],
+    );
+    says(
+        &|| done(b.store.read_new(&ctx(0)).unwrap()),
+        &[("agent-a", "room.read", "", "1 message")],
+    );
+    says(
+        &|| b.store.list_room(&owner(), one).unwrap(),
+        &[("owner", "room.list", "", one)],
+    );
     let file = |name: &str| {
         let (sha, _) = b.store.save_blob(&owner(), name.as_bytes()).unwrap();
         b.store.attach(&ctx(0), two, name, &sha).unwrap().id

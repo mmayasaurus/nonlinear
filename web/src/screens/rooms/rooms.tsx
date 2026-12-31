@@ -24,7 +24,7 @@ export interface CameOut {
 
 export interface RoomProps extends TalkProps {
   /** "Hide settled" is kept for each room. */
-  onHideSettled: (hides: boolean) => void
+  onHideSettled?: (hides: boolean) => void
   cameOut?: readonly CameOut[]
   /** What one who is in the room is working on, by the number of the agent: a `WorkStrip` with this
       `onClose`. Nothing if nobody knows it. Without it no name at the right can be pressed. */
@@ -45,7 +45,7 @@ export function Rooms({ list, room: given }: { list: RoomsProps; room: RoomProps
         {room ? <RoomHead {...room} mark={<RoomMark room={room.here.room} {...list} size={20} />} /> : <header className="room-head"><h1>Rooms</h1></header>}
         <div className="rooms-body">
           <RoomList {...list} open={open} />
-          {room && <Room key={roomKey(room.here.room)} {...room} />}
+          {room && <Room {...room} />}
         </div>
       </div>
     </div>
@@ -72,7 +72,7 @@ function useSpaceForBoth(): [boolean, (screen: HTMLElement | null) => (() => voi
 
 /** One room without its list: the tab "Room" of a project. */
 export function Room(props: RoomProps) {
-  return <RoomOf key={roomKey(props.here.room)} {...props} />
+  return <RoomOf key={props.sameRoom ?? roomKey(props.here.room)} {...props} />
 }
 
 function RoomOf(props: RoomProps) {
@@ -102,7 +102,7 @@ function AtWork({ returnTo, children }: { returnTo: ReturnTo; children: ReactNod
 
 // ---------- The list ----------
 
-const kindOf = (room: RoomId) => (room === 'everyone' ? 'everyone' : 'project' in room ? 'project' : 'issue' in room ? 'issue' : 'pair')
+const kindOf = (room: RoomId) => (room === 'everyone' ? 'everyone' : 'project' in room ? 'project' : 'issue' in room ? 'issue' : 'one' in room ? 'one' : 'pair')
 
 function RoomList(props: RoomsProps) {
   const { rooms, chatsHref } = props
@@ -119,11 +119,12 @@ function RoomList(props: RoomsProps) {
       <Lines some={of('everyone')} {...props} />
       {group('Projects', of('project'))}
       {group('Issues', of('issue'))}
+      {group('Direct messages', of('one'))}
       {group('Between two agents', of('pair'))}
       <RoomForIssue {...props} />
-      <p className="rooms-foot">
+      {chatsHref && <p className="rooms-foot">
         Rooms are for several. With one alone you talk in <TextLink look="words" href={chatsHref}>Chats</TextLink>.
-      </p>
+      </p>}
     </nav>
   )
 }
@@ -202,7 +203,7 @@ function RoomHead({ here, mark, page, hidesSettled = false, onHideSettled, issue
       <span className="room-head-mark">{mark}</span>
       <h1><Title lines={1}>{here.name}</Title></h1>
       <p>{many}{makers !== '' && <span className="room-makers">{makers}</span>}{!many.includes('you') && ', and you'}</p>
-      {hasAny && <Switch label="Hide settled" isSelected={hidesSettled} onChange={onHideSettled} />}
+      {hasAny && onHideSettled && <Switch label="Hide settled" isSelected={hidesSettled} onChange={onHideSettled} />}
       {id !== undefined && known && (
         <Button href={known.href} icon={<StatusMark kind={here.status ?? known.status} size={16} silent />}>{`Open ${id}`}</Button>
       )}
@@ -257,7 +258,7 @@ function Beside({ here, page, cameOut = [], issue, madeHref, agentWork, onAgent,
         </section>
       )}
       {isPair && <About title="Who can read this">You, at any time. Other agents can’t.</About>}
-      {cameOut.length > 0 && (
+      {madeHref && cameOut.length > 0 && (
         <section className="room-about">
           <h2>Came out of this room</h2>
           <ul className="room-came-out">

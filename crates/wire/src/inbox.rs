@@ -33,6 +33,8 @@ pub enum InboxKind {
     Finished,
     /// A pull request was merged into the repository's main branch.
     PullMerged,
+    NamedYou,
+    WentInCircles,
     /// Something that this version doesn't know, because a later one wrote it. Who did it,
     /// where and when is known all the same, and it stands in the Inbox like the rest.
     Other,
@@ -40,7 +42,7 @@ pub enum InboxKind {
 
 impl InboxKind {
     /// All that this version knows.
-    pub const ALL: [InboxKind; 10] = [
+    pub const ALL: [InboxKind; 12] = [
         InboxKind::Asked,
         InboxKind::Reported,
         InboxKind::Stuck,
@@ -51,6 +53,8 @@ impl InboxKind {
         InboxKind::SentBack,
         InboxKind::Finished,
         InboxKind::PullMerged,
+        InboxKind::NamedYou,
+        InboxKind::WentInCircles,
     ];
 
     /// As it is stored, and as it is written here. `Other` is never stored: the line keeps
@@ -66,6 +70,8 @@ impl InboxKind {
             InboxKind::NewFolder => "new_folder",
             InboxKind::SentBack => "sent_back",
             InboxKind::Finished => "finished",
+            InboxKind::NamedYou => "named_you",
+            InboxKind::WentInCircles => "went_in_circles",
             InboxKind::PullMerged => "pull_merged",
             InboxKind::Other => "other",
         }
@@ -92,6 +98,8 @@ impl InboxKind {
             | InboxKind::SentBack
             | InboxKind::Finished
             | InboxKind::PullMerged
+            | InboxKind::NamedYou
+            | InboxKind::WentInCircles
             | InboxKind::Other => false,
         }
     }
@@ -110,6 +118,8 @@ impl InboxKind {
             | InboxKind::SentBack
             | InboxKind::Finished
             | InboxKind::PullMerged
+            | InboxKind::NamedYou
+            | InboxKind::WentInCircles
             | InboxKind::Other => false,
         }
     }
@@ -120,6 +130,10 @@ impl InboxKind {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct InboxLine {
+    /// Where to answer a message. An issue room follows its issue when it moves.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub room: Option<crate::RoomId>,
     pub id: i64,
     /// When it happened, or happened last.
     pub at: Ms,

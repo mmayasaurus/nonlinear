@@ -218,6 +218,12 @@ pub fn parts(b: &Bench) -> BTreeMap<Part, String> {
             }
             // What was counted and what the plans say are readings, and no event tells of them.
             Part::Usage => format!("{}", b.store.counts_tokens().unwrap()),
+            Part::Rooms => format!(
+                "{} {} {}",
+                rows("SELECT * FROM messages ORDER BY id"),
+                rows("SELECT * FROM room_names ORDER BY id"),
+                rows("SELECT * FROM room_seen ORDER BY rowid")
+            ),
             // Which there are and how they are set. The words of an answer come another way.
             Part::Chats => {
                 let list = b.store.chats(&ChatFind::default()).unwrap();

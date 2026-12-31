@@ -25,13 +25,16 @@
 /project/1/brain
 /project/1/canvases
 /project/1/issues
+/project/1/room
 /project/1/settings
 /project/9007199254740991
 /project/9007199254740991/brain
 /project/9007199254740991/canvases
 /project/9007199254740991/issues
+/project/9007199254740991/room
 /project/9007199254740991/settings
 /projects/new
+/rooms
 /search
 /team/A1B2C3D/issues
 /team/A1B2C3D/settings

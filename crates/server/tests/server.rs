@@ -682,6 +682,8 @@ fn agent_ops() -> Vec<(Op, bool)> {
         asks: Vec::new(),
         moves: Vec::new(),
         news: Vec::new(),
+        rooms: Vec::new(),
+        from_owner: false,
     };
     let ask = NewAsk {
         issue: id(),
@@ -995,6 +997,25 @@ fn agent_ops() -> Vec<(Op, bool)> {
             },
             false,
         ),
+        (Op::Rooms, true),
+        (
+            Op::Say(nonlinear_wire::Say {
+                room: nonlinear_wire::RoomId::Everyone,
+                text: text(),
+                names: vec![],
+                answers: None,
+                files: vec![],
+            }),
+            false,
+        ),
+        (Op::ReadNew, false),
+        (
+            Op::ReadRoom {
+                room: nonlinear_wire::RoomId::Everyone,
+                before: None,
+            },
+            false,
+        ),
         (Op::Links { id: id() }, true),
     ]
 }
@@ -1019,6 +1040,7 @@ async fn the_read_only_key_can_read_but_not_change() {
         let answer = s.call(&reader, serde_json::to_value(&op).unwrap()).await;
         match (&op, looks) {
             // It isn't on shift, so there is nothing to offer it.
+            (Op::Rooms, _) => assert_eq!(answer.status, 403),
             (Op::Next { .. }, _) => assert_eq!(answer.status, 400, "{op:?}"),
             // The read-only call to create it was refused.
             (Op::Canvas { .. }, _) => assert_eq!(answer.status, 404),
@@ -1157,7 +1179,7 @@ async fn the_owner_may_do_what_agents_do_and_its_own() {
             | Op::Unclaim { .. }
             | Op::Ask(_)
             | Op::AskAnswered { .. } => 403,
-            Op::Next { .. } | Op::Check { .. } => 400,
+            Op::ReadNew | Op::Next { .. } | Op::Check { .. } => 400,
             Op::Attach { .. } => 404,
             _ => 200,
         };
@@ -3457,8 +3479,11 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::LookInside { .. }
         | WindowOp::TakeAwayLeftover
         | WindowOp::GoBack { .. }
+        | WindowOp::ListRoom { .. }
+        | WindowOp::SeenRoom { .. }
         | WindowOp::KeepLately { .. } => true,
         WindowOp::CanvasSince { .. }
+        | WindowOp::RoomPage { .. }
         | WindowOp::Rows(_)
         | WindowOp::Waiting
         | WindowOp::Inbox { .. }

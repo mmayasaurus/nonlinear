@@ -29,4 +29,8 @@ moves: Array<NoticeMove>,
  * What else it is about: an issue that the agent was given, a comment of the owner's
  * on one that it has, and a claim that it lost.
  */
-news: Array<NoticeNews>, };
+news: Array<NoticeNews>, 
+/**
+ * Negative numbers acknowledge a reminder, never the first delivery.
+ */
+rooms: Array<number>, from_owner: boolean, };

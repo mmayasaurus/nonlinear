@@ -161,6 +161,13 @@ pub enum Op {
         did: bool,
         change_ref: Option<String>,
     },
+    Rooms,
+    Say(crate::Say),
+    ReadNew,
+    ReadRoom {
+        room: crate::RoomId,
+        before: Option<crate::SaidId>,
+    },
     /// Answers `Me`.
     Whoami,
     /// For somebody whose name the crew doesn't have. Answers the line that they have to

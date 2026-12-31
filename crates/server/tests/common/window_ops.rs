@@ -34,6 +34,18 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             seen: 0,
             whole: vec![json!({"type":"text","id":"one","text":word})],
         },
+        WindowOp::RoomPage {
+            room: nonlinear_wire::RoomId::Everyone,
+            before: None,
+            limit: 20,
+        },
+        WindowOp::SeenRoom {
+            room: nonlinear_wire::RoomId::Everyone,
+            upto: nonlinear_wire::SaidId::Message(1),
+        },
+        WindowOp::ListRoom {
+            issue: "TST-1".into(),
+        },
         WindowOp::AskLinearKey,
         WindowOp::LinearKey,
         WindowOp::ForgetLinearKey,

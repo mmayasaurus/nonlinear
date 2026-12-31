@@ -709,7 +709,13 @@ fn words(
             return Ok(asked(ask.transpose()?.flatten()));
         }
         "ask.answer" | "ask.reopen" | "ask.report" => text("answer"),
-        "ask.told" | "claim.told" | "crew.key" => crew()?,
+        "ask.told" | "claim.told" | "room.told" | "crew.key" => crew()?,
+        "room.say" => number("message").map(|id| format!("Message m{id}")),
+        "room.list" => text("issue"),
+        "room.read" => number("count")
+            .and_then(|n| usize::try_from(n).ok())
+            .map(|n| nonlinear_wire::counted(n, "message"))
+            .or_else(|| text("upto").map(|id| format!("Through {id}"))),
         "brain.add" => fact(conn, event, number("brain"))?,
         "session.continue" | "session.start" => text("program")
             .zip(text("folder"))

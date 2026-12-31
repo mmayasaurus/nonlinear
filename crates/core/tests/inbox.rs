@@ -1521,7 +1521,15 @@ fn a_project_in_the_trash_takes_the_lines_of_its_issues_along() {
     let id = create(&b, new);
     stuck(&b, &a, &id, "Why.");
     asks(&b, &a, &id, "Which one?");
-    assert_eq!(numbers(&b), (1, 1));
+    let message = nonlinear_core::Say {
+        room: nonlinear_core::RoomId::Project(project),
+        text: WORD.into(),
+        names: vec![nonlinear_core::Name::Owner],
+        answers: None,
+        files: vec![],
+    };
+    b.store.say(&a.ctx(), &message).unwrap();
+    assert_eq!(numbers(&b), (1, 2));
 
     let told = |change: &dyn Fn()| {
         let at = newest_event(&b);
@@ -1533,7 +1541,18 @@ fn a_project_in_the_trash_takes_the_lines_of_its_issues_along() {
     assert_eq!((numbers(&b), lines(&b, EVERYTHING).len()), ((0, 0), 0));
     let back = told(&|| put_back(&b, TrashKind::Project, project));
     assert!(back.contains(&Part::Inbox), "{back:?}");
-    assert_eq!((numbers(&b), lines(&b, EVERYTHING).len()), ((1, 1), 2));
+    assert_eq!((numbers(&b), lines(&b, EVERYTHING).len()), ((1, 2), 3));
+
+    trash(&b, TrashKind::Project, project);
+    empty(&b, &[(TrashKind::Project, &project)]);
+    assert_eq!(one::<i64>(&b, "SELECT count(*) FROM inbox"), 0);
+    assert_eq!(
+        one::<i64>(
+            &b,
+            "SELECT count(*) FROM events WHERE kind='room.say' AND after->>'room' IS NOT NULL"
+        ),
+        0
+    );
 }
 
 /// No line has words of its own, so nothing has to be taken out of one.

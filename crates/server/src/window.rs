@@ -79,6 +79,9 @@ pub(crate) async fn answer(
             &op,
             WindowOp::CanvasSince { .. }
                 | WindowOp::Rows(_)
+                | WindowOp::RoomPage { .. }
+                | WindowOp::SeenRoom { .. }
+                | WindowOp::ListRoom { .. }
                 | WindowOp::WaitingOnYou
                 | WindowOp::Basics
                 | WindowOp::NamedIn { .. }
@@ -227,6 +230,25 @@ pub(crate) async fn answer(
                 value(app.store.finish_shapes(canvas, seen, whole))
             })
             .await
+        }
+        WindowOp::RoomPage {
+            room,
+            before,
+            limit,
+        } => {
+            at_the_store(app, move |app| {
+                value(app.store.room(&ctx, &room, before, limit))
+            })
+            .await
+        }
+        WindowOp::SeenRoom { room, upto } => {
+            at_the_store(app, move |app| {
+                value(app.store.seen_room(&ctx, &room, upto))
+            })
+            .await
+        }
+        WindowOp::ListRoom { issue } => {
+            at_the_store(app, move |app| value(app.store.list_room(&ctx, &issue))).await
         }
         WindowOp::Rows(which) => at_the_store(app, move |app| value(app.store.rows(which))).await,
         WindowOp::WaitingOnYou => {

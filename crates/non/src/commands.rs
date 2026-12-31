@@ -146,6 +146,7 @@ pub(crate) fn changes(command: &Command) -> bool {
         | Command::Projects
         | Command::Mine
         | Command::View { .. }
+        | Command::Rooms
         | Command::Comments { .. }
         | Command::Search { .. }
         | Command::Brief { .. }
@@ -161,6 +162,8 @@ pub(crate) fn changes(command: &Command) -> bool {
         | Command::Run { .. }
         | Command::Claim { .. }
         | Command::Unclaim { .. }
+        | Command::Read { .. }
+        | Command::Say { .. }
         | Command::Comment { .. }
         | Command::Resolve { .. }
         | Command::Done { .. }
@@ -181,7 +184,8 @@ pub(crate) fn changes(command: &Command) -> bool {
 fn is_about_me(command: &Command) -> bool {
     matches!(
         command,
-        Command::Wait { .. }
+        Command::Rooms
+            | Command::Wait { .. }
             | Command::Next { .. }
             | Command::Mine
             | Command::List { mine: true, .. }
@@ -776,6 +780,48 @@ impl Ready {
                 })?;
                 done.ok["seen"] = json!(seen);
                 Ok(done)
+            }
+            Command::Rooms => self.look(command, Op::Rooms, |_, rooms| crate::rooms::list(rooms)),
+            Command::Read { room, before } => {
+                let op = if room == "new" {
+                    if before.is_some() {
+                        return Err(Failed::new("Choose a room to use --before."));
+                    }
+                    Op::ReadNew
+                } else {
+                    let rooms: Vec<_> = self.before(command, Op::Rooms)?;
+                    Op::ReadRoom {
+                        room: crate::rooms::find(&rooms, room)?,
+                        before: crate::rooms::said(before.as_deref())?,
+                    }
+                };
+                self.change(command, op, |_, r: nonlinear_wire::RoomReading| r.text)
+            }
+            Command::Say {
+                room,
+                text,
+                to,
+                answer,
+                file,
+            } => {
+                let rooms: Vec<_> = self.before(command, Op::Rooms)?;
+                let mut say = crate::rooms::message(&rooms, room, text, to, answer.as_deref())?;
+                if let Some(path) = file {
+                    let nonlinear_wire::RoomId::Issue(id) = &say.room else {
+                        return Err(Failed::new(
+                            "Use --file in an issue room. Share its issue ID in other rooms.",
+                        ));
+                    };
+                    let saved = self.attach(command, id, (path, false), None)?;
+                    let attached: Attached = found(&saved.ok, saved.notice.as_ref())?;
+                    say.files.push(ProofFile {
+                        id: attached.id,
+                        version: Some(attached.version),
+                    });
+                }
+                self.change(command, Op::Say(say), |_, sent| {
+                    crate::rooms::saved(&rooms, sent, text, to)
+                })
             }
             Command::Comments { id } => {
                 let op = Op::Comments { id: id.clone() };
