@@ -93,6 +93,14 @@ test('followWords shares one stream across open chats, routes pieces, and reconn
   server.sayNews({ chat: 1, said: 10, words: 'lo', piece: 2, whole: false })
   expect(one.at(-1)).toEqual({ chat: 1, said: 10, words: 'lo', piece: 2, whole: false })
 
+  // The same quiet chat moves from Plan to the issue panel and then to Chats.
+  server.sayNews({ chat: 1, state: 'quiet' })
+  const stream = server.wordStreams[0]
   stopOne()
+  const stopPanel = store.followWords(1, (news) => { one.push(news) })
+  stopPanel()
+  const stopChat = store.followWords(1, (news) => { one.push(news) })
+  expect(server.wordStreams[0]).toBe(stream)
+  stopChat()
   await until('stream closed with last chat', () => server.wordStreams.length === 0)
 })

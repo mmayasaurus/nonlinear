@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Button } from '../../parts/button.tsx'
 import { useGoesAway, useSentIt, type ReturnTo } from '../../parts/hanging.ts'
 import { Words } from '../../parts/long-words.tsx'
@@ -119,6 +119,12 @@ function Inside({ project, panel, controls, props }: Place & { props: ChatProps 
   const { here, lead, face, chat, below, rows, offers, active } = useConversation(props)
   const open = useOpenInChats()
   const [choice, review] = useWords('notes')
+  // A retry in Not saved may finish on a different list or after this page has gone.
+  const reviewing = useRef<{ choice: string; review: typeof review } | null>(null)
+  useLayoutEffect(() => {
+    reviewing.current = { choice, review }
+    return () => { reviewing.current = null }
+  }, [choice, review])
   const [talkOn, setTalkOn] = useState<string | null>(null)
   const isTalkOpen = talkOn === choice
   const writing = useDrafts(`project-${String(project.id)}`)
@@ -169,7 +175,12 @@ function Inside({ project, panel, controls, props }: Place & { props: ChatProps 
           {...{ lead, face, writing, off, onTalk }}
           project={project.name}
           sending={taking}
-          onMake={(taken, then) => { take(item, taken, () => { then(); review('') }) }}
+          onMake={(taken, then) => {
+            take(item, taken, () => {
+              then()
+              if (reviewing.current?.choice === String(item.offer.id)) reviewing.current.review('')
+            })
+          }}
           onNotNow={() => { review('') }}
         />
       ) : (

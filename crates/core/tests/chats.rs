@@ -2878,6 +2878,13 @@ fn a_backup_has_the_chats_and_the_models_of_this_mac_but_no_key() {
     let restored = restore_into(&snapshot.dir, &home).unwrap();
     assert_eq!(restored.missing, [""; 0]);
     let store = open(&home);
+    assert!(
+        store
+            .offers(&owner_ctx(), plan)
+            .unwrap()
+            .iter()
+            .all(|one| matches!(one.offer.state, nonlinear_wire::OfferState::Over(_)))
+    );
     store.after_going_back().unwrap();
     let offers = store.offers(&owner_ctx(), plan).unwrap();
     assert!(offers.len() == 2 && offers.iter().all(|one|

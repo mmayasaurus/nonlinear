@@ -76,7 +76,7 @@ export function useLeadPanel(path: string, choices: string, hidden: boolean) {
 
 function Beside({ project, shown, close }: { project: ProjectView; shown: Showing; close: () => void }) {
   const { answer, problem, eligible } = useProjectChat(project)
-  if (answer) return <ProjectTalk id={answer} project={project} panel={{ id: PANEL, onClose: close, returnTo: shown.returnTo, issue: shown.issue }} />
+  if (answer) return <ProjectTalk key={answer} id={answer} project={project} panel={{ id: PANEL, onClose: close, returnTo: shown.returnTo, issue: shown.issue }} />
   const why = !eligible ? 'This agent no longer works on the project. Choose another orchestrator on the Plan page.'
     : problem ?? (answer === undefined ? 'Opening the chat…' : 'Choose a model to start this project’s chat.')
   return <Unavailable {...{ project, shown, close, why }} />

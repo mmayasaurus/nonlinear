@@ -126,7 +126,9 @@ export function LeadSet({ project, current, currentChat, crew, retired, models, 
   // A key requires a fresh choice, even when the owner resumes a draft.
   const [keyModel, setKeyModel] = useState<ModelView>()
   const keys = keyPickerSection(models, companyKeys, keyPrices, '')
-  const paid = keyModel && keys.browse.some(({ row }) => 'key' in keyModel.place && row.id === keyModel.place.key.id) ? modelOf({ place: keyModel.place, model: keyModel.name }, models) : undefined
+  const paid = keyModel && keys.browse.some(({ row }) => 'key' in keyModel.place && row.id === keyModel.place.key.id)
+    ? modelOf({ place: keyModel.place, model: keyModel.name }, models) ?? keyModel
+    : undefined
   const same = member && member === was
   const kept = member && currentChat?.chat.lead_crew === member.id ? modelOf(currentChat.chat, models) : undefined
   const group = groups.find(({ id }) => id === has('place'))

@@ -9,8 +9,15 @@ import { useKeyModels, useSharedChatsData } from '../chats/live.tsx'
 import { toSend } from '../crew/agent-draft.ts'
 import { addressOf } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
-import { accountOf, BY_CHATS, modelOf } from './from-chats.ts'
+import { accountOf, BY_CHATS, isSameTuning, modelOf } from './from-chats.ts'
 import { LeadSet } from './lead-set.tsx'
+
+function sameRole(project: ProjectView, saved: ProjectView) {
+  return project.orchestrator === saved.orchestrator && project.shown_name === saved.shown_name
+    && (project.orchestrator_face ?? null) === (saved.orchestrator_face ?? null)
+    && (project.orchestrator_model ?? null) === (saved.orchestrator_model ?? null)
+    && isSameTuning(project.orchestrator_tuning ?? {}, saved.orchestrator_tuning ?? {})
+}
 
 /** Keep the role the owner saw when opening the form. A different choice in another
     window must be reported by the edit, even while a new crew member is being added. */
@@ -18,7 +25,7 @@ export function Assign({ project, chat, returnTo, close }: { project: ProjectVie
   const [initial] = useState(project)
   const [savedRole, setSavedRole] = useState<ProjectView>()
   // Undo can put the original role back while a failed chat is still open for retry.
-  const was = savedRole && project.orchestrator === savedRole.orchestrator ? savedRole : initial
+  const was = savedRole && sameRole(project, savedRole) ? savedRole : initial
   const store = useStore()
   const undoing = useUndoing()
   const { crew, retired } = useBasics()

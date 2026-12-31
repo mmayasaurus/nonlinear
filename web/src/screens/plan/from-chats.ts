@@ -12,7 +12,7 @@ export { More, Said } from '../chats/said.tsx'
 export { Trouble, whyNoSending } from '../chats/trouble.tsx'
 export { NOT_KEPT, paidSays, Tune } from '../chats/tune.tsx'
 export { useTuner } from '../chats/tuner.ts'
-export { useWish } from '../chats/wish.ts'
+export { isSameTuning, useWish } from '../chats/wish.ts'
 export { besidesMoney, inPicker, isBusy, issueFrom, modelOf, plainSetting, valueOf, whatIsLeft, type ChatAccount } from '../chats/words.ts'
 export { whyHeld, Write } from '../chats/write.tsx'
 // How a chat looks stands beside the part that this folder can't take as a whole.

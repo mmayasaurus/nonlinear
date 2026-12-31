@@ -124,6 +124,7 @@ function One({ page, afterMessage, projectFoot, sendOff, models, isLoading, text
   }
 
   const handleQuote = (payload: SidebarQuotePayload) => {
+    if (modelOff !== undefined) return
     if (mayHoldPasswords(payload.path, payload.code, payload.serverFlagged)) {
       setPendingSecret(payload)
     } else {
@@ -329,7 +330,7 @@ function One({ page, afterMessage, projectFoot, sendOff, models, isLoading, text
       onDragOver={(event) => {
         if (!event.dataTransfer.types.includes('Files')) return
         event.preventDefault()
-        event.dataTransfer.dropEffect = !textOnly && off === undefined && !inSmallWindow(event.target) ? 'copy' : 'none'
+        event.dataTransfer.dropEffect = !textOnly && modelOff === undefined && !inSmallWindow(event.target) ? 'copy' : 'none'
       }}
       onDrop={(event) => {
         if (!event.dataTransfer.types.includes('Files')) return
@@ -338,7 +339,7 @@ function One({ page, afterMessage, projectFoot, sendOff, models, isLoading, text
         // What hangs on this chat, as a small window does, isn't the chat.
         if (textOnly || inSmallWindow(event.target)) return
         const { files: dropped, folders } = taken(event.dataTransfer)
-        if (mayAttach(dropped, folders, off)) does.onAddFiles(dropped)
+        if (mayAttach(dropped, folders, modelOff)) does.onAddFiles(dropped)
       }}
     >
       {sidebar ? (
@@ -367,7 +368,7 @@ function One({ page, afterMessage, projectFoot, sendOff, models, isLoading, text
         company={company}
         onCancel={() => { setPendingSecret(null) }}
         onConfirm={() => {
-          if (pendingSecret) addQuoteToDraft(writing, pendingSecret)
+          if (pendingSecret && modelOff === undefined) addQuoteToDraft(writing, pendingSecret)
           setPendingSecret(null)
         }}
       />
