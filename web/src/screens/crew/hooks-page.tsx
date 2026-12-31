@@ -9,7 +9,7 @@ import { CrewScreen } from './head.tsx'
 import { HeardAt } from './heard.tsx'
 import { useRestsWhenItChanges } from './rests.ts'
 import type { HookPlace } from '../../wire/HookPlace.ts'
-import { programs } from './words.ts'
+import { programIds, programs, untried } from './words.ts'
 import './settings.css'
 
 export interface HooksPageProps {
@@ -31,11 +31,13 @@ export function HooksPage({ places, onAdd, onTakeAway, onLookAgain, off }: Hooks
         label="Hooks"
         place="hooks"
         intro="With hooks, a program tells Nonlinear by itself that an agent is busy, so that nobody else is given its issue."
-        foot="Antigravity has no hooks here. Nonlinear notices it by its commands and by the files it saves."
+        foot={
+          <span>To sign on without hooks, paste <code>non sign-on --agent NAME</code> in the agent’s session. Replace NAME with the agent’s name. For MCP, use <code>non mcp</code> as the server command.</span>
+        }
       >
         {places.length === 0 && (
           <li className="hooks-none">
-            <Empty title="Neither Claude nor Codex was found">Once one of them is on this Mac, it stands here.</Empty>
+            <Empty title="No hook settings found">Install a program with hooks to see its settings here.</Empty>
           </li>
         )}
         {places.map((place) => {
@@ -46,6 +48,13 @@ export function HooksPage({ places, onAdd, onTakeAway, onLookAgain, off }: Hooks
             <Place key={place.id} place={place} isApart={places.some((one) => one.program === 'codex' && one.in !== place.in)} takeAway={button('Take away', 'quiet', onTakeAway)} add={button('Add hooks…', 'secondary', onAdd)} again={button('Look again', 'secondary', onLookAgain)} />
           )
         })}
+        {programIds.filter((id) => !programs[id].hooks || programs[id].hooks === 'kimi').map((id) => (
+          <li className="hooks-none" key={id}>
+            <strong><Words>{programs[id].title}</Words></strong> · {programs[id].hooks
+              ? <>Run <code>non hooks show --program {id}</code> to get the lines for {programs[id].hook_file}. {untried}</>
+              : programs[id].mcp ? 'Use non or MCP to sign on.' : 'Use non to sign on.'}
+          </li>
+        ))}
       </Settings>
     </CrewScreen>
   )
@@ -94,7 +103,7 @@ function Place({ place, isApart, takeAway, add, again }: PlaceProps) {
   }
   if (!added) {
     return (
-      <SettingsLine mark={<StatusMark kind="todo" silent />} name={name} state="No hooks yet" action={add}>
+      <SettingsLine mark={<StatusMark kind="todo" silent />} name={name} state={programs[program].tried ? 'No hooks yet' : untried} action={add}>
         {program === 'codex' && isApart && (
           <p className="settings-spare">It has settings of its own, apart from {place.in === 'app' ? 'the ones in Terminal' : 'the app’s'}.</p>
         )}

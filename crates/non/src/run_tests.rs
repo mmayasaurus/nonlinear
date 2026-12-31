@@ -56,6 +56,12 @@ fn an_account_with_a_folder_gets_it_and_nothing_that_goes_before_it() {
     let of_codex = changes(Some(AiProgram::Codex), Some(codex), &[]);
     let expected = [to("CODEX_HOME", codex), gone("CODEX_ACCESS_TOKEN")];
     assert_eq!(of_codex, expected);
+    for program in [AiProgram::Grok, AiProgram::Kimi, AiProgram::Dsh] {
+        let own = "/home/accounts/one";
+        let mut expected = vec![to(program.folder_variable().unwrap(), own)];
+        expected.extend(program.facts().before.iter().map(|name| gone(name)));
+        assert_eq!(changes(Some(program), Some(own), &[]), expected);
+    }
     // One without a folder is the usual sign-in, wherever the owner has that.
     let theirs = [
         ("CLAUDE_CONFIG_DIR", "/home/.my-claude"),

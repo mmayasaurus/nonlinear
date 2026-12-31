@@ -74,7 +74,7 @@ export function AccountRemove({
   }
 
   const { name: programName, maker } = programs[account.program]
-  const company = account.own_key
+  const company = account.program === 'other' ? 'The command stays on this Mac.' : account.own_key
     ? `Your ${account.family} account stays as it is.`
     : `Your account at ${maker} stays as it is.`
   const sub = users.length === 0
@@ -183,11 +183,11 @@ export function AccountRemove({
           <div className="account-remove-fact">
             <Icon name="folder" size={20} color="mut" />
             <p>
-              {account.own_folder ? (
-                account.own_key ? (
+              {account.program === 'other' ? 'This removes the command from the list. Your program and its files stay where they are.' : account.own_folder ? (
+                account.own_key || !programs[account.program].sign_out ? (
                   <>
                     <strong>This account’s folder goes to the Mac’s Trash.</strong> Its settings and old conversations
-                    are in it. Nonlinear deletes nothing.
+                    are in it. {programs[account.program].sign_in && !account.own_key && 'Sign out in the program first.'}
                   </>
                 ) : (
                   <>

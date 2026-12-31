@@ -192,6 +192,9 @@ pub struct AccountView {
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct Accounts {
     pub accounts: Vec<AccountView>,
+    /// Commands found on this Mac, including programs without an account yet.
+    #[serde(default)]
+    pub found: Vec<AiProgram>,
     /// When the programs were asked.
     pub asked_at: Ms,
     /// For each program, so that a usual sign-in that is out of the list can be offered.

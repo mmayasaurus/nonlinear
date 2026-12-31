@@ -14,8 +14,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use nonlinear_wire::{
-    ACCOUNTS_FOLDER, AiProgram, FolderId, NO_PROFILES, NameCounts, Op, PAID, Place, RunsOn,
-    RunsWith, SettingsOf, before_the_folder, is_readable_line, paid, quoted, take_out_paid,
+    ACCOUNTS_FOLDER, AiProgram, FolderId, NO_PROFILES, NameCounts, Op, Place, RunsOn, RunsWith,
+    SettingsOf, before_the_folder, is_readable_line, paid, quoted, take_out_paid,
 };
 use uuid::Uuid;
 
@@ -62,7 +62,7 @@ pub(crate) fn help() -> String {
          missing or refused. If the data folder changes, it asks again. A second change\n\
          stops the run.\n\n\
          It runs on the account that the owner has chosen for you. If that has a folder of its\n\
-         own, the program gets it in CLAUDE_CONFIG_DIR or CODEX_HOME, and no token of your\n\
+         own, the program gets its settings folder and no token of your\n\
          shell that would go before the sign-in in there.\n\n\
          Start the agent first, and let it claim. What is claimed by hand before the start\n\
          can pass for somebody else's work in this folder, and then nothing is started.\n\n\
@@ -77,8 +77,16 @@ pub(crate) fn help() -> String {
          So that nobody pays by accident, the program starts without the values of these\n\
          variables. To keep one: --keep-env NAME\n",
     );
-    for (whose, names) in PAID {
+    for program in AiProgram::ALL {
+        let facts = program.facts();
+        if facts.command.is_empty() {
+            continue;
+        }
+        let (whose, names) = (facts.title, facts.paid);
         text.push_str(&format!("  For {whose}:\n"));
+        for prefix in facts.strip_prefixes {
+            text.push_str(&format!("    {prefix}*\n"));
+        }
         for name in names {
             text.push_str(&format!("    {name}\n"));
         }
@@ -103,11 +111,7 @@ pub(crate) fn help() -> String {
 /// Everything that a program would take before the sign-in in an account's folder, by whose
 /// program it is.
 fn goes_before() -> impl Iterator<Item = (&'static str, &'static str)> {
-    let named = |program| match program {
-        AiProgram::Claude => "Claude Code",
-        AiProgram::Codex => "Codex",
-        AiProgram::Antigravity => "Antigravity",
-    };
+    let named = |program: AiProgram| program.facts().title;
     let all = AiProgram::ALL.into_iter();
     all.flat_map(move |program| {
         let names = before_the_folder(program).iter();
@@ -311,6 +315,14 @@ impl Run<'_> {
         }
 
         let mut command = Command::new(program);
+        if let Some(ai) = AiProgram::from_command(&place.program) {
+            if !ai.facts().run_args.is_empty() && words.is_empty() {
+                command.args(ai.facts().run_args);
+            }
+            for (name, value) in ai.facts().run_env {
+                command.env(name, value);
+            }
+        }
         command.env_remove(place::RUN_CREW);
         if let Some(crew) = follow.crew {
             command.env(
@@ -702,11 +714,7 @@ fn for_another(runs_on: &RunsOn, program: &str) -> Option<AiProgram> {
 /// one. Of a program that nobody knows, such as a script that starts one, nothing can be said.
 fn not_for(runs_on: &RunsOn, program: &str) -> Option<String> {
     let started = AiProgram::from_command(program)?;
-    let named = |program| match program {
-        AiProgram::Claude => "Claude",
-        AiProgram::Codex => "Codex",
-        AiProgram::Antigravity => "Antigravity",
-    };
+    let named = |program: AiProgram| program.facts().name;
     let Some(label) = runs_on.label.as_deref() else {
         return Some(format!(
             "This agent has no AI account, so {program} starts on the usual sign-in of {}. The owner \

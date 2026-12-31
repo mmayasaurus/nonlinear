@@ -475,7 +475,7 @@ fn every_folder_of_settings_has_a_line_of_its_own() {
         for folder in [&own, &places.home.join(".codex")] {
             fs::create_dir(folder).unwrap();
         }
-        places.codex = Some(own);
+        places.folders.push((nonlinear_wire::AiProgram::Codex, own));
     });
     for (label, program) in [("Second", "claude"), ("Codex 2", "codex")] {
         let new = json!({ "label": label, "program": program, "own_key": false });
@@ -665,7 +665,7 @@ fn of_two_places_for_the_same_each_has_its_own_sign() {
         let own = places.home.join("my-codex");
         fs::create_dir(&own).unwrap();
         fs::create_dir(places.home.join(".codex")).unwrap();
-        places.codex = Some(own);
+        places.folders.push((nonlinear_wire::AiProgram::Codex, own));
     });
     b.does("codex", "add");
     b.does("codex-app", "add");

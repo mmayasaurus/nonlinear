@@ -300,7 +300,7 @@ export function KeyFormDialog({
           </div>
         ) : (
           <>
-            {mode === 'add' ? (
+            {mode === 'add' && companies.length > 1 ? (
               <div className="key-section">
                 <RadioGroup
                   className="key-section"
@@ -343,10 +343,11 @@ export function KeyFormDialog({
                     <span className="keys-muted">· {row.settings.service.needs_key ? 'Uses a key' : 'No key'}</span>
                   </>
                 )}
-                <span className="keys-all-note">To change the company, address, or API format, add a new key.</span>
+                {mode === 'edit' && <span className="keys-all-note">To change the company, address, or API format, add a new key.</span>}
               </div>
             )}
 
+            {companyId === 'zai' && <p>Use a Standard API key for chats. Your Coding Plan key belongs in the program you run.</p>}
             {isCustom && (
               <div className="key-service-box">
                 {mode === 'add' && (

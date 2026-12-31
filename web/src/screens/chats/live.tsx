@@ -142,10 +142,6 @@ function useSharedChatsData() {
   )
   const savedKeyStamp = savedKeyIds.join(',')
   useEffect(() => {
-    if (savedKeyIds.length === 0) {
-      setKeyPrices(new Map())
-      return
-    }
     let cancelled = false
     Promise.all(
       savedKeyIds.map((id) =>

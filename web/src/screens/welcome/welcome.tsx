@@ -14,7 +14,9 @@ import { Scroller } from '../../parts/scroller.tsx'
 import { TickBox } from '../../parts/tick.tsx'
 import type { AccountView } from '../../wire/AccountView.ts'
 import { AccountLines, type AccountsPageProps } from '../crew/accounts-page.tsx'
-import { accountChoice, stateOf } from '../crew/account-state.tsx'
+import { programIds, programs } from '../crew/words.ts'
+import type { AiProgram } from '../../wire/AiProgram.ts'
+import { accountChoice, accountChoices, stateOf } from '../crew/account-state.tsx'
 import { firstAccount } from '../crew/agent-draft.ts'
 import { About } from '../said/about.tsx'
 import { isPrefix, prefixFrom } from './prefix.ts'
@@ -218,6 +220,8 @@ export function StartBackup({ cloud, folder, onChange, onChooseFolder, onGo, ...
 
 interface StartAccountsProps extends StepProps, Pick<AccountsPageProps, 'signingIn' | 'onSignIn' | 'onNeverMind' | 'onAdd' | 'onAskAgain' | 'isAsking'> {
   accounts: readonly AccountView[] | undefined
+  found?: readonly AiProgram[] | undefined
+  onChoose?: (program: AiProgram) => void
   addOff?: string | undefined
   isWriting?: boolean
   hasKey?: boolean
@@ -233,11 +237,12 @@ export function firstToTry(accounts: readonly AccountView[]) {
   return firstAccount(accounts) ?? accounts.find((one) => stateOf(one).is === 'unknown')
 }
 
-export function StartAccounts({ accounts, signingIn = [], onSignIn, onNeverMind, onAskAgain, isAsking = false, onAdd, addOff, isWriting, hasKey = false, onUseKey, ...rest }: StartAccountsProps) {
+export function StartAccounts({ accounts, found = [], onChoose, signingIn = [], onSignIn, onNeverMind, onAskAgain, isAsking = false, onAdd, addOff, isWriting, hasKey = false, onUseKey, ...rest }: StartAccountsProps) {
   const list = useNextLine()
-  const text = accounts === undefined ? 'Your agents run on these.'
-    : accounts.some((one) => one.installed) ? 'Your agents run on these. This is what Nonlinear found on this Mac.'
-    : 'Your agents run on these. Nonlinear found none on this Mac yet.'
+  const installed = accounts?.filter((one) => one.installed || one.program === 'other')
+  const more = found.filter((one) => !installed?.some((account) => account.program === one))
+  const others = programIds.filter((one) => one !== 'other' && !found.includes(one) && !installed?.some((account) => account.program === one))
+  const text = 'Choose a program for your agents or add an API key for chats. You can do both later.'
   return (
     <Step
       {...rest}
@@ -247,11 +252,11 @@ export function StartAccounts({ accounts, signingIn = [], onSignIn, onNeverMind,
       go={(accounts && firstToTry(accounts)) || hasKey ? 'Continue' : undefined}
     >
       {accounts === undefined && !rest.error && <p role="status">{looking}</p>}
-      {accounts && accounts.length > 0 && (
+      {installed && installed.length > 0 && (
         <Scroller className="start-accounts" label="AI accounts">
           <ul className="settings-list" aria-label="AI accounts" ref={list}>
             <AccountLines
-              accounts={accounts}
+              accounts={installed}
               signingIn={signingIn}
               onSignIn={onSignIn}
               onNeverMind={onNeverMind}
@@ -262,11 +267,22 @@ export function StartAccounts({ accounts, signingIn = [], onSignIn, onNeverMind,
           </ul>
         </Scroller>
       )}
+      {accounts && (
+        <div className="start-note">
+          {more.length > 0 && (
+            <div>Also on this Mac · {more.map((one) => onChoose && !isWriting
+              ? <Button key={one} look="text" size="small" off={offToWrite(addOff)} onPress={() => { onChoose(one) }}>Add {programs[one].name}…</Button>
+              : <span key={one}>{programs[one].name} </span>)}</div>
+          )}
+          <div>Other options · {[...others.map((one) => programs[one].family), 'GLM', 'OpenRouter', 'another program or service'].join(', ')}</div>
+        </div>
+      )}
       <div className="start-add">
         <Button look="quiet" onPress={onAdd} off={offToWrite(addOff)}>{isWriting ? 'Go on writing' : 'Add another account…'}</Button>
         {onUseKey && (
           <Button look="text" onPress={onUseKey} off={offToWrite(rest.off)}>Use an API key instead</Button>
         )}
+        <Button look="text" onPress={onAskAgain} isPending={isAsking} off={rest.off}>Check again</Button>
       </div>
     </Step>
   )
@@ -308,7 +324,7 @@ export function StartAgent({ name, onName, accounts: known, problem, nonAt, nonP
   const found = accounts.find((one) => one.label === picked) ?? first
     ?? (works ? undefined : accounts[0])
   const account = found?.label ?? null
-  const hint = found && stateOf(found).is === 'unknown' && typeof found.signed_in === 'object'
+  const hint = found && found.program !== 'other' && stateOf(found).is === 'unknown' && typeof found.signed_in === 'object'
     ? found.signed_in.unknown
     : found && (accountChoice(found).note ?? stateOf(found).words)
   const saving = rest.isGoing ? SAVING : undefined
@@ -320,7 +336,7 @@ export function StartAgent({ name, onName, accounts: known, problem, nonAt, nonP
       at={4}
       title="Your first agent"
       text="Give it a name, and you always see who did what."
-      about={<About what="What an agent is">An agent is an AI that works for you, such as Claude or Codex.</About>}
+      about={<About what="What an agent is">An agent uses the account you choose to work on your issues.</About>}
       go={called === '' || called.length > 24 ? 'Add this agent' : `Add ${called}`}
       isWaiting={called === '' || account === null}
       onGo={() => {
@@ -357,7 +373,7 @@ export function StartAgent({ name, onName, accounts: known, problem, nonAt, nonP
             value={account}
             onChange={setPicked}
             off={saving}
-            choices={accounts.map(accountChoice)}
+            choices={accountChoices(accounts)}
             hint={known === undefined ? (problem ? <Words>{problem}</Words> : looking)
               : !works ? 'None of your accounts can run an agent yet. You can do this later.'
               : !found ? 'None of your accounts is signed in with a plan. Choose one, or do this later.'

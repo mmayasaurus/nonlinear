@@ -52,9 +52,6 @@ pub(crate) const GONE: &str = "The folder of this account isn't there any more. 
 pub(crate) const LINK: &str = "There is a link in the place of this account's folder. Nonlinear doesn't go through it. \
      Put the folder itself back.";
 
-/// The page of the maker of GLM that says where the key of its plan goes.
-const GUIDE: &str = "https://docs.z.ai/devpack/tool/claude";
-
 /// Where everything of the owner's is that has to do with AI programs. A server only knows
 /// what it is given: without this, it starts no program and opens no settings. So a test
 /// never gets near the real ones.
@@ -64,10 +61,8 @@ pub struct Places {
     pub home: PathBuf,
     /// The folders in which programs are looked for, in this order.
     pub search: Vec<PathBuf>,
-    /// The settings folder of `claude`, if it isn't the usual one in the home folder.
-    pub claude: Option<PathBuf>,
-    /// The same of `codex` in Terminal. The Codex app always takes the usual one.
-    pub codex: Option<PathBuf>,
+    /// Settings locations that the owner has moved with a program's folder variable.
+    pub folders: Vec<(AiProgram, PathBuf)>,
     /// Whether the programs get a token that the environment has for their usual sign-in. Only
     /// where that is the owner's own: a home folder for tests has another sign-in, or none.
     pub tokens: bool,
@@ -86,8 +81,7 @@ impl Places {
         Places {
             home: home.into(),
             search: vec![home.join(".local/bin")],
-            claude: None,
-            codex: None,
+            folders: Vec::new(),
             tokens: false,
             accounts: home.join(PathBuf::from_iter(ACCOUNTS_FOLDER)),
             non: None,
@@ -134,8 +128,10 @@ impl Places {
         let mut seen = HashSet::new();
         search.retain(|folder| seen.insert(folder.clone()));
         places.search = search;
-        places.claude = folder("CLAUDE_CONFIG_DIR");
-        places.codex = folder("CODEX_HOME");
+        places.folders = AiProgram::ALL
+            .into_iter()
+            .filter_map(|program| Some((program, folder(program.folder_variable()?)?)))
+            .collect();
         places.tokens = true;
         Some(places)
     }
@@ -148,6 +144,9 @@ impl Places {
 
     /// The first program by this name, if it can be started.
     pub(crate) fn find(&self, name: &str) -> Option<PathBuf> {
+        if name.is_empty() {
+            return None;
+        }
         self.search
             .iter()
             .map(|folder| folder.join(name))
@@ -155,16 +154,15 @@ impl Places {
     }
 
     pub(crate) fn has(&self, program: AiProgram) -> bool {
-        self.find(command_of(program).0).is_some()
+        self.find(program.facts().command).is_some()
     }
 
     /// The settings folder of a program's usual sign-in, if it isn't the one in the home folder.
     pub(crate) fn usual_folder(&self, program: AiProgram) -> Option<&Path> {
-        match program {
-            AiProgram::Claude => self.claude.as_deref(),
-            AiProgram::Codex => self.codex.as_deref(),
-            AiProgram::Antigravity => None,
-        }
+        self.folders
+            .iter()
+            .find(|(p, _)| *p == program)
+            .map(|(_, path)| path.as_path())
     }
 
     /// The account's own folder, if it has one.
@@ -198,24 +196,14 @@ pub struct Program {
 
 /// What a person calls a program.
 pub(crate) fn name_of(program: AiProgram) -> &'static str {
-    match program {
-        AiProgram::Claude => "Claude",
-        AiProgram::Codex => "Codex",
-        AiProgram::Antigravity => "Antigravity",
-    }
-}
-
-/// The command, and the words with which it says how it is signed in.
-fn command_of(program: AiProgram) -> (&'static str, &'static [&'static str]) {
-    match program {
-        AiProgram::Claude => ("claude", &["auth", "status"]),
-        AiProgram::Codex => ("codex", &["login", "status"]),
-        AiProgram::Antigravity => ("agy", &["login", "--status"]),
-    }
+    program.facts().name
 }
 
 pub(crate) fn guide_of(account: &Account) -> Option<&'static str> {
-    account.own_key.then_some(GUIDE)
+    account
+        .own_key
+        .then_some(account.program.facts().glm_guide)
+        .flatten()
 }
 
 /// Asks the program of an account whether it is there and how it is signed in. This takes
@@ -230,7 +218,7 @@ const BROKEN: &str = "Asking it failed because of a mistake in Nonlinear.";
 
 impl Program {
     pub(crate) fn not_asked(places: Option<&Places>, program: AiProgram, why: &str) -> Program {
-        let path = places.and_then(|places| places.find(command_of(program).0));
+        let path = places.and_then(|places| places.find(program.facts().command));
         Program::nobody_can_tell(program, path, why.into())
     }
 
@@ -252,7 +240,7 @@ pub fn look_at_all(places: &Places, accounts: &[Account], stop: &AtomicBool) -> 
     }
     let is_asked = |program: &AiProgram| accounts.iter().any(|one| one.program == *program);
     let there = AiProgram::ALL.into_iter().filter(is_asked);
-    let there = there.filter_map(|one| Some((one, places.find(command_of(one).0)?)));
+    let there = there.filter_map(|one| Some((one, places.find(one.facts().command)?)));
     let there: Vec<(AiProgram, PathBuf)> = there.collect();
     let path_of = |program: AiProgram| {
         let found = there.iter().find(|(one, _)| *one == program);
@@ -289,6 +277,13 @@ pub fn look_at_all(places: &Places, accounts: &[Account], stop: &AtomicBool) -> 
             Some(Some(Answer::Version(version))) => version.clone(),
             _ => None,
         };
+        if account.program == AiProgram::Other {
+            return Program::nobody_can_tell(
+                account.program,
+                None,
+                "Start this command in Terminal.".into(),
+            );
+        }
         let path = path_of(account.program).cloned();
         match answer {
             Some(Answer::SignedIn(signed_in)) => Program {
@@ -340,14 +335,27 @@ fn signed_in(places: &Places, account: &Account, path: &Path, stop: &AtomicBool)
         // The program would make a new one, or follow a link to another sign-in.
         return unknown(if folder.is_symlink() { LINK } else { GONE }.into());
     }
-    if account.own_key {
-        return unknown(format!(
-            "It works with the key of your {} plan. You put that in yourself, so Nonlinear can't \
-             check it.",
-            account.family()
-        ));
+    if let Some(folder) = &folder
+        && (account.own_key || account.program == AiProgram::Dsh)
+    {
+        let at = crate::hooks::as_read(places, folder);
+        return unknown(if account.own_key {
+            format!(
+                "Set up your GLM Coding Plan key for {name} in {at}. Nonlinear can’t check it. Not tried yet. It may not work."
+            )
+        } else {
+            format!("Set up DeepSeek Harness in {at} before starting an agent.")
+        });
     }
-    let words = command_of(account.program).1;
+    let Some(words) = account.program.facts().who else {
+        return unknown(match folder {
+            Some(folder) => format!(
+                "Check your sign-in in {name}. This account’s settings are in {}.",
+                crate::hooks::as_read(places, &folder)
+            ),
+            None => format!("Check your sign-in in {name}."),
+        });
+    };
     let command = starts(places, path, words, account.program, folder.as_deref());
     match ask(command, places.patience, stop) {
         Ok(said) => understood(account.program, &said).unwrap_or_else(|| {
@@ -385,17 +393,17 @@ pub(crate) fn sign_out(
     stop: &AtomicBool,
 ) -> Result<(), String> {
     let name = name_of(program);
-    let words: &[&str] = match program {
-        AiProgram::Claude => &["auth", "logout"],
-        AiProgram::Codex => &["logout"],
-        AiProgram::Antigravity => {
-            return Err(format!("{name} has one sign-in for the whole Mac."));
-        }
+    let Some(words) = program
+        .facts()
+        .sign_out
+        .filter(|_| program.folder_variable().is_some())
+    else {
+        return Err(format!("Sign out in {name} before removing this account."));
     };
     if !is_own_folder(folder) {
         return Err("The account's folder isn't there.".into());
     }
-    let path = places.find(command_of(program).0);
+    let path = places.find(program.facts().command);
     let path = path.ok_or_else(|| format!("Nonlinear didn't find {name} on this Mac."))?;
     // As for a run, hide the shared profiles. Otherwise signing out here could also
     // end a Console sign-in without a key outside this account's folder.
@@ -409,7 +417,10 @@ pub(crate) fn sign_out(
     if !is_own_folder(folder) {
         return Err("The account's folder changed while signing out.".into());
     }
-    let said = ask(start(command_of(program).1), places.patience, stop).map_err(silent)?;
+    let Some(check) = program.facts().who else {
+        return Err(format!("Check in {name} that you’re signed out."));
+    };
+    let said = ask(start(check), places.patience, stop).map_err(silent)?;
     match understood(program, &said) {
         Some(SignedIn::No) => Ok(()),
         Some(_) => Err(format!("{name} says that it is still signed in.")),
@@ -466,6 +477,9 @@ fn understood(program: AiProgram, said: &Said) -> Option<SignedIn> {
         AiProgram::Claude => claude(said),
         AiProgram::Codex => codex(said),
         AiProgram::Antigravity => antigravity(said),
+        // Grok and Muse document the question but not a reliable way to distinguish
+        // a subscription from a stored key. Never treat a successful exit as a plan.
+        _ => None,
     }
 }
 

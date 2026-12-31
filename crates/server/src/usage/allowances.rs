@@ -12,9 +12,7 @@ use nonlinear_core::{
 use nonlinear_wire::SignedIn;
 use serde_json::Value;
 
-use super::{
-    NoAnswer, Places, Stdio, ask_until, command_of, is_own_folder, name_of, signed_in, starts,
-};
+use super::{NoAnswer, Places, Stdio, ask_until, is_own_folder, name_of, signed_in, starts};
 
 const FIVE: u32 = 300;
 const WEEK: u32 = 10_080;
@@ -41,7 +39,7 @@ pub(crate) fn ask(
     let program = account.program;
     let name = name_of(program);
     let failed = |why: String| vec![unknown(NotKnownWhy::NoAnswer(why))];
-    let Some(path) = places.find(command_of(program).0) else {
+    let Some(path) = places.find(program.facts().command) else {
         return failed(format!("Install {name} to check this plan."));
     };
     let folder = places.folder_of(account);
@@ -56,17 +54,8 @@ pub(crate) fn ask(
             _ => return sign_in(),
         }
     }
-    let words: &[&str] = match program {
-        AiProgram::Claude => &[
-            "-p",
-            "/usage",
-            "--output-format",
-            "stream-json",
-            "--verbose",
-            "--no-session-persistence",
-        ],
-        AiProgram::Codex => &["app-server"],
-        AiProgram::Antigravity => &["usage", "--json"],
+    let Some(words) = program.facts().usage else {
+        return vec![unknown(NotKnownWhy::NotTold)];
     };
     let command = starts(places, &path, words, program, folder.as_deref());
     let mut stage = 0;
@@ -136,6 +125,7 @@ pub(crate) fn ask(
         AiProgram::Antigravity => serde_json::from_str(&said.out)
             .ok()
             .and_then(|one| antigravity(&one)),
+        _ => None,
     };
     let mut kept: Vec<Allowance> = Vec::new();
     for mut one in answer.unwrap_or_default() {

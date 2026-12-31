@@ -161,8 +161,15 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | keys/4 | begun | #0 | Keys for chats, day and month limits, shared month and concurrent reservations. Agent and exact limits remain. |
 | keys/5 | begun | #0 | Native entry, checks, Keychain storage, removal and pauses after restore for chats. The wider permissions counter remains. |
 | keys/6 | begun | #0 | The company table and chat cost calculation are in place. No agent meter yet. |
-| openrouter/6 | begun | #0 | One owner-supplied service address and form per row, with an optional key and prices. Adding a program remains. |
+| openrouter/6 | begun | #0 | One owner-supplied service address and form per row, with an optional key and prices. The owner can also add a command by name. Program trials remain. |
 | programs/1 | finished | #91 | |
+| programs/2 | begun | #0 | One program table feeds the server, app, non and window. Program-specific readers remain in Rust. No new account table. |
+| programs/3 | begun | #0 | First start, accounts, Runs on, hooks, usage, chat key choices and the guide are in place. Browser verification and the choices for automatic work remain. |
+| programs/4 | begun | #0 | Kimi accounts and Terminal commands. Hooks are pasted by hand. Plan readings, direct chat and real trials remain. |
+| programs/5 | begun | #0 | Grok accounts and JSON hooks. Plan readings, direct chat and real trials remain. |
+| programs/6 | begun | #0 | One Muse account and JSON hooks. Plan readings, direct chat and real trials remain. |
+| programs/7 | begun | #0 | GLM Coding Plan in Codex or Claude Code with manual setup. Standard keys for chats. Automatic key setup, quota and real trials remain. |
+| programs/8 | begun | #0 | DeepSeek chat keys and a separate Harness folder. Check Harness settings and try it. Agent access to saved chat keys remains. |
 
 ## Where it runs, finding things, and the guide
 

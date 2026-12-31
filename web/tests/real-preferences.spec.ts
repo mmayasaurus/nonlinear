@@ -2054,7 +2054,10 @@ test.describe('the first start', () => {
   test('without a team the window begins with it, and all five steps do what they say', async ({ nonlinear, openWindow }) => {
     await fresh(nonlinear)
     nonlinear.program('claude', noPlan)
+    nonlinear.program('agy', 'if [ "$1" = --version ]; then echo 1.6.2; else exit 1; fi')
+    nonlinear.program('kimi', 'echo 1.0.0')
     const page = await openWindow()
+    await page.setViewportSize({ width: 960, height: 640 })
     const copies = join(nonlinear.home, 'copies')
     await macSays(page, 'pick_folder', () => copies)
     await expect(heading(page, 'Welcome to Nonlinear')).toBeVisible()
@@ -2084,6 +2087,11 @@ test.describe('the first start', () => {
     expect(readdirSync(copies).some((name) => name.startsWith('nonlinear-backup-'))).toBe(true)
     const signIn = page.getByRole('button', { name: 'Sign in… Claude' })
     await expect(signIn).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Sign in… Antigravity' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Add Kimi…' })).toBeVisible()
+    for (const selector of ['.start-scroll', '.start-accounts']) {
+      expect(await page.locator(selector).evaluate((node) => node.scrollHeight <= node.clientHeight)).toBe(true)
+    }
     await expect(go(page)).toHaveCount(0)
     await signIn.press('Enter')
     await expect(page.getByText(/sign-in is open in Terminal/)).toBeVisible()
@@ -2092,7 +2100,8 @@ test.describe('the first start', () => {
     await expect(page.getByText('Signed in with a plan')).toBeVisible()
     await expect(go(page)).toBeEnabled()
     await aMoment(page)
-    await page.getByRole('button', { name: 'Add another account…' }).press('Enter')
+    await page.getByRole('button', { name: 'Add Kimi…' }).press('Enter')
+    await expect(page.getByRole('dialog')).toContainText('Add Kimi')
     await field(page, 'What do you want to call it?').fill('Second')
     await page.getByRole('button', { name: 'Add and sign in…' }).press('Enter')
     await expect(page.getByRole('heading', { name: 'Second', exact: true })).toBeVisible()
@@ -2109,7 +2118,7 @@ test.describe('the first start', () => {
     await expect.poll(() => path(page)).not.toBe('/welcome')
     await pref(nonlinear, 'welcome.step').toBe('over')
     const now = await basics(nonlinear)
-    expect(now.crew.find(({ name }) => name === 'agent-c')).toMatchObject({ portrait: 'sheep-brown', family: 'Claude', account: 'Second' })
+    expect(now.crew.find(({ name }) => name === 'agent-c')).toMatchObject({ portrait: 'sheep-brown', family: 'Kimi', account: 'Second' })
     // Nothing of what was typed is left as a draft.
     await expect.poll(() => nonlinear.call({ window: 'drafts' })).toEqual([])
     // The same window knows the new team: its first issue belongs to it.
@@ -2224,11 +2233,11 @@ test.describe('the first start', () => {
     await page.getByRole('button', { name: 'Do this later' }).press('Enter')
     await expect(heading(page, 'Your AI accounts')).toBeVisible()
     // A program installed meanwhile can be tried even if it can't confirm a plan.
-    const again = page.getByRole('button', { name: 'Ask again Antigravity' })
+    const again = page.getByRole('button', { name: 'Check again' })
     await expect(again).toBeVisible()
     nonlinear.program('agy', 'echo 1.6.2')
     await again.press('Enter')
-    await expect(page.getByText(/Antigravity is signed in at Google/)).toBeVisible()
+    await expect(page.getByRole('heading', { name: /Antigravity.*Gemini/ })).toBeVisible()
     await expect(go(page)).toBeEnabled()
     // It signs out while the owner is on Continue.
     await aMoment(page)
@@ -2615,7 +2624,7 @@ test.describe('the first start', () => {
       for (const [step, title] of [['you', 'Welcome to Nonlinear'], ['team', 'Your first team'], ['backup', 'A second backup folder'], ['accounts', 'Your AI accounts'], ['agent', 'Your first agent']] as const) {
         await nonlinear.call({ window: { set_pref: { key: 'welcome.step', value: step } } })
         await expect(heading(page, title)).toBeVisible()
-        if (step === 'accounts') await expect(page.getByRole('list', { name: 'AI accounts' })).toBeVisible()
+        if (step === 'accounts') await expect(page.getByText(/Other options ·/)).toBeVisible()
         if (step === 'agent') await expect(page.locator('.start-program .field-hint')).toBeVisible()
         await expectWellMade(page)
         await picture(page, testInfo.outputPath(`welcome-${step}.png`))

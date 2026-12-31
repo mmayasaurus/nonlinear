@@ -86,15 +86,28 @@ impl Mac {
 
 /// The name that the owner knows a program by, and what its own sign-in is started with. These
 /// are all there are. Nothing that anybody says ever gets in here.
-fn sign_in(to: SignInTo) -> (&'static str, &'static str) {
-    match to {
-        SignInTo::Ai { program, .. } => match program {
-            AiProgram::Claude => ("Claude", include_str!("sign_in/claude.sh")),
-            AiProgram::Codex => ("Codex", include_str!("sign_in/codex.sh")),
-            AiProgram::Antigravity => ("Antigravity", include_str!("sign_in/antigravity.sh")),
-        },
-        SignInTo::GitHub => ("GitHub", include_str!("sign_in/github.sh")),
-    }
+fn sign_in(to: SignInTo) -> Result<(&'static str, String), String> {
+    let SignInTo::Ai { program, .. } = to else {
+        return Ok(("GitHub", include_str!("sign_in/github.sh").into()));
+    };
+    let facts = program.facts();
+    let Some(login) = facts.sign_in else {
+        return Err("This program doesn't have a sign-in command.".into());
+    };
+    let (name, command, args) = (facts.name, facts.command, login.join(" "));
+    Ok((
+        name,
+        format!(
+            r#"#!/bin/sh
+# Opened by Nonlinear in Terminal. It starts {name}'s own sign-in, and Nonlinear sees none of it.
+if ! command -v {command} >/dev/null; then
+  echo "The command {command} isn't on this Mac, or Terminal doesn't find it. Install {name} first."
+  exit 1
+fi
+exec {command} {args}
+"#
+        ),
+    ))
 }
 
 /// The same program for an account that has a folder of its own. The path goes in as one word
@@ -264,11 +277,14 @@ impl Desk for Mac {
     }
 
     fn sign_in(&self, to: SignInTo, folder: Option<&Path>) -> Result<(), String> {
-        let (name, words) = sign_in(to);
-        let mut words = words.to_owned();
+        let (name, mut words) = sign_in(to)?;
         if let SignInTo::Ai { program, .. } = to {
             let paid = nonlinear_wire::paid().collect::<Vec<_>>().join(" ");
             let mut setup = format!("\nunset {paid}\n");
+            // Terminal starts a fresh shell. These names depend on the models the owner configured.
+            for prefix in program.facts().strip_prefixes {
+                setup.push_str(&format!("unset \"${{!{prefix}@}}\"\n"));
+            }
             // Signing in and asking about the sign-in must see the same profiles.
             if program == AiProgram::Claude {
                 setup.push_str(&format!("export ANTHROPIC_CONFIG_DIR={NO_PROFILES}\n"));

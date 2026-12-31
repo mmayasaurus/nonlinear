@@ -1,4 +1,4 @@
-import { useRef, type ReactElement, type ReactNode } from 'react'
+import { Fragment, useRef, type ReactElement, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { StatusMark } from '../../icons/marks.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
@@ -13,14 +13,14 @@ import { Menu, MenuItem, MenuRule } from '../../parts/menu.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
 import { isWritingAnAccount } from './account-add.tsx'
 import { accountDraft } from './account-draft.ts'
-import { stateOf } from './account-state.tsx'
+import { companyOf, stateOf } from './account-state.tsx'
 import { Settings, SettingsLine } from '../../parts/settings.tsx'
 import { CrewScreen } from './head.tsx'
 import { HeardAt } from './heard.tsx'
 import { useRestsWhenItChanges } from './rests.ts'
 import type { AccountView } from '../../wire/AccountView.ts'
 import { AccountAllowances } from '../usage/plans.tsx'
-import { programs } from './words.ts'
+import { programs, untried } from './words.ts'
 import './settings.css'
 
 export interface AccountsPageProps {
@@ -146,13 +146,18 @@ type LinesProps = Pick<AccountsPageProps, 'accounts' | 'signingIn' | 'off' | 'on
 }
 
 export function AccountLines({ accounts, signingIn = [], ...rest }: LinesProps) {
-  return accounts.map((account) => (
-    <AccountLine
-      key={`${account.program}:${String(account.id)}`}
-      account={account}
-      isSigningIn={signingIn.includes(account.label)}
-      {...rest}
-    />
+  const ordered = rest.manage ? accounts.toSorted((a, b) => companyOf(a).localeCompare(companyOf(b))) : accounts
+  return ordered.map((account, index) => (
+    <Fragment key={`${account.program}:${String(account.id)}`}>
+      {rest.manage && (index === 0 || companyOf(ordered[index - 1] ?? account) !== companyOf(account)) && (
+        <li className="account-company"><strong>{companyOf(account)}</strong></li>
+      )}
+      <AccountLine
+        account={account}
+        isSigningIn={signingIn.includes(account.label)}
+        {...rest}
+      />
+    </Fragment>
   ))
 }
 
@@ -174,7 +179,7 @@ function AccountLine({ account, isSigningIn, off, onSignIn, onNeverMind, isAskin
   useRestsWhenItChanges(`${is} ${String(isOpen)}`)
   const who = listed(users.map((one) => one.name))
   const line = {
-    name: label,
+    name: !manage && account.family === 'Gemini' && !label.includes('Gemini') ? `${label} (Gemini)` : label,
     id: `${program}:${String(account.id)}`,
     faces: manage && users.length > 0 && users.map((one) => <Portrait key={one.id} name={one.name} face={one.portrait} size={26} />),
   }
@@ -278,10 +283,7 @@ function AccountLine({ account, isSigningIn, off, onSignIn, onNeverMind, isAskin
           state={words}
           action={act(guide !== null && <Button key="guide" href={guide} icon="link" label={`Its maker’s guide for ${label}`}>Its maker’s guide</Button>, manageMenu)}
         >
-          <p>
-            The key goes into its own settings, and you put it there yourself. Nonlinear never sees it, so it can’t
-            check it.{guide !== null && ' The guide shows where it goes.'}
-          </p>
+          {manage && <p><Words>{typeof signed_in === 'object' ? signed_in.unknown : untried}</Words></p>}
           {manage && <AccountAllowances known={account.allowances} />}
         </SettingsLine>
       )
@@ -305,8 +307,9 @@ function AccountLine({ account, isSigningIn, off, onSignIn, onNeverMind, isAskin
       )
     case 'unknown':
       return (
-        <SettingsLine {...line} mark={<Icon name="away" size={18} color="prog" />} state={words} tone="prog" action={again}>
-          <p><Words>{typeof signed_in === 'object' ? signed_in.unknown : ''}</Words></p>
+        <SettingsLine {...line} mark={<Icon name="away" size={18} color="prog" />} state={programs[program].tried ? words : `${words} · ${untried}`} tone="prog"
+          action={!programs[program].tried && programs[program].sign_in ? act(signIn('secondary', 'Sign in…'), manageMenu) : again}>
+          {manage && program !== 'other' && <p><Words>{typeof signed_in === 'object' ? signed_in.unknown : ''}</Words></p>}
           {manage && <AccountAllowances known={account.allowances} />}
         </SettingsLine>
       )

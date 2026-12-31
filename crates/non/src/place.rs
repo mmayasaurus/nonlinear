@@ -46,11 +46,12 @@ fn hook_in(
     variable: impl Fn(&str) -> Option<OsString>,
 ) -> Result<Place, String> {
     // What another program has set that this one was started by stays as it is.
-    let is_codex = program == Program::Codex.name();
+    let is_codex = program == Program::Codex.word();
     let variable = |name: &str| match name {
         PROGRAM => Some(program.into()),
         CODEX_RUN if is_codex => Some(own.into()),
         CODEX_THREAD if is_codex => None,
+        CODEX_RUN | CODEX_THREAD if program != Program::Claude.word() => None,
         CLAUDE_RUN if !is_codex => Some(own.into()),
         name => variable(name),
     };
@@ -128,8 +129,8 @@ fn place_in(
         (Some(claude), Some(codex)) => Some(format!("{claude}+{codex}")),
         // A hook knows the name of its run. A command says it only for a program whose
         // commands are known to.
-        (None, codex) => codex.filter(|_| in_a_hook || names_its_run(Program::Codex.name())),
-        (claude, None) => claude.filter(|_| in_a_hook || names_its_run(Program::Claude.name())),
+        (None, codex) => codex.filter(|_| in_a_hook || names_its_run(Program::Codex.word())),
+        (claude, None) => claude.filter(|_| in_a_hook || names_its_run(Program::Claude.word())),
     };
     let program = said(PROGRAM)?.unwrap_or_else(|| unnamed.into());
     // Inside a run that has a name already, the program's own tells it from one that

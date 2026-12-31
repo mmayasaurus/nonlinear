@@ -1677,7 +1677,12 @@ fn what_goes_to_the_terminal_is_one_of_a_few_things_and_a_number() {
     let ai = |program: &str, account: Value| {
         sign_in(json!({ "ai": { "program": program, "account": account } }))
     };
-    for program in ["claude", "codex", "antigravity"] {
+    for one in AiProgram::ALL {
+        let program = one.word();
+        if one.facts().sign_in.is_none() {
+            ai(program, Value::Null).refused(400);
+            continue;
+        }
         ai(program, Value::Null).ok();
         // A number that nobody knows. `tests/programs.rs` has some that are known.
         ai(program, json!(7)).refused(404);
@@ -1685,6 +1690,7 @@ fn what_goes_to_the_terminal_is_one_of_a_few_things_and_a_number() {
     sign_in(json!("github")).ok();
     let all: Vec<_> = AiProgram::ALL
         .into_iter()
+        .filter(|program| program.facts().sign_in.is_some())
         .map(|program| SignInTo::Ai {
             program,
             account: None,

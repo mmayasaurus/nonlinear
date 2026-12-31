@@ -1,4 +1,7 @@
+import { programs } from './words.ts'
 import type { SettingsPageMeta } from '../shell/settings-find.ts'
+
+const programWords = ['glm', ...Object.values(programs).flatMap(({ family, title, maker }) => [family, title, maker].map((word) => word.toLowerCase()))]
 
 /** The pages of Crew and accounts, shared by `all.ts`, the settings list, and each page's head. */
 export const crewPages = { crew: 'Crew', accounts: 'AI accounts', hooks: 'Hooks', folders: 'Names in folders' } as const
@@ -19,12 +22,12 @@ export const crewSearch: Readonly<Record<CrewPageId, SettingsPageMeta & { behind
     ],
   },
   accounts: {
-    words: ['sign in', 'login', 'plans', 'paid key', 'api key', 'money', 'cost', 'billing', 'claude', 'codex', 'gemini', 'glm', 'antigravity'],
+    words: ['sign in', 'login', 'plans', 'paid key', 'api key', 'money', 'cost', 'billing', ...programWords],
     settings: [
       {
         id: 'add-account',
         name: 'Add an account',
-        words: ['new account', 'sign in', 'api key', 'paid key', 'own key', 'money', 'cost', 'go on writing', 'claude', 'codex', 'gemini', 'glm'],
+        words: ['new account', 'sign in', 'api key', 'paid key', 'own key', 'money', 'cost', 'go on writing', ...programWords],
       },
       {
         id: 'ask-again',
@@ -40,12 +43,12 @@ export const crewSearch: Readonly<Record<CrewPageId, SettingsPageMeta & { behind
     ],
   },
   hooks: {
-    words: ['signs', 'settings.json', 'hooks.json', 'claude', 'codex', 'glm'],
+    words: ['signs', 'settings.json', 'hooks.json', ...programWords],
     settings: [
       {
         id: 'manage-hooks',
         name: 'Add or take away hooks',
-        words: ['claude', 'codex', 'glm', 'approve', 'terminal', 'signs', 'busy'],
+        words: [...programWords, 'approve', 'terminal', 'signs', 'busy'],
         focusLabel: 'Hooks',
       },
     ],

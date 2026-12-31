@@ -37,6 +37,20 @@ const FILES: [&str; 20] = [
 
 #[test]
 fn taking_away_gives_back_the_same_bytes() {
+    for program in [AiProgram::Muse, AiProgram::Grok] {
+        let groups = hook_groups(program, NON, None);
+        let before = r#"{"schema_version":1, "keep":true}"#;
+        let added = add(Some(before), program, &groups).unwrap();
+        assert_eq!(take_away(&added.text, program).unwrap().text, before);
+        if program == AiProgram::Muse {
+            let new = add(None, program, &groups).unwrap();
+            assert_eq!(
+                serde_json::from_str::<Value>(&new.text).unwrap()["schema_version"],
+                1
+            );
+            assert!(add(Some(r#"{"schema_version":2}"#), program, &groups).is_err());
+        }
+    }
     let groups = groups();
     for before in FILES {
         let added = add(Some(before), CLAUDE, &groups).unwrap();

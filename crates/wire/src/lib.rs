@@ -18,6 +18,7 @@ mod path;
 pub mod phone;
 mod practice;
 mod process;
+mod programs;
 mod pulls;
 mod quote;
 mod reads;
@@ -68,10 +69,11 @@ pub use own_models::{
     MacModelView, MacModels, MacPick, MacPicked, MacState, MacWarning, OwnTokens, OwnUse,
     RunsWhere, UNTIL_QUIT,
 };
-pub use paid::{NO_PROFILES, PAID, before_the_folder, paid, take_out_paid};
+pub use paid::{NO_PROFILES, before_the_folder, paid, take_out_paid};
 pub use path::plain;
 pub use practice::*;
 pub use process::Process;
+pub use programs::{AiProgram, Facts, HookFormat};
 pub use pulls::{GhState, GitHubNow, PullKind, PullMark, PullState, PullView, RepoChoice, RepoNow};
 pub use quote::{
     OUTSIDE, breaks_line, by_an_agent, lines_by_agents, quoted, quoted_by, quoted_choice,
@@ -119,9 +121,9 @@ pub use walk::{
     Ask, AskForm, Away, Chapter, CheckSaid, Fail, Go, MacPane, Step, StepCheck, Walk, named_there,
 };
 pub use window::{
-    AiProgram, BackupsView, BeforeGoingBack, Cloud, Fit, FitWhat, FromBefore, GO_BACK_PAGE,
-    KeptCopies, Leftover, LinearKey, MacShows, NonLink, PlaceKind, PlaceState, Point, SecondPlace,
-    SignInTo, Since, ToldInPage, WaitingOnYou, WindowOp,
+    BackupsView, BeforeGoingBack, Cloud, Fit, FitWhat, FromBefore, GO_BACK_PAGE, KeptCopies,
+    Leftover, LinearKey, MacShows, NonLink, PlaceKind, PlaceState, Point, SecondPlace, SignInTo,
+    Since, ToldInPage, WaitingOnYou, WindowOp,
 };
 // What the screens asked for.
 pub use asked::{Filed, NewFile};

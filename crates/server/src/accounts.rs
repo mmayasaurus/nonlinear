@@ -226,6 +226,17 @@ pub(crate) fn ask(app: &App, since: Instant) -> Result<Accounts, CoreError> {
     let runs = app.store.at_work_on()?;
     let all = accounts.into_iter().zip(programs);
     let answer = Accounts {
+        found: nonlinear_wire::AiProgram::ALL
+            .into_iter()
+            .filter(|program| {
+                !program.facts().command.is_empty()
+                    && app
+                        .settings
+                        .places
+                        .as_ref()
+                        .is_some_and(|places| places.has(*program))
+            })
+            .collect(),
         accounts: all
             .map(|one| {
                 let (allowances, _) = crate::usage::plan(app, &one.0)?;
@@ -250,7 +261,9 @@ fn view((account, program): (Account, Program), runs: &[(WhichAccount, AtWorkOn)
     AccountView {
         allowances: None,
         held: held_words(&its),
-        sign_out_warning: crate::removed::sign_out_warning(account.which()),
+        sign_out_warning: (!account.own_key)
+            .then(|| crate::removed::sign_out_warning(account.which()))
+            .flatten(),
         at_work: its,
         family: account.family().into(),
         guide: guide_of(&account).map(Into::into),
@@ -271,7 +284,7 @@ fn view((account, program): (Account, Program), runs: &[(WhichAccount, AtWorkOn)
 /// The usual sign-in of a program has its folder, and nothing about that changes.
 pub(crate) fn add(app: &App, ctx: &Ctx, new: &NewAccount) -> Result<Option<i64>, Refusal> {
     // The store checks the original request even if the accounts disk is away.
-    if new.usual || app.store.has_answered(ctx)? {
+    if new.usual || new.program.folder_variable().is_none() || app.store.has_answered(ctx)? {
         return Ok(app.store.add_account(ctx, new, "")?);
     }
     let places = app.settings.places.as_ref();
@@ -306,6 +319,13 @@ pub(crate) fn add(app: &App, ctx: &Ctx, new: &NewAccount) -> Result<Option<i64>,
 /// The own folder of the account that somebody signs in to. The number is all that comes
 /// from the call.
 pub(crate) fn folder_to_sign_in(app: &App, to: SignInTo) -> Result<Option<PathBuf>, Refusal> {
+    if let SignInTo::Ai { program, .. } = to
+        && program.facts().sign_in.is_none()
+    {
+        return Err(Refusal::invalid(
+            "This program has no sign-in command. Open it in Terminal.",
+        ));
+    }
     let SignInTo::Ai {
         program,
         account: Some(id),

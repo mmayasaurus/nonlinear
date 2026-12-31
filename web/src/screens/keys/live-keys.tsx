@@ -55,10 +55,12 @@ export function useStarredKeyModels(keyId: number) {
 /** Reusable Add Key dialog connected to the store (used on AI accounts, Chats, and Welcome). */
 export function LiveAddKeyDialog({
   data: given,
+  company,
   onAdded,
   onClose,
 }: {
   data?: CompanyKeys | undefined
+  company?: string
   onAdded?: ((keyId: number) => void) | undefined
   onClose: () => void
 }) {
@@ -134,7 +136,7 @@ export function LiveAddKeyDialog({
   return (
     <KeyFormDialog
       mode="add"
-      companies={data.companies}
+      companies={company ? data.companies.filter((one) => one.id === company) : data.companies}
       existingKeys={data.keys}
       waitingForKey={waitingForKey}
       isSaving={isSaving}
@@ -174,7 +176,7 @@ export function LiveKeyModelsDialog({
   const { answer: cached, problem: cachedProblem } = useAnswer(cachedOp, BY_KEYS)
   const { starred, toggle } = useStarredKeyModels(row.id)
   const [fresh, setFresh] = useState<{ id: number; data: KeyModels }>()
-  const [isRefreshing, setRefreshing] = useState(false)
+  const [isRefreshing, setRefreshing] = useState(company?.lists_models ?? false)
   const [refreshError, setRefreshError] = useState<string>()
   const [isPicking, setPicking] = useState(false)
   const [pickRefused, setPickRefused] = useState<string>()
@@ -183,8 +185,6 @@ export function LiveKeyModelsDialog({
 
   const refresh = useCallback(
     (keyId: number, signal: { cancelled: boolean }) => {
-      setRefreshing(true)
-      setRefreshError(undefined)
       store
         .call({ window: { key_models: { id: keyId, refresh: true } } })
         .then(
@@ -254,7 +254,11 @@ export function LiveKeyModelsDialog({
       pickRefused={pickRefused}
       starred={starred}
       onToggleStar={toggle}
-      onRefresh={listsModels ? () => { refresh(row.id, { cancelled: false }) } : undefined}
+      onRefresh={listsModels ? () => {
+        setRefreshing(true)
+        setRefreshError(undefined)
+        refresh(row.id, { cancelled: false })
+      } : undefined}
       onPick={handlePick}
       pickVerb={pickVerb}
       off={off}
@@ -286,11 +290,7 @@ export function LiveKeysSection() {
   const targetCompany = target ? data?.companies.find((one) => one.id === target.settings.company) : undefined
 
   // Close a row-scoped dialog if that row was removed elsewhere.
-  useEffect(() => {
-    if (open && 'id' in open && data !== undefined && !target) {
-      setOpen(null)
-    }
-  }, [open, data, target])
+  if (open && 'id' in open && data !== undefined && !target) setOpen(null)
 
   const close = () => { setOpen(null) }
 

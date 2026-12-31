@@ -4,6 +4,11 @@ Issues are in Nonlinear, and you use them with the command `non`. While you have
 issue, nobody else can take it. Every command and its options: `non --help`,
 `non COMMAND --help`.
 
+Use the program and account shown under **Runs on**. If **Show how to sign on** gives you a
+`non run` command, use that command in the project folder so the program gets the right account.
+Without hooks, sign on with `non sign-on --agent NAME`. In a program with MCP support, the
+server command is `non mcp`.
+
 For Codex, use the tools of `non mcp` when the sandbox blocks `non`, since Codex starts the
 tools itself and they should run outside the sandbox. The owner can also allow network access,
 which opens the whole internet to that agent.

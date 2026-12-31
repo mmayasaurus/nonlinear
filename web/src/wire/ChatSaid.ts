@@ -7,7 +7,7 @@ import type { SaidState } from "./SaidState.ts";
 /**
  * One message.
  */
-export type ChatSaid = { bill?: ChatBill, id: number, by: SaidBy, words: string, files: Array<ChatFile>, state: SaidState, 
+export type ChatSaid = { id: number, by: SaidBy, words: string, files: Array<ChatFile>, state: SaidState, 
 /**
  * The model that answered, by the name that its program gives it.
  */

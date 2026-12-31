@@ -7,12 +7,12 @@ gallery: [crew]
 checked: 2026-12-30 2bca44ef07
 tried: not yet
 ---
-Adding hooks lets Claude and Codex tell Nonlinear automatically when an agent starts, finishes a step, stops, or leaves a `word:session`. Nonlinear never modifies a program’s settings until you review the exact lines and approve them.
+Adding hooks lets your AI program tell Nonlinear automatically when an agent starts, finishes a step, stops, or leaves a `word:session`. Nonlinear never modifies a program’s settings until you review the exact lines and approve them.
 
 ## Steps
 
 1. Open `screen:/crew/hooks` (open **Crew and accounts**, then **Hooks**).
-2. Find the program line you want to connect and press `button:Add hooks…`.
+2. Find the program or account and press `button:Add hooks…`. If there’s no button, follow the instructions on its line. For Grok, you may need to create a `hooks` folder in its settings folder first.
 3. Read the four moments shown in the dialog, the settings file path, and every `+` line that will be added.
 4. Press `button:Add` (the button names how many lines are added) to write them, or `button:Not now` to leave the file untouched.
 5. For **Codex**, approve the new hooks inside Codex itself: type `/hooks` in Codex in Terminal, or open **Settings** then **Hooks** in the Codex app.
@@ -22,5 +22,5 @@ Adding hooks lets Claude and Codex tell Nonlinear automatically when an agent st
 
 - Nonlinear saves a backup copy of the settings file beside it and leaves every other setting unchanged. If the file changed while the dialog was open, press `button:Look again` to refresh before approving.
 - To remove hooks later, press `button:Take away`, review the `−` lines, and confirm. Removing hooks from Codex can shift other hooks behind them; the dialog tells you if any need re-approval in Codex.
-- Each extra Claude, Codex, or GLM account with its own folder appears on its own line, so add hooks to every one you use. Codex in Terminal and the Codex app share one **Codex** line unless `CODEX_HOME` points Codex in Terminal to a different settings folder.
+- Each account with a separate hook settings file appears on its own line, so add hooks to every one you use. Codex in Terminal and the Codex app share one **Codex** line unless `CODEX_HOME` points Codex in Terminal to a different settings folder.
 - If you turned on Claude’s `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB` setting (`1` or `true`) in Terminal, Claude’s hooks still work though signs may not show here. If you set `CODEX_HOME` in Terminal to pick a custom Codex folder, Codex reads its settings there instead of `.codex/hooks.json` in your home folder.

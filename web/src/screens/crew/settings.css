@@ -59,6 +59,11 @@
     }
   }
 
+  .account-company {
+    padding: 14px 0 4px;
+    color: var(--mut);
+  }
+
   .account-add {
     display: flex;
     flex-direction: column;
@@ -67,6 +72,11 @@
     .choice {
       padding: 11px 16px;
     }
+  }
+
+  .account-companies .choices-all {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 175px), 1fr));
   }
 
   .account-rename {

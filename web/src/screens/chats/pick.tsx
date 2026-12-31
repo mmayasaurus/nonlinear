@@ -1,3 +1,4 @@
+import { LiveAddKeyDialog } from '../keys/live-keys.tsx'
 import { useState, type ReactNode } from 'react'
 import { Autocomplete } from 'react-aria-components/Autocomplete'
 import { Header } from 'react-aria-components/Header'
@@ -200,9 +201,11 @@ const whyWords: Record<NoTalk, { state: string; does?: string }> = {
 
 function Pick(props: AnyPickProps) {
   const { label, onClose, returnTo } = props
+  const [adding, setAdding] = useState<string>()
+  if (adding) return <LiveAddKeyDialog data={props.companyKeys} company={adding} onClose={() => { setAdding(undefined) }} />
   return (
     <Dialog label={label} width={780} isOpen onClose={onClose} close={null} {...(returnTo && { returnTo })}>
-      <Inside {...props} />
+      <Inside {...props} onAddKey={setAdding} />
     </Dialog>
   )
 }
@@ -210,18 +213,23 @@ function Pick(props: AnyPickProps) {
 /** The key of a line in the list. An account that is off has a line of its own. */
 const keyOf = (model: ModelView) => `model ${String(model.id)}`
 
-function Inside({ models, accounts, companyKeys, keyPrices, more = {}, last, onSignIn, onBrowseKeyModels, onManageKeys, isPending = false, refused, off, verb, onPick, lastIs = 'Used last', beginsOn, whyNot, noteOf, keys = false, above, settings, onClose }: AnyPickProps) {
+function Inside({ onAddKey, models, accounts, companyKeys, keyPrices, more = {}, last, onSignIn, onBrowseKeyModels, onManageKeys, isPending = false, refused, off, verb, onPick, lastIs = 'Used last', beginsOn, whyNot, noteOf, keys = false, above, settings, onClose }: AnyPickProps & { onAddKey: (company: string) => void }) {
   const [typed, setTyped] = useState('')
   const [went, setWent] = useState<string | null>(null)
   const { groups, off: offs } = inPicker(models, accounts, more, typed)
   const keySection = keyPickerSection(models, companyKeys, keyPrices, typed)
   const hasKeyItems = keySection.models.length > 0 || keySection.browse.length > 0
+  const available = onManageKeys ? companyKeys?.companies.filter((company) =>
+    company.name.toLowerCase().includes(typed.trim().toLowerCase()) &&
+    !companyKeys.keys.some((row) => row.settings.company === company.id && row.state !== 'removed'),
+  ) ?? [] : []
   const lines = [
     ...groups.flatMap((group) => group.models.map(keyOf)),
     ...keySection.models.map(({ model: one }) => keyOf(one)),
     ...keySection.browse.map(({ id }) => id),
     ...offs.map(({ id }) => id),
     ...keySection.off.map(({ id }) => id),
+    ...available.map(({ id }) => `add ${id}`),
   ]
   const nonKeyModels = groups.flatMap((group) => group.models)
   const before = last && modelOf(last, models)
@@ -241,6 +249,7 @@ function Inside({ models, accounts, companyKeys, keyPrices, more = {}, last, onS
   const browseItem = keySection.browse.find(({ id }) => id === marked)
   const offAccount = offs.find(({ id }) => id === marked)
   const offKey = keySection.off.find(({ id }) => id === marked)
+  const add = available.find(({ id }) => `add ${id}` === marked)
   const offNow = off ?? (model && whyNot?.(model))
   const virtual = useVirtualLines(typed, lines, true)
 
@@ -254,6 +263,7 @@ function Inside({ models, accounts, companyKeys, keyPrices, more = {}, last, onS
     else if (browseItem) onBrowseKeyModels?.(browseItem.row)
     else if (offAccount) signIn(offAccount)
     else if (offKey) onManageKeys?.()
+    else if (add) onAddKey(add.id)
   }
   return (
     <div
@@ -410,6 +420,18 @@ function Inside({ models, accounts, companyKeys, keyPrices, more = {}, last, onS
                     })}
                   </ListBoxSection>
                 )}
+                {available.length > 0 && (
+                  <ListBoxSection id="add-keys">
+                    <Header className="chat-pick-group"><strong>Connect with an API key</strong></Header>
+                    {available.map(({ id, name }) => (
+                      <ListBoxItem id={`add ${id}`} key={id} textValue={name} className="chat-pick-line"
+                        onAction={() => { if (!off && !isPending) onAddKey(id) }}>
+                        <span className="pick-name"><Words>{name}</Words></span>
+                        <span className="pick-note">Add a key…</span>
+                      </ListBoxItem>
+                    ))}
+                  </ListBoxSection>
+                )}
               </ListBox>
               </Reached>
             )}
@@ -457,11 +479,11 @@ function Inside({ models, accounts, companyKeys, keyPrices, more = {}, last, onS
             <Button
               look="primary"
               off={offNow}
-              isDisabled={!model && !browseItem}
+              isDisabled={!model && !browseItem && !add}
               isPending={isPending}
               onPress={() => { act(false) }}
             >
-              <Words>{model ? verb(model) : browseItem ? 'Choose a model…' : 'Choose a model'}</Words>
+              <Words>{model ? verb(model) : browseItem ? 'Choose a model…' : add ? 'Add a key…' : 'Choose a model'}</Words>
             </Button>
             {keys && (
               <p className="pick-keys">

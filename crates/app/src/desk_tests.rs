@@ -232,7 +232,7 @@ fn nothing_is_saved_into_the_data_folder() {
 
 /// Every way to sign in is one fixed file. There is no word of anybody in it.
 #[test]
-fn signing_in_runs_one_of_four_fixed_commands() {
+fn signing_in_runs_only_fixed_commands() {
     let ai = |program| SignInTo::Ai {
         program,
         account: None,
@@ -241,6 +241,7 @@ fn signing_in_runs_one_of_four_fixed_commands() {
         (ai(AiProgram::Claude), "Claude", "claude auth login"),
         (ai(AiProgram::Codex), "Codex", "codex login"),
         (ai(AiProgram::Antigravity), "Antigravity", "agy login"),
+        (ai(AiProgram::Muse), "Muse", "muse login"),
         (SignInTo::GitHub, "GitHub", "gh auth login"),
     ] {
         let b = bench(true, None);
@@ -318,6 +319,18 @@ fn a_second_account_signs_in_in_its_own_folder() {
             "CODEX_HOME",
             "unset CODEX_ACCESS_TOKEN",
             "codex login",
+        ),
+        (
+            AiProgram::Kimi,
+            "KIMI_CODE_HOME",
+            "unset KIMI_CODE_OAUTH_HOST KIMI_OAUTH_HOST",
+            "kimi login",
+        ),
+        (
+            AiProgram::Grok,
+            "GROK_HOME",
+            "unset GROK_AUTH GROK_AUTH_PATH GROK_AUTH_PROVIDER_COMMAND",
+            "grok login",
         ),
     ] {
         let b = bench(true, None);

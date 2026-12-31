@@ -1,28 +1,25 @@
 ---
 title: Add and sign in to an AI account
 chapter: Working with agents
-words: [add account, sign in, claude, codex, glm, antigravity, paid key]
+words: [add account, sign in, claude, codex, glm, gemini, antigravity, kimi, grok, muse, deepseek, openrouter, api key, command]
 files: [web/src/screens/crew/live-accounts.tsx, web/src/screens/crew/accounts-page.tsx, web/src/screens/crew/account-add.tsx, web/src/screens/crew/account-rename.tsx, web/src/screens/crew/account-remove.tsx, web/src/screens/crew/sign-ins.ts]
 gallery: [crew]
 checked: 2026-12-30 9e850f702e
 tried: not yet
 ---
-You can add extra Claude, Codex, or GLM accounts so different agents can use separate plans side by side. Each account you add gets its own folder and stays signed in beside your usual one.
+Choose a program for your agents or connect a service to chat with its models. You can do either during setup or later in `screen:/crew/accounts`.
 
 ## Steps
 
-1. Open `screen:/crew/accounts` (open **Crew and accounts**, then **AI accounts**).
-2. Press `button:Add an account` at the top right.
-3. Choose the program (**Claude**, **Codex**, or **GLM**—Google keeps one Antigravity sign-in per Mac, so a second Antigravity account cannot be added).
-4. Keep the suggested name under **What do you want to call it?** or type your own unique name.
-5. Press `button:Add and sign in…` (or `button:Add it` for **GLM**, which uses a key you place in its own settings).
-6. When Terminal opens the maker’s own sign-in flow, follow the prompts (it may open your browser). The account line updates automatically once you are signed in.
-7. If you already have an account listed as not signed in or on a paid key, press `button:Sign in…` on its line instead.
+1. Press `button:Add an account`. Choose a company and press `button:Next`. The companies with a program on your Mac are marked **On this Mac**.
+2. For an agent, choose the program or sign-in option. Give the account a name you’ll recognize. Press `button:Add and sign in…` and follow the prompts in Terminal. If you’re using an existing sign-in, press `button:Add account`, then use `button:Sign in…` on its line if needed.
+3. For chats, choose **API key** and press `button:Set up API key…`. Check the company and cost settings before entering a key in the Mac password window. You can also add a key from the model picker in Chats.
 
 ## Good to know
 
-- While a sign-in is open in Terminal, you can press `button:Open it again` to relaunch it or `button:Never mind` to stop waiting (this does not close Terminal).
-- If you took a program’s own sign-in out of the list, adding an account for that program brings it back first. The form says so, and you press `button:Add it`. If its line then says that it isn’t signed in, press `button:Sign in…` there.
-- For **GLM**, press `button:Its maker’s guide` on its line to see where to put your plan’s key. Nonlinear never reads or checks that key.
-- If you pick another program or edit the suggested name and close the form with `button:Cancel`, Nonlinear keeps your changes as a draft (`button:Go on writing`).
-- Adding an account cannot be undone with `key:undo`. To change or remove one, open its three-dots menu and choose `button:Rename…` (which can be undone) or `button:Take out of Nonlinear…`.
+- Claude Code, Codex, Grok Build and Kimi Code can use separate account folders. For Kimi and Grok, you can also use the sign-in already on this Mac. Gemini uses Antigravity. Antigravity and Muse Code each use one sign-in on this Mac.
+- For GLM, choose **Coding Plan key** and either Codex or Claude Code. Press `button:Add account`. Use the guide on the account line to configure that program in the folder shown. Use a separate Standard API key for chats.
+- To use DeepSeek Harness, set it up in the account folder shown on the account line. A DeepSeek chat key stays separate.
+- Choose **Another program** to enter a Terminal command name without options. Choose **Another service** for a compatible API address.
+- Some programs can’t confirm which plan or key they’re using. Check in the program before you start work. **Not tried yet** means the connection hasn’t been tested with a real account.
+- If you cancel while naming an account, `button:Go on writing` reopens your draft. You can rename or remove an account from its menu.

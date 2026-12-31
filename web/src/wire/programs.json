@@ -1,0 +1,246 @@
+{
+  "antigravity": {
+    "command": "agy",
+    "company": "google",
+    "family": "Gemini",
+    "folder": null,
+    "glm_guide": null,
+    "home": "",
+    "hook_file": "",
+    "hooks": null,
+    "maker": "Google",
+    "mcp": true,
+    "name": "Antigravity",
+    "run_args": [],
+    "sessions": [],
+    "sign_in": [
+      "login"
+    ],
+    "sign_out": null,
+    "title": "Antigravity",
+    "tried": false,
+    "usage": [
+      "usage",
+      "--json"
+    ],
+    "usual": true,
+    "who": [
+      "login",
+      "--status"
+    ],
+    "word": "antigravity"
+  },
+  "claude": {
+    "command": "claude",
+    "company": "anthropic",
+    "family": "Claude",
+    "folder": "CLAUDE_CONFIG_DIR",
+    "glm_guide": "https://docs.z.ai/devpack/tool/claude",
+    "home": ".claude",
+    "hook_file": "settings.json",
+    "hooks": "claude",
+    "maker": "Anthropic",
+    "mcp": true,
+    "name": "Claude",
+    "run_args": [],
+    "sessions": [
+      "projects"
+    ],
+    "sign_in": [
+      "auth",
+      "login"
+    ],
+    "sign_out": [
+      "auth",
+      "logout"
+    ],
+    "title": "Claude Code",
+    "tried": true,
+    "usage": [
+      "-p",
+      "/usage",
+      "--output-format",
+      "stream-json",
+      "--verbose",
+      "--no-session-persistence"
+    ],
+    "usual": true,
+    "who": [
+      "auth",
+      "status"
+    ],
+    "word": "claude"
+  },
+  "codex": {
+    "command": "codex",
+    "company": "openai",
+    "family": "Codex",
+    "folder": "CODEX_HOME",
+    "glm_guide": "https://docs.z.ai/devpack/tool/codex",
+    "home": ".codex",
+    "hook_file": "hooks.json",
+    "hooks": "codex",
+    "maker": "OpenAI",
+    "mcp": true,
+    "name": "Codex",
+    "run_args": [],
+    "sessions": [
+      "sessions",
+      "archived_sessions"
+    ],
+    "sign_in": [
+      "login"
+    ],
+    "sign_out": [
+      "logout"
+    ],
+    "title": "Codex",
+    "tried": true,
+    "usage": [
+      "app-server"
+    ],
+    "usual": true,
+    "who": [
+      "login",
+      "status"
+    ],
+    "word": "codex"
+  },
+  "dsh": {
+    "command": "dsh",
+    "company": "deepseek",
+    "family": "DeepSeek",
+    "folder": "DSH_HOME",
+    "glm_guide": null,
+    "home": ".dsh",
+    "hook_file": "",
+    "hooks": null,
+    "maker": "DeepSeek",
+    "mcp": true,
+    "name": "DeepSeek",
+    "run_args": [
+      "--permission-mode",
+      "workspace-write",
+      "--approval-policy",
+      "ask"
+    ],
+    "sessions": [],
+    "sign_in": null,
+    "sign_out": null,
+    "title": "DeepSeek Harness",
+    "tried": false,
+    "usage": null,
+    "usual": false,
+    "who": null,
+    "word": "dsh"
+  },
+  "grok": {
+    "command": "grok",
+    "company": "xai",
+    "family": "Grok",
+    "folder": "GROK_HOME",
+    "glm_guide": null,
+    "home": ".grok",
+    "hook_file": "hooks/nonlinear.json",
+    "hooks": "grok",
+    "maker": "xAI",
+    "mcp": true,
+    "name": "Grok",
+    "run_args": [],
+    "sessions": [],
+    "sign_in": [
+      "login"
+    ],
+    "sign_out": [
+      "logout"
+    ],
+    "title": "Grok Build",
+    "tried": false,
+    "usage": null,
+    "usual": false,
+    "who": [
+      "whoami"
+    ],
+    "word": "grok"
+  },
+  "kimi": {
+    "command": "kimi",
+    "company": "moonshot",
+    "family": "Kimi",
+    "folder": "KIMI_CODE_HOME",
+    "glm_guide": null,
+    "home": ".kimi-code",
+    "hook_file": "config.toml",
+    "hooks": "kimi",
+    "maker": "Moonshot",
+    "mcp": true,
+    "name": "Kimi",
+    "run_args": [],
+    "sessions": [],
+    "sign_in": [
+      "login"
+    ],
+    "sign_out": null,
+    "title": "Kimi Code",
+    "tried": false,
+    "usage": null,
+    "usual": false,
+    "who": null,
+    "word": "kimi"
+  },
+  "muse": {
+    "command": "muse",
+    "company": "meta",
+    "family": "Muse",
+    "folder": null,
+    "glm_guide": null,
+    "home": ".config/muse",
+    "hook_file": "settings.json",
+    "hooks": "muse",
+    "maker": "Meta",
+    "mcp": true,
+    "name": "Muse",
+    "run_args": [
+      "--contributor-mode",
+      "off"
+    ],
+    "sessions": [],
+    "sign_in": [
+      "login"
+    ],
+    "sign_out": [
+      "logout"
+    ],
+    "title": "Muse Code",
+    "tried": false,
+    "usage": null,
+    "usual": false,
+    "who": [
+      "usage"
+    ],
+    "word": "muse"
+  },
+  "other": {
+    "command": "",
+    "company": "",
+    "family": "Other",
+    "folder": null,
+    "glm_guide": null,
+    "home": "",
+    "hook_file": "",
+    "hooks": null,
+    "maker": "Another program",
+    "mcp": false,
+    "name": "Another program",
+    "run_args": [],
+    "sessions": [],
+    "sign_in": null,
+    "sign_out": null,
+    "title": "Another program",
+    "tried": false,
+    "usage": null,
+    "usual": false,
+    "who": null,
+    "word": "other"
+  }
+}

@@ -1,6 +1,7 @@
-import { useId } from 'react'
+import { useId, useState } from 'react'
 import { whileAway } from '../../parts/away.ts'
-import { Icon } from '../../icons/icon.tsx'
+import type { AiProgram } from '../../wire/AiProgram.ts'
+import type { Company } from '../../wire/Company.ts'
 import { Button } from '../../parts/button.tsx'
 import { Choices } from '../../parts/choices.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
@@ -10,11 +11,15 @@ import type { NewAccount } from '../../wire/NewAccount.ts'
 import { No } from './no.tsx'
 import type { AccountView } from '../../wire/AccountView.ts'
 import type { UsualSignIn } from '../../wire/UsualSignIn.ts'
-import { inWords, programs } from './words.ts'
+import { programIds, programs, untried } from './words.ts'
 import './settings.css'
 
 export interface AccountAddProps {
   accounts: readonly AccountView[]
+  companies?: readonly Company[] | undefined
+  found?: readonly AiProgram[] | undefined
+  startWith?: AiProgram | undefined
+  onKey?: (company: string, done: () => void) => void
   /** Each program's usual sign-in. One that was taken out of the list comes back before the
       program gets another account. */
   usual: readonly UsualSignIn[]
@@ -36,116 +41,133 @@ export interface AccountAddProps {
 
 /** The names of its two drafts. */
 const NAME = 'account name'
-const KIND = 'account kind'
+export const ACCOUNT_KIND = 'account kind'
 
 /** Whether somebody began to add an account and didn't finish. */
 export function isWritingAnAccount(drafts: Readonly<Record<string, Draft>>): boolean {
-  return drafts[NAME] !== undefined || drafts[KIND] !== undefined
+  return drafts[NAME] !== undefined || drafts[ACCOUNT_KIND] !== undefined
 }
 
-const kinds = [
-  { id: 'claude', name: 'Claude', program: 'claude', own_key: false },
-  { id: 'codex', name: 'Codex', program: 'codex', own_key: false },
-  { id: 'glm', name: 'GLM', program: 'claude', own_key: true },
-  { id: 'antigravity', name: 'Gemini, in Antigravity', program: 'antigravity', own_key: false },
-] as const
-type Kind = (typeof kinds)[number]
+const glmPrograms = programIds.filter((id) => programs[id].glm_guide !== null).sort((a, b) => Number(b === 'codex') - Number(a === 'codex'))
 
-/** Adding another account, for a program that is there already or for a new one. What is
-    written in it is a draft, so it can be closed at any time. */
-export function AccountAdd({ accounts, usual, writing, isSaving = false, off, refused, onAdd, onClose }: AccountAddProps) {
-  const picked = writing.drafts[KIND]?.text ?? 'claude'
-  /** Nothing as long as nobody has written one. Then it goes along with the kind. */
+export function AccountAdd({ accounts, usual, writing, startWith, companies = [], found = [], onKey, isSaving = false, off, refused, onAdd, onClose }: AccountAddProps) {
+  const kind = writing.drafts[ACCOUNT_KIND]?.text
+  const choice = kind?.endsWith(':shared') ? kind.slice(0, -7) : kind
+  const picked = choice?.startsWith('glm:') ? 'glm' : choice ?? startWith
   const typed = writing.drafts[NAME]?.text
   const form = useId()
-
-  const countOf = ({ program, own_key }: Kind) =>
-    accounts.filter((one) => one.program === program && one.own_key === own_key).length
-  const kind = kinds.find(({ id }) => id === picked) ?? kinds[0]
-  const back = kind.own_key ? undefined : usual.find((one) => one.program === kind.program && !one.is_listed)
-  const free = back?.label ?? freeLabel(kind.name, countOf(kind), accounts)
-  const label = typed ?? free
-  const wanted = label.trim()
-  const isTaken = accounts.some((one) => one.label.toLowerCase() === wanted.toLowerCase())
-  // While it is on its way the new account may arrive in the list before the answer does.
-  const trouble = isTaken && !isSaving ? 'You have one with this name. Choose another.' : undefined
-  const waits = wanted === '' || trouble !== undefined
-
-  const note = (one: Kind) => {
-    if (one.own_key) return 'Works with a key from your plan. Its maker’s guide shows where to put it.'
-    const count = countOf(one)
-    if (one.program === 'antigravity' && count > 0) {
-      return 'Google keeps one sign-in for the whole Mac, so there can’t be a second one.'
+  const [next, setNext] = useState(typed !== undefined || startWith !== undefined)
+  const [way, setWay] = useState(kind?.endsWith(':shared') ? 'shared' : 'plan')
+  // An older GLM draft always meant Claude Code.
+  const host = glmPrograms.find((one) => kind === `glm:${one}`) ?? (kind === 'glm' ? 'claude' : 'codex')
+  const ownKey = picked === 'glm'
+  const id = ownKey ? host : programIds.find((one) => one === (picked ?? 'claude'))
+  const company = ownKey ? 'zai' : id ? programs[id].company : picked?.slice(4)
+  const key = companies.find((one) => one.id === company)
+  const choices: { id: string; name: string; note: string }[] = programIds.filter((one) => one !== 'other').map((one) => {
+    const facts = programs[one]
+    return { id: one, name: facts.family, note: found.includes(one) ? 'On this Mac' : facts.maker }
+  })
+  choices.push({ id: 'glm', name: 'GLM', note: 'Z.ai' })
+  for (const one of companies) {
+    if (one.id !== 'zai' && !programIds.some((program) => programs[program].company === one.id)) {
+      choices.push({ id: `key:${one.id}`, name: one.name, note: 'API key' })
     }
-    return `You have ${count === 0 ? 'none yet' : inWords(count)}`
   }
-  const save = () => {
-    if (waits || isSaving || off !== undefined) return
-    const sent = [[NAME, typed], [KIND, writing.drafts[KIND]?.text]] as const
-    onAdd({ label: wanted, program: kind.program, own_key: kind.own_key, usual: back !== undefined }, () => {
-      for (const [name, text] of sent) if (text !== undefined) writing.putAway(name, text)
-    })
+  choices.push({ id: 'other', name: programs.other.title, note: 'Enter a command' })
+  const sent = [[NAME, typed], [ACCOUNT_KIND, kind]] as const
+  const done = () => {
+    for (const [name, text] of sent) if (text !== undefined) writing.putAway(name, text)
   }
-  // While it is being saved nobody would hear whether it worked.
   const close = () => {
     if (!isSaving || off !== undefined) onClose()
   }
+  if (!next || !id) {
+    return (
+      <Dialog isOpen stays width={700} onClose={close} title="Add an account" sub="Whose AI do you want to use?"
+        actions={
+          <>
+            <Button onPress={close}>Cancel</Button>
+            <Button look="primary" isDisabled={!id && !key} onPress={() => {
+              if (!id && key) onKey?.(key.id, done)
+              else setNext(true)
+            }}>Next</Button>
+          </>
+        }
+      >
+        <div className="account-add account-companies">
+          <Choices label="Company" hideLabel value={picked ?? 'claude'} choices={choices} onChange={(value) => {
+            writing.write(ACCOUNT_KIND, value === 'glm' ? 'glm:codex' : value, undefined, 'choice')
+            setWay('plan')
+          }} />
+        </div>
+      </Dialog>
+    )
+  }
+  const program = programs[id]
+  const command = id === 'other'
+  const shared = !ownKey && program.sign_in !== null && usual.find((one) => one.program === id && !one.is_listed)
+  const sharedOnly = Boolean(shared && (program.usual || program.folder === null))
+  const back = sharedOnly || Boolean(shared && way === 'shared')
+  const count = accounts.filter((one) => one.program === id && one.own_key === ownKey).length
+  const full = !ownKey && !command && program.folder === null && count > 0
+  const free = command ? '' : shared && back ? shared.label : freeLabel(ownKey ? 'GLM' : program.name, count, accounts)
+  const label = typed ?? free
+  const wanted = label.trim()
+  const taken = accounts.some((one) => one.label.toLowerCase() === wanted.toLowerCase())
+  const trouble = taken && !isSaving ? 'This name is in use. Choose another.' : undefined
+  const useKey = key && (way === 'key' || full)
+  const waits = !useKey && (full || wanted === '' || trouble !== undefined)
+  const signingIn = !ownKey && (!back || !program.usual && program.folder === null) && program.sign_in !== null
+  const save = () => {
+    if (waits || isSaving || off !== undefined) return
+    if (useKey) onKey?.(key.id, done)
+    else onAdd({ label: wanted, program: id, own_key: ownKey, usual: back }, done)
+  }
+  const ways = [
+    { id: 'plan', name: ownKey ? 'Coding Plan key' : sharedOnly && program.usual ? 'Use this Mac’s sign-in' : program.sign_in ? 'Sign in' : 'Use the program',
+      note: full ? 'This program allows one account on this Mac.' : ownKey ? 'For agents' : program.title, isDisabled: full },
+    ...(shared && !program.usual && program.folder !== null ? [{ id: 'shared', name: 'Use this Mac’s sign-in', note: program.title }] : []),
+    ...(key ? [{ id: 'key', name: 'API key', note: 'For chats. You pay for usage.' }] : []),
+  ]
   return (
-    <Dialog
-      isOpen
-      stays
-      onClose={close}
-      title="Add an account"
-      sub="Another account for the same program stays signed in beside the first."
-      note={refused !== undefined && !isSaving
-        ? <No>{refused}</No>
-        : back
-          ? `This is the sign-in that ${programs[back.program].name} itself uses on this Mac.`
-          : 'It gets a folder of its own, which isn’t in your backups.'}
+    <Dialog isOpen stays width={620} onClose={close} title={ownKey ? 'Add GLM' : command ? 'Add another program' : `Add ${program.family}`}
+      sub={ownKey || !program.tried ? untried : undefined}
+      note={refused !== undefined && !isSaving ? <No>{refused}</No>
+        : useKey ? 'You’ll enter the key in a Mac password window.'
+        : command ? 'Use the command name only, without a path or options.'
+        : ownKey ? 'Put your Coding Plan key in this account’s settings. A Standard key can charge your balance.'
+        : id === 'dsh' ? 'Set up DeepSeek Harness in this account’s folder. Requests may cost money.'
+        : id === 'muse' ? 'Muse shares one sign-in on this Mac. Check for a saved paid key in Muse before starting work.'
+        : back ? 'This uses the sign-in you share with other sessions on this Mac.'
+        : 'This account has a separate folder. Your backups won’t include it.'}
       actions={
         <>
+          <Button isDisabled={isSaving} onPress={() => { setNext(false) }}>Back</Button>
           <Button onPress={close}>Cancel</Button>
           <Button look="primary" isDisabled={waits} isPending={isSaving} off={off} type="submit" form={form}>
-            {kind.own_key || back ? 'Add it' : 'Add and sign in…'}
+            {useKey ? 'Set up API key…' : signingIn ? 'Add and sign in…' : 'Add account'}
           </Button>
         </>
       }
     >
-      <form
-        id={form}
-        className="account-add"
-        onSubmit={(event) => {
-          event.preventDefault()
-          save()
-        }}
-      >
-        <Choices
-          label="Which program?"
-          hideLabel
-          value={kind.id}
-          onChange={(id) => {
-            if (id === 'claude') writing.throwAway(KIND)
-            else writing.write(KIND, id, undefined, 'choice')
-          }}
-          choices={kinds.map((one) => {
-            const isDisabled = one.program === 'antigravity' && countOf(one) > 0
-            const icon = <Icon name={one.own_key ? 'key' : 'person'} size={22} color={isDisabled ? 'mut' : 'acc'} />
-            return { id: one.id, name: one.name, note: note(one), icon, isDisabled }
-          })}
-        />
-        <Field
-          label="What do you want to call it?"
-          width={300}
-          value={label}
+      <form id={form} className="account-add" onSubmit={(event) => { event.preventDefault(); save() }}>
+        {ways.length > 1 && <Choices look="beside" label="How do you want to connect?" choices={ways} value={useKey ? 'key' : way} onChange={(value) => {
+            setWay(value)
+            if (shared && !sharedOnly && value !== 'key') {
+              writing.write(ACCOUNT_KIND, value === 'shared' ? `${id}:shared` : id, undefined, 'choice')
+            }
+          }} />}
+        {ownKey && !useKey && (
+          <Choices look="beside" label="Run GLM in" choices={glmPrograms.map((one) => ({ id: one, name: programs[one].title }))} value={host} onChange={(one) => { writing.write(ACCOUNT_KIND, `glm:${one}`, undefined, 'choice') }} />
+        )}
+        {!useKey && !full && <Field label={command ? 'Command' : 'What do you want to call it?'} width={300} value={label}
           onChange={(text) => {
-            // Put back by hand to what stood there: then nothing is written.
             if (text === free) writing.throwAway(NAME)
             else writing.write(NAME, text)
           }}
-          error={trouble}
-          off={whileAway(off)}
-          autoComplete="off"
-        />
+          error={trouble} off={whileAway(off)} autoComplete="off"
+        />}
       </form>
     </Dialog>
   )

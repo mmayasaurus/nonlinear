@@ -60,7 +60,18 @@ fn each_program_says_itself_how_it_is_signed_in() {
         "[ \"$*\" = 'login status' ] && echo 'API key configured - sk-***' >&2",
     );
     program(&s, "agy", "[ \"$*\" = 'login --status' ] && exit 1");
-    let all = accounts(&s).accounts;
+    for name in ["kimi", "grok", "muse", "dsh"] {
+        program(&s, name, "exit 0");
+    }
+    let answer = accounts(&s);
+    assert_eq!(
+        answer.found,
+        AiProgram::ALL
+            .into_iter()
+            .filter(|program| !program.facts().command.is_empty())
+            .collect::<Vec<_>>()
+    );
+    let all = answer.accounts;
     let told: Vec<_> = all
         .iter()
         .map(|one| {

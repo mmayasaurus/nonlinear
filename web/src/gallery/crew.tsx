@@ -25,7 +25,7 @@ import type { CrewView } from '../wire/CrewView.ts'
 import type { HookDoes } from '../wire/HookDoes.ts'
 import type { HookPlace } from '../wire/HookPlace.ts'
 import type { RetiredView } from '../wire/RetiredView.ts'
-import { programs } from '../screens/crew/words.ts'
+import { programIds, programs } from '../screens/crew/words.ts'
 import { accounts as allAccounts, hookPlaces, isRetired, linesOf, longMembers, manyIssues, members as allMembers, onlyFirst, retired as allRetired, saidOf, trashedTeams, wereThere } from './crew-samples.ts'
 import './crew.css'
 
@@ -547,7 +547,7 @@ function Accounts({ accounts, setAccounts, crew, onCrewAccount, writing, off }: 
       window.removeEventListener('gallery-says', onSays)
     }
   }, [setAccounts])
-  const usual = (['claude', 'codex', 'antigravity'] as const).map((program) => ({
+  const usual = programIds.map((program) => ({
     program, is_listed: accounts.some((one) => one.program === program && one.id === null), label: programs[program].name,
   }))
   const same = (a: AccountView, b: AccountView) => a.program === b.program && a.id === b.id
@@ -587,14 +587,14 @@ function Accounts({ accounts, setAccounts, crew, onCrewAccount, writing, off }: 
               onAdd={({ label, program, own_key, usual: isUsual }, then) => {
                 did('add an account', { label, program, own_key })
                 send(() => {
-                  const family = own_key ? 'GLM' : 'Claude'
-                  const guide = own_key ? 'https://example.com/guide' : null
+                  const family = own_key ? 'GLM' : programs[program].family
+                  const guide = own_key ? programs[program].glm_guide : null
                   const added: AccountView = {
                     id: isUsual ? null : 100 + accounts.length, version: null, label, program, own_key, family, signed_in: isUsual ? 'plan' : 'no', installed: true, own_folder: !isUsual, guide,
                     at_work: [], held: null, sign_out_warning: null,
                   }
                   setAccounts((now) => [...now, added])
-                  if (!own_key && !isUsual) setSigningIn((now) => [...now, label])
+                  if (!own_key && !isUsual && programs[program].sign_in) setSigningIn((now) => [...now, label])
                   then()
                   setOpen(null)
                 })

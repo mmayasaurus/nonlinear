@@ -5,9 +5,10 @@ import { useAnswer, useDrafts, useNotNow, useSend, useStore } from '../../store/
 import { same } from '../../store/shown.ts'
 import type { SharedBasics, Store } from '../../store/store.ts'
 import type { AccountView } from '../../wire/AccountView.ts'
+import type { AiProgram } from '../../wire/AiProgram.ts'
 import type { Op } from '../../wire/Op.ts'
 import { BACKUPS } from '../backups/second-folder.ts'
-import { isWritingAnAccount } from '../crew/account-add.tsx'
+import { ACCOUNT_KIND, isWritingAnAccount } from '../crew/account-add.tsx'
 import { firstAccount, toSend } from '../crew/agent-draft.ts'
 import { Adding, useLiveAccounts } from '../crew/live-accounts.tsx'
 import { useAskedOnReturn } from '../crew/live-asks.ts'
@@ -336,7 +337,7 @@ function Accounts({ step, onNext, ...shared }: Shared & { step: 'accounts' | 'ag
   const { answer, problem, off, addOff, signingIn, signIn, neverMind, askNow, isAsking } = useLiveAccounts()
   const { answer: companyKeys } = useCompanyKeys()
   const writing = useDrafts('crew')
-  const [adding, setAdding] = useState(false)
+  const [adding, setAdding] = useState<AiProgram | boolean>(false)
   const [addingKey, setAddingKey] = useState(false)
   const accounts = answer?.accounts
   const hasKey = (companyKeys?.keys ?? []).some(({ state }) => state === 'saved')
@@ -351,6 +352,11 @@ function Accounts({ step, onNext, ...shared }: Shared & { step: 'accounts' | 'ag
   return (
     <>
       <StartAccounts
+        found={answer?.found}
+        onChoose={(program) => {
+          writing.write(ACCOUNT_KIND, program, undefined, 'choice')
+          setAdding(program)
+        }}
         {...shared}
         accounts={accounts}
         isGoing={false}
@@ -372,7 +378,7 @@ function Accounts({ step, onNext, ...shared }: Shared & { step: 'accounts' | 'ag
           onNext('accounts', 'agent')
         }}
       />
-      {adding && <Adding accounts={accounts ?? []} usual={answer?.usual ?? []} writing={writing} off={off} onClose={() => { setAdding(false) }} onAdded={signIn} />}
+      {adding && <Adding startWith={typeof adding === 'string' ? adding : undefined} found={answer?.found} accounts={accounts ?? []} usual={answer?.usual ?? []} writing={writing} off={off} onClose={() => { setAdding(false) }} onAdded={signIn} />}
       {addingKey && <LiveAddKeyDialog data={companyKeys} onClose={() => { setAddingKey(false) }} />}
     </>
   )

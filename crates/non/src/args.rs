@@ -58,7 +58,7 @@ pub(crate) enum Command {
         #[arg(value_name = "PROGRAM", required = true)]
         command: Vec<String>,
     },
-    /// Show what makes Claude Code or Codex say by itself that an agent is at work
+    /// Show how to let an AI program report when an agent is at work
     #[command(after_help = "Example:\n  non hooks show --program claude")]
     Hooks {
         #[command(subcommand)]
@@ -73,15 +73,15 @@ pub(crate) enum Command {
                             ends.\n\nExample:\n  non mcp"
     )]
     Mcp,
-    /// What Claude Code and Codex run by themselves. It isn't for you to type
+    /// What AI programs run by themselves. It isn't for you to type
     #[command(
         hide = true,
         after_help = "It reads what happened from standard input. What to put \
                                          into the settings, so that they run it: non hooks show"
     )]
     Hook {
-        /// Which of the two runs it
-        #[arg(long, value_enum, value_name = "PROGRAM")]
+        /// Which program runs it
+        #[arg(long, value_parser = crate::hooks::parse, value_name = "PROGRAM")]
         program: Program,
     },
     /// Say who you are, and whether you are on shift
@@ -574,7 +574,7 @@ pub(crate) enum Hooks {
     #[command(after_help = "Example:\n  non hooks show --program codex")]
     Show {
         /// Which program it is for
-        #[arg(long, value_enum, value_name = "PROGRAM")]
+        #[arg(long, value_parser = crate::hooks::parse, value_name = "PROGRAM")]
         program: Program,
     },
 }

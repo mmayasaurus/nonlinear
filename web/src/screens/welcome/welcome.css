@@ -124,13 +124,16 @@
 
     .settings-line {
       align-items: center;
-      padding-block: 10px;
+      padding-block: 6px;
     }
     .settings-action {
       gap: 8px;
     }
   }
   .start-add {
+    display: flex;
+    align-items: center;
+    gap: 12px;
     margin-top: 12px;
   }
   .start-program {
