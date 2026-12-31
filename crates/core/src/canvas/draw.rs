@@ -276,6 +276,7 @@ impl<'a> Save<'a> {
                     item.n
                 )));
             }
+            super::screens::check_reservation(self.tx, item)?;
             if item.change > seen {
                 let by = shown(conn, item.by.clone())?;
                 if actor != Actor::Owner {

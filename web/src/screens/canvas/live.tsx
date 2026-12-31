@@ -6,6 +6,7 @@ import { toast } from '../../parts/toast.tsx'
 import { useAnswer, useBasics, useDrafts, useNotNow, useRows, useStanding, useStore, useWhichData } from '../../store/hooks.tsx'
 import { Refused } from '../../store/carrier.ts'
 import type { Beside, Store } from '../../store/store.ts'
+import type { CanvasRow } from '../../wire/CanvasRow.ts'
 import type { CanvasOf } from '../../wire/CanvasOf.ts'
 import type { CanvasView } from '../../wire/CanvasView.ts'
 import type { OwnerOp } from '../../wire/OwnerOp.ts'
@@ -157,10 +158,15 @@ function There({ id, data, first }: { id: number; data: number; first: CanvasVie
   const { owner_name: owner, crew, projects, copy } = useBasics()
   const standing = useStanding()
   const notNow = useNotNow()
-  const [through, setThrough] = useState(first.canvas)
-  const { answer: news, problem: drawingProblem } = useAnswer({ window: { canvas_since: { canvas: id, since: through.change } } }, { parts: drawingBy })
-  const { answer: notes, problem: notesProblem } = useAnswer({ notes: { canvas: id } }, { parts: notesBy })
-  const canvas = news?.canvas ?? through
+  const [through, setThrough] = useState<CanvasRow | null>(first.canvas)
+  // After Trash the editor starts again. A delta would leave out everything drawn before it closed.
+  const { answer: news, problem: drawingProblem, isGone: drawingGone } = useAnswer(through
+    ? { window: { canvas_since: { canvas: id, since: through.change } } }
+    : { canvas: { id, at: null } }, { parts: drawingBy })
+  const { answer: notes, problem: notesProblem, isGone: notesGone } = useAnswer({ notes: { canvas: id } }, { parts: notesBy })
+  const isGone = drawingGone || notesGone || (through === null && !news)
+  if (isGone && through) setThrough(null)
+  const canvas = news?.canvas ?? through ?? first.canvas
   const { of } = canvas
   const issue = typeof of === 'object' && 'issue' in of ? of.issue : undefined
   const kept = useMemo(() => keptFor(store, id, data, undoing, issue), [store, id, data, undoing, issue])
@@ -219,7 +225,8 @@ function There({ id, data, first }: { id: number; data: number; first: CanvasVie
         undoing.sent(answer)
         return answer
       }}
-      first={first}
+      isGone={isGone}
+      first={through === null && news ? news : first}
       onApplied={setThrough}
       sync={kept.sync}
       people={{ owner: owner ?? 'You', crew }}

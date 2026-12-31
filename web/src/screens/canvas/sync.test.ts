@@ -85,6 +85,8 @@ test('what is drawn while the server is away, or says no, is saved later, also a
   server.hold(true)
   one.draw('a', { x: 1 })
   one.draw('b', { x: 2 })
+  // Another window can move the canvas to Trash in the middle of a drag.
+  one.paper.hand = 'hand'
   one.draw('a', { x: 3 })
   one.sync.close()
   expect(one.sync.state().unsaved).toBe(2)

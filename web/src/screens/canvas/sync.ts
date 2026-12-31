@@ -188,8 +188,8 @@ export class Sync {
 
   /** The drawing goes away. What was drawn still gets saved. */
   close() {
-    this.flush()
-    clearTimeout(this.#typing)
+    // A canvas moved to Trash during a drag won't get a pointerup.
+    this.#flush()
     this.#board = null
   }
 
@@ -208,7 +208,11 @@ export class Sync {
 
   /** Saves what is there now, also in the middle of a text. */
   readonly flush = () => {
-    if (!this.#board || this.#board.busy() === 'hand') return
+    if (this.#board?.busy() !== 'hand') this.#flush()
+  }
+
+  #flush() {
+    if (!this.#board) return
     clearTimeout(this.#typing)
     this.#typing = undefined
     if (this.#look()) this.#refused = null

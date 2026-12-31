@@ -72,7 +72,15 @@ export function liesOn(mark: CanvasMark, shapes: readonly Shape[], things: Reado
   const all = shapes.flatMap((shape) => {
     const thing = things.get(shape.id)
     // The words in a box aren't what somebody points at, but the box.
-    return shape.isDeleted || !thing || (shape['containerId'] ?? null) !== null ? [] : [{ thing, at: placeOf(shape), area: turned(area, shape, -1) }]
+    if (shape.isDeleted || !thing || (shape['containerId'] ?? null) !== null) return []
+    const at = placeOf(shape)
+    // A long stroke can fit a turned shape even when its upright box doesn't.
+    if (number(shape['angle']) !== 0 && !isWhole(mark) && 'strokes' in mark) {
+      const reach = Math.hypot(at.w, at.h)
+      if (Math.abs(2 * (area.x - at.x) + area.w - at.w) > reach + area.w || Math.abs(2 * (area.y - at.y) + area.h - at.h) > reach + area.h) return []
+      return [{ thing, at, area: around(mark.strokes.flat().map(([x, y]) => turned({ x, y, w: 0, h: 0 }, shape, -1))) }]
+    }
+    return [{ thing, at, area: turned(area, shape, -1) }]
   })
   const under = all.filter((one) => holds(one.at, one.area)).sort((one, other) => one.at.w * one.at.h - other.at.w * other.at.h)
   const those = under[0] ? [under[0]] : all.filter((one) => covered(one.at, one.area) > 0.5).slice(0, MOST)
@@ -84,8 +92,14 @@ export function liesOn(mark: CanvasMark, shapes: readonly Shape[], things: Reado
 
 type Strokes = readonly (readonly (readonly [number, number])[])[]
 /** Strokes are kept as shares of what they were drawn over, so they go wherever that goes. */
-export const strokesOver = (strokes: Strokes, { x, y, w, h }: Area) => strokes.map((one) => one.map(([px, py]): [number, number] => [w === 0 ? 0 : (px - x) / w, h === 0 ? 0 : (py - y) / h]))
-const strokesAt = (strokes: Strokes, { x, y, w, h }: Area) => strokes.map((one) => one.map(([px, py]): [number, number] => [x + px * w, y + py * h]))
+export const strokesOver = (strokes: Strokes, { x, y, w, h }: Area, shape: Shape) => strokes.map((one) => one.map(([px, py]): [number, number] => {
+  const point = turned({ x: px, y: py, w: 0, h: 0 }, shape, -1)
+  return [w === 0 ? 0 : (point.x - x) / w, h === 0 ? 0 : (point.y - y) / h]
+}))
+const strokesAt = (strokes: Strokes, { x, y, w, h }: Area, shape: Shape) => strokes.map((one) => one.map(([px, py]): [number, number] => {
+  const point = turned({ x: x + px * w, y: y + py * h, w: 0, h: 0 }, shape, 1)
+  return [point.x, point.y]
+}))
 
 /** Where a note stands now. It goes with its things while they are being moved, before the server
     knows. Without any it stays where it was put. `partOn`: where a part of a screen is by now, in the pixels
@@ -103,7 +117,7 @@ export function markNow({ pin, found }: NoteView, shapes: ReadonlyMap<number, Sh
   })
   if ('strokes' in mark) {
     const [first] = places
-    if (first) return { strokes: strokesAt(mark.strokes, first.at) }
+    if (first) return { strokes: strokesAt(mark.strokes, first.at, first.shape) }
     // Without its thing the server says where they were. Until it knows, they are nowhere.
     return on.length === 0 || found === 'lost' ? mark : 'whole'
   }

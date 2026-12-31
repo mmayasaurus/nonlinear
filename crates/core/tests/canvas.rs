@@ -151,6 +151,15 @@ fn pins_follow_the_drawing_and_an_old_receipt_cannot_hide_a_reply() {
             .unwrap()
             .remove(0)
     };
+    let strokes = json!({"canvas":{"canvas":id,"spot":{
+        "change":1, "mark":{"strokes":[[[1,0.5],[0.5,0]]]},
+        "on":[{"thing":1,"within":{"x":0,"y":0,"w":1,"h":1}}]
+    }}});
+    s.add_note(
+        &owner_ctx(),
+        serde_json::from_value(json!({"pin":strokes,"body":"Along this edge."})).unwrap(),
+    )
+    .unwrap();
     // Moved and turned by a quarter. The spot at the right edge is at the lower one now.
     let turned = json!({"x":40,"angle":std::f64::consts::FRAC_PI_2});
     s.draw(
@@ -169,6 +178,12 @@ fn pins_follow_the_drawing_and_an_old_receipt_cannot_hide_a_reply() {
     assert_eq!(thread().found, Found::Lost);
     let PinnedTo::Canvas { spot, .. } = thread().pin;
     assert_eq!(spot.mark, CanvasMark::Point { x: 45., y: 10. });
+    let notes = s.notes(Actor::Owner, NotesOf::Canvas(id)).unwrap();
+    let PinnedTo::Canvas { spot, .. } = &notes[1].pin;
+    assert_eq!(
+        spot.mark,
+        CanvasMark::Strokes(vec![vec![(45., 10.), (50., 5.)]])
+    );
     s.canvas_undo(&a.ctx(), id, None, None).unwrap();
     assert_eq!(thread().found, Found::Sure);
 }
@@ -591,6 +606,14 @@ fn a_new_version_keeps_the_place_the_number_and_the_notes() {
         );
     }
     assert!(put(&other.ctx(), "#4", "<p>Mine</p>", None).is_err());
+    let move_frame = json!({"change":{"thing":"#4","to":{"x":123}}});
+    let draw = |step| drawing(id, view().canvas.change, json!([step]));
+    assert!(s.draw(&other.ctx(), draw(move_frame.clone())).is_err());
+    assert!(
+        s.draw(&other.ctx(), draw(json!({"remove":{"thing":"#4"}})))
+            .is_err()
+    );
+    s.draw(&a.ctx(), draw(move_frame)).unwrap();
     let filled = put(&a.ctx(), "#4", "<p>Mine</p>", None).unwrap();
     assert_eq!((filled.thing, fills(1)), (4, vec![6]));
 

@@ -26,14 +26,20 @@ fn placed(item: &CanvasThing, area: &Area) -> Area {
     }
 }
 
-fn bounds(item: &CanvasThing, within: &Area) -> Area {
+fn bounds(item: &CanvasThing, part: Option<&Area>, within: &Area) -> Area {
     let size = |key: &str| item.body[key].as_f64().unwrap_or_default();
-    let (width, height) = (size("width"), size("height"));
+    let shape = Area {
+        x: 0.,
+        y: 0.,
+        w: size("width"),
+        h: size("height"),
+    };
+    let at = part.unwrap_or(&shape);
     let area = Area {
-        x: width * within.x,
-        y: height * within.y,
-        w: width * within.w,
-        h: height * within.h,
+        x: at.x + at.w * within.x,
+        y: at.y + at.h * within.y,
+        w: at.w * within.w,
+        h: at.h * within.h,
     };
     placed(item, &area)
 }
@@ -101,7 +107,7 @@ pub(crate) fn check(
 
 pub(crate) fn locate(conn: &Connection, id: i64, spot: &mut Spot) -> Result<Found, CoreError> {
     let mut area: Option<Area> = None;
-    let (mut found, mut is_gone) = (Found::Sure, false);
+    let mut found = Found::Sure;
     for on in &mut spot.on {
         let Some(item) = thing(conn, id, &format!("#{}", on.thing))? else {
             return Ok(Found::Lost);
@@ -123,23 +129,32 @@ pub(crate) fn locate(conn: &Connection, id: i64, spot: &mut Spot) -> Result<Foun
                 None => found = Found::Lost,
             }
         }
+        // Only the window knows where a screen part is now. Use its original position here.
+        let part = on.part.as_ref().map(|p| &p.at);
         // A removed shape still gives the last place the note was seen.
         if item.gone {
-            (found, is_gone) = (Found::Lost, true);
-        }
-        let next = match &on.part {
-            // As it was when the note was written. Only the window knows where the part is by now.
-            Some(part) => {
-                let area = Area {
-                    x: part.at.x + on.within.x * part.at.w,
-                    y: part.at.y + on.within.y * part.at.h,
-                    w: on.within.w * part.at.w,
-                    h: on.within.h * part.at.h,
-                };
-                placed(&item, &area)
+            found = Found::Lost;
+            // Only the first shape anchors strokes. While it exists the window needs the
+            // original shares, since only it knows where a screen part is now.
+            if area.is_none()
+                && let CanvasMark::Strokes(all) = &mut spot.mark
+            {
+                for (x, y) in all.iter_mut().flatten() {
+                    let at = bounds(
+                        &item,
+                        part,
+                        &Area {
+                            x: *x,
+                            y: *y,
+                            w: 0.,
+                            h: 0.,
+                        },
+                    );
+                    (*x, *y) = (at.x, at.y);
+                }
             }
-            None => bounds(&item, &on.within),
-        };
+        }
+        let next = bounds(&item, part, &on.within);
         area = Some(match area {
             None => next,
             Some(a) => {
@@ -161,18 +176,8 @@ pub(crate) fn locate(conn: &Connection, id: i64, spot: &mut Spot) -> Result<Foun
             *x = a.x;
             *y = a.y;
         }
-        CanvasMark::Whole => (),
+        CanvasMark::Whole | CanvasMark::Strokes(_) => (),
         CanvasMark::Box(rect) => *rect = a,
-        // The strokes went around the part or across it, and not from edge to edge. So they move
-        // with it, and only the window knows by how much.
-        CanvasMark::Strokes(_) if !is_gone => (),
-        // Without the thing they stay where they were last seen.
-        CanvasMark::Strokes(all) => {
-            for (x, y) in all.iter_mut().flatten() {
-                *x = a.x + *x * a.w;
-                *y = a.y + *y * a.h;
-            }
-        }
         CanvasMark::Loop(points) => {
             let range = |axis: fn(&(f64, f64)) -> f64| {
                 points

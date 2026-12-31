@@ -48,7 +48,18 @@ test('the owner and an agent draw on one canvas, and a note on a spot reaches th
   await page.waitForTimeout(500)
   await page.keyboard.press('n')
   await page.getByRole('textbox', { name: 'What do you think?' }).fill('Make it green.')
-  await page.keyboard.press('Meta+Enter')
+  // A second window moves the canvas to Trash while a note is still being written.
+  const item = { kind: 'canvas' as const, id: String(canvas) }
+  await nonlinear.call({ owner: { trash: [item] } })
+  await expect(page.getByRole('heading', { name: 'This canvas is in Trash' })).toBeVisible()
+  await expect(drawing(page)).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'Unsent draft' })).toContainText('Make it green.')
+  await nonlinear.call({ owner: { put_back: [item] } })
+  await expect(drawing(page)).toBeVisible()
+  const draft = page.getByRole('textbox', { name: 'What do you think?' })
+  await expect(draft).toHaveValue('Make it green.')
+  await expect(page.locator('.canvas-page iframe').contentFrame().getByRole('button', { name: 'Go on' })).toBeVisible()
+  await draft.press('Meta+Enter')
   await expect.poll(async () => (await agent.call({ notes: { canvas } })).map(({ body }) => body)).toEqual(['Make it green.'])
 
   // The note becomes one issue, and says which.

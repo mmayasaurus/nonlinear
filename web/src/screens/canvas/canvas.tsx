@@ -14,6 +14,7 @@ import { NoteList, NoteSign, NoteThread, Face, type People } from '../../parts/n
 import { PageHead } from '../../parts/page-head.tsx'
 import { Segments } from '../../parts/segments.tsx'
 import { toast } from '../../parts/toast.tsx'
+import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import type { Writing } from '../../store/hooks.tsx'
 import type { Area } from '../../wire/Area.ts'
 import type { AskOpinions as OpinionsAsked } from '../../wire/AskOpinions.ts'
@@ -33,6 +34,7 @@ import type { Overtaken } from '../../wire/Overtaken.ts'
 import type { PartTo } from '../../wire/PartTo.ts'
 import type { ScreenPart } from '../../wire/ScreenPart.ts'
 import type { ScreenView } from '../../wire/ScreenView.ts'
+import { Quiet } from '../panes/panes.tsx'
 import { Problem, useSending, useSendingTold } from '../panes/sending.tsx'
 import { counted } from '../said/said.ts'
 import { copyHere } from '../../parts/copy.ts'
@@ -70,6 +72,7 @@ export interface CanvasProps {
   /** What was changed since then. */
   news: CanvasView | undefined
   onApplied?: (canvas: CanvasRow) => void
+  isGone?: boolean
   drawingProblem?: string | undefined
   notesProblem?: string | undefined
   notes: readonly NoteView[] | undefined
@@ -174,9 +177,43 @@ const together = (one: Area, other: Area): Area => {
 type Asks = { what: 'versions'; thing?: CanvasThing; part?: ScreenPart; path?: string } | { what: 'opinions'; thing: CanvasThing }
 const none: ReadonlyMap<number, Shape> = new Map()
 
+type SaveCopy = () => Promise<string | null>
+
 export function Canvas(props: CanvasProps) {
-  const { canvas, first, news, notes = noNotes, onApplied, sync, people, useDrafts, getPicture, keepPicture, off, readOnly, overtaken, onPick } = props
+  const { canvas, isGone, useDrafts, sync, off } = props
   const drafting = useDrafts(`canvas-${String(canvas.id)}`)
+  const copy = useRef<SaveCopy | null>(null)
+  useEffect(() => { if (!isGone) copy.current = null }, [isGone])
+  const unsaved = useSyncExternalStore(sync.subscribe, () => isGone && sync.state().unsaved > 0)
+  const { send, stateOf } = useSending()
+  const { isSending, problem } = stateOf('copy')
+  const save = () => {
+    send('copy', async () => {
+      if (!copy.current) throw new Error('Restore the canvas from Trash to save your drawing.')
+      const path = await copy.current()
+      if (path) toast({ text: `Saved “${path.split('/').at(-1) ?? path}”.` })
+    })
+  }
+  return (
+    <div className={isGone ? 'screen docs-gone' : 'screen'}>
+      <YouWereWriting {...drafting} gone={(name) => (isGone && (name === 'note' || name === 'talk') ? 'on this canvas' : null)} />
+      {isGone ? (
+        <Quiet>
+          <h1 className="unseen">Canvas</h1>
+          <Empty icon="trash" color="mut" title="This canvas is in Trash" actions={unsaved && <Button off={off} isPending={isSending} onPress={save}>Save a copy…</Button>}>
+            Restore it from Trash to keep working.
+            {unsaved && <p role="alert">Your latest changes haven’t been saved. Keep this window open or save an Excalidraw file.</p>}
+            <Problem>{problem}</Problem>
+          </Empty>
+        </Quiet>
+      ) : <OpenCanvas {...props} drafting={drafting} onCopy={(saveCopy) => { copy.current = saveCopy }} />}
+    </div>
+  )
+}
+
+function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: SaveCopy) => void }) {
+  const { canvas, first, news, notes = noNotes, onApplied, sync, people, useDrafts, getPicture, keepPicture, off, readOnly, overtaken, onPick, drafting } = props
+  const page = useGoesAway<HTMLDivElement>()
   const [loaded, setLoaded] = useState<Loaded | 'failed' | null>(null)
   const [api, setApi] = useState<Api | null>(null)
   const [isThere, setThere] = useState(false)
@@ -279,18 +316,8 @@ export function Canvas(props: CanvasProps) {
     return () => {
       isOver = true
       for (const stop of stops) stop()
-      sync.close()
     }
   }, [its, api, sync])
-  // Excalidraw is gone by the time an effect ends. What was typed in the last second is still there now.
-  useLayoutEffect(() => {
-    // The Mac asks the store before React gets a chance to unmount.
-    window.addEventListener('nonlinear:leaving', sync.flush, true)
-    return () => {
-      window.removeEventListener('nonlinear:leaving', sync.flush, true)
-      sync.flush()
-    }
-  }, [sync])
   useEffect(() => {
     if (!its || !api || !isThere || !news) return
     let isOver = false
@@ -375,7 +402,7 @@ export function Canvas(props: CanvasProps) {
   const onOf = (mark: CanvasMark, fixed: Chosen | null): On[] => {
     const area = areaOf(mark)
     const strokes = !isWhole(mark) && 'strokes' in mark
-    const on = liesOn(strokes ? { box: area } : mark, [...byN.values()], thingsById)
+    const on = liesOn(mark, [...byN.values()], thingsById)
     const place = places.find(({ thing }) => (fixed ? thing.id === fixed.id : on.length === 1 && thing.n === on[0]?.thing))
     const its = place && shownScreens.get(place.thing.id)
     if (its) {
@@ -387,11 +414,12 @@ export function Canvas(props: CanvasProps) {
     return strokes ? on.slice(0, 1).map((one) => ({ ...one, within: ALL })) : on
   }
   /** Where the first thing or part is that a note is on: strokes are kept as shares of it. */
-  const baseOf = ([first]: readonly On[]): Area | null => {
+  const baseOf = ([first]: readonly On[]) => {
     const shape = first && byN.get(first.thing)
     if (!shape) return null
     const at = placeOf(shape)
-    return first.part ? { x: at.x + first.part.at.x, y: at.y + first.part.at.y, w: first.part.at.w, h: first.part.at.h } : at
+    const area = first.part ? { x: at.x + first.part.at.x, y: at.y + first.part.at.y, w: first.part.at.w, h: first.part.at.h } : at
+    return { shape, area }
   }
   const changePart = (one: NonNullable<typeof chosenPart>, to: PartTo, saved?: () => void) => {
     const version = shownScreens.get(one.id)?.view.version ?? 0
@@ -521,10 +549,10 @@ export function Canvas(props: CanvasProps) {
   const addNote = () => {
     if (!place || !draftPlace || text.trim() === '' || readOnly !== undefined) return
     const base = baseOf(lies)
-    const mark: CanvasMark = !isWhole(place) && 'strokes' in place && base ? { strokes: strokesOver(place.strokes, base) } : place
+    const mark: CanvasMark = !isWhole(place) && 'strokes' in place && base ? { strokes: strokesOver(place.strokes, base.area, base.shape) } : place
     const spot = { change: sync.seen(), mark, on: lies }
     // With what was drawn over a part goes the part itself, once with the strokes and once without.
-    const about = isStrokes && base ? { box: together(base, areaOf(place)) } : place
+    const about = isStrokes && base ? { box: together(base.area, areaOf(place)) } : place
     send('note', { no: 'Your note wasn’t added.', isKept: true }, async () => {
       // The words count. If the picture can't be made or sent, the note goes without it.
       const picture = await pictureFor(place, about).catch(() => null)
@@ -697,16 +725,38 @@ export function Canvas(props: CanvasProps) {
 
   // ---- Saving and sending ----
 
+  const screens = {
+    things, look: props.look,
+    getScreen: (thing: CanvasThing) => {
+      const shown = shownScreens.get(thing.id)
+      return shown && shown.html === thing.screen?.html ? Promise.resolve(shown.view) : props.getScreen(thing.n)
+    },
+  }
+  // The drawing and its pictures go away with the editor. Keep them for Save a copy in Trash.
+  const keepCopy = useEffectEvent(() => {
+    if (!its || !api || !sync.state().unsaved) return
+    const shapes = api.getSceneElements()
+    const files = api.getFiles()
+    const name = `${fileNameOf(canvas.title, 'Canvas')}.excalidraw`
+    props.onCopy(async () => {
+      const { picture } = await its.fileOf(shapes, null, files, { as: 'excalidraw', scale: 1, hasGround: true }, screens)
+      return props.onSaveFile(await keepPicture(picture, name), name)
+    })
+  })
+  // Excalidraw is gone by the time an effect ends. What was typed in the last second is still there now.
+  useLayoutEffect(() => {
+    // The Mac asks the store before React gets a chance to unmount.
+    window.addEventListener('nonlinear:leaving', sync.flush, true)
+    return () => {
+      window.removeEventListener('nonlinear:leaving', sync.flush, true)
+      sync.close()
+      keepCopy()
+    }
+  }, [sync])
   /** The shapes as they are now, also what isn't saved yet. */
   const draw = async (part: Part, how: HowToSave = { as: 'png', scale: 1, hasGround: true }) => {
     if (!its || !api) throw new Error('The canvas didn’t load. Reload the window and try again.')
-    return its.fileOf(api.getSceneElements(), part.ids, api.getFiles(), how, {
-      things, look: props.look,
-      getScreen: (thing) => {
-        const shown = shownScreens.get(thing.id)
-        return shown && shown.html === thing.screen?.html ? Promise.resolve(shown.view) : props.getScreen(thing.n)
-      },
-    })
+    return its.fileOf(api.getSceneElements(), part.ids, api.getFiles(), how, screens)
   }
   const save = async (part: Part, how: HowToSave) => {
     const file = `${fileNameOf(part.ids === null ? canvas.title : part.name, 'Canvas')}.${how.as}`
@@ -957,7 +1007,7 @@ export function Canvas(props: CanvasProps) {
   }, [api, its, things, notes, people, readOnly, off, canvas.picked, showArea, placeNote, sync, middle, shownScreens])
 
   return (
-    <div className="screen canvas-screen" onKeyDown={onPageKey}>
+    <div ref={page} className="canvas-screen" onKeyDown={onPageKey}>
       <PageHead title={<CanvasTitle title={props.title} isOpen={isNaming} onOpen={setIsNaming} off={readOnly} />} {...(props.parent && { behind: props.parent })}>
         {paused && canDraw && draftPlace && <Button size="small" onPress={resumeNote}>Resume note</Button>}
         <span className="canvas-saved" role="status" data-waits={unsaved > 0 || undefined}>

@@ -38,6 +38,20 @@ fn waits_for(item: &CanvasThing) -> Option<&str> {
     item.body["customData"]["asked"].as_str()
 }
 
+pub(super) fn check_reservation(tx: &Tx, item: &CanvasThing) -> Result<(), CoreError> {
+    if let Some(who) = waits_for(item)
+        && tx.ctx.actor != Actor::Owner
+        && who != tx.ctx.actor.author()?
+    {
+        return Err(CoreError::Invalid(format!(
+            "Screen #{} is reserved for {}. Choose another screen.",
+            item.n,
+            shown(tx.conn, who.to_owned())?
+        )));
+    }
+    Ok(())
+}
+
 /// The owner copies a screen, on this canvas or from another: its HTML comes along as the first version of a
 /// screen of its own, by whoever designed it. Only for the owner, who sees every canvas. An agent could name
 /// a screen of a team that it can't see.
@@ -435,16 +449,7 @@ impl Store {
                         item.n
                     )));
                 }
-                if let Some(who) = waits_for(item)
-                    && ctx.actor != Actor::Owner
-                    && who != ctx.actor.author()?
-                {
-                    return Err(CoreError::Invalid(format!(
-                        "Screen #{} is reserved for {}. Choose another name for your screen.",
-                        item.n,
-                        shown(tx.conn, who.to_owned())?
-                    )));
-                }
+                check_reservation(tx, item)?;
                 if let Some((id, _)) = html_of(item) {
                     let there = kept(tx.conn, id)?;
                     // A copy is the owner's, whoever designed it.
