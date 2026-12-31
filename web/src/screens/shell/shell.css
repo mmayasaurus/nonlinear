@@ -290,10 +290,11 @@
     &:has(.project-actions) .side-project {
       padding-right: 32px;
     }
+    /* In the middle of its line, which is lower in the smallest window. */
     .project-actions {
       position: absolute;
       right: 3px;
-      top: 3px;
+      top: calc(50% - 13px);
     }
   }
 

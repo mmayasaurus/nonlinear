@@ -49,7 +49,7 @@ const paste = (page: Page, text: string) =>
   }, text)
 
 for (const [size, name] of [[SMALL, 'ShortcutsSmall']] as const) {
-  test(`${name}: every shortcut stands there with its keys, and all of it fits`, async ({ page }) => {
+  test(`${name}: every shortcut stands there with its keys, and the list scrolls to its end`, async ({ page }) => {
     await page.setViewportSize(size)
     const said = await openGallery(page)
     await press(page, 'See all shortcuts')
@@ -61,7 +61,12 @@ for (const [size, name] of [[SMALL, 'ShortcutsSmall']] as const) {
         await expect(row.locator('kbd')).toHaveText(capsOfLine(line))
       }
     }
-    expect(await list.locator('.shortcuts').evaluate((one) => one.scrollHeight - one.clientHeight)).toBe(0)
+    expect(await list.locator('.shortcuts').evaluate((one) => one.scrollWidth - one.clientWidth)).toBe(0)
+    for (const side of await list.locator('.shortcuts-side').all()) {
+      const last = side.locator('.shortcuts-line').last()
+      await last.scrollIntoViewIfNeeded()
+      await expect(last).toBeInViewport({ ratio: 1 })
+    }
     await expectNoBarriers(page, '.dialog-frame')
     expect(said).toEqual([])
     await picture(page, name)
