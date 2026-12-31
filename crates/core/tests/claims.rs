@@ -235,6 +235,7 @@ fn agent_with(b: &Bench, name: &str, teams: &[&str], hooked: bool, wrapped: bool
 /// An issue in a team, with the files it will touch.
 fn issue_touching(b: &Bench, team: &str, touches: &[&str]) -> String {
     let new = NewIssue {
+        fields: Vec::new(),
         team: Some(team.into()),
         title: "An issue".into(),
         description: String::new(),
@@ -1314,12 +1315,21 @@ fn the_reasons_to_refuse_come_in_order() {
 }
 
 #[test]
-fn triage_and_backlog_move_to_progress_too() {
+fn only_backlog_can_be_claimed_before_to_do() {
     let (b, _, a, _) = two_agents();
     seed(&b, "UPDATE statuses SET hidden = 0");
     for kind in ["triage", "backlog"] {
         let id = b.issue(kind);
         set_status(&b, &id, kind);
+        if kind == "triage" {
+            for anyway in [false, true] {
+                assert!(matches!(
+                    b.store.claim(&a.ctx(), &id, anyway, &[]),
+                    Err(CoreError::StandDown { .. })
+                ));
+            }
+            continue;
+        }
         b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
         assert_eq!(view(&b, &id).status_kind, "progress", "{kind}");
     }

@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use nonlinear_wire::{MAX_CALL, MAX_TEXT, quoted};
 
-use crate::args::{Asks, Command};
+use crate::args::{Asks, CanvasCommand, Command, NoteCommand, PageCommand};
 use crate::from_where::{ReadFrom, may_be_read};
 use crate::output::{To, What, print};
 use crate::words::{attach_line, id_of};
@@ -24,6 +24,13 @@ pub(crate) fn fill(
     dash_is_text: bool,
     quietly: bool,
 ) -> Result<Option<ReadFrom>, String> {
+    if matches!(command, Command::Page { .. })
+        && let Some((file, text)) = description(command)
+        && text.is_none()
+        && file.is_none()
+    {
+        *text = Some(DASH.into());
+    }
     let (written, from) = from_file(command, home)?.unzip();
     let is_dash = |desc: &Option<String>| desc.as_deref() == Some(DASH);
     let describes = description(command).is_some_and(|(_, desc)| is_dash(desc));
@@ -52,6 +59,15 @@ pub(crate) fn fill(
 /// The path of a file and the text that a command can take for a description.
 fn description(command: &mut Command) -> Option<(&mut Option<PathBuf>, &mut Option<String>)> {
     match command {
+        Command::Page {
+            what:
+                Some(
+                    PageCommand::Write { words, .. }
+                    | PageCommand::New { words, .. }
+                    | PageCommand::Add { words, .. },
+                ),
+            ..
+        } => Some((&mut words.file, &mut words.text)),
         Command::Edit { edits, .. } => Some((&mut edits.description_file, &mut edits.desc)),
         Command::Create {
             description_file,
@@ -68,6 +84,7 @@ type Written = (String, Option<ReadFrom>);
 /// The text of the file that the command names for a description, if it names one. As
 /// elsewhere, a path that is only a - is standard input.
 fn from_file(command: &mut Command, home: &Path) -> Result<Option<Written>, String> {
+    let page = matches!(command, Command::Page { .. });
     let Some((file, desc)) = description(command) else {
         return Ok(None);
     };
@@ -86,10 +103,22 @@ fn from_file(command: &mut Command, home: &Path) -> Result<Option<Written>, Stri
     let from = ReadFrom::of(&file, &path);
     let place = "this file";
     let text = all_of(file, place)
-        .and_then(|all| all.map(|all| as_text(all, place)).transpose())
+        .and_then(|all| {
+            all.map(|all| {
+                if page {
+                    markdown(all)
+                } else {
+                    as_text(all, place)
+                }
+            })
+            .transpose()
+        })
         .map_err(|why| format!("{why}\n{name}"))?;
     if let Some(text) = text.filter(|text| text.chars().count() <= MAX_TEXT) {
         return Ok(Some((text, from)));
+    }
+    if page {
+        return Err("This page is too long. Write one section at a time.".into());
     }
     // A new one has no ID yet.
     let id = id_of(command).unwrap_or("ABC-12");
@@ -106,6 +135,7 @@ fn from_input(
     dash_is_text: bool,
     quietly: bool,
 ) -> Result<Option<String>, String> {
+    let page = matches!(command, Command::Page { .. });
     let mut dashes = dashes(command, dash_is_text);
     let Some(text) = dashes.pop() else {
         return Ok(None);
@@ -123,7 +153,14 @@ fn from_input(
     if let Some(hint) = hint(stdin.is_terminal(), quietly) {
         print(To::Errors, What::Text(hint));
     }
-    *text = read(stdin.lock())?;
+    *text = if page {
+        markdown(
+            all_of(stdin.lock(), "standard input")?
+                .ok_or("This page is too long. Write one section at a time.")?,
+        )?
+    } else {
+        read(stdin.lock())?
+    };
     Ok(Some(text.clone()))
 }
 
@@ -137,7 +174,18 @@ fn hint(terminal: bool, quietly: bool) -> Option<&'static str> {
 /// Every `-` that stands for a text.
 pub(crate) fn dashes(command: &mut Command, dash_is_text: bool) -> Vec<&mut String> {
     let (words, options): (Option<&mut Vec<String>>, Vec<&mut String>) = match command {
-        Command::Comment { text, .. }
+        Command::Canvas {
+            what: Some(CanvasCommand::Draw { steps, .. }),
+            ..
+        } => (None, vec![steps]),
+        Command::Note {
+            what: Some(NoteCommand::New { text, .. }),
+            ..
+        } => (None, vec![text]),
+        Command::Note { text, .. } => (None, text.iter_mut().collect()),
+        Command::Wait { .. } | Command::Notes { .. } | Command::Canvas { .. } => (None, vec![]),
+        Command::Say { text, .. }
+        | Command::Comment { text, .. }
         | Command::Resolve { text, .. }
         | Command::Done { text, .. }
         | Command::Unclaim { reason: text, .. }
@@ -180,7 +228,15 @@ pub(crate) fn dashes(command: &mut Command, dash_is_text: bool) -> Vec<&mut Stri
             let given = [&mut verdict.pass, &mut verdict.fail];
             (None, given.into_iter().flatten().collect())
         }
-        Command::SignOn { .. }
+        Command::Page { .. } => (
+            None,
+            description(command)
+                .and_then(|(_, text)| text.as_mut())
+                .into_iter()
+                .collect(),
+        ),
+        Command::Pages { .. }
+        | Command::SignOn { .. }
         | Command::SignOff
         | Command::Run { .. }
         | Command::Hooks { .. }
@@ -188,11 +244,18 @@ pub(crate) fn dashes(command: &mut Command, dash_is_text: bool) -> Vec<&mut Stri
         | Command::Mcp
         | Command::Whoami
         | Command::Next { .. }
+        | Command::Templates { .. }
+        | Command::Triage { .. }
         | Command::List { .. }
         | Command::Areas { .. }
         | Command::Projects
         | Command::Mine
         | Command::View { .. }
+        | Command::Fields { .. }
+        | Command::Set { .. }
+        | Command::React { .. }
+        | Command::Rooms
+        | Command::Read { .. }
         | Command::Comments { .. }
         | Command::Search { .. }
         | Command::Brief { .. }
@@ -204,6 +267,10 @@ pub(crate) fn dashes(command: &mut Command, dash_is_text: bool) -> Vec<&mut Stri
     let alone = words.filter(|words| words.len() == 1 && !dash_is_text);
     let words = alone.into_iter().flatten();
     words.chain(options).filter(|text| *text == DASH).collect()
+}
+
+fn markdown(all: Vec<u8>) -> Result<String, String> {
+    String::from_utf8(all).map_err(|_| "Save the Markdown as UTF-8 and try again.".to_owned())
 }
 
 fn read(from: impl Read) -> Result<String, String> {

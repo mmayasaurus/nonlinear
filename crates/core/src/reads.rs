@@ -51,7 +51,7 @@ impl Store {
                          it.prefix || '-' || i.number, NULL),
                      asker.name, b.kind = 'decision' AND b.author <> 'owner',
                      b.checked_at, coalesce(checker.name, b.checked_by), b.check_again_on,
-                     b.last_used_at, coalesce(user.name, b.last_used_by)
+                     b.last_used_at, coalesce(user.name, b.last_used_by), b.outside
                  FROM brain b
                  LEFT JOIN teams t ON t.id = b.team_id
                  LEFT JOIN projects p ON p.id = b.project_id
@@ -99,6 +99,7 @@ impl Store {
                     check_again_on: r.get(14)?,
                     last_used_at: r.get(15)?,
                     last_used_by: r.get(16)?,
+                    outside: r.get(17)?,
                 })
             })?;
             // A line can be very long. What doesn't fit the page any more isn't read.
@@ -199,7 +200,15 @@ impl Store {
                     owner_checks.push(row.get(0)?);
                 }
             }
+            let templates = count(
+                "SELECT f.id, count(*) FROM templates f JOIN issues i ON i.template_id=f.id
+                 JOIN teams t ON t.id=i.team_id WHERE (f.team_id=?1 OR f.team_id IS NULL)
+                 AND f.trashed_at IS NULL AND i.trashed_at IS NULL AND t.trashed_at IS NULL
+                 GROUP BY f.id ORDER BY f.id",
+            )?;
             Ok(InSettings {
+                templates,
+                triage: crate::triage::rule(conn, team)?,
                 statuses,
                 labels,
                 owner_checks,

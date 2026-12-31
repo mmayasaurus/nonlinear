@@ -86,6 +86,7 @@ fn last_reason(b: &Bench) -> Option<String> {
 
 fn issue_of(b: &Bench, kind: &str, done_means: &[&str]) -> String {
     let new = NewIssue {
+        fields: Vec::new(),
         team: Some("TST".into()),
         title: "An issue".into(),
         description: String::new(),

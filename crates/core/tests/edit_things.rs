@@ -268,6 +268,7 @@ fn no_field_is_forgotten() {
     let mut known: Vec<(String, Field)> =
         cases.iter().map(|case| (kind(&case.0), case.1)).collect();
     let (_, _, of_issues) = every_field_of_an_issue();
+    known.push(("issue".into(), Field::Own));
     known.extend(of_issues.iter().map(|case| ("issue".into(), case.0)));
     let mut things: Vec<What> = vec![What::Issue("TST-1".into())];
     for (what, ..) in cases {
@@ -284,7 +285,10 @@ fn no_field_is_forgotten() {
         for thing in &things {
             let edit = [edit(thing.clone(), *field, json!(null), json!(null))];
             let refused = b.store.edit(&owner_ctx(), &edit).err();
-            let unknown = refused.is_some_and(|why| why.to_string().contains(" has no field "));
+            let unknown = refused.is_some_and(|why| {
+                why.to_string()
+                    .ends_with(&format!(" has no field {}.", json!(field)))
+            });
             let pair = (kind(thing), *field);
             assert_eq!(unknown, !known.contains(&pair), "{pair:?}");
         }
@@ -340,6 +344,21 @@ fn what_makes_no_sense_is_refused_and_changes_nothing() {
         };
         assert!(words.starts_with(begins), "{words}");
         assert!(words.matches(". ").count() == 1, "{words}");
+    }
+    let project = b
+        .store
+        .add_project(&owner_ctx(), new_project("Hidden"))
+        .unwrap();
+    common::bin::trash(&b, nonlinear_core::TrashKind::Project, project);
+    for id in [project, project + 1] {
+        let edit = Edit {
+            what: What::Project(id),
+            changes: vec![],
+        };
+        assert!(matches!(
+            b.store.edit(&a.ctx(), &[edit]),
+            Err(CoreError::Forbidden(_))
+        ));
     }
     let find = |what: What, field| {
         let edits = [edit(what, field, json!("x"), json!("y"))];

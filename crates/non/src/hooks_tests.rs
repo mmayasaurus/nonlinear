@@ -2,17 +2,35 @@ use std::ffi::OsString;
 
 use serde_json::{Value, json};
 
-use super::Program;
+use super::{ForHooks, Program};
 
 const NON: &str = "/a folder/non";
 
 fn given(words: &[&str]) -> Option<Program> {
     let words: Vec<OsString> = words.iter().map(Into::into).collect();
-    Program::given(&words)
+    crate::hooks::given(&words)
 }
 
 #[test]
 fn the_program_is_the_one_that_is_named() {
+    for program in Program::ALL {
+        let found = given(&["--program", program.word()]);
+        assert_eq!(found, program.facts().hooks.map(|_| program));
+        if let Some(program) = found {
+            let shown = program.shown(NON, |_| false);
+            assert!(
+                shown
+                    .text
+                    .contains(&format!("hook --program {}", program.word()))
+            );
+            assert!(shown.file.ends_with(program.facts().hook_file));
+            if !program.facts().tried {
+                assert!(!shown.text.contains("Codex"));
+                assert!(!shown.text.contains("mcp_tool"));
+                assert!(!shown.text.contains("Subagent"));
+            }
+        }
+    }
     for words in [
         &["--program", "codex"][..],
         &["--program=codex"],
@@ -75,6 +93,8 @@ fn the_settings_run_the_hook_at_each_moment_that_matters() {
                 "SessionEnd",
                 "SessionStart",
                 "Stop",
+                "SubagentStart",
+                "SubagentStop",
                 "UserPromptSubmit",
             ][..],
         ),
@@ -87,6 +107,8 @@ fn the_settings_run_the_hook_at_each_moment_that_matters() {
                 "SessionEnd",
                 "SessionStart",
                 "Stop",
+                "SubagentStart",
+                "SubagentStop",
                 "UserPromptSubmit",
             ],
         ),
@@ -97,7 +119,7 @@ fn the_settings_run_the_hook_at_each_moment_that_matters() {
         assert_eq!(found, events);
         for (event, command, timeout) in commands {
             // This `non` and no other, whatever is in PATH where the agent is.
-            let name = program.name();
+            let name = program.word();
             let expected = format!("'{NON}' hook --program {name} 2>/dev/null || true");
             assert_eq!(command, expected);
             // More than it takes, and no more than Codex allows at the end.

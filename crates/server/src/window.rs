@@ -41,6 +41,8 @@ pub struct Window {
     pub(crate) server: Arc<std::sync::OnceLock<std::sync::Weak<App>>>,
     /// Only the build with the Linear stand-in accepts a port, always on this Mac.
     pub linear_port: Option<u16>,
+    #[cfg(debug_assertions)]
+    pub company_port: Option<u16>,
 }
 
 impl Window {
@@ -52,6 +54,8 @@ impl Window {
             copy,
             server: Default::default(),
             linear_port: None,
+            #[cfg(debug_assertions)]
+            company_port: None,
         })
     }
 }
@@ -77,10 +81,23 @@ pub(crate) async fn answer(
     if app.is_practice()
         && !matches!(
             &op,
-            WindowOp::Rows(_)
+            WindowOp::CanvasSince { .. }
+                | WindowOp::Rows(_)
+                | WindowOp::FindInRooms { .. }
+                | WindowOp::RoomPage { .. }
+                | WindowOp::SeenRoom { .. }
+                | WindowOp::ListRoom { .. }
+                | WindowOp::SavedViews
+                | WindowOp::Favorites
+                | WindowOp::Snoozed
                 | WindowOp::WaitingOnYou
                 | WindowOp::Basics
                 | WindowOp::NamedIn { .. }
+                | WindowOp::PageCompare { .. }
+                | WindowOp::PageNamedIn { .. }
+                | WindowOp::IssuePageLinks { .. }
+                | WindowOp::TextPageLinks { .. }
+                | WindowOp::ProjectFiles { .. }
                 | WindowOp::History { .. }
                 | WindowOp::CanGoBack { .. }
                 | WindowOp::HistoryTexts { .. }
@@ -102,6 +119,7 @@ pub(crate) async fn answer(
                 | WindowOp::Numbers
                 | WindowOp::AddLink { .. }
                 | WindowOp::BeforeJoin { .. }
+                | WindowOp::Looks
                 | WindowOp::SetPref { .. }
                 | WindowOp::SetDraft { .. }
                 | WindowOp::Drafts
@@ -115,6 +133,7 @@ pub(crate) async fn answer(
                 | WindowOp::OpenFile { .. }
                 | WindowOp::ShowInFinder { .. }
                 | WindowOp::SaveAs { .. }
+                | WindowOp::ExportPages { .. }
                 | WindowOp::PracticeIssueUrl { .. }
                 | WindowOp::CloseCopy
         )
@@ -214,7 +233,62 @@ pub(crate) async fn answer(
         WindowOp::Chats(op) => {
             at_the_store(app, move |app| crate::chats::answer(app, &ctx, op)).await
         }
+        WindowOp::DecideFrom {
+            room,
+            from,
+            text,
+            project,
+        } => {
+            at_the_store(app, move |app| {
+                value(app.store.decide_from(&ctx, &room, from, &text, project))
+            })
+            .await
+        }
+        WindowOp::FindInRooms { room, text } => {
+            at_the_store(app, move |app| {
+                value(app.store.find_in_rooms(&ctx, room.as_ref(), &text))
+            })
+            .await
+        }
+        WindowOp::CanvasSince { canvas, since } => {
+            at_the_store(app, move |app| value(app.store.canvas_since(canvas, since))).await
+        }
+        WindowOp::FinishShapes {
+            canvas,
+            seen,
+            whole,
+        } => {
+            at_the_store(app, move |app| {
+                value(app.store.finish_shapes(canvas, seen, whole))
+            })
+            .await
+        }
+        WindowOp::RoomPage {
+            room,
+            before,
+            limit,
+        } => {
+            at_the_store(app, move |app| {
+                value(app.store.room(&ctx, &room, before, limit))
+            })
+            .await
+        }
+        WindowOp::SeenRoom { room, upto } => {
+            at_the_store(app, move |app| {
+                value(app.store.seen_room(&ctx, &room, upto))
+            })
+            .await
+        }
+        WindowOp::ListRoom { issue, hide } => {
+            at_the_store(app, move |app| {
+                value(app.store.list_room(&ctx, &issue, hide))
+            })
+            .await
+        }
         WindowOp::Rows(which) => at_the_store(app, move |app| value(app.store.rows(which))).await,
+        WindowOp::SavedViews => at_the_store(app, move |app| value(app.store.saved_views())).await,
+        WindowOp::Favorites => at_the_store(app, move |app| value(app.store.favorites())).await,
+        WindowOp::Snoozed => at_the_store(app, move |app| value(app.store.snoozed())).await,
         WindowOp::WaitingOnYou => {
             at_the_store(app, move |app| value(app.store.waiting_on_you())).await
         }
@@ -330,6 +404,7 @@ pub(crate) async fn answer(
         WindowOp::BeforeJoin { from, into } => {
             at_the_store(app, move |app| value(app.store.before_join(from, into))).await
         }
+        WindowOp::Looks => at_the_store(app, |app| value(app.store.looks())).await,
         WindowOp::SetPref { key, value: to } => {
             at_the_store(app, move |app| value(app.store.set_pref(&ctx, &key, to))).await
         }
@@ -357,12 +432,58 @@ pub(crate) async fn answer(
             takes_its_time(link);
             value(Ok(github::to_choose(&app).await?))
         }
+        WindowOp::CodeFolders { id } => {
+            if app.is_only_looked_at() {
+                return Ok(json!([]));
+            }
+            at_the_store(app, move |app| value(app.store.code_folders(&id))).await
+        }
+        WindowOp::CodeLook { .. } | WindowOp::CodeFile { .. } | WindowOp::CodeTree { .. } => {
+            blocking(move || {
+                app.in_place()?;
+                crate::code::read(&app, op)
+            })
+            .await?
+        }
+        WindowOp::OpenTool { id, folder } => {
+            takes_its_time(link);
+            let turn = app.busy.with_dialog("open tool")?;
+            ask(
+                &app,
+                window,
+                turn,
+                move |app| crate::code::folder(app, &id, &folder),
+                |desk, root| desk.open_tool(&root).map(|()| Value::Null),
+            )
+            .await
+        }
         WindowOp::Fit { folder } => {
             let look = crate::fit::for_window(&folder, app.store.now(), &app.settings.watching);
             tokio::select! {
                 answer = look => value(Ok(answer)),
                 () = app.live.over() => Err(CoreError::Stopping.into()),
             }
+        }
+        WindowOp::Running(for_whom) => {
+            at_the_store(app, move |app| value(crate::running::of(app, for_whom))).await
+        }
+        WindowOp::RunningCounts => {
+            at_the_store(app, |app| value(crate::running::counts(app))).await
+        }
+        WindowOp::RunningText { id } => {
+            blocking(move || {
+                app.in_place()?;
+                value_of(crate::running::text_of(&app, &id))
+            })
+            .await?
+        }
+        WindowOp::StopRunning { id } => {
+            blocking(move || {
+                app.in_place()?;
+                crate::running::stop(&app, &id)?;
+                Ok(Value::Null)
+            })
+            .await?
         }
         WindowOp::Crew => at_the_store(app, |app| value(app.store.crew_at_work())).await,
         WindowOp::WorkOf { crew } => {
@@ -382,7 +503,12 @@ pub(crate) async fn answer(
             }
         }
         WindowOp::AddAccount(new) => {
-            at_the_store(app, move |app| Ok(json!(accounts::add(app, &ctx, &new)?))).await
+            at_the_store(app, move |app| {
+                let id = accounts::add(app, &ctx, &new)?;
+                app.talks.look_again();
+                Ok(json!(id))
+            })
+            .await
         }
         WindowOp::RenameAccount {
             account,
@@ -420,7 +546,9 @@ pub(crate) async fn answer(
                 let done = removed::from_the_list(&its, &ctx, account, &moves);
                 drop(place);
                 done?;
-                Ok(json!(removed::clear_away(&its, account)))
+                let result = removed::clear_away(&its, account);
+                its.talks.look_again();
+                Ok(json!(result))
             });
             tokio::select! {
                 answer = work => answer?,
@@ -432,14 +560,26 @@ pub(crate) async fn answer(
                 let Some(places) = &app.settings.places else {
                     return Ok(json!([]));
                 };
-                value(hooks::list(places, &app.store, data(app)?.as_deref()))
+                value(hooks::list(
+                    places,
+                    &app.asked.stop,
+                    &app.store,
+                    data(app)?.as_deref(),
+                ))
             })
             .await
         }
         WindowOp::HookChange { place, does } => {
             at_the_store(app, move |app| {
                 let places = places(app)?;
-                let change = hooks::show(places, &app.store, data(app)?.as_deref(), &place, does)?;
+                let change = hooks::show(
+                    places,
+                    &app.asked.stop,
+                    &app.store,
+                    data(app)?.as_deref(),
+                    &place,
+                    does,
+                )?;
                 Ok(json!(change))
             })
             .await
@@ -449,7 +589,14 @@ pub(crate) async fn answer(
             let turn = app.busy.with("change hooks")?;
             at_the_store(app, move |app| {
                 let what = (place.as_str(), does, seen.as_str());
-                hooks::change(places(app)?, &app.store, data(app)?.as_deref(), &ctx, what)?;
+                hooks::change(
+                    places(app)?,
+                    &app.asked.stop,
+                    &app.store,
+                    data(app)?.as_deref(),
+                    &ctx,
+                    what,
+                )?;
                 drop(turn);
                 Ok(Value::Null)
             })
@@ -483,6 +630,42 @@ pub(crate) async fn answer(
             .await
         }
 
+        WindowOp::ExportPages { page } => {
+            takes_its_time(link);
+            let turn = app.busy.with_dialog("export pages")?;
+            ask(
+                &app,
+                window,
+                turn,
+                move |app| Ok(app.store.pages_for_export(&ctx, page)?),
+                crate::page_export::save,
+            )
+            .await
+        }
+        WindowOp::PageCompare { page, version } => {
+            at_the_store(app, move |app| {
+                value(app.store.page_compare(&ctx, page, version))
+            })
+            .await
+        }
+        WindowOp::TextPageLinks { source } => {
+            at_the_store(app, move |app| {
+                value(app.store.text_page_links(&ctx, source))
+            })
+            .await
+        }
+        WindowOp::IssuePageLinks { id } => {
+            at_the_store(app, move |app| value(app.store.issue_page_links(&ctx, &id))).await
+        }
+        WindowOp::PageNamedIn { page } => {
+            at_the_store(app, move |app| value(app.store.page_named_in(&ctx, page))).await
+        }
+        WindowOp::ProjectFiles { project } => {
+            at_the_store(app, move |app| {
+                value(app.store.project_files(&ctx, project))
+            })
+            .await
+        }
         WindowOp::PickFolder { why } => {
             let fits = !why.trim().is_empty() && why.chars().count() <= WHY;
             if !fits || !is_readable_line(&why) {
@@ -567,6 +750,16 @@ pub(crate) async fn answer(
             })
             .await
         }
+        WindowOp::CompanyKeys
+        | WindowOp::SaveCompanyKey { .. }
+        | WindowOp::AskCompanyKey { .. }
+        | WindowOp::ForgetCompanyKey { .. }
+        | WindowOp::AllKeysLimit { .. }
+        | WindowOp::KeyModels { .. }
+        | WindowOp::PickKeyModel { .. } => {
+            takes_its_time(link);
+            blocking(move || crate::keys::answer(&app, &ctx, op)).await?
+        }
         WindowOp::AskLinearKey | WindowOp::LinearKey | WindowOp::ForgetLinearKey => {
             takes_its_time(link);
             crate::linear_key::answer(app, window, op).await
@@ -577,7 +770,9 @@ pub(crate) async fn answer(
             ask(&app, window, turn, folder, move |desk, folder| {
                 desk.sign_in(to, folder.as_deref()).map(|()| Value::Null)
             })
-            .await
+            .await?;
+            app.talks.look_again();
+            Ok(Value::Null)
         }
         WindowOp::NonLink | WindowOp::LinkNon => {
             // The window of a backup shares the everyday app's Desk.

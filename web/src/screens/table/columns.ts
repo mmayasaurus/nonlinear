@@ -9,7 +9,7 @@ import { statusesOf, words } from '../issues/arrange.ts'
 import { choicesFor, labelChoices, NONE, projectChoices, type Choice } from '../issues/choices.tsx'
 import { onAndOff, pickedLabels, toPriority, toProject, toStatus } from '../issues/edits.ts'
 import type { Known } from '../issues/view.ts'
-import { CountCell, DayCell, DoneCell, IdCell, LabelsCell, LinkCell, NamesCell, NumberCell, OwnChoicesCell, PriorityCell, ProjectCell, StatusCell, TextCell, TitleCell, WhenCell, WhoCell } from './cells.tsx'
+import { CountCell, DayCell, DoneCell, IdCell, LabelsCell, LinkCell, NamesCell, NumberCell, OwnChoicesCell, PriorityCell, ProjectCell, StatusCell, TextCell, TitleCell, WaitedCell, WhenCell, WhoCell } from './cells.tsx'
 import type { Compare, TableChoice } from './order.ts'
 import { ownEdit, ownValue, type OwnField } from './own.ts'
 
@@ -140,7 +140,7 @@ const builtIn: readonly Column[] = [
   { id: ID, name: 'ID', width: 70, Cell: IdCell, compare: () => ({ of: (one, other) => words.compare(one.team, other.team) || numberOf(one) - numberOf(other), isEmpty: () => false }) },
   {
     id: TITLE, name: 'Issue', width: 330, Cell: TitleCell, compare: by(({ title }) => title),
-    change: { as: 'text', value: ({ title }) => title, edits: plainly('title'), isOfOne: true, needed: 'A title needs at least one word.' },
+    change: { as: 'text', value: ({ title }) => title, edits: plainly('title'), isOfOne: true, needed: 'Enter an issue title.' },
   },
   {
     id: 'status', name: 'Status', sign: createElement(StatusMark, { kind: 'todo', size: 15, silent: true }), width: 118, Cell: StatusCell, change: statusChange,
@@ -149,7 +149,7 @@ const builtIn: readonly Column[] = [
       return by(({ status }) => order.get(status) ?? order.size)(known)
     },
   },
-  { id: 'who', name: 'Who has it', sign: 'crew', width: 112, narrow: 122, Cell: WhoCell, compare: by(({ claim }) => claim?.crew ?? null) },
+  { id: 'who', name: 'Claimed by', sign: 'crew', width: 112, narrow: 122, Cell: WhoCell, compare: by(({ claim }) => claim?.crew ?? null) },
   { id: 'start', name: 'Starts', sign: 'calendar', width: 80, narrow: 76, Cell: DayCell, compare: by(({ starts_on }) => starts_on), change: { as: 'day', value: ({ starts_on }) => starts_on, edits: plainly('starts_on') } },
   { id: 'due', name: 'Due', sign: 'calendar', width: 80, narrow: 76, Cell: DayCell, compare: by(({ due_on }) => due_on), change: { as: 'day', value: ({ due_on }) => due_on, edits: plainly('due_on') } },
   {
@@ -198,6 +198,7 @@ const builtIn: readonly Column[] = [
   { id: 'comments', name: 'Comments', sign: 'comment', width: 100, side: 'right', Cell: CountCell, compare: by(({ comments }) => comments || null) },
   { id: 'created', name: 'Created', sign: 'calendar', width: 108, Cell: WhenCell, compare: by(({ created_at }) => created_at) },
   { id: 'updated', name: 'Last changed', sign: 'calendar', width: 118, Cell: WhenCell, compare: by(({ updated_at }) => updated_at) },
+  { id: 'in_status', name: 'Time in status', sign: 'away', width: 148, Cell: WaitedCell, compare: () => ({ of: (one, other) => other.status_since - one.status_since, isEmpty: () => false }) },
 ]
 
 const looks: Record<OwnField['kind'], { icon: IconName; width: number; narrow?: number; side?: 'right' | 'middle'; Cell: ComponentType<CellProps> }> = {
@@ -205,6 +206,7 @@ const looks: Record<OwnField['kind'], { icon: IconName; width: number; narrow?: 
   number: { icon: 'number', width: 118, narrow: 84, side: 'right', Cell: NumberCell },
   date: { icon: 'calendar', width: 104, Cell: DayCell },
   yes_no: { icon: 'todo', width: 128, side: 'middle', Cell: TextCell },
+  person: { icon: 'person', width: 166, Cell: OwnChoicesCell },
   one_of: { icon: 'tag', width: 166, narrow: 112, Cell: OwnChoicesCell },
   some_of: { icon: 'several', width: 176, Cell: OwnChoicesCell },
   link: { icon: 'link', width: 168, Cell: LinkCell },
@@ -224,7 +226,8 @@ function ownColumn(field: OwnField): Column {
       return { ...column, compare: by((row) => plain(row) as number | null), change: { as: 'number', value: plain, edits: set }, sum: (row) => plain(row) as number | null }
     case 'yes_no':
       // One that nobody has said yes to isn't ticked, and that looks the same as "no".
-      return { ...column, compare: by((row) => (plain(row) === true ? 0 : 1)), change: { as: 'yes_no', value: (row) => plain(row) === true, edits: (rows, to) => set(rows.filter((row) => (plain(row) === true) !== to), to) } }
+      return { ...column, compare: by((row) => (plain(row) === true ? 0 : 1)), change: { as: 'yes_no', value: (row) => plain(row) === true, edits: (rows, to) => set(rows.filter((row) => (plain(row) === true) !== to), to ? true : null) } }
+    case 'person':
     case 'one_of':
       return {
         ...column, compare: by((row) => place.get(plain(row) as number) ?? null),
@@ -255,7 +258,7 @@ function ownColumn(field: OwnField): Column {
 }
 
 function ownChoices({ choices }: OwnField): Choice[] {
-  return [...choices].sort((one, other) => one.position - other.position)
+  return choices.filter((one) => !one.retired).sort((one, other) => one.position - other.position)
     .map(({ id, name, color }) => ({ id: String(id), values: [id], name, icon: createElement(LabelDot, { color }) }))
 }
 
@@ -322,4 +325,14 @@ export function withMoved<T extends Chosen>(table: T, id: string, to: string, pl
 /** A width is only that. Which columns show stays as it was, also in a window of another size. */
 export function withWidth<T extends Chosen>(table: T, id: string, width: number): T {
   return { ...table, widths: { ...table.widths, [id]: width } }
+}
+
+/** Resets one column back to its default width. */
+export function withoutWidth<T extends Chosen>(table: T, id: string): T {
+  if (!table.widths || !(id in table.widths)) return table
+  const rest = Object.fromEntries(Object.entries(table.widths).filter(([key]) => key !== id))
+  const next = { ...table }
+  if (Object.keys(rest).length === 0) delete next.widths
+  else next.widths = rest
+  return next
 }

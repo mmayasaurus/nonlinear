@@ -1,81 +1,32 @@
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Button } from '../../parts/button.tsx'
-import { useGoesAway, useSentIt, type ReturnTo } from '../../parts/hanging.ts'
-import { toast } from '../../parts/toast.tsx'
-import { useSending } from '../panes/sending.tsx'
-import { Refused } from '../said/refused.tsx'
-import { Answers, Panel } from './panel.tsx'
+import { useGoesAway } from '../../parts/hanging.ts'
+import { Panel } from './panel.tsx'
+import { YourAgents } from './share.tsx'
 
-interface OnlyMeProps {
-  onShow: () => Promise<void>
-  returnTo: ReturnTo
-  off?: string | undefined
-}
-
-/** Who sees a page that is only the owner's, and the one question before anybody else does. */
-export function OnlyMe({ onShow, returnTo, off }: OnlyMeProps) {
-  const [isAsking, setAsking] = useState(false)
-  const change = useRef<HTMLButtonElement>(null)
-  const { send, stateOf } = useSending()
-  const { isSending, problem } = stateOf('show')
-  const { sent, taken, isOwn } = useSentIt(isSending)
-  const box = useGoesAway<HTMLElement>(returnTo, isOwn)
+/** Says of a page that only the owner sees it, and lets them share it right there. */
+export function OnlyMe(sharing: Omit<Parameters<typeof YourAgents>[0], 'look'>) {
+  const [isOpen, setOpen] = useState(false)
+  // It goes once the page is shared, and that is always what somebody chose, here or in another window.
+  const box = useGoesAway<HTMLElement>(sharing.returnTo)
   return (
-    <Panel ref={box} label="Who sees this page">
+    <Panel ref={box} label="Who can see this page">
       <div className="docs-only-me">
         <Icon name="person" />
         <span><strong>Only you see this page.</strong> Agents can’t access it.</span>
         <Button
-          ref={change}
           size="snug"
           again
-          aria-expanded={isAsking}
+          aria-expanded={isOpen}
           onPress={() => {
-            setAsking(!isAsking)
+            setOpen(!isOpen)
           }}
         >
-          Change…
+          Share…
         </Button>
       </div>
-      {isAsking && (
-        <div className="docs-panel-inside docs-only-me-ask">
-          <h3>Let your agents see this page?</h3>
-          <p>
-            All agents on this project will be able to find, read, and edit this page.
-            <br />
-            Agents send what they read to their AI provider.
-          </p>
-          <Answers
-            sending={isSending ? 'show' : undefined}
-            answers={[
-              {
-                id: 'show',
-                name: 'Share with project agents',
-                off,
-                onPress: () => {
-                  sent()
-                  send('show', onShow, () => {
-                    taken()
-                    toast({ text: 'Shared with project agents', icon: 'check' })
-                  })
-                },
-              },
-              {
-                id: 'keep',
-                name: 'Keep private',
-                isQuiet: true,
-                onPress: () => {
-                  setAsking(false)
-                  // This answer goes with the question.
-                  change.current?.focus()
-                },
-              },
-            ]}
-          />
-          {problem !== undefined && <Refused what="This page is still private.">{problem}</Refused>}
-        </div>
-      )}
+      {isOpen && <div className="docs-only-me-share"><YourAgents {...sharing} look="bar" /></div>}
     </Panel>
   )
 }

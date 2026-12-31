@@ -42,6 +42,54 @@ const FROZEN: &[(&str, &str)] = &[
         "73d51be04086ef90315586934dcf49b3b188b8e1c303220cfb63b6fc0bd55a48",
         "94909f29cd60335be1b3cdb2e4ff29a8dfed483f326afd70ef06762cd5b36ee0",
     ),
+    (
+        "46e7bf547a18db81aadef63c01c443653ec3ae67b571050c34e74db247372545",
+        "967d3e4d021dcdc94b54545f7c1ad4e48a26e77faf2b3e7f91b60af9cf3ae776",
+    ),
+    (
+        "6ac885c35ce6646e619a373d534d5c32a65eb7108cf94d84d73c28095ce63703",
+        "75235423212638d9b6d0cffefdd5ab74f80c85a0584b251ba6fe2bf5ee36d22d",
+    ),
+    (
+        "3fe47dc75f68f96aa9cb7752322e81b5dd3e44d3c352952a3aa17acf2e91e331",
+        "a16e09c451de41a5fded86d3c5e4245724910efb1f95165b20115832380ff977",
+    ),
+    (
+        "7fc8dcead6ff3d7164b2c0b4b81b382927b7f4c22f525e7958ef0651ce5df96d",
+        "913b6b3b1b53cb3cbf32b288ef63b83a619ee38a321949b447164e3a3414e57b",
+    ),
+    (
+        "b0dfb050c946ef600011c7323bf425a6dc25525aa192275c2535682b5ffa3c9e",
+        "93182d6a26633cc8cb5fdd0e5a82a1ee34d40ec652f546a7b88a744c99bc02fa",
+    ),
+    (
+        "7def15cfc996294bfb4cd6cff5d9fd5900ce1340ce0377ac1e342d029a1d6140",
+        "2dc5197c0fa3ed9803f24422d2c6a1e6d2acc377924c8d404af943316d461304",
+    ),
+    (
+        "224432b3f5ede15898426743cbfa88ad13aa050d7b42989ef4b6d6faeba0d542",
+        "7a4081c48b6eb5f0cb24d679fc1b20a8c670132446841aca961947d10efa1304",
+    ),
+    (
+        "55e422bda07cd7af9bf68371952c934f253f9b9aa8a354f111f62735e677a4bf",
+        "0efb5907d5e10fb382112b47cfe35d348ba9d987227e21c3aefce3307690b098",
+    ),
+    (
+        "e6340f76613c1ab17e189ce91f67008a0daa69897db5db06bbab6ee731ce65a1",
+        "527db4fd00218d36c44fe554e6026ba6ff0af13a28fdcd3feab9f9fee6a12a70",
+    ),
+    (
+        "32ca1719d80053f8ef1cefede3e340952e0cbd509026e25eb0545685568bda26",
+        "56f48f83cdff7e3e317910f07aa7619bb6831484ba851dc04988b505cd5a4299",
+    ),
+    (
+        "d9713d66729484abd902562bec789ed6249c3647b7a39ec59bd90d702a0873a2",
+        "79a0296c9eda841de283ebc9186aabf4d186b7a724325c4ed7002d628c39ece5",
+    ),
+    (
+        "cc992422d152fee4ba28ebe8aabd321defa3d5b79e05be7345d89a56c9cfecaa",
+        "8df48a120c3f9cf35f7dc8ee2eaada367fc10a3d23dc309d4f2a528d5a9d4f1d",
+    ),
 ];
 
 /// Everything in a database by its kind and its name, with the words that made it.

@@ -125,7 +125,8 @@ test('it says itself to VoiceOver: headings, groups with their sums, and each va
       - gridcell "Select Bring issues over from another tracker":
         - checkbox "Select Bring issues over from another tracker"
       - gridcell "TST-21"
-      - rowheader "Bring issues over from another tracker"
+      - rowheader "Bring issues over from another tracker":
+        - button "Rename TST-21"
       - gridcell "Stuck , In progress"
       - gridcell "agent-c"
       - gridcell /, overdue$/:
@@ -145,7 +146,7 @@ test('5,000 issues and 25 columns open within a second, and only what is in sigh
   await open(page, { rows: '5000', all: '' })
   const drawn = page.getByRole('row')
   await expect(page.locator('[data-issue]').first()).toBeVisible()
-  await expect(page.getByRole('grid')).toHaveAttribute('aria-colcount', '28')
+  await expect(page.getByRole('grid')).toHaveAttribute('aria-colcount', '29')
   const took = await page.evaluate(async () => {
     const { table } = window as unknown as Page_
     const picture = () => new Promise((done) => requestAnimationFrame(() => setTimeout(done)))
@@ -342,7 +343,7 @@ test('None is offered for several as long as at least one has a choice to clear'
   await cell(page, 'TST-14', 'own 1').click()
   await expect(menu(page).getByRole('menuitemradio', { name: 'None' })).toBeVisible()
   await menu(page).getByRole('menuitemradio', { name: 'None' }).click()
-  await expect(asked(page, 2)).toContainText('1 of them has it already, so 1 changes.')
+  await expect(asked(page, 2)).toContainText('1 already matches. 1 issue will change.')
   await asked(page, 2).getByRole('button', { name: 'Change all 2' }).click()
   expect(await sent(page)).toEqual([['TST-14 own {"1":null}']])
   // Now both are empty, so None is not offered.
@@ -396,7 +397,7 @@ test('a box is ticked with a press, with Space and with Enter', async ({ page })
   await expect(box).not.toBeChecked()
   await page.keyboard.press('Enter')
   await expect(box).toBeChecked()
-  expect((await sent(page)).flat()).toEqual(['TST-14 own {"3":true}', 'TST-14 own {"3":false}', 'TST-14 own {"3":true}'])
+  expect((await sent(page)).flat()).toEqual(['TST-14 own {"3":true}', 'TST-14 own {"3":null}', 'TST-14 own {"3":true}'])
   expect(await page.evaluate(() => (window as unknown as Page_).table.opened)).toEqual([])
 })
 
@@ -474,6 +475,7 @@ test('the arrow up from the first group leads to the heading of the same column,
   await page.keyboard.press('ArrowUp')
   await expect(heading(page, 'Hours saved').locator('.table-name')).toBeFocused()
   await page.keyboard.press('Enter')
+  await page.getByRole('button', { name: 'Sort low to high' }).click()
   await expect(heading(page, 'Hours saved')).toHaveAttribute('aria-sort', 'ascending')
   const first = (await ids(page))[0] ?? ''
   await page.keyboard.press('ArrowDown')
@@ -490,7 +492,7 @@ for (const { how, key, size, all } of [
     await page.setViewportSize(size)
     await open(page, all ? { all: '' } : {})
     if (!all) await give(page, { table: { columns: ['status', 'who', 'due', 'priority', 'own 1', 'own 2'], hidden: ['own 3'] } })
-    if (!all) await expect.poll(() => headings(page)).toEqual(['Issue', 'Status', 'Who has it', 'Due', 'Priority', 'How much it helps', 'Hours saved'])
+    if (!all) await expect.poll(() => headings(page)).toEqual(['Issue', 'Status', 'Claimed by', 'Due', 'Priority', 'How much it helps', 'Hours saved'])
     await expect.poll(async () => (await kept(page)).columns?.length ?? 0).toBeGreaterThan(5)
     const columns = (await kept(page)).columns ?? []
     await goTo(page, 'TST-14', columns.at(-1) ?? '')
@@ -499,7 +501,7 @@ for (const { how, key, size, all } of [
       if (key === 'Shift+Tab') {
         // In a day Tab leads to its month, a box is never open, and some can't be changed.
         const has = (await at(page))?.slice('TST-14 '.length) ?? ''
-        const opens = !['start', 'due', 'who', 'own 3', 'own 5', 'updated', 'created', 'comments', 'files', 'done_means', 'parent'].includes(has)
+        const opens = !['start', 'due', 'who', 'in_status', 'own 3', 'own 5', 'updated', 'created', 'comments', 'files', 'done_means', 'parent'].includes(has)
         if (opens) {
           await page.keyboard.press('Enter')
           await isOpen(page, has)
@@ -542,7 +544,7 @@ for (const slow of [false, true]) {
     await pictures(page)
     await expect(menu(page)).toBeVisible()
     expect(await sent(page)).toEqual([['TST-14 own {"2":19}']])
-    await expect(page.getByText(/wasn’t saved/)).toHaveCount(0)
+    await expect(page.getByText(/Couldn’t save|wasn’t saved/)).toHaveCount(0)
     await page.keyboard.press('Escape')
 
     await cell(page, 'TST-15', 'own 2').click()
@@ -554,7 +556,7 @@ for (const slow of [false, true]) {
     await expect(next).toBeFocused()
     expect(await sent(page)).toEqual([['TST-14 own {"2":19}'], ['TST-15 own {"2":22}']])
     if (slow) expect(await drafts(page)).toEqual(['TST-14 own 2: 19', 'TST-15 own 2: 22'])
-    await expect(page.getByText(/wasn’t saved/)).toHaveCount(0)
+    await expect(page.getByText(/Couldn’t save|wasn’t saved/)).toHaveCount(0)
   })
 }
 
@@ -575,7 +577,7 @@ test('what can’t be kept says why, and the field stays open with the words in 
   await page.keyboard.press('Enter')
   await field(page, 'Issue of TST-14').fill('')
   await page.keyboard.press('Enter')
-  await expect(page.getByText('A title needs at least one word.')).toBeVisible()
+  await expect(page.getByText('Enter an issue title.')).toBeVisible()
   expect(await sent(page)).toEqual([])
 })
 
@@ -609,7 +611,7 @@ test('switching to List while typing leaves one draft and one notice without sen
   expect(await sent(page)).toEqual([])
   expect(await drafts(page)).toEqual(['TST-14 own 2: 9'])
   await expect(page.locator('.toast[data-stays]')).toHaveCount(1)
-  await expect(page.getByText('It is kept as a draft. You wrote: “9”')).toBeVisible()
+  await expect(page.getByText('Your draft is still available. You wrote: “9”')).toBeVisible()
   await give(page, { isTable: true })
   await expect(cell(page, 'TST-14', 'own 2')).toHaveText('6')
   await expect(field(page, 'Hours saved of TST-14')).toHaveCount(0)
@@ -631,7 +633,7 @@ test('an unfinished address stays in the cell as a draft when another issue open
   await link.fill('https://example')
   await cell(page, 'TST-15', 'title').click()
   await expect(link).toHaveCount(0)
-  await expect(page.locator('.toast[data-stays]')).toContainText('Not saved yet. Your words are kept as a draft.')
+  await expect(page.locator('.toast[data-stays]')).toContainText('Not saved yet. Your draft is still available.')
   expect(await drafts(page)).toEqual(['TST-14 own 6: https://example'])
   await goTo(page, 'TST-14', 'own 6')
   await page.keyboard.press('Enter')
@@ -770,7 +772,7 @@ test('a choice that an agent changed while the menu was open: both are shown, an
   await others(page, 'TST-14', { own: { 1: 11 } })
   await menu(page).getByRole('menuitemradio', { name: 'A little' }).click()
   const question = page.getByRole('alertdialog')
-  await expect(question).toContainText('“How much it helps” has another value by now')
+  await expect(question).toContainText('“How much it helps” changed while you were editing')
   await question.getByRole('button', { name: /^Keep Some/ }).click()
   await expect(question).toHaveCount(0)
   await expect(cell(page, 'TST-14', 'own 1')).toHaveText('Some')
@@ -887,11 +889,11 @@ test('an issue that goes where it doesn’t show: it says where it is, and not t
   await goTo(page, 'TST-14', 'due')
   await others(page, 'TST-14', { status: 3 })
   await expect(row(page, 'TST-14')).toHaveCount(0)
-  await expect(status(page)).toHaveText('TST-14 is in To do now, and that is folded.')
+  await expect(status(page)).toHaveText('TST-14 is in the collapsed group “To do”.')
   await goTo(page, 'TST-15', 'due')
   await give(page, { view: { filter: [{ by: 'priority', is: true, any: [1] }] } })
   await expect(row(page, 'TST-15')).toHaveCount(0)
-  await expect(status(page)).toHaveText('TST-15 doesn’t show in this table any more.')
+  await expect(status(page)).toHaveText('TST-15 is no longer in this table.')
 })
 
 test('an issue that goes away leaves the focus in the same column of the next one, and it is said', async ({ page }) => {
@@ -900,7 +902,7 @@ test('an issue that goes away leaves the focus in the same column of the next on
   await takesAway(page, 'TST-14')
   await expect(row(page, 'TST-14')).toHaveCount(0)
   await isAt(page, 'TST-15 due')
-  await expect(status(page)).toHaveText('TST-14 isn’t here any more.')
+  await expect(status(page)).toHaveText('TST-14 is no longer available.')
 })
 
 test('right after an agent changed the rows, Enter doesn’t open the cell that nobody has seen yet', async ({ page }) => {
@@ -972,7 +974,7 @@ test('a cell of twenty chosen rows changes all of them: asked first, one change,
   await menu(page).getByRole('menuitemradio', { name: 'A lot' }).click()
   const already = before.filter(([id, value]) => twenty.includes(String(id)) && value === 10).length
   const question = page.getByRole('dialog', { name: 'Change all 20?' })
-  await expect(question).toContainText(`You picked 20 issues. They all get “A lot” here, and one Undo takes it back. ${String(already)} of them have it already, so ${String(20 - already)} change.`)
+  await expect(question).toContainText(`You selected 20 issues. They all get “A lot”. You can undo this in one step. ${String(already)} already match. ${String(20 - already)} issues will change.`)
   await expect(page.getByText('20 of 60 picked')).toBeVisible()
   expect(await sent(page)).toEqual([])
   await question.getByRole('button', { name: 'Change all 20' }).click()
@@ -1002,7 +1004,7 @@ test('while it is asked, the cell shows what it would say, and the second answer
   await choose(page, 'TST-14', 'TST-15', 'TST-34')
   await cell(page, 'TST-15', 'own 1').click()
   await menu(page).getByRole('menuitemradio', { name: 'A lot' }).click()
-  await expect(asked(page, 3)).toContainText('You picked 3 issues. They all get “A lot” here, and one Undo takes it back. 1 of them has it already, so 2 change.')
+  await expect(asked(page, 3)).toContainText('You selected 3 issues. They all get “A lot”. You can undo this in one step. 1 already matches. 2 issues will change.')
   await expect(cell(page, 'TST-15', 'own 1')).toHaveText('A lot')
   await expect(cell(page, 'TST-15', 'own 1').locator('[data-open]')).toBeVisible()
   await expect(cell(page, 'TST-34', 'own 1')).toHaveText('Some')
@@ -1011,7 +1013,7 @@ test('while it is asked, the cell shows what it would say, and the second answer
   await asked(page, 3).getByRole('button', { name: 'Only TST-15' }).click()
   expect(await sent(page)).toEqual([['TST-15 own {"1":10}']])
   await isAt(page, 'TST-15 own 1')
-  await expect(page.getByText('Drag the edge of a heading to make a column wider.')).toBeVisible()
+  await expect(page.getByText(/Press a heading to sort/)).toBeVisible()
 })
 
 async function openStatusForAll(page: Page, claim: 'far' | 'covered' | 'partly covered') {
@@ -1153,7 +1155,7 @@ test('the answer for one issue alone shows both values, if an agent changed that
   await others(page, 'TST-14', { own: { 2: 7 } })
   await page.keyboard.press('Enter')
   await asked(page, 2).getByRole('button', { name: 'Only TST-14' }).click()
-  await expect(page.getByRole('alertdialog')).toContainText('“Hours saved” has another value by now')
+  await expect(page.getByRole('alertdialog')).toContainText('“Hours saved” changed while you were editing')
   expect(await sent(page)).toEqual([])
   await page.getByRole('button', { name: /^Keep 7/ }).click()
   expect(await sent(page)).toEqual([])
@@ -1168,7 +1170,7 @@ test('an agent changing the edited issue while the question for several is open 
   await others(page, 'TST-14', { own: { 2: 7 } })
   await asked(page, 2).getByRole('button', { name: 'Only TST-14' }).click()
   const question = page.getByRole('alertdialog')
-  await expect(question).toContainText('“Hours saved” has another value by now')
+  await expect(question).toContainText('“Hours saved” changed while you were editing')
   await expect(question).toContainText('TST-14')
   expect(await sent(page)).toEqual([])
   await question.getByRole('button', { name: /^Keep 7/ }).click()
@@ -1226,7 +1228,7 @@ test('labels of several: it says what they get and what they lose', async ({ pag
   await page.keyboard.press('Enter')
   for (const name of ['Mac', 'Phone']) await menu(page).getByRole('menuitemcheckbox', { name }).click()
   await page.keyboard.press('Tab')
-  await expect(asked(page, 2)).toContainText('They all get “Mac” and “Phone” here')
+  await expect(asked(page, 2)).toContainText('They all get “Mac” and “Phone”')
   await asked(page, 2).getByRole('button', { name: 'Change all 2' }).click()
   expect(await sent(page)).toEqual([['TST-14 own {"7":{"add":[70,71],"remove":[]}}', 'TST-15 own {"7":{"add":[70,71],"remove":[]}}']])
 })
@@ -1277,7 +1279,7 @@ test('an older draft is saved by Enter, and not by somebody who only looks at it
   await expect(page.getByRole('alertdialog')).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(page.getByRole('alertdialog')).toHaveCount(0)
-  await expect(page.getByText('It is kept as a draft. You wrote: “33”')).toBeVisible()
+  await expect(page.getByText('Your draft is still available. You wrote: “33”')).toBeVisible()
   for (const leave of [() => page.keyboard.press('Tab'), () => page.mouse.click(600, 20)]) {
     await goTo(page, 'TST-14', 'own 2')
     await page.keyboard.press('Enter')
@@ -1301,7 +1303,7 @@ test('one of several changes and one goes while it is asked: only what is left a
   await expect(asked(page, 4)).toBeVisible()
   await others(page, 'TST-15', { own: { 2: 33 } })
   await takesAway(page, 'TST-34')
-  await expect(asked(page, 3)).toContainText('1 of them has it already, so 2 change.')
+  await expect(asked(page, 3)).toContainText('1 already matches. 2 issues will change.')
   await asked(page, 3).getByRole('button', { name: 'Change all 3' }).click()
   expect(await sent(page)).toEqual([['TST-14 own {"2":33}', 'TST-33 own {"2":33}']])
 })
@@ -1312,11 +1314,11 @@ test('the question stays for the others when the issue goes in whose cell it was
   await typeHours(page, 'TST-14', '33')
   await expect(asked(page, 3)).toBeVisible()
   await takesAway(page, 'TST-14')
-  await expect(asked(page, 2)).toContainText('TST-14 isn’t here any more. The other 2 are left. They all get “33” here')
+  await expect(asked(page, 2)).toContainText('TST-14 is no longer available. 2 issues remain. They all get “33”')
   await expect(asked(page, 2).getByRole('button', { name: /^Only/ })).toHaveCount(0)
   await takesAway(page, 'TST-15')
   const last = page.getByRole('dialog', { name: 'Change TST-34?' })
-  await expect(last).toContainText('Only TST-34 is left. It gets “33” here')
+  await expect(last).toContainText('Only TST-34 remains. It gets “33”')
   expect(await sent(page)).toEqual([])
   // The keys rest for a moment, because the question changed by itself.
   await expect(async () => {
@@ -1337,7 +1339,7 @@ test('when all of them go while it is asked, it says that nothing was changed, a
     table.give({ rows: table.rows.filter(({ id }) => id !== 'TST-14' && id !== 'TST-15') })
   })
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  await expect(page.getByText('None of these issues is here any more. Nothing was changed.')).toBeVisible()
+  await expect(page.getByText('These issues are no longer available. Nothing was changed.')).toBeVisible()
   await expect(page.getByText('You wrote: “33”')).toBeVisible()
   expect(await sent(page)).toEqual([])
 })
@@ -1397,7 +1399,7 @@ for (const rows of ['0', '200']) {
     await pictures(page)
     await expect(field(page, `Hours saved of ${id}`)).toBeFocused()
     await expect(row(page, id)).toBeInViewport({ ratio: 1 })
-    await expect(page.getByText(/wasn’t saved/)).toHaveCount(0)
+    await expect(page.getByText(/Couldn’t save|wasn’t saved/)).toHaveCount(0)
     // Tab saves: it is still the same writing, and not an older draft that somebody looks at.
     await page.keyboard.press('Tab')
     expect(await sent(page)).toEqual([[`${id} own {"2":33}`]])
@@ -1456,8 +1458,8 @@ test('a question that has to close by itself says so, what it was about, and tha
   await give(page, { table: { columns: ['status', 'due'], hidden: ['own 1', 'own 2', 'own 3'] } })
   await expect(page.getByRole('dialog')).toHaveCount(0)
   const said = page.getByRole('status').filter({ hasText: 'Nothing was changed.' })
-  await expect(said).toContainText('The question closed by itself.')
-  await expect(said).toContainText('It was about “How much it helps”: 2 issues get “A little”.')
+  await expect(said).toContainText('The confirmation closed.')
+  await expect(said).toContainText('“How much it helps”: 2 issues get “A little”.')
   expect(await sent(page)).toEqual([])
 })
 
@@ -1470,11 +1472,11 @@ test('the issue that is asked about counts and stays when it goes to a group tha
   await others(page, 'TST-14', { status: 3 })
   await expect(cell(page, 'TST-14', 'status')).toHaveText('To do')
   await pictures(page)
-  await expect(asked(page, 3)).toContainText('You picked 3 issues. They all get “33” here')
-  await expect(page.getByText(/isn’t here any more/)).toHaveCount(0)
+  await expect(asked(page, 3)).toContainText('You selected 3 issues. They all get “33”')
+  await expect(page.getByText(/is no longer available/)).toHaveCount(0)
   // Another one of them isn't in sight now. It isn't changed, and the question counts right.
   await others(page, 'TST-15', { status: 3 })
-  await expect(asked(page, 2)).toContainText('You picked 3 issues, and 2 of them are left.')
+  await expect(asked(page, 2)).toContainText('You selected 3 issues. 2 remain.')
   await asked(page, 2).getByRole('button', { name: 'Change all 2' }).click()
   expect(await sent(page)).toEqual([['TST-14 own {"2":33}', 'TST-34 own {"2":33}']])
 })
@@ -1501,14 +1503,14 @@ test('when all have the value already, or have it by now, it says so', async ({ 
   // Both have 3 hours, and that is what "3.0" says too.
   await choose(page, 'TST-34', 'TST-9')
   await typeHours(page, 'TST-34', '3.0')
-  await expect(page.getByRole('status').filter({ hasText: 'All 2 have that already.' })).toBeVisible()
+  await expect(page.getByRole('status').filter({ hasText: 'All 2 issues already have this value.' })).toBeVisible()
   await expect(page.getByRole('dialog')).toHaveCount(0)
 
   await typeHours(page, 'TST-34', '33')
   await expect(asked(page, 2)).toBeVisible()
   for (const id of ['TST-34', 'TST-9']) await others(page, id, { own: { 2: 33 } })
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  await expect(page.getByRole('status').filter({ hasText: 'All 2 have that by now.' })).toBeVisible()
+  await expect(page.getByRole('status').filter({ hasText: 'All 2 issues already have this value.' })).toBeVisible()
   expect(await sent(page)).toEqual([])
   expect(await drafts(page)).toEqual([])
 })
@@ -1530,10 +1532,10 @@ const showDisplay = async (page: Page) => {
   await expect(page.getByRole('dialog', { name: 'Display' })).toBeVisible()
 }
 /** The columns in "Display", from the first to the last. */
-const shownList = (page: Page) => page.getByRole('grid', { name: 'Columns, after the name of the issue' })
+const shownList = (page: Page) => page.getByRole('grid', { name: 'Columns after the issue title' })
 const listed = (page: Page) => shownList(page).getByRole('row').allTextContents()
 const headings = (page: Page) => page.locator('.table-name').allTextContents()
-const usual = ['Status', 'Who has it', 'Due', 'How much it helps', 'Hours saved', 'Show me first']
+const usual = ['Status', 'Claimed by', 'Due', 'How much it helps', 'Hours saved', 'Show me first']
 
 const toLine = async (page: Page, name: string) => {
   await shownList(page).getByRole('row').first().focus()
@@ -1568,7 +1570,7 @@ test('columns are shown and hidden in "Display", also by keyboard, and it stays 
   await expect(heading(page, 'Due')).toHaveCount(0)
   await expect(shownList(page).getByRole('row', { name: 'Priority' })).toBeFocused()
 
-  await page.getByRole('button', { name: 'Back to the usual' }).click()
+  await page.getByRole('button', { name: 'Reset display' }).click()
   await expect(heading(page, 'Status')).toBeVisible()
   expect(await kept(page)).toEqual({})
 })
@@ -1596,8 +1598,8 @@ test('a column is moved by its grip, with the pointer and with the keys, and Esc
   await expect(page.getByRole('button', { name: 'Insert between Hours saved and Show me first' })).toBeFocused()
   for (let i = 0; i < 2; i++) await page.keyboard.press('ArrowUp')
   await page.keyboard.press('Enter')
-  await expect.poll(() => listed(page)).toEqual(['Status', 'Who has it', 'Due', 'Hours saved', 'How much it helps', 'Show me first'])
-  await expect.poll(() => headings(page)).toEqual(['ID', 'Issue', 'Status', 'Who has it', 'Due', 'Hours saved', 'How much it helps', 'Show me first'])
+  await expect.poll(() => listed(page)).toEqual(['Status', 'Claimed by', 'Due', 'Hours saved', 'How much it helps', 'Show me first'])
+  await expect.poll(() => headings(page)).toEqual(['ID', 'Issue', 'Status', 'Claimed by', 'Due', 'Hours saved', 'How much it helps', 'Show me first'])
 
   const [from, to] = [await grip('Show me first').boundingBox(), await shownList(page).getByRole('row', { name: 'Status' }).boundingBox()]
   if (!from || !to) throw new Error('There is no line.')
@@ -1608,7 +1610,7 @@ test('a column is moved by its grip, with the pointer and with the keys, and Esc
   // It is let go where a line shows that it would come.
   await expect(shownList(page).locator('[data-drop-target]:has(+ [data-key="status"])')).toHaveCount(1)
   await page.mouse.up()
-  await expect.poll(() => listed(page)).toEqual(['Show me first', 'Status', 'Who has it', 'Due', 'Hours saved', 'How much it helps'])
+  await expect.poll(() => listed(page)).toEqual(['Show me first', 'Status', 'Claimed by', 'Due', 'Hours saved', 'How much it helps'])
   expect((await kept(page)).columns).toEqual(['own 3', 'status', 'who', 'due', 'own 2', 'own 1'])
 })
 
@@ -1663,13 +1665,13 @@ for (const { gone, next } of [{ gone: 'Hours saved', next: 'Show me first' }, { 
   })
 }
 
-test('"Back to the usual" takes back the widths too', async ({ page }) => {
+test('"Reset display" takes back the widths too', async ({ page }) => {
   await open(page)
   await give(page, { table: { widths: { due: 200 } } })
   const width = async () => Math.round((await heading(page, 'Due').boundingBox())?.width ?? 0)
   await expect.poll(width).toBe(200)
   await showDisplay(page)
-  await page.getByRole('button', { name: 'Back to the usual' }).click()
+  await page.getByRole('button', { name: 'Reset display' }).click()
   await expect.poll(width).toBe(80)
   expect(await kept(page)).toEqual({})
 })
@@ -1713,10 +1715,10 @@ test('a small window has fewer columns until somebody chooses, and "Display" say
   await page.setViewportSize({ width: 726, height: 575 })
   await open(page)
   // As it is drawn, and nothing pushes the button for another field out of sight.
-  await expect.poll(() => headings(page)).toEqual(['Issue', 'Who has it', 'Due', 'How much it helps', 'Hours saved'])
+  await expect.poll(() => headings(page)).toEqual(['Issue', 'Claimed by', 'Due', 'How much it helps', 'Hours saved'])
   await expect(page.getByRole('button', { name: 'Add a field' })).toBeInViewport({ ratio: 1 })
   await showDisplay(page)
-  expect(await listed(page)).toEqual(['Who has it', 'Due', 'How much it helps', 'Hours saved'])
+  expect(await listed(page)).toEqual(['Claimed by', 'Due', 'How much it helps', 'Hours saved'])
   await page.getByRole('button', { name: 'Show Status' }).click()
   await expect(heading(page, 'Status')).toBeVisible()
   expect(await kept(page)).toEqual({ columns: ['status', 'who', 'due', 'own 1', 'own 2', 'own 3'], hidden: [] })
@@ -1725,7 +1727,7 @@ test('a small window has fewer columns until somebody chooses, and "Display" say
 test('showing or moving a column in a small window doesn’t hide what the small window left out', async ({ page }) => {
   await page.setViewportSize({ width: 726, height: 575 })
   await open(page)
-  await expect.poll(() => headings(page)).toEqual(['Issue', 'Who has it', 'Due', 'How much it helps', 'Hours saved'])
+  await expect.poll(() => headings(page)).toEqual(['Issue', 'Claimed by', 'Due', 'How much it helps', 'Hours saved'])
   await showDisplay(page)
   await page.getByRole('button', { name: 'Show Priority' }).click()
   expect(await kept(page)).toEqual({ columns: ['status', 'who', 'due', 'priority', 'own 1', 'own 2', 'own 3'], hidden: [] })
@@ -1734,11 +1736,11 @@ test('showing or moving a column in a small window doesn’t hide what the small
   for (const name of ['Status', 'Priority', 'Show me first']) await expect(heading(page, name)).toBeVisible()
 
   await showDisplay(page)
-  await page.getByRole('button', { name: 'Back to the usual' }).click()
+  await page.getByRole('button', { name: 'Reset display' }).click()
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog', { name: 'Display' })).toHaveCount(0)
   await page.setViewportSize({ width: 726, height: 575 })
-  await expect.poll(() => headings(page)).toEqual(['Issue', 'Who has it', 'Due', 'How much it helps', 'Hours saved'])
+  await expect.poll(() => headings(page)).toEqual(['Issue', 'Claimed by', 'Due', 'How much it helps', 'Hours saved'])
   await showDisplay(page)
   await toLine(page, 'Due')
   await page.keyboard.press('Tab')
@@ -1850,11 +1852,12 @@ test('the edge between two columns is 24 px wide, its line stays 2 px, and it ne
   for (const one of metrics) {
     expect(one).toEqual({ resizerWidth: 24, lineWidth: 2, overlaps: false, nameHit: true, resizerHit: true })
   }
-  // Clicking the right edge of a heading label sorts, while dragging the left edge of the 24 px resizer widens.
+  // Clicking the right edge of a heading label opens its column menu, while dragging the left edge of the 24 px resizer widens.
   const due = heading(page, 'Due')
   const nameBox = await due.locator('.table-name').boundingBox()
   if (!nameBox) throw new Error('There is no heading label.')
   await page.mouse.click(nameBox.x + nameBox.width - 3, nameBox.y + nameBox.height / 2)
+  await page.getByRole('button', { name: 'Sort high to low' }).click()
   await expect(due).toHaveAttribute('aria-sort', 'descending')
 
   const hours = heading(page, 'Hours saved')
@@ -1898,12 +1901,12 @@ for (const before of ['a column was made wider', 'a column was hidden']) {
       await showDisplay(page)
       await shownList(page).getByRole('button', { name: 'Hide Status' }).click()
       // The line went with its button, so the focus is on the next one, and Esc is heard there.
-      await expect(shownList(page).getByRole('row', { name: 'Who has it' })).toBeFocused()
+      await expect(shownList(page).getByRole('row', { name: 'Claimed by' })).toBeFocused()
       await page.keyboard.press('Escape')
     }
     await page.getByRole('button', { name: 'Add a field' }).click()
-    await field(page, 'What is it called?').fill('Size')
-    await dialog(page).getByRole('button', { name: 'Add the field' }).click()
+    await field(page, 'Field name').fill('Size')
+    await dialog(page).getByRole('button', { name: 'Add field' }).click()
     await expect(heading(page, 'Size')).toBeVisible()
   })
 }
@@ -1912,10 +1915,12 @@ test('a heading sorts, a field of one’s own too, and what is empty stays last'
   await open(page)
   const hours = () => page.locator('[data-issue]').evaluateAll((all) => all.slice(0, 5).map((one) => one.querySelector('[data-column="own 2"]')?.textContent))
   await heading(page, 'Hours saved').click()
+  await page.getByRole('button', { name: 'Sort low to high' }).click()
   await expect(heading(page, 'Hours saved')).toHaveAttribute('aria-sort', 'ascending')
   await expect.poll(hours).toEqual(['2', '3', '4', '6', '12'])
   await heading(page, 'Hours saved').locator('.table-name').focus()
   await page.keyboard.press('Enter')
+  await page.getByRole('button', { name: 'Sort high to low' }).click()
   await expect(heading(page, 'Hours saved')).toHaveAttribute('aria-sort', 'descending')
   await expect.poll(hours).toEqual(['12', '6', '4', '3', '2'])
   expect((await kept(page)).sort).toEqual({ by: 'own 2', isDown: true })
@@ -1924,13 +1929,16 @@ test('a heading sorts, a field of one’s own too, and what is empty stays last'
   await expect(page.getByRole('button', { name: /Sort by/ })).toContainText('Hours saved')
   await page.keyboard.press('Escape')
   await heading(page, 'Due').click()
+  await page.getByRole('button', { name: 'Sort low to high' }).click()
   expect((await kept(page)).sort).toBeUndefined()
   expect(await page.evaluate(() => (window as unknown as Page_).table.view.sortBy)).toBe('due')
 
   await heading(page, 'How much it helps').click()
+  await page.getByRole('button', { name: 'Sort low to high' }).click()
   // Of the five in progress, one has nothing there.
   await expect.poll(async () => (await ids(page))[4]).toBe('TST-15')
   await heading(page, 'How much it helps').locator('.table-name').press('Enter')
+  await page.getByRole('button', { name: 'Sort high to low' }).click()
   await expect.poll(async () => (await ids(page))[4]).toBe('TST-15')
 })
 
@@ -1999,6 +2007,9 @@ test('a press on the ID, the title or who has it opens the issue, and so does En
   await cell(page, 'TST-14', 'title').click()
   await cell(page, 'TST-15', 'id').click()
   await cell(page, 'TST-34', 'who').click()
+  const claim = page.getByRole('dialog', { name: 'Claim on TST-34' })
+  await expect(claim).toContainText('Open the issue to change the claim.')
+  await claim.getByRole('button', { name: 'Open TST-34' }).click()
   expect(await opened()).toEqual(['TST-14', 'TST-15', 'TST-34'])
   await goTo(page, 'TST-12', 'id')
   await page.keyboard.press('ArrowLeft')
@@ -2021,7 +2032,7 @@ test('when the server goes away, other issues and the arrows still work and the 
   await cell(page, 'TST-15', 'title').click()
   await expect(hours).toHaveCount(0)
   expect(await page.evaluate(() => (window as unknown as Page_).table.opened)).toEqual(['TST-15'])
-  await expect(page.getByText('It is kept as a draft. You wrote: “95”')).toBeVisible()
+  await expect(page.getByText('Your draft is still available. You wrote: “95”')).toBeVisible()
   await goTo(page, 'TST-15', 'own 2')
   await page.keyboard.press('ArrowUp')
   await isAt(page, 'TST-14 own 2')
@@ -2054,16 +2065,16 @@ test('while nothing can be changed, a cell says why and stays closed, and words 
 test('while there is no issue at all, it says what to do', async ({ page }) => {
   await open(page, { empty: '' })
   await expect(page.getByRole('heading', { name: 'No issues here yet' })).toBeVisible()
-  await expect(page.getByText('Write down one thing that needs doing. You or an agent can pick it up.')).toBeVisible()
+  await expect(page.getByText('Create an issue for yourself or an agent.')).toBeVisible()
   await expectNoBarriers(page)
   await page.getByRole('button', { name: 'New issue' }).click()
   await expect(page.getByText('This would open “New issue”')).toBeVisible()
 })
 
-// ---------- "A field of your own" ----------
+// ---------- "New custom field" ----------
 
-const dialog = (page: Page) => page.getByRole('dialog', { name: 'A field of your own' })
-const choices = (page: Page) => dialog(page).getByRole('textbox', { name: 'Name of the choice' })
+const dialog = (page: Page) => page.getByRole('dialog', { name: 'New custom field' })
+const choices = (page: Page) => dialog(page).getByRole('textbox', { name: 'Choice name' })
 const named = (page: Page) => choices(page).evaluateAll((all) => all.map((one) => (one as HTMLInputElement).value))
 
 for (const mode of ['light', 'dark']) {
@@ -2085,8 +2096,8 @@ test('a field with choices is made with the keys alone, and it is a column at on
   for (const key of ['ArrowUp', 'ArrowUp', 'End']) await page.keyboard.press(key)
   await expect(page.getByRole('button', { name: 'Add a field' })).toBeFocused()
   await page.keyboard.press('Enter')
-  await expect(field(page, 'What is it called?')).toBeFocused()
-  const add = dialog(page).getByRole('button', { name: 'Add the field' })
+  await expect(field(page, 'Field name')).toBeFocused()
+  const add = dialog(page).getByRole('button', { name: 'Add field' })
   await expect(add).toBeDisabled()
   await page.keyboard.insertText('Size')
   await dialog(page).getByRole('radio', { name: 'One choice' }).focus()
@@ -2101,7 +2112,7 @@ test('a field with choices is made with the keys alone, and it is a column at on
   await page.keyboard.insertText('Big')
   expect(await named(page)).toEqual(['Small', 'Big'])
   // The second one goes above the first with the keys of its grip.
-  await dialog(page).getByRole('button', { name: 'Move Big' }).focus()
+  await dialog(page).getByRole('button', { name: 'Move Big', exact: true }).focus()
   await page.keyboard.press('Enter')
   await expect(page.getByRole('button', { name: 'Insert between Small and Big' })).toBeFocused()
   await page.keyboard.press('ArrowUp')
@@ -2119,12 +2130,12 @@ test('a field with choices is made with the keys alone, and it is a column at on
   await expect(menu(page).getByRole('menuitemradio')).toHaveText([/^Big/, /^Small/])
 })
 
-for (const place of ['Move Small', 'Color of Small: Moss', 'Take Small away', 'its name']) {
-  test(`Esc closes "A field of your own" from every place of a choice: ${place}`, async ({ page }) => {
+for (const place of ['Move Small', 'Color of Small: Moss', 'Remove Small', 'its name']) {
+  test(`Esc closes "New custom field" from every place of a choice: ${place}`, async ({ page }) => {
     await open(page, { field: '' })
     await dialog(page).getByRole('radio', { name: 'One choice' }).click()
     await choices(page).first().fill('Small')
-    const there = place === 'its name' ? choices(page).first() : dialog(page).getByRole('button', { name: place.startsWith('Color') ? /^Color of Small/ : place })
+    const there = place === 'its name' ? choices(page).first() : dialog(page).getByRole('button', { name: place.startsWith('Color') ? /^Color of Small/ : place, exact: true })
     await there.focus()
     if (place.startsWith('Color')) {
       // What is open in it closes first.
@@ -2147,12 +2158,12 @@ test('"Cancel" keeps what was written, and a name that is taken says so', async 
   await open(page)
   const plus = page.getByRole('button', { name: 'Add a field' })
   await plus.click()
-  await field(page, 'What is it called?').fill('hours SAVED')
-  await expect(dialog(page).getByText('There is a field with this name already. Give it another one.')).toBeVisible()
-  await expect(dialog(page).getByRole('button', { name: 'Add the field' })).toBeDisabled()
+  await field(page, 'Field name').fill('hours SAVED')
+  await expect(dialog(page).getByText('A field with this name already exists. Choose another name.')).toBeVisible()
+  await expect(dialog(page).getByRole('button', { name: 'Add field' })).toBeDisabled()
   await dialog(page).getByRole('button', { name: 'Cancel' }).click()
   await expect(dialog(page)).toHaveCount(0)
   await expect(plus).toBeFocused()
   await page.keyboard.press('Enter')
-  await expect(field(page, 'What is it called?')).toHaveValue('hours SAVED')
+  await expect(field(page, 'Field name')).toHaveValue('hours SAVED')
 })

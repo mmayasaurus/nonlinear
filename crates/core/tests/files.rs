@@ -64,6 +64,7 @@ fn file(id: i64, version: Option<u32>) -> Option<ProofFile> {
 
 fn with_lines(b: &Bench) -> String {
     let new = NewIssue {
+        fields: Vec::new(),
         team: Some("TST".into()),
         title: "With lines".into(),
         description: String::new(),
@@ -178,6 +179,7 @@ fn bench() -> (Bench, String) {
 
 fn outside_issue(b: &Bench) -> String {
     let new = NewIssue {
+        fields: Vec::new(),
         team: Some("TST".into()),
         title: "From a stranger".into(),
         description: String::new(),
@@ -1628,6 +1630,7 @@ fn hidden_words_are_refused_in_names_and_titles() {
     let sha = save(&b, "abc");
     let title = |title: String| {
         let new = NewIssue {
+            fields: Vec::new(),
             team: Some("TST".into()),
             title,
             description: String::new(),
@@ -1836,6 +1839,7 @@ fn words_spelled_in_selectors_and_joiners_are_refused() {
     let sha = save(&b, "abc");
     let title = |title: String| {
         let new = NewIssue {
+            fields: Vec::new(),
             team: Some("TST".into()),
             title,
             description: String::new(),
@@ -1962,6 +1966,7 @@ fn a_joiner_before_a_letter_that_isnt_ascii_stays() {
     b.store.attach(&owner_ctx(), &id, &joined, &sha).unwrap();
     assert_eq!(names(&b, &id), std::slice::from_ref(&joined));
     let new = NewIssue {
+        fields: Vec::new(),
         team: Some("TST".into()),
         title: joined.clone(),
         description: joined.clone(),

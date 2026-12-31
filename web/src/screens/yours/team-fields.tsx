@@ -20,6 +20,7 @@ import { Rename } from './rename.tsx'
 import './fields.css'
 
 const kindIcons: Record<FieldKind, IconName> = {
+  person: 'person',
   text: 'text', number: 'number', date: 'calendar', yes_no: 'todo', one_of: 'tag', some_of: 'several', link: 'link',
 }
 
@@ -50,7 +51,7 @@ export function TeamFields({ team, tabs, page, onAdd, off, ...list }: TeamFields
   const add = useRef<HTMLButtonElement>(null)
   return (
     <>
-      <PageHead title={`Settings of ${team}`} tabs={tabs} page={page} />
+      <PageHead title={`${team} settings`} tabs={tabs} page={page} />
       <div className="settings">
         <div>
           <p className="settings-intro">

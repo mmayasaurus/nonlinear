@@ -5,7 +5,7 @@ import { ListBox, ListBoxItem, ListBoxSection, ListStateContext } from 'react-ar
 import { Input, SearchField } from 'react-aria-components/SearchField'
 import { Icon } from '../../icons/icon.tsx'
 import type { IconName } from '../../icons/icons.ts'
-import { Flag, flagKind, FromOutside, StatusMark } from '../../icons/marks.tsx'
+import { Flag, FromOutside, StatusMark } from '../../icons/marks.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { When } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
@@ -17,7 +17,10 @@ import { Words } from '../../parts/long-words.tsx'
 import { Segments } from '../../parts/segments.tsx'
 import { Title } from '../../parts/title.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
-import { finishes } from '../issues/flags.ts'
+import { useToday } from '../brain/today.ts'
+import { fileIcon } from '../files/said.tsx'
+import { flagsOf } from '../issues/flags.ts'
+import { FlagWords } from '../issues/words.tsx'
 import { aboutFile, countOf, hitChoices, inGroups, MOST, nameOf, saidBy, titleOf, whatShows, whoOf, type Found as FoundHits, type HitChoice, type SearchHit } from './hits.ts'
 import './search.css'
 
@@ -48,6 +51,7 @@ export interface SearchProps {
 
 /** Search, as a whole page. */
 export function Search({ words, onWords, found, problem, marked, onMark, crew, onOpen, onNewIssue, onLeave, ...props }: SearchProps) {
+  const today = useToday()
   const [ownChoice, setOwnChoice] = useState<HitChoice>('all')
   const choice = props.choice ?? ownChoice
   const setChoice = props.onChoice ?? setOwnChoice
@@ -62,7 +66,7 @@ export function Search({ words, onWords, found, problem, marked, onMark, crew, o
   return (
     <div
       className="search"
-      {...lines}
+      onKeyDownCapture={lines.onKeyDownCapture}
       // React Aria sends this to the line that it marks. The focus itself stays where one types.
       onFocusCapture={(event) => {
         lines.onFocusCapture(event)
@@ -128,7 +132,7 @@ export function Search({ words, onWords, found, problem, marked, onMark, crew, o
                       onOpen(hit)
                     }}
                   >
-                    <Line hit={hit} words={typed} crew={crew} isBackRef={key === comesBack ? isBack : undefined} lineKey={key} />
+                    <Line hit={hit} words={typed} crew={crew} today={today} isBackRef={key === comesBack ? isBack : undefined} lineKey={key} />
                   </ListBoxItem>
                 ))}
               </ListBoxSection>
@@ -167,21 +171,22 @@ export function Search({ words, onWords, found, problem, marked, onMark, crew, o
   )
 }
 
-const PLACES = 'Search covers issues, comments, filenames, and the shared brain.'
+const PLACES = 'Search covers issues, comments, pages, filenames, and the shared brain.'
 
 /** Of anything else it is the shared brain's. */
-const leads: Record<string, IconName | undefined> = { issue: 'todo', comment: 'comment', file: 'file' }
+const leads: Record<string, IconName | undefined> = { issue: 'todo', comment: 'comment', file: 'file', page: 'docs' }
 
 interface LineProps {
   hit: SearchHit
   words: string
   crew: readonly CrewView[]
+  today: string
   lineKey: string
   /** For the line that was marked when somebody left: whether it has its mark again. */
   isBackRef: RefObject<boolean> | undefined
 }
 
-function Line({ hit, words, crew, lineKey, isBackRef }: LineProps) {
+function Line({ hit, words, crew, today, lineKey, isBackRef }: LineProps) {
   // It stands in the list, so it can say there which line is marked.
   const manager = use(ListStateContext)?.selectionManager
   useLayoutEffect(() => {
@@ -193,11 +198,11 @@ function Line({ hit, words, crew, lineKey, isBackRef }: LineProps) {
   const { kind, row, where, snippet, at, outside, reported } = hit
   const who = whoOf(hit)
   const said = where ?? saidBy(hit)
-  const flag = row && !finishes(row.status_kind) ? row.flags[0] : undefined
+  const flag = kind === 'issue' && row ? flagsOf(row, today)[0] : undefined
   return (
     <>
       <span className="search-lead">
-        {kind === 'issue' && row ? <StatusMark kind={row.status_kind} /> : <Icon name={leads[kind] ?? 'brain'} />}
+        {kind === 'issue' && row ? <StatusMark kind={row.status_kind} /> : kind === 'file' ? <Icon name={fileIcon(snippet)} /> : <Icon name={leads[kind] ?? 'brain'} />}
       </span>
       <span className="search-words">
         <span className="search-title">
@@ -212,7 +217,7 @@ function Line({ hit, words, crew, lineKey, isBackRef }: LineProps) {
         )}
       </span>
       {outside && <FromOutside />}
-      {kind === 'issue' && flag !== undefined && <Flag kind={flagKind(flag)} />}
+      {flag !== undefined && row && <Flag kind={flag}><FlagWords kind={flag} row={row} /></Flag>}
       <span className="search-who">
         {who !== undefined && (
           <>

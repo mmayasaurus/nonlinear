@@ -58,17 +58,54 @@
     padding: 20px 14px;
   }
 
+  .crew-select {
+    position: absolute;
+    inset: 0 auto 0 6px;
+    display: flex;
+    align-items: center;
+  }
+
+  .crew-move {
+    position: sticky;
+    bottom: 12px;
+    margin: 0 auto 12px;
+    padding: 8px 12px;
+    width: fit-content;
+    max-width: min(520px, 95%);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--card);
+    box-shadow: var(--shadow-bar);
+    font-size: 14px;
+
+    > div:first-child {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 9px;
+    }
+
+    p {
+      margin-top: 6px;
+      font-size: 13px;
+    }
+  }
+
   .crew-columns {
     display: grid;
     grid-template-columns: 19fr 24fr 22fr 20fr 15fr;
     align-items: center;
-    padding-inline: 14px;
+    padding-inline: 40px 14px;
 
     > * {
       min-width: 0;
       padding-right: 10px;
       overflow-wrap: anywhere;
     }
+  }
+  .crew-counts {
+    margin: 0 14px 8px;
+    font-size: 15px;
   }
   .crew-titles {
     padding-bottom: 8px;
@@ -85,6 +122,7 @@
       --ko: var(--well);
     }
     &[data-chosen],
+    &[data-selected],
     &:has([aria-expanded='true']) {
       background: var(--sel);
       --ko: var(--sel);
@@ -220,7 +258,7 @@
     }
     .crew-columns {
       grid-template-columns: minmax(0, 1fr) auto;
-      padding-inline: 12px;
+      padding-inline: 40px 12px;
     }
     .crew-line {
       :is(.crew-good, .crew-now, .crew-runs, .crew-family) {

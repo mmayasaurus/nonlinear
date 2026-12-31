@@ -116,3 +116,98 @@ export function cutsIn(scale: Scale, zoom: Zoom, begins: Begins): string[] {
   for (let day = `${first.slice(0, 7)}-01`; day <= last; day = later(day, { months: 1 })) if (day >= first) all.push(day)
   return all
 }
+
+export interface RailBounds {
+  start: string
+  end: string
+}
+
+export interface Rail extends RailBounds {
+  /** Thumb start as a fraction [0..1] of the track. */
+  left: number
+  /** Thumb width as a fraction [0.08..1] of the track. */
+  size: number
+  /** Earliest and latest valid middle day along the rail. */
+  minMiddle: string
+  maxMiddle: string
+  /** Days between `minMiddle` and `maxMiddle`. */
+  travel: number
+  /** Current offset in days from `minMiddle`. */
+  offset: number
+  startLabel: string
+  endLabel: string
+}
+
+const RAIL_PAD: Readonly<Record<Zoom, number>> = { week: 21, month: 45, quarter: 90 }
+const shortMonth = new Intl.DateTimeFormat('en-US', { month: 'short', timeZone: 'UTC' })
+const shortMonthYear = new Intl.DateTimeFormat('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' })
+
+function railLabel(day: string, withYear: boolean): string {
+  const date = Date.parse(`${day}T12:00Z`)
+  return (withYear ? shortMonthYear : shortMonth).format(date)
+}
+
+/** The horizontal scrollbar range and thumb geometry for the timeline dates. */
+export function railOf(
+  spans: readonly { from: string | null; to: string | null }[],
+  today: string,
+  scale: Scale,
+  zoom: Zoom,
+  bounds?: RailBounds,
+): Rail {
+  let earliest = today
+  let latest = today
+  for (const { from, to } of spans) {
+    if (to === null) continue
+    const first = from ?? to
+    if (first < earliest) earliest = first
+    if (to > latest) latest = to
+  }
+  const pad = RAIL_PAD[zoom]
+  const shown = shownIn(scale)
+  const paddedStart = later(earliest, { days: -pad })
+  const paddedEnd = later(latest, { days: pad })
+  const start = bounds ? bounds.start : paddedStart < shown.first ? paddedStart : shown.first
+  const end = bounds ? bounds.end : paddedEnd > shown.last ? paddedEnd : shown.last
+  const visibleDays = Math.max(1, scale.width / scale.pixels)
+  const half = Math.floor(visibleDays / 2)
+  const minMiddle = later(start, { days: half })
+  const rawMax = later(end, { days: -half })
+  const maxMiddle = rawMax < minMiddle ? minMiddle : rawMax
+  const totalDays = Math.max(visibleDays, daysTo(end, start) + 1)
+  const size = Math.min(1, Math.max(0.08, visibleDays / totalDays))
+  const travel = Math.max(0, daysTo(maxMiddle, minMiddle))
+  const offset = Math.min(travel, Math.max(0, daysTo(scale.middle, minMiddle)))
+  const ratio = travel === 0 ? 0 : offset / travel
+  const withYear = daysTo(end, start) > 330
+  return {
+    start,
+    end,
+    left: ratio * (1 - size),
+    size,
+    minMiddle,
+    maxMiddle,
+    travel,
+    offset,
+    startLabel: railLabel(start, withYear),
+    endLabel: railLabel(end, withYear),
+  }
+}
+
+/** Middle day when the user clicks along the track at `ratio` in [0..1]. */
+export function railMiddleAt(rail: Rail, ratio: number): string {
+  if (rail.travel === 0 || rail.size >= 1) return rail.minMiddle
+  const target = Math.min(1, Math.max(0, (ratio - rail.size / 2) / (1 - rail.size)))
+  return later(rail.minMiddle, { days: Math.round(target * rail.travel) })
+}
+
+/** Middle day after dragging the thumb by `deltaPx` pixels across a track of `trackWidth` pixels. */
+export function railMiddleBy(rail: Rail, startMiddle: string, deltaPx: number, trackWidth: number): string {
+  const movablePx = trackWidth * (1 - rail.size)
+  if (rail.travel === 0 || movablePx <= 0) return startMiddle
+  const deltaDays = Math.round((deltaPx / movablePx) * rail.travel)
+  const next = later(startMiddle, { days: deltaDays })
+  if (next < rail.minMiddle) return rail.minMiddle
+  if (next > rail.maxMiddle) return rail.maxMiddle
+  return next
+}

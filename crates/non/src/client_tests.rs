@@ -725,6 +725,8 @@ fn a_long_answer_is_read_to_its_end() {
 fn what_was_told_is_said_once_and_briefly() {
     let home = home();
     let notice = Notice {
+        notes: Vec::new(),
+        triage: Vec::new(),
         line: "Answered: TST-1.".into(),
         asks: vec![NoticeAsk {
             ask: 1,
@@ -732,6 +734,8 @@ fn what_was_told_is_said_once_and_briefly() {
         }],
         moves: Vec::new(),
         news: Vec::new(),
+        rooms: Vec::new(),
+        from_owner: false,
     };
     for answer in [false, true] {
         let fake = Fake::on(home.path(), move |_| {

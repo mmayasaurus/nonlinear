@@ -98,7 +98,7 @@ for (const [name, look] of [['the smallest window', {}], ['the smallest window, 
     await expect(page.getByRole('heading', { level: 1, name: 'TST-21, the import' })).toBeVisible()
     await expect(page.getByRole('navigation', { name: 'Rooms' })).toBeHidden()
     await expect(page.getByRole('complementary')).toBeHidden()
-    await expect(page.locator('.room-head p')).toHaveText('4 agents, and you', { useInnerText: true })
+    await expect(button(page, 'Show who’s in this room, 4 agents and you')).toContainText('4')
     for (const room of rooms) {
       await open(page, room, look)
       await expect(scrolls(page)).toBeVisible()
@@ -633,7 +633,7 @@ test('a name that goes while the list is open is no longer there, and its Enter 
 test('how far a message got, for each name, and live', async ({ page }) => {
   await open(page, 'room-everyone')
   const far = page.getByRole('list', { name: 'How far it got' })
-  await expect(far.getByRole('listitem')).toHaveText([/agent-b\s*Read 2:54 PM/, /agent-c\s*Told 2:53 PM Hasn’t read it yet/, /agent-d\s*Not told yet Hears it at its next step/])
+  await expect(far.getByRole('listitem')).toHaveText([/agent-b\s*Read 2:54 PM/, /agent-c\s*Told 2:53 PM No read receipt yet/, /agent-d\s*Not told yet Hears it at its next step/])
   await meanwhile(page, 'was-read')
   await expect(far.getByRole('listitem')).toHaveText([/Read 2:5\d PM/, /Read 2:5\d PM/, /Read 2:5\d PM/])
   // One name alone is a sentence, and what has finished can be told by hand.
@@ -665,10 +665,11 @@ test('nothing in a message is more than text, and only who is named stands out',
 
 test('a message becomes a decision or a fact, with words of one’s own', async ({ page }) => {
   await open(page, 'TST-21')
+  await settled(page)
   const dialog = page.locator('.dialog-frame').getByRole('dialog')
   await enter(page, 'More about the message of agent-g')
-  await expect(page.getByRole('menuitem')).toHaveText([/^An issue…/, /^A decision…/, /^A fact…/, /^Settle it/, /^Copy a link to it/])
-  await page.keyboard.press('ArrowDown')
+  await expect(page.getByRole('menuitem')).toHaveText([/^Reply$/, /^An issue…/, /^A decision…/, /^A fact…/, /^Settle it/, /^Copy a link to it/])
+  await page.getByRole('menuitem', { name: /^A decision…/ }).focus()
   await page.keyboard.press('Enter')
   await expect(dialog.getByRole('heading', { name: 'Make it a decision' })).toBeVisible()
   await expect(dialog).toContainText('agent-g, 2:42 PM')
@@ -705,6 +706,7 @@ test('a message becomes a decision or a fact, with words of one’s own', async 
 
 test('an answer that comes late closes no other question that was opened since', async ({ page }) => {
   await open(page, 'TST-21')
+  await settled(page)
   const dialog = page.locator('.dialog-frame').getByRole('dialog')
   const make = async (what: RegExp, of: string) => {
     await enter(page, `More about the message of ${of}`)
@@ -742,6 +744,7 @@ test('an answer that comes late closes no other question that was opened since',
 
 test('a message becomes an issue in “New issue”, with the words as they are now', async ({ page }) => {
   await open(page, 'TST-21')
+  await settled(page)
   const dialog = page.locator('.dialog-frame').getByRole('dialog')
   await enter(page, 'More about your message')
   await page.getByRole('menuitem', { name: /^A fact…/ }).focus()
@@ -759,13 +762,18 @@ test('a message becomes an issue in “New issue”, with the words as they are 
 
 test('an open talk that was never settled can be settled from its menu, and an answer cannot', async ({ page }) => {
   await open(page, 'room-everyone')
+  // A last scroll to the end can take the button out of sight and close its menu.
+  await settled(page)
   await expect(page.getByRole('switch', { name: 'Hide settled' })).toHaveCount(0)
 
   // An answer inside a talk cannot be settled alone.
-  await line(page, 'm4').getByRole('button', { name: 'More about the message of agent-e' }).focus()
+  const answer = line(page, 'm4').getByRole('button', { name: 'More about the message of agent-e' })
+  await answer.focus()
   await page.keyboard.press('Enter')
+  await expect(page.getByRole('menuitem', { name: 'Reply' })).toBeVisible()
   await expect(page.getByRole('menuitem', { name: 'Settle it' })).toHaveCount(0)
   await page.keyboard.press('Escape')
+  await expect(answer).toBeFocused()
 
   // A refusal shows below the talk and keeps focus on the menu button.
   await meanwhile(page, 'fails')
@@ -791,11 +799,13 @@ test('an open talk that was never settled can be settled from its menu, and an a
   await page.keyboard.press('Enter')
   await line(page, 'm3').getByRole('button', { name: 'More about the message of agent-f' }).focus()
   await page.keyboard.press('Enter')
+  await expect(page.getByRole('menuitem', { name: 'Reply' })).toBeVisible()
   await expect(page.getByRole('menuitem', { name: 'Settle it' })).toHaveCount(0)
   await page.keyboard.press('Escape')
 
   // Before the page reflects the server's confirmation, "Settle it" cannot be sent a second time.
   await open(page, 'room-everyone', { late: '1' })
+  await settled(page)
   const more = line(page, 'm2').getByRole('button', { name: 'More about the message of agent-b' })
   await more.focus()
   await page.keyboard.press('Enter')
@@ -864,6 +874,7 @@ test('attached files go along with a message, stay until answered, and stay in t
 
 test('“Hide settled” applies only to the room where it was switched on', async ({ page }) => {
   await open(page, 'room-everyone')
+  await settled(page)
   await line(page, 'm2').getByRole('button', { name: 'More about the message of agent-b' }).focus()
   await page.keyboard.press('Enter')
   await page.getByRole('menuitem', { name: 'Settle it' }).focus()

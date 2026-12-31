@@ -546,6 +546,8 @@ pub(crate) fn hint(failed: &Failed, command: &Command) -> Option<String> {
 pub(crate) fn id_of(command: &Command) -> Option<&str> {
     match command {
         Command::Unclaim { id, .. }
+        | Command::Set { id, .. }
+        | Command::React { id, .. }
         | Command::Comment { id, .. }
         | Command::Resolve { id, .. }
         | Command::Done { id, .. }

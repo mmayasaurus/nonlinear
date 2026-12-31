@@ -10,6 +10,11 @@ export const tellings = [
   { id: 'needs_somebody', name: 'An issue is unclaimed', usual: false },
   { id: 'reported', name: 'Answer relayed', usual: false },
   { id: 'new_folder', name: 'Agent in a new folder', usual: true },
+  { id: 'named_you', name: 'Message for you in Rooms', usual: false },
+  { id: 'went_in_circles', name: 'Agents need help in Rooms', usual: false },
+  { id: 'triage', name: 'New issue in Triage', usual: false },
+  { id: 'woke', name: 'Snoozed issue returned', usual: false },
+  { id: 'reaction', name: 'Agent reaction', usual: false },
 ] as const
 
 export type Telling = (typeof tellings)[number]['id']
@@ -33,6 +38,10 @@ export function happenedInWords({ what, by }: Pick<Happened, 'what' | 'by'>): st
       return `${who} finished an issue`
     case 'stuck':
       return `${who} got stuck`
+    case 'woke': return 'A snoozed issue is back'
+    case 'reaction': return 'An agent reacted'
+    case 'triage':
+      return 'A new issue arrived in Triage'
     case 'pull_merged':
       return 'A pull request was merged'
     case 'needs_your_check':
@@ -45,6 +54,10 @@ export function happenedInWords({ what, by }: Pick<Happened, 'what' | 'by'>): st
       return 'Nonlinear asked you about a new folder'
     case 'needs_somebody':
       return 'An issue was left unclaimed'
+    case 'named_you':
+      return `${who} sent you a message in Rooms`
+    case 'went_in_circles':
+      return 'Two agents need your help in Rooms'
     case 'reported':
       return `${who} passed on your answer`
   }

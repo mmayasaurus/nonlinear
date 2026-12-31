@@ -403,7 +403,9 @@ fn a_value_of_the_wrong_form_is_refused_by_name() {
 #[test]
 fn a_field_that_a_thing_does_not_have_is_refused_by_name() {
     let (b, a, cases) = every_field_of_an_issue();
-    let of_issues: Vec<Field> = cases.iter().map(|case| case.0).collect();
+    // Custom fields have one event per value, covered in yours.rs.
+    let mut of_issues: Vec<Field> = cases.iter().map(|case| case.0).collect();
+    of_issues.push(Field::Own);
     // Whoever may not change the issue at all hears that first.
     claim(&b, &a, "TST-1").unwrap();
     let (before, at) = (all_there_is(&b), newest_event(&b));

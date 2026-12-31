@@ -22,13 +22,18 @@ test('⌘K shows up to 8 places opened lately with live names, shares them acros
   const trashed = await file(nonlinear.call, 'Sweep the shed')
   const project = await nonlinear.call({ owner: { add_project: { team: 'TST', name: 'Autumn yarn', goal: '', color: null, state: null, priority: 0, lead: null, starts_on: null, due_on: null } } })
 
+  const doc = await nonlinear.call({ new_page: { name: 'Draft notes', text: '', project: null, parent: null, private: false } })
+  const [view] = await nonlinear.call({ owner: { save_view: {
+    id: 0, revision: 0, team: null, project: null, name: 'Review queue', icon: 'list', view: { v: 2, filter: [], layout: 'table' }, table: {},
+  } } })
+
   // Seed enough places so we exceed 8 once we stay on our own pages too.
   for (const addr of [
     '/history',
     '/trash',
     '/drafts',
-    '/usage/work',
-    '/preferences/backups',
+    `/docs?doc=${String(doc)}`,
+    `/view/${String(view)}`,
     `/project/${String(project)}`,
     `/issue/${trashed}`,
     '/team/TST/issues?view=list',
@@ -40,6 +45,11 @@ test('⌘K shows up to 8 places opened lately with live names, shares them acros
   // It is loaded anew below, and its open line to the server breaks off then.
   const page = await openWindow({ path: `/issue/${second}`, mayComplain: true })
   await expect(page.getByRole('heading', { name: /Card the fleece/ })).toBeVisible()
+
+  await nonlinear.call({ owner: { set_favorites: { from: [], to: [
+    { id: 1, href: `/docs?doc=${String(doc)}`, name: '', position: 1, folder: null },
+  ] } } })
+  await expect(page.locator('.favorites-list')).toContainText('Draft notes')
 
   // Stay less than a second on /inbox: it isn't kept.
   await page.goto(nonlinear.withKey('/inbox'))
@@ -54,6 +64,8 @@ test('⌘K shows up to 8 places opened lately with live names, shares them acros
   const items = latelyGroup(page).getByRole('menuitem')
   await expect(items).toHaveCount(8)
   await expect(items.first()).toContainText(`${first}, Dye the wool`)
+  await expect(latelyGroup(page)).toContainText('Draft notes')
+  await expect(latelyGroup(page)).toContainText('Review queue')
   await expect(latelyGroup(page)).not.toContainText(second)
   await expect(latelyGroup(page)).not.toContainText('Inbox')
 
@@ -67,6 +79,8 @@ test('⌘K shows up to 8 places opened lately with live names, shares them acros
   await nonlinear.call({ edit: [{ what: { project }, changes: [{ field: 'name', from: 'Autumn yarn', to: 'Winter yarn' }] }] })
   await nonlinear.call({ owner: { trash: [{ kind: 'issue', id: trashed }] } })
 
+  await nonlinear.call({ owner: { change_page: { page: doc, change: { rename: { from: 'Draft notes', name: 'Final notes' } } } } })
+  await expect(page.locator('.favorites-list')).toContainText('Final notes')
   // A second window shares the list, shows the live names, and omits what is in the trash.
   const other = await openWindow({ path: '/waiting', mayComplain: true })
   await expect(other.getByRole('heading', { name: 'Waiting on you', level: 1 })).toBeVisible()
@@ -74,6 +88,7 @@ test('⌘K shows up to 8 places opened lately with live names, shares them acros
   await expect(latelyGroup(other)).toContainText(`${second}, Card the fleece`)
   await expect(latelyGroup(other)).toContainText(`${first}, Dye the blue wool`)
   await expect(latelyGroup(other)).toContainText('Winter yarn')
+  await expect(latelyGroup(other)).toContainText('Final notes')
   await expect(latelyGroup(other)).not.toContainText('Sweep the shed')
   await other.keyboard.press('Escape')
 
@@ -83,6 +98,9 @@ test('⌘K shows up to 8 places opened lately with live names, shares them acros
   await other.keyboard.press('Meta+k')
   await expect(latelyGroup(other)).toContainText(`${second}, Card the fleece`)
   await other.keyboard.press('Escape')
+
+  await nonlinear.call({ owner: { trash: [{ kind: 'page', id: String(doc) }] } })
+  await expect(other.locator('.favorites-list')).toContainText('Final notes (in Trash)')
 
   // The page that was loaded anew keeps itself once more, and that has to be over first.
   await other.waitForTimeout(1_200)

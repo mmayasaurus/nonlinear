@@ -18,13 +18,95 @@ const SECOND: WhichAccount = WhichAccount {
     id: Some(1),
 };
 
+// Stale settings exercise every call without saving a key or contacting a company.
+pub fn company_key_ops(word: &str) -> Vec<WindowOp> {
+    use nonlinear_wire::{KeyLimit, KeyLimits, KeySettings};
+    vec![
+        WindowOp::CompanyKeys,
+        WindowOp::SaveCompanyKey {
+            id: Some(1),
+            seen: Some(-1),
+            settings: KeySettings {
+                name: word.into(),
+                company: word.into(),
+                limits: KeyLimits {
+                    day: KeyLimit::No,
+                    month: KeyLimit::No,
+                    month_day: 1,
+                },
+                hosts: None,
+                service: None,
+                retry_seconds: Some(0),
+            },
+        },
+        WindowOp::AskCompanyKey { id: 1, seen: -1 },
+        WindowOp::ForgetCompanyKey { id: 1, seen: -1 },
+        WindowOp::AllKeysLimit {
+            month: KeyLimit::No,
+            seen: -1,
+        },
+        WindowOp::KeyModels {
+            id: 1,
+            refresh: false,
+        },
+        WindowOp::KeyModels {
+            id: 1,
+            refresh: true,
+        },
+        WindowOp::PickKeyModel {
+            id: 1,
+            name: word.into(),
+        },
+    ]
+}
+
 /// `word` is in every text that a call can carry, so that a test can see where it goes.
 /// Everything about a file is about the attachment with the number 1, and what could go to the
 /// trash is `TST-1`.
 pub fn window_ops(word: &str) -> Vec<WindowOp> {
-    vec![
+    let mut ops = company_key_ops(word);
+    ops.extend([
         WindowOp::Rows(Rows::These(vec![word.into()])),
         WindowOp::Basics,
+        WindowOp::Favorites,
+        WindowOp::SavedViews,
+        WindowOp::Snoozed,
+        WindowOp::Running(nonlinear_wire::RunningFor::Agent(1)),
+        WindowOp::RunningCounts,
+        WindowOp::RunningText { id: word.into() },
+        WindowOp::StopRunning { id: word.into() },
+        WindowOp::DecideFrom {
+            room: nonlinear_wire::RoomId::Everyone,
+            from: nonlinear_wire::SaidId::Message(1),
+            text: "A choice".into(),
+            project: None,
+        },
+        WindowOp::FindInRooms {
+            room: None,
+            text: "word".into(),
+        },
+        WindowOp::CanvasSince {
+            canvas: 0,
+            since: 0,
+        },
+        WindowOp::FinishShapes {
+            canvas: 0,
+            seen: 0,
+            whole: vec![json!({"type":"text","id":"one","text":word})],
+        },
+        WindowOp::RoomPage {
+            room: nonlinear_wire::RoomId::Everyone,
+            before: None,
+            limit: 20,
+        },
+        WindowOp::SeenRoom {
+            room: nonlinear_wire::RoomId::Everyone,
+            upto: nonlinear_wire::SaidId::Message(1),
+        },
+        WindowOp::ListRoom {
+            hide: false,
+            issue: "TST-1".into(),
+        },
         WindowOp::AskLinearKey,
         WindowOp::LinearKey,
         WindowOp::ForgetLinearKey,
@@ -61,6 +143,17 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             key: format!("key {word}"),
             value: json!({ word: word }),
         },
+        WindowOp::ExportPages { page: None },
+        WindowOp::PageCompare {
+            page: 1,
+            version: 1,
+        },
+        WindowOp::PageNamedIn { page: 1 },
+        WindowOp::TextPageLinks {
+            source: nonlinear_wire::PageSource::Message(1),
+        },
+        WindowOp::IssuePageLinks { id: "TST-1".into() },
+        WindowOp::ProjectFiles { project: None },
         WindowOp::PickFolder { why: word.into() },
         WindowOp::SaveAs {
             id: 1,
@@ -115,6 +208,7 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
         WindowOp::SignIn {
             to: SignInTo::GitHub,
         },
+        WindowOp::Looks,
         WindowOp::Trash,
         WindowOp::BeforeTrash(TrashId {
             kind: TrashKind::Issue,
@@ -245,6 +339,28 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             tuning: Tuning::default(),
         }),
         WindowOp::Chats(ChatOp::WhoWorks),
+        WindowOp::CodeFolders { id: "TST-1".into() },
+        WindowOp::CodeLook {
+            id: "TST-1".into(),
+            folder: word.into(),
+            against: nonlinear_wire::Against::Start,
+        },
+        WindowOp::CodeFile {
+            id: "TST-1".into(),
+            folder: word.into(),
+            path: word.into(),
+            was: None,
+            against: nonlinear_wire::Against::Start,
+            anyway: false,
+        },
+        WindowOp::CodeTree {
+            id: "TST-1".into(),
+            folder: word.into(),
+        },
+        WindowOp::OpenTool {
+            id: "TST-1".into(),
+            folder: word.into(),
+        },
         WindowOp::Fit {
             folder: format!("/{word}").into(),
         },
@@ -285,7 +401,8 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             address: format!("/{word}"),
         },
         WindowOp::Lately,
-    ]
+    ]);
+    ops
 }
 
 /// The names of all calls of a kind, as they are sent. serde lists them when it gets one that

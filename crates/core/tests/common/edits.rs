@@ -402,10 +402,29 @@ pub fn all_there_is(b: &Bench) -> Value {
         ("import_removed", &[], "source,kind,id"),
         ("import_marks", &[], "source,kind,of"),
         ("comments", &[], "id"),
+        ("messages", &[], "id"),
         ("attachments", &[], "id"),
         ("attachment_versions", &[], "id"),
         // When a brief last held a line, and whose, is noted by looking at one.
         ("brain", &["last_used_at", "last_used_by"], "id"),
+        ("pages", &[], "id"),
+        ("page_links", &[], "page_id, name"),
+        (
+            "text_page_links",
+            &[],
+            "issue_id, comment_id, message_id, note_id, reply_id, name",
+        ),
+        ("page_versions", &[], "page_id, version"),
+        ("page_texts", &[], "sha"),
+        ("page_beside", &[], "id"),
+        ("canvases", &["change_no"], "id"),
+        ("notes", &[], "id"),
+        ("note_replies", &[], "id"),
+        ("note_seen", &[], "note_id, who"),
+        ("templates", &[], "id"),
+        ("looks", &[], "id"),
+        ("fonts", &[], "id"),
+        ("font_files", &[], "id"),
         ("chats", &[], "id"),
         ("chat_said", &[], "id"),
         ("chat_files", &[], "id"),
@@ -418,6 +437,25 @@ pub fn all_there_is(b: &Bench) -> Value {
     ] {
         all[name] = table(name, &columns(name, without), order);
     }
+    // Undoing creation leaves the view or field in Trash. Clearing a value leaves its row.
+    for name in ["saved_views", "own_fields"] {
+        all[name] = table(
+            &format!("{name} WHERE trashed_at IS NULL"),
+            &columns(name, &["revision"]),
+            "id",
+        );
+    }
+    all["issue_fields"] = table(
+        "issue_fields WHERE value IS NOT NULL",
+        &columns("issue_fields", &[]),
+        "issue_id, field_id",
+    );
+    // Undo saves a new revision of the same shapes.
+    all["shapes"] = table(
+        "canvas_things WHERE gone=0",
+        "'canvas',canvas_id,'number',n,'body',json_remove(thing,'$.body.version','$.body.versionNonce','$.by','$.change')",
+        "canvas_id,n",
+    );
     all
 }
 

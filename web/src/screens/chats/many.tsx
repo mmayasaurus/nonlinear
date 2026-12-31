@@ -28,7 +28,7 @@ import { holdTyping } from './typing-on.ts'
 import { chatName, placeIcon } from './words.ts'
 
 /** What the page gives a chat that stands on it. Hand it on to `Chat` as it is. */
-export type Standing = Required<Pick<ChatProps, 'panes' | 'putAway' | 'moves' | 'isNow'>>
+export type Standing = Required<Pick<ChatProps, 'panes' | 'putAway' | 'moves' | 'isNow'>> & { isActiveSurface: boolean }
 
 export interface ManyChatsRef {
   /** What the command menu can do with the chat that was used last. Nothing if none shows. */
@@ -211,6 +211,7 @@ export function ManyChats({ kept, onNew, onOwnWindow, opening, asks, children, r
       >
         {children(chat, {
           isNow: chat === now && view.rects.size > 1,
+          isActiveSurface: chat === now,
           // Where there is little room, the menu beside it has it.
           panes: showPane && (
             <PaneButton
@@ -219,7 +220,7 @@ export function ManyChats({ kept, onNew, onOwnWindow, opening, asks, children, r
               onPress={() => { act(chat, isFloat || isFilled ? dockAgain(chat) : fillPage(chat)) }}
               isOwn={isLeading}
               returnTo={() => {
-                const more = root.current?.querySelector<HTMLElement>(`[data-stand="${String(chat)}"] .chat-panes button`)
+                const more = root.current?.querySelector<HTMLElement>(`[data-stand="${String(chat)}"] .chat-panes [aria-haspopup="true"]`)
                 return more && more.getClientRects().length > 0 && getComputedStyle(more).visibility === 'visible' ? more : root.current?.closest<HTMLElement>('main')
               }}
             />

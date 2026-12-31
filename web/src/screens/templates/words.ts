@@ -13,6 +13,8 @@ export function piecesOf(text: string): TextPiece[] {
   const pieces: TextPiece[] = []
   let from = 0
   for (const found of text.matchAll(/\[([^[\]\n]+)\](?!\()/g)) {
+    // A page name in double brackets stays in the issue description.
+    if (text[found.index - 1] === '[' && text[found.index + found[0].length] === ']') continue
     const inside = found[1]?.trim() ?? ''
     if (inside === '' || inside.toLowerCase() === 'x') continue
     if (found.index > from) pieces.push({ text: text.slice(from, found.index), isHole: false })

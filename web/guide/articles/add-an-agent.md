@@ -13,11 +13,11 @@ Each agent in your crew has its own name, face, AI account, and team access so y
 
 1. Open `screen:/crew/crew` (or press `key:crew`) and press `button:Add an agent` at the top right.
 2. Pick an unused **Face** (if every face is taken, the agent’s initial stands in) and type a unique **Name**.
-3. Under **Account**, choose one of your AI accounts, or pick **No accounts yet** to assign one later.
+3. Under **Account**, choose a program account from [AI accounts](guide:ai-accounts). API keys for chats are separate. You can pick **No accounts yet** to assign one later.
 4. Optionally fill in **Strengths** to help you remember what work fits this agent.
 5. Under **Teams**, keep `button:Every team` or switch to `button:Only some` and pick at least one team.
 6. Press `button:Add` (the button shows your agent’s name).
-7. In the sign-on dialog that opens next, press `button:Copy the text`—or, for a separate account folder, `button:Copy` on the Terminal command and then on the first message—and paste it into a new session. If you chose **No accounts yet**, the dialog tells you the agent needs an account first and offers `button:Choose an account…`. After you choose one, the dialog comes back with the text to copy. Press `button:Done`.
+7. In the sign-on dialog that opens next, press `button:Copy the text`—or, if you see a Terminal command, `button:Copy` on the Terminal command and then on the first message—and paste it into a new session. If you chose **No accounts yet**, the dialog tells you the agent needs an account first and offers `button:Choose an account…`. After you choose one, the dialog comes back with the text to copy. Press `button:Done`.
 
 ## Good to know
 

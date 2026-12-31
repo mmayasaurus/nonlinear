@@ -33,7 +33,7 @@ interface SnoozeAtProps {
   onSnooze: (op: SnoozeOp) => void
   off?: string | undefined
   returnTo?: ReturnTo | undefined
-  side?: 'bottom end' | 'left top'
+  side?: 'bottom end' | 'left top' | 'top start'
 }
 
 type Step = { is: 'when' } | { is: 'day' } | { is: 'claim'; until: Ms | null; had: Had }
@@ -178,7 +178,7 @@ function Steps({ id, claim, isFinished, isOff, anchor, onClose, onSnooze, return
       <MenuRule />
       <MenuItem
         text="No date"
-        right="Until you unsnooze"
+        right="Until the next update"
         onAction={() => {
           isPicked.current = true
           pick(null)
@@ -214,7 +214,7 @@ export function SnoozeBar({ snoozed: { until }, isGoing, onWake, onChange, retur
       <Icon name="moon" size={21} color="acc" />
       <p>
         <strong>Snoozed {words}</strong>
-        <span>{time === '' ? 'The issue returns when you unsnooze it' : `It comes back at ${time}`}, or as soon as something happens on it.</span>
+        <span>{time === '' ? 'New activity will wake this issue.' : `It comes back at ${time} or as soon as there’s new activity.`}</span>
       </p>
       <div className="snooze-bar-does">
         <Button

@@ -6,7 +6,7 @@ import { Issues, type IssuesProps } from '../issues/issues.tsx'
 import type { TableChoice } from './order.ts'
 import { useTable } from './use-table.tsx'
 
-const fields = [] as const
+const noFields = [] as const
 const none: string[] = []
 const strings = (value: JsonValue): value is string[] => Array.isArray(value) && value.every((one) => typeof one === 'string')
 
@@ -21,12 +21,19 @@ function isTable(value: JsonValue): value is JsonValue & TableChoice {
       typeof sort['by'] === 'string' && typeof sort['isDown'] === 'boolean'))
 }
 
-export function LiveTable({ place, ...props }: IssuesProps & { place: string }) {
+export const tableFrom = (value: JsonValue): TableChoice => asKept(value, {}, isTable)
+
+export function useTableChoice(place: string, snapshot?: JsonValue) {
+  return useViewPref<TableChoice>(`table.${place}`, tableFrom, snapshot)
+}
+
+export function LiveTable({ place, choice, ...props }: IssuesProps & { place: string; choice: ReturnType<typeof useTableChoice> }) {
   const store = useStore()
-  const [table, keep] = useViewPref(`table.${place}`, (value) => asKept(value, {}, isTable))
+  const fields = props.known.fields ?? noFields
+  const [table, keep] = choice
   const [folded, fold] = useViewPref(`table.folded.${place}`, (value) => asKept(value, none, strings))
   const another = useTable({
-    view: props.view, onView: props.onView, fields, table, onTable: (next) => { keep(next as JsonValue & TableChoice) },
+    view: props.view, onView: props.onView, fields, table, onTable: keep,
     folded, onFolded: (next) => { fold([...next]) },
     drafts: {
       of: (id, column) => store.drafts(id).drafts[column],

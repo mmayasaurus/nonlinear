@@ -100,6 +100,7 @@ pub(crate) fn crash(at: Option<&str>) -> String {
 pub(crate) struct Ending {
     pub json: bool,
     pub practice: bool,
+    pub markdown: bool,
     /// Something was to be changed. Once it is, trouble with printing is no failure.
     changes: bool,
     /// What couldn't be printed.
@@ -112,6 +113,7 @@ impl Ending {
         Ending {
             json,
             practice: false,
+            markdown: false,
             changes,
             lost: Vec::new(),
             trouble: None,
@@ -148,9 +150,23 @@ impl Ending {
                     self.print(To::Output, What::Json(&document));
                 } else {
                     if self.practice {
-                        self.print(To::Output, What::Text("Practice"));
+                        self.print(
+                            if self.markdown {
+                                To::Errors
+                            } else {
+                                To::Output
+                            },
+                            What::Text("Practice"),
+                        );
                     }
-                    self.print(To::Output, What::Text(&done.text));
+                    self.print(
+                        To::Output,
+                        if self.markdown {
+                            What::Markdown(&done.text)
+                        } else {
+                            What::Text(&done.text)
+                        },
+                    );
                 }
                 (WORKED, done.notice)
             }
@@ -181,7 +197,7 @@ impl Ending {
         notice: Option<Notice>,
         ready: Option<&Ready>,
     ) -> u8 {
-        let to = if self.json || code == WORKED {
+        let to = if self.json || (code == WORKED && !self.markdown) {
             To::Output
         } else {
             To::Errors

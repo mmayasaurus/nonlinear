@@ -97,7 +97,7 @@ impl Front for Noted {
         self.note("quit");
     }
     fn asks(&self, question: Question) -> Option<Answer> {
-        let buttons = [Some(question.first), question.second];
+        let buttons = [Some(question.first.as_str()), question.second];
         self.note(format!("asks {} {buttons:?}", question.text));
         *self.answers.lock().unwrap()
     }
@@ -232,7 +232,7 @@ fn nothing_is_saved_into_the_data_folder() {
 
 /// Every way to sign in is one fixed file. There is no word of anybody in it.
 #[test]
-fn signing_in_runs_one_of_four_fixed_commands() {
+fn signing_in_runs_only_fixed_commands() {
     let ai = |program| SignInTo::Ai {
         program,
         account: None,
@@ -241,6 +241,7 @@ fn signing_in_runs_one_of_four_fixed_commands() {
         (ai(AiProgram::Claude), "Claude", "claude auth login"),
         (ai(AiProgram::Codex), "Codex", "codex login"),
         (ai(AiProgram::Antigravity), "Antigravity", "agy login"),
+        (ai(AiProgram::Muse), "Muse", "muse login"),
         (SignInTo::GitHub, "GitHub", "gh auth login"),
     ] {
         let b = bench(true, None);
@@ -248,7 +249,14 @@ fn signing_in_runs_one_of_four_fixed_commands() {
         let did = b.did();
         let (first, text) = did[0].split_once('\n').unwrap();
         assert_eq!(first, format!("terminal Sign in to {name}.command 700"));
-        assert!(text.starts_with("#!/bin/sh\n"), "{text}");
+        assert!(
+            text.starts_with(if to == SignInTo::GitHub {
+                "#!/bin/sh\n"
+            } else {
+                "#!/bin/bash\n"
+            }),
+            "{text}"
+        );
         assert_eq!(
             text.contains("\nexport ANTHROPIC_CONFIG_DIR=/var/empty\n"),
             to == ai(AiProgram::Claude)
@@ -319,13 +327,25 @@ fn a_second_account_signs_in_in_its_own_folder() {
             "unset CODEX_ACCESS_TOKEN",
             "codex login",
         ),
+        (
+            AiProgram::Kimi,
+            "KIMI_CODE_HOME",
+            "unset KIMI_CODE_OAUTH_HOST KIMI_OAUTH_HOST",
+            "kimi login",
+        ),
+        (
+            AiProgram::Grok,
+            "GROK_HOME",
+            "unset GROK_AUTH GROK_AUTH_PATH GROK_AUTH_PROVIDER_COMMAND",
+            "grok login",
+        ),
     ] {
         let b = bench(true, None);
         b.mac.sign_in(to(program), Some(folder)).unwrap();
         let did = b.did();
         let (_, text) = did[0].split_once('\n').unwrap();
         let lines: Vec<&str> = text.trim_end().lines().collect();
-        assert_eq!(lines[0], "#!/bin/sh");
+        assert_eq!(lines[0], "#!/bin/bash");
         // A shell takes all of it for one word.
         let export = format!(r"export {variable}='/a home/it'\''s $(id)/claude-1'");
         assert_eq!(lines[1], export);
@@ -351,6 +371,27 @@ fn a_second_account_signs_in_in_its_own_folder() {
             folder.to_str().unwrap()
         );
     }
+    // The command runs inside a second shell while the folder is locked. A model
+    // setting from Terminal must not send the sign-in to a different service.
+    let dir = TempDir::new().unwrap();
+    let b = bench(true, None);
+    nonlinear_core::testing::stand_in(
+        &dir.path().join("kimi"),
+        r#"test "$1" = login && test -z "$KIMI_MODEL_SAMPLE" && echo signed-in"#,
+    );
+    b.mac
+        .sign_in(to(AiProgram::Kimi), Some(dir.path()))
+        .unwrap();
+    let did = b.did();
+    let (_, text) = did[0].split_once('\n').unwrap();
+    let login = Command::new("/bin/bash")
+        .env_clear()
+        .env("PATH", dir.path())
+        .env("KIMI_MODEL_SAMPLE", "a-model")
+        .args(["-c", text])
+        .output()
+        .unwrap();
+    assert_eq!(login.stdout, b"signed-in\n");
     // Google keeps one sign-in for the whole Mac.
     let b = bench(true, None);
     for to in [to(AiProgram::Antigravity), SignInTo::GitHub] {

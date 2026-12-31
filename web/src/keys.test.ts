@@ -22,6 +22,8 @@ const does = (said: string, situation: Situation) => readKey(press(said), situat
 test('each key does what the list says, in the place that it belongs to', () => {
   expect(does('⌘k', at('page'))).toBe('command')
   expect(does('c', at('page'))).toBe('new')
+  expect(readKey({ ...press('ç'), code: 'KeyC', altKey: true }, at('page')).does).toBe('new-template')
+  expect(isKeyFor('sidebar', { ...press('⌘∫'), code: 'KeyB', altKey: true })).toBe(true)
   expect(does('/', at('page'))).toBe('search')
   expect(does('⌘z', at('page'))).toBe('undo')
   expect(does('⇧?', at('page'))).toBe('shortcuts')
@@ -116,7 +118,7 @@ test('G is nothing while somebody types, also if it was pressed just before', ()
 
 test('Caps Lock changes nothing, and Shift, Option and Control make it another key', () => {
   expect(readKey({ ...plain, key: 'C' }, at('page')).does).toBe('new')
-  for (const key of ['⇧c', '⌥c', '⌃c', '⌘c', '⇧⌘z', '⌥⌘k', '⌃⌘k', '⌃k']) {
+  for (const key of ['⇧c', '⌃c', '⌘c', '⇧⌘z', '⌥⌘k', '⌃⌘k', '⌃k']) {
     expect(readKey(press(key), at('list')), key).toEqual({})
   }
   // On many keyboards these two need Shift.

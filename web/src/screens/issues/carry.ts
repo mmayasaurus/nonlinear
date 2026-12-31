@@ -41,7 +41,7 @@ const orderLead: Record<Exclude<SortBy, 'hand'>, string> = {
 
 /** Why cards can't be reordered inside a column. Nothing when the order is by hand. */
 export function orderWhy(sortBy: SortBy): string | undefined {
-  return sortBy === 'hand' ? undefined : `${orderLead[sortBy]} Choose “By hand” to change that.`
+  return sortBy === 'hand' ? undefined : `${orderLead[sortBy] ?? 'Cards are sorted by a field.'} Choose “By hand” to change that.`
 }
 
 /** Picks a card up where it stands. */

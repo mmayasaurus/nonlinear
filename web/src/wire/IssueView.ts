@@ -5,15 +5,17 @@ import type { ClaimView } from "./ClaimView.ts";
 import type { CommentView } from "./CommentView.ts";
 import type { DoneMeans } from "./DoneMeans.ts";
 import type { FileView } from "./FileView.ts";
+import type { Filled } from "./Filled.ts";
 import type { Handoff } from "./Handoff.ts";
 import type { Link } from "./Link.ts";
 import type { NamedIn } from "./NamedIn.ts";
 import type { PullView } from "./PullView.ts";
+import type { Reaction } from "./Reaction.ts";
 
 /**
  * Everything about one issue.
  */
-export type IssueView = { status_outside: boolean, project_outside: boolean, 
+export type IssueView = { fields?: { [key in string]: Filled }, status_outside: boolean, project_outside: boolean, 
 /**
  * In the order of labels.
  */
@@ -70,7 +72,7 @@ who_checks: ChecksIt,
 /**
  * Who passed the work in the same run, while that check waits for the owner.
  */
-waiting_check_by: string | null, outside: boolean, comments: Array<CommentView>, 
+waiting_check_by: string | null, outside: boolean, reactions?: Array<Reaction>, comments: Array<CommentView>, 
 /**
  * The one saved last, then up to four before it that say something, the
  * newest first.

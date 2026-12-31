@@ -14,7 +14,20 @@ pub struct Process {
     pub began: String,
 }
 
+/// A system observation. No command arguments or environment, and never accepted over the wire.
+#[derive(Debug, Clone)]
+pub struct ChildProcess {
+    pub process: Process,
+    pub parent: u32,
+    pub name: String,
+}
+
 impl Process {
+    /// A single look at who started whom, with the same identities as `find`.
+    pub fn tree() -> Option<Vec<ChildProcess>> {
+        there(None)
+    }
+
     /// The one that has this number now. Nothing if it has ended, or if nobody can tell.
     pub fn find(pid: u32) -> Option<Process> {
         let found = Process::find_all(&[pid])?;
@@ -25,12 +38,17 @@ impl Process {
     /// about any of them. One that has ended, and whose end nobody has asked for yet, runs no
     /// more.
     pub fn find_all(pids: &[u32]) -> Option<Vec<Process>> {
-        there(pids)
+        Some(
+            there(Some(pids))?
+                .into_iter()
+                .map(|child| child.process)
+                .collect(),
+        )
     }
 }
 
 #[cfg(target_os = "linux")]
-fn there(pids: &[u32]) -> Option<Vec<Process>> {
+fn there(pids: Option<&[u32]>) -> Option<Vec<ChildProcess>> {
     use std::fs;
     use std::io::ErrorKind;
     // The beginning counts from when the computer was started.
@@ -38,13 +56,23 @@ fn there(pids: &[u32]) -> Option<Vec<Process>> {
     let of = |pid: &str| match fs::read_to_string(format!("/proc/{pid}/stat")) {
         Ok(said) => {
             // The name in front is in brackets, and can have anything in it.
-            let (_, rest) = said.rsplit_once(')')?;
+            let (before, rest) = said.rsplit_once(')')?;
+            let (pid, name) = before.split_once(" (")?;
+            let pid = pid.parse().ok()?;
             let mut rest = rest.split_whitespace();
             let state = rest.next()?;
             // The 22nd of all, and the state is the 3rd.
-            let ticks = rest.nth(18)?;
+            let parent = rest.next()?.parse().ok()?;
+            let ticks = rest.nth(17)?;
             let ended = state.starts_with(['Z', 'X', 'x']);
-            Some((!ended).then(|| format!("{} {ticks}", boot.trim())))
+            Some((!ended).then(|| ChildProcess {
+                process: Process {
+                    pid,
+                    began: format!("{} {ticks}", boot.trim()),
+                },
+                parent,
+                name: name.into(),
+            }))
         }
         Err(error) if error.kind() == ErrorKind::NotFound => Some(None),
         // It ended while this was read.
@@ -54,9 +82,21 @@ fn there(pids: &[u32]) -> Option<Vec<Process>> {
     // This one runs for certain. If it can't be seen, no other one can.
     of("self")??;
     let mut found = Vec::new();
-    for pid in pids {
-        if let Some(began) = of(&pid.to_string())? {
-            found.push(Process { pid: *pid, began });
+    if let Some(pids) = pids {
+        for pid in pids {
+            if let Some(child) = of(&pid.to_string())? {
+                found.push(child);
+            }
+        }
+    } else {
+        for entry in fs::read_dir("/proc").ok()? {
+            let name = entry.ok()?.file_name();
+            let pid = name.to_str()?;
+            if pid.parse::<u32>().is_ok()
+                && let Some(child) = of(pid)?
+            {
+                found.push(child);
+            }
         }
     }
     Some(found)
@@ -64,16 +104,22 @@ fn there(pids: &[u32]) -> Option<Vec<Process>> {
 
 /// Asks the Mac's own `ps`, because no safe call says when a process began.
 #[cfg(target_os = "macos")]
-fn there(pids: &[u32]) -> Option<Vec<Process>> {
+fn there(pids: Option<&[u32]>) -> Option<Vec<ChildProcess>> {
     use std::process::{self, Command, Stdio};
     // This one runs for certain. If it isn't among them, the answer says nothing.
     let own = process::id();
-    let mut asked = own.to_string();
-    for pid in pids {
-        asked.push_str(&format!(",{pid}"));
+    let mut ps = Command::new("/bin/ps");
+    if let Some(pids) = pids {
+        let mut asked = own.to_string();
+        for pid in pids {
+            asked.push_str(&format!(",{pid}"));
+        }
+        ps.args(["-p", &asked]);
+    } else {
+        ps.arg("-ax");
     }
-    let said = Command::new("/bin/ps")
-        .args(["-o", "pid=,stat=,lstart=", "-p", &asked])
+    let said = ps
+        .args(["-o", "pid=,ppid=,stat=,lstart=,ucomm="])
         // It writes the time as the zone and the language say.
         .env_clear()
         .env("TZ", "UTC")
@@ -82,27 +128,38 @@ fn there(pids: &[u32]) -> Option<Vec<Process>> {
         .stderr(Stdio::null())
         .output()
         .ok()?;
-    let said = String::from_utf8(said.stdout).ok()?;
+    if pids.is_none() && !said.status.success() {
+        return None;
+    }
+    let said = String::from_utf8_lossy(&said.stdout);
     let mut found = Vec::new();
     let mut sees_itself = false;
     for line in said.lines() {
         let mut words = line.split_whitespace();
         let pid: u32 = words.next()?.parse().ok()?;
+        let parent = words.next()?.parse().ok()?;
         let state = words.next()?;
-        let began = words.collect::<Vec<_>>().join(" ");
-        if began.is_empty() {
+        // In the C locale lstart has five words, including the day of the week.
+        let date = words.by_ref().take(5).collect::<Vec<_>>();
+        if date.len() != 5 {
             return None;
         }
+        let began = date.join(" ");
+        let name = words.collect::<Vec<_>>().join(" ");
         sees_itself |= pid == own;
-        if pids.contains(&pid) && !state.starts_with('Z') {
-            found.push(Process { pid, began });
+        if pids.is_none_or(|pids| pids.contains(&pid)) && !state.starts_with('Z') {
+            found.push(ChildProcess {
+                process: Process { pid, began },
+                parent,
+                name,
+            });
         }
     }
     sees_itself.then_some(found)
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-fn there(_pids: &[u32]) -> Option<Vec<Process>> {
+fn there(_pids: Option<&[u32]>) -> Option<Vec<ChildProcess>> {
     None
 }
 

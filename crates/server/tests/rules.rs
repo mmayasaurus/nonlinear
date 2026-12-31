@@ -476,19 +476,24 @@ fn only_settings_file_writes_settings_of_ai_programs() {
 #[test]
 fn only_these_files_start_programs() {
     const PROGRAMS: &str = "crates/server/src/programs.rs";
+    // An account chat takes its command from `programs::starts` and starts it through `Asked`.
+    const ACCOUNTS: &str = "crates/server/src/talk/accounts.rs";
+    const PIPE: &str = "crates/server/src/talk/pipe.rs";
     // A made-up program that only a test names. `Asked` in the file above starts it.
     const STAND_IN: &str = "crates/server/src/talk/stand_in.rs";
     // It takes what could cost money out of a start that it is given.
     const PAID: &str = "crates/wire/src/paid.rs";
     let all = code();
     // Whatever `Command` is called there, these two words lead to it. Leave out only
-    // the sign of life that says somebody gave a command.
+    // the two enum variants that report a command already running.
     let starters: Vec<&str> = all
         .iter()
         .filter(|(_, code)| {
             has(code, "process")
                 && has(
-                    &code.replace(".heard(session, Sign::Command)", ""),
+                    &code
+                        .replace(".heard(session, Sign::Command)", "")
+                        .replace("RunningKind::Command", ""),
                     "Command",
                 )
         })
@@ -504,6 +509,8 @@ fn only_these_files_start_programs() {
             "crates/server/src/gh.rs",
             "crates/server/src/git.rs",
             PROGRAMS,
+            ACCOUNTS,
+            PIPE,
             // `Asked::start` starts Splash for the owner's own models.
             "crates/server/src/talk/run.rs",
             // Splash gives its version through `ask`.
@@ -518,7 +525,7 @@ fn only_these_files_start_programs() {
         "The server starts AI programs only in {PROGRAMS}. See \"The owner's AI programs\" in \
          AGENTS.md. If this is another program, add its file here and say which one it is."
     );
-    for name in [STAND_IN, PAID] {
+    for name in [ACCOUNTS, PIPE, STAND_IN, PAID] {
         let code = &all[name];
         let own: Vec<_> = [
             "Command::new",
@@ -566,13 +573,15 @@ fn only_these_files_start_programs() {
 /// under "Every change".
 #[test]
 fn only_what_nobody_decides_is_saved_without_history() {
-    const MAY: [(&str, &str); 26] = [
+    const MAY: [(&str, &str); 30] = [
         // When somebody was last heard from.
         ("claims.rs", "asked_from heard looked_at note_change_in"),
         ("crew.rs", "asked_elsewhere session_for"),
         ("hooks.rs", "note_hook_sign"),
         // When a brief last held a line of the shared brain.
         ("brief.rs", "brief"),
+        // The last full version a shift read is the base for its next edit.
+        ("pages/tree.rs", "page_section"),
         (
             "runs.rs",
             "is_there program_is_closed report report_after_retirement",
@@ -595,11 +604,14 @@ fn only_what_nobody_decides_is_saved_without_history() {
         ),
         ("backup_files.rs", "begin_mending mend_files tell_mended"),
         ("chat_says.rs", "chat_started chat_take"),
+        ("canvas/mod.rs", "finish_shapes"),
+        ("company_keys.rs", "cache_key_models hold settle"),
         (
             "emptying.rs",
             "clear_chat_folders finish_with forget_folders note",
         ),
         ("files.rs", "attach_as"),
+        ("fonts.rs", "add_font"),
         ("go_back.rs", "end_claims_in"),
         ("inbox.rs", "note_told_on_the_mac"),
         ("mac_models.rs", "mac_model_started"),

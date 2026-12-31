@@ -33,7 +33,7 @@ use nonlinear_core::{Clock, Home, Store, SystemClock};
 use nonlinear_server::{
     Answers, Log, Places, Settings, StandIn, Window, close, listen, serve_until,
 };
-use nonlinear_wire::CopyKind;
+use nonlinear_wire::{CopyKind, HookTask};
 use rusqlite::config::DbConfig;
 use rusqlite::{Connection, MAIN_DB};
 use serde_json::{Value, json};
@@ -71,6 +71,10 @@ fn main() {
     }
 }
 
+#[cfg(debug_assertions)]
+#[path = "support/companies.rs"]
+mod companies;
+
 fn serve(folder: &Path, port: u16, key: Option<String>) {
     // The browser can supply an answer before a restart. Only this test program
     // ever looks in this home folder.
@@ -88,11 +92,23 @@ fn serve(folder: &Path, port: u16, key: Option<String>) {
     }
     let mac = Arc::new(a_mac(folder));
     tells_of_copies(Arc::clone(&mac), folder.with_file_name("copies.jsonl"));
+    #[cfg(debug_assertions)]
+    let companies = home.join("company-keys").is_file();
+    #[cfg(debug_assertions)]
+    if companies {
+        mac.type_secret(nonlinear_server::Secret::new(
+            companies::KEY.as_bytes().to_vec(),
+        ));
+    }
     let mut window = Window::new(mac, CopyKind::Test).unwrap();
     if let Some(key) = key {
         window.key = key;
     }
     with_a_server(folder, async |store| {
+        #[cfg(debug_assertions)]
+        if companies {
+            window.company_port = Some(companies::start(|_, _, _| {}).await);
+        }
         run(store, folder, port, window).await;
     });
 }
@@ -110,6 +126,9 @@ fn a_mac(folder: &Path) -> StandIn {
     });
     mac.prepare(Answers {
         folder: picked.is_dir().then_some(picked),
+        #[cfg(debug_assertions)]
+        yes: fs::read(folder.with_file_name("home").join("company-keys"))
+            .is_ok_and(|s| s == b"yes"),
         ..Answers::default()
     });
     mac
@@ -295,9 +314,29 @@ async fn run(store: Arc<Store>, folder: &Path, port: u16, window: Window) {
     let mut places = Places::under(&folder.with_file_name("home"));
     places.non = Some(places.search[0].join("non"));
     places.patience = PATIENCE;
+    let example_tasks = places.home.join("running").is_file().then(|| {
+        let agent = store.crew_at_work().unwrap()[0].crew.id;
+        let task = |id: &str, what: &str, last: &str, command| HookTask {
+            id: id.into(),
+            what: Some(what.into()),
+            last: Some(last.into()),
+            command,
+            ..Default::default()
+        };
+        (
+            agent,
+            vec![
+                task("h1", "Check the build", "Checking the build", false),
+                task("h2", "Review the changes", "Reading the changes", false),
+                task("c1", "Run the tests", "Running tests", true),
+            ],
+        )
+    });
     let settings = Settings {
         log: Log::standard(),
+        example_tasks,
         window: Some(window),
+        talk_with: Some(nonlinear_server::talk::on_accounts(&places)),
         places: Some(places),
         counting: SOON,
         ..Settings::default()

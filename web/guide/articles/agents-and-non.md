@@ -12,12 +12,12 @@ tried: not yet
 ## Connecting your agents
 
 - When you add your first agent, leave **Link non** checked if offered. It puts a link to the app’s `non` command at `~/.local/bin/non` so agents can find it. To add the link later, choose **Nonlinear → Link non…** in the Mac menu bar.
-- When you [add an agent](guide:add-an-agent) on `screen:/crew/crew`, **Sign-on instructions** gives you a short message to paste into a new `word:session`—or, for a second AI account with its own folder, a `non:run` command to start that program in Terminal without paid keys (pay-per-request keys).
-- Adding [hooks](guide:let-programs-report) on `screen:/crew/hooks` lets Claude and Codex report automatically whenever an agent starts, finishes a step, stops, or leaves.
+- When you [add an agent](guide:add-an-agent) on `screen:/crew/crew`, **Sign-on instructions** gives you a short message to paste into a new `word:session`—or, when the program needs to start in Terminal, a `non:run` command to start that program in Terminal without paid keys (pay-per-request keys).
+- Adding [hooks](guide:let-programs-report) on `screen:/crew/hooks` lets supported programs report automatically whenever an agent starts, finishes a step, stops, or leaves.
 
 ## What happens during an agent’s shift
 
-1. The agent `word:sign-on|signs on` with `non:sign-on` (or automatically through `non:run` or Claude/Codex hooks), using its name or a trusted `.fleet-agent` file (see `screen:/crew/folders`).
+1. The agent `word:sign-on|signs on` with `non:sign-on` (or automatically through `non:run` or a program’s hooks), using its name or a trusted `.fleet-agent` file (see `screen:/crew/folders`).
 2. It checks `non:next` for answers, checks, and open issues, then takes a `word:claim` with `non:claim` so no other agent takes the same job.
 3. It reads `non:brief` (a short summary bundling the issue, its **Done means** checklist, and relevant rules and decisions from `screen:/project/:project/brain`).
 4. While working, it posts updates, records proof, asks you questions (which appear in `screen:/waiting`), and finishes with `non:done`—or leaves a `word:handoff` note with `non:handoff` and releases the issue with `non:unclaim`.
@@ -25,5 +25,5 @@ tried: not yet
 ## Safety built in
 
 - `non` never touches git (the tool that tracks code history). Your agents handle `word:branch|branches` and commits (saved snapshots of code changes) according to your project rules.
-- `non:run` removes paid keys before starting an AI program so sessions stay on your plan.
+- `non:run` removes paid keys from the environment before starting an AI program. Check the program’s own settings for saved keys that could still cost money.
 - Hooks finish right away without holding an agent up. When Nonlinear is stopped or busy, `non` stops trying so the agent can carry on; when told to stand down, the agent picks something else or stops if retired.

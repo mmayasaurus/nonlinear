@@ -404,7 +404,7 @@ interface TextProps {
   foot?: ReactNode
   /** A comment has a menu instead of the usual button. Only whoever wrote it changes its
       words, but you can put each one in the trash. `whose`: "your", "agent-a’s". */
-  comment?: { isMine: boolean; whose: string; onTrash: () => void }
+  comment?: { id: number; isMine: boolean; whose: string; onTrash: () => void }
 }
 
 export function TextInPlace({ place, label, text, outside, writing, onSave, none, foot, comment }: TextProps) {
@@ -439,7 +439,7 @@ export function TextInPlace({ place, label, text, outside, writing, onSave, none
         <div className="issue-text-field" onBlur={it.around.onBlur} onKeyDown={(event) => { it.around.onKeyDown(event) }}>
           {isPreview ? (
             <div className="issue-text-preview">
-              <Markdown text={it.shown} outside={outside} />
+              <Markdown text={it.shown} outside={outside} comment={comment?.id} />
             </div>
           ) : (
             <Field label={comment?.isMine ? 'Edit comment' : label} hideLabel look="bare" lines={2} inputRef={field} value={it.shown} onChange={it.onChange} />
@@ -488,7 +488,7 @@ export function TextInPlace({ place, label, text, outside, writing, onSave, none
           if (comment === undefined && !isLink && window.getSelection()?.isCollapsed !== false) start()
         }}
       >
-        <Markdown text={it.shown} outside={outside} />
+        <Markdown text={it.shown} outside={outside} comment={comment?.id} />
       </div>
       <div className="issue-text-tools">
         {comment && (

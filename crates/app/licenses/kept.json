@@ -48,8 +48,57 @@
     ]
   },
   {
+    "file": "excalidraw.txt",
+    "from": "https://github.com/excalidraw/excalidraw/blob/v0.18.1/LICENSE",
+    "packages": ["@excalidraw/excalidraw 0.18.1"]
+  },
+  {
+    "file": "radix.txt",
+    "from": "https://github.com/radix-ui/primitives/blob/main/LICENSE",
+    "packages": [
+      "@radix-ui/primitive 1.0.0",
+      "@radix-ui/primitive 1.1.1",
+      "@radix-ui/react-arrow 1.1.2",
+      "@radix-ui/react-collection 1.0.1",
+      "@radix-ui/react-compose-refs 1.0.0",
+      "@radix-ui/react-compose-refs 1.1.1",
+      "@radix-ui/react-context 1.0.0",
+      "@radix-ui/react-context 1.1.1",
+      "@radix-ui/react-direction 1.0.0",
+      "@radix-ui/react-dismissable-layer 1.1.5",
+      "@radix-ui/react-focus-guards 1.1.1",
+      "@radix-ui/react-focus-scope 1.1.2",
+      "@radix-ui/react-id 1.0.0",
+      "@radix-ui/react-id 1.1.0",
+      "@radix-ui/react-popover 1.1.6",
+      "@radix-ui/react-popper 1.2.2",
+      "@radix-ui/react-portal 1.1.4",
+      "@radix-ui/react-presence 1.0.0",
+      "@radix-ui/react-presence 1.1.2",
+      "@radix-ui/react-primitive 1.0.1",
+      "@radix-ui/react-primitive 2.0.2",
+      "@radix-ui/react-roving-focus 1.0.2",
+      "@radix-ui/react-slot 1.0.1",
+      "@radix-ui/react-slot 1.1.2",
+      "@radix-ui/react-tabs 1.0.2",
+      "@radix-ui/react-use-callback-ref 1.0.0",
+      "@radix-ui/react-use-callback-ref 1.1.0",
+      "@radix-ui/react-use-controllable-state 1.0.0",
+      "@radix-ui/react-use-controllable-state 1.1.0",
+      "@radix-ui/react-use-escape-keydown 1.1.0",
+      "@radix-ui/react-use-layout-effect 1.0.0",
+      "@radix-ui/react-use-layout-effect 1.1.0",
+      "@radix-ui/react-use-size 1.1.0"
+    ]
+  },
+  {
     "file": "react-compiler-runtime.txt",
     "from": "https://github.com/facebook/react/blob/5c15c1cd3442f28044217703b5625f98c40042ee/LICENSE",
     "packages": ["react-compiler-runtime 1.0.0"]
+  },
+  {
+    "file": "format.txt",
+    "from": "https://github.com/samsonjs/format/blob/949c2fc3e2c6afe8947ce4b89ba200298b0ab78e/License.md",
+    "packages": ["format 0.2.2"]
   }
 ]

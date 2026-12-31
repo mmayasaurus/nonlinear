@@ -189,7 +189,7 @@ function One({ id, lead, face, project, chat: { page, models, accounts, more = {
             <>
               <IconButton icon="whole" label="Open in Chats" size={28} onPress={onChats} />
               <Menu label={`More about ${lead.name}`} width={272} button={<IconButton icon="more" label={`More about ${lead.name}`} size={28} />}>
-                <MenuItem icon="comment" off={off} onAction={() => { setOpens('too') }}>Ask another model too…</MenuItem>
+                {does.onAskToo && <MenuItem icon="comment" off={off} onAction={() => { setOpens('too') }}>Ask another model too…</MenuItem>}
                 <MenuItem icon="todo" onAction={() => { does.onMakeIssue(issueFrom(page)) }}>Create issue from reply</MenuItem>
               </Menu>
               <IconButton icon="close" iconSize={14} label="Close the panel" size={28} onPress={place.onClose} />
@@ -269,7 +269,7 @@ function One({ id, lead, face, project, chat: { page, models, accounts, more = {
               isBusy={isBusy(chat)}
               notNow={whyNoSending(page, about)}
               noPictures={about?.pictures === false}
-              onAskOther={() => { setOpens('sees') }}
+              onAskOther={does.onAskToo ? () => { setOpens('sees') } : undefined}
               tune={
                 <>
                   {chip}
@@ -309,8 +309,8 @@ function One({ id, lead, face, project, chat: { page, models, accounts, more = {
           onPick={(one) => {
             const words = textOf(writing, WORDS)
             if (opens === 'goes_on') other.want(one)
-            else if (opens === 'too') does.onAskToo(one, null, () => undefined)
-            else does.onAskToo(one, { words: ask(issue, words), files: files.map(({ key }) => key) }, () => {
+            else if (opens === 'too') does.onAskToo?.(one, null, () => undefined)
+            else does.onAskToo?.(one, { words: ask(issue, words), files: files.map(({ key }) => key) }, () => {
               writing.takeOut(WORDS, words)
               if (issue !== null) writing.putAway(ABOUT, issue)
             })

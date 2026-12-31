@@ -3,17 +3,14 @@ import type { Color, Colors } from '../../theme/palettes.ts'
 import type { Had } from '../../wire/Had.ts'
 import type { FieldKind, OwnChoice, OwnField, OwnValue } from '../table/own.ts'
 
-// What makes Nonlinear one's own: snoozing, reactions, favorites, fields and looks. The core has
-// nothing of this yet. These are the forms that its plan names for it, as the window would get
-// them. Once they are in `src/wire/`, whoever connects the pages takes them from there and changes
-// this one file.
+// The window adds pending changes and display names to the stored values.
 
 /** Milliseconds since 1970, as every time that the server gives. */
 export type Ms = number
 
 // ---- Snooze
 
-/** An issue is put away. `until: null` is "No date": until somebody wakes it. */
+/** With no date, new activity or a manual wake ends the snooze. */
 export interface Snoozed {
   until: Ms | null
 }
@@ -36,13 +33,15 @@ export interface Emoji {
 
 /** What the owner put under something. */
 export interface Reaction {
+  by?: readonly string[]
+  mine?: boolean
   emoji: string
   /** It is on its way: being put there, or being taken back. */
   isGoing?: boolean
 }
 
 /** What a reaction is for. A handoff has no number, so its time says which one it is. */
-export type ReactsTo = { comment: number } | { handoff: Ms }
+export type ReactsTo = { issue: true } | { comment: number } | { handoff: Ms }
 
 // ---- Favorites
 

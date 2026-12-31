@@ -193,9 +193,20 @@ impl Store {
                 } else {
                     (format!("{event}<?2"), String::new())
                 };
+                // Keep every write in the log. Show the last reaction of a burst once,
+                // even when the page ends in the middle of it.
+                let burst = if table == "events" {
+                    "AND (events.kind <> 'issue.reaction' OR NOT EXISTS(
+                       SELECT 1 FROM events newer WHERE newer.issue_id=events.issue_id
+                       AND newer.id>events.id AND newer.at BETWEEN events.at AND events.at+30000
+                       AND newer.kind='issue.reaction' AND newer.actor=events.actor))"
+                } else {
+                    ""
+                };
                 let select = history_select(table, event);
-                let sql =
-                    format!("{select} AND {range} {one} {theirs} ORDER BY {sort}{order} LIMIT ?3");
+                let sql = format!(
+                    "{select} AND {range} {one} {theirs} {burst} ORDER BY {sort}{order} LIMIT ?3"
+                );
                 let part = match issue {
                     Some(id) => lines(conn, &sql, params![at, number, limit, id], false)?,
                     None => lines(conn, &sql, params![at, number, limit], false)?,
@@ -474,6 +485,19 @@ fn lines(
         let named = outside_name(conn, &what, &before)? || outside_name(conn, &what, &after)?;
         let [(before, was_outside), (after, is_outside)] = match of_the_trash {
             Some(sides) => sides,
+            None if what == "page.change" && after["change"]["rename"].is_object() => [
+                (before["name"].as_str().map(str::to_owned), false),
+                (
+                    after["change"]["rename"]["name"]
+                        .as_str()
+                        .map(str::to_owned),
+                    false,
+                ),
+            ],
+            None if matches!(what.as_str(), "page.new" | "page.version" | "page.change") => [
+                (None, false),
+                words(conn, event, &what, &after, issue_is_outside)?,
+            ],
             None => [
                 words(conn, event, &what, &before, issue_is_outside)?,
                 words(conn, event, &what, &after, issue_is_outside)?,
@@ -509,6 +533,15 @@ fn lines(
 
 // A local event can name something that came with the copy.
 fn outside_name(conn: &Connection, kind: &str, side: &Value) -> Result<bool, CoreError> {
+    if kind.starts_with("brain.")
+        && let Some(id) = side["brain"].as_i64()
+    {
+        return Ok(conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM brain WHERE id=?1 AND outside)",
+            [id],
+            |r| r.get(0),
+        )?);
+    }
     let (of, key) = match kind {
         "issue.status" => ("status", "column"),
         "issue.project" | "team.who_checks" => ("project", "project"),
@@ -572,6 +605,18 @@ fn trashed_words(
         "link" => link(conn, id)?,
         "label" => (label_names(conn, &json!([id]))?, false),
         "brain" => (fact(conn, event, id)?, false),
+        "view" => (
+            named("SELECT name FROM saved_views WHERE id = ?1 AND emptied_at IS NULL")?,
+            false,
+        ),
+        "own_field" => (
+            named("SELECT name FROM own_fields WHERE id = ?1 AND emptied_at IS NULL")?,
+            false,
+        ),
+        "page" => (
+            named("SELECT name FROM pages WHERE id = ?1 AND emptied_at IS NULL")?,
+            false,
+        ),
         "project" => (named("SELECT name FROM projects WHERE id = ?1")?, false),
         "team" => (
             named("SELECT name || ' (' || prefix || ')' FROM teams WHERE id = ?1")?,
@@ -579,7 +624,12 @@ fn trashed_words(
         ),
         "crew" => (id.map(|id| name_of(conn, id)).transpose()?, false),
         // By its number alone. Its name is made of the owner's words.
+        "message" => (id.map(|id| format!("Message m{id}")), false),
         "chat" => (id.map(chat_number), false),
+        "canvas" => (id.map(|n| format!("Canvas {n}")), false),
+        "note" => (id.map(|n| format!("Note {n}")), false),
+        "look" => (named("SELECT name FROM looks WHERE id = ?1")?, false),
+        "font" => (named("SELECT name FROM fonts WHERE id = ?1")?, false),
         _ => return Ok(None),
     };
     let nothing = (None, false);
@@ -641,6 +691,46 @@ fn words(
             .zip(text("kind"))
             .map(|(n, k)| format!("Kept {n} of {k}")),
         "link.add" => return link(conn, number("link")),
+        "issue.snooze" | "issue.snooze_time" if !side.is_null() => Some(
+            number("until_ms")
+                .map(|ms| format!("Until {}", nonlinear_wire::Times::here().at(ms)))
+                .unwrap_or_else(|| {
+                    text("until").map_or_else(
+                        || "Until the next update".into(),
+                        |day| format!("Until {day}"),
+                    )
+                }),
+        ),
+        "template.save" => return its(text("name"), Text::Own),
+        "team.triage" => {
+            let rule = &side["rule"];
+            let intake = if rule["agents_wait"] == true {
+                "Agent findings go to Triage"
+            } else {
+                "Agent findings skip Triage"
+            };
+            let who = match rule["sorted_by"].as_i64() {
+                Some(id) => format!("you and {}", name_of(conn, id)?),
+                None => "only you".into(),
+            };
+            let needs = rule["needs"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|field| match field.as_str()? {
+                    "type" => Some("Type"),
+                    "priority" => Some("Priority"),
+                    "project" => Some("Project"),
+                    "done_means" => Some("Done means"),
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            let mut words = format!("{intake} · {who}");
+            if !needs.is_empty() {
+                words.push_str(&format!(" · Required for To do: {}", needs.join(", ")));
+            }
+            Some(words)
+        }
         "issue.create" => return its(text("title"), Text::Own),
         "attachment.add" => {
             let file = number("attachment").map(|id| file(conn, id)).transpose()?;
@@ -667,6 +757,10 @@ fn words(
         "issue.not_related" => text("name"),
         "issue.relate" | "issue.unrelate" => relation(side, false),
         "issue.team" => text("issue"),
+        "owner.favorites" => side
+            .as_array()
+            .map(|items| nonlinear_wire::counted(items.len(), "favorite")),
+        "view.save" => side["saved"]["name"].as_str().map(str::to_owned),
         "label.create" => text("name").map(|name| in_group(text("group").as_deref(), &name)),
         "team.add" => text("name").zip(text("prefix")).map(|(name, prefix)| {
             // Both, because either is what somebody may know it by.
@@ -704,6 +798,10 @@ fn words(
             };
         }
         "handoff.add" => return handoff(conn, number("handoff"), issue_is_outside),
+        "issue.reaction" => text("reason"),
+        "own_field.save" => side["saved"]["name"].as_str().map(str::to_owned),
+        "issue.own" => text("words").filter(|_| !side["value"].is_null()),
+        "issue.woke" => text("reason"),
         "ask.new" => return Ok(asked(text("question"))),
         // What it was about.
         "ask.over" => {
@@ -712,8 +810,37 @@ fn words(
             return Ok(asked(ask.transpose()?.flatten()));
         }
         "ask.answer" | "ask.reopen" | "ask.report" => text("answer"),
-        "ask.told" | "claim.told" | "crew.key" => crew()?,
+        "triage.told" | "ask.told" | "claim.told" | "room.told" | "crew.key" => crew()?,
+        "room.say" => match number("message") {
+            Some(id) => Some(
+                match one(
+                    conn,
+                    "SELECT 'm' || answers FROM messages WHERE id=?1 AND answers IS NOT NULL",
+                    id,
+                )? {
+                    Some(parent) => format!("Message m{id} in reply to {parent}"),
+                    None => format!("Message m{id}"),
+                },
+            ),
+            None => None,
+        },
+        "room.list" | "room.hide" => text("issue"),
+        "room.read" => number("count")
+            .and_then(|n| usize::try_from(n).ok())
+            .map(|n| nonlinear_wire::counted(n, "message"))
+            .or_else(|| text("upto").map(|id| format!("Through {id}"))),
         "brain.add" => fact(conn, event, number("brain"))?,
+        "page.new" | "page.version" | "page.check" | "page.wrong" | "page.change"
+        | "page.settle" => number("page")
+            .map(|id| {
+                one(
+                    conn,
+                    "SELECT name FROM pages WHERE id=?1 AND emptied_at IS NULL",
+                    id,
+                )
+            })
+            .transpose()?
+            .flatten(),
         "session.continue" | "session.start" => text("program")
             .zip(text("folder"))
             .map(|(program, folder)| format!("{program} in {folder}")),
@@ -740,6 +867,8 @@ fn words(
             _ => format!("{lines} lines of the inbox"),
         }),
         "pref.set" => text("pref"),
+        "look.wear" => crate::looks::words(side),
+        "font.add" | "font.name" | "look.add" | "look.name" => text("name"),
         "owner.name" => text("name"),
         "owner.waits_for_me" => side
             .get("limit")
@@ -776,6 +905,17 @@ fn words(
             format!("Nothing of it is left{but}")
         }),
         // ---- Chats with AI models: which one, and never a word of it. ----
+        "company_key.change" => number("key_id").map(|id| format!("API key {id}")),
+        "company_key.limit" => side
+            .get("month")
+            .map(|_| "Monthly limit for all API keys".into()),
+        "company_key.pick" => {
+            number("key_id").map(|id| format!("Selected a model for API key {id}"))
+        }
+        "canvas.new" | "canvas.change" => number("canvas").map(|id| format!("Canvas {id}")),
+        "note.add" | "note.answer" | "note.settle" | "note.seen" => {
+            number("note").map(|id| format!("Note {id}"))
+        }
         "chat.again" | "chat.model" | "chat.name" | "chat.new" | "chat.say" | "chat.tune" => {
             number("chat").map(chat_number)
         }
@@ -973,17 +1113,21 @@ fn link(conn: &Connection, id: Option<i64>) -> Result<Said, CoreError> {
 fn comment(conn: &Connection, event: i64, id: Option<i64>) -> Result<Said, CoreError> {
     let found = conn
         .query_row(
-            "SELECT coalesce(check_mark || ': ', '') || body, attachment_id, outside
+            "SELECT coalesce(check_mark || ': ', '') || body, attachment_id, outside, answers
              FROM comments WHERE id = ?1 AND trashed_at IS NULL",
             [id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get::<_, Option<i64>>(3)?)),
         )
         .optional()?;
-    let Some((body, file, outside)) = found else {
+    let Some((body, file, outside, parent)) = found else {
         return Ok((None, false));
     };
     let body = said_until_later(conn, event, ("comment.body", id), Field::Body)?.unwrap_or(body);
     let (said, name_is_outside) = with_file(conn, Some(body), file)?;
+    let said = match parent {
+        Some(id) => said.map(|words| format!("Reply to c{id}: {words}")),
+        None => said,
+    };
     Ok((said, outside || name_is_outside))
 }
 

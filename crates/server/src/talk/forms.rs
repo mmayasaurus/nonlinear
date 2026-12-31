@@ -76,6 +76,18 @@ pub enum End {
 
 /// Messages needs a number. This is what goes along if the owner set none.
 pub const MESSAGES_MOST: u32 = 32_000;
+pub(crate) const LONGEST_ANSWER: &str = "max_tokens";
+
+pub(crate) fn longest_answer() -> nonlinear_wire::ChatSetting {
+    nonlinear_wire::ChatSetting::Number {
+        name: LONGEST_ANSWER.into(),
+        label: "Reply limit".into(),
+        says: "In tokens.".into(),
+        from: 1.0,
+        to: 1e9,
+        usual: f64::from(MESSAGES_MOST),
+    }
+}
 
 impl Form {
     pub fn path(self) -> &'static str {
@@ -101,7 +113,7 @@ impl Form {
             }
             Form::Messages => {
                 rename(&mut body, "stop", "stop_sequences");
-                body.entry("max_tokens").or_insert(json!(MESSAGES_MOST));
+                body.entry(LONGEST_ANSWER).or_insert(json!(MESSAGES_MOST));
                 let mut own = json!({ "messages": messages.collect::<Vec<_>>() });
                 if !question.instructions.is_empty() {
                     own["system"] = json!(question.instructions);
@@ -211,6 +223,14 @@ pub struct Reader {
 impl Reader {
     /// Nothing comes after an end or a tool.
     pub fn read(&mut self, bytes: &[u8]) -> Vec<Piece> {
+        self.read_with_usage(bytes, |_| {})
+    }
+
+    pub(crate) fn read_with_usage(
+        &mut self,
+        bytes: &[u8],
+        mut usage: impl FnMut(&Value),
+    ) -> Vec<Piece> {
         let mut pieces = Vec::new();
         for &byte in bytes {
             if self.is_over {
@@ -231,7 +251,7 @@ impl Reader {
             let line = std::mem::take(&mut self.line);
             let line = line.strip_suffix(b"\r").unwrap_or(&line);
             if line.is_empty() {
-                self.event(&mut pieces);
+                self.event(&mut pieces, &mut usage);
             } else if let Some(data) = line.strip_prefix(b"data:") {
                 if !self.data.is_empty() {
                     self.data.push(b'\n');
@@ -243,7 +263,7 @@ impl Reader {
         pieces
     }
 
-    fn event(&mut self, pieces: &mut Vec<Piece>) {
+    fn event(&mut self, pieces: &mut Vec<Piece>, usage: &mut impl FnMut(&Value)) {
         let data = std::mem::take(&mut self.data);
         if data.is_empty() {
             return;
@@ -259,6 +279,15 @@ impl Reader {
             return;
         };
         self.unread = 0;
+        for part in [
+            &event["usage"],
+            &event["response"]["usage"],
+            &event["message"]["usage"],
+        ] {
+            if part.is_object() {
+                usage(part);
+            }
+        }
         for piece in self.form.pieces(&event) {
             // An end comes before the tokens in one form, so those may still follow it.
             self.has_ended |= matches!(piece, Piece::End(_));
@@ -334,7 +363,7 @@ fn chat(event: &Value) -> Vec<Piece> {
     pieces
 }
 
-fn messages(event: &Value) -> Vec<Piece> {
+pub(super) fn messages(event: &Value) -> Vec<Piece> {
     let one = |piece: Option<Piece>| piece.into_iter().collect();
     match event["type"].as_str().unwrap_or_default() {
         "message_start" => {

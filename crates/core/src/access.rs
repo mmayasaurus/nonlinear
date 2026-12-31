@@ -109,9 +109,7 @@ pub(crate) fn in_the_team(tx: &Tx, issue: &Found) -> Result<(), CoreError> {
     let Actor::Crew(crew) = tx.ctx.actor else {
         return Ok(());
     };
-    if may_work_in(tx.conn, crew, issue.team)?
-        || holder(tx.conn, issue.id)?.is_some_and(|claim| claim.crew == crew)
-    {
+    if in_team_or_holds(tx.conn, crew, issue)? {
         return Ok(());
     }
     Err(wrong_team(tx.conn, issue, "change")?)
@@ -129,4 +127,13 @@ pub(crate) fn may_change_one_of(tx: &Tx, one: &Found, other: &Found) -> Result<(
         Err(broken @ CoreError::Internal(_)) => Err(broken),
         Err(_) => Err(refused),
     }
+}
+
+pub(crate) fn in_team_or_holds(
+    conn: &rusqlite::Connection,
+    crew: i64,
+    issue: &Found,
+) -> Result<bool, CoreError> {
+    Ok(may_work_in(conn, crew, issue.team)?
+        || holder(conn, issue.id)?.is_some_and(|c| c.crew == crew))
 }

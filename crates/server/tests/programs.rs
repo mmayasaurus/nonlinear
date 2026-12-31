@@ -61,7 +61,18 @@ fn each_program_says_itself_how_it_is_signed_in() {
         "[ \"$*\" = 'login status' ] && echo 'API key configured - sk-***' >&2",
     );
     program(&s, "agy", "[ \"$*\" = 'login --status' ] && exit 1");
-    let all = accounts(&s).accounts;
+    for name in ["kimi", "grok", "muse", "dsh"] {
+        program(&s, name, "exit 0");
+    }
+    let answer = accounts(&s);
+    assert_eq!(
+        answer.found,
+        AiProgram::ALL
+            .into_iter()
+            .filter(|program| !program.facts().command.is_empty())
+            .collect::<Vec<_>>()
+    );
+    let all = answer.accounts;
     let told: Vec<_> = all
         .iter()
         .map(|one| {
@@ -453,7 +464,13 @@ fn the_own_sign_in_opens_for_the_folder_of_the_account() {
     fs::rename(folder, folder.with_extension("away")).unwrap();
     sign_in("claude", json!(id)).refused(400);
     program(&s, "claude", PLAN);
-    let gone = signed_in(&s, "$(id)");
+    let gone = accounts(&s)
+        .accounts
+        .into_iter()
+        .find(|one| one.id == Some(id))
+        .unwrap();
+    assert_eq!(gone.folder_problem, Some(true));
+    let gone = gone.signed_in;
     assert!(
         matches!(&gone, SignedIn::Unknown(why) if why.contains("folder is missing")),
         "{gone:?}"

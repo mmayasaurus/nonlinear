@@ -32,6 +32,8 @@ pub(crate) struct Cli {
     pub command: Command,
 }
 
+// A run parses one command. Keeping create's options together costs a few hundred bytes.
+#[expect(clippy::large_enum_variant)]
 #[derive(Debug, Subcommand)]
 pub(crate) enum Command {
     /// Start or resume your shift in this folder
@@ -51,14 +53,16 @@ pub(crate) enum Command {
         /// Forward standard input to the program
         #[arg(long)]
         stdin: bool,
-        /// Leave this variable in its environment. Repeat it for each
+        /// Leave this variable in its environment
+        ///
+        /// Repeat this option for each value.
         #[arg(long = "keep-env", value_name = "NAME")]
         keep_env: Vec<String>,
         /// The program and its arguments
         #[arg(value_name = "PROGRAM", required = true)]
         command: Vec<String>,
     },
-    /// Show how Claude Code or Codex automatically reports activity
+    /// Show how AI programs report activity
     #[command(after_help = "Example:\n  non hooks show --program claude")]
     Hooks {
         #[command(subcommand)]
@@ -73,20 +77,75 @@ pub(crate) enum Command {
                             ends.\n\nExample:\n  non mcp"
     )]
     Mcp,
-    /// Run automatically by Claude Code and Codex. Don’t run manually
+    /// Run automatically by AI programs. Don’t run manually
     #[command(
         hide = true,
         after_help = "It reads what happened from standard input. What to put \
                                          into the settings, so that they run it: non hooks show"
     )]
     Hook {
-        /// Which of the two runs it
-        #[arg(long, value_enum, value_name = "PROGRAM")]
+        /// Which program runs it
+        #[arg(long, value_parser = crate::hooks::parse, value_name = "PROGRAM")]
         program: Program,
     },
     /// Show your identity and shift status
     #[command(after_help = "Example:\n  non whoami")]
     Whoami,
+    /// Read a canvas
+    ///
+    /// Use a subcommand to list or create canvases, draw or undo a change.
+    #[command(
+        args_conflicts_with_subcommands = true,
+        subcommand_negates_reqs = true,
+        after_help = "Example:\n  non canvas 7"
+    )]
+    Canvas {
+        #[command(subcommand)]
+        what: Option<CanvasCommand>,
+        /// Canvas number
+        #[arg(required = true, value_name = "NUMBER")]
+        id: Option<i64>,
+    },
+    /// Read canvas notes and replies
+    #[command(after_help = "Example:\n  non notes --canvas 7")]
+    Notes {
+        /// Canvas number
+        #[arg(long)]
+        canvas: Option<i64>,
+    },
+    /// Reply to a note
+    ///
+    /// Use non note new to add a note.
+    #[command(
+        args_conflicts_with_subcommands = true,
+        subcommand_negates_reqs = true,
+        after_help = "Example:\n  non note 4 \"Moved it.\" --did"
+    )]
+    Note {
+        #[command(subcommand)]
+        what: Option<NoteCommand>,
+        /// Note number
+        #[arg(required = true, value_name = "NUMBER")]
+        id: Option<i64>,
+        /// Your reply
+        #[arg(required = true)]
+        text: Option<String>,
+        /// Mark the work done
+        #[arg(long)]
+        did: bool,
+        /// Drawing change number
+        #[arg(long)]
+        change: Option<i64>,
+    },
+    /// Wait for notes, replies or edits
+    #[command(after_help = "Example:\n  non wait 7 --for 100s")]
+    Wait {
+        /// Canvas number
+        canvas: Option<i64>,
+        /// Time limit like 30s or 5m
+        #[arg(long = "for", value_name = "TIME")]
+        duration: Option<String>,
+    },
     /// List work you can claim now, starting with answers and checks, then new work
     #[command(after_help = "Example:\n  non next --area \"voice input\"")]
     Next {
@@ -97,9 +156,31 @@ pub(crate) enum Command {
         #[arg(long, value_name = "NUMBER", default_value_t = 5)]
         limit: usize,
     },
+    /// List issue templates
+    #[command(after_help = "Example:\n  non templates --team ABC")]
+    Templates {
+        /// Team prefix, such as ABC
+        #[arg(long)]
+        team: Option<String>,
+    },
+    /// List issues in Triage or review one for your team
+    #[command(after_help = "Example:\n  non triage take ABC-12 --to \"To do\"")]
+    Triage {
+        /// Team prefix, such as ABC
+        #[arg(long)]
+        team: Option<String>,
+        #[command(subcommand)]
+        what: Option<TriageCommand>,
+    },
     /// List open issues, urgent first, then by priority, oldest first
     #[command(after_help = "Example:\n  non list --area \"voice input\" --limit 10")]
     List {
+        /// Custom field like Size=Large
+        #[arg(long, value_name = "NAME=VALUE")]
+        field: Vec<String>,
+        /// Open issues that match a saved view
+        #[arg(long, value_name = "NAME")]
+        view: Option<String>,
         /// Team prefix, such as ABC
         #[arg(long, value_name = "TEAM")]
         team: Option<String>,
@@ -123,6 +204,37 @@ pub(crate) enum Command {
     /// Your teams' projects, numbers and open issue counts
     #[command(after_help = "Example:\n  non projects")]
     Projects,
+    /// Find pages by title or text
+    #[command(after_help = "Example:\n  non pages deadline")]
+    Pages {
+        /// Words to look for
+        words: Vec<String>,
+        /// Project number from non projects
+        #[arg(long, value_parser = project)]
+        project: Option<i64>,
+    },
+    /// Read a page by name or number
+    #[command(
+        args_conflicts_with_subcommands = true,
+        subcommand_negates_reqs = true,
+        after_help = "Example:\n  non page 12"
+    )]
+    Page {
+        #[command(subcommand)]
+        what: Option<PageCommand>,
+        /// Page title or number
+        #[arg(required = true)]
+        page: Option<String>,
+        /// Read under this heading
+        #[arg(long)]
+        section: Option<String>,
+        /// Version number, if not the latest
+        #[arg(long)]
+        version: Option<u32>,
+        /// Print just the Markdown
+        #[arg(long)]
+        raw: bool,
+    },
     /// Show issues you own or have claimed, in any team
     #[command(after_help = "Example:\n  non mine")]
     Mine,
@@ -139,6 +251,44 @@ pub(crate) enum Command {
         /// The issue
         #[arg(value_name = "ID")]
         id: String,
+    },
+    /// List rooms and unread counts
+    #[command(after_help = "Example:\n  non rooms")]
+    Rooms,
+    /// Read new messages or a room’s history
+    #[command(after_help = "Example:\n  non read new")]
+    Read {
+        /// new, everyone, an issue ID, a project or an agent
+        room: String,
+        /// Show messages before this ID
+        #[arg(long)]
+        before: Option<String>,
+    },
+    /// Send a message to a room
+    #[command(
+        after_help = "Send a message when you need help, have an answer or know something that affects the work.
+Skip thanks and “on it.” File an issue for work. Use non ask for an owner decision.
+Use --to for each recipient. Pasting an @name won’t notify anyone.
+Example:
+  non say ABC-12 \"Can you check this?\" --to holder"
+    )]
+    Say {
+        /// everyone, an issue ID, a project or an agent
+        room: String,
+        /// Message
+        #[arg(required = true)]
+        text: Vec<String>,
+        /// Agent name, owner or holder
+        ///
+        /// Repeat --to for each recipient.
+        #[arg(long)]
+        to: Vec<String>,
+        /// Reply to a comment (c123) or message (m123)
+        #[arg(long)]
+        answer: Option<String>,
+        /// Attach one file to the issue and include that version in the comment
+        #[arg(long, value_name = "PATH")]
+        file: Option<PathBuf>,
     },
     /// Search issues, comments, filenames, decisions and facts
     #[command(after_help = "Example:\n  non search microphone permission")]
@@ -181,11 +331,43 @@ pub(crate) enum Command {
         #[arg(value_name = "REASON")]
         reason: Vec<String>,
     },
+    /// List custom fields and choices
+    #[command(after_help = "Example:\n  non fields --team ABC")]
+    Fields {
+        /// The team prefix
+        #[arg(long)]
+        team: Option<String>,
+    },
+    /// Set or clear a custom field
+    #[command(after_help = "Example:\n  non set ABC-12 Size Small")]
+    Set {
+        /// The issue
+        id: String,
+        /// The custom field name
+        field: String,
+        /// The new value
+        #[arg(required_unless_present = "clear", conflicts_with = "clear")]
+        value: Option<String>,
+        /// Remove the current value
+        #[arg(long)]
+        clear: bool,
+    },
+    /// Add or remove an emoji on an issue or comment
+    #[command(after_help = "Example:\n  non react ABC-12 👍")]
+    React {
+        /// The issue
+        id: String,
+        /// The emoji to add or remove
+        emoji: String,
+        /// The number of a comment on this issue
+        #[arg(long)]
+        comment: Option<i64>,
+    },
     /// Add a comment to an issue
     #[command(after_help = AFTER_ID.to_owned()
         + "Example:\n  non comment ABC-12 \"The crash only happens after a restart\"")]
     Comment {
-        /// Mark the text as coming from outside the crew
+        /// Flag text from outside the crew
         #[arg(long)]
         outside: bool,
         /// The issue
@@ -315,7 +497,9 @@ pub(crate) enum Command {
         #[command(flatten)]
         verdict: Verdict,
     },
-    /// Ask the owner something, list the open questions, or pass on an answer
+    /// Ask the owner a question
+    ///
+    /// Use non ask list to show open questions or non ask answered to relay an answer.
     #[command(
         args_conflicts_with_subcommands = true,
         subcommand_negates_reqs = true,
@@ -335,7 +519,9 @@ pub(crate) enum Command {
         /// What you need to know
         #[arg(value_name = "QUESTION", required = true)]
         question: Vec<String>,
-        /// An answer to choose from. Repeat it for each. Lines after its first explain it
+        /// An answer to choose from
+        ///
+        /// Repeat --choice for each answer. Use extra lines to explain it.
         #[arg(long = "choice", value_name = "TEXT")]
         choices: Vec<String>,
         /// What you would choose
@@ -348,18 +534,26 @@ pub(crate) enum Command {
         #[arg(long, value_name = "TEXT")]
         meanwhile: Option<String>,
     },
-    /// Give a title or a list with --from
+    /// File an issue with a title or a list of issues with --from
+    ///
+    /// Use --template for a single issue. You can omit the title if the template supplies it.
     #[command(
         after_help = IN_QUOTES.to_owned()
             + "Example:\n  non create \"The microphone stays on after a call\" \
                             --type bug --priority 2"
     )]
     Create {
-        /// Mark the text as coming from outside the crew
+        /// Custom field like Size=Large
+        #[arg(long, value_name = "NAME=VALUE")]
+        field: Vec<String>,
+        /// Flag text from outside the crew
         #[arg(long)]
         outside: bool,
+        /// Issue template name
+        #[arg(long, conflicts_with_all = ["from", "outside"])]
+        template: Option<String>,
         /// One line
-        #[arg(value_name = "TITLE", required_unless_present = "from")]
+        #[arg(value_name = "TITLE", required_unless_present_any = ["from", "template"])]
         title: Vec<String>,
         /// One issue per line. Indent bullets for parts. Checked lines are skipped.
         /// Dates apply to every issue.
@@ -388,13 +582,15 @@ pub(crate) enum Command {
         /// 1 is urgent, 2 high, 3 medium and 4 low
         #[arg(long, value_name = "1-4", value_parser = priority)]
         priority: Option<u8>,
-        /// Start date (YYYY-MM-DD)
+        /// YYYY-MM-DD
         #[arg(long, value_name = "DAY")]
         start: Option<String>,
-        /// Due date (YYYY-MM-DD)
+        /// YYYY-MM-DD
         #[arg(long, value_name = "DAY")]
         due: Option<String>,
-        /// A label. Repeat it for each
+        /// A label
+        ///
+        /// Repeat this option for each value.
         #[arg(long = "label", value_name = "LABEL")]
         labels: Vec<String>,
         /// Parent issue ID
@@ -403,13 +599,19 @@ pub(crate) enum Command {
         /// Project number
         #[arg(long, value_name = "NUMBER", value_parser = project)]
         project: Option<i64>,
-        /// Issue to finish first. Repeat it for each
+        /// Issue to finish first
+        ///
+        /// Repeat this option for each value.
         #[arg(long = "blocked-by", value_name = "ID")]
         blocked_by: Vec<String>,
-        /// What counts as done. Repeat it for each line
+        /// What counts as done
+        ///
+        /// Repeat --done-means for each requirement.
         #[arg(long = "done-means", value_name = "TEXT")]
         done_means: Vec<String>,
-        /// A file or folder it will change. Repeat it for each
+        /// A file or folder it will change
+        ///
+        /// Repeat this option for each value.
         #[arg(long = "touches", value_name = "PATH")]
         touches: Vec<String>,
         /// Allow likely duplicates
@@ -448,7 +650,7 @@ pub(crate) enum Command {
 /// What an issue is to be from now on. Whatever isn't said stays.
 #[derive(Debug, Args)]
 pub(crate) struct Edits {
-    /// Mark the text as coming from outside the crew. Marks the whole issue
+    /// Flag text from outside the crew on the whole issue
     #[arg(long)]
     pub outside: bool,
     /// One-line title. Requires --seen
@@ -466,16 +668,20 @@ pub(crate) struct Edits {
     /// 1 is urgent, 2 high, 3 medium, 4 low and 0 none
     #[arg(long, value_name = "0-4", value_parser = priority)]
     pub priority: Option<u8>,
-    /// A label to put on. In a group that allows one, it replaces the other. Repeat it for each
+    /// A label to put on. In a group that allows one, it replaces the other
+    ///
+    /// Repeat this option for each value.
     #[arg(long = "label", value_name = "LABEL")]
     pub labels: Vec<String>,
-    /// A label to take off. Repeat it for each
+    /// A label to take off
+    ///
+    /// Repeat this option for each value.
     #[arg(long = "no-label", value_name = "LABEL")]
     pub no_labels: Vec<String>,
-    /// Start date (YYYY-MM-DD)
+    /// YYYY-MM-DD
     #[arg(long, value_name = "DAY")]
     pub start: Option<String>,
-    /// Due date (YYYY-MM-DD)
+    /// YYYY-MM-DD
     #[arg(long, value_name = "DAY")]
     pub due: Option<String>,
     /// How big it is, from 0 up
@@ -490,31 +696,49 @@ pub(crate) struct Edits {
     /// The issue it is a part of
     #[arg(long, value_name = "ID")]
     pub parent: Option<String>,
-    /// An issue that has to be finished first. Repeat it for each
+    /// An issue that has to be finished first
+    ///
+    /// Repeat this option for each value.
     #[arg(long = "blocked-by", value_name = "ID")]
     pub blocked_by: Vec<String>,
-    /// An issue it no longer waits for. Repeat it for each
+    /// An issue it no longer waits for
+    ///
+    /// Repeat this option for each value.
     #[arg(long = "no-blocked-by", value_name = "ID")]
     pub no_blocked_by: Vec<String>,
-    /// Related issue. Repeat it for each
+    /// Related issue
+    ///
+    /// Repeat this option for each value.
     #[arg(long, value_name = "ID")]
     pub related: Vec<String>,
-    /// Remove this link. Repeat it for each
+    /// Remove this link
+    ///
+    /// Repeat this option for each value.
     #[arg(long, value_name = "ID")]
     pub no_related: Vec<String>,
-    /// This issue duplicates that one. Repeat it for each
+    /// This issue duplicates that one
+    ///
+    /// Repeat this option for each value.
     #[arg(long, value_name = "ID")]
     pub duplicate: Vec<String>,
-    /// No longer a duplicate of it. Repeat it for each
+    /// No longer a duplicate of it
+    ///
+    /// Repeat this option for each value.
     #[arg(long, value_name = "ID")]
     pub no_duplicate: Vec<String>,
-    /// A file or folder it will change. Repeat it for each
+    /// A file or folder it will change
+    ///
+    /// Repeat this option for each value.
     #[arg(long = "touches", value_name = "PATH")]
     pub touches: Vec<String>,
-    /// One that it won't change after all. Repeat it for each
+    /// One that it won't change after all
+    ///
+    /// Repeat this option for each value.
     #[arg(long = "no-touches", value_name = "PATH")]
     pub no_touches: Vec<String>,
-    /// Leave this empty: area, start, due, estimate, parent or project. Repeat it for each
+    /// Leave this empty: area, start, due, estimate, parent or project
+    ///
+    /// Repeat this option for each value.
     #[arg(long, value_enum, value_name = "WHAT", hide_possible_values = true)]
     pub clear: Vec<Clear>,
     #[command(flatten)]
@@ -580,13 +804,180 @@ fn estimate(text: &str) -> Result<f64, String> {
 }
 
 #[derive(Debug, Subcommand)]
+pub(crate) enum TriageCommand {
+    /// Accept an issue
+    #[command(after_help = "Example:\n  non triage take ABC-12")]
+    Take {
+        /// The issue
+        id: String,
+        /// Name of a To do or Backlog status
+        #[arg(long, default_value = "To do")]
+        to: String,
+    },
+    /// Decline an issue and give a reason
+    #[command(after_help = "Example:\n  non triage decline ABC-12 \"Already fixed\"")]
+    Decline {
+        /// The issue
+        id: String,
+        /// Why you declined it
+        why: String,
+    },
+    /// Link an issue to the original and close the duplicate
+    #[command(after_help = "Example:\n  non triage duplicate ABC-12 ABC-10")]
+    Duplicate {
+        /// The issue
+        id: String,
+        /// ID of the original issue
+        of: String,
+    },
+    /// Defer an issue until a date or the next update
+    #[command(after_help = "Example:\n  non triage snooze ABC-12 2027-01-10")]
+    Snooze {
+        /// The issue
+        id: String,
+        /// A future date (YYYY-MM-DD). Leave it out to wait for the next update
+        until: Option<String>,
+    },
+    /// Ask for details and wait for a reply
+    #[command(after_help = "Example:\n  non triage ask ABC-12 \"Which version?\"")]
+    Ask {
+        /// The issue
+        id: String,
+        /// Question to post as a comment
+        question: String,
+    },
+}
+
+#[derive(Debug, Subcommand)]
 pub(crate) enum Hooks {
     /// Show the text, and the file it belongs in. Nothing is changed
     #[command(after_help = "Example:\n  non hooks show --program codex")]
     Show {
         /// Which program it is for
-        #[arg(long, value_enum, value_name = "PROGRAM")]
+        #[arg(long, value_parser = crate::hooks::parse, value_name = "PROGRAM")]
         program: Program,
+    },
+}
+
+#[derive(Debug, Args)]
+pub(crate) struct PageText {
+    /// Page title or number
+    pub page: String,
+    /// Read Markdown from this file instead of standard input
+    #[arg(long, conflicts_with = "text")]
+    pub file: Option<PathBuf>,
+    /// The Markdown to save
+    #[arg(long)]
+    pub text: Option<String>,
+}
+
+#[derive(Debug, Subcommand)]
+pub(crate) enum PageCommand {
+    /// Write a page you have read on this shift
+    Write {
+        #[command(flatten)]
+        words: PageText,
+        /// Replace text under this heading
+        #[arg(long)]
+        section: Option<String>,
+        /// Allow removing the owner's words or much of the page
+        #[arg(long)]
+        take_out: bool,
+        /// Save conflicts for the owner to review
+        #[arg(long)]
+        beside: bool,
+    },
+    /// Append Markdown to a page you have read
+    Add {
+        #[command(flatten)]
+        words: PageText,
+        /// Add the text at the end of this section
+        #[arg(long)]
+        under: Option<String>,
+    },
+    /// Create a page
+    New {
+        #[command(flatten)]
+        words: PageText,
+        /// Parent page title or number
+        #[arg(long = "in")]
+        parent: Option<String>,
+        /// Project number from non projects
+        #[arg(long, value_parser = project)]
+        project: Option<i64>,
+    },
+    /// Record how you checked the page
+    Check {
+        /// Page title or number
+        page: String,
+        /// Date to check again, as YYYY-MM-DD
+        #[arg(long)]
+        until: Option<String>,
+        /// How you checked the page
+        #[arg(long)]
+        how: String,
+    },
+    /// List earlier versions of the page
+    Versions {
+        /// Page title or number
+        page: String,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub(crate) enum CanvasCommand {
+    /// List canvases
+    List {
+        /// Issue ID or project number
+        of: Option<String>,
+    },
+    /// Create a canvas
+    New {
+        /// Issue ID or project number
+        of: String,
+        /// Canvas title
+        title: String,
+    },
+    /// Draw or edit by ID, name or #number
+    #[command(
+        after_help = r##"Use - to read a JSON array from standard input. Send one step per shape.
+Example:
+  non canvas draw 7 --seen 2 '[{"type":"rectangle","x":30,"y":60,"width":80,"height":40},{"change":{"thing":"#1","to":{"x":10}}},{"remove":{"thing":"#2"}}]'"##
+    )]
+    Draw {
+        /// Canvas number
+        canvas: i64,
+        /// Last change you saw
+        #[arg(long)]
+        seen: i64,
+        /// Describe the change
+        #[arg(long)]
+        say: Option<String>,
+        /// Related note number
+        #[arg(long)]
+        note: Option<i64>,
+        /// JSON array of shapes or add, change and remove steps
+        steps: String,
+    },
+    /// Undo your latest drawing change
+    Undo {
+        /// Canvas number
+        canvas: i64,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub(crate) enum NoteCommand {
+    /// Add a note to a canvas
+    New {
+        /// Canvas number
+        #[arg(long)]
+        canvas: i64,
+        /// Shape number
+        #[arg(long)]
+        thing: Option<u32>,
+        /// Note text
+        text: String,
     },
 }
 
@@ -757,8 +1148,13 @@ const NEVER_GUESSED: [&str; 9] = [
 /// The commands that have options and a text of several words, and how many words
 /// come before that text. If it isn't in quotes, it can't be told from an option in
 /// it, nor from the text of an option before it.
-const TEXT_WITH_OPTIONS: [(&str, usize); 4] =
-    [("create", 0), ("learn", 0), ("ask", 1), ("prove", 1)];
+const TEXT_WITH_OPTIONS: [(&str, usize); 5] = [
+    ("create", 0),
+    ("learn", 0),
+    ("ask", 1),
+    ("prove", 1),
+    ("say", 1),
+];
 
 /// What the help of `attach` says before its example.
 const FROM_WHERE: &str = "\

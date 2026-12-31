@@ -18,7 +18,7 @@ test('lines without a name are left out, and the order stays', () => {
 
 test('a name is used once, in big letters or small', () => {
   expect(finished(draft, ['how much it HELPS'])).toMatchObject({ twice: true })
-  expect(finished({ ...draft, choices: [...draft.choices, { key: '4', name: 'some', color: 'mut' }] }, [])).toEqual({ missing: 'Two choices have the same name. Change one of them.' })
+  expect(finished({ ...draft, choices: [...draft.choices, { key: '4', name: 'some', color: 'mut' }] }, [])).toEqual({ missing: 'Two choices have the same name. Rename one.' })
 })
 
 test('another choice has a key and a color of its own', () => {

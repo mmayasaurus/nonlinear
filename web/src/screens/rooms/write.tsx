@@ -18,6 +18,8 @@ import type { Piece } from '../../parts/pieces.ts'
 import { Refused } from '../../parts/refused.tsx'
 import { useSendGuard, useSendWith } from '../../parts/send-with.ts'
 import { isUnseen, type Came, type Change } from '../../parts/seen.ts'
+import { CODE_QUOTES_DRAFT, composeWithQuotes, readQuotesDraft, removeQuoteFromDraft, removeSentQuotesFromDraft, type CodeQuote } from '../../parts/side-tabs/code-quote.ts'
+import { DraftQuoteTags } from '../../parts/side-tabs/quote-tags.tsx'
 import type { Name } from './made-of.ts'
 import { choicesFor, firstOf, givenAfter, placeOf, readGiven, resolveGiven, takenAfter, writeGiven, writtenOf, type CanBeNamed, type Closed, type Mention } from './naming.ts'
 import type { RoomHere } from './props.ts'
@@ -29,6 +31,11 @@ import { choiceSaid, hearingSaid } from './words.ts'
 export const WORDS = 'comment'
 /** Who of the names in there counts, one on each line. */
 export const NAMES = 'comment names'
+
+/** These belong to the same comment, but only the room can send them. */
+export const roomExtras: Readonly<Record<string, string>> = {
+  [NAMES]: 'mentions', 'room reply': 'a reply', 'room file': 'a file', [CODE_QUOTES_DRAFT]: 'quoted code',
+}
 
 /** A file that goes along with the next message. */
 export interface GoingAlong {
@@ -48,25 +55,39 @@ export interface WriteProps {
   field: RefObject<HTMLTextAreaElement | null>
   small: boolean
   onSay: (text: string, names: Name[], files: readonly string[], then: () => void) => unknown
-  onAddFiles: (files: File[]) => void
-  onLeaveOut: (key: string) => void
+  onAddFiles?: ((files: File[]) => void) | undefined
+  onLeaveOut?: ((key: string) => void) | undefined
+  onOpenQuote?: ((quote: CodeQuote) => void) | undefined
 }
 
 /** What the field is called, by the kind of the room. */
 function calledFor(room: RoomHere['room']): string {
   if (room === 'everyone') return 'Write to everybody'
+  if ('one' in room) return 'Write a direct message'
   if ('project' in room) return 'Write to everybody who works here'
   return 'issue' in room ? 'Write to everybody in this room' : 'Write to both'
 }
 
 /** The same in the field itself where there is less space. VoiceOver hears all of it anyway. */
-const shortFor = (room: RoomHere['room']) => (typeof room === 'object' && 'pair' in room ? 'Write to both' : 'Write to everybody')
+const shortFor = (room: RoomHere['room']) => (typeof room === 'object' && ('pair' in room || 'one' in room) ? calledFor(room) : 'Write to everybody')
+
+export function keepMessage(writing: Drafting, saying: Sending, now: string, counts: readonly Mention[]) {
+  saying.changed?.()
+  if (now === '') writing.throwAway(WORDS)
+  else writing.write(WORDS, now)
+  const was = textOf(writing, NAMES)
+  const list = writeGiven(now, counts)
+  if (list === was) return
+  if (list === '') writing.throwAway(NAMES)
+  else writing.write(NAMES, list)
+}
 
 /** The line to write in, the list of names behind an @, and who hears it. */
-export function Write({ here, can, writing, saying, files, off, field, small, onSay, onAddFiles, onLeaveOut }: WriteProps) {
+export function Write({ here, can, writing, saying, files, off, field, small, onSay, onAddFiles, onLeaveOut, onOpenQuote }: WriteProps) {
   const around = use(AllOff)
   const sendWith = useSendWith('enter')
   const text = textOf(writing, WORDS)
+  const quotes = useMemo(() => readQuotesDraft(writing), [writing])
   const all = useMemo(() => [...can.special, ...can.here, ...can.others], [can])
   const keptNames = textOf(writing, NAMES)
   // Only what stands in the text. A part of it can have been sent and gone meanwhile, and a name can
@@ -83,22 +104,12 @@ export function Write({ here, can, writing, saying, files, off, field, small, on
 
   const names = useNames({ text, all, active, tooLong, field, onTake: (one, at, caret) => {
     const next = takenAfter({ text, given }, at, caret, one, all)
-    keep(next.text, next.given)
+    keepMessage(writing, saying, next.text, next.given)
     return next
   } })
   const pasted = useRef(false)
-  const keep = (now: string, counts: readonly Mention[]) => {
-    if (now === '') writing.throwAway(WORDS)
-    else writing.write(WORDS, now)
-    const was = textOf(writing, NAMES)
-    const list = writeGiven(now, counts)
-    if (list === was) return
-    if (list === '') writing.throwAway(NAMES)
-    else writing.write(NAMES, list)
-  }
-
   const footId = useId()
-  const isEmpty = text.trim() === '' && files.length === 0
+  const isEmpty = text.trim() === '' && files.length === 0 && quotes.length === 0
   const held = files.some(({ state }) => state === 'sending') ? 'Not before the files are here' : files.some(({ state }) => state !== 'here') ? 'Leave out the file that didn’t get here' : undefined
   const why = off ?? held
   const guard = useSendGuard(saying.isSaving)
@@ -106,8 +117,10 @@ export function Write({ here, can, writing, saying, files, off, field, small, on
     // A key sends as little as the button does.
     if (isEmpty || saying.isSaving || why !== undefined || around !== undefined) return
     guard.run(() => {
-      const started = onSay(text.trim(), chosen.map(({ name }) => name), files.map(({ key }) => key), () => {
+      const sentText = composeWithQuotes(quotes, text.trim())
+      const started = onSay(sentText, chosen.map(({ name }) => name), files.map(({ key }) => key), () => {
         writing.putAway(WORDS, text)
+        removeSentQuotesFromDraft(writing, quotes)
         // Whoever has written on meanwhile keeps the names, also in another field for the same room.
         // Those that are left without their text count for nothing, and go with the next letter.
         if (latest.current === text) writing.throwAway(NAMES)
@@ -133,6 +146,7 @@ export function Write({ here, can, writing, saying, files, off, field, small, on
       }}
     >
       <p className="unseen" role="status">{names.said}</p>
+      <DraftQuoteTags quotes={quotes} onRemove={(key) => { removeQuoteFromDraft(writing, key) }} onOpen={onOpenQuote} />
       <Along files={files} onLeaveOut={onLeaveOut} />
       <Field
         label={calledFor(here.room)}
@@ -147,13 +161,13 @@ export function Write({ here, can, writing, saying, files, off, field, small, on
           const isTyped = !pasted.current
           pasted.current = false
           const caret = field.current?.selectionStart ?? undefined
-          keep(now, givenAfter({ text, given }, now, isTyped, all, caret))
+          keepMessage(writing, saying, now, givenAfter({ text, given }, now, isTyped, all, caret))
           names.look()
         }}
         icon={<Marked pieces={named} field={field} />}
         end={
           <>
-            <AddFile onAdd={onAddFiles} off={off} />
+            {onAddFiles && <AddFile onAdd={onAddFiles} off={off} />}
             <Button look="primary" label="Send" icon="send" isDisabled={isEmpty && why === undefined && around === undefined} isPending={saying.isSaving} off={why} onPress={send}>
               {null}
             </Button>
@@ -440,7 +454,7 @@ function Along({ files, onLeaveOut }: Pick<WriteProps, 'files' | 'onLeaveOut'>) 
             {state === 'sending' && ' On its way…'}
             {typeof state === 'object' && <> <Words>{state.refused}</Words></>}
           </span>
-          <IconButton icon="close" iconSize={12} label={`Leave out ${name}`} size={26} onPress={() => { onLeaveOut(key) }} />
+          {onLeaveOut && <IconButton icon="close" iconSize={12} label={`Leave out ${name}`} size={26} onPress={() => { onLeaveOut(key) }} />}
         </li>
       ))}
     </ul>

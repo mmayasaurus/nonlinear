@@ -59,12 +59,16 @@ export function whichIssues(count: number, { isWhole, isOfOne }: { isWhole: bool
   return isWhole ? `They are about ${counted(count, 'issue')}:` : 'On this page they are about:'
 }
 
-/** The lines that one call made, together, in their order. */
-export function inSteps<L extends Pick<PastLine, 'step' | 'by'>>(lines: readonly L[]): L[][] {
-  const steps: L[][] = []
+/** Keep a call together. A run of your edits on one canvas folds up for display only. */
+export function inSteps(lines: readonly PastLine[]): PastLine[][] {
+  const steps: PastLine[][] = []
   for (const line of lines) {
     const last = steps.at(-1)
-    if (line.step !== null && last?.[0]?.step === line.step && last[0].by === line.by) last.push(line)
+    const first = last?.[0]
+    const sameCall = line.step !== null && first?.step === line.step
+    const drawing = line.by === 'owner' && line.what === 'canvas.change' && line.after !== null
+      && first?.what === line.what && first.after === line.after
+    if (last && first?.by === line.by && (sameCall || drawing)) last.push(line)
     else steps.push([line])
   }
   return steps
@@ -122,9 +126,12 @@ const others: Record<string, string> = {
 
 /** What isn't an issue, as it is called after "of" or before "in the trash". */
 const things: Record<string, string> = {
-  project: 'a project', team: 'a team', status: 'a status', label: 'a label', crew: 'an agent',
+  template: 'a template', project: 'a project', team: 'a team', status: 'a status', label: 'a label', crew: 'an agent',
   brain: 'an entry of the shared brain', fact: 'an entry of the shared brain', comment: 'a comment',
-  attachment: 'a file', link: 'a link', chat: 'a chat',
+  attachment: 'a file', link: 'a link', chat: 'a chat', message: 'a room message', page: 'a page', canvas: 'a canvas', note: 'a note', look: 'a saved look',
+  // eslint-disable-next-line no-restricted-syntax -- a thing that is called so
+  font: 'a font',
+  view: 'a saved view', own_field: 'a custom field',
 }
 
 /** What a line is about, in words: the field that it changed, "priority", and what that is a part
@@ -135,6 +142,10 @@ export function aboutWhat(what: string): { field: string | undefined; thing: str
 }
 
 const deeds: Record<string, string> = {
+  'issue.snooze': 'changed when the issue comes back',
+  'template.save': 'saved an issue template',
+  'team.triage': 'changed Triage settings',
+  'triage.told': 'notified the agent who filed the issue',
   'issue.create': 'filed it',
   'issue.relate': 'linked it to another issue',
   'issue.unrelate': 'removed an issue link',
@@ -158,6 +169,12 @@ const deeds: Record<string, string> = {
   'import.page': 'saved a page from the source',
   'import.batch': 'imported a batch of records',
   'brain.add': 'added to the shared brain',
+  'page.new': 'created a page',
+  'page.version': 'saved a page version',
+  'page.change': 'changed a page',
+  'page.check': 'checked a page',
+  'page.wrong': 'flagged a page for review',
+  'page.settle': 'resolved a page conflict',
   'project.add': 'made a project',
   'status.add': 'made a status',
   'label.create': 'made a label',
@@ -167,6 +184,9 @@ const deeds: Record<string, string> = {
   'account.add': 'added an AI account',
   'account.rename': 'renamed an AI account',
   'account.remove': 'removed an AI account',
+  'company_key.change': 'updated an API key',
+  'company_key.limit': 'changed the monthly limit for all API keys',
+  'company_key.pick': 'chose a chat model for an API key',
   'hooks.add': 'added the hooks',
   'hooks.take_away': 'removed hooks',
   'crew.add': 'added an agent',
@@ -177,6 +197,11 @@ const deeds: Record<string, string> = {
   'inbox.read': 'marked Inbox items as read',
   'owner.name': 'changed what the agents call you',
   'owner.waits_for_me': 'changed the limit on new work',
+  'look.wear': 'changed how Nonlinear looks',
+  'look.add': 'saved a look',
+  'look.name': 'renamed a saved look',
+  'font.add': 'added a font',
+  'font.name': 'renamed a font',
   'tokens.count': 'changed whether tokens are counted',
   'folder.name': 'decided whether to use an agent name from a folder',
   'folders.ask': 'changed whether you are asked about new folders',
@@ -188,7 +213,25 @@ const deeds: Record<string, string> = {
   'backup.failed': 'couldn’t make a backup',
   'backup.not_copied': 'couldn’t copy a backup to the second folder',
   'backup.second_folder': 'chose the second backup folder',
+  'owner.favorites': 'changed favorites',
+  'issue.snooze_time': 'changed when the issue comes back',
+  'issue.woke': 'brought back a snoozed issue',
+  'issue.reaction': 'changed reactions',
+  'own_field.save': 'saved a field',
+  'issue.own': 'changed a field',
+  'view.save': 'saved a view',
+  'canvas.new': 'created a canvas',
+  'canvas.change': 'edited a canvas',
+  'note.add': 'added a note',
+  'note.answer': 'replied to a note',
+  'note.settle': 'changed the status of a note',
+  'note.seen': 'received a note or reply',
   'chat.new': 'began a chat',
+  'room.say': 'sent a message in Rooms',
+  'room.read': 'read messages in Rooms',
+  'room.told': 'delivered a message notification',
+  'room.hide': 'hid an issue from Rooms',
+  'room.list': 'added an issue to Rooms',
   'chat.say': 'wrote in a chat',
   'chat.answer': 'kept the answer in a chat',
   'chat.again': 'asked for another answer in a chat',
@@ -305,7 +348,7 @@ const hooks = 'Hooks are stored in another program’s settings. You can’t und
 const folder = 'You can’t undo a folder decision. Change your answer for that folder instead.'
 const reasons: [RegExp, string][] = [
   [/^(?:claim|ask|check|proof|handoff)\./, wentOn],
-  [/^(?:issue|label)\.create$|^(?:comment|attachment|link|brain|project|team)\.add$/, isNew],
+  [/^(?:issue|label)\.create$|^canvas\.new$|^(?:comment|attachment|link|brain|project|team|note|look|font)\.add$/, isNew],
   [/^pref\.|^folders\.ask$|^backup\.second_folder$/, settings],
   [/^folder\.name$/, folder],
   [/^trash\.empty$/, gone],
@@ -323,7 +366,7 @@ export function whyNotUndone(lines: readonly PastLine[]): string[] {
       if (imported) return fromImport
       if (undo_reason === 'came_along') return []
       if (undo_reason === 'removed') return gone
-      if (undo_reason === 'check_in_trash' && why_not) return why_not
+      if (why_not && (undo_reason === 'check_in_trash' || what === 'room.say' || what === 'note.answer' || what === 'note.settle')) return why_not
       return reasons.find(([kind]) => kind.test(what))?.[1] ?? []
     })
   return [...new Set(said)]

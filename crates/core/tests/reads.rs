@@ -1074,6 +1074,7 @@ fn the_shared_brain_of_a_project_is_what_counts_there() {
     // All that the page shows of a line.
     let rule = fact(&b, in_mine);
     let written = FactView {
+        outside: false,
         id: in_mine,
         kind: "rule".into(),
         text: "Be kind.".into(),

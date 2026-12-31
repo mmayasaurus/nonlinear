@@ -1018,7 +1018,7 @@ fn follow(
     Ok(())
 }
 
-fn watch_config() -> Config {
+pub(crate) fn watch_config() -> Config {
     let kinds = EventKindMask::CREATE
         | EventKindMask::REMOVE
         | EventKindMask::MODIFY_DATA

@@ -5,7 +5,7 @@ import { kindOf } from '../src/store/calls.ts'
 import type { Call } from '../src/wire/Call.ts'
 import type { NewIssue } from '../src/wire/NewIssue.ts'
 import type { JsonValue } from '../src/wire/serde_json/JsonValue.ts'
-import { expect, expectBigEnough, expectNoBarriers, expectNothingCutOff, expectRefusalIsSaid, expectWellMade, looks, picture, test, type Asks, type Nonlinear } from './nonlinear.ts'
+import { expect, expectBigEnough, expectNoBarriers, expectNothingCutOff, expectRefusalIsSaid, expectWellMade, lookOn, looks, picture, test, type Asks, type Nonlinear } from './nonlinear.ts'
 import { noPlan, plan } from './real-parts.ts'
 import { toEndOfLine } from './keys.ts'
 
@@ -440,15 +440,16 @@ test.describe('Preferences', () => {
     await one.getByRole('radio', { name: 'Madder' }).press('Space')
     await expect(one.locator('html')).toHaveAttribute('data-theme', 'madder-light')
     await expect(other.locator('html')).toHaveAttribute('data-theme', 'madder-light')
-    await pref(nonlinear, 'look.theme').toBe('madder')
+    await expect.poll(async () => (await lookOn(nonlinear.call)).theme).toBe('madder')
     await one.getByRole('radio', { name: 'Dark', exact: true }).press('Space')
     await expect(other.locator('html')).toHaveAttribute('data-theme', 'madder-dark')
-    await one.locator('.prefs-font').getByRole('button').click()
-    await one.getByRole('option', { name: /Lexend/ }).click()
+    await one.getByRole('radio', { name: 'Fonts' }).press('Space')
+    await one.getByRole('option', { name: 'Lexend' }).click()
     await expect(other.locator('html')).toHaveAttribute('data-font', 'lexend')
+    await one.getByRole('radio', { name: 'Icons and rows' }).press('Space')
     await one.getByRole('radio', { name: 'Compact' }).press('Space')
     await expect(other.locator('html')).toHaveAttribute('data-rows', 'compact')
-    await pref(nonlinear, 'look.rows').toBe('compact')
+    await expect.poll(async () => (await lookOn(nonlinear.call)).rows).toBe('compact')
     await expect(saved(one)).toHaveText('Everything is saved')
     await nonlinear.call({ owner: { call_owner: { name: 'Skipper' } } })
     await expect(name(other)).toHaveValue('Skipper')
@@ -518,21 +519,6 @@ test.describe('Preferences', () => {
     }
     const { prefs } = await basics(nonlinear)
     expect([prefs['mac_notices.stuck'], prefs['mac_notices.finished']]).toEqual([false, true])
-  })
-
-  test('picking a font sends the font, and nothing that another window may have chosen anew', async ({ nonlinear, openWindow }) => {
-    const page = await openWindow({ path: '/preferences/look' })
-    const sent: string[] = []
-    await page.route('**/v1/call', (route) => {
-      const { op } = route.request().postDataJSON() as Call
-      if (typeof op === 'object' && 'window' in op && typeof op.window === 'object' && 'set_pref' in op.window) sent.push(op.window.set_pref.key)
-      return route.fallback()
-    })
-    await page.locator('.prefs-font').getByRole('button').click()
-    await page.getByRole('option', { name: /Lexend/ }).click()
-    await pref(nonlinear, 'look.font').toBe('lexend')
-    await expect(saved(page)).toHaveText('Everything is saved')
-    expect(sent).toEqual(['look.font'])
   })
 
   test('“Everything is saved” isn’t said while something else in the window waits', async ({ nonlinear, openWindow }) => {
@@ -613,7 +599,7 @@ test.describe('Preferences', () => {
     await nonlinear.startAgain()
     await expect(page.getByRole('status', { name: 'Nonlinear isn’t responding' })).toHaveCount(0, { timeout: 30_000 })
     await page.getByRole('radio', { name: 'Madder' }).press('Space')
-    await pref(nonlinear, 'look.theme').toBe('madder')
+    await expect.poll(async () => (await lookOn(nonlinear.call)).theme).toBe('madder')
   })
 
   test('“Saving…” is said only while something is being saved, and not while Nonlinear doesn’t answer', async ({ nonlinear, openWindow }) => {
@@ -2054,7 +2040,10 @@ test.describe('the first start', () => {
   test('without a team the window begins with it, and all five steps do what they say', async ({ nonlinear, openWindow }) => {
     await fresh(nonlinear)
     nonlinear.program('claude', noPlan)
+    nonlinear.program('agy', 'if [ "$1" = --version ]; then echo 1.6.2; else exit 1; fi')
+    nonlinear.program('kimi', 'echo 1.0.0')
     const page = await openWindow()
+    await page.setViewportSize({ width: 960, height: 640 })
     const copies = join(nonlinear.home, 'copies')
     await macSays(page, 'pick_folder', () => copies)
     await expect(heading(page, 'Welcome to Nonlinear')).toBeVisible()
@@ -2084,6 +2073,11 @@ test.describe('the first start', () => {
     expect(readdirSync(copies).some((name) => name.startsWith('nonlinear-backup-'))).toBe(true)
     const signIn = page.getByRole('button', { name: 'Sign in… Claude' })
     await expect(signIn).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Sign in… Antigravity' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Add Kimi…' })).toBeVisible()
+    for (const selector of ['.start-scroll', '.start-accounts']) {
+      expect(await page.locator(selector).evaluate((node) => node.scrollHeight <= node.clientHeight)).toBe(true)
+    }
     await expect(go(page)).toHaveCount(0)
     await signIn.press('Enter')
     await expect(page.getByText(/sign-in is open in Terminal/)).toBeVisible()
@@ -2092,7 +2086,8 @@ test.describe('the first start', () => {
     await expect(page.getByText('Signed in with a plan')).toBeVisible()
     await expect(go(page)).toBeEnabled()
     await aMoment(page)
-    await page.getByRole('button', { name: 'Add another account…' }).press('Enter')
+    await page.getByRole('button', { name: 'Add Kimi…' }).press('Enter')
+    await expect(page.getByRole('dialog')).toContainText('Add Kimi')
     await field(page, 'Account name').fill('Second')
     await page.getByRole('button', { name: 'Add and sign in…' }).press('Enter')
     await expect(page.getByRole('heading', { name: 'Second', exact: true })).toBeVisible()
@@ -2109,7 +2104,7 @@ test.describe('the first start', () => {
     await expect.poll(() => path(page)).not.toBe('/welcome')
     await pref(nonlinear, 'welcome.step').toBe('over')
     const now = await basics(nonlinear)
-    expect(now.crew.find(({ name }) => name === 'agent-c')).toMatchObject({ portrait: 'sheep-brown', family: 'Claude', account: 'Second' })
+    expect(now.crew.find(({ name }) => name === 'agent-c')).toMatchObject({ portrait: 'sheep-brown', family: 'Kimi', account: 'Second' })
     // Nothing of what was typed is left as a draft.
     await expect.poll(() => nonlinear.call({ window: 'drafts' })).toEqual([])
     // The same window knows the new team: its first issue belongs to it.
@@ -2224,11 +2219,11 @@ test.describe('the first start', () => {
     await page.getByRole('button', { name: 'Do this later' }).press('Enter')
     await expect(heading(page, 'Your AI accounts')).toBeVisible()
     // A program installed meanwhile can be tried even if it can't confirm a plan.
-    const again = page.getByRole('button', { name: 'Refresh Antigravity' })
+    const again = page.getByRole('button', { name: 'Check again' })
     await expect(again).toBeVisible()
     nonlinear.program('agy', 'echo 1.6.2')
     await again.press('Enter')
-    await expect(page.getByText(/Antigravity is signed in at Google/)).toBeVisible()
+    await expect(page.getByRole('heading', { name: /Antigravity.*Gemini/ })).toBeVisible()
     await expect(go(page)).toBeEnabled()
     // It signs out while the owner is on Continue.
     await aMoment(page)
@@ -2420,7 +2415,7 @@ test.describe('the first start', () => {
     await program.locator('.picker-button').press('Enter')
     await expect(page.getByRole('option')).toHaveCount(count)
     await expect(page.getByRole('option', { name: 'home' })).toBeVisible()
-    await page.getByRole('option', { name: 'work' }).click()
+    await page.getByRole('option', { name: 'work', exact: true }).click()
     await expect(program).toContainText('Uses the key of your')
     await expect(program).not.toContainText('signed in with a plan')
   })
@@ -2615,7 +2610,7 @@ test.describe('the first start', () => {
       for (const [step, title] of [['you', 'Welcome to Nonlinear'], ['team', 'Your first team'], ['backup', 'Second backup folder'], ['accounts', 'Your AI accounts'], ['agent', 'Your first agent']] as const) {
         await nonlinear.call({ window: { set_pref: { key: 'welcome.step', value: step } } })
         await expect(heading(page, title)).toBeVisible()
-        if (step === 'accounts') await expect(page.getByRole('list', { name: 'AI accounts' })).toBeVisible()
+        if (step === 'accounts') await expect(page.getByText(/Other options ·/)).toBeVisible()
         if (step === 'agent') await expect(page.locator('.start-program .field-hint')).toBeVisible()
         await expectWellMade(page)
         await picture(page, testInfo.outputPath(`welcome-${step}.png`))

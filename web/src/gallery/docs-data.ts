@@ -1,5 +1,5 @@
 import { dayAt, later } from '../parts/days.ts'
-import type { AboutPage, PageCompare, PageLine, PageView, StretchPlace } from '../screens/docs/made-of.ts'
+import type { AboutPage, PageCompare, PageLine, PageView, ProjectFile, StretchPlace } from '../screens/docs/made-of.ts'
 import type { CrewView } from '../wire/CrewView.ts'
 import type { ProjectView } from '../wire/ProjectView.ts'
 
@@ -40,6 +40,13 @@ export const lines: PageLine[] = [
   line(9, 'Which blue is ours', { project: 3, parent: 8, owner: 'agent-e', writer: 'agent-e' }),
   line(10, 'When we merge', { project: 4, owner: null, writer: 'agent-a', at: now - 9 * DAY }),
   line(11, 'How to help out', { project: 4, writer: 'agent-a', at: now - 9 * DAY, checked: { changed_since: { by: 'agent-a' } } }),
+]
+
+const file = (id: number, name: string, issue: string, project: number, author: string, at: number, versions = 1): ProjectFile => ({ id, name, issue, project, author, author_is_person: false, at, versions })
+export const files: ProjectFile[] = [
+  file(1, 'import-plan.md', 'TST-9', 1, 'agent-b', now - 2 * 60 * MIN),
+  file(2, 'label-matches.csv', 'TST-9', 1, 'agent-c', now - 5 * 60 * MIN, 3),
+  file(3, 'lock-screen.png', 'TST-18', 2, 'owner', now - DAY),
 ]
 
 const FIRST = 'A claim means one agent is on an issue and nobody else should touch it. The first agent to ask gets it. Anyone after that '

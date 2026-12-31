@@ -11,9 +11,13 @@ const still = (page: Page, look: Record<string, string> = {}) => openDocs(page, 
 async function openDocs<T>(page: Page, how: (page: Page, look: Record<string, string>) => Promise<T>, look: Record<string, string>) {
   const said = await how(page, { only: 'docs', ...look })
   await expect(look['empty'] === undefined && look['home'] === undefined && look['versions'] === undefined && page.viewportSize()?.width !== 960 ? tree(page).getByRole('row').first() : page.getByRole('heading', { level: 1 })).toBeVisible()
+  // The editor is fetched, and takes the place of the text that can only be read.
+  if (look['writes'] !== undefined) await expect(page.locator('.page-write')).toBeVisible()
   return said
 }
 const tree = (page: Page) => page.getByRole('treegrid', { name: 'Pages' })
+/** The pages in it, without the way home, the titles of its parts and the files. */
+const pagesOf = (page: Page) => tree(page).locator('[role=row]:not([data-key^="file"], [data-key="home"], [data-key="pages"], [data-key="only me"])')
 const line = (page: Page, name: string) => tree(page).getByRole('row', { name, exact: true })
 const title = (page: Page, name: string) => page.getByRole('heading', { level: 2, name, exact: true })
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
@@ -31,8 +35,8 @@ test.beforeEach(async ({ page }) => {
 })
 
 const states: Record<string, string>[] = [
-  { page: '1' }, { page: 'changed', about: '' }, { empty: '' }, { home: '' }, { page: 'both' }, { page: 'out' }, { page: '4' }, { page: 'private' }, { page: '1', versions: '' },
-  { page: 'private', due: '' }, { page: 'both', due: '' },
+  { page: '1' }, { page: '1', writes: '' }, { page: 'changed', about: '' }, { empty: '' }, { home: '' }, { page: 'both' }, { page: 'out' }, { page: '4' }, { page: 'private' }, { page: '1', versions: '' },
+  { page: 'private', due: '' }, { page: 'both', due: '' }, { wiki: '' },
 ]
 for (const { theme, mode } of twoPalettes) {
   test(`${theme}, ${mode}: the pages can be read, and have nothing to complain about`, async ({ page }) => {
@@ -54,6 +58,7 @@ for (const { name, size, ...look } of looks) {
         only: 'docs', mode: look.colorScheme, theme: look.theme, ...('font' in look && { font: look.font }), ...state,
       })
       await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+      if (state['writes'] !== undefined) await expect(page.locator('.page-write')).toBeVisible()
       await expectNothingCutOff(page, `${name}, ${JSON.stringify(state)}`)
       expect(await expectBigEnough(page)).toBeGreaterThan(4)
     }
@@ -63,8 +68,8 @@ for (const { name, size, ...look } of looks) {
 test.describe('the list', () => {
   test('the pages lie in each other, the open one says so, and arrows and Enter open another one', async ({ page }) => {
     await open(page, { page: '1' })
-    await expect(tree(page).getByRole('row')).toHaveCount(6)
-    await expect(line(page, 'When a claim ends')).toHaveAttribute('aria-level', '2')
+    await expect(pagesOf(page)).toHaveCount(6)
+    await expect(line(page, 'When a claim ends')).toHaveAttribute('aria-level', '3')
     await expect(line(page, 'How claims work')).toHaveAttribute('aria-current', 'page')
     await expect(line(page, 'Writing a good brief, needs a fresh look')).toContainText('Recheck')
     await line(page, 'How claims work').focus()
@@ -79,21 +84,43 @@ test.describe('the list', () => {
     await expect(tree(page).locator('[aria-current]')).toHaveCount(1)
   })
 
-  test('the arrow to the left goes to the page above, hides none, and no page says that it can be folded', async ({ page }) => {
-    await open(page, { page: '1' })
+  test('the arrow to the left goes to the page above and folds it, and the one to the right unfolds it', async ({ page }) => {
+    await open(page, { page: '4' })
+    const above = line(page, 'How claims work')
     await line(page, 'What counts as quiet').focus()
     await page.keyboard.press('ArrowLeft')
-    await expect(line(page, 'How claims work')).toBeFocused()
+    await expect(above).toBeFocused()
     await page.keyboard.press('ArrowLeft')
+    await expect(pagesOf(page)).toHaveCount(4)
+    await expect(above).toHaveAttribute('aria-expanded', 'false')
+    await expect(above).toBeFocused()
+    // Folding is one's own doing, so no key rests after it.
     await page.keyboard.press('ArrowRight')
-    await expect(line(page, 'How claims work')).toBeFocused()
-    await expect(tree(page).getByRole('row')).toHaveCount(6)
-    await expect(tree(page).locator('[aria-expanded]')).toHaveCount(0)
-    // The same from a page that has others in it and lies in one itself.
-    await meanwhile(page, 'deeper')
-    await line(page, 'When a claim ends').focus()
-    await page.keyboard.press('ArrowLeft')
-    await expect(line(page, 'How claims work')).toBeFocused()
+    await expect(pagesOf(page)).toHaveCount(6)
+    // Its sign does the same, and opens nothing.
+    await above.getByRole('button').click()
+    await expect(pagesOf(page)).toHaveCount(4)
+    await expect(title(page, 'Writing a good brief')).toBeVisible()
+    // A page that is opened from somewhere else shows where it lies.
+    await page.evaluate(() => { window.location.hash = '#page-3' })
+    await expect(line(page, 'What counts as quiet')).toHaveAttribute('aria-current', 'page')
+  })
+
+  test('the parts of the list fold, too, and lead to the wiki home and to the files', async ({ page }) => {
+    await open(page, { page: '1' })
+    await line(page, 'Files').focus()
+    await page.keyboard.press('Enter')
+    await expect(line(page, 'import-plan.md, on TST-9')).toHaveCount(0)
+    await page.keyboard.press('Enter')
+    await line(page, 'import-plan.md, on TST-9').click()
+    await expect(page.locator('.toast')).toContainText('This would open file 1')
+    await line(page, 'Wiki home').focus()
+    await page.keyboard.press('Enter')
+    await expect(title(page, 'Claims and status')).toBeVisible()
+    await expect(line(page, 'Wiki home')).toHaveAttribute('aria-current', 'page')
+    await expect(page.getByRole('table').getByRole('row')).toHaveCount(9)
+    await page.getByRole('table').getByRole('link', { name: 'Writing a good brief' }).click()
+    await expect(title(page, 'Writing a good brief')).toBeVisible()
   })
 
   test('a letter is a shortcut of the window and no search in the list', async ({ page }) => {
@@ -125,7 +152,7 @@ test.describe('the list', () => {
     const it = line(page, 'Writing a good brief, needs a fresh look')
     await it.focus()
     await meanwhile(page, 'fourth-inside')
-    await expect(it).toHaveAttribute('aria-level', '2')
+    await expect(it).toHaveAttribute('aria-level', '3')
     await expect(it).toBeFocused()
   })
 
@@ -228,7 +255,7 @@ test.describe('a new page', () => {
     await button(page, 'New page').click()
     await expect(page.getByRole('alert')).toContainText('There is no new page.')
     await expect(page.getByRole('alert')).toContainText('Try again in a moment.')
-    await expect(tree(page).getByRole('row')).toHaveCount(6)
+    await expect(pagesOf(page)).toHaveCount(6)
     await expect(button(page, 'New page')).toBeFocused()
   })
 
@@ -663,19 +690,25 @@ test.describe('about this page, what can be changed', () => {
     await expect(about(page).getByRole('button', { name: /Review by/ })).toBeFocused()
   })
 
-  test('only I write here: on and off, and a no takes it back and says why', async ({ page }) => {
+  test('what agents can do is chosen in “Share…”: nothing is sent before the question is answered, and a no says why', async ({ page }) => {
     await open(page, { page: '1', about: '', fails: '' })
-    const only = about(page).getByRole('switch', { name: 'Only I can edit' })
-    await only.press('Space')
-    await expect(about(page).getByRole('alert')).toContainText('Nothing was changed.')
-    await expect(only).not.toBeChecked()
+    await enter(page, 'Your agents: Can write. Share…')
+    const share = page.getByRole('dialog', { name: 'Share “How claims work”' })
+    await share.getByRole('radio', { name: /^Can read it/ }).press('Space')
+    await button(page, 'Cancel').press('Enter')
+    await expect(share.getByRole('radio', { name: /^Can write/ })).toBeFocused()
+    await expect(share.getByRole('radio', { name: /^Can write/ })).toBeChecked()
+    await expect(sent(page)).toHaveCount(0)
+    await share.getByRole('radio', { name: /^Can’t see it/ }).press('Space')
+    await expect(share).toContainText('This also hides its 2 subpages.')
+    await button(page, 'Set to “Can’t see it”').press('Enter')
+    await expect(share.getByRole('alert')).toContainText('Access wasn’t changed.')
     await meanwhile(page, 'works')
-    await only.press('Space')
-    // It shows at once, and stays.
-    await expect(only).toBeChecked()
-    await expect(about(page).getByRole('alert')).toHaveCount(0)
-    await expect(only).toBeChecked()
-    await expect(sent(page)).toHaveText(['{"only_owner_writes":{"page":1,"isOn":true}}', '{"only_owner_writes":{"page":1,"isOn":true}}'])
+    await button(page, 'Set to “Can’t see it”').press('Enter')
+    await expect(share.getByRole('radio', { name: /^Can’t see it/ })).toBeFocused()
+    await expect(sent(page).last()).toHaveText('{"access":{"page":1,"access":"none"}}')
+    await share.getByRole('button', { name: 'Close' }).press('Enter')
+    await expect(about(page).getByRole('button', { name: 'Your agents: Can’t see it. Share…' })).toBeFocused()
   })
 
   test('in the smallest window the column has its own way to close it, and the focus goes there and back', async ({ page }) => {
@@ -829,7 +862,7 @@ test.describe('a page that needs a fresh look', () => {
 
   test('it is right for one more month, with how somebody knows, and no answer is filled', async ({ page }) => {
     await open(page, { page: '4' })
-    await expect(ask(page)).toContainText(/It was good until \w+ \d+\. Nobody has checked it since\./)
+    await expect(ask(page)).toContainText(/Review was due \w+ \d+\. No one has reviewed it since\./)
     await expect(ask(page).locator('.button-primary')).toHaveCount(0)
     await expect(ask(page).getByRole('radio', { name: '1 month' })).toBeChecked()
     await how(page).fill('I read it')
@@ -953,11 +986,12 @@ test.describe('a page that needs a fresh look', () => {
 test.describe('only me', () => {
   test('such a page has a group of its own, and says that no agent sees it', async ({ page }) => {
     await open(page, { page: 'private' })
-    await expect(tree(page).getByRole('row')).toHaveText([/^How claims/, /^When/, /^What counts/, /^Writing/, /^How another/, /^Trackers/, 'Only me', 'What I’m not sure about'])
-    await expect(page.locator('.docs-page-facts')).toContainText('Only me')
-    await expect(page.getByRole('region', { name: 'Who sees this page' })).toContainText('Only you see this page. Agents can’t access it.')
-    // The keys pass the title of the group by.
+    await expect(tree(page).getByRole('row')).toHaveText(['Wiki home', 'Pages', /^How claims/, /^When/, /^What counts/, /^Writing/, /^How another/, /^Trackers/, 'Only me', 'What I’m not sure about', 'Files', 'import-plan.md', 'label-matches.csv'])
+    await expect(page.locator('.docs-page-facts')).toContainText('Agents can’t see it')
+    await expect(page.getByRole('region', { name: 'Who can see this page' })).toContainText('Only you see this page. Agents can’t access it.')
     await line(page, 'Trackers we looked at').focus()
+    await page.keyboard.press('ArrowDown')
+    await expect(line(page, 'Only me')).toBeFocused()
     await page.keyboard.press('ArrowDown')
     await expect(line(page, 'What I’m not sure about')).toBeFocused()
     await button(page, 'Docs').click()
@@ -966,30 +1000,25 @@ test.describe('only me', () => {
 
   test('one question comes before anybody else sees it', async ({ page }) => {
     await open(page, { page: 'private' })
-    await button(page, 'Change…').press('Enter')
-    await expect(page.getByText('Agents send what they read to their AI provider.')).toBeVisible()
-    await button(page, 'Keep private').press('Enter')
-    await expect(button(page, 'Change…')).toBeFocused()
-    await expect(button(page, 'Share with project agents')).toHaveCount(0)
+    const choice = (name: string) => page.getByRole('radiogroup', { name: 'Your agents' }).getByRole('radio', { name })
+    await button(page, 'Share…').press('Enter')
+    await expect(choice('Can’t see it')).toBeChecked()
+    await choice('Can read it').press('Enter')
+    await expect(page.getByText('What an agent reads goes to the company behind it.')).toBeVisible()
+    await button(page, 'Cancel').press('Enter')
+    await expect(choice('Can’t see it')).toBeFocused()
     await expect(sent(page)).toHaveCount(0)
-    await button(page, 'Change…').press('Enter')
+    await choice('Can write').press('Enter')
     await meanwhile(page, 'holds')
-    await button(page, 'Share with project agents').focus()
+    await button(page, 'Set to “Can write”').focus()
     await page.keyboard.press('Enter')
     await page.keyboard.press('Enter')
     await meanwhile(page, 'answers')
-    await expect(page.getByRole('region', { name: 'Who sees this page' })).toHaveCount(0)
-    await expect(sent(page)).toHaveText(['{"private":{"page":12,"isOn":false}}'])
+    await expect(page.getByRole('region', { name: 'Who can see this page' })).toHaveCount(0)
+    await expect(sent(page)).toHaveText(['{"access":{"page":12,"access":"write"}}'])
     await expect(tree(page).getByRole('row', { name: 'Only me', exact: true })).toHaveCount(0)
     await expect(line(page, 'What I’m not sure about')).toBeVisible()
     await expect(title(page, 'What I’m not sure about').getByRole('button')).toBeFocused()
-  })
-
-  test('a no says that still nobody else sees it', async ({ page }) => {
-    await open(page, { page: 'private', fails: '' })
-    await button(page, 'Change…').click()
-    await button(page, 'Share with project agents').click()
-    await expect(page.getByRole('region', { name: 'Who sees this page' }).getByRole('alert')).toContainText('This page is still private.')
   })
 })
 
@@ -1053,7 +1082,7 @@ test.describe('the focus is somewhere when what had it goes', () => {
       await page.getByRole('group', { name: 'How claims work, the text' }).getByRole('link').press('Enter')
     }, (page) => title(page, 'Writing a good brief').getByRole('button')],
     ['the column beside a page that goes', { page: '1', about: '' }, async (page) => {
-      await page.getByRole('complementary').getByRole('switch').focus()
+      await page.getByRole('complementary').getByRole('button', { name: /^Your agents/ }).focus()
       await meanwhile(page, 'open-goes')
     }, (page) => line(page, 'Writing a good brief, needs a fresh look')],
     ['“New page” in Docs, because somebody else made the first one', { home: '', empty: '' }, async (page) => {
@@ -1152,7 +1181,7 @@ test.describe('the trash', () => {
     await expect(ask).toContainText('2 pages inside it go along.')
     await ask.getByRole('button', { name: 'Move to Trash' }).click()
     await expect(title(page, 'Writing a good brief')).toBeVisible()
-    await expect(tree(page).getByRole('row')).toHaveCount(3)
+    await expect(pagesOf(page)).toHaveCount(3)
     await expect(sent(page)).toHaveText(['{"trash":{"page":1}}'])
     await expect.poll(() => hasFocus(page)).toBe('4')
     await expect(page.locator('.toast')).toContainText('“How claims work” is in Trash')
@@ -1184,7 +1213,7 @@ test.describe('the trash', () => {
     await line(page, 'How claims work').click()
     await expect(title(page, 'How claims work')).toBeVisible()
     await meanwhile(page, 'answers')
-    await expect(tree(page).getByRole('row')).toHaveCount(5)
+    await expect(pagesOf(page)).toHaveCount(5)
     await expect(title(page, 'How claims work')).toBeVisible()
   })
 
@@ -1329,12 +1358,15 @@ test.describe('Docs, all projects together', () => {
   test('shows each project with its first pages, and every page with whose it is and how far it can be trusted', async ({ page }) => {
     await open(page, { home: '' })
     await expect(page.getByRole('heading', { level: 1, name: 'Docs' })).toBeVisible()
-    await expect(page.getByRole('link', { name: /^Claims and status/ })).toContainText('How claims workWhen a claim ends')
-    await expect(page.getByRole('link', { name: /^Look and feel/ })).toContainText('Colors and iconsWhich blue is ours')
-    await expect(rows(page)).toHaveCount(12)
+    const card = (name: string) => page.getByRole('listitem').filter({ has: page.getByRole('link', { name, exact: true }) })
+    await expect(card('Claims and status').getByRole('link')).toHaveText(['Claims and status', 'How claims work', 'When a claim ends'])
+    await expect(card('Look and feel').getByRole('link', { name: 'Which blue is ours' })).toHaveAttribute('href', '#page-9')
+    await expect(rows(page)).toHaveCount(15)
     await expect(rows(page).nth(1)).toContainText('Page with 2 inside')
     await expect(rows(page).nth(1)).toContainText('Until ')
     await expect(rows(page).nth(1).getByRole('link')).toHaveAttribute('href', '#page-1')
+    await page.getByRole('radio', { name: 'Files' }).click()
+    await expect(rows(page).nth(2)).toContainText('File on TST-9, 3 versions')
   })
 
   test('shows yours, and what needs a check', async ({ page }) => {
@@ -1343,8 +1375,8 @@ test.describe('Docs, all projects together', () => {
     await expect(rows(page)).toHaveCount(3)
     await expect(rows(page).nth(1)).toContainText('Needs a fresh look')
     await expect(rows(page).nth(2)).toContainText('Changed since then')
-    await page.getByRole('radio', { name: 'My pages' }).click()
-    await expect(rows(page)).toHaveCount(4)
+    await page.getByRole('radio', { name: 'Yours' }).click()
+    await expect(rows(page)).toHaveCount(5)
   })
 
   test('many pages come in parts', async ({ page }) => {

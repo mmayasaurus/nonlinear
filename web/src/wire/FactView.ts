@@ -2,10 +2,9 @@
 import type { FactAsk } from "./FactAsk.ts";
 
 /**
- * One line of the shared brain: a decision, a rule, or something that an agent learned. The
- * owner or somebody of the crew wrote it, so none of it is from outside.
+ * A decision keeps the outside label of its source in a room.
  */
-export type FactView = { 
+export type FactView = { outside: boolean, 
 /**
  * Its number, as an edit of `{ "fact": 7 }` and the trash take it.
  */

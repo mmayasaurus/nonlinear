@@ -3,31 +3,44 @@
 
 mod asked;
 mod call;
+mod canvas;
 pub mod carry;
 mod chats;
+mod code;
+mod company_keys;
 mod crew;
 mod edit;
 mod folders;
 mod hooks;
 mod inbox;
+mod looks;
+mod notes;
 mod own_models;
+mod pages;
 mod paid;
 pub mod pasted;
 mod path;
 pub mod phone;
 mod practice;
 mod process;
+mod programs;
 mod pulls;
 mod quote;
 mod reads;
+mod rooms;
 mod rows;
+mod running;
 mod seen;
 mod server_file;
 mod shell;
 mod show;
 mod shown;
+mod template;
 mod text;
 mod time;
+pub use template::*;
+mod triage;
+pub use triage::*;
 mod trash;
 #[cfg(all(test, feature = "types"))]
 mod types_tests;
@@ -37,6 +50,11 @@ mod views;
 mod walk;
 mod window;
 mod words;
+mod yours;
+pub use yours::{
+    FavoriteItem, FieldKind, Filled, OwnChoice, OwnField, React, Reaction, SavedView, SetFavorites,
+    Snooze,
+};
 
 pub use asked::{
     ListFilter, NewAsk, NewCrew, NewHandoff, NewIssue, ProofFile, Report, Sign, Start,
@@ -45,11 +63,14 @@ pub use call::{
     BackedUp, CRASHED, Call, EmptyTrash, ErrorBody, MAX_CALL, MAX_FILE, MAX_TEXT, MadeLike, Newest,
     Op, OwnerOp, PLACE_HEADER, Place, Reply, RunsWith, Saved, SettingsOf, names_its_run,
 };
+pub use canvas::*;
 pub use chats::{
     BY_ITSELF, ChatFile, ChatFind, ChatList, ChatNews, ChatOp, ChatPage, ChatPlace, ChatRow,
     ChatSaid, ChatSent, ChatSetting, ChatState, ChatStep, ChatWait, ModelView, NewChat,
     NewChatFile, SaidBy, SaidState, Tuning,
 };
+pub use code::{Against, CodeChange, CodeFile, CodeFolder, CodeHow, CodeKind, CodeLook};
+pub use company_keys::*;
 pub use crew::{
     AccountMove, AccountRemoved, AccountView, Accounts, AgentWork, AtWorkOn, Became, CrewMember,
     CrewName, HookChange, HookDoes, HookPlace, HookedPart, Lately, NewAccount, RunsOn, SignedIn,
@@ -61,26 +82,35 @@ pub use hooks::{HOOK, hook_command, hook_groups, is_hook_command};
 pub use inbox::{
     InboxFilter, InboxKind, InboxLine, InboxPage, Numbers, ReadLines, Waiting, WorthNotice,
 };
+pub use looks::{
+    ColorName, FontFile, FontJob, FontRef, Look, LookColors, LookMode, Looks, OwnFont, RowHeight,
+    SavedLook, Sides,
+};
+pub use notes::*;
 pub use own_models::{
     CHATS_AT_ONCE, CHATS_KEEP, EngineKind, EngineView, MODELS_AT_ONCE, MORE, MacChange,
     MacModelView, MacModels, MacPick, MacPicked, MacState, MacWarning, OwnTokens, OwnUse,
     RunsWhere, UNTIL_QUIT,
 };
-pub use paid::{NO_PROFILES, PAID, before_the_folder, paid, take_out_paid};
-pub use path::plain;
+pub use pages::*;
+pub use paid::{NO_PROFILES, before_the_folder, paid, strip_by_prefix, take_out_paid};
+pub use path::{plain, repository_at};
 pub use practice::*;
-pub use process::Process;
+pub use process::{ChildProcess, Process};
+pub use programs::{AiProgram, ChatEngine, Facts, HookFormat};
 pub use pulls::{GhState, GitHubNow, PullKind, PullMark, PullState, PullView, RepoChoice, RepoNow};
 pub use quote::{
     OUTSIDE, breaks_line, by_an_agent, lines_by_agents, quoted, quoted_by, quoted_choice,
     quoted_from,
 };
 pub use reads::{BrainPage, CanGoBack, FactAsk, FactView, HistoryBy, HowMany, InSettings, Spent};
+pub use rooms::*;
 pub use rows::{
     Basics, Changes, CopyKind, CrewView, DraftView, Flag, HistoryLine, IssueRow, LabelView,
     MadeIssue, MadeNow, Part, ProjectView, Rows, RowsPage, SetFor, StatusView, TeamView,
     UndoReason, WhoChecks, WhoChecksLine,
 };
+pub use running::*;
 pub use seen::number_of;
 pub use server_file::{
     ACCOUNTS_FOLDER, CHALLENGE_HEADER, CREW_FILE, CREW_HIGHEST, CREW_NUMBER, EVERYDAY_FOLDER,
@@ -117,8 +147,8 @@ pub use walk::{
     Ask, AskForm, Away, Chapter, CheckSaid, Fail, Go, MacPane, Step, StepCheck, Walk, named_there,
 };
 pub use window::{
-    AiProgram, BackupsView, BeforeGoingBack, Cloud, Fit, FitWhat, FromBefore, GO_BACK_PAGE,
-    KeptCopies, Leftover, LinearKey, MacShows, NonLink, PlaceKind, PlaceState, Point, SecondPlace,
+    BackupsView, BeforeGoingBack, Cloud, Fit, FitWhat, FromBefore, GO_BACK_PAGE, KeptCopies,
+    Leftover, LinearKey, MacShows, NonLink, PageSource, PlaceKind, PlaceState, Point, SecondPlace,
     SignInTo, Since, ToldInPage, WaitingOnYou, WindowOp,
 };
 // What the screens asked for.

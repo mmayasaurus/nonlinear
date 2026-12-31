@@ -147,10 +147,10 @@ test('a line that goes in another window leaves the focus on the next one', asyn
 
 test('the star and ⌥F put a page here', async ({ page }) => {
   await openYours(page, 'favorites')
-  const star = page.getByRole('button', { name: 'Needs me today: one of your favorites' })
+  const star = page.getByRole('button', { name: 'Remove from Favorites', exact: true })
   await expect(star).toHaveAttribute('aria-pressed', 'true')
   await star.click()
-  await expect(star).toHaveAttribute('aria-pressed', 'false')
+  await expect(page.getByRole('button', { name: 'Add to Favorites', exact: true })).toHaveAttribute('aria-pressed', 'false')
   await page.keyboard.press('Alt+KeyF')
   await expect(star).toHaveAttribute('aria-pressed', 'true')
   await expectSent(page, ['star', false], ['star', true])
@@ -208,6 +208,9 @@ test('and taken out of it with the keys', async ({ page }) => {
 for (const [what, key, name] of [['a folder', 'folder 1', 'Every morning'], ['a favorite', 'favorite 2', 'Bring issues over from the old tracker']] as const) {
   test(`below an open last folder there is an end, and ${what} is dragged there`, async ({ page }) => {
     await openYours(page, 'favorites', { open: '1' })
+    // The sidebar scrolls. Keep both the grip and the space below the last row in view.
+    await list(page).evaluate((grid) => { grid.scrollIntoView({ block: 'center' }) })
+    await expect(list(page)).toBeInViewport({ ratio: 1 })
     const [from, end] = [await line(page, key).boundingBox(), await line(page, 'favorite 7').boundingBox()]
     if (!from || !end) throw new Error('It is not on the page.')
     await page.mouse.move(from.x + 90, from.y + 15)

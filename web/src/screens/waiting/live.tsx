@@ -1,10 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import { offToWrite } from '../../parts/away.ts'
 import { Button } from '../../parts/button.tsx'
 import { Field } from '../../parts/field.tsx'
 import { FieldAsk } from '../../parts/field-ask.tsx'
 import { Refused } from '../../parts/refused.tsx'
-import { Lost } from '../../store/carrier.ts'
 import { useAllDrafts, useBasics, useDrafts, useNotNow, useSend, useStore, useUnsaved } from '../../store/hooks.tsx'
 import type { AskView } from '../../wire/AskView.ts'
 import type { AttachmentView } from '../../wire/AttachmentView.ts'
@@ -12,7 +11,8 @@ import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
 import { useChooseSecond } from '../backups/second-folder.ts'
 import { foldersHref } from '../crew/live-folders.tsx'
-import { fileKind, proofVersion, typed } from '../files/kinds.ts'
+import { proofVersion } from '../files/kinds.ts'
+import { fitPictures, usePictureUrls } from '../files/pictures.ts'
 import { playerFor } from '../files/player.tsx'
 import { useLook } from '../find/look.ts'
 import { Goes } from '../goes.tsx'
@@ -99,15 +99,12 @@ export function WaitingOnYou() {
   )
 }
 
-const MOST_THUMB = 20 * 1024 * 1024
-const MOST_THUMBS = 100 * 1024 * 1024
 const waitingOrder = ['notice', 'question', 'check', 'said', 'over'] as const
 
 /** Fetches picture thumbnails for the proof files of the open check, and revokes them when
     another item opens or the screen leaves. SVGs and pictures above 20 MB stay as icons,
     and so does what would make them more than 100 MB together. */
 function useCheckPictures(asks: readonly AskView[], checks: readonly IssueView[], open: string | null, isAway: boolean): (file: AttachmentView) => string | undefined {
-  const store = useStore()
   const sorted = useMemo(() => sortWaiting(asks, checks), [asks, checks])
   const shown = useMemo(() => {
     const all = waitingOrder.flatMap((kind) => sorted[kind])
@@ -118,60 +115,16 @@ function useCheckPictures(asks: readonly AskView[], checks: readonly IssueView[]
 
   const wanted = useMemo(() => {
     if (!shown) return []
-    const byKey = new Map<string, { key: string; sha: string; name: string }>()
-    let left = MOST_THUMBS
-    for (const { attachment } of shown.done_means) {
-      if (!attachment || fileKind(attachment.name) !== 'picture') continue
-      const key = proofKey(attachment)
-      if (byKey.has(key)) continue
+    const items = shown.done_means.flatMap(({ attachment }) => {
+      if (!attachment) return []
       const version = proofVersion(shown.attachments, attachment)
-      if (!version || version.size > Math.min(MOST_THUMB, left)) continue
-      left -= version.size
-      byKey.set(key, { key, sha: version.sha, name: attachment.name })
-    }
-    return [...byKey.values()]
+      return version ? [{ key: proofKey(attachment), sha: version.sha, name: attachment.name, size: version.size }] : []
+    })
+    return fitPictures(items)
   }, [shown])
-  const spec = JSON.stringify(wanted)
 
-  const [loaded, setLoaded] = useState<{ spec: string; urls: ReadonlyMap<string, string>; lost: boolean }>({ spec: '[]', urls: new Map(), lost: false })
-  const [wasAway, setWasAway] = useState(isAway)
-  const [tries, setTries] = useState(0)
-  if (wasAway !== isAway) {
-    setWasAway(isAway)
-    if (wasAway && !isAway && loaded.spec === spec && loaded.lost) setTries((n) => n + 1)
-  }
-
-  useEffect(() => {
-    const items = JSON.parse(spec) as { key: string; sha: string; name: string }[]
-    if (items.length === 0) return
-    const until = new AbortController()
-    const created: string[] = []
-    for (const { key, sha, name } of items) {
-      store.fetchFile(sha, { until: until.signal }).then(
-        ({ blob }) => {
-          if (until.signal.aborted) return
-          const url = URL.createObjectURL(typed(blob, name))
-          created.push(url)
-          setLoaded((now) => {
-            const urls = new Map(now.spec === spec ? now.urls : undefined)
-            urls.set(key, url)
-            return { spec, urls, lost: now.spec === spec && now.lost }
-          })
-        },
-        (why: unknown) => {
-          if (!until.signal.aborted && why instanceof Lost) {
-            setLoaded((now) => ({ spec, urls: now.spec === spec ? now.urls : new Map(), lost: true }))
-          }
-        },
-      )
-    }
-    return () => {
-      until.abort()
-      for (const url of created) URL.revokeObjectURL(url)
-    }
-  }, [store, spec, tries])
-
-  return useCallback((file: AttachmentView) => (loaded.spec === spec ? loaded.urls.get(proofKey(file)) : undefined), [loaded, spec])
+  const urlOf = usePictureUrls(wanted, isAway)
+  return useCallback((file: AttachmentView) => urlOf(proofKey(file)), [urlOf])
 }
 
 function Limit({ value, off }: { value: number | null; off: string | undefined }) {

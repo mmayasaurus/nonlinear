@@ -7,8 +7,7 @@ import { isBuilt } from '../shell/screen.ts'
 import {
   canKeepAddress,
   keepInList,
-  latelyFileIds,
-  latelyIssueIds,
+  latelyIds,
   mergeLately,
   MOST_KEPT,
   MOST_SHOWN,
@@ -59,8 +58,12 @@ test('keeps newest first without duplicates up to 50 and merges pending in visit
   expect(canKeepAddress(normalizeAddress('/search?words=糸'))).toBe(true)
 
   expect(splitAddress('/team/TST/issues?view=list#top')).toEqual({ path: '/team/TST/issues', choices: '?view=list' })
-  expect(latelyIssueIds(['/issue/TST-1', '/issue/TST-2/history', '/waiting'], (id) => (id === 'TST-2' ? 'OTH-5' : id))).toEqual(['TST-1', 'OTH-5'])
-  expect(latelyFileIds(['/issue/TST-2/file/7?version=2', '/issue/TST-1'], (id) => (id === 'TST-2' ? 'OTH-5' : id))).toEqual([{ id: 7, issue: 'OTH-5' }])
+  const recent = latelyIds(
+    ['/issue/TST-1', '/issue/TST-2/history', '/waiting', '/issue/TST-2/file/7?version=2', '/issue/TST-2/file/7'],
+    (id) => (id === 'TST-2' ? 'OTH-5' : id),
+  )
+  expect(recent.issues).toEqual(['TST-1', 'OTH-5'])
+  expect(recent.files).toEqual([{ id: 7, issue: 'OTH-5' }])
 })
 
 test('permanent refusals leave the retry queue and later visits go on, while transient losses wait in order', async () => {
@@ -136,6 +139,13 @@ test('resolves up to 8 live places with current names, excluding current page an
   ])
   expect(places.at(-1)?.replaces).toBe('go to /waiting')
   expect(places[2]?.replaces).toBeUndefined()
+  const named = new Map([
+    ['/docs?doc=5', { words: 'New name', icon: 'docs' as const }],
+    ['/view/7', { words: 'Review', icon: 'list' as const }],
+  ])
+  expect(resolveLately(['/docs?doc=5', '/view/7', '/docs?doc=6', '/view/8'], '/inbox', {
+    built, basics, rowOf: () => undefined, calledNow: (id) => id, icons, named,
+  }).map(({ words }) => words)).toEqual(['New name', 'Review'])
 })
 
 test('deduplicates Inbox/Waiting entries keeping the last opened, distinguishes files by name, and tells like-named projects apart', () => {

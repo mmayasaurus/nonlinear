@@ -18,6 +18,8 @@ import type { CommentView } from '../../wire/CommentView.ts'
 import type { Handoff } from '../../wire/Handoff.ts'
 import { NoFile } from '../files/no-file.tsx'
 import { ShowTexts } from '../history/texts.tsx'
+import { listed } from '../../parts/listed.ts'
+import { roomExtras } from '../rooms/write.tsx'
 import { PairHere } from '../rooms/pair-here.tsx'
 import type { ReactsTo } from '../yours/made-of.ts'
 import { Reactions } from '../yours/reactions.tsx'
@@ -81,7 +83,7 @@ export function Activity({ days, isMore, people, to, writing, commentField, ...d
           </li>
         ))}
       </ol>
-      <Say writing={writing} commentIsGoing={does.commentIsGoing} onComment={does.onComment} onAttach={does.onAttach} {...(commentField && { commentField })} />
+      <Say room={to.room} writing={writing} commentIsGoing={does.commentIsGoing} onComment={does.onComment} onAttach={does.onAttach} {...(commentField && { commentField })} />
     </Part>
   )
 }
@@ -132,13 +134,14 @@ function One({ one, people, to, writing, reactions, talkHref, underComment, onEd
     </li>
   )
   if (one.is === 'ask') return said(askTitle(one.ask), <Asked ask={one.ask} people={people} />)
-  if (one.is === 'handoff') return said(one.title, <><Left handoff={one.handoff} />{under(`the handoff by ${called(by)}`, { handoff: at })}</>)
+  if (one.is === 'handoff') return said(one.title, <><Left handoff={one.handoff} />{!reactions?.onIssue && under(`the handoff by ${called(by)}`, { handoff: at })}</>)
   const { comment, title } = one
+  const author = comment.outside ? by : called(by)
   return said(
-    title ?? (comment.outside ? by : called(by)),
+    title ?? author,
     <>
       <Comment comment={comment} to={to} writing={writing} onEditComment={onEditComment} onTrashComment={onTrashComment} />
-      {by !== 'owner' && under(`the comment by ${called(by)}`, { comment: comment.id })}
+      {under(!comment.outside && by === 'owner' ? 'your comment' : `the comment by ${author}`, { comment: comment.id })}
       {underComment?.(comment)}
     </>,
     comment.outside,
@@ -146,18 +149,18 @@ function One({ one, people, to, writing, reactions, talkHref, underComment, onEd
 }
 
 /** What you put under it. */
-function Under({ about, what, reactions }: { about: string; what: ReactsTo; reactions: NonNullable<ActivityProps['reactions']> }) {
+export function Under({ about, what, reactions }: { about: string; what: ReactsTo; reactions: NonNullable<ActivityProps['reactions']> }) {
   return (
     <Reactions
       about={about}
       marks={reactions.of(what)}
       all={reactions.all}
       refused={reactions.refused?.(what)}
-      onReact={(emoji) => {
-        reactions.onReact(what, emoji)
+      onReact={(emoji, then) => {
+        reactions.onReact(what, emoji, then)
       }}
-      onTakeBack={(emoji) => {
-        reactions.onTakeBack(what, emoji)
+      onTakeBack={(emoji, then) => {
+        reactions.onTakeBack(what, emoji, then)
       }}
     />
   )
@@ -254,7 +257,7 @@ function Comment({ comment, to, writing, onEditComment, onTrashComment }: Commen
           onEditComment(id, from, now, then)
         }}
         comment={{
-          isMine,
+          id, isMine,
           whose: isMine ? 'your' : `${whose}’s`,
           onTrash: () => {
             onTrashComment(id)
@@ -292,7 +295,7 @@ export function OneFile({ file: { name, outside }, note, href }: { file: Pick<At
 }
 
 /** The line to write a comment in. What is written stays until it is sent. */
-function Say({ writing, commentIsGoing, onComment, onAttach, commentField }: Pick<ActivityProps, 'writing' | 'commentIsGoing' | 'onComment' | 'onAttach' | 'commentField'>) {
+function Say({ room, writing, commentIsGoing, onComment, onAttach, commentField }: Pick<ActivityProps, 'writing' | 'commentIsGoing' | 'onComment' | 'onAttach' | 'commentField'> & { room: string | undefined }) {
   const ownField = useRef<HTMLTextAreaElement>(null)
   const field = commentField ?? ownField
   const draft = writing.drafts.comment?.text ?? ''
@@ -300,6 +303,12 @@ function Say({ writing, commentIsGoing, onComment, onAttach, commentField }: Pic
   const off = use(AllOff)
   const sendWith = useSendWith()
   const guard = useSendGuard(isSaving)
+  const extras = Object.entries(roomExtras).flatMap(([name, label]) => writing.drafts[name]?.text ? [label] : [])
+  if (extras.length) return (
+    <p className="issue-quiet" role="status">
+      Your draft includes {listed(extras)}. {room && <TextLink href={room}>Finish it in the room</TextLink>}
+    </p>
+  )
   const send = () => {
     // A key sends as little as the button does while nothing can be changed. And the same
     // words are never a second comment: while one is on its way nothing is sent, and after a

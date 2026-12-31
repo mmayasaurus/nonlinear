@@ -729,7 +729,7 @@ test('a no to putting a template in the trash is said also after another templat
   await meanwhile(page, 'fails')
   await meanwhile(page, 'answers')
   await answered(page)
-  await expect(messages(page)).toContainText('“Found on the way” isn’t in the trash.')
+  await expect(messages(page)).toContainText('“Found on the way” wasn’t moved to Trash.')
   await expect(messages(page)).toContainText('Nonlinear isn’t running.')
 })
 

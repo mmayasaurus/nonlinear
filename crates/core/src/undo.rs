@@ -165,6 +165,10 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
             since: Some(&since),
         };
         match way {
+            Way::Canvas => {
+                crate::canvas::undo_event(tx, *id, anyway)?;
+                said.also.push((None, "Undid the drawing change.".into()));
+            }
             Way::Edit(kind) => {
                 let mut back = way_back(tx.conn, *kind, &event)?;
                 let level = back
@@ -206,6 +210,12 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
                     }
                 }
             }
+            Way::Template => said
+                .also
+                .push((None, crate::templates::take_back(tx, &event)?)),
+            Way::Triage => said
+                .also
+                .push((None, crate::triage::take_back(tx, &event)?)),
             Way::Verdict => {
                 let put_back = event.kind == "comment.trash";
                 let comment = event.after["comment"]
@@ -275,6 +285,15 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
                 said.also.push((None, so));
                 went_too.extend(more);
             }
+            Way::Wear | Way::Renamed => {
+                let (so, more) = if *way == Way::Wear {
+                    crate::looks::worn_again(tx, &event, at)?
+                } else {
+                    crate::looks::named_again(tx, &event, at)?
+                };
+                said.also.push((None, so));
+                went_too.extend(more);
+            }
             Way::NotRelated => {
                 let to = event.issue.unwrap_or_default();
                 let side = if event.before.is_null() {
@@ -313,9 +332,25 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
                 said.also.push((None, so));
                 went_too.extend(more);
             }
+            Way::View => said
+                .also
+                .push((None, crate::views_saved::take_back(tx, &event)?)),
+            Way::Favorites => said
+                .also
+                .push((None, crate::favorites::take_back(tx, &event)?)),
+            Way::Snooze => said
+                .also
+                .push((None, crate::snooze::take_back(tx, &event)?)),
+            Way::SaveField => said
+                .also
+                .push((None, crate::own_fields::take_back(tx, &event)?)),
+            Way::Fill => said
+                .also
+                .push((None, crate::own_fields::unfill(tx, &event)?)),
             Way::Team => said.moving(move_back(tx, &event)?),
-            Way::PutBack | Way::Trash => {
-                let back = *way == Way::PutBack;
+            Way::PutBack | Way::Trash | Way::Reason => {
+                let back =
+                    *way == Way::PutBack || (*way == Way::Reason && event.kind == "comment.trash");
                 if back && event.kind == "crew.retire" {
                     came_back.extend(event.before["crew"].as_i64());
                 }
@@ -739,7 +774,7 @@ fn both_checks([now, back]: [Option<Ms>; 2], zone: &TimeZone) -> String {
 /// reason. No time says that, because a clock can go back.
 ///
 /// Where an issue stands by now is shown and isn't part of the mark. Where it would go is.
-fn mark_of(over: &[ChangedSince], step: Option<i64>, mut exact: Vec<String>) -> String {
+pub(crate) fn mark_of(over: &[ChangedSince], step: Option<i64>, mut exact: Vec<String>) -> String {
     let one = |one: &ChangedSince| {
         let ChangedSince {
             what,

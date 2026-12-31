@@ -1,3 +1,4 @@
+import { programs } from '../crew/words.ts'
 import type { AccountLimits } from '../../wire/AccountLimits.ts'
 import type { Allowance } from '../../wire/Allowance.ts'
 import type { AskView } from '../../wire/AskView.ts'
@@ -62,9 +63,7 @@ export function plansOf(limits: readonly AccountLimits[], crew: readonly CrewVie
   })
 }
 
-const programNames = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity' } as const
-
-const programOf = ({ family, program }: AccountLimits) => family === 'GLM' ? family : programNames[program]
+const programOf = ({ family, program }: AccountLimits) => family === 'GLM' ? family : programs[program].name
 
 const isNothing = ({ read, written, read_again, sessions }: Counts) => read === 0 && written === 0 && read_again === 0 && sessions === 0
 
@@ -84,7 +83,7 @@ export function tokensOf(
     agents: said.agents.map(({ agent, model, counts }) => ({ name: agent.name, portrait: agent.portrait, model, counts })),
     no_agent: said.no_agent,
     programs: [
-      ...said.programs.map(({ program, counts }) => ({ name: programNames[program], counts })),
+      ...said.programs.map(({ program, counts }) => ({ name: programs[program].name, counts })),
       ...[...new Set(others.map(programOf))].map((name) => ({ name, counts: null })),
     ],
     accounts: [
@@ -110,7 +109,7 @@ export function tokensOf(
     files: said.files,
     missing: said.programs
       .filter(({ not_read, not_understood }) => not_read > 0 || not_understood > 0)
-      .map(({ program, not_read, not_understood }) => ({ program: programNames[program], not_read, not_understood })),
+      .map(({ program, not_read, not_understood }) => ({ program: programs[program].name, not_read, not_understood })),
   }
 }
 

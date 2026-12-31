@@ -3,9 +3,11 @@ import type { ColumnSize, TableState } from 'react-stately/useTableState'
 import { Cell, Column, ColumnResizer, ResizableTableContainer, Row, Table, TableBody, TableColumnResizeStateContext, TableHeader, TableStateContext } from 'react-aria-components/Table'
 import { Rect, TableLayout, Virtualizer } from 'react-aria-components/Virtualizer'
 import { Icon } from '../../icons/icon.tsx'
-import { IconButton } from '../../parts/button.tsx'
+import { Grip } from '../../icons/marks.tsx'
+import { Button, IconButton, Lead } from '../../parts/button.tsx'
 import { Keys } from '../../parts/keys.tsx'
 import { Words } from '../../parts/long-words.tsx'
+import { Popup } from '../../parts/popup.tsx'
 import { Tick } from '../../parts/tick.tsx'
 import { toast } from '../../parts/toast.tsx'
 import type { IssueRow } from '../../wire/IssueRow.ts'
@@ -14,10 +16,11 @@ import type { Group } from '../issues/arrange.ts'
 import { GroupHead } from '../issues/list.tsx'
 import { Look } from '../issues/row.tsx'
 import { useRows } from '../issues/rows.ts'
-import { groupHead, issues } from '../issues/words.tsx'
-import { inNumbers } from './cells.tsx'
-import { columnsShown, ID, TITLE, withWidth, type ShownColumn } from './columns.ts'
+import { Face, groupHead, issues, whoName } from '../issues/words.tsx'
+import { inNumbers, RenameTitle } from './cells.tsx'
+import { columnsShown, ID, TITLE, withColumn, withMoved, withoutWidth, withWidth, type ShownColumn } from './columns.ts'
 import { Editor, Typed, type LeaveTyped } from './editors.tsx'
+import { HeadingMenu } from './heading-menu.tsx'
 import { cellNextTo, heldAt, inSentence, sortInAList, sortShown, sumOf, withoutSort, type At, type Held, type Way } from './order.ts'
 import { rowsOf } from './rows-of.ts'
 import { useSaving } from './saving.tsx'
@@ -155,6 +158,19 @@ export function IssueTable({ its, props, open: given, setOpen, asking, setAsking
   const openColumn = given && columns.find(({ id }) => id === given.column)
   /** Not if its row or its column is gone. */
   const open = openRow && openColumn ? given : null
+  const [whoOpen, setWhoOpen] = useState<string | null>(null)
+  const whoRow = whoOpen !== null && columns.some(({ id }) => id === 'who') ? rows.find(({ id }) => id === whoOpen) ?? null : null
+  const [headingMenu, setHeadingMenu] = useState<{ id: string; width: number } | null>(null)
+  const menuColumn = headingMenu !== null ? columns.find(({ id }) => id === headingMenu.id) ?? null : null
+  if (whoOpen !== null && whoRow === null) setWhoOpen(null)
+  if (headingMenu !== null && menuColumn === null) setHeadingMenu(null)
+  const [colDrag, setColDrag] = useState<{
+    column: ShownColumn
+    x: number
+    y: number
+    drop: { to: string; place: 'before' | 'after'; toName: string; edgeX: number } | null
+  } | null>(null)
+  const justDraggedHeading = useRef(false)
   const isGone = given !== null && open === null
   useEffect(() => {
     if (isGone) setOpen(null)
@@ -163,6 +179,8 @@ export function IssueTable({ its, props, open: given, setOpen, asking, setAsking
   useEffect(() => () => {
     setOpen(null)
     setAsking(null)
+    setWhoOpen(null)
+    setHeadingMenu(null)
   }, [setOpen, setAsking])
 
   const find = (cell: At) => findCell(box.current, cell)
@@ -191,11 +209,20 @@ export function IssueTable({ its, props, open: given, setOpen, asking, setAsking
     setOpen((now) => (now?.id === from.row && now.column === from.column ? null : now))
   }
   const heading = (column: string) => box.current?.querySelector<HTMLElement>(`[data-heading="${CSS.escape(column)}"]`) ?? null
+  const toggleHeadingMenu = (id: string) => {
+    setHeadingMenu((now) => {
+      if (now?.id === id) return null
+      const col = columns.find((one) => one.id === id)
+      const fallback = col ? (col.chosen ?? (isNarrow ? (col.narrow ?? col.width) : col.width)) : LEAST.other
+      const measured = heading(id)?.closest<HTMLElement>('.table-heading')?.offsetWidth
+      return { id, width: measured && measured > 0 ? measured : fallback }
+    })
+  }
   /** Why a row doesn't show. Only of an issue that is gone it says so. */
   const whereIs = (id: string) => {
     const group = groups.find((one) => one.rows.some((row) => row.id === id))
-    if (group) return `${id} is in ${groupHead(group.of, known).title} now, and that is folded.`
-    return its.rows.some((row) => row.id === id) ? `${id} doesn’t show in this table any more.` : `${id} isn’t here any more.`
+    if (group) return `${id} is in the collapsed group “${groupHead(group.of, known).title}”.`
+    return its.rows.some((row) => row.id === id) ? `${id} is no longer in this table.` : `${id} is no longer available.`
   }
   const { save, asks, pending, askedOf } = useSaving({
     its, rows, columns, find, heading, whereIs,
@@ -210,9 +237,19 @@ export function IssueTable({ its, props, open: given, setOpen, asking, setAsking
   }, [askedOf])
 
   const onOpen = (id: string, column: string) => {
-    const change = columns.find((one) => one.id === column)?.change
     const row = rows.find((one) => one.id === id)
-    if (!change || !row) return
+    if (!row) return
+    if (column === 'who') {
+      if (open) {
+        const left = leaveTyped.current?.()
+        if (left === 'stay' || left === 'asked') return
+        setOpen(null)
+      }
+      setWhoOpen((now) => (now === id ? null : id))
+      return
+    }
+    const change = columns.find((one) => one.id === column)?.change
+    if (!change) return
     if (off !== undefined) {
       toast({ text: off, icon: 'blocked' })
       return
@@ -221,6 +258,7 @@ export function IssueTable({ its, props, open: given, setOpen, asking, setAsking
       const left = leaveTyped.current?.()
       if (left === 'stay' || left === 'asked') return
     }
+    setWhoOpen(null)
     if (change.as === 'yes_no') save({ id, column }, (all) => change.edits(all, change.value(row) !== true), change.value(row) === true ? 'No' : 'Yes')
     else setOpen({ id, column, held: heldAt(groups, id) })
   }
@@ -256,7 +294,97 @@ export function IssueTable({ its, props, open: given, setOpen, asking, setAsking
 
   const saidRef = useRef<HTMLParagraphElement>(null)
   useInPlace({ box, say: (what) => { if (saidRef.current) saidRef.current.textContent = what }, lines, rows, groups, known, whereIs, rowHeight: height.rowHeight, openId: given?.id ?? askedOf })
-  const { widths, onResizing, resizing } = useWidths({ onWidth: (id, width) => { onTable(withWidth(table, id, width)) } })
+  const { widths, onResizing, resizing, activeId, activeWidth } = useWidths({ onWidth: (id, width) => { onTable(withWidth(table, id, width)) } })
+
+  const [resizePillLeft, setResizePillLeft] = useState<number | null>(null)
+  useLayoutEffect(() => {
+    if (activeId === null || activeWidth === null || !box.current) {
+      setResizePillLeft(null)
+      return
+    }
+    const headerCell = box.current.querySelector<HTMLElement>(`[data-heading="${CSS.escape(activeId)}"]`)?.closest<HTMLElement>('.table-heading')
+    if (!headerCell) return
+    const placeRect = box.current.getBoundingClientRect()
+    const headRect = headerCell.getBoundingClientRect()
+    setResizePillLeft(Math.max(36, Math.min(placeRect.width - 36, Math.round(headRect.right - placeRect.left))))
+  }, [activeId, activeWidth, widths])
+
+  const movableColumns = useMemo(() => columns.filter(({ id }) => id !== ID && id !== TITLE), [columns])
+  const startHeadingDrag = (columnId: string, startX: number, startY: number) => {
+    const col = movableColumns.find(({ id }) => id === columnId)
+    if (!col) return
+    const fromIndex = movableColumns.indexOf(col)
+    let started = false
+    let currentDrop: { to: string; place: 'before' | 'after'; toName: string; edgeX: number } | null = null
+    const computeDrop = (clientX: number) => {
+      const placeRect = box.current?.getBoundingClientRect()
+      if (!placeRect || !box.current) return null
+      const candidates = movableColumns.flatMap((one, index) => {
+        const el = box.current?.querySelector<HTMLElement>(`[data-heading="${CSS.escape(one.id)}"]`)?.closest<HTMLElement>('.table-heading')
+        return el ? [{ col: one, index, rect: el.getBoundingClientRect() }] : []
+      })
+      if (candidates.length < 2) return null
+      let best: { to: string; place: 'before' | 'after'; toName: string; edgeX: number; dist: number } | null = null
+      for (const { col: target, index, rect } of candidates) {
+        if (target.id === columnId) continue
+        const beforeDist = Math.abs(clientX - rect.left)
+        const afterDist = Math.abs(clientX - rect.right)
+        // Skip dropping right back into the same position.
+        if (index !== fromIndex + 1 && (!best || beforeDist < best.dist)) {
+          best = { to: target.id, place: 'before', toName: target.name, edgeX: Math.round(rect.left - placeRect.left), dist: beforeDist }
+        }
+        if (index !== fromIndex - 1 && (!best || afterDist < best.dist)) {
+          best = { to: target.id, place: 'after', toName: target.name, edgeX: Math.round(rect.right - placeRect.left), dist: afterDist }
+        }
+      }
+      if (!best) return null
+      return { to: best.to, place: best.place, toName: best.toName, edgeX: best.edgeX }
+    }
+    const onMove = (event: globalThis.PointerEvent) => {
+      if (!started && Math.hypot(event.clientX - startX, event.clientY - startY) < 6) return
+      if (!started) {
+        started = true
+        justDraggedHeading.current = true
+        setHeadingMenu(null)
+      }
+      const placeRect = box.current?.getBoundingClientRect()
+      if (!placeRect) return
+      currentDrop = computeDrop(event.clientX)
+      setColDrag({
+        column: col,
+        x: Math.round(event.clientX - placeRect.left),
+        y: Math.round(event.clientY - placeRect.top),
+        drop: currentDrop,
+      })
+    }
+    const stop = () => {
+      window.removeEventListener('pointermove', onMove, true)
+      window.removeEventListener('pointerup', onUp, true)
+      window.removeEventListener('pointercancel', onCancel, true)
+      window.removeEventListener('keydown', onEscape, true)
+      setColDrag(null)
+    }
+    const onUp = () => {
+      const finished = started
+      const landed = currentDrop
+      stop()
+      if (finished && landed) {
+        onTable(withMoved(table, columnId, landed.to, landed.place, fields))
+        if (saidRef.current) saidRef.current.textContent = `Moved ${col.name} ${landed.place} ${landed.toName}.`
+      }
+    }
+    const onCancel = () => { stop() }
+    const onEscape = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      event.stopPropagation()
+      stop()
+    }
+    window.addEventListener('pointermove', onMove, true)
+    window.addEventListener('pointerup', onUp, true)
+    window.addEventListener('pointercancel', onCancel, true)
+    window.addEventListener('keydown', onEscape, true)
+  }
 
   const cellAt = (target: EventTarget | null): (At & { cell: HTMLElement }) | null => {
     const cell = target instanceof Element ? target.closest<HTMLElement>('[data-column]') : null
@@ -268,6 +396,7 @@ export function IssueTable({ its, props, open: given, setOpen, asking, setAsking
     const its = event.button === 0 && !event.metaKey && !event.shiftKey ? cellAt(event.target) : null
     if (!its) return null
     if (open?.id === its.row && open.column === its.column) return its
+    if (its.column === 'who') return its
     const change = columns.find(({ id }) => id === its.column)?.change
     return change && change.as !== 'yes_no' && its.column !== TITLE ? its : null
   }
@@ -283,6 +412,7 @@ export function IssueTable({ its, props, open: given, setOpen, asking, setAsking
   const headings = [{ id: TICK }, ...columns, ...(onAddField ? [{ id: ADD }] : [])]
   return (
     <Look value={{ ...its, isChoosing }}>
+      <RenameTitle value={(id) => { onOpen(id, TITLE) }}>
       <InTable
         value={{ open, pending, onOpen, onSave: save, onDone: done, onLeaving, props, columns, rows, chosen, off, isFolded: (id) => folded.includes(id), onFold: fold }}
       >
@@ -302,6 +432,11 @@ export function IssueTable({ its, props, open: given, setOpen, asking, setAsking
             if (event.isPropagationStopped()) return
             const resizer = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-resizer]')?.dataset['resizer'] : undefined
             if (resizer !== undefined && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) onResizing(resizer)
+            const headingId = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-heading]')?.dataset['heading'] : undefined
+            if (headingId !== undefined && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) {
+              justDraggedHeading.current = false
+              if (headingId !== ID && headingId !== TITLE) startHeadingDrag(headingId, event.clientX, event.clientY)
+            }
             const its = isForCell(event)
             if (!its) return
             event.stopPropagation()
@@ -310,6 +445,16 @@ export function IssueTable({ its, props, open: given, setOpen, asking, setAsking
           onClickCapture={(event) => {
             around.onClickCapture(event)
             if (event.isPropagationStopped()) return
+            const headingId = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-heading]')?.dataset['heading'] : undefined
+            if (headingId !== undefined && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) {
+              event.stopPropagation()
+              if (justDraggedHeading.current) {
+                justDraggedHeading.current = false
+                return
+              }
+              toggleHeadingMenu(headingId)
+              return
+            }
             const its = isForCell(event)
             if (!its) return
             event.stopPropagation()
@@ -322,10 +467,17 @@ export function IssueTable({ its, props, open: given, setOpen, asking, setAsking
             const isKey = event.key === 'Enter' && isPlainKey(event)
             const resizer = target instanceof Element ? target.closest<HTMLElement>('[data-resizer]')?.dataset['resizer'] : undefined
             if (resizer !== undefined && isKey) onResizing(resizer)
+            const headingId = target instanceof Element ? target.closest<HTMLElement>('[data-heading]')?.dataset['heading'] : undefined
+            if (headingId !== undefined && isKey) {
+              event.preventDefault()
+              event.stopPropagation()
+              toggleHeadingMenu(headingId)
+              return
+            }
             if (its && isKey && (target === its.cell || its.column !== TICK)) {
               event.preventDefault()
               event.stopPropagation()
-              if (columns.find(({ id }) => id === its.column)?.change) onOpen(its.row, its.column)
+              if (its.column === 'who' || columns.find(({ id }) => id === its.column)?.change) onOpen(its.row, its.column)
               else onOpenIssue(its.row)
               return
             }
@@ -369,12 +521,10 @@ export function IssueTable({ its, props, open: given, setOpen, asking, setAsking
                   }
                 }}
                 {...(sort && { sortDescriptor: { column: sort.by, direction: sort.isDown ? 'descending' as const : 'ascending' as const } })}
-                onSortChange={({ column, direction }) => {
-                  onSort(String(column), direction === 'descending')
-                }}
+                onSortChange={() => undefined}
               >
-                <TableHeader columns={headings} dependencies={[widths, isNarrow, most[ID], most[TITLE]]}>
-                  {(one) => ('name' in one ? <Heading column={one} width={widths?.get(one.id)} most={most[one.id]} isNarrow={isNarrow} /> : one.id === TICK ? (
+                <TableHeader columns={headings} dependencies={[widths, isNarrow, most[ID], most[TITLE], headingMenu?.id]}>
+                  {(one) => ('name' in one ? <Heading column={one} width={widths?.get(one.id)} most={most[one.id]} isNarrow={isNarrow} isMenuOpen={headingMenu?.id === one.id} /> : one.id === TICK ? (
                     <Column id={TICK} width={TICK_WIDTH} minWidth={TICK_WIDTH} className="table-heading" data-stays>
                       <span className="unseen">Select</span>
                       <Hands onState={(state) => { hands.current = state }} onResizing={onResizing} />
@@ -405,7 +555,64 @@ export function IssueTable({ its, props, open: given, setOpen, asking, setAsking
               </Table>
             </Virtualizer>
           </ResizableTableContainer>
+          {activeId !== null && activeWidth !== null && resizePillLeft !== null && (
+            <span className="table-resize-pill" role="status" style={{ left: resizePillLeft }}>
+              {Math.round(activeWidth)} px
+            </span>
+          )}
+          {colDrag && (
+            <>
+              {colDrag.drop && <span className="table-col-drop" style={{ left: colDrag.drop.edgeX }} aria-hidden="true" />}
+              <span className="table-col-ghost" style={{ left: colDrag.x, top: colDrag.y }} aria-hidden="true">
+                <Grip />
+                {colDrag.column.icon ? <Icon name={colDrag.column.icon} size={14} color="acc" /> : <Lead icon={colDrag.column.sign} size={14} />}
+                <span><Words>{colDrag.column.name}</Words></span>
+              </span>
+              {colDrag.drop && (
+                <span className="table-col-badge" role="status" style={{ left: colDrag.x, top: colDrag.y + 38 }}>
+                  {colDrag.drop.place === 'before' ? `Before ${colDrag.drop.toName}` : `After ${colDrag.drop.toName}`}
+                </span>
+              )}
+            </>
+          )}
         </div>
+        {menuColumn && headingMenu && (
+          <HeadingMenu
+            key={menuColumn.id}
+            column={menuColumn}
+            currentWidth={headingMenu.width}
+            minWidth={menuColumn.id === TITLE ? (isNarrow ? LEAST.narrowTitle : LEAST.title) : LEAST.other}
+            maxWidth={most[menuColumn.id]}
+            sort={sort}
+            canMoveLeft={movableColumns.findIndex(({ id }) => id === menuColumn.id) > 0}
+            canMoveRight={movableColumns.findIndex(({ id }) => id === menuColumn.id) >= 0 && movableColumns.findIndex(({ id }) => id === menuColumn.id) < movableColumns.length - 1}
+            anchor={{ get current() { return heading(menuColumn.id)?.closest<HTMLElement>('.table-heading') ?? heading(menuColumn.id) } }}
+            returnTo={() => heading(menuColumn.id) ?? returnTo()}
+            onSort={onSort}
+            onMove={(direction) => {
+              const index = movableColumns.findIndex(({ id }) => id === menuColumn.id)
+              const neighbor = movableColumns[index + (direction === 'left' ? -1 : 1)]
+              if (!neighbor) return
+              onTable(withMoved(table, menuColumn.id, neighbor.id, direction === 'left' ? 'before' : 'after', fields))
+              requestAnimationFrame(() => { heading(menuColumn.id)?.focus() })
+            }}
+            onWidth={(nextWidth) => {
+              onTable(withWidth(table, menuColumn.id, nextWidth))
+              setHeadingMenu((now) => (now ? { ...now, width: nextWidth } : null))
+            }}
+            onResetWidth={() => {
+              onTable(withoutWidth(table, menuColumn.id))
+              setHeadingMenu((now) => (now ? { ...now, width: isNarrow ? (menuColumn.narrow ?? menuColumn.width) : menuColumn.width } : null))
+            }}
+            onHide={() => {
+              const index = movableColumns.findIndex(({ id }) => id === menuColumn.id)
+              const nextFocus = movableColumns[index + 1]?.id ?? movableColumns[index - 1]?.id ?? TITLE
+              onTable(withColumn(table, menuColumn.id, false, fields))
+              requestAnimationFrame(() => { heading(nextFocus)?.focus() })
+            }}
+            onClose={() => { setHeadingMenu(null) }}
+          />
+        )}
         {open && !open.goes && openRow && openColumn && isBeside && (
           <Editor
             key={cellKey({ row: open.id, column: open.column })}
@@ -426,6 +633,42 @@ export function IssueTable({ its, props, open: given, setOpen, asking, setAsking
             {...(openColumn.own && props.onAddChoice && { onAddChoice: props.onAddChoice })}
           />
         )}
+        {whoRow && (
+          <Popup
+            label={`Claim on ${whoRow.id}`}
+            anchor={{ get current() { return find({ row: whoRow.id, column: 'who' }) } }}
+            isOpen
+            side="bottom start"
+            width={344}
+            returnTo={() => find({ row: whoRow.id, column: 'who' }) ?? returnTo()}
+            onOpenChange={(isOpen) => {
+              if (!isOpen) setWhoOpen(null)
+            }}
+          >
+            <div className="table-who-pop">
+              {whoRow.claim
+                ? <Face name={whoRow.claim.crew} known={known} size={28} />
+                : <span className="table-who-nobody"><Icon name="nobody" size={20} color="mut" /></span>}
+              <div className="table-who-words">
+                <strong>
+                  {whoRow.claim
+                    ? (whoRow.claim.kind === 'check' ? `${whoName(whoRow.claim.crew)} is checking ${whoRow.id}` : `${whoRow.id} claimed by ${whoName(whoRow.claim.crew)}`)
+                    : `${whoRow.id} is unclaimed`}
+                </strong>
+                <span className="table-who-note">Open the issue to change the claim.</span>
+              </div>
+              <Button
+                size="small"
+                onPress={() => {
+                  setWhoOpen(null)
+                  onOpenIssue(whoRow.id)
+                }}
+              >
+                Open {whoRow.id}
+              </Button>
+            </div>
+          </Popup>
+        )}
         {asks}
         {!isNarrow && (
           <p className="table-foot">
@@ -435,12 +678,13 @@ export function IssueTable({ its, props, open: given, setOpen, asking, setAsking
                 <span><Keys press={['Tab']} silent /><span className="unseen">Tab </span>saves and goes right</span>
                 <span><Keys press={['Esc']} silent /><span className="unseen">Escape </span>leaves it as it was</span>
               </>
-            ) : <span>Drag the edge of a heading to make a column wider.</span>}
+            ) : <span>Press a heading to sort, move, resize or hide it. Press the pencil or <Keys press={['Enter']} silent /><span className="unseen">Enter </span>to rename a title.</span>}
             <span className="table-count">{isChoosing ? `${String(rows.filter(({ id }) => chosen.has(id)).length)} of ${String(count)} picked` : issues(count)}</span>
           </p>
         )}
         <p ref={saidRef} className="unseen" role="status" />
       </InTable>
+      </RenameTitle>
     </Look>
   )
 }
@@ -493,7 +737,7 @@ function HowWide() {
   return <span ref={here} hidden />
 }
 
-function Heading({ column: { id, name, icon, width, narrow = width, side, chosen }, width: now, most, isNarrow }: { column: ShownColumn; width: ColumnSize | undefined; most: number | undefined; isNarrow: boolean }) {
+function Heading({ column: { id, name, icon, width, narrow = width, side, chosen }, width: now, most, isNarrow, isMenuOpen }: { column: ShownColumn; width: ColumnSize | undefined; most: number | undefined; isNarrow: boolean; isMenuOpen: boolean }) {
   const isTitle = id === TITLE
   return (
     <Column
@@ -503,6 +747,7 @@ function Heading({ column: { id, name, icon, width, narrow = width, side, chosen
       className="table-heading"
       data-side={side}
       data-takes-press
+      data-menu-open={isMenuOpen || undefined}
       data-stays={stays.includes(id) || undefined}
       width={now ?? chosen ?? (isTitle ? '1fr' : isNarrow ? narrow : width)}
       {...(most !== undefined && { maxWidth: most })}
@@ -510,8 +755,8 @@ function Heading({ column: { id, name, icon, width, narrow = width, side, chosen
     >
       {({ sortDirection }) => (
         <>
-          {/* It takes the focus, as React Aria's own example has it: a press or Enter sorts. */}
-          <span className="table-name" tabIndex={-1} title={name} data-heading={id}>
+          {/* It takes the focus, as React Aria's own example has it: a press or Enter opens its column menu. */}
+          <span className="table-name" tabIndex={-1} title={name} data-heading={id} aria-expanded={isMenuOpen || undefined}>
             {icon && <Icon name={icon} size={14} color="acc" />}
             <span className="table-words"><Words>{name}</Words></span>
             {sortDirection && <span className="table-arrow" data-to={sortDirection}><Icon name="chevron" size={13} /></span>}
@@ -614,20 +859,31 @@ function Inside({ row: its, column }: { row: IssueRow; column: ShownColumn }) {
     was dragged is kept: the title goes on taking what the others leave. */
 export function useWidths({ onWidth }: { onWidth: (id: string, width: number) => void }) {
   const [widths, setWidths] = useState<ReadonlyMap<string, ColumnSize> | null>(null)
+  const [live, setLive] = useState<{ id: string; width: number } | null>(null)
   const active = useRef<string | null>(null)
   const began = useRef<ReadonlyMap<string, ColumnSize>>(new Map())
   const all = (sizes: ReadonlyMap<string | number, ColumnSize>) => new Map([...sizes].map(([key, size]) => [String(key), size]))
   return {
     widths,
+    activeId: live?.id ?? null,
+    activeWidth: live?.width ?? null,
     onResizing: (id: string | null) => {
       if (id !== null) active.current = id
     },
     resizing: {
       onResizeStart: (sizes: Map<string | number, ColumnSize>) => {
-        began.current = all(sizes)
+        const mapped = all(sizes)
+        began.current = mapped
+        const id = active.current
+        const now = id === null ? undefined : mapped.get(id)
+        if (id !== null && typeof now === 'number') setLive({ id, width: now })
       },
       onResize: (sizes: Map<string | number, ColumnSize>) => {
-        setWidths(all(sizes))
+        const mapped = all(sizes)
+        setWidths(mapped)
+        const id = active.current
+        const now = id === null ? undefined : mapped.get(id)
+        if (id !== null && typeof now === 'number') setLive({ id, width: now })
       },
       onResizeEnd: (sizes: Map<string | number, ColumnSize>) => {
         const id = active.current
@@ -635,6 +891,7 @@ export function useWidths({ onWidth }: { onWidth: (id: string, width: number) =>
         if (id !== null && typeof now === 'number' && now !== began.current.get(id)) onWidth(id, Math.round(now))
         active.current = null
         setWidths(null)
+        setLive(null)
       },
     },
   }

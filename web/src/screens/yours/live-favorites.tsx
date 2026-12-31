@@ -1,0 +1,146 @@
+import { useEffect, useState } from 'react'
+import { toast } from '../../parts/toast.tsx'
+import { useAnswer, useBasics, useNotNow, useSend, useStore } from '../../store/hooks.tsx'
+import type { FavoriteItem } from '../../wire/FavoriteItem.ts'
+import type { SavedView } from '../../wire/SavedView.ts'
+import { canKeepAddress, latelyIds, normalizeAddress, resolveLately, splitAddress, useLatelyFiles } from '../command/lately.ts'
+import { anId } from '../../parts/pieces.ts'
+import { roomKey } from '../../store/ops.ts'
+import { byRoom } from '../rooms/live.tsx'
+import { useOlder } from '../history/titles.ts'
+import { useGo } from '../shell/router.tsx'
+import type { Built } from '../shell/screen.ts'
+import { useUndoing } from '../shell/undoing.tsx'
+import { afterMove } from './favorites.ts'
+import { Favorites, FavoriteStar } from './favorites-list.tsx'
+import type { Favorite, FavoriteMove } from './made-of.ts'
+import { useOwnKey } from './own-key.ts'
+import { viewAddress } from './saved-views.tsx'
+
+export function useFavorites(built: readonly Built[], views: SavedView[] | undefined, address: string, name: string | undefined) {
+  const { answer } = useAnswer({ window: 'favorites' }, { parts: ['views', 'teams', 'trash'] })
+  const basics = useBasics()
+  const store = useStore()
+  const off = useNotNow()
+  const go = useGo()
+  const undoing = useUndoing()
+  const sending = useSend(undoing.sent)
+  useEffect(() => {
+    if (sending.refused) toast({ text: 'Couldn’t update Favorites.', note: sending.refused })
+  }, [sending.refused])
+  const folderForm = useSend(undoing.sent)
+  const [closed, fold] = useState(new Set<number>())
+  const from = answer ?? []
+  const folders = from.filter(({ href }) => href === null)
+  const pages = from.flatMap((item) => item.href === null ? [] : [{ ...item, href: item.href }])
+  const { issues, files } = latelyIds(pages.map(({ href }) => href), store.calledNow)
+  const fileAnswers = useLatelyFiles(files)
+  const places = pages.map((item) => {
+    const { path, choices } = splitAddress(item.href)
+    const params = new URLSearchParams(choices)
+    const doc = path === '/docs' || /^\/project\/\d+\/pages$/.test(path) ? params.get('doc') : null
+    const project = /^\/project\/(\d+)\/room$/.exec(path)?.[1]
+    const room = path === '/rooms' ? params.get('room') : project ? roomKey({ project: Number(project) }) : null
+    const canvas = /^\/canvas\/(\d+)$/.exec(path)?.[1]
+    if (room && anId.test(room)) issues.push(store.calledNow(room))
+    return { item, path, doc, room, canvas }
+  })
+  const older = useOlder(issues)
+  const rowOf = (id: string) => store.row(id) ?? older.rows.get(id)
+  const docs = useAnswer(places.some(({ doc }) => doc) ? { pages: { project: null, words: '' } } : undefined, { parts: ['pages', 'trash'] })
+  const rooms = useAnswer(places.some(({ room }) => room) ? 'rooms' : undefined, byRoom)
+  const drawings = useAnswer(places.some(({ canvas }) => canvas) ? { canvas_list: 'all' } : undefined, { parts: ['canvases', 'trash'] })
+  const { answer: trash } = useAnswer(places.some(({ doc, room, canvas }) => doc || room || canvas) ? { window: 'trash' } : undefined, { parts: ['trash'] })
+  const favorites: Favorite[] = places.map(({ item, path, doc, room, canvas }) => {
+    const unavailable = { ...item, kind: 'view' as const, name: 'Page unavailable. Check Trash.' }
+    const loading = { ...unavailable, name: 'Loading…' }
+    const missing = (kind: string, id: string) => {
+      const gone = trash?.items.find((one) => one.kind === kind && one.id === id)
+      if (!gone) return unavailable
+      const title = kind === 'issue' ? `${id}, ${gone.title}` : gone.title
+      return { ...unavailable, icon: 'trash', name: `${title} (in Trash)` }
+    }
+    if (doc && /^[1-9]\d{0,15}$/.test(doc)) {
+      if (!docs.answer && !docs.problem) return loading
+      const page = docs.answer?.find(({ id }) => String(id) === doc)
+      return page ? { ...item, kind: 'view', name: page.name, icon: 'docs' } : missing('page', doc)
+    }
+    if (canvas) {
+      if (!drawings.answer && !drawings.problem) return loading
+      const drawing = drawings.answer?.find(({ id }) => String(id) === canvas)
+      return drawing ? { ...item, kind: 'view', name: drawing.title, icon: 'point' } : missing('canvas', canvas)
+    }
+    if (room) {
+      const key = store.calledNow(room)
+      const issue = anId.test(key) ? rowOf(key) : undefined
+      const label = issue ? `${issue.id}, ${issue.title}` : rooms.answer?.find((one) => roomKey(one.room) === key)?.name
+      if (label) return { ...item, kind: 'view', name: label, icon: 'rooms' }
+      if ((!rooms.answer && !rooms.problem) || (anId.test(key) && older.isLoading)) return loading
+      if (key.startsWith('room-project-')) return missing('project', key.slice(13))
+      if (key.startsWith('room-one-')) return missing('crew', key.slice(9))
+      return missing('issue', key)
+    }
+    const [target] = resolveLately([item.href], '', {
+      fileOf: (id) => {
+        const got = fileAnswers.get(id)
+        return got?.answer ?? (got?.problem !== undefined && off === undefined ? 'gone' : undefined)
+      },
+      built, basics, icons: {}, calledNow: store.calledNow, rowOf,
+    })
+    const icon = target?.icon
+    if (path.startsWith('/view/')) {
+      if (!views) return loading
+      const view = views.find(({ id }) => viewAddress(id) === path)
+      return view ? { ...item, kind: 'view', name: view.name, icon: view.icon } : unavailable
+    }
+    if (!target && older.isLoading && latelyIds([item.href], store.calledNow).issues.length) return loading
+    if (!target || !icon) return unavailable
+    const page = { ...item, href: target.address, name: target.words }
+    if (typeof icon === 'string') return { ...page, kind: 'view', icon }
+    return icon.kind === 'status' ? { ...page, kind: 'issue', status_kind: icon.status } : { ...page, kind: 'project', color: icon.color }
+  })
+  const here = normalizeAddress(address)
+  const selected = favorites.find(({ href }) => href === here)
+  const change = (to: FavoriteItem[], message: string, then?: () => void) => {
+    const form = then ? folderForm : sending
+    form.send({ owner: { set_favorites: { from, to } } }, (events) => {
+      undoing.changed(message, events ?? [], [])
+      then?.()
+    })
+  }
+  const add = (href: string | null, folder: string, then?: () => void) => {
+    const id = from.reduce((next, one) => Math.max(next, one.id + 1), 1)
+    change([...from, { id, name: folder, href, position: from.length + 1, folder: null }], href ? 'Added to Favorites.' : 'Created a folder.', then)
+  }
+  const remove = (id: number) => {
+    change(from.filter((one) => one.id !== id).map((one) => one.folder === id ? { ...one, folder: null } : one), 'Removed from Favorites.')
+  }
+  const move = (move: FavoriteMove) => {
+    const after = afterMove(favorites, folders, move)
+    change(from.map((one) => {
+      const page = after.favorites.find(({ id }) => id === one.id)
+      const now = page ?? after.folders.find(({ id }) => id === one.id)
+      return now ? { ...one, position: now.position, folder: page?.folder ?? null } : one
+    }), 'Moved a favorite.')
+  }
+  const toggle = () => { if (selected) remove(selected.id); else add(here, '') }
+  const show = answer && name && canKeepAddress(here)
+  useOwnKey({ place: 'KeyF' }, show && !off ? () => {
+    if (document.querySelector('.favorite-star')) return false
+    toggle()
+    return true
+  } : undefined)
+  const star = show && name ? <FavoriteStar isOn={!!selected} onChange={toggle} isGoing={sending.isSaving} off={off} /> : null
+  const hasFavorites = from.length > 0
+  const list = hasFavorites && (
+    <Favorites {...{ favorites, folders, closed, here, off }} onMove={move} onRemove={remove}
+      onOpen={(href) => {
+        if (canKeepAddress(href)) go.to(href)
+        else toast({ text: 'This page is unavailable.' })
+      }}
+      onFold={(id, close) => { const next = new Set(closed); if (close) next.add(id); else next.delete(id); fold(next) }}
+      onNewFolder={(folder, then) => { add(null, folder, then) }}
+      isAddingFolder={folderForm.isSaving} folderRefused={folderForm.refused} />
+  )
+  return { star, list, hasFavorites }
+}

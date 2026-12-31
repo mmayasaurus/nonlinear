@@ -73,7 +73,7 @@ test('an issue without a date is dragged onto a day, and is due then', async ({ 
   await expect(inMonth(page, 'TST-41')).toBeFocused()
   // It isn't chosen by that: a press on it opens it.
   await expect(page.getByRole('toolbar')).toHaveCount(0)
-  await expect(status(page)).toHaveText('TST-41 is due Saturday, January 2 now.')
+  await expect(status(page)).toHaveText('TST-41 is now due Saturday, January 2.')
   expect(said).toEqual([])
 })
 
@@ -82,10 +82,10 @@ test('an issue is dragged to another day, and to the side its date is taken away
   await drag(page, inMonth(page, 'TST-36'), day(page, '2026-12-30'))
   await expect(day(page, '2026-12-30').getByRole('button', { name: '3 more on Wednesday, December 30, show all' })).toBeVisible()
   // Anywhere there counts, not only on another issue.
-  await drag(page, inMonth(page, 'TST-13'), page.getByText('Drag one onto a day'))
+  await drag(page, inMonth(page, 'TST-13'), page.getByText('Drag an issue onto a day'))
   await expect(aside(page, 'TST-13')).toHaveCount(1)
   expect(await sent(page)).toEqual([['TST-36 due_on 2026-12-30'], ['TST-13 due_on null']])
-  await expect(status(page)).toHaveText('TST-13 has no due date now.')
+  await expect(status(page)).toHaveText('TST-13 no longer has a due date.')
   // Only three of those show until somebody asks for all.
   await expect(page.getByRole('heading', { name: /^Without a date/ })).toHaveText('Without a date 10')
   await press(page, '7 more without a date, show all')
@@ -96,7 +96,7 @@ test('an issue is dragged to another day, and to the side its date is taken away
 test('the first press after a drag counts, on a button and on an issue', async ({ page }) => {
   await open(page)
   await drag(page, inMonth(page, 'TST-36'), day(page, '2026-12-30'))
-  await press(page, 'The month after')
+  await press(page, 'Next month')
   await expect(page.getByRole('heading', { level: 2 })).toHaveText('January 2027')
   await drag(page, inMonth(page, 'TST-13'), day(page, '2027-01-20'))
   await inMonth(page, 'TST-18').click()
@@ -126,7 +126,7 @@ test('twelve chosen issues move together by the same number of days, in one step
     'TST-28 due_on 2026-12-31', 'TST-29 due_on 2026-12-16', 'TST-3 due_on 2026-12-31', 'TST-30 due_on 2026-12-12', 'TST-32 due_on 2026-12-09',
     'TST-36 due_on 2027-01-06', 'TST-6 due_on 2026-12-31',
   ])
-  await expect(status(page)).toHaveText('12 issues are due 2 days later now.')
+  await expect(status(page)).toHaveText('12 issues are now due 2 days later.')
 })
 
 test('of several, those without a date stay out, and the page says so', async ({ page }) => {
@@ -135,7 +135,7 @@ test('of several, those without a date stay out, and the page says so', async ({
   await aside(page, 'TST-40').click({ modifiers: ['Meta'] })
   await drag(page, inMonth(page, 'TST-36'), day(page, '2027-01-06'))
   expect(await sent(page)).toEqual([['TST-36 due_on 2027-01-06']])
-  await expect(message(page)).toContainText('TST-36 is due Wednesday, January 6 now. TST-40 has no date, so it stayed as it was.')
+  await expect(message(page)).toContainText('TST-36 is now due Wednesday, January 6. TST-40 has no due date and didn’t move.')
 })
 
 test('a day before its start asks whether the start moves too', async ({ page }) => {
@@ -143,14 +143,14 @@ test('a day before its start asks whether the start moves too', async ({ page })
   // It is planned from January 4 to 5.
   await drag(page, inMonth(page, 'TST-17'), day(page, '2026-12-31'))
   const ask = page.getByRole('dialog')
-  await expect(ask).toContainText('That is before it starts')
-  await expect(ask).toContainText('It is planned to start on January 4, and would be due on December 31.')
+  await expect(ask).toContainText('Move the start date too?')
+  await expect(ask).toContainText('The new due date, December 31, is before the start date, January 4.')
   await expectNoBarriers(page, '.pop')
-  await ask.getByRole('button', { name: 'Leave TST-17' }).click()
+  await ask.getByRole('button', { name: 'Cancel' }).click()
   await expect(ask).toHaveCount(0)
   expect(await sent(page)).toEqual([])
   await drag(page, inMonth(page, 'TST-17'), day(page, '2026-12-31'))
-  await ask.getByRole('button', { name: 'Move the start too' }).click()
+  await ask.getByRole('button', { name: 'Move the start date' }).click()
   await expect(ask).toHaveCount(0)
   expect(await sent(page)).toEqual([['TST-17 starts_on 2026-12-30', 'TST-17 due_on 2026-12-31']])
 })
@@ -160,15 +160,15 @@ test('of several, the question names those that would be due before they start',
   for (const id of ['TST-17', 'TST-13']) await inMonth(page, id).click({ modifiers: ['Meta'] })
   await drag(page, inMonth(page, 'TST-13'), day(page, '2027-01-04'))
   const ask = page.getByRole('dialog')
-  await expect(ask).toContainText('One of these 2 would be due before it starts')
+  await expect(ask).toContainText('1 of 2 issues would be due before its start date')
   await expect(ask).toContainText('TST-17, Claims expire when an agent goes quiet')
-  await ask.getByRole('button', { name: 'Leave all 2' }).click()
+  await ask.getByRole('button', { name: 'Cancel' }).click()
   expect(await sent(page)).toEqual([])
 })
 
 for (const [what, field, to, words] of [
-  ['finishes', 'status', DONE, 'TST-36 was finished meanwhile, so nothing was moved.'],
-  ['gives another day to', 'due_on', '2027-01-08', 'Somebody else changed the dates of TST-36 meanwhile, so nothing was moved.'],
+  ['finishes', 'status', DONE, 'TST-36 is now closed. Nothing moved.'],
+  ['gives another day to', 'due_on', '2027-01-08', 'The dates changed for TST-36. Nothing moved.'],
 ] as const) {
   test(`an issue that an agent ${what} while it is dragged is named, and nothing moves`, async ({ page }) => {
     await open(page)
@@ -188,7 +188,7 @@ test('an issue that goes from the page while it is dragged is named too', async 
   await agent(page, 'TST-36', 'status', DONE)
   await expect(inMonth(page, 'TST-36')).toHaveCount(0)
   await page.mouse.up()
-  await expect(message(page)).toContainText('TST-36 was finished meanwhile, so nothing was moved.')
+  await expect(message(page)).toContainText('TST-36 is now closed. Nothing moved.')
   expect(await sent(page)).toEqual([])
 })
 
@@ -201,7 +201,7 @@ test('an issue that leaves the filtered view or sight while several are dragged 
   await expect(inMonth(page, 'TST-17')).toHaveCount(0)
   await page.mouse.up()
   await expect(page.locator('.calendar[data-dragging]')).toHaveCount(0)
-  await expect(message(page)).toContainText('TST-17 isn’t in sight any more, so nothing was moved.')
+  await expect(message(page)).toContainText('TST-17 is no longer in this view. Nothing moved.')
   expect(await sent(page)).toEqual([])
   await expect(day(page, '2027-01-07').locator('[data-issue="TST-13"]')).toBeVisible()
   // Pushed behind “more” drops it from the live selection too.
@@ -212,7 +212,7 @@ test('an issue that leaves the filtered view or sight while several are dragged 
   await rowsWith(page, { more: [5, '2027-01-04'] })
   await expect(inMonth(page, 'TST-36')).toHaveCount(0)
   await page.mouse.up()
-  await expect(message(page)).toContainText('TST-36 isn’t in sight any more, so nothing was moved.')
+  await expect(message(page)).toContainText('TST-36 is no longer in this view. Nothing moved.')
   expect(await sent(page)).toEqual([])
 })
 
@@ -229,7 +229,7 @@ test('D does the same without dragging, and the focus goes along', async ({ page
     expect(await sent(page)).toEqual([['TST-36 due_on 2027-01-08']])
   })
   await until(page, () => expect(day(page, '2027-01-08').locator('[data-issue="TST-36"]')).toBeFocused({ timeout: 100 }))
-  await expect(status(page)).toHaveText('TST-36 is due Friday, January 8 now.')
+  await expect(status(page)).toHaveText('TST-36 is now due Friday, January 8.')
 })
 
 test('D gives a day to one without a date, and it has the focus where it stands then', async ({ page }) => {
@@ -253,7 +253,7 @@ test('an issue that somebody else changes while a day is picked for it stays as 
   await page.keyboard.type('jan 8')
   await agent(page, 'TST-36', 'status', DONE)
   await page.keyboard.press('Enter')
-  await expect(message(page)).toContainText('TST-36 was finished meanwhile, so nothing was moved.')
+  await expect(message(page)).toContainText('TST-36 is now closed. Nothing moved.')
   expect(await sent(page)).toEqual([])
 })
 
@@ -279,7 +279,7 @@ test('by the keyboard alone an issue is picked up, put on another day, and has t
   await page.keyboard.press('Enter')
   await expect(day(page, '2027-01-06').locator('[data-issue="TST-36"]')).toBeFocused()
   expect(await sent(page)).toEqual([['TST-36 due_on 2027-01-06']])
-  await expect(status(page)).toHaveText('TST-36 is due Wednesday, January 6 now.')
+  await expect(status(page)).toHaveText('TST-36 is now due Wednesday, January 6.')
   expect(said).toEqual([])
 })
 
@@ -290,7 +290,7 @@ test('a question that comes when an issue is put down by the keyboard gives the 
   // Backwards one first comes past the issue itself.
   for (let i = 0; i < 3; i++) await page.keyboard.press('Shift+Tab')
   await page.keyboard.press('Enter')
-  await expect(page.getByRole('dialog')).toContainText('would be due on January 3')
+  await expect(page.getByRole('dialog')).toContainText('The new due date, January 3, is before the start date, January 4.')
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(day(page, '2027-01-05').locator('[data-issue="TST-17"]')).toBeFocused()
@@ -387,14 +387,14 @@ test('“2 more” opens the whole day, and an issue opens from there', async ({
 
 test('those without a date can be searched, and the first hit takes the focus', async ({ page }) => {
   await open(page)
-  const field = page.getByRole('textbox', { name: 'Find one without a date' })
+  const field = page.getByRole('textbox', { name: 'Find an issue without a date' })
   await field.fill('heard')
   await expect(page.getByRole('heading', { name: /^Without a date/ })).toHaveText('Without a date 1 of 9')
   await field.press('ArrowDown')
   await expect(aside(page, 'TST-47')).toBeFocused()
   await drag(page, aside(page, 'TST-47'), day(page, '2026-12-27'))
   expect(await sent(page)).toEqual([['TST-47 due_on 2026-12-27']])
-  await expect(page.locator('.calendar-side')).toContainText('None of them has “heard” in it.')
+  await expect(page.locator('.calendar-side')).toContainText('No issues match “heard”.')
   await field.press('Escape')
   await expect(field).toHaveValue('')
   await expect(loose(page).getByRole('row')).toHaveCount(3)
@@ -427,7 +427,7 @@ for (const [region, first, from] of [['en-US', 'Sunday', '2026-11-29'], ['en-AT'
 test('the arrows at the top turn the months, over the end of the year, and Today leads back', async ({ page }) => {
   await open(page)
   const name = page.getByRole('heading', { level: 2 })
-  await page.getByRole('button', { name: 'The month after' }).focus()
+  await page.getByRole('button', { name: 'Next month' }).focus()
   await page.keyboard.press('Enter')
   await expect(name).toHaveText('January 2027')
   await expect(day(page, '2027-01-14').locator('[data-issue="TST-18"]')).toBeVisible()
@@ -443,8 +443,8 @@ test('the arrows at the top turn the months, over the end of the year, and Today
 async function anotherMonth(page: Page) {
   await expect(day(page, '2026-12-28').locator('[data-issue]').first()).toBeVisible()
   const took = await page.evaluate(async () => {
-    const [after] = document.querySelectorAll<HTMLElement>('[aria-label="The month after"]')
-    const [before] = document.querySelectorAll<HTMLElement>('[aria-label="The month before"]')
+    const [after] = document.querySelectorAll<HTMLElement>('[aria-label="Next month"]')
+    const [before] = document.querySelectorAll<HTMLElement>('[aria-label="Previous month"]')
     const all: number[] = []
     for (let i = 0; i < 12; i++) {
       const began = performance.now()
@@ -590,6 +590,8 @@ test('in the smallest window a day that shows only “3 more” is reached and o
   const more = (name: string) => page.getByRole('button', { name: `${name}, show all` })
   await page.getByRole('radio', { name: 'Month' }).focus()
   await page.keyboard.press('Tab')
+  await expect(page.getByRole('button', { name: '11 late or without a date' })).toBeFocused()
+  await page.keyboard.press('Tab')
   await expect(more('3 more on Monday, December 28')).toBeFocused()
   await page.keyboard.press('ArrowRight')
   await expect(more('2 more on Tuesday, December 29')).toHaveCount(0)
@@ -624,7 +626,7 @@ test('where a day shows two and “2 more”, the arrows down lead to that too',
 test('the field to search with stays while somebody writes in it, also if the last one gets a date', async ({ page }) => {
   await open(page)
   await rowsWith(page, { looseOnly: 'TST-41' })
-  const field = page.getByRole('textbox', { name: 'Find one without a date' })
+  const field = page.getByRole('textbox', { name: 'Find an issue without a date' })
   await field.click()
   await page.keyboard.type('co')
   await agent(page, 'TST-41', 'due_on', '2027-01-06')
@@ -670,7 +672,7 @@ test('what is typed in the day picker stays, wherever an agent puts its issue', 
   await expect(line).toBeFocused()
   await expect(line).toHaveValue('jan 9')
   await page.keyboard.press('Enter')
-  await expect(message(page)).toContainText('Somebody else changed the dates of TST-36 meanwhile, so nothing was moved.')
+  await expect(message(page)).toContainText('The dates changed for TST-36. Nothing moved.')
   expect(await sent(page)).toEqual([])
 })
 
@@ -695,22 +697,22 @@ test('an issue that goes away while a day is picked for it, or while it is asked
   await page.keyboard.type('jan 9')
   await rowsWith(page, { without: ['TST-36'] })
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  await expect(message(page)).toContainText('TST-36 isn’t here any more, so nothing was moved.')
+  await expect(message(page)).toContainText('TST-36 is no longer available. Nothing moved.')
   await drag(page, inMonth(page, 'TST-17'), day(page, '2026-12-31'))
-  await expect(page.getByRole('dialog')).toContainText('That is before it starts')
+  await expect(page.getByRole('dialog')).toContainText('Move the start date too?')
   await rowsWith(page, { without: ['TST-17'] })
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  await expect(message(page)).toContainText('TST-17 isn’t here any more, so nothing was moved.')
+  await expect(message(page)).toContainText('TST-17 is no longer available. Nothing moved.')
   expect(await sent(page)).toEqual([])
 })
 
-test('a yes to “Move the start too” after an agent changed the issue moves nothing, and says why', async ({ page }) => {
+test('a yes to “Move the start date” after an agent changed the issue moves nothing, and says why', async ({ page }) => {
   await open(page)
   await drag(page, inMonth(page, 'TST-17'), day(page, '2026-12-31'))
-  await expect(page.getByRole('dialog')).toContainText('That is before it starts')
+  await expect(page.getByRole('dialog')).toContainText('Move the start date too?')
   await agent(page, 'TST-17', 'starts_on', '2027-01-03')
-  await page.getByRole('button', { name: 'Move the start too' }).click()
-  await expect(message(page)).toContainText('Somebody else changed the dates of TST-17 meanwhile, so nothing was moved.')
+  await page.getByRole('button', { name: 'Move the start date' }).click()
+  await expect(message(page)).toContainText('The dates changed for TST-17. Nothing moved.')
   expect(await sent(page)).toEqual([])
 })
 
@@ -790,9 +792,9 @@ async function hearLetters(page: Page) {
 }
 
 for (const [what, happens, words, then] of [
-  ['gives another day', (page: Page) => agent(page, 'TST-36', 'due_on', '2027-01-06'), 'Somebody else changed the dates of TST-36 meanwhile, so nothing was moved.', 'TST-36'],
-  ['finishes', (page: Page) => agent(page, 'TST-36', 'status', DONE), 'TST-36 was finished meanwhile, so nothing was moved.', 'TST-17'],
-  ['puts into the trash', (page: Page) => rowsWith(page, { without: ['TST-36'] }), 'TST-36 isn’t here any more, so nothing was moved.', 'TST-17'],
+  ['gives another day', (page: Page) => agent(page, 'TST-36', 'due_on', '2027-01-06'), 'The dates changed for TST-36. Nothing moved.', 'TST-36'],
+  ['finishes', (page: Page) => agent(page, 'TST-36', 'status', DONE), 'TST-36 is now closed. Nothing moved.', 'TST-17'],
+  ['puts into the trash', (page: Page) => rowsWith(page, { without: ['TST-36'] }), 'TST-36 is no longer available. Nothing moved.', 'TST-17'],
 ] as const) {
   test(`an issue that an agent ${what} while the keyboard holds it is named, and the focus goes on`, async ({ page }) => {
     await still(page, { finished: 'none' })
@@ -828,7 +830,7 @@ test('the same in a week', async ({ page }) => {
   await inMonth(page, 'TST-21').focus()
   await pickUp(page, '2026-12-24')
   await agent(page, 'TST-21', 'due_on', '2026-12-22')
-  await expect(message(page)).toContainText('Somebody else changed the dates of TST-21 meanwhile, so nothing was moved.')
+  await expect(message(page)).toContainText('The dates changed for TST-21. Nothing moved.')
   await expect(day(page, '2026-12-22').locator('[data-issue="TST-21"]')).toBeFocused()
   await expect(page.locator('[inert]')).toHaveCount(0)
   expect(await sent(page)).toEqual([])
@@ -845,7 +847,7 @@ for (const key of ['Enter', 'Escape']) {
     await agent(page, 'TST-41', 'due_on', '2027-01-06')
     await expect(day(page, '2027-01-06').locator('[data-issue="TST-41"]')).toBeVisible()
     await page.keyboard.press(key)
-    await expect(message(page)).toContainText('Somebody else changed the dates of TST-41 meanwhile, so nothing was moved.')
+    await expect(message(page)).toContainText('The dates changed for TST-41. Nothing moved.')
     await expect(day(page, '2027-01-06').locator('[data-issue="TST-41"]')).toBeFocused()
     await expect(page.locator('[inert]')).toHaveCount(0)
     expect(await sent(page)).toEqual([])
@@ -857,7 +859,7 @@ test('an issue that goes behind “more” while the keyboard holds it is named 
   await inMonth(page, 'TST-36').focus()
   await pickUp(page, '2027-01-04')
   await rowsWith(page, { more: [5, '2027-01-04'] })
-  await expect(message(page)).toContainText('TST-36 isn’t in sight any more, so nothing was moved.')
+  await expect(message(page)).toContainText('TST-36 is no longer in this view. Nothing moved.')
   await expect(page.getByRole('button', { name: '4 more on Monday, January 4, show all' })).toBeFocused()
   expect(await sent(page)).toEqual([])
 })
@@ -872,7 +874,7 @@ test('an issue that went while it was held, and was let go over nothing, is forg
   await dropFromOutside(page, 'TST-36', '2027-01-06')
   await drag(page, inMonth(page, 'TST-17'), day(page, '2027-01-08'))
   await expect(day(page, '2027-01-08').locator('[data-issue="TST-17"]')).toBeVisible()
-  // Else it would say that this one was finished meanwhile.
+  // Else it would say that this one is now closed.
   await expect(message(page)).not.toContainText('TST-36')
 })
 
@@ -880,7 +882,7 @@ test('if nothing moves, nobody says that 0 issues are due', async ({ page }) => 
   await open(page)
   for (const at of [inMonth(page, 'TST-36'), aside(page, 'TST-40')]) await at.click({ modifiers: ['Meta'] })
   await drag(page, inMonth(page, 'TST-36'), day(page, '2027-01-04'))
-  await expect(message(page)).toContainText('Nothing was moved. TST-40 has no date, so it stayed as it was.')
+  await expect(message(page)).toContainText('Nothing moved. TST-40 has no due date and didn’t move.')
   await expect(status(page)).not.toContainText('0 issues')
   expect(await sent(page)).toEqual([])
 })
@@ -910,7 +912,7 @@ test('a week has a card for each issue, with its ID, who has it and how late it 
   const [card, cell, band] = await Promise.all([inMonth(page, 'TST-21').boundingBox(), day(page, '2026-12-24').boundingBox(), page.locator('.calendar-band').first().boundingBox()])
   expect((card?.x ?? 0) + (card?.width ?? 0)).toBeLessThan((cell?.x ?? 0) + (cell?.width ?? 0) - 4)
   expect(card?.y ?? 0).toBeGreaterThan((band?.y ?? 0) + (band?.height ?? 0))
-  await page.getByRole('button', { name: 'The week after' }).click()
+  await page.getByRole('button', { name: 'Next week' }).click()
   await expect(page.getByRole('heading', { level: 2 })).toHaveText('December 27 to January 2')
   await expect(day(page, '2026-12-30').locator('[data-issue]')).toHaveCount(4)
   await press(page, 'Today')
@@ -921,11 +923,11 @@ test('a week has a card for each issue, with its ID, who has it and how late it 
 test('from the month to the week and back the same time shows', async ({ page }) => {
   await open(page)
   const name = page.getByRole('heading', { level: 2 })
-  const zoom = page.getByRole('radiogroup', { name: 'How much shows at once' })
+  const zoom = page.getByRole('radiogroup', { name: 'Date range' })
   await zoom.getByRole('radio', { name: 'Week' }).click()
   await expect(name).toHaveText('December 20 to 26')
   await zoom.getByRole('radio', { name: 'Month' }).click()
-  await page.getByRole('button', { name: 'The month after' }).click()
+  await page.getByRole('button', { name: 'Next month' }).click()
   await zoom.getByRole('radio', { name: 'Week' }).click()
   // The one with the first day of that month.
   await expect(name).toHaveText('December 27 to January 2')
@@ -935,7 +937,7 @@ test('from the month to the week and back the same time shows', async ({ page })
 
 test('in a week an issue is dragged to another day, by the keyboard too, and D works', async ({ page }) => {
   await open(page, { zoom: 'week' })
-  await page.getByRole('button', { name: 'The week after' }).click()
+  await page.getByRole('button', { name: 'Next week' }).click()
   await drag(page, inMonth(page, 'TST-15'), day(page, '2027-01-01'))
   await expect(day(page, '2027-01-01').locator('[data-issue="TST-15"]')).toBeFocused()
   await page.keyboard.press('ArrowLeft')
@@ -1004,18 +1006,18 @@ test('the whole day says how many it has and who has them, and closes by its but
 
 test('while nothing has a date the page says so, and leads to those without one', async ({ page }) => {
   await open(page, { undated: '1' })
-  await expect(page.getByRole('heading', { name: 'Nothing has a date yet' })).toBeVisible()
-  await expect(page.locator('.calendar-none')).toContainText('5 issues have no date. Give one of them a day, and it stands here.')
+  await expect(page.getByRole('heading', { name: 'No due dates yet' })).toBeVisible()
+  await expect(page.locator('.calendar-none')).toContainText('5 issues have no due date. Set a due date to see an issue here.')
   await expect(page.locator('[data-day]')).toHaveCount(0)
   await expectNoBarriers(page)
-  await press(page, 'Show the 5 without a date')
+  await press(page, 'Show 5 issues without dates')
   await expect(page.locator('[data-day]')).toHaveCount(42)
   await expect(aside(page, 'TST-40')).toBeFocused()
 })
 
 test('an agent gives the first date while the page says that there is none: the days are there', async ({ page }) => {
   await open(page, { undated: '1' })
-  await page.getByRole('button', { name: 'Show the 5 without a date' }).focus()
+  await page.getByRole('button', { name: 'Show 5 issues without dates' }).focus()
   await agent(page, 'TST-41', 'due_on', '2026-12-28')
   await expect(inMonth(page, 'TST-41')).toBeVisible()
   expect(await focused(page)).toBe('MAIN')

@@ -32,6 +32,7 @@ import type { ListPreview } from '../../wire/ListPreview.ts'
 import type { NewIssue as WireNewIssue } from '../../wire/NewIssue.ts'
 import { pickedLabels } from '../issues/edits.ts'
 import { Refused } from '../said/refused.tsx'
+import { typeName } from '../said/said.ts'
 import { labelChoices, NO_PROJECT, ownerChoices, priorityChoices, projectChoices } from './choices.tsx'
 import { intoTeam, isEmpty, oneLine, pastedLines, UNCLEAR, type DraftLine, type IssueDraft } from './draft.ts'
 import { Drafts } from './drafts.tsx'
@@ -56,6 +57,10 @@ export interface ListViewState {
 }
 
 export interface NewIssueProps {
+  beginWithTemplate?: boolean
+  previewingTemplate?: boolean
+  templates?: readonly import('../../wire/IssueTemplate.ts').IssueTemplate[] | undefined
+  onTemplate?: ((one: import('../../wire/IssueTemplate.ts').IssueTemplate) => void) | undefined
   isOpen: boolean
   /** By Esc or the cross. The draft stays, so nothing is asked. */
   onClose: () => void
@@ -136,6 +141,7 @@ export interface NewIssueProps {
   /** The files that are on their way into the draft, as `GoingFiles`. */
   coming?: ReactNode
   /** The lines of the menu "More". Without them it isn't there. */
+  own?: ReactNode
   more?: ReactNode
   /** Why nothing can be filed or attached now. Writing goes on. */
   off?: string | undefined
@@ -230,8 +236,8 @@ interface LoadedList {
 }
 
 function Writing({
-  isOpen, draft: given, onChange, basics, kept, drafts, onOpenDraft, onThrowAway, onPutBack, onForget, allDraftsHref, otherDrafts, alike, onOpenIssue, filed,
-  another, onAnother, onCreate, onReadList, onConvertToList, onWriteOne, onCreateMany, added, listState, creating, refused, unsure, onAttach, coming, more, off, closedHere, onClose,
+  isOpen, draft: given, onChange, basics, templates, onTemplate, beginWithTemplate, previewingTemplate, kept, drafts, onOpenDraft, onThrowAway, onPutBack, onForget, allDraftsHref, otherDrafts, alike, onOpenIssue, filed,
+  another, onAnother, onCreate, onReadList, onConvertToList, onWriteOne, onCreateMany, added, listState, creating, refused, unsure, onAttach, coming, more, own, off, closedHere, onClose,
 }: NewIssueProps & { closedHere: () => boolean }) {
   const draft = { ...given, labels: pickedLabels(basics.labels, given.labels) }
   const box = useGoesAway<HTMLDivElement>(undefined, closedHere)
@@ -241,6 +247,8 @@ function Writing({
   const addButton = useRef<HTMLButtonElement>(null)
   const putAway = useRef<HTMLButtonElement>(null)
   const listBox = useRef<HTMLDivElement>(null)
+  const [choosing, setChoosing] = useState(beginWithTemplate === true)
+  if (choosing && templates?.length === 0) setChoosing(false)
   const [isPreview, setIsPreview] = useState(false)
   const [loaded, setLoaded] = useState<LoadedList | null>(null)
   const [readError, setReadError] = useState<{ key: string; says: string } | null>(null)
@@ -551,6 +559,16 @@ function Writing({
             if (rests === undefined) onChange(intoTeam(draft, team, basics), draft)
           }}
         />
+        {!isList && templates && templates.length > 0 && onTemplate && (
+          <Picker label="Use a template" none="Use a template" caret off={rests}
+            isOpen={choosing} onOpenChange={setChoosing}
+            choices={templates.map(({ id, name, team }) => ({ id, name, right: team ?? 'All teams' }))}
+            value={templates.find((one) => one.id === draft.template)?.id ?? null}
+            onChange={(id) => {
+              const one = templates.find((one) => one.id === id)
+              if (one) onTemplate(one)
+            }} />
+        )}
         <span className="new-issue-kept">
           <span role="status">
             {rests !== undefined ? (
@@ -576,7 +594,7 @@ function Writing({
               onPutBack={onPutBack}
               onForget={onForget}
               returnTo={toTitle}
-              alone={kept.state === 'saved' && !isEmpty(draft) ? 'Draft saved' : ''}
+              alone={previewingTemplate ? 'Template preview' : kept.state === 'saved' && !isEmpty(draft) ? 'Draft saved' : ''}
               allHref={allDraftsHref}
               otherCount={otherDrafts}
             />
@@ -865,6 +883,7 @@ function Writing({
             ))}
           </ul>
         )}
+        {own}
         {coming}
         <Picks draft={draft} set={set} basics={basics} more={more} />
         {refused !== undefined && <Refused what="It wasn’t filed.">{refused}</Refused>}
@@ -1102,6 +1121,7 @@ interface PicksProps extends Pick<NewIssueProps, 'draft' | 'basics' | 'more'> {
 /** What else is known about it already. All of it can stay empty. */
 function Picks({ draft, set, basics, more }: PicksProps) {
   const { team, startsOn, dueOn } = draft
+  const moreButton = useRef<HTMLButtonElement>(null)
   const statuses = basics.teams.find(({ prefix }) => prefix === team)?.statuses.filter(({ hidden }) => !hidden) ?? []
   // What the server takes by itself.
   const status = draft.status ?? statuses.find(({ kind }) => kind === 'todo')?.id ?? null
@@ -1183,8 +1203,18 @@ function Picks({ draft, set, basics, more }: PicksProps) {
           </Button>
         }
       />
+      {draft.kind != null && (
+        <Button size="snug" icon="shape" look="secondary" onPress={() => { set({ kind: null }); moreButton.current?.focus() }} label={`Clear type ${typeName(draft.kind)}`}>
+          {typeName(draft.kind)}
+        </Button>
+      )}
+      {draft.area != null && (
+        <Button size="snug" icon="folder" look="secondary" onPress={() => { set({ area: null }); moreButton.current?.focus() }} label={`Clear area ${draft.area}`}>
+          <Words>{draft.area}</Words>
+        </Button>
+      )}
       {more && (
-        <Menu label="More about it" side="bottom start" button={<Button size="snug" icon="more" look="quiet">More</Button>}>
+        <Menu label="More about it" side="bottom start" button={<Button ref={moreButton} size="snug" icon="more" look="quiet">More</Button>}>
           {more}
         </Menu>
       )}

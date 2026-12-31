@@ -16,6 +16,15 @@ use crate::{ClaimView, Ms, PullMark, RetiredView};
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct IssueRow {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(
+        feature = "types",
+        ts(
+            optional,
+            type = "Record<string, string | number | boolean | number[]>"
+        )
+    )]
+    pub fields: Option<std::collections::BTreeMap<String, serde_json::Value>>,
     /// Such as `ABC-12`.
     pub id: String,
     /// The team's prefix.
@@ -156,6 +165,8 @@ pub enum MadeNow {
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case")]
 pub enum Part {
+    Canvases,
+    Notes,
     /// With their statuses.
     Teams,
     Projects,
@@ -166,6 +177,7 @@ pub enum Part {
     /// nothing else of the crew.
     Names,
     Brain,
+    Pages,
     Asks,
     Inbox,
     Backups,
@@ -179,18 +191,32 @@ pub enum Part {
     /// Which chats there are, how each is set, and that something was said in one. The words
     /// of an answer come another way while it is written.
     Chats,
+    /// Saved views and favorites in the sidebar.
+    Views,
+    /// Custom fields and their choices.
+    Fields,
+    /// Which issues the owner has snoozed.
+    Snooze,
+    Rooms,
     /// Which pages were open lately, in `lately.json`.
     Lately,
+    Running,
+    /// The looks that were saved, and the owner's own fonts. The look that is on is one of
+    /// `Prefs`.
+    Looks,
 }
 
 impl Part {
-    pub const ALL: [Part; 15] = [
+    pub const ALL: [Part; 24] = [
+        Part::Canvases,
+        Part::Notes,
         Part::Teams,
         Part::Projects,
         Part::Labels,
         Part::Crew,
         Part::Names,
         Part::Brain,
+        Part::Pages,
         Part::Asks,
         Part::Inbox,
         Part::Backups,
@@ -199,7 +225,13 @@ impl Part {
         Part::Trash,
         Part::Usage,
         Part::Chats,
+        Part::Views,
+        Part::Fields,
+        Part::Snooze,
+        Part::Rooms,
         Part::Lately,
+        Part::Running,
+        Part::Looks,
     ];
 }
 
@@ -442,6 +474,10 @@ pub struct ProjectView {
     pub orchestrator: Option<String>,
     /// What that crew member is called in this project only.
     pub shown_name: Option<String>,
+    // Other teams that share the project, by prefix.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub partner_teams: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

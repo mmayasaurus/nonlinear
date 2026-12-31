@@ -75,7 +75,9 @@ export function IssueBox({ data: { row, box, said, team, isInCircle, isStop, isB
   const isStuck = row.flags.includes('stuck')
   let below: ReactNode = null
   if (box.isHidden) below = 'Not in this view'
-  else if (isInCircle) below = 'Waits in a circle'
+  else if (isInCircle) below = <span className="map-box-circle"><StatusMark kind="stuck" size={14} silent /><span>Waits in a circle</span></span>
+  else if (box.blockedByCircle) below = 'Blocked by circle'
+  else if (box.canBegin) below = <span className="map-box-begin">Can begin</span>
   else if (team !== null) below = <><Icon name="folder" size={14} /><span><Words>{`Team ${team}`}</Words></span></>
   const tab = isStop ? 0 : -1
   return (
@@ -89,6 +91,7 @@ export function IssueBox({ data: { row, box, said, team, isInCircle, isStop, isB
         data-key={row.id}
         data-issue={row.id}
         data-chain={box.step !== null || undefined}
+        data-circle={isInCircle || undefined}
         data-hidden={box.isHidden || undefined}
         data-other={team !== null || undefined}
         data-instead={goesOn.isInstead || undefined}

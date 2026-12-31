@@ -5,15 +5,16 @@ import { Button as Pressed } from 'react-aria-components/Button'
 import { ListBox, ListBoxItem } from 'react-aria-components/ListBox'
 import { Icon } from '../../icons/icon.tsx'
 import { StatusMark } from '../../icons/marks.tsx'
-import { Button } from '../../parts/button.tsx'
+import { Button, IconButton } from '../../parts/button.tsx'
 import { useGoesAway } from '../../parts/hanging.ts'
-import { lettersAreShortcuts } from '../../parts/lines.ts'
+import { lettersAreShortcuts, useNextLine } from '../../parts/lines.ts'
 import { Words } from '../../parts/long-words.tsx'
-import { Chosen } from '../../parts/menu.tsx'
+import { Chosen, Menu, MenuItem } from '../../parts/menu.tsx'
 import { useOff } from '../../parts/off.tsx'
 import { Popup } from '../../parts/popup.tsx'
 import { codeFonts, fonts } from '../../theme/fonts.ts'
 import type { FontRef, Job, OwnFont, WholeLook } from '../yours/made-of.ts'
+import { Rename } from '../yours/rename.tsx'
 import { problemOf } from './font-file.ts'
 import { stackOf } from './wear.ts'
 
@@ -49,12 +50,14 @@ export interface FontsProps {
   refused: readonly BadFont[]
   /** Takes the font of each part away, so that all go with the whole app. */
   onOneFont: () => void
+  onName?: ((id: number, name: string) => void) | undefined
+  onTrash?: ((font: OwnFont) => void) | undefined
   isSmall: boolean
   off?: string | undefined
 }
 
 /** A font for the whole app, and another one for each part that is to have its own. */
-export function Fonts({ look, onLook, own, onAddFont, isAdding, refused, onOneFont, isSmall, off }: FontsProps) {
+export function Fonts({ look, onLook, own, onAddFont, isAdding, refused, onOneFont, onName, onTrash, isSmall, off }: FontsProps) {
   const [job, setJob] = useState<Job>('app')
   const [isOpen, setOpen] = useState(false)
   const list = useRef<HTMLDivElement>(null)
@@ -128,7 +131,7 @@ export function Fonts({ look, onLook, own, onAddFont, isAdding, refused, onOneFo
   return (
     <div className="looks-fonts">
       <div className="looks-fonts-main">
-        <div ref={whole} className="looks-whole-app">
+        <div ref={whole} data-setting="font" className="looks-whole-app">
           <span className="looks-aa" aria-hidden="true">Aa</span>
           <span>
             <strong>Whole app</strong>
@@ -164,6 +167,7 @@ export function Fonts({ look, onLook, own, onAddFont, isAdding, refused, onOneFo
           {isSmall && add('Add a font file…', 'plus', true)}
         </div>
         {isSmall && bad}
+        {own.length > 0 && onName && onTrash && <Mine own={own} onName={onName} onTrash={onTrash} off={off} />}
       </div>
       {isSmall ? (
         <Popup label={`Font for ${forJob[job]}`} anchor={button} isOpen={isOpen} onOpenChange={setOpen} side="bottom end" width={300} returnTo={() => button.current}>
@@ -191,7 +195,7 @@ export function Fonts({ look, onLook, own, onAddFont, isAdding, refused, onOneFo
   )
 }
 
-const UNREAD = 'It couldn’t be read. Try to get it again.'
+const UNREAD = 'Nonlinear couldn’t read this file. Download the font again.'
 
 /** What came in at once. Some of it can be known as bad already, before anybody looks at it. */
 type Given = File | BadFont | Promise<File | BadFont>
@@ -394,6 +398,55 @@ function Bad({ files, again }: { files: readonly BadFont[]; again: ReactNode }) 
         {again}
       </div>
     </div>
+  )
+}
+
+/** The fonts that somebody added, to call one something else or to put it in the trash. */
+function Mine({ own, onName, onTrash, off }: Required<Pick<FontsProps, 'own'>> & { onName: (id: number, name: string) => void; onTrash: (font: OwnFont) => void; off: string | undefined }) {
+  const [renames, setRenames] = useState<number | null>(null)
+  const list = useNextLine()
+  const box = useRef<HTMLUListElement | null>(null)
+  const lineOf = (id: number) => {
+    const line = box.current?.querySelector<HTMLElement>(`[data-key="${String(id)}"]`)
+    if (line && !line.hasAttribute('tabindex')) line.tabIndex = -1
+    return line
+  }
+  // The field had the focus, and goes.
+  const isNamed = (id: number) => {
+    setRenames(null)
+    lineOf(id)?.focus()
+  }
+  return (
+    <section aria-label="Your fonts" className="looks-mine">
+      <h2>Your fonts</h2>
+      <ul ref={(at) => { box.current = at; list(at) }} className="looks-parts" aria-label="Your fonts">
+        {own.map((font) => (
+          <li key={font.id} data-key={font.id}>
+            {renames === font.id ? (
+              <Rename
+                name={font.name}
+                taken={[]}
+                what="A font"
+                off={off}
+                onName={(to) => {
+                  onName(font.id, to)
+                  isNamed(font.id)
+                }}
+                onClose={() => { isNamed(font.id) }}
+              />
+            ) : (
+              <>
+                <strong style={{ fontFamily: stackOf({ own: font.id }, own, 'var(--font-app)') }}><Words>{font.name}</Words></strong>
+                <Menu label={font.name} width={214} returnTo={() => lineOf(font.id)} button={<IconButton icon="more" iconSize={18} size={32} label={`More about ${font.name}`} off={off} />}>
+                  <MenuItem icon="write" onAction={() => { setRenames(font.id) }}>Rename…</MenuItem>
+                  <MenuItem icon="trash" onAction={() => { onTrash(font) }}>Move to Trash</MenuItem>
+                </Menu>
+              </>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
   )
 }
 

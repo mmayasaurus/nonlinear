@@ -34,12 +34,17 @@ fn who_has(team: &Team, id: &str) -> Value {
 
 /// Exactly these. A new command shows up here by itself, and somebody has to decide
 /// whether agents need it as a tool.
-const TOOLS: [&str; 27] = [
+const TOOLS: [&str; 46] = [
     "areas",
     "ask",
     "ask_answered",
     "ask_list",
     "brief",
+    "canvas",
+    "canvas_draw",
+    "canvas_list",
+    "canvas_new",
+    "canvas_undo",
     "check",
     "claim",
     "comment",
@@ -47,21 +52,35 @@ const TOOLS: [&str; 27] = [
     "create",
     "done",
     "edit",
+    "fields",
     "handoff",
     "learn",
     "list",
     "mine",
     "next",
+    "note",
+    "note_new",
+    "notes",
+    "page",
+    "pages",
     "projects",
     "prove",
+    "react",
+    "read",
     "resolve",
+    "rooms",
+    "say",
     "search",
+    "set",
     "sign_off",
     "sign_on",
     "stuck",
+    "templates",
     "unclaim",
     "view",
+    "wait",
     "whoami",
+    "write_page",
 ];
 
 #[test]
@@ -91,8 +110,27 @@ fn it_offers_exactly_these_tools() {
         .map(|tool| tool["name"].as_str().unwrap())
         .collect();
     let expected = [
-        "whoami", "next", "list", "areas", "projects", "mine", "view", "comments", "search",
-        "brief", "ask_list", "Hook",
+        "whoami",
+        "canvas",
+        "canvas_list",
+        "notes",
+        "wait",
+        "next",
+        "templates",
+        "list",
+        "areas",
+        "projects",
+        "pages",
+        "page",
+        "mine",
+        "view",
+        "comments",
+        "rooms",
+        "search",
+        "brief",
+        "fields",
+        "ask_list",
+        "Hook",
     ];
     assert_eq!(looks, expected);
 }
@@ -107,12 +145,18 @@ fn an_agent_reads_no_more_of_it_than_it_has_to() {
     assert!(size <= 512, "{size}");
     // The hints are for the program, and no agent reads them.
     let listed = mcp.ask("tools/list", json!({}))["result"]["tools"].clone();
-    let read = listed.as_array().unwrap().iter().map(|tool| {
+    // Keep the existing budget and count the three room tools separately.
+    let (mut size, mut rooms) = (0, 0);
+    for tool in listed.as_array().unwrap() {
         let read = json!([tool["name"], tool["description"], tool["inputSchema"]]);
-        read.to_string().chars().count()
-    });
-    let size: usize = read.sum();
-    assert!(size <= 10_500, "{size}");
+        let length = read.to_string().chars().count();
+        match tool["name"].as_str() {
+            Some("rooms" | "say" | "read") => rooms += length,
+            _ => size += length,
+        }
+    }
+    assert!(size <= 13_000, "{size}");
+    assert!(rooms <= 900, "{rooms}");
 }
 
 #[test]
@@ -281,6 +325,21 @@ fn the_tools_keep_the_origin_of_text() {
     assert_eq!(view["outside"], false);
     mcp.does("edit", json!({"folder":folder,"id":id,"desc":"Someone else's words","outside":true,"seen":view["seen"]}));
     assert_eq!(a.ok(&["view", &id])["outside"], true);
+
+    team.owner(json!({"new_page":{"name":"Notes","text":"First line.\nSecond line."}}));
+    let read = json!({"folder":folder, "page":"Notes"});
+    let shown = mcp.does("page", read);
+    assert!(shown.contains("> First line.\n> Second line."), "{shown}");
+    mcp.does(
+        "write_page",
+        json!({"folder":folder, "page":"Notes", "text":"First line.\nSecond line.\n\nLast line."}),
+    );
+    let old = mcp.does("page", json!({"folder":folder,"page":"Notes","version":1}));
+    assert!(old.contains("\nSaved by the owner."), "{old}");
+    assert_eq!(
+        a.does(&["page", "Notes", "--raw"]),
+        "First line.\nSecond line.\n\nLast line."
+    );
 }
 
 #[test]

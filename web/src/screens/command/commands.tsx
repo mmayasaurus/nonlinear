@@ -25,6 +25,8 @@ export interface Command {
   off?: string | undefined
   /** Smaller, below the words. */
   note?: string | undefined
+  /** Quiet note at the right of the line, such as a guide summary. */
+  right?: string | undefined
   /** It changes something at once, with no choice and no question after it. Typing never
       marks such a line, and Enter does it only after an arrow or the pointer went to it. */
   changes?: true
@@ -293,6 +295,7 @@ export interface Section {
   icon?: ReactElement | undefined
   /** The title is only for VoiceOver. */
   isQuiet?: true
+  isGuide?: true
   lines: Line[]
 }
 
@@ -331,7 +334,7 @@ export function fromTheGuide(hits: readonly GuideHit[], open: (id: string) => vo
     words: article.title,
     icon: <Icon name="help" size={17} color="acc" />,
     // Without a summary, or with an empty one, the line says why it is here.
-    note: summary && !otherName ? summary : why,
+    right: summary && !otherName ? summary : why,
     onDo: () => {
       open(article.id)
     },
@@ -350,9 +353,10 @@ export function arrange(
   typed: string,
   more: readonly Command[] = [],
   guide: readonly Command[] = [],
+  pages: readonly Command[] = [],
 ): Section[] {
   const words = plain(typed.trim())
-  const shown = words === '' ? groups : groups.filter(({ onlyEmpty }) => !onlyEmpty)
+  const shown: readonly CommandGroup[] = words === '' ? groups : [...groups.filter(({ onlyEmpty }) => !onlyEmpty), { title: 'Pages', commands: pages }]
   const replaced =
     words === ''
       ? new Set(shown.flatMap(({ commands }) => commands.flatMap(({ replaces }) => (replaces === undefined ? [] : [replaces]))))
@@ -374,7 +378,7 @@ export function arrange(
     ...fit.map((group) => ({ ...group, lines: rest(group.lines) })),
     { title: 'Issues', lines: rest(found) },
     { title: 'Not there?', lines: more.map((command): Line => ({ id: command.id, command })) },
-    { title: 'From the guide', lines: guide.map((command): Line => ({ id: command.id, command })) },
+    { title: 'From the guide', isGuide: true as const, lines: guide.map((command): Line => ({ id: command.id, command })) },
   ].filter(({ lines }) => lines.length > 0)
 }
 

@@ -1,12 +1,17 @@
+import { CanvasScreen } from './canvas/live.tsx'
+import { LiveTriage, useTriageCount } from './triage/live.tsx'
+import { ChatsScreen, OwnChatScreen } from './chats/live.tsx'
 import { LiveCommandMenu } from './command/live.tsx'
+import { LiveRooms, useUnreadRooms } from './rooms/live.tsx'
 import { CrewAndAccounts } from './crew/live.tsx'
 import { crewPages } from './crew/settings-search.ts'
+import { LiveDocs } from './docs/live.tsx'
 import { FileScreen } from './files/live-file.tsx'
 import { LiveSearch } from './find/live.tsx'
 import { AllHistory, IssueHistory } from './history/live.tsx'
 import { useHowManyUnread, WhatHappened } from './inbox/live.tsx'
 import { IssueScreen } from './issue/screen.tsx'
-import { TeamIssues } from './issues/screen.tsx'
+import { SavedIssues, TeamIssues } from './issues/screen.tsx'
 import { Mine } from './mine/live.tsx'
 import { LiveDrafts } from './new/live-drafts.tsx'
 import { LiveNewIssue, SaysFiled } from './new/live.tsx'
@@ -38,9 +43,15 @@ export const screens: readonly Line[] = [
   // What needs the owner, and what happened.
   { address: '/waiting', name: 'Waiting on you', place: 'news', icon: 'waiting', key: 'waiting', useCount: useHowManyWait, loud: true, screen: WaitingOnYou },
   { address: '/inbox', name: 'Inbox', place: 'news', icon: 'inbox', key: 'inbox', useCount: useHowManyUnread, screen: WhatHappened },
+  { address: '/rooms', name: 'Rooms', place: 'news', icon: 'rooms', useCount: useUnreadRooms, screen: LiveRooms },
   { address: '/mine', name: 'My issues', place: 'news', icon: 'person', key: 'mine', screen: Mine },
+  { address: '/chats', name: 'Chats', place: 'news', icon: 'comment', key: 'chats', screen: ChatsScreen },
 
+  { address: '/docs', name: 'Docs', place: 'news', icon: 'docs', screen: LiveDocs },
+
+  { address: '/triage', name: 'Triage', place: 'news', icon: 'triage', useCount: useTriageCount, screen: LiveTriage },
   // The team that the window shows, and its projects.
+  { address: '/view/:view', name: 'Saved view', screen: SavedIssues },
   { address: '/team/:team/issues', name: 'All issues', place: 'team', icon: 'mine', key: 'all', screen: TeamIssues },
   {
     address: '/team/:team/settings/:page?',
@@ -54,7 +65,7 @@ export const screens: readonly Line[] = [
     address: '/project/:project/:page?',
     name: ({ project }) => project?.name ?? 'A project',
     place: 'project',
-    pages: { issues: 'Issues', brain: 'Shared brain' },
+    pages: { issues: 'Issues', room: 'Room', brain: 'Shared brain', pages: 'Pages', canvases: 'Canvases' },
     screen: Project,
   },
   { address: '/project/:project/settings', name: ({ project }) => `${project?.name ?? 'Project'} settings`, screen: SettingsOfProject },
@@ -64,6 +75,9 @@ export const screens: readonly Line[] = [
   { address: '/issue/:issue', name: ({ issue, row }) => (row ? `${row.id}, ${row.title}` : (issue ?? 'An issue')), screen: IssueScreen },
   { address: '/issue/:issue/history', name: ({ issue }) => issue ? `History for ${issue}` : 'History of an issue', screen: IssueHistory },
   { address: '/issue/:issue/file/:file', name: ({ issue }) => `Attachment on ${issue ?? 'this issue'}`, screen: FileScreen },
+
+  // A page to sketch on, of a project or an issue.
+  { address: '/canvas/:canvas', name: 'Canvas', screen: CanvasScreen },
 
   // At the bottom.
   { address: '/usage/:page?', name: 'Usage and stats', place: 'foot', icon: 'stats', pages: { plans: 'AI plans', work: 'Work' }, screen: UsageScreen },
@@ -91,6 +105,7 @@ export const screens: readonly Line[] = [
   // Reached from a menu or from another screen.
   { address: '/history', name: 'History', screen: AllHistory },
   { address: '/drafts', name: 'Drafts', screen: LiveDrafts },
+  { address: '/chat/:chat', name: ({ words }) => (words['chat'] ? `Chat ${words['chat']}` : 'A chat'), alone: true, screen: OwnChatScreen },
   { address: '/welcome', is: 'first-start', name: 'Welcome to Nonlinear', alone: true, screen: Welcome },
 
   // Always there, over whatever screen is open.

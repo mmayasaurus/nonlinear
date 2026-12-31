@@ -1,3 +1,6 @@
+import type { FavoriteItem } from '../wire/FavoriteItem.ts'
+import type { OwnField } from '../wire/OwnField.ts'
+import type { SavedView } from '../wire/SavedView.ts'
 import type { AccountLimits } from '../wire/AccountLimits.ts'
 import type { AccountRemoved } from '../wire/AccountRemoved.ts'
 import type { Accounts } from '../wire/Accounts.ts'
@@ -12,13 +15,22 @@ import type { BeforeTrash } from '../wire/BeforeTrash.ts'
 import type { BrainPage } from '../wire/BrainPage.ts'
 import type { CameBack } from '../wire/CameBack.ts'
 import type { CanGoBack } from '../wire/CanGoBack.ts'
+import type { CanvasNews } from '../wire/CanvasNews.ts'
+import type { CanvasRow } from '../wire/CanvasRow.ts'
+import type { CanvasView } from '../wire/CanvasView.ts'
+import type { Drawn } from '../wire/Drawn.ts'
+import type { NoteView } from '../wire/NoteView.ts'
 import type { Changes } from '../wire/Changes.ts'
 import type { ChatList } from '../wire/ChatList.ts'
 import type { ChatOp } from '../wire/ChatOp.ts'
 import type { ChatPage } from '../wire/ChatPage.ts'
 import type { ChatSent } from '../wire/ChatSent.ts'
 import type { ClaimReply } from '../wire/ClaimReply.ts'
+import type { CodeFile } from '../wire/CodeFile.ts'
+import type { CodeFolder } from '../wire/CodeFolder.ts'
+import type { CodeLook } from '../wire/CodeLook.ts'
 import type { CommentView } from '../wire/CommentView.ts'
+import type { CompanyKeys } from '../wire/CompanyKeys.ts'
 import type { CrewMember } from '../wire/CrewMember.ts'
 import type { DraftView } from '../wire/DraftView.ts'
 import type { Emptied } from '../wire/Emptied.ts'
@@ -38,6 +50,7 @@ import type { NamedIn } from '../wire/NamedIn.ts'
 import type { IssueView } from '../wire/IssueView.ts'
 import type { Joining } from '../wire/Joining.ts'
 import type { KeptCopies } from '../wire/KeptCopies.ts'
+import type { KeyModels } from '../wire/KeyModels.ts'
 import type { MacModels } from '../wire/MacModels.ts'
 import type { MacPicked } from '../wire/MacPicked.ts'
 import type { ListPreview } from '../wire/ListPreview.ts'
@@ -46,6 +59,7 @@ import type { NonLink } from '../wire/NonLink.ts'
 import type { LinearKey } from '../wire/LinearKey.ts'
 import type { MacShows } from '../wire/MacShows.ts'
 import type { MacWarning } from '../wire/MacWarning.ts'
+import type { Looks as SavedLooks } from '../wire/Looks.ts'
 import type { MadeLike } from '../wire/MadeLike.ts'
 import type { Me } from '../wire/Me.ts'
 import type { ModelView } from '../wire/ModelView.ts'
@@ -61,10 +75,26 @@ import type { PracticeLook } from '../wire/PracticeLook.ts'
 import type { PracticeProgress } from '../wire/PracticeProgress.ts'
 import type { PracticeReport } from '../wire/PracticeReport.ts'
 import type { PracticeTeam } from '../wire/PracticeTeam.ts'
+import type { PageLine } from '../wire/PageLine.ts'
+import type { PageView } from '../wire/PageView.ts'
+import type { PageVersion } from '../wire/PageVersion.ts'
+import type { PageCompare } from '../wire/PageCompare.ts'
+import type { PageNamedIn } from '../wire/PageNamedIn.ts'
+import type { ProjectFile } from '../wire/ProjectFile.ts'
+import type { Wrote } from '../wire/Wrote.ts'
 import type { ProjectLine } from '../wire/ProjectLine.ts'
 import type { RepoChoice } from '../wire/RepoChoice.ts'
 import type { Reported } from '../wire/Reported.ts'
+import type { RoomId } from '../wire/RoomId.ts'
+import type { SaidId } from '../wire/SaidId.ts'
+import type { RoomPage } from '../wire/RoomPage.ts'
+import type { RoomReading } from '../wire/RoomReading.ts'
+import type { RoomView } from '../wire/RoomView.ts'
+import type { Said } from '../wire/Said.ts'
 import type { RowsPage } from '../wire/RowsPage.ts'
+import type { RunningCount } from '../wire/RunningCount.ts'
+import type { RunningNow } from '../wire/RunningNow.ts'
+import type { RunningText } from '../wire/RunningText.ts'
 import type { RunsOn } from '../wire/RunsOn.ts'
 import type { SecondPlace } from '../wire/SecondPlace.ts'
 import type { SessionFolder } from '../wire/SessionFolder.ts'
@@ -85,6 +115,15 @@ type Name<O> = O extends string ? O : O extends object ? keyof O : never
 // TypeScript learns it. A new call doesn't compile until it has a line here.
 
 interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown> {
+  wait: CanvasNews
+  canvas: CanvasView
+  canvas_list: CanvasRow[]
+  canvas_new: number
+  canvas_draw: Drawn
+  canvas_undo: Drawn
+  notes: NoteView[]
+  add_note: number
+  answer_note: number
   whoami: Me
   left_out: string | null
   retired: string | null
@@ -96,14 +135,30 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
   sign_on: string
   /** Only the companion of `non run` says this: whether it is noted. */
   runs_as: boolean
+  runs: boolean
   sign_off: null
   next: NextItem[]
+  templates: import('../wire/IssueTemplate.ts').IssueTemplate[]
+  triage: import('../wire/Triage.ts').Triage
+  judge: number[]
+  submit: Filed
   list: IssueView[]
   /** Each area with its number of open issues. */
   areas: [string, number][]
   projects: ProjectLine[]
+  pages: PageLine[]
+  page: PageView
+  page_versions: PageVersion[]
+  new_page: number
+  write_page: Wrote
+  check_page: null
+  page_wrong: null
   mine: IssueView[]
   view: IssueView
+  rooms: RoomView[]
+  say: Said
+  read_new: RoomReading
+  read_room: RoomReading
   comments: CommentView[]
   links: WebLink[]
   file: AttachedFile
@@ -111,6 +166,9 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
   brief: string
   claim: ClaimReply
   unclaim: null
+  fields: OwnField[]
+  set_field: number[]
+  react: boolean
   comment: number
   handoff: null
   attach: Attached
@@ -136,10 +194,16 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
 }
 
 interface OwnerAnswers extends Record<Name<OwnerOp>, unknown> {
+  settle_note: null
   add_team: number
   add_team_like: MadeLike
+  change_page: null
   add_project: number
   add_status: number
+  save_view: [number, number[]]
+  set_favorites: number[]
+  snooze: number[]
+  save_field: [number, number[]]
   add_label_to_team: number
   place: number[]
   move_to_team: MovedToTeam
@@ -158,7 +222,14 @@ interface OwnerAnswers extends Record<Name<OwnerOp>, unknown> {
   file_issue: Filed
   join_labels: number[]
   call_owner: number[]
+  save_template: import('../wire/SavedTemplate.ts').SavedTemplate
+  triage_rule: number[]
   set_waits_for_me: number[]
+  set_look: number[]
+  save_look: number
+  rename_look: number[]
+  add_font: number
+  rename_font: number[]
   set_second_backup_folder: null
   back_up_now: BackedUp
 }
@@ -190,9 +261,26 @@ interface ChatAnswers extends Record<Name<ChatOp>, unknown> {
 }
 
 interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
+  company_keys: CompanyKeys
+  save_company_key: number
+  ask_company_key: string | null
+  forget_company_key: null
+  all_keys_limit: null
+  key_models: KeyModels
+  pick_key_model: ModelView
   chats: ChatAnswers
+  decide_from: number
+  find_in_rooms: [RoomId, SaidId][]
+  canvas_since: CanvasView
+  finish_shapes: null
+  room_page: RoomPage
+  seen_room: null
+  list_room: null
   rows: RowsPage
   basics: Basics
+  saved_views: SavedView[]
+  favorites: FavoriteItem[]
+  snoozed: [string, number | null][]
   waiting_on_you: WaitingOnYou
   named_in: NamedIn[]
   history: HistoryLine[]
@@ -216,12 +304,17 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   numbers: Numbers
   mac_notices: InboxKind[]
   before_join: Joining
+  looks: SavedLooks
   set_pref: null
   set_draft: null
   drafts: DraftView[]
   drafts_named: DraftView[]
   crew: CrewMember[]
   work_of: CrewMember
+  running: RunningNow
+  running_counts: RunningCount[]
+  running_text: RunningText
+  stop_running: null
   accounts: Accounts
   add_account: number | null
   rename_account: number[]
@@ -233,6 +326,12 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   hooks: HookPlace[]
   hook_change: HookChange
   change_hooks: null
+  export_pages: string | null
+  page_compare: PageCompare
+  page_named_in: PageNamedIn[]
+  text_page_links: [string, number][]
+  issue_page_links: [number | null, string, number][]
+  project_files: ProjectFile[]
   pick_folder: string | null
   save_as: string | null
   open_link: null
@@ -268,6 +367,11 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   github: GitHubNow
   repos_to_choose: RepoChoice[]
   fit: Fit
+  code_folders: CodeFolder[]
+  code_look: CodeLook
+  code_file: CodeFile
+  code_tree: string[]
+  open_tool: null
   mac_shows: MacShows
   ask_for_notices: MacShows
   open_notice_settings: null
@@ -305,6 +409,15 @@ export type AnswerTo<O> = O extends { owner: infer Own }
 export type Kind = 'looks' | 'changes' | 'once'
 
 const kinds = {
+  wait: 'looks',
+  canvas: 'looks',
+  canvas_list: 'looks',
+  canvas_new: 'changes',
+  canvas_draw: 'changes',
+  canvas_undo: 'changes',
+  notes: 'looks',
+  add_note: 'changes',
+  answer_note: 'changes',
   whoami: 'looks',
   left_out: 'looks',
   retired: 'looks',
@@ -314,13 +427,29 @@ const kinds = {
   runs_on: 'looks',
   sign_on: 'changes',
   runs_as: 'once',
+  runs: 'once',
   sign_off: 'changes',
   next: 'looks',
+  templates: 'looks',
+  triage: 'looks',
+  judge: 'changes',
+  submit: 'changes',
   list: 'looks',
   areas: 'looks',
   projects: 'looks',
+  pages: 'looks',
+  page: 'looks',
+  page_versions: 'looks',
+  new_page: 'changes',
+  write_page: 'changes',
+  check_page: 'changes',
+  page_wrong: 'changes',
   mine: 'looks',
   view: 'looks',
+  rooms: 'looks',
+  say: 'changes',
+  read_new: 'changes',
+  read_room: 'changes',
   comments: 'looks',
   links: 'looks',
   file: 'looks',
@@ -328,6 +457,9 @@ const kinds = {
   brief: 'looks',
   claim: 'changes',
   unclaim: 'changes',
+  fields: 'looks',
+  set_field: 'changes',
+  react: 'changes',
   comment: 'changes',
   handoff: 'changes',
   attach: 'changes',
@@ -352,10 +484,16 @@ const kinds = {
 } as const satisfies Record<Exclude<Name<Op>, 'owner' | 'window'>, Kind>
 
 const ownerKinds = {
+  settle_note: 'changes',
   add_team: 'changes',
   add_team_like: 'changes',
+  change_page: 'changes',
   add_project: 'changes',
   add_status: 'changes',
+  save_view: 'changes',
+  set_favorites: 'changes',
+  snooze: 'changes',
+  save_field: 'changes',
   add_label_to_team: 'changes',
   place: 'changes',
   move_to_team: 'changes',
@@ -374,12 +512,26 @@ const ownerKinds = {
   join_labels: 'changes',
   file_issue: 'changes',
   call_owner: 'changes',
+  save_template: 'changes',
+  triage_rule: 'changes',
   set_waits_for_me: 'changes',
+  set_look: 'changes',
+  save_look: 'changes',
+  rename_look: 'changes',
+  add_font: 'changes',
+  rename_font: 'changes',
   set_second_backup_folder: 'changes',
   back_up_now: 'once',
 } as const satisfies Record<Name<OwnerOp>, Kind>
 
 const windowKinds = {
+  company_keys: 'looks',
+  save_company_key: 'once',
+  ask_company_key: 'once',
+  forget_company_key: 'once',
+  all_keys_limit: 'once',
+  key_models: 'looks',
+  pick_key_model: 'once',
   chats: {
     models: 'looks',
     list: 'looks',
@@ -407,8 +559,18 @@ const windowKinds = {
     mac_before: 'looks',
     mac_key: 'looks',
   },
+  decide_from: 'changes',
+  find_in_rooms: 'looks',
+  canvas_since: 'looks',
+  finish_shapes: 'once',
+  room_page: 'looks',
+  seen_room: 'changes',
+  list_room: 'changes',
   rows: 'looks',
   basics: 'looks',
+  saved_views: 'looks',
+  favorites: 'looks',
+  snoozed: 'looks',
   waiting_on_you: 'looks',
   named_in: 'looks',
   history: 'looks',
@@ -432,12 +594,17 @@ const windowKinds = {
   numbers: 'looks',
   mac_notices: 'looks',
   before_join: 'looks',
+  looks: 'looks',
   set_pref: 'changes',
   set_draft: 'changes',
   drafts: 'looks',
   drafts_named: 'looks',
   crew: 'looks',
   work_of: 'looks',
+  running: 'looks',
+  running_counts: 'looks',
+  running_text: 'looks',
+  stop_running: 'once',
   accounts: 'looks',
   add_account: 'changes',
   rename_account: 'changes',
@@ -450,6 +617,12 @@ const windowKinds = {
   hook_change: 'looks',
   // A second one finds the lines as they should be, and that counts as done.
   change_hooks: 'changes',
+  export_pages: 'once',
+  page_compare: 'looks',
+  page_named_in: 'looks',
+  text_page_links: 'looks',
+  issue_page_links: 'looks',
+  project_files: 'looks',
   pick_folder: 'once',
   save_as: 'once',
   open_link: 'once',
@@ -484,6 +657,11 @@ const windowKinds = {
   github: 'looks',
   repos_to_choose: 'looks',
   fit: 'looks',
+  code_folders: 'looks',
+  code_look: 'looks',
+  code_file: 'looks',
+  code_tree: 'looks',
+  open_tool: 'once',
   mac_shows: 'looks',
   // The Mac asks the owner, and opens its settings: a second one would do that twice.
   ask_for_notices: 'once',
@@ -517,7 +695,7 @@ export type Look = Looks<Exclude<Op, { owner: OwnerOp } | { window: WindowOp }>,
 
 /** Those that only the owner can finish, in a dialog of the Mac. They take as long as that. */
 const dialogs: ReadonlySet<string> = new Set<Name<WindowOp> | Name<ChatOp>>([
-  'ask_linear_key', 'pick_folder', 'save_as', 'practice_save_report', 'mac_pick', 'link_non',
+  'ask_company_key', 'ask_linear_key', 'export_pages', 'open_tool', 'pick_folder', 'save_as', 'practice_save_report', 'mac_pick', 'link_non',
 ])
 
 /** Those that copy a whole backup before they answer. */
@@ -526,11 +704,14 @@ const longOnes: ReadonlySet<string> = new Set<Name<WindowOp>>(['look_inside', 'g
 /** Those for which the server asks somebody else first: another program, GitHub, the Mac, or a
     disk that may be slow. That can take minutes. */
 const askOthers: ReadonlySet<string> = new Set<Name<WindowOp> | Name<ChatOp>>([
+  'ask_company_key', 'forget_company_key', 'key_models', 'save_company_key', 'all_keys_limit',
   'ask_linear_key', 'linear_key', 'forget_linear_key',
   'practice_teams', 'practice_start', 'practice_choose', 'practice_stop', 'practice_progress', 'practice_report',
   'practice_save_report', 'practice_discard', 'practice_issue_url',
   'practice_look', 'practice_open', 'practice_agents', 'practice_throw_away',
-  'mac_models', 'mac_engines', 'mac_before', 'non_link', 'link_non', 'show_kept_copies',
+  'models', 'mac_models', 'mac_engines', 'mac_before', 'non_link', 'link_non', 'show_kept_copies',
+  'code_look', 'code_file', 'code_tree', 'open_tool',
+  'running_text', 'stop_running',
   'accounts', 'github', 'repos_to_choose', 'fit', 'mac_shows', 'backups', 'look_at_folder', 'before_going_back', 'kept_in_copies',
 ])
 
@@ -587,7 +768,9 @@ export const takesMinutes = (op: Op): boolean => longOnes.has(callName(op))
 
 export function dialogFor(op: Op): 'always' | 'maybe' | undefined {
   const chats = chatOf(op)
-  if (dialogs.has(chats === undefined ? callName(op) : nameOf(chats))) return 'always'
+  const name = chats === undefined ? callName(op) : nameOf(chats)
+  if (dialogs.has(name)) return 'always'
+  if (name === 'save_company_key' || name === 'all_keys_limit') return 'maybe'
   if (typeof chats !== 'object') return undefined
   // Only the server knows what a pick stands for and what a new start would open
   // that wasn't already allowed. Give it longer, but a lost reply must still time out.

@@ -43,7 +43,7 @@ window positions there.
 On Linux, add `--workspace --exclude nonlinear-app` to `cargo build` or
 `cargo test`. The desktop app requires macOS. GitHub runs checks based on the
 files in each pull request. Pushes to `main` run the full Linux checks. Every
-four hours, if `main` has changed, the Mac checks run the full Rust and browser
+eight hours, if `main` has changed, the Mac checks run the full Rust and browser
 suites too.
 
 ## Restore a backup

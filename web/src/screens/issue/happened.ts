@@ -33,7 +33,7 @@ export const called = whoDid
 const whose = (by: string) => (by === 'owner' ? 'your' : `${called(by)}’s`)
 
 /** A comment, a question and a handoff show themselves, with all their words. */
-const showsItself = new Set(['comment.add', 'ask.new', 'ask.answer', 'ask.report'])
+const showsItself = new Set(['issue.reaction', 'comment.add', 'ask.new', 'ask.answer', 'ask.report'])
 /** What only keeps the books. Nobody did it to the issue. */
 const booksOnly = new Set(['ask.told', 'ask.over', 'claim.told', 'issue.order'])
 

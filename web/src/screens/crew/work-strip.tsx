@@ -25,6 +25,7 @@ interface WorkStripProps {
   /** The crew list brings only what an agent does now. `WindowOp::WorkOf` brings all of its work, so
       ask that for the one whose strip is open. */
   member: CrewMember
+  running?: string | undefined
   /** Whether even the crew list has said what this agent is doing. */
   isKnown?: boolean
   /** All of its work isn't there: it is on its way, or why it couldn't be loaded. */
@@ -38,7 +39,9 @@ interface WorkStripProps {
   /** It was asked to stop and hasn't stopped yet. */
   isAskedToStop?: boolean
   /** Puts a button to close it at its top. Beside a chat it has none. */
-  onClose?: () => void
+  onClose?: (() => void) | undefined
+  /** Extra sections rendered below the agent's issues (e.g. Helpers and In the background). */
+  extra?: ReactNode
   /** The name by which the window keeps how far it was scrolled. */
   place?: string
 }
@@ -51,7 +54,7 @@ export function WorkStrip(props: WorkStripProps) {
   return <Strip key={props.member.crew.id} {...props} />
 }
 
-function Strip({ member, isKnown = true, missing, links, saidOf, statusName, isAskedToStop, onClose, place }: WorkStripProps) {
+function Strip({ member, running, isKnown = true, missing, links, saidOf, statusName, isAskedToStop, onClose, extra, place }: WorkStripProps) {
   const { crew, last_heard, work } = member
   const now = doingNow(work, crew.on_shift, isAskedToStop)
   const line = (row: IssueRow, note: ReactNode, some: Partial<LineProps> = {}) => (
@@ -59,7 +62,7 @@ function Strip({ member, isKnown = true, missing, links, saidOf, statusName, isA
   )
   const since = ({ claim }: IssueRow) => claim && <>for <Lasting since={claim.since} /></>
   // As the list says it: what it only owns, it doesn't have now.
-  const isIdle = work.has.length + work.checks.length === 0
+  const isIdle = !running && work.has.length + work.checks.length === 0
   return (
     <aside className="work-strip" aria-label={`What ${crew.name} is working on`}>
       <Scroller className="work-all" place={place} label={`What ${crew.name} is working on`}>
@@ -74,6 +77,7 @@ function Strip({ member, isKnown = true, missing, links, saidOf, statusName, isA
                 <Heard word={now.word} color={now.color} isOnShift={crew.on_shift} at={last_heard} />
               </p>
             )}
+            {running && <p>{running}</p>}
           </div>
           {onClose && (
             <span className="work-close">
@@ -106,6 +110,7 @@ function Strip({ member, isKnown = true, missing, links, saidOf, statusName, isA
             <Fragment key={`${row.id} ${what} ${String(at)}`}>{line(row, <Became what={what} at={at} />, { isOver: true })}</Fragment>
           ))}
         </Part>
+        {extra}
         {/* It is there before it says something, or VoiceOver wouldn't read it. */}
         <div role="status">
           {missing === 'loading' && <p className="work-rest work-soon">Loading other issues and recent work…</p>}

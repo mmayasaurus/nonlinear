@@ -254,6 +254,27 @@ fn json_is_valid_for_every_command() {
     let id = json(&a, &["create", "A new thing", "--done-means", "It works"]);
     assert_eq!(id, "TST-1");
     json(&a, &["claim", "TST-1"]);
+    let canvas = json(&a, &["canvas", "new", "TST-1", "Sketch"]).to_string();
+    json(
+        &a,
+        &[
+            "canvas",
+            "draw",
+            &canvas,
+            "--seen",
+            "0",
+            r#"[{"type":"rectangle","x":1,"y":2}]"#,
+        ],
+    );
+    assert_eq!(json(&a, &["canvas", &canvas])["canvas"]["change"], 1);
+    let note = json(
+        &a,
+        &["note", "new", "--canvas", &canvas, "--thing", "1", "Here"],
+    )
+    .to_string();
+    json(&a, &["note", &note, "Moved", "--did"]);
+    assert_eq!(json(&a, &["notes", "--canvas", &canvas])[0]["state"], "did");
+    json(&a, &["wait", &canvas, "--for", "0s"]);
     let events = json(&a, &["edit", "TST-1", "--priority", "2"]);
     assert_eq!(events.as_array().unwrap().len(), 1);
     json(&a, &["mine"]);
@@ -309,6 +330,11 @@ fn json_is_valid_for_every_command() {
         json(&a, &["comments", "TST-1"]).as_array().unwrap().len(),
         2
     );
+    json(&a, &["rooms"]);
+    let saved = json(&a, &["say", "agent-b", "Take a look"]);
+    let read = json(&b, &["read", "new"]);
+    assert_eq!(read["said"][0]["id"], saved["id"]);
+    assert_eq!(read["said"][0]["text"], "Take a look");
     json(&a, &["search", "Going"]);
     json(&a, &["brief", "TST-1"]);
     json(&a, &["learn", "A fact", "--source", "TST-1"]);
@@ -322,7 +348,39 @@ fn json_is_valid_for_every_command() {
     json(&b, &["claim", "TST-2"]);
     json(&b, &["unclaim", "TST-2"]);
     json(&b, &["sign-off"]);
-    assert_eq!(done.len(), 29, "{done:?}");
+    let store = &team.server.store;
+    let prefix = team.real("TST");
+    let basics = store.basics(nonlinear_wire::CopyKind::Test).unwrap();
+    let ours = basics
+        .teams
+        .iter()
+        .find(|one| one.prefix == prefix)
+        .unwrap();
+    let status = ours
+        .statuses
+        .iter()
+        .find(|one| one.kind == "triage")
+        .unwrap();
+    team.owner(json!({"edit":[{"what":{"status":status.id},
+        "changes":[{"field":"hidden","from":true,"to":false}]}]}));
+    let template = nonlinear_wire::IssueTemplate {
+        name: "Bug".into(),
+        team: Some(prefix),
+        shape: nonlinear_wire::IssueShape {
+            title: "No sound".into(),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    store
+        .save_template(&nonlinear_core::testing::owner_ctx(), None, &template)
+        .unwrap();
+    assert_eq!(json(&a, &["templates", "--team", "TST"])[0]["name"], "Bug");
+    let id = json(&a, &["create", "--template", "Bug"]);
+    let queue = json(&a, &["triage", "--team", "TST"]);
+    assert_eq!(queue["waiting"][0]["issue"]["id"], id);
+    assert_eq!(queue["waiting"][0]["issue"]["title"], "No sound");
+    assert_eq!(done.len(), 38, "{done:?}");
 
     // Refusals, wrong command lines and help are documents too.
     let error = |code: i32, stand_down: Value, words: &[&str]| {

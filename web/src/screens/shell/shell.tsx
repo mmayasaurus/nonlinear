@@ -1,18 +1,23 @@
 import { createPortal, flushSync } from 'react-dom'
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useFavorites } from '../yours/live-favorites.tsx'
+import { OnShiftLine } from '../yours/favorites-list.tsx'
+import { SavedLinks, useSavedViews, viewAddress, viewIcon } from '../yours/saved-views.tsx'
 import { NotSaved } from '../../not-saved.tsx'
 import { Button } from '../../parts/button.tsx'
 import { LinksProvider } from '../../parts/link.tsx'
 import { ScreenFrame } from '../../parts/screen-frame.tsx'
 import { toast, Toasts } from '../../parts/toast.tsx'
 import { useAnswer, useBasics, useCalledNow, useIssue, useNotNow, usePref, useRow, useRows, useSameIssue, useStanding, useStore } from '../../store/hooks.tsx'
-import { useChosenLook } from '../../theme/chosen-look.ts'
+import { ChosenLook } from '../appearance/chosen.tsx'
 import { isKeyFor, isSendWith, SEND_WITH_PREF, type Does, type SendWith } from '../../keys.ts'
 import { isComposing } from '../../parts/composing.ts'
 import { SendWithContext } from '../../parts/send-with.ts'
 import type { CopyKind } from '../../wire/CopyKind.ts'
 import { BackupActions } from '../backups/live-copy.tsx'
+import { PracticeActions } from '../practice/live.tsx'
 import { useLately } from '../command/lately.ts'
+import { searchFor } from '../find/leads.ts'
 import { Panel } from '../guide/panel.tsx'
 import { captureFocus, useGuide, type FocusBack } from '../guide/use-guide.ts'
 import { byWork, CREW } from '../crew/live-asks.ts'
@@ -53,13 +58,15 @@ const isInGuide = () => !!document.activeElement?.closest('.guide')
 
 export function Shell(props: ShellProps) {
   return (
-    <Broke as="window" name="Nonlinear">
-      <Router>
-        <UndoingProvider>
-          <Window {...props} />
-        </UndoingProvider>
-      </Router>
-    </Broke>
+    <ChosenLook>
+      <Broke as="window" name="Nonlinear">
+        <Router>
+          <UndoingProvider>
+            <Window {...props} />
+          </UndoingProvider>
+        </Router>
+      </Broke>
+    </ChosenLook>
   )
 }
 
@@ -96,7 +103,6 @@ function whereTo(built: readonly Built[], known: Known, path: string, home: stri
 }
 
 function Window({ lines, copy: madeUp }: ShellProps) {
-  useChosenLook()
   const store = useStore()
   const basics = useBasics()
   const standing = useStanding()
@@ -109,7 +115,8 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   const copy = madeUp ?? basics.copy
   // In a backup that is only looked into nothing can be made, so nothing offers to.
   const isStill = typeof copy === 'object' && 'backup' in copy
-  const offered = useMemo(() => (isStill ? built.filter(({ makes }) => makes !== true) : built), [built, isStill])
+  const hasTriage = basics.teams.some((team) => team.statuses.some((status) => status.kind === 'triage' && !status.hidden)) || rows.some((row) => row.status_kind === 'triage')
+  const offered = useMemo(() => built.filter(({ makes, address }) => (!isStill || !makes) && (address !== '/triage' || hasTriage)), [built, isStill, hasTriage])
 
   // ---- The team that the sidebar shows ----
 
@@ -188,11 +195,25 @@ function Window({ lines, copy: madeUp }: ShellProps) {
 
   // ---- Its name ----
 
+  const isThere = useCallback((of: string, page?: string) => built.some((line) => line.address === of && (page === undefined || page in (line.pages ?? {}))), [built])
   const titled = isOver ? here : shown
   const guide = useGuide(titled)
   const { isOpen, toggle, open: openGuide, close: closeGuide, turn: guideTurn } = guide
   const panel = isOpen && (
-    <Panel guide={guide} at={titled.to === 'screen' ? titled.at : {}} canOpen={(path) => !!find(offered, path)} />
+    <Panel
+      guide={guide}
+      at={titled.to === 'screen' ? titled.at : {}}
+      canOpen={(path) => !!find(offered, path)}
+      off={standing.is !== 'here' ? notNow : undefined}
+      onSearchEverything={
+        isThere('/search')
+          ? (words) => {
+              closeGuide()
+              go.to(searchFor(words))
+            }
+          : undefined
+      }
+    />
   )
   useLayoutEffect(() => {
     if (isOpen) document.querySelector<HTMLElement>('.guide h2')?.focus()
@@ -200,11 +221,13 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   const row = useRow(titled.to === 'screen' ? (titled.at.issue ?? '') : '')
   /** The ID of an issue that the server says there isn't. Only it knows. */
   const [gone, setGone] = useState<string>()
+  const { answer: views } = useSavedViews()
+  const viewName = views?.find(({ id }) => viewAddress(id) === shownPath)?.name
   const name =
     titled.to === 'nowhere' || (titled.to === 'screen' && titled.at.issue !== undefined && titled.at.issue === gone)
       ? titleOf(titled)
       : titled.to === 'screen'
-        ? nameOf(titled.screen, titled.at, row)
+        ? viewName ?? nameOf(titled.screen, titled.at, row)
         : undefined
   const currentPlace = below.path + below.choices
   const canKeepLately =
@@ -212,6 +235,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
     !isAlone &&
     shown.to === 'screen' &&
     !(shown.at.issue !== undefined && shown.at.issue === gone)
+  const { star, list: favorites, hasFavorites } = useFavorites(offered, views, currentPlace, canKeepLately && !isStill ? name : undefined)
   const lately = useLately({ current: currentPlace, canKeep: canKeepLately, isStill })
   useEffect(() => {
     if (name !== undefined) document.title = name
@@ -236,7 +260,9 @@ function Window({ lines, copy: madeUp }: ShellProps) {
     // An address that was put in the place of another is the same entry under a new name.
     if (address.came === 'instead') moveOn(was.entry, address.entry)
     const frame = main.current
-    if (!frame || isOver || staysHere(was.below, below, address.came)) return
+    if (!frame || isOver) return
+    // A setting on another part of the page that is open is looked for as on a new page.
+    if (staysHere(was.below, below, address.came) && pendingSetting.current === undefined) return
     cancelSetting.current?.()
     cancelSetting.current = undefined
     const target = pendingSetting.current
@@ -261,6 +287,13 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   const chooseSetting = (hit: SettingHit, fromLink: boolean) => {
     const frame = main.current
     if (hit.href === below.path) {
+      // It can be on another part of the page that is open. The search is empty again by now, and
+      // its link gone before the click, so the link doesn't lead there.
+      if (hit.choices !== undefined && hit.settingId !== undefined) {
+        pendingSetting.current = { href: hit.href, id: hit.settingId, name: hit.name, focusLabel: hit.focusLabel, ifMissing: hit.ifMissing }
+        go.to(hit.href + hit.choices, { instead: true })
+        return
+      }
       pendingSetting.current = undefined
       cancelSetting.current?.()
       cancelSetting.current = undefined
@@ -283,7 +316,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
       hit.settingId !== undefined
         ? { href: hit.href, id: hit.settingId, name: hit.name, focusLabel: hit.focusLabel, ifMissing: hit.ifMissing }
         : undefined
-    if (!fromLink) go.to(hit.href)
+    if (!fromLink) go.to(hit.href + (hit.choices ?? ''))
   }
 
   // ---- The sidebar ----
@@ -408,14 +441,20 @@ function Window({ lines, copy: madeUp }: ShellProps) {
     }
     // From a screen that stands alone, such as the first start, only the screen leads on.
     if (isAlone) return false
-    const line = offered.find(({ key }) => key === does)
+    const line = offered.find(({ key }) => key === (does === 'new-template' ? 'new' : does))
     const leads = line && entryOf(line, team)
     if (leads === undefined) return false
-    go.to(leads)
+    go.to(does === 'new-template' ? `${leads}?template=choose` : leads)
     return true
   }
   useShortcuts(() => isInGuide() ? 'page' : keys.current?.where() ?? 'page', press)
-  const reach = useMemo(() => (isAlone ? [] : reachOf(offered, team)), [isAlone, offered, team])
+  const reach = useMemo(() => {
+    if (isAlone) return []
+    const line = offered.find(({ address }) => address === '/view/:view')
+    return [...reachOf(offered, team), ...(line && views ? views.map(({ id, name, icon }) => ({
+      name, address: viewAddress(id), line: { ...line, icon: viewIcon(icon) },
+    })) : [])]
+  }, [isAlone, offered, team, views])
 
   // ---- What every screen needs around it ----
 
@@ -430,7 +469,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   const issue = useCallback(
     (id: string) => {
       const found = store.row(id)
-      return found && { title: found.title, href: addressOf('/issue/:issue', { issue: found.id }) }
+      return found && { title: found.title, href: addressOf('/issue/:issue', { issue: found.id }), status: found.status_kind }
     },
     [store],
   )
@@ -440,15 +479,14 @@ function Window({ lines, copy: madeUp }: ShellProps) {
       if (keys.current === mine) keys.current = undefined
     }
   }, [])
-  const isThere = useCallback((of: string, page?: string) => built.some((line) => line.address === of && (page === undefined || page in (line.pages ?? {}))), [built])
   const agent = useCallback((name: string) => {
     const one = basics.crew.find((member) => member.name === name)
     return one && isThere('/crew/:page?') ? agentPage(one.id) : undefined
   }, [basics.crew, isThere])
   const instead = address.came === 'instead'
   const around = useMemo<AroundAScreen>(() => ({
-    entry: below.entry, instead, takeKeys, isBuilt: isThere, team, guide: { isOpen, toggle },
-  }), [below.entry, instead, takeKeys, isThere, team, isOpen, toggle])
+    favorite: star, entry: below.entry, instead, takeKeys, isBuilt: isThere, team, guide: { isOpen, toggle },
+  }), [star, below.entry, instead, takeKeys, isThere, team, isOpen, toggle])
   /** For a screen that stands over another: it has no keys of the list, and its own entry. */
   const aroundOver = useMemo<AroundAScreen>(() => ({ entry: address.entry, instead, takeKeys: () => () => undefined, isBuilt: isThere, team }), [address.entry, instead, isThere, team])
   const over = useMemo<AroundAScreen>(() => ({ ...aroundOver, guide: { isOpen, toggle, dialog: true } }), [aroundOver, isOpen, toggle])
@@ -474,7 +512,11 @@ function Window({ lines, copy: madeUp }: ShellProps) {
           <div className="unseen skip">
             <Button look="primary" onPress={() => main.current?.focus()}>Skip to the screen</Button>
           </div>
-          <CopyBar copy={copy} actions={<BackupActions />} />
+          <CopyBar
+            copy={copy}
+            teams={typeof copy === 'object' && 'practice' in copy ? basics.teams.map(({ name }) => name) : undefined}
+            actions={typeof copy === 'object' ? ('backup' in copy ? <BackupActions /> : <PracticeActions />) : undefined}
+          />
           <AwayBar standing={standing} onTryNow={store.tryNow} />
           <div className="window-body">
             {!isAlone &&
@@ -497,9 +539,10 @@ function Window({ lines, copy: madeUp }: ShellProps) {
                   team={team}
                   onTeam={onTeam}
                   projects={basics.projects.filter((one) => one.team === team)}
+                  favorites={<>{favorites}<SavedLinks views={views} here={shownPath} /></>}
                   projectFold={projectFold}
                   rows={rows}
-                  onShift={<LiveOnShift offered={offered} team={team} shiftFold={shiftFold} isSmall={isSmall} returnTo={() => main.current} />}
+                  onShift={<LiveOnShift compact={hasFavorites} offered={offered} team={team} shiftFold={shiftFold} isSmall={isSmall} returnTo={() => main.current} />}
                   here={shown.to === 'screen' ? { line: shown.screen, project: shown.at.project?.id } : undefined}
                   width={chosen ?? usual}
                   isUsual={chosen === undefined}
@@ -686,8 +729,9 @@ function useOnShift(offered: readonly Built[], team: string | undefined) {
   return useMemo(() => (crew && crewHref !== undefined ? onShiftFrom(crew, crewHref) : []), [crew, crewHref])
 }
 
-function LiveOnShift({ offered, team, shiftFold, isSmall, returnTo }: Pick<LiveSettingsSideProps, 'offered' | 'team' | 'shiftFold'> & { isSmall: boolean; returnTo: () => HTMLElement | null }) {
+function LiveOnShift({ compact, offered, team, shiftFold, isSmall, returnTo }: Pick<LiveSettingsSideProps, 'offered' | 'team' | 'shiftFold'> & { compact: boolean; isSmall: boolean; returnTo: () => HTMLElement | null }) {
   const agents = useOnShift(offered, team)
+  if (compact) return <OnShiftLine agents={agents} />
   return (
     <section className={agents.length ? 'side-group' : undefined} hidden={agents.length === 0}>
       <ShiftGroup agents={agents} fold={shiftFold} isRow={isSmall} returnTo={returnTo} />

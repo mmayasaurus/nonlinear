@@ -22,6 +22,64 @@ const basics = (nonlinear: Nonlinear) => nonlinear.call({ window: 'basics' })
 const away = (page: Page) => page.mouse.move(3, 3)
 const message = (page: Page, text: string | RegExp) => page.locator('.toast').filter({ hasText: text })
 
+test('Triage reviews a manual filing and Undo puts it back in the queue', async ({ nonlinear, openWindow }) => {
+  const page = await openWindow({ path: '/team/TST/settings' })
+  const toggle = page.getByRole('group', { name: 'Triage', exact: true }).getByRole('switch', { name: 'On', exact: true })
+  await toggle.press('Space')
+  await expect(toggle).toBeChecked()
+  const queue = page.locator('#sidebar a[href="/triage"]')
+  await expect(queue).toBeVisible()
+  await expect.poll(async () => (await basics(nonlinear)).teams[0]?.statuses.find((one) => one.kind === 'triage')?.hidden).toBe(false)
+  const status = (await basics(nonlinear)).teams[0]?.statuses.find((one) => one.kind === 'triage')
+  if (!status) throw new Error('The team needs a Triage status.')
+  const id = await file(nonlinear.call, 'Review a finding', { status: status.id })
+  await expect(queue).toContainText('1')
+  await queue.click()
+  await expect(page.getByRole('group', { name: 'Your answer' })).toBeVisible()
+  // Let the keys settle on the first issue in the queue.
+  await page.waitForTimeout(500)
+  await page.keyboard.press('1')
+  const current = async () => (await nonlinear.call({ view: { id } })).status_kind
+  await expect.poll(current).toBe('todo')
+  await page.locator('.toast').getByRole('button', { name: 'Undo' }).last().click()
+  await expect.poll(current).toBe('triage')
+  await expect(queue).toContainText('1')
+})
+
+test('an issue becomes a template without overwriting a new draft', async ({ nonlinear, openWindow }) => {
+  const id = await file(nonlinear.call, 'Original title', { description: 'Steps to follow', area: 'Core' })
+  const page = await openWindow({ path: `/issue/${id}` })
+  await page.getByRole('button', { name: `More about ${id}` }).click()
+  await page.getByRole('menuitem', { name: 'Save as a template…' }).click()
+  const name = page.getByRole('dialog', { name: 'Save as a template' })
+  await name.getByRole('textbox', { name: 'Name' }).fill('Checklist')
+  const save = name.getByRole('button', { name: 'Save template' })
+  await expect(save).toBeEnabled()
+  await away(page)
+  await save.click()
+  await expect(name).toBeHidden()
+  await expect.poll(async () => (await nonlinear.call({ templates: { team: 'TST' } }))[0]?.name).toBe('Checklist')
+  await page.waitForTimeout(500)
+  await page.keyboard.press('c')
+  const draft = page.getByRole('dialog', { name: 'New issue' })
+  const title = draft.getByRole('textbox', { name: 'Title' })
+  await title.fill('My draft')
+  await draft.getByRole('button', { name: /Use a template/ }).click()
+  await page.getByRole('option', { name: /Checklist/ }).click()
+  await expect(title).toHaveValue('My draft')
+  await expect(draft.getByRole('textbox', { name: 'Description' })).toHaveValue('Steps to follow')
+  await expect(draft.getByRole('button', { name: 'Clear type Feature' })).toBeVisible()
+  const more = draft.getByRole('button', { name: 'More', exact: true })
+  await page.waitForTimeout(500)
+  await more.press('Enter')
+  await page.getByRole('menuitem', { name: 'Area' }).press('ArrowRight')
+  await page.getByRole('menuitemradio', { name: 'Core' }).press('Enter')
+  await expect(draft.getByRole('button', { name: 'Clear area Core' })).toBeVisible()
+  await draft.getByRole('button', { name: 'Clear type Feature' }).press('Enter')
+  await expect(more).toBeFocused()
+  await expect(title).toHaveValue('My draft')
+})
+
 test('an open issue follows new mentions and the choice of its team', async ({ nonlinear, openWindow }) => {
   const id = await file(nonlinear.call, 'Dye the wool')
   const page = await openWindow({ path: `/issue/${id}`, mayComplain: true })
@@ -119,8 +177,8 @@ test.describe('My issues', () => {
   })
 
   test('the filter is kept, says how much it lets through, and one press shows all again', async ({ nonlinear, openWindow }) => {
-    await file(nonlinear.call, 'Dye the wool', { priority: 1 })
-    await file(nonlinear.call, 'Card the fleece')
+    const first = await file(nonlinear.call, 'Dye the wool', { priority: 1 })
+    const second = await file(nonlinear.call, 'Card the fleece')
     const page = await openWindow({ path: '/mine' })
     await page.getByRole('button', { name: 'Filter' }).click()
     await page.getByRole('menuitem', { name: 'Priority' }).click()
@@ -137,6 +195,19 @@ test.describe('My issues', () => {
     await expect(another.getByText('1 of 2 issues')).toBeVisible()
     await page.getByRole('button', { name: 'Show all' }).click()
     await expect(page.locator('[data-issue]')).toHaveCount(2)
+    for (const id of [first, second]) {
+      // The keys rest for a moment after lines came or went.
+      await page.waitForTimeout(500)
+      await page.locator(`[data-issue="${id}"]`).press('h')
+      await page.getByRole('menuitem', { name: /No date/ }).press('Enter')
+      await expect(page.locator(`[data-issue="${id}"]`)).toHaveCount(0)
+    }
+    await page.getByRole('button', { name: 'Show snoozed issues' }).press('Enter')
+    await expect(page.locator('[data-issue]')).toHaveCount(2)
+    // The page takes the focus from the button that has gone.
+    await expect(page.getByRole('main')).toBeFocused()
+    await page.getByRole('button', { name: `Unsnooze ${first}` }).click()
+    await expect(page.locator('[data-issue]')).toHaveCount(1)
   })
 })
 
@@ -976,18 +1047,21 @@ test.describe('Waiting on you', () => {
   })
 
   test('work is accepted without words and sent back with them', async ({ nonlinear, openWindow }) => {
+    // The newest version of each file can't play. And out of sight, the player lets go of a film.
+    const unplayable = /^failed: http:\/\/127\.0\.0\.1:\d+\/[0-9a-f-]{36}$/
     const agent = await nonlinear.asAgent('agent-a')
     const good = await toCheck(nonlinear, agent, 'Dye the wool', 'dye.mp4', readFileSync(new URL('../src/gallery/film.mp4', import.meta.url)))
     const bad = await toCheck(nonlinear, agent, 'Card the fleece', 'card.wav', Buffer.from(await (await tone()).arrayBuffer()))
     const player = async (where: Page, kind: 'video' | 'audio') => {
-      await where.locator('.file-player').scrollIntoViewIfNeeded()
-      const media = where.locator(`.file-player ${kind}`)
+      // An issue has two: its newest version among its files, which can't play here, and below, the
+      // one that was named as proof.
+      await where.locator('.file-player').last().scrollIntoViewIfNeeded()
+      const media = where.locator('.file-player').last().locator(kind)
       await expect.poll(() => media.evaluate((one: HTMLMediaElement) => one.duration)).toBeGreaterThan(0)
       expect(await media.evaluate((one: HTMLMediaElement) => one.paused && one.controls && !one.autoplay)).toBe(true)
       return media.elementHandle()
     }
-    // Out of sight, the player lets go of the film, also while it is still loading.
-    const issue = await openWindow({ path: `/issue/${good}`, causes: [/^failed: http:\/\/127\.0\.0\.1:\d+\/[0-9a-f-]{36}$/] })
+    const issue = await openWindow({ path: `/issue/${good}`, causes: [unplayable] })
     const before = await player(issue, 'video')
     await before.evaluate((one) => { (one as HTMLVideoElement).currentTime = 2 })
     await issue.locator('.issue-top').evaluate((top: HTMLElement) => {
@@ -1000,7 +1074,7 @@ test.describe('Waiting on you', () => {
     await back.focus()
     await back.dispatchEvent('error')
     await expect(issue.getByRole('main')).toBeFocused()
-    await player(await openWindow({ path: `/issue/${bad}` }), 'audio')
+    await player(await openWindow({ path: `/issue/${bad}`, causes: [unplayable] }), 'audio')
     const page = await openWindow({ path: `/waiting?open=check-${good}` })
     await expect(number(page)).toHaveText('2')
     await expect(opened(page)).toContainText('agent-a finished this')

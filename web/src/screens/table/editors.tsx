@@ -132,7 +132,7 @@ export function Editor({ row, rows, all, column, known, today, off, find, return
     const add = onAddChoice && column.own && (
       <>
         <MenuRule />
-        <MenuItem icon="plus" onAction={() => { if (column.own) onAddChoice(column.own) }}>Another choice…</MenuItem>
+        <MenuItem icon="plus" onAction={() => { if (column.own) onAddChoice(column.own) }}>Add choice…</MenuItem>
       </>
     )
     const menu = { ...hung, label, side: 'bottom start' as const, width: isSearched || change.as === 'some' ? 240 : 208, ...(isSearched && { search: column.name }) }
@@ -264,7 +264,7 @@ export function Typed({ row, rows, column, change, drafts, off, onSave, onClose,
   }
   /** What can't be saved as it stands says why. */
   const leftWrong = (why: string) => {
-    const note = drafts ? 'Not saved yet. Your words are kept as a draft.' : `You wrote: “${text}”`
+    const note = drafts ? 'Not saved yet. Your draft is still available.' : `You wrote: “${text}”`
     toast({ text: why, note: `${column.name} of ${row.id}. ${note}`, wrong: true, stays: true })
   }
   const lost = useEffectEvent(() => {

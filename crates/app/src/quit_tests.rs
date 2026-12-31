@@ -20,7 +20,7 @@ fn agents_at_work_are_named_and_staying_is_the_first_choice() {
          reopen the app."
     );
     assert_eq!(
-        (asked(7).first, asked(7).second),
+        (asked(7).first.as_str(), asked(7).second),
         ("Keep open", Some("Quit"))
     );
 }
@@ -30,7 +30,10 @@ fn agents_at_work_are_named_and_staying_is_the_first_choice() {
 fn not_knowing_is_a_reason_to_ask() {
     let asked = before_quitting(AtWork::Unknown, true).unwrap();
     assert!(asked.text.contains("can’t tell"), "{}", asked.text);
-    assert_eq!((asked.first, asked.second), ("Keep open", Some("Quit")));
+    assert_eq!(
+        (asked.first.as_str(), asked.second),
+        ("Keep open", Some("Quit"))
+    );
 }
 
 #[test]

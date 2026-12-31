@@ -1,5 +1,6 @@
 import type { Color } from '../../theme/palettes.ts'
 import type { CrewView } from '../../wire/CrewView.ts'
+import programs from '../../wire/programs.json' with { type: 'json' }
 import type { AiProgram } from '../../wire/AiProgram.ts'
 import { flagKind } from '../../icons/marks.tsx'
 import type { IssueRow } from '../../wire/IssueRow.ts'
@@ -75,11 +76,9 @@ export function asWord(name: string): string {
 }
 
 /** What a program is called, the command that starts it, and whose sign-in it opens. */
-export const programs: Record<AiProgram, { name: string; command: string; maker: string }> = {
-  claude: { name: 'Claude', command: 'claude', maker: 'Anthropic' },
-  codex: { name: 'Codex', command: 'codex', maker: 'OpenAI' },
-  antigravity: { name: 'Antigravity', command: 'agy', maker: 'Google' },
-}
+export { programs }
+export const programIds = Object.keys(programs) as AiProgram[]
+export const untried = 'Not tried yet. It may not work.'
 
 const small = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten']
 /** Small numbers as words, as one writes them in a sentence. */

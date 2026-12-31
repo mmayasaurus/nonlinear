@@ -56,4 +56,4 @@ held: string | null,
 /**
  * Show this before asking whether to remove the account.
  */
-sign_out_warning: string | null, allowances?: KnownAllowances, };
+sign_out_warning: string | null, allowances?: KnownAllowances, folder_problem?: boolean, };

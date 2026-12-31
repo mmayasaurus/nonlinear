@@ -68,6 +68,9 @@ test('an answer moved above the viewport is not marked seen until it is displaye
   // User is looking at the bottom (m8..m10 visible); m1 and its new answer m11 are above the viewport.
   const atBottom = new Set(['m8', 'm9', 'm10'])
   const bottomVisible = (key: string) => atBottom.has(key)
+  // On a live page the cursor can't pass an earlier unread post or a reply above the viewport.
+  expect(seenUpTo(withReply, shown, null, bottomVisible, 'm7')).toBeNull()
+  expect(seenUpTo([...withReply, said(12)], talksOf([...withReply, said(12)]), null, (key) => key !== 'm11', 'm8')?.id).toEqual({ message: 10 })
   // Fresh open at the bottom marks up to m10, not m11.
   const first = seenUpTo(withReply, shown, null, bottomVisible)
   expect(first && saidKey(first.id)).toBe('m10')

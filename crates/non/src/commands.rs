@@ -53,6 +53,14 @@ pub(crate) fn run(given: &[OsString], json: bool) -> u8 {
     let agent = read.cli.agent.as_deref();
     let practice = read.cli.practice;
     ending.practice = practice;
+    ending.markdown = matches!(
+        command,
+        Command::Page {
+            what: None,
+            raw: true,
+            ..
+        }
+    );
     if practice
         && matches!(
             command,
@@ -79,7 +87,7 @@ pub(crate) fn run(given: &[OsString], json: bool) -> u8 {
         Command::Hooks {
             what: Hooks::Show { program },
         } => {
-            let shown = program.show();
+            let shown = crate::hooks::ForHooks::show(*program);
             let done = Done {
                 ok: json!({ "file": shown.file, "settings": shown.settings, "mcp": shown.mcp }),
                 text: shown.text,
@@ -131,15 +139,30 @@ pub(crate) fn run(given: &[OsString], json: bool) -> u8 {
 pub(crate) fn changes(command: &Command) -> bool {
     match command {
         Command::Whoami
+        | Command::Wait { .. }
+        | Command::Notes { .. }
+        | Command::Canvas {
+            what: None | Some(args::CanvasCommand::List { .. }),
+            ..
+        }
         | Command::Hooks { .. }
         | Command::Hook { .. }
         | Command::Mcp
         | Command::Next { .. }
+        | Command::Fields { .. }
+        | Command::Templates { .. }
+        | Command::Triage { what: None, .. }
         | Command::List { .. }
         | Command::Areas { .. }
+        | Command::Pages { .. }
+        | Command::Page {
+            what: None | Some(crate::args::PageCommand::Versions { .. }),
+            ..
+        }
         | Command::Projects
         | Command::Mine
         | Command::View { .. }
+        | Command::Rooms
         | Command::Comments { .. }
         | Command::Search { .. }
         | Command::Brief { .. }
@@ -148,11 +171,18 @@ pub(crate) fn changes(command: &Command) -> bool {
             what: Some(Asks::List),
             ..
         } => false,
-        Command::SignOn { .. }
+        Command::Page { .. }
+        | Command::Canvas { .. }
+        | Command::Note { .. }
+        | Command::SignOn { .. }
         | Command::SignOff
         | Command::Run { .. }
         | Command::Claim { .. }
         | Command::Unclaim { .. }
+        | Command::Set { .. }
+        | Command::React { .. }
+        | Command::Read { .. }
+        | Command::Say { .. }
         | Command::Comment { .. }
         | Command::Resolve { .. }
         | Command::Done { .. }
@@ -162,6 +192,7 @@ pub(crate) fn changes(command: &Command) -> bool {
         | Command::Prove { .. }
         | Command::Check { .. }
         | Command::Ask { .. }
+        | Command::Triage { what: Some(_), .. }
         | Command::Create { .. }
         | Command::Edit { .. }
         | Command::Learn { .. } => true,
@@ -173,7 +204,11 @@ pub(crate) fn changes(command: &Command) -> bool {
 fn is_about_me(command: &Command) -> bool {
     matches!(
         command,
-        Command::Next { .. } | Command::Mine | Command::List { mine: true, .. }
+        Command::Rooms
+            | Command::Wait { .. }
+            | Command::Next { .. }
+            | Command::Mine
+            | Command::List { mine: true, .. }
     )
 }
 
@@ -458,7 +493,7 @@ impl Ready {
     }
 
     /// Asks for something that changes nothing, and shows what came.
-    fn look<T: DeserializeOwned>(
+    pub(crate) fn look<T: DeserializeOwned>(
         &mut self,
         command: &Command,
         op: Op,
@@ -560,6 +595,75 @@ impl Ready {
         })
     }
 
+    fn wait_for_canvas(
+        &mut self,
+        command: &Command,
+        canvas: Option<i64>,
+        duration: Option<&str>,
+    ) -> Result<Done, Failed> {
+        use std::time::{Duration, Instant};
+        let (usual, max) = if self.show.by_a_tool {
+            (50, 1500)
+        } else {
+            (100, 3600)
+        };
+        let seconds = match duration {
+            None => usual,
+            Some(value) => {
+                let (time, scale) = if let Some(minutes) = value.strip_suffix('m') {
+                    (minutes, 60)
+                } else {
+                    (value.strip_suffix('s').unwrap_or(value), 1)
+                };
+                time.parse::<u64>()
+                    .ok()
+                    .and_then(|n| n.checked_mul(scale))
+                    .filter(|n| *n <= max)
+                    .ok_or_else(|| {
+                        Failed::new(format!(
+                            "Use a time up to {} minutes, like 30s or 5m.",
+                            max / 60
+                        ))
+                    })?
+            }
+        };
+        let start = Instant::now();
+        let limit = Duration::from_secs(seconds);
+        self.client.allow_for_wait(limit);
+        let mut after = None;
+        loop {
+            let remaining = limit.saturating_sub(start.elapsed()).as_millis();
+            let hold_ms = after.and_then(|_| u32::try_from(remaining.min(10_000)).ok());
+            let Reply { ok, notice, .. } = self.call(
+                command,
+                Op::Wait {
+                    canvas,
+                    after,
+                    hold_ms,
+                },
+            )?;
+            let news: nonlinear_wire::CanvasNews = found(&ok, notice.as_ref())?;
+            let text = match (news.canvas, news.note) {
+                (Some(id), Some(note)) => {
+                    format!("Note {note} changed. Read it with non notes --canvas {id}.")
+                }
+                (Some(id), None) => format!("Canvas {id} changed. Read it with non canvas {id}."),
+                _ if start.elapsed() >= limit => "No changes while you waited.".into(),
+                _ => {
+                    after = Some(news.at);
+                    continue;
+                }
+            };
+            return Ok(Done {
+                ok,
+                text,
+                notice,
+                more: None,
+                held: None,
+            });
+        }
+    }
+
     fn ask_for(&mut self, command: &Command) -> Result<Done, Failed> {
         match command {
             Command::SignOn { take_over } => self.sign_on(command, *take_over),
@@ -568,6 +672,31 @@ impl Ready {
                     .into()
             }),
             Command::Whoami => self.look(command, Op::Whoami, whoami),
+            Command::Canvas { what, id } => self.drawing(command, what.as_ref(), *id),
+            Command::Notes { canvas } => self.threads(command, *canvas),
+            Command::Note {
+                what: Some(what), ..
+            } => self.new_note(command, what),
+            Command::Note {
+                id: Some(note),
+                text: Some(text),
+                did,
+                change,
+                ..
+            } => self.change(
+                command,
+                Op::AnswerNote {
+                    note: *note,
+                    text: text.clone(),
+                    did: *did,
+                    change_ref: change.map(|n| n.to_string()),
+                },
+                |_, _: i64| format!("Replied to note {note}."),
+            ),
+            Command::Note { .. } => Err(Failed::new("Enter the note number and your reply.")),
+            Command::Wait { canvas, duration } => {
+                self.wait_for_canvas(command, *canvas, duration.as_deref())
+            }
             Command::Next { area, limit } => {
                 let mut all = String::from("non next --limit 0");
                 with_option(&mut all, "--area", area.as_deref());
@@ -598,13 +727,111 @@ impl Ready {
                     },
                 )
             }
+            Command::Templates { team } => self.look(
+                command,
+                Op::Templates { team: team.clone() },
+                |_, all: Vec<nonlinear_wire::IssueTemplate>| {
+                    if all.is_empty() {
+                        return "No issue templates. Ask the owner to add one in team settings."
+                            .into();
+                    }
+                    all.into_iter()
+                        .map(|one| {
+                            let team = one.team.as_deref().unwrap_or("All teams");
+                            let used = if matches!(
+                                one.shape.default_for,
+                                nonlinear_wire::DefaultFor::Agents
+                                    | nonlinear_wire::DefaultFor::Both
+                            ) {
+                                " (agent default)"
+                            } else {
+                                ""
+                            };
+                            quoted("", &format!("{team} — {} (#{}){used}", one.name, one.id))
+                        })
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                },
+            ),
+            Command::Triage { team, what } => {
+                use args::TriageCommand::*;
+                use nonlinear_wire::{Triage, TriageAnswer};
+                let op = Op::Triage { team: team.clone() };
+                let Some(action) = what else {
+                    return self.look(command, op, |show, queue: Triage| {
+                        if queue.waiting.is_empty() {
+                            return "No issues in Triage.".into();
+                        }
+                        let mut lines = Vec::new();
+                        for item in queue.waiting {
+                            let mut line = show.list(&[item.issue]);
+                            if let Some(away) = item.away {
+                                line.push_str(&format!(
+                                    "\nDeferred until {}.",
+                                    away.until_ms
+                                        .map(|ms| nonlinear_wire::Times::here().at(ms))
+                                        .or(away.until)
+                                        .unwrap_or_else(|| "the next update".into())
+                                ));
+                            }
+                            lines.push(line);
+                        }
+                        lines.join("\n")
+                    });
+                };
+                let (id, verdict) = match action {
+                    Take { id, to } => (id, TriageAnswer::Take { to: to.clone() }),
+                    Decline { id, why } => (id, TriageAnswer::Decline { why: why.clone() }),
+                    Duplicate { id, of } => (id, TriageAnswer::Duplicate { of: of.clone() }),
+                    Snooze { id, .. } | Ask { id, .. } => {
+                        let queue: Triage = self.before(command, op)?;
+                        let from = queue
+                            .waiting
+                            .into_iter()
+                            .find(|line| line.issue.id.eq_ignore_ascii_case(id))
+                            .ok_or_else(|| Failed::new("Check the issue ID with non triage."))?
+                            .away;
+                        (
+                            id,
+                            if let Snooze { until, .. } = action {
+                                TriageAnswer::PutAway {
+                                    until_ms: None,
+                                    until: until.clone(),
+                                    from,
+                                }
+                            } else if let Ask { question, .. } = action {
+                                TriageAnswer::AskBack {
+                                    question: question.clone(),
+                                    from,
+                                }
+                            } else {
+                                return Err(Failed::new("Choose a Triage action."));
+                            },
+                        )
+                    }
+                };
+                self.change(
+                    command,
+                    Op::Judge {
+                        ids: vec![id.clone()],
+                        verdict,
+                    },
+                    |_, _: Vec<i64>| format!("Updated {id}."),
+                )
+            }
             Command::List {
+                field,
+                view,
                 team,
                 area,
                 mine,
                 limit,
             } => {
                 let mut all = String::from("non list --limit 0");
+                for set in field {
+                    with_option(&mut all, "--field", Some(set))
+                }
+                with_option(&mut all, "--view", view.as_deref());
                 with_option(&mut all, "--team", team.as_deref());
                 with_option(&mut all, "--area", area.as_deref());
                 if *mine {
@@ -612,6 +839,8 @@ impl Ready {
                 }
                 let op = |limit| {
                     Op::List(ListFilter {
+                        fields: field.clone(),
+                        view: view.clone(),
                         team: team.clone(),
                         area: area.clone(),
                         mine: *mine,
@@ -619,7 +848,11 @@ impl Ready {
                         limit,
                     })
                 };
-                let narrowed = team.is_some() || area.is_some() || *mine;
+                let narrowed = !field.is_empty()
+                    || view.is_some()
+                    || team.is_some()
+                    || area.is_some()
+                    || *mine;
                 self.look_at_some(
                     command,
                     (*limit, all),
@@ -646,6 +879,7 @@ impl Ready {
                     )
                 })
             }
+            Command::Pages { .. } | Command::Page { .. } => self.pages(command),
             Command::Projects => {
                 self.look(command, Op::Projects, |show, projects: Vec<ProjectLine>| {
                     if projects.is_empty() {
@@ -672,6 +906,48 @@ impl Ready {
                 })?;
                 done.ok["seen"] = json!(seen);
                 Ok(done)
+            }
+            Command::Rooms => self.look(command, Op::Rooms, |_, rooms| crate::rooms::list(rooms)),
+            Command::Read { room, before } => {
+                let op = if room == "new" {
+                    if before.is_some() {
+                        return Err(Failed::new("Specify a room when using --before."));
+                    }
+                    Op::ReadNew
+                } else {
+                    let rooms: Vec<_> = self.before(command, Op::Rooms)?;
+                    Op::ReadRoom {
+                        room: crate::rooms::find(&rooms, room)?,
+                        before: crate::rooms::said(before.as_deref())?,
+                    }
+                };
+                self.change(command, op, |_, r: nonlinear_wire::RoomReading| r.text)
+            }
+            Command::Say {
+                room,
+                text,
+                to,
+                answer,
+                file,
+            } => {
+                let rooms: Vec<_> = self.before(command, Op::Rooms)?;
+                let mut say = crate::rooms::message(&rooms, room, text, to, answer.as_deref())?;
+                if let Some(path) = file {
+                    let nonlinear_wire::RoomId::Issue(id) = &say.room else {
+                        return Err(Failed::new(
+                            "Use --file only in an issue room. Share the issue ID in other rooms.",
+                        ));
+                    };
+                    let saved = self.attach(command, id, (path, false), None)?;
+                    let attached: Attached = found(&saved.ok, saved.notice.as_ref())?;
+                    say.files.push(ProofFile {
+                        id: attached.id,
+                        version: Some(attached.version),
+                    });
+                }
+                self.change(command, Op::Say(say), |_, sent| {
+                    crate::rooms::saved(&rooms, sent, text, to)
+                })
             }
             Command::Comments { id } => {
                 let op = Op::Comments { id: id.clone() };
@@ -727,6 +1003,68 @@ impl Ready {
                         "You released {id}. Others can claim it now. Your notes stay on the issue. \
                          Find work with non next"
                     )
+                })
+            }
+            Command::Fields { team } => self.look(
+                command,
+                Op::Fields { team: team.clone() },
+                |_, fields: Vec<nonlinear_wire::OwnField>| {
+                    if fields.is_empty() {
+                        return "No custom fields. Add one in team settings.".into();
+                    }
+                    fields
+                        .into_iter()
+                        .map(|f| {
+                            format!(
+                                "{} ({}) {} {} {}",
+                                f.name,
+                                f.team.as_deref().unwrap_or("all teams"),
+                                match f.kind {
+                                    nonlinear_wire::FieldKind::Text => "text",
+                                    nonlinear_wire::FieldKind::Number => "number",
+                                    nonlinear_wire::FieldKind::Date => "date",
+                                    nonlinear_wire::FieldKind::YesNo => "yes or no",
+                                    nonlinear_wire::FieldKind::Person => "person",
+                                    nonlinear_wire::FieldKind::Link => "link",
+                                    nonlinear_wire::FieldKind::OneOf => "one choice",
+                                    nonlinear_wire::FieldKind::SomeOf => "several choices",
+                                },
+                                if f.agents_may_set { "" } else { "owner only" },
+                                f.choices
+                                    .into_iter()
+                                    .map(|c| c.name)
+                                    .collect::<Vec<_>>()
+                                    .join(", ")
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                },
+            ),
+            Command::Set {
+                id, field, value, ..
+            } => self.change(
+                command,
+                Op::SetField {
+                    id: id.clone(),
+                    field: field.clone(),
+                    value: value.clone(),
+                },
+                |_, _: Vec<i64>| format!("Updated {field} on {id}."),
+            ),
+            Command::React { id, emoji, comment } => {
+                let op = Op::React(nonlinear_wire::React {
+                    id: id.clone(),
+                    comment: *comment,
+                    emoji: emoji.clone(),
+                    add: None,
+                });
+                self.change(command, op, |_, added: bool| {
+                    if added {
+                        format!("Added {emoji} to {id}.")
+                    } else {
+                        format!("Removed {emoji} from {id}.")
+                    }
                 })
             }
             Command::Comment { id, text, outside } => {
@@ -942,6 +1280,8 @@ impl Ready {
 
     fn create(&mut self, command: &Command) -> Result<Done, Failed> {
         let Command::Create {
+            field,
+            template,
             outside,
             title,
             from,
@@ -970,6 +1310,7 @@ impl Ready {
         // One of a group, of which an issue has only one.
         labels.extend(platform.iter().map(|name| format!("Platform › {name}")));
         let issue = NewIssue {
+            fields: field.clone(),
             team: team.clone(),
             title: title.join(" "),
             description: desc.clone().unwrap_or_default(),
@@ -1051,19 +1392,33 @@ impl Ready {
                 text
             });
         }
-        let op = Op::Create {
+        let op = Op::Submit {
+            template: template.clone(),
             issue,
             anyway: *anyway,
             blocked_by: blocked_by.clone(),
         };
-        self.change(command, op, |_, id: String| {
+        let mut result = self.change(command, op, |_, filed: nonlinear_wire::Filed| {
+            let id = filed.id;
+            let mut used = filed.template.map(|number| format!("Used template #{number}.\n")).unwrap_or_default();
+            if filed.incomplete_template {
+                used.push_str("Some template choices are no longer available. Review the issue.\n");
+            }
+            if filed.in_triage {
+                return format!("{used}{id} is in Triage. Continue with your other work.");
+            }
             if blocked_by.is_empty() {
-                return format!("{id}\nIssue filed and unclaimed. Claim it with non claim {id}");
+                return format!("{used}{id}\nIssue filed and unclaimed. Claim it with non claim {id}");
             }
             format!(
-                "{id}\nIssue filed. Once the blocking work is done, claim it with non claim {id}"
+                "{used}{id}\nIssue filed. Once the blocking work is done, claim it with non claim {id}"
             )
-        })
+        })?;
+        // Keep the command's JSON answer an issue ID.
+        if let Some(id) = result.ok.get("id") {
+            result.ok = id.clone();
+        }
+        Ok(result)
     }
 
     /// The folder where the agent works, and whether it is on shift there. That is where the shift

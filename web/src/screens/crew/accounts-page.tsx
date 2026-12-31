@@ -1,4 +1,4 @@
-import { useRef, type ReactElement, type ReactNode } from 'react'
+import { Fragment, useRef, type ReactElement, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { StatusMark } from '../../icons/marks.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
@@ -13,14 +13,14 @@ import { Menu, MenuItem, MenuRule } from '../../parts/menu.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
 import { isWritingAnAccount } from './account-add.tsx'
 import { accountDraft } from './account-draft.ts'
-import { stateOf } from './account-state.tsx'
+import { companyOf, stateOf } from './account-state.tsx'
 import { Settings, SettingsLine } from '../../parts/settings.tsx'
 import { CrewScreen } from './head.tsx'
 import { HeardAt } from './heard.tsx'
 import { useRestsWhenItChanges } from './rests.ts'
 import type { AccountView } from '../../wire/AccountView.ts'
 import { AccountAllowances } from '../usage/plans.tsx'
-import { programs } from './words.ts'
+import { programs, untried } from './words.ts'
 import './settings.css'
 
 export interface AccountsPageProps {
@@ -49,13 +49,28 @@ export interface AccountsPageProps {
   onRename?: ((account: AccountView) => void) | undefined
   /** Asks before taking an account out of Nonlinear. */
   onRemove?: ((account: AccountView) => void) | undefined
+  /** Optional API keys section rendered below the plan accounts in the same scrollable column. */
+  keys?: ReactNode
   off?: string | undefined
 }
 
 /** The accounts that the agents run on. The owner signs in with each program itself. */
 export function AccountsPage({
-  accounts, crew, signingIn = [], writing, askedAt, isLoading = false, isAsking = false, onAdd, onSignIn, onNeverMind, onAskAgain, onRename, onRemove, off,
+  accounts, crew, signingIn = [], writing, askedAt, isLoading = false, isAsking = false, onAdd, onSignIn, onNeverMind, onAskAgain, onRename, onRemove, keys, off,
 }: AccountsPageProps) {
+  const plansEmpty = (
+    <div className="crew-empty">
+      {askedAt === null ? (
+        <Empty icon="key" title="Checking your AI programs">
+          Each program reports its own sign-in status. This can take a few seconds.
+        </Empty>
+      ) : (
+        <Empty icon="key" title="No accounts yet">
+          Add your first account and sign in through the program.
+        </Empty>
+      )}
+    </div>
+  )
   return (
     <CrewScreen
       page="accounts"
@@ -64,41 +79,62 @@ export function AccountsPage({
         ? <Button data-setting="add-account" icon="write" onPress={onAdd} off={offToWrite(off)} label="Resume account setup">Resume draft</Button>
         : <Button data-setting="add-account" icon="plus" onPress={onAdd} off={offToWrite(off)}>Add an account</Button>}
     >
-      {accounts.length === 0 ? (
-        <div className="crew-empty">
-          {askedAt === null ? (
-            <Empty icon="key" title="Checking your AI programs">
-              Each program reports its own sign-in status. This can take a few seconds.
-            </Empty>
-          ) : (
-            <Empty icon="key" title="No accounts yet">
-              Add your first account and sign in through the program.
-            </Empty>
-          )}
-        </div>
+      {keys === undefined ? (
+        accounts.length === 0 ? plansEmpty : (
+          <Settings
+            label="AI accounts"
+            place="accounts"
+            intro="Your agents use these accounts. Sign in through each program. Nonlinear never sees your password."
+            foot={
+              <span className="settings-asked">
+                {askedAt === null ? 'Not checked yet.' : <span>Last checked <HeardAt at={askedAt} />.</span>}
+                <Button data-setting="ask-again" look="text" onPress={onAskAgain} isPending={isAsking} off={off}>Refresh</Button>
+              </span>
+            }
+          >
+            <AccountLines
+              accounts={accounts}
+              signingIn={signingIn}
+              off={off}
+              onSignIn={onSignIn}
+              onNeverMind={onNeverMind}
+              isAsking={isAsking}
+              onAskAgain={onAskAgain}
+              manage={{ crew, writing, onRename, onRemove }}
+            />
+          </Settings>
+        )
       ) : (
-        <Settings
-          label="AI accounts"
-          place="accounts"
-          intro="Your agents use these accounts. Sign in through each program. Nonlinear never sees your password."
-          foot={
-            <span className="settings-asked">
-              {askedAt === null ? 'Not checked yet.' : <span>Last checked <HeardAt at={askedAt} />.</span>}
-              <Button data-setting="ask-again" look="text" onPress={onAskAgain} isPending={isAsking} off={off}>Refresh</Button>
-            </span>
-          }
-        >
-          <AccountLines
-            accounts={accounts}
-            signingIn={signingIn}
-            off={off}
-            onSignIn={onSignIn}
-            onNeverMind={onNeverMind}
-            isAsking={isAsking}
-            onAskAgain={onAskAgain}
-            manage={{ crew, writing, onRename, onRemove }}
-          />
-        </Settings>
+        <div className="settings" data-place="accounts">
+          <div>
+            {accounts.length === 0 ? plansEmpty : (
+              <>
+                <p className="settings-intro">
+                  Your agents use these accounts. Sign in through each program. Nonlinear never sees your password.
+                </p>
+                <ul className="settings-list" aria-label="AI accounts">
+                  <AccountLines
+                    accounts={accounts}
+                    signingIn={signingIn}
+                    off={off}
+                    onSignIn={onSignIn}
+                    onNeverMind={onNeverMind}
+                    isAsking={isAsking}
+                    onAskAgain={onAskAgain}
+                    manage={{ crew, writing, onRename, onRemove }}
+                  />
+                </ul>
+                <div className="settings-foot">
+                  <span className="settings-asked">
+                    {askedAt === null ? 'Not checked yet.' : <span>Last checked <HeardAt at={askedAt} />.</span>}
+                    <Button data-setting="ask-again" look="text" onPress={onAskAgain} isPending={isAsking} off={off}>Refresh</Button>
+                  </span>
+                </div>
+              </>
+            )}
+            {keys}
+          </div>
+        </div>
       )}
     </CrewScreen>
   )
@@ -110,13 +146,18 @@ type LinesProps = Pick<AccountsPageProps, 'accounts' | 'signingIn' | 'off' | 'on
 }
 
 export function AccountLines({ accounts, signingIn = [], ...rest }: LinesProps) {
-  return accounts.map((account) => (
-    <AccountLine
-      key={`${account.program}:${String(account.id)}`}
-      account={account}
-      isSigningIn={signingIn.includes(account.label)}
-      {...rest}
-    />
+  const ordered = rest.manage ? accounts.toSorted((a, b) => companyOf(a).localeCompare(companyOf(b))) : accounts
+  return ordered.map((account, index) => (
+    <Fragment key={`${account.program}:${String(account.id)}`}>
+      {rest.manage && (index === 0 || companyOf(ordered[index - 1] ?? account) !== companyOf(account)) && (
+        <li className="account-company"><strong>{companyOf(account)}</strong></li>
+      )}
+      <AccountLine
+        account={account}
+        isSigningIn={signingIn.includes(account.label)}
+        {...rest}
+      />
+    </Fragment>
   ))
 }
 
@@ -132,13 +173,14 @@ function AccountLine({ account, isSigningIn, off, onSignIn, onNeverMind, isAskin
   const { label, program, signed_in, guide } = account
   const { name, maker } = programs[program]
   const { is, words } = stateOf(account)
-  // What the program says goes first. If it isn't on this Mac, or doesn't say, a sign-in that
-  // was opened before came to nothing, and the line may not hide that.
-  const isOpen = isSigningIn && (is === 'paid' || is === 'out')
+  // Some programs can open a sign-in but never confirm a plan. Keep the way back
+  // to Terminal for those. A failed check on a known program still needs “Refresh”.
+  const canSignIn = programs[program].sign_in !== null && !account.folder_problem
+  const isOpen = isSigningIn && canSignIn && (is === 'paid' || is === 'out' || (is === 'unknown' && !programs[program].tried))
   useRestsWhenItChanges(`${is} ${String(isOpen)}`)
   const who = listed(users.map((one) => one.name))
   const line = {
-    name: label,
+    name: !manage && account.family === 'Gemini' && !label.includes('Gemini') ? `${label} (Gemini)` : label,
     id: `${program}:${String(account.id)}`,
     faces: manage && users.length > 0 && users.map((one) => <Portrait key={one.id} name={one.name} face={one.portrait} size={26} />),
   }
@@ -199,7 +241,7 @@ function AccountLine({ account, isSigningIn, off, onSignIn, onNeverMind, isAskin
       >
         {manage && (
           <p>
-            Follow the instructions in Terminal. You may need to open your browser. This status updates automatically when you finish.
+            Follow the instructions in Terminal. {programs[program].who ? 'This status updates automatically.' : 'When you finish, choose Never mind to stop waiting.'}
             {is === 'paid' && ' Until then each request still costs money.'}
           </p>
         )}
@@ -242,9 +284,7 @@ function AccountLine({ account, isSigningIn, off, onSignIn, onNeverMind, isAskin
           state={words}
           action={act(guide !== null && <Button key="guide" href={guide} icon="link" label={`Provider’s guide for ${label}`}>Provider’s guide</Button>, manageMenu)}
         >
-          <p>
-            Enter the key yourself in the program’s settings. Nonlinear never sees the key, so it can’t verify it.{guide !== null && ' The guide shows where to enter the key.'}
-          </p>
+          {manage && <p><Words>{typeof signed_in === 'object' ? signed_in.unknown : 'Enter the key yourself in the program’s settings. Nonlinear can’t verify it.'}</Words></p>}
           {manage && <AccountAllowances known={account.allowances} />}
         </SettingsLine>
       )
@@ -268,8 +308,9 @@ function AccountLine({ account, isSigningIn, off, onSignIn, onNeverMind, isAskin
       )
     case 'unknown':
       return (
-        <SettingsLine {...line} mark={<Icon name="away" size={18} color="prog" />} state={words} tone="prog" action={again}>
-          <p><Words>{typeof signed_in === 'object' ? signed_in.unknown : ''}</Words></p>
+        <SettingsLine {...line} mark={<Icon name="away" size={18} color="prog" />} state={programs[program].tried ? words : `${words} · ${untried}`} tone="prog"
+          action={!programs[program].tried && canSignIn ? act(signIn('secondary', 'Sign in…'), manageMenu) : again}>
+          {program !== 'other' && <p><Words>{typeof signed_in === 'object' ? signed_in.unknown : ''}</Words></p>}
           {manage && <AccountAllowances known={account.allowances} />}
         </SettingsLine>
       )

@@ -25,7 +25,7 @@ export type AppearancePart = 'colors' | 'fonts' | 'icons'
 const RESTS = 500
 
 export interface AppearanceProps {
-  saving: Saving
+  saving: Saving | undefined
   written?: Written | undefined
   /** The part of the page that is open. */
   part: AppearancePart
@@ -44,10 +44,16 @@ export interface AppearanceProps {
   /** This page is left with a color that was picked, while the server is away. Keep it, and do it to the look as
       that is once the server answers again. It goes to the theme that it was picked for. */
   onLater: (change: (look: WholeLook) => WholeLook) => void
+  /** The whole look is about to be set anew from outside. A color that is moved here and wasn't sent would go on top
+      of that, so it goes. */
+  isSetAnew?: boolean
   /** With both sides. `then`: once the server has it, and not before. */
   onSave: (name: string, look: WholeLook, then: () => void) => void
   isSaving?: boolean
   saveRefused?: string | undefined
+  /** The name for a new look was changed, and the field for it was closed. */
+  onSaveChanged?: (() => void) | undefined
+  onSaveClosed?: (() => void) | undefined
   /** `from`: the name that it had, as it was seen here. */
   onName: (id: number, name: string, from: string) => void
   onTrash: (look: SavedLook) => void
@@ -56,6 +62,9 @@ export interface AppearanceProps {
   isAddingFont?: boolean
   /** The files that the core couldn't use. A new list for each no. */
   fontRefused?: readonly BadFont[]
+  /** Without these two there is no list of one's own fonts. */
+  onFontName?: ((id: number, name: string) => void) | undefined
+  onFontTrash?: ((font: OwnFont) => void) | undefined
   off?: string | undefined
 }
 
@@ -80,9 +89,10 @@ export function Appearance(props: AppearanceProps) {
   // It goes on top of whatever is there, also of what another window chose in the middle of it.
   const look = useMemo(() => withMoved(base, moved), [base, moved])
   /** What the server had when that was begun. When that changes, the server has the last word. */
-  const [seen, setSeen] = useState({ look: props.look, saving })
-  if (seen.look !== props.look || seen.saving !== saving) {
-    setSeen({ look: props.look, saving })
+  const [seen, setSeen] = useState({ look: props.look, saving, isSetAnew: props.isSetAnew })
+  if (seen.look !== props.look || seen.saving !== saving || seen.isSetAnew !== props.isSetAnew) {
+    setSeen({ look: props.look, saving, isSetAnew: props.isSetAnew })
+    if (props.isSetAnew) setMoved(noneMoved)
     if (seen.look !== props.look || saving === 'failed') setDraft(null)
   }
   const set = (next: WholeLook, from: number | null = on) => {
@@ -105,6 +115,19 @@ export function Appearance(props: AppearanceProps) {
     const timer = setTimeout(() => { send() }, RESTS)
     return () => { clearTimeout(timer) }
   }, [moved, off])
+  // ⌘Z takes back what was changed last, and that is the color that is only here. Before the window hears of the key.
+  const onUndoKey = useEffectEvent((event: KeyboardEvent) => {
+    const isWriting = event.target instanceof HTMLInputElement && event.target.type !== 'range'
+    if (event.key.toLowerCase() !== 'z' || !event.metaKey || event.shiftKey || event.ctrlKey || event.altKey || isWriting) return
+    event.preventDefault()
+    setMoved(noneMoved)
+  })
+  const isMoving = moved.length > 0
+  useEffect(() => {
+    if (!isMoving) return
+    window.addEventListener('keydown', onUndoKey, true)
+    return () => { window.removeEventListener('keydown', onUndoKey, true) }
+  }, [isMoving])
   // The window wears each step. Once there is nothing of its own here, it wears what the server has.
   const isOwn = draft !== null || moved.length > 0
   const wear = useEffectEvent(() => { props.onWear(isOwn ? look : null) })
@@ -130,7 +153,7 @@ export function Appearance(props: AppearanceProps) {
   const offerBack = useWayBack((change) => {
     const { look: to, on: from } = change(now.current)
     set(to, from)
-  }, off)
+  }, off, look, on)
   /** The name for a new look, and the one that was sent last. */
   const [newName, setNewName] = useState('')
   const sentName = useRef<string | null>(null)
@@ -142,8 +165,7 @@ export function Appearance(props: AppearanceProps) {
   const [side, setSide] = useState<Side | null>(null)
   const edited = side ?? shown
   const isSmall = useSmallWindow()
-  const { name, id } = nameOfLook(look, saved, on)
-  const isAsSaved = saved.some((one) => one.name === name)
+  const { name, id, isAsSaved } = nameOfLook(look, saved, on)
   /** Changes the look, and offers to take exactly that back. */
   const setWithUndo = (next: WholeLook, from: number | null, text: string, note: string) => {
     set(next, from)
@@ -171,16 +193,24 @@ export function Appearance(props: AppearanceProps) {
       taken={[...saved, ...themes].map((one) => one.name)}
       isSaving={props.isSaving ?? false}
       refused={props.saveRefused}
+      onChanged={props.onSaveChanged}
+      onClosed={() => {
+        // Then the window has the name, and tells of it if it can't be saved.
+        if (props.isSaving) setNewName('')
+        props.onSaveClosed?.()
+      }}
       off={off}
       onSave={(called, then) => {
         sentName.current = called
+        // Before the look that has it is saved.
+        if (moved.length > 0) set(look)
         props.onSave(called, withBothSides(look), then)
       }}
     />
   )
   return (
     <div className="prefs looks">
-      <PreferencesHead on="look" saving={saving} written={written} />
+      <PreferencesHead on="look" saving={saving === 'saved' && (moved.length > 0 || props.isAddingFont) ? (off === undefined ? 'saving' : undefined) : saving} written={written} />
       <div className="looks-bar">
         <Segments
           label="Parts of Appearance"
@@ -197,7 +227,7 @@ export function Appearance(props: AppearanceProps) {
       </div>
       <Scroller label="Preferences, Appearance" className="looks-scroll">
         {part === 'fonts' && (
-          <Fonts look={look} onLook={set} own={own} onAddFont={props.onAddFont} isAdding={props.isAddingFont ?? false} refused={props.fontRefused ?? none} onOneFont={toOneFont} isSmall={isSmall} off={off} />
+          <Fonts look={look} onLook={set} own={own} onAddFont={props.onAddFont} isAdding={props.isAddingFont ?? false} refused={props.fontRefused ?? none} onName={props.onFontName} onTrash={props.onFontTrash} onOneFont={toOneFont} isSmall={isSmall} off={off} />
         )}
         {part === 'icons' && <IconsAndRows look={look} onLook={set} off={off} />}
         {part === 'colors' && (
@@ -206,19 +236,19 @@ export function Appearance(props: AppearanceProps) {
               <section className="looks-section" aria-label="Theme">
                 <div className="looks-section-head">
                   <h2>Theme</h2>
-                  <Segments
+                  <div data-setting="light-or-dark"><Segments
                     label="Light or dark"
                     value={look.mode}
                     onChange={(mode) => {
                       setSide(null)
                       set({ ...look, mode })
                     }}
-                    choices={[{ id: 'light', name: 'Light' }, { id: 'dark', name: 'Dark' }, { id: 'mac', name: 'Match this Mac' }]}
+                    choices={[{ id: 'light', name: 'Light' }, { id: 'dark', name: 'Dark' }, { id: 'mac', name: 'Match my Mac' }]}
                     off={off}
-                  />
+                  /></div>
                 </div>
                 <p className="looks-quiet">Every theme has a light and a dark side. A star means that you made it.</p>
-                <ThemeTiles
+                <div data-setting="theme"><ThemeTiles
                   tiles={tilesOf(saved, own)}
                   value={id === null || !isAsSaved ? `theme ${look.theme}` : `look ${String(id)}`}
                   onChange={(to) => {
@@ -229,7 +259,7 @@ export function Appearance(props: AppearanceProps) {
                     else set(isAsSaved && theme === look.theme ? themeAlone(look) : { ...look, theme }, null)
                   }}
                   off={off}
-                />
+                /></div>
               </section>
               <OwnColors
                 look={look}

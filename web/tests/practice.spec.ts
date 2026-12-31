@@ -32,6 +32,7 @@ test('from the Mac’s question to the report with the keyboard', async ({ page 
   await expect(page.getByText('person2@example.com')).toBeVisible()
   await page.keyboard.type('person300@')
   await expect(page.getByText('Person 300', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: /matched automatically/ }).click()
   await expect(page.locator('.practice-line').filter({ hasText: 'Canceled' })).toContainText('0 issues')
   await useKeys(page, page.getByRole('button', { name: /Ready to check/ }))
   await page.keyboard.press('End')

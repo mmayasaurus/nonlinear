@@ -3,4 +3,4 @@
 /**
  * An AI program with a sign-in of its own.
  */
-export type AiProgram = "claude" | "codex" | "antigravity";
+export type AiProgram = "claude" | "codex" | "antigravity" | "kimi" | "grok" | "muse" | "dsh" | "other";

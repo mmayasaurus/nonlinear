@@ -12,12 +12,14 @@ import './project.css'
 
 export interface ProjectScreenProps {
   project: ProjectView
-  tab: 'issues' | 'plan' | 'brain' | 'pages'
+  tab: 'issues' | 'plan' | 'room' | 'brain' | 'pages' | 'canvases'
   issuesHref: string
   /** Without one of these, nothing on the page leads there. */
   planHref?: string | undefined
+  roomHref?: string | undefined
   brainHref?: string | undefined
   pagesHref?: string | undefined
+  canvasesHref?: string | undefined
   settingsHref?: string | undefined
   /** Asks first. */
   onTrash?: (() => void) | undefined
@@ -27,17 +29,21 @@ export interface ProjectScreenProps {
   /** Something else on the screen is what to press first. */
   isQuiet?: boolean
   off?: string | undefined
+  /** Extra control at the right end of the project header (e.g. Room sidebar toggle). */
+  extra?: ReactNode
   children: ReactNode
 }
 
 /** A project's page with its head: the name with its menu, the tabs, and who works in it. */
 export function ProjectScreen(props: ProjectScreenProps) {
-  const { project, tab, issuesHref, planHref, brainHref, pagesHref, settingsHref, onTrash, crew, onNew, isQuiet = false, off, children } = props
+  const { project, tab, issuesHref, planHref, roomHref, brainHref, pagesHref, canvasesHref, settingsHref, onTrash, crew, onNew, isQuiet = false, off, extra, children } = props
   const tabs = [
     { id: 'issues', name: 'Issues', href: issuesHref },
     ...(planHref === undefined ? [] : [{ id: 'plan', name: 'Plan', href: planHref } as const]),
+    ...(roomHref === undefined ? [] : [{ id: 'room', name: 'Room', href: roomHref } as const]),
     ...(brainHref === undefined ? [] : [{ id: 'brain', name: 'Shared brain', href: brainHref } as const]),
     ...(pagesHref === undefined ? [] : [{ id: 'pages', name: 'Pages', href: pagesHref } as const]),
+    ...(canvasesHref === undefined ? [] : [{ id: 'canvases', name: 'Canvases', href: canvasesHref } as const]),
   ] as const
   const hasMenu = brainHref !== undefined || settingsHref !== undefined || onTrash !== undefined
   return (
@@ -69,7 +75,8 @@ export function ProjectScreen(props: ProjectScreenProps) {
           <span className="project-faces">
             {crew.slice(0, 5).map(({ id, name, portrait }) => <Portrait key={id} name={name} face={portrait} size={24} />)}
           </span>
-          {onNew && <Button look={isQuiet ? 'secondary' : 'primary'} icon="plus" off={off} onPress={onNew}>New issue</Button>}
+          {onNew && <Button look={isQuiet ? 'secondary' : 'primary'} icon="plus" off={off} onPress={onNew}><span className="project-new-issue">New issue</span></Button>}
+          {extra}
         </PageHead>
         {children}
       </div>

@@ -26,7 +26,7 @@ export type Bar =
   | { kind: 'project'; id: string; project: ProjectView | null; span: Span; late: number; count: number; lateOnes: number }
   | { kind: 'issue'; id: string; row: PlannedRow; span: Span; late: number }
   /** The issues of a project that have no date at all. */
-  | { kind: 'loose'; id: string; rows: PlannedRow[] }
+  | { kind: 'loose'; id: string; project: ProjectView | null; rows: PlannedRow[] }
 
 /** The names of the lines that are no issue. */
 export const projectKey = (id: number | null) => `project ${String(id ?? 'none')}`
@@ -70,7 +70,7 @@ export function bars(groups: readonly Group[], projects: readonly ProjectView[],
       if (span.to === null) loose.push(row)
       else lines.push({ kind: 'issue', id: row.id, row, span, late: row.due_on !== null && isOverdue(row, today) ? daysTo(today, row.due_on) : 0 })
     }
-    if (loose.length > 0) lines.push({ kind: 'loose', id: `${key} loose`, rows: loose })
+    if (loose.length > 0) lines.push({ kind: 'loose', id: `${key} loose`, project, rows: loose })
     return lines
   }
   return [...projects.flatMap(ofProject), ...(by.has(null) ? ofProject(null) : [])]
@@ -129,12 +129,12 @@ function endsTooEarly({ starts_on = null, due_on }: Planned, now: Span, which: W
 /** Why nothing moves, in words. `null` if something does, or if nobody asked for anything. */
 export function whyNot(what: PlannedRow | ProjectView, days: number, which: Which, today: string): string | null {
   const before = spanOf(what, today)
-  if (!movable(before)[which]) return 'It has no date there that can be moved.'
+  if (!movable(before)[which]) return 'There’s no date to move.'
   const now = shiftedSpan(before, days, which, today)
   const name = 'title' in what ? what.id : what.name
   const day = (on: string | null | undefined) => dayInWords(on ?? '', today, 'plain')
-  if (endsTooEarly(what, now, which)) return `${name} would be due ${day(now.to)}, before it starts on ${day(what.starts_on)}, so nothing was moved.`
-  if (days < 0 && which === 'end' && before.from !== null && before.to === before.from) return `${name} ends on the day it begins, so its end can’t go back any further.`
+  if (endsTooEarly(what, now, which)) return `${name} would be due ${day(now.to)}, before it starts on ${day(what.starts_on)}. Nothing moved.`
+  if (days < 0 && which === 'end' && before.from !== null && before.to === before.from) return `${name} starts and ends on the same day. Move the start date first.`
   return null
 }
 
@@ -168,26 +168,26 @@ export function barChanged(
     const dayOf = (at: number | null | undefined) => (at == null ? null : dayAt(at))
     const beganChanged = (before.starts_on ?? null) === null && dayOf(current.began_at) !== dayOf(before.began_at)
     const finishedChanged = before.due_on === null && dayOf(current.finished_at) !== dayOf(before.finished_at)
-    if (beganChanged || finishedChanged) return `Somebody else changed the dates of ${before.id} meanwhile, so nothing was moved.`
+    if (beganChanged || finishedChanged) return `The dates changed for ${before.id}. Nothing moved.`
     return null
   }
   const current = now && !('title' in now) ? now : undefined
-  if (!current) return `${before.name} isn’t here any more, so nothing was moved.`
+  if (!current) return `${before.name} is no longer available. Nothing moved.`
   const state =
     current.state === before.state
       ? null
       : current.state === 'completed'
-        ? `${before.name} was finished meanwhile`
+        ? `${before.name} is now closed`
         : current.state === 'canceled'
-          ? `${before.name} was canceled meanwhile`
+          ? `${before.name} was canceled`
           : null
   const dates =
     current.starts_on !== before.starts_on || current.due_on !== before.due_on
-      ? `somebody else changed the dates of ${before.name} meanwhile`
+      ? `the dates changed for ${before.name}`
       : null
   const reasons = [state, dates].filter((one): one is string => one !== null)
   if (reasons.length === 0) return null
-  const said = `${listed(reasons)}, so nothing was moved.`
+  const said = `${listed(reasons)}. Nothing moved.`
   return `${said.charAt(0).toUpperCase()}${said.slice(1)}`
 }
 

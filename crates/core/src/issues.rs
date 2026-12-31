@@ -72,15 +72,72 @@ impl Store {
         anyway: bool,
         blocked_by: &[String],
     ) -> Result<Filed, CoreError> {
-        // Before the change, which makes everyone else wait.
-        let given = Given::read(&new);
-        let given = given.map(|given| given.with(self.brought(ctx, &new.files)));
+        self.file_with_template(ctx, new, anyway, blocked_by, None, None)
+    }
+
+    pub fn file_with_template(
+        &self,
+        ctx: &Ctx,
+        new: NewIssue,
+        anyway: bool,
+        blocked_by: &[String],
+        template: Option<&str>,
+        applied: Option<i64>,
+    ) -> Result<Filed, CoreError> {
+        // Repeated labels and paths can take a long time to check. Do that before
+        // anyone waits for the writer. A template only supplies missing labels.
+        let checked = parse_labels(&new.labels).and_then(|labels| {
+            DONE_MEANS.check_count(new.done_means.len())?;
+            Ok((labels, clean_touches(&new.touches)?))
+        });
+        // An agent's request counts as a sign of life even when it's refused.
+        if ctx.actor == Actor::Owner
+            && let Err(why) = checked
+        {
+            return Err(why);
+        }
+        let draft = new.clone();
         let files: Vec<&str> = new.files.iter().map(|file| file.sha.as_str()).collect();
+        let brought = if files.len() <= FILES {
+            self.brought(ctx, &new.files)
+        } else {
+            Vec::new()
+        };
         let input = (&new, anyway, blocked_by);
-        self.write_naming(ctx, "create_issue", &input, &files, |tx| {
-            let given = given?;
+        let file = |tx: &Tx| {
+            let (mut labels, touches) = checked?;
+            let mut new = draft;
+            let (chosen, incomplete_template) = crate::templates::fill(tx, &mut new, template)?;
+            if labels.is_empty() && !new.labels.is_empty() {
+                labels = parse_labels(&new.labels)?;
+            }
+            let given = Given::read(&new, labels, touches)?.with(brought);
             let place = Destination::of(tx, &new)?;
+            // The window has already copied the template and the owner may have
+            // edited every field since. Remember only where the draft started.
+            let applied = if let Some(id) = applied {
+                if tx.ctx.actor != Actor::Owner || new.outside || template.is_some() {
+                    return Err(CoreError::Invalid("Choose a template in New issue.".into()));
+                }
+                tx.conn.query_row(
+                    "SELECT id FROM templates WHERE id=?1 AND (team_id=?2 OR team_id IS NULL) AND emptied_at IS NULL",
+                    (id, place.team), |row| row.get::<_, i64>(0),
+                ).optional()?
+            } else {
+                None
+            };
             let (issue, event) = insert_issue(tx, &new, given, place, anyway)?;
+            crate::own_fields::file(tx, &issue, &new.fields)?;
+            let used = chosen.as_ref().map(|one| one.id).or(applied);
+            if let Some(id) = used {
+                tx.conn.execute(
+                    "UPDATE issues SET template_id=?1 WHERE id=?2",
+                    (id, issue.id),
+                )?;
+            }
+            if let Some(one) = &chosen {
+                crate::templates::set_owner(tx, &issue, one, &new)?;
+            }
             crate::named_in::issue(tx.conn, issue.id)?;
             set_relations(tx, &issue, "blocks", blocked_by, &[])?;
             // Keep the whole answer with the request. The issue may be in the trash
@@ -91,10 +148,24 @@ impl Store {
                 Vec::new()
             };
             Ok(Filed {
+                template: used,
+                incomplete_template,
+                in_triage: crate::claims::status_kind(tx.conn, issue.id)? == "triage",
                 id: issue.name,
                 events,
             })
-        })
+        };
+        if template.is_some() || applied.is_some() {
+            self.write_naming(
+                ctx,
+                "create_issue",
+                &(input, template, applied),
+                &files,
+                file,
+            )
+        } else {
+            self.write_naming(ctx, "create_issue", &input, &files, file)
+        }
     }
 
     /// File the chosen lines together. Parents in the list must precede their parts.
@@ -119,7 +190,11 @@ impl Store {
             }
             issues
                 .iter()
-                .map(|new| Ok(Given::read(new)?.with(self.brought(ctx, &new.files))))
+                .map(|new| {
+                    let labels = parse_labels(&new.labels)?;
+                    let touches = clean_touches(&new.touches)?;
+                    Ok(Given::read(new, labels, touches)?.with(self.brought(ctx, &new.files)))
+                })
                 .collect::<Result<Vec<_>, CoreError>>()
         };
         let check = |conn: &Connection, given: &[Given<'_>]| -> Result<_, CoreError> {
@@ -157,6 +232,7 @@ impl Store {
                     place.parent = Some(made[above].id);
                 }
                 let (issue, _) = insert_issue(tx, &issues[i], line, place, true)?;
+                crate::own_fields::file(tx, &issue, &issues[i].fields)?;
                 made.push(issue);
             }
             // A line can name one filed later in the same list.
@@ -186,6 +262,15 @@ impl Store {
                 return Err(CoreError::Invalid("A comment can't be empty.".into()));
             }
             let comment = add_comment(tx, issue.id, "comment", body, None)?;
+            if ctx.actor == Actor::Owner {
+                // Existing claim notices still announce these. An explicit read
+                // can find the same comment even if the issue changed hands.
+                tx.conn.execute(
+                    "INSERT INTO room_names(comment_id,who,issue_id,event_id)
+                    VALUES(?1,'comment',?2,?3)",
+                    (comment, issue.id, newest_event(tx.conn)?),
+                )?;
+            }
             if outside {
                 tx.conn
                     .execute("UPDATE comments SET outside = 1 WHERE id = ?1", [comment])?;
@@ -456,8 +541,12 @@ struct Given<'a> {
     files: Vec<Brought>,
 }
 
-impl Given<'_> {
-    fn read(new: &NewIssue) -> Result<Given<'_>, CoreError> {
+impl<'a> Given<'a> {
+    fn read(
+        new: &'a NewIssue,
+        labels: Vec<Label<'a>>,
+        touches: Vec<&'a str>,
+    ) -> Result<Self, CoreError> {
         let title = clean_title(&new.title)?;
         fits_description(&new.description)?;
         fits_priority(new.priority)?;
@@ -471,9 +560,9 @@ impl Given<'_> {
             title,
             kind: clean_type(new.kind.as_deref())?,
             area: clean_area(new.area.as_deref())?.map(str::to_owned),
-            labels: parse_labels(&new.labels)?,
+            labels,
             done_means: DONE_MEANS.read(&new.done_means, |line| line)?,
-            touches: clean_touches(&new.touches)?,
+            touches,
             files: Vec::new(),
         })
     }
@@ -628,7 +717,7 @@ fn destinations(
     Ok(places)
 }
 
-fn team_for(conn: &Connection, actor: Actor, new: &NewIssue) -> Result<i64, CoreError> {
+pub(crate) fn team_for(conn: &Connection, actor: Actor, new: &NewIssue) -> Result<i64, CoreError> {
     match &new.team {
         Some(prefix) => team_id(conn, prefix),
         None => only_team(conn, actor),
@@ -702,7 +791,11 @@ fn insert_issue(
         [team],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
-    let status = starting_status(tx.conn, team)?;
+    let (waiting, found_at) = crate::triage::arrival(tx, team, parent, new.outside)?;
+    let status = match waiting {
+        Some(status) => status,
+        None => starting_status(tx.conn, team)?,
+    };
     tx.conn.execute(
         "INSERT INTO issues(team_id, number, title, description, type, area, status_id, priority,
              project_id, parent_id, touches, outside, created_by, created_at, updated_at,
@@ -731,6 +824,12 @@ fn insert_issue(
         team,
         name: format!("{prefix}-{number}"),
     };
+    if let Some(source) = found_at {
+        tx.conn.execute(
+            "UPDATE issues SET found_at=?1 WHERE id=?2",
+            (source, issue.id),
+        )?;
+    }
     search::add_issue(tx.conn, issue.id, title, &new.description, &done_means)?;
     for (position, line) in (0_i64..).zip(done_means) {
         tx.conn.execute(
@@ -747,7 +846,16 @@ fn insert_issue(
     let event = tx.conn.last_insert_rowid();
     // All that it is to have from the start, in the same step: if any of it is refused,
     // there is no issue, and its number is the next one's.
-    from_the_start(tx, &issue, new, status)?;
+    if waiting.is_some() {
+        // Urgent findings have their own line. The daily count names no issue.
+        let about = if priority == 1 {
+            crate::inbox::About::issue(issue.id)
+        } else {
+            crate::inbox::About::default()
+        };
+        crate::inbox::tell(tx, crate::InboxKind::Triage, about)?;
+    }
+    from_the_start(tx, &issue, new, status, waiting.is_some())?;
     for file in files {
         file.attach(tx, issue.id)?;
     }
@@ -820,10 +928,18 @@ pub(crate) fn not_filed_around(
 /// Gives a new issue the status, the owners and the dates that it was filed with, each as an
 /// edit does. So the same rules hold: who may say it, what it has to look like, and that the
 /// history says it. `starts_in` is the status that it has.
-fn from_the_start(tx: &Tx, issue: &Found, new: &NewIssue, starts_in: i64) -> Result<(), CoreError> {
+fn from_the_start(
+    tx: &Tx,
+    issue: &Found,
+    new: &NewIssue,
+    starts_in: i64,
+    waiting: bool,
+) -> Result<(), CoreError> {
     let mut changes = Vec::new();
     let mut change = |field, from: Value, to: Value| changes.push(Change { field, from, to });
-    if let Some(status) = new.status {
+    if let Some(status) = new.status
+        && (!waiting || tx.ctx.actor != Actor::Owner)
+    {
         change(Field::Status, json!(starts_in), json!(status));
     }
     if !new.owners.is_empty() {

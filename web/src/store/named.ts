@@ -1,5 +1,6 @@
 import { priorityName } from '../icons/marks.tsx'
 import { dayInWords, isDay } from '../parts/ago.tsx'
+import { lookPref } from '../theme/look.ts'
 import type { Field } from '../wire/Field.ts'
 import type { Op } from '../wire/Op.ts'
 import type { What } from '../wire/What.ts'
@@ -35,6 +36,7 @@ const fields: Record<Field, string> = {
   // With quotes, because it is no style: eslint.config.js looks for those.
   'color': 'color',
   lead: 'lead',
+  own: 'custom fields',
   starts_on: 'start date',
   health: 'health',
   agreement: 'text “How to work here”',
@@ -93,7 +95,17 @@ const nameOfStatus = (status: number, teams: Named['teams']) =>
 
 /** The rest, by the name of the call. `id` is the issue that it names. */
 const calls: Record<string, (id: string) => string> = {
+  set_field: (id) => `A field on ${id}`,
+  react: (id) => `A reaction on ${id}`,
+  decide_from: () => 'A decision from a room',
+  say: () => 'A message in Rooms',
+  seen_room: () => 'Mark messages as read',
+  list_room: () => 'Change the list of issue rooms',
   comment: (id) => `A comment on ${id}`,
+  submit: () => 'A new issue',
+  judge: () => 'A Triage decision',
+  save_template: () => 'An issue template',
+  triage_rule: () => 'Triage settings',
   create: () => 'A new issue',
   create_many: () => 'New issues',
   file_issue: () => 'A new issue',
@@ -101,6 +113,10 @@ const calls: Record<string, (id: string) => string> = {
   empty_trash: () => 'Emptying Trash',
   call_owner: () => 'Your name',
   set_waits_for_me: () => 'The limit on new work',
+  save_look: () => 'A look of your own',
+  rename_look: () => 'The name of a look',
+  add_font: () => 'A font of your own',
+  rename_font: () => 'The name of a font',
   handoff: (id) => `A handoff for ${id}`,
   attach: (id) => `A file for ${id}`,
   prove: (id) => `The proof for ${id}`,
@@ -108,14 +124,34 @@ const calls: Record<string, (id: string) => string> = {
   ask: (id) => `A question about ${id}`,
   stuck: (id) => `Stuck flag on ${id}`,
   resolve: (id) => `What was found out about ${id}`,
+  new_page: () => 'A new page',
+  write_page: () => 'A page edit',
+  check_page: () => 'A page check',
+  page_wrong: () => 'A note about a page',
+  change_page: () => 'A change to a page',
+  canvas_new: () => 'A new canvas',
+  canvas_draw: () => 'A drawing change',
+  canvas_undo: () => 'Undo a drawing change',
+  add_note: () => 'A new note',
+  answer_note: () => 'A reply to a note',
+  settle_note: () => 'A note’s status',
   learn: () => 'A new line of the shared brain',
   add_team: () => 'A new team',
   add_team_like: () => 'A new team',
   add_project: () => 'A new project',
   add_status: () => 'A new status',
+  save_view: () => 'Saved view',
+  set_favorites: () => 'Favorites',
+  snooze: () => 'Snooze an issue',
+  save_field: () => 'Save a field',
   add_label_to_team: () => 'A new label',
   add_crew: () => 'A new crew member',
   add_account: () => 'A new account',
+  save_company_key: () => 'Saving an API key',
+  ask_company_key: () => 'Entering an API key',
+  forget_company_key: () => 'Removing an API key',
+  all_keys_limit: () => 'The monthly limit for all API keys',
+  pick_key_model: () => 'Choosing a model for an API key',
   rename_crew: () => 'A new name for a crew member',
   'chat new': () => 'A new chat',
   'chat say': () => 'What you said in a chat',
@@ -144,6 +180,7 @@ const ofNew: Partial<Record<string, string>> = {
 export function nameOfChange(op: Op, basics: Named, calledNow = asItWas): string {
   const pref = prefOf(op)
   if (pref) {
+    if (pref.key === lookPref) return 'How Nonlinear looks'
     if (!isDraftKey(pref.key)) return 'One of your settings'
     const { about, name } = draftPlace(pref.key)
     const what = about.startsWith('new-') && ofNew[name] !== undefined ? ofNew[name] : /^[A-Z][A-Z0-9]*-\d+$/.test(about) ? `what you began to write for ${calledNow(about)}` : 'what you began to write'

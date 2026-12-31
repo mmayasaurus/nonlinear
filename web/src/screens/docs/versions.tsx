@@ -12,9 +12,9 @@ import { MarkedText } from '../../parts/page/changed-text.tsx'
 import { Scroller } from '../../parts/scroller.tsx'
 import { toast } from '../../parts/toast.tsx'
 import { PaneList } from '../panes/panes.tsx'
-import { useSending } from '../panes/sending.tsx'
+import { Problem, useSending } from '../panes/sending.tsx'
 import { Refused } from '../said/refused.tsx'
-import type { OldVersions, Stretch } from './made-of.ts'
+import type { OldVersions, PageStretch } from './made-of.ts'
 import { versionInWords, whoIs } from './words.ts'
 
 export interface VersionsProps {
@@ -39,7 +39,7 @@ export interface VersionsProps {
     is now. Pieces that belong together stand at the same height. */
 export function Versions({ page, name, usePageVersions, onPutBack, onClose, pages, returnTo, ownerName, faceOf, off }: VersionsProps) {
   const [chosen, setChosen] = useState<number | null>(null)
-  const { versions, compare } = usePageVersions(page, chosen)
+  const { versions, compare, problem: notLoaded } = usePageVersions(page, chosen)
   // At first the one before the page as it is now.
   const [newest, before] = versions ?? []
   if (chosen === null && before) setChosen(before.version)
@@ -55,7 +55,7 @@ export function Versions({ page, name, usePageVersions, onPutBack, onClose, page
   const face = (who: string, size: number) =>
     who === 'outside' ? <Icon name="same" size={size} /> : <Portrait name={who === 'owner' ? ownerName : who} face={faceOf(who)} owner={who === 'owner'} size={size} silent />
   const says = useClock((now) => (one ? when(one.at, now, 'line') : ''))
-  if (!versions || !newest) return <section ref={box} className="docs-waits" aria-busy="true" aria-label="Versions" tabIndex={-1}>Loading versions…</section>
+  if (!versions || !newest) return <section ref={box} className="docs-waits" aria-busy={notLoaded === undefined} aria-label="Versions" tabIndex={-1}>{notLoaded ? <Problem>{notLoaded}</Problem> : 'Loading versions…'}</section>
   return (
     <section ref={box} className="docs-versions" aria-label={`Versions of ${name}`} tabIndex={-1}>
       <div className="docs-versions-list">
@@ -145,7 +145,7 @@ export function Versions({ page, name, usePageVersions, onPutBack, onClose, page
           {isNow ? (
             <p className="docs-versions-says">This is the current page. Choose an earlier version to compare changes.</p>
           ) : compare?.version !== chosen ? (
-            <p className="docs-versions-says" aria-busy="true">Looking it up…</p>
+            notLoaded ? <Problem>{notLoaded}</Problem> : <p className="docs-versions-says" aria-busy="true">Looking it up…</p>
           ) : (
             <div className="docs-stretches">
               {compare.stretches.map((stretch, i) => <SideBySide key={i} {...stretch} {...{ pages, faceOf, ownerName }} />)}
@@ -160,7 +160,7 @@ export function Versions({ page, name, usePageVersions, onPutBack, onClose, page
   )
 }
 
-interface SideBySideProps extends Stretch, Pick<VersionsProps, 'pages' | 'faceOf' | 'ownerName'> {}
+interface SideBySideProps extends PageStretch, Pick<VersionsProps, 'pages' | 'faceOf' | 'ownerName'> {}
 
 /** One stretch of both, so that they begin at the same height. */
 function SideBySide({ was, now, places, pages, faceOf, ownerName }: SideBySideProps) {
@@ -180,7 +180,8 @@ function SideBySide({ was, now, places, pages, faceOf, ownerName }: SideBySidePr
         {now !== null && (
           <MarkedText text={now} places={newer.map((one) => ({ line: one.now_line, was: one.was, now: one.now, shows: 'new' }))} pages={pages}>
             {(place) => {
-              const by = newer[Number(place) - 1]?.by ?? 'owner'
+              const by = newer[Number(place) - 1]?.by
+              if (!by) return null
               const words = by === 'owner' ? 'You wrote this' : `${whoIs(by)} wrote this`
               return (
                 <span className="docs-stretch-by" title={words}>

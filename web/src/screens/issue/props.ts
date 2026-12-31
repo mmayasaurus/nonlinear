@@ -29,8 +29,8 @@ import type { IssueYours } from '../yours/of-issue.ts'
     one that is written while that is on its way is `new line 2`. */
 export type Place = string
 
-/** The place of one line or one comment. A question has `answerDraft` of the parts. */
-export function placeOf(kind: 'line' | 'tick' | 'comment', id: number): Place {
+/** The place of one line, one comment, or a trashed proof file. A question has `answerDraft` of the parts. */
+export function placeOf(kind: 'line' | 'tick' | 'comment' | 'file', id: number): Place {
   return `${kind} ${String(id)}`
 }
 
@@ -161,6 +161,7 @@ export interface CrewNow extends Pick<CrewView, 'name' | 'portrait'> {
 
 /** Where everything leads: pages of the window. */
 export interface To {
+  room?: string
   issue: (id: string) => string
   /** Without a version it is the newest. */
   file: (id: number, version: number | null) => string
@@ -217,6 +218,7 @@ export interface StatusTimes {
 
 /** Everything that the page of an issue needs. It asks for nothing by itself. */
 export interface IssuePageProps {
+  tabs?: ReactNode
   issue: IssueView
   /** From `useSameIssue`: it stays the same if the issue gets another ID. Without it the ID counts. */
   name?: string
@@ -254,6 +256,14 @@ export interface IssuePageProps {
   talkHref?: (talk: PairView) => string
   /** Below a comment: its player, or how far it got for whoever is named in it. */
   underComment?: (comment: CommentView) => ReactNode
+  /** The canvases of the issue. */
+  canvases?: ReactNode
+  /** Thumbnail image URL for an attached file when shown in large proof cards. */
+  filePicture?: ((file: FileView) => string | undefined) | undefined
+  /** Inline video/audio player for an attached file when shown in large proof cards. */
+  filePlayer?: ((file: FileView) => ReactNode) | undefined
+  /** Who currently holds a claim on each sub-issue, keyed by sub-issue ID. */
+  subClaims?: ReadonlyMap<string, string> | undefined
 
   /** What planning adds, if the team has it on. */
   planning?: PlanningOfIssue | undefined
@@ -261,6 +271,8 @@ export interface IssuePageProps {
   /** One field of the issue, as `Edit` takes it. `then`: see `Writing`. */
   onEdit: (change: Change, then: () => void) => void
   onMeans: (change: MeansChange, then: () => void) => void
+  /** Restores a trashed proof file referenced on a Done means line. */
+  onRestoreFile?: ((id: number) => void) | undefined
   onAnswer: (ask: number, answer: string, then: () => void) => unknown
   onNotStuck: () => void
   /** Without words of the owner's the text is "Accepted.", because the server asks for one. */
@@ -287,6 +299,7 @@ export interface IssuePageProps {
   moreMentions?: { problem: string | undefined; loading: boolean; again: () => void } | undefined
   /** Without it there is no other team. */
   onMoveTeam?: (() => void) | undefined
+  onSaveTemplate?: ((name: string) => Promise<unknown>) | undefined
   onCopyMarkdown: () => void
   onCopyBranch: () => void
   onTrash: () => void

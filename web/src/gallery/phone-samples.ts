@@ -4,6 +4,7 @@ import type { AskView } from '../wire/AskView.ts'
 import type { IssueRow } from '../wire/IssueRow.ts'
 import type { IssueView } from '../wire/IssueView.ts'
 import type { Known } from '../screens/issues/view.ts'
+import { tellings } from '../screens/preferences/telling.ts'
 import type { SearchHit } from '../screens/find/hits.ts'
 import type { NewsLine } from '../phone/screens/inbox/lines.ts'
 import type { PhonePrefs } from '../phone/screens/settings/settings.tsx'
@@ -130,6 +131,6 @@ export const hits: SearchHit[] = [
 ]
 
 export const prefs: PhonePrefs = {
-  tell: { asked: true, stuck: true, needs_your_check: true, new_folder: true, from_nonlinear: true, finished: false, pull_merged: false, sent_back: false, needs_somebody: false, reported: false },
+  tell: Object.fromEntries(tellings.map(({ id, usual }) => [id, usual])) as PhonePrefs['tell'],
   isQuiet: true, night: ['10:00 PM', '7:00 AM'], look: null, clearsAfter: 30, answerWaits: 5,
 }

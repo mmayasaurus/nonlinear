@@ -5,15 +5,17 @@ import { Shortcuts } from './shortcuts.tsx'
 
 // The lines of the list of screens on which a key counts that leads nowhere by itself. A key that
 // is for none of the screens that are there isn't in the list.
-const lists = ['/team/:team/issues', '/project/:project/:page?', '/mine'] as const
-const cards = ['/team/:team/issues', '/project/:project/:page?'] as const
+const cards = ['/team/:team/issues', '/project/:project/:page?', '/view/:view'] as const
+const lists = [...cards, '/mine'] as const
 const issues = [...lists, '/issue/:issue'] as const
 const needs: Partial<Record<Does, readonly string[]>> = {
   ...Object.fromEntries(issueViews.map(({ key }) => [key, cards])),
+  'save-view': cards,
   up: lists, down: lists, open: lists, look: lists, select: lists, 'select-all': lists, 'search-here': cards,
   'move-left': cards, 'move-up': cards, 'move-down': cards, 'move-right': cards,
   status: issues, priority: issues, label: issues, owner: issues,
   send: ['/issue/:issue', '/new'],
+  'fill-page': ['/chats'],
 }
 /** These count everywhere. */
 const always: readonly Does[] = ['command', 'shortcuts', 'guide', 'undo', 'back']

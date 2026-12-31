@@ -30,7 +30,7 @@ export const accounts: readonly ChatAccount[] = [
   account('Claude, account 1', 'claude', [limit('5 hours', 12), limit('This week, all models', 62)]),
   account('Claude, account 2', 'claude', null, { id: 2, own_folder: true }),
   account('Codex', 'codex', [limit('This week', 91)]),
-  account('Gemini, in Antigravity', 'antigravity', null, { signed_in: 'no' }),
+  account('Work plan', 'codex', null, { id: 3, own_folder: true, signed_in: 'no' }),
 ]
 
 const on = (program: AccountView['program'], id: number | null = null): ChatPlace => ({ account: { program, account: id } })

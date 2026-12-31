@@ -1125,7 +1125,14 @@ fn each_goes_on<There>(what: &str, begins: impl FnOnce(&Path) -> There) {
     fs::write(home.join("read.key"), "key").unwrap();
     let _there = begins(&home);
     let session = claude("run-1");
+    let mut many = session.stops(&work, false);
+    many["background_tasks"] = Value::Array(
+        (0..60)
+            .map(|n| json!({"type":"subagent", "id": format!("task-{n}"), "status":"running"}))
+            .collect(),
+    );
     for event in [
+        many,
         session.starts(&work, "startup"),
         session.starts_a_command(&work),
         session.used_a_tool(&work),
@@ -1494,6 +1501,28 @@ fn stop_asks_for_a_handoff_once_per_claim() {
     // No more once it was said that it was read.
     until_read(|| uses_a_tool(&a, session).is_some_and(|again| context(Some(again)) == answered));
     assert_eq!(uses_a_tool(&a, session), None);
+
+    // A peer can leave a message, but can't keep this run going.
+    let b = agent(&team, "agent-b");
+    b.does(&["say", "agent-a", "A detail"]);
+    assert_eq!(stops(false), None);
+    let line = context(uses_a_tool(&a, session));
+    assert!(
+        line.contains("non read new") && !line.contains("A detail"),
+        "{line}"
+    );
+    assert!(a.does(&["read", "new"]).contains("> A detail"));
+
+    team.owner(json!({"say":{"room":{"issue":one},"text":"A change of plan","names":["holder"],"answers":null,"files":[]}}));
+    assert_eq!(stops(true), None);
+    let line = context(stops(false));
+    assert!(
+        line.contains("from the owner") && !line.contains("A change of plan"),
+        "{line}"
+    );
+    until_read(|| stops(false).is_some());
+    assert_eq!(stops(false), None);
+    assert!(a.does(&["read", "new"]).contains("> A change of plan"));
 }
 
 #[test]

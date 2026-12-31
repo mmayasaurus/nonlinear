@@ -11,8 +11,49 @@ use nonlinear_core::{
 };
 use rusqlite::Connection;
 
+pub fn annotated(b: &Bench, issue: &str) -> (i64, i64) {
+    let canvas = b
+        .store
+        .add_canvas(
+            &owner_ctx(),
+            nonlinear_wire::NewCanvas {
+                of: nonlinear_wire::CanvasOf::Issue(issue.into()),
+                title: "Sketch".into(),
+            },
+        )
+        .unwrap();
+    let note = serde_json::json!({"body":"Here","pin":{"canvas":{"canvas":canvas,
+        "spot":{"change":0,"mark":{"point":{"x":0,"y":0}},"on":[]}}}});
+    (
+        canvas,
+        b.store
+            .add_note(&owner_ctx(), serde_json::from_value(note).unwrap())
+            .unwrap(),
+    )
+}
+
 pub fn issue(id: &str) -> What {
     What::Issue(id.into())
+}
+
+pub fn room_message(b: &Bench, text: &str) -> String {
+    let sent = b
+        .store
+        .say(
+            &owner_ctx(),
+            &nonlinear_core::Say {
+                room: nonlinear_core::RoomId::Everyone,
+                text: text.into(),
+                names: vec![],
+                files: vec![],
+                answers: None,
+            },
+        )
+        .unwrap();
+    let nonlinear_core::SaidId::Message(id) = sent.id else {
+        unreachable!()
+    };
+    id.to_string()
 }
 
 pub fn trash(b: &Bench, kind: TrashKind, id: impl ToString) {

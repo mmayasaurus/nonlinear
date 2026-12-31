@@ -85,7 +85,7 @@ pub fn question() -> Question {
             "Agents use the non command to connect to Nonlinear. This creates a link at {SHOWN} \
              and changes nothing else."
         ),
-        first: "Link non",
+        first: "Link non".into(),
         second: Some("Not now"),
     }
 }

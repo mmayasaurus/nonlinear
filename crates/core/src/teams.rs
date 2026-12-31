@@ -147,6 +147,40 @@ pub(crate) fn team_id(conn: &Connection, prefix: &str) -> Result<i64, CoreError>
     }))
 }
 
+/// An empty list means all teams. A limit to a team in the trash still counts.
+pub(crate) fn limits_for(conn: &Connection, actor: Actor) -> Result<Vec<(i64, String)>, CoreError> {
+    let Actor::Crew(crew) = actor else {
+        return Ok(Vec::new());
+    };
+    let mut q =
+        conn.prepare("SELECT id,prefix FROM teams JOIN crew_teams ON team_id=id WHERE crew_id=?1")?;
+    Ok(q.query_map([crew], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<Result<_, _>>()?)
+}
+
+/// A restricted caller gets shared fields and templates even when the
+/// requested team is hidden or unknown.
+pub(crate) fn listed<T>(
+    conn: &Connection,
+    actor: Actor,
+    team: Option<&str>,
+    read: impl FnOnce(Option<i64>) -> Result<Vec<T>, CoreError>,
+    prefix: impl Fn(&T) -> Option<&str>,
+) -> Result<Vec<T>, CoreError> {
+    let teams = limits_for(conn, actor)?;
+    if teams.is_empty() {
+        return read(team.map(|t| team_id(conn, t)).transpose()?);
+    }
+    let mut rows = read(None)?;
+    rows.retain(|row| {
+        prefix(row).is_none_or(|p| {
+            team.is_none_or(|t| t.eq_ignore_ascii_case(p))
+                && teams.iter().any(|(_, name)| name == p)
+        })
+    });
+    Ok(rows)
+}
+
 /// The one team that whoever asks can work in. With several nobody can tell
 /// which is meant, so this never guesses.
 pub(crate) fn only_team(conn: &Connection, actor: Actor) -> Result<i64, CoreError> {
@@ -366,6 +400,12 @@ pub(crate) fn put_in(tx: &Tx, issue: i64, to: &Status, way: Way) -> Result<(), C
     if to.id == from {
         return Ok(());
     }
+    if from_kind == "triage"
+        && to.kind != "triage"
+        && let Some(away) = crate::snooze::snoozed(tx.conn, issue, tx.now)?
+    {
+        crate::snooze::put_away(tx, issue, Some(&away), None)?;
+    }
     // Moving work back by hand counts as a failed check.
     if way.by_hand
         && from_kind == claims::NEEDS_CHECK
@@ -424,7 +464,7 @@ pub(crate) fn put_in(tx: &Tx, issue: i64, to: &Status, way: Way) -> Result<(), C
         inbox::check_is_over(tx, issue)?;
     }
     // A pull request has its own line about the merge.
-    if way.pull.is_none() && finished.is_some() && !finishes(&from_kind) {
+    if way.pull.is_none() && to.kind == "done" && !finishes(&from_kind) {
         let said = inbox::said_in_this_change(tx, issue)?;
         let about = About::issue(issue).comment(said);
         inbox::tell(tx, InboxKind::Finished, about)?;

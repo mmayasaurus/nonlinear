@@ -1,5 +1,6 @@
 import { CalendarDate, CalendarDateTime, fromAbsolute, getDayOfWeek, parseDate, toCalendarDate, toZoned } from '@internationalized/date'
 import { when } from '../../parts/ago.tsx'
+import { clockNow } from '../../parts/clock.ts'
 import { dayAt, daysTo } from '../../parts/days.ts'
 import type { Ms } from './made-of.ts'
 
@@ -31,10 +32,10 @@ export function morningOf(day: string, zone: string): Ms {
 }
 
 /** Whether a time is over right now. "No date" never is. */
-export const isPast = (until: Ms | null): boolean => until !== null && until <= Date.now()
+export const isPast = (until: Ms | null): boolean => until !== null && until <= clockNow()
 
 /** When an issue comes back on a day that somebody picked. Nothing if that is over already. */
-export function backOn(day: string, now: Ms = Date.now(), zone = zoneNow()): Ms | null {
+export function backOn(day: string, now: Ms = clockNow(), zone = zoneNow()): Ms | null {
   return [MORNING, EVENING].map((hour) => atHour(parseDate(day), hour, zone)).find((at) => at > now) ?? null
 }
 
@@ -60,8 +61,8 @@ export function snoozeChoices(now: Ms, zone: string): SnoozeChoice[] {
 
 /** "until Monday, December 21" where there is room, and "until December 21" where there isn't. */
 export function untilWords(until: Ms | null, now: Ms): { long: string; short: string } {
-  if (until === null) return { long: 'until you unsnooze', short: 'until you unsnooze' }
-  if (when(until, now, 'day') === 'Today') {
+  if (until === null) return { long: 'until the next update', short: 'until the next update' }
+  if (dayAt(until) === dayAt(now)) {
     const time = when(until, now, 'time')
     return { long: `until ${time} today`, short: `until ${time}` }
   }
@@ -70,12 +71,12 @@ export function untilWords(until: Ms | null, now: Ms): { long: string; short: st
 
 /** What is asked before a claim ends for it. */
 export function asked(id: string, until: Ms | null, now: Ms): string {
-  return `Snooze ${id} until ${until === null ? 'you unsnooze it' : byName(until, now)}?`
+  return `Snooze ${id} until ${until === null ? 'the next update' : byName(until, now)}?`
 }
 
-/** When agents find it again, for the page of the issue. */
+/** When the owner sees it again, for the page of the issue. */
 export function againFrom(until: Ms | null, now: Ms): string {
-  return `${until === null ? 'Once you unsnooze it' : `From ${byName(until, now)} on`}, agents find it again when they ask what they could do.`
+  return `Snoozed for you until ${until === null ? 'the next update' : byName(until, now)}. Agents can still work on it.`
 }
 
 /** "5:00 PM", "tomorrow", "Monday" or "January 4": the shortest that means one day only. Days are

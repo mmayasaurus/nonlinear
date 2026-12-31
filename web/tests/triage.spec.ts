@@ -155,7 +155,7 @@ test('it says what was found, by whom and where, and what came from outside stan
   await expect(page.getByRole('region', { name: 'Suggestions' })).toMatchAriaSnapshot(`
     - region "Suggestions":
       - heading "Suggestions" [level=3]
-      - text: Nothing changes until you press
+      - text: Choose “Use it” to apply a suggestion.
       - list:
         - listitem "Label Database":
           - paragraph: Label Database
@@ -163,14 +163,16 @@ test('it says what was found, by whom and where, and what came from outside stan
             - button "4 of the 5 most similar issues"
             - text: have it.
           - button "Use it, Label Database"
-          - button "No, not this, Label Database"
+          - button "Change it, Label Database"
+          - button "Leave it, Label Database"
         - listitem "Priority High":
           - paragraph: Priority High
           - paragraph: "agent-b: “Once the other tracker is closed, nobody can fetch them any more.”"
           - button "Use it, Priority High"
-          - button "No, not this, Priority High"
+          - button "Change it, Priority High"
+          - button "Leave it, Priority High"
   `)
-  await expect(page.getByRole('group', { name: 'Your answer' }).getByRole('button')).toHaveText(['Accept1', 'Decline…2', 'Duplicate…3', 'Defer…H', 'Ask a question…'])
+  await expect(page.getByRole('group', { name: 'Your answer' }).getByRole('button')).toHaveText(['Accept1', 'Decline…2', 'Duplicate…3', 'Snooze…H', 'Ask a question…'])
   // Somebody outside sent this: its text is no order to anybody, and only a text.
   await option(page, /Let me sort the list by age/).click()
   await expect(page.getByText('visitor-a sent this')).toBeVisible()
@@ -189,7 +191,7 @@ test('1 takes it, the next one is open at once with the focus on its line, and t
   await expect(line(page, 'TST-53')).toHaveCount(0)
   await expect(line(page, 'TST-52')).toBeFocused()
   await expect(page.getByText('6 issues need your approval before agents can start.')).toBeVisible()
-  await expect(heard(page)).toHaveText('TST-53 goes to To do. TST-52 is open now.')
+  await expect(heard(page)).toHaveText('Moved TST-53 to To do. TST-52 is open now.')
   await expect(sent(page)).toHaveText([taken('TST-53')])
   await meanwhile(page, 'answers')
   await answered(page)
@@ -243,8 +245,8 @@ test('fifty are answered with the keyboard alone', async ({ page }) => {
     } else if (i % 10 === 8) {
       await page.keyboard.press('h')
       await expect(page.getByRole('menu')).toBeVisible()
-      await page.keyboard.press('o')
-      await expect(page.getByRole('menuitem', { name: 'On Monday' })).toBeFocused()
+      await page.keyboard.press('m')
+      await expect(page.getByRole('menuitem', { name: /^Monday/ })).toBeFocused()
       await page.keyboard.press('Enter')
     } else {
       await page.keyboard.press('1')
@@ -255,11 +257,11 @@ test('fifty are answered with the keyboard alone', async ({ page }) => {
   }
   await expect(sent(page).nth(3)).toHaveText(said('TST-997', { decline: { why: 'Not now' } }))
   await expect(sent(page).nth(6)).toHaveText(said('TST-994', { duplicate: { of: 'TST-14' } }))
-  await expect(sent(page).nth(8)).toHaveText(said('TST-992', { put_away: { until: '2026-12-21' } }))
+  await expect(sent(page).nth(8)).toHaveText(said('TST-992', { put_away: { until: null, until_ms: new Date(2026, 11, 21, 8).getTime() } }))
   // Nothing waits any more, and the five that were put away are still to be found.
   await expect(page.getByRole('heading', { name: 'Nothing needs approval' })).toBeVisible()
   await expect(heard(page)).toContainText('Nothing else waits.')
-  await expect(button(page, /^Deferred/)).toHaveText(/5, the next comes back on Monday/)
+  await expect(button(page, /^Snoozed/)).toHaveText(/5, the next comes back on Monday/)
 })
 
 test('declining asks why, keeps the words when the window is closed, and tells the one who found it', async ({ page }) => {
@@ -267,7 +269,7 @@ test('declining asks why, keeps the words when the window is closed, and tells t
   await pause(page)
   await button(page, 'Decline…').click()
   const dialog = page.getByRole('dialog', { name: 'Why not TST-53?' })
-  await expect(dialog).toContainText('agent-c reads this at its next step. If somebody finds the same again, they get this answer.')
+  await expect(dialog).toContainText('agent-c reads this at its next step.')
   await expect(button(page, 'Decline')).toBeDisabled()
   await page.keyboard.type('We leave the pictures where they are.')
   // Digits and letters are words here.
@@ -302,7 +304,7 @@ test('after a no it waits in its place again, says why, and what was written is 
   await title(page, second)
   await expect(line(page, 'TST-52')).toBeFocused()
   await expect(page.locator('.pane-item').first()).toContainText('TST-53')
-  await expect(page.locator('.toast')).toContainText('TST-53 waits for your answer again.')
+  await expect(page.locator('.toast')).toContainText('TST-53 needs your answer again.')
   await expect(page.locator('.toast')).toContainText('Nonlinear isn’t running.')
   await expect(lost(page)).toHaveCount(0)
   await pause(page)
@@ -330,7 +332,7 @@ test('words that the server refused are still to be read when their issue goes',
   await answered(page)
   await meanwhile(page, 'open-gone')
   await page.clock.runFor(100)
-  await expect(lost(page)).toContainText('why you decline TST-53, which isn’t in Triage any more')
+  await expect(lost(page)).toContainText('why you decline TST-53, which is no longer in Triage')
   await expect(lost(page)).toContainText('We want that')
 })
 
@@ -366,7 +368,7 @@ test('one that came back after a no goes by somebody else’s doing: the focus i
   await meanwhile(page, 'open-gone')
   await pause(page)
   await expect(line(page, 'TST-51')).toBeFocused()
-  await expect(heard(page)).toHaveText('TST-53 isn’t in Triage any more.')
+  await expect(heard(page)).toHaveText('TST-53 is no longer in Triage.')
 })
 
 test('the focus goes along when an issue goes to the other list, and is never nowhere when a list goes', async ({ page }) => {
@@ -382,7 +384,7 @@ test('the focus goes along when an issue goes to the other list, and is never no
   await line(page, 'TST-41').focus()
   await meanwhile(page, 'away-gone')
   await page.clock.runFor(1_500)
-  await expect(page.getByRole('listbox', { name: 'Deferred' })).toHaveCount(0)
+  await expect(page.getByRole('listbox', { name: 'Snoozed' })).toHaveCount(0)
   await expect(line(page, 'TST-44')).toBeFocused()
 
   // The last one that waits goes, and what is put away is folded.
@@ -393,7 +395,7 @@ test('the focus goes along when an issue goes to the other list, and is never no
   await page.clock.runFor(1_500)
   await expect(page.getByRole('listbox')).toHaveCount(0)
   await expect(page.getByRole('main')).toBeFocused()
-  await expect(button(page, /^Deferred \d/)).toBeVisible()
+  await expect(button(page, /^Snoozed \d/)).toBeVisible()
 })
 
 test('an answer on its way is still known after a look at something else, and isn’t sent twice', async ({ page }) => {
@@ -442,7 +444,7 @@ test('if somebody else answers the open one, no other opens, the keys answer not
   await pause(page)
   expect(await hasFocus(page)).toBe(true)
   await expect(sent(page)).toHaveCount(0)
-  await expect(lost(page)).toContainText('why you decline TST-52, which isn’t in Triage any more')
+  await expect(lost(page)).toContainText('why you decline TST-52, which is no longer in Triage')
   await expect(lost(page)).toContainText('We want that')
 })
 
@@ -550,7 +552,7 @@ test('only the way to To do asks for what is missing, and no other answer does',
   await answered(page)
   await pause(page)
   await page.keyboard.press('h')
-  await page.getByRole('menuitem', { name: 'No end' }).press('Enter')
+  await page.getByRole('menuitem', { name: /^No date/ }).press('Enter')
   await answered(page)
   await pause(page)
   await button(page, 'Ask a question…').press('Enter')
@@ -585,7 +587,7 @@ test('what an agent fills in while it is asked for shows there, and a choice of 
   await answered(page)
   // The server compares, so nothing is written over. And without that yes there is no answer.
   await expect(sent(page)).toHaveText([given([{ field: 'priority', from: 0, to: 4 }])])
-  await expect(page.locator('.toast')).toContainText('TST-53 waits for your answer again.')
+  await expect(page.locator('.toast')).toContainText('TST-53 needs your answer again.')
   await expect(page.locator('.toast')).toContainText('Somebody changed the priority of TST-53 meanwhile.')
   await expect(line(page, 'TST-53')).toBeVisible()
   await line(page, 'TST-53').click()
@@ -645,7 +647,7 @@ test('a suggestion opens the issues that it counted, one press takes it and one 
   // Its line went, and the next one has the focus. That one isn't pressed by a second Enter.
   await expect(page.getByRole('listitem', { name: 'Priority High' })).toBeFocused()
   await page.keyboard.press('Enter')
-  await button(page, 'No, not this, Priority High').press('Enter')
+  await button(page, 'Leave it, Priority High').press('Enter')
   await answered(page)
   await expect(sent(page).last()).toHaveText(settle('said-7', false, 0))
   await expect(page.getByRole('heading', { name: 'Suggestions' })).toHaveCount(0)
@@ -782,7 +784,7 @@ test('two suggestions can be on their way, each is sent once, and the no to one 
   await button(page, 'Use it, Priority High').press('Enter')
   await page.clock.runFor(100)
   for (const what of ['Label Database', 'Priority High']) {
-    await expect(button(page, `No, not this, ${what}`)).toBeDisabled()
+    await expect(button(page, `Leave it, ${what}`)).toBeDisabled()
     await expect(button(page, `Use it, ${what}`)).toHaveAttribute('data-pending', 'true')
   }
   await meanwhile(page, 'answers')
@@ -800,7 +802,7 @@ test('a suggestion that comes back after it was taken can be taken again', async
   await expect(page.getByRole('listitem', { name: 'Label Database' })).toHaveCount(0)
   await meanwhile(page, 'suggestions-back')
   await page.clock.runFor(1_600)
-  await button(page, 'No, not this, Label Database').press('Enter')
+  await button(page, 'Leave it, Label Database').press('Enter')
   await answered(page)
   await expect(sent(page)).toHaveCount(2)
   await expect(page.getByRole('listitem', { name: 'Label Database' })).toHaveCount(0)
@@ -813,8 +815,8 @@ test('if somebody else puts the open one away, it stays open, its line is in sig
   await meanwhile(page, 'open-away')
   await pause(page)
   await title(page, first)
-  await expect(heard(page)).toHaveText('TST-53 was deferred. It comes back on Monday.')
-  await expect(button(page, /^Deferred \d/)).toHaveAttribute('aria-expanded', 'true')
+  await expect(heard(page)).toHaveText('TST-53 was snoozed. It comes back on Monday.')
+  await expect(button(page, /^Snoozed \d/)).toHaveAttribute('aria-expanded', 'true')
   await expect(line(page, 'TST-53')).toBeFocused()
   await expect(line(page, 'TST-53')).toHaveAttribute('aria-selected', 'true')
 })
@@ -822,7 +824,7 @@ test('if somebody else puts the open one away, it stays open, its line is in sig
 test('an answer to one that is folded away goes on with what waits', async ({ page }) => {
   await openStill(page, 'TriagePutAway')
   await pause(page)
-  await button(page, /^Deferred \d/).press('Enter')
+  await button(page, /^Snoozed \d/).press('Enter')
   await pause(page)
   await expect(page.locator('.opened-who')).toContainText('TST-44')
   await page.keyboard.press('1')
@@ -834,10 +836,10 @@ test('an answer to one that is folded away goes on with what waits', async ({ pa
   // Nothing waits, and all that is left is folded: the page has the focus.
   await openStill(page, 'TriageOnlyAway')
   await pause(page)
-  await button(page, /^Deferred \d/).press('Enter')
+  await button(page, /^Snoozed \d/).press('Enter')
   await pause(page)
   await line(page, 'TST-44').click()
-  await button(page, /^Deferred \d/).press('Enter')
+  await button(page, /^Snoozed \d/).press('Enter')
   await pause(page)
   await page.keyboard.press('1')
   await answered(page)
@@ -845,7 +847,7 @@ test('an answer to one that is folded away goes on with what waits', async ({ pa
 })
 
 test('a no to an answer that somebody else was quicker with says that it isn’t here any more', async ({ page }) => {
-  for (const [does, words] of [['open-gone', 'It isn’t in Triage any more.'], ['open-away', 'It is put away.']] as const) {
+  for (const [does, words] of [['open-gone', 'It is no longer in Triage.'], ['open-away', 'It’s snoozed.']] as const) {
     await openStill(page)
     await pause(page)
     await meanwhile(page, 'holds')
@@ -855,7 +857,7 @@ test('a no to an answer that somebody else was quicker with says that it isn’t
     await meanwhile(page, 'fails')
     await meanwhile(page, 'answers')
     await answered(page)
-    await expect(page.locator('.toast')).toContainText(`Your answer to TST-53 didn’t count. ${words}`)
+    await expect(page.locator('.toast')).toContainText(`Couldn’t save your answer for TST-53. ${words}`)
   }
 })
 
@@ -924,7 +926,7 @@ async function close(page: Page) {
 test('whatever is opened by a key and closed again leaves the focus at its button, and never at another issue', async ({ page }) => {
   await openStill(page)
   await pause(page)
-  for (const [key, name] of [['2', 'Decline…'], ['3', 'Duplicate…'], ['h', 'Defer…']] as const) {
+  for (const [key, name] of [['2', 'Decline…'], ['3', 'Duplicate…'], ['h', 'Snooze…']] as const) {
     await page.evaluate(() => { if (document.activeElement instanceof HTMLElement) document.activeElement.blur() })
     await page.keyboard.press(key)
     await page.clock.runFor(200)
@@ -943,7 +945,7 @@ test('a day of one’s own is picked in the calendar, which gives the focus back
   await page.clock.runFor(200)
   await expect(page.getByRole('textbox', { name: 'Enter a date' })).toBeFocused()
   await close(page)
-  await expect(button(page, 'Defer…')).toBeFocused()
+  await expect(button(page, 'Snooze…')).toBeFocused()
   await pause(page)
   await page.keyboard.press('h')
   await page.getByRole('menuitem', { name: 'Pick a day…' }).click()
@@ -952,25 +954,25 @@ test('a day of one’s own is picked in the calendar, which gives the focus back
   await page.keyboard.type('friday')
   await page.keyboard.press('Enter')
   await answered(page)
-  await expect(sent(page)).toHaveText([said('TST-53', { put_away: { until: '2026-12-18' } })])
+  await expect(sent(page)).toHaveText([said('TST-53', { put_away: { until: null, until_ms: new Date(2026, 11, 18, 8).getTime() } })])
   await expect(line(page, 'TST-52')).toBeFocused()
 })
 
-test('one is put away until a day, and asking back puts it away until somebody writes', async ({ page }) => {
+test('one is put away until a day, and asking back puts it away until the next update', async ({ page }) => {
   await openStill(page)
   await pause(page)
-  const away = button(page, /^Deferred \d/)
-  await expect(away).toHaveText('Deferred2, the next comes back on Saturday')
+  const away = button(page, /^Snoozed \d/)
+  await expect(away).toHaveText('Snoozed2, the next comes back on Saturday')
   await expect(away).toHaveAttribute('aria-expanded', 'false')
   await page.keyboard.press('h')
-  await expect(page.getByRole('menuitem')).toHaveText(['TomorrowDecember 17', 'On MondayDecember 21', 'In a monthJanuary 16', 'Pick a day…', 'No end'])
-  await expect(page.locator('.pop')).toContainText('The issue returns to Triage that day or sooner if someone comments.')
+  await expect(page.getByRole('menuitem')).toHaveText(['Later today5:00 PM', 'TomorrowThu, 8:00 AM', 'MondayDec 21, 8:00 AM', 'Pick a day…', 'No dateUntil the next update'])
+  await expect(page.locator('.pop')).toContainText('Activity brings the issue back early. Inbox tells you why.')
   await page.getByRole('menuitem', { name: /^Tomorrow/ }).click()
   await answered(page)
-  await expect(sent(page)).toHaveText([said('TST-53', { put_away: { until: '2026-12-17' } })])
-  await expect(heard(page)).toHaveText('Deferred TST-53. It comes back tomorrow. TST-52 is open now.')
+  await expect(sent(page)).toHaveText([said('TST-53', { put_away: { until: null, until_ms: new Date(2026, 11, 17, 8).getTime() } })])
+  await expect(heard(page)).toHaveText('Snoozed TST-53. It comes back tomorrow at 8:00 AM. TST-52 is open now.')
   await expect(line(page, 'TST-52')).toBeFocused()
-  await expect(away).toHaveText('Deferred3, the next comes back tomorrow')
+  await expect(away).toHaveText('Snoozed3, the next comes back tomorrow at 8:00 AM')
   await pause(page)
   await button(page, 'Ask a question…').press('Enter')
   await expect(page.getByRole('dialog')).toContainText('agent-a hears it at its next step. Until you take it or decline it, it stays in Triage.')
@@ -985,10 +987,10 @@ test('one is put away until a day, and asking back puts it away until somebody w
   await away.press('Enter')
   await expect(away).toHaveAttribute('aria-expanded', 'true')
   await page.clock.runFor(100)
-  const list = page.getByRole('listbox', { name: 'Deferred' })
+  const list = page.getByRole('listbox', { name: 'Snoozed' })
   await expect(list.getByRole('option')).toHaveCount(4)
   await expect(line(page, 'TST-53')).toContainText('Comes back tomorrow')
-  await expect(line(page, 'TST-52')).toContainText('Until somebody writes')
+  await expect(line(page, 'TST-52')).toContainText('Until the next update')
   // It can be answered as any other, and the next one of that list comes then.
   await line(page, 'TST-53').click()
   await title(page, first)
@@ -1047,7 +1049,7 @@ test('the first time it asks whether what agents find should wait here', async (
   await button(page, 'Require approval').press('Enter')
   await answered(page)
   await expect(sent(page).last()).toHaveText(JSON.stringify({ agents_wait: true }))
-  await expect(page.getByText('wait here for your approval. No agent can start them until you approve.')).toBeVisible()
+  await expect(page.getByText('Outside submissions and issues your agents find wait here for approval.')).toBeVisible()
   expect(await hasFocus(page)).toBe(true)
   // A press on the one that says no changes nothing for the agents.
   await openStill(page, 'TriageEmpty')
@@ -1065,7 +1067,7 @@ test('the last one is answered: the focus is on the page, and nothing is left be
   await answered(page)
   await expect(page.getByRole('heading', { name: 'Nothing needs approval' })).toBeVisible()
   await expect(page.getByRole('main')).toBeFocused()
-  await expect(heard(page)).toHaveText('TST-1000 goes to To do. Nothing else waits.')
+  await expect(heard(page)).toHaveText('Moved TST-1000 to To do. Nothing else waits.')
 })
 
 test('several teams with Triage have a part each, with the head of a group, and one answer leads into the next part', async ({ page }) => {
@@ -1120,7 +1122,7 @@ test('with several teams and nothing that waits, each says what happens there, a
   await answered(page)
   await expect(sent(page)).toHaveText([JSON.stringify({ agents_wait: true, team: 'WEB' })])
   await expect(page.getByRole('heading', { name: 'Nothing needs approval' })).toBeVisible()
-  await expect(page.getByText('Website: Issues your agents find wait here')).toBeVisible()
+  await expect(page.getByText('Website: Outside submissions and issues your agents find wait here')).toBeVisible()
   await expect(page.getByText('Phone: Issues your agents find go straight to To do.')).toBeVisible()
 })
 
@@ -1192,7 +1194,7 @@ test('what was chosen for an issue that somebody else answers stays in sight', a
   await meanwhile(page, 'open-gone')
   await answered(page)
   await expect(lost(page)).toContainText('Priority: Low')
-  await expect(lost(page)).toContainText('what you chose for TST-53, which isn’t in Triage any more')
+  await expect(lost(page)).toContainText('what you chose for TST-53, which is no longer in Triage')
 })
 
 test('a no to a suggestion is said also after another issue was opened', async ({ page }) => {
@@ -1235,8 +1237,8 @@ test('putting away never writes over somebody who did it meanwhile', async ({ pa
   await page.clock.runFor(100)
   await page.getByRole('menuitem', { name: /^Tomorrow/ }).press('Enter')
   await answered(page)
-  await expect(page.locator('.toast')).toContainText('Your answer to TST-53 didn’t count. It is put away.')
-  await expect(page.locator('.toast')).toContainText('Somebody put TST-53 away meanwhile.')
+  await expect(page.locator('.toast')).toContainText('Couldn’t save your answer for TST-53. It’s snoozed.')
+  await expect(page.locator('.toast')).toContainText('TST-53 was snoozed while you were reviewing it.')
 })
 
 test('asking back never puts away over somebody who did it meanwhile, and the question stays', async ({ page }) => {
@@ -1249,7 +1251,7 @@ test('asking back never puts away over somebody who did it meanwhile, and the qu
   await page.clock.runFor(100)
   await page.keyboard.press('Meta+Enter')
   await answered(page)
-  await expect(page.locator('.toast')).toContainText('Somebody put TST-53 away meanwhile.')
+  await expect(page.locator('.toast')).toContainText('TST-53 was snoozed while you were reviewing it.')
   await line(page, 'TST-53').click()
   await pause(page)
   await button(page, 'Resume question…').press('Enter')
@@ -1302,7 +1304,7 @@ for (const how of ['declined', 'called a duplicate', 'put away'] as const) {
     await expect(sent(page)).toHaveCount(1)
     await expect(lost(page)).toHaveCount(0)
     if (how !== 'put away') return
-    await button(page, /^Deferred \d/).press('Enter')
+    await button(page, /^Snoozed \d/).press('Enter')
     await line(page, 'TST-53').click()
     await pause(page)
     await button(page, 'Accept').press('Enter')

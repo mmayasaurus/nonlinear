@@ -14,7 +14,11 @@ export function isOnlySlow(message: ConsoleMessage): boolean {
     calls that a failed request. Anything else that is cut off still counts as a fault. */
 export function isOnlyEnded(request: Request): boolean {
   // On a Mac it is just this word, and on Linux it stands in a sentence. Playwright looks for it too.
-  if (request.failure()?.errorText.includes('cancelled') !== true || new URL(request.url()).pathname !== '/v1/call') return false
+  if (request.failure()?.errorText.includes('cancelled') !== true) return false
+  const { pathname } = new URL(request.url())
+  // Whoever compares with something else, or leaves the tab, stops following the folder.
+  if (pathname.startsWith('/v1/folders/')) return true
+  if (pathname !== '/v1/call') return false
   const call = request.postDataJSON() as Call | null
   return call !== null && asksOthers(call.op)
 }

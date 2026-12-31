@@ -20,6 +20,7 @@ use crate::label_join::{is_of_a_join, wears};
 pub(crate) enum Way {
     /// An edit that goes from what is after to what is before.
     Edit(Kind),
+    Canvas,
     /// Undo the warning with the edit that first marked the issue.
     Outside,
     /// Two issues are no longer tied to each other.
@@ -39,7 +40,20 @@ pub(crate) enum Way {
     Verdict,
     /// The owner is called again what they were called before.
     Called,
+    View,
+    Favorites,
+    Snooze,
+    SaveField,
+    Fill,
     WaitsForMe,
+    /// The window looks as it did before.
+    Wear,
+    /// A saved look or a font has its name from before.
+    Renamed,
+    Template,
+    Triage,
+    // Removing a reason must also undo the decision that came with it.
+    Reason,
     /// The labels of something that had them changed when two labels were joined, or when
     /// that was taken back. As an edit, unless it is in the trash by now.
     Worn(Kind),
@@ -60,6 +74,18 @@ impl Way {
 
 /// The calls whose changes can be taken back, and for all others why they can't.
 const CALLS: &[(&str, Result<(), &str>)] = &[
+    ("canvas_new", Err(NEW)),
+    ("canvas_draw", Ok(())),
+    ("canvas_undo", Ok(())),
+    ("add_note", Err(NEW)),
+    (
+        "answer_note",
+        Err("You can’t undo a reply. Add another reply to correct it."),
+    ),
+    (
+        "settle_note",
+        Err("Reopen or settle the note in its thread."),
+    ),
     ("import", Err(IMPORTED)),
     ("keep_raw", Err(IMPORTED)),
     (
@@ -70,6 +96,13 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("add_team_like", Ok(())),
     ("check", Ok(())),
     ("call_owner", Ok(())),
+    ("save_view", Ok(())),
+    ("set_favorites", Ok(())),
+    ("snooze", Ok(())),
+    ("save_field", Ok(())),
+    ("judge", Ok(())),
+    ("save_template", Ok(())),
+    ("set_triage_rule", Ok(())),
     ("set_waits_for_me", Ok(())),
     ("join_labels", Ok(())),
     // Only by the owner who has just filed it, see `why_not_in_history`.
@@ -88,6 +121,9 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("trash", Ok(())),
     ("undo", Ok(())),
     ("unrelate", Ok(())),
+    ("rename_font", Ok(())),
+    ("rename_look", Ok(())),
+    ("set_look", Ok(())),
     ("not_related", Ok(())),
     // ---- An agent went on from there ----
     (
@@ -176,11 +212,42 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
         Err("You can't undo adding a status. Hide it instead."),
     ),
     ("add_team", Err(NEW)),
+    ("add_font", Err(NEW)),
+    ("save_look", Err(NEW)),
     ("attach", Err(NEW)),
+    ("react", Err("Select the same reaction again to remove it.")),
+    ("set_field", Ok(())),
     ("comment", Err(NEW)),
+    (
+        "say",
+        Err("Someone may have read this message. Send a correction in the room."),
+    ),
+    ("read_room", Err(OWN)),
+    ("read_new", Err(OWN)),
+    ("seen_room", Err(OWN)),
+    ("list_room", Err(SETTING)),
     ("learn", Err(NEW)),
+    ("decide_from", Err(NEW)),
+    ("new_page", Err(NEW)),
+    (
+        "write_page",
+        Err("Open Versions to restore an earlier version of this page."),
+    ),
+    ("change_page", Err("Open the page to change it again.")),
+    ("check_page", Err("Open the page to check it again.")),
+    (
+        "page_wrong",
+        Err("Check the page again to clear this note."),
+    ),
     ("resolve", Err(NEW)),
     // ---- Chats with AI models ----
+    ("save_company_key", Err(SETTING)),
+    (
+        "company_key_state",
+        Err("Undo can't restore access. Update the key in Settings."),
+    ),
+    ("all_keys_limit", Err(SETTING)),
+    ("pick_key_model", Err(SETTING)),
     ("chat_new", Err(NEW)),
     (
         "chat_say",
@@ -289,28 +356,50 @@ pub(crate) const GONE: &str = r#"{"removed":true}"#;
 
 /// The way back from an event of this kind, if the call that made it can be taken back.
 pub(crate) fn way(kind: &str) -> Way {
-    if let Some((of, _)) = changed_by(kind) {
+    if kind != "issue.own"
+        && let Some((of, _)) = changed_by(kind)
+    {
         return Way::Edit(of);
     }
     match kind {
+        "canvas.change" => Way::Canvas,
         "issue.relate" => Way::Untie,
         "issue.not_related" => Way::NotRelated,
         "issue.unrelate" => Way::Tie,
         "issue.team" => Way::Team,
         "account.rename" => Way::Account,
         "owner.name" => Way::Called,
+        "view.save" => Way::View,
+        "owner.favorites" => Way::Favorites,
+        "issue.snooze" | "issue.snooze_time" => Way::Snooze,
+        "own_field.save" => Way::SaveField,
+        "issue.own" => Way::Fill,
+        "template.save" => Way::Template,
+        "template.trash" => Way::PutBack,
+        "template.put_back" => Way::Trash,
+        "team.triage" => Way::Triage,
         "owner.waits_for_me" => Way::WaitsForMe,
+        "look.wear" => Way::Wear,
+        "font.name" | "look.name" => Way::Renamed,
         "label.join" | "label.unjoin" => Way::Joined,
         // Taking back that an issue was filed puts it into the trash, as long as nothing has
         // happened to it.
         "issue.create" => Way::Trash,
-        "link.trash" | "attachment.trash" | "brain.trash" | "chat.trash" | "comment.trash"
-        | "crew.retire" | "issue.trash" | "label.trash" | "project.trash" | "team.trash" => {
-            Way::PutBack
-        }
-        "link.put_back"
+        "page.trash" | "message.trash" | "view.trash" | "own_field.trash" | "font.trash"
+        | "look.trash" | "canvas.trash" | "note.trash" | "link.trash" | "attachment.trash"
+        | "brain.trash" | "chat.trash" | "comment.trash" | "crew.retire" | "issue.trash"
+        | "label.trash" | "project.trash" | "team.trash" => Way::PutBack,
+        "font.put_back"
+        | "look.put_back"
+        | "canvas.put_back"
+        | "note.put_back"
+        | "link.put_back"
         | "attachment.put_back"
         | "brain.put_back"
+        | "view.put_back"
+        | "own_field.put_back"
+        | "message.put_back"
+        | "page.put_back"
         | "chat.put_back"
         | "comment.put_back"
         | "crew.bring_back"
@@ -433,6 +522,16 @@ impl Verdict {
                 (Some("undo"), "check.wait") => Way::Verdict,
                 (Some("undo"), "comment.trash" | "comment.put_back") if of_a_check(conn, step)? => {
                     Way::Verdict
+                }
+                (Some("judge"), "comment.add") => Way::Reason,
+                (Some("undo"), "comment.trash" | "comment.put_back")
+                    if conn.query_row(
+                        "SELECT EXISTS(SELECT 1 FROM events WHERE id=?1 AND op='judge')",
+                        [original_step(conn, step)?],
+                        |r| r.get::<_, bool>(0),
+                    )? =>
+                {
+                    Way::Reason
                 }
                 (Some("check"), "comment.add") => Way::None,
                 (Some("check"), "check.pass") if row.get(10)? => Way::Verdict,

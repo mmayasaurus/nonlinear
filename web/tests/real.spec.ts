@@ -42,6 +42,42 @@ test.describe('the list and the board', () => {
     expect(new URL(page.url()).search).toBe('?view=board')
   })
 
+  test('opening a saved view again keeps its layout and leaves unsaved edits out', async ({ nonlinear, openWindow }) => {
+    const id = await file(nonlinear.call, 'Review the schedule')
+    const [size] = await nonlinear.call({ owner: { save_field: {
+      id: 0, revision: 0, team: 'TST', name: 'Size', kind: 'number', choices: [], position: 1, agents_may_set: false,
+    } } })
+    const page = await openWindow({ path: '/team/TST/issues?view=table' })
+    await expect(row(page, id).locator('[data-column="title"]')).toBeVisible()
+    const sizeHeading = (p: Page) => p.getByRole('columnheader', { name: /^Size/ })
+    await expect(row(page, id).locator(`[data-column="own ${String(size)}"]`)).toBeVisible()
+    await button(page, 'Display').click()
+    await button(page, 'Show Time in status').click()
+    await page.keyboard.press('Escape')
+    await sizeHeading(page).click()
+    const width = field(page, 'Column width in pixels')
+    await width.fill('180')
+    // Display just closed. Wait for the new popup to take keys.
+    await seen(page)
+    await width.press('Enter')
+    await expect(width).toBeHidden()
+    await sizeHeading(page).click()
+    await button(page, 'Sort low to high').click()
+    await button(page, /^Save view$/).click()
+    await field(page, 'View name').fill('By date')
+    await button(page, /^Save$/).click()
+    await expect(page).toHaveURL(/\/view\/\d+/)
+    const path = new URL(page.url()).pathname
+    await expect(row(page, id).locator('[data-column="title"]')).toBeVisible()
+    await board(page)
+    await expect(button(page, 'Unsaved changes')).toBeVisible()
+    const other = await openWindow({ path })
+    await expect(row(other, id).locator('[data-column="title"]')).toBeVisible()
+    await expect(row(other, id).locator('[data-column="in_status"]')).toBeVisible()
+    await expect(sizeHeading(other)).toHaveAttribute('aria-sort', 'ascending')
+    await expect.poll(async () => Math.round((await sizeHeading(other).boundingBox())?.width ?? 0)).toBe(180)
+  })
+
   test('search moves focus to the issue in Calendar, Timeline and Map without opening it', async ({ nonlinear, openWindow }) => {
     const day = dayAt(Date.now())
     const first = await file(nonlinear.call, 'Card the fleece', { due_on: day })

@@ -15,6 +15,9 @@ export interface Carrier {
   /** Follows what changes after an event. `heard` gets each message, and `null` for a mere
       sign of life. It ends when the server ends it, and breaks as `call` does. */
   changes: (at: number, heard: (said: Reply | null) => void, until: AbortSignal) => Promise<void>
+  /** Follows words and states for all open chats in one stream (`/v1/words?chats=1,2`). */
+  words?: (chats: readonly number[], heard: (said: Reply | null) => void, until: AbortSignal) => Promise<void>
+  folder?: (id: string, n: string, changed: () => void, until: AbortSignal) => Promise<void>
   file: {
     /** Fetches a file. With `first` only so many bytes of it, and then the connection ends: of
         a text of 50 MB the first one is enough to show. */
@@ -45,12 +48,14 @@ export interface Sending {
 /** The server said no. `message` is its own sentence, for whoever reads the screen. */
 export class Refused extends Error {
   override name = 'Refused'
+  readonly nothingDone: boolean
   readonly status: number
   readonly detail: JsonValue
   readonly life: string | undefined
 
-  constructor(status: number, { message, detail, life }: Pick<ErrorBody, 'message' | 'detail' | 'life'>) {
+  constructor(status: number, { message, detail, life, nothing_done }: Pick<ErrorBody, 'message' | 'detail' | 'life' | 'nothing_done'>) {
     super(message)
+    this.nothingDone = nothing_done === true
     this.status = status
     this.detail = detail
     this.life = life ?? undefined
@@ -77,7 +82,7 @@ function readable(text: string): unknown {
 function refusal(status: number, text: string): Refused {
   const body = readable(text) as Partial<ErrorBody> | null
   if (typeof body?.message !== 'string') throw new Lost(words.cantBeRead)
-  return new Refused(status, { message: body.message, detail: body.detail ?? null, life: body.life ?? null })
+  return new Refused(status, { message: body.message, detail: body.detail ?? null, life: body.life ?? null, nothing_done: body.nothing_done === true })
 }
 
 /** So many bytes may still be on their way when the page is gone, all such requests together.
@@ -110,6 +115,26 @@ export function toTheServer(key: string, here = ''): Carrier {
     if (response.ok) return response
     throw refusal(response.status, await whole(() => response.text()))
   }
+  const stream = async (path: string, heard: (value: unknown) => void, until: AbortSignal) => {
+    const response = await fine(await send(path, { signal: until }))
+    if (!response.body) throw new Lost(words.nothingToRead)
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
+    let rest = ''
+    for (;;) {
+      const { done, value } = await whole(() => reader.read())
+      if (done || stopped(until)) return
+      const messages = (rest + value).split('\n\n')
+      rest = messages.pop() ?? ''
+      heard(null)
+      for (const message of messages) {
+        const data = message
+          .split('\n')
+          .filter((line) => line.startsWith('data:'))
+          .map((line) => line.slice(5).trimStart())
+        if (data.length > 0) heard(readable(data.join('\n')))
+      }
+    }
+  }
 
   return {
     async call(call, until) {
@@ -129,26 +154,15 @@ export function toTheServer(key: string, here = ''): Carrier {
       }
     },
 
-    async changes(at, heard, until) {
-      const response = await fine(await send(`/v1/changes?at=${String(at)}`, { signal: until }))
-      if (!response.body) throw new Lost(words.nothingToRead)
-      const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
-      let rest = ''
-      for (;;) {
-        const { done, value } = await whole(() => reader.read())
-        if (done || stopped(until)) return
-        const messages = (rest + value).split('\n\n')
-        rest = messages.pop() ?? ''
-        heard(null)
-        for (const message of messages) {
-          const data = message
-            .split('\n')
-            .filter((line) => line.startsWith('data:'))
-            .map((line) => line.slice(5).trimStart())
-          if (data.length > 0) heard(readable(data.join('\n')) as Reply)
-        }
-      }
-    },
+    changes: (at, heard, until) => stream(`/v1/changes?at=${String(at)}`, (value) => { heard(value as Reply | null) }, until),
+
+    words: (chats, heard, until) => stream(`/v1/words?chats=${chats.join(',')}`, (value) => { heard(value as Reply | null) }, until),
+
+    folder: (id, n, changed, until) => stream(
+      `/v1/folders/${encodeURIComponent(n)}/live?issue=${encodeURIComponent(id)}`,
+      (value) => { if (typeof value === 'number') changed() },
+      until,
+    ),
 
     file: {
       async fetch(sha, { until, onProgress, first = Infinity } = {}) {

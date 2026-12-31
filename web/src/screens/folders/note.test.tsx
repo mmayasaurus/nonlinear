@@ -57,8 +57,7 @@ function mountNote(read: () => { value: string; isWritten: boolean; isSaving: bo
         onKeepWords={asyncNothing}
         onIssue={() => Promise.resolve(true)}
         onOwner={asyncNothing}
-        onOnlyOwnerWrites={asyncNothing}
-        onShowToAgents={asyncNothing}
+        onAccess={asyncNothing}
         onPutBack={asyncNothing}
         onTrash={asyncNothing}
       />,

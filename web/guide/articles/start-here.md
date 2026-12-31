@@ -13,11 +13,11 @@ Nonlinear is a workspace on your Mac that keeps track of work for you and your A
 
 - A **team** holds projects and issues that belong together and gives every issue a short code like `APP-1`.
 - An **issue** is a note about one piece of work, with a status (such as **To do** or **In progress**) and a **Done means** checklist of what has to work when it finishes.
-- An **agent** is an AI program (such as Claude or Codex) that takes a `word:claim` on one issue at a time, works on it, and records what it tried and proved.
+- An **agent** is an AI program that takes a `word:claim` on one issue at a time, works on it, and records what it tried and proved.
 
 ## Five things to do first
 
-1. In `screen:/welcome`, enter what agents should call you, create your first team and pick a second backup folder if you have one. Sign in under **Your AI accounts**, then choose an account for your first agent. Everything after your name can wait.
+1. In `screen:/welcome`, enter what agents should call you, create your first team and pick a second backup folder if you have one. Under **Your AI accounts**, sign in or [add an account](guide:add-ai-account). You can also add an API key for chats. Choose a program account for your first agent. Everything after your name can wait.
 2. **Write down one piece of work:** press `key:new` to open `screen:/new`, add a clear title and a few **Done means** requirements, and press `button:Create issue`. See [Write an issue so an agent can take it](guide:write-an-issue).
 3. **Look over your board:** open `screen:/team/:team/issues` (`key:all`) and choose one of the [six issue views](guide:issues) at the top left.
 4. **Answer what waits for you:** whenever a number appears beside `screen:/waiting` (`key:waiting`), open it to answer an agent’s question or accept finished work.

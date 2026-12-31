@@ -1,7 +1,6 @@
 import type { Page, Route } from '@playwright/test'
 import { DatabaseSync } from 'node:sqlite'
 import { join } from 'node:path'
-import { keyGroups } from '../src/keys.ts'
 import type { NewIssue } from '../src/wire/NewIssue.ts'
 import { expect, expectBigEnough, expectNoBarriers, expectNothingCutOff, looks, picture, test, type Asks, type Nonlinear } from './nonlinear.ts'
 
@@ -120,6 +119,7 @@ test.describe('New issue', () => {
     await page.keyboard.type('Dye the w')
     await page.keyboard.press('Escape')
     await expect(dialog(page)).toHaveCount(0)
+    await expect(page).toHaveURL(/\/drafts$/)
     await openNew(page)
     await expect(title(page)).toHaveValue('Dye the w')
     await page.keyboard.type('ool bl')
@@ -468,6 +468,7 @@ test.describe('New issue', () => {
     await expect(title(page)).toBeFocused()
     await page.keyboard.press('Escape')
     await expect(page.locator('.veil')).toHaveCount(0)
+    await expect.poll(() => at(page).pathname).not.toBe('/new')
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
     await page.keyboard.press('c')
     await expect(dialog(page).getByRole('heading', { name: 'New issue in' })).toBeVisible()
@@ -502,6 +503,7 @@ test.describe('New issue', () => {
     const leave = async () => {
       await page.keyboard.press('Escape')
       await expect(page.locator('.veil')).toHaveCount(0)
+      await expect.poll(() => at(page).pathname).toBe(`/issue/${parent}`)
     }
     await press(page, 'Add a sub-issue')
     await isSub()
@@ -543,6 +545,7 @@ test.describe('New issue', () => {
     await kept(nonlinear, 'title').toEqual(['Buy a new kettle'])
     await page.keyboard.press('Escape')
     await expect(page.locator('.veil')).toHaveCount(0)
+    await expect.poll(() => at(page).pathname).toBe(`/issue/${parent}`)
     await press(page, 'Add a sub-issue')
     await expect(title(page)).toHaveValue('')
     await press(page, '1 draft', dialog(page))
@@ -905,6 +908,7 @@ test.describe('Drafts', () => {
     await openNew(page)
     await page.keyboard.type('Dye the wool')
     await page.keyboard.press('Escape')
+    await expect(page).toHaveURL(/\/drafts$/)
     // The command menu writes the next one, and the first one stays.
     await page.keyboard.press('Meta+k')
     await page.keyboard.type('Card the fleece')
@@ -985,14 +989,17 @@ test.describe('the command menu', () => {
     // Nothing was changed that could be taken back, and Enter does what the first line says.
     await expect(line(page, /^Undo last change/)).toHaveAttribute('aria-disabled', 'true')
     await page.keyboard.press('Escape')
+    await expect(menu(page)).toHaveCount(0)
     await nonlinear.call({ edit: [{ what: { issue: id }, changes: [{ field: 'priority', from: 0, to: 1 }] }] })
     await nonlinear.call({ edit: [{ what: { issue: id }, changes: [{ field: 'title', from: 'Dye the wool', to: 'Dye the wool blue' }] }] })
     await page.waitForTimeout(300)
     await page.keyboard.press('Meta+k')
     const undo = line(page, /^Undo last change/)
     await expect(undo).toContainText(`${id}, you changed the title: Dye the wool → Dye the wool blue`)
+    await expect(menu(page).getByRole('searchbox')).toBeFocused()
     // Typing and Enter never do it.
     await page.keyboard.type('undo')
+    await expect(menu(page).getByRole('menuitem').first()).toHaveText(/^Undo last change/)
     await page.keyboard.press('Enter')
     await expect(menu(page)).toBeVisible()
     expect((await there(nonlinear, id)).title).toBe('Dye the wool blue')
@@ -1352,8 +1359,9 @@ test('the list of shortcuts names only keys that do something here, and each doe
   const isPlace = (name: string) => places.some((one) => one.startsWith(name))
   await page.keyboard.press('Escape')
   await expect(page.locator('.veil')).toHaveCount(0)
-  const leads = ['Waiting on you', 'Inbox', 'My issues', 'All issues', 'Crew and accounts']
+  const leads = ['Waiting on you', 'Inbox', 'My issues', 'All issues', 'Chats', 'Crew and accounts']
   expect(named.filter((name) => leads.includes(name)).sort()).toEqual(leads.filter(isPlace).sort())
+  expect(named.includes('Expand or restore a chat')).toBe(isPlace('Chats'))
   // And what is done to an issue in a list, if there is a list.
   if (!isPlace('All issues') && !isPlace('My issues')) expect(named).not.toContain('Up and down')
   /** Each line, what to press for it, and how one sees that it did something. */
@@ -1402,9 +1410,8 @@ test('the list of shortcuts names only keys that do something here, and each doe
     },
   }
   // Those of other screens come with them, and are tried there.
-  const others = [...leads, 'Up and down', 'Open the issue', 'Select the issue', 'Select all', 'Preview issue', 'Move a card', 'Search in this view', 'Status', 'Priority', 'Label', 'Owner']
-  const views = keyGroups.some(({ lines }) => lines.some(({ words }) => words === 'Switch between views')) && isPlace('All issues')
-  expect(named.filter((name) => !others.includes(name)).sort()).toEqual([...Object.keys(does), ...(views ? ['Switch between views'] : [])].sort())
+  const others = [...leads, 'Expand or restore a chat', 'Up and down', 'Open the issue', 'Select the issue', 'Select all', 'Preview issue', 'Move a card', 'Save a view', 'Switch between views', 'Search in this view', 'Status', 'Priority', 'Label', 'Owner']
+  expect(named.filter((name) => !others.includes(name)).sort()).toEqual(Object.keys(does).sort())
   for (const it of Object.values(does)) await it()
 })
 

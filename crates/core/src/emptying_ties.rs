@@ -3,7 +3,7 @@
 //! changes what stays, so each of them says so in its own history, as it does when somebody
 //! takes the tie away. Only numbers stand there, and no word of what was removed.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use nonlinear_wire::Field;
 use rusqlite::{Params, Row};
@@ -18,6 +18,9 @@ pub(crate) struct Gone {
     pub issues: String,
     pub projects: String,
     pub labels: String,
+    pub templates: String,
+    pub fields: String,
+    pub views: String,
 }
 
 /// An issue's ID, for a table that is called like this in the query.
@@ -36,13 +39,181 @@ fn all<T>(
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
+// A later edit can have removed the reference. Check both sides of every save.
+fn clear_saves<T: serde::de::DeserializeOwned>(
+    tx: &Tx,
+    sql: &str,
+    remove: impl Fn(Option<i64>, &mut T) -> Result<bool, CoreError>,
+) -> Result<(), CoreError> {
+    let mut saves = tx.conn.prepare(sql)?;
+    let mut rows = saves.query([])?;
+    let mut cleared = Vec::new();
+    while let Some(row) = rows.next()? {
+        for column in [2, 3] {
+            if let Some(body) = row.get::<_, Option<String>>(column)?
+                && remove(row.get(1)?, &mut serde_json::from_str(&body)?)?
+            {
+                cleared.push(row.get::<_, i64>(0)?);
+                break;
+            }
+        }
+    }
+    crate::emptying::blank(
+        tx.conn,
+        "id IN (SELECT value FROM json_each(?2))",
+        serde_json::to_string(&cleared)?,
+    )
+}
+
 impl Gone {
     /// For before any of the rows goes.
     pub(crate) fn note_what_stays_without_it(&self, tx: &Tx) -> Result<(), CoreError> {
+        self.templates(tx)?;
+        self.saved_views(tx)?;
         self.projects(tx)?;
         self.parents(tx)?;
         self.relations(tx)?;
         self.labels(tx)
+    }
+
+    // A filter can keep the value of a field. A label filter keeps numbers,
+    // but grouping by labels keeps the group's name.
+    fn saved_views(&self, tx: &Tx) -> Result<(), CoreError> {
+        if self.labels == "[]" && self.fields == "[]" {
+            return Ok(());
+        }
+        let labels: HashSet<i64> = serde_json::from_str(&self.labels)?;
+        let fields: HashSet<i64> = serde_json::from_str(&self.fields)?;
+        let groups = all(tx,
+            "SELECT DISTINCT grp FROM labels WHERE id IN (SELECT value FROM json_each(?1)) AND grp IS NOT NULL
+             EXCEPT SELECT grp FROM labels WHERE emptied_at IS NULL AND id NOT IN (SELECT value FROM json_each(?1))",
+            [&self.labels], |r| r.get::<_,String>(0))?;
+        let removed = |by: &Value| {
+            by.as_str()
+                .and_then(|s| s.strip_prefix("own "))
+                .and_then(|id| id.parse::<i64>().ok())
+                .is_some_and(|id| fields.contains(&id))
+        };
+        let clean = |view: &mut Value| {
+            let mut changed = false;
+            if let Some(filters) = view.get_mut("filter").and_then(Value::as_array_mut) {
+                filters.retain_mut(|filter| {
+                    if removed(&filter["by"]) {
+                        changed = true;
+                        return false;
+                    }
+                    if filter["by"] == "label"
+                        && let Some(any) = filter.get_mut("any").and_then(Value::as_array_mut)
+                    {
+                        let before = any.len();
+                        any.retain(|v| !v.as_i64().is_some_and(|id| labels.contains(&id)));
+                        if before != any.len() {
+                            changed = true;
+                            return !any.is_empty();
+                        }
+                    }
+                    true
+                });
+            }
+            for key in ["groupBy", "sortBy"] {
+                if removed(&view[key])
+                    || (key == "groupBy"
+                        && view[key]["labels"]
+                            .as_str()
+                            .is_some_and(|s| groups.iter().any(|g| g == s)))
+                {
+                    view[key] = Value::Null;
+                    changed = true;
+                }
+            }
+            changed
+        };
+        let views = all(
+            tx,
+            "SELECT id,view FROM saved_views WHERE emptied_at IS NULL AND id NOT IN (SELECT value FROM json_each(?1))",
+            [&self.views],
+            |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)),
+        )?;
+        for (id, body) in views {
+            let mut view = serde_json::from_str(&body)?;
+            if clean(&mut view) {
+                tx.conn.execute(
+                    "UPDATE saved_views SET view=?1, revision=revision+1 WHERE id=?2",
+                    (view.to_string(), id),
+                )?;
+            }
+        }
+        clear_saves(
+            tx,
+            "SELECT id, NULL, before -> '$.saved.view', after -> '$.saved.view'
+             FROM events WHERE kind='view.save'",
+            |_, view| Ok(clean(view)),
+        )
+    }
+
+    // A template keeps label names, scoped to its team, and a project number.
+    fn templates(&self, tx: &Tx) -> Result<(), CoreError> {
+        use crate::label_names::{label_key, parse_label};
+        use nonlinear_wire::IssueShape;
+        if self.labels == "[]" && self.projects == "[]" {
+            return Ok(());
+        }
+        let projects: HashSet<i64> = serde_json::from_str(&self.projects)?;
+        let labels = all(
+            tx,
+            "SELECT team_id, grp, name FROM labels WHERE id IN (SELECT value FROM json_each(?1))",
+            [&self.labels],
+            |r| {
+                Ok((
+                    r.get::<_, Option<i64>>(0)?,
+                    label_key(
+                        r.get::<_, Option<String>>(1)?.as_deref(),
+                        &r.get::<_, String>(2)?,
+                    ),
+                ))
+            },
+        )?;
+        let remove = |team: Option<i64>, shape: &mut IssueShape| -> Result<bool, CoreError> {
+            let project = shape.project.is_some_and(|id| projects.contains(&id));
+            if project {
+                shape.project = None;
+            }
+            let before = shape.labels.len();
+            let mut kept = Vec::new();
+            for name in &shape.labels {
+                let key = parse_label(name)?.key;
+                if !labels
+                    .iter()
+                    .any(|(scope, gone)| (scope.is_none() || *scope == team) && *gone == key)
+                {
+                    kept.push(name.clone());
+                }
+            }
+            shape.labels = kept;
+            Ok(project || before != shape.labels.len())
+        };
+        let templates = all(
+            tx,
+            "SELECT id, team_id, body FROM templates WHERE emptied_at IS NULL AND id NOT IN (SELECT value FROM json_each(?1))",
+            [&self.templates],
+            |r| Ok((r.get::<_, i64>(0)?, r.get(1)?, r.get::<_, String>(2)?)),
+        )?;
+        for (id, team, body) in templates {
+            let mut shape = serde_json::from_str(&body)?;
+            if remove(team, &mut shape)? {
+                tx.conn.execute(
+                    "UPDATE templates SET body=?1 WHERE id=?2",
+                    (serde_json::to_string(&shape)?, id),
+                )?;
+            }
+        }
+        clear_saves(
+            tx,
+            "SELECT e.id, t.team_id, e.before -> '$.value.shape', e.after -> '$.value.shape'
+             FROM events e JOIN templates t ON t.id = e.after ->> 'template'
+             WHERE e.kind='template.save'",
+            remove,
+        )
     }
 
     /// An issue that was in the trash before its project is there by itself. It stays, and is

@@ -235,7 +235,7 @@ test.describe('pausing', () => {
     const time = page.getByRole('textbox', { name: 'Time' })
     await expect(time).toBeFocused()
     await expect(button(page, 'Pause')).toBeDisabled()
-    for (const [text, says] of [['six', 'That isn’t a time. Try “6:30 PM” or “18:30”.'], ['1 pm', 'That is over already. Choose a later time.']] as const) {
+    for (const [text, says] of [['six', 'Enter a valid time. Try “6:30 PM” or “18:30”.'], ['1 pm', 'That is over already. Choose a later time.']] as const) {
       await time.fill(text)
       await expect(dialog(page)).toContainText(says)
       await expect(button(page, 'Pause')).toBeDisabled()
@@ -243,7 +243,7 @@ test.describe('pausing', () => {
     // In the middle of a time nobody is told that it is wrong.
     await time.fill('6')
     await expect(dialog(page)).toContainText('Such as 6:30 PM, or 18:30.')
-    await expect(dialog(page)).not.toContainText('That isn’t a time. Try “6:30 PM” or “18:30”.')
+    await expect(dialog(page)).not.toContainText('Enter a valid time. Try “6:30 PM” or “18:30”.')
     await expect(button(page, 'Pause')).toBeDisabled()
     await time.fill('19:30')
     await expect(button(page, 'Pause until 7:30 PM')).toBeEnabled()
@@ -615,8 +615,8 @@ test.describe('stopping everything', () => {
     await expect(says).toHaveCount(0)
     await expect(sent(page)).toHaveText([JSON.stringify({ stop: 'now' })])
     await expect(page.locator('.stopped-bar').getByRole('status')).toContainText('You stopped everything at 2:55 PM.')
-    await expect(heads(page)).toHaveText(['Stopped, 3', 'Stop requested, 3', 'Weren’t working, 3'])
-    await expect(line(page, 2)).toContainText(/Hasn’t looked yet.*In the Claude app.*Close it there/)
+    await expect(heads(page)).toHaveText(['Stopped, 3', 'Asked to stop, 3', 'Weren’t working, 3'])
+    await expect(line(page, 2)).toContainText(/Stop request pending.*In the Claude app.*Close it there/)
     // What opened the window is gone, so the page has the focus.
     await expect(button(page, 'Stop everything')).toHaveCount(0)
     await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).not.toBe('BODY')

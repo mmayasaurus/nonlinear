@@ -58,6 +58,7 @@ pub(crate) fn now(conn: &Connection, issue: &Thing, field: Field) -> Result<Valu
             let owners = owners(conn, issue.id)?;
             owners.iter().map(|person| json!(person.name)).collect()
         }
+        Field::Own => crate::own_fields::values(conn, issue.id)?,
         Field::Labels => shown_now(conn, On::Issue(issue.id))?,
         Field::DoneMeans => lines_now(conn, issue.id)?,
         Field::Flagged => flag_value(column("flagged_at")?.as_i64()),
@@ -107,6 +108,7 @@ pub(crate) fn as_seen(
         })
     };
     match change.field {
+        Field::Own => crate::own_fields::as_seen(conn, issue.id, from, to),
         Field::Order if let Purpose::TakeBack { event, .. } = purpose => {
             stands_there(conn, issue.id, event, from.as_f64().unwrap_or_default())
         }
@@ -259,6 +261,7 @@ pub(crate) fn set(
         Field::DoneMeans => {
             return set_lines(tx, &issue.as_issue(), &lines(to).unwrap_or_default());
         }
+        Field::Own => return crate::own_fields::fill(tx, &issue.as_issue(), to),
         Field::Flagged => return set_flag(tx, issue, rule, to),
         Field::NotStuck => return not_stuck(tx, issue, to),
         _ => return Err(nobody_knows(issue, field)),
@@ -518,7 +521,7 @@ fn owners(conn: &Connection, issue: i64) -> Result<Vec<Person>, CoreError> {
     Ok(owners)
 }
 
-fn set_owners(
+pub(crate) fn set_owners(
     tx: &Tx,
     issue: &Thing,
     rule: &Rule,

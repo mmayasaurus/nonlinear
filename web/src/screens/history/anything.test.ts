@@ -22,7 +22,9 @@ function kindsIn(source: string, name: string): [string, string[]][] {
 
 test('an open history hears of every part that the core names for an event with a line in it', () => {
   // The only kind that never has one. If the core leaves out more, this has to know them.
-  const left = [...read('history.rs').matchAll(/events\.kind <> '([\w.]+)'/g)].map(([, kind]) => kind)
+  // The burst filter also compares kinds, but still shows one reaction.
+  const shown = /const SHOWN: &str = "([^"]+)"/.exec(read('history.rs'))?.[1] ?? ''
+  const left = [...shown.matchAll(/events\.kind <> '([\w.]+)'/g)].map(([, kind]) => kind)
   expect(left).toEqual(['draft.set'])
   const source = read('changes.rs')
   const kinds = [...kindsIn(source, 'changed_by'), ...kindsIn(source, 'also_changed_by')]

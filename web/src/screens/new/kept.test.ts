@@ -7,13 +7,16 @@ const begins = { team: 'TST', project: 7, priority: 2, parent: null } as const
 const sha = (letter: string) => letter.repeat(64)
 const full: IssueDraft = {
   id: 'a', team: 'WEB', title: ' Say who has it ', description: '\nMore\n\nteam TST', project: 3, parent: 'TST-1', status: 10, priority: 4,
+  template: 5, kind: 'Defect', area: 'core', fields: ['Size=Small'],
   doneMeans: [{ id: '1', text: ' It is said ' }, { id: '2', text: '' }, { id: '3', text: '- with a dash' }],
   labels: [1, 2], owners: ['agent-a', 'owner'], startsOn: '2026-12-20', dueOn: '2026-12-31', files: [{ sha: sha('a'), name: 'two words.csv' }],
 }
 const empty: Texts = { title: '', description: '', done_means: '', picks: '' }
 
 test('a draft comes back as it was written, spaces and empty lines and all', () => {
-  expect(draftIn('a', textsOf(full), begins, full.doneMeans)).toEqual(full)
+  const texts = textsOf(full)
+  expect(texts.picks.match(/^(kind|type) .+$/gm)).toEqual(['kind Defect'])
+  expect(draftIn('a', texts, begins, full.doneMeans)).toEqual(full)
   // From another window, or after the app was started again, nobody knows the names of its lines.
   expect(draftIn('a', textsOf(full), begins).doneMeans.map(({ text }) => text)).toEqual(full.doneMeans.map(({ text }) => text))
 })

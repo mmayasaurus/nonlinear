@@ -234,6 +234,21 @@ fn the_trash_says_what_a_person_wants_to_know() {
     assert_eq!((holds.open_issues, holds.finished_issues), (1, 1));
 }
 
+fn template(b: &Bench, name: &str) -> i64 {
+    b.store
+        .save_template(
+            &owner_ctx(),
+            None,
+            &nonlinear_wire::IssueTemplate {
+                team: Some("TST".into()),
+                name: name.into(),
+                ..Default::default()
+            },
+        )
+        .unwrap()
+        .id
+}
+
 #[test]
 fn putting_back_restores_every_link() {
     let b = Bench::quick();
@@ -288,7 +303,36 @@ fn putting_back_restores_every_link() {
     let label = basics(&b).labels[0].id;
     // A chat with a model is in no team, and goes and comes back like the rest.
     let chat = b.store.chat_new(&owner_ctx(), &a_chat()).unwrap();
+    let (canvas, note) = common::bin::annotated(&b, &id);
     b.store.chat_say(&owner_ctx(), chat, "Hello?", &[]).unwrap();
+    let message = common::bin::room_message(&b, "Hello?");
+    let page = b
+        .store
+        .new_page(
+            &owner_ctx(),
+            &nonlinear_wire::NewPage {
+                project: Some(project),
+                name: "Overview".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    b.store
+        .new_page(
+            &owner_ctx(),
+            &nonlinear_wire::NewPage {
+                parent: Some(page),
+                name: "Details".into(),
+                text: "See [[Overview]]".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let plain = common::plain_look();
+    let look = b.store.save_look(&owner_ctx(), "Mine", &plain).unwrap();
+    let font = common::own_font(&b);
+    let form = template(&b, "Bug");
+    let (saved, field) = view_and_field(&b);
     let there = |b: &Bench| {
         let mut all = all_there_is(b);
         // Which agents are where is in there too.
@@ -316,7 +360,16 @@ fn putting_back_restores_every_link() {
         (TrashKind::Project, project.to_string()),
         (TrashKind::Team, "TST".into()),
         (TrashKind::Team, "oth".into()),
+        (TrashKind::Page, page.to_string()),
         (TrashKind::Chat, chat.to_string()),
+        (TrashKind::Message, message),
+        (TrashKind::Canvas, canvas.to_string()),
+        (TrashKind::Note, note.to_string()),
+        (TrashKind::Look, look.to_string()),
+        (TrashKind::Font, font.to_string()),
+        (TrashKind::Template, form.to_string()),
+        (TrashKind::View, saved.to_string()),
+        (TrashKind::OwnField, field.to_string()),
         (TrashKind::Crew, a.id.to_string()),
     ] {
         kinds.push(kind);
@@ -355,6 +408,48 @@ fn putting_back_restores_every_link() {
     }
     assert_eq!(trashed(&b), []);
     assert!(TrashKind::ALL.iter().all(|kind| kinds.contains(kind)));
+}
+
+fn view_and_field(b: &Bench) -> (i64, i64) {
+    let team = basics(b)
+        .teams
+        .iter()
+        .find(|t| t.prefix == "TST")
+        .unwrap()
+        .id;
+    let (view, _) = b
+        .store
+        .save_view(
+            &owner_ctx(),
+            nonlinear_wire::SavedView {
+                id: 0,
+                revision: 0,
+                name: "Open".into(),
+                icon: "list".into(),
+                view: json!({"v":2,"filter":[]}),
+                table: json!({}),
+                team: Some(team),
+                project: None,
+            },
+        )
+        .unwrap();
+    let (field, _) = b
+        .store
+        .save_field(
+            &owner_ctx(),
+            nonlinear_wire::OwnField {
+                id: 0,
+                revision: 0,
+                name: "Size".into(),
+                kind: nonlinear_wire::FieldKind::Text,
+                team: Some("TST".into()),
+                agents_may_set: false,
+                position: 1,
+                choices: vec![],
+            },
+        )
+        .unwrap();
+    (view, field)
 }
 
 /// Only what is stored, for something that can't be looked at right now.
@@ -899,6 +994,21 @@ fn a_project_takes_what_is_in_it_along() {
     assert_eq!(difference(&there, &all_there_is(&b)), [""; 0]);
     assert_eq!(titles(&b), ["Went before"]);
     assert_eq!(b.store.search("umbrella", 10).unwrap().len(), 3);
+    let restored = newest_that_goes_back(&b);
+    b.store
+        .new_page(
+            &owner_ctx(),
+            &nonlinear_wire::NewPage {
+                project: Some(project),
+                name: "Later".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert!(matches!(
+        b.store.undo(&owner_ctx(), restored, None),
+        Err(CoreError::ChangedSince { .. })
+    ));
 }
 
 #[test]
@@ -1581,6 +1691,25 @@ fn what_would_go_along_has_to_be_chosen_too() {
         .store
         .learn(&owner_ctx(), "rule", "Be kind.", None, Some(project))
         .unwrap();
+    let (view, _) = b
+        .store
+        .save_view(
+            &owner_ctx(),
+            nonlinear_wire::SavedView {
+                id: 0,
+                revision: 0,
+                name: "By date".into(),
+                icon: "list".into(),
+                view: json!({"v":2,"filter":[]}),
+                table: json!({}),
+                team: None,
+                project: Some(project),
+            },
+        )
+        .unwrap();
+    let draft = format!("draft.saved-{view}.view-name");
+    common::keep(&b, &draft, json!({"text":"By week","from":"By date"})).unwrap();
+    trash(&b, TrashKind::View, view);
     trash(&b, TrashKind::Fact, fact);
     trash(&b, TrashKind::Project, project);
     assert_eq!(
@@ -1588,16 +1717,69 @@ fn what_would_go_along_has_to_be_chosen_too() {
         "TST-3 moved to Trash with the project \"Win\". Select the project to permanently remove \
          it and everything that went with it."
     );
-    assert!(try_it(&[(TrashKind::Project, &project)]).contains(": fact number 1. It is"));
-    empty(
-        &b,
-        &[(TrashKind::Project, &project), (TrashKind::Fact, &fact)],
+    assert!(
+        try_it(&[(TrashKind::Project, &project), (TrashKind::View, &view)])
+            .contains(": fact number 1. It is")
     );
+    assert!(
+        b.store
+            .put_back(&owner_ctx(), TrashKind::View, &view.to_string())
+            .is_err()
+    );
+    let these = shown(
+        &b.store,
+        &these(&[
+            (TrashKind::Project, &project),
+            (TrashKind::Fact, &fact),
+            (TrashKind::View, &view),
+        ]),
+    );
+    let CoreError::Unsent { shown: anyway, .. } =
+        b.store.empty_trash(&owner_ctx(), &these).unwrap_err()
+    else {
+        panic!("The draft should need confirmation");
+    };
+    b.store
+        .empty_trash_as_shown(
+            &owner_ctx(),
+            &nonlinear_wire::EmptyTrash::Confirmed { these, anyway },
+        )
+        .unwrap();
+    assert!(b.store.drafts_named(&[draft]).unwrap().is_empty());
     assert_eq!(titles(&b), ["Went before"]);
     put_back(&b, TrashKind::Issue, &before);
     assert_eq!(row(&b, &before).project, None);
     let line = &b.store.history(Some(&before), None, 2).unwrap()[1];
     assert_eq!((&*line.what, line.can_undo), ("issue.project", false));
+
+    let (field, _) = b
+        .store
+        .save_field(
+            &owner_ctx(),
+            nonlinear_wire::OwnField {
+                id: 0,
+                revision: 0,
+                team: Some("TST".into()),
+                name: "Size".into(),
+                kind: nonlinear_wire::FieldKind::Text,
+                choices: vec![],
+                agents_may_set: false,
+                position: 1,
+            },
+        )
+        .unwrap();
+    trash(&b, TrashKind::OwnField, field);
+    trash(&b, TrashKind::Team, "TST");
+    assert!(
+        b.store
+            .put_back(&owner_ctx(), TrashKind::OwnField, &field.to_string())
+            .is_err()
+    );
+    try_it(&[(TrashKind::Team, &"TST")]);
+    empty(
+        &b,
+        &[(TrashKind::Team, &"TST"), (TrashKind::OwnField, &field)],
+    );
 }
 
 /// A word that nobody uses, as somebody writes it and as it can be looked for: SQLite's index
@@ -1790,6 +1972,14 @@ fn fill_with_the_word(b: &Bench) -> Vec<TrashId> {
     };
     let label = b.store.add_label_to_team(&owner(), label).unwrap();
     chosen.push((TrashKind::Label, label.to_string()));
+    // The view stays. Neither it nor an old save may keep a field value or label group.
+    let (_, field) = view_and_field(b);
+    let mut view = b.store.saved_views().unwrap().remove(0);
+    view.view = json!({"v":2, "groupBy":{"labels":WORD}, "filter":[
+        {"by":"label","is":true,"any":[label]}, {"by":format!("own {field}"),"is":true,"any":[WORD]}
+    ]});
+    b.store.save_view(&owner(), view).unwrap();
+    chosen.push((TrashKind::OwnField, field.to_string()));
     for label in basics(b).labels {
         if label.team.as_deref() == Some("TST") {
             chosen.push((TrashKind::Label, label.id.to_string()));
@@ -1830,6 +2020,7 @@ fn an_emptied_text_is_nowhere_in_the_folder() {
         .empty_trash(&owner_ctx(), &shown(&b.store, &chosen))
         .unwrap();
     assert!(emptied.finished);
+    assert_eq!(b.store.saved_views().unwrap()[0].view["filter"], json!([]));
     assert_eq!(traces(b.dir.path()), []);
     // While it is open, and after it was closed and opened again.
     assert!(!b.store.trashed().unwrap().unfinished);
@@ -1870,6 +2061,11 @@ fn a_chat() -> nonlinear_core::NewChat {
 fn every_column_with_a_text_is_thought_of() {
     // Who, what and when, and what is about something else.
     const STAYS: &[(&str, &str)] = &[
+        ("snoozed", "whose until"),
+        ("reactions", "author"),
+        ("own_fields", "kind"),
+        ("issue_fields", "author"),
+        ("saved_views", "whose"),
         ("ask_shifts", "session_id"),
         ("asks", "session_id"),
         // The imported issue test checks the raw records, history and links together
@@ -1893,6 +2089,15 @@ fn every_column_with_a_text_is_thought_of() {
             "end_reason ended_by kind quiet_run quiet_program session_id",
         ),
         ("comments", "author kind"),
+        ("messages", "author"),
+        ("room_names", "who no_more"),
+        ("room_seen", "who"),
+        ("canvases", "created_by"),
+        // A drawing's history can't be edited. The draw below puts the word in it.
+        ("canvas_changes", "say things touched"),
+        ("notes", "author for_who pin_kind state"),
+        ("note_seen", "who"),
+        ("note_replies", "author"),
         // A line of the inbox has no words: which of a few kinds it is, and the numbers of
         // the events that it is about, and who is told. It goes with its issue.
         ("inbox", "events kind whose"),
@@ -1940,6 +2145,15 @@ fn every_column_with_a_text_is_thought_of() {
         ("file_senders", "sha sender"),
         // Who said it and how far it came, and with which program a chat was.
         ("chat_said", "said_by state"),
+        // The identities of writers and readers, access settings and version keys.
+        (
+            "pages",
+            "owner access checked_by changed_by wrong_by created_by",
+        ),
+        ("page_reads", "session_id"),
+        ("page_versions", "sha writers author session_id how"),
+        ("page_texts", "sha"),
+        ("page_beside", "author"),
         ("chats", "program"),
         // What the owner set up for all chats: the models of this Mac, and how new chats begin.
         ("mac_engines", "address kind listens name"),
@@ -1947,6 +2161,10 @@ fn every_column_with_a_text_is_thought_of() {
             "mac_models",
             "file folder helper hub name start their_name usual",
         ),
+        // Key settings, chosen models and spending history outlive individual chats.
+        ("company_keys", "item settings state models ends_in"),
+        ("key_picks", "model"),
+        ("key_holds", "model"),
         ("own_tokens", "day what"),
         ("tuning_usual", "model program tuning"),
         // Readings: names of programs, limits, models and runs, hashes, and days.
@@ -1988,6 +2206,7 @@ fn every_column_with_a_text_is_thought_of() {
     assert!(stays.is_subset(&found));
 
     // One of everything, in one team.
+    template(&b, WORD);
     let mut new = new_issue(WORD);
     new.labels = vec!["Red".into()];
     new.done_means = vec!["It works.".into()];
@@ -2002,6 +2221,88 @@ fn every_column_with_a_text_is_thought_of() {
     b.store
         .learn(&owner_ctx(), "rule", "Be kind.", None, Some(project))
         .unwrap();
+    b.store
+        .comment(&owner_ctx(), &id, "See [[Overview]]")
+        .unwrap();
+    // The team also owns a page with a link, several versions and a disputed paragraph.
+    let page = b
+        .store
+        .new_page(
+            &owner_ctx(),
+            &nonlinear_wire::NewPage {
+                project: Some(project),
+                name: "Overview".into(),
+                text: "First".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    for text in ["Second", "See [[Details]]"] {
+        b.store
+            .write_page(
+                &owner_ctx(),
+                &nonlinear_wire::WritePage {
+                    page,
+                    start: Some("First".into()),
+                    text: text.into(),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+    }
+    let message = b
+        .store
+        .say(
+            &owner_ctx(),
+            &nonlinear_core::Say {
+                room: nonlinear_core::RoomId::Project(project),
+                text: format!("{WORD} [[Overview]]"),
+                names: vec![],
+                answers: None,
+                files: vec![],
+            },
+        )
+        .unwrap();
+    let (canvas, note) = common::bin::annotated(&b, &id);
+    let single = common::bin::room_message(&b, "See [[Overview]]");
+    let reply = b
+        .store
+        .answer_note(
+            &owner_ctx(),
+            note,
+            &format!("{WORD} [[Overview]]"),
+            false,
+            None,
+        )
+        .unwrap();
+    let nonlinear_wire::SaidId::Message(message) = message.id else {
+        unreachable!()
+    };
+    b.store
+        .change_page(
+            &owner_ctx(),
+            page,
+            &nonlinear_wire::PageAction::Rename {
+                from: "Overview".into(),
+                name: "Plan".into(),
+            },
+        )
+        .unwrap();
+    for source in [
+        nonlinear_wire::PageSource::Message(message),
+        nonlinear_wire::PageSource::Reply(reply),
+    ] {
+        assert_eq!(
+            b.store.text_page_links(&owner_ctx(), source).unwrap(),
+            [("Overview".into(), page)]
+        );
+    }
+    let picture = b.store.save_blob(&owner_ctx(), &b"picture"[..]).unwrap().0;
+    let drawing = json!({"canvas":canvas,"seen":0,"say":WORD,
+        "steps":[{"whole":{"id":"pic","type":"image","fileId":picture}}]});
+    b.store
+        .draw(&owner_ctx(), serde_json::from_value(drawing).unwrap())
+        .unwrap();
     // And a chat, with a file and an answer that failed.
     let chat = b.store.chat_new(&owner_ctx(), &a_chat()).unwrap();
     let (sha, _) = b.store.save_blob(&owner_ctx(), &b"2"[..]).unwrap();
@@ -2013,6 +2314,10 @@ fn every_column_with_a_text_is_thought_of() {
     let coming = b.store.chat_take(said.unwrap()).unwrap().unwrap();
     let failed = nonlinear_core::SaidState::Failed("No.".into());
     assert!(b.store.chat_said(coming, failed).unwrap());
+    // And what makes the window the owner's own.
+    let plain = common::plain_look();
+    let look = b.store.save_look(&owner_ctx(), "Mine", &plain).unwrap();
+    let font = common::own_font(&b);
     common::link(&b, "TST", &["a/b"]);
     common::see_a_pull(&b, "a/b", 1, &id, PullState::Open);
     let docs = json!({ "project": null, "type": "docs", "issues": "owner", "pulls": "nobody" });
@@ -2020,8 +2325,24 @@ fn every_column_with_a_text_is_thought_of() {
     change_it(&b, What::Team("TST".into()), Field::WhoChecks, none, docs).unwrap();
     b.store.sign_off(&a.ctx()).unwrap();
     let branch = b.store.view_issue(&id).unwrap().branch_name;
+    view_and_field(&b);
+    b.store
+        .set_field(&owner_ctx(), &id, "Size", Some("small"))
+        .unwrap();
+    b.store
+        .react(
+            &owner_ctx(),
+            nonlinear_wire::React {
+                id: id.clone(),
+                comment: None,
+                emoji: "👍".into(),
+                add: None,
+            },
+        )
+        .unwrap();
     for (table, name) in found.difference(&stays) {
         let value = match (table.as_str(), name.as_str()) {
+            ("issue_fields", "value") => format!("json_quote('{WORD}' || rowid)"),
             ("issues", "title") => format!("'{WORD}'"),
             ("teams", "proof_rules") => format!("'{{\"{WORD}\":\"agent\"}}'"),
             ("teams", "repos")
@@ -2040,10 +2361,15 @@ fn every_column_with_a_text_is_thought_of() {
             })
             .unwrap();
     }
+    trash(&b, TrashKind::Message, &single);
+    empty(&b, &[(TrashKind::Message, &single)]);
     trash(&b, TrashKind::Team, "TST");
     empty(&b, &[(TrashKind::Team, &"TST")]);
     trash(&b, TrashKind::Chat, chat);
     empty(&b, &[(TrashKind::Chat, &chat)]);
+    trash(&b, TrashKind::Look, look);
+    trash(&b, TrashKind::Font, font);
+    empty(&b, &[(TrashKind::Look, &look), (TrashKind::Font, &font)]);
     let left: Vec<(String, String)> = b
         .store
         .read(|conn| {

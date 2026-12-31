@@ -92,7 +92,7 @@ const bareText = {
 }
 
 export default defineConfig(
-  globalIgnores(['dist/', 'dist-phone/', 'test-results/', 'playwright-report/']),
+  globalIgnores(['dist/', 'dist-phone/', 'no-mermaid/', 'test-results/', 'playwright-report/']),
   { linterOptions: { reportUnusedDisableDirectives: 'error' } },
   {
     files: ['**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}'],

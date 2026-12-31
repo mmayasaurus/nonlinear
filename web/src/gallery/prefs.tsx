@@ -178,7 +178,7 @@ const issues: Record<string, { title: string; href: string }> = {
 }
 
 const holds: Holds = {
-  open_issues: 0, finished_issues: 0, projects: 0, project_leads: [], labels: 0, files: 0, versions: 0, comments: 0, facts: 0, messages: 0,
+  open_issues: 0, finished_issues: 0, projects: 0, pages: 0, project_leads: [], labels: 0, files: 0, versions: 0, comments: 0, canvases: 0, notes: 0, facts: 0, messages: 0,
 }
 /** The line of the made-up history that put it there: 903 for number 3. */
 const lineOf = (id: string) => 900 + Number(id.replace('TST-', ''))
@@ -974,7 +974,15 @@ function Copy({ copy }: { copy: CopyKind }) {
   const off = useAway()
   return (
     <div className="around-copy">
-      <CopyBar copy={copy} onGoBack={say('It would ask first.')} onClose={say('This window would close.')} off={off} />
+      <CopyBar
+        copy={copy}
+        teams={['Team 1']}
+        agents={false}
+        onGoBack={say('It would ask first.')}
+        onDiscard={say('It would ask before discarding Practice.')}
+        onClose={say('This window would close.')}
+        off={off}
+      />
       <Around />
     </div>
   )

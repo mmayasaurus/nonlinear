@@ -21,6 +21,7 @@ pub enum Entry {
     Open,
     NewIssue,
     Waiting,
+    BuiltInLook,
     Guide,
     Licenses,
     LinkToNon,
@@ -28,10 +29,11 @@ pub enum Entry {
 
 impl Entry {
     #[cfg(test)]
-    const ALL: [Entry; 6] = [
+    const ALL: [Entry; 7] = [
         Entry::Open,
         Entry::NewIssue,
         Entry::Waiting,
+        Entry::BuiltInLook,
         Entry::Guide,
         Entry::Licenses,
         Entry::LinkToNon,
@@ -42,6 +44,7 @@ impl Entry {
             Entry::Open => "open",
             Entry::NewIssue => "new-issue",
             Entry::Waiting => "waiting",
+            Entry::BuiltInLook => "built-in-look",
             Entry::Guide => "guide",
             Entry::Licenses => "licenses",
             Entry::LinkToNon => "link-to-non",
@@ -53,6 +56,7 @@ impl Entry {
             "open" => Entry::Open,
             "new-issue" => Entry::NewIssue,
             "waiting" => Entry::Waiting,
+            "built-in-look" => Entry::BuiltInLook,
             "guide" => Entry::Guide,
             "licenses" => Entry::Licenses,
             "link-to-non" => Entry::LinkToNon,
@@ -128,6 +132,9 @@ pub fn of_the_app(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         .build()?;
     let view = SubmenuBuilder::new(app, "View")
         .text(Entry::Waiting.id(), "Waiting on you")
+        .separator()
+        // Here and not only on the page: with colors of one's own nobody may be able to read that.
+        .text(Entry::BuiltInLook.id(), "Use the built-in look")
         .separator()
         .fullscreen_with_text("Full screen")
         .build()?;

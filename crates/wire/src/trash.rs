@@ -12,6 +12,8 @@ use crate::{AiProgram, CrewName, Had, HeldIssue, Ms};
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case")]
 pub enum TrashKind {
+    Canvas,
+    Note,
     Issue,
     Comment,
     File,
@@ -19,6 +21,7 @@ pub enum TrashKind {
     /// Its issues go along.
     Project,
     Label,
+    Template,
     /// An entry of the shared brain.
     Fact,
     /// It is retired then. It never stands in the list of the trash and can't be removed for
@@ -26,22 +29,40 @@ pub enum TrashKind {
     Crew,
     /// Everything in it goes along.
     Team,
+    View,
+    OwnField,
     /// A chat with an AI model, with what was said in it and the files that went along.
     Chat,
+    /// A message outside an issue. Issue rooms use Comment.
+    Message,
+    Page,
+    /// A look that was saved under a name.
+    Look,
+    /// A font of the owner's own, with its files.
+    Font,
 }
 
 impl TrashKind {
-    pub const ALL: [TrashKind; 10] = [
+    pub const ALL: [TrashKind; 19] = [
+        TrashKind::Canvas,
+        TrashKind::Note,
         TrashKind::Issue,
         TrashKind::Comment,
         TrashKind::File,
         TrashKind::Link,
         TrashKind::Project,
         TrashKind::Label,
+        TrashKind::Template,
         TrashKind::Fact,
         TrashKind::Crew,
         TrashKind::Team,
+        TrashKind::View,
+        TrashKind::OwnField,
         TrashKind::Chat,
+        TrashKind::Message,
+        TrashKind::Page,
+        TrashKind::Look,
+        TrashKind::Font,
     ];
 }
 
@@ -143,9 +164,15 @@ pub struct Holds {
     pub facts: u32,
     /// Of one chat: what was said in it. For everything else it is 0.
     pub messages: u32,
+    #[serde(default)]
+    pub canvases: u32,
+    #[serde(default)]
+    pub notes: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "types", ts(optional))]
     pub folder: Option<ChatFolder>,
+    #[serde(default)]
+    pub pages: u32,
 }
 
 /// Something in the trash. What only went along with it isn't a row of its own.

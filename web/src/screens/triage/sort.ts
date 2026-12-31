@@ -1,5 +1,5 @@
-import { dayInWords } from '../../parts/ago.tsx'
-import { daysTo, later, nextMonday } from '../../parts/days.ts'
+import { dayInWords, when } from '../../parts/ago.tsx'
+import { dayAt, daysTo } from '../../parts/days.ts'
 import { listed } from '../../parts/listed.ts'
 import type { InTriage, Need, SentAnswer } from './made-of.ts'
 
@@ -12,8 +12,8 @@ export const isGone = (sent: SentAnswer | undefined) => sent !== undefined && se
 
 const numberOf = ({ id }: InTriage) => Number(id.slice(id.lastIndexOf('-') + 1))
 const newestFirst = (a: InTriage, b: InTriage) => b.created_at - a.created_at || numberOf(b) - numberOf(a)
-/** A day compares like any text, and no day comes after all of them. */
-const dayOf = ({ away }: InTriage) => away?.until ?? '~'
+// Local dates start at midnight. An issue with no date comes last.
+const dayOf = ({ away }: InTriage) => away?.until_ms === undefined ? (away?.until ?? '~') : dayAt(away.until_ms)
 
 /** What waits, in its groups. */
 export function sortTriage(all: readonly InTriage[]) {
@@ -22,7 +22,7 @@ export function sortTriage(all: readonly InTriage[]) {
   return {
     found: here.filter(({ outside }) => !outside),
     outside: here.filter(({ outside }) => outside),
-    away: sorted.filter(({ away }) => away !== null).sort((a, b) => (dayOf(a) < dayOf(b) ? -1 : dayOf(a) > dayOf(b) ? 1 : 0)),
+    away: sorted.filter(({ away }) => away !== null).sort((a, b) => (dayOf(a) < dayOf(b) ? -1 : dayOf(a) > dayOf(b) ? 1 : (a.away?.until_ms ?? 0) - (b.away?.until_ms ?? 0))),
   }
 }
 
@@ -56,18 +56,6 @@ export function wantsSays(to: string, lacks: readonly Need[]): string {
   return `Before it goes to ${to}, this team wants ${listed(lacks.map((need) => needs[need].words))}.`
 }
 
-/** The days that one can be put away until, each with its name. */
-export function awayDays(today: string): { name: string; day: string }[] {
-  const tomorrow = later(today, { days: 1 })
-  const monday = nextMonday(today)
-  return [
-    { name: 'Tomorrow', day: tomorrow },
-    // On a Sunday those two are the same day.
-    ...(monday === tomorrow ? [] : [{ name: 'On Monday', day: monday }]),
-    { name: 'In a month', day: later(today, { months: 1 }) },
-  ]
-}
-
 /** On which day one comes back, inside a sentence: "tomorrow", "on Monday", "on January 14". */
 export function onDay(until: string, today: string): string {
   const days = daysTo(until, today)
@@ -79,14 +67,16 @@ export function onDay(until: string, today: string): string {
 }
 
 /** For how long one is put away: "comes back on Monday". One that was asked about has no day. */
-export function comesBack(until: string | null, today: string): string {
-  return until === null ? 'until somebody writes' : `comes back ${onDay(until, today)}`
+export function comesBack(until: string | number | null, today: string): string {
+  if (typeof until === 'number') return `comes back ${onDay(dayAt(until), today)} at ${when(until, until, 'time')}`
+  return until === null ? 'until the next update' : `comes back ${onDay(until, today)}`
 }
 
 /** What stands beside "Put away". */
 export function awaySays(away: readonly InTriage[], today: string): string {
   const count = String(away.length)
-  const until = away[0]?.away?.until ?? null
+  const first = away[0]?.away
+  const until = first?.until_ms ?? first?.until ?? null
   if (away.length === 1) return `${count}, ${comesBack(until, today)}`
   return until === null ? `${count}, each ${comesBack(until, today)}` : `${count}, the next ${comesBack(until, today)}`
 }

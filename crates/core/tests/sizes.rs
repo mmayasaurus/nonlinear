@@ -18,6 +18,7 @@ const MINUTE: i64 = 60_000;
 
 fn new_issue() -> NewIssue {
     NewIssue {
+        fields: Vec::new(),
         team: Some("TST".into()),
         title: "An issue".into(),
         description: String::new(),
@@ -646,10 +647,14 @@ fn a_notice_is_about_100_questions_and_the_rest_comes_next() {
         changed_at: first.asks[0].changed_at,
     };
     let too_many = Notice {
+        notes: Vec::new(),
+        triage: Vec::new(),
         line: first.line.clone(),
         asks: (1..=101).map(about).collect(),
         moves: Vec::new(),
         news: Vec::new(),
+        rooms: Vec::new(),
+        from_owner: false,
     };
     refused(&b, "100 questions", || b.store.told(a.id, &too_many));
 

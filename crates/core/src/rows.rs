@@ -171,7 +171,7 @@ pub(crate) fn rows_of(
 }
 
 /// The same, each with its issue's number in the database.
-fn numbered_where(
+pub(crate) fn numbered_where(
     conn: &Connection,
     condition: &str,
     values: impl Params,
@@ -214,6 +214,7 @@ fn numbered_where(
     }
     let these: Vec<i64> = found.iter().map(|one| one.id).collect();
     let these = serde_json::to_string(&these)?;
+    let mut fields = crate::own_fields::of_rows(conn, &these)?;
     let mut labels = labels_of(conn, &these)?;
     let mut owners = owners_of(conn, &these)?;
     let (mut blockers, mut open) = blockers_of(conn, &these)?;
@@ -222,6 +223,7 @@ fn numbered_where(
     let mut same_files = same_files_now(conn)?;
     let finished = found.into_iter().map(|mut one| {
         let id = one.id;
+        one.row.fields = fields.remove(&id);
         one.row.labels = labels.remove(&id).unwrap_or_default();
         one.row.owners = owners.remove(&id).unwrap_or_default();
         (one.row.pulls, one.row.pulls_in_all) = pulls.remove(&id).unwrap_or_default();
@@ -256,6 +258,7 @@ fn made(r: &Row) -> Result<Made, CoreError> {
         owner_accepts(&level, chosen(r.get(21)?), &status_kind)
     };
     let row = IssueRow {
+        fields: None,
         id: format!("{team}-{}", r.get::<_, i64>(2)?),
         team,
         title: r.get(3)?,
@@ -472,6 +475,14 @@ pub(crate) fn projects(conn: &Connection) -> Result<Vec<ProjectView>, CoreError>
                  AND (labels.team_id IS NULL OR labels.team_id = projects.team_id)
                ORDER BY label_id";
     let mut labels: Hangs<i64> = gather(conn, sql, [])?;
+    let mut partners: Hangs<String> = gather(
+        conn,
+        "SELECT m.project_id, teams.prefix FROM projects
+         CROSS JOIN project_teams m ON m.project_id=projects.id
+         JOIN teams ON teams.id=m.team_id
+         WHERE projects.trashed_at IS NULL AND teams.trashed_at IS NULL ORDER BY teams.prefix",
+        [],
+    )?;
     let mut statement = conn.prepare(
         "SELECT projects.id, teams.prefix, projects.name, goal, color, lead.name, starts_on, due_on,
              health, agreement, boss.name, shown_name, state, priority
@@ -487,6 +498,7 @@ pub(crate) fn projects(conn: &Connection) -> Result<Vec<ProjectView>, CoreError>
             let id = r.get(0)?;
             Ok(ProjectView {
                 id,
+                partner_teams: partners.remove(&id),
                 team: r.get(1)?,
                 name: r.get(2)?,
                 goal: r.get(3)?,

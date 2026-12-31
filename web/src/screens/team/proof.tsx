@@ -21,6 +21,7 @@ type Projects = readonly Pick<ProjectView, 'id' | 'name' | 'color'>[]
 
 export interface ProofProps extends Pick<FromStore, 'edit'> {
   team: TeamView
+  triage?: ReactNode
   /** A project can still have a line after an import took this team off it. */
   projects?: Projects
   /** Which projects the team can choose for now. Null until the list arrives. */
@@ -61,7 +62,7 @@ const quietly = () => {
 }
 
 /** Who has to look before an issue of a team is done, by its type, and who checks an agent's work. */
-export function Proof({ team, projects = [], ofTeam = projects, types = [], off, edit }: ProofProps) {
+export function Proof({ team, triage, projects = [], ofTeam = projects, types = [], off, edit }: ProofProps) {
   const { proof_rules: rules } = team
   const levelOf = (kind: string) => ways.find(({ id }) => id === (rules[kind] ?? rules[OTHERS]))?.id ?? 'agent'
   // A type that somebody else made a rule for has its line too.
@@ -94,6 +95,7 @@ export function Proof({ team, projects = [], ofTeam = projects, types = [], off,
             <span className="team-line-shown">Always you</span>
           </li>
         </ul>
+        {triage}
         <WhoChecksHere team={team} projects={projects} ofTeam={ofTeam} types={[...new Set([...usual.map(({ id }) => id), ...own, ...types])]} levelOf={levelOf} off={off} edit={edit} />
       </div>
     </div>

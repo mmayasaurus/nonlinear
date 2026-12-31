@@ -276,6 +276,7 @@ impl Bench {
     /// reuse titles, so it is filed even if it looks like a duplicate.
     pub fn issue(&self, title: &str) -> String {
         let new = NewIssue {
+            fields: Vec::new(),
             team: Some("TST".into()),
             title: title.into(),
             description: String::new(),
@@ -367,6 +368,11 @@ impl Bench {
     pub fn sleep(&self, ms: Ms) {
         self.clock.sleep(ms);
     }
+}
+
+/// Build an older test database from the same ordered steps the app uses, including Rust steps.
+pub fn make_tables(conn: &mut Connection, version: usize) {
+    crate::table_files::bring_up_to_date(conn, &crate::store::MIGRATIONS[..version]).unwrap();
 }
 
 /// The file of a database that has nothing but its tables. Making one takes longer than most

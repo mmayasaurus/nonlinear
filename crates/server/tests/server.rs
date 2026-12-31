@@ -20,9 +20,10 @@ use nonlinear_core::testing::{TestClock, owner_ctx};
 use nonlinear_core::{Clock, Home, Ms, Store, given_back, restore_into, without_path};
 use nonlinear_server::{AskedOfMac, Jobs, StandIn, Window, listen};
 use nonlinear_wire::{
-    AiProgram, Change, ChatOp, CopyKind, Edit, Field, ListFilter, NewAsk, NewCrew, NewHandoff,
-    NewIssue, NewLabel, NewProject, Notice, Op, OwnerOp, Process, ReadLines, Report, SERVER_FILE,
-    ShownInTrash, Sign, SignInTo, Start, TrashId, TrashKind, What, WindowOp, name_key,
+    AiProgram, Change, ChatOp, CopyKind, Edit, Field, ListFilter, Look, LookMode, NewAsk, NewCrew,
+    NewHandoff, NewIssue, NewLabel, NewProject, Notice, Op, OwnerOp, Process, ReadLines, Report,
+    RowHeight, SERVER_FILE, ShownInTrash, Sides, Sign, SignInTo, Start, TrashId, TrashKind, What,
+    WindowOp, name_key,
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -505,6 +506,19 @@ async fn a_borrowed_name_is_refused() {
 /// How the door refuses the key that may only look.
 const LOOKS: &str = "This key is read-only.";
 
+fn number_field(name: &str) -> nonlinear_wire::OwnField {
+    nonlinear_wire::OwnField {
+        id: 0,
+        revision: 0,
+        team: None,
+        name: name.into(),
+        kind: nonlinear_wire::FieldKind::Number,
+        choices: vec![],
+        agents_may_set: true,
+        position: 1,
+    }
+}
+
 fn owner_ops() -> Vec<OwnerOp> {
     let crew = NewCrew {
         name: "agent-x".into(),
@@ -519,17 +533,57 @@ fn owner_ops() -> Vec<OwnerOp> {
         kind: TrashKind::Issue,
         id: id(),
     };
+    let look = || Look {
+        v: 1,
+        theme: "indigo".into(),
+        mode: LookMode::Dark,
+        rows: RowHeight::Compact,
+        icons: "yarn".into(),
+        fonts: BTreeMap::new(),
+        own: BTreeMap::new(),
+        on: None,
+        paint: Sides::default(),
+    };
     // What an agent's call has added, if there was one.
     let learned = || TrashId {
         kind: TrashKind::Fact,
         id: "1".into(),
     };
     vec![
+        OwnerOp::SettleNote {
+            note: 1,
+            settled: true,
+        },
         OwnerOp::AddTeam {
             prefix: "TSU".into(),
             name: "Another".into(),
         },
         OwnerOp::AddCrew(crew),
+        OwnerOp::SaveField(number_field("Cost")),
+        OwnerOp::SaveView(nonlinear_wire::SavedView {
+            id: 0,
+            revision: 0,
+            name: "By size".into(),
+            icon: "list".into(),
+            team: None,
+            project: None,
+            view: json!({"v":2,"filter":[]}),
+            table: json!({}),
+        }),
+        OwnerOp::SetFavorites(nonlinear_wire::SetFavorites {
+            from: vec![],
+            to: vec![],
+        }),
+        OwnerOp::Snooze(nonlinear_wire::Snooze {
+            id: "TST-2".into(),
+            until: None,
+            wake: false,
+            end_claim: None,
+        }),
+        OwnerOp::ChangePage {
+            page: 1,
+            change: nonlinear_wire::PageAction::Owner(None),
+        },
         OwnerOp::RenameCrew {
             id: 1,
             name: "agent-y".into(),
@@ -601,6 +655,26 @@ fn owner_ops() -> Vec<OwnerOp> {
             event: 1,
             shared_projects: vec![],
         }])),
+        OwnerOp::SaveTemplate {
+            from: None,
+            to: nonlinear_wire::IssueTemplate {
+                name: "Bug".into(),
+                ..Default::default()
+            },
+        },
+        OwnerOp::TriageRule {
+            team: "TST".into(),
+            from: nonlinear_wire::TriageRule {
+                needs: vec![],
+                agents_wait: true,
+                sorted_by: None,
+            },
+            to: nonlinear_wire::TriageRule {
+                needs: vec![],
+                agents_wait: false,
+                sorted_by: None,
+            },
+        },
         OwnerOp::CallOwner {
             name: Some("Skipper".into()),
             from: Some(None),
@@ -611,7 +685,9 @@ fn owner_ops() -> Vec<OwnerOp> {
             seen: None,
         },
         OwnerOp::FileIssue {
+            template: None,
             issue: NewIssue {
+                fields: Vec::new(),
                 team: Some("TST".into()),
                 title: "For the window".into(),
                 description: String::new(),
@@ -644,6 +720,23 @@ fn owner_ops() -> Vec<OwnerOp> {
         },
         OwnerOp::MarkRead(ReadLines::All { page_at: 1 }),
         OwnerOp::SetWaitsForMe { limit: Some(6) },
+        OwnerOp::SetLook(look()),
+        OwnerOp::SaveLook {
+            name: "Evening".into(),
+            look: look(),
+        },
+        OwnerOp::RenameLook {
+            id: 1,
+            name: "Night".into(),
+        },
+        OwnerOp::AddFont {
+            sha: "0".repeat(64),
+            file_name: "a-font.ttf".into(),
+        },
+        OwnerOp::RenameFont {
+            id: 1,
+            name: "Round".into(),
+        },
     ]
 }
 
@@ -673,10 +766,14 @@ fn agent_ops() -> Vec<(Op, bool)> {
     let id = || "TST-1".to_owned();
     let text = || "Some words.".to_owned();
     let notice = Notice {
+        notes: Vec::new(),
+        triage: Vec::new(),
         line: String::new(),
         asks: Vec::new(),
         moves: Vec::new(),
         news: Vec::new(),
+        rooms: Vec::new(),
+        from_owner: false,
     };
     let ask = NewAsk {
         issue: id(),
@@ -687,6 +784,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
         meanwhile: None,
     };
     let issue = NewIssue {
+        fields: Vec::new(),
         team: None,
         title: "Another one".into(),
         description: String::new(),
@@ -725,6 +823,15 @@ fn agent_ops() -> Vec<(Op, bool)> {
                 limit: 5,
             },
             true,
+        ),
+        (Op::Templates { team: None }, true),
+        (Op::Triage { team: None }, true),
+        (
+            Op::Judge {
+                ids: vec![id()],
+                verdict: nonlinear_wire::TriageAnswer::Take { to: "To do".into() },
+            },
+            false,
         ),
         (Op::List(ListFilter::default()), true),
         (Op::Areas { team: None }, true),
@@ -769,6 +876,79 @@ fn agent_ops() -> Vec<(Op, bool)> {
             false,
         ),
         (Op::Told { notice }, false),
+        (Op::Fields { team: None }, true),
+        (
+            Op::SetField {
+                id: id(),
+                field: "Size".into(),
+                value: Some("4".into()),
+            },
+            false,
+        ),
+        (
+            Op::React(nonlinear_wire::React {
+                id: id(),
+                comment: None,
+                emoji: "👍".into(),
+                add: None,
+            }),
+            false,
+        ),
+        (
+            Op::CanvasNew(nonlinear_wire::NewCanvas {
+                of: nonlinear_wire::CanvasOf::Issue(id()),
+                title: text(),
+            }),
+            false,
+        ),
+        (Op::CanvasList(nonlinear_wire::CanvasOf::All), true),
+        (Op::Canvas { id: 1, at: None }, true),
+        (
+            Op::CanvasDraw(nonlinear_wire::Draw {
+                canvas: 1,
+                seen: 0,
+                say: text(),
+                note: None,
+                steps: vec![nonlinear_wire::CanvasStep::Add(
+                    json!({"type":"rectangle","x":1,"y":2}),
+                )],
+            }),
+            false,
+        ),
+        (
+            Op::CanvasUndo {
+                canvas: 1,
+                change: None,
+                anyway: None,
+            },
+            false,
+        ),
+        (
+            Op::AddNote(
+                serde_json::from_value(json!({"pin":{"canvas":{"canvas":1,
+            "spot":{"change":2,"mark":{"point":{"x":1,"y":2}},"on":[]}}},"body":text()}))
+                .unwrap(),
+            ),
+            false,
+        ),
+        (
+            Op::AnswerNote {
+                note: 1,
+                text: text(),
+                did: true,
+                change_ref: Some("2".into()),
+            },
+            false,
+        ),
+        (Op::Notes(nonlinear_wire::NotesOf::All), true),
+        (
+            Op::Wait {
+                canvas: None,
+                after: Some(0),
+                hold_ms: None,
+            },
+            true,
+        ),
         (
             Op::Comment {
                 outside: false,
@@ -813,8 +993,17 @@ fn agent_ops() -> Vec<(Op, bool)> {
             false,
         ),
         (
-            Op::Create {
+            Op::Submit {
+                template: None,
                 issue: issue.clone(),
+                anyway: true,
+                blocked_by: Vec::new(),
+            },
+            false,
+        ),
+        (
+            Op::Create {
+                issue: Box::new(issue.clone()),
                 anyway: true,
                 blocked_by: Vec::new(),
             },
@@ -887,6 +1076,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
             false,
         ),
         (Op::Run(Report::Working), false),
+        (Op::Runs(nonlinear_wire::RunsSaid::All(vec![])), false),
         (Op::WhoseRun, true),
         (
             Op::Retired {
@@ -912,6 +1102,51 @@ fn agent_ops() -> Vec<(Op, bool)> {
         ),
         (Op::Projects, true),
         (
+            Op::Pages {
+                project: None,
+                words: String::new(),
+            },
+            true,
+        ),
+        (
+            Op::Page {
+                page: 1,
+                version: None,
+                section: None,
+            },
+            true,
+        ),
+        (Op::PageVersions { page: 1 }, true),
+        (
+            Op::NewPage(nonlinear_wire::NewPage {
+                name: "Notes".into(),
+                ..Default::default()
+            }),
+            false,
+        ),
+        (
+            Op::WritePage(nonlinear_wire::WritePage {
+                page: 1,
+                ..Default::default()
+            }),
+            false,
+        ),
+        (
+            Op::CheckPage {
+                page: 2,
+                until: None,
+                how: text(),
+            },
+            false,
+        ),
+        (
+            Op::PageWrong {
+                page: 2,
+                words: text(),
+            },
+            false,
+        ),
+        (
             Op::LeftOut {
                 name: "agent-z".into(),
             },
@@ -935,12 +1170,43 @@ fn agent_ops() -> Vec<(Op, bool)> {
             },
             false,
         ),
+        (Op::Rooms, true),
+        (
+            Op::Say(nonlinear_wire::Say {
+                room: nonlinear_wire::RoomId::Everyone,
+                text: text(),
+                names: vec![],
+                answers: None,
+                files: vec![],
+            }),
+            false,
+        ),
+        (Op::ReadNew, false),
+        (
+            Op::ReadRoom {
+                room: nonlinear_wire::RoomId::Everyone,
+                before: None,
+            },
+            false,
+        ),
         (Op::Links { id: id() }, true),
     ]
 }
 
 /// Makes the issue that these calls are about, with a file on it.
 async fn with_a_file(s: &Server) {
+    s.store
+        .save_field(&owner_ctx(), number_field("Size"))
+        .unwrap();
+    s.store
+        .new_page(
+            &owner_ctx(),
+            &nonlinear_wire::NewPage {
+                name: "Notes".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
     let id = s.issue("one").await;
     let (sha, _) = s.store.save_blob(&owner_ctx(), &b"a file"[..]).unwrap();
     s.store.attach(&owner_ctx(), &id, "b.txt", &sha).unwrap();
@@ -959,7 +1225,10 @@ async fn the_read_only_key_can_read_but_not_change() {
         let answer = s.call(&reader, serde_json::to_value(&op).unwrap()).await;
         match (&op, looks) {
             // It isn't on shift, so there is nothing to offer it.
+            (Op::Rooms, _) => assert_eq!(answer.status, 403),
             (Op::Next { .. }, _) => assert_eq!(answer.status, 400, "{op:?}"),
+            // The read-only call to create it was refused.
+            (Op::Canvas { .. }, _) => assert_eq!(answer.status, 404),
             (_, true) => assert_eq!(answer.status, 200, "{op:?}: {}", answer.body),
             (_, false) => {
                 let why = answer.refused(403);
@@ -1058,7 +1327,7 @@ async fn every_call_does_its_work_for_an_agent_and_none_of_it_as_nonlinear() {
         let answer = s.call(&a, serde_json::to_value(&op).unwrap()).await;
         let expected = match op {
             // Nothing to offer before the agent is on shift.
-            Op::Next { .. } => 400,
+            Op::Next { .. } | Op::Judge { .. } => 400,
             // Nothing is kept under that hash, its own work is no work to check,
             // and it has let go of the issue by saying that it's done.
             Op::Attach { .. } => 404,
@@ -1090,12 +1359,13 @@ async fn the_owner_may_do_what_agents_do_and_its_own() {
             | Op::RunsAs { .. }
             | Op::Heard { .. }
             | Op::Run(_)
+            | Op::Runs(_)
             | Op::Told { .. }
             | Op::Claim { .. }
             | Op::Unclaim { .. }
             | Op::Ask(_)
             | Op::AskAnswered { .. } => 403,
-            Op::Next { .. } | Op::Check { .. } => 400,
+            Op::ReadNew | Op::Next { .. } | Op::Check { .. } | Op::Judge { .. } => 400,
             Op::Attach { .. } => 404,
             _ => 200,
         };
@@ -1113,6 +1383,8 @@ async fn the_owner_may_do_what_agents_do_and_its_own() {
         }
         let expected = match op {
             OwnerOp::Answer { .. } | OwnerOp::RejectReport { .. } | OwnerOp::Undo { .. } => 404,
+            // No font was sent.
+            OwnerOp::AddFont { .. } | OwnerOp::RenameFont { .. } => 404,
             // There is one label only.
             OwnerOp::JoinLabels { .. } | OwnerOp::NotRelated { .. } => 404,
             // Nobody has it, and it is done already.
@@ -2251,12 +2523,16 @@ async fn what_is_said_about_a_run_is_for_that_run_alone() {
     let session = s.call(&around, on).await.ok();
     let says = async |program: &str, op: Value| {
         let mut place = around.place();
+        place["program"] = json!("claude");
         place["program_run"] = json!(program);
         let call = json!({ "request_id": Uuid::new_v4(), "place": place, "op": op });
         s.post(&a.key, serde_json::to_vec(&call).unwrap()).await
     };
     let start = || json!({ "run": { "started": "new" } });
     let started = says("run-1", start()).await;
+    let helper = json!({"runs": {"began": {"id": "one", "what": "Read"}}});
+    assert_eq!(says("run-1", helper.clone()).await.ok(), true);
+    assert_eq!(says("run-2", helper).await.ok(), false);
     assert_eq!(started.body["ok"], json!({ "known": true, "issues": [] }));
     s.clock.advance(MINUTE);
     let heard = "SELECT last_heard FROM sessions WHERE ended_at IS NULL";
@@ -2655,6 +2931,7 @@ async fn the_log_says_how_many_files_a_backup_let_go_and_names_none() {
     let content = b"madeupcontent of a file that goes";
     let (sha, _) = s.store.save_blob(&owner_ctx(), &content[..]).unwrap();
     let new = NewIssue {
+        fields: Vec::new(),
         team: Some("TST".into()),
         title: "With a file".into(),
         description: String::new(),
@@ -3294,11 +3571,23 @@ async fn the_window_key_opens_everything_the_owner_may_do() {
         // Not for want of a key: there is no such backup and no such folder from before, and
         // this is no window of a backup.
         let expected = match op {
-            WindowOp::LookInside { .. }
+            WindowOp::RunningText { .. }
+            | WindowOp::StopRunning { .. }
+            | WindowOp::LookInside { .. }
             | WindowOp::BeforeGoingBack { .. }
             | WindowOp::ShowFromBefore { .. }
             | WindowOp::GoBack { .. } => 404,
-            WindowOp::ShowKeptCopies
+            WindowOp::SaveCompanyKey { .. }
+            | WindowOp::AskCompanyKey { .. }
+            | WindowOp::ForgetCompanyKey { .. }
+            | WindowOp::AllKeysLimit { .. }
+            | WindowOp::KeyModels { .. }
+            | WindowOp::PickKeyModel { .. }
+            | WindowOp::CodeLook { .. }
+            | WindowOp::CodeFile { .. }
+            | WindowOp::CodeTree { .. }
+            | WindowOp::OpenTool { .. }
+            | WindowOp::ShowKeptCopies
             | WindowOp::NonLink
             | WindowOp::LinkNon
             | WindowOp::KeptInCopies
@@ -3313,7 +3602,9 @@ async fn the_window_key_opens_everything_the_owner_may_do() {
             | WindowOp::PracticeSaveReport { .. }
             | WindowOp::AskToGoBack => 400,
             // There are no two labels to join, and the window hears that as the owner would.
-            WindowOp::BeforeJoin { .. }
+            WindowOp::CanvasSince { .. }
+            | WindowOp::FinishShapes { .. }
+            | WindowOp::BeforeJoin { .. }
             | WindowOp::HistoryTexts { .. }
             | WindowOp::Chats(ChatOp::Open { .. })
             | WindowOp::AnswerNameFolder { .. } => 404,
@@ -3365,7 +3656,9 @@ fn sets_something(op: &WindowOp) -> bool {
             | ChatOp::MacStart { .. }
             | ChatOp::MacStop { .. } => true,
         },
-        WindowOp::SetPref { .. }
+        WindowOp::StopRunning { .. }
+        | WindowOp::FinishShapes { .. }
+        | WindowOp::SetPref { .. }
         | WindowOp::AddLink { .. }
         | WindowOp::SetDraft { .. }
         | WindowOp::AddAccount(_)
@@ -3375,6 +3668,12 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::AskAboutFolders { .. }
         | WindowOp::AnswerNameFolder { .. }
         | WindowOp::ChangeHooks { .. }
+        | WindowOp::SaveCompanyKey { .. }
+        | WindowOp::AskCompanyKey { .. }
+        | WindowOp::ForgetCompanyKey { .. }
+        | WindowOp::AllKeysLimit { .. }
+        | WindowOp::PickKeyModel { .. }
+        | WindowOp::KeyModels { refresh: true, .. }
         | WindowOp::AskLinearKey
         | WindowOp::ForgetLinearKey
         | WindowOp::PracticeOpen
@@ -3392,15 +3691,29 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::LookInside { .. }
         | WindowOp::TakeAwayLeftover
         | WindowOp::GoBack { .. }
+        | WindowOp::DecideFrom { .. }
+        | WindowOp::ListRoom { .. }
+        | WindowOp::SeenRoom { .. }
         | WindowOp::KeepLately { .. } => true,
-        WindowOp::Rows(_)
+        WindowOp::CanvasSince { .. }
+        | WindowOp::FindInRooms { .. }
+        | WindowOp::RoomPage { .. }
+        | WindowOp::Rows(_)
         | WindowOp::Waiting
         | WindowOp::Inbox { .. }
         | WindowOp::Numbers
         | WindowOp::MacNotices
         | WindowOp::Basics
+        | WindowOp::SavedViews
+        | WindowOp::Favorites
+        | WindowOp::Snoozed
         | WindowOp::WaitingOnYou
         | WindowOp::NamedIn { .. }
+        | WindowOp::PageCompare { .. }
+        | WindowOp::PageNamedIn { .. }
+        | WindowOp::IssuePageLinks { .. }
+        | WindowOp::TextPageLinks { .. }
+        | WindowOp::ProjectFiles { .. }
         | WindowOp::History { .. }
         | WindowOp::CanGoBack { .. }
         | WindowOp::HistoryTexts { .. }
@@ -3418,25 +3731,37 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::PracticeIssueUrl { .. }
         | WindowOp::PracticeReport
         | WindowOp::PracticeProgress
+        | WindowOp::CompanyKeys
+        | WindowOp::KeyModels { refresh: false, .. }
         | WindowOp::LinearKey
+        | WindowOp::ExportPages { .. }
         | WindowOp::PickFolder { .. }
         | WindowOp::SaveAs { .. }
         | WindowOp::OpenLink { .. }
         | WindowOp::OpenFile { .. }
         | WindowOp::ShowInFinder { .. }
         | WindowOp::NewWindow { .. }
+        | WindowOp::Running(_)
+        | WindowOp::RunningCounts
+        | WindowOp::RunningText { .. }
         | WindowOp::Crew
         | WindowOp::WorkOf { .. }
         | WindowOp::Accounts
         | WindowOp::NameFolders
         | WindowOp::Hooks
         | WindowOp::HookChange { .. }
+        | WindowOp::Looks
         | WindowOp::Trash
         | WindowOp::BeforeTrash(_)
         | WindowOp::BeforeJoin { .. }
         | WindowOp::GitHub
         | WindowOp::ReposToChoose
         | WindowOp::Fit { .. }
+        | WindowOp::CodeFolders { .. }
+        | WindowOp::CodeLook { .. }
+        | WindowOp::CodeFile { .. }
+        | WindowOp::CodeTree { .. }
+        | WindowOp::OpenTool { .. }
         | WindowOp::Drafts
         | WindowOp::DraftsNamed { .. }
         | WindowOp::MacShows
@@ -3672,9 +3997,16 @@ async fn a_copy_that_can_only_be_looked_at_changes_nothing() {
             | WindowOp::PracticeIssueUrl { .. }
             | WindowOp::PracticeReport
             | WindowOp::PracticeProgress
-            | WindowOp::LinearKey => 403,
-            WindowOp::NonLink => 400,
-            WindowOp::BeforeJoin { .. }
+            | WindowOp::LinearKey
+            // The folders of today have nothing to do with a copy from another day.
+            | WindowOp::CodeLook { .. }
+            | WindowOp::CodeFile { .. }
+            | WindowOp::CodeTree { .. }
+            | WindowOp::OpenTool { .. } => 403,
+            WindowOp::NonLink | WindowOp::KeyModels { .. } => 400,
+            WindowOp::RunningText { .. } => 404,
+            WindowOp::CanvasSince { .. }
+            | WindowOp::BeforeJoin { .. }
             | WindowOp::HistoryTexts { .. }
             | WindowOp::Chats(
                 ChatOp::Open { .. } | ChatOp::MacBefore { .. } | ChatOp::MacKey { .. },

@@ -171,7 +171,16 @@ fn ids(b: &Bench, kind: TrashKind, in_the_trash: bool) -> Vec<String> {
         TrashKind::Label => "labels",
         TrashKind::Fact => "brain",
         TrashKind::Crew => "crew",
+        TrashKind::OwnField => "own_fields",
+        TrashKind::View => "saved_views",
         TrashKind::Chat => "chats",
+        TrashKind::Message => "messages",
+        TrashKind::Page => "pages",
+        TrashKind::Canvas => "canvases",
+        TrashKind::Note => "notes",
+        TrashKind::Look => "looks",
+        TrashKind::Font => "fonts",
+        TrashKind::Template => "templates",
     };
     let sql = format!("SELECT CAST(id AS TEXT) FROM {table} WHERE trashed_at {is} ORDER BY id");
     texts(b, &sql)
@@ -1096,9 +1105,9 @@ fn lost(all: [&Values; 4], asked: &[ChangedSince], retired: bool) -> Vec<String>
         if is_of(key, &filed, all[2]) || is_of(key, &filed, all[3]) {
             continue;
         }
-        let turned = |column: &str| {
+        let turned = |column: &str, from: &Values, to: &Values| {
             let of = [key[0].clone(), key[1].clone(), column.into()];
-            all[2].get(&of) != all[3].get(&of)
+            from.get(&of) != to.get(&of)
         };
         // The same all the time.
         let steady = |column: &str| {
@@ -1175,7 +1184,7 @@ fn lost(all: [&Values; 4], asked: &[ChangedSince], retired: bool) -> Vec<String>
             }
             // An issue that goes back to its team gets the project that it had there.
             ["issues", _, "project_id"] => over(Field::Project),
-            [_, _, "finished_at" | "status_since"] => turned("status_id"),
+            [_, _, "finished_at" | "status_since"] => turned("status_id", all[2], all[3]),
             // That belongs to the group, and a label has it for as long as it is in there. One in
             // the trash goes by the others when it comes back. And if what holds was as before
             // already, because a group for every team says the same by now, then nothing is
@@ -1191,7 +1200,11 @@ fn lost(all: [&Values; 4], asked: &[ChangedSince], retired: bool) -> Vec<String>
             continue;
         }
         let [was, mine, theirs, now] = all.map(|values| values.get(key));
-        let what = if was == mine {
+        // Someone already moved it back. That visit keeps its start, even if both
+        // moves happened in the same millisecond.
+        let what = if key[2] == "status_since" && turned("status_id", all[1], all[2]) {
+            (now != theirs).then_some("the later visit lost its start")
+        } else if was == mine {
             (now != theirs).then_some("the call never touched it")
         } else if mine == theirs {
             // A label that was made on the way stays.

@@ -22,8 +22,11 @@ use crate::{
 };
 
 /// The programs whose session files are read, and how people call them.
-const COUNTED: [(AiProgram, &str); 2] =
-    [(AiProgram::Claude, "Claude"), (AiProgram::Codex, "Codex")];
+fn counted() -> impl Iterator<Item = AiProgram> {
+    AiProgram::ALL
+        .into_iter()
+        .filter(|p| !p.facts().sessions.is_empty())
+}
 /// How many issues are listed one by one.
 const LISTED: usize = 7;
 
@@ -53,7 +56,7 @@ impl Store {
                 agents: by_agent(conn, begins, until, &rows)?,
                 no_agent: some(rows.iter().filter(|row| row.crew == 0)),
                 programs: by_program(conn, &rows)?,
-                counted_programs: COUNTED.map(|(_, name)| name.to_owned()).into(),
+                counted_programs: counted().map(|p| p.facts().name.to_owned()).collect(),
                 models: by_model(rows.iter()),
                 issues,
                 other_issues,
@@ -305,7 +308,7 @@ fn by_agent(
 
 fn by_program(conn: &Connection, rows: &[Row]) -> Result<Vec<ProgramTokens>, CoreError> {
     let accounts = accounts::all(conn)?;
-    let one = |(program, _): (AiProgram, &str)| {
+    let one = |program: AiProgram| {
         let sql = "SELECT
                  (SELECT count(*) FROM token_odd JOIN token_folders ON token_folders.id = folder_id
                   WHERE program = ?1),
@@ -323,7 +326,7 @@ fn by_program(conn: &Connection, rows: &[Row]) -> Result<Vec<ProgramTokens>, Cor
             accounts: by_account(program, &accounts, rows),
         })
     };
-    COUNTED.into_iter().map(one).collect()
+    counted().map(one).collect()
 }
 
 /// The accounts of a program that there are, and behind them those that were removed.

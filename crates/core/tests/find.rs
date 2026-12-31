@@ -51,6 +51,7 @@ fn view(b: &Bench, id: &str) -> IssueView {
 
 fn new_issue(title: &str) -> NewIssue {
     NewIssue {
+        fields: Vec::new(),
         team: Some("TST".into()),
         title: title.into(),
         description: String::new(),
@@ -185,7 +186,7 @@ fn words(text: &str) -> usize {
     text.split_whitespace().count()
 }
 
-const HEADINGS: [&str; 9] = [
+const HEADINGS: [&str; 10] = [
     "## Issue",
     "## Done means",
     "## How to work here",
@@ -195,6 +196,7 @@ const HEADINGS: [&str; 9] = [
     "## Related",
     "## Nearby",
     "## Warnings",
+    "## Room messages",
 ];
 
 // ---- Search ----

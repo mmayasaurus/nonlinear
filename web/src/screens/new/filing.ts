@@ -319,11 +319,14 @@ export class NewIssues {
     this.#set({ open: id, begins })
   }
 
-  /** The next one is open: an empty one, or one with this title. `after`: another of its kind. */
-  readonly begin = (title = '', after?: Begins) => {
+  /** The next one is open: an empty one, or one with this title and optional description.
+      `after`: another of its kind. */
+  readonly begin = (title = '', after?: Begins, description = '') => {
     const id = crypto.randomUUID()
     this.#goTo(id, after ? { team: after.team, project: after.project, priority: after.priority, parent: after.parent } : this.#last())
-    if (title.trim() !== '') this.change({ ...this.draft(id), title })
+    if (title.trim() !== '' || description.trim() !== '') {
+      this.change({ ...this.draft(id), ...(title.trim() !== '' && { title }), ...(description.trim() !== '' && { description }) })
+    }
   }
 
   /** "New issue" was asked for, or a sub-issue of `parent`. What is on its way isn't what somebody
@@ -512,7 +515,7 @@ export class NewIssues {
     }
     const sent: Sent = isSame ? earlier : {
       id, texts, another, request: crypto.randomUUID(),
-      op: { owner: { file_issue: { issue: toNewIssue(draft, this.#store.basics()?.labels ?? []), anyway } } },
+      op: { owner: { file_issue: { issue: toNewIssue(draft, this.#store.basics()?.labels ?? []), anyway, ...(draft.template !== undefined && { template: draft.template }) } } },
     }
     sent.another = another
     sent.isAgain = isSame

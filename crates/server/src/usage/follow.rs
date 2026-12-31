@@ -214,7 +214,7 @@ pub(crate) fn plan(
             allowances: vec![allowances::unknown(why)],
         })
     };
-    if account.own_key {
+    if account.own_key || account.program.facts().usage.is_none() {
         return Ok((unknown(app.store.now(), NotKnownWhy::NotTold), false));
     }
     let program = account.program;

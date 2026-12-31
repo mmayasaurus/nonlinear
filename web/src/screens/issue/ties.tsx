@@ -13,7 +13,7 @@ import type { NamedIn } from '../../wire/NamedIn.ts'
 import type { Link } from '../../wire/Link.ts'
 import type { StatusView } from '../../wire/StatusView.ts'
 import { FoundLine, foundMark } from './found-line.tsx'
-import { Goes, Part, useNeighbor, useOwnDoing } from './pieces.tsx'
+import { Face, Goes, Part, useNeighbor, useOwnDoing, type People } from './pieces.tsx'
 import type { FoundIssue, IssuePageProps, TieKind, To, Writing } from './props.ts'
 import { SavingNote } from './saving.tsx'
 
@@ -43,6 +43,8 @@ const tieName = (kind: string) =>
 interface TiesProps {
   issue: IssueView
   statuses: readonly StatusView[]
+  people: People
+  subClaims?: ReadonlyMap<string, string> | undefined
   to: To
   writing: Writing
   found: readonly FoundIssue[] | null
@@ -212,7 +214,7 @@ export function FirstTies(props: TiesProps) {
   )
 }
 
-function Rows({ links, named = false, statuses, to, writing, onUntie, onNotRelated, onTie }: TiesProps & { links: readonly (Link | NamedIn)[]; named?: boolean }) {
+function Rows({ links, named = false, statuses, people, subClaims, to, writing, onUntie, onNotRelated, onTie }: TiesProps & { links: readonly (Link | NamedIn)[]; named?: boolean }) {
   /** Whether a tie was taken away from here. Then the keys go on at once. */
   const { did, isMine } = useOwnDoing(writing)
   const list = useNextLine(isMine)
@@ -225,6 +227,8 @@ function Rows({ links, named = false, statuses, to, writing, onUntie, onNotRelat
           link={link}
           named={named}
           statuses={statuses}
+          people={people}
+          claimedBy={'issue' in link && link.kind === 'child' ? subClaims?.get(link.issue) : undefined}
           to={to}
           onChange={() => {
             did('ties', keyOf(link))
@@ -238,7 +242,7 @@ function Rows({ links, named = false, statuses, to, writing, onUntie, onNotRelat
   )
 }
 
-function Row({ name, link, named, statuses, to, onChange }: Pick<TiesProps, 'statuses' | 'to'> & { name: string; link: Link | NamedIn; named: boolean; onChange: () => void }) {
+function Row({ name, link, named, statuses, people, claimedBy, to, onChange }: Pick<TiesProps, 'statuses' | 'people' | 'to'> & { name: string; link: Link | NamedIn; named: boolean; claimedBy?: string | undefined; onChange: () => void }) {
   const row = useRef<HTMLLIElement>(null)
   const neighbor = useNeighbor()
   const id = 'id' in link ? link.id : link.issue
@@ -256,6 +260,7 @@ function Row({ name, link, named, statuses, to, onChange }: Pick<TiesProps, 'sta
           <Words>{link.title}</Words>
         </span>
         {link.outside && <FromOutside />}
+        {claimedBy !== undefined && <Face of={claimedBy} people={people} size={20} />}
         {'times' in link && (link.related || link.times > 1) && (
           <span className="issue-note">{[link.related && 'named there', link.times > 1 && `${String(link.times)} times`].filter(Boolean).join(' ')}</span>
         )}

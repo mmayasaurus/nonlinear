@@ -55,6 +55,11 @@ pub trait Desk: Send + Sync {
     /// one is a yes.
     fn yes(&self, words: &str, button: &'static str) -> bool;
 
+    /// A change of limits can name the amount that a cancellation keeps.
+    fn confirm(&self, words: &str, _keep: &str, button: &'static str) -> bool {
+        self.yes(words, button)
+    }
+
     /// Lets the owner choose where a copy of the file `from` goes, and puts it there. It
     /// begins with this name. Gives back where it is, or None if they didn't save it.
     ///
@@ -62,6 +67,11 @@ pub trait Desk: Send + Sync {
     /// may have made it, so the copy has to be marked with `mark_as_downloaded`. If that
     /// fails, the copy has to go again, and it wasn't saved.
     fn save_as(&self, name: &str, from: &Path) -> Result<Option<PathBuf>, String>;
+
+    /// A folder the owner can hand to an app they choose on the Mac.
+    fn open_tool(&self, _folder: &nonlinear_core::code::Fenced) -> Result<(), String> {
+        Err("Open the folder in your editor on the Mac.".into())
+    }
 
     /// Opens an address in the owner's browser. It begins with `http://` or `https://`.
     fn open_link(&self, url: &str) -> Result<(), String>;
@@ -388,6 +398,9 @@ pub enum AskedOfMac {
         name: String,
         from: PathBuf,
     },
+    OpenTool {
+        folder: PathBuf,
+    },
     OpenLink {
         url: String,
     },
@@ -585,6 +598,12 @@ impl Desk for StandIn {
             failed(error)
         })?;
         Ok(Some(to))
+    }
+
+    fn open_tool(&self, folder: &nonlinear_core::code::Fenced) -> Result<(), String> {
+        self.done(AskedOfMac::OpenTool {
+            folder: folder.path().into(),
+        })
     }
 
     fn open_link(&self, url: &str) -> Result<(), String> {

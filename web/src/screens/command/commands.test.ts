@@ -218,8 +218,9 @@ test('the guide is always in Anywhere, and “From the guide” stands last and 
   expect(marksFirst(sections)).toBe(false)
   sections.at(-1)?.lines[0]?.command?.onDo()
   expect(openArticle).toHaveBeenCalledWith('claims')
-  const [elsewhere] = fromTheGuide([{ article: { id: 'cycles', title: 'Cycles' }, why: 'Called “sprint” in other apps', otherName: true, summary: 'A short stretch.' }], openArticle)
-  expect(elsewhere?.note).toBe('Called “sprint” in other apps')
+  const [elsewhere] = fromTheGuide([{ article: { id: 'cycles', title: 'Cycles' }, otherName: true, why: 'Called “sprint” in other apps', summary: 'A short stretch.' }], openArticle)
+  expect(elsewhere?.right).toBe('Called “sprint” in other apps')
+  expect(elsewhere?.note).toBeUndefined()
   // At most 4 articles stand in “From the guide”.
   const many = Array.from({ length: 6 }, (_, i) => ({ article: { id: `art-${String(i)}`, title: `Article ${String(i)}` }, why: 'In the title' }))
   expect(fromTheGuide(many, openArticle)).toHaveLength(4)

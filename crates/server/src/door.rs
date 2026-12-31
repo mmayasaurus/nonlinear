@@ -90,6 +90,8 @@ pub struct Settings {
     pub beat: Duration,
     /// Asks the system which of these processes run. Nothing if it doesn't say.
     pub what_runs: WhatRuns,
+    /// An optional run for the browser's test copy.
+    pub example_tasks: Option<(i64, Vec<nonlinear_wire::HookTask>)>,
     /// Looks up where a request comes from.
     pub look_up: fn(&Place) -> Result<Spot, CoreError>,
     /// How the files are watched where agents work.
@@ -133,6 +135,7 @@ impl Default for Settings {
             companion: Duration::from_secs(3 * 60),
             beat: Duration::from_secs(15),
             what_runs: Process::find_all,
+            example_tasks: None,
             look_up: Spot::look_up,
             watching: Watching::default(),
             window: None,
@@ -197,6 +200,7 @@ pub struct App {
     pub(crate) here: ServerFile,
     /// Says to every page what changed.
     pub(crate) live: Arc<Live>,
+    pub(crate) running: crate::running::Tasks,
     /// What the Mac is busy with.
     pub(crate) busy: Busy,
     /// Copies of attachments, for other programs.
@@ -212,6 +216,8 @@ pub struct App {
     /// The looks at the session files of the AI programs.
     pub(crate) counting: Counting,
     pub(crate) talks: crate::chats::Talks,
+    pub(crate) key_turns: crate::talk::keyed::Active,
+    pub(crate) hosts: crate::keys::hosts::Hosts,
     /// The owner's own models.
     pub(crate) own: Arc<Own>,
     /// What the owner chose for them in the Mac's own window.
@@ -295,6 +301,7 @@ impl App {
         Ok(App {
             github: GitHub::new(settings.github.clone(), settings.window.as_ref()),
             keys,
+            running: crate::running::Tasks::new(store.now(), &settings),
             safe: crate::safe_for(&store, &settings.log),
             store,
             settings,
@@ -319,6 +326,8 @@ impl App {
             asked: Asked::default(),
             counting: Counting::default(),
             talks: crate::chats::Talks::default(),
+            key_turns: Default::default(),
+            hosts: Default::default(),
             own: Arc::new(Own::new(engines)),
             picks: crate::talk::own_calls::Picks::default(),
             looking_up: LookingUp::default(),
@@ -467,6 +476,12 @@ impl App {
                 let look = blocking(move || Look::chosen(&store)).await?;
                 Ok(Good::Whole(pages::page(look)))
             }
+            // The one file that isn't built: it says how the owner wants the page.
+            (Address::Asset("look.css"), _) => {
+                let store = Arc::clone(&self.store);
+                let look = blocking(move || Look::chosen(&store)).await?;
+                Ok(Good::Whole(pages::look(&look)))
+            }
             (Address::Asset(name), _) => pages::asset(name).map(Good::Whole),
             (Address::Call, Some(caller)) => {
                 let bytes = self.whole_call(headers, body, caller).await?;
@@ -482,6 +497,11 @@ impl App {
             (Address::SaveFile, Some(caller)) => blobs::save(self, caller, headers, body).await,
             (Address::FetchFile(sha), Some(caller)) => {
                 blobs::fetch(self, caller, headers, sha, request.uri.query()).await
+            }
+            (Address::Folder(n), Some(_)) => {
+                crate::code::follow(self, n, request.uri.query(), link)
+                    .await
+                    .map(Good::Whole)
             }
             (Address::Words, Some(_)) => {
                 crate::words::follow(self, request.uri.query(), link).map(Good::Whole)

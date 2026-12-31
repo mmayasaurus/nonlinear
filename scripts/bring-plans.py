@@ -101,7 +101,7 @@ PROJECTS = [
     ("Folders, tables and files", "7", "14-23", "23",
      "The owner opens and edits notes, texts, tables and code in the app, and no file outside of "
      "Nonlinear is ever changed without a way back."),
-    ("The canvas", "8", "1-13", "11", ""),
+    ("The canvas", "8", "1-21", "11", ""),
     ("Planning", "9a", "1-20", "19", ""),
     ("Automation and reports", "9b", "1-21", "20", ""),
     ("Code review", "9c", "1-11", "9", ""),

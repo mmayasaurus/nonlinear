@@ -46,8 +46,10 @@ export const rules: readonly Rule[] = [
   // Bars in charts, and grips. `mixed` works them out as `color-mix` and `opacity` do.
   { what: 'a gray bar on the page', needs: 3, text: 'mut', share: 0.7, over: 'panel', on: 'panel' },
   { what: 'a grip on a card', needs: 3, text: 'mut', share: 0.7, over: 'card', on: 'card' },
-  { what: 'a blue bar on its track', needs: 3, text: 'rev', on: 'rev', onShare: 0.18, over: 'panel' },
-  { what: 'a red bar on its track', needs: 3, text: 'stuck', on: 'stuck', onShare: 0.18, over: 'panel' },
+  ...(['panel', 'well', 'card'] as const).flatMap((over): Rule[] => [
+    { what: `a blue bar on its track over ${over}`, needs: 3, text: 'rev', on: 'rev', onShare: 0.18, over },
+    { what: `a red bar on its track over ${over}`, needs: 3, text: 'stuck', on: 'stuck', onShare: 0.18, over },
+  ]),
 
   // The line of what is done in a graph is the blue with some of the text's color, and lies at the edge
   // of its own band, 34% of the blue over the page.
@@ -65,10 +67,21 @@ export const rules: readonly Rule[] = [
 /** What only has to hold in the themes that we made. The part of a project's bar that is done is 33%
     of its color, and the bar's own words can stand on it. "Fix it for me" doesn't go by this: it
     would have to change a person's text and backgrounds far more often for the sake of these few
-    words, and take twice as long. */
-export const inOurThemes: readonly Rule[] = bars.map((bar) => ({
-  what: `ink on the finished part of a bar of ${bar}`, needs: 4.5, text: 'ink', on: bar, onShare: 0.33, over: 'panel',
-}))
+    words, and take twice as long. The same goes for a line of code that is new or gone: its ground
+    has 11% and 10% of a color. */
+export const inOurThemes: readonly Rule[] = [
+  ...bars.map((bar): Rule => ({
+    what: `ink on the finished part of a bar of ${bar}`, needs: 4.5, text: 'ink', on: bar, onShare: 0.33, over: 'panel',
+  })),
+  ...(['ink', 'mut', 'check', 'rev', 'done'] as const).flatMap((text): Rule[] => {
+    const ink = text === 'ink' || text === 'mut' ? {} : { share: 0.8, textOver: 'ink' as const }
+    return [
+      { what: `${text} on a new line of code`, needs: 4.5, text, ...ink, on: 'done', onShare: 0.11, over: 'card' },
+      { what: `${text} on a removed line of code`, needs: 4.5, text, ...ink, on: 'stuck', onShare: 0.1, over: 'card' },
+    ]
+  }),
+  { what: 'cursor on a new line of code', needs: 3, text: 'prog', on: 'done', onShare: 0.11, over: 'card' },
+]
 
 /** How well the two colors of a rule can be told apart. Never rounded: 4.499 is not enough. */
 export function has({ text, on, share, onShare, over = on, textOver = over }: Rule, colors: Colors): number {

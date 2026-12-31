@@ -20,6 +20,7 @@ import { IssueList } from '../issues/list.tsx'
 import { useOwnChanges } from '../issues/own-changes.ts'
 import { useRows, type Changing } from '../issues/rows.ts'
 import type { Known, View } from '../issues/view.ts'
+import { issues as counted } from '../issues/words.tsx'
 import '../issues/issues.css'
 import { Around, handlesOf, IssueBox, type BoxNode } from './box.tsx'
 import type { Measure } from './chain.ts'
@@ -442,7 +443,7 @@ export function IssueMap(props: IssueMapProps) {
       const old = made.get(id)
       if (
         old && old.data.row === row && old.data.said === text && old.data.isStop === isStop && old.data.isBeforeStop === isBeforeStop && old.width === wide && old.position.x === x && old.position.y === y &&
-        old.data.box.more === box.more && old.data.box.step === box.step && old.data.team === team
+        old.data.box.more === box.more && old.data.box.step === box.step && old.data.box.canBegin === box.canBegin && old.data.box.blockedByCircle === box.blockedByCircle && old.data.team === team
       ) return [old]
       const node: BoxNode = {
         id, type: 'issue', position: { x, y }, width: wide, height: HIGH, handles,
@@ -503,18 +504,40 @@ export function IssueMap(props: IssueMapProps) {
   // ---------- The page ----------
 
   const filtering = {
-    view: unfinished, rows, known: props.known, today, showsProject,
+    view: unfinished, rows, known: props.known, today, showsProject, canSnooze: props.snoozing !== undefined,
     onView: (next: View) => { onView({ ...next, finished: view.finished }) },
   }
-  const showAll = () => { onView({ ...view, filter: [] }) }
+  const showAll = () => { onView({ ...view, filter: [], snoozed: 'hide' }) }
   const alone = aloneSaid(map?.alone ?? 0)
   let instead: ReactNode = null
   if (rows.length === 0) instead = empty
   else if (noHits) instead = noHits
   else if (failed) instead = <Empty title="The map couldn’t be drawn" icon="map" actions={<Button onPress={again}>Try again</Button>}>Your issues are all there. Only this way to look at them doesn’t work now.</Empty>
   else if (word && map && !hasFlow) instead = <Empty title="No matching issues have dependencies" icon="search" />
-  else if (inView.length === 0 && view.filter.length > 0) instead = <NoMatches onShowAll={showAll} />
-  else if (map && !hasFlow && view.filter.length > 0) instead = <Empty title="Nothing that fits these filters waits for anything" icon="filter" actions={<Button onPress={showAll}>Show all</Button>} />
+  else if (inView.length === 0 && (view.filter.length > 0 || view.snoozed === 'only')) instead = <NoMatches onShowAll={showAll} />
+  else if (map && !hasFlow && view.filter.length > 0) {
+    instead = (
+      <Empty
+        title="Nothing that fits these filters waits for anything"
+        icon="filter"
+        actions={
+          <>
+            <Button onPress={showAll}>Show all</Button>
+            <span ref={opener}>
+              <Button look="quiet" off={off} onPress={() => {
+                hangBelow(opener.current)
+                setOpen({ what: 'waits' })
+              }}>
+                Tie two issues together…
+              </Button>
+            </span>
+          </>
+        }
+      >
+        {`${counted(inView.length)} ${inView.length === 1 ? 'matches' : 'match'} your filter, and none of them is tied to another.`}
+      </Empty>
+    )
+  }
   else if (map && !hasFlow) {
     instead = (
       <Empty
@@ -586,10 +609,30 @@ export function IssueMap(props: IssueMapProps) {
               }}
             >
               <p id="map-how" className="unseen">The arrow to the right goes to what waits, and the one to the left to what holds it up. Down and up go through all of them.</p>
-              {map && <Note map={map} first={byId.get(map.begins?.id ?? '')} isWorking={isAwaited} onAll={() => {
-                setIsAll(true)
-                if (stop.id !== null) setLanding({ id: stop.id })
-              }} />}
+              {map && (
+                <Note
+                  map={map}
+                  first={byId.get(map.begins?.id ?? '')}
+                  isWorking={isAwaited}
+                  isAll={isAll}
+                  opened={opened}
+                  onAll={() => {
+                    setIsAll(true)
+                    if (stop.id !== null) setLanding({ id: stop.id })
+                  }}
+                  onBack={() => {
+                    setIsAll(false)
+                    setOpened([])
+                    const target = map.chain.ids[0] ?? stop.id
+                    if (target !== null) setLanding({ id: target })
+                  }}
+                  onFold={() => {
+                    setOpened([])
+                    const target = map.chain.ids[0] ?? stop.id
+                    if (target !== null) setLanding({ id: target })
+                  }}
+                />
+              )}
               {!map && <p className="map-wait">Working out the map…</p>}
               {map && (
                 <Around value={boxes}>

@@ -11,13 +11,14 @@ export interface IssueYours {
     onWake: () => void
   }
   reactions?: {
+    onIssue?: boolean
     of: (to: ReactsTo) => readonly Reaction[]
     /** The server's no, in its own words, right below what it is about. */
     refused?: ((to: ReactsTo) => string | undefined) | undefined
     /** All that can be found by name. */
     all: readonly Emoji[]
-    onReact: (to: ReactsTo, emoji: string) => void
-    onTakeBack: (to: ReactsTo, emoji: string) => void
+    onReact: (to: ReactsTo, emoji: string, then: () => void) => void
+    onTakeBack: (to: ReactsTo, emoji: string, then: () => void) => void
   }
   /** The day on which it is meant to begin, like "2026-12-21". */
   starts?: {

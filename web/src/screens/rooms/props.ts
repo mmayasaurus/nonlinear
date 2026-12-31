@@ -16,6 +16,7 @@ export interface RoomHere {
   /** Who is in it, in the order in which they stand: in "Everyone" the whole crew, in a project
       who works there, on an issue who wrote there or has it, and the two of a talk of two. */
   agents: readonly AgentNow[]
+  fields?: Readonly<Record<string, { name: string; text: string }>> | undefined
   /** Who has the issue of this room. */
   holder: AgentNow | undefined
   /** The status of that issue, for its mark. `stuck` if it is stuck. */
@@ -36,6 +37,8 @@ export type IssueOf = (id: string) => { title: string; href: string; status: str
     room. */
 export interface TalkProps extends Pick<FromStore, 'useAllDrafts' | 'useUnsaved' | 'write'> {
   here: RoomHere
+  /** Stays the same when the issue moves to another team. */
+  sameRoom?: string
   /** Those of the crew who could be named and aren't in this room. */
   others: readonly AgentNow[]
   /** The name of the owner, for the letter in their portrait. */
@@ -64,7 +67,7 @@ export interface TalkProps extends Pick<FromStore, 'useAllDrafts' | 'useUnsaved'
   issue: IssueOf
   fileHref: (file: AttachmentView) => string
   /** Where a decision or a fact stands. */
-  madeHref: (made: MadeOf) => string
+  madeHref?: (made: MadeOf) => string
   /** A question of an agent, with all that is needed to answer it. It is the `Question` part in a
       component that has a `useSend()` of its own, with `key={askKey(ask)}`, as on "Waiting on
       you". The same question is answered in both places at once. */
@@ -72,20 +75,28 @@ export interface TalkProps extends Pick<FromStore, 'useAllDrafts' | 'useUnsaved'
   /** `files` are the keys of what goes along (`GoingAlong`). `then` once the server has it, and not
       before. */
   onSay: (say: Omit<Say, 'files'>, files: readonly string[], then: () => void) => unknown
-  onAddFiles: (files: File[]) => void
-  onLeaveOut: (key: string) => void
+  onAddFiles?: (files: File[]) => void
+  onLeaveOut?: (key: string) => void
   /** `then` once the server has it, also if the page shows it only a moment later. */
-  onSettle: (talk: SaidId, settled: boolean, then: () => void) => void
+  onSettle?: (talk: SaidId, settled: boolean, then: () => void) => void
   /** Brings the lines before those that are here. */
   onEarlier: () => void
   /** Everything up to this message was on the screen. */
   onSeen: (upto: SaidId) => void
-  onLeaveCircle: (circle: CircleView, then: () => void) => void
+  underComment?: (id: number) => ReactNode
+  onTrash?: (id: SaidId) => void
+  /** Bring a search result or a linked message into view. */
+  jump?: { key: string } | undefined
+  markedAll?: boolean
+  onLeaveCircle?: (circle: CircleView, then: () => void) => void
   /** Puts a line into the clipboard with which somebody can tell this agent that a message waits. */
   onCopyLine: (crew: number) => void
-  onCopyLink: (said: SaidId) => void
+  onCopyLink?: (said: SaidId) => void
+  /** Opens a quoted code location in the sidebar (from a draft tag or a sent owner message). */
+  onOpenQuote?: ((quote: { path: string; from: number; to: number; issue?: string | undefined; folder?: string | undefined }) => void) | undefined
   /** Opens what makes something of a message: "New issue" for an issue, `Become` for the others. */
-  onMake: (kind: Kind, said: SaidView) => void
+  onDecide?: (said: SaidView) => void
+  onMake?: (kind: Kind, said: SaidView) => void
 }
 
 /** The list of the rooms. */
@@ -101,7 +112,7 @@ export interface RoomsProps {
   projectColor: (project: number) => string | null
   statusOf: (issue: string) => string | undefined
   hrefOf: (room: RoomId) => string
-  chatsHref: string
+  chatsHref?: string
   /** The issues that were found for what is typed at "Room for an issue…". `null` while it looks. */
   found: readonly { id: string; title: string; status_kind: string; outside: boolean }[] | null
   onSearch: (typed: string) => void

@@ -194,17 +194,28 @@ fn title(conn: &Connection, one: &Binned) -> Result<String, CoreError> {
         TrashKind::Link => "SELECT NULL, title FROM links WHERE id = ?1",
         TrashKind::File => "SELECT NULL, name FROM attachments WHERE id = ?1",
         TrashKind::Project => "SELECT NULL, name FROM projects WHERE id = ?1",
+        TrashKind::Template => "SELECT NULL, name FROM templates WHERE id = ?1",
         TrashKind::Label => "SELECT grp, name FROM labels WHERE id = ?1",
         TrashKind::Fact => "SELECT NULL, text FROM brain WHERE id = ?1",
         TrashKind::Crew => "SELECT NULL, name FROM crew WHERE id = ?1",
         TrashKind::Team => "SELECT NULL, name FROM teams WHERE id = ?1",
+        TrashKind::View => "SELECT NULL, name FROM saved_views WHERE id = ?1",
+        TrashKind::OwnField => "SELECT NULL, name FROM own_fields WHERE id = ?1",
+        TrashKind::Message => "SELECT NULL, body FROM messages WHERE id = ?1",
+        TrashKind::Page => "SELECT NULL, name FROM pages WHERE id = ?1",
+        TrashKind::Canvas => "SELECT NULL, title FROM canvases WHERE id = ?1",
+        TrashKind::Note => "SELECT NULL, body FROM notes WHERE id = ?1",
         TrashKind::Chat => "SELECT NULL, name FROM chats WHERE id = ?1",
+        TrashKind::Look => "SELECT NULL, name FROM looks WHERE id = ?1",
+        TrashKind::Font => "SELECT NULL, name FROM fonts WHERE id = ?1",
     };
     let (group, name): (Option<String>, String) =
         conn.query_row(sql, [one.id], |r| Ok((r.get(0)?, r.get(1)?)))?;
     let whole = in_group(group.as_deref(), &name);
     Ok(match one.kind {
-        TrashKind::Comment | TrashKind::Fact => cut(&one_line(&whole), BEGINNING),
+        TrashKind::Note | TrashKind::Comment | TrashKind::Message | TrashKind::Fact => {
+            cut(&one_line(&whole), BEGINNING)
+        }
         _ => whole,
     })
 }
@@ -214,11 +225,12 @@ fn title(conn: &Connection, one: &Binned) -> Result<String, CoreError> {
 pub(crate) type WentThere = HashMap<(TrashKind, i64), (i64, String)>;
 
 pub(crate) fn who_put_it_there(conn: &Connection) -> Result<WentThere, CoreError> {
-    // As the index has it, so that no other event is read.
+    // As the index `trashings` has it, so that no other event is read.
     let mut statement = conn.prepare(
         "SELECT kind, issue_id, before, actor, id FROM events
-         WHERE kind IN ('attachment.trash', 'brain.trash', 'chat.trash', 'comment.trash',
-             'issue.trash', 'label.trash', 'link.trash', 'project.trash', 'team.trash')
+         WHERE kind IN ('attachment.trash', 'brain.trash', 'canvas.trash', 'chat.trash', 'comment.trash',
+             'font.trash', 'issue.trash', 'label.trash', 'link.trash', 'look.trash', 'message.trash',
+             'note.trash', 'page.trash', 'project.trash', 'team.trash', 'template.trash', 'view.trash', 'own_field.trash')
          ORDER BY id",
     )?;
     let mut rows = statement.query([])?;
@@ -308,6 +320,7 @@ fn of_kind(
             "NULL, it.created_by, NULL, NULL, it.outside",
             "AND trashed_with IS NULL",
         ),
+        TrashKind::Message => ("NULL, it.author, NULL, NULL, it.outside", ""),
         TrashKind::Link | TrashKind::Comment => (
             "it.issue_id, it.author, NULL, NULL, it.outside OR
                  (SELECT outside FROM issues WHERE issues.id = it.issue_id)",
@@ -318,10 +331,16 @@ fn of_kind(
                  (SELECT outside FROM issues WHERE issues.id = it.issue_id)",
             "",
         ),
+        TrashKind::Canvas | TrashKind::Note => (
+            "it.issue_id, NULL, NULL, NULL,
+             EXISTS(SELECT 1 FROM issues WHERE id=it.issue_id AND outside)
+             OR EXISTS(SELECT 1 FROM imported_ids WHERE kind='project' AND ours=it.project_id)",
+            "",
+        ),
         TrashKind::Fact => (
             "NULL, it.author, it.kind,
                  (SELECT name FROM projects WHERE projects.id = it.project_id),
-                 EXISTS(SELECT 1 FROM imported_ids WHERE kind='project' AND ours=it.project_id)",
+                 it.outside OR EXISTS(SELECT 1 FROM imported_ids WHERE kind='project' AND ours=it.project_id)",
             "",
         ),
         _ => ("NULL, NULL, NULL, NULL, 0", ""),
@@ -411,12 +430,38 @@ fn holds(
                  AND i.trashed_at IS NULL
                  AND (SELECT trashed_at FROM teams WHERE teams.id = i.team_id) IS NULL"
         }
+        (None, TrashKind::Page) => {
+            let sql = "WITH RECURSIVE children(id) AS (
+                SELECT id FROM pages WHERE parent_id=?1 AND trashed_at IS NULL
+                UNION SELECT p.id FROM pages p JOIN children c ON p.parent_id=c.id WHERE p.trashed_at IS NULL)
+                SELECT count(*) FROM children";
+            return Ok(Holds {
+                pages: conn.query_row(sql, [id], |r| r.get(0))?,
+                ..Holds::default()
+            });
+        }
         (None, TrashKind::File) => {
             let sql = "SELECT count(*) FROM attachment_versions WHERE attachment_id = ?1";
             return Ok(Holds {
                 versions: conn.query_row(sql, [id], |r| r.get(0))?,
                 ..Holds::default()
             });
+        }
+        (None, TrashKind::Note) => {
+            return Ok(Holds {
+                files: conn.query_row(
+                    "SELECT count(*) FROM canvas_files WHERE note_id=?1",
+                    [id],
+                    |r| r.get(0),
+                )?,
+                ..Holds::default()
+            });
+        }
+        (None, TrashKind::Canvas) => {
+            let mut holds = Holds::default();
+            count_contents(conn, id, "0", "id=?1", &mut holds)?;
+            holds.canvases = 0;
+            return Ok(holds);
         }
         (None, TrashKind::Chat) => {
             let sql = "SELECT count(*), (SELECT count(*) FROM chat_files WHERE said_id IN
@@ -429,6 +474,13 @@ fn holds(
                     ..Holds::default()
                 })
             })?);
+        }
+        (None, TrashKind::Font) => {
+            let sql = "SELECT count(*) FROM font_files WHERE font_id = ?1";
+            return Ok(Holds {
+                files: conn.query_row(sql, [id], |r| r.get(0))?,
+                ..Holds::default()
+            });
         }
         (None, _) => return Ok(Holds::default()),
     };
@@ -465,7 +517,7 @@ fn holds(
             "(SELECT count(*) FROM projects WHERE team_id = ?1 AND trashed_at IS NULL)".into(),
             "(SELECT count(*) FROM labels WHERE team_id = ?1 AND trashed_at IS NULL)".into(),
             "(SELECT count(*) FROM brain LEFT JOIN projects ON projects.id = project_id
-                 WHERE coalesce(brain.team_id, projects.team_id) = ?1
+                 WHERE (projects.team_id = ?1 OR project_id IS NULL AND brain.team_id = ?1)
                      AND brain.trashed_at IS NULL)"
                 .into(),
         ],
@@ -479,6 +531,7 @@ fn holds(
     );
     let mut holds = conn.query_row(&sql, [id], |r| {
         Ok(Holds {
+            pages: 0,
             open_issues: r.get(0)?,
             finished_issues: r.get(1)?,
             projects: r.get(2)?,
@@ -488,8 +541,7 @@ fn holds(
             versions: 0,
             comments: r.get(5)?,
             facts: r.get(6)?,
-            messages: 0,
-            folder: None,
+            ..Holds::default()
         })
     })?;
     if kind == TrashKind::Issue {
@@ -508,7 +560,7 @@ fn holds(
             let (projects, facts): (u32, u32) = conn
                 .prepare_cached(
                     "SELECT trashed_at IS NULL, (SELECT count(*) FROM brain WHERE project_id=?1
-                    AND team_id IS NULL AND trashed_at IS NULL) FROM projects WHERE id=?1",
+                    AND trashed_at IS NULL) FROM projects WHERE id=?1",
                 )?
                 .query_row([project], |r| Ok((r.get(0)?, r.get(1)?)))?;
             holds.projects -= projects;
@@ -521,7 +573,61 @@ fn holds(
             }
         }
     }
+    if kind != TrashKind::Label {
+        let projects = match kind {
+            TrashKind::Project => "project_id=?1",
+            TrashKind::Team => {
+                "project_id IN (SELECT id FROM projects WHERE team_id=?1 AND trashed_at IS NULL
+                AND id NOT IN (SELECT value FROM json_each(?2)))"
+            }
+            _ => "0",
+        };
+        let drawings = format!(
+            "trashed_at IS NULL AND ({projects} OR issue_id IN (SELECT i.id FROM issues i WHERE {issues}))"
+        );
+        count_contents(conn, id, projects, &drawings, &mut holds)?;
+    }
     Ok(holds)
+}
+
+// Separately trashed items have their own lines. Projects that pass to another
+// team keep their pages, drawings and messages.
+fn count_contents(
+    conn: &Connection,
+    id: i64,
+    projects: &str,
+    drawings: &str,
+    holds: &mut Holds,
+) -> Result<(), CoreError> {
+    let sql = format!(
+        "WITH RECURSIVE inside(id) AS (
+            SELECT id FROM pages WHERE parent_id IS NULL AND trashed_at IS NULL AND {projects}
+            UNION ALL SELECT p.id FROM pages p JOIN inside i ON p.parent_id=i.id WHERE p.trashed_at IS NULL),
+         drawings AS (SELECT id FROM canvases WHERE {drawings}),
+         pins AS (SELECT id FROM notes WHERE pin_kind='canvas' AND pin_ref IN drawings AND trashed_at IS NULL)
+         SELECT (SELECT count(*) FROM drawings), (SELECT count(*) FROM pins),
+            (SELECT count(*) FROM canvas_files WHERE canvas_id IN drawings AND (note_id=0 OR note_id IN pins)),
+            (SELECT count(*) FROM inside),
+            (SELECT count(*) FROM messages m JOIN rooms r ON r.id=m.room_id WHERE m.trashed_at IS NULL AND {projects})"
+    );
+    let mut stmt = conn.prepare_cached(&sql)?;
+    stmt.raw_bind_parameter(1, id)?;
+    if stmt.parameter_count() == 2 {
+        let stay: Vec<_> = holds
+            .project_leads
+            .iter()
+            .map(|(project, _)| project)
+            .collect();
+        stmt.raw_bind_parameter(2, serde_json::to_string(&stay)?)?;
+    }
+    if let Some(row) = stmt.raw_query().next()? {
+        holds.canvases = row.get(0)?;
+        holds.notes = row.get(1)?;
+        holds.files += row.get::<_, u32>(2)?;
+        holds.pages = row.get(3)?;
+        holds.messages = row.get(4)?;
+    }
+    Ok(())
 }
 
 /// The decisions from questions on the issues that go along, apart from those that go along
@@ -532,9 +638,19 @@ fn decisions_that_stay(
     id: i64,
 ) -> Result<Vec<DecisionStays>, CoreError> {
     let facts = match kind {
-        TrashKind::Project => "brain.project_id IS ?1",
-        TrashKind::Team => "coalesce(brain.team_id, projects.team_id) IS ?1",
-        _ => "0",
+        TrashKind::Project => "brain.project_id IS ?1".to_owned(),
+        TrashKind::Team => {
+            let passes_on: Vec<String> = crate::trash::next_leads(conn, id, Lead::Trash)?
+                .iter()
+                .map(|(project, _, _)| project.to_string())
+                .collect();
+            format!(
+                "(brain.project_id IS NULL AND brain.team_id IS ?1
+                  OR projects.team_id IS ?1 AND brain.project_id NOT IN ({}))",
+                passes_on.join(",")
+            )
+        }
+        _ => "0".to_owned(),
     };
     let Some(issues) = along(kind, false) else {
         return Ok(Vec::new());

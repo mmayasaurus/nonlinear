@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, test } from 'vitest'
 import { LinksProvider } from '../../parts/link.tsx'
+import { ALL_DOCS } from './docs-table.tsx'
 import { Docs } from './home.tsx'
 import type { PageLine } from './made-of.ts'
 
@@ -29,13 +30,17 @@ test('a project card shows its first pages in list order, including nested ones 
         projects={projects}
         hrefOf={({ id }) => `#page-${String(id)}`}
         projectHref={(id) => `#project-${String(id)}`}
+        files={[]}
+        fileHref={() => '#'}
+        view={ALL_DOCS}
+        onView={() => undefined}
         onNew={() => Promise.resolve()}
         ownerName="Owner"
         faceOf={() => null}
       />
     </LinksProvider>,
   )
-  const cards = [...html.matchAll(/<a [^>]*href="#project-(\d+)"[^>]*>(.*?)<\/a>/g)].map(([, id, body]) => [Number(id), body?.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()])
+  const cards = [...html.matchAll(/<li class="docs-wiki">(.*?)<\/li>/g)].map(([, body = '']) => [Number(/#project-(\d+)/.exec(body)?.[1]), body.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()])
   expect(cards).toEqual([
     [1, 'First Top one Inside one'],
     [2, 'Second Only nested'],

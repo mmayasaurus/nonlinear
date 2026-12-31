@@ -1345,7 +1345,7 @@ fn add_handoff(tx: &Tx, issue: i64, claim: Option<i64>, h: &NewHandoff) -> Resul
 
 /// The attachment and the version of it that a proof rests on, if they are ones
 /// it may.
-fn usable(tx: &Tx, issue: &Found, wanted: ProofFile) -> Result<(i64, u32), CoreError> {
+pub(crate) fn usable(tx: &Tx, issue: &Found, wanted: ProofFile) -> Result<(i64, u32), CoreError> {
     let (on, trashed): (Option<i64>, bool) = tx
         .conn
         .query_row(

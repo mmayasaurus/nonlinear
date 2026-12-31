@@ -15,19 +15,6 @@ pub fn notice(line: i64, kind: InboxKind) -> MacNotice {
     }
 }
 
-const ALL: [InboxKind; 10] = [
-    InboxKind::Asked,
-    InboxKind::Reported,
-    InboxKind::Stuck,
-    InboxKind::NeedsYourCheck,
-    InboxKind::NeedsSomebody,
-    InboxKind::FromNonlinear,
-    InboxKind::NewFolder,
-    InboxKind::SentBack,
-    InboxKind::Finished,
-    InboxKind::PullMerged,
-];
-
 #[test]
 fn a_notice_says_what_happened_and_the_issue() {
     let above = Some("Test copy");
@@ -35,7 +22,9 @@ fn a_notice_says_what_happened_and_the_issue() {
         Card::of(&[notice(4, InboxKind::Asked)], "one", above).above,
         above
     );
-    let with_an_issue = ALL.iter().filter(|kind| **kind != InboxKind::NewFolder);
+    let with_an_issue = InboxKind::ALL
+        .iter()
+        .filter(|kind| **kind != InboxKind::NewFolder);
     let titles = with_an_issue.map(|&kind| {
         let card = Card::of(&[notice(4, kind)], "one", None);
         assert_eq!(card.text, "TST-4, The issue 4");
@@ -58,7 +47,12 @@ fn a_notice_says_what_happened_and_the_issue() {
             "Nonlinear encountered a problem",
             "agent-a sent work back",
             "agent-a finished an issue",
+            "A snoozed issue is back",
+            "An agent reacted",
             "A pull request was merged",
+            "agent-a sent you a message in Rooms",
+            "Two agents need your help in Rooms",
+            "New in Triage",
         ]
     );
 }
@@ -205,7 +199,7 @@ fn without_an_issue_the_kind_says_where_a_notice_leads() {
         InboxKind::FromNonlinear,
         InboxKind::NewFolder,
     ];
-    for kind in ALL {
+    for kind in InboxKind::ALL {
         let mut one = notice(4, kind);
         one.issue = None;
         let leads = if waits.contains(&kind) {

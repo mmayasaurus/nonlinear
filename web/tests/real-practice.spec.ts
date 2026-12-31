@@ -113,6 +113,7 @@ test('fill, check, open, compare and throw away a practice copy', async ({ openW
   await button('Continue').click()
   await page.getByRole('button', { name: /Who is Person/ }).click()
   await page.getByRole('option', { name: 'You', exact: true }).click()
+  await page.getByRole('button', { name: /matched automatically/ }).click()
   await expect(page.locator('.practice-line').filter({ hasText: 'Finished' })).toContainText('22 issues')
   await page.getByRole('button', { name: /Checking/ }).click()
   await page.getByRole('option', { name: 'Needs a check' }).click()

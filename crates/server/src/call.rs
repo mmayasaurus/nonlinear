@@ -71,14 +71,44 @@ fn rule(op: &Op) -> (&'static str, Needs) {
     use Needs::{Looks, Owner, Sets, Shift, Shows, Stores, Works};
     use nonlinear_wire::ChatOp;
     match op {
+        Op::Wait { .. } => ("wait", Looks),
+        Op::Canvas { .. } => ("canvas", Looks),
+        Op::CanvasList(_) => ("canvas list", Looks),
+        Op::CanvasNew(_) => ("canvas new", Works),
+        Op::CanvasDraw(_) => ("canvas draw", Works),
+        Op::CanvasUndo { .. } => ("canvas undo", Works),
+        Op::Notes(_) => ("notes", Looks),
+        Op::AddNote(_) => ("add note", Works),
+        Op::AnswerNote { .. } => ("answer note", Works),
+        Op::Owner(OwnerOp::SettleNote { .. }) => ("settle note", Owner),
+        Op::Window(WindowOp::CanvasSince { .. }) => ("canvas since", Shows),
+        Op::Window(WindowOp::FinishShapes { .. }) => ("finish shapes", Sets),
+        Op::Rooms => ("rooms", Looks),
+        Op::Say(_) => ("say", Works),
+        Op::ReadNew => ("read new", Works),
+        Op::ReadRoom { .. } => ("read room", Works),
         Op::Whoami => ("whoami", Looks),
         Op::LeftOut { .. } => ("left_out", Looks),
         Op::RunsOn => ("runs on", Looks),
         Op::Next { .. } => ("next", Looks),
+        Op::Templates { .. } => ("templates", Looks),
+        Op::Owner(OwnerOp::SaveTemplate { .. }) => ("save template", Owner),
+        Op::Triage { .. } => ("triage", Looks),
+        Op::Judge { .. } => ("judge", Works),
+        Op::Submit { .. } => ("submit", Works),
+        Op::Owner(OwnerOp::TriageRule { .. }) => ("set triage rule", Owner),
         Op::List(_) => ("list", Looks),
         Op::Areas { .. } => ("areas", Looks),
         Op::Mine => ("mine", Looks),
         Op::Projects => ("projects", Looks),
+        Op::Pages { .. } => ("pages", Looks),
+        Op::Page { .. } => ("page", Looks),
+        Op::PageVersions { .. } => ("page versions", Looks),
+        Op::WritePage(_) => ("write page", Works),
+        Op::NewPage(_) => ("new page", Works),
+        Op::CheckPage { .. } => ("check page", Works),
+        Op::PageWrong { .. } => ("page wrong", Works),
+        Op::Owner(OwnerOp::ChangePage { .. }) => ("change page", Owner),
         Op::View { .. } => ("view", Looks),
         Op::Links { .. } => ("links", Looks),
         Op::Comments { .. } => ("comments", Looks),
@@ -95,9 +125,17 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::SignOff => ("sign off", Shift),
         Op::Heard { .. } => ("heard", Shift),
         Op::Run(_) => ("run", Shift),
+        Op::Runs(_) => ("background tasks", Shift),
+        Op::Window(WindowOp::Running(_)) => ("running", Shows),
+        Op::Window(WindowOp::RunningCounts) => ("running counts", Shows),
+        Op::Window(WindowOp::RunningText { .. }) => ("running text", Shows),
+        Op::Window(WindowOp::StopRunning { .. }) => ("stop running", Sets),
         Op::Told { .. } => ("told", Shift),
         Op::Claim { .. } => ("claim", Works),
         Op::Unclaim { .. } => ("unclaim", Works),
+        Op::Fields { .. } => ("fields", Looks),
+        Op::SetField { .. } => ("set field", Works),
+        Op::React(_) => ("react", Works),
         Op::Comment { .. } => ("comment", Works),
         Op::Handoff { .. } => ("handoff", Works),
         Op::Attach { .. } => ("attach", Works),
@@ -120,6 +158,10 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Owner(OwnerOp::AddProject(_)) => ("add project", Owner),
         Op::Owner(OwnerOp::NotRelated { .. }) => ("not related", Owner),
         Op::Owner(OwnerOp::AddStatus { .. }) => ("add status", Owner),
+        Op::Owner(OwnerOp::SaveView(_)) => ("save view", Owner),
+        Op::Owner(OwnerOp::SetFavorites(_)) => ("set favorites", Owner),
+        Op::Owner(OwnerOp::Snooze(_)) => ("snooze", Owner),
+        Op::Owner(OwnerOp::SaveField(_)) => ("save field", Owner),
         Op::Owner(OwnerOp::AddLabelToTeam(_)) => ("add label to team", Owner),
         Op::Owner(OwnerOp::Place { .. }) => ("place", Owner),
         Op::Owner(OwnerOp::MoveToTeam { .. }) => ("move to team", Owner),
@@ -138,6 +180,11 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Owner(OwnerOp::FileIssue { .. }) => ("file issue", Owner),
         Op::Owner(OwnerOp::SetWaitsForMe { .. }) => ("set waits for me", Owner),
         Op::Owner(OwnerOp::CallOwner { .. }) => ("call owner", Owner),
+        Op::Owner(OwnerOp::SetLook(_)) => ("set look", Owner),
+        Op::Owner(OwnerOp::SaveLook { .. }) => ("save look", Owner),
+        Op::Owner(OwnerOp::RenameLook { .. }) => ("rename look", Owner),
+        Op::Owner(OwnerOp::AddFont { .. }) => ("add font", Owner),
+        Op::Owner(OwnerOp::RenameFont { .. }) => ("rename font", Owner),
         Op::Owner(OwnerOp::SetSecondBackupFolder { .. }) => ("set second backup folder", Owner),
         Op::Owner(OwnerOp::BackUpNow) => ("back up now", Owner),
         Op::Window(WindowOp::Chats(chat)) => match chat {
@@ -166,7 +213,15 @@ fn rule(op: &Op) -> (&'static str, Needs) {
             ChatOp::Tune { .. } => ("tune chat", Sets),
             ChatOp::Usual { .. } => ("usual tuning", Sets),
         },
+        Op::Window(WindowOp::DecideFrom { .. }) => ("decide from a message", Stores),
+        Op::Window(WindowOp::FindInRooms { .. }) => ("find in rooms", Shows),
+        Op::Window(WindowOp::RoomPage { .. }) => ("room page", Shows),
+        Op::Window(WindowOp::SeenRoom { .. }) => ("seen room", Stores),
+        Op::Window(WindowOp::ListRoom { .. }) => ("list room", Stores),
         Op::Window(WindowOp::Rows(_)) => ("rows", Shows),
+        Op::Window(WindowOp::SavedViews) => ("saved views", Shows),
+        Op::Window(WindowOp::Favorites) => ("favorites", Shows),
+        Op::Window(WindowOp::Snoozed) => ("snoozed", Shows),
         Op::Window(WindowOp::WaitingOnYou) => ("waiting on you", Shows),
         Op::Window(WindowOp::Basics) => ("basics", Shows),
         Op::Window(WindowOp::NamedIn { .. }) => ("named in", Shows),
@@ -192,12 +247,18 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::MacNotices) => ("mac notices", Shows),
         Op::Window(WindowOp::AddLink { .. }) => ("add link", Sets),
         Op::Window(WindowOp::BeforeJoin { .. }) => ("before join", Shows),
+        Op::Window(WindowOp::Looks) => ("looks", Shows),
         Op::Window(WindowOp::SetPref { .. }) => ("set pref", Stores),
         Op::Window(WindowOp::SetDraft { .. }) => ("set draft", Stores),
         Op::Window(WindowOp::Drafts) => ("drafts", Shows),
         Op::Window(WindowOp::DraftsNamed { .. }) => ("drafts named", Shows),
         Op::Window(WindowOp::GitHub) => ("github", Shows),
         Op::Window(WindowOp::ReposToChoose) => ("repos to choose", Shows),
+        Op::Window(WindowOp::CodeFolders { .. }) => ("code folders", Shows),
+        Op::Window(WindowOp::CodeLook { .. }) => ("code look", Shows),
+        Op::Window(WindowOp::CodeFile { .. }) => ("code file", Shows),
+        Op::Window(WindowOp::CodeTree { .. }) => ("code tree", Shows),
+        Op::Window(WindowOp::OpenTool { .. }) => ("open tool", Shows),
         Op::Window(WindowOp::Fit { .. }) => ("fit", Shows),
         Op::Window(WindowOp::Crew) => ("crew", Shows),
         Op::Window(WindowOp::WorkOf { .. }) => ("work of", Shows),
@@ -212,6 +273,12 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::Hooks) => ("hooks", Shows),
         Op::Window(WindowOp::HookChange { .. }) => ("hook change", Shows),
         Op::Window(WindowOp::ChangeHooks { .. }) => ("change hooks", Sets),
+        Op::Window(WindowOp::ExportPages { .. }) => ("export pages", Shows),
+        Op::Window(WindowOp::PageCompare { .. }) => ("page compare", Shows),
+        Op::Window(WindowOp::TextPageLinks { .. }) => ("text page links", Shows),
+        Op::Window(WindowOp::IssuePageLinks { .. }) => ("issue page links", Shows),
+        Op::Window(WindowOp::PageNamedIn { .. }) => ("page named in", Shows),
+        Op::Window(WindowOp::ProjectFiles { .. }) => ("project files", Shows),
         Op::Window(WindowOp::PickFolder { .. }) => ("pick folder", Shows),
         Op::Window(WindowOp::SaveAs { .. }) => ("save as", Shows),
         Op::Window(WindowOp::OpenLink { .. }) => ("open link", Shows),
@@ -219,6 +286,15 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::ShowInFinder { .. }) => ("show in finder", Shows),
         Op::Window(WindowOp::NewWindow { .. }) => ("new window", Shows),
         // What belongs to the everyday app isn't changed from a backup that is looked into.
+        Op::Window(WindowOp::CompanyKeys) => ("company keys", Shows),
+        Op::Window(WindowOp::SaveCompanyKey { .. }) => ("save company key", Sets),
+        Op::Window(WindowOp::AskCompanyKey { .. }) => ("ask company key", Sets),
+        Op::Window(WindowOp::ForgetCompanyKey { .. }) => ("forget company key", Sets),
+        Op::Window(WindowOp::AllKeysLimit { .. }) => ("all keys limit", Sets),
+        Op::Window(WindowOp::KeyModels { refresh, .. }) => {
+            ("key models", if *refresh { Sets } else { Shows })
+        }
+        Op::Window(WindowOp::PickKeyModel { .. }) => ("pick key model", Sets),
         Op::Window(WindowOp::AskLinearKey) => ("ask linear key", Sets),
         Op::Window(WindowOp::LinearKey) => ("linear key", Shows),
         Op::Window(WindowOp::PracticeDiscard) => ("practice discard", Sets),
@@ -341,6 +417,17 @@ impl Arrived {
             ));
         }
         let op = Op::deserialize(&call.op);
+        if op.is_err()
+            && call
+                .op
+                .get("window")
+                .and_then(Value::as_object)
+                .is_some_and(|fields| fields.keys().any(|name| name.contains("key")))
+        {
+            return Err(Refusal::invalid(
+                "Check the settings. Paste keys only in the Mac's password field.",
+            ));
+        }
         let (name, needs) = op.as_ref().map_or((UNREADABLE, Needs::Looks), rule);
         Ok(Arrived {
             name,
@@ -356,7 +443,7 @@ impl Arrived {
 
     /// A hook can show a refusal, but never the notice beside it.
     pub(crate) fn reads_refusal(&self) -> bool {
-        self.is_read && !matches!(self.op, Ok(Op::Run(_)))
+        self.is_read && !matches!(self.op, Ok(Op::Run(_) | Op::Runs(_)))
     }
 }
 
@@ -375,7 +462,16 @@ pub(crate) async fn answer(
     if app.is_practice()
         && matches!(
             &call.op,
-            Ok(Op::Run(_) | Op::Owner(OwnerOp::BackUpNow | OwnerOp::SetSecondBackupFolder { .. }))
+            Ok(Op::Window(WindowOp::FinishShapes { .. })
+                | Op::CanvasNew(_)
+                | Op::CanvasDraw(_)
+                | Op::CanvasUndo { .. }
+                | Op::AddNote(_)
+                | Op::AnswerNote { .. }
+                | Op::Owner(OwnerOp::SettleNote { .. })
+                | Op::Run(_)
+                | Op::Runs(_)
+                | Op::Owner(OwnerOp::BackUpNow | OwnerOp::SetSecondBackupFolder { .. }))
         )
     {
         return Err(crate::practice::everyday_only());
@@ -428,6 +524,18 @@ pub(crate) async fn answer(
         }
         (_, _, call) => call,
     };
+    // A wait must hold neither a place in the store nor a turn for the agent.
+    if let Ok(Op::Wait {
+        after: Some(at),
+        hold_ms: Some(ms),
+        ..
+    }) = &call.op
+        && *ms > 0
+    {
+        let limit = Duration::from_millis(u64::from((*ms).min(10_000)));
+        // A timeout asks the same question once more, including any pending note.
+        let _ = timeout(limit, app.live.after(*at)).await;
+    }
     // Where it comes from is looked up while nobody waits for it.
     let visitor = visitor(app, caller, &call.place).await;
     if let Ok(Some(who)) = &visitor {
@@ -443,6 +551,22 @@ pub(crate) async fn answer(
             blocking(move || still_runs::is_there(what_runs, said)).await?
         }
         _ => false,
+    };
+    let launcher = if matches!(call.op, Ok(Op::SignOn { wrapped: true, .. }))
+        && app.settings.window.is_some()
+        && let Caller::Crew(crew) = caller
+        && let Some(ends) = link.and_then(Link::ends)
+        && let Some(run) = call.place.session.clone()
+    {
+        // The companion will name this process again. Neither its word alone
+        // nor a slow system lookup may hold up the start.
+        let look = blocking(move || crate::running::launcher(ends));
+        match timeout(Duration::from_millis(500), look).await {
+            Ok(Ok(Some(process))) => Some((crew, run, process)),
+            _ => None,
+        }
+    } else {
+        None
     };
     let call = Arrived { is_there, ..call };
     // Then comes its turn, from finding its session to the end, and only then a
@@ -462,6 +586,10 @@ pub(crate) async fn answer(
     let app = Arc::clone(app);
     blocking(move || {
         let answer = work_on(&app, caller, call, visitor);
+        if let (Some((crew, run, process)), Ok((Value::String(session), ..))) = (launcher, &answer)
+        {
+            crate::running::signed_on(&app, crew, &run, session, process);
+        }
         // Not before it is done, whether or not anybody still waits for it.
         drop((place, turn));
         answer
@@ -477,6 +605,7 @@ fn work_on(
     visitor: Result<Option<Visitor>, Refusal>,
 ) -> Result<Answered, Refusal> {
     let Arrived { needs, op, .. } = call;
+    let writing_page = matches!(&op, Ok(Op::WritePage(_)));
     let answer = || {
         // Again, because it may have waited. So may the agent have been retired since its key
         // was looked at, and then it doesn't get to look at anything either.
@@ -549,6 +678,10 @@ fn work_on(
         // Only an agent's changes wait for one another. If the answer was lost,
         // check both the saved replies and the history before saying nothing changed.
         let nothing_done = match (caller, needs) {
+            (Caller::Window, Needs::Works) if writing_page => app
+                .store
+                .nothing_saved_by(caller.actor(), call.request_id)
+                .unwrap_or(false),
             (Caller::Crew(crew), Needs::Works) => app
                 .store
                 .request_changed_nothing(crew, call.request_id)
@@ -771,6 +904,7 @@ impl Asked<'_> {
                     Op::SignOn { .. }
                     | Op::RunsAs { .. }
                     | Op::Run(_)
+                    | Op::Runs(_)
                     | Op::RunsOn
                     | Op::NameInFolder { .. },
                 ),
@@ -878,7 +1012,11 @@ impl Asked<'_> {
             }
             return Ok(false);
         };
-        Ok(self.is_there && store.runs_as(who.crew, run, &process)?)
+        let known = self.is_there && store.runs_as(who.crew, run, &process)?;
+        if known {
+            crate::running::confirmed(self.app, who.crew, run, &process);
+        }
+        Ok(known)
     }
 
     fn carry_out(
@@ -889,7 +1027,44 @@ impl Asked<'_> {
     ) -> Result<Value, Refusal> {
         let (store, ctx) = (&self.app.store, &self.ctx);
         match op {
+            Op::Wait { canvas, after, .. } => value(store.canvas_news(ctx.actor, canvas, after)),
+            Op::Canvas { id, at } => value(store.canvas(ctx.actor, id, at)),
+            Op::CanvasList(of) => value(store.canvases(ctx.actor, of)),
+            Op::CanvasNew(new) => value(store.add_canvas(ctx, new)),
+            Op::CanvasDraw(draw) => {
+                if self.caller != Caller::Window
+                    && draw
+                        .steps
+                        .iter()
+                        .any(|s| matches!(s, nonlinear_wire::CanvasStep::Whole(_)))
+                {
+                    return Err(only_the_window());
+                }
+                value(store.draw(ctx, draw))
+            }
+            Op::CanvasUndo {
+                canvas,
+                change,
+                anyway,
+            } => value(store.canvas_undo(ctx, canvas, change, anyway.as_deref())),
+            Op::Notes(of) => value(store.notes(ctx.actor, of)),
+            Op::AddNote(new) => {
+                if self.caller != Caller::Window && new.picture.is_some() {
+                    return Err(only_the_window());
+                }
+                value(store.add_note(ctx, new))
+            }
+            Op::AnswerNote {
+                note,
+                text,
+                did,
+                change_ref,
+            } => value(store.answer_note(ctx, note, &text, did, change_ref.as_deref())),
             Op::Whoami => value(store.whoami(ctx)),
+            Op::Rooms => value(store.rooms(ctx)),
+            Op::Say(say) => value(store.say(ctx, &say)),
+            Op::ReadNew => value(store.read_new(ctx)),
+            Op::ReadRoom { room, before } => value(store.read_room(ctx, &room, before)),
             Op::LeftOut { name } => value(store.left_out_by_going_back(&name)),
             Op::Retired { name, crew } => value(store.retired_name(&name, crew)),
             // Nothing can be saved in a backup that is only looked into, so nobody is asked.
@@ -950,9 +1125,50 @@ impl Asked<'_> {
                 *held = next.held;
                 value(Ok(next.items))
             }
+            Op::Templates { team } => value(store.templates(ctx.actor, team.as_deref())),
+            Op::Triage { team } => value(store.triage(ctx, team.as_deref())),
+            Op::Judge { ids, verdict } => value(store.judge(ctx, &ids, &verdict)),
+            Op::Submit {
+                issue,
+                anyway,
+                blocked_by,
+                template,
+            } => {
+                if self.caller != Caller::Window {
+                    for file in &issue.files {
+                        store.outside_chats(&file.sha, ctx.actor, true)?;
+                    }
+                }
+                value(store.file_with_template(
+                    ctx,
+                    issue,
+                    anyway,
+                    &blocked_by,
+                    template.as_deref(),
+                    None,
+                ))
+            }
             Op::List(filter) => value(store.list_issues(ctx, filter)),
             Op::Areas { team } => value(store.areas(team.as_deref())),
             Op::Projects => value(store.projects(ctx)),
+            Op::Pages { project, words } => value(store.pages(ctx, project, &words)),
+            Op::Page {
+                page,
+                version,
+                section,
+            } => value(store.page_section(ctx, page, version, section.as_deref())),
+            Op::PageVersions { page } => value(store.page_versions(ctx, page)),
+            Op::NewPage(new) => value(store.new_page(ctx, &new)),
+            Op::WritePage(w) => {
+                if w.start.is_some() && !matches!(self.caller, Caller::Window) {
+                    return Err(only_the_window());
+                }
+                value(store.write_page(ctx, &w))
+            }
+            Op::CheckPage { page, until, how } => {
+                value(store.check_page(ctx, page, until.as_deref(), &how))
+            }
+            Op::PageWrong { page, words } => value(store.page_wrong(ctx, page, &words)),
             Op::Mine => {
                 let mine = ListFilter {
                     mine: true,
@@ -969,7 +1185,7 @@ impl Asked<'_> {
             Op::Links { id } => value(store.links(&id)),
             Op::Comments { id } => value(store.view_issue(&id).map(|issue| issue.comments)),
             Op::File { id, version } => value(store.attached_file(id, version)),
-            Op::Search { words, limit } => value(store.search(&words, limit)),
+            Op::Search { words, limit } => value(store.search_for(ctx, &words, limit)),
             // In a backup nothing is noted, not even who read a line of the shared brain.
             Op::Brief { id, part }
                 if self.app.is_only_looked_at()
@@ -980,6 +1196,13 @@ impl Asked<'_> {
             Op::Brief { id, part } => value(store.brief(ctx, &id, part.as_deref())),
             Op::Claim { id, anyway, with } => value(store.claim(ctx, &id, anyway, &with)),
             Op::Unclaim { id, reason } => value(store.unclaim(ctx, &id, reason.as_deref())),
+            Op::Fields { team } => value(store.fields(ctx.actor, team.as_deref())),
+            Op::SetField {
+                id,
+                field,
+                value: to,
+            } => value(store.set_field(ctx, &id, &field, to.as_deref())),
+            Op::React(change) => value(store.react(ctx, change)),
             Op::Comment { id, body, outside } => {
                 value(store.comment_from(ctx, &id, &body, outside))
             }
@@ -992,7 +1215,7 @@ impl Asked<'_> {
                 from,
             } => {
                 if self.caller != Caller::Window {
-                    store.outside_chats(&sha, Some(ctx.actor))?;
+                    store.outside_chats(&sha, ctx.actor, true)?;
                 }
                 value(match file {
                     Some(file) => store.attach_to(ctx, &issue, file, &sha, from.as_deref()),
@@ -1024,10 +1247,10 @@ impl Asked<'_> {
             } => {
                 if self.caller != Caller::Window {
                     for file in &issue.files {
-                        store.outside_chats(&file.sha, Some(ctx.actor))?;
+                        store.outside_chats(&file.sha, ctx.actor, true)?;
                     }
                 }
-                value(store.file_issue(ctx, issue, anyway, &blocked_by))
+                value(store.file_issue(ctx, *issue, anyway, &blocked_by))
             }
             Op::CreateMany {
                 issues,
@@ -1036,7 +1259,7 @@ impl Asked<'_> {
             } => {
                 if self.caller != Caller::Window {
                     for file in issues.iter().flat_map(|issue| &issue.files) {
-                        store.outside_chats(&file.sha, Some(ctx.actor))?;
+                        store.outside_chats(&file.sha, ctx.actor, true)?;
                     }
                 }
                 value(store.create_many(ctx, issues, under, anyway))
@@ -1091,6 +1314,11 @@ impl Asked<'_> {
                         .into(),
                 )
             }
+            Op::Runs(said) => {
+                self.is_read = false;
+                let who = self.visitor.as_ref().ok_or_else(not_an_agent)?;
+                value(crate::running::heard(self.app, who.crew, self.place, said))
+            }
             Op::Run(report) => {
                 let Some(who) = &self.visitor else {
                     return Err(not_an_agent());
@@ -1128,15 +1356,32 @@ impl Asked<'_> {
         let (store, ctx) = (&self.app.store, &self.ctx);
         let keys = &self.app.keys;
         match op {
+            OwnerOp::SaveTemplate { from, to } => {
+                value(store.save_template(ctx, from.as_ref(), &to))
+            }
+            OwnerOp::TriageRule { team, from, to } => {
+                value(store.set_triage_rule(ctx, &team, &from, &to))
+            }
             OwnerOp::AddTeam { prefix, name } => value(store.add_team(ctx, &prefix, &name)),
             OwnerOp::AddTeamLike { prefix, name, like } => {
                 value(store.add_team_like(ctx, &prefix, &name, &like))
             }
+            OwnerOp::SettleNote { note, settled } => value(store.settle_note(ctx, note, settled)),
             OwnerOp::AddProject(new) => value(store.add_project(ctx, new)),
+            OwnerOp::ChangePage { page, change } => value(store.change_page(ctx, page, &change)),
             OwnerOp::NotRelated { from, to } => value(store.not_related(ctx, &from, &to)),
             OwnerOp::AddStatus { team, name, kind } => {
                 value(store.add_status(ctx, &team, &name, &kind))
             }
+            OwnerOp::SaveView(change) => value(store.save_view(ctx, change)),
+            OwnerOp::SetFavorites(change) => {
+                for address in change.to.iter().filter_map(|one| one.href.as_deref()) {
+                    crate::lately::valid(address)?;
+                }
+                value(store.set_favorites(ctx, change))
+            }
+            OwnerOp::Snooze(change) => value(store.snooze(ctx, change)),
+            OwnerOp::SaveField(change) => value(store.save_field(ctx, change)),
             OwnerOp::AddLabelToTeam(new) => value(store.add_label_to_team(ctx, new)),
             OwnerOp::Place {
                 id,
@@ -1202,18 +1447,24 @@ impl Asked<'_> {
                 value(store.join_labels(ctx, from, into, seen.as_deref()))
             }
             OwnerOp::FileIssue {
+                template,
                 issue,
                 anyway,
                 blocked_by,
             } => {
                 if self.caller != Caller::Window {
                     for file in &issue.files {
-                        store.outside_chats(&file.sha, Some(ctx.actor))?;
+                        store.outside_chats(&file.sha, ctx.actor, true)?;
                     }
                 }
-                value(store.file(ctx, issue, anyway, &blocked_by))
+                value(store.file_with_template(ctx, issue, anyway, &blocked_by, None, template))
             }
             OwnerOp::SetWaitsForMe { limit } => value(store.set_waits_for_me(ctx, limit)),
+            OwnerOp::SetLook(look) => value(store.set_look(ctx, &look)),
+            OwnerOp::SaveLook { name, look } => value(store.save_look(ctx, &name, &look)),
+            OwnerOp::RenameLook { id, name } => value(store.rename_look(ctx, id, &name)),
+            OwnerOp::AddFont { sha, file_name } => value(store.add_font(ctx, &sha, &file_name)),
+            OwnerOp::RenameFont { id, name } => value(store.rename_font(ctx, id, &name)),
             OwnerOp::CallOwner { name, from } => {
                 let from = from.as_ref().map(Option::as_deref);
                 value(store.call_owner(ctx, name.as_deref(), from))

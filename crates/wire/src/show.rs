@@ -125,7 +125,7 @@ impl Show {
     }
 
     /// Whoever did something, inside a sentence.
-    fn who(&self, name: &str) -> String {
+    pub fn who(&self, name: &str) -> String {
         if self.is_me(name) {
             "you".into()
         } else if name == "owner" {
@@ -138,7 +138,7 @@ impl Show {
     }
 
     /// An author, if that is another agent than the one that reads.
-    fn another<'n>(&self, name: &'n str) -> Option<&'n str> {
+    pub fn another<'n>(&self, name: &'n str) -> Option<&'n str> {
         let is_agent = name != "owner" && name != "system";
         (is_agent && !self.is_me(name)).then_some(name)
     }
@@ -317,6 +317,11 @@ impl Show {
         if !issue.description.trim().is_empty() {
             parts.push(format!("## Description\n{}", self.description(issue)));
         }
+        if let Some(fields) = &issue.fields {
+            for filled in fields.values() {
+                parts.push(self.said(&filled.name, &filled.text, issue.outside, &filled.by));
+            }
+        }
         parts.push(self.done_means(issue));
         if !issue.attachments.is_empty() {
             let files = issue.attachments.iter().map(|file| self.file(file));
@@ -396,6 +401,14 @@ impl Show {
                 })
                 .collect();
             parts.push(format!("## Pull requests\n{}", pulls.join("\n")));
+        }
+        if let Some(marks) = &issue.reactions {
+            for mark in marks {
+                let on = mark
+                    .comment
+                    .map_or_else(|| "issue".to_owned(), |id| format!("comment {id}"));
+                parts.push(format!("{} on {on} by {}", mark.emoji, mark.by));
+            }
         }
         parts.push(self.newest_comments(issue));
         apart(parts)
@@ -726,6 +739,7 @@ impl Show {
             },
         );
         let label = match hit.kind.as_str() {
+            "page" => format!("Page {id}, last edited by {by}"),
             "issue" => format!("{id}, filed by {by}"),
             "comment" => format!("A comment on {id}, by {by}. The issue is called"),
             "file" => {

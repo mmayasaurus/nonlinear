@@ -2,8 +2,9 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { MenuItem } from '../parts/menu.tsx'
 import { IconButton } from '../parts/button.tsx'
-import { draftAfter, restAfter, type Draft, type Sending } from '../parts/drafts.ts'
+import { leftOf, restAfter, type Draft, type Sending } from '../parts/drafts.ts'
 import { LinksProvider } from '../parts/link.tsx'
+import { useLocalSidebarState } from '../parts/side-tabs/state.ts'
 import { toast, Toasts } from '../parts/toast.tsx'
 import { BeforeBigStart } from '../screens/chats/big-start.tsx'
 import { Chat } from '../screens/chats/chat.tsx'
@@ -29,6 +30,7 @@ import type { ModelView } from '../wire/ModelView.ts'
 import type { Tuning } from '../wire/Tuning.ts'
 import { asked as look } from './asked.ts'
 import { accounts, away, big, models as allModels, more, picture, samples, setup, type Sample } from './chats-samples.ts'
+import { buildGallerySidebar, initialGallerySidebarState, isSidebarShow } from './side-tabs-samples.tsx'
 import './chats.css'
 
 const asked = new URLSearchParams(window.location.search)
@@ -133,7 +135,14 @@ export function ChatScreens() {
 }
 
 function All({ place }: { place: string }) {
-  const [screen, names = ''] = place.split('/')
+  const showParam = asked.get('show')
+  const sidebarShow = isSidebarShow(showParam) ? showParam : null
+  const taskParam = asked.get('task') ?? undefined
+  const sidebarController = useLocalSidebarState(
+    initialGallerySidebarState(sidebarShow, false, 420, taskParam),
+  )
+  const [screen, rawNames = ''] = place.split('/')
+  const names = rawNames === '' && sidebarShow !== null ? 'second' : rawNames
   const [chats, setChats] = useState<Record<number, Kept>>(() =>
     asked.has('empty') ? {} : Object.fromEntries(Object.values(samples).map((sample) => [sample.page.chat.id, keep(sample)])),
   )
@@ -325,6 +334,13 @@ function All({ place }: { place: string }) {
         off={off}
         pictureOf={({ name: called }) => (called === 'chart.png' && !isPlain ? picture : undefined)}
         isNow={open.length > 1 && open[0]?.[0] === id}
+        sidebar={buildGallerySidebar({
+          controller: sidebarController,
+          isEmpty: sidebarShow === 'empty',
+          agentName: 'agent-a',
+          defaultWidth: 420,
+          highlightInChanges: sidebarShow === 'changes' ? { from: 41, to: 46 } : undefined,
+        })}
         {...standing}
         {...(asked.has('tabs') && {
           putAway: <IconButton icon="close" iconSize={14} label="Put away, it stays in the tabs" size={28} onPress={() => { say('This would put it away') }} />,
@@ -479,7 +495,7 @@ function draftsOf(drafts: Record<string, Draft>, change: (to: (now: Record<strin
   return {
     drafts,
     write: (name, text) => { set(name, (now) => ({ from: now?.from ?? '', text })) },
-    putAway: (name, sent) => { set(name, (now) => draftAfter(now, sent)) },
+    putAway: (name, sent) => { set(name, (now) => leftOf(name, now, sent)) },
     takeOut: (name, sent) => { set(name, (now) => restAfter(now, sent)) },
     throwAway: (name) => { set(name, () => null) },
   }

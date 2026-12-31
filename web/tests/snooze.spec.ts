@@ -14,13 +14,13 @@ test('H asks until when, and one line puts it away', async ({ page }) => {
   await openYours(page, 'issue', { of: 'free' })
   await page.keyboard.press('h')
   const menu = page.getByRole('menu', { name: 'Snooze TST-17 until' })
-  await expect(menu.getByRole('menuitem')).toHaveText(['Later today5:00 PM', 'TomorrowThu, 8:00 AM', 'MondayDec 21, 8:00 AM', 'Pick a day…', 'No dateUntil you unsnooze'])
+  await expect(menu.getByRole('menuitem')).toHaveText(['Later today5:00 PM', 'TomorrowThu, 8:00 AM', 'MondayDec 21, 8:00 AM', 'Pick a day…', 'No dateUntil the next update'])
   await line(page, /^Monday/).click()
   await expectSent(page, ['snooze', { until: at('21'), end_claim: null }])
-  await expect(bar(page)).toContainText('Snoozed until Monday, December 21It comes back at 8:00 AM, or as soon as something happens on it.')
+  await expect(bar(page)).toContainText('Snoozed until Monday, December 21It comes back at 8:00 AM or as soon as there’s new activity.')
   await expect(page.locator('[data-fact=snooze]')).toContainText('Until December 21')
-  await expect(page.getByText('No agent is offered it now')).toBeVisible()
-  await expect(page.getByText('From Monday on, agents find it again')).toBeVisible()
+  await expect(page.getByText('An agent can claim it')).toBeVisible()
+  await expect(page.getByText('Snoozed for you until Monday. Agents can still work on it.')).toBeVisible()
   // Its status is what it was.
   await expect(page.locator('[data-fact=status]')).toContainText('To do')
   await expectFocusKept(page)
@@ -53,7 +53,7 @@ test('any day, and no date', async ({ page }) => {
   await expect(bar(page)).toContainText('Snoozed until Monday, December 28')
   await button(page, 'Change…').click()
   await line(page, /^No date/).click()
-  await expect(bar(page)).toContainText('Snoozed until you unsnoozeThe issue returns when you unsnooze it, or as soon as something happens on it.')
+  await expect(bar(page)).toContainText('Snoozed until the next updateNew activity will wake this issue.')
   await expectSent(page, ['snooze', { until: at('28'), end_claim: null }], ['snooze', { until: null, end_claim: null }])
 })
 
@@ -155,7 +155,7 @@ test('the list shows all that is snoozed, and wakes one after the other', async 
   const rows = page.locator('[data-issue]')
   await expect(rows).toHaveCount(5)
   await expect(rows.filter({ hasText: 'TST-17' })).toContainText('Until Monday, December 21')
-  await expect(rows.filter({ hasText: 'TST-13' })).toContainText('Until you unsnooze')
+  await expect(rows.filter({ hasText: 'TST-13' })).toContainText('Until the next update')
   await expectNoBarriers(page)
 
   await button(page, 'Unsnooze TST-13').focus()
@@ -176,15 +176,15 @@ test('one that wakes by itself leaves the focus on the next line', async ({ page
 
 test('what is snoozed is out of sight until the filter asks for it', async ({ page }) => {
   await openYours(page, 'snoozed')
-  await button(page, 'Take off the filter for what is snoozed').click()
+  await button(page, 'Remove snooze filter').click()
   await expect(page.locator('[data-issue=TST-14]')).toBeVisible()
   await expect(page.locator('[data-issue=TST-17]')).toHaveCount(0)
   await button(page, 'Filter').click()
   await page.getByRole('menuitem', { name: 'Snoozed' }).click()
-  await page.getByRole('menuitemradio', { name: 'With the others' }).click()
+  await page.getByRole('menuitemradio', { name: 'Include snoozed issues' }).click()
   await expect(page.locator('.pop')).toHaveCount(0)
   await expect(page.locator('[data-issue=TST-17]')).toHaveCount(1)
-  await expect(page.locator('.issue-condition')).toContainText('Show what is snoozed, too')
+  await expect(page.locator('.issue-condition')).toContainText('Show all issues, including snoozed')
 })
 
 test('H on a line of the list puts that one away', async ({ page }) => {
@@ -380,7 +380,7 @@ test('if all of them are snoozed, the page doesn’t say that they are finished'
   await expect(page.getByText('Everything here is snoozed')).toBeVisible()
   await expect(page.getByText('Everything here is finished')).toHaveCount(0)
   await expectNoBarriers(page)
-  await button(page, 'Show what is snoozed').click()
+  await button(page, 'Show snoozed issues').click()
   await expect(page.locator('[data-issue=TST-14]')).toBeVisible()
 })
 
@@ -388,7 +388,7 @@ test('nor if some are finished and the others are snoozed', async ({ page }) => 
   await openYours(page, 'snoozed')
   await button(page, 'Show all').click()
   await button(page, 'Display').click()
-  await button(page, 'How long it has waited').click()
+  await button(page, 'Time in status').click()
   await page.getByRole('button', { name: /Finished issues/ }).click()
   await page.getByRole('option', { name: 'None' }).click()
   // The list is closed, and then the window around it.
@@ -397,7 +397,7 @@ test('nor if some are finished and the others are snoozed', async ({ page }) => 
   await expect(page.locator('.pop')).toHaveCount(0)
   await others(page, 'sleep', 'open')
   await expect(page.getByText('Everything here is finished or snoozed')).toBeVisible()
-  await button(page, 'Show what is snoozed').click()
+  await button(page, 'Show snoozed issues').click()
   await expect(page.locator('[data-issue=TST-14]')).toBeVisible()
   await expect(page.locator('[data-issue] .issue-waited')).toHaveCount(0)
 })
@@ -423,7 +423,7 @@ test('with a filter, what is snoozed and out of sight isn’t counted', async ({
 test('VoiceOver hears of a line that it is snoozed, and until when', async ({ page }) => {
   await openYours(page, 'snoozed')
   await expect(page.locator('[data-issue=TST-17]')).toHaveAccessibleName(/snoozed until Monday, December 21/i)
-  await expect(page.locator('[data-issue=TST-13]')).toHaveAccessibleName(/snoozed until you unsnooze/i)
+  await expect(page.locator('[data-issue=TST-13]')).toHaveAccessibleName(/snoozed until the next update/i)
 })
 
 test('the question goes too if the same agent has the issue anew: that is another claim', async ({ page }) => {

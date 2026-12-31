@@ -18,9 +18,9 @@ export function Turner({ name, step, onTurn, onToday, today, children }: {
   return (
     <div className="calendar-turner">
       <span className="calendar-back">
-        <IconButton icon="chevron" label={`The ${step} before`} size={28} again onPress={() => { onTurn(-1) }} />
+        <IconButton icon="chevron" label={`Previous ${step}`} size={28} again onPress={() => { onTurn(-1) }} />
       </span>
-      <IconButton icon="chevron" label={`The ${step} after`} size={28} again onPress={() => { onTurn(1) }} />
+      <IconButton icon="chevron" label={`Next ${step}`} size={28} again onPress={() => { onTurn(1) }} />
       <h2 className="calendar-title" aria-live="polite">{name}</h2>
       <Button size="small" ref={today} onPress={onToday}>Today</Button>
       {children}

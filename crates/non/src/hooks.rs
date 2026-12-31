@@ -5,22 +5,14 @@ use std::env;
 use std::ffi::{OsStr, OsString};
 use std::path::absolute;
 
-use clap::ValueEnum;
-use nonlinear_wire::{AiProgram, for_a_shell, hook_groups, is_readable_line};
+use nonlinear_wire::{HookFormat, for_a_shell, hook_groups, is_readable_line};
 use serde_json::{Map, Value, json};
 
 use crate::client::needs_a_named_home;
 use crate::place::{CLAUDE_RUN, PROGRAM, RUN};
 use crate::word::HOOK;
 
-/// An agent program that runs hooks.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
-pub(crate) enum Program {
-    /// Claude Code
-    Claude,
-    /// Codex, the app and the command
-    Codex,
-}
+pub(crate) use nonlinear_wire::AiProgram as Program;
 
 /// What the owner calls `non mcp` in the settings. The hook that speaks to it goes by it.
 pub(crate) const SERVER: &str = "nonlinear";
@@ -47,40 +39,53 @@ pub(crate) struct Shown {
     pub text: String,
 }
 
-impl Program {
-    pub(crate) fn name(self) -> &'static str {
-        self.ai().word()
-    }
+pub(crate) fn called(name: &str) -> Option<Program> {
+    Program::ALL
+        .into_iter()
+        .find(|one| one.word() == name && one.facts().hooks.is_some())
+}
 
-    /// The one that is called this.
-    pub(crate) fn called(name: &str) -> Option<Program> {
-        let both = [Program::Claude, Program::Codex];
-        both.into_iter().find(|program| program.name() == name)
-    }
+pub(crate) fn parse(name: &str) -> Result<Program, String> {
+    called(name).ok_or_else(|| "Choose a program with hooks.".to_owned())
+}
 
-    /// The one that comes after `--program`, without a word if it isn't one of these.
-    pub(crate) fn given(words: &[OsString]) -> Option<Program> {
-        let words: Vec<&str> = words.iter().filter_map(|word| word.to_str()).collect();
-        let name = words.iter().enumerate().find_map(|(at, word)| {
-            let next = || words.get(at + 1).copied();
-            match word.strip_prefix("--program")? {
-                "" => next(),
-                rest => rest.strip_prefix('='),
-            }
-        })?;
-        Program::called(name)
-    }
-
-    pub(crate) fn ai(self) -> AiProgram {
-        match self {
-            Program::Claude => AiProgram::Claude,
-            Program::Codex => AiProgram::Codex,
+/// The one that comes after `--program`, without a word if it isn't one of these.
+pub(crate) fn given(words: &[OsString]) -> Option<Program> {
+    let words: Vec<&str> = words.iter().filter_map(|word| word.to_str()).collect();
+    let name = words.iter().enumerate().find_map(|(at, word)| {
+        let next = || words.get(at + 1).copied();
+        match word.strip_prefix("--program")? {
+            "" => next(),
+            rest => rest.strip_prefix('='),
         }
-    }
+    })?;
+    called(name)
+}
 
+pub(crate) trait ForHooks {
+    fn show(self) -> Shown;
+    fn shown(self, non: &str, is_set: impl Fn(&str) -> bool) -> Shown;
+    fn settings(self, non: &str) -> Value;
+    fn mcp(self, non: &str) -> String;
+    fn file(self, file: &str, is_set: impl Fn(&str) -> bool) -> String;
+}
+
+impl ForHooks for Program {
     /// The part that belongs into the settings.
     fn settings(self, non: &str) -> Value {
-        let groups = hook_groups(self.ai(), non, None).into_iter();
+        let groups = hook_groups(self, non, None).into_iter();
+        if self.facts().hooks == Some(HookFormat::Kimi) {
+            let lines = groups
+                .map(|(event, group)| {
+                    let hook = &group["hooks"][0];
+                    format!(
+                        "[[hooks]]\nevent = \"{event}\"\ncommand = {}\ntimeout = {}\n",
+                        hook["command"], hook["timeout"]
+                    )
+                })
+                .collect::<Vec<_>>();
+            return Value::String(lines.join("\n"));
+        }
         let mut events: Map<String, Value> = groups
             .map(|(event, group)| (event.into(), json!([group])))
             .collect();
@@ -94,7 +99,7 @@ impl Program {
             "server": SERVER,
             "tool": HOOK,
             "input": {
-                "program": self.name(),
+                "program": self.word(),
                 "session": "${session_id}",
                 "folder": "${cwd}",
                 "tool": "${tool_name}",
@@ -109,52 +114,72 @@ impl Program {
         if let Some(Value::Array(groups)) = events.get_mut("PreToolUse") {
             groups.push(before_a_tool);
         }
+        if self.facts().hooks == Some(HookFormat::Muse) {
+            return json!({ "schema_version": 1, "hooks": events });
+        }
         json!({ "hooks": events })
     }
 
     /// What makes it start `non mcp`, in the form that its documentation gives.
     fn mcp(self, non: &str) -> String {
-        match self {
-            Program::Claude => format!(
+        match self.facts().hooks {
+            Some(HookFormat::Claude) => format!(
                 "claude mcp add --scope user --transport stdio {SERVER} -- {} mcp",
                 for_a_shell(non)
             ),
             // A path in JSON is one in TOML too.
-            Program::Codex => format!(
+            Some(HookFormat::Codex) => format!(
                 "[mcp_servers.{SERVER}]\ncommand = {}\nargs = [\"mcp\"]\nenv_vars = {}",
                 json!(non),
                 json!(HANDED_ON)
             ),
+            _ => format!("{} mcp", for_a_shell(non)),
         }
     }
 
     /// The file that it belongs in, and the variable that moves it, if that is set.
     fn file(self, file: &str, is_set: impl Fn(&str) -> bool) -> String {
-        let (variable, usual) = match self {
-            Program::Claude => ("CLAUDE_CONFIG_DIR", "~/.claude"),
-            Program::Codex => ("CODEX_HOME", "~/.codex"),
-        };
-        if is_set(variable) {
+        if let Some(variable) = self.folder_variable().filter(|name| is_set(name)) {
             format!("${variable}/{file}")
         } else {
-            format!("{usual}/{file}")
+            format!("~/{}/{file}", self.facts().home)
         }
     }
 
-    pub(crate) fn show(self) -> Shown {
+    fn show(self) -> Shown {
         let is_set = |name: &str| env::var_os(name).is_some_and(|value| value != OsStr::new(""));
         self.shown(&this_non(), is_set)
     }
 
     fn shown(self, non: &str, is_set: impl Fn(&str) -> bool) -> Shown {
-        let of_the_hooks = match self {
-            Program::Claude => "settings.json",
-            Program::Codex => "hooks.json",
-        };
+        let of_the_hooks = self.facts().hook_file;
         let (file, settings) = (self.file(of_the_hooks, &is_set), self.settings(non));
         let mcp = self.mcp(non);
-        let for_the_tools = match self {
-            Program::Claude => format!(
+        if !matches!(
+            self.facts().hooks,
+            Some(HookFormat::Claude | HookFormat::Codex)
+        ) {
+            let lines = match self.facts().hooks {
+                Some(HookFormat::Kimi) => settings.as_str().unwrap_or_default().to_owned(),
+                Some(HookFormat::Muse) => format!(
+                    "{{\n  \"schema_version\": 1,\n  \"hooks\": {:#}\n}}",
+                    settings["hooks"]
+                ),
+                _ => format!("{settings:#}"),
+            };
+            let text = format!(
+                "{} hooks. Not tried yet. It may not work.\n\nAdd these lines to {file}. Keep your existing settings and replace only earlier Nonlinear hooks for this program.\n\nSign on with non sign-on --agent NAME. For MCP, use this server command:\n{mcp}\n\n{lines}",
+                self.facts().title,
+            );
+            return Shown {
+                file,
+                settings,
+                mcp,
+                text,
+            };
+        }
+        let for_the_tools = match self.facts().hooks {
+            Some(HookFormat::Claude) => format!(
                 "Type this once, in a terminal, not in a conversation. If you use another settings \
                  folder too, type it once more with CLAUDE_CONFIG_DIR set to that:\n{mcp}\n\nTo \
                  see that it worked, type /mcp in a new conversation. \"{SERVER}\" has to be \
@@ -164,7 +189,7 @@ impl Program {
                  something. If neither the hook nor `non run` is there, you can't change anything or use `next`, \
                  `mine`, `list --mine` or `whoami` in Claude Code."
             ),
-            Program::Codex => format!(
+            _ => format!(
                 "For Codex, use the tools of `non mcp` when the sandbox blocks `non`, since Codex \
                  starts the tools itself and they should run outside the sandbox. The owner can also \
                  allow network access, which opens the whole internet to that agent.\n\nPut this into the file below, in each settings folder:\n{}\n\n{mcp}\n\nKeep the \
@@ -175,12 +200,12 @@ impl Program {
                 self.file("config.toml", &is_set)
             ),
         };
-        let where_to = match self {
-            Program::Claude => format!(
+        let where_to = match self.facts().hooks {
+            Some(HookFormat::Claude) => format!(
                 "The file they belong in:\n{file}\nIf you start Claude Code with another settings \
                  folder too (CLAUDE_CONFIG_DIR), do the same there."
             ),
-            Program::Codex => format!(
+            _ => format!(
                 "The file they belong in:\n{file}\nThis needs Codex 0.148.0 or newer. An older one \
                  doesn't know \"mcp_tool\", and then it runs none of the hooks in that file. If \
                  yours is older, leave out the part with \"mcp_tool\".\n\nThe Codex app and the `codex` command can have \
@@ -210,18 +235,15 @@ impl Program {
              If two agents sign on in one conversation, the hooks count for neither. Type a \
              `non` command at least every 2 hours until the helper has signed off.\n\n\
              2. The commands as tools (MCP).\n\n{for_the_tools}\n\nThe hooks:\n{settings:#}",
-            match self {
-                Program::Claude => "Claude Code",
-                Program::Codex => "Codex",
-            },
-            name = self.name(),
+            self.facts().title,
+            name = self.word(),
             // Only the commands of Claude Code say which conversation they come from.
-            until = match self {
-                Program::Claude => {
+            until = match self.facts().hooks {
+                Some(HookFormat::Claude) => {
                     " until an agent has signed on from inside its conversation, with this \
                      command: non sign-on --agent NAME"
                 }
-                Program::Codex => ".",
+                _ => ".",
             },
         );
         Shown {

@@ -58,12 +58,15 @@ export const issueViews = [
   { id: 'map', name: 'Map', icon: 'map', key: 'view-map' },
 ] as const
 
+export const mineViews = issueViews.filter(({ id }) => id === 'board' || id === 'list' || id === 'calendar' || id === 'table')
+
 const all = [
   {
     title: 'Anywhere',
     side: 'left',
     lines: [
       { words: 'Find a command or issue', does: [{ id: 'command', area: 'anywhere', keys: ['⌘K'], typing: true }] },
+      { words: 'New issue from a template', does: [{ id: 'new-template', area: 'anywhere', keys: ['⌥C'] }] },
       { words: 'New issue', does: [{ id: 'new', area: 'anywhere', keys: ['C'] }] },
       { words: 'Search everything', does: [{ id: 'search', area: 'anywhere', keys: ['/'] }] },
       // While somebody types, this is the field's own: it takes back what was typed.
@@ -81,15 +84,17 @@ const all = [
       { words: 'Inbox', does: [{ id: 'inbox', area: 'go', keys: ['I'] }] },
       { words: 'My issues', does: [{ id: 'mine', area: 'go', keys: ['M'] }] },
       { words: 'All issues', does: [{ id: 'all', area: 'go', keys: ['A'] }] },
+      { words: 'Chats', does: [{ id: 'chats', area: 'go', keys: ['H'] }] },
       { words: 'Crew and accounts', does: [{ id: 'crew', area: 'go', keys: ['C'] }] },
     ],
   },
   {
     title: 'In Chats',
     side: 'left',
-    waits: true,
     lines: [
       { words: 'Expand or restore a chat', does: [{ id: 'fill-page', area: 'chat', keys: ['⇧⌘Enter'], typing: true }] },
+      { words: 'Show or hide the sidebar', does: [{ id: 'sidebar', area: 'chat', keys: ['⌥⌘B'], typing: true }] },
+      { words: 'Reopen the last closed sidebar tab', does: [{ id: 'reopen-side-tab', area: 'chat', keys: ['⇧⌘T'], typing: true }] },
     ],
   },
   {
@@ -117,6 +122,7 @@ const all = [
           { id: 'move-right', area: 'board', keys: ['⌥→'], held: true },
         ],
       },
+      { words: 'Save a view', does: [{ id: 'save-view', area: 'board', keys: ['⌥V'] }] },
       { words: 'Switch between views', does: issueViews.map(({ key }, at) => ({ id: key, area: 'board' as const, keys: [`⌃⌘${String(at + 1)}`] })) },
       { words: 'Search in this view', does: [{ id: 'search-here', area: 'board', keys: ['⌘F'], typing: true }] },
     ],
@@ -135,10 +141,9 @@ const all = [
   {
     title: 'In Triage',
     side: 'right',
-    waits: true,
     lines: [
       {
-        words: 'Accept, decline, duplicate, defer',
+        words: 'Accept, decline, duplicate, snooze',
         does: [
           { id: 'take', area: 'triage', keys: ['1'] },
           { id: 'decline', area: 'triage', keys: ['2'] },
@@ -219,7 +224,9 @@ export const letterOf = (press: Pick<KeyPress, 'key' | 'code'>): string => said(
     the key for `?` arrives as `/` in WebKit across layouts, so that reads as `⌘?` too. */
 function written(press: KeyPress): string {
   const { metaKey, ctrlKey, altKey, shiftKey } = press
-  const raw = said(press)
+  // Option can turn a letter into a sign, even with Command held. A keyboard that still says the
+  // letter counts by that.
+  const raw = (altKey && !/^[a-z]$/i.test(press.key) && placed.exec(press.code)?.[1]) || said(press)
   const key = raw === '/' && metaKey && shiftKey ? '?' : raw
   const isSign = key.length === 1 && key !== ' ' && key.toLowerCase() === key.toUpperCase()
   const cap = caps[key] ?? (key.length === 1 ? key.toUpperCase() : key)

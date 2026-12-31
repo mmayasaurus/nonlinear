@@ -6,8 +6,11 @@ import { toast } from '../../parts/toast.tsx'
 import type { ChatList } from '../../wire/ChatList.ts'
 import type { ChatPlace } from '../../wire/ChatPlace.ts'
 import type { ChatRow } from '../../wire/ChatRow.ts'
+import type { CompanyKeys } from '../../wire/CompanyKeys.ts'
+import type { KeyRow } from '../../wire/KeyRow.ts'
 import type { ModelView } from '../../wire/ModelView.ts'
 import type { Tuning } from '../../wire/Tuning.ts'
+import type { KeyModelPrices } from '../keys/chat-keys.ts'
 import { FindChat } from './find.tsx'
 import { FirstChat } from './first-chat.tsx'
 import type { MoreOfModels } from './not-in-wire.ts'
@@ -20,6 +23,8 @@ export interface ChatsProps {
   list: ChatList
   models: readonly ModelView[]
   accounts: readonly ChatAccount[]
+  companyKeys?: CompanyKeys | undefined
+  keyPrices?: KeyModelPrices | undefined
   more?: MoreOfModels | undefined
   /** Begins a chat. It begins as usual, and `tuning` is what is changed of that before its first
       message, as in `onTune`. `null`: nothing. `then` once the server has it. */
@@ -34,8 +39,15 @@ export interface ChatsProps {
   open: ReadonlySet<number>
   onOpen: (chat: ChatRow, isTab: boolean) => void
   onSignIn: (place: ChatPlace) => void
+  onAddKey?: ((company?: string) => void) | undefined
+  onBrowseKeyModels?: ((row: KeyRow, then: (model: ModelView) => void) => void) | undefined
+  onManageKeys?: (() => void) | undefined
   /** The address of the trash. */
   trash: string
+  /** The address of AI accounts, linked from the empty state when no model is ready. */
+  accountsHref?: string | undefined
+  /** Models or accounts are still loading for the first time. */
+  isLoading?: boolean | undefined
   off?: string | undefined
   /** The tabs of the open chats, and how they stand. For whoever puts several beside each other. */
   tabs?: ReactNode
@@ -49,7 +61,7 @@ export interface ChatsProps {
 
 /** The page of the chats: what is open, finding any other, and a new one. */
 export function Chats(props: ChatsProps) {
-  const { list, models, accounts, more, onNew, starting, onSearch, found, noSearch, open, onOpen, onSignIn, trash, off, tabs, arrange, isOwn, children } = props
+  const { list, models, accounts, companyKeys, keyPrices, more, onNew, starting, onSearch, found, noSearch, open, onOpen, onSignIn, onAddKey, onBrowseKeyModels, onManageKeys, trash, accountsHref, isLoading, off, tabs, arrange, isOwn, children } = props
   const [shows, setShows] = useState<'new' | 'find' | null>(null)
   const box = useRef<HTMLDivElement>(null)
   const close = () => { setShows(null) }
@@ -84,7 +96,8 @@ export function Chats(props: ChatsProps) {
         {children}
         {isNone && (
           <FirstChat
-            {...{ models, accounts, more, last, off }}
+            onAddKey={onAddKey ? () => { onAddKey() } : undefined}
+            {...{ models, accounts, companyKeys, more, last, accountsHref, isLoading, off }}
             isPending={starting.isSaving}
             onStart={(model, then) => { start(model, null, false, then) }}
             onEvery={() => { setShows('new') }}
@@ -95,9 +108,17 @@ export function Chats(props: ChatsProps) {
       </div>
       {shows === 'new' && (
         <NewChat
-          {...{ models, accounts, more, last, off, hasTabs, onSignIn }}
+          {...{ models, accounts, companyKeys, keyPrices, more, last, isLoading, off, hasTabs, onSignIn, onManageKeys, onAddKey }}
           isPending={starting.isSaving}
           refused={starting.refused}
+          onBrowseKeyModels={
+            onBrowseKeyModels
+              ? (row) => {
+                  close()
+                  onBrowseKeyModels(row, (picked) => { start(picked, null, false) })
+                }
+              : undefined
+          }
           onStart={start}
           onClose={close}
           returnTo={newButton}
@@ -147,5 +168,5 @@ function useGoTo(open: ReadonlySet<number>, shows: 'new' | 'find' | null) {
 
 /** After a chat went to the trash: it says so, and offers the way back. */
 export function sayTrashed(name: string, onPutBack: () => void) {
-  toast({ text: `“${name}” is in the trash`, icon: 'trash', action: { name: 'Put it back', icon: 'undo', onPress: onPutBack } })
+  toast({ text: `“${name}” is in Trash`, icon: 'trash', action: { name: 'Put it back', icon: 'undo', onPress: onPutBack } })
 }

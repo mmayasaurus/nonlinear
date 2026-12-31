@@ -1,3 +1,5 @@
+import { CODE_QUOTES_DRAFT, quotesAfter } from './side-tabs/code-quote.ts'
+
 // What somebody has written and the server doesn't have yet, as the parts take it. The store
 // of the window gives exactly this: `useDrafts(about)` is a `Drafting`, and `useSend()` is a
 // `Sending`. So a screen hands both on as they are.
@@ -45,6 +47,8 @@ export interface Sending {
   refused: string | undefined
   /** Lets go of what was refused. */
   forget?: () => void
+  /** Clears a refusal on edit unless the call may have succeeded. */
+  changed?: () => void
 }
 
 /** A no goes away with the next letter: it was said of the words before. What is on its way is
@@ -80,7 +84,11 @@ export function restAfter(now: Draft | undefined, sent: string): Draft | null {
 
 /** What `putAway` leaves of a draft, by its name. The store of the window and the one of the
     gallery both go by this, so that what is tried out there holds here too. */
-export const leftOf = (name: string, now: Draft | undefined, sent: string, saved?: string): Draft | null => (name === 'comment' ? restAfter(now, sent) : draftAfter(now, sent, saved))
+export function leftOf(name: string, now: Draft | undefined, sent: string, saved?: string): Draft | null {
+  if (name === 'comment') return restAfter(now, sent)
+  if (name === CODE_QUOTES_DRAFT && now) return quotesAfter(now, sent)
+  return draftAfter(now, sent, saved)
+}
 
 /** What a field shows: the draft, or what stands there. */
 export function textOf({ drafts }: Pick<Drafting, 'drafts'>, name: string, shown = ''): string {

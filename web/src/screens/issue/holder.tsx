@@ -22,7 +22,7 @@ interface HolderProps {
   /** Those of its team, for their names. */
   statuses: readonly StatusView[]
   writing: Writing
-  /** While it is put away: when agents find it again. */
+  /** When the issue returns to the owner’s lists. */
   findsAgain?: string | undefined
   onEndClaim: (whose: string) => void
   onGive: (to: string, from: string | null) => void
@@ -35,7 +35,9 @@ export function crewNowOf(crew: readonly CrewView[], members: readonly CrewMembe
     .map(({ id: number, name, portrait, on_shift }): CrewNow => {
       const its = members?.find((one) => one.crew.id === number)
       const onShift = its?.crew.on_shift ?? on_shift
-      const now = its && onShift ? (its.work.has.length + its.work.checks.length === 0 ? 'Free' : doingNow(its.work, true).word) : onShift ? 'On shift' : 'Not on shift'
+      const now = its && onShift
+        ? (its.work.waiting_on_you === 0 && its.work.has.length + its.work.checks.length === 0 ? 'Free' : doingNow(its.work, true).words)
+        : onShift ? 'On shift' : 'Not on shift'
       return { name, portrait, onShift, now }
     })
 }
@@ -225,13 +227,13 @@ export function Holder({ issue, people, statuses, writing, findsAgain, onEndClai
       <Icon name="nobody" size={26} />
     </span>
   )
+  if (kind === 'triage') return alone(empty, 'Unclaimed', 'In Triage', 'Review this issue in Triage before assigning it.')
   if (isOver) return alone(empty, 'Unclaimed', 'Closed', 'Change the status to resume work.')
   if (kind === 'needs_check') {
     if (issue.owner_accepts) return alone(empty, 'Unclaimed', 'Needs your review', 'You can accept it or send it back.')
     return alone(empty, 'Unclaimed', 'Needs a check', 'An agent who didn’t work on this issue will see it when asking for work.', undefined, why)
   }
-  if (findsAgain !== undefined) return alone(empty, 'Unclaimed', 'No agent is offered it now', findsAgain, give || undefined, why)
-  return alone(empty, 'Unclaimed', 'An agent can claim it', 'Agents see this issue when they ask for work. Only one can claim it.', give || undefined, why)
+  return alone(empty, 'Unclaimed', 'An agent can claim it', findsAgain ?? 'Agents see this issue when they ask for work. Only one can claim it.', give || undefined, why)
 }
 
 /** The buttons of whoever has it now. When that changes they go, and the box around them gets

@@ -1438,7 +1438,7 @@ fn messages_open_at_the_end_and_load_backward_by_chat() {
     let asked = heard.lock().unwrap().clone();
     let sql = asked
         .iter()
-        .find(|sql| sql.contains("FROM chat_said") && sql.contains("ORDER BY id DESC"))
+        .find(|sql| sql.contains("FROM chat_said") && sql.contains("ORDER BY s.id DESC"))
         .unwrap();
     let plan = common::plan(&b, sql, Some(chat)).join("\n");
     assert!(
@@ -2460,7 +2460,7 @@ fn whoever_sent_a_file_of_another_database_can_attach_it_even_after_an_unrelated
         }
         let (_, same) = with_file(&b, new_chat(&b), "one", bytes);
         assert_eq!(sha, same);
-        let can_attach = |who| b.store.outside_chats(&sha, Some(who));
+        let can_attach = |who| b.store.outside_chats(&sha, who, true);
         assert!(can_attach(b.agent("agent-b", "one").ctx().actor).is_err());
         can_attach(sender.ctx().actor)
             .unwrap_or_else(|why| panic!("emptied: {empty_first}: {why}"));
@@ -3067,13 +3067,22 @@ fn who_put_a_chat_in_the_trash_is_found_by_the_index() {
     let events = [
         "attachment",
         "brain",
+        "canvas",
         "chat",
         "comment",
+        "font",
         "issue",
         "label",
         "link",
+        "look",
+        "message",
+        "note",
+        "page",
         "project",
         "team",
+        "template",
+        "view",
+        "own_field",
     ];
     let all: Vec<String> = events.iter().map(|of| format!("'{of}.trash'")).collect();
     assert_eq!(kinds_of(&index), all);
@@ -3081,10 +3090,11 @@ fn who_put_a_chat_in_the_trash_is_found_by_the_index() {
     assert_eq!(all.len(), TrashKind::ALL.len() - 1);
     let plan = common::plan(
         &b,
-        "SELECT kind, issue_id, before, actor FROM events
-         WHERE kind IN ('attachment.trash', 'brain.trash', 'chat.trash', 'comment.trash',
-             'issue.trash', 'label.trash', 'link.trash', 'project.trash', 'team.trash')
-         ORDER BY id",
+        &format!(
+            "SELECT kind, issue_id, before, actor FROM events
+         WHERE kind IN ({}) ORDER BY id",
+            all.join(", ")
+        ),
         None,
     );
     assert!(
