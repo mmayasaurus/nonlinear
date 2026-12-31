@@ -641,6 +641,7 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
             ],
         ),
         (Item(Note, 99), &["draft.note-99.answer"]),
+        (Item(HouseRule, 7), &["draft.rule-7.words"]),
         (
             Absent,
             &[
@@ -658,6 +659,7 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
                 "draft.welcome.agent",
                 "draft.template-99-new.Title",
                 "draft.rules-99.new",
+                "draft.rule-new.words",
                 "draft.room-everyone.comment",
                 "draft.room-everyone.code quotes",
                 "draft.room-everyone.comment names",

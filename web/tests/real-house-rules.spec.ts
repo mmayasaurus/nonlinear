@@ -22,7 +22,7 @@ test('a rule is written, changed, switched off, thrown away and brought back, an
   await expect(every).toContainText('Explain every new word')
   expect(await told()).toContain('> Explain every new word')
 
-  await every.getByRole('switch').click()
+  await every.getByRole('switch').press('Space')
   await expect.poll(told).toBe('')
   await page.keyboard.press('Meta+z')
   await expect.poll(told).toContain('> Explain every new word')
@@ -53,7 +53,7 @@ test('a rule is written, changed, switched off, thrown away and brought back, an
   await page.getByRole('button', { name: 'Discard my draft' }).click()
   await nonlinear.call({ owner: { put_back: [{ kind: 'house_rule', id: '1' }] } })
   await expect(every.getByRole('listitem')).toHaveCount(1)
-  await expectRefusalIsSaid(page, () => every.getByRole('switch').click())
+  await expectRefusalIsSaid(page, () => every.getByRole('switch').press('Space'))
 })
 
 test('a rule for one agent stands under it, and the page says what that agent gets', async ({ nonlinear, openWindow }) => {
