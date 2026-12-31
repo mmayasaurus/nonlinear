@@ -76,8 +76,8 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | 2/10 | begun | #110 | The screens are built with made-up data. They aren't connected, and nobody has tried them on a real iPhone. |
 | 2/10b | begun | #108 | The page is built with a made-up company. The part in the server, and the app's own box for a key, are missing. |
 | 3/1 | begun | #39, #98, #171 | The drawings are there and updated. Reading the plan against the code, saving real GraphQL answers and the tries with GitHub and git aren't written down. |
-| 3/2 | begun | #0 | Verdict, reasons, age, history and agent replies are connected. No exception for repositories without checks, check explanations, custom base branches or merge settings yet. |
-| 3/3 | begun | #0 | One read-only GraphQL query per repository with paging, allowance and retries, tested with a stand-in. Real responses, cost and timing still need verification. No extra pages of checks, threads or reviews, deployments, files or post-merge details yet. |
+| 3/2 | begun | #0 | Clean requires two clean looks at least 45 seconds apart. Live results follow team access and expire after 10 minutes. No exception for repositories without checks, check explanations, custom base branches or merge settings yet. |
+| 3/3 | begun | #0 | Read-only GraphQL with paging, allowance and retries. The owner measured 2 points, 375 kB and 6.6 seconds on a public repository. Tests use a stand-in. No extra pages of checks, threads or reviews, deployments, files or post-merge details yet. |
 | 3/9 | begun | #0 | Issue checks and thread locations, list and board marks, GitHub notices and hourly allowance are wired. Browser verification, full thread details, filters, grouping, previews, manual links and the other controls remain. |
 | 4/1 | begun | #39, #98, #125, #171 | The views and their missing states are drawn. Reading the plan again once 1b is finished, checking every item named in Steps 2 and 3, and the owner's yes to the new drawings are missing. |
 | 4/3 | finished | #227, #229 | Start dates, first work claims, blockers, date checks and owner snooze with time and activity wakeups. Agents can still take snoozed issues. |

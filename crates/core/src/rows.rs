@@ -151,7 +151,7 @@ fn rows_where(
     values: impl Params,
     quiet_before: Ms,
 ) -> Result<Vec<IssueRow>, CoreError> {
-    let found = numbered_where(Some(store), conn, condition, values, quiet_before)?;
+    let found = numbered_where(Some(store), None, conn, condition, values, quiet_before)?;
     Ok(found.into_iter().map(|(_, row)| row).collect())
 }
 
@@ -164,6 +164,7 @@ pub(crate) fn rows_of(
     let these = serde_json::to_string(issues)?;
     let found = numbered_where(
         None,
+        None,
         conn,
         LISTED,
         named_params! { ":these": these },
@@ -175,6 +176,7 @@ pub(crate) fn rows_of(
 /// The same, each with its issue's number in the database.
 pub(crate) fn numbered_where(
     store: Option<&Store>,
+    crew: Option<i64>,
     conn: &Connection,
     condition: &str,
     values: impl Params,
@@ -221,7 +223,7 @@ pub(crate) fn numbered_where(
     let mut labels = labels_of(conn, &these)?;
     let mut owners = owners_of(conn, &these)?;
     let (mut blockers, mut open) = blockers_of(conn, &these)?;
-    let mut pulls = pulls_of(store, conn, &these)?;
+    let mut pulls = pulls_of(store, conn, &these, crew)?;
     let mut claims = live_claims(conn, quiet_before)?;
     let mut same_files = same_files_now(conn)?;
     let finished = found.into_iter().map(|mut one| {

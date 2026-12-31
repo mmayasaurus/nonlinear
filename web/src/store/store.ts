@@ -825,7 +825,7 @@ export class Store {
   #isOld({ issues = [], parts = [], drafts = [], clock = false }: { issues?: readonly string[]; parts?: readonly Part[]; drafts?: readonly string[]; clock?: boolean }) {
     if (parts.includes('pulls')) {
       const linked = new Set(issues)
-      for (const row of this.#rows.values()) if (row.pulls.length > 0) linked.add(row.id)
+      for (const row of this.#rows.values()) if (row.pulls.some(isOpenPull)) linked.add(row.id)
       issues = [...linked]
     }
     this.#mayBeCalledAnew(issues)
@@ -2177,6 +2177,7 @@ export class Store {
 const isSameList = (some: readonly OnTop[], others: readonly OnTop[]) =>
   some.length === others.length && some.every(({ op, at }, i) => op === others[i]?.op && at === others[i].at)
 
+const isOpenPull = ({ state }: IssueRow['pulls'][number]) => state === 'open' || state === 'draft'
 const isCurrent = ({ finished_at }: IssueRow, now: number) => finished_at === null || finished_at >= now - LINGERS
 
 /** Somebody looks at it, and it has to be asked for anew. */
@@ -2190,7 +2191,7 @@ const isMove = (op: Op) => typeof op === 'object' && 'owner' in op && typeof op.
 function goesBy({ watchers, op, said }: Asked, touches: (id: string) => boolean, any: boolean, parts: readonly Part[]): boolean {
   if (isView(op)) {
     const view = said.answer as unknown as Partial<IssueView> | undefined
-    if (parts.includes('pulls') && (!view || view.pulls?.length)) return true
+    if (parts.includes('pulls') && (!view || view.pulls?.some(isOpenPull))) return true
     // Of the crew only names stand in there. Whoever claims something else changes nothing of it: that
     // happens all day long, and a window can have hundreds of issues that it goes by.
     if (parts.some((part) => part === 'teams' || part === 'labels' || part === 'names')) return true

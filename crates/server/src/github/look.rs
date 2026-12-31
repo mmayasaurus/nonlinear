@@ -13,6 +13,7 @@ pub(super) struct Page {
     pub facts: HashMap<u32, PullFacts>,
     pub open: Option<String>,
     pub closed: Option<String>,
+    pub newest_closed: Option<Ms>,
     pub odd: usize,
     pub quiet: bool,
 }
@@ -50,12 +51,23 @@ fn next(list: &Value) -> Result<Option<String>, No> {
     }
 }
 
-pub(super) fn read(root: &Value, since: Option<Ms>) -> Result<Page, No> {
+pub(super) fn read(
+    root: &Value,
+    since: Option<Ms>,
+    open_after: Option<&str>,
+    closed_after: Option<&str>,
+) -> Result<Page, No> {
     if let Some(errors) = root.get("errors")
         && !errors.as_array().is_some_and(Vec::is_empty)
     {
         return Err(
-            if root["data"]["repository"].is_null() && errors[0]["type"] == "NOT_FOUND" {
+            if root["data"]["repository"].is_null()
+                && errors.as_array().is_some_and(|all| {
+                    all.iter().any(|error| {
+                        matches!(error["type"].as_str(), Some("NOT_FOUND" | "FORBIDDEN"))
+                    })
+                })
+            {
                 No::Gone
             } else {
                 No::Odd
@@ -74,16 +86,34 @@ pub(super) fn read(root: &Value, since: Option<Ms>) -> Result<Page, No> {
                 .ok_or(No::Odd)?,
             name,
             private: repo["isPrivate"].as_bool().ok_or(No::Odd)?,
-            default_branch: text(&repo["defaultBranchRef"]["name"]).ok_or(No::Odd)?,
+            default_branch: match repo.get("defaultBranchRef") {
+                Some(Value::Null) => String::new(),
+                Some(branch) => text(&branch["name"]).ok_or(No::Odd)?,
+                None => return Err(No::Odd),
+            },
         },
-        open: next(&repo["open"])?,
-        closed: next(&repo["closed"])?,
+        open: None,
+        closed: None,
+        newest_closed: None,
         pulls: Vec::new(),
         facts: HashMap::new(),
         odd: 0,
         quiet: false,
     };
-    for (key, open) in [("open", true), ("closed", false)] {
+    for (key, open, after) in [("open", true, open_after), ("closed", false, closed_after)] {
+        // Both lists come in every answer. Don't start a finished one over while the other continues.
+        if after.is_none() && (open_after.is_some() || closed_after.is_some()) {
+            continue;
+        }
+        let cursor = next(&repo[key])?;
+        if cursor.is_some() && cursor.as_deref() == after {
+            return Err(No::Odd);
+        }
+        if open {
+            page.open = cursor;
+        } else {
+            page.closed = cursor;
+        }
         let nodes = repo[key]["nodes"].as_array().ok_or(No::Odd)?;
         if open {
             page.quiet = nodes.is_empty() && page.open.is_none();
@@ -95,11 +125,17 @@ pub(super) fn read(root: &Value, since: Option<Ms>) -> Result<Page, No> {
             };
             if open {
                 page.facts.insert(one.number, facts(node, &one.commit));
-            } else if since.is_none_or(|since| one.updated_at < since) {
-                page.closed = None;
+            } else {
+                page.newest_closed = page.newest_closed.max(Some(one.updated_at));
+                if since.is_none_or(|since| one.updated_at < since) {
+                    page.closed = None;
+                }
             }
             page.pulls.push(one);
         }
+    }
+    if page.repo.default_branch.is_empty() && !page.pulls.is_empty() {
+        return Err(No::Odd);
     }
     Ok(page)
 }
@@ -214,7 +250,8 @@ fn facts(node: &Value, head: &str) -> PullFacts {
         Some("DRAFT") if node["isDraft"] == true => {}
         Some("DIRTY") => facts.conflicts = Some(true),
         Some("BEHIND") => facts.held.push(HeldBack::Behind),
-        Some("BLOCKED" | "UNSTABLE" | "HAS_HOOKS") => facts.held.push(HeldBack::Rule),
+        Some("UNSTABLE") => facts.held.push(HeldBack::Unstable),
+        Some("BLOCKED" | "HAS_HOOKS") => facts.held.push(HeldBack::Rule),
         _ => facts.rules_known = false,
     }
     facts.details.other_comments = number(&node["comments"]["totalCount"]);

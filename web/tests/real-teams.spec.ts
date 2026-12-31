@@ -25,12 +25,12 @@ const message = (page: Page, text: string | RegExp) => page.locator('.toast').fi
 
 test('an open issue stops showing a clean pull request when GitHub stops answering', { tag: '@clock' }, async ({ nonlinear, openWindow }) => {
   const id = await file(nonlinear.call, 'Review the change')
-  const page = await openWindow({ path: `/issue/${id}`, size: 'least', colorScheme: 'dark' })
+  const page = await openWindow({ path: `/issue/${id}`, size: 'least', colorScheme: 'dark', mayComplain: true })
   await page.clock.install()
   const looked_at = await page.evaluate(() => Date.now())
   const pull: PullView = {
     repo: 'a/b', number: 7, state: 'open', title: '', branch: '', from_outside: false, url: '/pull/7',
-    status: { looked_at, valid_until: looked_at + 300_000, verdict: 'clean', running: 0, failed: 0, checks_complete: true, passed: 1, total: 1, reasons: [] },
+    status: { looked_at, valid_until: looked_at + 600_000, verdict: 'clean', running: 0, failed: 0, checks_complete: true, passed: 1, total: 1, reasons: [] },
     details: { checks: [{ name: 'Build', result: 'passed', duration: 2_000 }], threads: [], other_comments: 0, last_comment_at: null },
   }
   await page.route('**/v1/call', async (route) => {
@@ -44,8 +44,8 @@ test('an open issue stops showing a clean pull request when GitHub stops answeri
   const report = page.getByRole('region', { name: 'Pull request 7 in a/b' })
   await expect(report).toContainText('Clean, ready to merge')
   await expect(report).toContainText('Build')
-  await page.clock.fastForward(360_000)
-  await expect(report).toContainText('Not known for 6 min')
+  await page.clock.fastForward(660_000)
+  await expect(report).toContainText('Not known for 11 min')
   await expect(report).not.toContainText('Clean')
 })
 

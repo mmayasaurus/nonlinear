@@ -291,7 +291,9 @@ impl PullStatus {
             _ => status.reasons.join(". "),
         };
         text.push_str(&format!(". {ago}."));
-        if let Some(details) = details {
+        if status.verdict != PullVerdict::Unknown
+            && let Some(details) = details
+        {
             let failed: Vec<_> = details
                 .checks
                 .iter()

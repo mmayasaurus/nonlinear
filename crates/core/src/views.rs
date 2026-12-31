@@ -348,7 +348,7 @@ pub(crate) fn issue_view_for(
     view.links = links(conn, issue)?;
     (view.named_in, view.named_in_total, view.related_by_name) =
         crate::named_in::read(conn, issue, crew, names)?;
-    view.pulls = pulls_on(store, conn, issue)?;
+    view.pulls = pulls_on(store, conn, issue, crew)?;
     view.fields = crate::own_fields::filled(conn, issue)?;
     view.reactions = crate::reactions::on(conn, issue)?;
     view.comments = comments(conn, issue)?;

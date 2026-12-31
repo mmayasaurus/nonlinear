@@ -156,15 +156,16 @@ impl Store {
                 // A reply can be confirmed only from the shift that heard it.
                 let mut query = conn.prepare_cached(&claimed_pulls())?;
                 let mut linked = query.query([crew])?;
+                let mut looks = self.pull_looks();
                 while let Some(row) = linked.next()? {
                     if recipient.hears(row)? {
                         let (claim, repo, number) = (row.get(0)?, row.get(2)?, row.get(3)?);
                         if let Some(one) = notice
                             .pulls
                             .iter()
-                            .find(|&&(c, r, n, _)| (c, r, n) == (claim, repo, number))
+                            .find(|&&(c, r, n, _, _)| (c, r, n) == (claim, repo, number))
                         {
-                            self.pull_looks().heard(self, crew, *one);
+                            looks.heard(crew, *one);
                         }
                     }
                 }
@@ -329,7 +330,9 @@ fn notice(
     let notes = crate::notes::waiting(conn, crew, None)?;
     let (rooms, from_owner) = crate::rooms::told::notice(conn, crew, when.0)?;
     let mut pulls = Vec::new();
-    if !store.pull_looks().is_empty() {
+    let looks = store.pull_looks();
+    if !looks.is_empty() {
+        let elapsed = store.elapsed().1;
         let mut query = conn.prepare_cached(&claimed_pulls())?;
         let mut linked = query.query([crew])?;
         while let Some(row) = linked.next()? {
@@ -340,23 +343,23 @@ fn notice(
                 (row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?);
             let commit: String = row.get(4)?;
             let state = crate::pulls::state_of(&row.get::<_, String>(5)?)?;
-            let looks = store.pull_looks();
             let Some(one) = looks.get(repo, number, &commit, state) else {
                 continue;
             };
-            let status = one.current(store);
+            let status = one.current(when.0, elapsed);
             if one.heard.get(&(crew, claim)) == Some(&status.verdict) {
                 continue;
             }
             let says = status.standing(when.0, Some(&one.details));
             words.push(format!("{issue}, pull request {number}. {says}"));
-            pulls.push((claim, repo, number, status.looked_at));
+            pulls.push((claim, repo, number, status.looked_at, status.verdict));
             // Keep the last line short even when a claim has many pull requests.
             if pulls.len() == 3 {
                 break;
             }
         }
     }
+    drop(looks);
     let mut rules = crate::house_rules::unheard(conn, crew, recipient.session.as_deref())?;
     if said.is_some_and(crate::house_rules::has_all) {
         rules.line = String::new();
@@ -488,6 +491,7 @@ impl<'a> Recipient<'a> {
 }
 
 fn claimed_pulls() -> String {
+    use crate::pulls::LIVE_REPO;
     format!(
         "SELECT claims.id, t.prefix || '-' || i.number, repos.github_id, p.number,
             p.commit_id, p.state, {CLAIM_SHIFT}
@@ -497,6 +501,7 @@ fn claimed_pulls() -> String {
          JOIN pull_requests p ON p.id=ip.pull_id JOIN repos ON repos.id=p.repo_id
          WHERE claims.crew_id=?1 AND claims.ended_at IS NULL AND i.trashed_at IS NULL
          AND t.trashed_at IS NULL AND repos.github_id IS NOT NULL AND p.state IN ('open','draft')
+         AND {LIVE_REPO}
          ORDER BY claims.id, p.number"
     )
 }

@@ -12,13 +12,15 @@ use rusqlite::params;
 use serde_json::json;
 
 const SECOND_LOOK: Ms = 45_000;
-const FRESH: Ms = 5 * 60_000;
+// A quiet repository waits five minutes before the next pass, which can take several pages.
+const FRESH: Ms = 10 * 60_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HeldBack {
     Review,
     Behind,
     Rule,
+    Unstable,
     Queue,
 }
 
@@ -35,7 +37,7 @@ pub struct PullFacts {
 }
 
 impl PullFacts {
-    fn status(&self, draft: bool, confirmed: bool, now: Ms) -> PullStatus {
+    fn status(&self, draft: bool, now: Ms) -> PullStatus {
         let mut reasons = Vec::new();
         let mut unknown = Vec::new();
         let mut passed = 0;
@@ -94,6 +96,7 @@ impl PullFacts {
                 match hold {
                     HeldBack::Review => "GitHub requires a review",
                     HeldBack::Behind => "The branch is behind the base branch",
+                    HeldBack::Unstable => "An optional check failed or is still running",
                     HeldBack::Rule => "A GitHub rule prevents merging",
                     HeldBack::Queue => "In the merge queue",
                 }
@@ -105,9 +108,6 @@ impl PullFacts {
         } else if !unknown.is_empty() {
             PullVerdict::Unknown
         } else if !reasons.is_empty() {
-            PullVerdict::Waiting
-        } else if !confirmed {
-            reasons.push("Passed so far. Waiting for a second look".into());
             PullVerdict::Waiting
         } else {
             PullVerdict::Clean
@@ -136,7 +136,7 @@ pub(crate) struct Looks {
 pub(crate) struct Look {
     commit: String,
     state: PullState,
-    first: Ms,
+    first_clean: Option<Ms>,
     last: Ms,
     pub status: PullStatus,
     pub details: PullDetails,
@@ -150,14 +150,13 @@ impl Looks {
 
     pub(crate) fn heard(
         &mut self,
-        store: &Store,
         crew: i64,
-        (claim, repo, number, at): (i64, i64, u32, Ms),
+        (claim, repo, number, at, delivered): (i64, i64, u32, Ms, PullVerdict),
     ) {
         if let Some(one) = self.by_pull.get_mut(&(repo, number))
             && one.status.looked_at == at
         {
-            one.heard.insert((crew, claim), one.current(store).verdict);
+            one.heard.insert((crew, claim), delivered);
         }
     }
 
@@ -183,12 +182,13 @@ impl Store {
 
     /// Called after the core accepts the repository. An old answer cannot lend a verdict
     /// to a newer commit: every reader compares the commit in its own snapshot.
+    /// Returns whether any live results were refreshed or removed.
     pub fn saw_checks(
         &self,
         repo: i64,
         pulls: &[SeenPull],
         mut facts: HashMap<u32, PullFacts>,
-    ) -> Result<(), CoreError> {
+    ) -> Result<bool, CoreError> {
         let now = self.now();
         let elapsed = self.elapsed().1;
         let mut looks = self.pull_looks();
@@ -198,23 +198,40 @@ impl Store {
             .by_pull
             .retain(|_, one| elapsed.saturating_sub(one.last) <= 24 * 60 * 60_000);
         let mut changed = Vec::new();
+        let mut refreshed = false;
         for pull in pulls {
             let key = (repo, pull.number);
             let Some(facts) = facts.remove(&pull.number) else {
-                looks.by_pull.remove(&key);
+                refreshed |= looks.by_pull.remove(&key).is_some();
                 continue;
             };
             let old = looks.by_pull.remove(&key).filter(|one| {
                 one.commit == pull.commit && one.state == pull.state && one.status.looked_at <= now
             });
-            let first = old.as_ref().map_or(elapsed, |one| one.first);
-            let confirmed = elapsed.saturating_sub(first) >= SECOND_LOOK;
-            let status = facts.status(pull.state == PullState::Draft, confirmed, now);
+            let mut status = facts.status(pull.state == PullState::Draft, now);
+            let first_clean = if status.verdict == PullVerdict::Clean {
+                let first = old
+                    .as_ref()
+                    .and_then(|one| one.first_clean)
+                    .unwrap_or(elapsed);
+                if elapsed.saturating_sub(first) < SECOND_LOOK {
+                    status.verdict = PullVerdict::Waiting;
+                    status
+                        .reasons
+                        .push("Passed so far. Waiting for a second look".into());
+                }
+                Some(first)
+            } else {
+                None
+            };
             if let Some(one) = &old
                 && one.status.verdict != status.verdict
             {
                 changed.push((pull, one.status.verdict, status.verdict));
             }
+            refreshed |= old.as_ref().is_none_or(|one| {
+                one.status != status || one.details != facts.details || one.last != elapsed
+            });
             let heard = old
                 .filter(|one| {
                     one.status.verdict == status.verdict
@@ -229,7 +246,7 @@ impl Store {
                 Look {
                     commit: pull.commit.clone(),
                     state: pull.state,
-                    first,
+                    first_clean,
                     last: elapsed,
                     status,
                     details: facts.details,
@@ -239,7 +256,7 @@ impl Store {
         }
         drop(looks);
         if changed.is_empty() {
-            return Ok(());
+            return Ok(refreshed);
         }
         // The snapshot above never holds up a reader while we wait for the writer.
         // Only a change on a still-linked issue goes into history, without outside text.
@@ -267,20 +284,20 @@ impl Store {
                     tx.event("pull.verdict", Some(row.get(2)?), side(before), side(after))?;
                 }
             }
-            Ok(())
+            Ok(refreshed)
         })
     }
 }
 
 impl Look {
-    pub(crate) fn current(&self, store: &Store) -> PullStatus {
+    pub(crate) fn current(&self, now: Ms, elapsed: Ms) -> PullStatus {
         let mut status = self.status.clone();
-        let age = store.elapsed().1.saturating_sub(self.last);
-        if !(0..=FRESH).contains(&age)
-            || !(status.looked_at..=status.valid_until).contains(&store.now())
-        {
+        let age = elapsed.saturating_sub(self.last);
+        if !(0..=FRESH).contains(&age) || !(status.looked_at..=status.valid_until).contains(&now) {
             status.verdict = PullVerdict::Unknown;
             status.reasons = vec!["Not known now".into()];
+            status.checks_complete = false;
+            status.valid_until = status.looked_at.saturating_sub(1);
         }
         status
     }

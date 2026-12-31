@@ -1391,6 +1391,26 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
             ),
         ],
     );
+    let pull = common::seen_pull("a/b", 7, &three, PullState::Open);
+    let checks = |conflicts| {
+        let facts = nonlinear_core::PullFacts {
+            conflicts,
+            ..Default::default()
+        };
+        b.store
+            .saw_checks(5, slice::from_ref(&pull), [(7, facts)].into())
+            .unwrap();
+    };
+    checks(None);
+    says(
+        &|| checks(Some(true)),
+        &[(
+            "system",
+            "pull.verdict",
+            "Pull request 7 of a/b has an unknown merge status",
+            "Pull request 7 of a/b needs attention before it can merge",
+        )],
+    );
     says(
         &|| see(PullState::Merged),
         &[
