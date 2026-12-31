@@ -809,7 +809,7 @@ for (const [name, title, says, actions] of troubles) {
     await open(page, `chats/${name}`)
     const card = chat(page, title).locator('.halt')
     await expect(card).toContainText(says)
-    await expect(card.getByRole('button')).toHaveText(actions)
+    await expect(card.getByRole('button')).toHaveText([...actions, ''])
   })
 }
 
@@ -1344,11 +1344,11 @@ test('Tab gets from what was said to all that can be done in a chat', async ({ p
   await open(page, 'chats/runs')
   await button(page, 'More about How a claim runs out').focus()
   const seen: string[] = []
-  for (let i = 0; i < 8; i++) {
+  for (let i = 0; i < 9; i++) {
     await page.keyboard.press('Tab')
     seen.push(await page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent ?? ''))
   }
-  expect(seen).toEqual(['What was said', 'Copy your message', 'Copy reply', 'Continue', 'Ask again', 'Write to GPT-6.3-Astra', 'Model: GPT-6.3-Astra, Medium', 'Add a file'])
+  expect(seen).toEqual(['What was said', 'Copy your message', 'Copy reply', 'Continue', 'Ask again', 'Copy error', 'Write to GPT-6.3-Astra', 'Model: GPT-6.3-Astra, Medium', 'Add a file'])
 })
 
 const screens: [string, string, ((page: Page) => Promise<void>)?][] = [

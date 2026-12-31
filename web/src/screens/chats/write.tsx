@@ -16,9 +16,12 @@ import { DraftQuoteTags } from '../../parts/side-tabs/quote-tags.tsx'
 import { inSmallWindow, isTextPaste, mayAttach, pastedFiles, taken } from '../files/drop.tsx'
 import { plainSize } from '../files/kinds.ts'
 import { Goes, useKeepsFocus } from './keeps-focus.tsx'
+import type { ChatSaid } from '../../wire/ChatSaid.ts'
+import { useMessage } from './message.tsx'
 import { WORDS, type ChatDoes, type ChatSaving, type ChatWriting, type GoingAlong } from './props.ts'
 
 interface WriteProps {
+  said?: readonly ChatSaid[]
   /** The model. */
   to: string
   writing: ChatWriting
@@ -50,8 +53,9 @@ export function whyHeld(files: readonly GoingAlong[]): string | undefined {
 export const TEXT_ONLY = 'This chat only accepts text. Paste the part you want to discuss.'
 
 /** The line to write in, with what goes along above it. */
-export function Write({ to, writing, files, saving, isBusy, notNow, noPictures, textOnly, tune, foot, onAskOther, onOpenQuote, does }: WriteProps) {
+export function Write({ said = [], to, writing, files, saving, isBusy, notNow, noPictures, textOnly, tune, foot, onAskOther, onOpenQuote, does }: WriteProps) {
   const field = useRef<HTMLTextAreaElement>(null)
+  const message = useMessage(writing, field, said)
   const around = use(AllOff)
   const sendWith = useSendWith('enter')
   const text = textOf(writing, WORDS)
@@ -75,7 +79,7 @@ export function Write({ to, writing, files, saving, isBusy, notNow, noPictures, 
     guard.run(() => {
       const sentText = composeWithQuotes(quotes, text)
       const started = does.onSay(sentText, () => {
-        writing.takeOut(WORDS, text)
+        message.sent()
         removeSentQuotesFromDraft(writing, quotes)
       })
       // The button turns itself off when the field is empty again.
@@ -89,13 +93,15 @@ export function Write({ to, writing, files, saving, isBusy, notNow, noPictures, 
       className="chat-write"
       onPaste={(event) => {
         // The settings hang on a button in here, and what is pasted there isn't for the message.
-        if (inSmallWindow(event.target) || isTextPaste(event.target, event.clipboardData)) return
+        if (inSmallWindow(event.target)) return
+        if (isTextPaste(event.target, event.clipboardData)) { message.paste(event); return }
         const { files: pasted, folders } = taken(event.clipboardData)
         if (pasted.length === 0 && folders === 0) return
         event.preventDefault()
         if (mayAttach(pasted, folders, textOnly ? TEXT_ONLY : around)) does.onAddFiles(pastedFiles(pasted))
       }}
     >
+      {message.pieces}
       <div role="status">
       {pictures.length > 0 && (
         <Goes returnTo={() => field.current}>
@@ -126,6 +132,7 @@ export function Write({ to, writing, files, saving, isBusy, notNow, noPictures, 
       <div
         onKeyDown={(event) => {
           if (typeof Node !== 'undefined' && event.target instanceof Node && !event.currentTarget.contains(event.target)) return
+          message.recall(event)
           if (!sendsHere(event, sendWith)) return
           event.preventDefault()
           if (!event.repeat) send()
@@ -138,19 +145,16 @@ export function Write({ to, writing, files, saving, isBusy, notNow, noPictures, 
           hint={sendKeyHint(sendWith)}
           lines={1}
           inputRef={field}
-          value={text}
-          onChange={(now) => {
-            if (now === '') writing.throwAway(WORDS)
-            else writing.write(WORDS, now)
-          }}
+          value={message.visible}
+          onChange={message.onChange}
           end={
             <>
               {tune}
               {!textOnly && <Goes returnTo={() => field.current}><AddFile onAdd={does.onAddFiles} /></Goes>}
               {isBusy && (
                 <Goes returnTo={() => field.current}>
-                  <Button size="medium" label="Stop" isPending={saving.stop?.isSaving ?? false} onPress={() => { does.onStop(); field.current?.focus() }}>
-                    <span className="chat-stop" />
+                  <Button size="medium" label="Stop" keys="Esc" aria-keyshortcuts="Escape" isPending={saving.stop?.isSaving ?? false} onPress={() => { does.onStop(); field.current?.focus() }}>
+                    <span className="chat-stop" title="Stop (Esc)" />
                   </Button>
                 </Goes>
               )}

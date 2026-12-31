@@ -44,6 +44,7 @@ import { addressOf, type ScreenProps } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import { limitOf } from '../usage/from-server.ts'
 import { Chat } from './chat.tsx'
+import { saveMarkdown } from './transcript.tsx'
 import type { KeptPage } from './keeping.ts'
 import { ManyChats, type ManyChatsRef, type Standing } from './many.tsx'
 import type { MoreOfChat, MoreOfModel, MoreOfModels, RunsAt } from './not-in-wire.ts'
@@ -722,6 +723,16 @@ export function LiveChat({ chat, isLoading, modelProblem, fallback, models, acco
   }
 
   const does: ChatDoes = {
+    onSaveMarkdown: (words) => {
+      saveMarkdown(store, chat, words).catch((error: unknown) => {
+        toast({ text: 'Couldn’t save the chat.', note: error instanceof Error ? error.message : 'Try again.', wrong: true })
+      })
+    },
+    onChatsKey: (action) => {
+      const address = `${addressOf('/chats')}?chat=${action}`
+      if (children) go.to(address)
+      else store.call({ window: { new_window: { address } } }).catch(() => { toast({ text: 'Couldn’t open Chats. Try again.', wrong: true }) })
+    },
     onSay: (words, then) => {
       const send = (sent: readonly ReadyFile[], drawings: ChatDrawing[] = []) => {
         const op: Op = {
@@ -946,14 +957,19 @@ export function ChatsScreen() {
   const many = useRef<ManyChatsRef>(null)
   useEffect(() => {
     if (!linked || !many.current) return
-    if (!valid) toast({ text: 'Check the chat number in the link.', wrong: true })
+    if (linked === 'next') {
+      if (!listAnswer) return
+      many.current.next()
+    } else if (linked === 'new') {
+      // The model picker opened with this page.
+    } else if (!valid) toast({ text: 'Check the chat number in the link.', wrong: true })
     else if (isGone) toast({ text: 'This chat is unavailable. Check Trash.', wrong: true })
     else if (target) many.current.open(id)
     else if (trouble) toast({ text: 'Couldn’t open this chat. Try again.', note: trouble, wrong: true })
     else if (standing.is === 'away' || standing.is === 'over') toast({ text: 'Try the chat link again when Nonlinear reconnects.', wrong: true })
     else return
     setLinked('')
-  }, [linked, valid, id, isGone, target, trouble, standing.is, setLinked])
+  }, [linked, valid, id, isGone, target, trouble, standing.is, setLinked, listAnswer])
 
   useEffect(() => {
     const read = () => many.current?.commands()
@@ -973,6 +989,8 @@ export function ChatsScreen() {
     <ManyChats
       key={data}
       ref={many}
+      startNew={linked === 'new'}
+      asks={(id) => (store.said(openChat(id)).answer as ChatPage | undefined)?.said.some(({ ask }) => ask?.answer === null) ?? false}
       list={list}
       models={models}
       accounts={accounts}

@@ -5,6 +5,10 @@
     font-size: 13px;
     line-height: 1.4;
 
+    .icon-button {
+      display: inline-grid;
+      vertical-align: middle;
+    }
     &:empty {
       position: absolute;
     }

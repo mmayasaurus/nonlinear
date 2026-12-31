@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
+import { isKeyFor } from '../../keys.ts'
+import { isComposing } from '../../parts/composing.ts'
 import { Button, IconButton } from '../../parts/button.tsx'
 import type { Sending } from '../../parts/drafts.ts'
 import { Refused } from '../../parts/refused.tsx'
@@ -19,6 +21,8 @@ import type { ChatAccount } from './words.ts'
 import './chats.css'
 
 export interface ChatsProps {
+  onNext?: () => void
+  startNew?: boolean
   /** All chats, whichever was used last first. */
   list: ChatList
   models: readonly ModelView[]
@@ -63,9 +67,22 @@ export interface ChatsProps {
 /** The page of the chats: what is open, finding any other, and a new one. */
 export function Chats(props: ChatsProps) {
   const { list, models, accounts, companyKeys, keyPrices, more, onNew, starting, onSearch, found, noSearch, open, onOpen, onSignIn, onAddKey, onBrowseKeyModels, onManageKeys, trash, accountsHref, isLoading, modelProblem, off, tabs, arrange, isOwn, children } = props
-  const [shows, setShows] = useState<'new' | 'find' | null>(null)
+  const [shows, setShows] = useState<'new' | 'find' | null>(props.startNew ? 'new' : null)
   const box = useRef<HTMLDivElement>(null)
   const close = () => { setShows(null) }
+  const onKey = useEffectEvent((event: KeyboardEvent) => {
+    if (!event.metaKey || !event.altKey || isComposing(event) || event.defaultPrevented || document.querySelector('.veil, .pop, .picture-editor')) return
+    if (!box.current?.contains(event.target as Node) && !box.current?.closest('main')?.matches(':focus') && event.target !== document.body) return
+    if (isKeyFor('new-chat', event) && !off) setShows('new')
+    else if (isKeyFor('next-chat', event) && props.onNext) props.onNext()
+    else return
+    event.preventDefault()
+  })
+  useEffect(() => {
+    const hear = (event: KeyboardEvent) => { onKey(event) }
+    window.addEventListener('keydown', hear)
+    return () => { window.removeEventListener('keydown', hear) }
+  }, [])
   const goTo = useGoTo(open, shows)
   const last = list.chats[0]
   const hasTabs = tabs !== undefined

@@ -86,13 +86,9 @@
       white-space: nowrap;
     }
   }
-  .room-previous,
   .room-next {
     display: flex;
     transform: rotate(90deg);
-  }
-  .room-previous {
-    transform: rotate(-90deg);
   }
   .room-faces {
     margin-right: auto;

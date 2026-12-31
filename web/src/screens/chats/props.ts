@@ -55,6 +55,8 @@ export type ChatSaving = Partial<Record<ChatPlaceOfNo, Sending>>
 /** What somebody does in a chat. `then` is called once the server has it, and not before: it
     puts the words away that were sent. */
 export interface ChatDoes {
+  onSaveMarkdown?: (words: string) => void
+  onChatsKey?: (action: 'new' | 'next') => void
   /** The words as they were written, and all files that go along. Only these files are let go
       afterwards: another one can have come since. */
   onSay: (words: string, then: () => void) => unknown

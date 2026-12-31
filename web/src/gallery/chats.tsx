@@ -144,7 +144,7 @@ function All({ place }: { place: string }) {
   const [screen, rawNames = ''] = place.split('/')
   const names = rawNames === '' && sidebarShow !== null ? 'second' : rawNames
   const [chats, setChats] = useState<Record<number, Kept>>(() =>
-    asked.has('empty') ? {} : Object.fromEntries(Object.values(samples).map((sample) => [sample.page.chat.id, keep(sample)])),
+    asked.has('empty') ? {} : Object.fromEntries(Object.entries(samples).filter(([name]) => name !== 'basics' || place.includes('basics')).map(([, sample]) => [sample.page.chat.id, keep(sample)])),
   )
   const [trash, setTrash] = useState<readonly number[]>([])
   const [goneModels, setGoneModels] = useState<readonly number[]>([])
@@ -251,6 +251,8 @@ function All({ place }: { place: string }) {
       })
     }
     const does: ChatDoes = {
+      onSaveMarkdown: (words) => { did('save Markdown', words); toast({ text: 'This would save the chat as Markdown.' }) },
+      onChatsKey: (action) => { did('open Chats', action) },
       onSay: (words, then) => {
         const files = now.files.map(({ name: called, size }, i) => ({ id: 500 + i, name: called, size }))
         did('say', { words, files: files.map((file) => file.name) })
@@ -481,7 +483,7 @@ function OneMac({ off }: { off: string | undefined }) {
 /** An answer that is over, one way or the other. */
 function ended(now: Kept, how: 'whole' | 'stopped'): Kept {
   const said = now.page.said.map((one) => (one.state === 'coming' ? { ...one, state: how } : one))
-  return { ...now, page: { ...now.page, said, chat: { ...now.page.chat, state: 'quiet' } } }
+  return { ...now, page: { ...now.page, said, chat: { ...now.page.chat, state: 'quiet', used_at: Date.now() } } }
 }
 
 /** Drafts as the store of the window keeps them, for as long as the page is open. */
@@ -588,7 +590,7 @@ function Many({ first, isTwice, draw, begin, ...page }: InPage & { first: JsonVa
           {...page}
           ref={window === 1 ? many : null}
           kept={kept(window)}
-          asks={asks}
+          asks={(id) => asks.has(id)}
           starting={starting.saving}
           onNew={(model, tuning, then) => {
             did('new', { model: model.id, tuning })

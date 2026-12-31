@@ -163,16 +163,6 @@
     line-height: 1.55;
   }
 
-  .said-caret {
-    display: inline-block;
-    width: 8px;
-    height: 15px;
-    margin-left: 1px;
-    border-radius: 1px;
-    background: var(--ink);
-    vertical-align: -2px;
-  }
-
   .said-note,
   .said-state {
     color: var(--mut);
@@ -325,6 +315,20 @@
     }
     .field-box > .icon-button {
       margin-bottom: 2px;
+    }
+  }
+
+  .chat-write .button[aria-label='Stop'] .button-keys {
+    display: none;
+  }
+  @container (width >= 480px) {
+    .chat-write .field-box .button[aria-label='Stop'] {
+      width: auto;
+      padding-inline: 8px;
+
+      .button-keys {
+        display: inline;
+      }
     }
   }
 

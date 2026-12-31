@@ -202,6 +202,12 @@ export const samples: Readonly<Record<string, Sample>> = {
       { key: 'c', name: 'plan.pdf', size: 31_000_000, isPicture: false, state: { refused: 'It is larger than 25 MB.' } },
     ],
   }),
+  basics: chat(101, 'Chat basics', 5, [
+    you('What did we try yesterday?', { at: now - DAY - 80_000 }),
+    it(code, { at: now - DAY - 80_000 }),
+    you('Earlier words. '.repeat(1600) + 'Needle in a long message.', { at: now - 80_000 }),
+    it('Here is what worked.', { at: now - 80_000 }),
+  ]),
 }
 
 export const picture =

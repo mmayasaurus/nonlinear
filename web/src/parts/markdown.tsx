@@ -5,6 +5,8 @@ import ReactMarkdown, { type Components, type Options } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { Icon } from '../icons/icon.tsx'
 import { Button, IconButton } from './button.tsx'
+import { copyText } from './copy-button.tsx'
+import { AllOff } from './off.tsx'
 import { BlocksAround, ISSUES } from './page/blocks.ts'
 import { fileIn, FilesAround, PagePicture } from './page/files.tsx'
 import { markChanges, type ChangedPlace } from './changed.ts'
@@ -1047,6 +1049,11 @@ function countAll(watch: Watch) {
     for (let next = open.pop(); next; next = open.pop()) {
       const { piece, depth } = next
       const words = wordsIn(piece)
+      // A code block also has a wrapper and a button of its own.
+      if (piece.tagName === 'pre') {
+        watch.shown += 2
+        watch.pieces += 2
+      }
       watch.pieces++
       watch.shown++
       for (const some of words) watch.shown += some.length
@@ -1136,8 +1143,17 @@ const components: Components = {
     const Issues = use(BlocksAround)?.issues
     const [code] = node?.children ?? []
     const names = code?.type === 'element' ? code.properties['className'] : undefined
-    if (!Issues || !Array.isArray(names) || !names.includes(`language-${ISSUES}`)) return <pre>{children}</pre>
-    return <Issues text={wordsOf(code).replace(/\n$/, '')} />
+    const text = wordsOf(code).replace(/\n$/, '')
+    if (Array.isArray(names)) {
+      if (names.includes(`language-${ISSUES}`)) return Issues ? <Issues text={text} /> : <pre>{children}</pre>
+      if (names.some((name) => /^language-(?:mermaid|diagram)$/i.test(name))) return <pre>{children}</pre>
+    }
+    return (
+      <div className="markdown-code">
+        <pre>{children}</pre>
+        <AllOff value={undefined}><IconButton size={26} icon="docs" label="Copy code" onPress={() => { copyText(text) }} /></AllOff>
+      </div>
+    )
   },
   blockquote: ({ node, children }) => {
     const fold = node?.properties['dataFold']
