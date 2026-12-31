@@ -6010,8 +6010,9 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: Rules lists the files for everything, a project's settings list those of the project, and both say who reads them.
 - Done: A file is changed only by the owner's press, and one that changed outside in between is never saved over.
 - Done: An agent asks before it changes a rule file.
-- Done: A project with several files can have one text for all AIs, and no sentence is lost on the way.
+- Done: A project with several files can have one text for all AIs, Gemini too, and no sentence is lost on the way.
 - Done: "What agent-b really gets" names the files, and what was cut off or skipped.
+- Done: Rules that a project brings along are off until the owner has said yes to them, and are asked about again when they changed outside.
 - Done: The setup offers to use rule files as they are, and looks for none before the press.
 
 ### 12/14

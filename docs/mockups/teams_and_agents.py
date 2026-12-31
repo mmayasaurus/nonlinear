@@ -50,6 +50,8 @@ def window(title, p, side, tabs, body, small=False, mode="Light", menu="", over=
         row = row.replace("flex: 0 1 226px", f"flex: {size}", 1)
         beside = "How claims work and NON-14" if three else "How claims work"
         row = row.replace('aria-label="Merino needs you"', f'aria-label="Merino needs you, beside {beside}"')
+    # The arrows go from tab to tab, and ⌘W closes the one in front, so a cross is no stop of its own.
+    row = row.replace('<span aria-label="Close"', '<span role="button" tabindex="-1" aria-label="Close"')
     row = row.replace('aria-selected="true"', 'aria-selected="true" tabindex="0"').replace(
         'aria-selected="false"', 'aria-selected="false" tabindex="-1"')
     if dragging:
