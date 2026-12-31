@@ -294,6 +294,7 @@ export function DocsScreens() {
                 }}
                 onTrash={(id) =>
                   store.ask(JSON.stringify({ trash: { page: id } }), () => {
+                    toast({ text: `“${all.find((one) => one.id === id)?.name ?? ''}” is in the trash`, icon: 'trash' })
                     goes(id)
                     return undefined
                   })

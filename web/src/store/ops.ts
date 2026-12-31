@@ -217,7 +217,12 @@ export function choiceOf(op: Op): string | undefined {
 /** What it changes. Of two that change the same thing, one goes after the other. */
 export function thingsOf(op: Op, choice = choiceOf(op)): string[] {
   if (choice !== undefined) return [choice]
-  if (typeof op === 'object' && 'write_page' in op) return [`page ${String(op.write_page.page)}`]
+  if (typeof op === 'object') {
+    if ('write_page' in op) return [`page ${String(op.write_page.page)}`]
+    if ('check_page' in op) return [`page ${String(op.check_page.page)}`]
+    if ('page_wrong' in op) return [`page ${String(op.page_wrong.page)}`]
+    if ('owner' in op && typeof op.owner === 'object' && 'change_page' in op.owner) return [`page ${String(op.owner.change_page.page)}`]
+  }
   // A model has its own settings. Neither change may pass the other, even after the chat closes.
   if (typeof op === 'object' && 'window' in op && typeof op.window === 'object' && 'chats' in op.window) {
     const { chats } = op.window
@@ -406,7 +411,13 @@ export function writtenIn(op: Op): Written[] {
   const pref = prefOf(op)
   if (pref) return isDraftKey(pref.key) ? textsIn('text', pref.value, new Set(['from'])) : []
   // The editor already kept the whole draft, including anything typed after this send.
-  if (typeof op === 'object' && 'write_page' in op) return []
+  if (typeof op === 'object') {
+    if ('write_page' in op) return []
+    if ('owner' in op && typeof op.owner === 'object' && 'change_page' in op.owner) {
+      // A name is already kept in the page draft. Everything else is a choice.
+      return []
+    }
+  }
   const changes = changesOf(op)
   if (changes.length > 0) {
     return changes.flatMap(({ change: { field, to } }) =>

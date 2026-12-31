@@ -4,7 +4,7 @@ import type { TrashItem } from '../../wire/TrashItem.ts'
 import { calledInTrash, draftsFor, goesOnlyWith, heldInWords, keptElsewhere, keyOf, stillThere, withoutAccount } from './thrown.ts'
 
 const nothing: Holds = {
-  open_issues: 0, finished_issues: 0, projects: 0, project_leads: [], labels: 0, files: 0, versions: 0, comments: 0, facts: 0, messages: 0,
+  open_issues: 0, finished_issues: 0, projects: 0, pages: 0, project_leads: [], labels: 0, files: 0, versions: 0, comments: 0, facts: 0, messages: 0,
 }
 const item = (more: Partial<TrashItem>, holds: Partial<Holds> = {}): TrashItem => ({
   kind: 'issue', id: 'TST-16', title: 'A title', by: 'owner', at: 1, event: 7, on: null, author: null, fact: null, project: null,

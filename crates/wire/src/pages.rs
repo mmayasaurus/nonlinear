@@ -106,6 +106,8 @@ pub struct PageView {
     pub sha: String,
     pub text: String,
     pub pieces: u32,
+    // Distinct authors of the pieces in this version.
+    pub writers: Vec<String>,
     pub beside: Vec<PageBeside>,
     pub links: Vec<i64>,
     // The original titles keep pointing at the same pages after a rename.

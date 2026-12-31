@@ -138,7 +138,7 @@ impl Show {
     }
 
     /// An author, if that is another agent than the one that reads.
-    fn another<'n>(&self, name: &'n str) -> Option<&'n str> {
+    pub fn another<'n>(&self, name: &'n str) -> Option<&'n str> {
         let is_agent = name != "owner" && name != "system";
         (is_agent && !self.is_me(name)).then_some(name)
     }

@@ -606,6 +606,30 @@ test('an answer that got lost: it is sent again as the same request, and done on
   }
 })
 
+test('closing a window saves the last page edit even while an earlier one is in flight', async () => {
+  const server = one()
+  const store = await open(server)
+  const other = await open(server)
+  server.byHand.add('write_page')
+  store.write('page-1', store.pageDraft, 'Second', 'First')
+  await until('the draft in the other window', () => !!other.drafts('page-1').drafts[store.pageDraft])
+  other.write('page-1', store.pageDraft, null)
+  await until('the saved draft to go', () => !other.hasUnsaved() && !store.allDrafts().length)
+  expect(store.drafts('page-1').drafts[store.pageDraft]?.text).toBe('Second')
+  expect(store.leave()).toBe('saving')
+  expect(held(server).call.op).toMatchObject({ write_page: { start: 'First', text: 'Second' } })
+  store.write('page-1', store.pageDraft, 'Third', 'First')
+  expect(store.leave()).toBe('saving')
+  expect(server.held).toHaveLength(1)
+  const done = { done: { at: 2, version: 2, sha: 'a', text: null, beside: [], cuts: null } }
+  held(server).answer(done)
+  await until('the last edit', () => server.held.length > 0)
+  expect(held(server).call.op).toMatchObject({ write_page: { start: 'Second', text: 'Third' } })
+  held(server).answer(done)
+  await until('the window to close', () => store.leave('ask') === 'done')
+  expect(store.drafts('page-1').drafts[store.pageDraft]).toBeUndefined()
+})
+
 const firstAnswers: [string, Op, JsonValue][] = [
   ['write_page', { write_page: { page: 1, start: 'First', text: 'Second', from: null, section: null, append: false, take_out: false, beside: false, cuts: false } },
     { done: { at: 2, version: 2, sha: 'a', text: null, beside: [], cuts: null } }],

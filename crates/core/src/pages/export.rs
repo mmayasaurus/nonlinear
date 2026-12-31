@@ -26,10 +26,10 @@ impl Store {
             }
             // Private pages must be selected explicitly. Children follow their parent.
             let mut q = c.prepare(&format!(
-                "{LIVE}, branch(id,depth) AS (
-                SELECT id,0 FROM live_pages WHERE id=?1 OR (?1 IS NULL AND parent_id IS NULL AND rights<>'none')
-                UNION ALL SELECT p.id,depth+1 FROM branch b JOIN live_pages p ON p.parent_id=b.id
-                WHERE p.rights<>'none')
+                "{LIVE}, branch(id,depth,root_private) AS (
+                SELECT id,0,rights='none' FROM live_pages WHERE id=?1 OR (?1 IS NULL AND parent_id IS NULL AND rights<>'none')
+                UNION ALL SELECT p.id,depth+1,b.root_private FROM branch b JOIN live_pages p ON p.parent_id=b.id
+                WHERE p.rights<>'none' OR b.root_private)
                 SELECT p.id,p.parent_id,p.name,t.text FROM branch b JOIN pages p ON p.id=b.id
                 JOIN page_versions v ON v.page_id=p.id AND v.version=p.current_version
                 JOIN page_texts t USING(sha) ORDER BY b.depth,p.id"

@@ -23,6 +23,8 @@ interface YouWereWritingProps extends Pick<Drafting, 'drafts' | 'throwAway'> {
   /** For a page that has buttons of its own to throw words away: what its `useThrowAway` gave.
       Then there is one message with one Undo for the whole page. */
   drop?: (name: string) => void
+  /** A draft in another window may still be in use. */
+  canDrop?: (name: string) => boolean
 }
 
 /** So many show at first. Each can be 240 pixels high, and the page is for other things too. */
@@ -34,7 +36,7 @@ const FIRST = 5
 
     Give it all drafts of what the page is about, as `useDrafts` has them. It shows nothing
     while every draft still has its place. */
-export function YouWereWriting({ drafts, write, throwAway, gone, onCopy = copyHere, drop: given }: YouWereWritingProps) {
+export function YouWereWriting({ drafts, write, throwAway, gone, onCopy = copyHere, drop: given, canDrop }: YouWereWritingProps) {
   const list = useNextLine()
   const own = useThrowAway({ drafts, write, throwAway })
   const drop = given ?? own
@@ -80,7 +82,7 @@ export function YouWereWriting({ drafts, write, throwAway, gone, onCopy = copyHe
               >
                 Copy it
               </Button>
-              <Button
+              {canDrop?.(name) !== false && <Button
                 size="small"
                 look="quiet"
                 onPress={() => {
@@ -88,7 +90,7 @@ export function YouWereWriting({ drafts, write, throwAway, gone, onCopy = copyHe
                 }}
               >
                 Throw mine away
-              </Button>
+              </Button>}
             </div>
           </li>
         ))}

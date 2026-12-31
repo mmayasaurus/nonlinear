@@ -13,7 +13,7 @@ import { pageHref as hrefOf, projectPagesHref as projectHref } from '../find/lea
 import { useUndoing } from '../shell/undoing.tsx'
 import { Docs } from './home.tsx'
 import type { OldVersions, OpenPage } from './made-of.ts'
-import { Pages } from './pages.tsx'
+import { Pages, type PagesProps } from './pages.tsx'
 
 const asks = (page: number, version: number | null = null) => ({ page: { page, version, section: null } })
 const follows = { parts: ['pages'] } as const
@@ -66,7 +66,8 @@ function useDocs(project: number | null) {
   const off = useNotNow()
   const { answer, problem } = useAnswer({ pages: { project, words: '' } }, follows)
   const faceOf = (name: string) => [...crew, ...retired].find((one) => one.name === name)?.portrait ?? null
-  const onNew = (name: string, parent?: number) => store.call({ new_page: { name, project, parent: parent ?? null, text: '', private: false } })
+  const send = useSaidHere(true)
+  const onNew = (name: string, parent?: number) => send({ new_page: { name, project, parent: parent ?? null, text: '', private: false } })
   const onExport = (page: number | null) => {
     void store.call({ window: { export_pages: { page } } }).then((folder) => {
       if (folder !== null) toast({ text: 'Exported the saved Markdown.', icon: 'check' })
@@ -81,12 +82,17 @@ export function LiveDocs() {
   const [chosen] = useWords('doc')
   const go = useGo()
   const docs = useDocs(null)
-  if (chosen) return <Screen title="Docs"><ProjectPages project={null} /></Screen>
+  const [fresh, setFresh] = useState<number>()
+  const newFromHome = fresh === undefined ? undefined : { id: fresh, seen: () => { setFresh(undefined) } }
+  if (chosen) return <Screen title="Docs"><ProjectPages project={null} newFromHome={newFromHome} /></Screen>
   if (!docs.pages) return docs.problem ? <Problem>{docs.problem}</Problem> : null
-  return <Docs {...docs} pages={docs.pages} onNew={(name) => docs.onNew(name).then((id) => { go.to(hrefOf({ id, project: null })) })} />
+  return <Docs {...docs} pages={docs.pages} onNew={(name) => docs.onNew(name).then((id) => {
+    setFresh(id)
+    go.to(hrefOf({ id, project: null }))
+  })} />
 }
 
-export function ProjectPages({ project }: { project: number | null }) {
+export function ProjectPages({ project, newFromHome }: { project: number | null } & Pick<PagesProps, 'newFromHome'>) {
   const docs = useDocs(project)
   const store = useStore()
   const data = useWhichData()
@@ -94,17 +100,18 @@ export function ProjectPages({ project }: { project: number | null }) {
   const [isAboutOpen, onAbout] = useState(false)
   const [isVersionsOpen, onVersions] = useState(false)
   const undoing = useUndoing()
-  const send = useSaidHere()
+  const send = useSaidHere(true)
   const newIssues = useNewIssues()
   const go = useGo()
   if (!docs.pages) return docs.problem ? <Problem>{docs.problem}</Problem> : null
-  const change = (page: number, action: PageAction) => store.call({ owner: { change_page: { page, change: action } } }).then(() => undefined)
+  const change = (page: number, action: PageAction) => send({ owner: { change_page: { page, change: action } } }).then(() => undefined)
   const from = (page: number) => (store.answered(asks(page)).answer as PageView | undefined)?.sha ?? ''
   const takeBack = (page: number, version: number) => change(page, { take_back: { version } })
   return (
     <Pages
       {...docs}
       key={data}
+      newFromHome={newFromHome}
       pages={docs.pages.filter((line) => line.project === project)}
       open={chosen ? Number(chosen) : null}
       onOpen={(id) => { select(String(id)) }}
@@ -113,8 +120,8 @@ export function ProjectPages({ project }: { project: number | null }) {
       onOnlyOwnerWrites={(page, only) => change(page, { access: { private: false, only_owner_writes: only } })}
       onMakePrivate={(page) => change(page, { access: { private: true, only_owner_writes: true } })}
       onShowToAgents={(page) => change(page, { access: { private: false, only_owner_writes: false } })}
-      onCheck={(page, until, how) => store.call({ check_page: { page, until, how } }).then(() => undefined)}
-      onKeepWords={(page, words) => store.call({ page_wrong: { page, words } }).then(() => undefined)}
+      onCheck={(page, until, how) => send({ check_page: { page, until, how } }).then(() => undefined)}
+      onKeepWords={(page, words) => send({ page_wrong: { page, words } }).then(() => undefined)}
       onIssue={(_, words) => {
         newIssues.begin(words)
         go.to('/new')

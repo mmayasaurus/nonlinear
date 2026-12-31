@@ -1,6 +1,7 @@
 //! A page name is resolved only among the pages this caller can see.
 use nonlinear_wire::{
-    Checked, NewPage, Op, PageLine, PageVersion, PageView, WritePage, Wrote, name_key, quoted,
+    Checked, NewPage, Op, PageLine, PageVersion, PageView, WritePage, Wrote, by_an_agent, name_key,
+    quoted, quoted_by,
 };
 
 use crate::args::{Command, PageCommand, PageText};
@@ -86,19 +87,14 @@ impl Ready {
                         if *raw {
                             return p.text;
                         }
-                        let text = if show.by_a_tool {
-                            quoted("", &p.text)
-                        } else {
-                            p.text
-                        };
                         let mut lines = vec![
                             format!("Page {page}, version {}.", p.version),
                             quoted("", &p.line.name),
-                            quoted("Saved by ", &show.who(&p.line.writer)),
+                            format!("Saved by {}.", show.who(&p.line.writer)),
                         ];
                         if version.is_none() {
                             if let Some(owner) = &p.line.owner {
-                                lines.push(quoted("Maintained by ", &show.who(owner)));
+                                lines.push(format!("Maintained by {}.", show.who(owner)));
                             }
                             lines.push(match p.line.checked {
                                 Checked::No => "Not checked yet.".into(),
@@ -106,16 +102,24 @@ impl Ready {
                                 Checked::Until(Some(day)) => format!("Checked until {day}."),
                                 Checked::Due(day) => format!("Due for review since {day}."),
                                 Checked::ChangedSince { by } => {
-                                    quoted("Changed since the last check by ", &show.who(&by))
+                                    format!("Changed since the last check by {}.", show.who(&by))
                                 }
-                                Checked::Wrong { words, by, .. } => quoted(
-                                    &format!("Needs review, reported by {}. ", show.who(&by)),
-                                    &words,
+                                Checked::Wrong { words, by, .. } => format!(
+                                    "Needs review, reported by {}.\n{}",
+                                    show.who(&by),
+                                    quoted_by(&words, false, show.another(&by)),
                                 ),
                             });
                         }
                         lines.push("--- Markdown ---".into());
-                        lines.push(text);
+                        let mut authors = p
+                            .writers
+                            .iter()
+                            .chain((!p.writers.contains(&p.line.writer)).then_some(&p.line.writer))
+                            .filter_map(|a| show.another(a));
+                        let first = authors.next();
+                        lines.extend(authors.map(by_an_agent));
+                        lines.push(quoted_by(&p.text, false, first));
                         lines.join("\n")
                     },
                 )
@@ -145,13 +149,13 @@ impl Ready {
                 self.look(
                     cmd,
                     Op::PageVersions { page },
-                    |_, list: Vec<PageVersion>| {
+                    |show, list: Vec<PageVersion>| {
                         list.iter()
                             .map(|v| {
                                 format!(
                                     "Version {}  {}{}",
                                     v.version,
-                                    quoted("", &v.author),
+                                    show.who(&v.author),
                                     if matches!(v.how, nonlinear_wire::PageHow::NotTaken) {
                                         " (proposal)"
                                     } else {

@@ -4,7 +4,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-use super::compare::{Fate, Names, Origin, Side, compare};
+use super::compare::{Compared, Fate, Names, Origin, Side, compare, only_line_end};
 use super::{PieceKind, Place, join, keep_spelling, pieces, tree::find};
 use crate::{Actor, CoreError, Ctx, Store, Tx, store::newest_event, views::shown};
 
@@ -191,7 +191,14 @@ impl Store {
                 }
             }
             let joined = if owner { join(base, &sent, &old.text) } else { join(base, &old.text, &sent) };
-            let places = conflicts(&joined.text, joined.places);
+            let authors = joined.places.iter().map(|place| {
+                if owner {
+                    Ok(place.parts[1].first().and_then(|i| old.writers.get(*i)).unwrap_or(&old.author).clone())
+                } else {
+                    ctx.actor.author()
+                }
+            }).collect::<Result<Vec<_>, CoreError>>()?;
+            let places = conflicts(&joined.text, joined.places, if owner { &old.text } else { &sent });
             if !owner && !places.is_empty() && !w.beside {
                 let version = save(tx, page, Some(&old), &sent, "not_taken", left)?;
                 return Ok(Wrote::Moved { version, places });
@@ -203,12 +210,14 @@ impl Store {
                 let how = if base == old.text { "written" } else { "joined" };
                 let v = save(tx, page, Some(&old), &text, how, left)?;
                 number = Some(v);
-                let other = if owner { old.author.clone() } else { ctx.actor.author()? };
-                for place in places {
+                for (place, other) in places.into_iter().zip(authors) {
                     tx.conn
                         .execute("INSERT INTO page_beside(page_id,version,place,author,at) VALUES(?1,?2,?3,?4,?5)", params![page, v, serde_json::to_string(&place)?, other, tx.now])?;
                     beside.push(tx.conn.last_insert_rowid());
                 }
+            }
+            if text == sent && beside.is_empty() {
+                super::tree::remember(tx, ctx, page, number.unwrap_or(old.number))?;
             }
             let differs = text != w.text;
             Ok(Wrote::Done {
@@ -223,20 +232,58 @@ impl Store {
     }
 }
 
-fn conflicts(text: &str, places: Vec<Place>) -> Vec<PageConflict> {
+fn line_at(text: &str, at: usize) -> u32 {
+    if at == text.len() {
+        return count(text.lines().count());
+    }
+    count(text[..at].bytes().filter(|b| *b == b'\n').count())
+}
+
+fn line_start(text: &str, line: u32) -> usize {
+    if line == 0 {
+        return 0;
+    }
+    text.match_indices('\n')
+        .nth(line as usize - 1)
+        .map_or(text.len(), |(i, _)| i + 1)
+}
+
+// Follow the next surviving piece when a writer deleted the disputed one.
+fn follows(diff: &Compared, from: usize) -> Option<usize> {
+    diff.fates.iter().skip(from).find_map(|fate| match fate {
+        Fate::Same(i) | Fate::Moved(i) => Some(*i),
+        Fate::Changed(i) => diff.changes[*i].now.first().copied(),
+    })
+}
+
+fn conflicts(text: &str, places: Vec<Place>, second: &str) -> Vec<PageConflict> {
     if places.is_empty() {
         return Vec::new();
     }
     let all = pieces(text);
+    let deleted = places.iter().any(|p| p.piece.is_none()).then(|| {
+        let before = Side::of(second);
+        let after = Side::from_pieces(text, &all);
+        let mut names = Names::default();
+        (
+            compare(&before, &names.of(&before), &after, &names.of(&after)),
+            after,
+        )
+    });
     places
         .into_iter()
         .map(|p| {
             let at = p
                 .piece
                 .and_then(|n| all.get(n as usize))
+                .or_else(|| {
+                    let (diff, after) = deleted.as_ref()?;
+                    let i = follows(diff, p.parts[1].last()? + 1)?;
+                    all.get(after.parts[i].piece as usize)
+                })
                 .map_or(text.len(), |p| p.from);
             PageConflict {
-                line: count(text[..at].bytes().filter(|b| *b == b'\n').count()),
+                line: line_at(text, at),
                 was: p.was,
                 now: p.first,
                 text: p.second,
@@ -256,10 +303,64 @@ pub(super) fn save(
     let c = tx.conn;
     let author = tx.ctx.actor.author()?;
     let sha = hex(&Sha256::digest(text.as_bytes()));
-    let before = Side::of(old.map_or("", |v| v.text.as_str()));
-    let after = Side::of(text);
+    let previous = old.map_or("", |v| v.text.as_str());
+    let previous_cut = pieces(previous);
+    let before = Side::from_pieces(previous, &previous_cut);
+    let cut = pieces(text);
+    let after = Side::from_pieces(text, &cut);
     let mut names = Names::default();
     let diff = compare(&before, &names.of(&before), &after, &names.of(&after));
+    if how != "not_taken"
+        && let Some(old) = old
+    {
+        // Keep the question and its answer on the same passage as the page changes.
+        for b in beside(c, page)? {
+            let mut place = b.place;
+            let at = line_start(&old.text, place.line);
+            let was = before
+                .parts
+                .partition_point(|p| previous_cut[p.piece as usize].from < at);
+            let now = follows(&diff, was);
+            let start = now.map_or(text.len(), |i| cut[after.parts[i].piece as usize].from);
+            place.line = line_at(text, start);
+            if let Some(mine) = &place.now {
+                let end = (at + mine.len()).min(old.text.len());
+                let last = before
+                    .parts
+                    .partition_point(|p| previous_cut[p.piece as usize].from < end);
+                let mut mapped = Vec::new();
+                for i in was..last {
+                    match diff.fates[i] {
+                        Fate::Same(j) | Fate::Moved(j) => mapped.push(j),
+                        Fate::Changed(j) => {
+                            let change = &diff.changes[j];
+                            // Never replace a neighboring paragraph that became part of this one.
+                            if change.was.first() == Some(&i)
+                                && change.was.iter().all(|k| (was..last).contains(k))
+                            {
+                                mapped.extend_from_slice(&change.now);
+                            }
+                        }
+                    }
+                }
+                mapped.sort_unstable();
+                place.now = match (mapped.first(), mapped.last()) {
+                    (Some(&first), Some(&last)) if last - first + 1 == mapped.len() => {
+                        let from = cut[after.parts[first].piece as usize].from;
+                        let to = cut[after.parts[last].piece as usize].from
+                            + after.parts[last].words.len();
+                        place.line = line_at(text, from);
+                        Some(text[from..to].to_owned())
+                    }
+                    _ => None,
+                };
+            }
+            c.execute(
+                "UPDATE page_beside SET place=?2 WHERE id=?1",
+                params![b.id, serde_json::to_string(&place)?],
+            )?;
+        }
+    }
     let writers: Vec<_> = diff
         .origins
         .iter()
@@ -320,17 +421,28 @@ fn links(c: &Connection, page: i64, text: &str) -> Result<(), CoreError> {
         }
         names.push(name);
         c.execute(
-            &format!(
-                "{} INSERT OR IGNORE INTO page_links(page_id,name,to_page) VALUES(?1,?2,
-            (SELECT CASE WHEN count(*)=1 THEN min(id) END FROM live_pages WHERE name=?2 AND id<>?1))",
-                super::tree::LIVE
-            ),
+            "INSERT OR IGNORE INTO page_links(page_id,name) VALUES(?1,?2)",
             params![page, name],
         )?;
     }
     c.execute(
         "DELETE FROM page_links WHERE page_id=?1 AND name NOT IN (SELECT value FROM json_each(?2))",
         params![page, serde_json::to_string(&names)?],
+    )?;
+    resolve_links(c, page)
+}
+
+// Either end can be written first. A link that already has a target follows it through renames.
+pub(super) fn resolve_links(c: &Connection, page: i64) -> Result<(), CoreError> {
+    c.execute(
+        &format!(
+            "{} UPDATE page_links SET to_page=(
+                SELECT CASE WHEN count(*)=1 THEN min(id) END FROM live_pages p
+                WHERE p.name=page_links.name AND p.id<>page_links.page_id)
+            WHERE to_page IS NULL AND (page_id=?1 OR name=(SELECT name FROM pages WHERE id=?1))",
+            super::tree::LIVE
+        ),
+        [page],
     )?;
     Ok(())
 }
@@ -388,30 +500,28 @@ pub(super) fn change(tx: &Tx, page: i64, action: &PageAction) -> Result<(), Core
             let mut text = old.text.clone();
             let mine = b.place.now.unwrap_or_default();
             let other = b.place.text.unwrap_or_default();
-            let replacement =
-                if matches!(how, Settle::Both) && !mine.is_empty() && !other.is_empty() {
-                    format!("{mine}\n\n{other}")
-                } else if matches!(how, Settle::Both) && other.is_empty() {
-                    mine.clone()
-                } else {
-                    other
-                };
+            let at = line_start(&text, b.place.line);
+            let gap = only_line_end(&text).unwrap_or("\n").repeat(2);
             if mine.is_empty() {
-                if !text.is_empty() {
-                    text.push_str("\n\n")
+                if !other.is_empty() {
+                    if at < text.len() {
+                        text.insert_str(at, &format!("{other}{gap}"));
+                    } else {
+                        if !text.is_empty() {
+                            text.push_str(&gap);
+                        }
+                        text.push_str(&other);
+                    }
                 }
-                text.push_str(&replacement);
-            } else {
-                let mut hits = text.match_indices(&mine).filter(|(i, _)| {
-                    (*i == 0 || text[..*i].ends_with('\n'))
-                        && (i + mine.len() == text.len()
-                            || text[i + mine.len()..].starts_with(['\r', '\n']))
-                });
-                let (at, _) = hits.next().ok_or_else(stale)?;
-                if hits.next().is_some() {
-                    return Err(stale());
-                }
+            } else if text[at..].starts_with(&mine) {
+                let replacement = match how {
+                    Settle::Both if other.is_empty() => mine.clone(),
+                    Settle::Both => format!("{mine}{gap}{other}"),
+                    _ => other,
+                };
                 text.replace_range(at..at + mine.len(), &replacement);
+            } else {
+                return Err(stale());
             }
             text
         }

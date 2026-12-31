@@ -113,6 +113,7 @@ pub(crate) async fn answer(
                 | WindowOp::OpenFile { .. }
                 | WindowOp::ShowInFinder { .. }
                 | WindowOp::SaveAs { .. }
+                | WindowOp::ExportPages { .. }
                 | WindowOp::PracticeIssueUrl { .. }
                 | WindowOp::CloseCopy
         )

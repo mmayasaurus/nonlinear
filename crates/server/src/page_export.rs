@@ -10,6 +10,12 @@ use serde_json::{Value, json};
 use crate::{Desk, copies::plain_name, downloaded::mark_as_downloaded};
 
 pub(super) fn save(desk: &dyn Desk, pages: Vec<PageForExport>) -> Result<Value, String> {
+    if pages.is_empty() {
+        return Err(
+            "No shared pages to export. To export a private page, open it and choose Export."
+                .into(),
+        );
+    }
     let Some(folder) = desk.pick_folder("Choose where to save the Markdown files") else {
         return Ok(Value::Null);
     };

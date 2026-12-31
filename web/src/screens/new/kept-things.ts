@@ -163,6 +163,10 @@ export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begin
       ...(canGo && { at: { screen: '/waiting', choices: { open: about } } }),
     }
   }
+  if (/^page-\d+$/.test(about)) {
+    const place = name === 'name' ? 'Page name' : name === 'how' || name === 'wrong' ? 'Page review' : 'Page text'
+    return { title: `${place} for page ${about.slice(5)}`, words: first?.text ?? '' }
+  }
   const what = whatOf(about)
   if (!what) return { title: 'Something that you wrote', words }
   const isField = fields.includes(name)

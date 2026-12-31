@@ -2,7 +2,6 @@ import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, 
 import { Button } from '../../parts/button.tsx'
 import { Empty } from '../../parts/empty.tsx'
 import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
-import { toast } from '../../parts/toast.tsx'
 import { useThrowAway } from '../../parts/thrown-away.ts'
 import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import { Panes, Quiet, useStaysOpen } from '../panes/panes.tsx'
@@ -21,6 +20,7 @@ export interface PagesProps extends PageChanges {
   /** The page that the address names. `null`: none. Then a wide window shows the first one, and a
       narrow one the list. */
   open: number | null
+  newFromHome?: { id: number; seen: () => void } | undefined
   onOpen: (page: number) => void
   /** What there is of a page, and what is being written in it. It is a hook of the store, and is
       called for one page at a time. `needsAbout`: what stands behind "About this page", too. */
@@ -205,9 +205,10 @@ export function Pages(props: PagesProps) {
               wantsLine.current = id
             }}
             onInside={() => { make(id) }}
-            isNew={fresh === id}
+            isNew={fresh === id || props.newFromHome?.id === id}
             onSeen={() => {
               if (fresh === id) setFresh(null)
+              if (props.newFromHome?.id === id) props.newFromHome.seen()
             }}
             returnTo={() => {
               // In a narrow window the list isn't there. The name of the next page has the focus,
@@ -223,11 +224,10 @@ export function Pages(props: PagesProps) {
               const has = document.activeElement
               return has instanceof HTMLElement && has.dataset['key'] === String(next.id) ? has : null
             }}
-            onGo={(name) => {
+            onGo={() => {
               own.current.add(id)
               setGoneHere(id)
               for (const page of inside) own.current.add(page.id)
-              toast({ text: `“${name}” is in the trash`, icon: 'trash' })
               // Whoever went to another page meanwhile stays there.
               if (now.current.open !== open) return
               const here = new Set(now.current.listed.map((page) => page.id))
@@ -252,7 +252,7 @@ interface OpenedProps extends PagesProps {
   /** Where the focus goes if the page goes while somebody is in it: to the next one in the list. */
   returnTo: ReturnTo
   /** Somebody here put it in the trash, and the server has done it. */
-  onGo: (name: string) => void
+  onGo: () => void
 }
 
 function Opened({ id, linked, onGo, usePage, onVersions, ...props }: OpenedProps) {
@@ -307,7 +307,7 @@ function Opened({ id, linked, onGo, usePage, onVersions, ...props }: OpenedProps
       }}
       onTrash={async () => {
         await props.onTrash(id)
-        onGo(page.name)
+        onGo()
       }}
     />
   )

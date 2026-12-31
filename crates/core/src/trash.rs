@@ -97,7 +97,24 @@ impl Store {
             let since = newest_event(tx.conn)?;
             let find = |one: &TrashId| Binned::find(tx.conn, one.kind, &one.id);
             let mut found = each_once(these.iter().map(find).collect::<Result<_, _>>()?);
-            found.sort_by_key(|one| holds(one.kind));
+            let mut depths = std::collections::HashMap::new();
+            for one in found.iter().filter(|one| one.kind == TrashKind::Page) {
+                let depth: u32 = tx
+                    .conn
+                    .prepare_cached(
+                        "WITH RECURSIVE ancestors(id) AS (SELECT parent_id FROM pages WHERE id=?1
+                     UNION SELECT parent_id FROM pages JOIN ancestors ON pages.id=ancestors.id)
+                     SELECT count(id) FROM ancestors",
+                    )?
+                    .query_row([one.id], |r| r.get(0))?;
+                depths.insert(one.id, depth);
+            }
+            found.sort_by_key(|one| {
+                (
+                    holds(one.kind),
+                    (one.kind == TrashKind::Page).then(|| depths[&one.id]),
+                )
+            });
             let projects: Vec<i64> = found
                 .iter()
                 .filter(|one| one.kind == TrashKind::Project)

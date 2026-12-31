@@ -5,32 +5,27 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
 use super::write::{self, version};
-use crate::views::shown;
-use crate::{
-    Actor, CoreError, Ctx, Store, Tx, claims, days, issues::clean_title, store::newest_event,
-};
+use crate::views::{VISIBLE_TEAMS, shown};
+use crate::{Actor, CoreError, Ctx, Store, Tx, days, issues::clean_title, store::newest_event};
 
 fn missing() -> CoreError {
     CoreError::NotFound("Page not found. Check the page number and try again.".into())
 }
 
-fn project_ok(c: &Connection, actor: Actor, project: Option<i64>) -> Result<bool, CoreError> {
-    let Some(id) = project else { return Ok(true) };
-    let mut teams = c.prepare_cached(
-        "SELECT t.id FROM teams t JOIN projects p ON p.id=?1
-        WHERE t.trashed_at IS NULL AND p.trashed_at IS NULL AND (t.id=p.team_id OR
-        t.id IN (SELECT team_id FROM project_teams WHERE project_id=p.id))",
-    )?;
-    for team in teams.query_map([id], |r| r.get::<_, i64>(0))? {
-        let team = team?;
-        if let Actor::Crew(who) = actor
-            && !claims::may_work_in(c, who, team)?
-        {
-            continue;
-        }
-        return Ok(true);
+fn crew(actor: Actor) -> Option<i64> {
+    if let Actor::Crew(id) = actor {
+        Some(id)
+    } else {
+        None
     }
-    Ok(false)
+}
+
+// A project can belong to several teams. Any one of them is enough.
+fn allowed_projects() -> String {
+    format!("SELECT i.project_id FROM (
+        SELECT id AS project_id,team_id FROM projects UNION ALL SELECT project_id,team_id FROM project_teams
+    ) i JOIN teams t ON t.id=i.team_id JOIN projects j ON j.id=i.project_id
+    WHERE t.trashed_at IS NULL AND j.trashed_at IS NULL AND {VISIBLE_TEAMS}")
 }
 
 // Rights sort from none through read to write. The lesser of the two wins.
@@ -42,21 +37,24 @@ pub(super) const LIVE: &str = "WITH RECURSIVE visible(id,rights) AS (
     SELECT p.id,min(p.access,v.rights) FROM pages p JOIN visible v ON p.parent_id=v.id WHERE p.trashed_at IS NULL
   ), live_pages AS (SELECT p.*,v.rights FROM pages p JOIN visible v ON p.id=v.id)";
 
-const LINES: &str = "SELECT p.id,p.project_id,p.parent_id,p.name,p.owner,p.rights,p.checked_by,
-    p.checked_until,p.changed_by,p.wrong_words,p.wrong_by,p.wrong_at,v.author,v.at
-    FROM live_pages p JOIN page_versions v ON v.page_id=p.id AND v.version=p.current_version";
+fn lines(search: bool) -> String {
+    let (body, join) = if search {
+        (",body.text", "JOIN page_texts body USING(sha)")
+    } else {
+        ("", "")
+    };
+    format!(
+        "SELECT p.id,p.project_id,p.parent_id,p.name,p.owner,p.rights,p.checked_by,
+    p.checked_until,p.changed_by,p.wrong_words,p.wrong_by,p.wrong_at,v.author,v.at{body}
+    FROM live_pages p JOIN page_versions v ON v.page_id=p.id AND v.version=p.current_version {join}
+    WHERE (p.project_id IS NULL OR p.project_id IN ({})) AND (?3 OR p.rights<>'none')",
+        allowed_projects()
+    )
+}
 
-fn line(
-    c: &Connection,
-    ctx: &Ctx,
-    r: &rusqlite::Row,
-    today: &str,
-) -> Result<Option<PageLine>, CoreError> {
+fn line(c: &Connection, r: &rusqlite::Row, today: &str) -> Result<PageLine, CoreError> {
     let project = r.get(1)?;
     let access: String = r.get(5)?;
-    if ctx.actor != Actor::Owner && (access == "none" || !project_ok(c, ctx.actor, project)?) {
-        return Ok(None);
-    }
     let check: Option<String> = r.get(6)?;
     let until: Option<String> = r.get(7)?;
     let checked = if let Some(words) = r.get(9)? {
@@ -76,7 +74,7 @@ fn line(
     } else {
         Checked::Until(until)
     };
-    Ok(Some(PageLine {
+    Ok(PageLine {
         id: r.get(0)?,
         project,
         parent: r.get(2)?,
@@ -90,7 +88,7 @@ fn line(
         at: r.get(13)?,
         private: access == "none",
         only_owner_writes: access != "write",
-    }))
+    })
 }
 
 fn today(now: i64) -> String {
@@ -104,9 +102,9 @@ pub(super) fn find(
     now: i64,
     writing: bool,
 ) -> Result<PageLine, CoreError> {
-    let mut statement = c.prepare_cached(&format!("{LIVE} {LINES} WHERE p.id=?1"))?;
-    let mut rows = statement.query([id])?;
-    let page = line(c, ctx, rows.next()?.ok_or_else(missing)?, &today(now))?.ok_or_else(missing)?;
+    let mut statement = c.prepare_cached(&format!("{LIVE} {} AND p.id=?1", lines(false)))?;
+    let mut rows = statement.query(params![id, crew(ctx.actor), ctx.actor == Actor::Owner])?;
+    let page = line(c, rows.next()?.ok_or_else(missing)?, &today(now))?;
     if writing
         && ctx.actor != Actor::Owner
         && (page.only_owner_writes || !matches!(ctx.actor, Actor::Crew(_)))
@@ -128,27 +126,21 @@ impl Store {
         let day = today(self.now());
         let terms: Vec<_> = words.split_whitespace().map(name_key).collect();
         self.read(|c| {
-            let mut statement = c.prepare(&format!("{LIVE} {LINES} WHERE (?1 IS NULL OR p.project_id=?1) ORDER BY p.project_id,p.position,p.id"))?;
-            let mut rows = statement.query([project])?;
+            let mut statement = c.prepare(&format!("{LIVE} {} AND (?1 IS NULL OR p.project_id=?1) ORDER BY p.project_id,p.position,p.id", lines(!terms.is_empty())))?;
+            let mut rows = statement.query(params![project, crew(ctx.actor), ctx.actor == Actor::Owner])?;
             let mut found = Vec::new();
             while let Some(row) = rows.next()? {
-                let Some(page) = line(c, ctx, row, &day)? else { continue };
                 if !terms.is_empty() {
-                    let title = name_key(&page.name);
+                    let title = name_key(&row.get::<_, String>(3)?);
                     if !terms.iter().all(|s| title.contains(s)) {
-                        let body: String = c
-                            .prepare_cached(
-                                "SELECT text FROM pages p JOIN page_versions v ON v.page_id=p.id
-                            AND v.version=p.current_version JOIN page_texts USING(sha) WHERE p.id=?1",
-                            )?
-                            .query_row([page.id], |r| r.get(0))?;
+                        let body: String = row.get(14)?;
                         let text = name_key(&body);
                         if !terms.iter().all(|s| title.contains(s) || text.contains(s)) {
                             continue;
                         }
                     }
                 }
-                found.push(page);
+                found.push(line(c, row, &day)?);
             }
             Ok(found)
         })
@@ -160,16 +152,16 @@ impl Store {
                 return Err(CoreError::Forbidden("Only the owner can create a private page.".into()));
             }
             let mut project = new.project;
-            let mut private = new.private;
             if let Some(id) = new.parent {
                 let parent = find(tx.conn, ctx, id, tx.now, true)?;
                 if project.is_some() && project != parent.project {
                     return Err(missing());
                 }
                 project = parent.project;
-                private |= parent.private;
             }
-            if !project_ok(tx.conn, ctx.actor, project)? {
+            if let Some(id) = project && !tx.conn.query_row(
+                &format!("SELECT ?1 IN ({})", allowed_projects()), params![id, crew(ctx.actor)], |r| r.get::<_, bool>(0)
+            )? {
                 return Err(missing());
             }
             let author = ctx.actor.author()?;
@@ -177,10 +169,11 @@ impl Store {
             tx.conn.execute(
                 "INSERT INTO pages(project_id,parent_id,name,position,owner,access,created_by,created_at)
                 VALUES(?1,?2,?3,?4,?5,?6,?5,?4)",
-                params![project, new.parent, name, tx.now, author, if private { "none" } else { "write" }],
+                params![project, new.parent, name, tx.now, author, if new.private { "none" } else { "write" }],
             )?;
             let id = tx.conn.last_insert_rowid();
-            write::save(tx, id, None, &new.text, "written", 0)?;
+            let version = write::save(tx, id, None, &new.text, "written", 0)?;
+            remember(tx, ctx, id, version)?;
             Ok(id)
         })
     }
@@ -245,11 +238,19 @@ impl Store {
             } else {
                 Vec::new()
             };
+            let pieces = v.writers.len().try_into().unwrap_or(u32::MAX);
+            v.writers.sort_unstable();
+            v.writers.dedup();
             Ok(PageView {
                 line,
                 version: v.number,
                 sha: v.sha,
-                pieces: v.writers.len().try_into().unwrap_or(u32::MAX),
+                pieces,
+                writers: v
+                    .writers
+                    .into_iter()
+                    .map(|a| shown(c, a))
+                    .collect::<Result<_, _>>()?,
                 text: v.text,
                 at: newest_event(c)?,
                 beside,
@@ -259,15 +260,14 @@ impl Store {
                 readers,
             })
         };
-        if let (Actor::Crew(_), Some(session)) = (ctx.actor, &ctx.session) {
-            // Remember exactly the snapshot this session saw, in the same transaction.
+        if number.is_none()
+            && section.is_none()
+            && matches!(ctx.actor, Actor::Crew(_))
+            && ctx.session.is_some()
+        {
             self.without_history(|tx| {
                 let view = read(tx.conn)?;
-                tx.conn.execute(
-                    "INSERT INTO page_reads(session_id,page_id,version,at) VALUES(?1,?2,?3,?4)
-                    ON CONFLICT(session_id,page_id) DO UPDATE SET version=excluded.version,at=excluded.at",
-                    params![session, page, view.version, now],
-                )?;
+                remember(tx, ctx, page, view.version)?;
                 Ok(view)
             })
         } else {
@@ -353,9 +353,13 @@ impl Store {
             match change {
                 PageAction::Rename { from, name } => {
                     if *from != p.name {
-                        return Err(CoreError::Invalid("The page name changed. Check the new name and try again.".into()));
+                        return Err(CoreError::Changed {
+                            what: "this page".into(), field: nonlinear_wire::Field::Name,
+                            now: json!(p.name), asked: None,
+                        });
                     }
                     c.execute("UPDATE pages SET name=?2 WHERE id=?1", params![page, clean_title(name)?])?;
+                    write::resolve_links(c, page)?;
                 }
                 PageAction::Access { private, only_owner_writes } => {
                     let access = if *private {
@@ -365,6 +369,12 @@ impl Store {
                     } else {
                         "write"
                     };
+                    if !private && let Some(id) = p.parent {
+                        let parent = find(c, ctx, id, tx.now, false)?;
+                        if parent.private || (!only_owner_writes && parent.only_owner_writes) {
+                            return Err(CoreError::Invalid(format!("Change access to “{}” first. A subpage can’t give agents more access than its parent.", parent.name)));
+                        }
+                    }
                     c.execute("UPDATE pages SET access=?2 WHERE id=?1", params![page, access])?;
                 }
                 PageAction::Owner(name) => {
@@ -405,6 +415,18 @@ impl Store {
             )
         })
     }
+}
+
+// A section or a historical version never replaces the full text a writer knows.
+pub(super) fn remember(tx: &Tx, ctx: &Ctx, page: i64, version: u32) -> Result<(), CoreError> {
+    if let (Actor::Crew(_), Some(session)) = (ctx.actor, &ctx.session) {
+        tx.conn.execute(
+            "INSERT INTO page_reads(session_id,page_id,version,at) VALUES(?1,?2,?3,?4)
+             ON CONFLICT(session_id,page_id) DO UPDATE SET version=max(version,excluded.version),at=excluded.at",
+            params![session, page, version, tx.now],
+        )?;
+    }
+    Ok(())
 }
 
 fn check_right(tx: &Tx, page: i64) -> Result<(), CoreError> {

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react'
-import { useAllDrafts, useBasics, useStore } from '../../store/hooks.tsx'
+import { useAllDrafts, useAnswer, useBasics, useStore } from '../../store/hooks.tsx'
 import type { Store } from '../../store/store.ts'
+import { pageHref } from '../find/leads.ts'
 import { copyLater } from '../copying.ts'
 import { useIsBuilt } from '../shell/around.ts'
 import { useGo } from '../shell/router.tsx'
@@ -15,6 +16,7 @@ import { throwing, useNewIssues } from './live.tsx'
 export function LiveDrafts() {
   const basics = useBasics()
   const all = useAllDrafts()
+  const { answer: pages } = useAnswer({ pages: { project: null, words: '' } }, { parts: ['pages'] })
   const its = useNewIssues()
   const now = useSyncExternalStore(its.subscribe, its.now)
   const go = useGo()
@@ -31,11 +33,13 @@ export function LiveDrafts() {
   const drafts = things.map((thing): DraftOnPage => {
     const { id, about, at } = thing
     const said = saidOf(thing, basics, now.begins, welcome)
-    const isGone = said.isGone === true || gone.includes(about)
+    const isPage = /^page-\d+$/.test(about)
+    const page = isPage ? pages?.find(({ id }) => about === `page-${String(id)}`) : undefined
+    const isGone = said.isGone === true || gone.includes(about) || (isPage && pages !== undefined && !page)
     const isNew = idOfNew(about) !== undefined
-    const to = isStill || isGone ? undefined : destinationOf(said.at, isBuilt)
+    const to = isStill || isGone ? undefined : page && isBuilt('/docs') ? pageHref(page) : destinationOf(said.at, isBuilt)
     return {
-      id, title: said.title, words: said.words, savedAt: at,
+      id, title: page ? `Draft for “${page.name}”` : said.title, words: said.words, savedAt: at,
       refused: now.refused[id],
       isUnclear: id in now.unclear,
       gone: isGone ? (isIssue(about) ? `${about} is in the trash, or was removed. Your words are still here.` : 'What it belongs to isn’t there any more. Your words are still here.') : undefined,

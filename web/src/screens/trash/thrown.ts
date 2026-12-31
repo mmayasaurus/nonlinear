@@ -38,6 +38,7 @@ const who = (author: string | null) => (author === 'owner' ? 'you' : author)
 export function heldInWords({ kind, holds, on, author, fact, project, shared_projects }: TrashItem): string {
   const issues = holds.open_issues + holds.finished_issues
   const all = [
+    holds.pages > 0 && counted(holds.pages, kind === 'page' ? 'subpage' : 'page'),
     holds.projects > 0 && counted(holds.projects, 'project'),
     issues > 0 && counted(issues, 'issue'),
     holds.files > 0 && counted(holds.files, 'file'),
@@ -62,7 +63,7 @@ export function heldInWords({ kind, holds, on, author, fact, project, shared_pro
     case 'crew':
       return `Agent${inside}`
     case 'page':
-      return 'Page'
+      return `Page${inside}`
     case 'chat':
       return `Chat${inside}`
     case 'link':

@@ -106,13 +106,13 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | 7/1 | begun | #144 | What needs a person: reading the 40 joined pages, and ten minutes with VoiceOver, dictation and a Japanese keyboard. |
 | 7/2 | begun | #125, #171 | Pages, folders and their missing states are drawn. Reading the plan against the code, the 7c repository-file drawings and the owner's yes to the new drawings are missing. |
 | 7/3 | finished | #100, #127, #141, #158, #196 | |
-| 7/4 | begun | #0 | Saves, versions, merging, session reads, refused proposals, conflict resolution and retries use the database. Coalescing typing and notifying the owner about removals remain. |
-| 7/5 | begun | #0 | The page tree, project access, checks, links between pages, text search, trash and restore use real data. Indexing, issue links, briefs and reminders remain. |
-| 7/6 | begun | #0 | `non pages`, `non page` and the three MCP tools use the server. The CLI reads and writes sections and exports raw Markdown. Presence details and guided retries remain. |
+| 7/4 | begun | #0 | Saves, versions, merging, session reads, refused proposals, conflict resolution and retries use the database. Exact saves advance the session’s starting version. Conflicts follow the edited passage. Coalescing typing and notifying the owner about removals remain. |
+| 7/5 | begun | #0 | The page tree, project access, checks, links between pages, text search, trash and restore use real data. Trash counts pages, restore handles parents first and links can resolve later. Indexing, issue links, briefs and reminders remain. |
+| 7/6 | begun | #0 | `non pages`, `non page` and the three MCP tools use the server. Default output quotes page text and identifies other agents. The CLI supports sections and exact Markdown with `--raw`. Presence details and guided retries remain. |
 | 7/7 | begun | #0 | The existing plain Markdown editor and preview work with saved pages. Milkdown and its round-trip checks remain. |
-| 7/8 | begun | #152, #0 | Each window keeps its draft and saves through the request queue. Conflicts can be resolved on the page. Cursor-level updates, replay after reopening and live change and removal strips remain. |
-| 7/9 | begun | #152, #0 | Docs and project Pages use the store, including subpages, the side panel and versions. ⌘K finds page titles. Tree reordering and comparisons by piece remain. |
-| 7/10 | begun | #0 | Export saved Markdown to a new folder from Docs or a page. Copying attachments, metadata and link conversion remain. |
+| 7/8 | begun | #152, #0 | Each window keeps its own text draft and flushes pending edits on navigation or close. Conflicts can be resolved on the page. Cursor-level updates, replay after reopening and live change and removal strips remain. |
+| 7/9 | begun | #152, #0 | Docs and project Pages use the store, including subpages, the side panel and versions. ⌘K finds page titles. Search includes page text before the result limit. Drafts links back to pages. Tree reordering and comparisons by piece remain. |
+| 7/10 | begun | #0 | Docs exports shared pages. Selecting a private page exports its entire branch. Practice mode also supports export. Copying attachments, metadata and link conversion remain. |
 | 7/16 | begun | #152 | Looking through folders and reading or editing notes and files as text are built in the gallery with made-up data. Server and core support and real data are missing. |
 | 7/17 | begun | #152 | The table grid for files is built in the gallery with made-up data. `crates/core/src/table.rs` and reading or saving real files are missing. |
 | 8/1 | begun | #39 | The drawings are there and approved. The trial isn't done. |

@@ -411,8 +411,8 @@ export class Line {
         if (why instanceof Refused && why.status === 401) this.#around.isOver(why)
         // Page writes must get a definite answer before the next edit can pick its base.
         else if (typeof one.op === 'object' && 'write_page' in one.op && why instanceof Refused &&
-          (why.status === 408 || why.status === 429 || why.status >= 500 || (one.unsure && !why.nothingDone &&
-            !(typeof why.detail === 'object' && why.detail !== null && 'done' in why.detail && why.detail.done === true)))) this.#isUnknown(one)
+          one.unsure && !why.nothingDone &&
+            !(typeof why.detail === 'object' && why.detail !== null && 'done' in why.detail && why.detail.done === true)) this.#isUnknown(one)
         // A 503 can come before the server looks up the earlier try.
         else if (why instanceof Refused && why.status !== 503) this.#isRefused(one, why)
         else this.#isUnknown(one)

@@ -2,4 +2,4 @@
 import type { PageBeside } from "./PageBeside.ts";
 import type { PageLine } from "./PageLine.ts";
 
-export type PageView = { line: PageLine, at: number, version: number, sha: string, text: string, pieces: number, beside: Array<PageBeside>, links: Array<number>, targets: Array<[string, number]>, checked_at: number | null, readers: Array<string>, };
+export type PageView = { line: PageLine, at: number, version: number, sha: string, text: string, pieces: number, writers: Array<string>, beside: Array<PageBeside>, links: Array<number>, targets: Array<[string, number]>, checked_at: number | null, readers: Array<string>, };

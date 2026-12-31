@@ -1113,6 +1113,7 @@ const BLANK: &[(TrashKind, &str)] = &[
         "UPDATE pages SET name='',checked_how=NULL,wrong_words=NULL,emptied_at=:now,trashed_at=coalesce(trashed_at,:now)
          WHERE id IN (SELECT value FROM json_each(:these))",
     ),
+    (TrashKind::Page,"UPDATE page_links SET to_page=NULL WHERE to_page IN (SELECT value FROM json_each(:these))"),
     (TrashKind::Page,"DELETE FROM page_links WHERE page_id IN (SELECT value FROM json_each(:these))"),
     (TrashKind::Page,"DELETE FROM page_beside WHERE page_id IN (SELECT value FROM json_each(:these))"),
     (TrashKind::Page,"DELETE FROM page_reads WHERE page_id IN (SELECT value FROM json_each(:these))"),

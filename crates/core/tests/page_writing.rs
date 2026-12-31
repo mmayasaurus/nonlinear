@@ -47,6 +47,17 @@ fn two_writers_keep_their_words_and_retries_do_not_write_twice() {
     assert_eq!(s.write_page(&once, &w).unwrap(), first);
     let now = s.page(&owner_ctx(), page, None).unwrap();
     assert_eq!(now.text, "My first paragraph.\n\nTheir second paragraph.\n");
+    // The last save on the page was ours, but the second paragraph is still theirs.
+    s.write_page(
+        &owner_ctx(),
+        &WritePage {
+            page,
+            text: now.text.replace("My first", "Revised first"),
+            start: Some(now.text),
+            ..Default::default()
+        },
+    )
+    .unwrap();
     w.text = base.replace("Second", "My second");
     let Wrote::Done { beside, .. } = s.write_page(&owner_ctx(), &w).unwrap() else {
         panic!()
@@ -54,6 +65,19 @@ fn two_writers_keep_their_words_and_retries_do_not_write_twice() {
     assert!(!beside.is_empty());
     let now = s.page(&owner_ctx(), page, None).unwrap();
     assert!(now.text.contains("My second"));
+    assert_eq!(now.beside[0].author, "agent-a");
+    let edited = now.text.replace("My second", "My revised second");
+    s.write_page(
+        &owner_ctx(),
+        &WritePage {
+            page,
+            start: Some(now.text),
+            text: edited,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let now = s.page(&owner_ctx(), page, None).unwrap();
     assert!(
         now.beside[0]
             .place
@@ -73,7 +97,7 @@ fn two_writers_keep_their_words_and_retries_do_not_write_twice() {
     )
     .unwrap();
     let resolved = s.page(&agent.ctx(), page, None).unwrap();
-    assert!(resolved.text.contains("My second") && resolved.text.contains("Their second"));
+    assert!(resolved.text.contains("My revised second") && resolved.text.contains("Their second"));
     assert!(s.page(&owner_ctx(), page, None).unwrap().beside.is_empty());
     assert!(matches!(
         s.write_page(
@@ -156,16 +180,52 @@ fn a_hidden_parent_hides_its_children_and_a_restore_keeps_the_links() {
     .unwrap();
     assert!(s.page(&agent.ctx(), child, None).is_err());
     assert!(s.page_versions(&agent.ctx(), child).is_err());
+    let share = PageAction::Access {
+        private: false,
+        only_owner_writes: false,
+    };
+    assert!(s.change_page(&owner_ctx(), child, &share).is_err());
+    let inside = s
+        .new_page(
+            &owner_ctx(),
+            &NewPage {
+                name: "Details".into(),
+                parent: Some(child),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert!(s.pages_for_export(&owner_ctx(), None).unwrap().is_empty());
+    let exported = s.pages_for_export(&owner_ctx(), Some(parent)).unwrap();
+    assert_eq!(
+        exported.iter().map(|p| p.id).collect::<Vec<_>>(),
+        [parent, child, inside]
+    );
+    assert_eq!(
+        s.before_trash(TrashKind::Page, &parent.to_string())
+            .unwrap()
+            .holds
+            .pages,
+        2
+    );
     assert!(
         s.search_for(&agent.ctx(), "Schedule", 10)
             .unwrap()
             .is_empty()
     );
+    s.trash(&owner_ctx(), TrashKind::Page, &child.to_string())
+        .unwrap();
     s.trash(&owner_ctx(), TrashKind::Page, &parent.to_string())
         .unwrap();
     assert!(s.page(&owner_ctx(), child, None).is_err());
-    s.put_back(&owner_ctx(), TrashKind::Page, &parent.to_string())
-        .unwrap();
+    s.put_all_back(
+        &owner_ctx(),
+        &[child, parent].map(|id| nonlinear_wire::TrashId {
+            kind: TrashKind::Page,
+            id: id.to_string(),
+        }),
+    )
+    .unwrap();
     s.change_page(
         &owner_ctx(),
         parent,
@@ -179,7 +239,94 @@ fn a_hidden_parent_hides_its_children_and_a_restore_keeps_the_links() {
         s.page(&owner_ctx(), parent, None).unwrap().links,
         vec![child]
     );
+    s.change_page(&owner_ctx(), parent, &share).unwrap();
+    assert!(s.page(&agent.ctx(), inside, None).is_ok());
     let linked = s.page(&owner_ctx(), child, None).unwrap();
     assert_eq!(linked.text, "See [[Plans]]");
     assert_eq!(linked.targets, vec![("Plans".to_string(), parent)]);
+}
+
+#[test]
+fn a_second_write_can_revert_the_first_even_after_reading_history() {
+    let b = Bench::new();
+    let agent = b.agent("agent-a", "other");
+    let s = &b.store;
+    let page = s
+        .new_page(
+            &agent.ctx(),
+            &NewPage {
+                name: "Notes".into(),
+                text: "A\n\nB".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    for text in ["A1\n\nB", "A\n\nB1"] {
+        let w = WritePage {
+            page,
+            text: text.into(),
+            ..Default::default()
+        };
+        assert!(matches!(
+            s.write_page(&agent.ctx(), &w).unwrap(),
+            Wrote::Done { .. }
+        ));
+        assert_eq!(s.page(&owner_ctx(), page, None).unwrap().text, text);
+        s.page(&agent.ctx(), page, Some(1)).unwrap();
+    }
+}
+
+#[test]
+fn taking_a_disputed_paragraph_keeps_its_neighbors() {
+    let b = Bench::new();
+    let s = &b.store;
+    let agent = b.agent("agent-a", "other");
+    let base = "First\n\nMiddle\n\nLast";
+    for mine in ["First\n\nLast", "First\n\nFirst\n\nLast"] {
+        let page = s
+            .new_page(
+                &agent.ctx(),
+                &NewPage {
+                    name: "Notes".into(),
+                    text: base.into(),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        s.write_page(
+            &agent.ctx(),
+            &WritePage {
+                page,
+                text: base.replace("Middle", "Edited"),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        s.write_page(
+            &owner_ctx(),
+            &WritePage {
+                page,
+                start: Some(base.into()),
+                text: mine.into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let now = s.page(&owner_ctx(), page, None).unwrap();
+        assert_eq!(now.beside.len(), 1, "{now:?}");
+        s.change_page(
+            &owner_ctx(),
+            page,
+            &PageAction::Settle {
+                id: now.beside[0].id,
+                how: nonlinear_wire::Settle::Take,
+                from: now.sha,
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            s.page(&owner_ctx(), page, None).unwrap().text,
+            "First\n\nEdited\n\nLast"
+        );
+    }
 }

@@ -278,13 +278,20 @@ impl Store {
         limit: usize,
     ) -> Result<Vec<Hit>, CoreError> {
         let mut hits = self.search(words, limit)?;
-        let more = if limit == 0 {
-            usize::MAX
-        } else {
-            limit.saturating_sub(hits.len())
-        };
-        if more > 0 && !words.trim().is_empty() {
-            for p in self.pages(ctx, None, words)?.into_iter().take(more) {
+        if !words.trim().is_empty() {
+            let mut pages = self.pages(ctx, None, words)?;
+            // Keep an exact issue ID first. Give page titles a place before body matches.
+            let title = name_key(words);
+            pages.sort_by_cached_key(|p| (name_key(&p.name) != title, std::cmp::Reverse(p.at)));
+            let mut others = hits.into_iter().peekable();
+            hits = Vec::new();
+            if others
+                .peek()
+                .is_some_and(|h| h.id.eq_ignore_ascii_case(words.trim()))
+            {
+                hits.extend(others.next());
+            }
+            for p in pages {
                 hits.push(Hit {
                     kind: "page".into(),
                     place: "page".into(),
@@ -302,6 +309,11 @@ impl Store {
                     file: None,
                     versions: None,
                 });
+                hits.extend(others.next());
+            }
+            hits.extend(others);
+            if limit != 0 {
+                hits.truncate(limit);
             }
         }
         Ok(hits)

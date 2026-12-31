@@ -470,6 +470,19 @@ fn lines(
         let named = outside_name(conn, &what, &before)? || outside_name(conn, &what, &after)?;
         let [(before, was_outside), (after, is_outside)] = match of_the_trash {
             Some(sides) => sides,
+            None if what == "page.change" && after["change"]["rename"].is_object() => [
+                (before["name"].as_str().map(str::to_owned), false),
+                (
+                    after["change"]["rename"]["name"]
+                        .as_str()
+                        .map(str::to_owned),
+                    false,
+                ),
+            ],
+            None if matches!(what.as_str(), "page.new" | "page.version" | "page.change") => [
+                (None, false),
+                words(conn, event, &what, &after, issue_is_outside)?,
+            ],
             None => [
                 words(conn, event, &what, &before, issue_is_outside)?,
                 words(conn, event, &what, &after, issue_is_outside)?,

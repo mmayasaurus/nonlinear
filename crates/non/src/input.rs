@@ -117,6 +117,9 @@ fn from_file(command: &mut Command, home: &Path) -> Result<Option<Written>, Stri
     if let Some(text) = text.filter(|text| text.chars().count() <= MAX_TEXT) {
         return Ok(Some((text, from)));
     }
+    if page {
+        return Err("This page is too long. Write one section at a time.".into());
+    }
     // A new one has no ID yet.
     let id = id_of(command).unwrap_or("ABC-12");
     Err(format!(

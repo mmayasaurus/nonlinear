@@ -294,7 +294,7 @@ fn the_tools_keep_the_origin_of_text() {
         json!({"folder":folder, "page":"Notes", "text":"First line.\nSecond line.\n\nLast line."}),
     );
     let old = mcp.does("page", json!({"folder":folder,"page":"Notes","version":1}));
-    assert!(old.contains("> Saved by the owner"), "{old}");
+    assert!(old.contains("\nSaved by the owner."), "{old}");
     assert_eq!(
         a.does(&["page", "Notes", "--raw"]),
         "First line.\nSecond line.\n\nLast line."

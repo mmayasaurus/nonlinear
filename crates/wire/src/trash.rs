@@ -148,6 +148,8 @@ pub struct Holds {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "types", ts(optional))]
     pub folder: Option<ChatFolder>,
+    #[serde(default)]
+    pub pages: u32,
 }
 
 /// Something in the trash. What only went along with it isn't a row of its own.

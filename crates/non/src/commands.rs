@@ -53,7 +53,14 @@ pub(crate) fn run(given: &[OsString], json: bool) -> u8 {
     let agent = read.cli.agent.as_deref();
     let practice = read.cli.practice;
     ending.practice = practice;
-    ending.markdown = matches!(command, Command::Page { what: None, .. });
+    ending.markdown = matches!(
+        command,
+        Command::Page {
+            what: None,
+            raw: true,
+            ..
+        }
+    );
     if practice
         && matches!(
             command,

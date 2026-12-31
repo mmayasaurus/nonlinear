@@ -88,8 +88,12 @@ export function Article(props: ArticleProps) {
   const state = useClock((now) => JSON.stringify(stateOf(checked, dayAt(now))))
   const { says, icon, color } = note?.state ?? (page.private ? onlyMe : (JSON.parse(state) as State))
   /** As text, and behind how many letters somebody goes on writing. */
-  const [asText, setAsText] = useState<number | null>(() => text.enter && (isNew || page.text === '' || page.text.length > 250_000) ? 0 : null)
-  const isAsText = asText !== null
+  const [isAsText, showText] = useState(() => !!text.enter && (isNew || page.text === '' || page.text.length > 250_000))
+  const [startsAt, focusAt] = useState<number>()
+  const setAsText = (at: number | null) => {
+    showText(at !== null)
+    focusAt(at ?? undefined)
+  }
   /** Somebody said that the marks are in the way. That holds for what comes later, too. */
   const [isHidden, setHidden] = useState(false)
   /** "Not now", until somebody comes back to the page. */
@@ -139,7 +143,7 @@ export function Article(props: ArticleProps) {
   }))
   const inText = [...questions, ...(leftOut ? leftOutSlots(leftOut) : [])]
   /** A note is saved while somebody writes on in it, so a no comes then, too, and has to be said. */
-  const isRefusedNote = note !== undefined && text.state !== undefined && 'says' in text.state && text.state.state === 'refused'
+  const isRefused = text.state !== undefined && 'says' in text.state && text.state.state === 'refused'
   // The lines above the text of a file are shown by themselves, so all others move up.
   const above = note?.above ?? 0
   const cut = (all: string) => (above === 0 ? all : all.split('\n').slice(above).join('\n'))
@@ -222,14 +226,14 @@ export function Article(props: ArticleProps) {
                 <Words>{needsWork.text}</Words>
               </p>
             )}
-            <NotSavedYet writing={name} what="The new name" isQuiet={isIn === 'name' || name.value.trim() === ''} {...{ isSaving }} returnTo={toName} off={textOff} />
+            <NotSavedYet writing={name} what="The new name" isQuiet={(isIn === 'name' && name.state?.state !== 'refused') || name.value.trim() === ''} {...{ isSaving }} returnTo={toName} off={textOff} />
             {/* Always there, so that VoiceOver says what comes. It says it once: the time beside it
                 moves on every minute. */}
             <p role="status" className="unseen">
               {/* With each change it is new, or the same words again would say nothing. */}
               {changed && <span key={changed.version}><Words>{`${whoIs(changed.by)} changed ${placesInWords(changed.places.length)} in this ${what}.`}</Words></span>}
               {leftOut && <span key={`out ${String(leftOut.version)}`}><Words>{` ${whoIs(leftOut.by)} took out ${piecesInWords(leftOut.pieces.map((piece) => piece.text))} that you wrote.`}</Words></span>}
-              {beside.map((one) => <span key={`beside ${String(one.id)}`}><Words>{` You and ${one.author} changed the same piece.`}</Words></span>)}
+              {beside.map((one) => <span key={`beside ${String(one.id)}`}><Words>{one.author === 'owner' ? ' You changed the same passage in two windows.' : ` You and ${whoIs(one.author)} changed the same passage.`}</Words></span>)}
             </p>
             {page.private && <OnlyMe onShow={() => props.onShowToAgents(id)} returnTo={toName} off={off} />}
             {needsReview && !isLater && (
@@ -249,6 +253,7 @@ export function Article(props: ArticleProps) {
             )}
             <YouWereWriting
               drafts={writing.drafts}
+              canDrop={(where) => !where.startsWith('text-')}
               write={writing.write}
               throwAway={writing.throwAway}
               drop={drop}
@@ -306,7 +311,7 @@ export function Article(props: ArticleProps) {
                     setIn(null)
                     if (text.enter || textOff === undefined) text.saveTyped()
                   }}
-                  startsAt={asText}
+                  {...(startsAt !== undefined && { startsAt })}
                   off={textOff}
                 />
               ) : isMarked ? (
@@ -325,7 +330,7 @@ export function Article(props: ArticleProps) {
                 />
               )}
             </div>
-            <NotSavedYet writing={text} what="What you wrote" isQuiet={isIn === 'text' && !isRefusedNote} {...{ isSaving }} returnTo={toName} off={textOff} />
+            <NotSavedYet writing={text} what="What you wrote" isQuiet={isIn === 'text' && !isRefused} {...{ isSaving }} returnTo={toName} off={textOff} />
           </div>
         </Scroller>
       </article>

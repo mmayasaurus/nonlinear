@@ -167,7 +167,7 @@ export function Search({ words, onWords, found, problem, marked, onMark, crew, o
   )
 }
 
-const PLACES = 'Search looks in issues, comments, the names of files and the shared brain.'
+const PLACES = 'Search looks in issues, comments, pages, file names, and the shared brain.'
 
 /** Of anything else it is the shared brain's. */
 const leads: Record<string, IconName | undefined> = { issue: 'todo', comment: 'comment', file: 'file', page: 'docs' }
