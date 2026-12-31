@@ -42,6 +42,10 @@ pub enum Error {
     Limited,
     #[error("This key can't read that list. Try a key with access to it.")]
     Hidden,
+    #[error(
+        "Linear withheld some details. Check releases, deadlines, requests and support tickets in Linear."
+    )]
+    Details,
     /// The place for keys supplies its own words for the owner.
     #[error("{0}")]
     Storage(String),
