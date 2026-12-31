@@ -1014,7 +1014,7 @@ test.describe('the command menu', () => {
     await expect(page.getByRole('radiogroup', { name: 'Row height' }).getByRole('radio', { checked: true })).toBeFocused()
     await page.keyboard.press('Meta+k')
     await menu(page).getByRole('searchbox').fill('Your saved looks')
-    await pick(page, /Your saved looks/)
+    await pick(page, /^Your saved looks/)
     await expect(page.locator('[data-setting="saved-looks"]')).toBeFocused()
     expect(at(page).search).toBe('?part=icons')
 
