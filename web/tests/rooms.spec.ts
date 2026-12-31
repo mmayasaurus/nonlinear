@@ -766,6 +766,9 @@ test('an open talk that was never settled can be settled from its menu, and an a
   await page.keyboard.press('Enter')
   await expect(page.getByRole('menuitem', { name: 'Settle it' })).toHaveCount(0)
   await page.keyboard.press('Escape')
+  await expect(page.getByRole('menuitem')).toHaveCount(0)
+  // The keys rest for a moment after a menu has gone.
+  await page.waitForTimeout(500)
 
   // A refusal shows below the talk and keeps focus on the menu button.
   await meanwhile(page, 'fails')
