@@ -48,8 +48,10 @@ test('⌘K shows up to 8 places opened lately with live names, shares them acros
 
   await nonlinear.call({ owner: { set_favorites: { from: [], to: [
     { id: 1, href: `/docs?doc=${String(doc)}`, name: '', position: 1, folder: null },
+    { id: 2, href: `/view/${String(view)}`, name: '', position: 2, folder: null },
   ] } } })
   await expect(page.locator('.favorites-list')).toContainText('Draft notes')
+  await expect(page.locator('.favorites-list .side-count')).toHaveText('3')
 
   // Stay less than a second on /inbox: it isn't kept.
   await page.goto(nonlinear.withKey('/inbox'))
@@ -81,6 +83,7 @@ test('⌘K shows up to 8 places opened lately with live names, shares them acros
 
   await nonlinear.call({ owner: { change_page: { page: doc, change: { rename: { from: 'Draft notes', name: 'Final notes' } } } } })
   await expect(page.locator('.favorites-list')).toContainText('Final notes')
+  await expect(page.locator('.favorites-list .side-count')).toHaveText('2')
   // A second window shares the list, shows the live names, and omits what is in the trash.
   const other = await openWindow({ path: '/waiting', mayComplain: true })
   await expect(other.getByRole('heading', { name: 'Waiting on you', level: 1 })).toBeVisible()

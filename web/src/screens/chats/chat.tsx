@@ -21,6 +21,8 @@ import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import type { ChatPage } from '../../wire/ChatPage.ts'
 import type { ChatSaid } from '../../wire/ChatSaid.ts'
 import type { ModelView } from '../../wire/ModelView.ts'
+import { copyLater } from '../copying.ts'
+import { addressOf } from '../shell/screen.ts'
 import { inSmallWindow, mayAttach, taken } from '../files/drop.tsx'
 import { useAfterMenu } from '../issue/in-place.tsx'
 import { KeyChatFoot } from '../keys/chat-spend.tsx'
@@ -221,6 +223,7 @@ function One({ page, models, isLoading, modelProblem, textOnly = false, accounts
             }}>
               {writing.drafts[NAME] ? 'Go on renaming' : 'Rename'}
             </MenuItem>
+            <MenuItem icon="link" onAction={() => { copyLater('the chat link', Promise.resolve(`${addressOf('/chats')}?chat=${String(chat.id)}`)) }}>Copy link</MenuItem>
             {does.onAskToo && <MenuItem icon="comment" off={off} onAction={() => { setOpens('too') }}>Ask another model too…</MenuItem>}
             <MenuItem icon="todo" onAction={() => { does.onMakeIssue(issueFrom(page)) }}>Make an issue from this</MenuItem>
             <MenuItem icon="folder" off="Comes later">Work in a project…</MenuItem>

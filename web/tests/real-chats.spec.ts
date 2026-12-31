@@ -207,6 +207,8 @@ test('renaming, moving to trash with undo, and reopening after reload work end t
   await page.keyboard.press('Enter')
   await expect(page.getByRole('region', { name: 'Chat: Release notes' })).toBeVisible()
 
+  const id = await page.locator('.chat[data-chat]').getAttribute('data-chat')
+  if (!id) throw new Error('The chat number is missing.')
   // Move to trash, then undo via the toast.
   await button(page, 'More about Release notes').click()
   await page.getByRole('menuitem', { name: 'Move to Trash' }).click()
@@ -217,6 +219,9 @@ test('renaming, moving to trash with undo, and reopening after reload work end t
   await page.reload()
   await button(page, 'All chats').click()
   await expect(page.getByRole('option', { name: /Release notes/ })).toBeVisible()
+  await page.goto(nonlinear.withKey(`/chats?chat=${id}`))
+  await expect(page.getByRole('region', { name: 'Chat: Release notes' })).toBeVisible()
+  await expect.poll(() => new URL(page.url()).searchParams.has('chat')).toBe(false)
 })
 
 test('the chat names the account and stops before using paid credits', async ({ nonlinear, openWindow }) => {

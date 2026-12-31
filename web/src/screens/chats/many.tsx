@@ -31,6 +31,7 @@ import { chatName, placeIcon } from './words.ts'
 export type Standing = Required<Pick<ChatProps, 'panes' | 'putAway' | 'moves' | 'isNow'>> & { isActiveSurface: boolean }
 
 export interface ManyChatsRef {
+  open: (chat: number) => void
   /** What the command menu can do with the chat that was used last. Nothing if none shows. */
   commands: () => CommandGroup | undefined
 }
@@ -149,7 +150,7 @@ export function ManyChats({ kept, onNew, onOwnWindow, opening, asks, children, r
     onOwnWindow(chat, () => { goesAway(chat, intoWindow(chat), false) })
   }
   const around: Around = { view, room: least, nameOf, act, away: goesAway, goTo: (chat) => { setUsed(staying(still, [chat])); leadTo(chat) }, onOwnWindow: ownWindow, off }
-  useImperativeHandle(ref, () => ({ commands: () => (now === null ? undefined : onChat(now, around)) }))
+  useImperativeHandle(ref, () => ({ open: press, commands: () => (now === null ? undefined : onChat(now, around)) }))
 
   // If the chat goes away with the keyboard in it, to the trash or in another window, what is typed
   // on goes nowhere. What is done here with a chat's place leads the keyboard somewhere by itself.

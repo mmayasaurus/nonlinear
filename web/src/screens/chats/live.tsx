@@ -35,7 +35,7 @@ import { LiveAddKeyDialog, LiveKeyModelsDialog, useCompanyKeys } from '../keys/l
 import { fileLine } from '../new/kept.ts'
 import { useNewIssues } from '../new/live.tsx'
 import { useIsBuilt, useScreenKeys } from '../shell/around.ts'
-import { useGo } from '../shell/router.tsx'
+import { useGo, useWords } from '../shell/router.tsx'
 import { addressOf, type ScreenProps } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import { limitOf } from '../usage/from-server.ts'
@@ -922,6 +922,13 @@ export function ChatsScreen() {
   const starting = useSend()
   const opening = useSend()
   const many = useRef<ManyChatsRef>(null)
+  const [linked, setLinked] = useWords('chat')
+  const target = list.chats.find(({ id }) => String(id) === linked)
+  useEffect(() => {
+    if (!target || !many.current) return
+    many.current.open(target.id)
+    setLinked('')
+  }, [target, setLinked])
 
   useEffect(() => {
     const read = () => many.current?.commands()
@@ -937,6 +944,7 @@ export function ChatsScreen() {
 
   return (
     <>
+    {linked && listAnswer && !target && <p role="status">This chat is unavailable. Check Trash.</p>}
     {lost.length > 0 && <div className="chat-lost">{lost.map((chat) => <ChatDraft key={chat} chat={chat} />)}</div>}
     <ManyChats
       ref={many}

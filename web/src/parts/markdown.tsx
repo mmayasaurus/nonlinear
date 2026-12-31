@@ -566,12 +566,33 @@ function withLetters(address: string): string {
 /** Whether this stands in a link already. */
 const InLink = createContext(false)
 
-/** Written links can open an issue, its files, those of a page or a canvas. */
+/** A path pasted as a word of its own. Only localLink decides whether it can open. */
+export const pastedPath = /(?<![^\s("'“‘])\/[a-zA-Z0-9/?=&-]{1,100}(?=$|[\s)"'”’\],;:!]|\.(?:\s|$))/g
+
+/** Only addresses the window copies, never arbitrary routes or extra options. */
 export function localLink(to: string, picture: boolean) {
-  if (!picture && /^\/canvas\/[1-9]\d{0,15}$/.test(to)) return Number.isSafeInteger(Number(to.slice(8)))
   if (fileIn(to)) return true
-  const match = /^\/issue\/([^/]+)(?:\/file\/([1-9]\d{0,15}))?$/.exec(to)
-  return match && anId.test(match[1] ?? '') && (!picture || match[2] !== undefined)
+  const issue = /^\/issue\/([^/]+)(?:\/file\/([1-9]\d{0,15}))?$/.exec(to)
+  if (issue && anId.test(issue[1] ?? '')) return !picture || issue[2] !== undefined
+  if (picture || to.length > 100) return false
+  if (to.match(/\d+/g)?.some((digits) => !Number.isSafeInteger(Number(digits)))) return false
+  if (/^\/(?:canvas|view|project)\/[1-9]\d*$/.test(to)) return true
+  if (/^\/(?:docs|project\/[1-9]\d*\/pages)\?doc=[1-9]\d*$/.test(to)) return true
+  if (/^\/chats\?chat=[1-9]\d*$/.test(to)) return true
+  const file = /^\/(?:issue\/([^/]+)\/)?file\/[1-9]\d*\?version=[1-9]\d*$/.exec(to)
+  if (file) return file[1] === undefined || anId.test(file[1])
+  const room = /^\/rooms\?room=([^&]+)(?:&post=([cm])[1-9]\d*)?$/.exec(to)
+  if (!room?.[1]) return false
+  if (anId.test(room[1])) return room[2] !== 'm'
+  return room[2] !== 'c' && /^room-(?:everyone|(?:one|project)-[1-9]\d*|pair-[1-9]\d*-[1-9]\d*)$/.test(room[1])
+}
+
+function findPaths() {
+  return (tree: Parameters<typeof findAndReplace>[0]) => {
+    findAndReplace(tree, [pastedPath, (url: string) => localLink(url, false)
+      ? { type: 'link', url, children: [{ type: 'text', value: url }] }
+      : false], { ignore: ['link', 'linkReference'] })
+  }
 }
 
 function OutLink({ to, title = '', children, words, picture = false }: { to: string; title?: string; children: ReactNode; words: string; picture?: boolean }) {
@@ -1196,7 +1217,7 @@ const optionsFor = (watch: Watch, known: string): Options => {
     // `readInTime` after `remarkGfm`: what comes later is asked first. `markChanges` before
     // `findIssues`: it goes by where each word stands in the text as it was written. `findPages`
     // before `findNames`, or a name would cut the name of a page in two.
-    remarkPlugins: [remarkGfm, [readInTime, watch], showNumbers, showAll, [stopBeforeItGrows, watch], [markChanges, places, deadline], [foldParts, { isOpen: places.length > 0 }], [makeSlots, slots], [findPages, pages], [findNames, names], [findIssues, issues]],
+    remarkPlugins: [remarkGfm, [readInTime, watch], showNumbers, showAll, [stopBeforeItGrows, watch], [markChanges, places, deadline], [foldParts, { isOpen: places.length > 0 }], [makeSlots, slots], findPaths, [findPages, pages], [findNames, names], [findIssues, issues]],
     // `countAll` after everything that puts words into the text. What follows only cuts them.
     rehypePlugins: [[countAll, watch], breakLongWords],
     // `a` and `img` look at each address themselves. Nothing else that is allowed has one.

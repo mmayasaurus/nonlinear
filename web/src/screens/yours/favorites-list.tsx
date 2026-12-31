@@ -230,7 +230,7 @@ function Line({ id, line, editor, onRename, renameOff, isHere, canMove, portrait
           <span className="side-name"><Title lines={1}>{name}</Title></span>
           {line.is === 'folder' && !line.isOpen && line.holds > 0 && <span className="side-count">{line.holds}</span>}
           {line.is === 'folder' && <span className="favorite-fold" data-open={line.isOpen || undefined}><Icon name="chevron" size={13} color="mut" /></span>}
-          {line.is === 'favorite' && line.favorite.count !== undefined && line.favorite.count > 0 && <span className="side-count">{line.favorite.count}</span>}
+          {line.is === 'favorite' && line.favorite.count !== undefined && <span className="side-count">{line.favorite.count}</span>}
           {canMove && (line.is === 'folder' && onRename ? (
             <Menu label={name} width={214} button={<IconButton icon="more" label={`More about ${name}`} size={26} />}>
               <MenuItem icon="write" off={renameOff} onAction={onRename}>Rename folder</MenuItem>

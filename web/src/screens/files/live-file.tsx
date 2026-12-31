@@ -172,6 +172,7 @@ function OneFile({ file, on, project, here, proves, sending, changes, to }: OneF
     },
     going: <GoingFiles {...sending} off={off} />,
     more: <>
+      <MenuItem icon="link" onAction={() => { copyLater('the file link', Promise.resolve(here)) }}>Copy link</MenuItem>
       <MenuItem icon="link" onAction={() => { copyLater('the link to this version', Promise.resolve(versionHref(version))) }}>Copy link to this version</MenuItem>
       <MenuItem
         icon="trash"

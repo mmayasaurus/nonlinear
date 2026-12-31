@@ -60,7 +60,7 @@
     > .mark {
       flex: none;
     }
-    > div {
+    > div:not(.tick-field) {
       flex: 1;
       min-width: 0;
       overflow-wrap: anywhere;

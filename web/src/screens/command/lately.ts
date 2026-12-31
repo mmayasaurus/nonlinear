@@ -415,7 +415,8 @@ export function resolveLately(
       if (view || doc || (screen.address === '/file/:file' && named)) {
         const line = named?.get(doc ? `${canonicalPath}?doc=${doc}` : canonicalPath)
         if (!line) continue
-        if (push({ ...line, address: target, replaces: view ? `go to ${canonicalPath}` : undefined })) break
+        const note = screen.address === '/file/:file' ? joinNote([line.note, choicesNote(keptChoices, basics.crew)]) : line.note
+        if (push({ ...line, note, address: target, replaces: view ? `go to ${canonicalPath}` : undefined })) break
         continue
       }
       const extra = choicesNote(keptChoices, basics.crew)
@@ -454,6 +455,14 @@ export function useLatelyFiles(files: readonly LatelyFile[]) {
 
 export function useLatelyPageFiles(files: readonly { id: number }[]) {
   return useFileAnswers(files, pageFile)
+}
+
+export function pageFileNames(pageAnswers: ReturnType<typeof useLatelyPageFiles>) {
+  const named = new Map<string, Pick<LatelyPlace, 'words' | 'icon' | 'note'>>()
+  for (const [id, { answer, isGone }] of pageAnswers) {
+    if (answer && !isGone) named.set(addressOf('/file/:file', { file: id }), { words: plainName(answer.file.name), icon: 'file', note: answer.name })
+  }
+  return named
 }
 
 /** Watches file metadata for attachments currently listed in Lately, with a stable snapshot. */

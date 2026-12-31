@@ -1,13 +1,18 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { useClock } from '../../parts/ago.tsx'
+import { dayAt } from '../../parts/days.ts'
 import { toast } from '../../parts/toast.tsx'
 import { useAnswer, useBasics, useNotNow, useSend, useStore } from '../../store/hooks.tsx'
 import type { FavoriteItem } from '../../wire/FavoriteItem.ts'
+import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { SavedView } from '../../wire/SavedView.ts'
-import { canKeepAddress, latelyIds, normalizeAddress, resolveLately, splitAddress, useLatelyFiles } from '../command/lately.ts'
+import { canKeepAddress, latelyIds, normalizeAddress, pageFileNames, resolveLately, splitAddress, useLatelyFiles, useLatelyPageFiles } from '../command/lately.ts'
 import { anId } from '../../parts/pieces.ts'
 import { roomKey } from '../../store/ops.ts'
 import { byRoom } from '../rooms/live.tsx'
 import { useOlder } from '../history/titles.ts'
+import { fitsView, rowsBySnooze } from '../issues/arrange.ts'
+import { viewFrom } from '../issues/kept-view.ts'
 import { useGo } from '../shell/router.tsx'
 import type { Built } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
@@ -17,7 +22,8 @@ import type { Favorite, FavoriteMove } from './made-of.ts'
 import { useOwnKey } from './own-key.ts'
 import { viewAddress } from './saved-views.tsx'
 
-export function useFavorites(built: readonly Built[], views: SavedView[] | undefined, address: string, name: string | undefined) {
+export function useFavorites(built: readonly Built[], views: SavedView[] | undefined, address: string, name: string | undefined,
+  rows: readonly IssueRow[], snoozed: ReadonlyMap<string, unknown>) {
   const { answer } = useAnswer({ window: 'favorites' }, { parts: ['views', 'teams', 'trash'] })
   const basics = useBasics()
   const store = useStore()
@@ -33,8 +39,38 @@ export function useFavorites(built: readonly Built[], views: SavedView[] | undef
   const from = answer ?? []
   const folders = from.filter(({ href }) => href === null)
   const pages = from.flatMap((item) => item.href === null ? [] : [{ ...item, href: item.href }])
-  const { issues, files } = latelyIds(pages.map(({ href }) => href), store.calledNow)
+  const { issues, files, pageFiles } = latelyIds(pages.map(({ href }) => href), store.calledNow)
   const fileAnswers = useLatelyFiles(files)
+  const pageAnswers = useLatelyPageFiles(pageFiles)
+  const named = pageFileNames(pageAnswers)
+  const needsFolders = typeof basics.copy !== 'object' && pages.some(({ href }) => href.startsWith('/docs?') && /[?&]folder=/.test(href))
+  const locations = useAnswer(needsFolders ? 'folders' : undefined, { parts: ['pages', 'trash', 'projects'] })
+  const today = useClock(dayAt)
+  const counts = useMemo(() => {
+    const results = new Map<number, number>()
+    if (!answer?.length || !views?.length) return results
+    const paths = new Set(answer.map(({ href }) => href && splitAddress(href).path))
+    const hidden = new Set(basics.teams.flatMap(({ statuses }) => statuses.filter((s) => s.hidden).map((s) => s.id)))
+    for (const saved of views) {
+      if (!paths.has(viewAddress(saved.id))) continue
+      const view = viewFrom(saved.view)
+      // Older finished issues aren't in the window. Don't give a partial count.
+      if (view.finished === 'all') continue
+      const project = basics.projects.find(({ id }) => id === saved.project)
+      const team = basics.teams.find(({ id }) => id === saved.team)
+      if ((saved.project !== null && !project) || (saved.team !== null && !team)) continue
+      const prefix = project?.partner_teams?.length ? undefined : team?.prefix
+      const fits = fitsView(view, today, hidden)
+      let count = 0
+      for (const row of rowsBySnooze(rows, view.snoozed, snoozed)) {
+        if (prefix && row.team !== prefix) continue
+        if (project && row.project !== project.id) continue
+        if (fits(row)) count++
+      }
+      results.set(saved.id, count)
+    }
+    return results
+  }, [answer, views, rows, snoozed, basics, today])
   const places = pages.map((item) => {
     const { path, choices } = splitAddress(item.href)
     const params = new URLSearchParams(choices)
@@ -43,7 +79,7 @@ export function useFavorites(built: readonly Built[], views: SavedView[] | undef
     const room = path === '/rooms' ? params.get('room') : project ? roomKey({ project: Number(project) }) : null
     const canvas = /^\/canvas\/(\d+)$/.exec(path)?.[1]
     if (room && anId.test(room)) issues.push(store.calledNow(room))
-    return { item, path, doc, room, canvas }
+    return { item, path, doc, room, canvas, folder: path === '/docs' && params.has('folder') }
   })
   const older = useOlder(issues)
   const rowOf = (id: string) => store.row(id) ?? older.rows.get(id)
@@ -51,7 +87,7 @@ export function useFavorites(built: readonly Built[], views: SavedView[] | undef
   const rooms = useAnswer(places.some(({ room }) => room) ? 'rooms' : undefined, byRoom)
   const drawings = useAnswer(places.some(({ canvas }) => canvas) ? { canvas_list: 'all' } : undefined, { parts: ['canvases', 'trash'] })
   const { answer: trash } = useAnswer(places.some(({ doc, room, canvas }) => doc || room || canvas) ? { window: 'trash' } : undefined, { parts: ['trash'] })
-  const favorites: Favorite[] = places.map(({ item, path, doc, room, canvas }) => {
+  const favorites: Favorite[] = places.map(({ item, path, doc, room, canvas, folder }) => {
     const unavailable = { ...item, kind: 'view' as const, name: 'Page unavailable. Check Trash.' }
     const loading = { ...unavailable, name: 'Loading…' }
     const missing = (kind: string, id: string) => {
@@ -80,7 +116,13 @@ export function useFavorites(built: readonly Built[], views: SavedView[] | undef
       if (key.startsWith('room-one-')) return missing('crew', key.slice(9))
       return missing('issue', key)
     }
+    if (folder && needsFolders && !locations.answer && !locations.problem) return loading
+    if (path.startsWith('/file/')) {
+      const file = pageAnswers.get(Number(path.slice(6)))
+      if (file && !file.answer && !file.problem && !file.isGone) return loading
+    }
     const [target] = resolveLately([item.href], '', {
+      named, folders: locations.answer ?? [],
       fileOf: (id) => {
         const got = fileAnswers.get(id)
         return got?.answer ?? (got?.problem !== undefined && off === undefined ? 'gone' : undefined)
@@ -94,7 +136,9 @@ export function useFavorites(built: readonly Built[], views: SavedView[] | undef
     if (path.startsWith('/view/')) {
       if (!views) return loading
       const view = views.find(({ id }) => viewAddress(id) === path)
-      return view ? { ...item, kind: 'view', name: view.name, icon: view.icon } : unavailable
+      if (!view) return unavailable
+      const count = counts.get(view.id)
+      return { ...item, kind: 'view', name: view.name, icon: view.icon, ...(count !== undefined && { count }) }
     }
     if (!target && older.isLoading && latelyIds([item.href], store.calledNow).issues.length) return loading
     if (!target || !icon) return unavailable
@@ -105,25 +149,33 @@ export function useFavorites(built: readonly Built[], views: SavedView[] | undef
   const here = normalizeAddress(address)
   const change = (to: FavoriteItem[], message: string, then?: () => void) => {
     const form = then ? folderForm : sending
-    form.send({ owner: { set_favorites: { from, to } } }, (events) => {
+    return form.send({ owner: { set_favorites: { from, to } } }, (events) => {
       undoing.changed(message, events ?? [], [])
       then?.()
     })
   }
-  const add = (href: string | null, folder: string, then?: () => void) => {
+  const add = (href: string | null, name: string, then?: () => void, folder: number | null = null) => {
     const id = from.reduce((next, one) => Math.max(next, one.id + 1), 1)
-    change([...from, { id, name: folder, href, position: from.length + 1, folder: null }], href ? 'Added to Favorites.' : 'Created a folder.', then)
+    return change([...from, { id, name, href, position: from.length + 1, folder }], href ? 'Added to Favorites.' : 'Created a folder.', then)
   }
   const remove = (id: number) => {
     change(from.filter((one) => one.id !== id).map((one) => one.folder === id ? { ...one, folder: null } : one), 'Removed from Favorites.')
   }
   const move = (move: FavoriteMove) => {
     const after = afterMove(favorites, folders, move)
-    change(from.map((one) => {
+    return change(from.map((one) => {
       const page = after.favorites.find(({ id }) => id === one.id)
       const now = page ?? after.folders.find(({ id }) => id === one.id)
       return now ? { ...one, position: now.position, folder: page?.folder ?? null } : one
     }), 'Moved a favorite.')
+  }
+  const putIn = (href: string, into: number | null) => {
+    const selected = favorites.find((one) => one.href === href)
+    if (selected?.folder === into) return
+    const sent = selected
+      ? move({ what: { favorite: selected.id }, into, before: null })
+      : add(href, '', undefined, into)
+    if (!sent) toast({ text: 'The view was saved. Open it and try updating Favorites again.', wrong: true })
   }
   const favoriteFor = (href: string) => {
     const selected = favorites.find((one) => one.href === href)
@@ -156,5 +208,5 @@ export function useFavorites(built: readonly Built[], views: SavedView[] | undef
       onNewFolder={(folder, then) => { add(null, folder, then) }}
       isAddingFolder={folderForm.isSaving} folderRefused={folderForm.refused} />
   )
-  return { star, list, hasFavorites, favoriteFor }
+  return { star, list, hasFavorites, favoriteFor, favoriteFolders: answer && { folders, putIn } }
 }

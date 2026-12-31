@@ -4,7 +4,7 @@ import type { Mark, Node } from '@milkdown/kit/prose/model'
 import { Plugin, PluginKey, type EditorState } from '@milkdown/kit/prose/state'
 import { Decoration, DecorationSet, type EditorView } from '@milkdown/kit/prose/view'
 import type { MarkdownSource } from '@milkdown/kit/transformer'
-import { clean, leadsTo } from '../markdown.tsx'
+import { clean, leadsTo, localLink, pastedPath } from '../markdown.tsx'
 import { webAddress } from '../link.tsx'
 import { issueId } from '../pieces.ts'
 import { toggleBox } from './commands.ts'
@@ -71,6 +71,13 @@ const quiet = (from: number, to: number) => Decoration.inline(from, to, { class:
 /** What stands in one piece of text, from `at` on. */
 function inWords(text: string, at: number, known: Known): Decoration[] {
   const out: Decoration[] = []
+  const roomIssues = new Set<number>()
+  for (const { 0: path, index } of text.matchAll(pastedPath)) {
+    if (!localLink(path, false)) continue
+    out.push(Decoration.inline(at + index, at + index + path.length, { class: 'page-leads', 'data-leads': path }))
+    // The ID in a room address belongs to the room link.
+    if (path.startsWith('/rooms?room=')) roomIssues.add(index + '/rooms?room='.length)
+  }
   for (const match of text.matchAll(SIGNS)) {
     const [kind = '', words = ''] = Object.entries<string | undefined>(match.groups ?? {}).find(([, value]) => value !== undefined) ?? []
     const from = at + match.index
@@ -98,6 +105,7 @@ function inWords(text: string, at: number, known: Known): Decoration[] {
     } else mark({ class: `page-${kind}` })
   }
   for (const { 0: id, index } of text.matchAll(issueId)) {
+    if (roomIssues.has(index)) continue
     const found = known.issue(id)
     if (!found) continue
     const [from, to] = [at + index, at + index + id.length]
