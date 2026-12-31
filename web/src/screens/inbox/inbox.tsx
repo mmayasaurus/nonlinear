@@ -16,6 +16,7 @@ import { isOnItsWay } from '../../parts/on-its-way.ts'
 import { Refused } from '../../parts/refused.tsx'
 import { useSendGuard, useSendWith } from '../../parts/send-with.ts'
 import { TextLink } from '../../parts/link.tsx'
+import { listed } from '../../parts/listed.ts'
 import { Title } from '../../parts/title.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Markdown } from '../../parts/markdown.tsx'
@@ -34,6 +35,7 @@ import { Opened, PaneList, Panes, Quiet, Quote, Screen, useStaysOpen, type PaneG
 import type { FromStore } from '../panes/store.ts'
 import type { CircleView } from '../rooms/made-of.ts'
 import { useSentOnce } from '../rooms/taken.ts'
+import { roomExtras } from '../rooms/write.tsx'
 import { circleSaid, circleWhy, roomKey, saidKey, writerOf } from '../rooms/words.ts'
 import { sayInbox, sayNow, sortInbox, type NewsLine } from './lines.ts'
 import './inbox.css'
@@ -310,7 +312,7 @@ function Shown({ line, projects, crew, teams, crewNow, row: rowNamed, hrefOf, me
       )}
       {line.kind === 'update_drafted' && line.project !== undefined && <div className="opened-acts"><Button icon="goal" href={`/project/${String(line.project)}`}>Open project</Button></div>}
       {line.kind === 'triage' && <div className="opened-acts"><Button icon="triage" href="/triage">Open Triage</Button></div>}
-      {issue !== null && <Comment {...{ id: issue, has, off, useSend, useUnsaved, useDrafts }} />}
+      {issue !== null && <Comment {...{ id: issue, has, off, useSend, useUnsaved, useDrafts, messageHref }} />}
       {issue !== null && <div className="opened-acts">
         <Button icon="mine" href={hrefOf(issue)}>{`Open ${issue}`}</Button>
         {onGive && row && row.status_kind !== 'triage' && row.finished_at === null && row.status_kind !== 'needs_check' && (
@@ -399,8 +401,14 @@ function GiveIssue({ row, crew, statuses, onGive, off }: {
 }
 
 /** The field for a comment, if somebody would read it or something is written there already. */
-function Comment({ id, useDrafts, ...rest }: Omit<WritesProps, 'issue' | 'writing'> & Pick<InboxProps, 'useDrafts'> & { id: string }) {
+function Comment({ id, useDrafts, messageHref, ...rest }: Omit<WritesProps, 'issue' | 'writing'> & Pick<InboxProps, 'useDrafts' | 'messageHref'> & { id: string }) {
   const writing = useDrafts(id)
+  const extras = Object.entries(roomExtras).flatMap(([name, label]) => writing.drafts[name]?.text ? [label] : [])
+  if (extras.length) return (
+    <p className="opened-note" role="status">
+      Your draft includes {listed(extras)}. {messageHref && <TextLink href={messageHref({ issue: id })}>Finish it in the room</TextLink>}
+    </p>
+  )
   return (rest.has !== undefined || textOf(writing, COMMENT) !== '') && <Writes issue={id} writing={writing} {...rest} />
 }
 

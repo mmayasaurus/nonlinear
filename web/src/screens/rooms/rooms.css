@@ -148,6 +148,17 @@
       font-weight: 500;
     }
   }
+  .rooms-filter {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+    padding-inline: 4px;
+
+    p {
+      color: var(--mut);
+      font-size: 13px;
+    }
+  }
   .rooms-line {
     display: flex;
     align-items: center;
@@ -317,13 +328,17 @@
       border-radius: 18px;
     }
   }
+  .room-readers {
+    padding: 12px;
+    ul { margin-top: 6px; }
+  }
   .room-readers li {
     display: flex;
     gap: 8px;
     align-items: center;
     padding: 7px 0;
-    border-bottom: 1px solid var(--line);
     color: var(--mut);
+    & + li { border-top: 1px solid var(--line); }
     strong { flex: 1; min-width: 0; color: var(--ink); }
   }
 

@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { MOST, nearestPlace, partOf, placeOf, seenUpTo, wroteSince } from './in-sight.ts'
+import { MOST, nearestPlace, partOf, placeOf, seenUpTo, unreadFrom, wroteSince } from './in-sight.ts'
 import type { Line, SaidView } from './made-of.ts'
 import { isSettled, saidKey, talksOf } from './words.ts'
 
@@ -69,8 +69,9 @@ test('an answer moved above the viewport is not marked seen until it is displaye
   const atBottom = new Set(['m8', 'm9', 'm10'])
   const bottomVisible = (key: string) => atBottom.has(key)
   // On a live page the cursor can't pass an earlier unread post or a reply above the viewport.
-  expect(seenUpTo(withReply, shown, null, bottomVisible, 'm7')).toBeNull()
-  expect(seenUpTo([...withReply, said(12)], talksOf([...withReply, said(12)]), null, (key) => key !== 'm11', 'm8')?.id).toEqual({ message: 10 })
+  expect(seenUpTo(withReply, shown, null, bottomVisible, unreadFrom(withReply, 'm7'))).toBeNull()
+  const more = [...withReply, said(12)]
+  expect(seenUpTo(more, talksOf(more), null, (key) => key !== 'm11', unreadFrom(more, 'm8'))?.id).toEqual({ message: 10 })
   // Fresh open at the bottom marks up to m10, not m11.
   const first = seenUpTo(withReply, shown, null, bottomVisible)
   expect(first && saidKey(first.id)).toBe('m10')
@@ -82,6 +83,12 @@ test('an answer moved above the viewport is not marked seen until it is displaye
   expect(afterScroll && saidKey(afterScroll.id)).toBe('m11')
   // Scrolling back down does not move seen backwards or re-report.
   expect(seenUpTo(withReply, shown, { key: 'm11', at: 11 }, bottomVisible)).toBeNull()
+  // The Mac's clock went back. The newest number can stand above the last line by time.
+  const earlier = [said(12, { at: 9 }), said(11)]
+  expect(seenUpTo(earlier, talksOf(earlier), { key: 'm11', at: 11 }, () => true, unreadFrom(earlier, 'm12'))?.id).toEqual({ message: 12 })
+  const drawn = [said(10), said(12)]
+  const all = [said(11, { at: 1 }), ...drawn]
+  expect(seenUpTo(drawn, talksOf(drawn), null, () => true, unreadFrom(all, 'm10'))?.id).toEqual({ message: 10 })
   // Hidden settled talks are not marked seen; a folded visible settled talk counts its answers.
   const settledLines = [said(1, { settled: ['owner', 2] }), said(2, { answers: { message: 1 } })]
   const allShown = talksOf(settledLines)

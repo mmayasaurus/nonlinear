@@ -89,7 +89,7 @@ describe('below the field', () => {
     expect(says({ room: { project: 1 } })).toMatch(/^Everybody here reads it/)
     // On an issue, whoever has it is told in any case.
     expect(says({ room: { issue: 'TST-21' }, holder: other })).toBe('agent-b hears this at its next step. Everybody else reads it the next time they look.')
-    expect(says({ room: { issue: 'TST-21' } })).toMatch(/^Everybody here reads it/)
+    expect(says({ room: { issue: 'TST-21' } })).toBe(says({ room: { issue: 'TST-21' }, asHolder: true }))
   })
   test('those who are named, together if they hear it at the same moment', () => {
     expect(says({ named: [working] })).toBe('agent-a hears this at its next step. Everybody else reads it the next time they look.')
@@ -102,7 +102,7 @@ describe('below the field', () => {
   test('whoever has the issue', () => {
     const room = { issue: 'TST-21' }
     expect(says({ room, asHolder: true, holder: other, named: [other] })).toBe('agent-b hears this at its next step. Everybody else reads it the next time they look.')
-    expect(says({ room, asHolder: true })).toBe('This issue is unclaimed. The next agent to claim it gets this first. Everybody here reads it the next time they look.')
+    expect(says({ room, asHolder: true })).toBe('Whoever has this issue or claims it next gets your message. Everybody here reads it the next time they look.')
   })
   test('two agents', () => {
     const room = { pair: [1, 2] as [number, number] }

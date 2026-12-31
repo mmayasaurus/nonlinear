@@ -1,8 +1,10 @@
 import { Tooltip, TooltipTrigger } from 'react-aria-components/Tooltip'
 import { createPortal, flushSync } from 'react-dom'
-import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { LiveQuick } from '../quick/live.tsx'
+import { isTriageDraft } from '../triage/sort.ts'
 import { useFavorites } from '../yours/live-favorites.tsx'
+import { useSnoozed } from '../yours/live-snooze.ts'
 import { OnShiftLine } from '../yours/favorites-list.tsx'
 import { SavedLinks, useSavedViews, viewAddress, viewIcon } from '../yours/saved-views.tsx'
 import { NotSaved } from '../../not-saved.tsx'
@@ -114,6 +116,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   const standing = useStanding()
   const notNow = useNotNow()
   const rows = useRows()
+  const snoozed = useSnoozed()
   const address = useAddress()
   const canForward = useCanGoForward(address)
   const go = useGo()
@@ -122,7 +125,8 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   const copy = madeUp ?? basics.copy
   // In a backup that is only looked into nothing can be made, so nothing offers to.
   const isStill = typeof copy === 'object' && 'backup' in copy
-  const hasTriage = basics.teams.some((team) => team.statuses.some((status) => status.kind === 'triage' && !status.hidden)) || rows.some((row) => row.status_kind === 'triage')
+  const usesTriage = basics.teams.some((team) => team.statuses.some((status) => status.kind === 'triage' && !status.hidden)) || rows.some((row) => row.status_kind === 'triage')
+  const hasTriage = useSyncExternalStore(store.subscribe, () => usesTriage || store.allDrafts().some(isTriageDraft))
 
   // ---- The team that the sidebar shows ----
 
@@ -578,6 +582,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
                   favorites={<>{favorites}<SavedLinks views={views} here={shownPath} /></>}
                   projectFold={projectFold}
                   rows={rows}
+                  snoozed={snoozed}
                   onShift={<LiveOnShift compact={hasFavorites} offered={offered} team={team} shiftFold={shiftFold} isSmall={isSmall} returnTo={() => main.current} />}
                   here={shown.to === 'screen' ? { line: shown.screen, project: shown.at.project?.id } : undefined}
                   width={chosen ?? usual}

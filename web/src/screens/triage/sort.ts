@@ -2,10 +2,13 @@ import { dayInWords, when } from '../../parts/ago.tsx'
 import { dayAt, daysTo } from '../../parts/days.ts'
 import { listed } from '../../parts/listed.ts'
 import type { InTriage, Need, SentAnswer } from './made-of.ts'
+import { TAKE } from './taking.ts'
 
 /** The names of the two drafts that an issue can have here. */
 export const WHY = 'triage why not'
 export const QUESTION = 'triage question'
+export const draftPlaces: Record<string, string> = { [WHY]: 'why you decline', [QUESTION]: 'a question about', [TAKE]: 'what you chose for' }
+export const isTriageDraft = ({ name, text }: { name: string; text: string }) => Object.hasOwn(draftPlaces, name) && text.trim() !== ''
 
 /** Whether an answer is on its way. Until the server says no, the issue doesn't wait any more. */
 export const isGone = (sent: SentAnswer | undefined) => sent !== undefined && sent.refused === undefined
