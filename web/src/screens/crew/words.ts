@@ -1,6 +1,6 @@
 import type { Color } from '../../theme/palettes.ts'
 import type { CrewView } from '../../wire/CrewView.ts'
-import programs from '../../wire/programs.json'
+import programs from '../../wire/programs.json' with { type: 'json' }
 import type { AiProgram } from '../../wire/AiProgram.ts'
 import { flagKind } from '../../icons/marks.tsx'
 import type { IssueRow } from '../../wire/IssueRow.ts'
