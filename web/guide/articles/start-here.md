@@ -3,8 +3,8 @@ title: Start here
 chapter: Getting started
 words: [intro, overview, beginner, getting started, basics, first, sidebar, fold]
 files: [web/src/screens/welcome/welcome.tsx, web/src/screens/welcome/live.tsx, web/src/screens/all.ts, web/src/screens/shell/sidebar.tsx, web/src/screens/shell/shell.tsx, web/src/screens/shell/settings-side.tsx]
-gallery: [prefs?show=StartYou, prefs?show=StartTeam]
-checked: 2026-12-30 7afb26e771
+gallery: [prefs?show=StartYou, prefs?show=StartTeam, prefs?show=StartAccounts, prefs?show=StartAgent]
+checked: 2026-12-30 c5c63e8b80
 tried: not yet
 ---
 Nonlinear is a workspace on your Mac that keeps track of work for you and your AI agents, so no two agents do the same job at once. Everything stays on your Mac and costs nothing.
@@ -17,7 +17,7 @@ Nonlinear is a workspace on your Mac that keeps track of work for you and your A
 
 ## Five things to do first
 
-1. **Finish `screen:/welcome`:** enter what agents should call you, create your first team, optionally pick a second backup folder (best on another disk), and add your first agent.
+1. In `screen:/welcome`, enter what agents should call you, create your first team and pick a second backup folder if you have one. Sign in under **Your AI accounts**, then choose an account for your first agent. Everything after your name can wait.
 2. **Write down one piece of work:** press `key:new` to open `screen:/new`, add a clear title and a few **Done means** lines, and press `button:Create issue`. See [Write an issue so an agent can take it](guide:write-an-issue).
 3. **Look over your board:** open `screen:/team/:team/issues` (`key:all`) and switch between `button:Board` (columns of cards) and `button:List` (compact rows) to see everything in your team.
 4. **Answer what waits for you:** whenever a number appears beside `screen:/waiting` (`key:waiting`), open it to answer an agent’s question or accept finished work.

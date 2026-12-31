@@ -30,8 +30,8 @@ your agents use the plans that you pay for already.
 
 1. **Open it.** Put Nonlinear into your Applications folder and open it from there. An icon that
    looks like an N appears in the menu bar, at the top of the screen.
-2. **Answer four questions:** your name, your first team, a second folder for backups, your first
-   agent. A team is a group of issues that belong together, and its letters begin their names,
+2. **Answer five questions** about your name, your first team, a second folder for backups, your AI
+   accounts and your first agent. A team is a group of issues that belong together, and its letters begin their names,
    such as `ABC`. Everything but your name can wait.
 3. **Leave the box "Let your agents find Nonlinear" ticked.** It comes with the last question.
    Without it, your agents can't find the command `non`. Later it is in the menu "Nonlinear" at the top of

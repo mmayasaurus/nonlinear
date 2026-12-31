@@ -3,6 +3,7 @@ import { Logo, StatusMark } from '../../icons/marks.tsx'
 import { Button } from '../../parts/button.tsx'
 import { restKeys } from '../../parts/hanging.ts'
 import { Scroller } from '../../parts/scroller.tsx'
+import { Goes } from '../goes.tsx'
 import { Refused } from '../said/refused.tsx'
 import './welcome.css'
 
@@ -10,6 +11,7 @@ const steps = [
   { id: 'you', name: 'You' },
   { id: 'team', name: 'Your first team' },
   { id: 'backup', name: 'A second backup folder' },
+  { id: 'accounts', name: 'Your AI accounts' },
   { id: 'agent', name: 'Your first agent' },
 ] as const
 
@@ -34,15 +36,15 @@ export interface StepProps {
 }
 
 interface AroundProps extends StepProps {
-  /** Which one of the four, from 0. */
-  at: 0 | 1 | 2 | 3
+  /** Which step, from 0. */
+  at: 0 | 1 | 2 | 3 | 4
   title: string
   text: string
   /** What a word of this step means: an `About`. It stands behind the text. */
   about?: ReactNode
   children: ReactNode
   /** What the main button says. */
-  go: string
+  go: string | undefined
   /** Something here is still missing. */
   isWaiting?: boolean
   /** While a folder is checked, only the main button waits. It keeps the focus. */
@@ -54,11 +56,11 @@ interface AroundProps extends StepProps {
   onLater?: () => void
 }
 
-/** One step of the first start, alone in the window. The four of them stand at the left, with
+/** One step of the first start, alone in the window. The steps stand at the left, with
     the marks that issues have too. */
 export function Step({ at, title: head, text, about, children, go, isWaiting = false, isChecking = false, goOff, isGoing, error, off, left = [], isMoved, onFocus, onGo, onLater }: AroundProps) {
   const page = useRef<HTMLDivElement>(null)
-  const canGo = !isWaiting && !isChecking && !isGoing && off === undefined && goOff === undefined
+  const canGo = go !== undefined && !isWaiting && !isChecking && !isGoing && off === undefined && goOff === undefined
   const space = useRef<string>(undefined)
   // The first field has the focus, at once: whoever types on after Enter loses no letter. With
   // `autoFocus` it would come a picture later, because the Enter that sends a form presses its
@@ -127,9 +129,13 @@ export function Step({ at, title: head, text, about, children, go, isWaiting = f
             {children}
             {error !== null && <Refused>{error}</Refused>}
             <div className="start-go">
-              <Button type="submit" look="primary" size="large" isDisabled={isWaiting} isPending={isGoing || isChecking} off={off ?? goOff}>
-                {go}
-              </Button>
+              {go !== undefined && (
+                <Goes to={page}>
+                  <Button type="submit" look="primary" size="large" isDisabled={isWaiting} isPending={isGoing || isChecking} off={off ?? goOff}>
+                    {go}
+                  </Button>
+                </Goes>
+              )}
               {onLater && (
                 <Button look="quiet" onPress={onLater} off={isGoing ? SAVING : off}>
                   Do this later

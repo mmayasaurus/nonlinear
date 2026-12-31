@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { Portrait } from '../../icons/portraits.tsx'
 import { offToWrite } from '../../parts/away.ts'
 import { Button } from '../../parts/button.tsx'
@@ -7,6 +7,8 @@ import { Dialog } from '../../parts/dialog.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import type { ReturnTo } from '../../parts/hanging.ts'
 import type { CrewView } from '../../wire/CrewView.ts'
+import type { NonLink } from '../../wire/NonLink.ts'
+import { Goes } from '../goes.tsx'
 import { HowItRuns, stateOf } from './account-state.tsx'
 import type { AccountView } from '../../wire/AccountView.ts'
 import { asWord, programs } from './words.ts'
@@ -25,6 +27,8 @@ export interface AgentSignOnProps {
   off?: string | undefined
   /** Puts a text where ⌘V finds it. Without it, the page does that itself. */
   onCopy?: (text: string) => Promise<void>
+  /** Whether Terminal knows `non`, which every one of these texts needs. Nothing in a copy for tests. */
+  link?: { non: NonLink; failure: string | undefined; isLinking: boolean; onLink: () => void } | undefined
   onClose: () => void
   /** Where the focus goes afterwards. For a new agent: its line, `agentLine` of the crew page. */
   returnTo?: ReturnTo
@@ -37,7 +41,8 @@ const asText = (lines: readonly Said[]) => lines.map(([words, command = '']) => 
 /** How an agent signs on: what to paste into a new session. If its account has a folder of
     its own, only `non run` starts a session on it. Without an account, it says so first and
     shows no text until the agent has one. */
-export function AgentSignOn({ crew, accounts: known, accountsHref, isNew = false, onChooseAccount, off, onCopy = copyHere, onClose, returnTo }: AgentSignOnProps) {
+export function AgentSignOn({ crew, accounts: known, accountsHref, isNew = false, onChooseAccount, off, onCopy = copyHere, link, onClose, returnTo }: AgentSignOnProps) {
+  const body = useRef<HTMLDivElement>(null)
   const [copied, setCopied] = useState<{ text: string; worked: boolean } | null>(null)
   const { name } = crew
   const accounts = known ?? []
@@ -100,7 +105,7 @@ export function AgentSignOn({ crew, accounts: known, accountsHref, isNew = false
       )}
       {...(returnTo && { returnTo })}
     >
-      <div className="agent-sign-on">
+      <div className="agent-sign-on" ref={body} tabIndex={-1}>
         <header>
           <Portrait name={name} face={crew.portrait} size={54} silent />
           <div>
@@ -112,6 +117,18 @@ export function AgentSignOn({ crew, accounts: known, accountsHref, isNew = false
         </header>
         {account && !['plan', 'own'].includes(stateOf(account).is) && (
           <p className="agent-runs"><HowItRuns account={account} href={accountsHref} /></p>
+        )}
+        {link && !link.non.linked && !hasNoAccount && !isUnknown && (
+          <div className="agent-link">
+            <p>
+              {link.non.problem ?? link.failure ?? <>Agents talk to Nonlinear with the command <code>non</code>. It isn’t set up on this Mac yet.</>}
+            </p>
+            {!link.non.problem && (
+              <Goes to={body}>
+                <Button size="small" isPending={link.isLinking} off={off} onPress={link.onLink}>Link non</Button>
+              </Goes>
+            )}
+          </div>
         )}
         {hasNoAccount ? (
           <p>
