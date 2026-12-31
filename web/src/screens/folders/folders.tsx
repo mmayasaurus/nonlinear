@@ -115,7 +115,7 @@ export function Folders(props: FoldersProps | ReadProps) {
   useLayoutEffect(() => {
     now.current = open
   })
-  const textOff = off ?? (folder.away ? `Not while the disk “${folder.away.disk}” isn’t here` : folder.write ? undefined : 'Allow Nonlinear to write to this folder in its settings first')
+  const textOff = off ?? (folder.away ? `Reconnect “${folder.away.disk}” first` : folder.write ? undefined : 'Allow Nonlinear to write to this folder in its settings first')
   const isFolder = open === '' || entry?.kind === 'folder'
   /** The folder that somebody unfolded last. What is wrong with one that is open stands at the right. */
   const [unfolded, setUnfolded] = useState<string | null>(null)
@@ -184,7 +184,7 @@ export function Folders(props: FoldersProps | ReadProps) {
   const isAtRoot = open === '' && !isAtChanges && !(live && props.different)
   const showInFinder = () => {
     onShowInFinder?.(isAtChanges ? '' : open).catch((why: unknown) => {
-      toast({ text: 'The Finder didn’t show it', note: why instanceof Error ? why.message : 'Try again in a moment.', wrong: true })
+      toast({ text: 'Couldn’t show the item in Finder', note: why instanceof Error ? why.message : 'Try again in a moment.', wrong: true })
     })
   }
   return (
@@ -226,8 +226,8 @@ export function Folders(props: FoldersProps | ReadProps) {
               {live && isAtRoot && !words.trim() && props.onMore && (
                 <div className="folder-list-away"><More onPress={props.onMore} returnTo={toList} /></div>
               )}
-              {notUnfolded !== undefined && <Refused what={`“${plainName(unfolded?.split('/').at(-1) ?? '')}” wasn’t looked into.`}>{notUnfolded}</Refused>}
-              {making.problem !== undefined && <Refused what="There is no new note.">{making.problem}</Refused>}
+              {notUnfolded !== undefined && <Refused what={`Couldn’t load “${plainName(unfolded?.split('/').at(-1) ?? '')}”.`}>{notUnfolded}</Refused>}
+              {making.problem !== undefined && <Refused what="Couldn’t create the note.">{making.problem}</Refused>}
               {!live && <Button
                 icon="plus"
                 off={textOff}
@@ -310,7 +310,7 @@ function Opened(props: OpenedProps) {
   const entry = now === null ? (was ?? null) : now
   const openIn = () => {
     onOpenIn(open).catch((why: unknown) => {
-      toast({ text: 'It wasn’t opened', note: why instanceof Error ? why.message : 'Try again in a moment.', wrong: true })
+      toast({ text: 'Couldn’t open the file.', note: why instanceof Error ? why.message : 'Try again in a moment.', wrong: true })
     })
   }
   if (open === '' || entry?.kind === 'folder') {
@@ -328,7 +328,7 @@ function Opened(props: OpenedProps) {
         useKeys={useKeys}
         onShowInFinder={() => {
           onShowInFinder(open).catch((why: unknown) => {
-            toast({ text: 'The Finder didn’t show it', note: why instanceof Error ? why.message : 'Try again in a moment.', wrong: true })
+            toast({ text: 'Couldn’t show the item in Finder', note: why instanceof Error ? why.message : 'Try again in a moment.', wrong: true })
           })
         }}
         onOpenIn={openIn}

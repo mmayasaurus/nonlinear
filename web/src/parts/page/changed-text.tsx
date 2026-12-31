@@ -86,7 +86,7 @@ interface ChangedTextProps extends Omit<MarkedTextProps, 'children'> {
     words are in it too. */
 export function ChangedText({ name, ...rest }: ChangedTextProps) {
   return (
-    <div className="page-text" role="group" aria-label={`${name}, the text with the marks`}>
+    <div className="page-text" role="group" aria-label={`${name}, marked changes`}>
       <MarkedText {...rest}>
         {/* VoiceOver hears the number where the words are: "Place 1. New: …" */}
         {(number) => <span className="page-place" aria-hidden="true"><span>{number}</span></span>}

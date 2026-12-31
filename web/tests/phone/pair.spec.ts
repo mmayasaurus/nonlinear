@@ -48,7 +48,7 @@ test('the phone’s own page stands by itself, and says how it gets onto the Hom
 
 test('in Safari: four steps, in the words of Apple’s guide', async ({ page }) => {
   await open(page, 'PhoneAdd')
-  await expect(page.getByText('It works from there only. Here in Safari it can’t keep anything, so it shows nothing.')).toBeVisible()
+  await expect(page.getByText('Nonlinear only works from your Home Screen. It can’t save data in Safari, so nothing appears here.')).toBeVisible()
   await expect(page.getByRole('listitem')).toHaveText([/Press\s+left of the address, then Share\./, /Scroll down, and choose Add to Home Screen\./, /Turn on Open as Web App, and press Add\./, /Open Nonlinear from your Home Screen\./])
   await expect(page.getByRole('img', { name: 'the page menu', exact: true })).toBeVisible()
   await expect(page.getByRole('img', { name: 'Safari’s own bar: the page menu is left of the address' })).toBeVisible()
@@ -56,7 +56,7 @@ test('in Safari: four steps, in the words of Apple’s guide', async ({ page }) 
 
 test('scanning: a photo of the picture does it too, and so does the code', async ({ page }) => {
   await open(page, 'PhoneScan')
-  await expect(page.getByText('If the camera stays black, try one of these.')).toBeVisible()
+  await expect(page.getByText('If the camera stays black, choose an option below.')).toBeVisible()
   const picks = page.waitForEvent('filechooser')
   await tap(page, button(page, 'Use a photo'))
   await (await picks).setFiles({ name: 'picture.png', mimeType: 'image/png', buffer: Buffer.from('x') })
@@ -67,7 +67,7 @@ test('scanning: a photo of the picture does it too, and so does the code', async
 
 test('a camera that isn’t allowed says what to do', async ({ page }) => {
   await open(page, 'PhoneScanRefused')
-  await expect(page.getByRole('status')).toHaveText('Your iPhone doesn’t let Nonlinear use the camera. Open Nonlinear again and allow it, or try one of these.')
+  await expect(page.getByRole('status')).toHaveText('Camera access is off. Reopen Nonlinear and allow access, or choose an option below.')
 })
 
 test('the code is pasted by the button, or typed', async ({ page }) => {
@@ -81,8 +81,8 @@ test('the code is pasted by the button, or typed', async ({ page }) => {
 
 test('a code that is too old says so, and what comes next', async ({ page }) => {
   await open(page, 'PhonePasteOld')
-  await expect(page.getByRole('alert')).toHaveText('This code is too old. It works once, and for five minutes. Press Copy the code on your Mac again, then paste the new one.')
-  await expect(button(page, 'Paste the new one')).toBeVisible()
+  await expect(page.getByRole('alert')).toHaveText('This code expired. Each code works once within five minutes. Press Copy the code on your Mac again, then paste the new one.')
+  await expect(button(page, 'Paste new code')).toBeVisible()
 })
 
 test('the keyboard covers neither the code nor its button', async ({ page }) => {
@@ -99,14 +99,14 @@ test('the six digits are read one by one, and “different” ends it', async ({
   await expect(page.getByText('Until then this phone gets nothing.')).toBeVisible()
   await tap(page, button(page, 'The numbers are different'))
   await expect(page.getByRole('heading', { name: 'This phone isn’t paired' })).toBeVisible()
-  await expect(page.getByText(/Then nobody is let in/)).toBeVisible()
+  await expect(page.getByText(/No one gets access/)).toBeVisible()
   await expect.poll(() => asked(page)).toEqual(['different'])
 })
 
 test('paired: the iPhone is asked only after a press', async ({ page }) => {
   await open(page, 'PhoneTell')
   await expect(page.getByText('Your 42 open issues are here')).toBeVisible()
-  await expect(page.getByText('What is in your issues never stands on the locked screen.')).toBeVisible()
+  await expect(page.getByText('Issue contents never appear on the lock screen.')).toBeVisible()
   expect(await asked(page)).toEqual([])
   await tap(page, button(page, 'Yes, let my iPhone ask'))
   await expect.poll(() => asked(page)).toEqual(['askIPhone'])
@@ -146,6 +146,6 @@ test('the focus goes along from step to step', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Paste the code' })).toBeVisible()
   await expectOnPage(page)
   await press(page, page.getByRole('link', { name: 'Camera' }))
-  await expect(page.getByRole('heading', { name: 'Scan the picture on your Mac' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Scan the code on your Mac' })).toBeVisible()
   await expectOnPage(page)
 })

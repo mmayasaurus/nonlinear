@@ -115,7 +115,7 @@ export function SecretQuoteDialog({ filePath, company, onConfirm, onCancel }: Se
       }
     >
       <p>
-        <strong><Words>{filePath}</Words></strong> looks like it may contain passwords, keys, or secrets.
+        <strong><Words>{filePath}</Words></strong> may contain passwords, keys or other secrets.
       </p>
       <p><Words>{destination}</Words></p>
     </Dialog>

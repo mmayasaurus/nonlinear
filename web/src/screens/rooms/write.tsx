@@ -110,7 +110,7 @@ export function Write({ here, can, writing, saying, files, off, field, small, on
   const pasted = useRef(false)
   const footId = useId()
   const isEmpty = text.trim() === '' && files.length === 0 && quotes.length === 0
-  const held = files.some(({ state }) => state === 'sending') ? 'Not before the files are here' : files.some(({ state }) => state !== 'here') ? 'Leave out the file that didn’t get here' : undefined
+  const held = files.some(({ state }) => state === 'sending') ? 'Wait for the files to upload' : files.some(({ state }) => state !== 'here') ? 'Remove the file that didn’t upload' : undefined
   const why = off ?? held
   const guard = useSendGuard(saying.isSaving)
   const send = () => {
@@ -380,7 +380,7 @@ function NamesList({ id, keys, marked, onTake, onMark, can, here }: ListProps & 
   }
   const says = (one: CanBeNamed) => {
     if (one.agent) return choiceSaid(one.agent, now)
-    if (one.name === 'everybody') return 'Uses a bit of everybody’s plan'
+    if (one.name === 'everybody') return 'Uses a little of everyone’s plan'
     return here.holder ? `${here.holder.name}, right now` : 'Nobody, right now'
   }
   const group = (title: string | null, some: readonly CanBeNamed[]) => {
@@ -414,7 +414,7 @@ function NamesList({ id, keys, marked, onTake, onMark, can, here }: ListProps & 
     // The field keeps the keyboard, wherever in here somebody presses.
     <div className="room-names" onMouseDown={(event) => { event.preventDefault() }}>
       {/* It scrolls, and the arrows go through it from the field. Tab in the field takes a name. */}
-      <div ref={list} id={id} role="listbox" tabIndex={0} aria-label="Whom do you want to reach?" className="room-names-list">
+      <div ref={list} id={id} role="listbox" tabIndex={0} aria-label="Who should get this?" className="room-names-list">
         {group(null, can.special)}
         {group(here.room === 'everyone' ? 'Everybody' : 'In this room', can.here)}
         {group('Not in this room yet', can.others)}
@@ -445,13 +445,13 @@ function Along({ files, onLeaveOut }: Pick<WriteProps, 'files' | 'onLeaveOut'>) 
   const list = useNextLine()
   if (files.length === 0) return null
   return (
-    <ul ref={list} className="room-along" aria-label="Goes along">
+    <ul ref={list} className="room-along" aria-label="Included">
       {files.map(({ key, name, state }) => (
         <li key={key} data-key={key} data-wrong={typeof state === 'object' || undefined}>
           <Icon name={typeof state === 'object' ? 'blocked' : 'file'} size={16} />
           <span>
             <strong><Words>{name}</Words></strong>
-            {state === 'sending' && ' On its way…'}
+            {state === 'sending' && ' Uploading…'}
             {typeof state === 'object' && <> <Words>{state.refused}</Words></>}
           </span>
           {onLeaveOut && <IconButton icon="close" iconSize={12} label={`Leave out ${name}`} size={26} onPress={() => { onLeaveOut(key) }} />}

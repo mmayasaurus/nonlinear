@@ -97,7 +97,7 @@ export function Reactions({ about, marks, all, onReact, onTakeBack, refused }: R
           </Popup>
         </li>
       </ul>
-      <Refused what={tried === 'add' ? 'Not added.' : 'Not taken back.'}>{refused}</Refused>
+      <Refused what={tried === 'add' ? 'Not added.' : 'Reaction not removed.'}>{refused}</Refused>
       <p role="status" className="unseen">{refused === undefined && says}</p>
     </div>
   )
@@ -117,7 +117,7 @@ function Picks({ all, has, onPick, onClose }: PicksProps) {
   const found = byName(all, typed)
   return (
     <div className="reaction-picks">
-      <div className="reaction-near" role="group" aria-label="One press away">
+      <div className="reaction-near" role="group" aria-label="Quick reactions">
         {near.map(({ emoji, name }) => (
           <ToggleButton
             key={emoji}

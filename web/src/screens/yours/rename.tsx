@@ -53,7 +53,7 @@ export function Rename({ name, taken, what, onName, onClose, off: own }: RenameP
   const lose = useEffectEvent((isLineGone: boolean) => {
     if (isOver.current || now === '' || now === name) return
     isOver.current = true
-    toast({ text: `“${now}” wasn’t saved`, note: isLineGone ? `“${name}” isn’t there any more.` : off === undefined ? `“${name}” keeps its name, because you went on before Enter.` : `“${name}” keeps its name. ${off}.` })
+    toast({ text: `“${now}” wasn’t saved`, note: isLineGone ? `“${name}” is no longer available.` : off === undefined ? `“${name}” wasn’t renamed. Press Enter to save a new name.` : `“${name}” wasn’t renamed. ${off}.` })
   })
   useEffect(() => {
     const [list, line] = [box.current?.closest('[role=grid], ul'), box.current?.closest('[data-key]')]
@@ -80,7 +80,7 @@ export function Rename({ name, taken, what, onName, onClose, off: own }: RenameP
       }}
     >
       <Field
-        label={`Another name for ${name}`}
+        label={`New name for ${name}`}
         hideLabel
         look="medium"
         autoFocus
@@ -91,11 +91,11 @@ export function Rename({ name, taken, what, onName, onClose, off: own }: RenameP
         onBlur={() => {
           if (isOver.current || off !== undefined || save()) return
           isOver.current = true
-          toast({ text: `“${name}” keeps its name`, note: error ?? '' })
+          toast({ text: `“${name}” wasn’t renamed`, note: error ?? '' })
           onClose()
         }}
         {...(error !== undefined && { error })}
-        {...(isOther && error === undefined && { hint: <>Somebody changed it while you were writing. Now it is “<Words>{name}</Words>”.</> })}
+        {...(isOther && error === undefined && { hint: <>The name changed while you were editing. It’s now “<Words>{name}</Words>”.</> })}
       />
       <Keys press={['Enter']} />
     </span>

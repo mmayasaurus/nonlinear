@@ -34,12 +34,12 @@ const ask = (name: string, needed: boolean, kind: Ask['kind'] = 'text'): Ask => 
 const asks = [ask('What?', true), ask('Read this first', true, 'only_text'), ask('Where?', true, { some_of: ['Board', 'List'] }), ask('Since when?', false, 'date')]
 
 test('a form says how many answers it still needs, and that a text is no question', () => {
-  expect(notYet(asks, {})).toBe('2 answers are still missing')
-  expect(notYet(asks, { 'What?': ' ', 'Where?': ['List'] })).toBe('1 answer is still missing')
+  expect(notYet(asks, {})).toBe('2 answers needed')
+  expect(notYet(asks, { 'What?': ' ', 'Where?': ['List'] })).toBe('1 answer needed')
   expect(missingIn(asks, { 'What?': 'It jumps', 'Where?': [] }).map(({ name }) => name)).toEqual(['Where?'])
   expect(notYet(asks, { 'What?': 'It jumps', 'Where?': ['List'] })).toBeUndefined()
   // Nothing at all makes no issue, also if no answer is needed.
-  expect(notYet([ask('Since when?', false, 'date')], { 'What?': 'of another form' })).toBe('Nothing is filled in yet')
+  expect(notYet([ask('Since when?', false, 'date')], { 'What?': 'of another form' })).toBe('No answers yet')
 })
 
 test('what isn’t among the choices, or is of another kind, is no answer', () => {
@@ -60,7 +60,7 @@ test('an impossible calendar date counts as missing, never goes out, and stays s
   for (const bad of ['2026-02-30', '2025-02-29', '2026-04-31', '2026-13-01', '2026-00-10', '0000-01-01']) {
     const answers = { 'Since when?': bad }
     expect(missingIn([when], answers), bad).toEqual([when])
-    expect(notYet([when], answers), bad).toBe('1 answer is still missing')
+    expect(notYet([when], answers), bad).toBe('1 answer needed')
     expect(answersTo([when], answers), bad).toEqual({})
     expect(answersIn(form(8, { template: 5, answers }), [when]), bad).toEqual({})
     expect(outOfPlace(form(5, { template: 5, answers }), [when]), bad).toEqual([{ name: 'Since when?', text: bad }])

@@ -70,5 +70,5 @@ export function fixedWords(before: Partial<Colors>, after: Partial<Colors>, move
   const how = lighter.length === 0 ? 'darker' : lighter.length === its.length ? 'lighter' : 'different'
   const hues = [...new Set(its.map((id) => hueOf(after[id])))]
   const words = its.length === 0 ? '' : `${names} ${its.length === 1 ? 'is' : 'are'} a little ${how}, and still ${listed(hues)}.`
-  return [words, surfaces ? 'The background had to move, too.' : ''].filter(Boolean).join(' ')
+  return [words, surfaces ? 'The background color changed too.' : ''].filter(Boolean).join(' ')
 }

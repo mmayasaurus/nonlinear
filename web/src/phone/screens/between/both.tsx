@@ -32,7 +32,7 @@ interface BothProps {
 export function Both({ issue, title, sub, theirs, mine, isOpen, onClose }: BothProps) {
   return (
     <Sheet title={title} about={issue} isOpen={isOpen} onClose={onClose} close="Later" role="alertdialog">
-      <p className="between-text"><Words>{sub}</Words> Which one counts?</p>
+      <p className="between-text"><Words>{sub}</Words> Which version should you keep?</p>
       <div className="both-of-phone">
         {[theirs, mine].map((one) => (
           <Goes key={one.press}>

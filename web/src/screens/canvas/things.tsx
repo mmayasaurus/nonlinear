@@ -229,7 +229,7 @@ export function Things({ things, notes, people, picked, onShow, onPoint, onPick,
         does()
       }}
     >
-      <p className="canvas-moving" role="status">{things.some(({ id }) => id === moving) && 'Use the arrow keys to move it, and hold ⇧ for small steps. Press Enter when you’re done.'}</p>
+      <p className="canvas-moving" role="status">{things.some(({ id }) => id === moving) && 'Use the arrow keys to move. Hold ⇧ for smaller steps. Press Enter to finish.'}</p>
       <div className="canvas-things-head">
         <Field label="Find a thing" hideLabel placeholder="Find a thing" look="medium" icon="search" value={find} onChange={setFind} />
         <span ref={adder}>
@@ -270,23 +270,23 @@ export function Things({ things, notes, people, picked, onShow, onPoint, onPick,
           <dt><Keys press={['↑', '↓']} /></dt><dd>Go through the list</dd>
           <dt><Keys press={['⏎']} /></dt><dd>Open the actions menu</dd>
           <dt><Keys press={['←', '→']} /></dt><dd>Collapse or expand a screen</dd>
-          <dt><Keys press={['⌥', '←', '→']} /></dt><dd>Move it. Add ⇧ for small steps</dd>
-          <dt><Keys press={['N']} /></dt><dd>Write a note on it</dd>
-          <dt><Keys press={['⌫']} /></dt><dd>Delete it</dd>
+          <dt><Keys press={['⌥', '←', '→']} /></dt><dd>Move. Hold ⇧ for smaller steps</dd>
+          <dt><Keys press={['N']} /></dt><dd>Add a note</dd>
+          <dt><Keys press={['⌫']} /></dt><dd>Delete item</dd>
           <dt><Keys press={['F6']} /></dt><dd>Switch between the canvas and the panel</dd>
         </dl>
       </section>
       {now && open.what === 'menu' && (
         <Menu label={called(now).name} anchor={line} isOpen side="bottom start" width={230} returnTo={returnTo} onOpenChange={(isOpen) => { if (!isOpen) setOpen((was) => (was?.what === 'menu' ? null : was)) }}>
           <MenuItem icon="comment" off={off} right={<Keys press={['N']} />} onAction={() => { onNote(now) }}>Write a note</MenuItem>
-          <MenuItem icon="text" off={off} onAction={() => { setName(now.name); setOpen({ id: now.id, what: 'name' }) }}>{now.name === '' ? 'Name it…' : 'Rename it…'}</MenuItem>
-          <MenuItem icon="point" off={off} right={<Keys press={['←', '↑', '↓', '→']} />} onAction={() => { setMoving(now.id) }}>Move it</MenuItem>
-          <MenuItem icon="docs" off={off} onAction={() => { onCopy(now.id) }}>Make a copy</MenuItem>
+          <MenuItem icon="text" off={off} onAction={() => { setName(now.name); setOpen({ id: now.id, what: 'name' }) }}>{now.name === '' ? 'Name…' : 'Rename…'}</MenuItem>
+          <MenuItem icon="point" off={off} right={<Keys press={['←', '↑', '↓', '→']} />} onAction={() => { setMoving(now.id) }}>Move item</MenuItem>
+          <MenuItem icon="docs" off={off} onAction={() => { onCopy(now.id) }}>Duplicate</MenuItem>
           {typeOf(now) === 'image' && <MenuItem icon="brush" off={off} onAction={() => { onTouchUp(now.id) }}>Touch up…</MenuItem>}
           {['frame', 'image'].includes(typeOf(now)) && <MenuItem icon="file" off={offline} onAction={() => { onTake('save', now.id) }}>Save as…</MenuItem>}
           {['frame', 'image'].includes(typeOf(now)) && <MenuItem icon="send" off={offline} onAction={() => { onTake('send', now.id) }}>Send to…</MenuItem>}
           {picked?.thing === now.n
-            ? <MenuItem icon="undo" off={offline} onAction={() => { onPick(null) }}>Clear the pick</MenuItem>
+            ? <MenuItem icon="undo" off={offline} onAction={() => { onPick(null) }}>Clear design choice</MenuItem>
             : <MenuItem icon="check" off={offline} onAction={() => { onPick(now) }}>Pick this design…</MenuItem>}
           <MenuRule />
           <MenuItem icon="trash" off={off} right={<Keys press={['⌫']} />} onAction={() => { remove(now.id) }}>Delete</MenuItem>
@@ -303,7 +303,7 @@ export function Things({ things, notes, people, picked, onShow, onPoint, onPick,
       {adding && (
         <Popup label={adding === 'text' ? 'Add text' : 'Add a box'} anchor={adder} isOpen onOpenChange={(isOpen) => { if (!isOpen) setAdding(null) }}>
           <div className="canvas-ask">
-            <Field label={adding === 'text' ? 'Text' : 'Words in the box (optional)'} look="medium" autoFocus value={words} onChange={setWords} onKeyDown={(event) => { if (event.key === 'Enter') add(); else event.continuePropagation() }} />
+            <Field label={adding === 'text' ? 'Text' : 'Box text (optional)'} look="medium" autoFocus value={words} onChange={setWords} onKeyDown={(event) => { if (event.key === 'Enter') add(); else event.continuePropagation() }} />
             <Button look="primary" off={off} isDisabled={adding === 'text' && words.trim() === ''} onPress={add}>Add</Button>
           </div>
         </Popup>

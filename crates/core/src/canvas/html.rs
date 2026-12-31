@@ -244,7 +244,9 @@ fn invalid(message: &str) -> CoreError {
 
 pub(super) fn read(html: &str) -> Result<Page, CoreError> {
     if html.trim().is_empty() {
-        return Err(invalid("The file is empty. Give the HTML of a screen."));
+        return Err(invalid(
+            "The file is empty. Add the screen’s HTML and try again.",
+        ));
     }
     finished(&page(html)?, Vec::new())
 }
@@ -255,13 +257,13 @@ fn finished(doc: &Document, mut left_out: Vec<String>) -> Result<Page, CoreError
     left_out.extend(clean(doc)?.out);
     let html = doc
         .try_html()
-        .ok_or_else(|| invalid("This HTML can’t be read. Check that it is one whole page."))?;
+        .ok_or_else(|| invalid("Can’t read the HTML. Check that it contains one complete page."))?;
     // It can grow beyond what was sent: also by one part after the other.
     at_most(WHOLE, &html, "A screen", "Make the pictures in it smaller.")?;
     let again = page(&html)?;
     if clean(&again)?.is_any {
         return Err(invalid(
-            "This HTML isn’t put together right, so it can’t be made safe to show. Close every tag \
+            "This HTML is malformed and can’t be displayed safely. Close every tag \
              and leave out scripts.",
         ));
     }
@@ -451,13 +453,13 @@ pub(super) fn meant<'a>(parts: &'a [ScreenPart], said: &str) -> Result<&'a Scree
                 return Ok(part);
             }
             return Err(invalid(
-                "Several parts of this screen are called that. Give each a data-name of its own.",
+                "Several parts share this name. Give each a unique data-name.",
             ));
         }
     }
     // The saved screen shows the names with their author and any outside warning.
     Err(invalid(
-        "This screen has no part like that. Check the name or path in the saved HTML.",
+        "Part not found. Check its name or path in the saved HTML.",
     ))
 }
 
@@ -486,7 +488,7 @@ pub(super) fn with_part(html: &str, path: &str, new: &str) -> Result<Page, CoreE
     let inside = fresh.html_root().inner_html();
     if inside.trim().is_empty() {
         return Err(invalid(
-            "The file is empty. Give the HTML of that part, or hide it instead.",
+            "The file is empty. Add HTML for this part or hide it.",
         ));
     }
     at(&doc, path)?.replace_with_html(inside);
@@ -582,7 +584,7 @@ pub(super) fn changed(html: &str, path: &str, to: &PartTo) -> Result<Page, CoreE
                 [] if node.element_children().is_empty() => node.set_text(&**text),
                 _ => {
                     return Err(invalid(
-                        "This part has more than one text in it. Choose the text itself.",
+                        "This part contains several text nodes. Select the text to edit.",
                     ));
                 }
             }

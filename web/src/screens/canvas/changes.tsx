@@ -23,7 +23,7 @@ export function Changes({ changes, people, onTakeBack, onShow, off }: {
   off: string | undefined
 }) {
   const gone = new Set(changes.flatMap(({ undoes }) => (undoes === null ? [] : [undoes])))
-  if (changes.length === 0) return <Empty title="No changes yet">Whatever you and your agents draw is listed here.</Empty>
+  if (changes.length === 0) return <Empty title="No changes yet">Changes you and your agents make appear here.</Empty>
   return (
     <ul className="canvas-changes" aria-label="Changes">
       {changes.toReversed().map((change) => {

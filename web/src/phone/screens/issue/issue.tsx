@@ -93,7 +93,7 @@ function One(props: IssueProps) {
               right={
                 <>
                   <span className="id-of-issue">{issue.id}</span>
-                  <Round icon="more" size={26} label="What you can do with it" onPress={() => { setPage('menu') }} />
+                  <Round icon="more" size={26} label="Issue actions" onPress={() => { setPage('menu') }} />
                 </>
               }
             >
@@ -169,9 +169,9 @@ function OneChange({ one, around }: { one: Waits; around: Around }) {
     <li className={one.refused === undefined ? 'told told-end' : 'told told-no'} data-key={one.id}>
       <span>
         <strong><Words>{one.says}</Words></strong>
-        {one.refused === undefined ? <OnItsWay waits={one} around={around} /> : <Refused what="Not taken.">{one.refused}</Refused>}
+        {one.refused === undefined ? <OnItsWay waits={one} around={around} /> : <Refused what="Not accepted.">{one.refused}</Refused>}
       </span>
-      {one.takeBack && <Goes><Say isStrong label={`Take back: ${one.says}`} onPress={one.takeBack}>Take back</Say></Goes>}
+      {one.takeBack && <Goes><Say isStrong label={`Undo: ${one.says}`} onPress={one.takeBack}>Undo</Say></Goes>}
       {(one.again ?? one.letGo) && (
         <span className="bubble-acts">
           {one.again && <Goes><Say isStrong label={`Try again: ${one.says}`} onPress={one.again}>Try again</Say></Goes>}
@@ -193,10 +193,10 @@ function WhoHasIt({ issue, crew, around: { to } }: { issue: IssueView; crew: Fac
       <div className="who">
         {claim ? <Face name={claim.crew} crew={crew} size={42} /> : <span className="nobody"><Icon name="nobody" size={26} color="mut" /></span>}
         <div>
-          <p className="who-says"><Words>{claim ? `${claim.crew} is ${claim.kind === 'check' ? 'checking it' : 'working on it'}` : 'Nobody has it'}</Words></p>
+          <p className="who-says"><Words>{claim ? `${claim.crew} is ${claim.kind === 'check' ? 'checking it' : 'working on it'}` : 'Unclaimed'}</Words></p>
           <p className="small">
             {claim ? <>for <Lasting since={claim.since} />, last heard <Ago at={claim.last_heard} short /></>
-              : isOver ? 'It is over' : needsMe ? 'It waits for you' : kind === 'needs_check' ? 'It waits for a check' : 'An agent can claim it'}
+              : isOver ? 'Closed' : needsMe ? 'Waiting on you' : kind === 'needs_check' ? 'Needs a check' : 'An agent can claim it'}
           </p>
         </div>
       </div>
@@ -205,7 +205,7 @@ function WhoHasIt({ issue, crew, around: { to } }: { issue: IssueView; crew: Fac
         <Goes key={ask.id}>
           <Leads href={to.thing(`ask-${String(ask.id)}`)} className="line holds-line">
             <Icon name="waiting" size={22} color="ask" />
-            <span className="line-words"><Words>{`${ask.crew ?? 'An agent'} asks you something`}</Words></span>
+            <span className="line-words"><Words>{`${ask.crew ?? 'An agent'} has a question for you`}</Words></span>
             <span className="line-now">Answer</span>
             <Icon name="chevron" size={18} color="mut" />
           </Leads>
@@ -215,7 +215,7 @@ function WhoHasIt({ issue, crew, around: { to } }: { issue: IssueView; crew: Fac
         <Goes>
           <Leads href={to.thing(`check-${issue.id}`)} className="line holds-line">
             <Icon name="seal" size={22} color="check" />
-            <span className="line-words">It needs your check</span>
+            <span className="line-words">Needs your review</span>
             <span className="line-now">Look</span>
             <Icon name="chevron" size={18} color="mut" />
           </Leads>
@@ -234,9 +234,9 @@ function Talk({ around, issue, history, isMore = false, crew, proof, onFetch, on
   const lines = useNextLine()
   return (
     <section className="talk">
-      <h2>Talk and history</h2>
-      {isMore && <Small>What is older is on your Mac.</Small>}
-      {all.length + mine.length === 0 && <Small>Nobody has said anything yet.</Small>}
+      <h2>Comments and history</h2>
+      {isMore && <Small>See older activity on your Mac.</Small>}
+      {all.length + mine.length === 0 && <Small>No comments yet.</Small>}
       <ol ref={lines}>
         {all.map((one) => (
           <li key={one.key} data-key={one.key} data-mine={(one.is === 'comment' && one.by === 'owner') || undefined}>
@@ -247,10 +247,10 @@ function Talk({ around, issue, history, isMore = false, crew, proof, onFetch, on
           <li key={one.id} data-key={one.id} data-mine>
             <You />
             <div className="bubble"><Words>{one.says}</Words></div>
-            {one.refused === undefined ? <OnItsWay waits={one} around={around} /> : <Refused what="Not taken.">{one.refused}</Refused>}
+            {one.refused === undefined ? <OnItsWay waits={one} around={around} /> : <Refused what="Not accepted.">{one.refused}</Refused>}
             {(one.takeBack ?? one.again ?? one.letGo) && (
               <span className="bubble-acts">
-                {one.takeBack && <Goes><Say isStrong label={`Take back: ${one.says}`} onPress={one.takeBack}>Take back</Say></Goes>}
+                {one.takeBack && <Goes><Say isStrong label={`Undo: ${one.says}`} onPress={one.takeBack}>Undo</Say></Goes>}
                 {one.again && <Goes><Say isStrong label={`Try again: ${one.says}`} onPress={one.again}>Try again</Say></Goes>}
                 {one.letGo && <Goes><Say label={`Discard: ${one.says}`} onPress={one.letGo}>Discard</Say></Goes>}
               </span>

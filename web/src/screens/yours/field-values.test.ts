@@ -23,13 +23,13 @@ test('nothing typed is an empty field, and never 0', () => {
 test('what doesn’t fit says what does', () => {
   expect(read('number', 'many')).toEqual({ wrong: 'Write a number, such as 4 or 2.5.' })
   expect(read('number', '1e999')).toEqual({ wrong: 'Write a number, such as 4 or 2.5.' })
-  expect(read('link', 'example')).toEqual({ wrong: 'Write a whole address. It begins with https://' })
-  expect(read('link', 'javascript:alert(1)')).toEqual({ wrong: 'Write a whole address. It begins with https://' })
+  expect(read('link', 'example')).toEqual({ wrong: 'Enter the full address, starting with https://' })
+  expect(read('link', 'javascript:alert(1)')).toEqual({ wrong: 'Enter the full address, starting with https://' })
 })
 
 test('a value in words, also one whose choice is gone', () => {
   expect(wordsOf(field('one_of'), 5)).toBe('Large')
-  expect(wordsOf(field('one_of'), 9)).toBe('Something that is gone')
+  expect(wordsOf(field('one_of'), 9)).toBe('Unavailable item')
   expect(wordsOf(field('some_of'), [5, 6])).toBe('Large and Small')
   expect(wordsOf(field('yes_no'), true)).toBe('Yes')
   expect(wordsOf(field('number'), 0)).toBe('0')

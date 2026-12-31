@@ -101,7 +101,7 @@ export function Versions({ page, name, usePageVersions, onPutBack, onClose, page
                   returnTo={() => document.querySelector<HTMLElement>('.docs-open .docs-name-words') ?? box.current}
                   side="bottom start"
                   width={300}
-                  button={<Button look="quiet" size="small" label={`Another version than ${isNow ? 'now' : says}`}><span className="docs-versions-down"><Icon name="chevron" size={12} /></span></Button>}
+                  button={<Button look="quiet" size="small" label={`Choose a version, currently ${isNow ? 'the latest' : says}`}><span className="docs-versions-down"><Icon name="chevron" size={12} /></span></Button>}
                 >
                   <MenuItem icon="file" text={`Back to ${name}`} onAction={onClose}><Words>{`Back to ${name}`}</Words></MenuItem>
                   <MenuRule />
@@ -136,7 +136,7 @@ export function Versions({ page, name, usePageVersions, onPutBack, onClose, page
           <div>
             <span>
               <h2 className="docs-versions-title"><strong>Now</strong></h2>
-              <small><Words>{newest.how === 'written' && newest.places > 0 ? `With what ${newest.author === 'owner' ? 'you' : whoIs(newest.author)} changed` : versionInWords(newest)}</Words></small>
+              <small><Words>{newest.how === 'written' && newest.places > 0 ? `Changes by ${newest.author === 'owner' ? 'you' : whoIs(newest.author)}` : versionInWords(newest)}</Words></small>
             </span>
           </div>
         </div>
@@ -153,7 +153,7 @@ export function Versions({ page, name, usePageVersions, onPutBack, onClose, page
           )}
         </Scroller>
         <p className="docs-versions-foot">
-          <mark className="changed-new">Marked</mark> is new. <del className="changed-gone">Crossed out</del> is gone. Putting one back makes a new version, so what is there now stays in the list.
+          <mark className="changed-new">Marked</mark> is new. <del className="changed-gone">Crossed out</del> is gone. Restoring creates a new version. The current version stays in the list.
         </p>
       </div>
     </section>
@@ -170,7 +170,7 @@ function SideBySide({ was, now, places, pages, faceOf, ownerName }: SideBySidePr
   return (
     <div className="docs-stretch" role="group" aria-labelledby={id}>
       {/* Read one after the other, somebody has to hear which of the two it is. */}
-      <span id={id} className="unseen">{places.length > 0 ? 'Something differs here' : 'The same in both'}</span>
+      <span id={id} className="unseen">{places.length > 0 ? 'Differences' : 'The same in both'}</span>
       <div className="page-text">
         {places.length > 0 && <span className="unseen">Before:</span>}
         {was !== null && <MarkedText text={was} places={older} pages={pages}>{() => null}</MarkedText>}

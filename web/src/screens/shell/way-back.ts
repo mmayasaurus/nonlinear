@@ -33,7 +33,7 @@ export const waysBack: Readonly<Record<ChangeName, 'goes back' | 'passed over' |
   change_part: 'goes back',
   screen_back: 'goes back',
   ask_screens: { ...isGone, why: 'You can’t undo a request once it’s sent.', instead: 'Remove the empty screens from the canvas instead.' },
-  ask_opinions: { ...isGone, why: 'You can’t undo a request once it’s sent.', instead: 'Settle its notes instead.' },
+  ask_opinions: { ...isGone, why: 'You can’t undo a request once it’s sent.', instead: 'Resolve its notes instead.' },
   add_note: isNew('Move it to Trash instead.'),
   answer_note: { ...isGone, instead: 'Add another reply to correct it.' },
   settle_note: 'passed over',

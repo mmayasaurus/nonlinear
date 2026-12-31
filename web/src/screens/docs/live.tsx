@@ -190,7 +190,7 @@ export function ProjectPages({ project, newFromHome }: { project: number | null 
       onDuplicate={(page) => {
         send({ owner: { duplicate_page: { page } } }).then((id) => {
           select(String(id))
-          toast({ text: 'This is the copy.', icon: 'docs' })
+          toast({ text: 'This is the duplicate.', icon: 'docs' })
           // The window says what was refused.
         }, () => undefined)
       }}
@@ -204,7 +204,7 @@ export function ProjectPages({ project, newFromHome }: { project: number | null 
     />
   )
   if (project === null || pages.length === 0 || isVersionsOpen) return list
-  const ways = <Segments label="How the pages show" choices={[{ id: 'pages', name: 'Pages' }, { id: 'map', name: 'Map' }]} value={shows} onChange={onShows} />
+  const ways = <Segments label="Page layout" choices={[{ id: 'pages', name: 'Pages' }, { id: 'map', name: 'Map' }]} value={shows} onChange={onShows} />
   return (
     <div className="docs-ways">
       {isMap ? (

@@ -68,19 +68,19 @@ test('a remaining draft of a new rule goes only to the rule whose ID the save re
 
   // Without a saved ID, an identical existing rule never gets the draft.
   const withoutId = draw([created, existing], saved, edited)
-  expect(rowOf(withoutId, 4)).not.toContain('You were changing this.')
-  expect(rowOf(withoutId, 5)).not.toContain('You were changing this.')
+  expect(rowOf(withoutId, 4)).not.toContain('You have unsaved edits.')
+  expect(rowOf(withoutId, 5)).not.toContain('You have unsaved edits.')
 
   // Once save returns ID 5, the draft goes to rule 5 even when rule 4 has identical words and comes last.
   expect(noteMadeRule(`rules-${String(team.id)}`, saved, 5)).toBe(true)
   const withId = draw([created, existing], saved, edited)
-  expect(rowOf(withId, 5)).toContain('You were changing this.')
-  expect(rowOf(withId, 4)).not.toContain('You were changing this.')
+  expect(rowOf(withId, 5)).toContain('You have unsaved edits.')
+  expect(rowOf(withId, 4)).not.toContain('You have unsaved edits.')
 
   // Even if rule 5 was renamed meanwhile, the draft still matches rule 5 by ID, not rule 4 by words.
   const renamed = draw([{ ...created, name: 'Renamed by another' }, existing], saved, edited)
-  expect(rowOf(renamed, 5)).toContain('You were changing this.')
-  expect(rowOf(renamed, 4)).not.toContain('You were changing this.')
+  expect(rowOf(renamed, 5)).toContain('You have unsaved edits.')
+  expect(rowOf(renamed, 4)).not.toContain('You have unsaved edits.')
 
   // While rule 5 is not yet in the list, rule 4 still does not receive the draft.
   expect(madeRuleId(`rules-${String(team.id)}`, { from: saved, text: edited }, [existing], { [NEW]: { from: saved, text: edited } })).toBeUndefined()

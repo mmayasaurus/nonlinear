@@ -50,7 +50,7 @@ test('a ground that nothing can be read on is the one that is named', () => {
 
 test('what the mending did, in words', () => {
   expect(fixedWords({ acc: '#b9a2e8', prog: '#e0c070' }, { acc: '#6f4cb0', prog: '#7a5b00' }, ['acc', 'prog', 'ask'], false)).toBe('Accent and In progress are a little darker, and still violet and gold.')
-  expect(fixedWords({ acc: '#b9a2e8', panel: '#808080' }, { acc: '#6f4cb0', panel: '#f0f0f0' }, ['acc', 'panel'], true)).toContain('The background had to move, too.')
+  expect(fixedWords({ acc: '#b9a2e8', panel: '#808080' }, { acc: '#6f4cb0', panel: '#f0f0f0' }, ['acc', 'panel'], true)).toContain('The background color changed too.')
 })
 
 test('a color has a name in one word', () => {

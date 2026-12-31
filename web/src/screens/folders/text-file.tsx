@@ -57,7 +57,7 @@ export function TextFile({ name, open: { text, writing, isSaving }, onSave, onOp
       onSave={onSave ?? writing.saveShown}
       toField={() => field.current}
       off={off}
-      foot={<><Icon name="check" size={15} /> {foot ?? 'What you write is kept as a draft, even if the Mac loses power.'}</>}
+      foot={<><Icon name="check" size={15} /> {foot ?? 'Your draft is saved even if your Mac loses power.'}</>}
       footRight={footRight ?? 'Notes save automatically. Press ⌘S to save other files.'}
     >
       {state && 'says' in state && !isSaving && <div className="file-refused"><Refused what="It isn’t saved.">{state.says}</Refused></div>}

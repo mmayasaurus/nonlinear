@@ -174,7 +174,7 @@ function Filling({ form, templates, onTemplate, draft, onChange, kept, onAttach,
             drafts={allDrafts}
             gone={(key) => {
               const [template, name] = ofKey(key)
-              return template === draft.template && lostNames.has(name) ? `an answer to “${name}”, which has no place in this form now` : null
+              return template === draft.template && lostNames.has(name) ? `an answer to “${name}”, which is no longer on this form` : null
             }}
             // Only "Undo that" writes here, and it is the last way back to these words. So it also
             // counts while the issue is being filed: they aren't in what was sent, and stay after it.
@@ -196,7 +196,7 @@ function Filling({ form, templates, onTemplate, draft, onChange, kept, onAttach,
                   <span><Words>{name}</Words></span>
                   <IconButton
                     icon="close"
-                    label={`Take ${name} off`}
+                    label={`Remove ${name}`}
                     size={26}
                     iconSize={14}
                     onPress={() => {
@@ -209,7 +209,7 @@ function Filling({ form, templates, onTemplate, draft, onChange, kept, onAttach,
               ))}
             </ul>
           )}
-          <Refused what="It wasn’t filed." isKept>{refused}</Refused>
+          <Refused what="Couldn’t create the issue." isKept>{refused}</Refused>
         </div>
       </AllOff>
       <footer>
@@ -233,7 +233,7 @@ function One({ ask, answers, isMissing, onAnswer }: OneProps) {
   const { name, kind, needed, help } = ask
   const id = useId()
   if (kind === 'only_text') return <p><Words>{help === '' ? name : help}</Words></p>
-  const said = needed ? `${name} It needs an answer.` : name
+  const said = needed ? `${name} (required)` : name
   // In a field all of it stands there, as it was typed.
   const typed = answers[name]
   const answer = kind === 'text' || kind === 'long_text' ? typed : answerTo(ask, answers)
@@ -243,7 +243,7 @@ function One({ ask, answers, isMissing, onAnswer }: OneProps) {
     <div className="form-ask" data-ask={name} data-missing={isMissing || undefined} data-empty={(text === '' && some.length === 0) || undefined} role="group" aria-labelledby={id}>
       <div>
         <h3 id={id}><Words>{name}</Words></h3>
-        {isMissing ? <strong>Required fields</strong> : !needed && <span>Only if you know it</span>}
+        {isMissing ? <strong>Required</strong> : !needed && <span>Optional</span>}
       </div>
       {(kind === 'text' || kind === 'long_text') && (
         <Field label={said} hideLabel placeholder={help} value={text} onChange={onAnswer} {...(kind === 'long_text' && { lines: 2 })} />

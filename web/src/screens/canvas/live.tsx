@@ -222,7 +222,7 @@ function There({ id, data, first }: { id: number; data: number; first: CanvasVie
       issueHref={(name) => addressOf('/issue/:issue', { issue: name })}
       onPick={(to) => {
         const answer = say({ edit: [{ what: { canvas: id }, changes: [{ field: 'picked', from: canvas.picked, to }] }] }, (events) => {
-          undoing.noted(events ?? [], [], `The picked design of “${canvas.title}” was changed.`)
+          undoing.noted(events ?? [], [], `The design picked for “${canvas.title}” changed.`)
         })
         undoing.sent(answer)
         return answer
@@ -242,7 +242,7 @@ function There({ id, data, first }: { id: number; data: number; first: CanvasVie
         return say({ owner: { ask_screens: { canvas: id, text, who, size: [size[0], size[1]], of: what } } })
       }}
       onPart={(change) => changeScreen({ change_part: { canvas: id, ...change } }, 'The part was changed.')}
-      onScreenBack={(thing, version) => changeScreen({ screen_back: { canvas: id, thing, version } }, 'An older version is back.')}
+      onScreenBack={(thing, version) => changeScreen({ screen_back: { canvas: id, thing, version } }, 'Restored an earlier version.')}
       getPicture={async (sha) => asPicture((await store.fetchFile(sha)).blob)}
       keepPicture={async (picture, name) => (await store.sendFile(new File([picture], name, { type: picture.type }))).sha}
       onCutOut={(sha) => store.call({ window: { cut_out: { sha } } })}

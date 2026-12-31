@@ -217,10 +217,10 @@ test.describe('looking through a folder', () => {
     await open(page, { fails: '' })
     await line(page, 'Recipes').focus()
     await page.keyboard.press('ArrowRight')
-    await expect(page.getByRole('region', { name: 'Notes' }).getByRole('alert')).toContainText('“Recipes” wasn’t looked into.')
+    await expect(page.getByRole('region', { name: 'Notes' }).getByRole('alert')).toContainText('Couldn’t load “Recipes”.')
     await expect(line(page, 'Recipes')).toHaveAttribute('aria-expanded', 'false')
     await line(page, 'Recipes').press('Enter')
-    await expect(page.locator('.folder-column').getByRole('alert')).toContainText('It wasn’t looked into.')
+    await expect(page.locator('.folder-column').getByRole('alert')).toContainText('Couldn’t load this folder.')
     await meanwhile(page, 'works')
     await page.locator('.folder-column').getByRole('button', { name: 'Check again' }).press('Enter')
     await expect(page.getByRole('main').getByRole('table')).toContainText('Bread')
@@ -235,11 +235,11 @@ test.describe('looking through a folder', () => {
     await page.getByRole('textbox', { name: 'Find by name' }).fill('colors')
     const found = page.getByRole('treegrid', { name: 'Found in Notes' })
     await expect(found).toContainText('Looking…')
-    await expect(page.getByText('Nothing here has this name.')).toHaveCount(0)
+    await expect(page.getByText('No matching names.')).toHaveCount(0)
     await meanwhile(page, 'finds')
     await expect(found.getByRole('row')).toHaveCount(1)
     await page.getByRole('textbox', { name: 'Find by name' }).fill('nothing like it')
-    await expect(page.getByText('Nothing here has this name.')).toBeVisible()
+    await expect(page.getByText('No matching names.')).toBeVisible()
   })
 
   test('signs that turn letters around are in no name that is shown', async ({ page }) => {
@@ -281,7 +281,7 @@ test.describe('looking through a folder', () => {
     await found.nth(1).click()
     await expect(where(page)).toHaveText('Colors')
     await page.getByRole('textbox', { name: 'Find by name' }).fill('nothing like it')
-    await expect(page.getByText('Nothing here has this name.')).toBeVisible()
+    await expect(page.getByText('No matching names.')).toBeVisible()
     // Without words the folders are there again, unfolded down to what is open.
     await page.getByRole('textbox', { name: 'Find by name' }).fill('')
     await expect(tree(page).locator('[aria-current]')).toHaveText('Colors')
@@ -371,9 +371,9 @@ test.describe('a note', () => {
 
   test('what another program took out stands where it was, and comes back with one press', async ({ page }) => {
     await open(page, { open: IDEAS, out: '' })
-    await expect(page.locator('.docs-strip')).toContainText('Another program took out 2 of your lines, just now.')
-    const gone = page.getByRole('region', { name: 'What you wrote, and was taken out' })
-    await expect(gone).toContainText('You wrote this here 4 minutes ago. It isn’t in the file any more.')
+    await expect(page.locator('.docs-strip')).toContainText('Another program removed 2 of your lines, just now.')
+    const gone = page.getByRole('region', { name: 'Your removed text' })
+    await expect(gone).toContainText('You wrote this here 4 minutes ago. It’s no longer in the file.')
     expect((await gone.boundingBox())?.y ?? 0).toBeGreaterThan((await page.getByText('It should look like the Mac').boundingBox())?.y ?? 9_999)
     await button(page, 'Restore').click()
     await expect(gone).toHaveCount(0)
@@ -406,7 +406,7 @@ test.describe('a note', () => {
   })
 
   for (const [when, goes, says, comes] of [
-    ['while its disk is away', 'disk-goes', 'As it was seen last', 'disk-back'],
+    ['while its disk is away', 'disk-goes', 'Last known version', 'disk-back'],
     ['where Nonlinear may only look since', 'only-look', 'Read only', 'may-write'],
   ] as const) {
     test(`is not saved ${when}, and what was written is still there`, async ({ page }) => {
@@ -441,7 +441,7 @@ test.describe('a note', () => {
     await asText(page)
     await page.keyboard.type('Mine ')
     await meanwhile(page, 'takes-out')
-    await expect(page.locator('.docs-strip')).toContainText('Another program took out 2 of your lines')
+    await expect(page.locator('.docs-strip')).toContainText('Another program removed 2 of your lines')
     await expect(field(page)).toHaveValue(/---\n\nMine What I want/)
     await expect(field(page)).toBeFocused()
   })
@@ -472,7 +472,7 @@ test.describe('a note', () => {
     await asText(page)
     await page.keyboard.type('Only mine ')
     await meanwhile(page, 'open-goes')
-    await expect(page.getByText('This note isn’t there any more')).toBeVisible()
+    await expect(page.getByText('This note is no longer available')).toBeVisible()
     await expect(page.getByRole('region', { name: 'Unsent draft' })).toContainText('Only mine')
   })
 
@@ -486,7 +486,7 @@ test.describe('a note', () => {
     await button(page, 'Discard my draft').click()
     await expect(written).toHaveCount(0)
     await meanwhile(page, 'open-back')
-    await expect(page.getByText('This note isn’t there any more')).toHaveCount(0)
+    await expect(page.getByText('This note is no longer available')).toHaveCount(0)
     await expect(page.locator('.folder-open')).not.toContainText('Only mine')
     await undoToast(page).click()
     await expect(page.locator('.folder-open')).toContainText('Only mine')
@@ -679,7 +679,7 @@ test.describe('a file as text', () => {
     await field(page).focus()
     await page.keyboard.type('Only mine')
     await meanwhile(page, 'open-goes')
-    await expect(page.getByText('This file isn’t there any more')).toBeVisible()
+    await expect(page.getByText('This file is no longer available')).toBeVisible()
     await expect(page.getByRole('region', { name: 'Unsent draft' })).toContainText('Only mine')
   })
 })
@@ -709,7 +709,7 @@ test.describe('a file that may hold passwords', () => {
       await expect(ask(page)).toContainText(isSeen ? 'Agents can see this file because you’ve allowed access in the folder settings.' : 'Its contents won’t appear in search or history or be sent to agents.')
       if (isSeen) await expect(ask(page)).toContainText('Its contents won’t appear in search or history.')
       await button(page, 'Show file anyway').click()
-      await expect(page.locator('.keys-acts')).toContainText(isSeen ? 'Agents can see it.' : 'Agents don’t see it.')
+      await expect(page.locator('.keys-acts')).toContainText(isSeen ? 'Agents can see this file.' : 'Agents can’t see this file.')
     }
   })
 
@@ -1022,7 +1022,7 @@ test.describe('a table', () => {
       await page.keyboard.type('28')
       await page.keyboard.press('Enter')
       await meanwhile(page, does)
-      await expect(lost(page)).toContainText('in “How much” of the row “Phone”, which was changed or taken away since')
+      await expect(lost(page)).toContainText('in “How much” of the row “Phone”, which has since changed or been removed')
       await expect(lost(page)).toContainText('99')
       await expect(page.locator('.grid')).not.toContainText('99')
       await expectNoBarriers(page)
@@ -1135,7 +1135,7 @@ test.describe('a table', () => {
     await lost(page).getByRole('button', { name: 'Discard my draft' }).click()
     await expect(lost(page)).toHaveCount(0)
     await meanwhile(page, 'open-goes')
-    await expect(page.getByText('This file isn’t there any more')).toBeVisible()
+    await expect(page.getByText('This file is no longer available')).toBeVisible()
     await undoToast(page).click()
     await expect(lost(page)).toContainText('99')
     await lost(page).getByRole('button', { name: 'Discard my draft' }).click()
@@ -1343,7 +1343,7 @@ test.describe('a table', () => {
     await expect(cell(page, 1, 1)).toHaveText('55')
     await undoToast(page).click()
     await expect(cell(page, 1, 1)).toHaveText('55')
-    await expect(lost(page)).toContainText('in “How much” of the row “Phone”, where you wrote something newer since')
+    await expect(lost(page)).toContainText('in “How much” of the row “Phone”, where you’ve made a newer edit')
     await expect(lost(page)).toContainText('99')
     await expectNoBarriers(page)
     await button(page, 'Save').click()
@@ -1371,7 +1371,7 @@ test.describe('a table', () => {
     await expect(lost(page)).toContainText('55')
     await undoToast(page).click()
     await expect(lost(page)).toContainText('99')
-    await expect(lost(page)).toContainText('where you wrote something newer since')
+    await expect(lost(page)).toContainText('where you’ve made a newer edit')
     await meanwhile(page, 'phone-back')
     await expect(cell(page, 1, 0)).toHaveText('Phone')
     await expect(cell(page, 1, 1)).toHaveText('55')
@@ -1408,7 +1408,7 @@ test.describe('a table', () => {
     await expect(cell(page, 1, 0)).toHaveText('Phone')
     await expect(cell(page, 1, 1)).toHaveText('55')
     await expect(lost(page)).toContainText('99')
-    await expect(lost(page)).toContainText('where you wrote something newer since')
+    await expect(lost(page)).toContainText('where you’ve made a newer edit')
   })
 
   test('20,000 rows: only what is in sight is drawn, and a letter is drawn within a second', { tag: '@clock' }, async ({ page }) => {
@@ -1542,9 +1542,9 @@ test.describe('the focus is somewhere when what had it goes', () => {
       await page.getByRole('navigation', { name: 'Where you are' }).getByRole('link', { name: 'Work' }).press('Enter')
       await expect(where(page)).toHaveText('Work')
     }, pane],
-    ['“What Nonlinear changed here”', { open: 'Work' }, async (page) => {
-      await page.getByRole('link', { name: 'What Nonlinear changed here' }).press('Enter')
-      await expect(where(page)).toHaveText('What Nonlinear changed here')
+    ['“Changes by Nonlinear”', { open: 'Work' }, async (page) => {
+      await page.getByRole('link', { name: 'Changes by Nonlinear' }).press('Enter')
+      await expect(where(page)).toHaveText('Changes by Nonlinear')
     }, pane],
     ['the button that has put files back', { changes: '' }, async (page) => {
       await page.getByRole('checkbox', { name: /^costs/ }).press('Space')
@@ -1555,10 +1555,10 @@ test.describe('the focus is somewhere when what had it goes', () => {
       await press(page, 'Show file anyway')
       await press(page, 'Edit file…')
     }, (page) => page.getByRole('region', { name: 'keys.env' })],
-    ['“Leave it as it is”', { open: KEYS }, async (page) => {
+    ['“Cancel”', { open: KEYS }, async (page) => {
       await press(page, 'Show file anyway')
       await press(page, 'Edit file…')
-      await press(page, 'Leave it as it is')
+      await press(page, 'Cancel')
     }, (page) => page.getByRole('region', { name: 'keys.env' })],
     ['“Save” of a file with passwords', { open: KEYS }, async (page) => {
       await press(page, 'Show file anyway')
@@ -1656,10 +1656,10 @@ test('the disk is away: all can be read, nothing can be changed, and "Check agai
   await open(page, { away: '' })
   await expect(page.locator('.folder-column .docs-strip')).toContainText('Can’t reach “Blue disk”. Unavailable since')
   await enter(page, 'New note')
-  await expect(page.getByRole('tooltip')).toHaveText('Not while the disk “Blue disk” isn’t here')
+  await expect(page.getByRole('tooltip')).toHaveText('Reconnect “Blue disk” first')
   await expect(button(page, 'Show in Finder')).toHaveCount(0)
   await page.locator('.folder-column').getByRole('button', { name: 'Check again' }).click()
-  await expect(page.locator('.folder-column').getByRole('alert')).toContainText('still isn’t here')
+  await expect(page.locator('.folder-column').getByRole('alert')).toContainText('is still offline')
   await meanwhile(page, 'disk-back')
   await expect(page.locator('.docs-strip')).toHaveCount(0)
   await expect(button(page, 'Show in Finder')).toBeVisible()

@@ -23,7 +23,7 @@ export function Band({ mac, waits }: { mac: MacNow; waits: readonly Waits[] }) {
   const refused = waits.filter((one) => one.refused !== undefined).length
   const isNo = between === null && refused > 0
   const bar = between ?? (isNo
-    ? { icon: 'blocked' as const, title: `Your Mac didn’t take ${things(refused)}`, more: 'Look at why' }
+    ? { icon: 'blocked' as const, title: `Your Mac didn’t accept ${things(refused)}`, more: 'See why' }
     : null)
   const close = () => { setOpen(false) }
   return (
@@ -35,12 +35,12 @@ export function Band({ mac, waits }: { mac: MacNow; waits: readonly Waits[] }) {
           <Icon name="chevron" size={19} />
         </MayBeOff></Goes>
       )}
-      <Sheet title={between?.head ?? 'Your Mac didn’t take this'} isOpen={isOpen && bar !== null} onClose={close} close={null} foot={<Big onPress={close}>Close</Big>}>
+      <Sheet title={between?.head ?? 'Your Mac didn’t accept this'} isOpen={isOpen && bar !== null} onClose={close} close={null} foot={<Big onPress={close}>Close</Big>}>
         {between && (
           <>
             <p className="between-text">{between.text}</p>
-            <Marked name="Works as always" lines={between.works} isNow />
-            <Marked name="Comes later" lines={between.later} />
+            <Marked name="Available now" lines={between.works} isNow />
+            <Marked name="Available later" lines={between.later} />
           </>
         )}
         <AllWaits waits={between ? waits : waits.filter((one) => one.refused !== undefined)} mac={mac} />
@@ -68,7 +68,7 @@ function Marked({ name, lines, isNow = false }: { name: string; lines: readonly 
 export function AllWaits({ waits, mac }: { waits: readonly Waits[]; mac: MacNow }) {
   const lines = useNextLine()
   if (waits.length === 0) return null
-  const [how, one] = mac.is === 'here' ? ['weren’t taken', 'wasn’t taken'] : mac.is === 'asleep' ? ['wait to be taken', 'waits to be taken'] : ['wait to be sent', 'waits to be sent']
+  const [how, one] = mac.is === 'here' ? ['weren’t accepted', 'wasn’t accepted'] : mac.is === 'asleep' ? ['are waiting for your Mac', 'is waiting for your Mac'] : ['wait to be sent', 'waits to be sent']
   return (
     <section className="marked">
       <h3>{things(waits.length)} {waits.length === 1 ? one : how}</h3>
@@ -90,7 +90,7 @@ function OneWaits({ one, mac }: { one: Waits; mac: MacNow }) {
         <strong><Words>{name}</Words></strong>
         <p><Words>{`${one.issue === null ? '' : `${one.issue}: `}“${one.says}”`}</Words></p>
         {!isNo && one.takeBack === undefined && mac.is === 'asleep' && <p className="small">Sent {at}</p>}
-        {isNo && <Refused what="Not taken.">{one.refused}</Refused>}
+        {isNo && <Refused what="Not accepted.">{one.refused}</Refused>}
         {(one.again ?? one.letGo) && (
           <div className="all-waits-acts">
             {one.again && <Goes><Say isStrong label={`Try again: ${name}`} onPress={one.again}>Try again</Say></Goes>}
@@ -98,7 +98,7 @@ function OneWaits({ one, mac }: { one: Waits; mac: MacNow }) {
           </div>
         )}
       </div>
-      {!isNo && one.takeBack && <Goes><Say isStrong label={`Take back: ${name}`} onPress={one.takeBack}>Take back</Say></Goes>}
+      {!isNo && one.takeBack && <Goes><Say isStrong label={`Undo: ${name}`} onPress={one.takeBack}>Undo</Say></Goes>}
     </li>
   )
 }

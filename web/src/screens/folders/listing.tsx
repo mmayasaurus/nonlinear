@@ -64,7 +64,7 @@ export function Listing({ folder, name, entries, hrefOf, settingsHref, onOpen, o
           <div ref={all} className="folder-card">
             <table>
               <thead>
-                <tr><th scope="col">Name</th><th scope="col">What it is</th><th scope="col">Last change</th></tr>
+                <tr><th scope="col">Name</th><th scope="col">Kind</th><th scope="col">Last change</th></tr>
               </thead>
               <tbody ref={lines}>
                 {entries.slice(0, watch ? undefined : most).map((entry) => (
@@ -105,7 +105,7 @@ export function Listing({ folder, name, entries, hrefOf, settingsHref, onOpen, o
             ? 'This list will refresh when the folder is available again.'
             : entries?.some(({ kind }) => kind === 'keys') === true && (
               folder.agents !== 'no' && folder.agents_see_keys
-                ? 'At first, only the name of a file that may hold passwords is shown. You let agents see it.'
+                ? 'At first, you’ll see only the names of files that might contain passwords. You’ve allowed agents to see these files.'
                 : 'At first, you’ll see only the names of files that might contain passwords. Agents can’t see those files.'
             )}
         </p>
@@ -133,7 +133,7 @@ function NotLooked({ onLook, children }: { onLook: () => void; children: string 
   const box = useGoesAway<HTMLDivElement>(toOpen)
   return (
     <div ref={box} className="folder-refused">
-      <Refused what="It wasn’t looked into.">{children}</Refused>
+      <Refused what="Couldn’t load this folder.">{children}</Refused>
       <Button size="small" onPress={onLook}>Check again</Button>
     </div>
   )
@@ -153,7 +153,7 @@ export function IsAway({ away: { disk, seen_at: seenAt }, onLookAgain }: { away:
       >
         <strong><Words>{`Can’t reach “${disk}”.`}</Words></strong> Unavailable since <When at={seenAt} form="line" />. Nonlinear will keep checking.
       </Strip>
-      {problem !== undefined && <Refused what="It isn’t here yet.">{problem}</Refused>}
+      {problem !== undefined && <Refused what="The disk is still unavailable.">{problem}</Refused>}
     </div>
   )
 }

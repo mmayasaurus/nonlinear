@@ -126,7 +126,7 @@ export function NoteThread({ note, where, people, answer, onWrite, onAnswer, onS
         </Menu>
         <IconButton icon="close" label="Close" size={28} iconSize={14} onPress={onClose} />
       </header>
-      <ol className="note-said" tabIndex={0} aria-label="What was said">
+      <ol className="note-said" tabIndex={0} aria-label="Discussion">
         {said.map((one) => (
           <li key={one.id}>
             <Face who={one.author} people={people} />
@@ -148,7 +148,7 @@ export function NoteThread({ note, where, people, answer, onWrite, onAnswer, onS
       <footer>
         {isSettled
           ? <Button size="small" icon="undo" off={off} onPress={() => { onSettle(false) }}>Reopen</Button>
-          : <Button size="small" look={isDone && isEmpty ? 'primary' : 'secondary'} icon="check" off={off} onPress={() => { onSettle(true) }}>{isDone ? 'Looks good, settle' : 'Settle'}</Button>}
+          : <Button size="small" look={isDone && isEmpty ? 'primary' : 'secondary'} icon="check" off={off} onPress={() => { onSettle(true) }}>{isDone ? 'Approve and resolve' : 'Resolve'}</Button>}
         {isDone && isEmpty && (
           <Button
             size="small"

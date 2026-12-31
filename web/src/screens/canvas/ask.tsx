@@ -70,7 +70,7 @@ export function AskVersions({ of, size, drafting, onAsk, ...its }: Asking & {
   return (
     <Dialog
       title={of === null ? 'Ask for a screen' : `Ask for versions of ${of}`}
-      sub="An empty screen appears for each version. It fills in when the agent is done."
+      sub="Each version starts as a blank screen. The design appears when the agent finishes."
       isOpen
       width={520}
       stays={isSending}
@@ -121,7 +121,7 @@ export function AskOpinions({ of, onAsk, ...its }: Asking & { of: string; onAsk:
   return (
     <Dialog
       title={`Ask for opinions on ${of}`}
-      sub="Agents add notes to the parts they would change. The screen stays as it is."
+      sub="Agents leave notes on the parts they’d change. The screen stays unchanged."
       isOpen
       width={480}
       stays={isSending}

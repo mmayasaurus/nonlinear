@@ -138,7 +138,7 @@ export function Appearance(props: AppearanceProps) {
       if (off === undefined) props.onLook(look, on)
       else {
         props.onLater((its) => withMoved(its, moved))
-        toast({ text: `Your ${moved.length === 1 ? 'color is' : 'colors are'} saved once Nonlinear answers.`, icon: 'brush' })
+        toast({ text: `Your ${moved.length === 1 ? 'color will be' : 'colors will be'} saved when Nonlinear responds.`, icon: 'brush' })
       }
     }
     props.onWear(null)
@@ -157,7 +157,7 @@ export function Appearance(props: AppearanceProps) {
   /** The name for a new look, and the one that was sent last. */
   const [newName, setNewName] = useState('')
   const sentName = useRef<string | null>(null)
-  useNotSaved(() => (props.isSaving && newName.trim() === sentName.current ? null : { words: newName, why: off === undefined ? 'You went on before the look was saved.' : `${off}.` }))
+  useNotSaved(() => (props.isSaving && newName.trim() === sentName.current ? null : { words: newName, why: off === undefined ? 'You left before your look was saved.' : `${off}.` }))
   const [notes, setNotes] = useState<Notes>({ kept: null, mended: null })
 
   const shown = useSide(look.mode)
@@ -179,12 +179,12 @@ export function Appearance(props: AppearanceProps) {
     else set(next, to)
   }
   const toTheme = (its: Side) => {
-    setWithUndo(withOwn(look, its, {}), on, `${nameOfTheme(look.theme)} has its own colors again`, `The colors that you picked for the ${its} side are off.`)
+    setWithUndo(withOwn(look, its, {}), on, `Restored the default colors for ${nameOfTheme(look.theme)}`, `Your custom ${its} colors are off.`)
   }
   const toOneFont = () => {
     const { app, ...parts } = look.fonts
     const count = Object.keys(parts).length
-    setWithUndo({ ...look, fonts: app ? { app } : {} }, on, 'One font is everywhere now', `${String(count)} ${count === 1 ? 'part' : 'parts'} had one of ${count === 1 ? 'its' : 'their'} own.`)
+    setWithUndo({ ...look, fonts: app ? { app } : {} }, on, 'One font now applies everywhere', `${String(count)} ${count === 1 ? 'area had its own font' : 'areas had their own fonts'}.`)
   }
   const save = (
     <SaveLook
@@ -247,7 +247,7 @@ export function Appearance(props: AppearanceProps) {
                     off={off}
                   /></div>
                 </div>
-                <p className="looks-quiet">Every theme has a light and a dark side. A star means that you made it.</p>
+                <p className="looks-quiet">Every theme has light and dark modes. A star marks themes you created.</p>
                 <div data-setting="theme"><ThemeTiles
                   tiles={tilesOf(saved, own)}
                   value={id === null || !isAsSaved ? `theme ${look.theme}` : `look ${String(id)}`}
@@ -279,11 +279,11 @@ export function Appearance(props: AppearanceProps) {
             {!isSmall && (
               <div className="looks-right">
                 {edited !== shown && (
-                  <p className="looks-which"><Icon name={edited === 'dark' ? 'moon' : 'sun'} size={17} />This is the {edited} side</p>
+                  <p className="looks-which"><Icon name={edited === 'dark' ? 'moon' : 'sun'} size={17} />Preview in {edited} mode</p>
                 )}
                 <Preview
                   wears={wearing(look, edited, moreContrast, own)}
-                  label={edited === shown ? 'How it looks' : `How the ${edited} side looks`}
+                  label={edited === shown ? 'How it looks' : `Preview in ${edited} mode`}
                   isTight={look.rows === 'compact'}
                 />
               </div>

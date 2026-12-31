@@ -133,8 +133,8 @@ function RulesNow({ from, begun }: { from: RuleView[]; begun?: RuleDraft }) {
           const { before, id, ...rest } = draft
           const current = lag.current ? server.current : latest.current
           const its = current.find((one) => one.id === id)
-          if (id !== null && !its) return 'This rule isn’t there any more.'
-          if (its && (!from || textOf(wordsOf(its)) !== textOf({ ...from, before: null }))) return 'Somebody changed this rule meanwhile. Nothing was written over.'
+          if (id !== null && !its) return 'This rule is no longer available.'
+          if (its && (!from || textOf(wordsOf(its)) !== textOf({ ...from, before: null }))) return 'The rule changed while you were editing. Nothing was overwritten.'
           saved = id ?? Math.max(0, ...current.map((one) => one.id)) + 1
           const next: RuleView = { times: 0, ...its, ...rest, id: saved, on: true, switched_off: null }
           const updated = its && before === null
@@ -153,7 +153,7 @@ function RulesNow({ from, begun }: { from: RuleView[]; begun?: RuleDraft }) {
       onTurn={(id, on) =>
         store.ask(JSON.stringify({ turn: { id, on } }), () => {
           const its = latest.current.find((one) => one.id === id)
-          if (!its) return 'This rule isn’t there any more.'
+          if (!its) return 'This rule is no longer available.'
           setNow((all) => all.map((one) => (one.id === id ? { ...one, on, switched_off: null } : one)))
           return undefined
         })
@@ -161,7 +161,7 @@ function RulesNow({ from, begun }: { from: RuleView[]; begun?: RuleDraft }) {
       onMove={(id, before) =>
         store.ask(JSON.stringify({ move: { id, before } }), () => {
           const its = latest.current.find((one) => one.id === id)
-          if (!its) return 'This rule isn’t there any more.'
+          if (!its) return 'This rule is no longer available.'
           put(its, before)
           return undefined
         })
@@ -266,8 +266,8 @@ function TemplatesNow({ from, open: opened = null }: { from: TemplateView[]; ope
       onSave={(template, seen) =>
         store.ask(JSON.stringify({ save_template: template }), () => {
           const its = latest.current.find(({ id }) => id === template.id)
-          if (!its) return 'This template isn’t there any more.'
-          if (JSON.stringify(its) !== JSON.stringify(seen)) return 'Somebody changed this template meanwhile. Nothing was written over.'
+          if (!its) return 'This template is no longer available.'
+          if (JSON.stringify(its) !== JSON.stringify(seen)) return 'The template changed while you were editing. Nothing was overwritten.'
           setNow((all) => all.map((one) => (one.id === template.id ? template : one)))
           return undefined
         })

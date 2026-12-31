@@ -2235,6 +2235,11 @@ fn every_column_with_a_text_is_thought_of() {
     b.store
         .save_automation(&owner_ctx(), None, &common::edited::automation(WORD), None)
         .unwrap();
+    let (_dir, folder) = common::bin::pick_docs_folder(&b);
+    let folder = b
+        .store
+        .add_docs_folder(&owner_ctx(), &folder, None, false, false)
+        .unwrap();
     let mut new = new_issue(WORD);
     new.labels = vec!["Red".into()];
     new.done_means = vec!["It works.".into()];
@@ -2406,6 +2411,8 @@ fn every_column_with_a_text_is_thought_of() {
     trash(&b, TrashKind::Look, look);
     trash(&b, TrashKind::Font, font);
     empty(&b, &[(TrashKind::Look, &look), (TrashKind::Font, &font)]);
+    trash(&b, TrashKind::DocsFolder, folder);
+    empty(&b, &[(TrashKind::DocsFolder, &folder)]);
     let left: Vec<(String, String)> = b
         .store
         .read(|conn| {

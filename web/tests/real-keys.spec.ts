@@ -29,7 +29,7 @@ test('add a company key with the Mac stand-in, pick model-a, chat, see the cost,
 
   const dialog = page.getByRole('dialog', { name: 'Add an API key' })
   await expect(dialog).toBeVisible()
-  await expect(dialog.getByText('This page never has a field for your API key')).toBeVisible()
+  await expect(dialog.getByText('This page never asks for your API key')).toBeVisible()
   await expect(dialog.locator('input[type="password"]')).toHaveCount(0)
 
   await dialog.getByRole('textbox', { name: 'Name' }).fill('Stand-in company key')

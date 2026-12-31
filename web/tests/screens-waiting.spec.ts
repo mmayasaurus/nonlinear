@@ -159,6 +159,8 @@ test('an agent that didn’t say what the answer was can’t have a sentence of 
   await expect(lost(page)).toHaveCount(0)
   await button(page, 'Answer').click()
   await expect(sent(page)).toHaveText([answer(15, 'Only for an hour')])
+  // Only once the next one has opened by itself.
+  await expect(page.getByRole('heading', { name: /^The import failed three times/ })).toBeVisible()
   await option(page, new RegExp(question.slice(0, 20))).click()
   await expect(page.locator('.passed-on')).toContainText('You answered')
   await expect(page.locator('.passed-on')).toContainText('Only for an hour')

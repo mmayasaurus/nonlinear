@@ -200,7 +200,7 @@ function RoomList(props: RoomsProps) {
       {group('Between two agents', of('pair'))}
       <RoomForIssue {...props} />
       {chatsHref && <p className="rooms-foot">
-        Rooms are for several. With one alone you talk in <TextLink look="words" href={chatsHref}>Chats</TextLink>.
+        Message agents here, together or individually. To chat with a model, open <TextLink look="words" href={chatsHref}>Chats</TextLink>.
       </p>}
     </nav>
   )
@@ -253,10 +253,10 @@ function RoomForIssue({ found, onSearch, onListRoom, off }: RoomsProps) {
         side="bottom start"
         button={<Button icon="plus" off={off}>Room for an issue…</Button>}
         search="Find an issue"
-        searchNote="Number or words"
+        searchNote="Issue number or text"
         filter={false}
         onSearch={onSearch}
-        nothing={found === null ? 'Searching…' : 'No issue has this number or these words.'}
+        nothing={found === null ? 'Searching…' : 'No issues match that number or text.'}
       >
         {(found ?? []).map(({ id, title, status_kind: kind, outside }) => (
           <MenuItem key={id} id={id} text={`${id} ${title}`} icon={<StatusMark kind={kind} size={17} silent />} right={outside ? <FromOutside /> : undefined} onAction={() => { onListRoom(id) }}>
@@ -291,7 +291,7 @@ function RoomHead({ here, mark, page, hidesSettled = false, onHideSettled, issue
           </Button>
         </div>
       ) : <p>{many}{makers !== '' && <span className="room-makers">{makers}</span>}{here.agents.length > 0 && kindOf(here.room) !== 'pair' && ', and you'}</p>}
-      {hasAny && onHideSettled && <Switch label="Hide settled" isSelected={hidesSettled} onChange={onHideSettled} />}
+      {hasAny && onHideSettled && <Switch label="Hide resolved" isSelected={hidesSettled} onChange={onHideSettled} />}
       {id !== undefined && known && (
         <Button href={known.href} icon={<StatusMark kind={here.status ?? known.status} size={16} silent />}>{`Open ${id}`}</Button>
       )}
@@ -386,10 +386,10 @@ function Beside({ here, page, others, writing, saying, sidebar, cameOut = [], is
           ))}
         </section>
       )}
-      {isPair && <About title="Who can read this">You, at any time. Other agents can’t.</About>}
+      {isPair && <About title="Who can read this">You can read this anytime. Other agents can’t.</About>}
       {madeHref && cameOut.length > 0 && (
         <section className="room-about">
-          <h2>Came out of this room</h2>
+          <h2>Created here</h2>
           <ul className="room-came-out">
             {cameOut.map(({ made, words }) => (
               <li key={JSON.stringify(made)}>
@@ -400,17 +400,17 @@ function Beside({ here, page, others, writing, saying, sidebar, cameOut = [], is
           </ul>
         </section>
       )}
-      {hasAny && <About title="Settled">Nothing is left to do about it, so it is folded to one line. An answer opens it again.</About>}
+      {hasAny && <About title="Resolved">Resolved conversations collapse to one line. A reply reopens them.</About>}
       <WhatBelongs here={here} isEmpty={isEmpty} />
     </aside>
   )
 }
 
 function WhatBelongs({ here, isEmpty }: { here: RoomHere; isEmpty: boolean }) {
-  if (here.room === 'everyone') return <About title="What belongs here">News that others need, and questions that anybody may answer. Talk about one issue goes into its own room.</About>
+  if (here.room === 'everyone') return <About title="What belongs here">Share updates or ask questions anyone can answer. Discuss individual issues in their own rooms.</About>
   if ('issue' in here.room) return <About title="This room">{`Messages here are also comments on ${here.room.issue}. Hiding this room keeps every comment on the issue.`}</About>
   if (!isEmpty || !('project' in here.room)) return null
-  return <About title="What belongs here">{`News and questions about ${here.name}. What has to be done becomes an issue.`}</About>
+  return <About title="What belongs here">{`Share updates and questions about ${here.name}. Create issues for work that needs to be done.`}</About>
 }
 
 function About({ title, children }: { title: string; children: string }) {

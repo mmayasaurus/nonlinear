@@ -66,7 +66,7 @@ export const farPicture = (to: string) => {
   return url?.protocol === 'https:' ? url.href : undefined
 }
 
-export const FAR_HINT = 'Whoever put it there can see that you looked.'
+export const FAR_HINT = 'The image host can see when you load this picture.'
 
 /** A picture in a text that is read. `children`: what stands there as long as there is none to see. */
 export function PagePicture({ to, caption, children }: { to: string; caption: string; children: ReactNode }) {
