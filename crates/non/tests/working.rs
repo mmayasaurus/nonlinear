@@ -788,10 +788,7 @@ fn nothing_of_a_paused_project_is_offered_and_a_claim_says_so() {
     a.does(&["sign-on"]);
     let offered = a.does(&["next"]);
     assert!(!offered.contains(&id), "{offered}");
-    assert!(
-        offered.contains("or in a project the owner paused"),
-        "{offered}"
-    );
+    assert!(offered.contains("paused projects"), "{offered}");
     assert_eq!(
         a.does(&["claim", &id]),
         "TST-1 is yours. To read it: non brief TST-1\nThe owner has paused this project.\n\

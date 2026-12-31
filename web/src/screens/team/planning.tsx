@@ -85,7 +85,7 @@ function useSet<V extends object>({ value, onChange }: Pick<LineProps<V>, 'value
     setLast(to)
     send('set', async () => { await onChange(to, now) }, undefined, true)
   }
-  return { now, set, no: <Refused what="Not changed.">{problem}</Refused> }
+  return { now, set, no: <Refused what="Couldn’t confirm this change.">{problem}</Refused> }
 }
 
 const Row = ({ children }: { children: ReactNode }) => <div className="team-row">{children}</div>
@@ -244,10 +244,10 @@ export function CyclesLine({ off, ...of }: LineProps<CycleSettings>) {
         <Row><Switch label="On" off={off} isSelected={now.on} onChange={(on) => { set(on ? { ...lastOn, on } : { on }) }} /></Row>
         {now.on && (
           <OnlyWhileOn row>{(back) => (<>
-            <span>Each one takes</span>
-            <Picker returnTo={back} label="How long each one takes" none="" caret width={150} off={off} choices={weeks} value={now.weeks} onChange={(to) => { set({ weeks: to }) }} />
-            <span>and begins on a</span>
-            <Picker returnTo={back} label="The day on which it begins" none="" caret width={160} off={off} choices={weekdays} value={now.weekday} onChange={(weekday) => { set({ weekday }) }} />
+            <span>Cycle length</span>
+            <Picker returnTo={back} label="Cycle length" none="" caret width={150} off={off} choices={weeks} value={now.weeks} onChange={(to) => { set({ weeks: to }) }} />
+            <span>Starts on</span>
+            <Picker returnTo={back} label="Start day" none="" caret width={160} off={off} choices={weekdays} value={now.weekday} onChange={(weekday) => { set({ weekday }) }} />
             <span>Plan ahead</span>
             <Picker returnTo={back} label="Cycles to plan ahead" none="" caret off={off}
               choices={Array.from({ length: 15 }, (_, i) => ({ id: i + 1, name: i === 0 ? '1 cycle' : `${String(i + 1)} cycles` }))}

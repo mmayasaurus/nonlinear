@@ -227,7 +227,7 @@ export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begin
     const team = known.teams.find(({ id }) => about === `rules-${String(id)}-schedule`)
     const its = scheduleDraftWords(first)
     return {
-      title: `${name === 'new' ? 'A new schedule' : `A change to ${its.name === undefined ? 'a schedule' : `the schedule “${its.name}”`}`}${team ? ` in ${team.name}` : ''}`,
+      title: `${name === 'new' ? 'New schedule' : its.name === undefined ? 'Schedule changes' : `Changes to schedule “${its.name}”`}${team ? ` · ${team.name}` : ''}`,
       words: its.words,
       ...(team ? { at: { screen: '/team/:team/settings/:page?', parts: { team: team.prefix, page: 'automations' } } } : { isGone: true }),
     }

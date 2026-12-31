@@ -803,8 +803,8 @@ fn undo_of_something_changed_since_shows_both_values() {
     assert_eq!(undone.over, [changed]);
     assert_eq!(
         undone.message,
-        "Undid the change to the priority of TST-1. TST-1 had another priority since then, \
-         and that was written over. It was: Medium."
+        "Undid the change to the priority of TST-1. Undo overwrote a later edit \
+         (TST-1, priority). The value was “Medium”."
     );
     // That is a change like any other.
     undo(&b, undone.events[0]).unwrap();

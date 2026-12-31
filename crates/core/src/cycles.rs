@@ -56,7 +56,7 @@ pub(crate) fn check(
     )? {
         if undo_issue.is_some() {
             return Err(CoreError::Invalid(
-                "That cycle ended without this issue. Choose a current or upcoming cycle instead."
+                "This issue wasn’t in that cycle when it ended. Choose a current or upcoming cycle."
                     .into(),
             ));
         }
@@ -269,7 +269,7 @@ fn end_cycles_through(
     }
     let what = if count == 1 { "issue" } else { "issues" };
     let reason = if count == 0 {
-        format!("{prefix} cycle {number} ended with no open issues.")
+        format!("{prefix} cycle {number} ended. No issues to carry over.")
     } else if let Some(to) = next {
         let target: i64 =
             tx.conn
@@ -281,11 +281,11 @@ fn end_cycles_through(
         }
     } else if restored.is_some() {
         format!(
-            "{prefix} has {count} open {what} in past cycles. Open Cycles to decide what to move."
+            "{prefix} has {count} open {what} from past cycles. Open Cycles to choose what to carry over."
         )
     } else {
         format!(
-            "{prefix} cycle {number} ended with {count} open {what}. Open Cycles to decide what to move."
+            "{prefix} cycle {number} ended. You can carry over {count} open {what}. Open Cycles to choose."
         )
     };
     tx.event(
@@ -579,7 +579,7 @@ impl Store {
     ) -> Result<Vec<i64>, CoreError> {
         if ctx.actor != Actor::Owner {
             return Err(CoreError::Forbidden(
-                "Only the owner can move cycle dates.".into(),
+                "Only the owner can change cycle dates.".into(),
             ));
         }
         self.write(ctx, "cycle_dates", &(cycle, start, end, from), |tx| {
@@ -690,7 +690,8 @@ pub(crate) fn take_back(tx: &Tx, event: &crate::undo::Event) -> Result<String, C
     let (start, end): (String, String) = serde_json::from_value(event.before["dates"].clone())?;
     if start <= today(tx.now)?.to_string() {
         return Err(CoreError::Invalid(
-            "Those dates have passed. Choose new dates for the next cycle.".into(),
+            "The old start date is today or earlier. Choose a future date for the next cycle."
+                .into(),
         ));
     }
     dates(

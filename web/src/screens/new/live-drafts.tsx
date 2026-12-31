@@ -59,7 +59,7 @@ export function LiveDrafts() {
       id, title: page ? `Draft for “${page.name}”` : said.title, words: said.words, savedAt: at,
       refused: now.refused[id],
       isUnclear: id in now.unclear,
-      gone: isGone ? (isPage ? 'This page is in Trash or was removed. Your draft is still here.' : isAutomationGone ? 'This automation is in Trash. Your draft is still here.' : isRule ? 'This rule is in Trash or was removed. Your draft is still here.' : about.startsWith('chat-') ? 'This chat is in Trash or was removed. Your draft is still here.' : isIssue(about) ? `${about} is in Trash or was removed. Your draft is still here.` : 'The original item is gone. Your draft is still here.') : undefined,
+      gone: isGone ? (isPage ? 'This page is in Trash or was removed. Your draft is still here.' : isAutomationGone ? 'Your draft is still here. Restore the automation from Trash to keep editing.' : isRule ? 'This rule is in Trash or was removed. Your draft is still here.' : about.startsWith('chat-') ? 'This chat is in Trash or was removed. Your draft is still here.' : isIssue(about) ? `${about} is in Trash or was removed. Your draft is still here.` : 'The original item is gone. Your draft is still here.') : undefined,
       onOpen: to === undefined ? undefined : () => {
         if (isNew) its.openDraft(id)
         go.to(to)

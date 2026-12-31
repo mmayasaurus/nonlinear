@@ -247,7 +247,7 @@ function Line({ line, row, projects }: { line: NewsLine; row: IssueRow | undefin
 }
 
 /** The name of the project that an update is about. */
-const projectOf = ({ project }: NewsLine, projects: InboxProps['projects']) => projects?.find(({ id }) => id === project)?.name ?? 'A project that is gone'
+const projectOf = ({ project }: NewsLine, projects: InboxProps['projects']) => projects?.find(({ id }) => id === project)?.name ?? 'Project unavailable'
 
 function NewsMark({ line: { kind } }: { line: NewsLine }) {
   switch (kind) {
@@ -308,7 +308,7 @@ function Shown({ line, projects, crew, teams, crewNow, row: rowNamed, hrefOf, me
           })}
         </div>
       )}
-      {line.kind === 'update_drafted' && line.project !== undefined && <div className="opened-acts"><Button icon="goal" href={`/project/${String(line.project)}`}>Open the project</Button></div>}
+      {line.kind === 'update_drafted' && line.project !== undefined && <div className="opened-acts"><Button icon="goal" href={`/project/${String(line.project)}`}>Open project</Button></div>}
       {line.kind === 'triage' && <div className="opened-acts"><Button icon="triage" href="/triage">Open Triage</Button></div>}
       {issue !== null && <Comment {...{ id: issue, has, off, useSend, useUnsaved, useDrafts }} />}
       {issue !== null && <div className="opened-acts">

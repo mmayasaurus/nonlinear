@@ -24,9 +24,10 @@ non --agent NAME brief ABC-12 # all you need, with the last handoff
 ```
 
 - `non next` offers answered questions first (yours before others), then checks, then new work.
-  In each group, urgent issues come first. Within each urgency group, projects waiting on
-  others come last. Ties go to issues in the current cycle, then to higher priority, then to
-  the first unfinished milestone, then to older issues.
+  In each group, urgent issues come first. Projects waiting on others come last among urgent
+  issues and last again among the rest. Ties favor the current cycle, then higher priority,
+  then the current milestone, then the oldest issue. The first unfinished milestone is current
+  even before the project starts.
 - NAME is the name that the owner gave you. Without one you can only read, so ask for one.
 - If `non whoami` says your name, it is known here, and you can leave `--agent NAME` out. The
   examples below do. If it says a name that isn't yours, a file `.fleet-agent` may have come with
@@ -64,10 +65,9 @@ non learn --source ABC-12 "The build needs Xcode 27"      # what others should k
   with your next command, in the brief, or while `non wait` runs. `non notes --issue ABC-12` shows the
   original code and where the lines are now. Reply with `non note 4 "Took it out." --did`, or without `--did` if you
   only have a question. To leave a note yourself: `non note new --issue ABC-12 --file src/a.rs:40-42 "…"`.
-- **Projects:** `non projects Shop` shows what a project is for, its milestones, what it depends on, its latest
-  update and what was counted since. `non update Shop --health on-track "…"` drafts the next update for the
-  owner, who publishes it. Say what the numbers can't: what is in the way, and what comes next. `--milestone`
-  puts an issue into a milestone, in `non edit`.
+- **Projects:** `non projects Shop` shows the goal, milestones, dependencies, latest update and counts since
+  that update. Use `non update Shop --health on-track "…"` to draft an update for the owner to publish.
+  Describe any blockers and next steps. Use `non edit` with `--milestone` to assign an issue to a milestone.
 - **Proof:** `--line` is the number of a line under "Done means", as the brief shows it. Show
   each line.
 - **Files:** one from the folder where you work goes as it is. One from elsewhere, such as a

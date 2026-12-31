@@ -108,7 +108,7 @@ test('Repeats tracks Put it in the trash per line, and keeps refusals, switches 
   expect(isOwn?.(key)).toBe(false)
 
   // Toggling the switch or making one now never removes the line.
-  switches.get(`${first.name} comes back`)?.(false)
+  switches.get(`Repeat “${first.name}”`)?.(false)
   await flush()
   expect(isOwn?.(key)).toBe(false)
   menuActions.get(`${first.name}::Create issue now`)?.()
@@ -126,7 +126,7 @@ test('Repeats tracks Put it in the trash per line, and keeps refusals, switches 
   await flush()
   const refused = draw(view())
   expect(isOwn?.(key)).toBe(false)
-  expect(refused).toContain('It is still here.')
+  expect(refused).toContain('Schedule not moved to Trash.')
   expect(refused).toContain('The server said no.')
 
   // Accepted trash counts as the owner's doing until the row is gone.

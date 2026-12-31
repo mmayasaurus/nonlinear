@@ -132,21 +132,24 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("automation_run", Ok(())),
     (
         "skip_automation",
-        Err("Review the next date in Automations."),
+        Err("You can’t undo skipping a scheduled issue. Check the next date in Automations."),
     ),
     (
         "undo_automation",
-        Err("Review the issue before making this change again."),
+        Err("Review the affected issues before repeating this change."),
     ),
     ("save_initiative", Ok(())),
     ("cycle_dates", Ok(())),
     ("save_template", Ok(())),
     ("save_house_rule", Ok(())),
     ("save_milestone", Ok(())),
-    ("draft_update", Err("Edit the draft to change it again.")),
+    (
+        "draft_update",
+        Err("You can’t undo a draft update. Edit the draft instead."),
+    ),
     (
         "publish_update",
-        Err("Someone may have read this update. Publish another one to correct it."),
+        Err("Someone may have read this update. Publish a new update to correct it."),
     ),
     ("set_triage_rule", Ok(())),
     ("pause", Ok(())),

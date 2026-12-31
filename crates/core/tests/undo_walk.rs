@@ -909,7 +909,7 @@ fn has_the_name(why: &str) -> bool {
 
 /// A filing isn't taken back once something has happened to the issue, whoever did it.
 fn has_happened(why: &str) -> bool {
-    why.starts_with("Something has changed on ")
+    why.starts_with("You can’t undo creating ")
         && why.ends_with(
             " Move it to Trash instead. You’ll see what else will move before you confirm.",
         )

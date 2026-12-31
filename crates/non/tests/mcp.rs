@@ -397,7 +397,7 @@ fn an_agent_changes_its_issue_as_with_the_command() {
     mcp.does("claim", json!({ "ids": [id], "folder": folder }));
     let listed = mcp.does("projects", json!({}));
     assert!(
-        listed.starts_with(&format!("Project {project} of TST, ")),
+        listed.starts_with(&format!("Project {project} · TST · ")),
         "{listed}"
     );
     let seen = a.ok(&["view", &id])["seen"].clone();

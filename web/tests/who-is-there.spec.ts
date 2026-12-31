@@ -423,7 +423,7 @@ test.describe('taking back', () => {
     const says = dialog(page)
     await expect(says).toContainText('Will undo, 5')
     await expect(says.locator('.take-back-goes li').nth(2)).toContainText(/TST-35.*Due date.*December 23.*December 28/)
-    await expect(says).toContainText('agent-a set High. You set Medium at 2:50 PM.')
+    await expect(says).toContainText('agent-a set it to High. You set it to Medium at 2:50 PM.')
     await expect(says).toContainText(/Will keep, 3 Others went on from there/)
     await expect(says).toContainText('Proof added for 2 requirements under “Done means”')
     await expect(says).toContainText('Nothing has changed yet. Afterward, one Undo restores all these changes.')

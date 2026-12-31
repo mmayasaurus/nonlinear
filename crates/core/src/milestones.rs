@@ -33,7 +33,7 @@ impl Store {
     ) -> Result<SavedMilestone, CoreError> {
         if ctx.actor != Actor::Owner {
             return Err(CoreError::Forbidden(
-                "Only the owner changes milestones. Leave a comment to suggest a change.".into(),
+                "Only the owner can edit milestones. Suggest a change in a comment.".into(),
             ));
         }
         self.write(ctx, "save_milestone", &(from, to, before), |tx| {
@@ -124,7 +124,7 @@ fn save(
     match &to.due_on {
         Some(day) if !is_day(&json!(day)) => {
             return Err(CoreError::Invalid(
-                "Write the due date as a day such as 2026-12-31.".into(),
+                "Enter a due date in YYYY-MM-DD format, like 2026-12-31.".into(),
             ));
         }
         Some(_) => {}
@@ -199,8 +199,7 @@ pub(crate) fn can_restore(conn: &Connection, id: i64) -> Result<(), CoreError> {
         .any(|one| name_key(&one.name) == name_key(&name))
     {
         return Err(CoreError::Invalid(
-            "Its project already has another milestone with that name. Rename that one first."
-                .into(),
+            "Rename the existing milestone with this name before restoring this one.".into(),
         ));
     }
     Ok(())
@@ -246,12 +245,12 @@ pub(crate) fn fits_issue(
         .optional()?;
     match found {
         None => Err(CoreError::NotFound(format!(
-            "There is no milestone number {milestone}."
+            "Milestone {milestone} not found."
         ))),
         Some((_, true)) => Err(CoreError::NotFound("The milestone is in Trash.".into())),
         Some((of, _)) if Some(of) != project => Err(CoreError::Invalid(format!(
-            "That milestone belongs to another project. Move {issue} to that project first, or \
-             choose a milestone of its own project."
+            "That milestone belongs to another project. Move {issue} to that project first or \
+             choose a milestone in the issue’s current project."
         ))),
         Some(_) => Ok(()),
     }
@@ -353,8 +352,7 @@ pub(crate) fn set_waits_for(
         }
         if let Some(way) = way_round(tx.conn, first, project.id)? {
             return Err(CoreError::Invalid(format!(
-                "These projects would wait for each other: {way}. Remove one of those dependencies \
-                 first."
+                "These dependencies would create a loop through {way}. Remove one of them first."
             )));
         }
         if tx.conn.execute(

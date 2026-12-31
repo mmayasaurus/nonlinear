@@ -115,8 +115,8 @@ export function ruleSaid({ only_if: conditions, then: effects }: Pick<RuleView, 
     ...(gets.length > 0 ? [{ text: goesTo.length > 0 ? ' with ' : 'gets ' }, ...between(gets, 'and')] : []),
   ]
   return [
-    ...(asks.length === 0 ? [{ text: 'Whatever it is' }] : [{ text: 'If ' }, ...between(asks, 'and')]),
-    { text: ', it ' }, ...(does.length === 0 ? [{ text: 'stays as it is' }] : does), { text: '.' },
+    ...(asks.length === 0 ? [{ text: 'Every issue ' }] : [{ text: 'If ' }, ...between(asks, 'and'), { text: ', it ' }]),
+    ...(does.length === 0 ? [{ text: 'stays unchanged' }] : does), { text: '.' },
   ].filter(({ text }) => text !== '')
 }
 
@@ -213,7 +213,7 @@ const wins: Record<Exclude<Sets, OwnBy>, string> = { where: 'sets the destinatio
 export function clashSaid({ rule, sets, theirs, ours }: Clash, known: Known): { what: string; why: string } {
   return {
     what: `“${rule.name}” ${isOwn(sets) ? 'sets this custom field' : wins[sets]}, too`,
-    why: `It runs first, so the value will be “${effectName(theirs, known)}” instead of “${effectName(ours, known)}”.`,
+    why: `When both match, it runs first and sets “${effectName(theirs, known)}” instead of “${effectName(ours, known)}”.`,
   }
 }
 
@@ -222,7 +222,7 @@ const times = ['', 'first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seve
 /** What happened when two rules handed an issue back and forth. */
 export function circleSaid({ issue, team, rule, times: count }: { issue: string; team: string; rule: string; times: number }): string {
   const after = times[count] === undefined || count < 1 ? `After ${String(count)} times` : `After the ${times[count] ?? ''} time`
-  return `This rule moved ${issue} to ${team}. Their rule “${rule}” moved it back. ${after}, Nonlinear turned off both rules. ${issue} stayed in Triage for your review.`
+  return `This rule moved ${issue} to ${team}. The other team’s rule “${rule}” moved it back. ${after}, Nonlinear turned off both rules. ${issue} stayed in Triage for your review.`
 }
 
 /** Whether it is there for what comes from outside, alone or with something else. */
@@ -231,7 +231,7 @@ export const isForOutside = (only_if: readonly RuleCondition[]) =>
 
 /** "Both have to be so." Nothing for one. */
 export function allHaveToBe(count: number): string | undefined {
-  if (count === 0) return 'Without a condition, this rule applies to every new arrival.'
+  if (count === 0) return 'With no conditions, this rule applies to every issue entering Triage.'
   return count === 1 ? undefined : count === 2 ? 'Both conditions must match.' : 'All conditions must match.'
 }
 
@@ -256,7 +256,7 @@ export function automationSaid(rule: SentenceRule, known: Known): Piece[] {
     sent_back: [{ text: 'an issue is ' }, chosen('sent back for the second time')],
     parts_ended: [chosen('the last sub-issue'), { text: ' closes' }],
   }[trigger] : 'changed' in trigger
-    ? [{ text: trigger.changed === 'own' ? 'a ' : 'the ' }, chosen(trigger.changed === 'own' ? 'custom field' : triggerField(trigger.changed)), { text: ' changes' }]
+    ? [{ text: trigger.changed === 'own' ? 'a ' : 'the ' }, chosen(trigger.changed === 'own' ? 'custom field' : triggerField(trigger.changed)), { text: trigger.changed === 'owners' || trigger.changed === 'labels' ? ' change' : ' changes' }]
     : [{ text: 'the status changes to ' }, chosen(known.teams.flatMap((one) => one.statuses).find((one) => one.id === trigger.becomes)?.name ?? GONE)]
   const conditions = between(rule.only_if.filter((one) => one.any.length).map((one) => conditionSaid(one, known)), 'and')
   const actions = rule.then.map((effect): Piece[] => {

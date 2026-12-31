@@ -73,6 +73,6 @@ export function useAnew(draft: UpdateDraft | null) {
 /** Another health is said too: the owner may have chosen one, and it stays. */
 export function anewWords(draft: UpdateDraft, before: UpdateDraft): string {
   const isOwn = draft.drafted_by === OWNER
-  const health = draft.health === null || draft.health === before.health ? '' : `, and ${isOwn ? 'chose' : 'says'} “${healthName(draft.health)}”`
-  return isOwn ? `You wrote this draft anew in another place${health}.` : `${capital(whoName(draft.drafted_by))} wrote this draft anew while you were here${health}.`
+  const health = draft.health === null || draft.health === before.health ? '' : ` and set the status to “${healthName(draft.health)}”`
+  return isOwn ? `You changed this draft elsewhere${health}.` : `${capital(whoName(draft.drafted_by))} updated this draft while you had it open${health}.`
 }

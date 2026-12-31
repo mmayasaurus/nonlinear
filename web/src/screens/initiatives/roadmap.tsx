@@ -61,7 +61,7 @@ export function Roadmap({ initiatives, projects, today, folded, onFold, ways, on
       {initiatives.length === 0 ? (
         <WhileHere className="roadmap-empty">
           <Empty title="No initiatives yet" icon="goal" actions={<Button off={off} onPress={onNew}>New initiative</Button>}>
-            An initiative groups projects under a common goal. It helps when your projects no longer fit on one screen.
+            Group projects that share a goal into an initiative.
           </Empty>
         </WhileHere>
       ) : (
@@ -72,7 +72,7 @@ export function Roadmap({ initiatives, projects, today, folded, onFold, ways, on
               <span>
                 Initiative{' '}
                 <About what="About initiatives">
-                  An initiative groups projects and smaller goals under a larger goal. A project can belong to two initiatives.
+                  An initiative groups projects and smaller initiatives under one goal. A project can belong to several initiatives.
                 </About>
               </span>
               <span>Progress</span>
@@ -138,7 +138,7 @@ const finished = <span className="road-finished"><StatusMark kind="done" size={1
 const resting: Record<string, string> = { paused: 'Paused', canceled: 'Canceled' }
 
 function Going({ said, isNarrow }: { said: HealthSaid | null; isNarrow: boolean }) {
-  return said ? <span className="road-said"><HealthWord health={said.health} />{!isNarrow && <SaidBy said={said} />}</span> : <span className="road-none">No updates yet</span>
+  return said ? <span className="road-said"><HealthWord health={said.health} />{!isNarrow && <SaidBy said={said} />}</span> : <span className="road-none">No update shown</span>
 }
 
 function GoalLine({ line, isNarrow, onFold, onEdit, ...rest }: Pick<RoadmapProps, 'onFold'> & EachLine) {
@@ -183,10 +183,10 @@ function whereItIs(planned: PlannedProject, projects: readonly PlannedProject[],
   const { steps, waits_for } = planned
   const waits = isOver(planned) ? [] : projects.filter((one) => waits_for.includes(one.project.id) && !isOver(one)).map(({ project }) => project.name)
   const [first] = waits
-  if (first !== undefined) return `Waits for ${first}${waits.length > 1 ? ` and ${String(waits.length - 1)} more` : ''}`
+  if (first !== undefined) return `Depends on ${first}${waits.length > 1 ? ` and ${String(waits.length - 1)} more` : ''}`
   if (steps.length === 0) return ''
   const at = steps.findIndex((step) => !isFinished(step))
-  return at < 0 ? `Completed all ${many(steps.length, 'step')}` : `Step ${String(at + 1)} of ${String(steps.length)}${isNarrow ? '' : `: ${steps[at]?.name ?? ''}`}`
+  return at < 0 ? `${many(steps.length, 'milestone')} complete` : `Milestone ${String(at + 1)} of ${String(steps.length)}${isNarrow ? '' : `: ${steps[at]?.name ?? ''}`}`
 }
 
 function ProjectLine({ line, project: planned, projects, projectHref, isNarrow, ...rest }: Pick<RoadmapProps, 'projects' | 'projectHref'> & EachLine & { project: PlannedProject }) {

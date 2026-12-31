@@ -26,8 +26,8 @@ export function Goal({ goal, outside, ...rest }: GoalProps) {
   return (
     <div className="overview-goal">
       {!isEmpty && <Markdown text={goal} outside={outside} />}
-      <Button ref={button} look="quiet" size={isEmpty ? 'medium' : 'small'} icon="write" label={isEmpty ? undefined : 'Edit what this project is for'} off={offToWrite(off)} onPress={() => { setOpen(true) }}>
-        {isEmpty ? 'Describe what this project is for' : 'Edit'}
+      <Button ref={button} look="quiet" size={isEmpty ? 'medium' : 'small'} icon="write" label={isEmpty ? undefined : 'Edit project goal'} off={offToWrite(off)} onPress={() => { setOpen(true) }}>
+        {isEmpty ? 'Add project goal' : 'Edit'}
       </Button>
     </div>
   )
@@ -53,7 +53,7 @@ function Written({ writing, isSaving, isOpen, off, onClose, returnTo }: Omit<Goa
         if (!currentTarget.contains(relatedTarget) && !currentTarget.contains(document.activeElement)) onClose()
       }}
     >
-      <SavedText label="What this project is for" lines={2} placeholder="What is this project for, and when is it done?" autoFocus={isOpen} writing={writing} off={off} isSaving={isSaving} />
+      <SavedText label="Project goal" lines={2} placeholder="What should this project achieve? How will you know it’s done?" autoFocus={isOpen} writing={writing} off={off} isSaving={isSaving} />
     </div>
   )
 }

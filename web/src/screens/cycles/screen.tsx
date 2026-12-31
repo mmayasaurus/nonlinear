@@ -38,7 +38,7 @@ export function Cycles({ team }: ScreenProps) {
   if (!team) return null
   return team.cycles ? <Calendar key={team.prefix} team={team} /> : <Screen title="Cycles">
     <Empty title="Cycles are off for this team" icon="cycle" actions={<Button href={addressOf('/team/:team/settings/:page?', { team: team.prefix })}>Open team settings</Button>}>
-      Turn on cycles in team settings to plan work by week.
+      Turn on cycles in team settings to start planning.
     </Empty>
   </Screen>
 }
@@ -185,7 +185,7 @@ function Calendar({ team }: { team: TeamView }) {
     }} />
     {choosing && <PickIssue title={`Add an issue to cycle ${String(cycle.number)}`} all={rows} off={off}
       anchor={chooseButton} returnTo={() => chooseButton.current} onClose={() => { choose(false) }}
-      refused={(id) => rows.find((row) => row.id === id)?.cycle ? 'Already in a cycle. Move it from the issue.' : undefined}
+      refused={(id) => rows.find((row) => row.id === id)?.cycle ? 'Already in a cycle. Open the issue to move it.' : undefined}
       onPick={(id) => {
         choose(false)
         void edit([{ what: { issue: id }, changes: [{ field: 'cycle', from: null, to: cycle.id }] }]).catch(() => { /* NotSaved */ })
@@ -198,7 +198,7 @@ function Calendar({ team }: { team: TeamView }) {
       {!early && <CycleDateButtons value={dates.to} today={today} off={off}
         fixedStart={!running} least={running ? later(running.ends_on, { days: 1 }) : dates.from.starts_on}
         onPick={(to) => { forget(); setDates({ ...dates, to }) }} />}
-      {early && running && <p>This ends the current cycle and can’t be undone. {team.cycles?.carry ? 'Unfinished issues will move to this cycle.' : 'Unfinished issues will stay in the previous cycle.'}</p>}
+      {early && running && <p>This ends the current cycle and can’t be undone. {team.cycles?.carry ? 'Open issues will move here, except those in Backlog or Triage.' : 'Open issues will stay in the previous cycle.'}</p>}
       <h3 className="cycle-says">What changes</h3>
       <ul className="cycle-preview">
         {running && newEnd && <li>Cycle {running.number}<span>{range(running.starts_on, newEnd, today)}</span></li>}

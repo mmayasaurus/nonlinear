@@ -99,7 +99,7 @@ export function LiveAutomations({ team, tabs }: { team: TeamView; tabs: RulesPro
     ...schedules,
     placeAgain: (name) => name,
     write: (name, text, from) => {
-      if (schedules.drafts[name]) toast({ text: 'Couldn’t restore the draft. Your newer schedule is still here.', wrong: true })
+      if (schedules.drafts[name]) toast({ text: 'Couldn’t restore the earlier draft. Your newer draft is still here.', wrong: true })
       else schedules.write(name, text, from, 'choice')
     },
   })
@@ -180,7 +180,7 @@ export function LiveAutomations({ team, tabs }: { team: TeamView; tabs: RulesPro
         original = JSON.parse(kept.from) as Automation | null
       } catch {
         return <TeamStep {...step}><Button onPress={() => { schedule(undefined) }}>Back to automations</Button>
-          <Problem>Couldn’t read the schedule draft. Your changes are still saved.</Problem></TeamStep>
+          <Problem>Can’t open this schedule draft. Your edits are still saved.</Problem></TeamStep>
       }
     }
     const close = () => {
@@ -192,7 +192,7 @@ export function LiveAutomations({ team, tabs }: { team: TeamView; tabs: RulesPro
     const next = current?.next_at
     const savedClock = typeof current?.when === 'object' && 'clock' in current.when ? current.when.clock : undefined
     const clock = savedClock ?? (typeof editing?.when === 'object' && 'clock' in editing.when ? editing.when.clock : null)
-    const scheduleOff = off ?? (editing && !current ? 'This automation is in Trash.' : current && !savedClock ? 'This automation no longer has a schedule.' : undefined)
+    const scheduleOff = off ?? (editing && !current ? 'This schedule is in Trash or was removed.' : current && !savedClock ? 'This automation no longer has a schedule.' : undefined)
     const conflict = current && savedClock && JSON.stringify(current) !== JSON.stringify({ ...original, next_at: current.next_at })
       ? [`“${current.name}”`, current.on ? 'On' : 'Off', scheduleWords({ ...savedClock, repeat: { ...savedClock, each: 1 } }, savedClock.wait)].join(' · ')
       : ''
@@ -200,7 +200,7 @@ export function LiveAutomations({ team, tabs }: { team: TeamView; tabs: RulesPro
     const owner = upcoming.answer?.next_owner ?? (clock?.turns.length ? undefined : form?.shape.owner)
     const [, second, third] = upcoming.answer?.next ?? []
     return <TeamStep {...step}>
-      {editing && !current && <p role="alert">This schedule is in Trash. Restore it to save your changes.</p>}
+      {editing && !current && <p role="alert">This schedule is in Trash or was removed. If it’s in Trash, restore it to save your edits.</p>}
       <AutomationHead automation={current} back={close} onTrash={onTrash} onRuns={(id) => { close(); select(id) }}>
         {current && <Switch label={current.name} isSelected={current.on} off={off ?? (switching.isSaving ? 'Saving…' : undefined)}
           onChange={(on) => {
@@ -280,7 +280,7 @@ export function LiveAutomations({ team, tabs }: { team: TeamView; tabs: RulesPro
   const extra = <>
     <YouWereWriting drafts={Object.fromEntries(Object.entries(lost).map(([key, { from, words }]) => [key, { from, text: words }]))}
       write={schedules.write} throwAway={schedules.throwAway} drop={discard}
-      gone={(key) => (key in lost ? `in ${lost[key]?.name === undefined ? 'a schedule' : `the schedule “${lost[key].name}”`} that is in Trash or was removed` : null)} />
+      gone={(key) => (key in lost ? `${lost[key]?.name === undefined ? 'This schedule' : `Schedule “${lost[key].name}”`} is in Trash or was removed.` : null)} />
     {error}
     <Refused what="Couldn’t refresh custom fields.">{fieldProblem}</Refused>
   </>
@@ -425,12 +425,12 @@ function Runs({ automation, onTrash, words, recent, historyState, before, back, 
       </section>
     })}
     {recent.length > limit && <RunButton returnTo={() => recent[limit] ? toRun(recent[limit].event) : summary.current} onPress={() => { show(limit + 20) }}>Show more runs</RunButton>}
-    {latest.length > 0 && <p className="rules-foot">Undo reverses the automation’s changes. The change that started it stays.</p>}
+    {latest.length > 0 && <p className="rules-foot">Undo reverses only the automation’s changes. It keeps the change that triggered the run.</p>}
     {batch && <Dialog isOpen title="Undo today’s changes?" returnTo={toSummary} onClose={() => { confirm(undefined) }} actions={<>
       <Button onPress={() => { confirm(undefined) }}>Cancel</Button>
       <Button look="primary" off={off} onPress={() => { confirm(undefined); undo(batch) }}>Undo changes</Button>
     </>}>
-      <p>This will undo {batch.length} {batch.length === 1 ? 'run' : 'runs'} of “<Words>{automation.name}</Words>”. Changes that started the automation will stay.</p>
+      <p>This will undo {batch.length} {batch.length === 1 ? 'run' : 'runs'} of “<Words>{automation.name}</Words>”. The changes that triggered those runs will stay.</p>
     </Dialog>}
     {since && <UndoChanged isOpen returnTo={() => taking.length === 1 && taking[0] !== undefined ? toRun(taking[0]) : toSummary()} since={since.changed} shown={since.shown} ownerName={owner_name ?? 'You'} off={off}
       faceOf={(name) => [...crew, ...retired].find((one) => one.name === name)?.portrait ?? null}

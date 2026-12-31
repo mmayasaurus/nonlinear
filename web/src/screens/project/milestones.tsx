@@ -90,7 +90,7 @@ export function Milestones(props: MilestonesProps & { ref: RefObject<HTMLElement
   const isBegun = hasDraft(writing, null)
   const add = (
     <Goes to={ref} className="step-add">
-      <Button {...(milestones.length > 0 && { look: 'quiet', size: 'small', icon: 'plus' } as const)} off={offToWrite(off)} onPress={() => { setOpen('new') }}>{isBegun ? 'Continue the new milestone' : 'Add a milestone'}</Button>
+      <Button {...(milestones.length > 0 && { look: 'quiet', size: 'small', icon: 'plus' } as const)} off={offToWrite(off)} onPress={() => { setOpen('new') }}>{isBegun ? 'Resume milestone draft' : 'Add a milestone'}</Button>
     </Goes>
   )
   const close = () => { setOpen(null) }
@@ -115,7 +115,7 @@ export function Milestones(props: MilestonesProps & { ref: RefObject<HTMLElement
         drop={drop}
         gone={(name) => {
           const [, id, place] = /^milestone (\d+) (name|note)$/.exec(name) ?? []
-          return id === undefined || there.has(Number(id)) ? null : `in the ${place === 'name' ? 'name' : 'note'} of a milestone that is in Trash or was removed`
+          return id === undefined || there.has(Number(id)) ? null : `The milestone for this ${place === 'name' ? 'name' : 'note'} is in Trash or was removed.`
         }}
       />
       <div className="course-head">
@@ -125,7 +125,7 @@ export function Milestones(props: MilestonesProps & { ref: RefObject<HTMLElement
       </div>
       {milestones.length === 0 && open !== 'new' && (
         <Empty title="No milestones yet" icon="goal" actions={add}>
-          Milestones divide a project into stages. When work is otherwise tied, agents see the current milestone’s issues first.
+          The first unfinished milestone is current, even before the project starts. Agents see its issues first when everything else is equal.
         </Empty>
       )}
       {milestones.length > 0 && (
@@ -282,7 +282,7 @@ function MilestoneForms({ from, today, writing, drop, onSave, onClose, returnTo,
         />
         {due !== '' && (
           <Segments
-            label="How exact the date is"
+            label="Date precision"
             choices={precisions}
             value={by === 'half' ? null : by}
             onChange={(to) => {
@@ -294,14 +294,14 @@ function MilestoneForms({ from, today, writing, drop, onSave, onClose, returnTo,
         <span className="step-form-ends">
           <Button size="medium" onPress={cancel}>Cancel</Button>
           <Button size="medium" look="primary" off={off} isPending={isSaving} isDisabled={name.trim() === ''} onPressStart={begins} onPress={() => { if (isStill()) save() }}>
-            {hasConflict ? 'Replace it with mine' : from ? 'Save' : 'Add milestone'}
+            {hasConflict ? 'Use mine' : from ? 'Save' : 'Add milestone'}
           </Button>
         </span>
       </div>
       {from && hasConflict && (
         <WhileHere className="step-form-conflict" returnTo={(form) => form.querySelector('input')}>
-          <p role="alert">This milestone changed in another window. It now says: <Words>{savedWords(from, others, today)}</Words></p>
-          <Button size="small" onPressStart={begins} onPress={() => { if (isStill()) for (const place of places) drop(placeOf(id, place)) }}>Use the saved version</Button>
+          <p role="alert">This milestone changed in another window. Saved changes: <Words>{savedWords(from, others, today)}</Words></p>
+          <Button size="small" onPressStart={begins} onPress={() => { if (isStill()) for (const place of places) drop(placeOf(id, place)) }}>Keep current</Button>
         </WhileHere>
       )}
       <Refused what="Not saved." isKept>{refused}</Refused>

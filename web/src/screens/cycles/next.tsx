@@ -93,9 +93,9 @@ function Inside({ carry, cycle, planned: count, running, usual, issues, today, o
                   {usual !== null && <Usual planned={planned} usual={usual} />}
                   {running && (
                     <p className="cycle-says">
-                      {running.open === 0 ? `Everything in cycle ${String(running.cycle.number)} is done.` : (
+                      {running.open === 0 ? `No open issues in cycle ${String(running.cycle.number)}.` : (
                         <>
-                          <Opens label={`${number(running.open)} ${running.open === 1 ? 'issue' : 'issues'} of cycle ${String(running.cycle.number)} still open: show the issues`} off={off} onPress={() => { onShow({ cycle: running.cycle.id }, 'open', null) }}>{number(running.open)} {running.open === 1 ? 'issue' : 'issues'}</Opens> of cycle {running.cycle.number} {running.open === 1 ? 'is' : 'are'} still open. {carry === false ? 'You decide which ones move here.' : <>What isn’t done {whenItEnds(running.cycle, today)} comes on top.</>}
+                          <Opens label={`${number(running.open)} ${running.open === 1 ? 'issue' : 'issues'} in cycle ${String(running.cycle.number)} still open: show the issues`} off={off} onPress={() => { onShow({ cycle: running.cycle.id }, 'open', null) }}>{number(running.open)} {running.open === 1 ? 'issue' : 'issues'}</Opens> in cycle {running.cycle.number} {running.open === 1 ? 'is' : 'are'} still open. {carry === false ? 'You choose what moves here.' : <>When that cycle ends {whenItEnds(running.cycle, today)}, unfinished issues carry over, except those in Backlog or Triage.</>}
                         </>
                       )}
                     </p>
@@ -107,7 +107,7 @@ function Inside({ carry, cycle, planned: count, running, usual, issues, today, o
                 </section>
                 <section aria-label="Start now" className="cycle-part">
                   {begin}
-                  {running && <p className="cycle-note plan-quiet">Cycle {running.cycle.number} will end today. {carry === false ? 'Open issues will stay there.' : 'Open issues will move to this cycle.'}</p>}
+                  {running && <p className="cycle-note plan-quiet">Cycle {running.cycle.number} will end today. {carry === false ? 'Open issues will stay in that cycle.' : 'Open issues will move here, except those in Backlog or Triage.'}</p>}
                 </section>
               </>}
             </div>

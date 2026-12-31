@@ -36,7 +36,7 @@ export function Update({ ref, today, isPlanned, update, crew, onShowIssues, onWr
     return (
       <section ref={ref} tabIndex={-1} aria-label="Latest update" className="update">
         <h2>No updates yet</h2>
-        <p className="update-later">Updates are asked for once the project runs.</p>
+        <p className="update-later">Update requests start when the project starts.</p>
       </section>
     )
   }
@@ -45,7 +45,7 @@ export function Update({ ref, today, isPlanned, update, crew, onShowIssues, onWr
       <div className="update-head"><h2>Latest update</h2>{update && <span className="plan-quiet"><When at={update.at} form="day" /></span>}</div>
       {update
         ? <Said update={update} {...{ today, crew, onShowIssues }} />
-        : <p className="plan-quiet">No updates yet. A short update describes progress alongside Nonlinear’s counts.</p>}
+        : <p className="plan-quiet">No updates yet. Describe how the project is going. Nonlinear adds the numbers.</p>}
       {/* One button for both, so that it keeps the focus. */}
       <WhileHere returnTo={(section) => section}>
         <Button off={off} onPress={onWrite}>Write update…</Button>
@@ -134,8 +134,8 @@ export function DraftWaits({ ref, draft, since, lastDay, planned, today, crew, i
     })
   }
   return (
-    <section ref={ref} tabIndex={-1} aria-label="An update that waits to be published" className="update update-draft">
-      <div className="update-head"><h2><span className="step-now">Draft</span> Waiting to publish</h2><span className="plan-quiet"><Ago at={at} /></span></div>
+    <section ref={ref} tabIndex={-1} aria-label="Unpublished update" className="update update-draft">
+      <div className="update-head"><h2><span className="step-now">Draft</span> Awaiting publication</h2><span className="plan-quiet"><Ago at={at} /></span></div>
       {health !== null && <p><HealthWord health={health} size={17} /></p>}
       {health === 'on_track' && lateSteps(planned.steps, today).map((one) => (
         <p key={one.id} className="update-late">
@@ -146,13 +146,13 @@ export function DraftWaits({ ref, draft, since, lastDay, planned, today, crew, i
       <div className="update-text"><Markdown text={text} /></div>
       <p className="update-who plan-quiet">
         <Portrait name={whoName(drafted_by)} face={crew.find(({ name }) => name === drafted_by)?.portrait} owner={drafted_by === OWNER} size={20} silent />
-        <span><Words>{`Drafted by ${inside(drafted_by)}`}</Words>{more > 0 && ` · ${number(more)} more finished since`}</span>
+        <span><Words>{`Drafted by ${inside(drafted_by)}`}</Words>{more > 0 && ` · ${number(more)} more ${more === 1 ? 'issue' : 'issues'} completed since then`}</span>
       </p>
       <Counts facts={since} days={lastDay === null ? 'since the project began' : `since ${dayInWords(dayAt(lastDay.at), today, 'plain')}`} onShowIssues={onShowIssues} />
       <div className="update-ways">
         {!isBegun && <Button look="primary" off={off} isPending={isGoing} isDisabled={health === null} onPressStart={begins} onPress={publish}>Publish</Button>}
         <Button off={off} onPress={onWrite}>{isBegun ? 'Continue editing' : 'Edit draft…'}</Button>
-        {roomHref !== undefined && <Button look="quiet" icon="rooms" href={roomHref}>Say something</Button>}
+        {roomHref !== undefined && <Button look="quiet" icon="rooms" href={roomHref}>Open project room</Button>}
       </div>
       <Refused what="Not published.">{refused}</Refused>
     </section>
@@ -174,9 +174,9 @@ export function UpdateInShort({ update, draft, whole }: InShortProps) {
   // In a wider window it goes, and all of it stands beside the milestones.
   const box = useGoesAway<HTMLElement>(() => whole.current)
   return (
-    <section ref={box} aria-label={draft ? 'Draft of an update, in short' : 'Latest update, in short'} className="update-short">
+    <section ref={box} aria-label={draft ? 'Draft update summary' : 'Latest update summary'} className="update-short">
       {draft
-        ? <><span className="step-now">Draft</span><span className="plan-quiet">Waiting to publish</span></>
+        ? <><span className="step-now">Draft</span><span className="plan-quiet">Awaiting publication</span></>
         : update && <><HealthWord health={update.health} size={15} /><SaidBy said={{ health: update.health, by: update.published_by, at: update.at }} /></>}
       <Button onPress={() => { whole.current?.focus() }}>{draft ? 'Read the draft' : 'Read the update'}</Button>
     </section>

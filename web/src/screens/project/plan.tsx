@@ -150,7 +150,7 @@ function Shown({ plan, way, onWay }: { plan: ProjectPlan; way: PlanWay; onWay: (
       // Here too: whoever sent it can be at another page by now, and its words would wait to be published again.
       drafts.putAway('update', text, '')
       drafts.putAway('update health', health, '')
-      toast({ text: `Published the update of ${project.name}.` })
+      toast({ text: `Published the update for ${project.name}.` })
     })
   const shared = { planned, crew, today, ways, onWay, onShowIssues, off, onPublish }
   return (

@@ -19,8 +19,8 @@ test('a published "On track" update keeps the late milestones that stood beside 
     <Update today="2026-12-23" isPlanned={false} update={base} crew={[]} onShowIssues={() => undefined} onWrite={() => undefined} off={undefined} />,
   )
   expect(html).toContain('On track')
-  expect(html).toContain('The milestone <strong>The import</strong> was due on December 13, and 4 of its 16 issues are still open.')
-  expect(html).not.toContain('Both will stand in the update.')
+  expect(html).toContain('The milestone <strong>The import</strong> was due on December 13. 4 of 16 issues still open.')
+  expect(html).not.toContain('The update will show both the missed due date and your “On track” rating.')
 })
 
 test('late milestones don’t stand beside "At risk" or "Off track"', () => {

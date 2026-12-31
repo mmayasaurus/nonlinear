@@ -24,11 +24,11 @@ test('the next cycle says how much is planned, and what will come on top', async
   await expect(planned(page)).toContainText('December 21 to January 3')
   await expect(planned(page).getByRole('heading')).toHaveText('Undo, and the board by keyboard')
   await expect(planned(page)).toContainText('16 are planned. You usually finish 9 to 14.')
-  await expect(planned(page).getByRole('img')).toHaveAccessibleName('16 planned. Usually 9 to 14 are finished.')
-  await expect(planned(page)).toContainText('8 issues of cycle 7 are still open. What isn’t done on Sunday comes on top.')
+  await expect(planned(page).getByRole('img')).toHaveAccessibleName('16 planned. You usually finish 9 to 14.')
+  await expect(planned(page)).toContainText('8 issues in cycle 7 are still open. When that cycle ends on Sunday, unfinished issues carry over, except those in Backlog or Triage.')
   await expect(page.locator('.issue-group')).toHaveText([/To do\s*12/, /Backlog\s*4/])
-  await expect(page.getByText('Cycle 7 will end today. Open issues will move to this cycle.')).toBeVisible()
-  await enter(page, '8 issues of cycle 7 still open: show the issues')
+  await expect(page.getByText('Cycle 7 will end today. Open issues will move here, except those in Backlog or Triage.')).toBeVisible()
+  await enter(page, '8 issues in cycle 7 still open: show the issues')
   await enter(page, 'Start now…')
   expect(await called(page)).toEqual(['onShow cycle 7 open now', 'onBegin'])
 })
@@ -65,8 +65,8 @@ test('a day that stands there already is no change', async ({ page }) => {
 
 test('when nothing runs, only what is planned stands there', async ({ page }) => {
   await open(page, 'CycleNextAlone')
-  await expect(planned(page)).toContainText('Nothing is planned yet. There’s no typical completion rate yet.')
-  await expect(planned(page)).not.toContainText('comes on top')
+  await expect(planned(page)).toContainText('No issues planned. Your usual range appears after three cycles with work.')
+  await expect(planned(page)).not.toContainText('carry over')
   await expect(page.getByRole('region', { name: 'Start now' })).toHaveText('Start now…')
 })
 
@@ -75,11 +75,11 @@ test('a finished cycle says how it went, with numbers that open their issues', a
   await page.setViewportSize({ width: 1440, height: 1300 })
   await open(page, 'CycleOver')
   await expect(how(page)).toContainText('November 23 to December 6')
-  await expect(how(page).locator('.cycle-sum p')).toHaveText('14 of 19 done, 4 moved on, 1 canceled')
+  await expect(how(page).locator('.cycle-sum p')).toHaveText('14 of 19 done, 4 carried over, 1 canceled')
   await expect(page.locator('.graph-name')).toHaveText(['19 in all', '4 begun', '14 done'])
-  await expect(how(page)).toContainText('TST-70 was opened again on December 9. The numbers of a finished cycle stay as they were.')
+  await expect(how(page)).toContainText('TST-70 was reopened on December 9. Finished cycle totals don’t change.')
   await enter(page, '14 of 19 done: show the issues')
-  await enter(page, '4 moved on: show the issues')
+  await enter(page, '4 carried over: show the issues')
   await enter(page, '1 canceled: show the issues')
   expect(await called(page)).toEqual(['onShow cycle 6 all 2026-12-06', 'onShowIssues Carried over, cycle 6: TST-15, TST-12, TST-17, TST-36', 'onShowIssues Canceled, cycle 6: TST-84'])
   await expect(page.locator('.issue-group')).toHaveText([/Done\s*14/, /Canceled\s*1/])
@@ -96,7 +96,7 @@ test('what moved on can be taken out again, once each, and the next line has the
   await expect(moved(page).getByRole('listitem').filter({ hasText: 'TST-17' })).toBeFocused()
   expect(await called(page)).toEqual(['onTakeOut TST-12'])
   // What it was in the finished cycle stays.
-  await expect(how(page).locator('.cycle-sum p')).toHaveText('14 of 19 done, 4 moved on, 1 canceled')
+  await expect(how(page).locator('.cycle-sum p')).toHaveText('14 of 19 done, 4 carried over, 1 canceled')
 })
 
 test('after a no it stays where it is, and can be taken out again', async ({ page }) => {
@@ -217,6 +217,6 @@ test('while Nonlinear doesn’t answer nothing changes', async ({ page }) => {
 
 test('before any cycle has ended it says what will stand there', async ({ page }) => {
   await open(page, 'CycleOverNone')
-  await expect(page.getByRole('heading', { name: 'No completed cycles yet' })).toBeVisible()
-  await expect(page.getByText('After three cycles, you’ll see how much work you typically finish.')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'No finished cycles yet' })).toBeVisible()
+  await expect(page.getByText('After three cycles with open or completed issues, you’ll see how many issues you usually finish.')).toBeVisible()
 })

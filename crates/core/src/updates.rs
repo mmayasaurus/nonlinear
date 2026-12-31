@@ -128,8 +128,7 @@ impl Store {
                 && tx.ctx.actor != Actor::Owner
             {
                 return Err(CoreError::Invalid(
-                    "The owner is writing an update for this project. Leave a comment with what \
-                     they should know."
+                    "The owner already has a draft for this project. Share your update in a comment."
                         .into(),
                 ));
             }
@@ -183,8 +182,7 @@ impl Store {
     ) -> Result<i64, CoreError> {
         if ctx.actor != Actor::Owner {
             return Err(CoreError::Forbidden(
-                "Only the owner publishes an update. Save it as a draft, and the owner will see it."
-                    .into(),
+                "Only the owner can publish updates. Save a draft for the owner to review.".into(),
             ));
         }
         fits(text)?;
@@ -242,9 +240,7 @@ impl Store {
 fn fits(text: &str) -> Result<(), CoreError> {
     at_most(LONG, text, "An update", SHORTER)?;
     if text.trim().is_empty() {
-        return Err(CoreError::Invalid(
-            "Write a few words for the update.".into(),
-        ));
+        return Err(CoreError::Invalid("Enter an update.".into()));
     }
     Ok(())
 }
@@ -282,7 +278,7 @@ fn find<'a>(all: &'a [ProjectView], named: &str) -> Result<&'a ProjectView, Core
     match found[..] {
         [one] => Ok(one),
         [] => Err(CoreError::NotFound(format!(
-            "There is no project “{}” in your teams. Run non projects to see them.",
+            "No project named “{}” on your teams. Run non projects to see the list.",
             given_back(named)
         ))),
         _ => {
@@ -291,7 +287,7 @@ fn find<'a>(all: &'a [ProjectView], named: &str) -> Result<&'a ProjectView, Core
                 .map(|one| format!("{} ({})", one.id, one.team))
                 .collect();
             Err(CoreError::Invalid(format!(
-                "Several projects have that name. Use a number instead: {}.",
+                "Several projects have that name. Choose a project number: {}.",
                 all.join(", ")
             )))
         }

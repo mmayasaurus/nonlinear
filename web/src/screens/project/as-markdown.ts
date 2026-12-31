@@ -21,7 +21,7 @@ export function asMarkdown({ project, day, since, health, behind, text, facts }:
   const on = dayInWords(day, day, 'plain')
   const steps = behind.map((step) => `The milestone ${step.name} ${lateWords(step, day, 'date')}`)
   return [
-    `## ${project}: update of ${on}`,
+    `## ${project}: update for ${on}`,
     health === null ? '' : `**${healthName(health)}**`,
     ...steps,
     text.trim(),

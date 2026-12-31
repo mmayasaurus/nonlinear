@@ -44,15 +44,15 @@ export function WaitsNote({ planned: { project }, overlap: { other, starts, ends
   }
   const long = `${number(days)} ${days === 1 ? 'day' : 'days'}`
   return (
-    <section ref={box} role="status" aria-label="It begins too early" className="waits-note">
+    <section ref={box} role="status" aria-label="Overlapping project dates" className="waits-note">
       <Icon name="blocked" size={21} color="prog" />
       <div>
-        <h2>It begins {long} before <Words>{other.project.name}</Words> ends</h2>
-        <p><Words>{project.name}</Words> waits for <Words>{other.project.name}</Words>. It is to begin on {dayInWords(starts, today, 'plain')}, but the other one ends {whenIn(ends, other.due_by, today)}.</p>
+        <h2>This project starts {long} before <Words>{other.project.name}</Words> ends</h2>
+        <p><Words>{project.name}</Words> waits for <Words>{other.project.name}</Words>. It starts on {dayInWords(starts, today, 'plain')}, but the other project ends {whenIn(ends, other.due_by, today)}.</p>
         <div className="waits-note-ways">
-          <Button off={off} isPending={going === 'move'} onPress={send('move', () => onShift(days))}>Move it by {long}</Button>
+          <Button off={off} isPending={going === 'move'} onPress={send('move', () => onShift(days))}>Delay by {long}</Button>
           <Button off={off} isPending={going === 'free'} onPress={send('free', () => onWaitsFor(other.project.id, false))}>Remove dependency</Button>
-          <span className="plan-quiet">Nothing else moves along.</span>
+          <span className="plan-quiet">No other dates move.</span>
         </div>
       </div>
     </section>
@@ -78,13 +78,13 @@ export function OnTheTimeline({ planned, overlap: { other, starts, ends, from, t
   const last = later(end > ends ? end : ends, { days: 10 })
   const x = (day: string) => Math.max(0, Math.min(1, daysTo(day, first) / daysTo(last, first)))
   const begun = other.project.starts_on !== null && other.project.starts_on > first ? other.project.starts_on : first
-  const long = `${number(together)} ${together === 1 ? 'day' : 'days'} at the same time`
+  const long = `${number(together)} ${together === 1 ? 'day' : 'days'} of overlap`
   /** The band is only as long as both run. */
   const until = later(from, { days: together })
   /** Before its bar, if there is room for a name. */
   const isBefore = x(starts) > 0.24
   const months = monthsIn(first, last)
-  const about = `${other.project.name} ends on ${dayInWords(ends, today, 'plain')}, ${project.name} begins on ${dayInWords(starts, today, 'plain')}${together > 0 ? `: ${long}` : ''}.`
+  const about = `${other.project.name} ends on ${dayInWords(ends, today, 'plain')}. ${project.name} starts on ${dayInWords(starts, today, 'plain')}${together > 0 ? `: ${long}` : ''}.`
   return (
     <section ref={useGoesAway<HTMLElement>(returnTo)} aria-label="On the timeline">
       <div className="course-head">

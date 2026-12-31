@@ -33,14 +33,14 @@ test('what somebody said about a goal stands beside what was said about its proj
   const top = line(page, 'The other tracker isn’t needed any more')
   await expect(top).toContainText('At risk')
   await expect(top).toContainText('You, on Monday')
-  await expect(top).toContainText('1 at risk, 1 finished, 1 without an update')
+  await expect(top).toContainText('1 at risk, 1 finished, 1 with no update shown')
   await expect(top).toContainText('First quarter of 2027')
-  await expect(line(page, 'It works on the go')).toContainText('No updates yet')
+  await expect(line(page, 'It works on the go')).toContainText('No update shown')
   await expect(line(page, 'It works on the go')).toContainText('In March')
   await expect(line(page, 'Pull requests')).toContainText('Completed')
-  await expect(line(page, 'Pull requests')).toContainText('Completed all 3 steps')
-  await expect(line(page, 'Claims and status')).toContainText('Step 2 of 4: Everything out of the other tracker')
-  await expect(line(page, 'Phone app')).toContainText('Waits for Claims and status')
+  await expect(line(page, 'Pull requests')).toContainText('3 milestones complete')
+  await expect(line(page, 'Claims and status')).toContainText('Milestone 2 of 4: Everything out of the other tracker')
+  await expect(line(page, 'Phone app')).toContainText('Depends on Claims and status')
 })
 
 test('the numbers of a goal are those of all its projects, and open their issues', async ({ page }) => {
@@ -127,16 +127,16 @@ test('without an initiative it says what one is, and the way to look at it has n
   await open(page, 'RoadmapDeep')
   await expect(page.getByRole('radio')).toHaveCount(0)
   await enter(page, 'About initiatives')
-  await expect(page.getByRole('dialog', { name: 'About initiatives' })).toContainText('A project can belong to two initiatives.')
+  await expect(page.getByRole('dialog', { name: 'About initiatives' })).toContainText('A project can belong to several initiatives.')
 })
 
 test('a project that is finished holds nobody back any more', async ({ page }) => {
   await open(page, 'Roadmap')
-  await expect(line(page, 'Phone app')).toContainText('Waits for Claims and status')
+  await expect(line(page, 'Phone app')).toContainText('Depends on Claims and status')
   const projects = await page.evaluate(() => (window as unknown as { roadProjects: PlannedProject[] }).roadProjects)
   await others(page, { projects: projects.map((one) => (one.project.id === 1 ? { ...one, project: { ...one.project, state: 'completed' } } : one)) })
   await expect(line(page, 'Claims and status')).toContainText('Completed')
-  await expect(line(page, 'Phone app')).not.toContainText('Waits for')
+  await expect(line(page, 'Phone app')).not.toContainText('Depends on')
 })
 
 /** The same projects, one of them in another state. */
@@ -150,9 +150,9 @@ test('a canceled project holds nobody back, is counted nowhere, and says that it
   await turn(page, 1, 'canceled')
   await expect(line(page, 'Claims and status').locator('.road-over')).toHaveText('Canceled')
   await expect(line(page, 'Claims and status')).not.toContainText('At risk')
-  await expect(line(page, 'Phone app')).not.toContainText('Waits for')
+  await expect(line(page, 'Phone app')).not.toContainText('Depends on')
   const top = line(page, 'The other tracker isn’t needed any more')
-  await expect(top.locator('.road-counted')).toHaveText('1 finished, 1 without an update')
+  await expect(top.locator('.road-counted')).toHaveText('1 finished, 1 with no update shown')
   // Neither are its issues: 27 of 44 less than before.
   await expect(top).toContainText('23 of 37')
   await expect(page.locator('.page-head')).toContainText('5 initiatives, 4 projects')
@@ -163,12 +163,12 @@ test('a paused project says so instead of its last health, and is still waited f
   await turn(page, 1, 'paused')
   await expect(line(page, 'Claims and status').locator('.road-over')).toHaveText('Paused')
   await expect(line(page, 'Claims and status')).not.toContainText('At risk')
-  await expect(line(page, 'Phone app')).toContainText('Waits for Claims and status')
-  await expect(line(page, 'The other tracker isn’t needed any more').locator('.road-counted')).toHaveText('1 paused, 1 finished, 1 without an update')
+  await expect(line(page, 'Phone app')).toContainText('Depends on Claims and status')
+  await expect(line(page, 'The other tracker isn’t needed any more').locator('.road-counted')).toHaveText('1 paused, 1 finished, 1 with no update shown')
   // One that is over waits for nobody itself.
   await turn(page, 2, 'canceled')
   await expect(line(page, 'Phone app').locator('.road-over')).toHaveText('Canceled')
-  await expect(line(page, 'Phone app')).not.toContainText('Waits for')
+  await expect(line(page, 'Phone app')).not.toContainText('Depends on')
 })
 
 test('who said it stands on the same line as what was said', async ({ page }) => {
@@ -192,6 +192,6 @@ test('in the smallest window the bars stay, and only what is most important stan
   await expect(top).toContainText('At risk')
   await expect(top).not.toContainText('You, on Monday')
   await expect(top).not.toContainText('1 finished')
-  await expect(line(page, 'Claims and status')).toContainText('Step 2 of 4')
+  await expect(line(page, 'Claims and status')).toContainText('Milestone 2 of 4')
   await expect(line(page, 'Claims and status')).not.toContainText('Everything out of')
 })

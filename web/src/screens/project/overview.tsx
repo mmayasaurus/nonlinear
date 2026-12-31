@@ -110,12 +110,12 @@ function Inside(props: OverviewProps) {
             <Milestones ref={list} milestones={steps} onSave={props.onSaveMilestone} onMove={props.onMoveMilestone} onTrash={props.onTrashMilestone} {...{ today, onShow, off }} writing={props.writing} />
             {(isPlanned || project.state === 'started') && waits.length > 0 && (
               <p className="overview-agents plan-quiet">
-                Until <Words>{listed(waits)}</Words> {waits.length === 1 ? 'is' : 'are'} finished, agents see this project’s issues last among urgent issues and again among the rest. They can still claim them.
+                This project depends on <Words>{listed(waits)}</Words>. Agents see its issues last in each group, urgent and non-urgent. They can still claim them.
               </p>
             )}
           </section>
           {props.course === undefined
-            ? <><InAll planned={planned} onShow={onShow} off={off} /><Problem>{props.noCourse && `Couldn’t load the weekly numbers. ${props.noCourse}`}</Problem></>
+            ? <><InAll planned={planned} onShow={onShow} off={off} /><Problem>{props.noCourse && `Couldn’t load weekly progress. ${props.noCourse}`}</Problem></>
             : !isPlanned && <WeekByWeek {...props} course={props.course} isNarrow={isNarrow} steps={list} />}
         </div>
         <aside aria-label="About the project" className="overview-side">
@@ -133,9 +133,9 @@ function Inside(props: OverviewProps) {
 function InAll({ planned: { project: { id, name }, all, begun, done }, onShow, off }: Pick<OverviewProps, 'planned' | 'onShow' | 'off'>) {
   const of = { project: id }
   return (
-    <section aria-label="Issues in all">
+    <section aria-label="Issue totals">
       <div className="course-head"><h2>Issues</h2></div>
-      {all === 0 ? <p className="plan-quiet">No issues yet. Once there are some, this shows how many of them are done.</p> : (
+      {all === 0 ? <p className="plan-quiet">Add an issue to start tracking progress.</p> : (
         <div className="in-all">
           <Progress done={done} all={all} />
           <p>
@@ -176,11 +176,11 @@ function WeekByWeek({ planned: { project }, today, course, noCourse, sayAfter, o
           {sayAfter !== null && (isOld ? <Counting off={off} /> : <WhenFinished pace={course.pace} today={today} first={points[0]?.day ?? today} needs={sayAfter} all={all} />)}
           <Course label="Issues, week by week" today={today} flow={course.flow} asTable={asTable} height={isNarrow ? 104 : 288} onPick={(day, which) => { onShow({ project: project.id }, which, day) }} off={off} />
           {added.length > 0 && (
-            <WhileHere className="course-more" returnTo={back}><Button onPress={() => { onShowIssues(added, 'Added in these weeks') }}>{added.length === 1 ? 'Show the one that was added' : `Show the ${number(added.length)} that were added`}</Button></WhileHere>
+            <WhileHere className="course-more" returnTo={back}><Button onPress={() => { onShowIssues(added, 'Issues added during this period') }}>{added.length === 1 ? 'Show added issue' : `Show ${number(added.length)} added issues`}</Button></WhileHere>
           )}
           {/* Opening “More options” here didn't take it away. */}
           <WhileHere className="course-more" returnTo={back} isOwn={() => false}>{(returnTo) => (
-            <MoreOptions count={1} about="You don’t need this."><SayAfter returnTo={returnTo} value={sayAfter} off={off} onChange={onSayAfter} /></MoreOptions>
+            <MoreOptions count={1} about="Set when to show a finish date estimate."><SayAfter returnTo={returnTo} value={sayAfter} off={off} onChange={onSayAfter} /></MoreOptions>
           )}</WhileHere>
         </>
       )}

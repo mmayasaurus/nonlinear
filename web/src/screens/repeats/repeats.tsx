@@ -73,14 +73,14 @@ export function Repeats(props: RepeatsProps) {
       ) : (
         <>
           <p className="repeats-intro">Issues are created automatically on schedule, unless the previous issue is still open.</p>
-          <p className="repeats-head" aria-hidden="true">Comes next</p>
+          <p className="repeats-head" aria-hidden="true">Next issue</p>
           <div className="repeats-box">
             <ul ref={list} aria-label="Recurring issues">
               {repeats.map((one) => <li key={one.id} data-key={one.id} className="repeat"><One {...props} onTrash={trash} one={one} onChange={() => { begin(one) }} /></li>)}
             </ul>
             <WhileHere><MayBeOff className="repeats-add" off={off} onPress={() => { begin(null) }}><Icon name="plus" size={16} />Add recurring issue</MayBeOff></WhileHere>
           </div>
-          <p className="repeats-foot">If this Mac is off that day, the issue is created once when the Mac starts again.</p>
+          <p className="repeats-foot">When your Mac starts up again, Nonlinear creates one issue for any missed dates.</p>
         </>
       )}
       {no > 0 && (
@@ -116,23 +116,23 @@ function One({ one, crew, today, onTurn, onMakeNow, onTrash, onChange, off }: Om
         {isGone ? (
           <p className="repeat-why"><Icon name="trash" size={15} /><span>The template is in Trash. Restore it or choose another.</span></p>
         ) : waits && (
-          <p className="repeat-why"><Icon name="away" size={15} /><span>{open.id} has been open since {dayInWords(open.since, today, 'plain')}. The next one comes when it is done.</span></p>
+          <p className="repeat-why"><Icon name="away" size={15} /><span>{open.id} has been open since {dayInWords(open.since, today, 'plain')}. The schedule resumes when it closes.</span></p>
         )}
         <Refused what="Not changed.">{turning.problem}</Refused>
-        <Refused what="Not made.">{stateOf('make').problem}</Refused>
-        <Refused what="It is still here.">{stateOf('trash').problem}</Refused>
+        <Refused what="Issue not created.">{stateOf('make').problem}</Refused>
+        <Refused what="Schedule not moved to Trash.">{stateOf('trash').problem}</Refused>
       </div>
       {turns.length > 0 && (
         <span className="repeat-faces">
-          <span className="unseen">{turns.length === 1 ? 'It always goes to ' : 'It goes to '}{listed(turns.map(whoOf))}{turns.length > 1 && ', one after the other'}</span>
+          <span className="unseen">{turns.length === 1 ? 'Always assigned to ' : 'Assigned in rotation to '}{listed(turns.map(whoOf))}</span>
           {turns.map((who) => <Portrait key={who} name={whoName(who)} face={crew.find((its) => its.name === who)?.portrait} owner={who === OWNER} size={22} silent />)}
         </span>
       )}
       <span className="repeat-day" data-next={(isOn && !waits && next_on !== null) || undefined}>
-        {!isOn ? 'Stopped' : waits ? 'Waits' : next_on === null ? '' : <><span className="unseen">Comes next: </span>{dayInWords(next_on, today, 'day')}</>}
+        {!isOn ? 'Stopped' : waits ? 'Waiting' : next_on === null ? '' : <><span className="unseen">Next issue: </span>{dayInWords(next_on, today, 'day')}</>}
       </span>
       <Switch
-        label={`${name} comes back`}
+        label={`Repeat “${name}”`}
         off={off ?? (isGone && !isOn ? 'Template in Trash' : undefined)}
         isSelected={isOn}
         onChange={(to) => {

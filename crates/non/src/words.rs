@@ -328,7 +328,7 @@ pub(crate) fn nothing_next(non: &str, in_an_area: bool) -> String {
     };
     format!(
         "{first}\nOnly unclaimed work and reviews you can take on your teams appear here. \
-         New work excludes Triage, the backlog, owner-only work, paused projects, and issues that \
+         New work excludes Triage, Backlog, owner-only work, paused projects and issues that \
          are blocked, stuck or waiting for an answer. See all open issues with {non} list --limit 0"
     )
 }

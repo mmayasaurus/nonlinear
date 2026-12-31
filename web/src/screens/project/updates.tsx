@@ -103,7 +103,7 @@ function Inside(props: UpdatesProps) {
   /** The draft that these words began with is another one by now, or was published. Until somebody has chosen, a press
       would put them over words that they haven't read, or publish a second update. */
   const isOther = going === null && isOtherDraft(writing, shown)
-  const unsure = off ?? (!isOther ? undefined : draft ? 'Choose between the two drafts first' : 'Decide what happens to your edits first')
+  const unsure = off ?? (!isOther ? undefined : draft ? 'Choose between the two drafts first' : 'Choose whether to keep your text first')
   // Whoever has words of their own in the field is told about the others below it, and can look at both.
   const anew = draft && before && (writing.drafts[WORDS] === undefined || draft.health !== before.health) ? anewWords(draft, before) : null
 
@@ -139,14 +139,14 @@ function Inside(props: UpdatesProps) {
       <PlanWays way="updates" ways={ways} onWay={onWay} />
       <div ref={watch} className="overview updates" data-alone={ways.every((way) => way === 'updates') || undefined}>
         <div className="overview-main">
-          <section aria-label="The next update">
-            <h2>Update of {dayInWords(today, today, 'plain')}</h2>
+          <section aria-label="Next update">
+            <h2>Update for {dayInWords(today, today, 'plain')}</h2>
             {draft && <WrittenBy draft={draft} crew={crew} onShowIssues={onShowIssues} />}
           </section>
-          <section aria-label="How is it going?">
-            <h3>How is it going?</h3>
+          <section aria-label="Project health">
+            <h3>Project health</h3>
             <Boxes
-              label="How is it going?"
+              label="Project health"
               look="wide"
               off={off}
               choices={healths.map((id) => ({ id, name: healthName(id), show: <HealthWord health={id} size={15} /> }))}
@@ -162,15 +162,15 @@ function Inside(props: UpdatesProps) {
               {health === 'on_track' && behind.map((step) => (
                 <p key={step.id} className="update-late">
                   <Icon name="calendar" size={17} color="prog" />
-                  <span>The milestone <strong><Words>{step.name}</Words></strong> {lateWords(step, today)} Both will stand in the update.</span>
+                  <span>The milestone <strong><Words>{step.name}</Words></strong> {lateWords(step, today)} The update will show both the missed due date and your “On track” rating.</span>
                 </p>
               ))}
             </div>
           </section>
-          <section aria-label="In words">
-            <h3>In words</h3>
+          <section aria-label="Update text">
+            <h3>Update text</h3>
             <Field
-              label="In words"
+              label="Update text"
               hideLabel
               lines={isNarrow ? 4 : 7}
               value={text}
@@ -186,9 +186,9 @@ function Inside(props: UpdatesProps) {
             {isOther && draft && <Changed draft={draft} crew={crew} writing={writing} shown={shown} onSeen={onSeen} onDrop={() => { drop(WORDS) }} returnTo={() => field.current} />}
             {isOther && !draft && (
               <WhileHere role="status" className="update-changed" returnTo={() => field.current}>
-                <p>This draft was published. Your edits aren’t in it, but they’re still here.</p>
-                <Button look="text" onPress={() => { writing.throwAway(WORDS); writing.writeOver(WORDS, text, '') }}>Use them for the next update</Button>
-                <Button look="text" onPress={() => { drop(WORDS) }}>Discard them</Button>
+                <p>This draft was published without your local edits. Your text is still here.</p>
+                <Button look="text" onPress={() => { writing.throwAway(WORDS); writing.writeOver(WORDS, text, '') }}>Use text for next update</Button>
+                <Button look="text" onPress={() => { drop(WORDS) }}>Discard edited text</Button>
               </WhileHere>
             )}
           </section>
@@ -201,16 +201,16 @@ function Inside(props: UpdatesProps) {
             </div>
             <Refused what={refused?.how === 'publish' ? 'Not published.' : 'Not saved.'} isKept>{refused?.why}</Refused>
           </div>
-          {every && onEvery && <MoreLine count={1} about={`${everyWords(every)} You don’t need this.`} off={off} onPress={onEvery} />}
+          {every && onEvery && <MoreLine count={1} about={`${everyWords(every)} Change the schedule.`} off={off} onPress={onEvery} />}
         </div>
-        <aside aria-label="Beside the update" className="overview-side">
+        <aside aria-label="Update details" className="overview-side">
           {!isNarrow && counts}
           {earlier.length > 0 && (
             <section aria-label="Earlier updates" className="update-earlier">
               <h3>Earlier updates</h3>
               <ul>
                 {earlier.map((one) => (
-                  <li key={one.id} data-key={one.id}><HealthWord health={one.health} /><Button look="text" size="small" label={`Read the update of ${dayInWords(dayAt(one.at), today, 'plain')}`} onPress={() => { setReading(one) }}>{dayInWords(dayAt(one.at), today, 'plain')}</Button></li>
+                  <li key={one.id} data-key={one.id}><HealthWord health={one.health} /><Button look="text" size="small" label={`Read the update from ${dayInWords(dayAt(one.at), today, 'plain')}`} onPress={() => { setReading(one) }}>{dayInWords(dayAt(one.at), today, 'plain')}</Button></li>
                 ))}
               </ul>
               {onOlder && <Older onOlder={onOlder} off={off} />}
@@ -219,7 +219,7 @@ function Inside(props: UpdatesProps) {
         </aside>
       </div>
       {reading && (
-        <Dialog title={`Update of ${dayInWords(dayAt(reading.at), today, 'plain')}`} isOpen onClose={() => { setReading(null) }} close="Close" width={560}>
+        <Dialog title={`Update for ${dayInWords(dayAt(reading.at), today, 'plain')}`} isOpen onClose={() => { setReading(null) }} close="Close" width={560}>
           <div className="update-whole"><Said update={reading} {...{ today, crew, onShowIssues }} /></div>
         </Dialog>
       )}
@@ -255,7 +255,7 @@ function WrittenBy({ draft: { drafted_by, at, done_since }, crew, onShowIssues }
       <Who name={drafted_by} crew={crew} size={20} />
       <span>
         <Words>{whoName(drafted_by)}</Words> wrote this draft <Ago at={at} />.
-        {count > 0 && <> <Opens label={`${more} finished since: show the issues`} onPress={() => { onShowIssues(done_since, 'Finished since the draft was written') }}>{more}</Opens> {count === 1 ? 'was' : 'were'} finished since.</>}
+        {count > 0 && <> <Opens label={`${more} completed since the draft: show issues`} onPress={() => { onShowIssues(done_since, 'Finished since the draft was written') }}>{more}</Opens> {count === 1 ? 'was' : 'were'} completed since then.</>}
       </span>
     </p>
   )
@@ -280,15 +280,15 @@ function Changed({ draft, crew, writing, shown, onSeen, onDrop, returnTo }: { dr
   const who = capital(whoName(draft.drafted_by))
   return (
     <WhileHere role="status" className="update-changed" returnTo={returnTo}>
-      <p><Words>{`${who} changed the draft while you were writing. Yours is still here.`}</Words></p>
+      <p><Words>{`${who} changed the draft while you were editing. Your changes are still here.`}</Words></p>
       <Button look="text" onPress={() => { setOpen(true) }}>Compare both</Button>
       <BothValues
-        title={`${who} changed the draft while you were writing`}
+        title={`${who} changed the draft while you were editing`}
         isOpen={isOpen}
         onClose={() => { setOpen(false) }}
         returnTo={returnTo}
         texts={[
-          { title: 'Current', face: <Who name={draft.drafted_by} crew={crew} size={32} />, note: <>{who}, <Ago at={draft.at} /></>, text: draft.text, press: 'Keep this one', onPress: pick(onDrop) },
+          { title: 'Current', face: <Who name={draft.drafted_by} crew={crew} size={32} />, note: <>{who}, <Ago at={draft.at} /></>, text: draft.text, press: 'Keep saved draft', onPress: pick(onDrop) },
           { title: 'Yours', face: <Who name={OWNER} crew={crew} size={32} />, note: 'Not saved yet', text: mine.text, press: 'Use mine', onPress: pick(() => { writing.throwAway(WORDS); writing.writeOver(WORDS, mine.text, shown) }) },
         ]}
       />

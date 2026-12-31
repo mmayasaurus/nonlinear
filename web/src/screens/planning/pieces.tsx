@@ -86,7 +86,7 @@ export function Ways<K extends string>({ label, ways, way, onWay }: WaysProps<K>
 export function AboutCycles() {
   return (
     <About what="About cycles">
-      Choose what to finish by the end of each cycle. You can move open issues to the next cycle automatically. Agents see urgent issues before other work. In each group, projects waiting on others come last. Ties go by current cycle, priority, current milestone, then oldest issue.
+      A cycle has a start and end date. Choose what to finish in that time. In team settings, you can carry unfinished issues over automatically. Issues in Backlog or Triage stay put. Agents see urgent issues first. Within each urgency group, projects waiting on others come last. Otherwise, issues in the current cycle come first.
     </About>
   )
 }

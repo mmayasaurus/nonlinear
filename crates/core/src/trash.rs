@@ -1035,8 +1035,8 @@ fn as_it_was_filed(conn: &Connection, one: &Binned, first: Option<i64>) -> Resul
         return Ok(());
     }
     Err(CoreError::Invalid(format!(
-        "Something has changed on {} since then. Move it to Trash instead. You’ll see what else \
-         will move before you confirm.",
+        "You can’t undo creating {} because it’s changed. Move it to Trash instead. You’ll see \
+         what else will move before you confirm.",
         one.name
     )))
 }

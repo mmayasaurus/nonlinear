@@ -80,7 +80,7 @@ test('each rule is said in a sentence, with how often it did something, and why 
   await expect(rule(page, chores).getByRole('switch')).toBeChecked()
   await expect(rule(page, website).getByRole('switch')).not.toBeChecked()
   await expect(rule(page, website)).toContainText('Turned off on Monday because it triggered a loop')
-  await expect(rule(page, website)).toContainText('This rule moved TST-46 to Website. Their rule “Not ours” moved it back. After the third time, Nonlinear turned off both rules. TST-46 stayed in Triage for your review.')
+  await expect(rule(page, website)).toContainText('This rule moved TST-46 to Website. The other team’s rule “Not ours” moved it back. After the third time, Nonlinear turned off both rules. TST-46 stayed in Triage for your review.')
   await expect(page.getByRole('link', { name: 'General' }).last()).toHaveAttribute('href', '#general')
 })
 
@@ -166,7 +166,7 @@ test('a new rule names the one that is in its way, and one press puts it above t
   await answered(page)
   await expect(dialog(page)).toContainText('Both conditions must match.')
   await expect(dialog(page)).toContainText('“Database work” sets the priority, too')
-  await expect(dialog(page)).toContainText('It runs first, so the value will be “High” instead of “Urgent”.')
+  await expect(dialog(page)).toContainText('When both match, it runs first and sets “High” instead of “Urgent”.')
   await expect(dialog(page)).toContainText('It would have changed 14 of the last 100')
   await expect(page.locator('.rule-tried li')).toHaveCount(3)
   await button(page, 'Show all 14').press('Enter')
@@ -549,7 +549,7 @@ test('a rule for what comes from outside can’t set a status, an owner or a pro
   await none()
   // One that is chosen already is marked, and the rule can't go out with it.
   await expect(cant).toHaveCount(5)
-  const why = 'Rules can’t set the status of outside submissions. They need your approval.'
+  const why = 'Outside reports need your approval. Their status can’t change automatically.'
   await cant.first().focus()
   await page.keyboard.press('Shift')
   await answered(page)
@@ -727,7 +727,7 @@ test('if two windows change a rule at once, one of them goes on and the other on
   await openStill(page)
   await meanwhile(page, 'two-windows')
   await answered(page)
-  await expect(lost(page)).toContainText('a saved draft of a rule change')
+  await expect(lost(page)).toContainText('Saved rule edits')
   await expect(lost(page)).toContainText('Theirs')
   await button(page, 'Resume editing').press('Enter')
   await answered(page)
@@ -1018,7 +1018,7 @@ test('if the rule held by the keyboard goes away, the page unlocks at once, focu
   await answered(page)
   await expect(page.locator('[inert]')).toHaveCount(0)
   await expect(rule(page, website)).toBeFocused()
-  await expect(page.locator('.team-step-said')).toHaveText('The rule “Database work” is gone. Nothing moved.')
+  await expect(page.locator('.team-step-said')).toHaveText('The rule “Database work” is no longer available. Nothing moved.')
   await expect(sent(page)).toHaveCount(0)
   await page.keyboard.press('ArrowDown')
   await expect(rule(page, texts)).toBeFocused()
@@ -1029,7 +1029,7 @@ test('if the rule held by the keyboard goes away, the page unlocks at once, focu
   await answered(page)
   await expect(page.locator('[inert]')).toHaveCount(0)
   await expect(rule(page, website)).toBeFocused()
-  await expect(page.locator('.team-step-said')).toHaveText('The rule “Texts can wait” is gone. Nothing moved.')
+  await expect(page.locator('.team-step-said')).toHaveText('The rule “Texts can wait” is no longer available. Nothing moved.')
 
   // All remaining rules disappear -> focus falls back to "Add triage rule", and pressing Enter opens it.
   await hold(website)
@@ -1037,7 +1037,7 @@ test('if the rule held by the keyboard goes away, the page unlocks at once, focu
   await answered(page)
   await expect(page.locator('[inert]')).toHaveCount(0)
   await expect(button(page, 'Add triage rule')).toBeFocused()
-  await expect(page.locator('.team-step-said')).toHaveText('The rule “Website things” is gone. Nothing moved.')
+  await expect(page.locator('.team-step-said')).toHaveText('The rule “Website things” is no longer available. Nothing moved.')
   await page.keyboard.press('Enter')
   await answered(page)
   await expect(dialog(page)).toBeVisible()

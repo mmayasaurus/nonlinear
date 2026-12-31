@@ -103,9 +103,9 @@ export const effects: Record<EffectKind, { name: string; icon: IconName | ReactE
 export const notOutside: Partial<Record<EffectKind, string>> = {
   type: 'Choose a type when you accept the issue.',
   team: 'Outside reports stay in Triage until you accept them.',
-  status: 'Rules can’t set the status of outside submissions. They need your approval.',
-  project: 'Rules can’t set the project for outside submissions. Choose a project when you accept the issue.',
-  owner: 'Rules can’t set the owner for outside submissions. Choose an owner when you accept the issue.',
+  status: 'Outside reports need your approval. Their status can’t change automatically.',
+  project: 'Outside reports can’t go into a project automatically. Choose one when you accept the issue.',
+  owner: 'Outside reports can’t be assigned automatically. Choose an owner when you accept the issue.',
 }
 
 /** What an effect can set, one line for each. Teams are the others: it is in this one already. */
