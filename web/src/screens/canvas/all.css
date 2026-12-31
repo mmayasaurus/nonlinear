@@ -6,6 +6,11 @@
     overflow: auto;
     padding: 18px 22px calc(24px + var(--stays-below, 0px));
   }
+  .canvas-all-none {
+    display: flex;
+    justify-content: center;
+    padding-top: min(130px, 14vh);
+  }
   .canvas-all-head,
   .canvas-of-issue-head {
     display: flex;

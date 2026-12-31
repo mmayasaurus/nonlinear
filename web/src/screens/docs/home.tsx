@@ -53,10 +53,12 @@ export function Docs({ folders, noFolders = !folders, projects, projectHref, onN
     return (
       <Screen title="Docs" sub="Pages and files from every project">
         <Quiet>
-          <Empty icon="docs" title="No pages yet" actions={<>{button}{refused}</>}>
-            Document how things work, decisions, and discoveries. A page can include lists, tables, pictures, and other pages.
-          </Empty>
-          {folders}
+          <div className="docs-home-none">
+            <Empty icon="docs" title="No pages yet" actions={<>{button}{refused}</>}>
+              Document how things work, decisions, and discoveries. A page can include lists, tables, pictures, and other pages.
+            </Empty>
+            {folders}
+          </div>
         </Quiet>
       </Screen>
     )

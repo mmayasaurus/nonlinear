@@ -160,7 +160,7 @@ export function AllCanvases({ canvases, problem, openNotes, href, onAdd, off, ti
     <div className="canvas-all" data-place="canvases">
       <Problem>{problem}</Problem>
       {canvases.length === 0
-        ? <Empty icon="shape" title="Sketch with your agents" actions={add((open) => <Button look="primary" icon="plus" off={off} onPress={open}>New canvas</Button>)}>Sketch an idea and leave notes on the drawing. Your agents can reply and draw with you.</Empty>
+        ? <div className="canvas-all-none"><Empty icon="shape" title="Sketch with your agents" actions={add((open) => <Button look="primary" icon="plus" off={off} onPress={open}>New canvas</Button>)}>Sketch an idea and leave notes on the drawing. Your agents can reply and draw with you.</Empty></div>
         : (
           <>
             <div className="canvas-all-head">

@@ -121,9 +121,12 @@
     color: var(--mut);
     font-size: 13px;
 
+    /* On one line, or a long name makes every line of the list higher. */
     span {
       min-width: 0;
-      overflow-wrap: anywhere;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
   }
   .issue-row-who {

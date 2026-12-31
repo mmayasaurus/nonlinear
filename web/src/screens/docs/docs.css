@@ -825,6 +825,17 @@
     padding: 24px;
     overflow: auto;
   }
+  /* The whole of Docs while there is nothing in it: folders come below, not beside. */
+  .docs-home-none {
+    width: 480px;
+    max-width: 100%;
+
+    > section {
+      margin-top: 30px;
+      padding-top: 20px;
+      border-top: 1px solid var(--line);
+    }
+  }
   .docs-none {
     flex: 1;
     display: flex;
