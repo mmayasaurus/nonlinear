@@ -1,4 +1,5 @@
-import type { ReactElement, ReactNode } from 'react'
+import { use, type ReactElement, type ReactNode } from 'react'
+import { Around } from '../screens/shell/around.ts'
 import { Icon } from '../icons/icon.tsx'
 import { AnyWords } from './any-words.tsx'
 import { GuideButton } from './guide-button.tsx'
@@ -64,6 +65,7 @@ export function PageHead<K extends string>({ title, behind, tabs = [], page, lab
           <AnyWords inRow>{children}</AnyWords>
         </div>
       )}
+      {use(Around)?.favorite}
       <GuideButton />
     </header>
   )

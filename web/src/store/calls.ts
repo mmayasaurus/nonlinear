@@ -1,3 +1,6 @@
+import type { FavoriteItem } from '../wire/FavoriteItem.ts'
+import type { OwnField } from '../wire/OwnField.ts'
+import type { SavedView } from '../wire/SavedView.ts'
 import type { AccountLimits } from '../wire/AccountLimits.ts'
 import type { AccountRemoved } from '../wire/AccountRemoved.ts'
 import type { Accounts } from '../wire/Accounts.ts'
@@ -143,6 +146,9 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
   brief: string
   claim: ClaimReply
   unclaim: null
+  fields: OwnField[]
+  set_field: number[]
+  react: boolean
   comment: number
   handoff: null
   attach: Attached
@@ -173,6 +179,10 @@ interface OwnerAnswers extends Record<Name<OwnerOp>, unknown> {
   add_team_like: MadeLike
   add_project: number
   add_status: number
+  save_view: [number, number[]]
+  set_favorites: number[]
+  snooze: number[]
+  save_field: [number, number[]]
   add_label_to_team: number
   place: number[]
   move_to_team: MovedToTeam
@@ -245,6 +255,9 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   list_room: null
   rows: RowsPage
   basics: Basics
+  saved_views: SavedView[]
+  favorites: FavoriteItem[]
+  snoozed: [string, number | null][]
   waiting_on_you: WaitingOnYou
   named_in: NamedIn[]
   history: HistoryLine[]
@@ -403,6 +416,9 @@ const kinds = {
   brief: 'looks',
   claim: 'changes',
   unclaim: 'changes',
+  fields: 'looks',
+  set_field: 'changes',
+  react: 'changes',
   comment: 'changes',
   handoff: 'changes',
   attach: 'changes',
@@ -432,6 +448,10 @@ const ownerKinds = {
   add_team_like: 'changes',
   add_project: 'changes',
   add_status: 'changes',
+  save_view: 'changes',
+  set_favorites: 'changes',
+  snooze: 'changes',
+  save_field: 'changes',
   add_label_to_team: 'changes',
   place: 'changes',
   move_to_team: 'changes',
@@ -504,6 +524,9 @@ const windowKinds = {
   list_room: 'changes',
   rows: 'looks',
   basics: 'looks',
+  saved_views: 'looks',
+  favorites: 'looks',
+  snoozed: 'looks',
   waiting_on_you: 'looks',
   named_in: 'looks',
   history: 'looks',

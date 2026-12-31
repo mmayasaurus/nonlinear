@@ -40,6 +40,11 @@ pub(crate) enum Way {
     Verdict,
     /// The owner is called again what they were called before.
     Called,
+    View,
+    Favorites,
+    Snooze,
+    SaveField,
+    Fill,
     WaitsForMe,
     /// The window looks as it did before.
     Wear,
@@ -91,6 +96,10 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("add_team_like", Ok(())),
     ("check", Ok(())),
     ("call_owner", Ok(())),
+    ("save_view", Ok(())),
+    ("set_favorites", Ok(())),
+    ("snooze", Ok(())),
+    ("save_field", Ok(())),
     ("judge", Ok(())),
     ("save_template", Ok(())),
     ("set_triage_rule", Ok(())),
@@ -206,6 +215,8 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("add_font", Err(NEW)),
     ("save_look", Err(NEW)),
     ("attach", Err(NEW)),
+    ("react", Err("Select the same reaction again to remove it.")),
+    ("set_field", Ok(())),
     ("comment", Err(NEW)),
     (
         "say",
@@ -333,7 +344,9 @@ pub(crate) const GONE: &str = r#"{"removed":true}"#;
 
 /// The way back from an event of this kind, if the call that made it can be taken back.
 pub(crate) fn way(kind: &str) -> Way {
-    if let Some((of, _)) = changed_by(kind) {
+    if kind != "issue.own"
+        && let Some((of, _)) = changed_by(kind)
+    {
         return Way::Edit(of);
     }
     match kind {
@@ -344,10 +357,15 @@ pub(crate) fn way(kind: &str) -> Way {
         "issue.team" => Way::Team,
         "account.rename" => Way::Account,
         "owner.name" => Way::Called,
+        "view.save" => Way::View,
+        "owner.favorites" => Way::Favorites,
+        "issue.snooze" | "issue.snooze_time" => Way::Snooze,
+        "own_field.save" => Way::SaveField,
+        "issue.own" => Way::Fill,
         "template.save" => Way::Template,
         "template.trash" => Way::PutBack,
         "template.put_back" => Way::Trash,
-        "issue.snooze" | "team.triage" => Way::Triage,
+        "team.triage" => Way::Triage,
         "owner.waits_for_me" => Way::WaitsForMe,
         "look.wear" => Way::Wear,
         "font.name" | "look.name" => Way::Renamed,
@@ -355,9 +373,10 @@ pub(crate) fn way(kind: &str) -> Way {
         // Taking back that an issue was filed puts it into the trash, as long as nothing has
         // happened to it.
         "issue.create" => Way::Trash,
-        "font.trash" | "look.trash" | "canvas.trash" | "note.trash" | "link.trash"
-        | "attachment.trash" | "brain.trash" | "chat.trash" | "comment.trash" | "crew.retire"
-        | "issue.trash" | "label.trash" | "project.trash" | "team.trash" => Way::PutBack,
+        "view.trash" | "own_field.trash" | "font.trash" | "look.trash" | "canvas.trash"
+        | "note.trash" | "link.trash" | "attachment.trash" | "brain.trash" | "chat.trash"
+        | "comment.trash" | "crew.retire" | "issue.trash" | "label.trash" | "project.trash"
+        | "team.trash" => Way::PutBack,
         "font.put_back"
         | "look.put_back"
         | "canvas.put_back"
@@ -365,6 +384,8 @@ pub(crate) fn way(kind: &str) -> Way {
         | "link.put_back"
         | "attachment.put_back"
         | "brain.put_back"
+        | "view.put_back"
+        | "own_field.put_back"
         | "chat.put_back"
         | "comment.put_back"
         | "crew.bring_back"

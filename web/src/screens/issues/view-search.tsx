@@ -6,7 +6,7 @@ import { isKeyFor } from '../../keys.ts'
 import { Button, IconButton } from '../../parts/button.tsx'
 import { Empty } from '../../parts/empty.tsx'
 import { Words } from '../../parts/long-words.tsx'
-import { arrange } from './arrange.ts'
+import { arrange, rowsBySnooze } from './arrange.ts'
 import type { IssuesProps } from './issues.tsx'
 import { search } from './search.ts'
 import { issues, listed } from './words.tsx'
@@ -123,19 +123,21 @@ export function NoMatches({ onShowAll }: { onShowAll: () => void }) {
   return <Empty title="No issue fits these filters" icon="filter" actions={<Button onPress={onShowAll}>Show all</Button>} />
 }
 
-export type SearchHere = Pick<IssuesProps, 'searchHere' | 'onSearchEverything'>
+export type SearchHere = Pick<IssuesProps, 'searchHere' | 'onSearchEverything' | 'snoozing'>
 
 /** Calendar, timeline and map group the results themselves. Keep the full set of rows
     for the filter choices and for checking a drag against the latest dates. */
-export function useViewSearch({ rows, view, today, known, searchHere, onOpen, onSearchEverything }:
+export function useViewSearch({ rows: all, snoozing, view, today, known, searchHere, onOpen, onSearchEverything }:
   SearchHere & Pick<IssuesProps, 'rows' | 'view' | 'today' | 'known' | 'onOpen'>) {
   const opener = useRef<HTMLButtonElement>(null)
+  const rows = useMemo(() => rowsBySnooze(all, view.snoozed, snoozing?.of), [all, view.snoozed, snoozing?.of])
+  const place = view.snoozed === 'only' ? all : rows
   const typed = searchHere?.[0] ?? null
   const word = typed?.trim() ?? ''
   const plain = useMemo(() => ({ ...view, layout: 'list', groupBy: 'nothing' } as const), [view])
   const groups = useMemo(() => arrange(search(rows, word), plain, today, known), [rows, word, plain, today, known])
   const matches = useMemo(() => groups.flatMap((group) => group.rows), [groups])
-  const inPlace = useMemo(() => arrange(rows, { ...plain, filter: [] }, today, known).reduce((sum, group) => sum + group.rows.length, 0), [rows, plain, today, known])
+  const inPlace = useMemo(() => arrange(place, { ...plain, filter: [] }, today, known).reduce((sum, group) => sum + group.rows.length, 0), [place, plain, today, known])
   const count = useMemo(() => word ? arrange(rows, plain, today, known).reduce((sum, group) => sum + group.rows.length, 0) : matches.length, [word, matches, rows, plain, today, known])
   const control = searchHere && (
     <ViewSearch typed={typed} opener={opener} onType={searchHere[1]}

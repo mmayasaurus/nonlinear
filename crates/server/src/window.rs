@@ -86,6 +86,9 @@ pub(crate) async fn answer(
                 | WindowOp::RoomPage { .. }
                 | WindowOp::SeenRoom { .. }
                 | WindowOp::ListRoom { .. }
+                | WindowOp::SavedViews
+                | WindowOp::Favorites
+                | WindowOp::Snoozed
                 | WindowOp::WaitingOnYou
                 | WindowOp::Basics
                 | WindowOp::NamedIn { .. }
@@ -256,6 +259,9 @@ pub(crate) async fn answer(
             at_the_store(app, move |app| value(app.store.list_room(&ctx, &issue))).await
         }
         WindowOp::Rows(which) => at_the_store(app, move |app| value(app.store.rows(which))).await,
+        WindowOp::SavedViews => at_the_store(app, move |app| value(app.store.saved_views())).await,
+        WindowOp::Favorites => at_the_store(app, move |app| value(app.store.favorites())).await,
+        WindowOp::Snoozed => at_the_store(app, move |app| value(app.store.snoozed())).await,
         WindowOp::WaitingOnYou => {
             at_the_store(app, move |app| value(app.store.waiting_on_you())).await
         }

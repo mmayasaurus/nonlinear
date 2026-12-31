@@ -26,8 +26,10 @@ import { useIsBuilt, useKept, useScreenKeys } from '../shell/around.ts'
 import { useSaidEdit } from '../shell/noted.ts'
 import { useGo } from '../shell/router.tsx'
 import { addressOf } from '../shell/screen.ts'
+import { useSnoozed } from '../yours/live-snooze.ts'
 import { useUndoing } from '../shell/undoing.tsx'
-import { LiveTable } from '../table/live.tsx'
+import { useFields } from '../yours/live-fields.tsx'
+import { LiveTable, useTableChoice } from '../table/live.tsx'
 import { MovingTeam } from '../team/moving.tsx'
 import { groupMine } from './group.ts'
 import { MyIssues } from './mine.tsx'
@@ -39,8 +41,13 @@ const usualMine: View = { ...usualView, layout: 'list', show: ['priority', 'numb
 /** "My issues", of all teams, with what the store has. */
 export function Mine() {
   const store = useStore()
-  const known = useBasics()
-  const rows = useRows()
+  const basics = useBasics()
+  const { fields } = useFields()
+  const known = useMemo(() => ({ ...basics, fields }), [basics, fields])
+  const choice = useTableChoice('mine')
+  const allRows = useRows()
+  const snoozed = useSnoozed()
+  const rows = useMemo(() => allRows.filter(({ id }) => !snoozed.has(id)), [allRows, snoozed])
   const off = useNotNow()
   const go = useGo()
   const isBuilt = useIsBuilt()
@@ -188,7 +195,7 @@ export function Mine() {
       ) : (
         <Screen title="My issues" sub="Issues you own, flag, or create" right={make}>
           {layout === 'table'
-            ? <LiveTable {...shared} place="mine" />
+            ? <LiveTable {...shared} place="mine" choice={choice} />
             : layout === 'calendar'
               ? <LiveCalendar {...shared} place="mine" projects={known.projects} />
               : <Issues {...shared} />}

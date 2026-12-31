@@ -66,7 +66,7 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
   const here = issueAt(path)
   const at = offered && find(offered, path)
   const place = at && lookUp(at.screen, at.parts, basics, path)
-  const canSwitch = place?.to === 'screen' && (place.screen.address === '/team/:team/issues' ||
+  const canSwitch = place?.to === 'screen' && (place.screen.address === '/team/:team/issues' || place.screen.address === '/view/:view' ||
     (place.screen.address === '/project/:project/:page?' && place.at.page === 'issues'))
   // Wait for ⌘K before looking up names. A recent file may be on its way to the trash.
   const { issues: recentIssues, files: latelyFiles } = useMemo(

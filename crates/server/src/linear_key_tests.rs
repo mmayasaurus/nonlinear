@@ -333,6 +333,10 @@ async fn company_keys_only_send_the_selected_chat_and_keep_partial_answers() {
             .unwrap();
         desk.type_secret(crate::Secret::new(BAD.as_bytes().to_vec()));
         ok(json!({"ask_company_key":{"id":id,"seen":seen(id)}})).await;
+        if !app.store.has_a_backup() {
+            let snapshot = app.store.back_up().unwrap();
+            no_key(&std::fs::read(snapshot.dir.join("nonlinear.db")).unwrap());
+        }
         if row.list.is_some() {
             let list = ok(json!({"key_models":{"id":id,"refresh":true}})).await;
             assert_eq!(list["models"].as_array().unwrap().len(), 1, "{list}");

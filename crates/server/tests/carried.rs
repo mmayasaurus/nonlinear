@@ -41,6 +41,7 @@ use uuid::Uuid;
 /// it has one.
 fn seen_by(op: &Op) -> fn() {
     match op {
+        Op::React(_) | Op::SetField { .. } | Op::Fields { .. } => what_the_owner_is_told,
         Op::Wait { .. }
         | Op::Canvas { .. }
         | Op::CanvasList(_)
@@ -90,6 +91,10 @@ fn seen_by(op: &Op) -> fn() {
         Op::EditIssue { .. } => an_issue_and_what_it_waits_for,
         Op::Relate { .. } | Op::Unrelate { .. } => how_issues_are_tied,
         Op::Owner(op) => match op {
+            OwnerOp::SaveView(_)
+            | OwnerOp::SetFavorites(_)
+            | OwnerOp::Snooze(_)
+            | OwnerOp::SaveField(_) => what_the_owner_is_told,
             OwnerOp::SettleNote { .. } => a_drawing_in_two_places,
             OwnerOp::NotRelated { .. } => how_issues_are_tied,
             OwnerOp::AddTeamLike { .. } => a_team_like_another,
@@ -120,6 +125,9 @@ fn seen_by(op: &Op) -> fn() {
             | OwnerOp::RenameFont { .. } => how_the_window_looks,
         },
         Op::Window(op) => match op {
+            WindowOp::SavedViews | WindowOp::Favorites | WindowOp::Snoozed => {
+                what_the_owner_is_told
+            }
             WindowOp::CanvasSince { .. } | WindowOp::FinishShapes { .. } => a_drawing_in_two_places,
             WindowOp::RoomPage { .. } | WindowOp::SeenRoom { .. } | WindowOp::ListRoom { .. } => {
                 a_room_reaches_the_window_and_only_its_recipient
@@ -299,6 +307,7 @@ fn sign_on() -> Op {
 
 fn plain(title: &str) -> NewIssue {
     NewIssue {
+        fields: Vec::new(),
         team: None,
         title: title.into(),
         description: String::new(),
@@ -325,7 +334,7 @@ async fn create(s: &Server, issue: NewIssue) -> String {
 
 fn file(issue: NewIssue, anyway: bool, blocked_by: &[&str]) -> Op {
     Op::Create {
-        issue,
+        issue: Box::new(issue),
         anyway,
         blocked_by: blocked_by.iter().map(|id| (*id).into()).collect(),
     }
@@ -463,6 +472,7 @@ async fn a_new_issue() {
     parent.team = Some("OTH".into());
     let parent = create(&s, parent).await;
     let whole = NewIssue {
+        fields: Vec::new(),
         team: Some("OTH".into()),
         title: "The title".into(),
         description: "The description".into(),
@@ -712,6 +722,8 @@ async fn what_is_looked_for() {
     let a = s.agent("agent-a").await;
     let _: ClaimReply = ask(&s, &a, claim("TST-2")).await;
     let nothing = || ListFilter {
+        fields: Vec::new(),
+        view: None,
         team: None,
         area: None,
         mine: false,
@@ -2701,6 +2713,99 @@ async fn what_the_owner_is_told() {
         let id: String = ask(&s, &window, file(issue, anyway, &[])).await;
         ids.push(id);
     }
+    // The window can read its own choices. An agent can use a field and react,
+    // but it cannot change the owner's lists.
+    let (field, _): (i64, Vec<i64>) = ask(
+        &s,
+        &window,
+        Op::Owner(OwnerOp::SaveField(nonlinear_wire::OwnField {
+            id: 0,
+            revision: 0,
+            team: None,
+            name: "Size".into(),
+            kind: nonlinear_wire::FieldKind::Number,
+            choices: vec![],
+            agents_may_set: true,
+            position: 1,
+        })),
+    )
+    .await;
+    let fields: Vec<nonlinear_wire::OwnField> = ask(&s, &a, Op::Fields { team: None }).await;
+    assert_eq!(fields[0].id, field);
+    let _: Vec<i64> = ask(
+        &s,
+        &a,
+        Op::SetField {
+            id: ids[0].clone(),
+            field: "Size".into(),
+            value: Some("4".into()),
+        },
+    )
+    .await;
+    let _: bool = ask(
+        &s,
+        &a,
+        Op::React(nonlinear_wire::React {
+            id: ids[0].clone(),
+            comment: None,
+            emoji: "👍".into(),
+            add: None,
+        }),
+    )
+    .await;
+    let (view, _): (i64, Vec<i64>) = ask(
+        &s,
+        &window,
+        Op::Owner(OwnerOp::SaveView(nonlinear_wire::SavedView {
+            id: 0,
+            revision: 0,
+            team: None,
+            project: None,
+            name: "By size".into(),
+            icon: "list".into(),
+            view: json!({"v":2,"filter":[]}),
+            table: json!({}),
+        })),
+    )
+    .await;
+    let views: Vec<nonlinear_wire::SavedView> =
+        ask(&s, &window, Op::Window(WindowOp::SavedViews)).await;
+    assert_eq!(views[0].id, view);
+    let favorite = nonlinear_wire::FavoriteItem {
+        id: 1,
+        name: String::new(),
+        href: Some(format!("/view/{view}")),
+        folder: None,
+        position: 1,
+    };
+    let _: Vec<i64> = ask(
+        &s,
+        &window,
+        Op::Owner(OwnerOp::SetFavorites(nonlinear_wire::SetFavorites {
+            from: vec![],
+            to: vec![favorite.clone()],
+        })),
+    )
+    .await;
+    let kept: Vec<nonlinear_wire::FavoriteItem> =
+        ask(&s, &window, Op::Window(WindowOp::Favorites)).await;
+    assert_eq!(kept, vec![favorite]);
+    let op = nonlinear_wire::Snooze {
+        id: ids[0].clone(),
+        until: None,
+        wake: false,
+        end_claim: None,
+    };
+    let _ = refused(&s, &a, Op::Owner(OwnerOp::Snooze(op.clone()))).await;
+    let _: Vec<i64> = ask(&s, &window, Op::Owner(OwnerOp::Snooze(op.clone()))).await;
+    let asleep: Vec<(String, Option<i64>)> = ask(&s, &window, Op::Window(WindowOp::Snoozed)).await;
+    assert_eq!(asleep, vec![(ids[0].clone(), None)]);
+    let _: Vec<i64> = ask(
+        &s,
+        &window,
+        Op::Owner(OwnerOp::Snooze(nonlinear_wire::Snooze { wake: true, ..op })),
+    )
+    .await;
     let _: ClaimReply = ask(&s, &a, claim(&ids[0])).await;
     for (id, why) in [(&ids[0], "The import stops."), (&ids[1], "No key.")] {
         let stuck = Op::Stuck {
@@ -3030,7 +3135,7 @@ async fn what_the_screens_read() {
         };
         let anyway = true;
         let create = Op::Create {
-            issue,
+            issue: Box::new(issue),
             anyway,
             blocked_by: Vec::new(),
         };

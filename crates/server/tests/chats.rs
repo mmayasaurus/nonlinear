@@ -693,6 +693,9 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
             | Op::Retired { .. }
             | Op::Next { .. }
             | Op::List(_)
+            | Op::React(_)
+            | Op::SetField { .. }
+            | Op::Fields { .. }
             | Op::Areas { .. }
             | Op::Projects
             | Op::Mine
@@ -733,6 +736,10 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
             Op::Owner(one) => match one {
                 OwnerOp::SettleNote { .. }
                 | OwnerOp::AddTeam { .. }
+                | OwnerOp::SaveField(_)
+                | OwnerOp::SaveView(_)
+                | OwnerOp::Snooze(_)
+                | OwnerOp::SetFavorites(_)
                 | OwnerOp::NotRelated { .. }
                 | OwnerOp::AddTeamLike { .. }
                 | OwnerOp::AddProject(_)
@@ -772,6 +779,9 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | WindowOp::SeenRoom { .. }
                 | WindowOp::ListRoom { .. }
                 | WindowOp::AddLink { .. }
+                | WindowOp::Favorites
+                | WindowOp::SavedViews
+                | WindowOp::Snoozed
                 | WindowOp::Waiting
                 | WindowOp::Inbox { .. }
                 | WindowOp::Numbers

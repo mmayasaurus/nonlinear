@@ -1,4 +1,4 @@
-import { createContext, use, useCallback, useEffect, useEffectEvent, useState } from 'react'
+import { createContext, use, useCallback, useEffect, useEffectEvent, useState, type ReactNode } from 'react'
 import type { Does, Where } from '../../keys.ts'
 import { placeOf } from './places.ts'
 
@@ -13,6 +13,7 @@ export interface ScreenKeys {
 }
 
 export interface AroundAScreen {
+  favorite?: ReactNode
   /** Only the screen in front offers the guide, in its head or in its dialog. */
   guide?: { isOpen: boolean; toggle: () => void; dialog?: boolean } | undefined
   /** The name of the entry of the history that is shown. */

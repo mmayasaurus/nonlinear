@@ -151,7 +151,7 @@ export function Calendar(props: CalendarProps) {
   const isNothing = rows.length === 0 && !hasProjectDates
   const isEmpty = isNothing || (!isBegun && !hasDates)
   const { groups, matches: inView, inPlace, count, control, note, noHits } = useViewSearch(props)
-  const noResults = rows.length > 0 && inView.length === 0 && (noHits !== null || view.filter.length > 0)
+  const noResults = rows.length > 0 && inView.length === 0 && (noHits !== null || view.filter.length > 0 || view.snoozed === 'only')
   const hasDays = !isEmpty && !noResults
   const height = Math.floor(useSize(weeksBox, hasDays && !isWeek, USUAL).height / (SHOWN / 7))
 
@@ -457,7 +457,7 @@ export function Calendar(props: CalendarProps) {
   const stopDay = full.some(({ day }) => day === stop) ? stop : ((full.find(({ day }) => day >= today && (isWeek || day.startsWith(month.slice(0, 7)))) ?? full[0])?.day ?? null)
   const shownSaid = isWeek ? spanSaid(from, later(from, { days: 6 }), today) : monthName(month)
   const besides = late.length + loose.length
-  const filtering = { view, onView: setView, rows, known, today, showsProject }
+  const filtering = { view, onView: setView, rows, known, today, showsProject, canSnooze: props.snoozing !== undefined }
   const heldAt = asking?.held.id
   const asksOn = {
     get current() {
@@ -530,7 +530,7 @@ export function Calendar(props: CalendarProps) {
             >
               {!hasDays ? (
                 <div className="issues-empty">
-                  {noResults ? noHits ?? <NoMatches onShowAll={() => { setView({ ...view, filter: [] }) }} /> : isNothing ? empty : (
+                  {noResults ? noHits ?? <NoMatches onShowAll={() => { setView({ ...view, filter: [], snoozed: 'hide' }) }} /> : isNothing ? empty : (
                     <NoDates
                       count={loose.length}
                       onShow={() => {

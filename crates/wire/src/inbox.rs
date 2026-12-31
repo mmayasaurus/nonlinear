@@ -32,6 +32,8 @@ pub enum InboxKind {
     /// An agent finished an issue.
     Finished,
     /// A pull request was merged into the repository's main branch.
+    Woke,
+    Reaction,
     PullMerged,
     NamedYou,
     WentInCircles,
@@ -43,7 +45,7 @@ pub enum InboxKind {
 
 impl InboxKind {
     /// All that this version knows.
-    pub const ALL: [InboxKind; 13] = [
+    pub const ALL: [InboxKind; 15] = [
         InboxKind::Asked,
         InboxKind::Reported,
         InboxKind::Stuck,
@@ -53,6 +55,8 @@ impl InboxKind {
         InboxKind::NewFolder,
         InboxKind::SentBack,
         InboxKind::Finished,
+        InboxKind::Woke,
+        InboxKind::Reaction,
         InboxKind::PullMerged,
         InboxKind::NamedYou,
         InboxKind::WentInCircles,
@@ -72,6 +76,8 @@ impl InboxKind {
             InboxKind::NewFolder => "new_folder",
             InboxKind::SentBack => "sent_back",
             InboxKind::Finished => "finished",
+            InboxKind::Woke => "woke",
+            InboxKind::Reaction => "reaction",
             InboxKind::NamedYou => "named_you",
             InboxKind::WentInCircles => "went_in_circles",
             InboxKind::Triage => "triage",
@@ -100,6 +106,8 @@ impl InboxKind {
             | InboxKind::NeedsSomebody
             | InboxKind::SentBack
             | InboxKind::Finished
+            | InboxKind::Woke
+            | InboxKind::Reaction
             | InboxKind::Triage
             | InboxKind::PullMerged
             | InboxKind::NamedYou
@@ -121,6 +129,8 @@ impl InboxKind {
             | InboxKind::NeedsSomebody
             | InboxKind::SentBack
             | InboxKind::Finished
+            | InboxKind::Woke
+            | InboxKind::Reaction
             | InboxKind::Triage
             | InboxKind::PullMerged
             | InboxKind::NamedYou

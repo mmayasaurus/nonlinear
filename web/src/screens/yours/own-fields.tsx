@@ -118,6 +118,7 @@ function OneField({ field, filled, fields, people, writing }: OneProps) {
 
 function inside(kind: KindProps, typed: TypedProps): ReactNode {
   switch (kind.field.kind) {
+    case 'person':
     case 'one_of':
       return <OneOf {...kind} />
     case 'some_of':
@@ -137,7 +138,7 @@ function useSeen(value: OwnValue | null) {
   return { seen, note: () => { seen.current = value } }
 }
 
-const inOrder = (field: OwnField) => [...field.choices].sort((a, b) => a.position - b.position)
+const inOrder = (field: OwnField) => field.choices.filter((one) => !one.retired).sort((a, b) => a.position - b.position)
 
 /** One choice. The number beside it takes it. */
 function OneOf({ field, value, isGoing, onFill }: KindProps) {

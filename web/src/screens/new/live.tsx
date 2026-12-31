@@ -12,6 +12,8 @@ import { useIsBuilt } from '../shell/around.ts'
 import { keepInEntry, readEntry, useGo, useWords } from '../shell/router.tsx'
 import { addressOf, type ScreenProps } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
+import { useFields } from '../yours/live-fields.tsx'
+import { NewFields } from '../yours/new-fields.tsx'
 import { useTemplates } from '../templates/live.tsx'
 import type { IssueTemplate } from '../../wire/IssueTemplate.ts'
 import { intoTeam, isEmpty, withTemplate, type DraftLine, type IssueDraft } from './draft.ts'
@@ -195,6 +197,7 @@ export function LiveNewIssue({ close }: ScreenProps) {
     </>
   )
 
+  const { fields } = useFields(draft.team)
   const { found, isFor } = useAlike(draft.team, draft.title.trim(), draft.parent)
   const all = useAllDrafts()
   const things = keptThings(all)
@@ -253,6 +256,7 @@ export function LiveNewIssue({ close }: ScreenProps) {
     <NewIssue
       isOpen={isOpen}
       onClose={shut}
+      own={<NewFields fields={fields} draft={draft} change={(next) => { change({ ...draft, fields: next }, draft) }} />}
       beginWithTemplate={template === 'choose'}
       previewingTemplate={preview !== undefined}
       templates={templates}

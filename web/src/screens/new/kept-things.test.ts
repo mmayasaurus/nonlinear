@@ -136,6 +136,18 @@ test('each destination keeps the draft’s page and scope, and leaves Copy it wh
     undefined,
   ])
 
+  expect(said(
+    draft('team-TST', 'view-name', 'Next'),
+    draft('project-7', 'view-name', 'Later'),
+    draft('saved-2', 'view-name', 'Open'),
+    draft('team-TST', 'new-field', JSON.stringify({ name: 'Size', choices: [] })),
+  ).map(({ words, at }) => [words, at])).toEqual([
+    ['Next', { screen: '/team/:team/issues', parts: { team: 'TST' } }],
+    ['Later', { screen: '/project/:project/:page?', parts: { project: 7, page: 'issues' } }],
+    ['Open', { screen: '/view/:view', parts: { view: '2' } }],
+    ['Size', { screen: '/team/:team/settings/:page?', parts: { team: 'TST', page: 'fields' } }],
+  ])
+
   // Chat drafts group message text with waiting file picks (without exposing blob hashes) and lead to /chats.
   const sha = 'a'.repeat(64)
   const picks = formatChatFiles([{ sha, name: 'spec.md', size: 120 }]) ?? ''
@@ -145,9 +157,11 @@ test('each destination keeps the draft’s page and scope, and leaves Copy it wh
     draft('chat-4', 'picks', picks),
     draft('chat-4', 'name', 'Release notes'),
     draft('chat-4', 'instructions', 'Be brief'),
+    draft('chat-4', 'line stop', 'End'),
   )).toEqual([
     { title: 'A message in a chat', words: 'Look at this\nspec.md', at: { screen: '/chats' } },
     { title: 'A new name for a chat', words: 'Release notes', at: { screen: '/chats' } },
     { title: 'Instructions for a chat', words: 'Be brief', at: { screen: '/chats' } },
+    { title: 'A setting in a chat (stop)', words: 'End', at: { screen: '/chats' } },
   ])
 })

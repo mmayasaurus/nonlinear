@@ -171,6 +171,8 @@ fn ids(b: &Bench, kind: TrashKind, in_the_trash: bool) -> Vec<String> {
         TrashKind::Label => "labels",
         TrashKind::Fact => "brain",
         TrashKind::Crew => "crew",
+        TrashKind::OwnField => "own_fields",
+        TrashKind::View => "saved_views",
         TrashKind::Chat => "chats",
         TrashKind::Canvas => "canvases",
         TrashKind::Note => "notes",

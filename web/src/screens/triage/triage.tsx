@@ -65,7 +65,7 @@ export interface OfTeams extends Pick<FromStore, 'useDrafts' | 'useAllDrafts' | 
   onJudge: (issues: readonly string[], verdict: TriageVerdict) => Promise<unknown>
   /** `from`: how it was put away when the owner chose the day, and nothing if it wasn't. If that is
       something else by then, the server says no: somebody else has put it away meanwhile. */
-  onPutAway: (issue: string, until: string | null, from: InTriage['away']) => Promise<unknown>
+  onPutAway: (issue: string, until: NonNullable<InTriage['away']>, from: InTriage['away']) => Promise<unknown>
   /** A comment with the question. Until the next update, the issue is put away without a day.
       `from`: as with `onPutAway`. */
   onAskBack: (issue: string, question: string, from: InTriage['away']) => Promise<unknown>
@@ -118,7 +118,7 @@ export function Triage(props: TriageProps) {
     if (was?.id === shown?.id && was?.away === null && shown?.away) {
       // It stays open. So its line has to be in sight, and the focus goes there with it.
       setUnfolded(true)
-      setSaid(`${shown.id} was deferred${forHowLong(shown.away.until, today)}`)
+      setSaid(`${shown.id} was deferred${forHowLong(shown.away.until_ms ?? shown.away.until, today)}`)
     }
   }
   /** What waits now, for an answer that comes later. */
@@ -249,7 +249,7 @@ export function Triage(props: TriageProps) {
               rests={rests}
               onAnswer={(answer, then, first = [], away = null) => {
                 const { id } = shown
-                if ('put_away' in answer) send(shown, answer, () => props.onPutAway(id, answer.put_away.until, away), then)
+                if ('put_away' in answer) send(shown, answer, () => props.onPutAway(id, answer.put_away, away), then)
                 else if ('ask_back' in answer) send(shown, answer, () => props.onAskBack(id, answer.ask_back.question, away), then)
                 else if (first.length > 0) send(shown, answer, () => takeWith(id, answer, first), then)
                 else send(shown, answer, () => props.onJudge([id], answer), then)
@@ -320,11 +320,11 @@ function whatHappened(id: string, answer: TriageAnswer, today: string): string {
   if ('decline' in answer) return `Declined ${id}.`
   if ('duplicate' in answer) return `${id} is a duplicate of ${answer.duplicate.of}.`
   if ('ask_back' in answer) return `You asked about ${id}. It’s deferred${forHowLong(null, today)}`
-  return `Deferred ${id}${forHowLong(answer.put_away.until, today)}`
+  return `Deferred ${id}${forHowLong(answer.put_away.until_ms ?? answer.put_away.until, today)}`
 }
 
 /** The end of a sentence that says that one is put away. */
-const forHowLong = (until: string | null, today: string) => (until === null ? ` ${comesBack(until, today)}.` : `. It ${comesBack(until, today)}.`)
+const forHowLong = (until: string | number | null, today: string) => (until === null ? ` ${comesBack(until, today)}.` : `. It ${comesBack(until, today)}.`)
 
 /** After a no, what became of the issue. Mostly somebody else has answered it meanwhile. */
 function whatNow(now: InTriage | undefined, id: string): string {
@@ -453,7 +453,7 @@ function FirstQuestion({ words, onWait, off }: { words: string; onWait: (waits: 
 // ---------- The lists at the left ----------
 
 function lineSaid(issue: InTriage, today: string) {
-  const more = issue.away ? comesBack(issue.away.until, today) : issue.outside ? 'from outside' : issue.found_at === null ? '' : `found while at ${issue.found_at}`
+  const more = issue.away ? comesBack(issue.away.until_ms ?? issue.away.until, today) : issue.outside ? 'from outside' : issue.found_at === null ? '' : `found while at ${issue.found_at}`
   return [filedBy(issue), issue.id, issue.title, more].filter(Boolean).join(', ')
 }
 
@@ -470,7 +470,7 @@ function Line({ issue, crew, today }: { issue: InTriage; crew: readonly CrewView
         </span>
         <span className="waits-what"><Title>{issue.title}</Title></span>
         {issue.away ? (
-          <span className="waits-ended">{upper(comesBack(issue.away.until, today))}</span>
+          <span className="waits-ended">{upper(comesBack(issue.away.until_ms ?? issue.away.until, today))}</span>
         ) : issue.outside ? (
           <span className="triage-outside triage-wide"><FromOutside /></span>
         ) : (

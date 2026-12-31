@@ -119,6 +119,7 @@ impl Store {
                 None
             };
             let (issue, event) = insert_issue(tx, &new, given, place, anyway)?;
+            crate::own_fields::file(tx, &issue, &new.fields)?;
             let used = chosen.as_ref().map(|one| one.id).or(applied);
             if let Some(id) = used {
                 tx.conn.execute(
@@ -223,6 +224,7 @@ impl Store {
                     place.parent = Some(made[above].id);
                 }
                 let (issue, _) = insert_issue(tx, &issues[i], line, place, true)?;
+                crate::own_fields::file(tx, &issue, &issues[i].fields)?;
                 made.push(issue);
             }
             // A line can name one filed later in the same list.

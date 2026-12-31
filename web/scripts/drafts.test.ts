@@ -27,6 +27,7 @@ test('both a field setter and a direct draft write name their field', () => {
 /** Where the drafts are kept under a name that is put together there. */
 const byItsPlace: Partial<Record<string, { abouts: string[]; fields: string[] }>> = {
   'screens/chats/live.tsx': { abouts: ['chat-5'], fields: [WORDS, 'picks', CHAT_NAME, INSTRUCTIONS, lineDraft('stop')] },
+  'screens/yours/saved-views.tsx': { abouts: ['team-TST', 'project-2', 'saved-2'], fields: ['view-name'] },
   'screens/templates/templates.tsx': { abouts: ['template-1-new'], fields: ['Title', 'Text', 'Done means', 'Sub-issues', 'Name'] },
   'gallery/rooms.tsx': { abouts: ['room-everyone', 'room-one-4', 'room-project-2'], fields: ['comment', 'comment names', 'become m41'] },
   'screens/rules/rules.tsx': { abouts: ['rules-1'], fields: ['new', 'hand on'] },
@@ -35,6 +36,7 @@ const byItsPlace: Partial<Record<string, { abouts: string[]; fields: string[] }>
 test.skipIf(!existsSync(core))('the core tries the draft names of the window, gallery and phone before emptying the trash', () => {
   const forms = readFileSync(core, 'utf8').split('fn what_the_window_and_phone_keep_each_draft_with()')[1]?.split('];')[0] ?? ''
   const names = [...forms.matchAll(/"(draft\.[^"]+)"/g)].map(([, name = '']) => name)
+  expect(new Set(names).size).toBe(names.length)
   const hasDrafts = (about: string) => {
     expect(names.some((name) => name.startsWith(`${DRAFT}${about}.`)), about).toBe(true)
   }
@@ -78,6 +80,7 @@ test.skipIf(!existsSync(core))('the core tries the draft names of the window, ga
       for (const field of writtenFields(code.slice(call.index, calls[i + 1]?.index))) check(about, field)
     }
   }
+  check('team-TST', 'new-field')
   check(ABOUT, NAME)
   const issue = 'TST-1'
   const things: What[] = [{ issue }, { team: 'TST' }, { project: 2 }, { status: 1 }, { fact: 3 }, { label: 4 }, { crew: 4 }, { comment: 1 }]

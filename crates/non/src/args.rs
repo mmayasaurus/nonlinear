@@ -173,6 +173,12 @@ pub(crate) enum Command {
     /// List open issues, urgent first, then by priority, oldest first
     #[command(after_help = "Example:\n  non list --area \"voice input\" --limit 10")]
     List {
+        /// A custom field, such as Size=Large. Repeat for more fields.
+        #[arg(long, value_name = "NAME=VALUE")]
+        field: Vec<String>,
+        /// Open issues that match a saved view
+        #[arg(long, value_name = "NAME")]
+        view: Option<String>,
         /// Team prefix, such as ABC
         #[arg(long, value_name = "TEAM")]
         team: Option<String>,
@@ -291,6 +297,38 @@ Example:
         /// Reason for releasing the claim, visible to the next claimant
         #[arg(value_name = "REASON")]
         reason: Vec<String>,
+    },
+    /// List custom fields and their choices
+    #[command(after_help = "Example:\n  non fields --team ABC")]
+    Fields {
+        /// The team prefix
+        #[arg(long)]
+        team: Option<String>,
+    },
+    /// Set a custom field or clear its value
+    #[command(after_help = "Example:\n  non set ABC-12 Size Small")]
+    Set {
+        /// The issue
+        id: String,
+        /// The custom field name
+        field: String,
+        /// The new value
+        #[arg(required_unless_present = "clear", conflicts_with = "clear")]
+        value: Option<String>,
+        /// Remove the current value
+        #[arg(long)]
+        clear: bool,
+    },
+    /// Add an emoji to an issue or comment. Repeat to remove it.
+    #[command(after_help = "Example:\n  non react ABC-12 👍")]
+    React {
+        /// The issue
+        id: String,
+        /// The emoji to add or remove
+        emoji: String,
+        /// The number of a comment on this issue
+        #[arg(long)]
+        comment: Option<i64>,
     },
     /// Add a comment to an issue
     #[command(after_help = AFTER_ID.to_owned()
@@ -472,6 +510,9 @@ Example:
                             --type bug --priority 2"
     )]
     Create {
+        /// A custom field, such as Size=Large. Repeat for more fields.
+        #[arg(long, value_name = "NAME=VALUE")]
+        field: Vec<String>,
         /// Mark the text as coming from outside the crew
         #[arg(long)]
         outside: bool,

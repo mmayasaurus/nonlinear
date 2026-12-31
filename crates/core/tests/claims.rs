@@ -235,6 +235,7 @@ fn agent_with(b: &Bench, name: &str, teams: &[&str], hooked: bool, wrapped: bool
 /// An issue in a team, with the files it will touch.
 fn issue_touching(b: &Bench, team: &str, touches: &[&str]) -> String {
     let new = NewIssue {
+        fields: Vec::new(),
         team: Some(team.into()),
         title: "An issue".into(),
         description: String::new(),

@@ -426,6 +426,19 @@ pub fn all_there_is(b: &Bench) -> Value {
     ] {
         all[name] = table(name, &columns(name, without), order);
     }
+    // Undoing creation leaves the view or field in Trash. Clearing a value leaves its row.
+    for name in ["saved_views", "own_fields"] {
+        all[name] = table(
+            &format!("{name} WHERE trashed_at IS NULL"),
+            &columns(name, &["revision"]),
+            "id",
+        );
+    }
+    all["issue_fields"] = table(
+        "issue_fields WHERE value IS NOT NULL",
+        &columns("issue_fields", &[]),
+        "issue_id, field_id",
+    );
     // Undo saves a new revision of the same shapes.
     all["shapes"] = table(
         "canvas_things WHERE gone=0",

@@ -279,6 +279,7 @@ fn events_about(before: &All, changed: &BTreeMap<&Row, Vec<&str>>) -> Vec<String
         let name = match table.as_str() {
             "attachment_versions" => continue,
             "canvases" => "canvas",
+            "saved_views" => "view",
             "brain" => "brain",
             table => &table[..table.len() - 1],
         };
@@ -354,6 +355,48 @@ fn only_what_was_chosen_goes() {
             TrashKind::Fact => one.fact.to_string(),
             TrashKind::Team => one.team.into(),
             TrashKind::Crew => panic!("nobody of the crew is ever removed"),
+            TrashKind::View => {
+                let [view, _] = [&one, &two].map(|twin| {
+                    b.store
+                        .save_view(
+                            &owner_ctx(),
+                            nonlinear_wire::SavedView {
+                                id: 0,
+                                revision: 0,
+                                name: format!("{SAID} {}", twin.team),
+                                icon: "list".into(),
+                                team: None,
+                                project: Some(twin.project),
+                                view: json!({"v":2,"filter":[]}),
+                                table: json!({"columns":["priority"]}),
+                            },
+                        )
+                        .unwrap()
+                        .0
+                });
+                view.to_string()
+            }
+            TrashKind::OwnField => {
+                let [field, _] = [&one, &two].map(|twin| {
+                    b.store
+                        .save_field(
+                            &owner_ctx(),
+                            nonlinear_wire::OwnField {
+                                id: 0,
+                                revision: 0,
+                                name: SAID.into(),
+                                team: Some(twin.team.into()),
+                                kind: nonlinear_wire::FieldKind::Text,
+                                choices: vec![],
+                                agents_may_set: false,
+                                position: 1,
+                            },
+                        )
+                        .unwrap()
+                        .0
+                });
+                field.to_string()
+            }
             TrashKind::Template => one.template.to_string(),
             TrashKind::Chat => one.chat.to_string(),
             TrashKind::Look => {
@@ -544,6 +587,14 @@ const GOES: &[(TrashKind, &[&str])] = &[
             "teams 2: emptied_at name proof_rules trashed_at",
             "templates 1: body emptied_at name trashed_at",
         ],
+    ),
+    (
+        TrashKind::View,
+        &["saved_views 1: columns emptied_at icon name trashed_at view"],
+    ),
+    (
+        TrashKind::OwnField,
+        &["own_fields 1: emptied_at name trashed_at"],
     ),
     (
         // What was asked and what was answered, and what the chat was found by: each message,

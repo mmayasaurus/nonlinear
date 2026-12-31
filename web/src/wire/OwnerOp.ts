@@ -7,7 +7,11 @@ import type { NewCrew } from "./NewCrew.ts";
 import type { NewIssue } from "./NewIssue.ts";
 import type { NewLabel } from "./NewLabel.ts";
 import type { NewProject } from "./NewProject.ts";
+import type { OwnField } from "./OwnField.ts";
 import type { ReadLines } from "./ReadLines.ts";
+import type { SavedView } from "./SavedView.ts";
+import type { SetFavorites } from "./SetFavorites.ts";
+import type { Snooze } from "./Snooze.ts";
 import type { ToTrash } from "./ToTrash.ts";
 import type { TrashId } from "./TrashId.ts";
 import type { TriageRule } from "./TriageRule.ts";
@@ -15,7 +19,7 @@ import type { TriageRule } from "./TriageRule.ts";
 /**
  * What only the owner may ask for.
  */
-export type OwnerOp = { "settle_note": { note: number, settled: boolean, } } | { "save_template": { from: IssueTemplate | null, to: IssueTemplate, } } | { "triage_rule": { team: string, from: TriageRule, to: TriageRule, } } | { "add_team": { prefix: string, name: string, } } | { "add_project": NewProject } | { "add_status": { 
+export type OwnerOp = { "save_view": SavedView } | { "set_favorites": SetFavorites } | { "snooze": Snooze } | { "save_field": OwnField } | { "settle_note": { note: number, settled: boolean, } } | { "save_template": { from: IssueTemplate | null, to: IssueTemplate, } } | { "triage_rule": { team: string, from: TriageRule, to: TriageRule, } } | { "add_team": { prefix: string, name: string, } } | { "add_project": NewProject } | { "add_status": { 
 /**
  * The team's prefix.
  */

@@ -3,9 +3,10 @@ import type { IconName } from '../../icons/icons.ts'
 import { FlagMark, flagKinds, flagName, LabelDot, PriorityMark, priorities, priorityName, ProjectMark, StatusMark } from '../../icons/marks.tsx'
 import { MenuItem, MenuRule, MenuSection } from '../../parts/menu.tsx'
 import type { IssueRow } from '../../wire/IssueRow.ts'
-import { isRecent, statusesOf, valuesOf, words } from './arrange.ts'
+import { ownName, isRecent, statusesOf, valuesOf, words } from './arrange.ts'
 import { finishes } from './flags.ts'
 import { typeName } from '../said/said.ts'
+import { isOwn } from './view.ts'
 import type { Condition, Filter, FilterBy, Known, Value, View } from './view.ts'
 import { Face, groupHead, OWNER, whoName } from './words.tsx'
 
@@ -39,6 +40,12 @@ export const filters: Record<FilterBy, { name: string; icon: IconName | ReactEle
   project: { name: 'Project', icon: <ProjectMark color={null} /> },
 }
 // These have a list of choices. The window asks for a number of days separately.
+export function kindOf(by: FilterBy, known: Known) {
+  if (!isOwn(by)) return filters[by]
+  const field = known.fields?.find((f) => f.id === Number(by.slice(4)))
+  return { icon: 'list' as const, name: field?.name ?? 'Field unavailable' }
+}
+
 export const filterKinds = (Object.keys(filters) as FilterBy[]).filter((by) => by !== 'in_status')
 
 const one = (value: string | number, name: string, icon: Choice['icon'], group?: string | null): Choice => ({
@@ -52,6 +59,10 @@ const sorted = (names: Iterable<string>) => [...new Set(names)].sort((a, b) => w
 /** What an issue can be filtered by, one line for each. What has no list of its own, such as
     areas, comes from the issues. */
 export function choicesFor(by: FilterBy, rows: readonly IssueRow[], known: Known): Choice[] {
+  if (isOwn(by)) {
+    const values = new Set(rows.flatMap((row) => valuesOf(row, by, '')))
+    return [...Array.from(values, (value) => one(value, ownName(known, by, value), 'list')), none('No value')]
+  }
   const names = (of: (row: IssueRow) => string | null) => sorted(rows.flatMap((row) => of(row) ?? []))
   switch (by) {
     case 'in_status': return []

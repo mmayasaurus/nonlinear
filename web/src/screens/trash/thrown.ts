@@ -63,6 +63,8 @@ export function heldInWords({ kind, holds, on, author, fact, project, shared_pro
     }
     case 'crew':
       return `Agent${inside}`
+    case 'own_field': return 'Custom field'
+    case 'view': return 'Saved view'
     case 'canvas':
       return `Canvas${there}${inside}`
     case 'note':

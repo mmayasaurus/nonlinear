@@ -397,7 +397,7 @@ test('a box is ticked with a press, with Space and with Enter', async ({ page })
   await expect(box).not.toBeChecked()
   await page.keyboard.press('Enter')
   await expect(box).toBeChecked()
-  expect((await sent(page)).flat()).toEqual(['TST-14 own {"3":true}', 'TST-14 own {"3":false}', 'TST-14 own {"3":true}'])
+  expect((await sent(page)).flat()).toEqual(['TST-14 own {"3":true}', 'TST-14 own {"3":null}', 'TST-14 own {"3":true}'])
   expect(await page.evaluate(() => (window as unknown as Page_).table.opened)).toEqual([])
 })
 

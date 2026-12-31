@@ -147,10 +147,10 @@ test('a line that goes in another window leaves the focus on the next one', asyn
 
 test('the star and ⌥F put a page here', async ({ page }) => {
   await openYours(page, 'favorites')
-  const star = page.getByRole('button', { name: 'Needs me today: one of your favorites' })
+  const star = page.getByRole('button', { name: 'Remove from Favorites', exact: true })
   await expect(star).toHaveAttribute('aria-pressed', 'true')
   await star.click()
-  await expect(star).toHaveAttribute('aria-pressed', 'false')
+  await expect(page.getByRole('button', { name: 'Add to Favorites', exact: true })).toHaveAttribute('aria-pressed', 'false')
   await page.keyboard.press('Alt+KeyF')
   await expect(star).toHaveAttribute('aria-pressed', 'true')
   await expectSent(page, ['star', false], ['star', true])

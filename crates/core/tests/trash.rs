@@ -309,6 +309,7 @@ fn putting_back_restores_every_link() {
     let look = b.store.save_look(&owner_ctx(), "Mine", &plain).unwrap();
     let font = common::own_font(&b);
     let form = template(&b, "Bug");
+    let (saved, field) = view_and_field(&b);
     let there = |b: &Bench| {
         let mut all = all_there_is(b);
         // Which agents are where is in there too.
@@ -342,6 +343,8 @@ fn putting_back_restores_every_link() {
         (TrashKind::Look, look.to_string()),
         (TrashKind::Font, font.to_string()),
         (TrashKind::Template, form.to_string()),
+        (TrashKind::View, saved.to_string()),
+        (TrashKind::OwnField, field.to_string()),
         (TrashKind::Crew, a.id.to_string()),
     ] {
         kinds.push(kind);
@@ -380,6 +383,48 @@ fn putting_back_restores_every_link() {
     }
     assert_eq!(trashed(&b), []);
     assert!(TrashKind::ALL.iter().all(|kind| kinds.contains(kind)));
+}
+
+fn view_and_field(b: &Bench) -> (i64, i64) {
+    let team = basics(b)
+        .teams
+        .iter()
+        .find(|t| t.prefix == "TST")
+        .unwrap()
+        .id;
+    let (view, _) = b
+        .store
+        .save_view(
+            &owner_ctx(),
+            nonlinear_wire::SavedView {
+                id: 0,
+                revision: 0,
+                name: "Open".into(),
+                icon: "list".into(),
+                view: json!({"v":2,"filter":[]}),
+                table: json!({}),
+                team: Some(team),
+                project: None,
+            },
+        )
+        .unwrap();
+    let (field, _) = b
+        .store
+        .save_field(
+            &owner_ctx(),
+            nonlinear_wire::OwnField {
+                id: 0,
+                revision: 0,
+                name: "Size".into(),
+                kind: nonlinear_wire::FieldKind::Text,
+                team: Some("TST".into()),
+                agents_may_set: false,
+                position: 1,
+                choices: vec![],
+            },
+        )
+        .unwrap();
+    (view, field)
 }
 
 /// Only what is stored, for something that can't be looked at right now.
@@ -1606,6 +1651,25 @@ fn what_would_go_along_has_to_be_chosen_too() {
         .store
         .learn(&owner_ctx(), "rule", "Be kind.", None, Some(project))
         .unwrap();
+    let (view, _) = b
+        .store
+        .save_view(
+            &owner_ctx(),
+            nonlinear_wire::SavedView {
+                id: 0,
+                revision: 0,
+                name: "By date".into(),
+                icon: "list".into(),
+                view: json!({"v":2,"filter":[]}),
+                table: json!({}),
+                team: None,
+                project: Some(project),
+            },
+        )
+        .unwrap();
+    let draft = format!("draft.saved-{view}.view-name");
+    common::keep(&b, &draft, json!({"text":"By week","from":"By date"})).unwrap();
+    trash(&b, TrashKind::View, view);
     trash(&b, TrashKind::Fact, fact);
     trash(&b, TrashKind::Project, project);
     assert_eq!(
@@ -1613,16 +1677,69 @@ fn what_would_go_along_has_to_be_chosen_too() {
         "TST-3 moved to Trash with the project \"Win\". Select the project to permanently remove \
          it and everything that went with it."
     );
-    assert!(try_it(&[(TrashKind::Project, &project)]).contains(": fact number 1. It is"));
-    empty(
-        &b,
-        &[(TrashKind::Project, &project), (TrashKind::Fact, &fact)],
+    assert!(
+        try_it(&[(TrashKind::Project, &project), (TrashKind::View, &view)])
+            .contains(": fact number 1. It is")
     );
+    assert!(
+        b.store
+            .put_back(&owner_ctx(), TrashKind::View, &view.to_string())
+            .is_err()
+    );
+    let these = shown(
+        &b.store,
+        &these(&[
+            (TrashKind::Project, &project),
+            (TrashKind::Fact, &fact),
+            (TrashKind::View, &view),
+        ]),
+    );
+    let CoreError::Unsent { shown: anyway, .. } =
+        b.store.empty_trash(&owner_ctx(), &these).unwrap_err()
+    else {
+        panic!("The draft should need confirmation");
+    };
+    b.store
+        .empty_trash_as_shown(
+            &owner_ctx(),
+            &nonlinear_wire::EmptyTrash::Confirmed { these, anyway },
+        )
+        .unwrap();
+    assert!(b.store.drafts_named(&[draft]).unwrap().is_empty());
     assert_eq!(titles(&b), ["Went before"]);
     put_back(&b, TrashKind::Issue, &before);
     assert_eq!(row(&b, &before).project, None);
     let line = &b.store.history(Some(&before), None, 2).unwrap()[1];
     assert_eq!((&*line.what, line.can_undo), ("issue.project", false));
+
+    let (field, _) = b
+        .store
+        .save_field(
+            &owner_ctx(),
+            nonlinear_wire::OwnField {
+                id: 0,
+                revision: 0,
+                team: Some("TST".into()),
+                name: "Size".into(),
+                kind: nonlinear_wire::FieldKind::Text,
+                choices: vec![],
+                agents_may_set: false,
+                position: 1,
+            },
+        )
+        .unwrap();
+    trash(&b, TrashKind::OwnField, field);
+    trash(&b, TrashKind::Team, "TST");
+    assert!(
+        b.store
+            .put_back(&owner_ctx(), TrashKind::OwnField, &field.to_string())
+            .is_err()
+    );
+    try_it(&[(TrashKind::Team, &"TST")]);
+    empty(
+        &b,
+        &[(TrashKind::Team, &"TST"), (TrashKind::OwnField, &field)],
+    );
 }
 
 /// A word that nobody uses, as somebody writes it and as it can be looked for: SQLite's index
@@ -1896,6 +2013,10 @@ fn every_column_with_a_text_is_thought_of() {
     // Who, what and when, and what is about something else.
     const STAYS: &[(&str, &str)] = &[
         ("snoozed", "whose until"),
+        ("reactions", "author"),
+        ("own_fields", "kind"),
+        ("issue_fields", "author"),
+        ("saved_views", "whose"),
         ("ask_shifts", "session_id"),
         ("asks", "session_id"),
         // The imported issue test checks the raw records, history and links together
@@ -2086,6 +2207,21 @@ fn every_column_with_a_text_is_thought_of() {
     change_it(&b, What::Team("TST".into()), Field::WhoChecks, none, docs).unwrap();
     b.store.sign_off(&a.ctx()).unwrap();
     let branch = b.store.view_issue(&id).unwrap().branch_name;
+    view_and_field(&b);
+    b.store
+        .set_field(&owner_ctx(), &id, "Size", Some("small"))
+        .unwrap();
+    b.store
+        .react(
+            &owner_ctx(),
+            nonlinear_wire::React {
+                id: id.clone(),
+                comment: None,
+                emoji: "👍".into(),
+                add: None,
+            },
+        )
+        .unwrap();
     for (table, name) in found.difference(&stays) {
         let value = match (table.as_str(), name.as_str()) {
             ("issues", "title") => format!("'{WORD}'"),

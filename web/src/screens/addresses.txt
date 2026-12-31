@@ -41,6 +41,7 @@
 /search
 /team/A1B2C3D/issues
 /team/A1B2C3D/settings
+/team/A1B2C3D/settings/fields
 /team/A1B2C3D/settings/general
 /team/A1B2C3D/settings/github
 /team/A1B2C3D/settings/labels
@@ -49,6 +50,7 @@
 /team/A1B2C3D/settings/templates
 /team/T/issues
 /team/T/settings
+/team/T/settings/fields
 /team/T/settings/general
 /team/T/settings/github
 /team/T/settings/labels
@@ -61,5 +63,7 @@
 /usage
 /usage/plans
 /usage/work
+/view/A-b_9
+/view/a
 /waiting
 /welcome

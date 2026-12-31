@@ -150,7 +150,7 @@ export function Timeline(props: TimelineProps) {
     ;(props.onShowUndated ?? setOwnShowUndated)(isOn)
   }
   const { groups, matches, inPlace, count, control, note, noHits } = useViewSearch(props)
-  const noResults = rows.length > 0 && matches.length === 0 && (noHits !== null || view.filter.length > 0)
+  const noResults = rows.length > 0 && matches.length === 0 && (noHits !== null || view.filter.length > 0 || view.snoozed === 'only')
   const all = useMemo(() => bars(groups, projects, today), [groups, projects, today])
   /** Somebody saw a bar once: from then on the days stay, also if the last date goes. */
   const [isBegun, setIsBegun] = useState(false)
@@ -331,9 +331,9 @@ export function Timeline(props: TimelineProps) {
     onChoose: () => undefined,
     onChange: (what, row) => { if (what !== 'snooze') setOpen({ what, on: row.id }) },
   })
-  const filtering = { view, onView: setView, rows, known, today, showsProject }
+  const filtering = { view, onView: setView, rows, known, today, showsProject, canSnooze: props.snoozing !== undefined }
   let instead = empty
-  if (noResults) instead = noHits ?? <NoMatches onShowAll={() => { setView({ ...view, filter: [] }) }} />
+  if (noResults) instead = noHits ?? <NoMatches onShowAll={() => { setView({ ...view, filter: [], snoozed: 'hide' }) }} />
   else if (isNone && all.length > 0) instead = <NoBars off={off} onDates={props.onDates} />
   const shared: Around = { scale, isNarrow: width < NARROW, known, today, off, done, isFolded: (project) => folded.includes(project?.id ?? NO_PROJECT), onOpen, onReveal, onSetDates, returnTo, onMoved: move, onLostHold }
   const railCount = projects.length > 0 ? `${String(projects.length)} ${projects.length === 1 ? 'project' : 'projects'}` : counted(shown.length)

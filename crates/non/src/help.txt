@@ -40,6 +40,9 @@ Work on it:
   claim        Claim one or more issues or claim finished work for review
   unclaim      Release a claim
   comment      Add a comment to an issue
+  react        Add or remove a reaction on an issue or comment
+  fields       List custom fields and their choices
+  set          Set or clear a custom field on an issue
   edit         Change its fields, such as priority, labels, due date or description
   attach       Attach a file to an issue
   prove        Submit proof for the issue or a line of "Done means"

@@ -5,6 +5,7 @@ import type { What } from '../../wire/What.ts'
 import { isAccountDraft } from '../crew/account-draft.ts'
 import { agentOfDraft } from '../crew/agent-draft.ts'
 import { parseChatFiles } from '../chats/live.tsx'
+import { readField } from '../table/field-draft.ts'
 import type { HowFar } from '../welcome/how-far.ts'
 import { isEmpty } from './draft.ts'
 import { draftIn, idOfNew, textsIn, type Begins } from './kept.ts'
@@ -146,6 +147,9 @@ export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begin
     }
   }
   const words = first?.text.trim() ?? ''
+  if (name === 'view-name' && /^saved-\d+$/.test(about)) {
+    return { title: 'A saved view', words, at: { screen: '/view/:view', parts: { view: about.slice(6) } } }
+  }
   if (about === 'owner' && name === 'name') return { title: 'Your name', words, at: { screen: '/preferences/:page?' } }
   if (about === 'owner' && name === 'waits_for_me') return { title: 'The limit on new work', words, at: { screen: '/waiting' } }
   if (about === 'welcome') {
@@ -197,6 +201,11 @@ export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begin
   }
   if ('project' in what) {
     const its = known.projects.find(({ id }) => id === what.project)
+    if (name === 'view-name') return {
+      title: 'A project view', words,
+      at: { screen: '/project/:project/:page?', parts: { project: what.project, page: 'issues' } },
+      ...(!its && { isGone: true }),
+    }
     const [, kind] = /^new (rule|learned|decision)$/.exec(name) ?? []
     const called = its?.name ?? 'a project'
     const at: Said['at'] =
@@ -215,6 +224,16 @@ export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begin
   if ('team' in what) {
     const its = known.teams.find(({ prefix }) => prefix === what.team)
     const inTeam = its ? ` in ${its.name}` : ''
+    if (name === 'view-name') return {
+      title: `A saved view${inTeam}`, words,
+      at: { screen: '/team/:team/issues', parts: { team: what.team } },
+      ...(!its && { isGone: true }),
+    }
+    if (name === 'new-field') return {
+      title: `A custom field${inTeam}`, words: readField(words).name,
+      at: { screen: '/team/:team/settings/:page?', parts: { team: what.team, page: 'fields' } },
+      ...(!its && { isGone: true }),
+    }
     if (name.startsWith('new project ')) {
       return {
         title: `A new project${inTeam}`,

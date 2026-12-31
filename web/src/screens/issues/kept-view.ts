@@ -3,7 +3,7 @@ import { issueViews } from '../../keys.ts'
 import { useNotNow, usePref } from '../../store/hooks.tsx'
 import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
 import { useChoice } from '../shell/router.tsx'
-import { dues, shows, sorts, usualView, type Condition, type FilterBy, type GroupBy, type View } from './view.ts'
+import { isOwn, dues, shows, sorts, usualView, type Condition, type FilterBy, type GroupBy, type View } from './view.ts'
 
 // What a place of issues shows, and how. The window has its own for each place, from the moment
 // when that place is first opened in it: two windows can stand beside each other and show the
@@ -22,7 +22,7 @@ const listed = (value: unknown): unknown[] => (Array.isArray(value) ? (value as 
 
 function conditionOf(value: unknown): Condition[] {
   const { by, is, any } = named(value)
-  const field = oneOf(fields, by)
+  const field = isOwn(by) ? by : oneOf(fields, by)
   if (field === undefined || typeof is !== 'boolean' || !Array.isArray(any)) return []
   if (field === 'in_status') {
     const [days] = listed(any)
@@ -35,6 +35,7 @@ function conditionOf(value: unknown): Condition[] {
 }
 
 function groupOf(value: unknown): GroupBy | undefined {
+  if (isOwn(value)) return value
   const { labels } = named(value)
   return labels === null || typeof labels === 'string' ? { labels } : oneOf(groups, value)
 }
@@ -42,15 +43,16 @@ function groupOf(value: unknown): GroupBy | undefined {
 /** A view as it was kept. Whatever in it this version can't read is as usual: a view that an
     older or a newer version kept never keeps a list from opening. */
 export function viewFrom(kept: JsonValue, usual: View = usualView): View {
-  const { filter, groupBy, sortBy, show, finished: ended, layout } = named(kept)
+  const { filter, groupBy, sortBy, show, finished: ended, layout, snoozed } = named(kept)
   return {
     v: usualView.v,
     filter: Array.isArray(filter) ? filter.flatMap(conditionOf) : usual.filter,
     groupBy: groupOf(groupBy) ?? usual.groupBy,
-    sortBy: oneOf(sorts, sortBy) ?? usual.sortBy,
+    sortBy: isOwn(sortBy) ? sortBy : oneOf(sorts, sortBy) ?? usual.sortBy,
     show: Array.isArray(show) ? shows.filter((one) => show.includes(one)) : usual.show,
     finished: oneOf(finished, ended) ?? usual.finished,
     layout: oneOf(layouts, layout) ?? usual.layout,
+    ...(snoozed === 'show' || snoozed === 'only' ? { snoozed } : {}),
   }
 }
 
@@ -60,26 +62,28 @@ const isAnything = (value: JsonValue): value is JsonValue => value !== null
 /** The views of this window, by their place. */
 const mine = new Map<string, unknown>()
 
-export function useViewPref<T>(key: string, read: (value: JsonValue) => T): [T, (next: T) => void] {
+export function useViewPref<T>(key: string, read: (value: JsonValue) => T, snapshot?: JsonValue): [T, (next: T) => void] {
   const [kept, keep] = usePref<JsonValue>(key, null, isAnything)
   const notNow = useNotNow()
   const [own, setOwn] = useState(() => {
+    if (snapshot !== undefined) return read(snapshot)
     if (mine.has(key)) return mine.get(key) as T
     const value = read(kept)
     mine.set(key, value)
     return value
   })
   return [own, (next) => {
-    mine.set(key, next)
     setOwn(next)
+    if (snapshot !== undefined) return
+    mine.set(key, next)
     const { v } = named(kept)
     if (notNow === undefined && (typeof v !== 'number' || v <= usualView.v)) keep(next as JsonValue)
   }]
 }
 
 /** `place` is a name that stays, such as `team-3`. */
-export function useKeptView(place: string, usual: View = usualView): [View, (view: View) => void] {
-  const [own, setOwn] = useViewPref(`view.${place}`, (value) => viewFrom(value, usual))
+export function useKeptView(place: string, usual: View = usualView, snapshot?: JsonValue): [View, (view: View) => void] {
+  const [own, setOwn] = useViewPref(`view.${place}`, (value) => viewFrom(value, usual), snapshot)
   const [layout, setLayout] = useChoice('view', own.layout, layouts)
   // The very object that was chosen, as long as the address says the same: by that the list
   // knows that what shows now was changed here.

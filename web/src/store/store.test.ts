@@ -6263,19 +6263,20 @@ for (const [name, last] of covering) {
   })
 }
 
-test('a newer priority leaves the earlier edit with a title, labels and owners intact', async () => {
+test('a newer priority leaves the earlier title, labels, owners and other custom fields intact', async () => {
   const server = one()
   const store = await open(server)
   server.goAway()
   await until('away', () => store.standing().is === 'away')
   const old: Op = { edit: [{ what: { issue: 'TST-1' }, changes: [priority, { field: 'title', from: 'Before', to: 'My title' }] }] }
-  const edits = [old, change('labels', null, [1]), change('owners', null, ['agent-a'])]
+  const edits = [old, change('labels', null, [1]), change('owners', null, ['agent-a']), change('own', { 1: null }, { 1: 'first' })]
   const undo = edits.map((op) => {
     store.call(op).catch(() => undefined)
     return store.unsaved()[0]?.drop()
   })
   const next: Op = { edit: [{ what: { issue: 'TST-1' }, changes: [
     { ...priority, to: 2 }, { field: 'labels', from: null, to: [2] }, { field: 'owners', from: null, to: ['agent-b'] },
+    { field: 'own', from: { 2: null }, to: { 2: 'second' } },
   ] }] }
   store.call(next).catch(() => undefined)
   await loadBackup(server, store)

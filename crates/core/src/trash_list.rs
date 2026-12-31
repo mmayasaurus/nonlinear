@@ -199,6 +199,8 @@ fn title(conn: &Connection, one: &Binned) -> Result<String, CoreError> {
         TrashKind::Fact => "SELECT NULL, text FROM brain WHERE id = ?1",
         TrashKind::Crew => "SELECT NULL, name FROM crew WHERE id = ?1",
         TrashKind::Team => "SELECT NULL, name FROM teams WHERE id = ?1",
+        TrashKind::View => "SELECT NULL, name FROM saved_views WHERE id = ?1",
+        TrashKind::OwnField => "SELECT NULL, name FROM own_fields WHERE id = ?1",
         TrashKind::Canvas => "SELECT NULL, title FROM canvases WHERE id = ?1",
         TrashKind::Note => "SELECT NULL, body FROM notes WHERE id = ?1",
         TrashKind::Chat => "SELECT NULL, name FROM chats WHERE id = ?1",
@@ -224,7 +226,7 @@ pub(crate) fn who_put_it_there(conn: &Connection) -> Result<WentThere, CoreError
         "SELECT kind, issue_id, before, actor, id FROM events
          WHERE kind IN ('attachment.trash', 'brain.trash', 'canvas.trash', 'chat.trash', 'comment.trash',
              'font.trash', 'issue.trash', 'label.trash', 'link.trash', 'look.trash', 'note.trash',
-             'project.trash', 'team.trash', 'template.trash')
+             'project.trash', 'team.trash', 'template.trash', 'view.trash', 'own_field.trash')
          ORDER BY id",
     )?;
     let mut rows = statement.query([])?;

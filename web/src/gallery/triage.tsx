@@ -202,9 +202,9 @@ function TriageNow({ from, isAsking: first = false, open: opened = null, teams =
       onOpen={setOpen}
       onJudge={([id = ''], verdict) => answer(id, verdict, () => { without(id); return undefined })}
       onPutAway={(id, until, was) =>
-        answer(id, { put_away: { until } }, () => {
+        answer(id, { put_away: until }, () => {
           if (isAwaySince(id, was)) return `${id} was deferred while you were reviewing it.`
-          change(id, () => ({ away: { until } }))
+          change(id, () => ({ away: until }))
           return undefined
         })
       }

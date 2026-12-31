@@ -192,6 +192,7 @@ pub(crate) fn fits(field: Field, value: &Value, side: Side) -> Result<(), CoreEr
             value.as_u64().is_some_and(|priority| priority <= 4),
             "a number from 0 to 4: 1 is urgent, 4 is low and 0 is none",
         ),
+        Field::Own => (value.is_object(), "a set of fields by number"),
         Field::Estimate => (
             none || value.as_f64().is_some_and(|estimate| estimate >= 0.0),
             "a number from 0 up, or null for none",

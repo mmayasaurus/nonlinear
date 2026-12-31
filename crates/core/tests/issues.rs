@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 
 fn new_issue(title: &str) -> NewIssue {
     NewIssue {
+        fields: Vec::new(),
         team: Some("TST".into()),
         title: title.into(),
         description: String::new(),
@@ -270,11 +271,20 @@ fn triage_is_one_decision_even_when_it_comments_or_links() {
             ids,
             &PutAway {
                 until: None,
+                until_ms: Some(b.store.now() + 1000),
                 from: None,
             },
         )
         .unwrap();
+    assert_eq!(
+        b.store.snoozed().unwrap(),
+        [(id.clone(), Some(b.store.now() + 1000))]
+    );
     b.store.comment(&a.ctx(), &id, "Details").unwrap();
+    b.pass(1001);
+    b.store.tick().unwrap();
+    assert!(b.store.snoozed().unwrap().is_empty());
+    assert_eq!(count(&b, "events WHERE kind='issue.woke'"), 1);
     assert!(
         b.store.triage(&owner_ctx(), None).unwrap().waiting[0]
             .away
@@ -516,6 +526,7 @@ fn a_new_issue_starts_in_to_do_with_every_field() {
         "INSERT INTO projects(id, team_id, name) SELECT 7, id, 'p' FROM teams",
     );
     let new = NewIssue {
+        fields: Vec::new(),
         team: Some("tst".into()),
         title: "  A title\t ".into(),
         description: "  -x \"$(y)\"\n\n".into(),

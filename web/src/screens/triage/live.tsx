@@ -118,7 +118,7 @@ export function LiveTriage() {
       undoing.sent(answer)
       return answer
     }}
-    onJudge={judge} onPutAway={(id, until, from) => judge([id], { put_away: { until, from } })}
+    onJudge={judge} onPutAway={(id, until, from) => judge([id], { put_away: { ...until, from } })}
     onAskBack={(id, question, from) => judge([id], { ask_back: { question, from } })} />
 }
 

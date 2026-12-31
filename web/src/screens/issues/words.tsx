@@ -57,6 +57,7 @@ export function groupHead(of: GroupOf, known: Known, size = 18): { title: string
         mark: of.label === null ? <Icon name="tag" size={size} /> : <LabelDot color={label?.color} />,
       }
     }
+    case 'own': return { title: of.name, mark: <Icon name="list" size={size} /> }
     case 'area': return { title: of.area ?? 'No area', mark: <Icon name="folder" size={size} /> }
     case 'parent': return { title: of.parent === null ? 'Not a part of another issue' : `Part of ${of.parent}`, mark: <Icon name="shape" size={size} /> }
     case 'nothing': return { title: 'All issues', mark: <Icon name="list" size={size} /> }

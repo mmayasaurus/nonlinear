@@ -80,6 +80,8 @@ fn happened(one: &MacNotice) -> String {
         InboxKind::NewFolder => "Confirm an agent’s identity".into(),
         InboxKind::SentBack => format!("{who} sent work back"),
         InboxKind::Finished => format!("{who} finished an issue"),
+        InboxKind::Woke => "A snoozed issue is back".into(),
+        InboxKind::Reaction => "An agent reacted".into(),
         InboxKind::NamedYou => format!("{who} sent you a message in Rooms"),
         InboxKind::WentInCircles => "Two agents need your help in Rooms".into(),
         InboxKind::Triage => "New in Triage".into(),
@@ -116,6 +118,8 @@ fn needs_the_owner(kind: InboxKind) -> bool {
         InboxKind::Reported
         | InboxKind::SentBack
         | InboxKind::Finished
+        | InboxKind::Woke
+        | InboxKind::Reaction
         | InboxKind::Triage
         | InboxKind::PullMerged
         | InboxKind::NamedYou

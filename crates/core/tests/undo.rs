@@ -249,6 +249,7 @@ fn every_kind_of_edit_goes_back_and_there_again() {
                         &owner_ctx(),
                         std::slice::from_ref(&second),
                         &nonlinear_wire::TriageAnswer::PutAway {
+                            until_ms: None,
                             until: None,
                             from: None,
                         },
@@ -272,6 +273,7 @@ fn every_kind_of_edit_goes_back_and_there_again() {
 /// Every kind of event that can be taken back, if somebody made it by hand.
 const GO_BACK: &str = "canvas.change account.rename brain.check_again_on brain.checked_by brain.text comment.body
     crew.account crew.family crew.portrait crew.rename crew.strengths crew.teams
+    issue.own issue.snooze_time owner.favorites view.save own_field.save
     issue.area issue.description issue.done_means issue.due_on issue.estimate issue.flag
     issue.label issue.not_related issue.order issue.outside issue.owners issue.parent issue.priority issue.project
     issue.proof_level issue.relate issue.snooze issue.starts_on issue.status issue.stuck issue.team issue.title
@@ -285,7 +287,7 @@ const GO_BACK: &str = "canvas.change account.rename brain.check_again_on brain.c
 const OF_THE_TRASH: &str = "canvas.trash canvas.put_back note.trash note.put_back attachment.put_back attachment.trash brain.put_back brain.trash
     chat.put_back chat.trash look.put_back look.trash font.put_back font.trash comment.put_back comment.trash crew.bring_back crew.retire issue.put_back
     template.trash template.put_back issue.trash link.put_back link.trash label.put_back label.trash project.put_back project.trash team.put_back
-    team.trash";
+    team.trash view.trash view.put_back own_field.trash own_field.put_back";
 
 /// That an issue was filed has no way back in the history. Whoever has just filed it can
 /// take it back by the event that the filing answered, and `filed.rs` holds that.
@@ -299,7 +301,7 @@ const STAY: &str = "canvas.new note.add note.answer note.seen note.settle triage
     proof.add pull.change pull.new repo.name room.list room.read room.say room.told
     requests.forget session.clear session.continue session.end session.lapse session.run
     session.run_end session.start session.take_over session.watch status.add team.add tokens.count
-    trash.empty trash.finished
+    issue.reaction issue.woke trash.empty trash.finished
     company_key.change company_key.limit company_key.pick
     chat.again chat.answer chat.model chat.name chat.new chat.say chat.tune tuning.usual
     mac_engine.change mac_model.add mac_model.away mac_model.back mac_model.change mac_model.open";

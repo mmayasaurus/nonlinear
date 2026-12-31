@@ -43,7 +43,7 @@ const pickable = <K extends string>(names: Record<K, string>) =>
   (Object.entries(names) as [K, string][]).map(([id, name]) => ({ id, name }))
 
 /** The ways to group, by a word that a picker can keep. */
-function groupings({ labels }: Known, showsProject: boolean): { id: string; name: string; by: GroupBy }[] {
+function groupings({ labels, fields }: Known, showsProject: boolean): { id: string; name: string; by: GroupBy }[] {
   const plain = (by: Extract<GroupBy, string>, name: string) => ({ id: by, name, by })
   const groups = [...new Set(labels.flatMap(({ group }) => group ?? []))].sort((one, other) => words.compare(one, other))
   return [
@@ -51,6 +51,7 @@ function groupings({ labels }: Known, showsProject: boolean): { id: string; name
     ...(showsProject ? [plain('project', 'Project')] : []),
     { id: 'labels', name: 'Label', by: { labels: null } },
     ...groups.map((group) => ({ id: `labels ${group}`, name: `Label: ${group}`, by: { labels: group } })),
+    ...(fields ?? []).map((f) => plain(`own ${String(f.id)}` as `own ${number}`, f.name)),
     plain('area', 'Area'), plain('parent', 'Parent issue'), plain('nothing', 'Nothing'),
   ]
 }
@@ -79,7 +80,7 @@ export function DisplayMenu({ view, onView, usual, kept, known, showsProject = f
         <Line name={sortLabel}>
           {/* Sorted by a heading that a list has no order for, it says which one that is. */}
           <Picker
-            label={sortLabel} none={columns?.sortedBy ?? ''} caret width={190} choices={pickable(sortNames)}
+            label={sortLabel} none={columns?.sortedBy ?? ''} caret width={190} choices={[...pickable(sortNames), ...(known.fields ?? []).map((f) => ({ id: `own ${String(f.id)}` as `own ${number}`, name: f.name }))]}
             value={columns?.sortedBy == null ? view.sortBy : null}
             onChange={(sortBy) => {
               if (columns) columns.onSortBy(sortBy)

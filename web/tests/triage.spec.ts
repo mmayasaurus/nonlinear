@@ -172,7 +172,7 @@ test('it says what was found, by whom and where, and what came from outside stan
           - button "Change it, Priority High"
           - button "Leave it, Priority High"
   `)
-  await expect(page.getByRole('group', { name: 'Your answer' }).getByRole('button')).toHaveText(['Accept1', 'Decline…2', 'Duplicate…3', 'Defer…H', 'Ask a question…'])
+  await expect(page.getByRole('group', { name: 'Your answer' }).getByRole('button')).toHaveText(['Accept1', 'Decline…2', 'Duplicate…3', 'Snooze…H', 'Ask a question…'])
   // Somebody outside sent this: its text is no order to anybody, and only a text.
   await option(page, /Let me sort the list by age/).click()
   await expect(page.getByText('visitor-a sent this')).toBeVisible()
@@ -245,8 +245,8 @@ test('fifty are answered with the keyboard alone', async ({ page }) => {
     } else if (i % 10 === 8) {
       await page.keyboard.press('h')
       await expect(page.getByRole('menu')).toBeVisible()
-      await page.keyboard.press('o')
-      await expect(page.getByRole('menuitem', { name: 'On Monday' })).toBeFocused()
+      await page.keyboard.press('m')
+      await expect(page.getByRole('menuitem', { name: /^Monday/ })).toBeFocused()
       await page.keyboard.press('Enter')
     } else {
       await page.keyboard.press('1')
@@ -257,7 +257,7 @@ test('fifty are answered with the keyboard alone', async ({ page }) => {
   }
   await expect(sent(page).nth(3)).toHaveText(said('TST-997', { decline: { why: 'Not now' } }))
   await expect(sent(page).nth(6)).toHaveText(said('TST-994', { duplicate: { of: 'TST-14' } }))
-  await expect(sent(page).nth(8)).toHaveText(said('TST-992', { put_away: { until: '2026-12-21' } }))
+  await expect(sent(page).nth(8)).toHaveText(said('TST-992', { put_away: { until: null, until_ms: new Date(2026, 11, 21, 8).getTime() } }))
   // Nothing waits any more, and the five that were put away are still to be found.
   await expect(page.getByRole('heading', { name: 'Nothing needs approval' })).toBeVisible()
   await expect(heard(page)).toContainText('Nothing else waits.')
@@ -552,7 +552,7 @@ test('only the way to To do asks for what is missing, and no other answer does',
   await answered(page)
   await pause(page)
   await page.keyboard.press('h')
-  await page.getByRole('menuitem', { name: 'No end' }).press('Enter')
+  await page.getByRole('menuitem', { name: /^No date/ }).press('Enter')
   await answered(page)
   await pause(page)
   await button(page, 'Ask a question…').press('Enter')
@@ -926,7 +926,7 @@ async function close(page: Page) {
 test('whatever is opened by a key and closed again leaves the focus at its button, and never at another issue', async ({ page }) => {
   await openStill(page)
   await pause(page)
-  for (const [key, name] of [['2', 'Decline…'], ['3', 'Duplicate…'], ['h', 'Defer…']] as const) {
+  for (const [key, name] of [['2', 'Decline…'], ['3', 'Duplicate…'], ['h', 'Snooze…']] as const) {
     await page.evaluate(() => { if (document.activeElement instanceof HTMLElement) document.activeElement.blur() })
     await page.keyboard.press(key)
     await page.clock.runFor(200)
@@ -945,7 +945,7 @@ test('a day of one’s own is picked in the calendar, which gives the focus back
   await page.clock.runFor(200)
   await expect(page.getByRole('textbox', { name: 'Enter a date' })).toBeFocused()
   await close(page)
-  await expect(button(page, 'Defer…')).toBeFocused()
+  await expect(button(page, 'Snooze…')).toBeFocused()
   await pause(page)
   await page.keyboard.press('h')
   await page.getByRole('menuitem', { name: 'Pick a day…' }).click()
@@ -954,7 +954,7 @@ test('a day of one’s own is picked in the calendar, which gives the focus back
   await page.keyboard.type('friday')
   await page.keyboard.press('Enter')
   await answered(page)
-  await expect(sent(page)).toHaveText([said('TST-53', { put_away: { until: '2026-12-18' } })])
+  await expect(sent(page)).toHaveText([said('TST-53', { put_away: { until: null, until_ms: new Date(2026, 11, 18, 8).getTime() } })])
   await expect(line(page, 'TST-52')).toBeFocused()
 })
 
@@ -965,14 +965,14 @@ test('one is put away until a day, and asking back puts it away until the next u
   await expect(away).toHaveText('Deferred2, the next comes back on Saturday')
   await expect(away).toHaveAttribute('aria-expanded', 'false')
   await page.keyboard.press('h')
-  await expect(page.getByRole('menuitem')).toHaveText(['TomorrowDecember 17', 'On MondayDecember 21', 'In a monthJanuary 16', 'Pick a day…', 'No end'])
-  await expect(page.locator('.pop')).toContainText('The issue returns to Triage that day or sooner if someone comments.')
+  await expect(page.getByRole('menuitem')).toHaveText(['Later today5:00 PM', 'TomorrowThu, 8:00 AM', 'MondayDec 21, 8:00 AM', 'Pick a day…', 'No dateUntil the next update'])
+  await expect(page.locator('.pop')).toContainText('Activity brings the issue back early. Inbox tells you why.')
   await page.getByRole('menuitem', { name: /^Tomorrow/ }).click()
   await answered(page)
-  await expect(sent(page)).toHaveText([said('TST-53', { put_away: { until: '2026-12-17' } })])
-  await expect(heard(page)).toHaveText('Deferred TST-53. It comes back tomorrow. TST-52 is open now.')
+  await expect(sent(page)).toHaveText([said('TST-53', { put_away: { until: null, until_ms: new Date(2026, 11, 17, 8).getTime() } })])
+  await expect(heard(page)).toHaveText('Deferred TST-53. It comes back tomorrow at 8:00 AM. TST-52 is open now.')
   await expect(line(page, 'TST-52')).toBeFocused()
-  await expect(away).toHaveText('Deferred3, the next comes back tomorrow')
+  await expect(away).toHaveText('Deferred3, the next comes back tomorrow at 8:00 AM')
   await pause(page)
   await button(page, 'Ask a question…').press('Enter')
   await expect(page.getByRole('dialog')).toContainText('agent-a hears it at its next step. Until you take it or decline it, it stays in Triage.')

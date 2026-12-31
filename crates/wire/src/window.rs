@@ -87,6 +87,9 @@ pub enum WindowOp {
     },
     /// Answers a `RowsPage`.
     Rows(Rows),
+    SavedViews,
+    Favorites,
+    Snoozed,
     /// Answers `WaitingOnYou`. Ask again when asks, crew, teams or any issue change.
     WaitingOnYou,
     /// Answers `Basics`.

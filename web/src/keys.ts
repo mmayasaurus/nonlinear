@@ -118,6 +118,7 @@ const all = [
           { id: 'move-right', area: 'board', keys: ['⌥→'], held: true },
         ],
       },
+      { words: 'Save a view', does: [{ id: 'save-view', area: 'board', keys: ['⌥V'] }] },
       { words: 'Switch between views', does: issueViews.map(({ key }, at) => ({ id: key, area: 'board' as const, keys: [`⌃⌘${String(at + 1)}`] })) },
       { words: 'Search in this view', does: [{ id: 'search-here', area: 'board', keys: ['⌘F'], typing: true }] },
     ],
@@ -138,7 +139,7 @@ const all = [
     side: 'right',
     lines: [
       {
-        words: 'Accept, decline, duplicate, defer',
+        words: 'Accept, decline, duplicate, snooze',
         does: [
           { id: 'take', area: 'triage', keys: ['1'] },
           { id: 'decline', area: 'triage', keys: ['2'] },
@@ -220,7 +221,7 @@ export const letterOf = (press: Pick<KeyPress, 'key' | 'code'>): string => said(
 function written(press: KeyPress): string {
   const { metaKey, ctrlKey, altKey, shiftKey } = press
   // Option-C produces ç on a US Mac keyboard.
-  const raw = altKey && press.code === 'KeyC' ? 'c' : said(press)
+  const raw = altKey && press.code === 'KeyC' ? 'c' : altKey && press.code === 'KeyV' ? 'V' : said(press)
   const key = raw === '/' && metaKey && shiftKey ? '?' : raw
   const isSign = key.length === 1 && key !== ' ' && key.toLowerCase() === key.toUpperCase()
   const cap = caps[key] ?? (key.length === 1 ? key.toUpperCase() : key)

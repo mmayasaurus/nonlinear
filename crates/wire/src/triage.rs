@@ -31,6 +31,9 @@ pub enum TriageNeed {
 pub struct Snoozed {
     /// A local calendar day, or until the next activity.
     pub until: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub until_ms: Option<crate::Ms>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -63,6 +66,9 @@ pub enum TriageAnswer {
     },
     PutAway {
         until: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "types", ts(optional))]
+        until_ms: Option<crate::Ms>,
         from: Option<Snoozed>,
     },
     AskBack {

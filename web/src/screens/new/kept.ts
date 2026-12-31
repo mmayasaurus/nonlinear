@@ -27,7 +27,7 @@ const LINE = '- '
 export const fileLine = ({ sha, name }: { sha: string; name: string }) => `file ${sha} ${name.replace(/[\r\n]+/g, ' ')}`
 
 /** What is picked, one thing on each line. What comes last on a line can have spaces in it. */
-function picksOf({ team, template, project, parent, status, priority, labels, owners, startsOn, dueOn, kind, area, files, list, listTicks, round }: IssueDraft): string {
+function picksOf({ team, template, project, parent, status, priority, labels, owners, startsOn, dueOn, kind, area, fields, files, list, listTicks, round }: IssueDraft): string {
   return [
     `team ${team}`,
     template !== undefined && `template ${String(template)}`,
@@ -43,6 +43,7 @@ function picksOf({ team, template, project, parent, status, priority, labels, ow
     round !== undefined && `round ${String(round)}`,
     ...(listTicks?.on.map((key) => `tick ${key}`) ?? []),
     ...(listTicks?.off.map((key) => `untick ${key}`) ?? []),
+    ...(fields ?? []).map((line) => `field ${line}`),
     ...labels.map((label) => `label ${String(label)}`),
     ...owners.map((owner) => `owner ${owner}`),
     ...files.map(fileLine),
@@ -144,6 +145,7 @@ export function draftIn(id: string, texts: Texts, begins: Begins, before?: Issue
     ...(kind !== undefined ? { kind } : {}),
     ...(area !== undefined ? { area } : {}),
     labels: several('label').flatMap((value) => number(value) ?? []),
+    ...(several('field').length > 0 && { fields: several('field') }),
     owners: several('owner'),
     files,
     // Without its words it is no list: another window can have tidied up in the middle of a move.

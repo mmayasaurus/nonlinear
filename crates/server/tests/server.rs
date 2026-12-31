@@ -649,6 +649,7 @@ fn owner_ops() -> Vec<OwnerOp> {
         OwnerOp::FileIssue {
             template: None,
             issue: NewIssue {
+                fields: Vec::new(),
                 team: Some("TST".into()),
                 title: "For the window".into(),
                 description: String::new(),
@@ -745,6 +746,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
         meanwhile: None,
     };
     let issue = NewIssue {
+        fields: Vec::new(),
         team: None,
         title: "Another one".into(),
         description: String::new(),
@@ -945,7 +947,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
         ),
         (
             Op::Create {
-                issue: issue.clone(),
+                issue: Box::new(issue.clone()),
                 anyway: true,
                 blocked_by: Vec::new(),
             },
@@ -2810,6 +2812,7 @@ async fn the_log_says_how_many_files_a_backup_let_go_and_names_none() {
     let content = b"madeupcontent of a file that goes";
     let (sha, _) = s.store.save_blob(&owner_ctx(), &content[..]).unwrap();
     let new = NewIssue {
+        fields: Vec::new(),
         team: Some("TST".into()),
         title: "With a file".into(),
         description: String::new(),
@@ -3577,6 +3580,9 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::Numbers
         | WindowOp::MacNotices
         | WindowOp::Basics
+        | WindowOp::SavedViews
+        | WindowOp::Favorites
+        | WindowOp::Snoozed
         | WindowOp::WaitingOnYou
         | WindowOp::NamedIn { .. }
         | WindowOp::History { .. }

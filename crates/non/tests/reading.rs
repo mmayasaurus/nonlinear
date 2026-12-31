@@ -445,6 +445,7 @@ fn an_empty_answer_says_what_to_do_next() {
     for (words, next) in [
         (&["next"][..], "non list"),
         (&["next", "--area", "nowhere"], "non next"),
+        (&["list", "--field", "Size=small"], "non list"),
         (&["list", "--area", "nowhere"], "non list"),
         (&["comments", &id], "non comment TST-1 TEXT"),
         (&["search", "nothing-like-it"], "Try fewer"),

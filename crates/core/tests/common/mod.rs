@@ -79,6 +79,7 @@ pub fn keep(
 
 pub fn new_issue(title: &str) -> NewIssue {
     NewIssue {
+        fields: Vec::new(),
         team: Some("TST".into()),
         title: title.into(),
         description: String::new(),
@@ -163,6 +164,13 @@ pub fn parts(b: &Bench) -> BTreeMap<Part, String> {
     };
     let shown = |part| {
         match part {
+            Part::Snooze => format!("{:?}", b.store.snoozed().unwrap()),
+            Part::Fields => format!("{:?}", b.store.fields(None).unwrap()),
+            Part::Views => format!(
+                "{:?} {:?}",
+                b.store.saved_views().unwrap(),
+                b.store.favorites().unwrap()
+            ),
             Part::Canvases => format!(
                 "{:?}",
                 b.store

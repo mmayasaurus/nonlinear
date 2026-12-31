@@ -20,9 +20,9 @@ const full: IssueDraft = {
 }
 
 test('in another team everything that was typed stays, and only what that team doesn’t have goes', () => {
-  const moved = intoTeam(full, 'WEB', { teams, labels, crew })
+  const moved = intoTeam({ ...full, fields: ['Size=Large'] }, 'WEB', { teams, labels, crew })
   // agent-a only works in TST.
-  expect(moved).toEqual({ ...full, team: 'WEB', project: null, status: 21, labels: [1], owners: [] })
+  expect(moved).toEqual({ ...full, fields: ['Size=Large'], team: 'WEB', project: null, status: 21, labels: [1], owners: [] })
   expect(intoTeam(full, 'TST', { teams, labels, crew })).toBe(full)
 })
 

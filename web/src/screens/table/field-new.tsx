@@ -19,6 +19,7 @@ import type { FieldKind, NewOwnField } from './own.ts'
 import './field-new.css'
 
 const kinds: { id: FieldKind; name: string; icon: IconName }[] = [
+  { id: 'person', name: 'Person', icon: 'person' },
   { id: 'text', name: 'Text', icon: 'text' }, { id: 'number', name: 'Number', icon: 'number' }, { id: 'date', name: 'Date', icon: 'calendar' },
   { id: 'yes_no', name: 'Yes or no', icon: 'todo' }, { id: 'one_of', name: 'One choice', icon: 'tag' },
   { id: 'some_of', name: 'Several choices', icon: 'several' }, { id: 'link', name: 'Link', icon: 'link' },
@@ -27,6 +28,7 @@ const kinds: { id: FieldKind; name: string; icon: IconName }[] = [
 export interface FieldNewProps {
   /** The name of the team whose issues get it. */
   team: string
+  chooseTeam?: boolean
   isOpen: boolean
   /** "Cancel" and Esc too. What was written stays in `draft`. */
   onClose: () => void
@@ -44,7 +46,7 @@ export interface FieldNewProps {
 }
 
 /** The small window that makes a field of the owner's own. */
-export function FieldNew({ team, isOpen, onClose, draft, onDraft, taken, onAdd, isSaving = false, refused, off, returnTo }: FieldNewProps) {
+export function FieldNew({ team, chooseTeam, isOpen, onClose, draft, onDraft, taken, onAdd, isSaving = false, refused, off, returnTo }: FieldNewProps) {
   const now = finished(draft, taken)
   const wrong = 'missing' in now ? now.missing : null
   const isTwice = 'twice' in now
@@ -54,7 +56,7 @@ export function FieldNew({ team, isOpen, onClose, draft, onDraft, taken, onAdd, 
   return (
     <Dialog
       title="New custom field"
-      sub={<>This field will appear on all issues in <Words>{team}</Words>, in filters and in the table.</>}
+      sub={<>Show this field on issues {draft.allTeams ? 'in all teams' : <>in <Words>{team}</Words></>}, in filters and in the table.</>}
       width={600}
       isOpen={isOpen}
       onClose={() => {
@@ -101,6 +103,14 @@ export function FieldNew({ team, isOpen, onClose, draft, onDraft, taken, onAdd, 
         </div>
         {hasChoices(draft.kind) && <ChoiceLines draft={draft} onDraft={onDraft} />}
         {!isTwice && wrong !== null && <p className="field-new-wrong" role="alert">{wrong}</p>}
+        {chooseTeam && (
+          <div className="field-new-agents">
+            <strong>Use in all teams</strong>
+            <Switch label="Use in all teams" isSelected={draft.allTeams ?? false} onChange={(allTeams) => { onDraft({ ...draft, allTeams }) }}>
+              {draft.allTeams ? 'On' : 'Off'}
+            </Switch>
+          </div>
+        )}
         <div className="field-new-agents">
           <span>
             <strong>Allow agents to set this field</strong>

@@ -612,7 +612,7 @@ pub(crate) fn for_the_owner(conn: &Connection, now: Ms) -> Result<Vec<AskView>, 
         conn,
         "(a.closed_at IS NULL OR (a.closed_at IS NOT NULL
               AND a.closed_at >= iif(a.reported_by IS NULL, ?1, ?2)))
-          AND i.trashed_at IS NULL AND t.trashed_at IS NULL",
+          AND i.trashed_at IS NULL AND t.trashed_at IS NULL AND NOT EXISTS(SELECT 1 FROM snoozed z WHERE z.whose='owner' AND z.issue_id=i.id AND z.woke_at IS NULL)",
         [now - ANSWERED_STAYS, now - PASSED_ON_STAYS],
     )?;
     Ok(found.into_iter().map(|(view, _)| view).collect())

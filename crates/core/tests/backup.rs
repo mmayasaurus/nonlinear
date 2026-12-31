@@ -211,6 +211,7 @@ fn attach(b: &Bench, issue: &str, name: &str, content: &str) -> String {
 
 fn new_issue(title: &str) -> NewIssue {
     NewIssue {
+        fields: Vec::new(),
         team: Some("TST".into()),
         title: title.into(),
         description: String::new(),

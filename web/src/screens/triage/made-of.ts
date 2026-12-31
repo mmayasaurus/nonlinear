@@ -1,3 +1,4 @@
+import type { Snoozed } from '../../wire/Snoozed.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { TriageNeed } from '../../wire/TriageNeed.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
@@ -38,7 +39,7 @@ export type TriageVerdict = { take: { to: string } } | { decline: { why: string 
 
 /** All five. One that is put away or asked about comes back: at that day, which is one like
     "2026-12-31", or before that when somebody writes. Without a day only then. */
-export type TriageAnswer = TriageVerdict | { put_away: { until: string | null } } | { ask_back: { question: string } }
+export type TriageAnswer = TriageVerdict | { put_away: Snoozed } | { ask_back: { question: string } }
 
 /** An answer that was given here, for as long as the server doesn't have it. */
 export interface SentAnswer {
@@ -84,7 +85,7 @@ export interface InTriage
   /** The issue that whoever filed it had at that moment. */
   found_at: string | null
   /** It was put away, until this day or without one. */
-  away: { until: string | null } | null
+  away: Snoozed | null
   suggestions: readonly Suggestion[]
   /** The issues that it is linked to. */
   links: readonly Pick<IssueView['links'][number], 'kind' | 'issue'>[]

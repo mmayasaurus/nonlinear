@@ -10,7 +10,7 @@ import type { Edit } from '../../wire/Edit.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { AnotherWay, ShownIssues } from './another.ts'
 import { useSelected } from '../command/selected.ts'
-import { arrange, withHidden, type Group } from './arrange.ts'
+import { arrange, rowsBySnooze, withHidden, type Group } from './arrange.ts'
 import { IssueBoard, isColumnOpen, onlyOpen, type OpenColumns, type Room } from './board.tsx'
 import { ChangeMenu } from './change-menu.tsx'
 import { ClaimQuestion } from './claim-question.tsx'
@@ -128,10 +128,7 @@ export function Issues(props: IssuesProps) {
   const { label, rows: all, view, usual, kept, known, today, showsProject, movedOn, off, beside, above, empty, another } = props
   const { onMove, onCopy, onPlace, onSearchEverything, snoozing } = props
   // What is put away is out of sight, unless the view asks for it.
-  const rows = useMemo(() => {
-    if (!snoozing || view.snoozed === 'show') return all
-    return all.filter(({ id }) => snoozing.of.has(id) === (view.snoozed === 'only'))
-  }, [all, snoozing, view.snoozed])
+  const rows = useMemo(() => rowsBySnooze(all, view.snoozed, snoozing?.of), [all, snoozing?.of, view.snoozed])
   /** The menu that a key opened: on one row, or in the bar if several are chosen. */
   const [open, setOpen] = useState<{ what: RowKey; on: string | null } | null>(null)
   const place = useRef<HTMLDivElement>(null)
@@ -355,7 +352,7 @@ export function Issues(props: IssuesProps) {
     instead = <NoHits word={word} onEverything={searchEverything} />
   } else if (found === 0 && view.filter.length > 0) {
     const showAll = () => {
-      onView({ ...view, filter: [] })
+      onView({ ...view, filter: [], snoozed: 'hide' })
     }
     instead = <NoMatches onShowAll={showAll} />
   } else if (found === 0 && !(isBoard && view.groupBy === 'status') && (rows.length === 0 || all.some(({ id, finished_at: at }) => at === null && snoozing?.of.has(id)))) {
@@ -364,7 +361,7 @@ export function Issues(props: IssuesProps) {
       <Empty
         title={rows.length === 0 ? 'Everything here is snoozed' : 'Everything here is finished or snoozed'}
         icon="moon"
-        actions={<Button onPress={() => { onView({ ...view, snoozed: 'only' }) }}>Show what is snoozed</Button>}
+        actions={<Button onPress={() => { onView({ ...view, snoozed: 'only' }) }}>Show snoozed issues</Button>}
       />
     )
   } else if (found === 0 && !(isBoard && view.groupBy === 'status')) {

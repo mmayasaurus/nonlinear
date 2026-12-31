@@ -139,6 +139,7 @@ const RULES: &[Rule] = &[
     ),
     rule(Kind::Issue, Field::Priority, "issue.priority", May::Agents),
     rule(Kind::Issue, Field::Estimate, "issue.estimate", May::Agents),
+    rule(Kind::Issue, Field::Own, "issue.own", May::Agents),
     rule(Kind::Issue, Field::StartsOn, "issue.starts_on", May::Agents),
     rule(Kind::Issue, Field::DueOn, "issue.due_on", May::Agents),
     rule(Kind::Issue, Field::Project, "issue.project", May::Agents),
@@ -301,7 +302,7 @@ pub(crate) fn rule_for(kind: Kind, field: Field) -> Option<&'static Rule> {
 /// The field that an event of this kind is about. Nothing if it isn't about one, or if
 /// it has words of its own.
 pub(crate) fn field_of(event: &str) -> Option<Field> {
-    if ["issue.status", "issue.proof_level"].contains(&event) {
+    if ["issue.status", "issue.proof_level", "issue.own"].contains(&event) {
         return None;
     }
     changed_by(event).map(|(_, field)| field)

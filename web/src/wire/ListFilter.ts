@@ -5,6 +5,10 @@
  */
 export type ListFilter = { 
 /**
+ * Field name and value, separated by the first equals sign.
+ */
+fields?: Array<string>, view?: string | null, 
+/**
  * A team's prefix.
  */
 team: string | null, area: string | null, 

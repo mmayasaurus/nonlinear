@@ -27,7 +27,7 @@ export function wordsOf({ kind, choices }: Pick<OwnField, 'kind' | 'choices'>, v
   if (typeof value === 'boolean') return value ? 'Yes' : 'No'
   if (typeof value === 'object') return listed(value.map(nameOf))
   if (typeof value === 'string') return value
-  return kind === 'one_of' ? nameOf(value) : inNumbers(value)
+  return kind === 'one_of' || kind === 'person' ? nameOf(value) : inNumbers(value)
 }
 
 /** Without what every address has. */
@@ -37,6 +37,7 @@ export function linkWords(address: string): string {
 }
 
 export const kindNames: Record<FieldKind, string> = {
+  person: 'Person',
   text: 'Text', number: 'Number', date: 'Date', yes_no: 'Yes or no', one_of: 'One choice', some_of: 'Several choices', link: 'Link',
 }
 

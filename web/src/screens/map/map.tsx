@@ -485,17 +485,17 @@ export function IssueMap(props: IssueMapProps) {
   // ---------- The page ----------
 
   const filtering = {
-    view: unfinished, rows, known: props.known, today, showsProject,
+    view: unfinished, rows, known: props.known, today, showsProject, canSnooze: props.snoozing !== undefined,
     onView: (next: View) => { onView({ ...next, finished: view.finished }) },
   }
-  const showAll = () => { onView({ ...view, filter: [] }) }
+  const showAll = () => { onView({ ...view, filter: [], snoozed: 'hide' }) }
   const alone = aloneSaid(map?.alone ?? 0)
   let instead: ReactNode = null
   if (rows.length === 0) instead = empty
   else if (noHits) instead = noHits
   else if (failed) instead = <Empty title="The map couldn’t be drawn" icon="map" actions={<Button onPress={again}>Try again</Button>}>Your issues are all there. Only this way to look at them doesn’t work now.</Empty>
   else if (word && map && !hasFlow) instead = <Empty title="No matching issues have dependencies" icon="search" />
-  else if (inView.length === 0 && view.filter.length > 0) instead = <NoMatches onShowAll={showAll} />
+  else if (inView.length === 0 && (view.filter.length > 0 || view.snoozed === 'only')) instead = <NoMatches onShowAll={showAll} />
   else if (map && !hasFlow && view.filter.length > 0) {
     instead = (
       <Empty

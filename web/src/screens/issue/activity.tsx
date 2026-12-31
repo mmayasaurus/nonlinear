@@ -132,13 +132,13 @@ function One({ one, people, to, writing, reactions, talkHref, underComment, onEd
     </li>
   )
   if (one.is === 'ask') return said(askTitle(one.ask), <Asked ask={one.ask} people={people} />)
-  if (one.is === 'handoff') return said(one.title, <><Left handoff={one.handoff} />{under(`the handoff by ${called(by)}`, { handoff: at })}</>)
+  if (one.is === 'handoff') return said(one.title, <><Left handoff={one.handoff} />{!reactions?.onIssue && under(`the handoff by ${called(by)}`, { handoff: at })}</>)
   const { comment, title } = one
   return said(
     title ?? (comment.outside ? by : called(by)),
     <>
       <Comment comment={comment} to={to} writing={writing} onEditComment={onEditComment} onTrashComment={onTrashComment} />
-      {by !== 'owner' && under(`the comment by ${called(by)}`, { comment: comment.id })}
+      {under(`the comment by ${called(by)}`, { comment: comment.id })}
       {underComment?.(comment)}
     </>,
     comment.outside,
@@ -146,18 +146,18 @@ function One({ one, people, to, writing, reactions, talkHref, underComment, onEd
 }
 
 /** What you put under it. */
-function Under({ about, what, reactions }: { about: string; what: ReactsTo; reactions: NonNullable<ActivityProps['reactions']> }) {
+export function Under({ about, what, reactions }: { about: string; what: ReactsTo; reactions: NonNullable<ActivityProps['reactions']> }) {
   return (
     <Reactions
       about={about}
       marks={reactions.of(what)}
       all={reactions.all}
       refused={reactions.refused?.(what)}
-      onReact={(emoji) => {
-        reactions.onReact(what, emoji)
+      onReact={(emoji, then) => {
+        reactions.onReact(what, emoji, then)
       }}
-      onTakeBack={(emoji) => {
-        reactions.onTakeBack(what, emoji)
+      onTakeBack={(emoji, then) => {
+        reactions.onTakeBack(what, emoji, then)
       }}
     />
   )

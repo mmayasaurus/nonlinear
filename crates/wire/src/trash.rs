@@ -29,6 +29,8 @@ pub enum TrashKind {
     Crew,
     /// Everything in it goes along.
     Team,
+    View,
+    OwnField,
     /// A chat with an AI model, with what was said in it and the files that went along.
     Chat,
     /// A look that was saved under a name.
@@ -38,7 +40,7 @@ pub enum TrashKind {
 }
 
 impl TrashKind {
-    pub const ALL: [TrashKind; 15] = [
+    pub const ALL: [TrashKind; 17] = [
         TrashKind::Canvas,
         TrashKind::Note,
         TrashKind::Issue,
@@ -51,6 +53,8 @@ impl TrashKind {
         TrashKind::Fact,
         TrashKind::Crew,
         TrashKind::Team,
+        TrashKind::View,
+        TrashKind::OwnField,
         TrashKind::Chat,
         TrashKind::Look,
         TrashKind::Font,

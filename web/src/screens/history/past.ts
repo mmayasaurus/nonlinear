@@ -131,6 +131,7 @@ const things: Record<string, string> = {
   attachment: 'a file', link: 'a link', chat: 'a chat', canvas: 'a canvas', note: 'a note', look: 'a saved look',
   // eslint-disable-next-line no-restricted-syntax -- a thing that is called so
   font: 'a font',
+  view: 'a saved view', own_field: 'a custom field',
 }
 
 /** What a line is about, in words: the field that it changed, "priority", and what that is a part
@@ -206,6 +207,13 @@ const deeds: Record<string, string> = {
   'backup.failed': 'couldn’t make a backup',
   'backup.not_copied': 'couldn’t copy a backup to the second folder',
   'backup.second_folder': 'chose the second backup folder',
+  'owner.favorites': 'changed favorites',
+  'issue.snooze_time': 'changed when the issue comes back',
+  'issue.woke': 'brought back a snoozed issue',
+  'issue.reaction': 'changed reactions',
+  'own_field.save': 'saved a field',
+  'issue.own': 'changed a field',
+  'view.save': 'saved a view',
   'canvas.new': 'created a canvas',
   'canvas.change': 'edited a canvas',
   'note.add': 'added a note',

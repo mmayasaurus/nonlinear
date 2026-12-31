@@ -1,5 +1,5 @@
 //! Triage is a status. Showing it turns on intake, hiding it never moves an issue.
-use jiff::tz::TimeZone;
+use crate::snooze::{check_away, put_away, save_away, snoozed, today};
 use nonlinear_wire::{InTriage, Snoozed, Triage, TriageAnswer, TriageRule, name_key};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::json;
@@ -280,25 +280,33 @@ fn decide(tx: &Tx, issue: &Found, answer: &TriageAnswer) -> Result<(), CoreError
             crate::relations::set_relations(tx, issue, "duplicate", std::slice::from_ref(of), &[])?;
             first_status(tx.conn, issue.team, "duplicate")?
         }
-        TriageAnswer::PutAway { until, from } => {
-            if let Some(day) = until
-                && (!crate::edit_forms::is_day(&json!(day)) || day <= &today(tx.now)?)
-            {
-                return Err(CoreError::Invalid("Choose a future date.".into()));
-            }
+        TriageAnswer::PutAway {
+            until,
+            until_ms,
+            from,
+        } => {
             return put_away(
                 tx,
                 issue.id,
                 from.as_ref(),
                 Some(&Snoozed {
                     until: until.clone(),
+                    until_ms: *until_ms,
                 }),
             );
         }
         TriageAnswer::AskBack { question, from } => {
             check_away(tx, issue.id, from.as_ref())?;
             comment(question)?;
-            return save_away(tx, issue.id, from.as_ref(), Some(&Snoozed { until: None }));
+            return save_away(
+                tx,
+                issue.id,
+                from.as_ref(),
+                Some(&Snoozed {
+                    until: None,
+                    until_ms: None,
+                }),
+            );
         }
     };
     crate::board::by_hand(
@@ -312,108 +320,23 @@ fn decide(tx: &Tx, issue: &Found, answer: &TriageAnswer) -> Result<(), CoreError
     )
 }
 
-fn today(now: Ms) -> Result<String, CoreError> {
-    crate::days::day_of(now, &TimeZone::system())
-        .map(|day| day.to_string())
-        .ok_or_else(|| CoreError::Invalid("Check the date on your Mac.".into()))
-}
-
-const ASLEEP: &str = "NOT EXISTS (SELECT 1 FROM events e WHERE e.issue_id=snoozed.issue_id
-    AND e.id>snoozed.since_event AND e.kind IN ('comment.add','ask.answer','ask.report','attachment.add','pull.new','pull.change'))";
-
 pub(crate) fn count(conn: &Connection, now: Ms) -> Result<u32, CoreError> {
-    Ok(conn.prepare_cached(&format!(
+    Ok(conn.prepare_cached(
         "SELECT count(*) FROM statuses s JOIN issues i ON i.status_id=s.id JOIN teams t ON t.id=i.team_id
          WHERE s.kind='triage' AND i.trashed_at IS NULL AND t.trashed_at IS NULL
          AND NOT EXISTS (SELECT 1 FROM snoozed WHERE whose='owner' AND issue_id=i.id
-         AND (until IS NULL OR until > ?1) AND {ASLEEP})"
-    ))?.query_row([today(now)?], |r| r.get(0))?)
-}
-
-/// Activity after the snooze wakes the issue. A question written in the same step
-/// comes before the snooze, so it can't answer itself.
-pub(crate) fn snoozed(
-    conn: &Connection,
-    issue: i64,
-    now: Ms,
-) -> Result<Option<Snoozed>, CoreError> {
-    let away = conn
-        .prepare_cached(&format!(
-            "SELECT until FROM snoozed WHERE whose='owner' AND issue_id=?1 AND {ASLEEP}"
-        ))?
-        .query_row([issue], |r| Ok(Snoozed { until: r.get(0)? }))
-        .optional()?;
-    if let Some(day) = away.as_ref().and_then(|a| a.until.as_ref())
-        && day <= &today(now)?
-    {
-        return Ok(None);
-    }
-    Ok(away)
-}
-
-fn check_away(tx: &Tx, issue: i64, from: Option<&Snoozed>) -> Result<(), CoreError> {
-    if snoozed(tx.conn, issue, tx.now)?.as_ref() != from {
-        return Err(CoreError::Invalid(
-            "The snooze settings changed. Review the issue and try again.".into(),
-        ));
-    }
-    Ok(())
-}
-
-pub(crate) fn put_away(
-    tx: &Tx,
-    issue: i64,
-    from: Option<&Snoozed>,
-    to: Option<&Snoozed>,
-) -> Result<(), CoreError> {
-    check_away(tx, issue, from)?;
-    if from == to {
-        return Ok(());
-    }
-    save_away(tx, issue, from, to)
-}
-
-fn save_away(
-    tx: &Tx,
-    issue: i64,
-    from: Option<&Snoozed>,
-    to: Option<&Snoozed>,
-) -> Result<(), CoreError> {
-    tx.event("issue.snooze", Some(issue), json!(from), json!(to))?;
-    if let Some(to) = to {
-        tx.conn.execute("INSERT INTO snoozed (whose,issue_id,until,since_event) VALUES ('owner',?1,?2,?3)
-           ON CONFLICT(whose,issue_id) DO UPDATE SET until=excluded.until,since_event=excluded.since_event",
-            params![issue, to.until, newest_event(tx.conn)?])?;
-    } else {
-        tx.conn.execute(
-            "DELETE FROM snoozed WHERE whose='owner' AND issue_id=?1",
-            [issue],
-        )?;
-    }
-    Ok(())
+         AND woke_at IS NULL AND (until IS NULL OR until > ?1)
+         AND (until_ms IS NULL OR until_ms > ?2))"
+    )?.query_row(params![today(now)?,now], |r| r.get(0))?)
 }
 
 pub(crate) fn take_back(tx: &Tx, event: &Event) -> Result<String, CoreError> {
-    if let Some(issue) = event.issue {
-        let name = issue_name(tx.conn, issue)?;
-        find_issue(tx.conn, &name)?;
-        let from: Option<Snoozed> = serde_json::from_value(event.after.clone())?;
-        let to: Option<Snoozed> = serde_json::from_value(event.before.clone())?;
-        let day = today(tx.now)?;
-        let active = |away: &Snoozed| away.until.as_ref().is_none_or(|until| until > &day);
-        let to = to.filter(active);
-        if snoozed(tx.conn, issue, tx.now)? != to {
-            put_away(tx, issue, from.filter(active).as_ref(), to.as_ref())?;
-        }
-        Ok(format!("Restored the snooze settings for {name}."))
-    } else {
-        let team = event.after["team"].as_i64().unwrap_or_default();
-        set_rule(
-            tx,
-            team,
-            &serde_json::from_value(event.after["rule"].clone())?,
-            &serde_json::from_value(event.before["rule"].clone())?,
-        )?;
-        Ok("Restored the team’s Triage settings.".into())
-    }
+    let team = event.after["team"].as_i64().unwrap_or_default();
+    set_rule(
+        tx,
+        team,
+        &serde_json::from_value(event.after["rule"].clone())?,
+        &serde_json::from_value(event.before["rule"].clone())?,
+    )?;
+    Ok("Restored the team’s Triage settings.".into())
 }

@@ -701,6 +701,15 @@ impl Going {
                 "SELECT id FROM projects WHERE team_id IN (SELECT value FROM json_each(:teams))",
             ),
             (
+                TrashKind::View,
+                "SELECT id FROM saved_views WHERE project_id IN (SELECT value FROM json_each(:projects))
+                     OR (project_id IS NULL AND team_id IN (SELECT value FROM json_each(:teams)))",
+            ),
+            (
+                TrashKind::OwnField,
+                "SELECT id FROM own_fields WHERE team_id IN (SELECT value FROM json_each(:teams))",
+            ),
+            (
                 TrashKind::Template,
                 "SELECT id FROM templates WHERE team_id IN (SELECT value FROM json_each(:teams))",
             ),
@@ -939,11 +948,25 @@ fn empty(
 /// The row stays, with its number, who made it and when. A test goes through every column of
 /// the database that has text in it, so nobody can add one and forget it here.
 const BLANK: &[(TrashKind, &str)] = &[
+    (TrashKind::OwnField, "UPDATE issue_fields SET value=NULL WHERE field_id IN (SELECT value FROM json_each(:these))"),
+    (TrashKind::Issue, "UPDATE issue_fields SET value=NULL WHERE issue_id IN (SELECT value FROM json_each(:these))"),
+    (TrashKind::Comment, "UPDATE reactions SET emoji='',taken_back_at=:now WHERE comment_id IN (SELECT value FROM json_each(:these))"),
+    (TrashKind::Issue, "UPDATE reactions SET emoji='',taken_back_at=:now WHERE issue_id IN (SELECT value FROM json_each(:these))"),
     (
         TrashKind::Issue,
         "UPDATE imported_history SET who = '', what = '', before = NULL, after = NULL, theirs = '',
              emptied_at = :now
          WHERE issue_id IN (SELECT value FROM json_each(:these)) AND emptied_at IS NULL",
+    ),
+    (
+        TrashKind::View,
+        "UPDATE saved_views SET name='', icon='', view='{}', columns='{}', emptied_at=:now, trashed_at=coalesce(trashed_at,:now)
+         WHERE id IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        TrashKind::OwnField,
+        "UPDATE own_fields SET name='', choices='[]', emptied_at=:now, trashed_at=coalesce(trashed_at,:now)
+         WHERE id IN (SELECT value FROM json_each(:these))",
     ),
     (
         TrashKind::Link,
@@ -2153,7 +2176,7 @@ fn blank_the_history(tx: &Tx, going: &Going) -> Result<(), CoreError> {
     for (kind, kinds) in [
         (
             TrashKind::Comment,
-            "(kind LIKE 'comment.%' OR kind LIKE 'check.%' OR kind = 'proof.add')",
+            "(kind LIKE 'comment.%' OR kind LIKE 'check.%' OR kind IN ('proof.add','issue.reaction'))",
         ),
         (TrashKind::File, "kind LIKE 'attachment.%'"),
         (TrashKind::Link, "kind LIKE 'link.%'"),
@@ -2167,6 +2190,11 @@ fn blank_the_history(tx: &Tx, going: &Going) -> Result<(), CoreError> {
             blank(conn, &condition, id)?;
         }
     }
+    blank(
+        conn,
+        "kind='issue.own' AND after ->> 'own_field' IN (SELECT value FROM json_each(?2))",
+        going.list(TrashKind::OwnField),
+    )?;
     // These are on no issue, so all the others are gone through once for all of a kind.
     for kind in [
         TrashKind::Project,
@@ -2174,6 +2202,8 @@ fn blank_the_history(tx: &Tx, going: &Going) -> Result<(), CoreError> {
         TrashKind::Label,
         TrashKind::Fact,
         TrashKind::Team,
+        TrashKind::View,
+        TrashKind::OwnField,
         TrashKind::Canvas,
         TrashKind::Note,
         // Those of a chat have its number and no word. They go like the others, so that

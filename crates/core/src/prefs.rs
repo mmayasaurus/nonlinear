@@ -434,6 +434,7 @@ fn draft_of(conn: &Connection, key: &str) -> Result<Subject, CoreError> {
         "comment" => TrashKind::Comment,
         "fact" => TrashKind::Fact,
         "label" => TrashKind::Label,
+        "saved" => TrashKind::View,
         "project" => TrashKind::Project,
         "status" => {
             let team = conn
@@ -540,6 +541,8 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
         (
             Item(Team, 1),
             &[
+                "draft.team-TST.new-field",
+                "draft.team-TST.view-name",
                 "draft.team-TST.name",
                 "draft.team-TST.shown_name",
                 "draft.team-TST.new project name",
@@ -562,6 +565,7 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
         (
             Item(Project, 2),
             &[
+                "draft.project-2.view-name",
                 "draft.project-2.name",
                 "draft.project-2.goal",
                 "draft.project-2.shown_name",
@@ -574,6 +578,7 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
                 "draft.room-project-2.become m41",
             ],
         ),
+        (Item(View, 2), &["draft.saved-2.view-name"]),
         (Item(Fact, 3), &["draft.fact-3.text", "draft.fact-3.text.2"]),
         (Item(Label, 4), &["draft.label-4.name"]),
         (
@@ -853,6 +858,8 @@ fn about_draft(conn: &Connection, subject: Subject, field: &str) -> Result<Strin
             format!("write about a new project for {}", item.name)
         }
         TrashKind::Fact => "change something in the shared brain".into(),
+        TrashKind::View => format!("edit {}", item.name),
+        TrashKind::OwnField => format!("edit {}", item.name),
         TrashKind::Chat => format!("write a message in {}", item.name),
         _ => format!("write about {}", item.name),
     };

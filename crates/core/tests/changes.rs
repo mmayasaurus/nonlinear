@@ -1779,6 +1779,7 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
                     &owner_ctx(),
                     &[waiting],
                     &nonlinear_wire::TriageAnswer::PutAway {
+                        until_ms: None,
                         until: None,
                         from: None,
                     },

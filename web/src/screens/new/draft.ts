@@ -21,6 +21,7 @@ export interface IssueDraft {
   id: string
   /** The team's prefix. */
   team: string
+  fields?: readonly string[]
   template?: number | undefined
   title: string
   description: string
@@ -92,8 +93,8 @@ export function crewOf<C extends Pick<CrewView, 'teams' | 'teams_in_trash'>>(cre
 }
 
 /** Nothing in it would have to be written again. Then it needn't be kept. */
-export function isEmpty({ title, description, doneMeans, files }: IssueDraft): boolean {
-  return [title, description, ...doneMeans.map(({ text }) => text)].every((text) => text.trim() === '') && files.length === 0
+export function isEmpty({ title, description, doneMeans, files, fields }: IssueDraft): boolean {
+  return [title, description, ...doneMeans.map(({ text }) => text)].every((text) => text.trim() === '') && files.length === 0 && !fields?.length
 }
 
 /** The same draft in another team. A project belongs to one team. A label may belong to all of
@@ -166,6 +167,7 @@ export function toNewIssue(draft: IssueDraft, labels: readonly LabelView[]): New
   const picked = pickedLabels(labels, draft.labels)
   return {
     team: draft.team,
+    ...(draft.fields?.length && { fields: [...draft.fields] }),
     title: draft.title.trim(),
     description: draft.description,
     kind: draft.kind ?? null,

@@ -973,6 +973,8 @@ pub(crate) fn holding(
         | TrashKind::Template
         | TrashKind::Label
         | TrashKind::Fact
+        | TrashKind::View
+        | TrashKind::OwnField
         | TrashKind::Canvas
         | TrashKind::Note
         | TrashKind::Chat

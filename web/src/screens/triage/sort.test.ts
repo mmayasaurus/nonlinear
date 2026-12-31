@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { InTriage } from './made-of.ts'
-import { awayDays, awaySays, comesBack, countTriage, isGone, missing, nextOf, onDay, sortTriage, wantsSays } from './sort.ts'
+import { awaySays, comesBack, countTriage, isGone, missing, nextOf, onDay, sortTriage, wantsSays } from './sort.ts'
 
 const issue = (n: number, more: Partial<InTriage> = {}): InTriage => ({
   id: `TST-${String(n)}`, title: 'Something', type: null, project: null, labels: [], priority: 0, owners: [], outside: false,
@@ -66,14 +66,10 @@ test('the day on which one comes back is said as one says it', () => {
   expect(comesBack(null, today)).toBe('until the next update')
 })
 
-test('the days to put one away until are named, and none stands there twice', () => {
-  const of = (today: string) => awayDays(today).map(({ name, day }) => `${name} ${day}`)
-  // A Wednesday.
-  expect(of('2026-12-16')).toEqual(['Tomorrow 2026-12-17', 'On Monday 2026-12-21', 'In a month 2027-01-16'])
-  // On a Monday it is the next one.
-  expect(of('2026-12-28')).toEqual(['Tomorrow 2026-12-29', 'On Monday 2027-01-04', 'In a month 2027-01-28'])
-  // On a Sunday tomorrow is Monday.
-  expect(of('2027-01-31')).toEqual(['Tomorrow 2027-02-01', 'In a month 2027-02-28'])
+test('local days and times share one list, with no date last', () => {
+  const time = new Date(2026, 11, 29, 8).getTime()
+  const rows = [issue(1, { away: { until: null } }), issue(2, { away: { until: null, until_ms: time } }), issue(3, { away: { until: '2026-12-29' } })]
+  expect(sortTriage(rows).away).toEqual(rows.toReversed())
 })
 
 test('“Put away” says how many, and when the first of them comes back', () => {

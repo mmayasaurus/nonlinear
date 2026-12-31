@@ -4,4 +4,4 @@ export type Snoozed = {
 /**
  * A local calendar day, or until the next activity.
  */
-until: string | null, };
+until: string | null, until_ms?: number, };

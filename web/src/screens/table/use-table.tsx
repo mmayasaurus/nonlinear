@@ -2,7 +2,7 @@ import { useCallback, useRef, useState, type ReactNode } from 'react'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { AnotherWay, ShownIssues } from '../issues/another.ts'
 import type { Group } from '../issues/arrange.ts'
-import type { Known, View } from '../issues/view.ts'
+import { isOwn, type Known, type View } from '../issues/view.ts'
 import { ColumnsList } from './columns-list.tsx'
 import { allColumns, columnsShown, ID, TITLE, withColumn, withMoved } from './columns.ts'
 import { hold, sorted, withoutSort, withStuckInPlace, type Held, type TableChoice, type Way } from './order.ts'
@@ -58,8 +58,9 @@ export function useTable(props: TableProps): AnotherWay {
   const arrange = useCallback(
     (groups: readonly Group[], all: { rows: readonly IssueRow[]; view: View; today: string; known: Known }) => {
       const inPlace = withStuckInPlace(groups, all.view, all.today, all.known)
-      const column = sort && allColumns(fields).find(({ id }) => id === sort.by)
-      return hold(column ? sorted(inPlace, column.compare(all.known), sort.isDown) : inPlace, held, all.rows)
+      const by = sort?.by ?? (isOwn(all.view.sortBy) ? all.view.sortBy : undefined)
+      const column = by && allColumns(fields).find(({ id }) => id === by)
+      return hold(column ? sorted(inPlace, column.compare(all.known), sort?.isDown ?? false) : inPlace, held, all.rows)
     },
     [sort, fields, held],
   )

@@ -268,6 +268,16 @@ impl About<'_> {
         if !view.owners.is_empty() {
             lines.push(field("Owners", &view.owners.join("\n"), false));
         }
+        if let Some(fields) = &view.fields {
+            for filled in fields.values() {
+                lines.push(field_by(
+                    &filled.name,
+                    &filled.text,
+                    outside,
+                    self.another(&filled.by),
+                ));
+            }
+        }
         let branch_is_outside = self.is_outside(Text::Branch);
         lines.push(field(BRANCH_NAME, &view.branch_name, branch_is_outside));
         if !view.touches.is_empty() {

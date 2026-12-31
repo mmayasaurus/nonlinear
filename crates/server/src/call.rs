@@ -120,6 +120,9 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Told { .. } => ("told", Shift),
         Op::Claim { .. } => ("claim", Works),
         Op::Unclaim { .. } => ("unclaim", Works),
+        Op::Fields { .. } => ("fields", Looks),
+        Op::SetField { .. } => ("set field", Works),
+        Op::React(_) => ("react", Works),
         Op::Comment { .. } => ("comment", Works),
         Op::Handoff { .. } => ("handoff", Works),
         Op::Attach { .. } => ("attach", Works),
@@ -142,6 +145,10 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Owner(OwnerOp::AddProject(_)) => ("add project", Owner),
         Op::Owner(OwnerOp::NotRelated { .. }) => ("not related", Owner),
         Op::Owner(OwnerOp::AddStatus { .. }) => ("add status", Owner),
+        Op::Owner(OwnerOp::SaveView(_)) => ("save view", Owner),
+        Op::Owner(OwnerOp::SetFavorites(_)) => ("set favorites", Owner),
+        Op::Owner(OwnerOp::Snooze(_)) => ("snooze", Owner),
+        Op::Owner(OwnerOp::SaveField(_)) => ("save field", Owner),
         Op::Owner(OwnerOp::AddLabelToTeam(_)) => ("add label to team", Owner),
         Op::Owner(OwnerOp::Place { .. }) => ("place", Owner),
         Op::Owner(OwnerOp::MoveToTeam { .. }) => ("move to team", Owner),
@@ -197,6 +204,9 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::SeenRoom { .. }) => ("seen room", Stores),
         Op::Window(WindowOp::ListRoom { .. }) => ("list room", Stores),
         Op::Window(WindowOp::Rows(_)) => ("rows", Shows),
+        Op::Window(WindowOp::SavedViews) => ("saved views", Shows),
+        Op::Window(WindowOp::Favorites) => ("favorites", Shows),
+        Op::Window(WindowOp::Snoozed) => ("snoozed", Shows),
         Op::Window(WindowOp::WaitingOnYou) => ("waiting on you", Shows),
         Op::Window(WindowOp::Basics) => ("basics", Shows),
         Op::Window(WindowOp::NamedIn { .. }) => ("named in", Shows),
@@ -1114,6 +1124,13 @@ impl Asked<'_> {
             Op::Brief { id, part } => value(store.brief(ctx, &id, part.as_deref())),
             Op::Claim { id, anyway, with } => value(store.claim(ctx, &id, anyway, &with)),
             Op::Unclaim { id, reason } => value(store.unclaim(ctx, &id, reason.as_deref())),
+            Op::Fields { team } => value(store.fields(team.as_deref())),
+            Op::SetField {
+                id,
+                field,
+                value: to,
+            } => value(store.set_field(ctx, &id, &field, to.as_deref())),
+            Op::React(change) => value(store.react(ctx, change)),
             Op::Comment { id, body, outside } => {
                 value(store.comment_from(ctx, &id, &body, outside))
             }
@@ -1161,7 +1178,7 @@ impl Asked<'_> {
                         store.outside_chats(&file.sha, Some(ctx.actor))?;
                     }
                 }
-                value(store.file_issue(ctx, issue, anyway, &blocked_by))
+                value(store.file_issue(ctx, *issue, anyway, &blocked_by))
             }
             Op::CreateMany {
                 issues,
@@ -1278,6 +1295,15 @@ impl Asked<'_> {
             OwnerOp::AddStatus { team, name, kind } => {
                 value(store.add_status(ctx, &team, &name, &kind))
             }
+            OwnerOp::SaveView(change) => value(store.save_view(ctx, change)),
+            OwnerOp::SetFavorites(change) => {
+                for address in change.to.iter().filter_map(|one| one.href.as_deref()) {
+                    crate::lately::valid(address)?;
+                }
+                value(store.set_favorites(ctx, change))
+            }
+            OwnerOp::Snooze(change) => value(store.snooze(ctx, change)),
+            OwnerOp::SaveField(change) => value(store.save_field(ctx, change)),
             OwnerOp::AddLabelToTeam(new) => value(store.add_label_to_team(ctx, new)),
             OwnerOp::Place {
                 id,

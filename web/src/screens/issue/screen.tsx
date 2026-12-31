@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useState, useSyncExternalStore, type MouseEvent } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent } from 'react'
 import { lasting, useClock } from '../../parts/ago.tsx'
 import { useGoesAway } from '../../parts/hanging.ts'
 import { Leads } from '../../parts/link.tsx'
@@ -7,7 +7,8 @@ import { clockNow } from '../../parts/clock.ts'
 import { restAfter } from '../../parts/drafts.ts'
 import { answerDraft } from '../../parts/question.tsx'
 import { toast } from '../../parts/toast.tsx'
-import { checkPlace, factKeys, placeOf, type Choices, type CrewNow, type FoundIssue, type OpenFact, type TieKind, type To, type Writing } from './props.ts'
+import { called } from './happened.ts'
+import { checkPlace, factKeys, isOnItsWay, placeOf, type Choices, type CrewNow, type FoundIssue, type OpenFact, type TieKind, type To, type Writing } from './props.ts'
 import { useAnswer, useBasics, useCalledNow, useDrafts, useIssue, useNotNow, useRow, useRows, useSameIssue, useStore, useUnsaved, useWhichData } from '../../store/hooks.tsx'
 import { hadOf, statusNumber, statusSeen } from '../../store/ops.ts'
 import { askAgain } from '../crew/live-asks.ts'
@@ -15,7 +16,6 @@ import type { NamedIn } from '../../wire/NamedIn.ts'
 import type { Answered, Store } from '../../store/store.ts'
 import type { Change } from '../../wire/Change.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
-import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
 import type { LabelView } from '../../wire/LabelView.ts'
 import type { Link } from '../../wire/Link.ts'
 import type { Op } from '../../wire/Op.ts'
@@ -34,6 +34,13 @@ import { useNewIssues } from '../new/live.tsx'
 import { useIsBuilt, useKept, useScreenKeys } from '../shell/around.ts'
 import { useChoice, useGo } from '../shell/router.tsx'
 import { addressOf, type ScreenProps } from '../shell/screen.ts'
+import { emoji, near } from '../yours/emoji.ts'
+import type { ReactsTo } from '../yours/made-of.ts'
+import { useFields } from '../yours/live-fields.tsx'
+import type { FilledIn } from '../yours/made-of.ts'
+import { ownEdit } from '../table/own.ts'
+import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
+import { useSnoozed } from '../yours/live-snooze.ts'
 import { crewOf } from '../new/draft.ts'
 import { useSaveTemplate } from '../templates/live.tsx'
 import { useUndoing } from '../shell/undoing.tsx'
@@ -267,6 +274,8 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
   )
   const uploads = useIssueFiles(id, issue.attachments)
 
+  const { fields } = useFields(issue.team)
+  const snoozed = useSnoozed()
   const { saving, send, onAgain, onLeave } = useSendsFrom(id, issue.comments)
   const drafts = useDrafts(id)
   const unsaved = useUnsaved()
@@ -285,6 +294,17 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
     },
   }
 
+  const pending = useRef(new Set<string>())
+  const reaction = (to: ReactsTo) => `reaction ${String('comment' in to ? to.comment : null)} `
+  const react = (to: ReactsTo, mark: string, add: boolean, then: () => void) => {
+    const place = reaction(to) + mark
+    if (pending.current.has(place) || isOnItsWay(writing, place)) return
+    pending.current.add(place)
+    const comment = 'comment' in to ? to.comment : null
+    const { answer } = send(place, null, { react: { id, emoji: mark, comment, add } }, then)
+    const done = () => { pending.current.delete(place) }
+    void answer.then(done, done)
+  }
   /** The page says itself what was saved. This is for ⌘Z, and lets the draft go. */
   const saved = (then: () => void) => (events: readonly number[] | undefined) => {
     if (events) undoing.noted(events, [id])
@@ -389,7 +409,41 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
         isMoreHistory={past.length >= lines}
         onOlder={lines < MOST_LINES ? () => { setLines(Math.min(MOST_LINES, lines * 4)) } : undefined}
         owner={owner ?? 'You'}
-        yours={{ starts: { on: issue.starts_on, onChange: (from, to) => { edit({ field: 'starts_on', from, to }, nothing) } } }}
+        yours={{
+          fields: {
+            all: fields, filled: (issue.fields ?? {}) as FilledIn,
+            onFill: (field, from, to, then) => {
+              const op = ownEdit(row, field, from as JsonValue, to as JsonValue)
+              undoing.sent(send(`own ${String(field.id)}`, typeof to === 'string' ? to : null, { edit: [op] }, saved(then)).answer)
+            },
+            onPick: (field, { add, remove }) => {
+              const op = ownEdit(row, field, null, { add: [...add], remove: [...remove] })
+              undoing.sent(send(`own ${String(field.id)}`, null, { edit: [op] }, saved(nothing)).answer)
+            },
+          },
+          reactions: {
+            refused: (to) => {
+              const status = Object.entries(saving).find(([place, one]) => place.startsWith(reaction(to)) && one?.state === 'refused')?.[1]
+              return status?.state === 'refused' ? status.says : undefined
+            },
+            onIssue: true, all: [...near.map((one) => ({ ...one, words: [] })), ...emoji],
+            of: (to) => {
+              const groups = new Map<string, string[]>()
+              for (const mark of issue.reactions ?? []) {
+                if (mark.comment !== ('comment' in to ? to.comment : null)) continue
+                groups.set(mark.emoji, [...(groups.get(mark.emoji) ?? []), mark.by])
+              }
+              return Array.from(groups, ([emoji, by]) => ({ emoji, by: by.map(called), mine: by.includes('owner'), isGoing: isOnItsWay(writing, reaction(to) + emoji) }))
+            },
+            onReact: (to, mark, then) => { react(to, mark, true, then) },
+            onTakeBack: (to, mark, then) => { react(to, mark, false, then) },
+          },
+          snooze: {
+            snoozed: snoozed.get(id) ?? null,
+            onSnooze: (op) => { undoing.sent(send('snooze', null, { owner: { snooze: { id, ...op, wake: false } } }, saved(nothing)).answer) },
+            onWake: () => { undoing.sent(send('snooze', null, { owner: { snooze: { id, until: null, end_claim: null, wake: true } } }, saved(nothing)).answer) },
+          },
+          starts: { on: issue.starts_on, onChange: (from, to) => { edit({ field: 'starts_on', from, to }, nothing) } } }}
         onEdit={edit}
         onMeans={(change, then) => {
           changeMeans({ store, issue: id, shown: issue.done_means, attach, sent: undoing.sent }, change, saved(then))
