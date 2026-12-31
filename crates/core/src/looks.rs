@@ -87,10 +87,15 @@ impl Store {
             let mut rows = statement.query([])?;
             let mut saved = Vec::new();
             while let Some(row) = rows.next()? {
+                // One from a newer version can be of another form. It stays in the database, and
+                // the others and the fonts are there all the same.
+                let Ok(look) = serde_json::from_str(&row.get::<_, String>(2)?) else {
+                    continue;
+                };
                 saved.push(SavedLook {
                     id: row.get(0)?,
                     name: row.get(1)?,
-                    look: serde_json::from_str(&row.get::<_, String>(2)?)?,
+                    look,
                 });
             }
             let fonts: Vec<OwnFont> = crate::fonts::all(conn)?;
@@ -248,15 +253,34 @@ fn when(conn: &Connection, what: &str, between: [i64; 2]) -> Result<Option<i64>,
 
 /// Refuses the name that another saved look has. `but`: the one that is called so already.
 fn not_taken(conn: &Connection, name: &str, but: Option<i64>) -> Result<(), CoreError> {
+    match is_taken(conn, name, but)? {
+        false => Ok(()),
+        true => Err(CoreError::Invalid(format!(
+            "A look named \"{name}\" already exists. Choose another name."
+        ))),
+    }
+}
+
+fn is_taken(conn: &Connection, name: &str, but: Option<i64>) -> Result<bool, CoreError> {
     let mut statement =
         conn.prepare("SELECT name FROM looks WHERE trashed_at IS NULL AND id IS NOT ?1")?;
     let mut names = statement.query([but])?;
     while let Some(row) = names.next()? {
         if name_key(&row.get::<_, String>(0)?) == name_key(name) {
-            return Err(CoreError::Invalid(format!(
-                "A look named \"{name}\" already exists. Choose another name."
-            )));
+            return Ok(true);
         }
+    }
+    Ok(false)
+}
+
+/// Refuses to let a look out of the trash if another one took its name meanwhile.
+pub(crate) fn comes_back(conn: &Connection, id: i64) -> Result<(), CoreError> {
+    let sql = "SELECT name FROM looks WHERE id = ?1";
+    let name: String = conn.query_row(sql, [id], |r| r.get(0))?;
+    if is_taken(conn, &name, Some(id))? {
+        return Err(CoreError::Invalid(format!(
+            "A look named \"{name}\" already exists. Rename it or move it to Trash before restoring this look."
+        )));
     }
     Ok(())
 }

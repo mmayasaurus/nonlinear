@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import { toast } from '../../parts/toast.tsx'
-import { takeBack, type On, type Step } from './wear.ts'
+import type { WholeLook } from '../yours/made-of.ts'
+import { sameAs, takeBack, type On, type Step } from './wear.ts'
 
 interface Message {
   text: string
@@ -12,8 +13,9 @@ interface Message {
 /** For what throws away colors or fonts that nobody saved: a message with "Undo", the only way back.
     There is never more than one. If something else is thrown away while it shows, one new message
     brings back all of it, the last first. What somebody chose since stays: `takeBack` sees to that. `off`: the server is away. Then "Undo" says so, and stays
-    for later. */
-export function useWayBack(onBack: (change: (now: On) => On) => void, off: string | undefined) {
+    for later. `look` and `on`: how it is. If all of it is back already, with ⌘Z or because the server
+    said no, the message goes. */
+export function useWayBack(onBack: (change: (now: On) => On) => void, off: string | undefined, look: WholeLook, on: number | null) {
   const open = useRef<{ close: () => void; steps: readonly Step[] } | null>(null)
   const now = useRef({ onBack, off })
   useLayoutEffect(() => {
@@ -27,6 +29,10 @@ export function useWayBack(onBack: (change: (now: On) => On) => void, off: strin
       last.current?.close()
     }
   }, [])
+  useEffect(() => {
+    const before = open.current?.steps[0]?.before
+    if (before?.on === on && before.look.mode === look.mode && sameAs(before.look) === sameAs(look)) open.current?.close()
+  }, [look, on])
   const say = (message: Message, why?: string) => {
     const { text, note, steps } = message
     const mine: { close: () => void; steps: readonly Step[] } = { close: () => undefined, steps }

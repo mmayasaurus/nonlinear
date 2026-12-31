@@ -51,14 +51,14 @@ const saved: SavedLook[] = [
 ]
 
 test('the look that is on has the name it was saved under, or that of its theme', () => {
-  expect(nameOfLook(look(), saved, null)).toEqual({ name: 'Fleece', id: null })
-  expect(nameOfLook(mine, saved, null)).toEqual({ name: 'Rainy Sunday', id: 1 })
-  expect(nameOfLook({ ...mine, rows: 'compact' }, saved, 1)).toEqual({ name: 'Rainy Sunday, changed', id: 1 })
-  expect(nameOfLook(look({ fonts: { head: { built: 'inter' } } }), saved, null)).toEqual({ name: 'Fleece, changed', id: null })
+  expect(nameOfLook(look(), saved, null)).toEqual({ name: 'Fleece', id: null, isAsSaved: false })
+  expect(nameOfLook(mine, saved, null)).toEqual({ name: 'Rainy Sunday', id: 1, isAsSaved: true })
+  expect(nameOfLook({ ...mine, rows: 'compact' }, saved, 1)).toEqual({ name: 'Rainy Sunday, changed', id: 1, isAsSaved: false })
+  expect(nameOfLook(look({ fonts: { head: { built: 'inter' } } }), saved, null)).toEqual({ name: 'Fleece, changed', id: null, isAsSaved: false })
   // Light or dark is no part of a look, and neither are the colors of another theme.
-  expect(nameOfLook({ ...mine, mode: 'dark', own: { ...mine.own, madder: { light: { acc: violet }, dark: {} } } }, saved, null)).toEqual({ name: 'Rainy Sunday', id: 1 })
+  expect(nameOfLook({ ...mine, mode: 'dark', own: { ...mine.own, madder: { light: { acc: violet }, dark: {} } } }, saved, null)).toEqual({ name: 'Rainy Sunday', id: 1, isAsSaved: true })
   // Another theme isn't the saved look with a change.
-  expect(nameOfLook(look({ theme: 'madder' }), saved, 1)).toEqual({ name: 'Madder', id: null })
+  expect(nameOfLook(look({ theme: 'madder' }), saved, 1)).toEqual({ name: 'Madder', id: null, isAsSaved: false })
 })
 
 test('a saved look says in a few words what is special about it', () => {

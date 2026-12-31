@@ -2,6 +2,8 @@
 //! are looked after in the same way. Here is what a file of one has to be, and which files belong
 //! together.
 
+use std::fs::File;
+use std::io::Read;
 use std::path::Path;
 
 use nonlinear_wire::{FontFile, OwnFont, name_key};
@@ -12,7 +14,7 @@ use skrifa::string::StringId;
 use skrifa::{MetadataProvider, Tag};
 
 use crate::crew::readable_name;
-use crate::files::cant_look;
+use crate::files::{cant_look, whole_file};
 use crate::looks::{may_change, rename};
 use crate::sent::{is_attached, is_named_from_now};
 use crate::store::newest_event;
@@ -98,13 +100,15 @@ impl Store {
         may_change(ctx)?;
         // Before the change, which makes everyone else wait.
         let read = self.blob_path(sha).and_then(|path| {
-            let bytes = std::fs::read(path).map_err(|_| cant_look(self.dir()))?;
-            Ok((read_font(&bytes)?, bytes.len()))
+            let bytes = beginning_or_all(&path).map_err(|_| cant_look(self.dir()))?;
+            Ok((read_font(&bytes)?, bytes.len() as u64))
         });
         let sha = sha.to_ascii_lowercase();
         let asked = (&sha, file_name);
         let id = self.write_naming(ctx, "add_font", &asked, &[&sha], |tx| {
             let (font, size) = read?;
+            // Nobody named the file until now, so it can have been cleared away since.
+            whole_file(tx.conn, self.dir(), &sha, Ok(Some(size)))?;
             let family = match font.family {
                 Some(family) => family,
                 None => {
@@ -162,6 +166,18 @@ impl Store {
             events_of_step(tx.conn, since)
         })
     }
+}
+
+/// The whole file if it begins as a font does. Of anything else only the beginning, which is enough
+/// to say what is wrong with it: a film can be sent here too.
+fn beginning_or_all(path: &Path) -> std::io::Result<Vec<u8>> {
+    let mut file = File::open(path)?;
+    let mut bytes = Vec::new();
+    Read::by_ref(&mut file).take(4).read_to_end(&mut bytes)?;
+    if matches!(bytes.as_slice(), [0, 1, 0, 0] | b"OTTO" | b"true" | b"ttcf") {
+        file.read_to_end(&mut bytes)?;
+    }
+    Ok(bytes)
 }
 
 /// The font whose files call themselves so. One in the trash stays there.
@@ -249,4 +265,25 @@ fn whatever_somebody_adds_is_read_or_refused_and_never_breaks_anything() {
         }
         let _ = read_font(&broken);
     }
+}
+
+/// The file is read before the change, and cleared away before the change has begun.
+#[test]
+fn a_font_whose_file_was_cleared_away_meanwhile_is_refused() {
+    use crate::testing::{Bench, owner_ctx};
+    let b = Bench::quick();
+    let font = include_bytes!("../../../web/fonts/lexend/Lexend.ttf");
+    let (sha, _) = b.store.save_blob(&owner_ctx(), &font[..]).unwrap();
+    let path = b.store.blob_path(&sha).unwrap();
+    let gate = b.store.naming.lock().unwrap();
+    let added = std::thread::scope(|s| {
+        let adding = s.spawn(|| b.store.add_font(&owner_ctx(), &sha, "Lexend.ttf"));
+        // Until it has read the file and waits. If this is too short, it is refused all the same.
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        std::fs::remove_file(path).unwrap();
+        drop(gate);
+        adding.join().unwrap()
+    });
+    assert!(added.is_err(), "{added:?}");
+    assert!(b.store.looks().unwrap().fonts.is_empty());
 }

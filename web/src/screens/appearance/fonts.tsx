@@ -405,10 +405,21 @@ function Bad({ files, again }: { files: readonly BadFont[]; again: ReactNode }) 
 function Mine({ own, onName, onTrash, off }: Required<Pick<FontsProps, 'own'>> & { onName: (id: number, name: string) => void; onTrash: (font: OwnFont) => void; off: string | undefined }) {
   const [renames, setRenames] = useState<number | null>(null)
   const list = useNextLine()
+  const box = useRef<HTMLUListElement | null>(null)
+  const lineOf = (id: number) => {
+    const line = box.current?.querySelector<HTMLElement>(`[data-key="${String(id)}"]`)
+    if (line && !line.hasAttribute('tabindex')) line.tabIndex = -1
+    return line
+  }
+  // The field had the focus, and goes.
+  const isNamed = (id: number) => {
+    setRenames(null)
+    lineOf(id)?.focus()
+  }
   return (
     <section aria-label="Your fonts" className="looks-mine">
       <h2>Your fonts</h2>
-      <ul ref={list} className="looks-parts" aria-label="Your fonts">
+      <ul ref={(at) => { box.current = at; list(at) }} className="looks-parts" aria-label="Your fonts">
         {own.map((font) => (
           <li key={font.id} data-key={font.id}>
             {renames === font.id ? (
@@ -419,17 +430,19 @@ function Mine({ own, onName, onTrash, off }: Required<Pick<FontsProps, 'own'>> &
                 off={off}
                 onName={(to) => {
                   onName(font.id, to)
-                  setRenames(null)
+                  isNamed(font.id)
                 }}
-                onClose={() => { setRenames(null) }}
+                onClose={() => { isNamed(font.id) }}
               />
             ) : (
-              <strong style={{ fontFamily: stackOf({ own: font.id }, own, 'var(--font-app)') }}><Words>{font.name}</Words></strong>
+              <>
+                <strong style={{ fontFamily: stackOf({ own: font.id }, own, 'var(--font-app)') }}><Words>{font.name}</Words></strong>
+                <Menu label={font.name} width={214} returnTo={() => lineOf(font.id)} button={<IconButton icon="more" iconSize={18} size={32} label={`More about ${font.name}`} off={off} />}>
+                  <MenuItem icon="write" onAction={() => { setRenames(font.id) }}>Rename…</MenuItem>
+                  <MenuItem icon="trash" onAction={() => { onTrash(font) }}>Move to Trash</MenuItem>
+                </Menu>
+              </>
             )}
-            <Menu label={font.name} width={214} button={<IconButton icon="more" iconSize={18} size={32} label={`More about ${font.name}`} off={off} />}>
-              <MenuItem icon="write" onAction={() => { setRenames(font.id) }}>Rename…</MenuItem>
-              <MenuItem icon="trash" onAction={() => { onTrash(font) }}>Move to Trash</MenuItem>
-            </Menu>
           </li>
         ))}
       </ul>

@@ -51,7 +51,7 @@ const FROZEN: &[(&str, &str)] = &[
         "267885c9c76e1e6e80aa933288b14bf10b3da2e5a401bb81ae82d7eab08b1722",
     ),
     (
-        "a34907969b975e531ffdf60841377308613cda119bda8dd0560e814442e4c58c",
+        "db76489adde58ab9d19d0aa6f9c1506155fd7d9bd4adcc1d80ab7be3cd01ecef",
         "b4cad79423abc6e2ccadaac39a9fd316c16f97cef2b25589b6c12e67515e4498",
     ),
     (
