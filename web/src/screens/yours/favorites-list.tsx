@@ -65,6 +65,11 @@ export function Favorites({ favorites, folders, closed, onFold, here, onOpen, on
   const lines = linesOf(favorites, folders, closed)
   const [renaming, setRenaming] = useState<string | null>(null)
   if (renaming !== null && !lines.some(({ key }) => key === renaming)) setRenaming(null)
+  /** The folder whose menu is open, by its number: another window can take it away meanwhile. */
+  const [menuOf, setMenuOf] = useState<number | null>(null)
+  const menuAt = useRef<HTMLElement>(null)
+  const asked = folders.find(({ id }) => id === menuOf)
+  if (menuOf !== null && (!asked || off !== undefined)) setMenuOf(null)
   const [says, setSays] = useState('')
   const list = useGoesAway<HTMLDivElement>(() => document.querySelector('.favorite-star'))
   const named = lines.map(({ key }) => key).join('\n')
@@ -93,6 +98,10 @@ export function Favorites({ favorites, folders, closed, onFold, here, onOpen, on
     focusAfterMove(() => lineOf(key) ?? (its.into === null ? null : lineOf(keyOf({ folder: its.into }))))
     const into = folders.find(({ id }) => id === its.into)
     setSays(into ? `${nameOf(key)} is in “${into.name}” now` : `${nameOf(key)} was moved`)
+  }
+  /** Once the menu has closed and given the focus back: a name's field that loses it is left. */
+  const renameNext = (key: string) => {
+    requestAnimationFrame(() => { requestAnimationFrame(() => { setRenaming(key) }) })
   }
   const { dragAndDropHooks } = useDragList({
     // Not by leaving `getItems` out: a list that can be dragged at one moment and not at the next one breaks the page.
@@ -166,8 +175,10 @@ export function Favorites({ favorites, folders, closed, onFold, here, onOpen, on
           return (
             <Line
               onRemove={onRemove}
-              onRename={onRename && (() => { setRenaming(line.key) })}
-              renameOff={renameOff}
+              onMore={onRename && line.is === 'folder' ? () => {
+                menuAt.current = lineOf(line.key) ?? null
+                setMenuOf(line.folder.id)
+              } : undefined}
               id={line.key}
               line={line}
               isHere={line.is === 'favorite' && line.favorite.href === here}
@@ -187,6 +198,13 @@ export function Favorites({ favorites, folders, closed, onFold, here, onOpen, on
           )
         }}
       </GridList>
+      {asked && (
+        <Menu label={asked.name} width={214} anchor={menuAt} isOpen returnTo={() => lineOf(keyOf({ folder: asked.id })) ?? list.current}
+          onOpenChange={(isOpen) => { if (!isOpen) setMenuOf(null) }}>
+          <MenuItem icon="write" off={renameOff} onAction={() => { renameNext(keyOf({ folder: asked.id })) }}>Rename folder</MenuItem>
+          {onRemove && <MenuItem icon="close" onAction={() => { onRemove(asked.id) }}>Remove from Favorites</MenuItem>}
+        </Menu>
+      )}
       <p role="status" className="unseen">{says}</p>
     </section>
   )
@@ -194,8 +212,8 @@ export function Favorites({ favorites, folders, closed, onFold, here, onOpen, on
 
 interface LineProps {
   editor: ReactNode
-  onRename: (() => void) | undefined
-  renameOff: string | undefined
+  /** Opens the one menu beside the list. */
+  onMore: (() => void) | undefined
   onRemove: FavoritesProps['onRemove']
   id: string
   line: FavoriteLine
@@ -204,7 +222,7 @@ interface LineProps {
   portraitOf: FavoritesProps['portraitOf']
 }
 
-function Line({ id, line, editor, onRename, renameOff, isHere, canMove, portraitOf, onRemove }: LineProps) {
+function Line({ id, line, editor, onMore, isHere, canMove, portraitOf, onRemove }: LineProps) {
   const name = line.is === 'folder' ? line.folder.name : line.favorite.name
   const said =
     line.is === 'folder'
@@ -231,11 +249,8 @@ function Line({ id, line, editor, onRename, renameOff, isHere, canMove, portrait
           {line.is === 'folder' && !line.isOpen && line.holds > 0 && <span className="side-count">{line.holds}</span>}
           {line.is === 'folder' && <span className="favorite-fold" data-open={line.isOpen || undefined}><Icon name="chevron" size={13} color="mut" /></span>}
           {line.is === 'favorite' && line.favorite.count !== undefined && line.favorite.count > 0 && <span className="side-count">{line.favorite.count}</span>}
-          {canMove && (line.is === 'folder' && onRename ? (
-            <Menu label={name} width={214} button={<IconButton icon="more" label={`More about ${name}`} size={26} />}>
-              <MenuItem icon="write" off={renameOff} onAction={onRename}>Rename folder</MenuItem>
-              {onRemove && <MenuItem icon="close" onAction={() => { onRemove(line.folder.id) }}>Remove from Favorites</MenuItem>}
-            </Menu>
+          {canMove && (onMore ? (
+            <IconButton icon="more" label={`More about ${name}`} size={26} aria-haspopup="menu" onPress={onMore} />
           ) : onRemove && (
             <IconButton icon="close" label={`Remove ${name} from Favorites`} size={26}
               onPress={() => { onRemove(line.is === 'folder' ? line.folder.id : line.favorite.id) }} />

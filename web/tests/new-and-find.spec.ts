@@ -946,7 +946,7 @@ test('the mark stays on the line that was chosen, whatever moves under a pointer
   await rest(page, copy)
   await nowFound(page, 'TST-12')
   await expect(menu(page).getByRole('menuitem').first()).toHaveText(/^TST-12/)
-  await slid(/^End agent-a’s claim/, 'Copy as Markdown')
+  await slid('Copy issue ID', 'Copy as Markdown')
   await expect(did(page).last()).toHaveText('It would do this with TST-14: copy')
   await expect(page.getByText('This would open')).toHaveCount(0)
 

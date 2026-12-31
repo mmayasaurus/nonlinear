@@ -37,7 +37,7 @@
   }
   .projects-list .projects-columns {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 10% 86px 92px 13% 56px 10% 94px 94px 26px;
+    grid-template-columns: minmax(0, 1fr) 8.5% 80px 88px 122px 52px 8.5% 84px 84px 26px;
     align-items: center;
     gap: 10px;
     padding-inline: 18px 10px;

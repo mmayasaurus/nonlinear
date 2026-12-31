@@ -29,9 +29,9 @@ const none: readonly CodeNote[] = []
 const [TEXT, PLACE, TO] = ['code note', 'code note place', 'code note for']
 
 /** A draft must stay with its work folder, even if only another folder is left. */
-export function UnplacedNote({ id }: { id: string }) {
+export function UnplacedNote({ id, isGone = true }: { id: string; isGone?: boolean }) {
   const drafting = useDrafts(id)
-  return <YouWereWriting {...drafting} gone={(name) => (name === TEXT ? 'on lines of code that are no longer here' : null)} />
+  return <YouWereWriting {...drafting} gone={(name) => (isGone && name === TEXT ? 'on lines of code that are no longer here' : null)} />
 }
 
 type Draft = Pick<CodeSpot, 'folder' | 'path'> & Marked
@@ -252,7 +252,8 @@ export function useCodeNotes({ id, issue, folder, folders, look, path, goTo }: {
     isListed,
     list,
     lost: <>
-      {!hasPlace && text !== '' && <UnplacedNote id={id} />}
+      {/* Always there: the Undo of a discarded draft goes when this goes. */}
+      <UnplacedNote id={id} isGone={!hasPlace} />
       <LostAmongAll useAllDrafts={useAllDrafts} write={store.write} gone={(about, name) => {
         if (isLoading || problem !== undefined || name !== 'answer' || !about.startsWith('note-')) return null
         const note = Number(about.slice(5))
