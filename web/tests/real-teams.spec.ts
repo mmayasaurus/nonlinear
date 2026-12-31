@@ -196,12 +196,17 @@ test.describe('My issues', () => {
     await page.getByRole('button', { name: 'Show all' }).click()
     await expect(page.locator('[data-issue]')).toHaveCount(2)
     for (const id of [first, second]) {
+      // The keys rest for a moment after lines came or went.
+      await page.waitForTimeout(500)
       await page.locator(`[data-issue="${id}"]`).press('h')
       await page.getByRole('menuitem', { name: /No date/ }).press('Enter')
       await expect(page.locator(`[data-issue="${id}"]`)).toHaveCount(0)
     }
     await page.getByRole('button', { name: 'Show snoozed issues' }).press('Enter')
     await expect(page.locator('[data-issue]')).toHaveCount(2)
+    // The page takes the focus from the button that has gone, and the keys rest for a moment.
+    await expect(page.getByRole('main')).toBeFocused()
+    await page.waitForTimeout(500)
     await page.getByRole('button', { name: `Unsnooze ${first}` }).press('Enter')
     await expect(page.locator('[data-issue]')).toHaveCount(1)
   })

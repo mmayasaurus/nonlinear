@@ -13,7 +13,7 @@ import { useSelected } from '../command/selected.ts'
 import { ChangeMenu } from '../issues/change-menu.tsx'
 import { ClaimQuestion } from '../issues/claim-question.tsx'
 import { isAllAsSent, isOnlyAsSent } from '../issues/edits.ts'
-import { IssuesStrip } from '../issues/issues.tsx'
+import { InPlace, IssuesStrip } from '../issues/issues.tsx'
 import { LookPanel, LookSaid, useLooking, type Looks } from '../issues/look.tsx'
 import { Look, RowInside, type RowsLook } from '../issues/row.tsx'
 import { SnoozeRow } from '../yours/snoozed-row.tsx'
@@ -103,7 +103,7 @@ export function MyIssues({ own, flagged, filed, done, known, today, show = defau
     <Screen title="My issues" sub="Issues you own, flag, or create" right={make}>
       {(filtered !== undefined || lines.length > 0) && bar}
       <div className="issues-beside">
-        {filtered !== undefined ? <Quiet>{filtered}</Quiet> : lines.length === 0 ? (
+        {filtered !== undefined ? <InPlace className="screen-quiet" returnTo={() => back.current?.()}>{filtered}</InPlace> : lines.length === 0 ? (
           <Quiet>
             <Empty icon="person" title="No issues yet">
               Issues you own, flag, or create appear here, including those completed in the last 2 weeks.

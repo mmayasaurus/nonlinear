@@ -224,8 +224,9 @@ export const letterOf = (press: Pick<KeyPress, 'key' | 'code'>): string => said(
     the key for `?` arrives as `/` in WebKit across layouts, so that reads as `⌘?` too. */
 function written(press: KeyPress): string {
   const { metaKey, ctrlKey, altKey, shiftKey } = press
-  // Option can turn a letter into a sign, even with Command held.
-  const raw = (altKey && placed.exec(press.code)?.[1]) || said(press)
+  // Option can turn a letter into a sign, even with Command held. A keyboard that still says the
+  // letter counts by that.
+  const raw = (altKey && !/^[a-z]$/i.test(press.key) && placed.exec(press.code)?.[1]) || said(press)
   const key = raw === '/' && metaKey && shiftKey ? '?' : raw
   const isSign = key.length === 1 && key !== ' ' && key.toLowerCase() === key.toUpperCase()
   const cap = caps[key] ?? (key.length === 1 ? key.toUpperCase() : key)
