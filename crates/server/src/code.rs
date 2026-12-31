@@ -1,7 +1,7 @@
 //! Read-only comparisons. Git supplies names and committed blobs. The only
 //! working files we read ourselves come through the issue's fence.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -66,7 +66,10 @@ pub(crate) fn read(app: &App, op: WindowOp) -> Result<Value, Refusal> {
 }
 
 /// What a file was called before, and what happened to it.
-type Changes<'a> = BTreeMap<&'a str, (Option<&'a str>, CodeHow)>;
+struct Changes<'a> {
+    files: BTreeMap<&'a str, (Option<&'a str>, CodeHow)>,
+    hidden: HashSet<&'a str>,
+}
 
 /// What git answers, kept for as long as the names in it are used.
 #[derive(Default)]
@@ -175,14 +178,10 @@ impl<'a> Folder<'a> {
     }
 
     fn tree(&self) -> Result<Value, Refusal> {
-        let list = self.ask(&[
-            "ls-files",
-            "-z",
-            "--cached",
-            "--others",
-            "--exclude-standard",
-        ])?;
-        let mut names: Vec<_> = paths(&list).collect();
+        let list = self.names(&["--cached", "--others"])?;
+        let mut names: Vec<_> = paths(&list)
+            .filter(|name| can_count(Path::new(name)))
+            .collect();
         names.sort_unstable();
         names.dedup();
         self.still_there()?;
@@ -192,14 +191,17 @@ impl<'a> Folder<'a> {
     fn look(&self, app: &App, against: Against) -> Result<Value, Refusal> {
         let (base, compared_with) = self.base(against)?;
         let mut said = Said::default();
-        let changes = self.changes(&base, &[], &mut said)?;
+        let Changes {
+            files: changes,
+            hidden,
+        } = self.changes(&base, &[], &mut said)?;
         let branch = self.branch.as_deref().map(|name| {
             let short = name.strip_prefix("refs/heads/").unwrap_or(name);
             short.to_owned()
         });
         let more = u32::try_from(changes.len().saturating_sub(FILES)).unwrap_or(u32::MAX);
         let files = changes.into_iter().take(FILES).map(|(name, (was, how))| {
-            let hidden = hides(name, was);
+            let hidden = hidden.contains(name);
             CodeChange {
                 path: name.into(),
                 // Also if it is hidden: it can be so for this name alone, and the window has to
@@ -234,8 +236,8 @@ impl<'a> Folder<'a> {
         let mut of = vec![path];
         of.extend(was);
         let changes = self.changes(&base, &of, &mut said)?;
-        let (was, how) = *changes.get(path).ok_or_else(missing)?;
-        if !anyway && hides(path, was) {
+        let (was, how) = *changes.files.get(path).ok_or_else(missing)?;
+        if !anyway && changes.hidden.contains(path) {
             return Ok(json!(empty(CodeKind::Hidden)));
         }
         let old = was.unwrap_or(path);
@@ -256,11 +258,12 @@ impl<'a> Folder<'a> {
             return Ok(json!(empty(CodeKind::Hidden)));
         }
         let mark = self.ask(&["check-attr", "-z", "linguist-generated", "--", path])?;
+        self.still_there()?;
         let marked = mark.ends_with(b"\0set\0") || mark.ends_with(b"\0true\0");
         Ok(json!(show(path, old, before, now, marked)))
     }
 
-    /// Everything that differs from `base`, saved in git or not. With `of`, only these files.
+    /// Everything that differs from `base`, saved in git or not. With `of`, only check these files on disk.
     fn changes<'s>(
         &self,
         base: &str,
@@ -285,7 +288,7 @@ impl<'a> Folder<'a> {
             args.push(base);
         }
         args.push("--");
-        args.extend(of);
+        // Git needs both names to recognize a rename. The page may have seen an older list.
         said.saved = self.ask(&args)?;
         said.unstaged = self
             .git
@@ -296,10 +299,15 @@ impl<'a> Folder<'a> {
         said.new = self.names(&args)?;
         self.still_there()?;
 
-        let mut changes = Changes::new();
+        let mut changes = BTreeMap::new();
+        let mut secrets = HashSet::new();
+        let mut staged = Vec::new();
         let mut fields = said.saved.split(|b| *b == 0);
         while let Some(meta) = fields.next().filter(|m| !m.is_empty()) {
-            let kind = meta.rsplit(|b| *b == b' ').next().and_then(|s| s.first());
+            let mut info = meta.rsplit(|b| *b == b' ');
+            let kind = info.next().and_then(|s| s.first());
+            let new = info.next().ok_or_else(unavailable)?;
+            let old = info.next().ok_or_else(unavailable)?;
             let first = fields.next().ok_or_else(unavailable)?;
             let (name, was, how) = match kind.ok_or_else(unavailable)? {
                 b'R' => {
@@ -312,6 +320,13 @@ impl<'a> Folder<'a> {
                 _ => (first, None, CodeHow::Changed),
             };
             if let Some(name) = name_of(name) {
+                // Moving a key over a tracked file looks like a deletion and a modification.
+                if how != CodeHow::New && hides(name, was) {
+                    secrets.insert(old);
+                }
+                if how != CodeHow::Gone && !new.iter().all(|b| *b == b'0') {
+                    staged.push((name, new));
+                }
                 changes.insert(name, (was, how));
             }
         }
@@ -338,7 +353,19 @@ impl<'a> Folder<'a> {
             };
             changes.insert(name, (None, how));
         }
-        Ok(changes)
+        let mut hidden: HashSet<_> = changes
+            .iter()
+            .filter_map(|(&name, &(was, _))| hides(name, was).then_some(name))
+            .collect();
+        hidden.extend(
+            staged
+                .into_iter()
+                .filter_map(|(name, blob)| secrets.contains(blob).then_some(name)),
+        );
+        Ok(Changes {
+            files: changes,
+            hidden,
+        })
     }
 
     /// The text of a file as it was then. Nothing if there was none.
@@ -361,7 +388,10 @@ impl<'a> Folder<'a> {
         if name.strip_suffix(&[0]) != Some(path.as_bytes()) {
             return Err(missing());
         }
-        Ok(Some(self.ask(&["cat-file", "blob", blob])?))
+        self.git
+            .blob(blob, PICTURE, self.until)
+            .map(Some)
+            .ok_or_else(|| self.no_answer())
     }
 
     /// What everything is compared with, and how that is said.

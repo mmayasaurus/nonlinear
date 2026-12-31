@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { usePref } from '../../store/hooks.tsx'
 import { isSameTab, type SideTab, type SideTabInput, type SideTabKind } from './kinds.ts'
 import { moveTabOrder } from './tab-row.ts'
@@ -257,8 +257,6 @@ export function useSidebarState(
   )
   const parsed = useMemo(() => parseSidebarState(raw, allowTasks), [raw, allowTasks])
   const state = parsed ?? fallback
-  const stateRef = useRef(state)
-  stateRef.current = state
 
   const commit = useCallback(
     (next: SidebarState) => {

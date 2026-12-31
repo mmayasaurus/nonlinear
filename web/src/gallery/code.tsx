@@ -73,7 +73,6 @@ export function CodeScreens() {
   const [path, open] = useState<string | undefined>(show === 'reverted' ? 'README.md' : texts[show]?.path ?? texts['text']?.path)
   const [follows, follow] = useState(false)
   const [side, setSide] = useState<Side>('one')
-  const [shown, reveal] = useState<string>()
   const all = from.has('many') ? Array.from({ length: 2000 }, (_, i) => change(`src/part-${String(i % 40)}/file-${String(i)}.ts`, 'changed', i)) : files
   const look: CodeLook = {
     branch: 'two-agents', compared_with: 'Compared with the main branch', files: show === 'empty' ? [] : all, more: from.has('many') ? 512 : 0, at: now, took_ms: 40,
@@ -86,13 +85,17 @@ export function CodeScreens() {
       <main className="gallery-code" tabIndex={-1}>
         <header className="issue-head"><h1 className="issue-head-title">Gallery</h1></header>
         {show === 'none' || !one ? <NoFolder issue="TST-14" /> : (
-          <CodeTab folders={there} folder={one} onFolder={setFolder} against={against} onAgainst={compare}
+          <CodeTab issue={{
+            claim: { crew: 'agent-a', kind: 'work', since: now - 10 * minute, last_heard: now, ends_at: now + 30 * minute, running_quiet: false },
+            comments: [{ id: 1, author: 'agent-a', kind: 'comment', author_is_person: false, outside: false, at: now, check_mark: null, attachment: null, gone_file: null,
+              body: 'What this does (crates/core/src/claims.rs): The first agent gets the issue. The next one sees who has it and which issues are still open.' }],
+          }} folders={there} folder={one} onFolder={setFolder} against={against} onAgainst={compare}
             look={show === 'waits' || show === 'unreadable' ? undefined : look} problem={problem}
             path={path} onOpen={open} follows={follows} onFollow={follow} openIn={<Button size="snug">Open in…</Button>}
-            open={(file, heading) => {
+            open={(file, details) => {
               const its = Object.values(texts).find((entry) => entry.path === file.path)?.file
-              const file_ = file.path === shown && its ? text('KEY=old\n', 'KEY=made-up\n') : its ?? text('a\n', 'b\n')
-              return <OpenFile key={file.path} change={file} heading={heading} file={file_} problem={undefined} onShow={() => { reveal(file.path) }} isShowing={false} side={side} onSide={setSide} />
+              const file_ = details.tries > 0 && its ? text('KEY=old\n', 'KEY=made-up\n') : its ?? text('a\n', 'b\n')
+              return <OpenFile key={file.path} change={file} {...details} file={file_} problem={undefined} isShowing={false} side={side} onSide={setSide} />
             }} />
         )}
       </main>

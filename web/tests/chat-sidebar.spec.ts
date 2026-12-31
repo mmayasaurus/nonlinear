@@ -29,6 +29,7 @@ test('agent talk sidebar follows live changes, opens a file tab, quotes two line
   git(main, 'commit', '--allow-empty', '-qm', 'Start')
   git(main, 'worktree', 'add', '-qb', 'work', cwd)
   save('claims.rs', 'fn one() {}\nfn two() {}\nfn three() {}\n')
+  await agent.call({ comment: { id, body: 'What this does (claims.rs): Checks for overlapping claims.' } })
 
   const page = await openWindow({ path: `/rooms?room=room-one-${String(agentId)}` })
   await expect(page.getByRole('heading', { level: 1, name: 'agent-a' })).toBeVisible()
@@ -40,13 +41,16 @@ test('agent talk sidebar follows live changes, opens a file tab, quotes two line
   await page.getByRole('menuitem', { name: /Changes/ }).click()
 
   // Live file change appears in the Changes tab without reload.
-  await expect(page.getByText('fn one() {}')).toBeVisible({ timeout: 3_000 })
+  const code = page.locator('.code-reading')
+  await expect(code).toContainText('fn one() {}', { timeout: 3_000 })
+  await expect(page.locator('.code-summary')).toContainText('Checks for overlapping claims.')
   save('claims.rs', 'fn one() {}\nfn updated_two() {}\nfn three() {}\n')
-  await expect(page.getByText('fn updated_two() {}')).toBeVisible({ timeout: 3_000 })
+  await expect(code).toContainText('fn updated_two() {}', { timeout: 3_000 })
 
   // Open claims.rs in its own tab.
   await page.getByRole('button', { name: 'Open in its own tab' }).click()
   await expect(page.getByRole('tab', { name: 'claims.rs' })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.locator('.code-summary')).toContainText('Checks for overlapping claims.')
 
   // Mark two lines via gutter click + Shift+click, quote into chat, type words, and send.
   const gutters = page.locator('.code-reading .code-gutter')
@@ -70,6 +74,29 @@ test('agent talk sidebar follows live changes, opens a file tab, quotes two line
   await page.reload()
   await expect(page.getByRole('tab', { name: 'claims.rs' })).toBeVisible()
   await expect(page.getByRole('tab', { name: /Changes/ })).toBeVisible()
+
+  // The server can hide a file by content alone. Revealing it here must not allow a quote
+  // or reveal it in another tab, even when the path stays the same.
+  await expect(code).toContainText('updated_two')
+  save('claims.rs', '// PRIVATE KEY-----\nkeep this local\n')
+  const reveal = page.getByRole('button', { name: 'Show it anyway' })
+  const quote = page.getByRole('button', { name: 'Quote in chat' })
+  await expect(reveal).toBeVisible()
+  await expect(page.locator('.code-summary')).toHaveCount(0)
+  await expect(code).toHaveCount(0)
+  await reveal.click()
+  await expect(code).toContainText('keep this local')
+  await expect(quote).toHaveCount(0)
+  await page.getByRole('tab', { name: /Changes/ }).click()
+  await expect(reveal).toBeVisible()
+  await expect(code).toHaveCount(0)
+  await expect(quote).toHaveCount(0)
+  await reveal.click()
+  await expect(code).toContainText('keep this local')
+  await expect(quote).toHaveCount(0)
+  await page.getByRole('button', { name: 'Open in its own tab' }).click()
+  await expect(reveal).toBeVisible()
+  await expect(code).toHaveCount(0)
 })
 
 test('background tasks follow the agent, fetch only the open output and leave the stop request in the draft', { tag: '@clock' }, async ({ nonlinear, openWindow }) => {

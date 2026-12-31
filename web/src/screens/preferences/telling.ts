@@ -9,6 +9,8 @@ export const tellings = [
   { id: 'from_nonlinear', name: 'Nonlinear itself has trouble', usual: true },
   { id: 'needs_somebody', name: 'An issue needs somebody', usual: false },
   { id: 'reported', name: 'An agent passed on my answer', usual: false },
+  { id: 'named_you', name: 'Someone mentions me in Rooms', usual: false },
+  { id: 'went_in_circles', name: 'Two agents need my help in Rooms', usual: false },
   { id: 'new_folder', name: 'An agent is in a new folder', usual: true },
 ] as const
 
@@ -41,6 +43,10 @@ export function happenedInWords({ what, by }: Pick<Happened, 'what' | 'by'>): st
       return `${who} sent work back`
     case 'from_nonlinear':
       return 'Nonlinear itself had trouble'
+    case 'named_you':
+      return `${who} mentioned you in Rooms`
+    case 'went_in_circles':
+      return 'Two agents need your help in Rooms'
     case 'new_folder':
       return 'Nonlinear asked you about a new folder'
     case 'needs_somebody':

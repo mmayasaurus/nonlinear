@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useState, useSyncExternalStore, type MouseEvent } from 'react'
 import { lasting, useClock } from '../../parts/ago.tsx'
+import { useGoesAway } from '../../parts/hanging.ts'
 import { Leads } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { clockNow } from '../../parts/clock.ts'
@@ -45,8 +46,9 @@ const Code = lazy(() => import('../code/screen.tsx'))
 
 function IssueTabs({ id, code }: { id: string; code: boolean }) {
   const href = addressOf('/issue/:issue', { issue: id })
+  const tabs = useGoesAway<HTMLElement>(() => document.querySelector<HTMLElement>('.issue-tabs [aria-current="page"]'))
   return (
-    <nav className="issue-tabs" aria-label="Pages of the issue">
+    <nav ref={tabs} className="issue-tabs" aria-label="Pages of the issue">
       <Leads className="page-tab" href={href} current={!code}>Issue</Leads>
       <Leads className="page-tab" href={`${href}?view=code`} current={code}>Code</Leads>
     </nav>
