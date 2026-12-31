@@ -866,10 +866,11 @@ test('an account counts as signed in only once its program says so', async ({ pa
   await expect(button(page, 'Open it again Codex')).toBeFocused()
   await meanwhile(page, async () => {
     await tell(page, 'gallery-says', 'Codex=unknown')
-    await until(page, () => expect(button(page, 'Refresh Codex')).toBeFocused({ timeout: 100 }))
+    await until(page, () => expect(button(page, 'Sign in… Codex')).toBeFocused({ timeout: 100 }))
     await page.keyboard.press('Enter')
   })
   expect(await didOnly(page, 'ask again')).toEqual([])
+  expect(await didOnly(page, 'sign in')).toHaveLength(2)
   await expect(codex).toContainText('UnknownCodex didn’t answer within 10 seconds.')
   await expect(codex).not.toContainText('open in Terminal')
   await expect(codex).not.toContainText('Signed in with a plan')
