@@ -379,6 +379,9 @@ pub(crate) async fn answer(
                         project.lead = None;
                         project.orchestrator = None;
                         project.shown_name = None;
+                        project.orchestrator_face = None;
+                        project.orchestrator_model = None;
+                        project.orchestrator_tuning = None;
                         project.look = None;
                         project.health = None;
                         project.starts_on = None;

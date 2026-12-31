@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { useBasics, useNotNow, useRows } from '../../store/hooks.tsx'
 import type { ProjectView } from '../../wire/ProjectView.ts'
+import { Ask } from '../plan/panel.tsx'
 import { useNewIssues } from '../new/live.tsx'
 import { useIsBuilt } from '../shell/around.ts'
 import { isAt, useGo } from '../shell/router.tsx'
@@ -49,7 +50,7 @@ export function ProjectPlace({ project, page, action, extra, children }: { proje
       action={action}
       onNew={isBuilt('/new') ? onNew : undefined}
       off={off}
-      extra={extra}
+      extra={<><Ask project={project.id} />{extra}</>}
     >
       {children}
       {isAsking && <TrashingProject project={project} onClose={() => { setAsking(false) }} />}

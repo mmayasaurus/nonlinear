@@ -21,6 +21,7 @@ import { useLately } from '../command/lately.ts'
 import { isOfTeam } from '../issues/of-team.ts'
 import { searchFor } from '../find/leads.ts'
 import { Panel } from '../guide/panel.tsx'
+import { LeadPanel, useLeadPanel } from '../plan/panel.tsx'
 import { captureFocus, useGuide, type FocusBack } from '../guide/use-guide.ts'
 import { byWork, CREW } from '../crew/live-asks.ts'
 import { onTheirWay } from '../files/on-their-way.ts'
@@ -212,6 +213,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   const titled = isOver ? here : shown
   const guide = useGuide(titled)
   const { isOpen, toggle, open: openGuide, close: closeGuide, turn: guideTurn } = guide
+  const lead = useLeadPanel(shownPath, below.choices, isOpen || isOver || isAlone)
   const panel = isOpen && (
     <Panel
       guide={guide}
@@ -523,6 +525,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
 
   return (
     <SendWithContext value={sendWith === 'usual' ? undefined : sendWith}>
+    <LeadPanel value={lead.controls}>
     <LinksProvider openLink={openLink} issue={issue} agent={agent}>
       <Around value={around}>
         <div className="window">
@@ -573,7 +576,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
               id="content"
               frame={main}
               path={shownPath}
-              panel={!isOver && panel}
+              panel={!isOver && (panel || lead.panel)}
               className={isAlone ? 'main main-alone' : 'main'}
               tabIndex={-1}
               aria-label={name}
@@ -625,6 +628,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
         <NotSaved />
       </Toasts>
     </LinksProvider>
+    </LeadPanel>
     </SendWithContext>
   )
 }

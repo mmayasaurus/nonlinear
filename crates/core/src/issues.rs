@@ -312,20 +312,7 @@ impl Store {
             } else {
                 check(tx.conn, &given)?
             };
-            let mut made: Vec<Found> = Vec::new();
-            for (i, (line, mut place)) in given.into_iter().zip(places).enumerate() {
-                if let Some(above) = under[i] {
-                    place.parent = Some(made[above].id);
-                }
-                let (issue, _) = insert_issue(tx, &issues[i], line, place, true)?;
-                crate::own_fields::file(tx, &issue, &issues[i].fields)?;
-                made.push(issue);
-            }
-            // A line can name one filed later in the same list.
-            for issue in &made {
-                crate::named_in::issue(tx.conn, issue.id)?;
-            }
-            Ok(made.into_iter().map(|issue| issue.name).collect())
+            file_many(tx, &issues, &under, given, places)
         })
     }
 
@@ -370,7 +357,9 @@ impl Store {
     pub fn add_label(&self, ctx: &Ctx, id: &str, label: &str) -> Result<(), CoreError> {
         self.write(ctx, "add_label", &(id, label), |tx| {
             let issue = find_to_change(tx, id)?;
-            may_change(tx, &issue)?;
+            if !crate::access::may_organize(tx, &issue)? {
+                may_change(tx, &issue)?;
+            }
             let label = parse_label(label)?;
             let mut labels = Labels::on(tx.conn, On::Issue(issue.id), issue.team)?;
             if labels.put(tx, &issue, label)? {
@@ -389,20 +378,24 @@ impl Store {
             ));
         }
         self.write(ctx, "set_status", &(id, kind), |tx| {
-            let issue = find_to_change(tx, id)?;
-            let to = first_status(tx.conn, issue.team, kind)?;
-            shows(&to)?;
-            by_hand(
-                tx,
-                issue.id,
-                &to,
-                Way {
-                    by_hand: true,
-                    ..Way::default()
-                },
-            )
+            status_by_hand(tx, id, kind)
         })
     }
+}
+
+pub(crate) fn status_by_hand(tx: &Tx, id: &str, kind: &str) -> Result<(), CoreError> {
+    let issue = find_to_change(tx, id)?;
+    let to = first_status(tx.conn, issue.team, kind)?;
+    shows(&to)?;
+    by_hand(
+        tx,
+        issue.id,
+        &to,
+        Way {
+            by_hand: true,
+            ..Way::default()
+        },
+    )
 }
 
 /// The two halves of an issue's ID: the team's prefix in capitals, and the
@@ -828,6 +821,41 @@ impl Destination {
             parent: parent.map(|issue| issue.id),
         })
     }
+}
+
+/// The owner already saw the likely duplicates. Only titles and their original
+/// sentences come from the notes, with no files, labels, parents or paths.
+pub(crate) fn from_notes(tx: &Tx, issues: &[NewIssue]) -> Result<Vec<String>, CoreError> {
+    let under = vec![None; issues.len()];
+    let places = destinations(tx.conn, tx.ctx, issues, &under)?;
+    let given = issues
+        .iter()
+        .map(|new| Given::read(new, Vec::new(), Vec::new()))
+        .collect::<Result<_, _>>()?;
+    file_many(tx, issues, &under, given, places)
+}
+
+fn file_many(
+    tx: &Tx,
+    issues: &[NewIssue],
+    under: &[Option<usize>],
+    given: Vec<Given<'_>>,
+    places: Vec<Destination>,
+) -> Result<Vec<String>, CoreError> {
+    let mut made: Vec<Found> = Vec::new();
+    for (i, (line, mut place)) in given.into_iter().zip(places).enumerate() {
+        if let Some(above) = under[i] {
+            place.parent = Some(made[above].id);
+        }
+        let (issue, _) = insert_issue(tx, &issues[i], line, place, true)?;
+        crate::own_fields::file(tx, &issue, &issues[i].fields)?;
+        made.push(issue);
+    }
+    // A line can name one filed later in the same list.
+    for issue in &made {
+        crate::named_in::issue(tx.conn, issue.id)?;
+    }
+    Ok(made.into_iter().map(|issue| issue.name).collect())
 }
 
 fn insert_issue(

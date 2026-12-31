@@ -30,7 +30,7 @@ import { plainWords } from './heard.ts'
 import { ChatLeaving } from './keeps-focus.tsx'
 import type { MoreOfChat, RunsAt } from './not-in-wire.ts'
 import { OtherModel } from './pick.tsx'
-import { NAME, settingOfDraft, WORDS, type ChatProps, type GoingAlong } from './props.ts'
+import { AfterMessage, NAME, settingOfDraft, WORDS, type ChatProps, type GoingAlong } from './props.ts'
 import { More, Said } from './said.tsx'
 import { Trouble, whyNoSending } from './trouble.tsx'
 import { LeftOf, NOT_KEPT, paidSays, Tune } from './tune.tsx'
@@ -55,7 +55,7 @@ export function Chat(props: ChatProps) {
   return <One key={props.page.chat.id} {...props} />
 }
 
-function One({ page, models, isLoading, textOnly = false, accounts, companyKeys, keyPrices, accountsHref, onBrowseKeyModels, onManageKeys, onAddKey, more = {}, moreOfChat, writing, files = [], saving = {}, does, off, pictureOf, panes, putAway, moves, isNow = false, sidebar }: ChatProps) {
+function One({ page, afterMessage, projectFoot, sendOff, models, isLoading, textOnly = false, accounts, companyKeys, keyPrices, accountsHref, onBrowseKeyModels, onManageKeys, onAddKey, more = {}, moreOfChat, writing, files = [], saving = {}, does, off, pictureOf, panes, putAway, moves, isNow = false, sidebar }: ChatProps) {
   const { chat, said } = page
   const model = modelOf(chat, models)
   const about = model && more[model.id]
@@ -241,7 +241,7 @@ function One({ page, models, isLoading, textOnly = false, accounts, companyKeys,
             </>
           )}
           <ol>
-            {said.map((one) => (
+            {said.flatMap((one) => [
               <Said
                 key={one.id}
                 one={one}
@@ -250,8 +250,9 @@ function One({ page, models, isLoading, textOnly = false, accounts, companyKeys,
                 isLast={one === last}
                 pictureOf={pictureOf}
                 onOpenQuote={handleOpenQuote}
-              />
-            ))}
+              />,
+              afterMessage && <AfterMessage key={`after ${String(one.id)}`} id={one.id} render={afterMessage} returnTo={field} />,
+            ])}
           </ol>
           {/* VoiceOver only reads out what comes into something that it knows. */}
           <div role="status" className="chat-between" data-first={isFirstStart || undefined}>
@@ -281,7 +282,7 @@ function One({ page, models, isLoading, textOnly = false, accounts, companyKeys,
           to={chat.model}
           {...{ writing, files, saving, does }}
           isBusy={isBusy(chat)}
-          notNow={whyNoSending(page, about, companyKeys)}
+          notNow={sendOff ?? whyNoSending(page, about, companyKeys)}
           noPictures={about?.pictures === false}
           textOnly={textOnly}
           onAskOther={does.onAskToo ? () => { setOpens('sees') } : undefined}
@@ -298,10 +299,11 @@ function One({ page, models, isLoading, textOnly = false, accounts, companyKeys,
           }
           foot={
             <>
+              {projectFoot}
               {'key' in chat.place ? (
                 <KeyChatFoot place={chat.place} said={page.said} more={page.more} companyKeys={companyKeys} />
               ) : (
-                <Where talks place={chat.place} runs={about?.runs} does={isAway ? 'Nothing goes anywhere else while it’s away.' : textOnly ? model?.note ?? 'Text only.' : undefined} />
+                <Where talks={!projectFoot} place={chat.place} runs={about?.runs} does={isAway ? 'Nothing goes anywhere else while it’s away.' : textOnly ? model?.note ?? 'Text only.' : undefined} />
               )}
               {'account' in chat.place && <LeftOf page={page} accounts={accounts} />}
               {paid !== undefined && <div className="costs-money"><Words>{paid}</Words></div>}

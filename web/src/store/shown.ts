@@ -182,7 +182,7 @@ export function basicsWith(basics: Basics, { what, changes }: Edit): Basics {
     const next = { ...item }
     for (const { field, to } of changes) {
       // An unset look or a team’s disabled cycles may be omitted.
-      if (!Object.hasOwn(item, field) && field !== 'look' && field !== 'cycles') continue
+      if (!Object.hasOwn(item, field) && field !== 'look' && field !== 'cycles' && !field.startsWith('orchestrator_')) continue
       // One line of them, and the rest stay as they are.
       if (field === 'who_checks') {
         const line = asLine(to)
@@ -190,7 +190,7 @@ export function basicsWith(basics: Basics, { what, changes }: Edit): Basics {
         if (line && 'who_checks' in next) Object.assign(next, { who_checks: withLine(next.who_checks as WhoChecksLine[], line, names) })
         continue
       }
-      if (field === 'orchestrator') Object.assign(next, { shown_name: null })
+      if (field === 'orchestrator') Object.assign(next, { shown_name: null, orchestrator_model: null, orchestrator_face: null, orchestrator_tuning: {} })
       Object.assign(next, { [field]: field === 'labels' && 'labels' in next ? labels(next.labels as number[], to, basics) : to })
     }
     return next

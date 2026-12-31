@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { use, useEffect, useMemo, useState } from 'react'
 import type { IconName } from '../../icons/icons.ts'
 import { capsFor, issueViews, mineViews } from '../../keys.ts'
 import { ProjectMark, StatusMark } from '../../icons/marks.tsx'
@@ -19,6 +19,7 @@ import { quoteNow, type ActiveQuote } from '../issue/quote.ts'
 import { useNewIssues } from '../new/live.tsx'
 import { counted } from '../said/said.ts'
 import { useIsBuilt } from '../shell/around.ts'
+import { LeadPanel } from '../plan/panel.tsx'
 import { useSaidEdit } from '../shell/noted.ts'
 import { find, useAddress, useGo } from '../shell/router.tsx'
 import { addressOf, lookUp, type AlwaysProps } from '../shell/screen.ts'
@@ -96,6 +97,22 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
   const asked = useLook(older.length === 0 ? undefined : { window: { rows: { these: older } } }, { issues: older })?.answer
   const rowOf = (id: string) => store.row(id) ?? asked?.rows.find((row) => row.id === id)
   const rows = ids.flatMap((id) => rowOf(id) ?? [])
+  const lead = use(LeadPanel)
+  const current = here ? rowOf(here)?.project : place?.to === 'screen' ? place.at.project?.id : undefined
+  const conversations: CommandGroup[] = []
+  if (isOpen && lead && !isSettingUp && reach.length && isBuilt('/chats')) {
+    const led = basics.projects.filter((one) => one.orchestrator).sort((a, b) => Number(b.id === current) - Number(a.id === current))
+    if (led.length) conversations.push({
+      title: 'Orchestrators',
+      commands: led.map(({ id, name }) => ({
+        id: 'orchestrator ' + String(id),
+        icon: 'comment',
+        words: `Ask the orchestrator of ${name}`,
+        note: id === current ? here ?? 'This project' : undefined,
+        onDo: () => { lead.open(id, id === current ? here ?? null : null) },
+      })),
+    })
+  }
 
   // Its lines stay as they were when it opened, and none comes in under somebody's hands. So it
   // waits for them. Not for long: the rest of the menu is there without them.
@@ -269,6 +286,7 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
             })),
           }] : []),
           ...(chat ? [chat] : []),
+          ...conversations,
           ...anywhereAmong({ makes: places.filter(({ makes }) => makes), search, places: places.filter((one) => !one.makes && !one.isSearch) }, (does) => {
             if (does.what === 'go' && does.address === '/quick') {
               store.call({ window: { quick: 'show' } }).catch((why: unknown) => {

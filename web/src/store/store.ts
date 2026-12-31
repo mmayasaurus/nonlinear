@@ -204,6 +204,7 @@ const place = { program: 'window', folder: '/', worktree: null, session: null }
 // Field covers other things too. Leaving those out makes a new field need a place here.
 type IssueField = Exclude<Field,
   | 'cycles' | 'name' | 'goal' | 'color' | 'lead' | 'health' | 'agreement' | 'orchestrator'
+  | 'orchestrator_face' | 'orchestrator_model' | 'orchestrator_tuning'
   | 'shown_name' | 'state' | 'waits_for' | 'proof_rules' | 'who_checks' | 'repos' | 'related_by_name' | 'hidden' | 'position'
   | 'group' | 'pick_one' | 'portrait' | 'family' | 'strengths' | 'account' | 'teams' | 'text'
   | 'checked_by' | 'check_again_on' | 'body' | 'picked' | 'look' | 'links'

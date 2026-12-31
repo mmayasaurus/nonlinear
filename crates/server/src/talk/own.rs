@@ -711,7 +711,7 @@ fn so_far(
     let mut before = Some(before);
     let mut pages = Vec::new();
     loop {
-        let page = store.chat(chat, before)?;
+        let page = store.chat_for_model(chat, before)?;
         before = page.said.first().map(|said| said.id);
         let is_last = !page.more || before.is_none();
         pages.push(page.said);

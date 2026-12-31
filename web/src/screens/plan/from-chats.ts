@@ -1,11 +1,13 @@
 // The one place in this folder that takes something from the page of the chats.
 
 export { Fine } from '../chats/fine.tsx'
+export { accountOf } from '../chats/words.ts'
+export { Where } from '../chats/where.tsx'
 export { useFollowing } from '../chats/following.ts'
 export { plainWords } from '../chats/heard.ts'
 export type { MoreOfModels } from '../chats/not-in-wire.ts'
 export { OtherModel } from '../chats/pick.tsx'
-export { WORDS, settingOfDraft, type ChatDoes, type ChatProps, type ChatWriting, type GoingAlong } from '../chats/props.ts'
+export { AfterMessage, BY_CHATS, WORDS, settingOfDraft, type ChatDoes, type ChatProps, type ChatWriting, type GoingAlong } from '../chats/props.ts'
 export { More, Said } from '../chats/said.tsx'
 export { Trouble, whyNoSending } from '../chats/trouble.tsx'
 export { NOT_KEPT, paidSays, Tune } from '../chats/tune.tsx'

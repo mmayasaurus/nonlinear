@@ -26,6 +26,8 @@ interface PlanFrameProps {
   writing: Drafting
   /** The list of notes that shows now. */
   notes?: NotesHere | undefined
+  /** Other suggestions can still be reviewed. Null while loading. */
+  lists?: readonly NotesHere[] | null
   /** The goal that is being written now. */
   goal?: GoalView | undefined
   /** The question that shows now, after several tries. */
@@ -35,7 +37,7 @@ interface PlanFrameProps {
 }
 
 /** The page of the plan: whatever it shows, with the chat beside it. */
-export function PlanFrame({ children, talk, isTalkOpen = false, onWide, writing, notes, goal, failed, drop }: PlanFrameProps) {
+export function PlanFrame({ children, talk, isTalkOpen = false, onWide, writing, notes, lists, goal, failed, drop }: PlanFrameProps) {
   const frame = useStaysShown<HTMLDivElement>(toTalk)
   const widened = useEffectEvent(() => { onWide?.() })
   useEffect(() => {
@@ -50,7 +52,7 @@ export function PlanFrame({ children, talk, isTalkOpen = false, onWide, writing,
   return (
     <div ref={frame} className="lead-beside lead-plan" data-open={isTalkOpen || undefined}>
       <div className="lead-page">
-        <YouWereWriting drafts={writing.drafts} write={writing.write} throwAway={writing.throwAway} gone={(name) => goneFrom(name, notes, goal, failed)} {...(drop && { drop })} />
+        <YouWereWriting drafts={writing.drafts} write={writing.write} throwAway={writing.throwAway} gone={(name) => lists === null ? null : goneFrom(name, notes, goal, failed, lists)} {...(drop && { drop })} />
         {children}
       </div>
       {talk}

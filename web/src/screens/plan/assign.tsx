@@ -1,0 +1,110 @@
+import { useState } from 'react'
+import type { ReturnTo } from '../../parts/hanging.ts'
+import { toast } from '../../parts/toast.tsx'
+import { useAnswer, useBasics, useDrafts, useNotNow, useSend, useStore } from '../../store/hooks.tsx'
+import type { Change } from '../../wire/Change.ts'
+import type { ProjectView } from '../../wire/ProjectView.ts'
+import { useKeyModels, useSharedChatsData } from '../chats/live.tsx'
+import { toSend } from '../crew/agent-draft.ts'
+import { addressOf } from '../shell/screen.ts'
+import { useUndoing } from '../shell/undoing.tsx'
+import { accountOf, BY_CHATS } from './from-chats.ts'
+import { LeadSet } from './lead-set.tsx'
+
+/** Keep the role the owner saw when opening the form. A different choice in another
+    window must be reported by the edit, even while a new crew member is being added. */
+export function Assign({ project, chat, returnTo, close }: { project: ProjectView; chat: number | null | undefined; returnTo: ReturnTo; close: () => void }) {
+  const [was, setWas] = useState(project)
+  const store = useStore()
+  const undoing = useUndoing()
+  const { crew, retired } = useBasics()
+  const off = useNotNow()
+  const { answer: currentChat } = useAnswer(chat ? { window: { chats: { open: { chat, before: null } } } } : undefined, BY_CHATS)
+  const writing = useDrafts(`project-${String(project.id)}`)
+  const shared = useSharedChatsData()
+  const { keyDialog, browseKeyModels } = useKeyModels(shared.companyKeys)
+  const add = useSend()
+  const edit = useSend(undoing.sent)
+  const open = useSend()
+  const [problem, setProblem] = useState<string>()
+  const projectId = project.id
+  const sending = {
+    isSaving: add.isSaving || edit.isSaving || open.isSaving,
+    refused: problem ?? add.refused ?? edit.refused,
+    changed: () => { setProblem(undefined); add.changed(); edit.changed(); open.changed() },
+  }
+
+  return (
+    <>
+      <LeadSet
+        {...shared}
+        current={was}
+        currentChat={currentChat}
+        chatRefused={open.refused}
+        {...{ crew, retired, writing, off, returnTo, sending }}
+        accountsHref={addressOf('/crew/:page?', { page: 'accounts' })}
+        onBrowseKeyModels={browseKeyModels}
+        project={project.name}
+        onClose={close}
+        onGive={({ who, tuning, place, model }, then, picked) => {
+          setProblem(undefined)
+          const data = store.whichData()
+          const assign = (id: number, name: string, shown: string | null, face: string | null) => {
+            if (store.whichData() !== data) return
+            const changes: Change[] = [
+              { field: 'orchestrator', from: was.orchestrator, to: name },
+              { field: 'shown_name', from: was.shown_name, to: shown },
+              { field: 'orchestrator_face', from: was.orchestrator_face ?? null, to: face },
+              { field: 'orchestrator_model', from: was.orchestrator_model ?? null, to: model },
+              { field: 'orchestrator_tuning', from: was.orchestrator_tuning ?? {}, to: tuning },
+            ]
+            const start = () => {
+              if (store.whichData() !== data) return
+              open.send({ window: { chats: { lead: { project: projectId, crew: id, model: picked.id, tuning } } } }, () => {
+                if (store.whichData() !== data) return
+                then()
+                if ('new' in who) {
+                  writing.putAway('lead kind', 'crew')
+                  writing.putAway('lead who', String(id))
+                }
+                close()
+              })
+            }
+            if (changes.every(({ from, to }) => JSON.stringify(from) === JSON.stringify(to))) start()
+            else edit.send({ edit: [{ what: { project: projectId }, changes }] }, (events) => {
+              if (store.whichData() !== data) return
+              // If only opening the conversation fails, the saved role is the starting point for a retry.
+              const saved = { ...was, orchestrator: name, shown_name: shown, orchestrator_model: model, orchestrator_tuning: tuning }
+              if (face === null) delete saved.orchestrator_face
+              else saved.orchestrator_face = face
+              setWas(saved)
+              undoing.changed(`Assigned an orchestrator to ${project.name}.`, events ?? [], [])
+              start()
+            })
+          }
+          if ('crew' in who) {
+            const member = crew.find((one) => one.id === who.crew.id)
+            if (member) assign(member.id, member.name, who.crew.shown_name, who.crew.face)
+            return
+          }
+          const { name, face } = who.new
+          const account = accountOf(place, shared.accounts)?.account.label ?? null
+          const { agent } = toSend({ name, face, account, strengths: '', only: [project.team], isLimited: true }, undefined, shared.accounts.map((one) => one.account))
+          add.send({ owner: { add_crew: agent } }, (id) => {
+            if (id === undefined) {
+              setProblem('The agent was added. Choose the agent from the crew to continue.')
+              return
+            }
+            if (store.whichData() !== data) return
+            // If assigning the role fails, retry with this member instead of adding a second one.
+            writing.write('lead kind', 'crew', '', 'choice')
+            writing.write('lead who', String(id), '', 'choice')
+            toast({ text: `Added ${name} to the crew.` })
+            assign(id, name, name, face)
+          })
+        }}
+      />
+      {keyDialog}
+    </>
+  )
+}

@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { expect, test, type Nonlinear } from './nonlinear.ts'
-import { noPlan } from './real-parts.ts'
+import { file, noPlan } from './real-parts.ts'
 
 // Chats on a real server with a real database. No real AI program is started: a small stand-in
 // speaks the local Splash protocol over a Unix socket inside the test's own home folder.
@@ -17,7 +17,7 @@ const said = (page: Page) => page.getByRole('group', { name: 'What was said' })
 
 const shellQuote = (text: string) => `'${text.replace(/'/g, "'\\''")}'`
 
-const standInSplashScript = `
+const standInSplashScript = (replies: readonly string[]) => `
 import { existsSync, unlinkSync } from 'node:fs'
 import { createServer } from 'node:http'
 
@@ -27,6 +27,7 @@ const host = hostIndex >= 0 ? (args[hostIndex + 1] ?? '') : ''
 const socket = host.startsWith('unix:') ? host.slice(5) : ''
 const key = process.env.SPLASH_API_KEY ?? ''
 const holdFile = process.env.HOME ? process.env.HOME + '/hold' : ''
+const replies = ${JSON.stringify(replies)}
 
 if (!socket) process.exit(2)
 if (existsSync(socket)) unlinkSync(socket)
@@ -64,7 +65,7 @@ const server = createServer((req, res) => {
           setTimeout(finish, 25)
           return
         }
-        send(res, { choices: [{ delta: { content: 'second piece.' } }] })
+        send(res, { choices: [{ delta: { content: replies.length > 1 ? replies.shift() : replies[0] } }] })
         send(res, { choices: [{ delta: {}, finish_reason: 'stop' }] })
         send(res, { choices: [], usage: { prompt_tokens: 7, completion_tokens: 4 } })
         send(res, '[DONE]')
@@ -90,7 +91,7 @@ server.listen(socket)
 
 /** Installs a stand-in local Splash model ("picked"), restarts the test server so it can pick
     the folder, adds the model, and starts it so chats stream immediately on any Mac. */
-async function installStandInModel(nonlinear: Nonlinear) {
+async function installStandInModel(nonlinear: Nonlinear, replies: readonly string[] = ['second piece.']) {
   const pickedDir = join(nonlinear.folder, '../picked')
   mkdirSync(pickedDir, { recursive: true })
   writeFileSync(join(pickedDir, 'weights.bin'), 'x')
@@ -99,7 +100,7 @@ async function installStandInModel(nonlinear: Nonlinear) {
 
   mkdirSync(nonlinear.home, { recursive: true })
   const scriptPath = join(nonlinear.home, 'stand-in-splash.mjs')
-  writeFileSync(scriptPath, standInSplashScript)
+  writeFileSync(scriptPath, standInSplashScript(replies))
   nonlinear.program(
     'splash',
     `[ "$1" = "--version" ] && { echo "Splash 1.9.1"; exit 0; }\nexec ${shellQuote(process.execPath)} ${shellQuote(scriptPath)} "$@"`,
@@ -235,4 +236,70 @@ test('the chat names the account and stops before using paid credits', async ({ 
   await expect(page.getByText('You’ve reached the limit for Codex')).toBeVisible()
   await expect(page.getByText('Another question')).toBeVisible()
   expect(readFileSync(join(nonlinear.home, 'sent'), 'utf8').trim().split('\n')).toHaveLength(1)
+})
+
+test('the project, its issue and Chats share one private conversation and one review of the notes', async ({ nonlinear, openWindow }) => {
+  const notes = 'Check the draft.\nRead the minutes.'
+  const issues = [{ title: 'Check the draft', sentence: 'Check the draft.' }, { title: 'Read the minutes', sentence: 'Read the minutes.' }]
+  const reply = (value: unknown) => 'TST-1 is on the list.\n\n```nonlinear\n' + JSON.stringify(value) + '\n```'
+  await installStandInModel(nonlinear, [
+    reply({ issues }),
+    reply({ question: 'Which report?', choices: ['The first one', 'Both'] }),
+    reply({ mark_done: { issue: 'TST-1', why: 'Both reports were checked.' } }),
+  ])
+  const project = await nonlinear.call({ owner: { add_project: { team: 'TST', name: 'TST', goal: 'Keep the goal.', color: null, state: 'started', priority: 0, lead: null, starts_on: null, due_on: null } } })
+  const issue = await file(nonlinear.call, 'Compare the two reports', { project })
+  const path = '/project/' + String(project)
+  const page = await openWindow({ path })
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await expect(page.getByRole('region', { name: 'Milestones' })).toBeVisible()
+  await page.getByRole('radio', { name: 'Orchestrator' }).click()
+  await button(page, 'Choose orchestrator…').click()
+  await page.getByRole('radio', { name: 'Crew member' }).click()
+  await button(page, /Who is it\?/).click()
+  await page.getByRole('option', { name: 'agent-a' }).click()
+  await button(page, 'Assign orchestrator').click()
+  const panel = page.getByRole('complementary', { name: 'Talk with your orchestrator' })
+  await expect(panel).toBeVisible()
+  const id = await nonlinear.call({ window: { chats: { plan: { project } } } })
+  if (!id) throw new Error('Opening Plan should have kept the chat number.')
+  await field(page).fill('Still writing')
+  await button(page, 'Turn notes into issues…').click()
+  await page.getByRole('textbox', { name: 'Notes' }).fill(notes)
+  await button(page, 'Suggest issues').click()
+  await expect(field(page)).toHaveValue('Still writing')
+  await expect(panel.getByRole('link', { name: /Compare the two reports/ })).toBeVisible()
+  await panel.getByRole('link', { name: 'Review issues…' }).click()
+  const found = page.getByRole('list', { name: 'What was found' })
+  await found.getByRole('textbox').first().fill('Check both drafts')
+  await found.getByRole('checkbox').last().uncheck()
+  await button(page, 'Not now').click()
+  await panel.getByRole('link', { name: 'Review issues…' }).click()
+  await expect(found.getByRole('textbox').first()).toHaveValue('Check both drafts')
+  await expect(found.getByRole('checkbox').last()).not.toBeChecked()
+  await button(page, 'Create issue').click()
+  await expect(page.getByRole('link', { name: /Check both drafts/ })).toBeVisible()
+  await expect(page.getByRole('link', { name: /Read the minutes/ })).toHaveCount(0)
+  await panel.getByRole('button', { name: 'Undo', exact: true }).click()
+  await expect(page.getByRole('link', { name: /Check both drafts/ })).toHaveCount(0)
+  await page.locator('.lead-sheet').getByRole('link', { name: /Compare the two reports/ }).click()
+  await page.setViewportSize({ width: 960, height: 640 })
+  await button(page, 'Ask about this').press('Enter')
+  await expect(field(page)).toBeFocused()
+  await expect(field(page)).toHaveValue('Still writing')
+  await expect(button(page, `About ${issue}. Take it out`)).toBeVisible()
+  await button(page, 'Open in Chats').click()
+  await expect(page.locator(`.chat[data-chat="${String(id)}"]`)).toBeVisible()
+  await expect(field(page)).toHaveValue('Still writing')
+  await expect(page.getByText('You undid this change')).toBeVisible()
+  await button(page, 'Send').click()
+  await expect(said(page)).toContainText(`${issue} Still writing`)
+  await button(page, 'Both').click()
+  await expect(button(page, 'Mark as done')).toBeVisible()
+  await button(page, 'Leave it').click()
+  await expect(said(page)).toContainText('You left it as it is')
+  await said(page).getByRole('button', { name: 'Undo', exact: true }).click()
+  await expect(button(page, 'Mark as done')).toBeVisible()
+  expect((await nonlinear.call({ view: { id: issue } })).status_kind).not.toBe('done')
+  expect((await nonlinear.call({ window: 'basics' })).projects.find((one) => one.id === project)?.goal).toBe('Keep the goal.')
 })

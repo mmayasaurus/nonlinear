@@ -32,6 +32,7 @@ const LISTED: u32 = 1000;
 /// calls its own copy of the conversation. For the server only. No page gets `their_id`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChatToRun {
+    pub project_chat: bool,
     pub place: ChatPlace,
     pub model: String,
     pub tuning: Tuning,
@@ -43,7 +44,7 @@ impl Store {
     /// Begins a chat with a model, set as that model usually is. Gives back its number.
     /// Owner only, as everything about chats.
     pub fn chat_new(&self, ctx: &Ctx, new: &NewChat) -> Result<i64, CoreError> {
-        self.new_chat(ctx, new, Some(new), None)
+        self.new_chat(ctx, new, Some(new), None, None)
     }
 
     /// A window asked by number. Its list may be gone by the time it asks again.
@@ -55,10 +56,38 @@ impl Store {
         tuning: Option<&Tuning>,
     ) -> Result<i64, CoreError> {
         match tuning {
-            Some(change) => self.new_chat(ctx, &(choice, change), new, tuning),
+            Some(change) => self.new_chat(ctx, &(choice, change), new, tuning, None),
             // Keep the receipt of a request made before a window could send settings here.
-            None => self.new_chat(ctx, &choice, new, None),
+            None => self.new_chat(ctx, &choice, new, None, None),
         }
+    }
+
+    /// The conversation is shared by the project page and Chats. Two windows
+    /// choosing at once can never start two conversations for the same role.
+    pub fn plan_chat(&self, ctx: &Ctx, project: i64) -> Result<Option<i64>, CoreError> {
+        owner_only(ctx)?;
+        self.read(|conn| match crate::orchestrator::active(conn, project)? {
+            Some(role) => current_chat(conn, project, role.crew),
+            None => Ok(None),
+        })
+    }
+
+    pub fn lead_chat(
+        &self,
+        ctx: &Ctx,
+        project: i64,
+        crew: i64,
+        choice: u32,
+        new: Option<&NewChat>,
+        tuning: &Tuning,
+    ) -> Result<i64, CoreError> {
+        self.new_chat(
+            ctx,
+            &(project, crew, choice, tuning),
+            new,
+            Some(tuning),
+            Some((project, crew)),
+        )
     }
 
     fn new_chat(
@@ -67,11 +96,24 @@ impl Store {
         input: &impl serde::Serialize,
         new: Option<&NewChat>,
         change: Option<&Tuning>,
+        lead: Option<(i64, i64)>,
     ) -> Result<i64, CoreError> {
         owner_only(ctx)?;
         let (_, in_copies, _) =
             crate::put_back::highest_known(self.dir(), &self.last_chat_in_copies, false);
         self.write(ctx, "chat_new", input, |tx| {
+            if let Some((project, crew)) = lead {
+                if !crate::orchestrator::active(tx.conn, project)?.is_some_and(|role| role.crew == crew) {
+                    return Err(CoreError::Forbidden(
+                        "The project’s orchestrator changed. Open the project and choose again.".into(),
+                    ));
+                }
+                if let Some(chat) = current_chat(tx.conn, project, crew)? {
+                    let (place, name) = chosen(new)?;
+                    change_model(tx, chat, place, name, change)?;
+                    return Ok(chat);
+                }
+            }
             let (place, name) = chosen(new)?;
             let model = model_name(name)?;
             let mut tuning = usual_of(tx.conn, place, &model)?;
@@ -87,6 +129,12 @@ impl Store {
                  VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)",
                 params![chat, program, account, mac_model, model, tuning, tx.now],
             )?;
+            if let Some((project, crew)) = lead {
+                tx.conn.execute(
+                    "UPDATE chats SET lead_project = ?1, lead_crew = ?2 WHERE id = ?3",
+                    (project, crew, chat),
+                )?;
+            }
             said_of(tx, "chat.new", chat)?;
             Ok(chat)
         })
@@ -153,30 +201,7 @@ impl Store {
         owner_only(ctx)?;
         self.write(ctx, "chat_set_model", input, |tx| {
             let (place, name) = selected?;
-            let model = model_name(name)?;
-            let was = there(tx.conn, chat)?;
-            if (&was.row.place, &was.row.model) == (place, &model) {
-                return Ok(());
-            }
-            let same_model = was.row.model == model
-                && match (&was.row.place, place) {
-                    (
-                        ChatPlace::Account { program: one, .. },
-                        ChatPlace::Account { program, .. },
-                    ) => one == program,
-                    (one, other) => one == other,
-                };
-            let tuning = match same_model {
-                true => was.tuning,
-                false => as_text(&usual_of(tx.conn, place, &model)?)?,
-            };
-            let (program, account, mac_model) = columns_of(place);
-            tx.conn.execute(
-                "UPDATE chats SET program = ?1, account = ?2, mac_model = ?3, model = ?4,
-                     tuning = ?5, their_id = NULL WHERE id = ?6",
-                params![program, account, mac_model, model, tuning, chat],
-            )?;
-            said_of(tx, "chat.model", chat)
+            change_model(tx, chat, place, name, None)
         })
     }
 
@@ -262,9 +287,40 @@ impl Store {
     /// A chat with the end of what was said in it: 50 messages at most, and fewer if they
     /// are long. With `before`, the number of a message, it is what came before that one.
     pub fn chat(&self, id: i64, before: Option<i64>) -> Result<ChatPage, CoreError> {
+        self.read_chat(id, before, false)
+    }
+
+    /// The program continuing the conversation needs the earlier suggestions
+    /// too, even when the reply held only a card.
+    pub fn chat_for_model(&self, id: i64, before: Option<i64>) -> Result<ChatPage, CoreError> {
+        self.read_chat(id, before, true)
+    }
+
+    fn read_chat(
+        &self,
+        id: i64,
+        before: Option<i64>,
+        for_model: bool,
+    ) -> Result<ChatPage, CoreError> {
         self.read(|conn| {
             let chat = there(conn, id)?;
-            let (said, more) = said_before(conn, id, before)?;
+            if for_model {
+                check_lead(conn, &chat.row)?;
+            }
+            let (mut said, more) = said_before(conn, id, before, for_model)?;
+            if !for_model && chat.row.lead_project.is_some() {
+                for one in &mut said {
+                    if one.by == crate::SaidBy::Model
+                        && let Some((prose, _)) = crate::plan_chat::block(&one.words)
+                        && (one.ask.is_some()
+                            || conn
+                                .prepare_cached("SELECT 1 FROM chat_offers WHERE answer=?1")?
+                                .exists([one.id])?)
+                    {
+                        one.words.truncate(prose.len());
+                    }
+                }
+            }
             Ok(ChatPage {
                 limit: None,
                 limit_at: None,
@@ -281,7 +337,9 @@ impl Store {
     pub fn chat_to_run(&self, id: i64) -> Result<ChatToRun, CoreError> {
         self.read(|conn| {
             let chat = there(conn, id)?;
+            check_lead(conn, &chat.row)?;
             Ok(ChatToRun {
+                project_chat: chat.row.lead_project.is_some(),
                 place: chat.row.place,
                 model: chat.row.model,
                 tuning: from_text(&chat.tuning),
@@ -290,6 +348,75 @@ impl Store {
             })
         })
     }
+}
+
+/// The project picker and the chat picker change the same conversation.
+fn change_model(
+    tx: &Tx,
+    chat: i64,
+    place: &ChatPlace,
+    name: &str,
+    change: Option<&Tuning>,
+) -> Result<(), CoreError> {
+    let model = model_name(name)?;
+    let was = there(tx.conn, chat)?;
+    let same = (&was.row.place, &was.row.model) == (place, &model);
+    if same && change.is_none() {
+        return Ok(());
+    }
+    let same_model = was.row.model == model
+        && match (&was.row.place, place) {
+            (ChatPlace::Account { program: one, .. }, ChatPlace::Account { program, .. }) => {
+                one == program
+            }
+            (one, other) => one == other,
+        };
+    let mut tuning = if same_model {
+        from_text(&was.tuning)
+    } else {
+        usual_of(tx.conn, place, &model)?
+    };
+    if let Some(change) = change {
+        tuning = tuning.changed(change);
+        never_by_itself(&tuning)?;
+    }
+    if same {
+        if tuning != from_text(&was.tuning) {
+            tx.conn.execute(
+                "UPDATE chats SET tuning=?1 WHERE id=?2",
+                (as_text(&tuning)?, chat),
+            )?;
+            said_of(tx, "chat.tune", chat)?;
+        }
+        return Ok(());
+    }
+    let tuning = as_text(&tuning)?;
+    let (program, account, mac_model) = columns_of(place);
+    tx.conn.execute(
+        "UPDATE chats SET program = ?1, account = ?2, mac_model = ?3, model = ?4,
+                     tuning = ?5, their_id = NULL WHERE id = ?6",
+        params![program, account, mac_model, model, tuning, chat],
+    )?;
+    said_of(tx, "chat.model", chat)
+}
+
+fn current_chat(conn: &Connection, project: i64, crew: i64) -> Result<Option<i64>, CoreError> {
+    Ok(conn
+        .query_row(
+            "SELECT id FROM chats WHERE lead_project = ?1 AND lead_crew = ?2
+         AND trashed_at IS NULL ORDER BY id DESC LIMIT 1",
+            (project, crew),
+            |row| row.get(0),
+        )
+        .optional()?)
+}
+
+/// An old chat stays readable after a change of role, including in Chats.
+pub(crate) fn check_lead(conn: &Connection, row: &ChatRow) -> Result<(), CoreError> {
+    if row.lead_project.is_some() {
+        crate::orchestrator::chat_project(conn, row.id)?;
+    }
+    Ok(())
 }
 
 /// Two copies of the database can take turns with the same folders. Either
@@ -360,9 +487,10 @@ pub(crate) fn said_of(tx: &Tx, kind: &str, chat: i64) -> Result<(), CoreError> {
 /// What a query has to give for `row_of`: what a list shows of a chat. How it is set and what
 /// its instructions are isn't among that, so a list never reads them. Whoever opens a chat
 /// gets them with it.
-const SHOWN: &str = "id, name, program, account, mac_model, model, used_at";
+const SHOWN: &str =
+    "id, name, program, account, mac_model, model, used_at, lead_project, lead_crew";
 /// What a query has to give for `Kept::read`: the same, and the rest behind it.
-const COLUMNS: &str = "id, name, program, account, mac_model, model, used_at, tuning, \
+const COLUMNS: &str = "id, name, program, account, mac_model, model, used_at, lead_project, lead_crew, tuning, \
                        instructions, their_id, trashed_at, emptied_at";
 
 /// The chats that aren't in the trash, whichever was used last first, `?1` of them at most.
@@ -403,6 +531,8 @@ fn row_of(r: &Row) -> rusqlite::Result<ChatRow> {
         // Only the server knows more.
         state: ChatState::Quiet,
         found: None,
+        lead_project: r.get(7)?,
+        lead_crew: r.get(8)?,
     })
 }
 
@@ -421,11 +551,11 @@ impl Kept {
     fn read(r: &Row) -> rusqlite::Result<Kept> {
         Ok(Kept {
             row: row_of(r)?,
-            tuning: r.get(7)?,
-            instructions: r.get(8)?,
-            their_id: r.get(9)?,
-            trashed: r.get(10)?,
-            emptied: r.get(11)?,
+            tuning: r.get(9)?,
+            instructions: r.get(10)?,
+            their_id: r.get(11)?,
+            trashed: r.get(12)?,
+            emptied: r.get(13)?,
         })
     }
 }

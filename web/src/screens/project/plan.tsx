@@ -18,6 +18,7 @@ import { showThere, useKeptView } from '../issues/kept-view.ts'
 import type { Condition } from '../issues/view.ts'
 import { useSaidHere } from '../panes/said-here.ts'
 import { Problem } from '../panes/sending.tsx'
+import { ProjectOrchestrator } from '../plan/project.tsx'
 import type { Milestone } from '../planning/made-of.ts'
 import type { DraftsOver, OnShow, OnShowIssues } from '../planning/pieces.tsx'
 import { useIsBuilt } from '../shell/around.ts'
@@ -31,10 +32,10 @@ import { plannedOf, updateOf } from './from-server.ts'
 import { flowOf, paceOf } from './pace.ts'
 import { Overview, type ProjectDays } from './overview.tsx'
 import { Updates, type WrittenUpdate } from './updates.tsx'
-import type { PlanWay } from './ways.tsx'
+import { PlanWays, type PlanWay } from './ways.tsx'
 
 const PAGE = '/project/:project/:page?'
-const ways = ['overview', 'updates'] as const
+const ways = ['overview', 'orchestrator', 'updates'] as const
 
 /** What a project is for, how far it is and what was said about it, with what the server has. */
 export function LivePlan({ project }: { project: ProjectView }) {
@@ -45,7 +46,13 @@ export function LivePlan({ project }: { project: ProjectView }) {
 function Asked({ project }: { project: ProjectView }) {
   // An issue that moves changes a count, and whoever waits for this project can be another one.
   const { answer, problem } = useAnswer({ project_plan: { project: String(project.id) } }, { parts: ['projects', 'crew', 'trash'], anyIssue: true })
-  const [way, onWay] = useChoice<'overview' | 'goal' | 'updates'>('way', 'overview', ways)
+  const [way, onWay] = useChoice<PlanWay>('way', 'overview', ways)
+  if (way === 'orchestrator') return (
+    <>
+      <PlanWays {...{ way, ways, onWay }} />
+      <ProjectOrchestrator project={project} />
+    </>
+  )
   if (!answer) return <Problem>{problem}</Problem>
   // Each view says itself what was refused there. If somebody has gone to the other one by then, the window does.
   return <Shown key={way} plan={answer} way={way} onWay={onWay} />

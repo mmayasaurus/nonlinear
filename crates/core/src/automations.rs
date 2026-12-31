@@ -604,6 +604,7 @@ fn triggers(op: &str) -> bool {
         op,
         "create_issue"
             | "create_many"
+            | "take_offer"
             | "edit"
             | "place"
             | "cycle_dates"

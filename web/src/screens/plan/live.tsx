@@ -22,10 +22,10 @@ const LATELY = 10 * 60_000
 
 /** The issues that it speaks of, as they are now, so that a wrong sentence is seen. `said`: when
     it said that. */
-export function Live({ ids, said, issueOf, hrefOf, known }: IssuesHere & { ids: readonly string[]; said: number }) {
-  const isOld = useClock((now) => now - said > LATELY)
+export function Live({ ids, said, issueOf, hrefOf, known }: IssuesHere & { ids: readonly string[]; said?: number }) {
+  const isOld = useClock((now) => said !== undefined && now - said > LATELY)
   const list = useNextLine()
-  const when = useClock((now) => atTime(said, now))
+  const when = useClock((now) => said === undefined ? '' : atTime(said, now))
   const rows = ids.map((id) => ({ id, row: issueOf(id) }))
   const found = rows.filter(({ row }) => row).length
   if (rows.length === 0) return null
