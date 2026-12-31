@@ -509,6 +509,10 @@ pub fn ask(question: &Question) -> Option<Answer> {
     }
 }
 
+fn accepts_work_press(elapsed: Duration, enter: bool) -> bool {
+    !enter && elapsed >= Duration::from_millis(600)
+}
+
 // AppKit draws the whole question in a separate, immovable window. There is no
 // web view, page key, Tauri command, or address at which a press can be sent.
 define_class!(
@@ -530,7 +534,7 @@ define_class!(
                     matches!(event.r#type(), objc2_app_kit::NSEventType::KeyDown | objc2_app_kit::NSEventType::KeyUp)
                         && matches!(event.keyCode(), 36 | 76) // Return or keypad Enter
                 });
-                if enter || shown.elapsed() < Duration::from_millis(600) {
+                if !accepts_work_press(shown.elapsed(), enter) {
                     return;
                 }
             }

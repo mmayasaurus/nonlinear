@@ -238,9 +238,15 @@ async fn only_the_mac_can_give_this_chat_this_folder_and_this_command() {
             WorkChoice::Start
         } else {
             if pane.title == "May I?" {
+                if let Some(command) = pane.text.find("echo background") {
+                    assert!(pane.text.find("run_in_background").unwrap() < command);
+                    assert_eq!(pane.text.matches("echo background").count(), 1);
+                    assert_eq!(pane.choices, [WorkChoice::Deny, WorkChoice::Once]);
+                }
                 assert!(
                     pane.text.contains("echo test\\n\\u{202e}hidden")
                         || pane.text.contains("echo other")
+                        || pane.text.contains("echo background")
                         || (pane.text.contains("Tool · Write")
                             && pane.text.find("file_path").unwrap()
                                 < pane.text.find("content").unwrap())
@@ -413,7 +419,7 @@ async fn only_the_mac_can_give_this_chat_this_folder_and_this_command() {
     assert_eq!(last["words"], "allowed", "{opened}");
     fs::write(tree.join("example.pem"), "test").unwrap();
     fs::write(tree.join("example"), "PRIVATE KEY-----").unwrap();
-    for message in ["sensitive", "private"] {
+    for message in ["sensitive", "private", "background"] {
         s.call(&page, say(chat, message)).await.ok();
         may_i(&s, &page, chat).await;
         next.lock().unwrap().push_back(Deny);
@@ -425,18 +431,19 @@ async fn only_the_mac_can_give_this_chat_this_folder_and_this_command() {
     next.lock().unwrap().push_back(Deny);
     s.call(&page, pane(None)).await.ok();
     ended(&s, chat).await;
-    s.call(&page, say(chat, "wrong mode")).await.ok();
-    ended(&s, chat).await;
-    assert_eq!(fs::read_to_string(tree.join("worked")).unwrap(), latest);
-    let opened = page_of(&s, &page, chat).await;
-    assert!(
-        opened["said"]
+    for message in ["wrong mode", "provider tool", "unasked error"] {
+        s.call(&page, say(chat, message)).await.ok();
+        ended(&s, chat).await;
+        assert_eq!(fs::read_to_string(tree.join("worked")).unwrap(), latest);
+        let opened = page_of(&s, &page, chat).await;
+        let last = opened["said"]
             .as_array()
             .unwrap()
             .iter()
-            .any(|line| line["state"]["failed"].is_string()),
-        "{opened}"
-    );
+            .rfind(|line| line["by"] == "model")
+            .unwrap();
+        assert!(last["state"]["failed"].is_string(), "{message}: {last}");
+    }
     // A project grant travels only after a second chat has been granted its
     // own access to the same folder. Revocation in either chat takes effect.
     s.call(&page, say(chat, "again")).await.ok();
@@ -518,6 +525,10 @@ async fn codex_needs_its_own_workspace_choice_and_answers_one_request_at_a_time(
         } else {
             assert_eq!(pane.choices, [Decline, Once]);
             if pane.text.contains("echo test") {
+                assert!(
+                    pane.text.find("Working folder").unwrap()
+                        < pane.text.find("echo test").unwrap()
+                );
                 Decline
             } else {
                 for path in ["/example", "/old", "/new"] {

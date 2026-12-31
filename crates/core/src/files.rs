@@ -7,7 +7,7 @@ use std::io::{self, ErrorKind, Read, Seek, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
-use std::time::{Instant, SystemTime};
+use std::time::SystemTime;
 
 use nonlinear_wire::{MAX_FILE, is_hidden, name_key};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -20,7 +20,7 @@ use unicode_normalization::UnicodeNormalization;
 use crate::access::find_to_change;
 use crate::disk::wait_for_the_disk;
 use crate::error::{about_path, disk_words};
-use crate::file_states::{Kept, StateLeftOut, StateSave, in_time};
+use crate::file_states::{Kept, SaveLimit, StateLeftOut, StateSave};
 use crate::issues::{Found, find_issue, issue_name, one_line, touch};
 use crate::prefs::files_in_drafts;
 use crate::sent::{is_attached, is_later_than_the_one_there, is_named_from_now, set_time};
@@ -1036,7 +1036,7 @@ pub(crate) fn missing_from<'a>(
     dir: &Path,
     files: impl Iterator<Item = (&'a str, u64)>,
     bytes: &mut u64,
-    until: Option<Instant>,
+    limit: SaveLimit<'_>,
 ) -> Result<Vec<(&'a str, u64)>, CoreError> {
     use rustix::fs::{AtFlags, FileType, Mode, OFlags, open, openat, statat};
     let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
@@ -1045,7 +1045,7 @@ pub(crate) fn missing_from<'a>(
     let mut parts = HashMap::new();
     let mut missing = Vec::new();
     for (sha, size) in files {
-        in_time(until)?;
+        limit.check()?;
         if top.is_err() || crate::backup_needs::hash_named(sha).is_none() {
             missing.push((sha, size));
             continue;
@@ -1057,13 +1057,13 @@ pub(crate) fn missing_from<'a>(
     }
     let Ok(top) = top else { return Ok(missing) };
     for (name, part) in parts {
-        in_time(until)?;
+        limit.check()?;
         let Ok(folder) = openat(&top, name, flags, Mode::empty()) else {
             missing.extend(part);
             continue;
         };
         for (sha, size) in part {
-            in_time(until)?;
+            limit.check()?;
             if statat(&folder, sha, AtFlags::SYMLINK_NOFOLLOW).is_ok_and(|info| {
                 FileType::from_raw_mode(info.st_mode) == FileType::RegularFile
                     && info.st_size as u64 == size

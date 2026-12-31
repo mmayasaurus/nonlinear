@@ -10,6 +10,14 @@ use tempfile::TempDir;
 
 use super::{END, STAY, ago, decide, if_it_answers, last_input, to_the_trash};
 
+#[test]
+fn a_work_question_ignores_early_presses_and_enter() {
+    use super::accepts_work_press;
+    assert!(!accepts_work_press(Duration::from_millis(599), false));
+    assert!(accepts_work_press(Duration::from_millis(600), false));
+    assert!(!accepts_work_press(Duration::from_secs(1), true));
+}
+
 /// Agents may be at work, and nobody has said yes.
 #[test]
 fn the_app_stays_if_asking_goes_wrong() {

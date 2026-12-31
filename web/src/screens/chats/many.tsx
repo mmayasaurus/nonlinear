@@ -267,9 +267,11 @@ export function ManyChats({ kept, onNew, onOwnWindow, opening, asks, children, r
           onNew(model, tuning, (chat) => {
             then()
             const target = placeForNew(view, chat, least)
-            if (isTab) onlyTab(chat)
-            else act(chat, target ? putAt(chat, target) : bringUp(chat, now))
-            if (!isTab) leadFromTop(chat)
+            if (isTab && project === undefined) onlyTab(chat)
+            else {
+              act(chat, target ? putAt(chat, target) : bringUp(chat, now))
+              leadFromTop(chat)
+            }
           }, project)
         }}
       >

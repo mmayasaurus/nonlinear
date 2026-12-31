@@ -98,9 +98,9 @@ export function NewChat({ onStart, hasTabs = false, ...pick }: NewChatProps) {
       verb={(model) => works(model) ? 'Choose folder…' : `Start ${model.name}`}
       whyNot={(model) => works(model) && project === null ? 'Choose a project first' : undefined}
       onPick={(model, isTab) => {
-        onStart(model, changeOf(model), isTab && hasTabs, works(model) ? project ?? undefined : undefined)
+        onStart(model, changeOf(model), isTab, works(model) ? project ?? undefined : undefined)
       }}
-      keys={hasTabs}
+      keys={(model) => hasTabs && !works(model)}
       above={(model) => (
         <>
           <Choices
@@ -219,7 +219,7 @@ interface AnyPickProps extends PickProps {
   /** What its line says instead of the server's own note. */
   noteOf?: (model: ModelView) => string | undefined
   hideNote?: (model: ModelView) => boolean
-  keys?: boolean
+  keys?: (model: ModelView | undefined) => boolean
   above: ReactNode | ((model: ModelView | undefined) => ReactNode)
   settings?: (model: ModelView, more: MoreOfModel | undefined) => ReactNode
 }
@@ -246,7 +246,7 @@ function Pick(props: AnyPickProps) {
 /** The key of a line in the list. An account that is off has a line of its own. */
 const keyOf = (model: ModelView) => `model ${String(model.id)}`
 
-function Inside({ onAddKey, models, accounts, isLoading, companyKeys, keyPrices, more = {}, last, onSignIn, onBrowseKeyModels, onManageKeys, isPending = false, refused, off, verb, onPick, lastIs = 'Used last', beginsOn, whyNot, noteOf, hideNote, keys = false, above, settings, onClose }: AnyPickProps) {
+function Inside({ onAddKey, models, accounts, isLoading, companyKeys, keyPrices, more = {}, last, onSignIn, onBrowseKeyModels, onManageKeys, isPending = false, refused, off, verb, onPick, lastIs = 'Used last', beginsOn, whyNot, noteOf, hideNote, keys, above, settings, onClose }: AnyPickProps) {
   const [typed, setTyped] = useState('')
   const [went, setWent] = useState<string | null>(null)
   const { groups, off: offs } = inPicker(models, accounts, more, typed, isLoading)
@@ -283,6 +283,7 @@ function Inside({ onAddKey, models, accounts, isLoading, companyKeys, keyPrices,
   const offAccount = offs.find(({ id }) => id === marked)
   const offKey = keySection.off.find(({ id }) => id === marked)
   const add = available.find(({ id }) => `add ${id}` === marked)
+  const canTab = keys?.(model) ?? false
   const offNow = off ?? (model && whyNot?.(model))
   const virtual = useVirtualLines(typed, lines, true)
 
@@ -292,7 +293,7 @@ function Inside({ onAddKey, models, accounts, isLoading, companyKeys, keyPrices,
   }
   const act = (isTab: boolean) => {
     if (offNow !== undefined || isPending) return
-    if (model) onPick(model, isTab)
+    if (model) onPick(model, isTab && canTab)
     else if (browseItem) onBrowseKeyModels?.(browseItem.row)
     else if (offAccount) signIn(offAccount)
     else if (offKey) onManageKeys?.()
@@ -518,7 +519,7 @@ function Inside({ onAddKey, models, accounts, isLoading, companyKeys, keyPrices,
             >
               <Words>{model ? verb(model) : browseItem ? 'Choose a model…' : add ? 'Add a key…' : 'Choose a model'}</Words>
             </Button>
-            {keys && (
+            {canTab && (
               <p className="pick-keys">
                 <Keys press={['⏎']} /> beside the others, <Keys press={['⇧', '⏎']} /> as a tab
               </p>

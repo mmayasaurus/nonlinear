@@ -373,6 +373,7 @@ fn receive(
         .ok_or_else(invalid)?;
     if first["type"] != "system"
         || first["subtype"] != "init"
+        || !first["parent_tool_use_id"].is_null()
         || match work {
             None => first["tools"] != json!([]),
             Some(work) => {
@@ -404,32 +405,40 @@ fn receive(
     let mut shown = false;
     let mut requests = BTreeSet::new();
     let mut proposed = BTreeMap::new();
-    let mut tools = BTreeSet::new();
+    let mut batches = BTreeMap::new();
+    let mut failed_batches = BTreeSet::new();
     let mut pending = BTreeMap::new();
     let mut warned = false;
     let tool = || Heard::Tool(String::new());
+    // The greeting above only accepts names that step() knows.
+    let listed = |name: &Value| {
+        first["tools"]
+            .as_array()
+            .is_some_and(|tools| tools.contains(name))
+    };
     for line in events {
         let line = line?;
-        // Progress and summaries are opaque, even when a future version
-        // gives them new names. They never answer or complete a tool call.
-        let notice =
-            |kind: &Value| work.is_some() && kind.as_str().is_some_and(|s| s.contains("tool"));
-        if notice(&line["type"]) {
-            continue;
-        }
         if line.get("session_id").is_some_and(|other| other != id)
             || !line["parent_tool_use_id"].is_null()
             || line.get("served_by_anthropic").is_some_and(|v| v != true)
             || line["subtype"]
                 .as_str()
                 .is_some_and(|s| s.starts_with("hook_") || s == "init")
-            || line["type"]
-                .as_str()
-                .is_some_and(|s| s.contains("tool") || (s == "control_request" && work.is_none()))
         {
             return Ok(tool());
         }
         match line["type"].as_str() {
+            // Only these notices carry no authority and leave the call open.
+            Some("tool_progress" | "tool_use_summary")
+                if work.is_some() && line.get("tool_name").is_none_or(listed) =>
+            {
+                continue;
+            }
+            Some(kind)
+                if kind.contains("tool") || (kind == "control_request" && work.is_none()) =>
+            {
+                return Ok(tool());
+            }
             Some("control_request") => {
                 let work = work.ok_or_else(invalid)?;
                 let request = &line["request"];
@@ -465,6 +474,7 @@ fn receive(
                         json!({"behavior":"allow","updatedInput":input})
                     }
                     Err(reason) => {
+                        failed_batches.insert(*batches.get(use_id).ok_or_else(invalid)?);
                         pending.insert(use_id.to_owned(), None);
                         if !to.send(Heard::Step("Not allowed.")) {
                             return Err(TalkError::Failed);
@@ -478,11 +488,24 @@ fn receive(
             }
             Some("user") if work.is_some() => {
                 if let Some(parts) = line["message"]["content"].as_array() {
-                    for part in parts.iter().filter(|part| part["type"] == "tool_result") {
+                    for part in parts {
+                        if part["type"] != "tool_result" {
+                            if part["type"]
+                                .as_str()
+                                .is_some_and(|kind| kind.contains("tool"))
+                            {
+                                return Ok(tool());
+                            }
+                            continue;
+                        }
                         let use_id = part["tool_use_id"].as_str().ok_or_else(invalid)?;
-                        // A denied parallel call can cancel a proposed sibling
+                        let batch = batches.get(use_id).ok_or_else(invalid)?;
+                        // A denied or failed call can cancel a proposed sibling
                         // before the program has requested permission for it.
-                        if part["is_error"] == true && proposed.remove(use_id).is_some() {
+                        if part["is_error"] == true
+                            && failed_batches.contains(batch)
+                            && proposed.remove(use_id).is_some()
+                        {
                             if !to.send(Heard::Step("The step was cancelled.")) {
                                 return Err(TalkError::Failed);
                             }
@@ -490,6 +513,7 @@ fn receive(
                         }
                         if let Some(done) = pending.remove(use_id).ok_or_else(invalid)? {
                             let note = if part["is_error"] == true {
+                                failed_batches.insert(*batch);
                                 "The step failed."
                             } else {
                                 done
@@ -505,23 +529,26 @@ fn receive(
             }
             Some("stream_event") => {
                 let event = &line["event"];
-                if work.is_some()
-                    && (notice(&event["type"])
-                        || notice(&event["content_block"]["type"])
-                        || notice(&event["delta"]["type"])
-                        || event["delta"]["type"] == "input_json_delta"
-                        || event["delta"]["stop_reason"] == "tool_use")
+                let block = &event["content_block"];
+                if [&event["type"], &event["delta"]["type"]]
+                    .iter()
+                    .any(|kind| kind.as_str().is_some_and(|s| s.contains("tool")))
                 {
-                    continue;
+                    return Ok(tool());
                 }
-                if event["type"] == "content_block_start"
-                    && !matches!(
-                        event["content_block"]["type"].as_str(),
-                        Some("text" | "thinking" | "redacted_thinking")
-                    )
-                    || event["delta"]["type"] == "input_json_delta"
+                if event["type"] == "content_block_start" {
+                    match block["type"].as_str() {
+                        Some("text" | "thinking" | "redacted_thinking") => (),
+                        Some("tool_use") if work.is_some() && listed(&block["name"]) => continue,
+                        _ => return Ok(tool()),
+                    }
+                }
+                if event["delta"]["type"] == "input_json_delta"
                     || event["delta"]["stop_reason"] == "tool_use"
                 {
+                    if work.is_some() {
+                        continue;
+                    }
                     return Ok(tool());
                 }
                 for piece in forms::messages(event) {
@@ -561,6 +588,7 @@ fn receive(
                     None => (),
                 }
                 let parts = line["message"]["content"].as_array().ok_or_else(invalid)?;
+                let batch = batches.len();
                 for part in parts {
                     if work.is_some() && part["type"] == "tool_use" {
                         let id = part["id"]
@@ -568,21 +596,15 @@ fn receive(
                             .filter(|id| !id.is_empty())
                             .ok_or_else(invalid)?;
                         let name = part["name"].as_str().ok_or_else(invalid)?;
-                        if !tools.insert(id.to_owned())
-                            || step(name).is_none()
-                            || !first["tools"]
-                                .as_array()
-                                .is_some_and(|a| a.contains(&part["name"]))
+                        if batches.insert(id.to_owned(), batch).is_some() || !listed(&part["name"])
                         {
                             return Err(invalid());
                         }
                         proposed.insert(id.to_owned(), (name.to_owned(), part["input"].clone()));
-                    } else if !notice(&part["type"])
-                        && !matches!(
-                            part["type"].as_str(),
-                            Some("text" | "thinking" | "redacted_thinking")
-                        )
-                    {
+                    } else if !matches!(
+                        part["type"].as_str(),
+                        Some("text" | "thinking" | "redacted_thinking")
+                    ) {
                         return Ok(tool());
                     }
                 }

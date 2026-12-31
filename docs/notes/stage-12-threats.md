@@ -30,10 +30,12 @@ See `codex_needs_its_own_workspace_choice_and_answers_one_request_at_a_time`.
 Use a disposable linked worktree and the owner’s permission for the trial.
 
 - Run a Claude command for more than three seconds. Check the progress and
-  summary events. Unrecognized tool notices must stay silent. Only a matched
-  permission request can authorize a step, and only its result can finish it.
+  summary events. Those notices must leave the call open. An unknown tool or
+  a tool run by the provider must stop the turn. Only a matched permission
+  request can authorize a step, and only its result can finish it.
 - Have Claude propose two parallel calls and refuse one. Check whether the
-  other gets a question or just a cancellation. Confirm neither ran without
+  other gets a question or just a cancellation. Only a denial or failure in
+  that batch can explain an unasked cancellation. Confirm neither ran without
   permission and the next message still works.
 - Start Codex without experimental features in a worktree with an AGENTS.md.
   Verify that project instructions stay out and the program reports its

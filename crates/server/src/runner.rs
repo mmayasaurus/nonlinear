@@ -11,6 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, Read};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
@@ -113,6 +114,7 @@ struct Question {
     said: i64,
     pane: WorkPane,
     answer: mpsc::SyncSender<WorkAnswer>,
+    answered: AtomicBool,
 }
 
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -318,45 +320,53 @@ impl Work {
     }
 
     fn live(&self, book: &Book, said: i64) -> bool {
-        !book.paused
-            && book
-                .work
-                .get(&self.chat)
-                .is_some_and(|w| std::ptr::eq(self, &**w))
+        current(book, self.chat, Some(self))
             && book
                 .answers
                 .get(&self.chat)
                 .is_some_and(|a| a.id == said && a.ending.is_none() && a.stopping.is_none())
     }
 
-    pub(crate) fn after(&self, to: &ReplyTo, turn: i64, stop: &std::sync::atomic::AtomicBool) {
+    pub(crate) fn after(&self, to: &ReplyTo, turn: i64, stop: &AtomicBool) {
         if let Some(app) = to.app.upgrade()
-            && !stop.load(std::sync::atomic::Ordering::SeqCst)
-            && let Err(error) = self.keep(&app, turn, states::Why::After)
+            && !stop.load(Ordering::SeqCst)
+            && let Err(TalkError::Says(why)) = self.keep(&app, turn, Some(to.said), stop)
+            && !stop.load(Ordering::SeqCst)
+            && self.live(&app.talks.book(), to.said)
+            && note(
+                &app,
+                self.chat,
+                &format!("Couldn’t save the folder after this reply. {why}"),
+            )
+            .is_err()
         {
-            if let TalkError::Says(why) = error
-                && note(
-                    &app,
-                    self.chat,
-                    &format!("Couldn’t save the folder after this reply. {why}"),
-                )
-                .is_ok()
-            {
-                return;
-            }
             to.send(crate::talk::Heard::Step(
                 "Couldn’t save the folder after this reply. Check your files before continuing.",
             ));
         }
     }
 
-    pub(crate) fn keep(&self, app: &App, said: i64, why: states::Why) -> Result<(), TalkError> {
+    // Before the turn there is only a starting request. Afterwards the
+    // answer has its own number, distinct from the turn saved with the files.
+    pub(super) fn keep(
+        &self,
+        app: &App,
+        turn: i64,
+        answer: Option<i64>,
+        stop: &AtomicBool,
+    ) -> Result<(), TalkError> {
+        let why = if answer.is_some() {
+            states::Why::After
+        } else {
+            states::Why::Before
+        };
         self.root
             .check()
             .map_err(|_| TalkError::Says(CHANGED.into()))?;
         let mut options = states::Options {
             watching: app.settings.watching.clone(),
-            turn: Some((self.chat, said)),
+            turn: Some((self.chat, turn)),
+            stop: Some(stop),
             ..states::Options::default()
         };
         if lock(&self.here).larger_copies {
@@ -372,26 +382,41 @@ impl Work {
             &options,
         )
         .map_err(copy_problem)?;
-        if saved.left_out.iter().any(|(_, reason)| {
-            !matches!(
-                reason,
-                states::StateLeftOut::GitsOwn | states::StateLeftOut::MadeAgain
-            )
-        }) {
-            let large = saved
-                .left_out
-                .iter()
-                .any(|(_, reason)| matches!(reason, states::StateLeftOut::TooBig { .. }));
-            note(
-                app,
-                self.chat,
-                if large {
-                    "Some files were too large to save. Open Project access and choose Folder copies to include large files next time."
-                } else {
-                    "Some files aren’t in the saved copy. Keep a separate backup of your work."
-                },
-            )?;
+        let mut large = false;
+        let mut other = false;
+        for (_, reason) in saved.left_out {
+            match reason {
+                states::StateLeftOut::GitsOwn | states::StateLeftOut::MadeAgain => (),
+                states::StateLeftOut::TooBig { .. } => large = true,
+                _ => other = true,
+            }
         }
+        if !large && !other {
+            return Ok(());
+        }
+        {
+            let book = app.talks.book();
+            let current = match answer {
+                Some(said) => self.live(&book, said),
+                None => book.current(app, self.chat) && current(&book, self.chat, Some(self)),
+            };
+            if !current || stop.load(Ordering::SeqCst) {
+                return Err(TalkError::Failed);
+            }
+        }
+        let mut words = String::new();
+        if large {
+            words.push_str("Some files were too large to save. Open Project access and choose Folder copies to include large files next time.");
+        }
+        if other {
+            if large {
+                words.push_str(" Other files are missing from the copy too.");
+            } else {
+                words.push_str("Some files aren’t in the saved copy.");
+            }
+            words.push_str(" Keep a separate backup of your work.");
+        }
+        note(app, self.chat, &words)?;
         Ok(())
     }
 }
@@ -401,6 +426,7 @@ impl Work {
 fn copy_problem(error: states::CantKeep) -> TalkError {
     let confirm = "Open Project access and choose Folder copies to confirm, then try again.";
     let why = match error {
+        states::CantKeep::Stopping | states::CantKeep::GoingBack => return TalkError::Failed,
         states::CantKeep::Invalid(s) if s.starts_with("Ask first before keeping ") =>
             format!("{} {confirm}", s.trim_end_matches(" Choose a smaller folder or confirm this one.")),
         states::CantKeep::Invalid(s) if s.contains("keeping the files took too long") =>
@@ -420,11 +446,11 @@ fn note(app: &App, chat: i64, words: &str) -> Result<(), TalkError> {
     Ok(())
 }
 
-fn current(book: &Book, chat: i64, work: Option<&Arc<Work>>) -> bool {
+fn current(book: &Book, chat: i64, work: Option<&Work>) -> bool {
     !book.paused
         && match (work, book.work.get(&chat)) {
             (None, None) => true,
-            (Some(old), Some(now)) => Arc::ptr_eq(old, now),
+            (Some(old), Some(now)) => std::ptr::eq(old, &**now),
             _ => false,
         }
 }
@@ -553,6 +579,9 @@ impl Work {
         let stale = || Refusal::invalid(MOVED);
         let question = lock(&self.here).question.clone();
         if let Some(q) = question {
+            if q.answered.load(Ordering::SeqCst) {
+                return Ok(());
+            }
             let Some(answer) = q.pane.show(desk)? else {
                 return Ok(());
             };
@@ -565,7 +594,9 @@ impl Work {
             {
                 return Err(stale());
             }
-            return q.answer.try_send(answer).map_err(|_| stale());
+            q.answer.try_send(answer).map_err(|_| stale())?;
+            q.answered.store(true, Ordering::SeqCst);
+            return Ok(());
         }
 
         let mode = self.mode(&app.talks.book().rights);
@@ -802,7 +833,7 @@ impl Work {
                 text.push_str(&format!("file_path · {}", path(&input["file_path"])?))
             }
             "Glob" | "Grep" => {
-                let target = if input.get("path").is_none() {
+                let target = if input["path"].is_null() {
                     visible(&self.path().to_string_lossy())
                 } else {
                     path(&input["path"])?
@@ -826,7 +857,26 @@ impl Work {
                     }
                 }
             }
-            "Bash" => text.push_str(&format!("Command\n{}", path(&input["command"])?)),
+            "Bash" => {
+                for (key, value) in input.as_object().ok_or(TalkError::Failed)? {
+                    if matches!(key.as_str(), "command" | "description") {
+                        continue;
+                    }
+                    text.push_str(&format!(
+                        "\n{} · {}",
+                        visible(key),
+                        visible(&value.to_string())
+                    ));
+                }
+                if let Some(value) = input.get("description") {
+                    text.push_str(&format!("\ndescription · {}", visible(&value.to_string())));
+                }
+                return Ok(format!(
+                    "{}\n\n{text}\n\nCommand\n{}",
+                    self.description(),
+                    path(&input["command"])?
+                ));
+            }
             _ => return Err(TalkError::Failed),
         }
         Ok(format!(
@@ -864,13 +914,13 @@ impl Work {
         }
         let shown = match command {
             None if self.codex() && tool == "Command" => format!(
-                "{}\n\nCommand from Codex\n{}\n\nWorking folder\n{}\n\nAllowing this command can give it access outside the workspace.",
+                "Working folder\n{}\n\nAllowing this command can give it access outside the workspace.\n\n{}\n\nCommand from Codex\n{}",
+                visible(input["cwd"].as_str().ok_or(TalkError::Failed)?),
                 self.description(),
                 visible(input["command"].as_str().ok_or(TalkError::Failed)?),
-                visible(input["cwd"].as_str().ok_or(TalkError::Failed)?),
             ),
             Some(cmd) => format!(
-                "{}\n\nCommand\n{}\n\nAllow in this chat covers this command in this folder until you end access or quit. A project choice also covers other chats here until you quit. A script can change.",
+                "{}\n\nAllow in this chat covers this command in this folder until you end access or quit. A project choice also covers other chats here until you quit. A script can change.\n\nCommand\n{}",
                 self.description(),
                 visible(cmd)
             ),
@@ -884,6 +934,7 @@ impl Work {
                 choices,
             },
             answer,
+            answered: AtomicBool::new(false),
         });
         {
             let book = app.talks.book();

@@ -1307,7 +1307,7 @@ fn begin(app: &Arc<App>, chat: i64, request: Request) {
                 }
                 Request::Begin => unreachable!(),
             };
-            work.keep(app, said, crate::states::Why::Before)?;
+            work.keep(app, said, None, &stop)?;
             work.check(app)?;
         }
         Ok(limit)
