@@ -1,4 +1,4 @@
-import { useId, useState } from 'react'
+import { useEffect, useEffectEvent, useId, useRef, useState } from 'react'
 import { Label, RadioButton, RadioField, RadioGroup } from 'react-aria-components/RadioGroup'
 import { Icon } from '../../icons/icon.tsx'
 import { whileAway } from '../../parts/away.ts'
@@ -19,6 +19,7 @@ import type { ModelPrice } from '../../wire/ModelPrice.ts'
 import type { OtherService } from '../../wire/OtherService.ts'
 import type { ServiceForm } from '../../wire/ServiceForm.ts'
 import type { WhichHosts } from '../../wire/WhichHosts.ts'
+import { keptIn, type KeptForm, type RetryId } from './kept-form.ts'
 import { draftFromLimit, LimitControl, resolveLimit, type LimitDraft } from './limit-control.tsx'
 import {
   companyNameOf,
@@ -38,6 +39,14 @@ export interface KeyFormProps {
   row?: KeyRow | undefined
   /** Set in add mode after `save_company_key` succeeded, while waiting for the Mac password prompt. */
   waitingForKey?: { cancelled: boolean; rowId: number } | undefined
+  /** The name of that key, and what else can be done with it. */
+  waitingName?: string | undefined
+  onEditWaiting?: (() => void) | undefined
+  onDiscardWaiting?: (() => void) | undefined
+  /** What was filled in here before and not sent, as `onKeep` gave it. The key itself is never in it:
+      it is only typed into the Mac's own window. */
+  kept?: string | undefined
+  onKeep?: ((fields: string) => void) | undefined
   isSaving?: boolean
   isAskingKey?: boolean
   refused?: string | undefined
@@ -60,9 +69,7 @@ const RETRY_CHOICES = [
   { id: '60', name: '1 min' },
   { id: '300', name: '5 min' },
   { id: 'forever', name: 'Until Stop' },
-] as const
-
-type RetryId = (typeof RETRY_CHOICES)[number]['id']
+] as const satisfies readonly { id: RetryId; name: string }[]
 
 function retryIdFrom(seconds: number | null): RetryId {
   if (seconds === null) return 'forever'
@@ -99,6 +106,11 @@ export function KeyFormDialog({
   existingKeys,
   row,
   waitingForKey,
+  waitingName,
+  onEditWaiting,
+  onDiscardWaiting,
+  kept,
+  onKeep,
   isSaving = false,
   isAskingKey = false,
   refused,
@@ -114,37 +126,53 @@ export function KeyFormDialog({
     ? companies.find(({ id }) => id === row.settings.company) ?? companies[0]
     : standard[0] ?? customCompany
 
-  const [companyId, setCompanyId] = useState<string>(defaultCompany?.id ?? row?.settings.company ?? '')
+  const [begun] = useState(() => {
+    const its = kept === undefined ? undefined : keptIn(kept)
+    return companies.some(({ id }) => id === its?.companyId) ? its : undefined
+  })
+  const [companyId, setCompanyId] = useState<string>(begun?.companyId ?? defaultCompany?.id ?? row?.settings.company ?? '')
   const selectedCompany = companies.find(({ id }) => id === companyId)
   const isCustom = selectedCompany?.custom ?? row?.settings.service !== null
 
-  const [customName, setCustomName] = useState<string | null>(row ? row.settings.name : null)
+  const [customName, setCustomName] = useState<string | null>(row ? row.settings.name : begun?.customName ?? null)
   const suggestedName = freeKeyName(selectedCompany?.name ?? 'API key', existingKeys, row?.id)
   const nameValue = customName ?? suggestedName
 
   // Custom service fields
-  const [address, setAddress] = useState(row?.settings.service?.address ?? '')
-  const [serviceForm, setServiceForm] = useState<ServiceForm>(row?.settings.service?.form ?? 'chat')
-  const [needsKey, setNeedsKey] = useState<boolean>(row ? keyNeedsSecret(row) : true)
+  const [address, setAddress] = useState(row?.settings.service?.address ?? begun?.address ?? '')
+  const [serviceForm, setServiceForm] = useState<ServiceForm>(row?.settings.service?.form ?? begun?.serviceForm ?? 'chat')
+  const [needsKey, setNeedsKey] = useState<boolean>(row ? keyNeedsSecret(row) : begun?.needsKey ?? true)
   const initialPrice = row?.settings.service?.price ?? null
-  const [priceKnown, setPriceKnown] = useState<boolean>(initialPrice !== null)
-  const [priceIn, setPriceIn] = useState<string>(initialPrice ? priceInputValue(initialPrice.input) : '')
-  const [priceOut, setPriceOut] = useState<string>(initialPrice ? priceInputValue(initialPrice.output) : '')
+  const [priceKnown, setPriceKnown] = useState<boolean>(begun?.priceKnown ?? initialPrice !== null)
+  const [priceIn, setPriceIn] = useState<string>(initialPrice ? priceInputValue(initialPrice.input) : begun?.priceIn ?? '')
+  const [priceOut, setPriceOut] = useState<string>(initialPrice ? priceInputValue(initialPrice.output) : begun?.priceOut ?? '')
 
   // Limits: require an explicit choice for both day and month when adding a key.
-  const [dayLimit, setDayLimit] = useState<LimitDraft>(row ? draftFromLimit(row.settings.limits.day) : { mode: null, text: '' })
-  const [monthLimit, setMonthLimit] = useState<LimitDraft>(row ? draftFromLimit(row.settings.limits.month) : { mode: null, text: '' })
-  const [monthDay, setMonthDay] = useState<number>(row?.settings.limits.month_day ?? 31)
+  const [dayLimit, setDayLimit] = useState<LimitDraft>(row ? draftFromLimit(row.settings.limits.day) : begun?.dayLimit ?? { mode: null, text: '' })
+  const [monthLimit, setMonthLimit] = useState<LimitDraft>(row ? draftFromLimit(row.settings.limits.month) : begun?.monthLimit ?? { mode: null, text: '' })
+  const [monthDay, setMonthDay] = useState<number>(row?.settings.limits.month_day ?? begun?.monthDay ?? 31)
 
   // Retry & host privacy options
-  const [retryId, setRetryId] = useState<RetryId>(retryIdFrom(row ? row.settings.retry_seconds : 60))
-  const [whichHosts, setWhichHosts] = useState<WhichHosts>(row?.settings.hosts?.which ?? 'no_training')
-  const [onlyHosts, setOnlyHosts] = useState<string>(row?.settings.hosts?.only.join(', ') ?? '')
-  const [orderHosts, setOrderHosts] = useState<string>(row?.settings.hosts?.order.join(', ') ?? '')
-  const [allowFallbacks, setAllowFallbacks] = useState<boolean>(row?.settings.hosts?.allow_fallbacks ?? true)
+  const [retryId, setRetryId] = useState<RetryId>(begun?.retryId ?? retryIdFrom(row ? row.settings.retry_seconds : 60))
+  const [whichHosts, setWhichHosts] = useState<WhichHosts>(row?.settings.hosts?.which ?? begun?.whichHosts ?? 'no_training')
+  const [onlyHosts, setOnlyHosts] = useState<string>(row?.settings.hosts?.only.join(', ') ?? begun?.onlyHosts ?? '')
+  const [orderHosts, setOrderHosts] = useState<string>(row?.settings.hosts?.order.join(', ') ?? begun?.orderHosts ?? '')
+  const [allowFallbacks, setAllowFallbacks] = useState<boolean>(row?.settings.hosts?.allow_fallbacks ?? begun?.allowFallbacks ?? true)
   const [moreHostsOpen, setMoreHostsOpen] = useState<boolean>(
     Boolean(row?.settings.hosts && (row.settings.hosts.only.length > 0 || row.settings.hosts.order.length > 0 || !row.settings.hosts.allow_fallbacks)),
   )
+
+  const fields = JSON.stringify({
+    companyId, customName, address, serviceForm, needsKey, priceKnown, priceIn, priceOut, dayLimit, monthLimit, monthDay,
+    retryId, whichHosts, onlyHosts, orderHosts, allowFallbacks,
+  } satisfies KeptForm)
+  const before = useRef(fields)
+  const keep = useEffectEvent(() => { onKeep?.(fields) })
+  useEffect(() => {
+    if (before.current === fields) return
+    before.current = fields
+    keep()
+  }, [fields])
 
   const [triedSubmit, setTriedSubmit] = useState(false)
 
@@ -264,7 +292,7 @@ export function KeyFormDialog({
       onClose={() => { if (canClose) onClose() }}
       note={
         isAskingKey
-          ? 'Finish entering your key in the Mac password window.'
+          ? 'Enter your key in the Mac password window. Nonlinear then checks it, which can take a minute or two.'
           : activeNeedsKey
             ? 'Your key goes straight from the Mac window into Keychain.'
             : 'No key is stored for this service.'
@@ -294,9 +322,15 @@ export function KeyFormDialog({
               {waitingForKey.cancelled ? 'Key entry canceled.' : 'Settings saved. You still need to enter the key.'}
             </strong>
             <p>
-              “<Words>{trimmedName}</Words>” is waiting for a key in AI accounts. Press <strong>Enter key…</strong> to open the Mac password window again, or close this dialog and finish later.
+              “<Words>{waitingName ?? trimmedName}</Words>” is waiting for a key in AI accounts. Press <strong>Enter key…</strong> to open the Mac password window again, or close this dialog and finish later.
             </p>
             <Refused what="Key was not saved.">{refused}</Refused>
+            {onEditWaiting && onDiscardWaiting && (
+              <div>
+                <Button look="text" isDisabled={busy} off={off} onPress={onEditWaiting}>Edit settings…</Button>
+                <Button look="text" isDisabled={busy} off={off} onPress={onDiscardWaiting}>Remove…</Button>
+              </div>
+            )}
           </div>
         ) : (
           <>

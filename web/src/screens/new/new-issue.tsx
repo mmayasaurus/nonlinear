@@ -249,6 +249,7 @@ function Writing({
   const fileOff = off ?? (expired ? 'This cycle is no longer available. Choose another cycle or No cycle.' : undefined)
   const draft = { ...given, labels: pickedLabels(basics.labels, given.labels) }
   const needsTeam = basics.teams.length === 0 && addTeamHref !== undefined
+  const [asksTeam, setAsksTeam] = useState(false)
   const box = useGoesAway<HTMLDivElement>(undefined, closedHere)
   const title = useRef<HTMLTextAreaElement>(null)
   const text = useRef<HTMLTextAreaElement>(null)
@@ -297,7 +298,7 @@ function Writing({
   const ticks: readonly boolean[] = listState ? staticTicks.ticks : hasLoaded ? resolveTicks(loaded.lines, draft.listTicks) : NO_TICKS
   const canReadList = onReadList !== undefined
   const readProblem = listState ? listState.problem : (readError?.key === listKey ? readError.says : undefined)
-  const isReading = listState ? listState.loading === true : (isList && !hasLoaded && readProblem === undefined && canReadList)
+  const isReading = listState ? listState.loading === true : (isList && !hasLoaded && readProblem === undefined && canReadList && !needsTeam)
   const announced = listState
     ? (lines.length > 0 ? `${String(lines.length)} lines in the list` : '')
     : (hasLoaded ? loaded.announced : '')
@@ -367,7 +368,8 @@ function Writing({
   // Reopening a saved list draft (or switching team while in list mode) asks ReadList again.
   const { id: openDraftId, team: openTeam, description: openDescription } = draft
   useEffect(() => {
-    if (!isOpen || listState !== undefined || !isList || hasLoaded || !canReadList) return
+    // Without a team the list waits. It is read once there is one.
+    if (!isOpen || listState !== undefined || !isList || hasLoaded || !canReadList || needsTeam) return
     let active = true
     const answer = askList(openTeam, openDescription)
     if (!answer) return
@@ -399,7 +401,7 @@ function Writing({
     return () => {
       active = false
     }
-  }, [isOpen, listState, isList, hasLoaded, listKey, openDraftId, openTeam, openDescription, readTry, canReadList])
+  }, [isOpen, listState, isList, hasLoaded, listKey, openDraftId, openTeam, openDescription, readTry, canReadList, needsTeam])
 
   // All of it is there, so nothing is left to do with the draft but this. If some of it is gone, the
   // owner has to read which first.
@@ -460,7 +462,13 @@ function Writing({
     set(change)
     if (comes.current === from && canReadList && rests === undefined && hasLineBreak(text)) {
       const { id, team, title, description } = { ...draft, ...change }
-      setLanded({ id, team, from, text, title, description })
+      const paste = { id, team, from, text, title, description }
+      if (!needsTeam) setLanded(paste)
+      // Nobody can read a list for no team. The title has room for one line only, so the lines wait
+      // as a list until there is a team.
+      else if (from === 'title') onConvertToList?.(paste).catch(() => {
+        // The store says what isn't saved.
+      })
     }
     comes.current = undefined
   }
@@ -529,6 +537,10 @@ function Writing({
   }
 
   const create = () => {
+    if (needsTeam) {
+      setAsksTeam(true)
+      return
+    }
     if (fileOff !== undefined || isCreating) return
     if (hasTitle) onCreate(draft)
     else goTo(title.current)
@@ -615,7 +627,9 @@ function Writing({
       {isList ? (
         <div className="new-issue-body new-issue-body-list">
           <span className="unseen" role="status">{announced}</span>
-          {isReading ? (
+          {needsTeam ? (
+            <p role="status" className="new-issue-list-state">These issues need a team. Choose “Add a team first” above.</p>
+          ) : isReading ? (
             <p role="status" className="new-issue-list-state">Reading the list…</p>
           ) : readProblem !== undefined ? (
             <div className="new-issue-list-error">
@@ -896,6 +910,7 @@ function Writing({
         {coming}
         <Picks draft={draft} set={set} basics={basics} more={more} cycles={cycles} />
         {refused !== undefined && <Refused what="It wasn’t filed.">{refused}</Refused>}
+        {asksTeam && needsTeam && <Refused what="Nothing was created.">This issue needs a team. Choose “Add a team first” above.</Refused>}
         <div role="status">
           {unsure !== undefined && (
             <p className="new-issue-filed">

@@ -126,6 +126,7 @@ export function LiveAccounts() {
 const ADDING: Op = { window: { add_account: { label: '', program: 'claude', own_key: false, usual: false } } }
 
 interface AddingProps {
+  isSettingUp?: boolean
   startWith?: AiProgram | undefined
   found?: readonly AiProgram[] | undefined
   accounts: readonly AccountView[]
@@ -137,7 +138,7 @@ interface AddingProps {
   onAdded: (account: ToSignIn) => void
 }
 
-export function Adding({ startWith, found, accounts, usual, writing, off, onClose, onAdded }: AddingProps) {
+export function Adding({ isSettingUp = false, startWith, found, accounts, usual, writing, off, onClose, onAdded }: AddingProps) {
   const { send, isSaving, refused, changed, forget } = useSend()
   const calls = useUnsaved()
   const wasSent = isOnItsWay(calls, ADDING)
@@ -149,6 +150,7 @@ export function Adding({ startWith, found, accounts, usual, writing, off, onClos
   if (key) return <LiveAddKeyDialog data={answer} company={key.company} onAdded={key.done} onClose={onClose} />
   return (
     <AccountAdd
+      isSettingUp={isSettingUp}
       startWith={startWith}
       companies={answer?.companies}
       found={found}

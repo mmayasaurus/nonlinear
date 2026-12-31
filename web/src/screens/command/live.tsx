@@ -73,6 +73,8 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
   const isMine = place?.to === 'screen' && place.screen.address === '/mine'
   const canSwitch = place?.to === 'screen' && (isMine || place.screen.address === '/team/:team/issues' || place.screen.address === '/view/:view' ||
     (place.screen.address === '/project/:project/:page?' && place.at.page === 'issues'))
+  /** Nothing in here leads away from the first start, or it would stay unfinished. */
+  const isSettingUp = place?.to === 'screen' && place.screen.is === 'first-start'
   // Wait for ⌘K before looking up names. A recent file may be on its way to the trash.
   const { issues: recentIssues, files: latelyFiles, pageFiles } = useMemo(
     () => isOpen && lately ? latelyIds(lately.addresses, store.calledNow) : { issues: [], files: [], pageFiles: [] },
@@ -174,7 +176,7 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
   const places = reach.map(({ name, address, line }): Reached & { makes: boolean; isSearch: boolean } => ({
     name, address, icon: line.icon ?? icons[line.address] ?? 'point', key: line.key, makes: line.makes === true, isSearch: line.key === 'search',
   }))
-  // From a screen that stands alone, such as the first start, only the screen leads on.
+  // From a screen that stands alone, such as a chat in its own window, only the screen leads on.
   if (reach.length > 0 && isBuilt('/preferences/:page?', 'practice') && (typeof basics.copy !== 'object' || 'practice' in basics.copy)) {
     places.push({
       name: typeof basics.copy === 'object' ? 'Compare 20 in Practice' : 'Practice from Linear',
@@ -182,14 +184,14 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
       icon: 'cloud', key: undefined, makes: false, isSearch: false,
     })
   }
-  if (isBuilt('/quick') && typeof basics.copy !== 'object') {
+  if (!isSettingUp && isBuilt('/quick') && typeof basics.copy !== 'object') {
     places.push({ name: 'Quick Add', address: '/quick', icon: 'write', key: undefined, makes: true, isSearch: false })
   }
   const search = places.find(({ isSearch }) => isSearch)
   const makes = places.find(({ key }) => key === 'new')
 
   const latelyGroup: CommandGroup[] = useMemo(() => {
-    if (!isOpen || !lately || !offered || lately.addresses.length === 0) return []
+    if (isSettingUp || !isOpen || !lately || !offered || lately.addresses.length === 0) return []
     const named = new Map<string, Pick<LatelyPlace, 'words' | 'icon' | 'note'>>()
     for (const { name, address, line } of reach) {
       if (line.address === '/view/:view') named.set(address, { words: name, icon: line.icon ?? 'list' })
@@ -233,7 +235,7 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
         })),
       },
     ]
-  }, [isOpen, lately, offered, basics, store, asked, fileAnswers, pageAnswers, folders, off, go, reach, docs])
+  }, [isSettingUp, isOpen, lately, offered, basics, store, asked, fileAnswers, pageAnswers, folders, off, go, reach, docs])
 
   const isChosen = about !== undefined && ('selected' in about || about.inList === true)
   const pages = docs?.filter(({ name }) => hasWords(name, words)).slice(0, MOST).map((page): Command => ({
@@ -248,7 +250,7 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
     const href = leadsTo(hit, isBuilt)
     if (href) pages.push({ id: hit.id, icon: 'docs', words: hit.title, note: hit.snippet, onDo: () => { go.to(href) } })
   }
-  const canOpen = isBuilt('/issue/:issue')
+  const canOpen = !isSettingUp && isBuilt('/issue/:issue')
   const issues = useMemo(() => (isOpen && canOpen ? findIn(all, typed) : []), [isOpen, canOpen, all, typed])
   return (
     <>
@@ -280,7 +282,7 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
           }, last, off, none),
         ]}
         onSearch={setTyped}
-        found={{ words: typed, issues, pages }}
+        found={{ words: typed, issues, pages: isSettingUp ? undefined : pages }}
         crew={crew}
         onOpenIssue={(issue) => { go.to(addressOf('/issue/:issue', { issue })) }}
         onSearchEverything={search ? (words) => { go.to(searchFor(words)) } : undefined}

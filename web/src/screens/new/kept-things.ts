@@ -7,6 +7,7 @@ import { isAccountDraft } from '../crew/account-draft.ts'
 import { agentOfDraft } from '../crew/agent-draft.ts'
 import { CODE_QUOTES_DRAFT, quoteLabel, quotesIn } from '../../parts/side-tabs/code-quote.ts'
 import { parseChatFiles } from '../chats/live.tsx'
+import { KEY_FORM, keptIn } from '../keys/kept-form.ts'
 import { roomExtras, WORDS } from '../rooms/write.tsx'
 import { scheduleDraftWords } from '../repeats/words.ts'
 import { readField } from '../table/field-draft.ts'
@@ -176,6 +177,13 @@ export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begin
   }
   if (about === 'owner' && name === 'name') return { title: 'Your name', words, at: { screen: '/preferences/:page?' } }
   if (about === 'owner' && name === 'waits_for_me') return { title: 'The limit on new work', words, at: { screen: '/waiting' } }
+  if (about === 'crew' && name.startsWith(KEY_FORM)) {
+    const { customName, address } = keptIn(words) ?? {}
+    return {
+      title: 'A new API key', words: [customName, address].filter(Boolean).join('\n') || 'Something that you chose',
+      at: { screen: '/crew/:page?', parts: { page: 'accounts' } },
+    }
+  }
   if (about === 'welcome') {
     const start = ofStart[name]
     const canGo = start !== undefined && (welcome === undefined || welcome === start.step)
