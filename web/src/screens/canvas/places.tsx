@@ -84,11 +84,11 @@ export function useDestinations(canvas: CanvasRow, typed: string) {
       id: `chat ${String(row.id)}`, name: nameOfChat(row.name), note: row.model, icon: 'comment', group: 'Chats',
       linked: 'After a change, your next message includes the latest picture. You can leave it out.',
       send: async (what) => {
-        const { name, sha, words, change } = await what.getPicture()
+        const { name, sha, words, change, look } = await what.getPicture()
         if (what.isLinked) await what.once('link', () => link({ chat: row.id }, what.part.thing))
         await what.once('message', () => say({ window: { chats: { say: { chat: row.id, words: [what.text, from(canvas, what), words].filter(Boolean).join('\n\n'), files: [{ name, sha }] } } } }))
         if (what.isLinked) {
-          await store.call({ window: { canvas_was_sent: { chat: row.id, canvas: canvas.id, thing: what.part.thing, change } } })
+          await store.call({ window: { canvas_was_sent: { chat: row.id, canvas: canvas.id, thing: what.part.thing, change, picture: { sha, words, look } } } })
           await store.askAgain({ window: { canvases_of_chat: { chat: row.id } } })
         }
       },

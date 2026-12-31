@@ -237,6 +237,7 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             canvas: 0,
             thing: None,
             change: 0,
+            picture: None,
         },
         WindowOp::OpenLink {
             url: format!("https://example.com/{word}"),

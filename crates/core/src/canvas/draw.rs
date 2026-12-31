@@ -227,6 +227,7 @@ pub(super) struct Save<'a> {
     before: Vec<Before>,
     numbers: Vec<u32>,
     overtook: Vec<Overtaken>,
+    corrected: Vec<CanvasThing>,
     arrows: Vec<Value>,
 }
 
@@ -245,6 +246,7 @@ impl<'a> Save<'a> {
             before: vec![],
             numbers: vec![],
             overtook: vec![],
+            corrected: vec![],
             arrows: vec![],
         })
     }
@@ -381,7 +383,22 @@ impl<'a> Save<'a> {
                 }
             }
         }
-        self.put(old.as_ref(), item)
+        // If the server kept a different screen, the window needs it with the answer to the drag.
+        let corrected = match step {
+            CanvasStep::Whole(sent) => sent["customData"] != item.body["customData"],
+            CanvasStep::Change { .. } => {
+                actor == Actor::Owner
+                    && item.body["type"] == "frame"
+                    && old.as_ref().is_some_and(|was| was.change > seen)
+            }
+            _ => false,
+        };
+        self.put(old.as_ref(), item)?;
+        if corrected && let Some(mut saved) = thing(conn, canvas, &key)? {
+            saved.screen = super::screens::mark(conn, &saved)?;
+            self.corrected.push(saved);
+        }
+        Ok(())
     }
 
     pub(super) fn put(
@@ -461,6 +478,7 @@ impl<'a> Save<'a> {
             event,
             things: self.numbers,
             overtook: self.overtook,
+            corrected: (!self.corrected.is_empty()).then_some(self.corrected),
         })
     }
 }

@@ -533,14 +533,14 @@ function LiveChat({ chat, isLoading, fallback, models, accounts, companyKeys, ke
   const uploadSeq = useRef(0)
   const cancelledUploads = useRef(new Set<string>())
   const data = useWhichData()
-  const { answer: linked } = useAnswer({ window: { canvases_of_chat: { chat } } }, { parts: ['canvases', 'chats', 'trash'] })
+  const { answer: linked } = useAnswer({ window: { canvases_of_chat: { chat } } }, { parts: ['canvases', 'chats', 'trash', 'projects'], anyIssue: true })
   const [leftOut, setLeftOut] = useState<readonly string[]>([])
-  const pictures = useMemo(() => (linked ?? []).flatMap(({ canvas, pending, thing }) => {
+  const pictures = useMemo(() => (linked ?? []).flatMap(({ canvas, pending, thing, look, sent }) => {
     if (pending === null) return []
-    const key = `canvas:${String(data)}:${String(chat)}:${String(canvas.id)}:${String(thing)}:${String(pending)}`
+    const key = `canvas:${String(data)}:${String(chat)}:${String(canvas.id)}:${String(thing)}:${String(pending)}:${JSON.stringify(look)}`
     if (leftOut.includes(key)) return []
     const name = thing === null ? canvas.title : `${canvas.title} (#${String(thing)})`
-    return [{ key, name, id: canvas.id, thing }]
+    return [{ key, name, id: canvas.id, thing, check: sent > 0 }]
   }), [linked, data, chat, leftOut])
   const currentPictures = useRef(pictures)
   useLayoutEffect(() => { currentPictures.current = pictures })
@@ -556,7 +556,7 @@ function LiveChat({ chat, isLoading, fallback, models, accounts, companyKeys, ke
         state: 'here',
       })),
       ...uploading,
-      ...pictures.map(({ key, name }): GoingAlong => ({ key, name, size: 0, isPicture: true, state: 'here' })),
+      ...pictures.map(({ key, name, check }): GoingAlong => ({ key, name, check, size: 0, isPicture: true, state: 'here' })),
     ],
     [readyFiles, uploading, pictures],
   )

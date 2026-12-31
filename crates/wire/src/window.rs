@@ -428,6 +428,7 @@ pub enum WindowOp {
         canvas: i64,
         thing: Option<u32>,
         change: i64,
+        picture: Option<crate::CanvasPicture>,
     },
     /// Opens an `http` or `https` address in the owner's browser.
     OpenLink {

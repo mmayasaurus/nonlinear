@@ -961,9 +961,13 @@ pub(crate) async fn answer(
             canvas,
             thing,
             change,
+            picture,
         } => {
             at_the_store(app, move |app| {
-                value(app.store.canvas_was_sent(chat, canvas, thing, change))
+                value(
+                    app.store
+                        .canvas_was_sent(chat, canvas, thing, change, picture.as_ref()),
+                )
             })
             .await
         }
