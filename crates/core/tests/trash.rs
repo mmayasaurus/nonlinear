@@ -290,6 +290,9 @@ fn putting_back_restores_every_link() {
     let chat = b.store.chat_new(&owner_ctx(), &a_chat()).unwrap();
     let (canvas, note) = common::bin::annotated(&b, &id);
     b.store.chat_say(&owner_ctx(), chat, "Hello?", &[]).unwrap();
+    let plain = common::plain_look();
+    let look = b.store.save_look(&owner_ctx(), "Mine", &plain).unwrap();
+    let font = common::own_font(&b);
     let there = |b: &Bench| {
         let mut all = all_there_is(b);
         // Which agents are where is in there too.
@@ -320,6 +323,8 @@ fn putting_back_restores_every_link() {
         (TrashKind::Chat, chat.to_string()),
         (TrashKind::Canvas, canvas.to_string()),
         (TrashKind::Note, note.to_string()),
+        (TrashKind::Look, look.to_string()),
+        (TrashKind::Font, font.to_string()),
         (TrashKind::Crew, a.id.to_string()),
     ] {
         kinds.push(kind);
@@ -1903,6 +1908,15 @@ fn every_column_with_a_text_is_thought_of() {
             "end_reason ended_by kind quiet_run quiet_program session_id",
         ),
         ("comments", "author kind"),
+        ("messages", "author"),
+        ("room_names", "who no_more"),
+        ("room_seen", "who"),
+        ("canvases", "created_by"),
+        // A drawing's history can't be edited. The draw below puts the word in it.
+        ("canvas_changes", "say things touched"),
+        ("notes", "author for_who pin_kind state"),
+        ("note_seen", "who"),
+        ("note_replies", "author"),
         // A line of the inbox has no words: which of a few kinds it is, and the numbers of
         // the events that it is about, and who is told. It goes with its issue.
         ("inbox", "events kind whose"),
@@ -2012,6 +2026,28 @@ fn every_column_with_a_text_is_thought_of() {
     b.store
         .learn(&owner_ctx(), "rule", "Be kind.", None, Some(project))
         .unwrap();
+    b.store
+        .say(
+            &owner_ctx(),
+            &nonlinear_core::Say {
+                room: nonlinear_core::RoomId::Project(project),
+                text: WORD.into(),
+                names: vec![],
+                answers: None,
+                files: vec![],
+            },
+        )
+        .unwrap();
+    let (canvas, note) = common::bin::annotated(&b, &id);
+    b.store
+        .answer_note(&owner_ctx(), note, WORD, false, None)
+        .unwrap();
+    let picture = b.store.save_blob(&owner_ctx(), &b"picture"[..]).unwrap().0;
+    let drawing = json!({"canvas":canvas,"seen":0,"say":WORD,
+        "steps":[{"whole":{"id":"pic","type":"image","fileId":picture}}]});
+    b.store
+        .draw(&owner_ctx(), serde_json::from_value(drawing).unwrap())
+        .unwrap();
     // And a chat, with a file and an answer that failed.
     let chat = b.store.chat_new(&owner_ctx(), &a_chat()).unwrap();
     let (sha, _) = b.store.save_blob(&owner_ctx(), &b"2"[..]).unwrap();
@@ -2023,6 +2059,10 @@ fn every_column_with_a_text_is_thought_of() {
     let coming = b.store.chat_take(said.unwrap()).unwrap().unwrap();
     let failed = nonlinear_core::SaidState::Failed("No.".into());
     assert!(b.store.chat_said(coming, failed).unwrap());
+    // And what makes the window the owner's own.
+    let plain = common::plain_look();
+    let look = b.store.save_look(&owner_ctx(), "Mine", &plain).unwrap();
+    let font = common::own_font(&b);
     common::link(&b, "TST", &["a/b"]);
     common::see_a_pull(&b, "a/b", 1, &id, PullState::Open);
     let docs = json!({ "project": null, "type": "docs", "issues": "owner", "pulls": "nobody" });
@@ -2054,6 +2094,9 @@ fn every_column_with_a_text_is_thought_of() {
     empty(&b, &[(TrashKind::Team, &"TST")]);
     trash(&b, TrashKind::Chat, chat);
     empty(&b, &[(TrashKind::Chat, &chat)]);
+    trash(&b, TrashKind::Look, look);
+    trash(&b, TrashKind::Font, font);
+    empty(&b, &[(TrashKind::Look, &look), (TrashKind::Font, &font)]);
     let left: Vec<(String, String)> = b
         .store
         .read(|conn| {

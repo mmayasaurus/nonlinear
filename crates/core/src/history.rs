@@ -577,6 +577,8 @@ fn trashed_words(
         "chat" => (id.map(chat_number), false),
         "canvas" => (id.map(|n| format!("Canvas {n}")), false),
         "note" => (id.map(|n| format!("Note {n}")), false),
+        "look" => (named("SELECT name FROM looks WHERE id = ?1")?, false),
+        "font" => (named("SELECT name FROM fonts WHERE id = ?1")?, false),
         _ => return Ok(None),
     };
     let nothing = (None, false);
@@ -743,6 +745,8 @@ fn words(
             _ => format!("{lines} lines of the inbox"),
         }),
         "pref.set" => text("pref"),
+        "look.wear" => crate::looks::words(side),
+        "font.add" | "font.name" | "look.add" | "look.name" => text("name"),
         "owner.name" => text("name"),
         "owner.waits_for_me" => side
             .get("limit")

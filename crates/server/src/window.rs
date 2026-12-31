@@ -106,6 +106,7 @@ pub(crate) async fn answer(
                 | WindowOp::Numbers
                 | WindowOp::AddLink { .. }
                 | WindowOp::BeforeJoin { .. }
+                | WindowOp::Looks
                 | WindowOp::SetPref { .. }
                 | WindowOp::SetDraft { .. }
                 | WindowOp::Drafts
@@ -366,6 +367,7 @@ pub(crate) async fn answer(
         WindowOp::BeforeJoin { from, into } => {
             at_the_store(app, move |app| value(app.store.before_join(from, into))).await
         }
+        WindowOp::Looks => at_the_store(app, |app| value(app.store.looks())).await,
         WindowOp::SetPref { key, value: to } => {
             at_the_store(app, move |app| value(app.store.set_pref(&ctx, &key, to))).await
         }

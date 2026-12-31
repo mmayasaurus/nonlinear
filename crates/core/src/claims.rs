@@ -979,7 +979,9 @@ pub(crate) fn holding(
         | TrashKind::Fact
         | TrashKind::Canvas
         | TrashKind::Note
-        | TrashKind::Chat => {
+        | TrashKind::Chat
+        | TrashKind::Look
+        | TrashKind::Font => {
             return Ok(Vec::new());
         }
     };

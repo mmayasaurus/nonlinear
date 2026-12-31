@@ -5,7 +5,7 @@ import { kindOf } from '../src/store/calls.ts'
 import type { Call } from '../src/wire/Call.ts'
 import type { NewIssue } from '../src/wire/NewIssue.ts'
 import type { JsonValue } from '../src/wire/serde_json/JsonValue.ts'
-import { expect, expectBigEnough, expectNoBarriers, expectNothingCutOff, expectRefusalIsSaid, expectWellMade, looks, picture, test, type Asks, type Nonlinear } from './nonlinear.ts'
+import { expect, expectBigEnough, expectNoBarriers, expectNothingCutOff, expectRefusalIsSaid, expectWellMade, lookOn, looks, picture, test, type Asks, type Nonlinear } from './nonlinear.ts'
 import { noPlan, plan } from './real-parts.ts'
 import { toEndOfLine } from './keys.ts'
 
@@ -440,15 +440,16 @@ test.describe('Preferences', () => {
     await one.getByRole('radio', { name: 'Madder' }).press('Space')
     await expect(one.locator('html')).toHaveAttribute('data-theme', 'madder-light')
     await expect(other.locator('html')).toHaveAttribute('data-theme', 'madder-light')
-    await pref(nonlinear, 'look.theme').toBe('madder')
+    await expect.poll(async () => (await lookOn(nonlinear.call)).theme).toBe('madder')
     await one.getByRole('radio', { name: 'Dark', exact: true }).press('Space')
     await expect(other.locator('html')).toHaveAttribute('data-theme', 'madder-dark')
-    await one.locator('.prefs-font').getByRole('button').click()
-    await one.getByRole('option', { name: /Lexend/ }).click()
+    await one.getByRole('radio', { name: 'Fonts' }).press('Space')
+    await one.getByRole('option', { name: 'Lexend' }).click()
     await expect(other.locator('html')).toHaveAttribute('data-font', 'lexend')
+    await one.getByRole('radio', { name: 'Icons and rows' }).press('Space')
     await one.getByRole('radio', { name: 'Compact' }).press('Space')
     await expect(other.locator('html')).toHaveAttribute('data-rows', 'compact')
-    await pref(nonlinear, 'look.rows').toBe('compact')
+    await expect.poll(async () => (await lookOn(nonlinear.call)).rows).toBe('compact')
     await expect(saved(one)).toHaveText('Everything is saved')
     await nonlinear.call({ owner: { call_owner: { name: 'Skipper' } } })
     await expect(name(other)).toHaveValue('Skipper')
@@ -518,21 +519,6 @@ test.describe('Preferences', () => {
     }
     const { prefs } = await basics(nonlinear)
     expect([prefs['mac_notices.stuck'], prefs['mac_notices.finished']]).toEqual([false, true])
-  })
-
-  test('picking a font sends the font, and nothing that another window may have chosen anew', async ({ nonlinear, openWindow }) => {
-    const page = await openWindow({ path: '/preferences/look' })
-    const sent: string[] = []
-    await page.route('**/v1/call', (route) => {
-      const { op } = route.request().postDataJSON() as Call
-      if (typeof op === 'object' && 'window' in op && typeof op.window === 'object' && 'set_pref' in op.window) sent.push(op.window.set_pref.key)
-      return route.fallback()
-    })
-    await page.locator('.prefs-font').getByRole('button').click()
-    await page.getByRole('option', { name: /Lexend/ }).click()
-    await pref(nonlinear, 'look.font').toBe('lexend')
-    await expect(saved(page)).toHaveText('Everything is saved')
-    expect(sent).toEqual(['look.font'])
   })
 
   test('“Everything is saved” isn’t said while something else in the window waits', async ({ nonlinear, openWindow }) => {
@@ -613,7 +599,7 @@ test.describe('Preferences', () => {
     await nonlinear.startAgain()
     await expect(page.getByRole('status', { name: 'Nonlinear isn’t responding' })).toHaveCount(0, { timeout: 30_000 })
     await page.getByRole('radio', { name: 'Madder' }).press('Space')
-    await pref(nonlinear, 'look.theme').toBe('madder')
+    await expect.poll(async () => (await lookOn(nonlinear.call)).theme).toBe('madder')
   })
 
   test('“Saving…” is said only while something is being saved, and not while Nonlinear doesn’t answer', async ({ nonlinear, openWindow }) => {

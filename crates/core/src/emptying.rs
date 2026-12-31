@@ -866,6 +866,7 @@ fn empty(
          AND NOT EXISTS(SELECT 1 FROM attachment_versions WHERE sha = file_senders.sha)
          AND NOT EXISTS(SELECT 1 FROM chat_files WHERE sha = file_senders.sha)
          AND NOT EXISTS(SELECT 1 FROM canvas_files WHERE sha = file_senders.sha)
+         AND NOT EXISTS(SELECT 1 FROM font_files WHERE sha = file_senders.sha)
          AND NOT EXISTS(SELECT 1 FROM sent_files WHERE sha = file_senders.sha AND at > ?1))",
         params![
             tx.now - crate::sent::UNATTACHED,
@@ -1139,6 +1140,20 @@ const BLANK: &[(TrashKind, &str)] = &[
     (
         TrashKind::Chat,
         "DELETE FROM chat_said WHERE chat_id IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        TrashKind::Look,
+        "UPDATE looks SET name = '', look = '{}', emptied_at = :now, trashed_at = coalesce(trashed_at, :now)
+         WHERE id IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        TrashKind::Font,
+        "UPDATE fonts SET name = '', family = '', emptied_at = :now, trashed_at = coalesce(trashed_at, :now)
+         WHERE id IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        TrashKind::Font,
+        "DELETE FROM font_files WHERE font_id IN (SELECT value FROM json_each(:these))",
     ),
 ];
 
@@ -1638,13 +1653,15 @@ fn its_files(conn: &Connection, going: &Going) -> Result<Vec<String>, CoreError>
          UNION SELECT sha FROM chat_files WHERE said_id IN (SELECT id FROM chat_said
              WHERE chat_id IN (SELECT value FROM json_each(?2)))
          UNION SELECT sha FROM canvas_files WHERE canvas_id IN (SELECT value FROM json_each(?3))
-             OR note_id IN (SELECT value FROM json_each(?4))",
+             OR note_id IN (SELECT value FROM json_each(?4))
+         UNION SELECT sha FROM font_files WHERE font_id IN (SELECT value FROM json_each(?5))",
     )?;
     let lists = [
         going.list(TrashKind::File),
         going.list(TrashKind::Chat),
         going.list(TrashKind::Canvas),
         going.list(TrashKind::Note),
+        going.list(TrashKind::Font),
     ];
     Ok(statement
         .query_map(lists, |r| r.get(0))?
@@ -2126,6 +2143,8 @@ fn blank_the_history(tx: &Tx, going: &Going) -> Result<(), CoreError> {
         // Those of a chat have its number and no word. They go like the others, so that
         // every line about something that is gone says the same.
         TrashKind::Chat,
+        TrashKind::Look,
+        TrashKind::Font,
     ] {
         if going.of(kind).next().is_none() {
             continue;

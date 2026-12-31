@@ -467,6 +467,12 @@ impl App {
                 let look = blocking(move || Look::chosen(&store)).await?;
                 Ok(Good::Whole(pages::page(look)))
             }
+            // The one file that isn't built: it says how the owner wants the page.
+            (Address::Asset("look.css"), _) => {
+                let store = Arc::clone(&self.store);
+                let look = blocking(move || Look::chosen(&store)).await?;
+                Ok(Good::Whole(pages::look(&look)))
+            }
             (Address::Asset(name), _) => pages::asset(name).map(Good::Whole),
             (Address::Call, Some(caller)) => {
                 let bytes = self.whole_call(headers, body, caller).await?;

@@ -342,8 +342,8 @@ impl Store {
         })
     }
 
-    /// Only the window may fetch a file kept just for a chat. A sender may
-    /// attach their own upload even when a chat already has those bytes.
+    /// Only the window may fetch a file kept just for a chat, canvas or font.
+    /// A sender may still attach their own upload of the same bytes.
     /// Even somebody who knows the hash learns nothing about whether it is here.
     pub fn outside_chats(
         &self,
@@ -354,7 +354,8 @@ impl Store {
         let since = self.now() - crate::sent::UNATTACHED;
         self.read(|conn| {
             let sql = "SELECT (EXISTS(SELECT 1 FROM chat_files WHERE sha = ?1)
-                       OR EXISTS(SELECT 1 FROM canvas_files WHERE sha = ?1))
+                       OR EXISTS(SELECT 1 FROM canvas_files WHERE sha = ?1)
+                       OR EXISTS(SELECT 1 FROM font_files WHERE sha = ?1))
                        AND NOT EXISTS(SELECT 1 FROM attachment_versions WHERE sha = ?1)
                        AND NOT EXISTS(SELECT 1 FROM file_senders WHERE sha=?1 AND sender=?2 AND at>?3)";
             if conn.query_row(sql, params![sha.to_ascii_lowercase(),sender,since], |r| r.get::<_, bool>(0))? {
@@ -1614,6 +1615,7 @@ pub(crate) enum Of {
     Attachment(i64),
     Chat(i64),
     Canvas(i64),
+    Font(i64),
     Draft,
     /// Something in a draft that looks like the hash of a file. If there is no such file,
     /// nothing is missing: it was something else.
@@ -1639,7 +1641,12 @@ pub(crate) enum FileTable {
     Versions,
     Chats,
     Canvases,
+    Fonts,
 }
+
+/// The first version of the database that has fonts: the number of the table file that makes them.
+/// `backup_needs.rs` goes by it too, so whoever gives that file another number changes only this.
+pub(crate) const FONTS_SINCE: i64 = 6;
 
 impl FileTable {
     pub(crate) fn names(self) -> (&'static str, &'static str) {
@@ -1647,44 +1654,40 @@ impl FileTable {
             Self::Versions => ("attachment_versions", "versions_by_sha"),
             Self::Canvases => ("canvas_files", "canvas_files_by_sha"),
             Self::Chats => ("chat_files", "chat_files_by_sha"),
+            Self::Fonts => ("font_files", "fonts_by_sha"),
         }
     }
 }
 
-pub(crate) const FILE_TABLES: &[FileTable] =
-    &[FileTable::Versions, FileTable::Chats, FileTable::Canvases];
+pub(crate) const FILE_TABLES: &[FileTable] = &[
+    FileTable::Versions,
+    FileTable::Chats,
+    FileTable::Canvases,
+    FileTable::Fonts,
+];
 
-/// Versions 2 and 3 include chats. Versions 4 and 5 also include canvases.
-/// Read the chat table whenever it exists, even if the version says otherwise.
-/// A wrong version must never hide a file.
+/// Read a table even if the version says it shouldn't be there. A wrong version must never hide a file.
 pub(crate) fn file_tables(
     conn: &Connection,
     version: i64,
 ) -> rusqlite::Result<&'static [FileTable]> {
-    if version < 4
-        && conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='canvas_files')",
-            [],
-            |r| r.get::<_, bool>(0),
-        )?
-    {
+    let has = |table: FileTable| {
+        conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name = ?1)",
+            [table.names().0],
+            |row| row.get::<_, bool>(0),
+        )
+    };
+    if version >= FONTS_SINCE || has(FileTable::Fonts)? {
         return Ok(FILE_TABLES);
     }
-    if version == 1 {
-        let has_chats: bool = conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name = ?1)",
-            [FileTable::Chats.names().0],
-            |row| row.get(0),
-        )?;
-        if !has_chats {
-            return Ok(&[FileTable::Versions]);
-        }
+    if version >= 4 || has(FileTable::Canvases)? {
+        return Ok(&FILE_TABLES[..3]);
     }
-    Ok(if version < 4 {
-        &FILE_TABLES[..2]
-    } else {
-        FILE_TABLES
-    })
+    if version >= 2 || has(FileTable::Chats)? {
+        return Ok(&FILE_TABLES[..2]);
+    }
+    Ok(&FILE_TABLES[..1])
 }
 
 /// Every version of every attachment and every file of a chat, in the trash or not, and every
@@ -1708,6 +1711,9 @@ pub(crate) fn files_in_use(conn: &Connection) -> rusqlite::Result<Vec<StoredFile
                 "SELECT s.chat_id, f.sha, f.size FROM {table} f JOIN chat_said s ON s.id = f.said_id
                  ORDER BY s.chat_id, f.id"
             ),
+            FileTable::Fonts => {
+                format!("SELECT font_id, sha, size FROM {table} ORDER BY font_id, id")
+            }
         };
         let mut rows = conn.prepare(&sql)?;
         let mut rows = rows.query([])?;
@@ -1717,6 +1723,7 @@ pub(crate) fn files_in_use(conn: &Connection) -> rusqlite::Result<Vec<StoredFile
                 FileTable::Versions => (Of::Attachment(id), row.get(3)?),
                 FileTable::Canvases => (Of::Canvas(id), file_of_canvas(id)),
                 FileTable::Chats => (Of::Chat(id), file_of_chat(id)),
+                FileTable::Fonts => (Of::Font(id), file_of_font(id)),
             };
             files.push(StoredFile {
                 of,
@@ -1743,6 +1750,10 @@ pub(crate) const FILE_OF_A_DRAFT: &str = "a file in a draft";
 
 pub(crate) fn file_of_canvas(id: i64) -> String {
     format!("a picture on canvas {id}")
+}
+
+pub(crate) fn file_of_font(id: i64) -> String {
+    format!("a file for font {id}")
 }
 
 /// What a file that went along in a chat is called where others than the owner may read.
@@ -1832,7 +1843,8 @@ fn recorded(conn: &Connection, saved: &Saved) -> Result<bool, CoreError> {
         "SELECT coalesce(min(size) = ?2 AND max(size) = ?2, 0)
          FROM (SELECT size FROM attachment_versions WHERE sha = ?1
                UNION ALL SELECT size FROM chat_files WHERE sha = ?1
-               UNION ALL SELECT size FROM canvas_files WHERE sha = ?1)",
+               UNION ALL SELECT size FROM canvas_files WHERE sha = ?1
+               UNION ALL SELECT size FROM font_files WHERE sha = ?1)",
         params![saved.sha, size],
         |r| r.get(0),
     )?)

@@ -212,12 +212,20 @@ fn the_page_is_what_was_built() {
     // Only how it looks is written into it.
     let built = fs::read_to_string(dist.join("index.html")).unwrap();
     let look = r#"<html data-theme="fleece-light" data-mode="mac" data-font="atkinson" lang="en">"#;
-    let worn = built.replacen(r#"<html lang="en">"#, look, 1);
+    let sheet = r#"<link id="look" rel="stylesheet" href="/assets/look.css" />"#;
+    assert!(built.contains(sheet), "the server looks for exactly this");
+    let worn = built
+        .replacen(r#"<html lang="en">"#, look, 1)
+        .replacen(sheet, "", 1);
     assert_ne!(worn, built);
     assert_eq!(page.body, worn.as_bytes());
     let mut count = 0;
     for (path, bytes) in common::open::files_in(&dist.join("assets")) {
         let name = path.strip_prefix(&dist).unwrap().to_str().unwrap();
+        // The owner's look stands in its place.
+        if name == "assets/look.css" {
+            continue;
+        }
         assert_eq!(get(&s, &format!("/{name}")).body, bytes, "{name}");
         count += 1;
     }
@@ -234,9 +242,10 @@ fn the_page_wears_what_the_owner_chose() {
         let (_, rest) = page.split_once("<html ").unwrap();
         rest.split_once(" lang=").unwrap().0.to_owned()
     };
-    let choose = |key: &str, value: serde_json::Value| {
-        s.asks(&json!({ "set_pref": { "key": key, "value": value } }))
-            .ok();
+    let choose = |look: serde_json::Value| s.window(&json!({ "owner": { "set_look": look } }));
+    let look = |theme: &str, mode: &str, font: &str| {
+        json!({ "v": 1, "theme": theme, "mode": mode, "rows": "roomy", "icons": "pencil",
+            "fonts": { "app": { "built": font } } })
     };
     // What the browser paints before our colors are there: by the choice, not by the Mac,
     // unless the choice is to go by the Mac.
@@ -247,39 +256,51 @@ fn the_page_wears_what_the_owner_chose() {
             .unwrap();
         rest.split_once('"').unwrap().0.to_owned()
     };
-    choose("look.theme", json!("black-sheep"));
-    choose("look.font", json!("lexend"));
+    choose(look("black-sheep", "mac", "lexend")).ok();
     assert_eq!(
         worn(),
         r#"data-theme="black-sheep-light" data-mode="mac" data-font="lexend""#
     );
     assert_eq!(ground(), "light dark");
-    choose("look.mode", json!("dark"));
+    choose(look("black-sheep", "light", "lexend")).ok();
+    assert_eq!(ground(), "light");
+    // One's own colors and the font of a part have no name, so they come in a file beside it.
+    let mut own = look("black-sheep", "dark", "lexend");
+    own["icons"] = json!("yarn");
+    own["rows"] = json!("compact");
+    own["fonts"]["code"] = json!({ "built": "atkinson-mono" });
+    own["fonts"]["docs"] = json!({ "own": 4 });
+    own["paint"] = json!({ "light": { "acc": "#123456" }, "dark": { "panel": "#000000" } });
+    choose(own).ok();
     assert_eq!(
         worn(),
-        r#"data-theme="black-sheep-dark" data-mode="dark" data-font="lexend""#
+        "data-theme=\"black-sheep-dark\" data-mode=\"dark\" data-font=\"lexend\" \
+         data-icons=\"yarn\" data-rows=\"compact\""
     );
     assert_eq!(ground(), "dark");
-    choose("look.mode", json!("light"));
+    let page = String::from_utf8(get(&s, "/").body).unwrap();
+    assert!(page.contains("/assets/look.css"));
+    let sheet = get(&s, "/assets/look.css");
     assert_eq!(
-        worn(),
-        r#"data-theme="black-sheep-light" data-mode="light" data-font="lexend""#
+        String::from_utf8(sheet.body).unwrap(),
+        "html[data-theme='black-sheep-light'] { --acc: #123456; }\n\
+         html[data-theme='black-sheep-dark'] { --panel: #000000; }\n\
+         @media (prefers-contrast: more) { html[data-theme] { --line: var(--mut); } }\n\
+         html[data-theme] { --font-code: var(--stack-atkinson-mono); }\n"
     );
-    assert_eq!(ground(), "light");
-    // Whatever isn't one of ours never gets into the page. It wears the usual look then.
+    // A name from a newer version is kept, and the usual look shows for it.
+    choose(look("indigo-dark", "mac", "comic")).ok();
     let usual = r#"data-theme="fleece-light" data-mode="mac" data-font="atkinson""#;
+    assert_eq!(worn(), usual);
+    // Whatever could end a line of the page or of the style sheet is never kept.
+    let mut bad = look("fleece", "mac", "inter");
+    bad["paint"] = json!({ "light": { "acc": "red; } html { display: none" } });
     for odd in [
-        json!("\"><script>alert(1)</script>"),
-        json!("Indigo"),
-        json!("indigo-dark"),
-        json!(""),
-        json!(7),
-        json!({ "theme": "indigo" }),
-        json!(null),
+        look("\"><script>", "mac", "inter"),
+        look("fleece", "mac", "a b"),
+        bad,
     ] {
-        for key in ["look.theme", "look.mode", "look.font"] {
-            choose(key, odd.clone());
-        }
+        assert!(choose(odd.clone()).status >= 400, "{odd}");
         assert_eq!(worn(), usual, "{odd}");
     }
 }

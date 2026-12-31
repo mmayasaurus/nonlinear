@@ -1,6 +1,6 @@
 import type { Page, Route } from '@playwright/test'
 import type { Store } from '../src/store/store.ts'
-import { expect, test, type Asks } from './nonlinear.ts'
+import { expect, test, wears, type Asks } from './nonlinear.ts'
 
 const title = (id: string) => ({ name: `The title of ${id}`, exact: true })
 
@@ -250,16 +250,15 @@ test('a file goes there and says how far it is, and only the beginning of it com
 })
 
 test('the page has the owner’s colors before anything of it runs, and no others after that', async ({ nonlinear, openWindow }) => {
-  const choose = (key: string, value: string) => nonlinear.call({ window: { set_pref: { key, value } } })
-  await choose('look.theme', 'indigo')
-  await choose('look.font', 'lexend')
+  const paint = { light: { side: '#fff0f0' }, dark: { side: '#300000' } }
+  await wears(nonlinear.call, { theme: 'indigo', fonts: { app: { built: 'lexend' } }, own: { indigo: paint }, paint })
   for (const [mode, colorScheme, theme] of [
     ['mac', 'dark', 'indigo-dark'],
     ['mac', 'light', 'indigo-light'],
     ['dark', 'light', 'indigo-dark'],
     ['light', 'dark', 'indigo-light'],
   ] as const) {
-    await choose('look.mode', mode)
+    await wears(nonlinear.call, { mode })
     // It is loaded twice, and the second time breaks off what was on its way.
     const page = await openWindow({ colorScheme, mayComplain: true })
     const held: Route[] = []
@@ -269,6 +268,10 @@ test('the page has the owner’s colors before anything of it runs, and no other
     const html = page.locator('html')
     await expect(html).toHaveAttribute('data-theme', theme)
     await expect(html).toHaveAttribute('data-font', 'lexend')
+    // One's own colors are there too, before the page can work anything out.
+    const ground = () => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--side').trim())
+    const own = theme.endsWith('dark') ? paint.dark.side : paint.light.side
+    expect(await ground()).toBe(own)
     // What the browser paints before our colors are there goes by the choice too.
     await expect(page.locator('meta[name="color-scheme"]')).toHaveAttribute('content', mode === 'mac' ? 'light dark' : mode)
     await page.evaluate(() => {
@@ -282,6 +285,7 @@ test('the page has the owner’s colors before anything of it runs, and no other
     await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible()
     const seen = await page.evaluate(() => (window as unknown as { seen: string[] }).seen)
     expect(new Set([`${theme} lexend`, ...seen])).toEqual(new Set([`${theme} lexend`]))
+    expect(await ground()).toBe(own)
   }
 })
 

@@ -7,7 +7,8 @@ import { createInterface } from 'node:readline'
 import { expect, test as base, type Page } from '@playwright/test'
 import { POLICY } from '../scripts/policy.ts'
 import type { AnswerTo } from '../src/store/calls.ts'
-import { lookPrefs } from '../src/theme/look.ts'
+import { lookPref } from '../src/theme/look.ts'
+import type { Look } from '../src/wire/Look.ts'
 import type { Op } from '../src/wire/Op.ts'
 import { isOnlyEnded, isOnlySlow } from './said.ts'
 
@@ -299,6 +300,14 @@ async function inScratch(parent: string, use: (scratch: string) => Promise<void>
   }
 }
 
+const plain: Look = { v: 1, theme: 'fleece', mode: 'mac', rows: 'roomy', icons: 'pencil', fonts: {}, own: {}, on: null, paint: { light: {}, dark: {} } }
+/** The look that the server has. */
+export const lookOn = async (call: Asks['call']) => ({ ...plain, ...((await call({ window: 'basics' })).prefs[lookPref] as Partial<Look> | undefined) })
+/** It is on from now on, with this in it. */
+export async function wears(call: Asks['call'], change: Partial<Look>) {
+  await call({ owner: { set_look: { ...(await lookOn(call)), ...change } } })
+}
+
 export const test = base.extend<Tools, Shared>({
   finished: [
     // eslint-disable-next-line no-empty-pattern -- Playwright wants to see what it takes
@@ -316,8 +325,8 @@ export const test = base.extend<Tools, Shared>({
     const complaints: string[] = []
     const open: Page[] = []
     await use(async ({ path = '/', shows = 'window', size = 'usual', colorScheme = 'light', theme, font, region, mayComplain = false, causes = [] } = {}) => {
-      for (const [key, value] of [[lookPrefs.theme, theme], [lookPrefs.font, font]] as const) {
-        if (value !== undefined) await nonlinear.call({ window: { set_pref: { key, value } } })
+      if (theme !== undefined || font !== undefined) {
+        await wears(nonlinear.call, { ...(theme !== undefined && { theme }), ...(font !== undefined && { fonts: { app: { built: font } } }) })
       }
       const context = await browser.newContext({
         viewport: size === 'usual' ? { width: 1440, height: 900 } : { width: 960, height: 640 },

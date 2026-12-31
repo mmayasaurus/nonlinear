@@ -7,6 +7,10 @@ import { otherSide } from '../../theme/fix.ts'
 import { codeFonts, fonts } from '../../theme/fonts.ts'
 import { colors, themes, type Colors } from '../../theme/palettes.ts'
 import sheet from '../../theme/themes.css?raw'
+import { familyOf } from '../../theme/own-fonts.ts'
+import type { Look } from '../../wire/Look.ts'
+import type { Sides as Painted } from '../../wire/Sides.ts'
+import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
 import type { FontRef, Job, OwnFont, SavedLook, Side, WholeLook } from '../yours/made-of.ts'
 
 // What a look is made of, and how a page or a part of it wears one. A theme by itself is worn by
@@ -53,7 +57,7 @@ export function stackOf(ref: FontRef | undefined, own: readonly OwnFont[], or: s
   if (!ref) return undefined
   if ('built' in ref) return all.some(({ id }) => id === ref.built) ? `var(--stack-${ref.built})` : undefined
   // Never by its own name: one that calls itself "Inter" mustn't push ours out.
-  return own.some(({ id }) => id === ref.own) ? `"own-${String(ref.own)}", ${or}` : undefined
+  return own.some(({ id }) => id === ref.own) ? `"${familyOf(ref.own)}", ${or}` : undefined
 }
 const parts: readonly Exclude<Job, 'app'>[] = ['head', 'side', 'list', 'docs', 'button', 'code']
 
@@ -109,6 +113,10 @@ export function useSide(mode: WholeLook['mode']): Side {
 }
 export const useMoreContrast = () => useMedia('(prefers-contrast: more)')
 
+/** The file with own colors and fonts that the server made for the first moment of this page. It says how
+    the look was then, so it is off as long as the page wears one by itself. */
+const first = () => document.querySelector<HTMLLinkElement>('link#look')
+
 /** Puts a whole look on the page, and gives back what the icons need: `<IconsProvider set>`. */
 export function useWholeLook(look: WholeLook, own: readonly OwnFont[] = []): IconSet {
   const side = useSide(look.mode)
@@ -121,12 +129,51 @@ export function useWholeLook(look: WholeLook, own: readonly OwnFont[] = []): Ico
     const { colorScheme, ...properties } = JSON.parse(says) as Record<string, string>
     for (const [name, value] of Object.entries(properties)) page.style.setProperty(name, value)
     if (colorScheme !== undefined) page.style.colorScheme = colorScheme
+    const sheet = first()
+    if (sheet) sheet.disabled = true
     return () => {
+      if (sheet) sheet.disabled = false
       for (const name of Object.keys(properties)) page.style.removeProperty(name)
       page.style.colorScheme = ''
     }
   }, [theme, font, says])
   return icons
+}
+
+// ---- As the server keeps it
+
+const isObject = (one: unknown): one is Readonly<Record<string, unknown>> => typeof one === 'object' && one !== null && !Array.isArray(one)
+const usualOn: On = { look: usualWhole, on: null }
+
+/** What the server has as the look. The core has checked it, but a newer version may have kept another
+    form. Whatever can't be read is the usual one: without its colors nobody could use the window. */
+export function asLook(kept: JsonValue): On {
+  if (!isObject(kept)) return usualOn
+  const { v, theme, mode, rows, icons, fonts: chosen, own, on } = kept
+  const isOne = <T extends string>(one: unknown, all: readonly T[], usual: T): T => all.find((it) => it === one) ?? usual
+  const part = (one: unknown) => (isObject(one) ? one : {})
+  const colorsIn = (side: unknown): Own => Object.fromEntries(Object.entries(part(side)).filter(([color, hex]) => (colors as readonly string[]).includes(color) && typeof hex === 'string' && /^#[0-9a-f]{6}$/i.test(hex)))
+  const isRef = (one: unknown): one is FontRef => isObject(one) && (typeof one['built'] === 'string' || typeof one['own'] === 'number')
+  return {
+    look: {
+      v: typeof v === 'number' ? v : usualWhole.v,
+      theme: typeof theme === 'string' ? theme : usualWhole.theme,
+      mode: isOne(mode, ['light', 'dark', 'mac'], usualWhole.mode),
+      rows: isOne(rows, ['roomy', 'compact'], usualWhole.rows),
+      icons: isOne(icons, iconSets, usualWhole.icons),
+      fonts: Object.fromEntries(Object.entries(part(chosen)).filter(([, ref]) => isRef(ref))),
+      own: Object.fromEntries(Object.entries(part(own)).map(([one, sides]) => [one, { light: colorsIn(part(sides)['light']), dark: colorsIn(part(sides)['dark']) }])),
+    },
+    on: typeof on === 'number' ? on : null,
+  }
+}
+
+/** The look as the server keeps it. With the colors as they were worked out here: the server writes them
+    into the page before any of its code runs, and can't work them out by itself. */
+export function asKept(look: WholeLook, on: number | null): Look {
+  const paint = (side: Side): Painted[Side] =>
+    Object.fromEntries(Object.entries(wearing(look, side).style).filter(([name]) => (colors as readonly string[]).includes(name.slice(2))).map(([name, hex]) => [name.slice(2), hex]))
+  return { ...look, fonts: { ...look.fonts }, own: Object.fromEntries(Object.entries(look.own).flatMap(([theme, sides]) => (sides ? [[theme, { light: { ...sides.light }, dark: { ...sides.dark } }]] : []))), on, paint: { light: paint('light'), dark: paint('dark') } }
 }
 
 // ---- Looks that are saved
@@ -169,7 +216,7 @@ export function noteOfLook(look: WholeLook, own: readonly OwnFont[]): string {
     ...(refs.some((ref) => 'own' in ref && !own.some(({ id }) => id === ref.own)) ? ['a font that is gone'] : []),
     ...(refs.some((ref) => 'built' in ref && !all.some(({ id }) => id === ref.built)) ? ['a font that isn’t here'] : []),
     ...(look.icons === 'pencil' ? [] : [`${look.icons === 'stamp' ? 'stamp' : 'yarn'} icons`]),
-    ...(look.rows === 'compact' ? ['tight rows'] : []),
+    ...(look.rows === 'compact' ? ['compact rows'] : []),
   ].join(', ')
   return words === '' ? `${themeOf(look).name} as it is` : words.charAt(0).toUpperCase() + words.slice(1)
 }

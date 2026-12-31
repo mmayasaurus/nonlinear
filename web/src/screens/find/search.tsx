@@ -62,7 +62,7 @@ export function Search({ words, onWords, found, problem, marked, onMark, crew, o
   return (
     <div
       className="search"
-      {...lines}
+      onKeyDownCapture={lines.onKeyDownCapture}
       // React Aria sends this to the line that it marks. The focus itself stays where one types.
       onFocusCapture={(event) => {
         lines.onFocusCapture(event)

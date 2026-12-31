@@ -40,6 +40,10 @@ pub(crate) enum Way {
     /// The owner is called again what they were called before.
     Called,
     WaitsForMe,
+    /// The window looks as it did before.
+    Wear,
+    /// A saved look or a font has its name from before.
+    Renamed,
     /// The labels of something that had them changed when two labels were joined, or when
     /// that was taken back. As an edit, unless it is in the trash by now.
     Worn(Kind),
@@ -100,6 +104,9 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("trash", Ok(())),
     ("undo", Ok(())),
     ("unrelate", Ok(())),
+    ("rename_font", Ok(())),
+    ("rename_look", Ok(())),
+    ("set_look", Ok(())),
     ("not_related", Ok(())),
     // ---- An agent went on from there ----
     (
@@ -191,6 +198,8 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
         Err("A new status can't be taken back. Hide it instead."),
     ),
     ("add_team", Err(NEW)),
+    ("add_font", Err(NEW)),
+    ("save_look", Err(NEW)),
     ("attach", Err(NEW)),
     ("comment", Err(NEW)),
     (
@@ -328,14 +337,18 @@ pub(crate) fn way(kind: &str) -> Way {
         "account.rename" => Way::Account,
         "owner.name" => Way::Called,
         "owner.waits_for_me" => Way::WaitsForMe,
+        "look.wear" => Way::Wear,
+        "font.name" | "look.name" => Way::Renamed,
         "label.join" | "label.unjoin" => Way::Joined,
         // Taking back that an issue was filed puts it into the trash, as long as nothing has
         // happened to it.
         "issue.create" => Way::Trash,
-        "canvas.trash" | "note.trash" | "link.trash" | "attachment.trash" | "brain.trash"
-        | "chat.trash" | "comment.trash" | "crew.retire" | "issue.trash" | "label.trash"
-        | "project.trash" | "team.trash" => Way::PutBack,
-        "canvas.put_back"
+        "font.trash" | "look.trash" | "canvas.trash" | "note.trash" | "link.trash"
+        | "attachment.trash" | "brain.trash" | "chat.trash" | "comment.trash" | "crew.retire"
+        | "issue.trash" | "label.trash" | "project.trash" | "team.trash" => Way::PutBack,
+        "font.put_back"
+        | "look.put_back"
+        | "canvas.put_back"
         | "note.put_back"
         | "link.put_back"
         | "attachment.put_back"

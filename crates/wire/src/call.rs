@@ -13,9 +13,9 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use crate::{
-    Change, Edit, Had, ListFilter, Ms, NewAsk, NewCrew, NewHandoff, NewIssue, NewLabel, NewProject,
-    Notice, Process, ProofFile, ReadLines, Report, ShownInTrash, Sign, Snapshot, ToTrash, TrashId,
-    WindowOp,
+    Change, Edit, Had, ListFilter, Look, Ms, NewAsk, NewCrew, NewHandoff, NewIssue, NewLabel,
+    NewProject, Notice, Process, ProofFile, ReadLines, Report, ShownInTrash, Sign, Snapshot,
+    ToTrash, TrashId, WindowOp,
 };
 
 /// The largest call, in bytes.
@@ -648,6 +648,30 @@ pub enum OwnerOp {
     NotRelated {
         from: String,
         to: String,
+    },
+    /// How every window looks from now on. Answers the numbers of the events that can be taken
+    /// back, none if it was so already. `Basics` has it, as the preference `look`.
+    SetLook(Look),
+    /// Keeps a look under a name of its own. Answers its number.
+    SaveLook {
+        name: String,
+        look: Look,
+    },
+    /// Answers what `SetLook` does.
+    RenameLook {
+        id: i64,
+        name: String,
+    },
+    /// Adds the file of a font that was sent before. One of a family that is there already goes to
+    /// that font. Answers the font's number. If it can't be used, the refusal says why.
+    AddFont {
+        sha: String,
+        file_name: String,
+    },
+    /// Answers what `SetLook` does.
+    RenameFont {
+        id: i64,
+        name: String,
     },
 }
 

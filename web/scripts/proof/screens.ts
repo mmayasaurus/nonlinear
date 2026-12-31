@@ -11,7 +11,6 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
-import { lookPrefs } from '../../src/theme/look.ts'
 import { expectNothingCutOff } from '../../tests/well-made.ts'
 import { browser, Copy } from './copy.ts'
 
@@ -97,7 +96,7 @@ const own = await browser()
 try {
   const { issue, ask, file } = await fill(copy)
   const project = (await copy.call({ window: 'basics' })).projects[0]?.id ?? 0
-  await copy.call({ window: { set_pref: { key: lookPrefs.font, value: 'lexend' } } })
+  await copy.call({ owner: { set_look: { v: 1, theme: 'fleece', mode: 'mac', rows: 'roomy', icons: 'pencil', fonts: { app: { built: 'lexend' } }, own: {}, on: null, paint: { light: {}, dark: {} } } } })
   const team = '/team/TST'
   const all = Object.entries({
     search: '/search?words=wool', new: '/new', waiting: '/waiting', question: `/waiting?open=ask-${String(ask)}`, inbox: '/inbox', mine: '/mine',

@@ -19,7 +19,7 @@ import { Files } from '../screens/files/files.tsx'
 import { useIssueFiles } from '../screens/files/live.ts'
 import { StoreProvider, useDrafts, useField, useIssue, useNotNow, useRow, useRows, useSend, useStanding, useUnsaved, useUnsavedHere } from '../store/hooks.tsx'
 import { Store } from '../store/store.ts'
-import { useChosenLook } from '../theme/chosen-look.ts'
+import { ChosenLook } from '../screens/appearance/chosen.tsx'
 
 /** How often a row was drawn, for the test that counts. */
 const drawn = { rows: 0 }
@@ -133,7 +133,6 @@ function LongForm({ onClose }: { onClose: () => void }) {
 }
 
 function Dev() {
-  useChosenLook()
   const rows = useRows()
   const standing = useStanding()
   const unsaved = useUnsaved()
@@ -191,7 +190,7 @@ Object.assign(window, { drawn, store })
 createRoot(root).render(
   <I18nProvider locale={given.locale}>
     <StoreProvider store={store} starting={(problem) => <p>{problem ?? 'Starting'}</p>}>
-      <Dev />
+      <ChosenLook><Dev /></ChosenLook>
       <Toasts>
         <NotSaved />
       </Toasts>

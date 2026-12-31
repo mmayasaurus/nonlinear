@@ -1,5 +1,6 @@
 import { priorityName } from '../icons/marks.tsx'
 import { dayInWords, isDay } from '../parts/ago.tsx'
+import { lookPref } from '../theme/look.ts'
 import type { Field } from '../wire/Field.ts'
 import type { Op } from '../wire/Op.ts'
 import type { What } from '../wire/What.ts'
@@ -104,6 +105,10 @@ const calls: Record<string, (id: string) => string> = {
   empty_trash: () => 'Emptying Trash',
   call_owner: () => 'Your name',
   set_waits_for_me: () => 'The limit on new work',
+  save_look: () => 'A look of your own',
+  rename_look: () => 'The name of a look',
+  add_font: () => 'A font of your own',
+  rename_font: () => 'The name of a font',
   handoff: (id) => `A handoff for ${id}`,
   attach: (id) => `A file for ${id}`,
   prove: (id) => `The proof for ${id}`,
@@ -153,6 +158,7 @@ const ofNew: Partial<Record<string, string>> = {
 export function nameOfChange(op: Op, basics: Named, calledNow = asItWas): string {
   const pref = prefOf(op)
   if (pref) {
+    if (pref.key === lookPref) return 'How Nonlinear looks'
     if (!isDraftKey(pref.key)) return 'One of your settings'
     const { about, name } = draftPlace(pref.key)
     const what = about.startsWith('new-') && ofNew[name] !== undefined ? ofNew[name] : /^[A-Z][A-Z0-9]*-\d+$/.test(about) ? `what you began to write for ${calledNow(about)}` : 'what you began to write'

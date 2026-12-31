@@ -176,8 +176,11 @@ pub enum WindowOp {
         from: i64,
         into: i64,
     },
+    /// Answers `Looks`: the looks that were saved, and the owner's own fonts. They change with
+    /// the part `looks`.
+    Looks,
     /// Keeps what the owner chose, or with `null` nothing any more. `Basics` has it. Not a
-    /// draft: that is kept with `SetDraft`.
+    /// draft: that is kept with `SetDraft`. Not the look either: see `OwnerOp::SetLook`.
     SetPref {
         key: String,
         value: Value,

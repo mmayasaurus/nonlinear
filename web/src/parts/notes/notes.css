@@ -47,6 +47,7 @@
   }
 
   .note-list {
+    font-family: var(--font-list);
     margin: 0;
     padding: 0;
     list-style: none;
@@ -86,6 +87,7 @@
     white-space: normal;
   }
   .note-line .button {
+    font-family: inherit;
     height: auto;
     min-height: 24px;
     padding: 1px 0;

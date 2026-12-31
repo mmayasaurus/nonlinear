@@ -65,6 +65,11 @@
     max-height: 8em;
     overflow: auto;
   }
+  .code-branch,
+  .code-title bdi,
+  .code-rows bdi {
+    font-family: var(--font-code);
+  }
   .code-name {
     display: flex;
     align-items: center;
@@ -90,6 +95,7 @@
     padding: 6px;
   }
   .code-rows {
+    font-family: var(--font-list);
     flex: 1;
     min-height: 0;
     overflow: auto;

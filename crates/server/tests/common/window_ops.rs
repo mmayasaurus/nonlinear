@@ -136,6 +136,7 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
         WindowOp::SignIn {
             to: SignInTo::GitHub,
         },
+        WindowOp::Looks,
         WindowOp::Trash,
         WindowOp::BeforeTrash(TrashId {
             kind: TrashKind::Issue,

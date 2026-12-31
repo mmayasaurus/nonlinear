@@ -337,6 +337,13 @@ fn only_what_was_chosen_goes() {
             TrashKind::Team => one.team.into(),
             TrashKind::Crew => panic!("nobody of the crew is ever removed"),
             TrashKind::Chat => one.chat.to_string(),
+            TrashKind::Look => {
+                let plain = common::plain_look();
+                let look = b.store.save_look(&owner_ctx(), "Mine", &plain).unwrap();
+                b.store.save_look(&owner_ctx(), "Other", &plain).unwrap();
+                look.to_string()
+            }
+            TrashKind::Font => common::own_font(&b).to_string(),
         };
         let before = all(&b);
         trash(&b, *kind, &id);
@@ -520,6 +527,17 @@ const GOES: &[(TrashKind, &[&str])] = &[
             "chat_said 1, 2: gone",
             "chats 1: emptied_at model name trashed_at",
             "search_chats 2, 3, 4: gone",
+        ],
+    ),
+    (
+        TrashKind::Look,
+        &["looks 1: emptied_at look name trashed_at"],
+    ),
+    (
+        TrashKind::Font,
+        &[
+            "font_files 1: gone",
+            "fonts 1: emptied_at family name trashed_at",
         ],
     ),
 ];

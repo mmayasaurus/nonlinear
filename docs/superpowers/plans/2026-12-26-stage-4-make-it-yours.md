@@ -132,7 +132,7 @@ Those of 1b, and:
 ```
 crates/wire/src/      view.rs (Filter, View, SavedView: new, from screens/issues/view.ts)  fields.rs  looks.rs
 crates/core/src/      snooze.rs own_fields.rs views_saved.rs view_filter.rs favorites.rs reactions.rs looks.rs fonts.rs
-crates/core/src/migrations/  0003_issue_starts.sql NNNN_snooze.sql NNNN_looks.sql NNNN_own_fields.sql NNNN_views.sql
+crates/core/src/migrations/  0003_issue_starts.sql 0006_looks.sql NNNN_snooze.sql NNNN_own_fields.sql NNNN_views.sql
 crates/server/src/    tabs.rs   (pages.rs: the look comes with the page)
 crates/app/src/       hotkey.rs quick.rs waiting_menu.rs        crates/non/src/  own_fields.rs
 web/src/theme/        rules.ts blocks.ts derive.ts fix.ts own-fonts.ts    changed: look.ts fonts.ts palettes.ts themes.css
@@ -299,6 +299,15 @@ The look that is on stays a preference: `SetLook` checks it and keeps it under t
 - [ ] **Step 4: The phone's part of this stage,** once stage 2 is in (its plan leaves it to this one): the look is in `Whole` and `Step`; a font file up to 6 MB is fetched with `Want`, as a picture is, and kept there; for a bigger one the phone takes a built-in font and says so; `PhoneOp::Snooze`, and what is snoozed is out of sight there too. Tests: `the_look_comes_along_and_a_font_over_6_mb_doesnt`, `an_issue_is_snoozed_from_the_phone`, `a_snooze_whose_time_is_over_when_the_mac_gets_it_changes_nothing`.
 - [ ] **Step 5: Commit.** `git commit -m "core, server: keep looks and the owner's fonts"`
 
+**As it was built (2026-12-30).** Steps 1 to 3 and 5 are done, Step 4 (the phone) isn't. Different from above:
+- `Look` has two more fields. `on` is the saved look that was put on last. `paint` has the colors of the theme that is on as the window worked them out: the server writes them into `/assets/look.css` and never works any out, so `derive.ts` has no second copy in Rust.
+- `set_look` leaves an event `look.wear` with the whole look on both sides, so Undo, ⌘Z and the history have it as they have everything else. `set_pref` still can't be taken back.
+- Saved looks and own fonts aren't in `Basics`. `WindowOp::Looks` answers both, and `Part::Looks` says that they changed.
+- `SaveLook` only makes a new one. Another name is `RenameLook { id, name }`.
+- The question about a font above 20 MB is asked by the page before the file is sent. The core takes any size that a file may have.
+- `0006_looks.sql` adds `looks`, `fonts` and `font_files`. It rebuilds the `trashings` index for every kind of event that `trash_list.rs` looks up. `FONTS_SINCE` in `files.rs` is 6.
+- skrifa is 0.49.0, because the sandbox of the build let nothing newer in. Nothing that we call has to change for 0.50.
+
 ### Task 7a: Web: one list of rules, and more themes
 **Files:** Create: `web/src/theme/{rules,blocks}.ts`. Modify: `web/src/theme/{themes.test.ts,palettes.ts,themes.css}`, and for each new theme `THEMES` in `crates/server/src/look.rs` and `docs/mockups/kit.py`.
 **Interfaces — Produces:**
@@ -378,6 +387,8 @@ Light or dark goes by the page's own lightness, not by the name of the side: `co
 - [ ] **Step 1: Write the failing tests:** each of the seven jobs gets its font and nothing else changes, *measured on real screens* (`--font-list` in the list and on the board, `--font-side` in the sidebar); own colors and back; a theme or a font that is gone gives the usual one; a font from bytes, in several weights, is called `own-12` inside and never by its own name (one that calls itself "Inter" doesn't push ours out); a file that breaks while loading leaves the text in the app's font; "Increase contrast" still makes the lines as strong as quiet text (own colors on `<html>` win over the rule in `themes.css`, so `line` is left out then); a part of the page with another look has its text color and its font too, not only its ground.
 - [ ] **Step 2: Every check of 1b with own looks.** `openGallery` takes a whole look. `look.spec.ts` goes over the gallery with four more: random colors after `fix`, the ugliest set of 7b after `fix`, Stamp, and Yarn with a different font for each job. That is axe for contrast, the ring at each stop of Tab, and words that are cut off.
 - [ ] **Step 3: Implement, commit.** `git commit -m "web: wear own colors, a font for each part, and an icon set"`
+
+**As it was built (2026-12-30).** Most of what this asks for was in `appearance/wear.ts` already. `ChosenLook` in `appearance/chosen.tsx` puts it around the window, and `useTryOn` is how the page has the window wear what isn't saved yet.
 
 ### Task 8c: Web: the Appearance page
 **Files:** Create: `web/src/screens/appearance/`. Modify: `web/src/screens/preferences/look.tsx` (its page becomes this one), `crates/app/src/{menu,app}.rs`. Test: `web/tests/appearance.spec.ts`

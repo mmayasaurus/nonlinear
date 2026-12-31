@@ -1655,6 +1655,20 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         &[("owner", "mac_engine.change", "", "Splash")],
     );
 
+    for (kind, name, called) in [
+        (TrashKind::Look, ["look.trash", "look.put_back"], "Ours"),
+        (TrashKind::Font, ["font.trash", "font.put_back"], "Round"),
+    ] {
+        says(
+            &|| b.store.trash(&owner(), kind, "1").unwrap(),
+            &[("owner", name[0], called, "")],
+        );
+        says(
+            &|| b.store.put_back(&owner(), kind, "1").unwrap(),
+            &[("owner", name[1], "", called)],
+        );
+    }
+
     let sha = b.store.view_issue(two).unwrap().attachments[0].versions[0]
         .sha
         .clone();

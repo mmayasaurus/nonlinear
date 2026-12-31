@@ -520,7 +520,7 @@ function Looks() {
                 const name = files[0]?.name.replace(/(-\w+)?\.\w+$/, '') ?? ''
                 setOwn((now) => [...now, { id, name, files: files.map((_, i) => ({ sha: `${String(id)}-${String(i)}`, weight: [400, 400], italic: false })) }])
               })
-              .catch(() => { setRefused(files.map(({ name: file }) => ({ file, why: 'It is called a font, but there is none in it. It may be damaged. Try to get it again.' }))) })
+              .catch(() => { setRefused(files.map(({ name: file }) => ({ file, why: 'This font file may be damaged. Download it again and retry.' }))) })
           }}
           fontRefused={refused}
           isAddingFont={isAdding}

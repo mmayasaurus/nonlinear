@@ -60,6 +60,8 @@ const A_LIST: Duration = Duration::from_secs(5);
 
 /// Where our page shows these. The page may take over by itself: see `go`.
 const WAITING_ON_YOU: &str = "/waiting";
+/// Appearance takes this for the wish to have the built-in look again, and offers an undo.
+const BUILT_IN_LOOK: &str = "/preferences/look?look=built-in";
 const NEW_ISSUE: &str = "/new";
 const INBOX: &str = "/inbox";
 const AN_ISSUE: &str = "/issue/";
@@ -1315,6 +1317,7 @@ impl Nonlinear {
             Entry::Open => self.show(),
             Entry::NewIssue => self.go(NEW_ISSUE, None),
             Entry::Waiting => self.go(WAITING_ON_YOU, None),
+            Entry::BuiltInLook => self.go(BUILT_IN_LOOK, None),
             Entry::Guide => self.open_guide(),
             Entry::Licenses => {
                 let me = Arc::clone(self);

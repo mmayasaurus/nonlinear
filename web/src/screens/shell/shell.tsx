@@ -6,7 +6,7 @@ import { LinksProvider } from '../../parts/link.tsx'
 import { ScreenFrame } from '../../parts/screen-frame.tsx'
 import { toast, Toasts } from '../../parts/toast.tsx'
 import { useAnswer, useBasics, useCalledNow, useIssue, useNotNow, usePref, useRow, useRows, useSameIssue, useStanding, useStore } from '../../store/hooks.tsx'
-import { useChosenLook } from '../../theme/chosen-look.ts'
+import { ChosenLook } from '../appearance/chosen.tsx'
 import { isKeyFor, isSendWith, SEND_WITH_PREF, type Does, type SendWith } from '../../keys.ts'
 import { isComposing } from '../../parts/composing.ts'
 import { SendWithContext } from '../../parts/send-with.ts'
@@ -53,13 +53,15 @@ const isInGuide = () => !!document.activeElement?.closest('.guide')
 
 export function Shell(props: ShellProps) {
   return (
-    <Broke as="window" name="Nonlinear">
-      <Router>
-        <UndoingProvider>
-          <Window {...props} />
-        </UndoingProvider>
-      </Router>
-    </Broke>
+    <ChosenLook>
+      <Broke as="window" name="Nonlinear">
+        <Router>
+          <UndoingProvider>
+            <Window {...props} />
+          </UndoingProvider>
+        </Router>
+      </Broke>
+    </ChosenLook>
   )
 }
 
@@ -96,7 +98,6 @@ function whereTo(built: readonly Built[], known: Known, path: string, home: stri
 }
 
 function Window({ lines, copy: madeUp }: ShellProps) {
-  useChosenLook()
   const store = useStore()
   const basics = useBasics()
   const standing = useStanding()
@@ -236,7 +237,9 @@ function Window({ lines, copy: madeUp }: ShellProps) {
     // An address that was put in the place of another is the same entry under a new name.
     if (address.came === 'instead') moveOn(was.entry, address.entry)
     const frame = main.current
-    if (!frame || isOver || staysHere(was.below, below, address.came)) return
+    if (!frame || isOver) return
+    // A setting on another part of the page that is open is looked for as on a new page.
+    if (staysHere(was.below, below, address.came) && pendingSetting.current === undefined) return
     cancelSetting.current?.()
     cancelSetting.current = undefined
     const target = pendingSetting.current
@@ -261,6 +264,13 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   const chooseSetting = (hit: SettingHit, fromLink: boolean) => {
     const frame = main.current
     if (hit.href === below.path) {
+      // It can be on another part of the page that is open. The search is empty again by now, and
+      // its link gone before the click, so the link doesn't lead there.
+      if (hit.choices !== undefined && hit.settingId !== undefined) {
+        pendingSetting.current = { href: hit.href, id: hit.settingId, name: hit.name, focusLabel: hit.focusLabel, ifMissing: hit.ifMissing }
+        go.to(hit.href + hit.choices, { instead: true })
+        return
+      }
       pendingSetting.current = undefined
       cancelSetting.current?.()
       cancelSetting.current = undefined
@@ -283,7 +293,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
       hit.settingId !== undefined
         ? { href: hit.href, id: hit.settingId, name: hit.name, focusLabel: hit.focusLabel, ifMissing: hit.ifMissing }
         : undefined
-    if (!fromLink) go.to(hit.href)
+    if (!fromLink) go.to(hit.href + (hit.choices ?? ''))
   }
 
   // ---- The sidebar ----

@@ -271,6 +271,11 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         "room.say" => (&[Part::Rooms, Part::Inbox], Others::None),
         "room.read" | "room.list" | "room.told" => (&[Part::Rooms], Others::None),
         "chat.put_back" | "chat.trash" => (&[Part::Trash, Part::Chats], Others::None),
+        "look.wear" => (&[Part::Prefs], Others::None),
+        "font.add" | "font.name" | "look.add" | "look.name" => (&[Part::Looks], Others::None),
+        "font.put_back" | "font.trash" | "look.put_back" | "look.trash" => {
+            (&[Part::Trash, Part::Looks], Others::None)
+        }
         _ => return None,
     })
 }

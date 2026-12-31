@@ -67,6 +67,10 @@ export function heldInWords({ kind, holds, on, author, fact, project, shared_pro
       return `Canvas${there}${inside}`
     case 'note':
       return `Note${there}${inside}`
+    case 'look':
+      return 'Saved look'
+    case 'font':
+      return `Font${inside}`
     case 'chat':
       return `Chat${inside}`
     case 'link':

@@ -637,7 +637,7 @@ pub(crate) struct Again {
 }
 
 /// What can be removed for good. Nobody of the crew ever is.
-const REMOVABLE: [TrashKind; 10] = [
+const REMOVABLE: [TrashKind; 12] = [
     TrashKind::Issue,
     TrashKind::Comment,
     TrashKind::File,
@@ -648,6 +648,8 @@ const REMOVABLE: [TrashKind; 10] = [
     TrashKind::Chat,
     TrashKind::Canvas,
     TrashKind::Note,
+    TrashKind::Look,
+    TrashKind::Font,
 ];
 
 impl Replaced {

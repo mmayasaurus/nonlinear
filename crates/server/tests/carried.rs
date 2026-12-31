@@ -19,16 +19,17 @@ use nonlinear_server::{Answers, AskedOfMac, StandIn, Window};
 use nonlinear_wire::{
     AccountLimits, AccountMove, AccountRemoved, Accounts, AiProgram, AskView, Attached,
     AttachedFile, BackedUp, BackupsView, Basics, BeforeGoingBack, BeforeTrash, BrainPage, Change,
-    ChangedSince, Changes, ClaimReply, Cloud, CommentView, CopyKind, CrewMember, DraftView, Edit,
-    Emptied, Field, Filed, GO_BACK_PAGE, GhState, GitHubNow, Had, HeldIssue, HistoryBy,
-    HistoryLine, Hit, HookChange, HookDoes, HookPlace, HowMany, InSettings, InboxFilter, InboxKind,
-    InboxPage, IssueRow, IssueView, Joining, KeptCopies, ListFilter, MacShows, MadeIssue, MadeNow,
-    Me, MovedToTeam, NameCounts, NameFolders, NewAccount, NewAsk, NewCrew, NewFile, NewHandoff,
-    NewIssue, NewLabel, NewProject, Newest, NextItem, NextKind, Notice, Numbers, Op, Outcome,
-    OwnerOp, Part, PlaceKind, PlaceState, Process, ProjectLine, ProofFile, ReadLines, RepoChoice,
-    Report, Reported, Role, Rows, RowsPage, RunsOn, Saved, SecondPlace, SessionFolder,
-    ShownInTrash, Sign, SignInTo, Since, Spent, Start, ToTrash, Tokens, Trash, TrashId, TrashItem,
-    TrashKind, Undone, Waiting, What, WhichAccount, WindowOp, WorkStats,
+    ChangedSince, Changes, ClaimReply, Cloud, ColorName, CommentView, CopyKind, CrewMember,
+    DraftView, Edit, Emptied, Field, Filed, FontJob, FontRef, GO_BACK_PAGE, GhState, GitHubNow,
+    Had, HeldIssue, HistoryBy, HistoryLine, Hit, HookChange, HookDoes, HookPlace, HowMany,
+    InSettings, InboxFilter, InboxKind, InboxPage, IssueRow, IssueView, Joining, KeptCopies,
+    ListFilter, Look, LookMode, Looks, MacShows, MadeIssue, MadeNow, Me, MovedToTeam, NameCounts,
+    NameFolders, NewAccount, NewAsk, NewCrew, NewFile, NewHandoff, NewIssue, NewLabel, NewProject,
+    Newest, NextItem, NextKind, Notice, Numbers, Op, Outcome, OwnerOp, Part, PlaceKind, PlaceState,
+    Process, ProjectLine, ProofFile, ReadLines, RepoChoice, Report, Reported, Role, RowHeight,
+    Rows, RowsPage, RunsOn, Saved, SecondPlace, SessionFolder, ShownInTrash, Sides, Sign, SignInTo,
+    Since, Spent, Start, ToTrash, Tokens, Trash, TrashId, TrashItem, TrashKind, Undone, Waiting,
+    What, WhichAccount, WindowOp, WorkStats,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -107,12 +108,18 @@ fn seen_by(op: &Op) -> fn() {
             OwnerOp::SetSecondBackupFolder { .. } | OwnerOp::BackUpNow => where_backups_go,
             OwnerOp::Undo { .. } => what_is_taken_back,
             OwnerOp::Trash(_) | OwnerOp::PutBack(_) | OwnerOp::EmptyTrash(_) => what_goes_away,
+            OwnerOp::SetLook(_)
+            | OwnerOp::SaveLook { .. }
+            | OwnerOp::RenameLook { .. }
+            | OwnerOp::AddFont { .. }
+            | OwnerOp::RenameFont { .. } => how_the_window_looks,
         },
         Op::Window(op) => match op {
             WindowOp::CanvasSince { .. } | WindowOp::FinishShapes { .. } => a_drawing_in_two_places,
             WindowOp::RoomPage { .. } | WindowOp::SeenRoom { .. } | WindowOp::ListRoom { .. } => {
                 a_room_reaches_the_window_and_only_its_recipient
             }
+            WindowOp::Looks => how_the_window_looks,
             WindowOp::NamedIn { .. } => how_issues_are_tied,
             WindowOp::WaitingOnYou => what_is_next,
             WindowOp::Chats(_) => what_is_said_in_a_chat,
@@ -2154,6 +2161,70 @@ async fn what_goes_away() {
     assert_eq!(emptied.removed, 1);
     assert_eq!(there().await, [""; 0]);
     assert_eq!(before(one).await.title, "The first");
+}
+
+#[tokio::test]
+async fn how_the_window_looks() {
+    let (s, window, _) = with_a_window(CopyKind::Test);
+    let looks = async || -> Looks { ask(&s, &window, Op::Window(WindowOp::Looks)).await };
+    let sides = |color: &str| Sides {
+        light: BTreeMap::from([(ColorName::Acc, color.into())]),
+        dark: BTreeMap::from([(ColorName::Panel, "#101010".into())]),
+    };
+    let font = include_bytes!("../../../web/fonts/lexend/Lexend.ttf");
+    let put = request(Method::PUT, "/v1/blobs", Some(&window.key));
+    let sent = s.raw(put.body(Body::from(&font[..])).unwrap()).await;
+    assert_eq!(sent.status(), 200);
+    let add = OwnerOp::AddFont {
+        sha: Sha256::digest(font)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect(),
+        file_name: "a-font.ttf".into(),
+    };
+    let own: i64 = ask(&s, &window, Op::Owner(add)).await;
+    let look = Look {
+        v: 1,
+        theme: "indigo".into(),
+        mode: LookMode::Dark,
+        rows: RowHeight::Compact,
+        icons: "yarn".into(),
+        fonts: BTreeMap::from([(FontJob::Head, FontRef::Own(own))]),
+        own: BTreeMap::from([("indigo".into(), sides("#123456"))]),
+        on: None,
+        paint: sides("#654321"),
+    };
+    let save = OwnerOp::SaveLook {
+        name: "Evening".into(),
+        look: look.clone(),
+    };
+    let id: i64 = ask(&s, &window, Op::Owner(save)).await;
+    let on = Look {
+        on: Some(id),
+        ..look.clone()
+    };
+    let set: Vec<i64> = ask(&s, &window, Op::Owner(OwnerOp::SetLook(on.clone()))).await;
+    assert_eq!(set.len(), 1);
+    assert_eq!(s.store.look().unwrap(), Some(on));
+
+    for op in [
+        OwnerOp::RenameLook {
+            id,
+            name: "Night".into(),
+        },
+        OwnerOp::RenameFont {
+            id: own,
+            name: "Round".into(),
+        },
+    ] {
+        let events: Vec<i64> = ask(&s, &window, Op::Owner(op)).await;
+        assert_eq!(events.len(), 1);
+    }
+    let there = looks().await;
+    assert_eq!((there.saved[0].id, &*there.saved[0].name), (id, "Night"));
+    assert_eq!(there.saved[0].look.theme, look.theme);
+    assert_eq!((there.fonts[0].id, &*there.fonts[0].name), (own, "Round"));
+    assert_eq!(there.fonts[0].files[0].size, font.len() as u64);
 }
 
 #[tokio::test]

@@ -197,6 +197,8 @@ fn known_as(kind: TrashKind) -> [&'static str; 3] {
         TrashKind::Canvas => ["canvas", "canvases", "canvas"],
         TrashKind::Note => ["note", "notes", "note"],
         TrashKind::Chat => ["chat", "chats", "chat"],
+        TrashKind::Look => ["look", "looks", "look"],
+        TrashKind::Font => ["font", "fonts", "font"],
     }
 }
 
@@ -262,6 +264,7 @@ impl Binned {
             TrashKind::Canvas => "'', issue_id, project_id, NULL, NULL, emptied_at",
             TrashKind::Note => "'', issue_id, project_id, team_id, NULL, emptied_at",
             TrashKind::Chat => "'', NULL, NULL, NULL, NULL, emptied_at",
+            TrashKind::Look | TrashKind::Font => "name, NULL, NULL, NULL, NULL, emptied_at",
         };
         let sql = format!(
             "SELECT trashed_at, {columns} FROM {} WHERE id = ?1",
@@ -291,6 +294,8 @@ impl Binned {
                     TrashKind::Note => format!("note {id}"),
                     TrashKind::Canvas => format!("canvas {id}"),
                     TrashKind::Chat => format!("chat number {id}"),
+                    TrashKind::Look => format!("the look \"{name}\""),
+                    TrashKind::Font => format!("the font \"{name}\""),
                 },
                 issue: r.get(2)?,
                 project: r.get(3)?,
@@ -609,7 +614,9 @@ pub(crate) fn put_in(tx: &Tx, one: &Binned, again: Option<&Event>) -> Result<(),
         | TrashKind::Label
         | TrashKind::Canvas
         | TrashKind::Note
-        | TrashKind::Chat => {}
+        | TrashKind::Chat
+        | TrashKind::Look
+        | TrashKind::Font => {}
     }
     if one.kind == TrashKind::Issue {
         end_in_the_trash(tx, one.id)?;
@@ -627,6 +634,8 @@ pub(crate) fn put_in(tx: &Tx, one: &Binned, again: Option<&Event>) -> Result<(),
         TrashKind::Canvas => "canvas.trash",
         TrashKind::Note => "note.trash",
         TrashKind::Chat => "chat.trash",
+        TrashKind::Look => "look.trash",
+        TrashKind::Font => "font.trash",
         _ => "team.trash",
     };
     let mut said = one.said();
@@ -703,6 +712,8 @@ pub(crate) fn take_out(
         TrashKind::Canvas => "canvas.put_back",
         TrashKind::Note => "note.put_back",
         TrashKind::Chat => "chat.put_back",
+        TrashKind::Look => "look.put_back",
+        TrashKind::Font => "font.put_back",
     };
     one.mark(tx, None)?;
     if let Some(issue) = one.issue {

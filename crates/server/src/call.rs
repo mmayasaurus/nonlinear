@@ -154,6 +154,11 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Owner(OwnerOp::FileIssue { .. }) => ("file issue", Owner),
         Op::Owner(OwnerOp::SetWaitsForMe { .. }) => ("set waits for me", Owner),
         Op::Owner(OwnerOp::CallOwner { .. }) => ("call owner", Owner),
+        Op::Owner(OwnerOp::SetLook(_)) => ("set look", Owner),
+        Op::Owner(OwnerOp::SaveLook { .. }) => ("save look", Owner),
+        Op::Owner(OwnerOp::RenameLook { .. }) => ("rename look", Owner),
+        Op::Owner(OwnerOp::AddFont { .. }) => ("add font", Owner),
+        Op::Owner(OwnerOp::RenameFont { .. }) => ("rename font", Owner),
         Op::Owner(OwnerOp::SetSecondBackupFolder { .. }) => ("set second backup folder", Owner),
         Op::Owner(OwnerOp::BackUpNow) => ("back up now", Owner),
         Op::Window(WindowOp::Chats(chat)) => match chat {
@@ -211,6 +216,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::MacNotices) => ("mac notices", Shows),
         Op::Window(WindowOp::AddLink { .. }) => ("add link", Sets),
         Op::Window(WindowOp::BeforeJoin { .. }) => ("before join", Shows),
+        Op::Window(WindowOp::Looks) => ("looks", Shows),
         Op::Window(WindowOp::SetPref { .. }) => ("set pref", Stores),
         Op::Window(WindowOp::SetDraft { .. }) => ("set draft", Stores),
         Op::Window(WindowOp::Drafts) => ("drafts", Shows),
@@ -1297,6 +1303,11 @@ impl Asked<'_> {
                 value(store.file(ctx, issue, anyway, &blocked_by))
             }
             OwnerOp::SetWaitsForMe { limit } => value(store.set_waits_for_me(ctx, limit)),
+            OwnerOp::SetLook(look) => value(store.set_look(ctx, &look)),
+            OwnerOp::SaveLook { name, look } => value(store.save_look(ctx, &name, &look)),
+            OwnerOp::RenameLook { id, name } => value(store.rename_look(ctx, id, &name)),
+            OwnerOp::AddFont { sha, file_name } => value(store.add_font(ctx, &sha, &file_name)),
+            OwnerOp::RenameFont { id, name } => value(store.rename_font(ctx, id, &name)),
             OwnerOp::CallOwner { name, from } => {
                 let from = from.as_ref().map(Option::as_deref);
                 value(store.call_owner(ctx, name.as_deref(), from))
