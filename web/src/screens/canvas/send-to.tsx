@@ -83,14 +83,16 @@ export function SendTo({ startsLinked, parts, first, draw, keep, seen, places, o
         if (!steps.has(step)) steps.set(step, await act())
         return steps.get(step) as T
       }
+      const words = text.trim()
       const what: ToSend = {
-        part, text: text.trim(), isLinked,
+        part, text: words, isLinked,
         getPicture: () => kept('picture', async () => {
           const change = seen()
           const { picture, words } = await draw(part)
           return { name: `${part.ids === null ? 'canvas' : fileNameOf(part.name, 'design')}.png`, sha: await keep(picture), words, change }
         }),
-        once: async (step, act) => { await kept(`send ${step}`, act) },
+        // A retry with new words sends another message. The picture and link are still the same.
+        once: async (step, act) => { await kept(step === 'message' ? `message ${words}` : `send ${step}`, act) },
       }
       // The place as it is now, and not as it was when it was chosen.
       await (places.find(({ id }) => id === to.id) ?? to).send(what)

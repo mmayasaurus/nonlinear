@@ -398,6 +398,10 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
     return part ? partNow({ id: its.id, path: part.path }) : its
   }
   const chosenPart = chosen && partNow(chosen)
+  // A part’s label can be shortened or come from aria-label. Edit and compare the words in the frame.
+  const chosenScreen = chosen && shownScreens.get(chosen.id)
+  const element = chosen && chosenScreen && elementOf(chosenScreen.doc, chosen.path)
+  const partText = element?.textContent.trim() || (element?.getAttribute('placeholder') ?? element?.getAttribute('value') ?? element?.getAttribute('alt') ?? '')
   /** What a mark lies on. On a screen that is the smallest part that holds all of it, or the one that was chosen. */
   const onOf = (mark: CanvasMark, fixed: Chosen | null): On[] => {
     const area = areaOf(mark)
@@ -1156,8 +1160,10 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
                   onOpenChange={setHasPartMenu}
                   returnTo={() => (hasSide && side === 'things' ? panel.current?.querySelector<HTMLElement>(`[data-key="${CSS.escape(lineOf(chosen))}"]`) : null) ?? ground.current?.querySelector<HTMLElement>('.excalidraw-container, .excalidraw')}
                   writing={{
-                    text: drafting.drafts[`part ${lineOf(chosen)}`]?.text ?? chosenPart.part.text,
-                    onChange: (to) => { drafting.write(`part ${lineOf(chosen)}`, to, chosenPart.part.text) },
+                    draft: drafting.drafts[`part ${lineOf(chosen)}`],
+                    shown: partText,
+                    onChange: (to) => { drafting.write(`part ${lineOf(chosen)}`, to, partText) },
+                    onDiscard: () => { drafting.throwAway(`part ${lineOf(chosen)}`) },
                     onSaved: (sent) => { drafting.putAway(`part ${lineOf(chosen)}`, sent) },
                   }}
                   does={{
@@ -1171,7 +1177,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
                     onVersions: () => { const thing = thingsById.get(chosen.id); if (thing) setAsks({ what: 'versions', thing, part: chosenPart.part, path: chosen.path }) },
                     onAround: wider ? selectParent : undefined,
                     onCopy: () => {
-                      const html = elementOf(shownScreens.get(chosen.id)?.doc ?? document, chosen.path)?.outerHTML ?? ''
+                      const html = element?.outerHTML ?? ''
                       copyHere(html).then(() => { toast({ text: 'HTML copied.' }) }, () => { toast({ text: 'The HTML wasn’t copied.', note: 'Click in the window and try again.', wrong: true }) })
                     },
                     onTo: (to, saved) => { changePart(chosenPart, to, saved) },

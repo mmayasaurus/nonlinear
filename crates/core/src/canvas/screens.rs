@@ -637,6 +637,9 @@ impl Store {
                     item.body["fileId"] = json!(new.sha);
                     if let Some(body) = item.body.as_object_mut() {
                         body.remove("crop");
+                        if let Some(data) = body.get_mut("customData").and_then(Value::as_object_mut) {
+                            data.remove("touched");
+                        }
                     }
                     item
                 }
