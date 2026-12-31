@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { isComposing } from '../../parts/composing.ts'
 import { MOVES } from '../../parts/hanging.ts'
 import { useVirtualLines } from '../../parts/lines.ts'
@@ -7,6 +7,7 @@ import { Field } from '../../parts/field.tsx'
 import { Keys } from '../../parts/keys.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { MenuItem, MenuLines, MenuSection } from '../../parts/menu.tsx'
+import { number } from '../../parts/number.ts'
 import { Segments } from '../../parts/segments.tsx'
 import { Tick } from '../../parts/tick.tsx'
 import { useStore } from '../../store/hooks.tsx'
@@ -26,13 +27,29 @@ function Marked({ hit: { text, at } }: { hit: CodeHit }) {
 
 interface Results {
   hits: CodeHit[]
+  start: number
+  counted: number
   hidden: number
   more: boolean
   total: number | null
   problem?: string
 }
 
-const empty: Results = { hits: [], hidden: 0, more: true, total: null }
+const empty: Results = { hits: [], start: 0, counted: 0, hidden: 0, more: true, total: null }
+const pageSize = 100
+const keep = 3 * pageSize
+
+function count({ start, hits, total, counted }: Results) {
+  const through = start + hits.length
+  const shown = start ? `${number(start + 1)} to ${number(through)}` : number(through)
+  if (total !== null) {
+    if (!start && through === total) return `${number(total)} ${total === 1 ? 'result' : 'results'}.`
+    return `${shown} of ${number(total)}.`
+  }
+  if (!through) return 'Searching…'
+  if (counted > through) return `${shown} of more than ${number(counted - 1)}.`
+  return `${shown} of at least ${number(through)}.`
+}
 
 export function Find({ id, folder, onClose, open }: {
   id: string
@@ -42,39 +59,82 @@ export function Find({ id, folder, onClose, open }: {
 }) {
   const store = useStore()
   const [query, change] = useState<CodeQuery>({ words: '', case: false, pattern: false, only: null, changed: false })
-  const [{ hits, more, hidden, total, problem }, show] = useState<Results>(empty)
-  // Keep searching the whole folder. Only add another stretch of menu
-  // items when the keyboard or the pointer gets near the end.
-  const found = useRef<CodeHit[]>([])
-  const through = useRef(100)
+  const list = JSON.stringify([id, folder, query])
+  const [shown, show] = useState<Results & { list?: string }>(empty)
+  const results = shown.list === list ? shown : empty
+  const { hits, more, hidden, problem } = results
+  const scroll = useRef<((menu: HTMLElement) => void) | undefined>(undefined)
+  const anchor = useRef<{ menu: HTMLElement; row: Element; top: number } | undefined>(undefined)
   const waiting = useRef<CodeQuery | undefined>(undefined)
   const [went, go] = useState(false)
   const update = (part: Partial<CodeQuery>) => {
     waiting.current = undefined
-    through.current = 100
-    found.current = []
+    scroll.current = undefined
     go(false)
     show(empty)
     change((was) => ({ ...was, ...part }))
   }
+  // Keep the same row under the pointer when an old page leaves or returns.
+  useLayoutEffect(() => {
+    const was = anchor.current
+    anchor.current = undefined
+    if (was?.row.isConnected) was.menu.scrollTop += was.row.getBoundingClientRect().top - was.top
+  }, [hits])
   useEffect(() => {
-    let gone = false
-    const all = found.current
-    const read = (next: string | null) => {
-      void store.call({ window: { code_find: { id, folder, query, next } } }).then((page) => {
-        if (gone || found.current !== all) return
-        all.push(...page.hits)
-        const hits = all.slice(0, through.current)
-        show({ hits, hidden: page.hidden, more: !!page.next, total: page.total })
-        if (page.next) read(page.next)
-      }, (why: unknown) => { if (!gone && found.current === all) show({ ...empty, more: false, problem: message(why) }) })
+    let current = empty
+    let next: string | null = null
+    let busy = false
+    const load = (back: boolean, menu?: HTMLElement) => {
+      if (busy || (back ? !current.start : !current.more)) return
+      busy = true
+      const start = back ? current.start - pageSize : current.start + current.hits.length
+      const batch: CodeHit[] = []
+      const read = () => {
+        const offset = start + batch.length
+        void store.call({ window: { code_find: { id, folder, query, next, offset } } }).then((page) => {
+          if (scroll.current !== onScroll) return
+          next = page.next
+          batch.push(...page.hits)
+          const loading = !!next && batch.length < pageSize
+          // Publish the first hit immediately for an Enter already pressed.
+          if (loading && (offset !== 0 || !batch.length || back)) {
+            read()
+            return
+          }
+          const rows = back ? [...batch, ...current.hits] : [...current.hits, ...batch]
+          const from = back ? start : current.start + (rows.length > keep ? pageSize : 0)
+          if (menu && from !== current.start) {
+            const top = menu.getBoundingClientRect().top
+            const row = Array.from(menu.querySelectorAll('.pop-line')).find((one) => one.getBoundingClientRect().bottom > top)
+            if (row) anchor.current = { menu, row, top: row.getBoundingClientRect().top }
+          }
+          const hits = back ? rows.slice(0, keep) : rows.slice(from - current.start)
+          const answer = {
+            list, hits, start: from, counted: page.counted, hidden: page.hidden, total: page.total,
+            more: page.total === null || from + hits.length < page.total,
+          }
+          show(answer)
+          if (loading) read()
+          else {
+            current = answer
+            busy = false
+          }
+        }, (why: unknown) => {
+          if (scroll.current === onScroll) show({ ...current, list, more: false, problem: message(why) })
+        })
+      }
+      read()
     }
-    const timer = setTimeout(() => { read(null) }, 100)
-    return () => { gone = true; clearTimeout(timer) }
-  }, [id, folder, store, query])
-  const first = hits.find((hit) => hit.line === null) ?? hits[0]
+    const onScroll = (menu: HTMLElement) => {
+      if (menu.scrollTop < 500 && current.start) load(true, menu)
+      else if (menu.scrollHeight - menu.scrollTop - menu.clientHeight < 500) load(false, menu)
+    }
+    scroll.current = onScroll
+    const timer = setTimeout(() => { load(false) }, 100)
+    return () => { scroll.current = undefined; clearTimeout(timer) }
+  }, [id, folder, store, query, list])
+  const first = hits[0]
   const keyOf = (hit: CodeHit) => JSON.stringify([hit.path, hit.line])
-  const list = JSON.stringify(query)
   const marks = useVirtualLines(list, hits.map(keyOf), !more)
   const take = (hit: CodeHit) => {
     waiting.current = undefined
@@ -103,11 +163,7 @@ export function Find({ id, folder, onClose, open }: {
   return <Dialog isOpen label="Find files and code" width={800} close={null} onClose={onClose}>
     <div className="code-find" data-enter-opens={query.words && !went ? true : undefined}
       onScrollCapture={({ target }) => {
-        if (!(target instanceof HTMLElement) || !target.matches('.pop-lines') || target.scrollHeight - target.scrollTop - target.clientHeight > 500) return
-        if (through.current > found.current.length) return
-        through.current += 100
-        const hits = found.current.slice(0, through.current)
-        show((was) => ({ ...was, hits }))
+        if (target instanceof HTMLElement && target.matches('.pop-lines')) scroll.current?.(target)
       }}
       onFocusCapture={marks.onFocusCapture}
       onKeyDownCapture={(event) => {
@@ -129,7 +185,7 @@ export function Find({ id, folder, onClose, open }: {
       }}>
       <MenuLines label="Search results" search="Find files and code" searchNote={<Keys press={['Esc']} />}
         onClose={onClose} filter={false} onSearch={(words) => { update({ words }) }}
-        startsAtFirst lines={JSON.stringify([query, hits.length > 0])}
+        startsAtFirst lines={JSON.stringify([list, hits.length > 0])}
         nothing={problem ?? (more ? 'Searching…' : 'No matches. Try another word or path.')}
         foot={<>
           <div className="code-tools">
@@ -141,7 +197,7 @@ export function Find({ id, folder, onClose, open }: {
           </div>
           <div className="code-tools">
             <span role="status" className="code-title">
-              {more ? 'Searching… ' : total === null ? null : `${String(total)} ${total === 1 ? 'result' : 'results'}. `}
+              {problem ?? count(results)}{' '}
               {hidden > 0 && `Left out ${String(hidden)} ${hidden === 1 ? 'file that may hold passwords' : 'files that may hold passwords'}.`}
             </span>
             <Keys press={['↑', '↓']} /> Choose <Keys press={['Enter']} /> Open

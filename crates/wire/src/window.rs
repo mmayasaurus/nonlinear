@@ -793,6 +793,7 @@ pub enum WindowOp {
         folder: String,
         query: crate::CodeQuery,
         next: Option<Uuid>,
+        offset: Option<usize>,
     },
 }
 

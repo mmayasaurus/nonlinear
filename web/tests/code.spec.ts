@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expectNoBarriers, openGallery } from './gallery.ts'
+import { toStartOfText, undo } from './keys.ts'
 import { expect, expectBigEnough, expectNothingCutOff, looks, test, type Nonlinear } from './nonlinear.ts'
 import { file, statusNamed } from './real-parts.ts'
 
@@ -83,19 +84,29 @@ test('a saved file shows at once, whoever reads keeps their place, and a file wi
 
 test('find unchanged code, recover a draft, join another write and resolve a conflict before saving', async ({ nonlinear, openWindow }) => {
   const { id, save, cwd } = await worktree(nonlinear)
+  save('many.txt', 'marker\n'.repeat(110))
+  save('z-marker.txt', 'a file name')
   const disk = () => readFileSync(join(cwd, 'unchanged.txt'), 'utf8')
   const page = await openWindow({ path: `/issue/${id}?view=code`, causes: [/^failed: \/v1\/(changes|call)$/] })
   const editor = page.getByRole('textbox', { name: 'File contents' })
   await expect(page.getByRole('button', { name: /Find files/ })).toBeVisible()
-  const find = async () => {
+  const find = async (scroll = false) => {
     await page.keyboard.press('Meta+p')
     const dialog = page.getByRole('dialog', { name: 'Find files and code' })
+    if (scroll) {
+      await dialog.getByRole('searchbox').fill('marker')
+      const items = dialog.getByRole('menuitem')
+      await expect(items).toHaveCount(100)
+      await expect(items.first()).toContainText('z-marker.txt')
+      await dialog.getByRole('menu').evaluate((menu) => { menu.scrollTop = menu.scrollHeight })
+      await expect(items.last()).toContainText('Line 110')
+    }
     await dialog.getByRole('searchbox').fill('second')
     await expect(dialog.getByRole('menuitem')).toHaveCount(1)
     await page.keyboard.press('Enter')
     await expect(editor).toBeVisible()
   }
-  await find()
+  await find(true)
   await page.keyboard.type('my ')
   await expect(page.getByText('Draft saved', { exact: true })).toBeVisible()
   expect(disk()).toBe('first\nsecond\nthird\n')
@@ -108,7 +119,7 @@ test('find unchanged code, recover a draft, join another write and resolve a con
   await page.keyboard.press('Meta+s')
   await expect.poll(disk).toBe('first\nmy second\nthird\nmore\n')
   await expect(page.getByRole('button', { name: 'Earlier versions' })).toBeVisible()
-  await editor.press('Meta+ArrowUp')
+  await editor.press(toStartOfText)
   await page.keyboard.type('ours ')
   save('unchanged.txt', 'theirs\nmy second\nthird\nmore\n')
   await expect(page.getByRole('button', { name: 'Take both' })).toBeVisible()
@@ -128,7 +139,7 @@ test('undo keeps incoming lines, and a removed file leaves a draft to copy', asy
   await page.keyboard.type('my ')
   save('notes.txt', 'top\nmiddle\nbottom\nadded\n')
   await expect(editor).toContainText('added')
-  await page.keyboard.press('Meta+z')
+  await page.keyboard.press(undo)
   await expect(editor).not.toContainText('my top')
   await expect(editor).toContainText('added')
   await page.keyboard.type('kept ')

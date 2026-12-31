@@ -29,15 +29,23 @@ const PATIENCE: Duration = Duration::from_secs(10);
 pub(crate) fn only_our_handle(program: &Path, path: &Path) -> bool {
     let mut command = Command::new(program);
     command
-        .args(["-nP", "-w", "-b", "-Fp", "--"])
+        .args(["-nP", "-w", "-Fp", "--"])
         .arg(path)
         .env_clear();
     let Ok(said) = ask(command, PATIENCE, &AtomicBool::new(false)) else {
         return false;
     };
+    // Even with -Fp, some versions include each open file descriptor
+    // after its process. No second process or unknown record is safe.
+    let mut records = said.out.lines();
+    let ours = format!("p{}", std::process::id());
     said.code == Some(0)
         && said.err.is_empty()
-        && said.out.trim() == format!("p{}", std::process::id())
+        && records.next() == Some(ours.as_str())
+        && records.all(|line| {
+            line.strip_prefix('f')
+                .is_some_and(|fd| fd.parse::<u32>().is_ok())
+        })
 }
 
 /// A child can keep the note open after its group's leader has gone. Nothing if the Mac gave no

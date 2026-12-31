@@ -157,6 +157,10 @@ export class Drafts {
 
   #tell(key: string, pending: Pending, problem?: string) {
     const stale = this.#data !== this.#store.whichData()
+    if (stale && !pending.draft) {
+      this.#remove(key, pending)
+      return
+    }
     if (stale) problem = 'Nonlinear switched to different data. Copy your changes before discarding this draft.'
     if (problem) pending.problem = problem
     else delete pending.problem
@@ -222,7 +226,7 @@ export class Drafts {
         this.#tell(key, pending, message(why))
         this.#draw()
       }
-      if (!(why instanceof Refused) || why.status !== 400 || seen === null) {
+      if (!(why instanceof Refused) || why.status !== 400) {
         failed()
         return
       }
@@ -230,7 +234,7 @@ export class Drafts {
       // before giving our text a separate key. Never retry over its revision.
       void this.#read().then((list) => {
         const other = list.find((item) => item.key === key)
-        if (this.#data !== this.#store.whichData() || other?.revision === seen) {
+        if (this.#data !== this.#store.whichData() || (seen === null ? !other : other?.revision === seen)) {
           failed()
           return
         }

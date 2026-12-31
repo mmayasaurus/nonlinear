@@ -492,6 +492,7 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
                 changed: false,
             },
             next: None,
+            offset: None,
         },
         WindowOp::CodeTree {
             id: "TST-1".into(),

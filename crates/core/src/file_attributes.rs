@@ -11,7 +11,7 @@ fn read(
     size: impl Fn() -> Result<usize>,
     fill: impl Fn(&mut [u8]) -> Result<usize>,
 ) -> Result<Vec<u8>> {
-    loop {
+    for _ in 0..8 {
         let mut bytes = vec![0; size()?.max(1)];
         match fill(&mut bytes) {
             Err(Errno::RANGE) => continue,
@@ -19,6 +19,7 @@ fn read(
         }
         return Ok(bytes);
     }
+    Err(Errno::RANGE)
 }
 
 pub fn copy(old: &File, next: &File) -> Result<()> {
@@ -33,12 +34,17 @@ pub fn copy(old: &File, next: &File) -> Result<()> {
             continue;
         }
         let name = OsStr::from_bytes(name);
-        let value = read(
+        let value = match read(
             || fgetxattr_query(old, name),
             |buf| fgetxattr(old, name, buf),
-        )?;
+        ) {
+            #[cfg(target_os = "macos")]
+            Err(Errno::NOATTR) => continue,
+            Err(Errno::NODATA) => continue,
+            value => value?,
+        };
         match fsetxattr(next, name, &value, XattrFlags::empty()) {
-            Ok(()) | Err(Errno::PERM | Errno::INVAL | Errno::NOTSUP) => {}
+            Ok(()) | Err(Errno::PERM | Errno::ACCESS | Errno::INVAL | Errno::NOTSUP) => {}
             Err(why) => return Err(why),
         }
     }

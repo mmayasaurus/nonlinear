@@ -16,6 +16,8 @@ use uuid::Uuid;
 
 use super::*;
 
+pub(crate) const EXCHANGE: &str = "code exchange";
+
 const READ: OFlags = OFlags::RDONLY
     .union(OFlags::CLOEXEC)
     .union(OFlags::NONBLOCK)
@@ -207,29 +209,61 @@ fn copy_attributes(old: &File, next: &File) -> io::Result<()> {
     next.set_permissions(Permissions::from_mode(info.mode() & 0o777))
 }
 
-/// The old name is random, bound to the original inode. Only that file
-/// may be read again, even if the worktree is later replaced.
-fn private_name<'a>(
+// Only a recorded private name and identity can be used after a stop.
+// An inaccessible directory or a replacement at that name proves nothing.
+enum CopyAt {
+    Missing,
+    Original(File),
+    Staged(File, usize),
+}
+
+fn private_copy<'a>(
     place: &'a Place,
     parent: &'a File,
     kept: &'a str,
-) -> Option<(&'a File, &'a str, &'a str)> {
-    let (where_at, kept) = kept.split_once(':')?;
-    let (name, ino) = kept.split_once(':')?;
-    Uuid::parse_str(name.strip_prefix(".non-save-")?).ok()?;
-    let dir = match where_at {
+) -> Option<(&'a File, &'a str, CopyAt)> {
+    let mut parts = kept.split(':');
+    let dir = match parts.next()? {
         "git" => &place.git,
         "beside" => parent,
         _ => return None,
     };
-    Some((dir, name, ino))
+    let name = parts.next()?;
+    Uuid::parse_str(name.strip_prefix(".non-save-")?).ok()?;
+    let original = parts.next()?.parse::<u64>().ok()?;
+    // Older copies recorded only the original inode.
+    let device = parts.next().map(str::parse::<u64>).transpose().ok()?;
+    let file = match openat(dir, name, READ, Mode::empty()) {
+        Err(rustix::io::Errno::NOENT) => return Some((dir, name, CopyAt::Missing)),
+        result => File::from(result.ok()?),
+    };
+    let info = file.metadata().ok()?;
+    if !info.is_file() || info.nlink() != 1 || device.is_some_and(|dev| dev != info.dev()) {
+        return None;
+    }
+    let copy = if info.ino() == original {
+        CopyAt::Original(file)
+    } else if parts.next()?.parse::<u64>().ok()? == info.ino() {
+        CopyAt::Staged(file, parts.next()?.parse().ok()?)
+    } else {
+        return None;
+    };
+    Some((dir, name, copy))
 }
 
-fn exchanged(place: &Place, parent: &File, kept: &str) -> Option<File> {
-    let (dir, name, ino) = private_name(place, parent, kept)?;
-    let old = File::from(openat(dir, name, READ, Mode::empty()).ok()?);
-    let info = old.metadata().ok()?;
-    (info.is_file() && info.nlink() == 1 && info.ino().to_string() == ino).then_some(old)
+// Keep the file open while checking that its private name still points to it.
+fn discard(dir: &File, name: &str, made: &File) -> Result<(), Refusal> {
+    match statat(dir, name, AtFlags::SYMLINK_NOFOLLOW) {
+        Ok(stat)
+            if (i128::from(stat.st_dev) as u64, stat.st_ino)
+                == number(made).map_err(cannot_save)? =>
+        {
+            rustix::fs::unlinkat(dir, name, AtFlags::empty()).map_err(cannot_save)?;
+        }
+        Ok(_) | Err(rustix::io::Errno::NOENT) => {}
+        Err(why) => return Err(cannot_save(why)),
+    }
+    Ok(())
 }
 
 /// Only release an unchanged duplicate of an intact version. We keep our
@@ -297,19 +331,25 @@ fn late(work: &Work<'_>, place: &Place, parent: &File, buffer: &mut CodeBuffer) 
         .as_ref()
         .is_some_and(|w| w.copy == nonlinear_wire::CopyKind::Everyday);
     for version in &buffer.versions {
-        let Some(old) = exchanged(place, parent, &version.kept) else {
+        let Some((dir, name, copy)) = private_copy(place, parent, &version.kept) else {
             continue;
         };
+        let old = match copy {
+            CopyAt::Original(file) => file,
+            CopyAt::Missing => {
+                let _ = app.store.released_code_copy(&version.kept);
+                continue;
+            }
+            CopyAt::Staged(..) => continue,
+        };
+        #[cfg(not(target_os = "macos"))]
+        let _ = (dir, name);
         let Ok(words) = text(&old, path) else {
             continue;
         };
         let unchanged = hex(&Sha256::digest(words.as_bytes())) == version.before;
         #[cfg(target_os = "macos")]
-        if unchanged
-            && check
-            && app.store.blob_path(&version.before).is_ok()
-            && let Some((dir, name, _)) = private_name(place, parent, &version.kept)
-        {
+        if unchanged && check && app.store.blob_path(&version.before).is_ok() {
             // Ask at most once per look, even if the Mac stopped answering.
             check = false;
             if let Some(last) = finish_copy(Path::new("/usr/sbin/lsof"), dir, name, &old, &words) {
@@ -402,8 +442,13 @@ impl Work<'_> {
     fn recover(&self, root: &Fenced, place: &Place, parent: &File) -> Result<(), Refusal> {
         let Self { app, id, n, path } = *self;
         for (draft, kept) in app.store.interrupted_code(id, &place.stamp)? {
-            if draft.folder != n || draft.path != path || exchanged(place, parent, &kept).is_none()
-            {
+            if draft.folder != n || draft.path != path {
+                continue;
+            }
+            let Some((dir, name, copy)) = private_copy(place, parent, &kept) else {
+                continue;
+            };
+            if name != format!(".non-save-{}", draft.key) {
                 continue;
             }
             let ctx = Ctx {
@@ -411,6 +456,29 @@ impl Work<'_> {
                 session: None,
                 request_id: Some(draft.key),
             };
+            if !matches!(copy, CopyAt::Original(_)) {
+                // A failed exchange or a swap back leaves our new file here.
+                // Cleanup may also have stopped between unlink and commit.
+                if let CopyAt::Staged(made, size) = copy {
+                    // A disk could have filled up partway through a character.
+                    let Some(expected) = draft.edit.to.as_bytes().get(..size) else {
+                        continue;
+                    };
+                    let mut bytes = Vec::new();
+                    if (&made)
+                        .take(size as u64 + 1)
+                        .read_to_end(&mut bytes)
+                        .is_err()
+                        || bytes != expected
+                    {
+                        continue;
+                    }
+                    discard(dir, name, &made)?;
+                }
+                app.store
+                    .code_draft(&ctx, id, draft.key, Some(draft.revision), None, None)?;
+                continue;
+            }
             let save = CodeSave {
                 id,
                 folder: n,
@@ -439,6 +507,14 @@ impl Work<'_> {
         }
         let root = folder(app, id, n)?;
         let here = Folder::at(app, &root)?;
+        let place = Place::at(&here, path)?;
+        let (above, name) = path.rsplit_once('/').unwrap_or(("", path));
+        let parent = root.directory(above).map_err(|_| missing())?;
+        if saving.is_some() {
+            self.recover(&root, &place, &parent)?;
+        } else if let Ok(_turn) = app.busy.with("code save") {
+            self.recover(&root, &place, &parent)?;
+        }
         let names = here.names(&["--cached", "--others", "--", path])?;
         if !paths(&names).any(|name| name == path) {
             return Err(missing());
@@ -452,16 +528,8 @@ impl Work<'_> {
         {
             return Err(protected());
         }
-        let place = Place::at(&here, path)?;
-        let (above, name) = path.rsplit_once('/').unwrap_or(("", path));
-        let parent = root.directory(above).map_err(|_| missing())?;
         let old = root.file(path).map_err(|_| missing())?;
         let disk = text(&old, path)?;
-        if saving.is_some() {
-            self.recover(&root, &place, &parent)?;
-        } else if let Ok(_turn) = app.busy.with("code save") {
-            self.recover(&root, &place, &parent)?;
-        }
         let (version_count, versions) = app.store.code_versions(id, n, path, &place.stamp, None)?;
         let mut buffer = CodeBuffer {
             text: disk,
@@ -537,11 +605,6 @@ impl Work<'_> {
                 let in_git = number(&place.git).map_err(cannot_save)?.0 == info.dev();
                 let dir = if in_git { &place.git } else { &parent };
                 let scratch = format!(".non-save-{key}");
-                let kept = format!(
-                    "{}:{scratch}:{}",
-                    if in_git { "git" } else { "beside" },
-                    info.ino()
-                );
                 let mut next = File::from(
                     openat(
                         dir,
@@ -564,27 +627,21 @@ impl Work<'_> {
                     renameat_with(dir, scratch.as_str(), &parent, name, RenameFlags::EXCHANGE)
                         .map_err(cannot_save)
                 };
-                // Only this live handle proves which scratch file we made.
-                // Once the exchange succeeds the name holds somebody else's file.
-                let discard = |made: &File| -> Result<(), Refusal> {
-                    match statat(dir, scratch.as_str(), AtFlags::SYMLINK_NOFOLLOW) {
-                        Ok(stat)
-                            if (i128::from(stat.st_dev) as u64, stat.st_ino)
-                                == number(made).map_err(cannot_save)? =>
-                        {
-                            rustix::fs::unlinkat(dir, scratch.as_str(), AtFlags::empty())
-                                .map_err(cannot_save)?;
-                        }
-                        Ok(_) | Err(rustix::io::Errno::NOENT) => {}
-                        Err(why) => return Err(cannot_save(why)),
-                    }
-                    Ok(())
-                };
-                let mut recorded = false;
-                let result = (|| {
+                let record = |file: &File| -> Result<_, Refusal> {
+                    let made = file.metadata().map_err(cannot_save)?;
+                    let where_at = if in_git { "git" } else { "beside" };
+                    let kept = format!(
+                        "{where_at}:{scratch}:{}:{}:{}:{}",
+                        info.ino(),
+                        made.dev(),
+                        made.ino(),
+                        made.len()
+                    );
                     app.store
                         .code_draft(ctx, id, key, None, Some(&draft), Some(&kept))?;
-                    recorded = true;
+                    Ok(kept)
+                };
+                let mut prepare = || -> Result<_, Refusal> {
                     next.write_all(buffer.tail.as_bytes())
                         .map_err(cannot_save)?;
                     copy_attributes(&old, &next).map_err(cannot_save)?;
@@ -608,17 +665,32 @@ impl Work<'_> {
                         return Err(changed());
                     }
 
-                    app.store.takes_changes()?;
                     place.check()?;
-                    swap()
-                })();
-                if let Err(why) = result {
-                    let removed = discard(&next);
-                    if recorded {
-                        app.store
-                            .code_draft(ctx, id, key, Some(draft.revision), None, None)?;
+                    // A restore can interrupt preparation, but not the exchange
+                    // between recording the two identities and saving history.
+                    let exchange = app.busy.with(EXCHANGE)?;
+                    Ok((exchange, record(&next)?))
+                };
+                let (_exchange, kept) = match prepare() {
+                    Ok(pair) => pair,
+                    Err(why) => {
+                        if let Err(cleanup) = discard(dir, &scratch, &next) {
+                            // Even a partial write needs a name for the next start
+                            // if the folder refused to remove it.
+                            record(&next)?;
+                            return Err(cleanup);
+                        }
+                        return Err(why);
                     }
-                    removed?;
+                };
+                let undo = || -> Result<(), Refusal> {
+                    discard(dir, &scratch, &next)?;
+                    app.store
+                        .code_draft(ctx, id, key, Some(draft.revision), None, None)?;
+                    Ok(())
+                };
+                if let Err(why) = swap() {
+                    undo()?;
                     return Err(why);
                 }
                 let found = || -> Result<bool, Refusal> {
@@ -641,10 +713,7 @@ impl Work<'_> {
                         && text(&ours, path).is_ok_and(|written| written == buffer.tail)
                     {
                         swap()?;
-                        let removed = discard(&next);
-                        app.store
-                            .code_draft(ctx, id, key, Some(draft.revision), None, None)?;
-                        removed?;
+                        undo()?;
                         return Err(changed());
                     }
                     return Err(Refusal::invalid(
@@ -698,7 +767,7 @@ fn only_an_unchanged_private_copy_with_no_other_writer_can_go() -> io::Result<()
     for answer in [
         "exit 1",
         "echo p$PPID; echo p1",
-        "printf more >> \"$6\"; echo p$PPID",
+        "printf more >> \"$5\"; echo p$PPID",
     ] {
         stand_in(&program, answer);
         assert!(finish_copy(&program, &dir, name, &held, "first").is_none());

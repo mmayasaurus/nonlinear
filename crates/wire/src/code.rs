@@ -179,7 +179,7 @@ pub struct CodeQuery {
     pub changed: bool,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct CodeHit {
     pub path: String,
@@ -199,4 +199,5 @@ pub struct CodeHits {
     pub total: Option<usize>,
     /// Stop asking for the next part to cancel a search.
     pub next: Option<uuid::Uuid>,
+    pub counted: usize,
 }

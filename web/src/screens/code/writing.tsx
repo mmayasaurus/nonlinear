@@ -72,6 +72,7 @@ export function Editor({ id, writing, book, look, close, saveRef }: {
   const view = useRef<TextEditor | undefined>(undefined)
   const [edit, showEdit] = useState(draft?.edit)
   const current = useRef(edit)
+  const restoreOnOpen = useRef<string | undefined>(undefined)
   const place = useRef(draft?.place ?? 0)
   const request = useRef(0)
   const readingVersion = useRef(0)
@@ -121,6 +122,10 @@ export function Editor({ id, writing, book, look, close, saveRef }: {
     if (!enabled || !host.current || !now) return
     const editor = openText(host.current, path, now.to, line, place.current, initiallyReadOnly(), typed, tell)
     view.current = editor
+    if (restoreOnOpen.current !== undefined) {
+      editor.show(restoreOnOpen.current, true)
+      restoreOnOpen.current = undefined
+    }
     return () => { editor.close(); view.current = undefined }
   }, [enabled, path, line])
   useEffect(() => { view.current?.readOnly(readOnly) }, [readOnly])
@@ -238,6 +243,7 @@ export function Editor({ id, writing, book, look, close, saveRef }: {
   }, [store, disk, stamp, recent, after, before, left])
 
   const back = () => {
+    stay()
     readingVersion.current++
     olderRequest.current++
     loadingMore(false)
@@ -332,7 +338,15 @@ export function Editor({ id, writing, book, look, close, saveRef }: {
       side={side} onSide={setSide} summary={null} writer={undefined} comparedWith={review.title} stay={stay}
       head={(more) => <div className="code-name"><strong className="code-title"><Words>{review.title}</Words></strong>{more}
         {!readOnly && (review.after === edit?.to
-          ? <Button size="snug" onPress={() => { back(); view.current?.show(review.use, true); remember(undefined) }}>{review.act}</Button>
+          ? <Button size="snug" onPress={() => {
+            back()
+            if (view.current) view.current.show(review.use, true)
+            else {
+              restoreOnOpen.current = review.use
+              allow(true)
+            }
+            remember(undefined)
+          }}>{review.act}</Button>
           : <span role="status">The file changed. Go back and compare it again.</span>)}
       </div>} /> : versions && <div className="code-both">
       {versions.shown.map(({ at, before, after, event }) => <div key={event} className="code-name">
@@ -340,7 +354,7 @@ export function Editor({ id, writing, book, look, close, saveRef }: {
         <Button size="snug" onPress={() => { earlier(before) }}>Before save</Button>
         <Button size="snug" onPress={() => { earlier(after) }}>After save</Button>
       </div>)}
-      {versions.shown.length < versions.count && <Button size="snug" isPending={loading} onPress={more}>Show {Math.min(15, versions.count - versions.shown.length)} more</Button>}
+      {versions.shown.length < versions.count && <Button size="snug" again isPending={loading} onPress={more}>Show {Math.min(15, versions.count - versions.shown.length)} more</Button>}
       {versions.shown.length > versions.first && <Button size="snug" onPress={() => { stay(); olderRequest.current++; loadingMore(false); list({ ...versions, shown: versions.shown.slice(0, versions.first) }) }}>Show fewer</Button>}
     </div>}
     <div className="code-writing" ref={host} hidden={away || !enabled} />

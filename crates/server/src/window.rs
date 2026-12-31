@@ -1456,10 +1456,10 @@ pub(crate) async fn answer(
             })
             .await?
         }
-        WindowOp::CodeFind { id, folder, query, next } => {
+        WindowOp::CodeFind { id, folder, query, next, offset } => {
             blocking(move || {
                 app.in_place()?;
-                app.find_code.part(&app, id, folder, query, next)
+                app.find_code.part(&app, id, folder, query, next, offset)
             })
             .await?
         }

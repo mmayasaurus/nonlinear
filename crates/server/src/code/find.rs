@@ -1,14 +1,16 @@
 //! Each answer does a short stretch of work. The window asks for another
 //! only while the same search is open. No thread waits for a window.
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::Mutex;
 
 use nonlinear_core::code::CodePattern;
-use nonlinear_wire::{CodeHits, CodeQuery};
+use nonlinear_wire::{CodeHit, CodeHits, CodeQuery};
 use uuid::Uuid;
 
 use super::*;
 
+const PAGE: usize = 100;
+const AHEAD: usize = 2_000;
 const SEARCH_BYTES: u64 = 5 * 1024 * 1024;
 
 #[derive(Default)]
@@ -20,7 +22,10 @@ struct Search {
     root: Fenced,
     query: CodeQuery,
     pattern: CodePattern,
-    paths: Vec<String>,
+    paths: VecDeque<String>,
+    names_left: usize,
+    recent: VecDeque<CodeHit>,
+    sent: usize,
     file: Option<Reading>,
     hidden: u32,
     found: usize,
@@ -42,29 +47,35 @@ impl Searches {
         n: String,
         query: CodeQuery,
         next: Option<Uuid>,
+        offset: Option<usize>,
     ) -> Result<Value, Refusal> {
         let resumed = {
             let mut pending = self.0.lock().map_err(|_| Refusal::crashed())?;
             pending.retain(|_, s| s.last.elapsed() < Duration::from_secs(30));
             next.and_then(|token| pending.remove(&token))
         };
-        let mut search = if next.is_some() {
-            let one = resumed
-                .filter(|s| s.id == id && s.folder == n && s.query == query)
-                .ok_or_else(|| {
-                    Refusal::invalid("This search ended. Type what you want to find again.")
-                })?;
-            if folder(app, &id, &n)?.path() != one.root.path() {
+        let offset = offset.or_else(|| resumed.as_ref().map(|s| s.sent));
+        // A pause, or a long scroll back, can outlive the cache. Start
+        // counting again at the same query, without retaining skipped hits.
+        let mut search = match resumed {
+            Some(one) if one.id != id || one.folder != n || one.query != query => {
                 return Err(unavailable());
             }
-            one
-        } else {
-            Search::new(app, id, n, query)?
+            Some(one) if offset.unwrap_or_default() >= one.first() => {
+                if folder(app, &id, &n)?.path() != one.root.path() {
+                    return Err(unavailable());
+                }
+                one
+            }
+            _ if next.is_some() && offset.is_none() => {
+                return Err(Refusal::invalid(
+                    "This search ended. Type what you want to find again.",
+                ));
+            }
+            _ => Search::new(app, id, n, query)?,
         };
-        let mut page = search.read()?;
-        if search.paths.is_empty() && search.file.is_none() {
-            page.total = Some(search.found);
-        } else {
+        let mut page = search.read(offset.unwrap_or_default())?;
+        if page.total.is_none() || search.sent < search.found {
             let token = Uuid::new_v4();
             page.next = Some(token);
             search.last = Instant::now();
@@ -112,14 +123,17 @@ impl Search {
         }
         names.sort_unstable();
         names.dedup();
-        let paths = names.into_iter().rev().map(|(_, p)| p.to_owned()).collect();
+        let paths: VecDeque<_> = names.into_iter().map(|(_, p)| p.to_owned()).collect();
         Ok(Self {
             id,
             folder: n,
             root,
             query,
             pattern,
+            names_left: paths.len(),
             paths,
+            recent: VecDeque::new(),
+            sent: 0,
             file: None,
             hidden,
             found: 0,
@@ -127,13 +141,26 @@ impl Search {
         })
     }
 
-    fn read(&mut self) -> Result<CodeHits, Refusal> {
+    fn first(&self) -> usize {
+        self.found - self.recent.len()
+    }
+
+    fn add(&mut self, hit: CodeHit) {
+        self.found += 1;
+        self.recent.push_back(hit);
+        if self.recent.len() > AHEAD + 1 + 5 * PAGE {
+            self.recent.pop_front();
+        }
+    }
+
+    fn read(&mut self, offset: usize) -> Result<CodeHits, Refusal> {
         self.root.check().map_err(|_| unavailable())?;
-        let mut page = CodeHits::default();
         let begun = Instant::now();
-        let names_only = self.query.words.is_empty();
         let mut bytes = Vec::new();
-        while page.hits.len() < 100 && begun.elapsed() < Duration::from_millis(75) {
+        // Count ahead for the footer, within the same time budget as a page.
+        while self.found <= offset.saturating_add(AHEAD)
+            && begun.elapsed() < Duration::from_millis(75)
+        {
             if let Some(file) = &mut self.file {
                 let rest = &file.text[file.offset..];
                 if rest.is_empty() {
@@ -147,19 +174,36 @@ impl Search {
                     .strip_suffix('\n')
                     .map_or(line, |s| s.strip_suffix('\r').unwrap_or(s));
                 if let Some(hit) = self.pattern.hit(&file.path, Some(file.line), line) {
-                    page.hits.push(hit);
+                    self.add(hit);
                 }
                 continue;
             }
-            let Some(path) = self.paths.pop() else { break };
+            let Some(path) = self.paths.pop_front() else {
+                break;
+            };
+            // Every file name precedes every line. During the first pass
+            // move paths to the back for the line search, sampling only
+            // matching names to check for private or binary content.
+            let name = self.names_left > 0;
+            let hit = if name {
+                self.names_left -= 1;
+                let hit = self.pattern.hit(&path, None, &path);
+                if hit.is_none() {
+                    self.paths.push_back(path);
+                    continue;
+                }
+                hit
+            } else {
+                None
+            };
             let Ok(file) = self.root.file(&path) else {
                 continue;
             };
-            if !names_only && !file.metadata().is_ok_and(|info| info.len() <= SEARCH_BYTES) {
+            if !name && !file.metadata().is_ok_and(|info| info.len() <= SEARCH_BYTES) {
                 continue;
             }
             bytes.clear();
-            let limit = if names_only { 4096 } else { SEARCH_BYTES + 1 };
+            let limit = if name { 4096 } else { SEARCH_BYTES + 1 };
             if file.take(limit).read_to_end(&mut bytes).is_err()
                 || bytes.len() as u64 > SEARCH_BYTES
                 || bytes.contains(&0)
@@ -170,16 +214,18 @@ impl Search {
                 self.hidden += 1;
                 continue;
             }
-            // The last character of the sample can straddle byte 4096.
-            if let Err(why) = std::str::from_utf8(&bytes)
-                && !(names_only && bytes.len() == 4096 && why.error_len().is_none())
-            {
-                continue;
-            }
-            if let Some(hit) = self.pattern.hit(&path, None, &path) {
-                page.hits.push(hit);
-            }
-            if !names_only && let Ok(text) = String::from_utf8(std::mem::take(&mut bytes)) {
+            if let Some(hit) = hit {
+                // The last character of the sample can straddle byte 4096.
+                if let Err(why) = std::str::from_utf8(&bytes)
+                    && !(bytes.len() == 4096 && why.error_len().is_none())
+                {
+                    continue;
+                }
+                self.add(hit);
+                if !self.query.words.is_empty() {
+                    self.paths.push_back(path);
+                }
+            } else if let Ok(text) = String::from_utf8(std::mem::take(&mut bytes)) {
                 self.file = Some(Reading {
                     path,
                     text,
@@ -189,8 +235,20 @@ impl Search {
             }
         }
         self.root.check().map_err(|_| unavailable())?;
-        self.found += page.hits.len();
-        page.hidden = self.hidden;
-        Ok(page)
+        let hits: Vec<_> = self
+            .recent
+            .iter()
+            .skip(offset - self.first())
+            .take(PAGE - offset % PAGE)
+            .cloned()
+            .collect();
+        self.sent = offset + hits.len();
+        Ok(CodeHits {
+            hits,
+            hidden: self.hidden,
+            counted: self.found,
+            total: (self.paths.is_empty() && self.file.is_none()).then_some(self.found),
+            next: None,
+        })
     }
 }
