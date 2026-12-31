@@ -112,14 +112,19 @@ export function useClosesWithItsData(isAsking: boolean, close: () => void) {
     sent it, and that one is gone. So this one closes when the call leaves the line with a yes.
     `op`: a call from the same form, as `isOnItsWay` takes it.
     `isWriting`: somebody has written on in it since, and it stays open. */
-export function useClosesWithYes(calls: readonly Unsaved[], op: Op, isWriting: boolean, afterYes: () => void) {
+export function useClosesWithYes(calls: readonly Unsaved[], op: Op, isWriting: (drafts: Drafting['drafts']) => boolean, afterYes: () => void) {
+  const store = useStore()
   const found = useRef(whatIsOnItsWay(calls, op)?.key)
   useEffect(() => {
     if (found.current === undefined) return
     const it = calls.find(({ key }) => key === found.current)
     if (it && !it.needsYou) return
     found.current = undefined
-    if (!it && !isWriting) afterYes()
+    if (it) return
+    // The original form puts away what it sent in a microtask. Only newer drafts count.
+    queueMicrotask(() => {
+      if (!isWriting(store.drafts('crew').drafts)) afterYes()
+    })
   })
 }
 

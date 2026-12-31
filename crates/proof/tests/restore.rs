@@ -21,7 +21,7 @@ use nonlinear_core::{
     SaidState, Store, SystemClock, TrashKind, Tuning,
 };
 use nonlinear_server::{Source, read_session_files, states};
-use nonlinear_wire::{KeyLimit, KeyLimits, KeySettings};
+use nonlinear_wire::{KeyLimit, KeyLimits, KeySettings, PauseWhat};
 use rusqlite::types::Value as Cell;
 use rusqlite::{Connection, Row};
 use std::collections::BTreeMap;
@@ -293,6 +293,9 @@ fn some_of_everything(place: &Place) -> (Running, Made) {
     for team in ["TST", "OTH"] {
         store.add_team(&owner_ctx(), team, team).unwrap();
     }
+    store
+        .pause(&owner_ctx(), &PauseWhat::Team("OTH".into()), None)
+        .unwrap();
     let project = json!({ "team": "TST", "name": "A project", "goal": "To be there again" });
     let project = store
         .add_project(&owner_ctx(), serde_json::from_value(project).unwrap())
@@ -826,7 +829,13 @@ fn a_backup_that_is_put_into_a_new_folder_has_everything() {
     is_the_same(&Look::at(&old.data), &Look::at(&new.data));
 
     let original = open(&old).file_state(saved.state).unwrap();
-    let restored_list = open(&new).file_state(saved.state).unwrap();
+    let restored = open(&new);
+    let pauses = restored.pauses().unwrap();
+    assert_eq!(pauses.len(), 1);
+    assert_eq!(pauses[0].what, PauseWhat::Team("OTH".into()));
+    assert_eq!(pauses[0].until, None);
+    let restored_list = restored.file_state(saved.state).unwrap();
+    drop(restored);
     assert_eq!(original.list, restored_list.list);
     assert!(original.whole && !restored_list.whole);
     says(
