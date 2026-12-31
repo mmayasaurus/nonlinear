@@ -335,6 +335,14 @@ impl<'a> Save<'a> {
                 for (k, v) in fields {
                     body[k] = v.clone();
                 }
+                // A full text keeps the unwrapped words too. The window uses
+                // them the next time the box moves or the text is edited.
+                if item.whole
+                    && body["type"] == "text"
+                    && let Some(text) = fields.get("text")
+                {
+                    body["originalText"] = text.clone();
+                }
             }
             if gone {
                 body = item.body.clone();
@@ -383,13 +391,12 @@ impl<'a> Save<'a> {
                 }
             }
         }
-        // If the server kept a different screen, the window needs it with the answer to the drag.
+        // The window counts the save as seen. Give it any newer fields kept
+        // during a rename, just as for a screen that changed during a drag.
         let corrected = match step {
             CanvasStep::Whole(sent) => sent["customData"] != item.body["customData"],
             CanvasStep::Change { .. } => {
-                actor == Actor::Owner
-                    && item.body["type"] == "frame"
-                    && old.as_ref().is_some_and(|was| was.change > seen)
+                actor == Actor::Owner && old.as_ref().is_some_and(|was| was.change > seen)
             }
             _ => false,
         };

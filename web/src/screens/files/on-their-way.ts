@@ -125,7 +125,8 @@ export class OnTheirWay {
     const now = this.#store.calledNow(place)
     const known = this.#seen.get(now)
     if (known) return known
-    const made = this.#all.filter((one) => this.#store.calledNow(one.place) === now).map((one) => asGoing(one, this.#isHeld(one)))
+    const held = this.#held()
+    const made = this.#all.filter((one) => this.#store.calledNow(one.place) === now).map((one) => asGoing(one, held.has(one.key)))
     this.#seen.set(now, made)
     return made
   }
@@ -273,8 +274,13 @@ export class OnTheirWay {
 
   /** One before it wasn't attached, and can still be tried again. If it went first, the older one
       would be the newest version then. */
-  #isHeld({ state, after }: One) {
-    return state === 'next' && this.#all.some((one) => one.state === 'refused' && after.includes(one.key))
+  #held() {
+    const held = new Set(this.#all.filter((one) => one.state === 'refused').map((one) => one.key))
+    // In arrival order: a version chosen later may be waiting for one that is itself held.
+    for (const one of this.#all) {
+      if (one.state === 'next' && one.after.some((key) => held.has(key))) held.add(one.key)
+    }
+    return held
   }
 
   /** The call that attaches it, as long as the store has it and it isn't saved. */
@@ -340,7 +346,8 @@ export class OnTheirWay {
       so that two versions of a file get there in their order. */
   #goOn() {
     if (this.#all.some(({ state }) => state === 'going')) return
-    const next = this.#all.find((one) => one.state === 'next' && !this.#isHeld(one))
+    const held = this.#held()
+    const next = this.#all.find((one) => one.state === 'next' && !held.has(one.key))
     if (!next) return
     this.#change(next.key, { state: 'going' }, 'next')
     this.#send(next).catch(() => undefined)
@@ -555,7 +562,11 @@ export class OnTheirWay {
     if (asked.how !== 'ask' && asked.how !== 'stayed') this.#hasSaid = false
     const refused = this.#all.filter(({ state }) => state === 'refused')
     const going = this.#all.filter(({ state }) => state === 'going' || state === 'next')
-    if (refused.length > 0 && asked.state === 'done') asked.state = 'needs_you'
+    // Between uploading and attaching, a look in Trash can still be on its way.
+    if (asked.state === 'done') {
+      if (refused.length > 0) asked.state = 'needs_you'
+      else if (going.length > 0) asked.state = 'saving'
+    }
     // The new one takes the place of the one before: each try to close would add another.
     const say = (words: ToastWords, about: readonly One[] = []) => {
       this.#unsay()
@@ -566,7 +577,7 @@ export class OnTheirWay {
         text: `This window stays open because ${count(going.length)} ${going.length === 1 ? 'is' : 'are'} still uploading.`,
         note: 'Close it when the upload finishes.',
         icon: 'clip',
-        action: { name: going.length === 1 ? 'Stop it' : 'Stop all', onPress: () => { this.#stop(() => true) } },
+        action: { name: going.length === 1 ? 'Stop it' : 'Stop all', onPress: () => { this.#stop((one) => going.some(({ until }) => until === one.until)) } },
       })
     } else if (asked.state === 'needs_you' && refused.length > 0 && !this.#hasSaid) {
       // Whenever that turns out: while another file was still going, nobody could say it yet.
@@ -577,7 +588,7 @@ export class OnTheirWay {
         text: `This window stays open because ${count(refused.length)} ${refused.length === 1 ? 'wasn’t' : 'weren’t'} attached.`,
         note: `${names}${refused.length > 3 ? ' and more' : ''}. ${refused.every(({ isGone }) => isGone) ? 'Discard before closing this window.' : 'Retry or discard before closing this window.'}`,
         wrong: true,
-        action: { name: discard, onPress: () => { this.#letGo(({ state }) => state === 'refused') } },
+        action: { name: discard, onPress: () => { this.#letGo((one) => refused.includes(one)) } },
       }, refused)
     }
   }

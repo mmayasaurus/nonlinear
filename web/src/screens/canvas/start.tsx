@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useFilter } from 'react-aria-components/Autocomplete'
 import { Button } from '../../parts/button.tsx'
 import type { Drafting } from '../../parts/drafts.ts'
 import { Field } from '../../parts/field.tsx'
@@ -60,6 +61,10 @@ export function Start({ drafting, returnTo, askable, who, people, issues, onDraw
   const box = useGoesAway<HTMLDivElement>(returnTo)
   const [count, setCount] = useState<Many>(3)
   const [size, setSize] = useState('Phone')
+  const [query, search] = useState('')
+  const { contains } = useFilter({ sensitivity: 'base' })
+  // Limit the menu after searching the whole project.
+  const found = query === '' ? issues : issues.filter(({ id, title }) => contains(`${id} ${title}`, query))
   const its = askable.find(({ name }) => name === who)
   const wanted = sizes.find(({ name }) => name === size)
   return (
@@ -100,8 +105,8 @@ export function Start({ drafting, returnTo, askable, who, people, issues, onDraw
             <ScreenSizes onScreen={onScreen} />
           </Menu>
           {issues.length > 0 && (
-            <Menu label="Start from an issue" side="top" width={360} search="Find an issue" nothing="No matching issues." button={<Button icon="todo">Start from an issue…</Button>}>
-              {issues.map((issue) => <MenuItem key={issue.id} text={`${issue.id} ${issue.title}`} right={issue.id} onAction={() => { onIssue(issue) }}><Words>{issue.title}</Words></MenuItem>)}
+            <Menu label="Start from an issue" side="top" width={360} search="Find an issue" filter={false} onSearch={search} nothing="No matching issues." button={<Button icon="todo">Start from an issue…</Button>}>
+              {found.slice(0, 200).map((issue) => <MenuItem key={issue.id} id={issue.id} text={`${issue.id} ${issue.title}`} right={issue.id} onAction={() => { onIssue(issue) }}><Words>{issue.title}</Words></MenuItem>)}
             </Menu>
           )}
         </div>

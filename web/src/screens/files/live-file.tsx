@@ -13,6 +13,7 @@ import type { IssueView } from '../../wire/IssueView.ts'
 import type { PageFile } from '../../wire/PageFile.ts'
 import type { VersionView } from '../../wire/VersionView.ts'
 import type { Op } from '../../wire/Op.ts'
+import { copyLater } from '../copying.ts'
 import { pageHref, projectPagesHref } from '../find/leads.ts'
 import { Refused } from '../said/refused.tsx'
 import { useIsBuilt } from '../shell/around.ts'
@@ -170,7 +171,8 @@ function OneFile({ file, on, project, here, proves, sending, changes, to }: OneF
       sending.onAttach([new File([added], name, { type: added.type })])
     },
     going: <GoingFiles {...sending} off={off} />,
-    more: (
+    more: <>
+      <MenuItem icon="link" onAction={() => { copyLater('the link to this version', Promise.resolve(versionHref(version))) }}>Copy link to this version</MenuItem>
       <MenuItem
         icon="trash"
         off={off}
@@ -183,7 +185,7 @@ function OneFile({ file, on, project, here, proves, sending, changes, to }: OneF
       >
         Move to Trash
       </MenuItem>
-    ),
+    </>,
     off,
   } satisfies Omit<FilePageProps, 'content'>
   return (

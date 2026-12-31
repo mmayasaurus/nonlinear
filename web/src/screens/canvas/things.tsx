@@ -18,7 +18,7 @@ import type { CanvasThing } from '../../wire/CanvasThing.ts'
 import type { CanvasNote } from '../../parts/notes/said.ts'
 import type { ScreenPart } from '../../wire/ScreenPart.ts'
 import { counted } from '../said/said.ts'
-import { calledPart, chosenOf, lineOf, roleOf, titledPart, type Chosen } from './called.ts'
+import { calledPart, partAtKey, partKey, roleOf, titledPart, type Chosen } from './called.ts'
 import { boxOf, insideOf, kindOf, nameOf, screensOf, typeOf } from './said.ts'
 
 // Everything on a canvas as a list: whoever can't see the drawing, or uses the keyboard alone, finds each
@@ -109,7 +109,7 @@ export function Things({ things, notes, people, picked, onShow, onPoint, onPick,
     (part.name !== null || part.text !== '') && (typed === '' || `${titledPart(part)} ${part.name ?? ''}`.toLowerCase().includes(typed)))]))
   const top = all.filter(({ id }) => (isHit.has(id) || (typed !== '' && (inScreen.get(id)?.length ?? 0) > 0)) && !on.has(id))
   const unfolded = top.flatMap(({ id }) => (typed !== '' || !folded.has(id) ? [id] : []))
-  const inOrder = top.flatMap(({ id }) => [id, ...(unfolded.includes(id) ? [...(partsOf.get(id) ?? []).map((part) => part.id), ...(inScreen.get(id) ?? []).map(({ path }) => lineOf({ id, path }))] : [])])
+  const inOrder = top.flatMap(({ id }) => [id, ...(unfolded.includes(id) ? [...(partsOf.get(id) ?? []).map((part) => part.id), ...(inScreen.get(id) ?? []).map(({ path }) => partKey({ id, path }))] : [])])
   // By what it says: the list is made anew at each draw.
   const keys = JSON.stringify(inOrder)
   /** What whoever sits here has folded or looks for. */
@@ -185,7 +185,7 @@ export function Things({ things, notes, people, picked, onShow, onPoint, onPick,
           <Face who={maker} people={people} size={20} />
         </TreeItemContent>
         <Collection items={parts} dependencies={[notes, things, people, picked, moving]}>{drawThing}</Collection>
-        <Collection items={inHtml.map((part) => ({ id: lineOf({ id: thing.id, path: part.path }), part }))} dependencies={[notes, screens]}>{({ id, part }) => drawPart(id, thing, part)}</Collection>
+        <Collection items={inHtml.map((part) => ({ id: partKey({ id: thing.id, path: part.path }), part }))} dependencies={[notes, screens]}>{({ id, part }) => drawPart(id, thing, part)}</Collection>
       </TreeItem>
     )
   }
@@ -201,7 +201,7 @@ export function Things({ things, notes, people, picked, onShow, onPoint, onPick,
       // Before the list, which takes the arrows to the right and left for itself.
       onKeyDownCapture={(event) => {
         const id = event.target instanceof HTMLElement ? event.target.closest<HTMLElement>('[data-key]')?.dataset['key'] : undefined
-        const part = id === undefined ? null : chosenOf(id)
+        const part = id === undefined ? null : partAtKey(id)
         if (part && event.key === 'n' && !event.metaKey && !event.ctrlKey && off === undefined && event.currentTarget.contains(event.target as Node)) {
           event.preventDefault()
           event.stopPropagation()
@@ -248,7 +248,7 @@ export function Things({ things, notes, people, picked, onShow, onPoint, onPick,
         expandedKeys={unfolded}
         onExpandedChange={(open) => { if (typed === '') setFolded(new Set(top.flatMap(({ id }) => (open.has(id) ? [] : [id])))) }}
         onAction={(id) => {
-          const part = chosenOf(String(id))
+          const part = partAtKey(String(id))
           onShow(part?.id ?? String(id))
           if (part) {
             onPart(part)
