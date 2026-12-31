@@ -79,7 +79,7 @@ test('WaitsNote tracks both buttons with useSentIt so refusals do not exempt an 
   expect(isOwn).toBeTypeOf('function')
   expect(isOwn?.()).toBe(false)
 
-  press('Move it by 11 days')
+  press('Delay by 11 days')
   draw(view())
   expect(isOwn?.()).toBe(true)
   await Promise.resolve()
@@ -97,7 +97,7 @@ test('WaitsNote tracks both buttons with useSentIt so refusals do not exempt an 
   draw(view())
   expect(isOwn?.()).toBe(false)
 
-  press('Move it by 11 days')
+  press('Delay by 11 days')
   draw(view())
   await Promise.resolve()
   settleShift.yes()

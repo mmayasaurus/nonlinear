@@ -89,7 +89,7 @@ export function Milestones(props: MilestonesProps & { ref: RefObject<HTMLElement
   const isBegun = hasDraft(writing, null)
   const add = (
     <Goes to={ref} className="step-add">
-      <Button {...(milestones.length > 0 && { look: 'quiet', size: 'small', icon: 'plus' } as const)} off={offToWrite(off)} onPress={() => { setOpen('new') }}>{isBegun ? 'Continue the new milestone' : 'Add a milestone'}</Button>
+      <Button {...(milestones.length > 0 && { look: 'quiet', size: 'small', icon: 'plus' } as const)} off={offToWrite(off)} onPress={() => { setOpen('new') }}>{isBegun ? 'Resume milestone draft' : 'Add a milestone'}</Button>
     </Goes>
   )
   const close = () => { setOpen(null) }
@@ -112,7 +112,7 @@ export function Milestones(props: MilestonesProps & { ref: RefObject<HTMLElement
       </div>
       {milestones.length === 0 && open !== 'new' && (
         <Empty title="No milestones yet" icon="goal" actions={add}>
-          Milestones split a project into parts that are finished one after the other. Agents take the issues of the current one first.
+          Complete milestones in order. Agents work on issues in the current milestone first.
         </Empty>
       )}
       {milestones.length > 0 && (
@@ -266,7 +266,7 @@ function MilestoneForms({ from, today, writing, onSave, onClose, returnTo, off }
         />
         {due !== '' && (
           <Segments
-            label="How exact the date is"
+            label="Date precision"
             choices={precisions}
             value={by === 'half' ? null : by}
             onChange={(to) => {
@@ -278,13 +278,13 @@ function MilestoneForms({ from, today, writing, onSave, onClose, returnTo, off }
         <span className="step-form-ends">
           <Button size="medium" onPress={cancel}>Cancel</Button>
           <Button size="medium" look="primary" off={off} isPending={isSaving} isDisabled={name.trim() === ''} onPressStart={begins} onPress={() => { if (isStill()) save() }}>
-            {hasConflict ? 'Replace it with mine' : from ? 'Save' : 'Add milestone'}
+            {hasConflict ? 'Use my version' : from ? 'Save' : 'Add milestone'}
           </Button>
         </span>
       </div>
       {from && hasConflict && (
         <WhileHere className="step-form-conflict" returnTo={(form) => form.querySelector('input')}>
-          <p role="alert">This milestone changed in another window. It now says: <Words>{savedWords(from, others, today)}</Words></p>
+          <p role="alert">This milestone changed in another window. Saved changes: <Words>{savedWords(from, others, today)}</Words></p>
           <Button size="small" onPressStart={begins} onPress={() => { if (isStill()) drop() }}>Use the saved version</Button>
         </WhileHere>
       )}

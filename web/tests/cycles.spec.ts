@@ -48,8 +48,8 @@ test('the running cycle is a list as any other, with its groups and its names', 
 test('what has moved on for the third time says so, on a row and on a card', async ({ page }) => {
   for (const layout of ['list', 'board']) {
     await open(page, 'CycleNow', { layout })
-    await expect(row(page, 'TST-15')).toContainText('Moved on for the third time')
-    await expect(page.getByText(/Moved on for/)).toHaveCount(1)
+    await expect(row(page, 'TST-15')).toContainText('Carried over for the third time')
+    await expect(page.getByText(/Carried over for/)).toHaveCount(1)
   }
 })
 
@@ -72,7 +72,7 @@ test('a change of what has moved on counts as a change by others, and the keys r
       detail: { movedOn: new Map([['TST-15', 3], ['TST-14', 3], ['TST-12', 1]]) },
     }))
   })
-  await expect(row(page, 'TST-14')).toContainText('Moved on for the third time')
+  await expect(row(page, 'TST-14')).toContainText('Carried over for the third time')
   await page.keyboard.press('ArrowLeft')
   expect(await page.evaluate(() => document.activeElement?.getAttribute('data-issue'))).toMatch(/^TST-(14|15|21)$/)
   await page.keyboard.press('Enter')
@@ -89,11 +89,11 @@ test('it says how it is going, and every number opens its issues', async ({ page
   await expect(now(page)).toContainText('December 7 to 20, 4 days left')
   await expect(now(page).getByRole('heading')).toHaveText('The old issues are here')
   await expect(now(page).locator('.cycle-sum p')).toHaveText('12 of 20 done, 5 begun')
-  await expect(now(page)).toContainText('17 were in it at the start, and 3 came later.')
+  await expect(now(page)).toContainText('17 issues at the start, 3 added later.')
   await enter(page, '12 of 20 done: show the issues')
   await enter(page, '5 begun: show the issues')
-  await enter(page, '17 were in it at the start: show the issues')
-  await enter(page, '3 came later: show the issues')
+  await enter(page, '17 issues at the start: show the issues')
+  await enter(page, '3 added later: show the issues')
   const calls = await called(page)
   expect(calls.slice(0, 2)).toEqual(['onShow cycle 7 all now', 'onShow cycle 7 begun now'])
   expect(calls[2]).toMatch(/^onShowIssues Issues at the start of the cycle: (TST-\d+, ){16}TST-\d+$/)
@@ -103,7 +103,7 @@ test('it says how it is going, and every number opens its issues', async ({ page
 test('on its first day no issue is counted twice', async ({ page }) => {
   await open(page, 'CycleNowFirst')
   await expect(now(page).locator('.cycle-sum p')).toHaveText('0 of 10 done')
-  await expect(now(page)).toContainText('No issues in this cycle at the start, and 10 came later.')
+  await expect(now(page)).toContainText('No issues at the start, 10 added later.')
 })
 
 test('a cycle that somebody empties says that nothing is in it any more', async ({ page }) => {
@@ -130,13 +130,13 @@ test('today is the day of the workspace, and not that of the Mac', async ({ page
   await expect(page.locator('.graph-dates')).toContainText('Today')
   await others(page, { today: '2026-12-15' })
   await expect(now(page)).toContainText('December 7 to 16, 1 day left')
-  await expect(next(page)).toContainText('Unfinished work on Wednesday moves there')
+  await expect(next(page)).toContainText('Unfinished issues carry over on Wednesday')
 })
 
 test('what ends in many weeks says its date and not only a weekday', async ({ page }) => {
   await open(page, 'CycleNow')
   await others(page, { cycle: { ...later, id: 7, number: 7, starts_on: '2026-12-07', ends_on: '2027-01-31', state: 'running' } })
-  await expect(next(page)).toContainText('Unfinished work on January 31 moves there automatically.')
+  await expect(next(page)).toContainText('Unfinished issues carry over on January 31 automatically, except those in Backlog or Triage.')
 })
 
 test('the graph has room until its last day, and its names stand in that room', async ({ page }) => {
@@ -161,9 +161,9 @@ test('the graph has room until its last day, and its names stand in that room', 
 test('the next one says what usually gets done, and how much more is planned', async ({ page }) => {
   await open(page, 'CycleNow')
   await expect(next(page)).toContainText('December 21 to January 3')
-  await expect(next(page)).toContainText('You usually finish 9 to 14. 16 are planned, 2 more than that.')
-  await expect(next(page).getByRole('img')).toHaveAccessibleName('16 planned. Usually 9 to 14 are finished.')
-  await expect(next(page)).toContainText('Unfinished work on Sunday moves there automatically.')
+  await expect(next(page)).toContainText('You usually finish 9 to 14. 16 are planned, 2 above your usual range.')
+  await expect(next(page).getByRole('img')).toHaveAccessibleName('16 planned. You usually finish 9 to 14.')
+  await expect(next(page)).toContainText('Unfinished issues carry over on Sunday automatically, except those in Backlog or Triage.')
   await expect(next(page).getByRole('link', { name: 'View cycle 8' })).toHaveAttribute('href', '#next')
   await enter(page, '16 are planned: show the issues')
   expect(await called(page)).toEqual(['onShow cycle 8 all now'])
@@ -186,16 +186,16 @@ test('on its last day it says today, and what isn’t known isn’t guessed', as
   await open(page, 'CycleNowLast')
   await expect(now(page)).toContainText('December 7 to 16, ends today')
   await expect(now(page).getByRole('heading')).toHaveText('Cycle 7')
-  await expect(now(page)).toContainText('17 were in it at the start.')
-  await expect(next(page)).toContainText('There’s no typical completion rate yet. Nothing is planned yet.')
-  await expect(next(page)).toContainText('Unfinished work today moves there automatically.')
+  await expect(now(page)).toContainText('17 issues at the start.')
+  await expect(next(page)).toContainText('There’s no typical completion rate yet. No issues planned.')
+  await expect(next(page)).toContainText('Unfinished issues carry over today automatically, except those in Backlog or Triage.')
   await expect(page.locator('.usual')).toHaveCount(0)
 })
 
 test('what a cycle is stands behind the little i', async ({ page }) => {
   await open(page, 'CycleNow')
   await enter(page, 'About cycles')
-  await expect(page.getByRole('dialog', { name: 'About cycles' })).toContainText('Unfinished issues move to the next cycle.')
+  await expect(page.getByRole('dialog', { name: 'About cycles' })).toContainText('Issues in Backlog or Triage stay put.')
   await page.keyboard.press('Escape')
   await expect(button(page, 'About cycles')).toBeFocused()
 })

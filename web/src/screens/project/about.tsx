@@ -97,7 +97,7 @@ export function About({ planned: { project, due_by, waits_for }, others, crew, t
       {/* A day that was picked here is just that day, until the server says more. */}
       <Fact name="End date">{day('End date', 'to', days.now.due_on === null || days.now.due_on !== project.due_on ? plain(days.now.due_on) : dueWords(days.now.due_on, due_by, today))}</Fact>
       <Fact name="Depends on">
-        <Picker several label="Depends on" look="plain" none="No other project" side={side} off={off} search={others.length > 8 ? 'Find a project' : undefined}
+        <Picker several label="Depends on" look="plain" none="None" side={side} off={off} search={others.length > 8 ? 'Find a project' : undefined}
           choices={others.filter((one) => !over.has(one.project.id)).map((one) => {
             const isCircle = one.waits_for.includes(project.id)
             // One of another team is only here because one of the two waits for the other.
@@ -112,7 +112,7 @@ export function About({ planned: { project, due_by, waits_for }, others, crew, t
           }} />
       </Fact>
       <Fact name="Blocks">
-        {waiting.length === 0 ? <span className="project-facts-none">No other project</span> : (
+        {waiting.length === 0 ? <span className="project-facts-none">None</span> : (
           <ul ref={list}>
             {waiting.map(({ project: { id, name, color } }) => (
               <li key={id} data-key={id}><Leads href={projectHref(id)} className="project-facts-other"><ProjectMark color={color} /><Title lines={1}>{name}</Title></Leads></li>

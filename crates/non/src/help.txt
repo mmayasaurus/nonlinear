@@ -29,8 +29,8 @@ Find and work on issues:
   areas        List areas with open issues
   cycles       Show a team's cycles with --team PREFIX
   roadmap      List initiatives and project dates
-  projects     List your teams' projects, or show one with its milestones and updates
-  update       Draft an update on how a project is going. The owner publishes it
+  projects     List your teams' projects or show one with milestones and updates
+  update       Draft a project update. Only the owner can publish it
   pages        Find pages by title or text
   page         Read, write, extend, create or check a page, attach files or list versions
   folders      List the folders in Docs that you can read

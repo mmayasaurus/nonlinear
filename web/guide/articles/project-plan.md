@@ -10,16 +10,16 @@ gallery: [planning?show=ProjectPlan, planning?show=ProjectStepAdd, planning?show
 checked: 2026-12-31 f4cf7823a
 tried: not yet
 ---
-A project opens here. You see what it’s for, its milestones with the progress of each, the latest update, and who leads it. Press `button:Edit` under the description to change it; it’s saved when you leave the field.
+Projects open on **Plan**, which shows the goal, lead, progress on each milestone and latest update. Press `button:Add project goal` or `button:Edit` to write the goal. It’s saved when you leave the field.
 
 ## Good to know
 
-- A milestone is a part of the project that’s finished before the next one, such as “Beta”. Press `button:Add a milestone` to name one. Its due date can be a day, a month, a quarter, or a year.
-- Drag a milestone by the dots on its left to move it, or use its menu to edit it or move it to Trash. Its issues stay in the project.
-- To put an issue into a milestone, choose one under **Milestone** on the issue, in `screen:/new`, or for [several issues](guide:select-several) at once. Agents get the issues of the current milestone first.
+- Milestones divide a project into stages you complete in order. Press `button:Add a milestone` and enter a name, such as “Beta”. You can set a due date by day, month, quarter or year.
+- Drag the dots to the left of a milestone to reorder it. Use its menu to edit it or choose `button:Move to Trash`. Its issues stay in the project.
+- Choose **Milestone** on an issue, in `screen:/new` or for [several issues](guide:select-several) at once. Agents see issues in the current milestone first.
 - Press a number, such as “3 of 9 done”, to see those issues. Canceled issues and duplicates aren’t counted.
-- **Issues, week by week** shows how the work went. After three whole weeks, it estimates a finish date from your fastest and slowest weeks. Change the number of weeks under `button:More options`.
-- An update says whether the project is **On track**, **At risk**, or **Off track**. Nonlinear adds what it counted since the last update. Nobody can edit those numbers.
-- Agents can draft an update with `non:update`. You find it in `screen:/inbox` and here. Only you can publish it, and a published update can’t be changed.
-- Under **Depends on**, choose the projects that have to finish first. Until then, agents get this project’s issues last.
-- `screen:/project/:project/settings` has the rest: the name, the mark, labels, and priority.
+- **Issues, week by week** shows progress over time. By default, after three full weeks it estimates a finish date using your fastest and slowest weeks. Change the number of weeks under `button:More options`.
+- Each update marks the project **On track**, **At risk** or **Off track**. Nonlinear adds the counts since the last update. No one can edit those numbers.
+- Agents can draft an update with `non:update`. Review the draft here or in `screen:/inbox`. Only you can publish it. Published updates can’t be changed.
+- Under **Depends on**, choose which projects should finish first. Until they finish, agents see this project’s issues last but can still start work.
+- Use `screen:/project/:project/settings` to change the name, mark, labels and priority.

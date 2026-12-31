@@ -26,9 +26,9 @@ const step = (more: Partial<Milestone>): Milestone => ({
 
 test('a step says until when it is, when it was finished, or that its day has gone by', () => {
   const said = (more: Partial<Milestone>) => stepWords(step(more), today)
-  expect(said({ due_on: '2026-12-18' })).toBe('Until Friday, December 18')
-  expect(said({ due_on: '2027-01-08' })).toBe('Until January 8')
-  expect(said({ due_on: '2026-12-16' })).toBe('Until today')
+  expect(said({ due_on: '2026-12-18' })).toBe('Due Friday, December 18')
+  expect(said({ due_on: '2027-01-08' })).toBe('Due January 8')
+  expect(said({ due_on: '2026-12-16' })).toBe('Due today')
   expect(said({ due_on: '2027-01-31', due_by: 'month' })).toBe('In January')
   expect(said({ due_on: '2026-12-15' })).toBe('Was due yesterday')
   expect(said({ due_on: '2026-12-08' })).toBe('Was due on December 8')
@@ -39,7 +39,7 @@ test('a step says until when it is, when it was finished, or that its day has go
   // If it isn't known when, it doesn't make a day up.
   expect(said({ done: 4 })).toBe('Finished')
   // A step without issues isn't finished.
-  expect(said({ all: 0, done: 0, due_on: '2027-01-08' })).toBe('Until January 8')
+  expect(said({ all: 0, done: 0, due_on: '2027-01-08' })).toBe('Due January 8')
 })
 
 test('two days in the same month name it once', () => {
@@ -62,10 +62,10 @@ test('what is planned is held against what was really finished', () => {
     const { before, strong, more } = howUsual(planned, usual)
     return `${before} ${strong}${more && `, ${more}`}.`
   }
-  expect(said(16, [9, 14])).toBe('You usually finish 9 to 14. 16 are planned, 2 more than that.')
+  expect(said(16, [9, 14])).toBe('You usually finish 9 to 14. 16 are planned, 2 above your usual range.')
   expect(said(12, [9, 14])).toBe('You usually finish 9 to 14. 12 are planned.')
   expect(said(1, [9, 9])).toBe('You usually finish 9. 1 is planned.')
-  expect(said(0, [9, 14])).toBe('You usually finish 9 to 14. Nothing is planned yet.')
+  expect(said(0, [9, 14])).toBe('You usually finish 9 to 14. No issues planned.')
   expect(said(5, null)).toBe('There’s no typical completion rate yet. 5 are planned.')
 })
 
@@ -82,18 +82,18 @@ test('what was said about projects is counted, and those of which nobody said an
 test('done and added always stand in what was counted, and the others only if there is one', () => {
   const none: Facts = { from: 0, to: 0, done: [], added: [], canceled: [], sent_back: [], stuck: [], waits_for_owner: [], worked: 0 }
   expect(counted(none).map(({ what }) => what)).toEqual(['done', 'added'])
-  expect(counted({ ...none, stuck: ['TST-1'], waits_for_owner: ['TST-2'] }).map(({ what }) => what)).toEqual(['done', 'added', 'stuck', 'waits for you'])
-  expect(counted({ ...none, waits_for_owner: ['TST-1', 'TST-2'] }).at(-1)).toEqual({ issues: ['TST-1', 'TST-2'], what: 'wait for you' })
+  expect(counted({ ...none, stuck: ['TST-1'], waits_for_owner: ['TST-2'] }).map(({ what }) => what)).toEqual(['done', 'added', 'stuck', 'waiting on you'])
+  expect(counted({ ...none, waits_for_owner: ['TST-1', 'TST-2'] }).at(-1)).toEqual({ issues: ['TST-1', 'TST-2'], what: 'waiting on you' })
 })
 
 test('a step whose day has gone by says since when, and how much of it is open', () => {
   const late = { all: 16, done: 12, due_on: '2026-12-14' } as const
-  expect(lateWords(step(late), today)).toBe('was due on Monday, and 4 of its 16 issues are still open.')
-  expect(lateWords(step({ ...late, due_on: '2026-12-15', done: 15 }), today)).toBe('was due yesterday, and 1 of its 16 issues is still open.')
-  expect(lateWords(step({ ...late, due_on: '2026-11-30', due_by: 'month' }), today)).toBe('was due in November, and 4 of its 16 issues are still open.')
+  expect(lateWords(step(late), today)).toBe('was due on Monday. 4 of 16 issues still open.')
+  expect(lateWords(step({ ...late, due_on: '2026-12-15', done: 15 }), today)).toBe('was due yesterday. 1 of 16 issues still open.')
+  expect(lateWords(step({ ...late, due_on: '2026-11-30', due_by: 'month' }), today)).toBe('was due in November. 4 of 16 issues still open.')
   // For another day it is always the date.
-  expect(lateWords(step(late), today, 'date')).toMatch(/^was due on December 14,/)
-  expect(lateWords(step({ ...late, all: 0, done: 0 }), today)).toBe('was due on Monday, and no issue is in it yet.')
+  expect(lateWords(step(late), today, 'date')).toMatch(/^was due on December 14\./)
+  expect(lateWords(step({ ...late, all: 0, done: 0 }), today)).toBe('was due on Monday. No issues yet.')
   const of = (more: Partial<Milestone>) => lateSteps([step(more)], today).length
   expect([of(late), of({ ...late, done: 16 }), of({ ...late, due_on: today }), of({ ...late, due_on: null })]).toEqual([1, 0, 0, 0])
 })
@@ -103,7 +103,7 @@ test('how long was worked is whole hours, and nothing if nobody worked', () => {
 })
 
 test('how often an update is asked for', () => {
-  expect(everyWords({ weeks: 1, weekday: 1 })).toBe('An update is asked for every Monday.')
-  expect(everyWords({ weeks: 2, weekday: 5 })).toBe('An update is asked for every second Friday.')
+  expect(everyWords({ weeks: 1, weekday: 1 })).toBe('Nonlinear requests an update every Monday.')
+  expect(everyWords({ weeks: 2, weekday: 5 })).toBe('Nonlinear requests an update every second Friday.')
   expect(everyWords({ weeks: null, weekday: 1 })).toBe('No updates requested.')
 })

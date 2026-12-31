@@ -144,7 +144,7 @@ function Shown({ plan, way, onWay }: { plan: ProjectPlan; way: PlanWay; onWay: (
     return answer
   }
   const onPublish = ({ draft, health, text }: WrittenUpdate) =>
-    say({ owner: { publish_update: { project: project.id, draft, health, text } } }, () => { toast({ text: `Published the update of ${project.name}.` }) })
+    say({ owner: { publish_update: { project: project.id, draft, health, text } } }, () => { toast({ text: `Published the update for ${project.name}.` }) })
   const shared = { planned, crew, today, ways, onWay, onShowIssues, off, onPublish }
   return (
     <>

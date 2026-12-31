@@ -283,7 +283,7 @@ impl About<'_> {
             let (waits, outside) = crate::milestones::held_back_by(self.conn, self.ctx.actor, of)?;
             if !waits.is_empty() {
                 lines.push(field(
-                    "Its project waits for these projects. You can work on it all the same",
+                    "This project depends on the following projects. You can still start this issue",
                     &waits.join("\n"),
                     outside,
                 ));

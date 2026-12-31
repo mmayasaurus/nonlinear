@@ -241,7 +241,7 @@ impl Show {
                 None => String::new(),
             };
             let label = format!(
-                "Project {} of {}, {}{health}, {}. It is called",
+                "Project {} · {} · {}{health} · {}",
                 project.id,
                 project.team,
                 project.state,
@@ -266,7 +266,7 @@ impl Show {
             })
         };
         let mut lines = vec![format!(
-            "Project {} of {}, {}. {} of {} issues done, {} in progress. It is called:\n{}",
+            "Project {} · {} · {} · Issues: {} of {} done, {} in progress:\n{}",
             project.id,
             project.team,
             project.state,
@@ -310,7 +310,7 @@ impl Show {
                 None => String::new(),
             };
             let label = format!(
-                "Milestone {}{now}, {} of {} issues done{due}",
+                "Milestone {}{now} · Issues: {} of {} done{due}",
                 milestone.id, milestone.done, milestone.all
             );
             let mut text = milestone.name.clone();
@@ -353,13 +353,13 @@ impl Show {
             counts.push(format!("Issues: {more}"));
         }
         blocks.push(if counts.is_empty() {
-            format!("Nothing was counted since {since}.")
+            format!("No issues to report since {since}.")
         } else {
             format!("Counted since {since}:\n{}", counts.join("\n"))
         });
         if let Some(draft) = &plan.draft {
             blocks.push(format!(
-                "A draft by {} is waiting for the owner: {}\n{}",
+                "Draft by {} for the owner to review: {}\n{}",
                 self.who(&draft.drafted_by),
                 draft.health.called(),
                 quoted_from(&draft.text, false)

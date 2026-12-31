@@ -1051,7 +1051,7 @@ impl Ready {
                     text: text.join(" "),
                 };
                 self.change(command, op, |_, _: i64| {
-                    "Draft saved. The owner reviews and publishes it. Go on with your work.".into()
+                    "Draft saved for the owner to review and publish. Continue working.".into()
                 })
             }
             Command::Projects { .. } => {

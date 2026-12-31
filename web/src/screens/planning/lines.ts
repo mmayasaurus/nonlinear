@@ -67,15 +67,15 @@ export function whenFinished(pace: Pace | NoPace, around: Around): { before: str
     const from = readOn(around, weeks)
     const away = daysTo(from, today)
     const day = away === 1 ? 'tomorrow' : dayInWords(from, today, away < 7 ? 'date' : 'plain').replace(away < 7 ? /,.*/ : '', '')
-    return none('It’s too early to estimate a finish date.', ` That takes ${number(needs)} whole ${needs === 1 ? 'week' : 'weeks'}, and there ${weeks === 1 ? 'is 1' : `are ${weeks === 0 ? 'none' : number(weeks)}`} so far. From ${day} on you read it here.`)
+    return none('It’s too early to estimate a finish date.', ` Estimates need ${number(needs)} full ${needs === 1 ? 'week' : 'weeks'} of data. So far, ${number(weeks)} of ${number(needs)}. Check again ${away === 1 ? day : `on ${day}`}.`)
   }
   if ('more_comes_than_goes' in pace) {
     const { weeks, added, done } = pace.more_comes_than_goes
     if (added.length === 0 && done.length === 0) return none(`Nothing was added or finished in the last ${weeksOf(weeks)}.`)
-    const said = `In the last ${weeksOf(weeks)} ${number(added.length)} ${added.length === 1 ? 'issue was' : 'issues were'} added and ${were(done.length)} finished.`
+    const said = `In the last ${weeksOf(weeks)}, ${number(added.length)} ${added.length === 1 ? 'issue was' : 'issues were'} added and ${were(done.length)} finished.`
     return none(added.length === done.length ? 'Work is added as fast as it’s completed.' : 'Work is added faster than it’s completed.', ` ${said} At this rate, the work won’t finish.`)
   }
-  const before = `If it goes on like the last ${weeksOf(pace.weeks)}, it is finished `
+  const before = `At the pace of the last ${weeksOf(pace.weeks)}, the project could finish `
   if (pace.late === null) return { before, strong: `on ${dayInWords(pace.early, today, 'plain')} at the earliest`, after: '. Some periods had no completed work, so there’s no latest estimate.' }
   const [early, late] = both(pace.early, pace.late, today)
   if (pace.late === pace.early) return { before, strong: `around ${early}`, after: '.' }

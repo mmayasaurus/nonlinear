@@ -46,7 +46,7 @@ test('all that planning brings stands there, and what hardly anybody needs is fo
   await open(page, 'TeamPlanning')
   await expect(part(page, 'Triage').getByRole('switch', { name: 'On' })).toBeChecked()
   await expect(page.getByRole('radio', { name: '1 2 3 5 8' })).toBeChecked()
-  await expect(part(page, 'Cycles')).toContainText('Each one takes')
+  await expect(part(page, 'Cycles')).toContainText('Cycle length')
   await expect(page.getByRole('link', { name: /Templates/ })).toHaveCount(0)
   await enter(page, /^More options/)
   await expect(page.locator('.team-more-line')).toHaveText([
@@ -63,7 +63,7 @@ test('what is off takes no room, and comes with one press', async ({ page }) => 
   await expect(page.locator('main')).not.toContainText('Split an issue')
   await part(page, 'Cycles').getByRole('switch', { name: 'On' }).focus()
   await page.keyboard.press('Space')
-  await expect(part(page, 'Cycles')).toContainText('and begins on a')
+  await expect(part(page, 'Cycles')).toContainText('Starts on')
   await expect(part(page, 'Cycles').getByRole('switch', { name: 'On' })).toBeFocused()
   expect(await saved(page)).toMatchObject([['cycles', { on: true, weeks: 2, weekday: 1 }]])
 })
@@ -71,7 +71,7 @@ test('what is off takes no room, and comes with one press', async ({ page }) => 
 for (const { what, is, on, then } of [
   { what: 'Triage', is: { triage: { on: false, agents_wait: true, sorted_by: null } }, on: ['switch', 'What agents find waits there first'], then: ['switch', 'On'] },
   { what: 'Triage', is: { triage: { on: false, agents_wait: true, sorted_by: null } }, on: ['radio', 'Only me'], then: ['switch', 'On'] },
-  { what: 'Cycles', is: { cycles: { on: false, weeks: 2, weekday: 1, rest_weeks: 0, ahead: 2, adds_begun: false, adds_done: false } }, on: ['button', /How long each one takes$/], then: ['switch', 'On'] },
+  { what: 'Cycles', is: { cycles: { on: false, weeks: 2, weekday: 1, rest_weeks: 0, ahead: 2, adds_begun: false, adds_done: false } }, on: ['button', /Cycle length$/], then: ['switch', 'On'] },
   { what: 'Estimates', is: { estimates: { scale: 'off', zero: false, longer: false, split_above: 5 } }, on: ['button', /Split it above$/], then: ['radio', 'Off'] },
   { what: 'Estimates', is: { estimates: { scale: 'any', zero: false, longer: false, split_above: 5 } }, on: ['button', /Split it above$/], then: ['radio', 'Any number'] },
 ] as const) {
@@ -96,8 +96,8 @@ for (const { what, is, on, then } of [
 
 test('two choices right after each other are both kept', async ({ page }) => {
   await open(page, 'TeamPlanning', { answers: 'never' })
-  await pick(page, /How long each one takes$/, '3 weeks')
-  await pick(page, /The day on which it begins$/, 'Wednesday')
+  await pick(page, /Cycle length$/, '3 weeks')
+  await pick(page, /Start day$/, 'Wednesday')
   await expect(part(page, 'Cycles')).toContainText('3 weeks')
   expect(await saved(page)).toMatchObject([['cycles', { weeks: 3, weekday: 1 }], ['cycles', { weeks: 3, weekday: 3 }]])
 })

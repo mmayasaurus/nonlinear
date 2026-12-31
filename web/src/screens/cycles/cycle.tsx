@@ -175,11 +175,11 @@ function Now({ cycle, flow, came, today, onShow, onShowIssues, off }: CycleNowPr
 
 /** The two are lists of their own, so no issue is in both. */
 function WhenTheyCame({ came: { at_start, later }, onShowIssues }: { came: Came; onShowIssues: OnShowIssues }) {
-  const were = `${number(at_start.length)} ${at_start.length === 1 ? 'was' : 'were'} in it`
+  const were = `${number(at_start.length)} ${at_start.length === 1 ? 'issue' : 'issues'}`
   return (
     <p className="cycle-says plan-quiet">
-      {at_start.length === 0 ? 'No issues in this cycle' : <Opens label={`${were} at the start: show the issues`} onPress={() => { onShowIssues(at_start, 'Issues at the start of the cycle') }}>{were}</Opens>} at the start
-      {later.length === 0 ? '.' : <>, and <span className="plan-whole"><Opens label={`${number(later.length)} came later: show the issues`} onPress={() => { onShowIssues(later, 'Added after the cycle started') }}>{number(later.length)} came later</Opens>.</span></>}
+      {at_start.length === 0 ? 'No issues' : <Opens label={`${were} at the start: show the issues`} onPress={() => { onShowIssues(at_start, 'Issues at the start of the cycle') }}>{were}</Opens>} at the start
+      {later.length === 0 ? '.' : <>, <span className="plan-whole"><Opens label={`${number(later.length)} added later: show the issues`} onPress={() => { onShowIssues(later, 'Added after the cycle started') }}>{number(later.length)} added later</Opens>.</span></>}
     </p>
   )
 }
@@ -229,7 +229,7 @@ function Next({ carry, cycle, next: { cycle: next, planned }, isShort, today, us
         {more !== '' && <strong> {more}.</strong>}
       </p>
       {usual !== null && <Usual planned={planned} usual={usual} />}
-      <p className="cycle-says plan-quiet">{carry === false ? 'You decide which unfinished issues move to the next cycle.' : <>Unfinished work {whenItEnds(cycle, today)} moves there automatically.</>}</p>
+      <p className="cycle-says plan-quiet">{carry === false ? 'You decide which unfinished issues move to the next cycle.' : <>Unfinished issues carry over {whenItEnds(cycle, today)} automatically, except those in Backlog or Triage.</>}</p>
       {nextHref !== undefined && <Button href={nextHref}>View cycle {next.number}</Button>}
     </section>
   )
@@ -250,7 +250,7 @@ export function Usual({ planned, usual }: { planned: number; usual: readonly [nu
   /** Its words never go over the edge. */
   const inside = (n: number) => `clamp(46px, ${at(n)}, calc(100% - 46px))`
   return (
-    <div className="usual" role="img" aria-label={`${number(planned)} planned. Usually ${between(usual)} are finished.`}>
+    <div className="usual" role="img" aria-label={`${number(planned)} planned. You usually finish ${between(usual)}.`}>
       <span className="usual-planned" style={{ left: inside(planned) }}>{number(planned)} planned</span>
       <span className="usual-track" />
       <span className="usual-range" style={{ left: at(low), width: `max(8px, ${at(high - low)})` }} />

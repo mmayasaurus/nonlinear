@@ -10,7 +10,7 @@ for (const look of looks) {
   })
 }
 
-const words = (page: Page) => page.getByRole('textbox', { name: 'In words' })
+const words = (page: Page) => page.getByRole('textbox', { name: 'Update text' })
 const health = (page: Page, name: string) => page.getByRole('radio', { name })
 const counts = (page: Page) => page.getByRole('region', { name: 'Counted by Nonlinear' })
 const drafts = (page: Page) => page.evaluate(() => (window as unknown as { drafts: Record<string, { from: string; text: string }> }).drafts)
@@ -18,16 +18,16 @@ const answerNext = (page: Page, detail?: 'no') => page.evaluate((with_) => { win
 
 test('a draft says by whom and since when, and what was counted stands beside it', async ({ page }) => {
   await open(page, 'UpdateWrite')
-  await expect(page.getByRole('heading', { name: 'Update of December 16' })).toBeVisible()
-  await expect(page.locator('.update-who')).toHaveText('agent-e wrote this draft 2 hours ago. 2 more issues were finished since.')
+  await expect(page.getByRole('heading', { name: 'Update for December 16' })).toBeVisible()
+  await expect(page.locator('.update-who')).toHaveText('agent-e wrote this draft 2 hours ago. 2 more issues were completed since then.')
   await expect(health(page, 'On track')).toBeChecked()
   await expect(words(page)).toHaveValue(/^The old issues are here/)
   await expect(counts(page).getByRole('listitem')).toHaveText([
-    '5 doneTST-21, TST-33, TST-34 and 2 more', '1 addedTST-53', '2 sent backTST-21 and TST-12', '1 stuckTST-35', '2 wait for youTST-15 and TST-6',
+    '5 doneTST-21, TST-33, TST-34 and 2 more', '1 addedTST-53', '2 sent backTST-21 and TST-12', '1 stuckTST-35', '2 waiting on youTST-15 and TST-6',
   ])
   await expect(counts(page)).toContainText('31 hours of work. These figures are included automatically and can’t be edited.')
   await expect(page.getByRole('region', { name: 'Earlier updates' }).getByRole('listitem')).toHaveText(['At riskDecember 14', 'On trackDecember 7', 'On trackNovember 30'])
-  await enter(page, '2 more issues finished since: show the issues')
+  await enter(page, '2 more issues completed since the draft: show issues')
   await enter(page, '5 done, since the last update, on December 14: show the issues')
   expect(await called(page)).toEqual(['onShowIssues Finished since the draft was written: TST-33, TST-34', 'onShowIssues Done, since the last update: TST-21, TST-33, TST-34, TST-24, TST-25'])
 })
@@ -35,7 +35,7 @@ test('a draft says by whom and since when, and what was counted stands beside it
 test('"On track" beside a late milestone: both stand there, and neither changes the other', async ({ page }) => {
   await open(page, 'UpdateWrite')
   const late = page.locator('.update-late')
-  await expect(late).toHaveText('The milestone Everything out of the other tracker was due yesterday, and 4 of its 16 issues are still open. Both will stand in the update.'.replace('yesterday', 'on Sunday'))
+  await expect(late).toHaveText('The milestone Everything out of the other tracker was due yesterday. 4 of 16 issues still open. The update will show both the missed due date and your “On track” rating.'.replace('yesterday', 'on Sunday'))
   await health(page, 'At risk').click()
   await expect(late).toHaveCount(0)
   await expect(health(page, 'At risk')).toBeChecked()
@@ -133,7 +133,7 @@ test('without a draft nothing is chosen, and nothing can be sent before somebody
   await enter(page, 'Save draft')
   expect(await called(page)).toEqual(['onKeep new on_track: It begins.'])
   await expect(page.locator('.update-who')).toContainText('You wrote this draft')
-  await expect(button(page, /^More options/)).toHaveText(/An update is asked for every second Friday/)
+  await expect(button(page, /^More options/)).toHaveText(/Nonlinear requests an update every second Friday/)
   await enter(page, /^More options/)
   expect((await called(page)).at(-1)).toBe('onEvery')
 })
@@ -144,10 +144,10 @@ test('if an agent changes its draft while the owner writes, neither text is lost
   await words(page).fill('My own words.')
   await others(page, { draft: theirs })
   await expect(words(page)).toHaveValue('My own words.')
-  const said = page.getByText('agent-e changed the draft while you were writing. Yours is still here.')
+  const said = page.getByText('agent-e changed the draft while you were editing. Your changes are still here.')
   await expect(said).toBeVisible()
   // One sentence about it is enough.
-  await expect(page.getByText(/anew/)).toHaveCount(0)
+  await expect(page.getByText(/updated this draft while you had it open/)).toHaveCount(0)
   await enter(page, 'Compare both')
   await expect(page.getByRole('alertdialog')).toContainText('Another text of the agent.')
   await enter(page, 'Use mine')
@@ -157,11 +157,11 @@ test('if an agent changes its draft while the owner writes, neither text is lost
 
   await others(page, { draft: { ...theirs, text: 'A third one.' } })
   await enter(page, 'Compare both')
-  await enter(page, 'Keep this one')
+  await enter(page, 'Keep saved draft')
   await expect(words(page)).toHaveValue('A third one.')
   await expect(said).toHaveCount(0)
   // Whoever has just compared both needs no word about it.
-  await expect(page.getByText(/anew/)).toHaveCount(0)
+  await expect(page.getByText(/updated this draft while you had it open/)).toHaveCount(0)
   // Who isn't writing just sees the new one.
   await others(page, { draft: { ...theirs, text: 'A fourth one.' } })
   await expect(words(page)).toHaveValue('A fourth one.')
@@ -173,7 +173,7 @@ test('throwing one’s own words away in "Compare both" has an Undo', async ({ p
   await words(page).fill('My own words.')
   await others(page, { draft: theirs })
   await enter(page, 'Compare both')
-  await enter(page, 'Keep this one')
+  await enter(page, 'Keep saved draft')
   await expect(words(page)).toHaveValue('Another text of the agent.')
   await expect(page.locator('.toasts')).toContainText('Draft discarded')
   await enter(page, 'Undo')
@@ -196,7 +196,7 @@ test('if an agent writes its draft anew, nothing is published in that moment, an
   await button(page, 'Publish').focus()
   await others(page, { draft: { ...anew, health: 'on_track' } })
   await expect(words(page)).toHaveValue('Nobody has read this.')
-  await expect(page.getByRole('status').filter({ hasText: 'agent-e wrote this draft anew while you were here.' })).toBeVisible()
+  await expect(page.getByRole('status').filter({ hasText: 'agent-e updated this draft while you had it open.' })).toBeVisible()
   // By key, and as VoiceOver presses.
   await page.keyboard.press('Enter')
   await button(page, 'Publish').evaluate((one) => { (one as HTMLElement).click() })
@@ -227,7 +227,7 @@ test('only another health is a change too, also beside the one that the owner ch
   await stopClock(page)
   await others(page, { draft: { ...anew, text } })
   await expect(health(page, 'At risk')).toBeChecked()
-  const said = page.getByText('agent-e wrote this draft anew while you were here, and says “Off track”.')
+  const said = page.getByText('agent-e updated this draft while you had it open and set the status to “Off track”.')
   await expect(said).toBeVisible()
   await enter(page, 'Publish')
   expect(await called(page)).toEqual([])
@@ -236,7 +236,7 @@ test('only another health is a change too, also beside the one that the owner ch
   await words(page).fill('Another one.')
   await expect(said).toHaveCount(0)
   await others(page, { draft: { ...anew, text, health: 'on_track' } })
-  const other = page.getByText('agent-e wrote this draft anew while you were here, and says “On track”.')
+  const other = page.getByText('agent-e updated this draft while you had it open and set the status to “On track”.')
   await expect(other).toBeVisible()
   await health(page, 'Off track').focus()
   await page.keyboard.press('Space')
@@ -254,7 +254,7 @@ test('what the owner keeps as a draft isn’t said to be written anew', async ({
   await words(page).fill('My own words.')
   await enter(page, 'Save draft')
   await expect(page.locator('.update-who')).toContainText('You wrote this draft')
-  await expect(page.getByText(/anew/)).toHaveCount(0)
+  await expect(page.getByText(/updated this draft while you had it open/)).toHaveCount(0)
   await enter(page, 'Publish')
   await expect.poll(() => called(page)).toHaveLength(2)
 })
@@ -264,14 +264,14 @@ test('after one’s own save has come back, the same words from somebody else co
   await words(page).fill('My own words.')
   await enter(page, 'Save draft')
   await expect(page.locator('.update-who')).toContainText('You wrote this draft')
-  await expect(page.getByText(/anew/)).toHaveCount(0)
+  await expect(page.getByText(/updated this draft while you had it open/)).toHaveCount(0)
   await stopClock(page)
   await others(page, { draft: { ...anew, health: 'on_track', text: 'Another draft.' } })
   await expect(words(page)).toHaveValue('Another draft.')
   await goOn(page, 401)
   await others(page, { draft: { ...anew, health: 'on_track', text: 'My own words.' } })
   await expect(words(page)).toHaveValue('My own words.')
-  await expect(page.getByRole('status').filter({ hasText: 'agent-e wrote this draft anew while you were here.' })).toBeVisible()
+  await expect(page.getByRole('status').filter({ hasText: 'agent-e updated this draft while you had it open.' })).toBeVisible()
   await enter(page, 'Publish')
   expect(await called(page)).toEqual(['onKeep 2 on_track: My own words.'])
   await goOn(page, 401)
@@ -289,8 +289,8 @@ test('it copies as Markdown', async ({ page }) => {
   await open(page, 'UpdateWrite')
   await enter(page, 'Copy as Markdown')
   const [markdown = ''] = await called(page)
-  expect(markdown).toContain('## Claims and status: update of December 16')
-  expect(markdown).toContain('The milestone Everything out of the other tracker was due on December 13, and 4 of its 16 issues are still open.')
+  expect(markdown).toContain('## Claims and status: update for December 16')
+  expect(markdown).toContain('The milestone Everything out of the other tracker was due on December 13. 4 of 16 issues still open.')
   expect(markdown).toContain('- 2 sent back: TST-21, TST-12')
 })
 
@@ -306,7 +306,7 @@ test('while Nonlinear doesn’t answer, nothing is sent, and what was counted st
 test('in the smallest window what was counted is one line under the words', async ({ page }) => {
   await page.setViewportSize({ width: 960, height: 640 })
   await open(page, 'UpdateWrite')
-  await expect(counts(page)).toHaveText('Counted by Nonlinear5 done1 added2 sent back1 stuck2 wait for you')
+  await expect(counts(page)).toHaveText('Counted by Nonlinear5 done1 added2 sent back1 stuck2 waiting on you')
   expect((await counts(page).boundingBox())?.y).toBeGreaterThan((await words(page).boundingBox())?.y ?? 0)
   await expect(button(page, 'Publish')).toBeInViewport()
 })
@@ -315,7 +315,7 @@ const says = (page: Page) => page.locator('.course-says')
 
 test('too young: it says when it can be read, and after how many weeks can be set', async ({ page }) => {
   await open(page, 'ProjectYoung')
-  await expect(says(page)).toHaveText('It’s too early to estimate a finish date. That takes 3 whole weeks, and there are 2 so far. From Monday on you read it here.')
+  await expect(says(page)).toHaveText('It’s too early to estimate a finish date. Estimates need 3 full weeks of data. So far, 2 of 3. Check again on Monday.')
   await expect(says(page).locator('strong')).toHaveText('It’s too early to estimate a finish date.')
   const more = button(page, /^More options/)
   await expect(more).toHaveAttribute('aria-expanded', 'false')
@@ -337,7 +337,7 @@ test('too young: it says when it can be read, and after how many weeks can be se
   await page.keyboard.type('5')
   await page.keyboard.press('Enter')
   await expect(after.getByRole('radio', { name: '5 weeks' })).toBeChecked()
-  await expect(says(page)).toContainText('That takes 5 whole weeks')
+  await expect(says(page)).toContainText('Estimates need 5 full weeks')
   expect(await called(page)).toEqual(['onSayAfter never', 'onSayAfter 5'])
 })
 
@@ -360,9 +360,9 @@ test('a number that was just chosen is waited for, and any number can be typed',
 
 test('it grows: the numbers are said, those that were added open, and the choice stays reachable', async ({ page }) => {
   await open(page, 'ProjectGrows')
-  await expect(says(page)).toHaveText('Work is added faster than it’s completed. In the last 8 weeks 24 issues were added and 12 were finished. At this rate, the work won’t finish.')
-  await enter(page, 'Show the 24 that were added')
-  expect((await called(page))[0]).toMatch(/^onShowIssues Added in these weeks: (TST-\d+, ){23}TST-\d+$/)
+  await expect(says(page)).toHaveText('Work is added faster than it’s completed. In the last 8 weeks, 24 issues were added and 12 were finished. At this rate, the work won’t finish.')
+  await enter(page, 'Show 24 added issues')
+  expect((await called(page))[0]).toMatch(/^onShowIssues Issues added during this period: (TST-\d+, ){23}TST-\d+$/)
   await enter(page, /^More options/)
   const after = page.getByRole('radiogroup', { name: 'Estimate a finish date after' })
   await expect(after.getByRole('radio', { name: '3 weeks' })).toBeChecked()
@@ -374,18 +374,18 @@ test('it grows: the numbers are said, those that were added open, and the choice
 
 test('a project that would begin too early says so, with both ways out', async ({ page }) => {
   await open(page, 'ProjectWaits')
-  const note = page.getByRole('heading', { name: 'It begins 11 days before Claims and status ends' })
+  const note = page.getByRole('heading', { name: 'This project starts 11 days before Claims and status ends' })
   await expect(note).toBeVisible()
-  await expect(page.getByText('Phone app waits for Claims and status. It is to begin on January 18, but the other one ends on January 29.')).toBeVisible()
-  await expect(page.getByRole('img', { name: 'Claims and status ends on January 29, Phone app begins on January 18: 11 days at the same time.' })).toBeVisible()
+  await expect(page.getByText('Phone app waits for Claims and status. It starts on January 18, but the other project ends on January 29.')).toBeVisible()
+  await expect(page.getByRole('img', { name: 'Claims and status ends on January 29. Phone app starts on January 18: 11 days of overlap.' })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Open the timeline' })).toHaveAttribute('href', '#timeline')
   // It hasn't begun: no milestone is the present one, and nobody asks for an update.
   await expect(page.getByText('Now', { exact: true })).toHaveCount(0)
-  await expect(page.getByRole('region', { name: 'Latest update' })).toHaveText('No updates yetUpdates are asked for once the project runs.')
-  await expect(page.getByRole('region', { name: 'Milestones' })).toContainText('Until Claims and status is finished, your agents get these issues last, and each of them says: “Waits for the project Claims and status.”')
+  await expect(page.getByRole('region', { name: 'Latest update' })).toHaveText('No updates yetUpdate requests start when the project starts.')
+  await expect(page.getByRole('region', { name: 'Milestones' })).toContainText('Until Claims and status is finished, agents see this project’s issues last. Each brief lists the dependencies. Work can still start.')
   await expect(page.getByRole('slider')).toHaveCount(0)
 
-  await button(page, 'Move it by 11 days').focus()
+  await button(page, 'Delay by 11 days').focus()
   await page.keyboard.press('Enter')
   await page.keyboard.press('Enter')
   await expect(note).toHaveCount(0)
@@ -397,14 +397,14 @@ test('a project that would begin too early says so, with both ways out', async (
 test('it doesn’t have to wait, and one that ends earlier isn’t in its way', async ({ page }) => {
   await open(page, 'ProjectWaits')
   await enter(page, 'Remove dependency')
-  await expect(page.getByRole('heading', { name: /^It begins/ })).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: /^This project starts/ })).toHaveCount(0)
   expect(await called(page)).toEqual(['onWaitsFor 1 off'])
   await expect(page.getByRole('region', { name: 'Milestones' })).not.toContainText('your agents get these issues last')
 
   await open(page, 'ProjectWaits')
   const other = await shown(page)
   await others(page, { others: [{ ...other, waits_for: [], project: { ...other.project, id: 1, name: 'Claims and status', state: 'started', due_on: '2027-01-10' } }] })
-  await expect(page.getByRole('heading', { name: /^It begins/ })).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: /^This project starts/ })).toHaveCount(0)
   // It still waits, and says so.
   await expect(page.getByRole('region', { name: 'Milestones' })).toContainText('your agents get these issues last')
 })
@@ -431,7 +431,7 @@ test('a project that runs already isn’t told that it begins too early', async 
   const planned = await shown(page)
   await others(page, { planned: { ...planned, project: { ...planned.project, state: 'started', starts_on: '2026-12-01' } } })
   await expect(page.getByRole('region', { name: 'Issues, week by week' })).toBeVisible()
-  await expect(page.getByRole('heading', { name: /^It begins/ })).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: /^This project starts/ })).toHaveCount(0)
   await expect(page.getByRole('region', { name: 'On the timeline' })).toHaveCount(0)
 })
 
@@ -441,7 +441,7 @@ test('the words on the timeline stand below both bars, and count only the days o
   for (const [starts_on, due_on, days] of [['2026-12-20', '2027-01-30', 40], ['2027-01-05', '2027-01-20', 15], ['2027-01-18', '2027-03-31', 11]] as const) {
     await others(page, { planned: { ...planned, project: { ...planned.project, starts_on, due_on } } })
     const words = page.locator('.waits-long')
-    await expect(words).toHaveText(`${String(days)} days at the same time`)
+    await expect(words).toHaveText(`${String(days)} days of overlap`)
     const under = await words.evaluate((one) => {
       const { top, left, right } = one.getBoundingClientRect()
       const time = one.closest('.waits-time')?.getBoundingClientRect()
@@ -452,13 +452,13 @@ test('the words on the timeline stand below both bars, and count only the days o
   }
   // How far it has to move is something else: until the other one ends.
   await others(page, { planned: { ...planned, project: { ...planned.project, starts_on: '2027-01-05', due_on: '2027-01-20' } } })
-  await expect(button(page, 'Move it by 24 days')).toBeVisible()
+  await expect(button(page, 'Delay by 24 days')).toBeVisible()
   // When the other project starts later, the days together begin with the later of the two starts.
   const laterOther = { ...planned, waits_for: [], project: { ...planned.project, id: 1, name: 'Claims and status', state: 'started', starts_on: '2027-01-20', due_on: '2027-01-29' } }
   await others(page, { planned: { ...planned, project: { ...planned.project, starts_on: '2027-01-18', due_on: '2027-03-31' } }, others: [laterOther] })
-  await expect(button(page, 'Move it by 11 days')).toBeVisible()
-  await expect(page.locator('.waits-long')).toHaveText('9 days at the same time')
-  await expect(page.getByRole('img', { name: 'Claims and status ends on January 29, Phone app begins on January 18: 9 days at the same time.' })).toBeVisible()
+  await expect(button(page, 'Delay by 11 days')).toBeVisible()
+  await expect(page.locator('.waits-long')).toHaveText('9 days of overlap')
+  await expect(page.getByRole('img', { name: 'Claims and status ends on January 29. Phone app starts on January 18: 9 days of overlap.' })).toBeVisible()
   const edges = await page.locator('.waits-time').evaluate((time) => {
     const bars = [...time.querySelectorAll('.waits-bar')].map((one) => one.getBoundingClientRect().left)
     const both = time.querySelector('.waits-both')?.getBoundingClientRect().left ?? 0
@@ -470,17 +470,17 @@ test('the words on the timeline stand below both bars, and count only the days o
   await others(page, { planned: { ...planned, project: { ...planned.project, starts_on: '2027-01-05', due_on: '2027-01-15' } }, others: [laterOther] })
   await expect(page.locator('.waits-both')).toHaveCount(0)
   await expect(page.locator('.waits-long')).toHaveCount(0)
-  await expect(button(page, 'Move it by 24 days')).toBeVisible()
+  await expect(button(page, 'Delay by 24 days')).toBeVisible()
 })
 
 test('after a no the note stays, and can be pressed again', async ({ page }) => {
   await open(page, 'ProjectWaits', { answers: 'no' })
-  await enter(page, 'Move it by 11 days')
+  await enter(page, 'Delay by 11 days')
   await expect.poll(async () => {
     await page.keyboard.press('Enter')
     return (await called(page)).length
   }).toBeGreaterThan(1)
-  await expect(page.getByRole('heading', { name: /^It begins 11 days/ })).toBeVisible()
+  await expect(page.getByRole('heading', { name: /^This project starts 11 days/ })).toBeVisible()
 })
 
 /** The overlap note goes away, and in the very moment in which it goes a key comes. Whether the page hears it. */
@@ -497,7 +497,7 @@ const hearsAKeyAfterWaits = (page: Page, detail: object | null) => page.evaluate
 }, detail)
 
 test('after a refused press on the overlap note, a removal elsewhere rests the keys for a moment', async ({ page }) => {
-  for (const name of ['Move it by 11 days', 'Remove dependency'] as const) {
+  for (const name of ['Delay by 11 days', 'Remove dependency'] as const) {
     await open(page, 'ProjectWaits', { answers: 'wait' })
     await enter(page, name)
     await expect(button(page, name)).toHaveAttribute('data-pending')
@@ -513,8 +513,8 @@ test('after a refused press on the overlap note, a removal elsewhere rests the k
 
 test('a change that the owner sent on the overlap note lets the keys go on at once', async ({ page }) => {
   await open(page, 'ProjectWaits', { answers: 'never' })
-  await enter(page, 'Move it by 11 days')
-  await expect(button(page, 'Move it by 11 days')).toHaveAttribute('data-pending')
+  await enter(page, 'Delay by 11 days')
+  await expect(button(page, 'Delay by 11 days')).toHaveAttribute('data-pending')
   const planned = await shown(page)
   expect(await hearsAKeyAfterWaits(page, { planned: { ...planned, waits_for: [] } })).toBe(true)
   await expect(page.getByRole('region', { name: 'Milestones' })).toBeFocused()

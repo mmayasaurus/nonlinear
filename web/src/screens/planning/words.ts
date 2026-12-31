@@ -50,7 +50,7 @@ export function stepWords(step: Milestone, today: string): string {
   const days = daysTo(due_on, today)
   if (days < 0) return `Was due ${due_by === 'day' ? near(due_on, today) : `${due_by === 'year' ? 'in' : one.little} ${one.words}`}`
   if (due_by !== 'day') return dueWords(due_on, due_by, today)
-  return `Until ${days <= 1 ? away(due_on, today) : days < 7 ? dayInWords(due_on, today, 'date') : one.words}`
+  return `Due ${days <= 1 ? away(due_on, today) : days < 7 ? dayInWords(due_on, today, 'date') : one.words}`
 }
 
 /** "on December 4", "yesterday", "today" */
@@ -99,7 +99,7 @@ export function lateWords({ due_on, due_by, all, done }: Pick<Milestone, 'due_on
   const soon = day === 'yesterday' ? day : `on ${day}`
   const due = due_by === 'day' && form === 'near' ? soon : whenIn(due_on ?? '', due_by, today)
   const open = all - done
-  return `was due ${due}, and ${all === 0 ? 'no issue is in it yet' : `${number(open)} of its ${number(all)} ${all === 1 ? 'issue' : 'issues'} ${open === 1 ? 'is' : 'are'} still open`}.`
+  return `was due ${due}. ${all === 0 ? 'No issues yet' : `${number(open)} of ${number(all)} ${all === 1 ? 'issue' : 'issues'} still open`}.`
 }
 
 /** "31 hours of work". Nothing if nobody worked. */
@@ -115,7 +115,7 @@ export const weekdayName = (weekday: number) => weekdayNames[weekday] ?? ''
 /** "An update is asked for every Monday." */
 export function everyWords({ weeks, weekday }: UpdateEvery): string {
   if (weeks === null) return 'No updates requested.'
-  return `An update is asked for every ${weeks === 1 ? '' : `${ordinal(weeks)} `}${weekdayName(weekday)}.`
+  return `Nonlinear requests an update every ${weeks === 1 ? '' : `${ordinal(weeks)} `}${weekdayName(weekday)}.`
 }
 
 const nth = ['', 'first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth']
@@ -126,9 +126,9 @@ export const ordinal = (n: number) => nth[n] ?? shortOrdinal(n)
 /** `strong` is what the owner planned, and `more` how much that is beyond what usually gets done. */
 export function howUsual(planned: number, usual: readonly [number, number] | null): { before: string; strong: string; more: string } {
   const before = usual === null ? 'There’s no typical completion rate yet.' : `You usually finish ${between(usual)}.`
-  if (planned === 0) return { before, strong: 'Nothing is planned yet', more: '' }
+  if (planned === 0) return { before, strong: 'No issues planned', more: '' }
   const more = usual === null ? 0 : planned - usual[1]
-  return { before, strong: `${number(planned)} ${planned === 1 ? 'is' : 'are'} planned`, more: more > 0 ? `${number(more)} more than that` : '' }
+  return { before, strong: `${number(planned)} ${planned === 1 ? 'is' : 'are'} planned`, more: more > 0 ? `${number(more)} above your usual range` : '' }
 }
 
 /** "9 to 14" */
@@ -140,7 +140,7 @@ export function counted(facts: Facts): { issues: string[]; what: string }[] {
   const { done, added, canceled, sent_back, stuck, waits_for_owner } = facts
   const all: [string[], string][] = [
     [done, 'done'], [added, 'added'], [canceled, 'canceled'], [sent_back, 'sent back'], [stuck, 'stuck'],
-    [waits_for_owner, waits_for_owner.length === 1 ? 'waits for you' : 'wait for you'],
+    [waits_for_owner, 'waiting on you'],
   ]
   return all.map(([issues, what]) => ({ issues, what })).filter(({ issues, what }) => issues.length > 0 || what === 'done' || what === 'added')
 }
