@@ -257,7 +257,7 @@ function MadeUpPhone({ show }: { show: Show }) {
     /** TST-14 goes to another group of the list, and agent-a to another one of the crew. */
     'goes on': () => {
       setRows((now) => now.map((row) => (row.id === 'TST-14' ? { ...row, status: 4, status_kind: 'review' } : row)))
-      setCrew((now) => now.map((one) => (one.crew.id === 1 ? { ...one, work: { ...one.work, waiting_on_you: 1 } } : one)))
+      setCrew((now) => now.map((one) => (one.crew.id === 1 ? { ...one, work: { ...one.work, has: one.work.has.map((row) => ({ ...row, flags: ['waiting_on_you' as const] })), waiting_on_you: 1 } } : one)))
     },
     /** The next issue of the other team goes on to "In progress". */
     'next goes on': () => {

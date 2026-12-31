@@ -32,8 +32,13 @@ test('what an agent is doing: what needs the owner goes first', () => {
   expect(now({ checks: [plain] })).toBe('Checking TST-1')
   expect(now({ has: [plain], checks: [quiet] })).toBe('Working on TST-1')
   expect(now({ has: [plain, quiet] })).toBe('Quiet on TST-2')
-  expect(now({ has: [plain, quiet], waiting_on_you: 1 })).toBe('Waiting on you')
-  expect(now({ has: [plain, quiet, stuck], waiting_on_you: 1 })).toBe('Stuck on TST-3')
+  const asks = row('TST-4', 'waiting_on_you')
+  expect(now({ has: [plain, quiet, asks], waiting_on_you: 1 })).toBe('Waiting on you')
+  expect(now({ has: [plain, quiet, stuck, asks], waiting_on_you: 1 })).toBe('Stuck on TST-3')
+  // A question about an issue that it doesn't have holds nothing up, unless it has nothing at all.
+  expect(now({ has: [plain], waiting_on_you: 1 })).toBe('Working on TST-1')
+  expect(now({ checks: [plain], waiting_on_you: 1 })).toBe('Checking TST-1')
+  expect(now({ waiting_on_you: 1 })).toBe('Waiting on you')
   // It only owns this one. That it is stuck says nothing about the agent.
   expect(now({ owns: [stuck] })).toBe('Has nothing now')
 })

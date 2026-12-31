@@ -98,8 +98,11 @@ export function nextWaiting(order: readonly WaitingThing[], after: string): stri
 /** The owner's answer to a notice, which only closes it. */
 export const CLOSED = 'You closed it.'
 
-/** A notice in two parts: what happened, which is its first sentence, and what to do. */
-export function noticeOf(text: string): { what: string; advice: string } {
+/** A notice in two parts: what happened, which is its first sentence, and what to do. `non` prints
+    the same words with a straight apostrophe. Here it is curly, like everywhere in the window, but
+    never in what could be the name of a file. */
+export function noticeOf(notice: string): { what: string; advice: string } {
+  const text = notice.replace(/n't\b|\b(?:it|there|that|you|we|they)'(?:s|re|ve|ll|d)\b/gi, (word) => word.replace("'", '’'))
   const end = /[.!?](?=\s)/.exec(text)
   if (!end) return { what: text.replace(/\.$/, ''), advice: '' }
   return { what: text.slice(0, end.index + (end[0] === '.' ? 0 : 1)), advice: text.slice(end.index + 1).trim() }
