@@ -1,4 +1,4 @@
-import { use, useState, type KeyboardEvent, type ReactElement, type ReactNode, type Ref } from 'react'
+import { use, useState, type CSSProperties, type KeyboardEvent, type ReactElement, type ReactNode, type Ref } from 'react'
 import {
   FieldError,
   Input,
@@ -105,7 +105,7 @@ export function Field({
         {lines === undefined ? (
           <Input {...input} ref={inputRef as Ref<HTMLInputElement>} />
         ) : (
-          <TextArea {...input} ref={inputRef as Ref<HTMLTextAreaElement>} rows={lines} />
+          <TextArea {...input} ref={inputRef as Ref<HTMLTextAreaElement>} rows={lines} style={{ '--field-lines': lines } as CSSProperties} />
         )}
         <AnyWords inRow>{end}</AnyWords>
       </div>

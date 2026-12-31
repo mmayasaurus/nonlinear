@@ -36,7 +36,8 @@ export function Note({ map, first, isWorking, isAll, opened, onAll, onBack, onFo
         <p>{`All ${bigCount.toLocaleString('en-US')} issues drawn. Moving around can feel slower.`}</p>
       )}
       {!hasChain && circles.length > 0 && <h2>{begins ? 'No chain, only a circle' : 'Nothing here can begin'}</h2>}
-      {short !== '' && (most === undefined || heldBy.length > 0) && <p>{short}{rest !== '' && <span className="map-note-rest"> {rest}</span>}{undated !== '' && ` ${undated}`}</p>}
+      {short !== '' && (most === undefined || heldBy.length > 0) && <p>{short}{rest !== '' && <span className="map-note-rest"> {rest}</span>}</p>}
+      {undated !== '' && <p>{undated}</p>}
       {circles.slice(0, FEW).map((circle) => <p key={circle[0]}><Words>{circleSaid(circle)}</Words></p>)}
       {circles.length > FEW && <p>{`And ${String(circles.length - FEW)} more circles.`}</p>}
       {most !== undefined && (

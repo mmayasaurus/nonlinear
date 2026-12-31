@@ -32,10 +32,11 @@ import { aboutOf } from '../panes/store.ts'
 import { useFields } from '../yours/live-fields.tsx'
 import { useSnoozing } from '../yours/live-snooze.ts'
 import { useUndoing } from '../shell/undoing.tsx'
-import { LiveTable, tableFrom, useTableChoice } from '../table/live.tsx'
+import { LiveTable, tableFrom, TeamTable, useTableChoice } from '../table/live.tsx'
 import { MovingTeam } from '../team/moving.tsx'
 import { LiveTimeline } from '../timeline/live.tsx'
 import { arrange, rowsBySnooze, withHidden } from './arrange.ts'
+import { filtersOn } from './filter.tsx'
 import { useWithFinished } from './finished.ts'
 import { Issues, type IssuesProps } from './issues.tsx'
 import { useKeptView, viewFrom } from './kept-view.ts'
@@ -208,26 +209,29 @@ export function Place({ place, label, kept, team, project, saved, include, rende
       return true
     },
   )
+  const actions = !renderIssues && <ViewActions place={team && !saved && !project ? aboutOf({ team: team.prefix }) : place} {...{ view, saved, saving, setSaving }} team={team?.id ?? null} project={project?.id ?? null} table={choice[0]}
+    reload={(next) => {
+      onView(viewFrom(next.view))
+      choice[1](tableFrom(next.table))
+    }}
+    copy={() => {
+      const hits = search(rowsBySnooze(rows, view.snoozed, snoozing.of), searchHere[0] ?? '')
+      const groups = arrange(hits, view, today, withHidden(known, (column) => open[column] === true))
+      const list = groups.flatMap((group) => group.rows.map((row) => `- ${row.id} ${row.title}`))
+      copyLater(label, Promise.resolve(list.join('\n')))
+    }} />
+  const byFilters = !saved && filtersOn(view, true) !== null
   const ways = (
     <>
       <Segments label="How to look at the issues" size="medium" choices={renderIssues ? issueViews.filter(({ id }) => id === 'list' || id === 'board') : issueViews} value={view.layout} onChange={changeView} />
-      {!renderIssues && <ViewActions place={team && !saved && !project ? aboutOf({ team: team.prefix }) : place} {...{ view, saved, saving, setSaving }} team={team?.id ?? null} project={project?.id ?? null} table={choice[0]}
-        reload={(next) => {
-          onView(viewFrom(next.view))
-          choice[1](tableFrom(next.table))
-        }}
-        copy={() => {
-          const hits = search(rowsBySnooze(rows, view.snoozed, snoozing.of), searchHere[0] ?? '')
-          const groups = arrange(hits, view, today, withHidden(known, (column) => open[column] === true))
-          const list = groups.flatMap((group) => group.rows.map((row) => `- ${row.id} ${row.title}`))
-          copyLater(label, Promise.resolve(list.join('\n')))
-        }} />}
+      {!byFilters && actions}
     </>
   )
   const toMove = rows.filter(({ id }) => moving.includes(id))
   const props: IssuesProps = {
     snoozing,
     ...work, label, kept, rows, known, today, view, onView, open, onOpenColumns, onEdit, onTrash, off, ways, searchHere,
+    saveView: byFilters && actions,
     usual: usualView,
     showsProject: project === undefined,
     looks: LiveLook,
@@ -263,10 +267,11 @@ export function Place({ place, label, kept, team, project, saved, include, rende
   const show = () => {
     if (renderIssues) return renderIssues(props)
     switch (view.layout) {
-      case 'table': return <LiveTable {...props} choice={choice} place={place} />
+      case 'table': return team && !project && !saved
+        ? <TeamTable key={team.prefix} {...props} team={team} choice={choice} place={place} />
+        : <LiveTable {...props} choice={choice} place={place} />
       case 'calendar': return <LiveCalendar {...props} place={place} projects={here} />
-      case 'timeline': return <LiveTimeline {...props} place={place} projects={here}
-        onDates={project && isBuilt('/project/:project/settings') ? () => { go.to(addressOf('/project/:project/settings', { project: project.id })) } : undefined} />
+      case 'timeline': return <LiveTimeline {...props} place={place} projects={here} />
       case 'map': return <LiveMap {...props} place={place} />
       default: return <Issues {...props} />
     }

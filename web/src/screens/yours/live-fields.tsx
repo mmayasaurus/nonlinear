@@ -22,9 +22,7 @@ export function useFields(team?: string) {
   return { fields, problem, loading: answer === undefined }
 }
 
-export function LiveFields({ team, tabs }: { team: TeamView; tabs: readonly PageTab[] }) {
-  const { fields, problem, loading } = useFields(team.prefix)
-  const rows = useRows()
+export function useFieldEditor(team: TeamView, fields: readonly Pick<OwnField, 'position' | 'name'>[]) {
   const off = useNotNow()
   const undoing = useUndoing()
   const writing = useDrafts(aboutOf({ team: team.prefix }))
@@ -43,6 +41,24 @@ export function LiveFields({ team, tabs }: { team: TeamView; tabs: readonly Page
       }
     })
   }
+  const onAdd = () => { sending.forget(); set(true) }
+  const dialog = (
+    <FieldNew team={team.name} chooseTeam isOpen={open} draft={draft}
+      onClose={() => { set(false) }} onDraft={(value) => { writing.write('new-field', JSON.stringify(value)) }}
+      taken={fields.map(({ name }) => name)} off={off} refused={sending.refused} isSaving={sending.isSaving}
+      onAdd={(field) => {
+        save({ ...field, id: 0, revision: 0, team: draft.allTeams ? null : team.prefix,
+          choices: field.choices.map((c, i) => ({ ...c, id: i + 1, position: i + 1 })),
+          position: (fields.at(-1)?.position ?? 0) + 1024 })
+      }} />
+  )
+  return { dialog, onAdd, open, sending, save, undoing, off }
+}
+
+export function LiveFields({ team, tabs }: { team: TeamView; tabs: readonly PageTab[] }) {
+  const { fields, problem, loading } = useFields(team.prefix)
+  const rows = useRows()
+  const { dialog, onAdd, open, sending, save, undoing, off } = useFieldEditor(team, fields)
   if (loading) return <>
     <PageHead title={`${team.name} settings`} tabs={tabs} page="fields" />
     {problem ? <Refused what="Couldn’t load custom fields.">{problem}</Refused> : <p role="status">Loading custom fields…</p>}
@@ -53,7 +69,7 @@ export function LiveFields({ team, tabs }: { team: TeamView; tabs: readonly Page
       <TeamFields team={team.name} tabs={tabs} page="fields" fields={fields} off={off}
         used={(field) => rows.filter((row) => row.fields?.[String(field)] !== undefined).length}
         issuesOf={() => addressOf('/team/:team/issues', { team: team.prefix }) + '?view=table'}
-        onAdd={() => { sending.forget(); set(true) }}
+        onAdd={onAdd}
         onName={(id, name, from) => {
           const f = fields.find((f) => f.id === id && f.name === from)
           if (f) save({ ...f, name })
@@ -76,14 +92,7 @@ export function LiveFields({ team, tabs }: { team: TeamView; tabs: readonly Page
           })
         }} />
       {!open && <Refused what="Couldn’t update the field.">{sending.refused}</Refused>}
-      <FieldNew team={team.name} chooseTeam isOpen={open} draft={draft}
-        onClose={() => { set(false) }} onDraft={(value) => { writing.write('new-field', JSON.stringify(value)) }}
-        taken={fields.map(({ name }) => name)} off={off} refused={sending.refused} isSaving={sending.isSaving}
-        onAdd={(field) => {
-          save({ ...field, id: 0, revision: 0, team: draft.allTeams ? null : team.prefix,
-            choices: field.choices.map((c, i) => ({ ...c, id: i + 1, position: i + 1 })),
-            position: (fields.at(-1)?.position ?? 0) + 1024 })
-        }} />
+      {dialog}
     </>
   )
 }

@@ -1,4 +1,19 @@
 @layer screens {
+  .initiative-projects {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+    gap: 8px 18px;
+    overflow-wrap: anywhere;
+
+    h3 {
+      grid-column: 1 / -1;
+    }
+    .tick-field {
+      min-width: 0;
+      align-self: start;
+    }
+  }
+
   .roadmap {
     position: relative;
     flex: 1;

@@ -70,6 +70,7 @@ export interface IssuesProps extends Omit<RowsLook, 'show' | 'words' | 'onEdit'>
   /** Another way to look at them, instead of the list and the board. */
   another?: AnotherWay | undefined
   ways?: ReactNode
+  saveView?: ReactNode
   searchHere?: readonly [string | null, (next: string | null) => void]
   /** What shows an issue in a look at it, for Space in the list and on the board: `LiveLook`. */
   looks?: Looks | undefined
@@ -412,7 +413,7 @@ export function Issues(props: IssuesProps) {
             <DisplayMenu {...{ view, onView, usual, kept, known, showsProject }} columns={another?.columns(isNarrow)} />
           </span>
         </div>
-        <FilterBar {...filtering} found={inView} of={inPlace} />
+        <FilterBar {...filtering} saveView={props.saveView} found={inView} of={inPlace} />
         {typed !== null && (
           <SearchNote
             typed={typed}

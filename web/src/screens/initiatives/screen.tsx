@@ -36,7 +36,7 @@ import { useUndoing } from '../shell/undoing.tsx'
 import { PuttingInTrash } from '../trash/putting.tsx'
 import { LiveTimeline } from '../timeline/live.tsx'
 import { roadmap } from './arrange.ts'
-import { everyWay, Roadmap } from './roadmap.tsx'
+import { everyWay, Roadmap, roadmapCounts } from './roadmap.tsx'
 import { initiativeWords } from './words.ts'
 
 const projectHref = (project: number) => addressOf('/project/:project/:page?', { project })
@@ -81,7 +81,7 @@ export function LiveRoadmap() {
         if (its) showThere(`project-${String(its.id)}`, { ...usualView, filter: statusesBehind('all', its, teams), finished: 'all', snoozed: 'show' })
         if ('project' in of) go.to(addressOf('/project/:project/:page?', { project: of.project, page: 'issues' }))
         if ('initiative' in of) setShow(of.initiative)
-      }} /> : <Screen title="Roadmap" right={<>{projectsLink}<Button off={off} icon="plus" onPress={() => { open(0) }}>New initiative</Button></>}>
+      }} /> : <Screen title="Roadmap" right={<>{projectsLink}<Button off={off} icon="plus" onPress={() => { open(0) }}>New initiative</Button></>} sub={roadmapCounts(goals, projects)}>
       <Ways label="Roadmap view" ways={everyWay} way={way} onWay={onWay} />
       <DatesAcross projects={visible} today={today} />
     </Screen>}
@@ -211,7 +211,7 @@ function EditGoal({ from, data, close, writing, drop }: { writing: ReturnType<ty
     <Picker label="Parent initiative" showLabel none="None" value={parent} off={off}
       choices={[{ id: 0, name: 'None' }, ...data.initiatives.filter(({ id }) => id !== from.id).map(({ id, name }) => ({ id, name }))]}
       onChange={(id) => { writing.write('parent', String(id), String(from.parent ?? 0), 'choice'); sending.changed() }} />
-    {data.projects.length > 0 && <div role="group" aria-label="Projects">
+    {data.projects.length > 0 && <div className="initiative-projects" role="group" aria-label="Projects">
       <h3>Projects</h3>
       {data.projects.map((p) => <Tick key={p.id} label={p.name} off={off} isSelected={projects.includes(p.id)}
         onChange={(on) => {

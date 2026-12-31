@@ -217,10 +217,8 @@ export function Templates(props: TemplatesProps) {
             }}
           />
         ) : (
-          <article className="template">
-            {templates.length === 0
-              ? <Empty title="No templates yet">A template gives issues a consistent structure and helps you include everything.</Empty>
-              : <Empty title="This item is no longer available.">Select another item in the sidebar.</Empty>}
+          templates.length > 0 && <article className="template">
+            <Empty title="This item is no longer available.">Select another item in the sidebar.</Empty>
           </article>
         )}
       </div>
@@ -347,7 +345,7 @@ function NewTemplate(props: TemplatesProps) {
       setOpen(false)
     })
   }
-  return (
+  const ask = (
     <NameAsk
       title="Template name"
       act="Create template"
@@ -355,8 +353,13 @@ function NewTemplate(props: TemplatesProps) {
       onName={(now) => { writing.write(NAME, now) }}
       onOpenChange={setOpen}
       onDone={make}
-      button={<Button look="quiet" icon="plus" off={off}>{called === '' || isSending ? 'New template' : <Words>{`Resume “${called}”`}</Words>}</Button>}
+      button={<Button look={props.templates.length ? 'quiet' : 'secondary'} icon="plus" off={off}>{called === '' || isSending ? 'New template' : <Words>{`Resume “${called}”`}</Words>}</Button>}
     />
+  )
+  return props.templates.length ? ask : (
+    <Empty icon={kinds.issue.icon} title="No templates yet" actions={ask}>
+      A template gives issues a consistent structure and helps you include everything.
+    </Empty>
   )
 }
 

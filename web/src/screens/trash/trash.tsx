@@ -19,6 +19,7 @@ import type { TrashItem } from '../../wire/TrashItem.ts'
 import type { TrashKind } from '../../wire/TrashKind.ts'
 import { useRestsForNewWords } from '../crew/rests.ts'
 import { whoDid } from '../history/past.ts'
+import { Quiet } from '../panes/panes.tsx'
 import { Refused } from '../said/refused.tsx'
 import { counted } from '../said/said.ts'
 import {
@@ -108,9 +109,11 @@ export function Trash({ trash, onPutBack, puttingBack, onEmpty, refused = [], pr
         </div>
       ))}
       {items.length === 0 ? (
-        <Empty icon="trash" title="Trash is empty">
-          You can restore items you’ve moved to Trash.
-        </Empty>
+        <Quiet>
+          <Empty icon="trash" title="Trash is empty">
+            You can restore items you’ve moved to Trash.
+          </Empty>
+        </Quiet>
       ) : (
         <Scroller label="Items in Trash" className="thrown-scroll" place="trash">
           <ul ref={list} data-plain-list>
@@ -158,9 +161,11 @@ export function TrashNotHere({ problem }: { problem: string | undefined }) {
         <h1>Trash</h1>
       </header>
       {problem !== undefined && (
-        <Empty icon="trash" title="Can’t show Trash">
-          <Words>{problem}</Words>
-        </Empty>
+        <Quiet>
+          <Empty icon="trash" title="Can’t show Trash">
+            <Words>{problem}</Words>
+          </Empty>
+        </Quiet>
       )}
     </div>
   )

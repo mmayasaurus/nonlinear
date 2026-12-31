@@ -86,7 +86,7 @@ function usePageVersions(page: number, version: number | null): OldVersions {
 
 const fileHref = ({ id, issue }: ProjectFile) => addressOf('/issue/:issue/file/:file', { issue, file: String(id) })
 
-function useDocs(project: number | null) {
+export function useDocs(project: number | null) {
   const store = useStore()
   const { crew, retired, projects, owner_name } = useBasics()
   const off = useNotNow()
@@ -123,7 +123,7 @@ export function LiveDocs() {
   const docs = useDocs(null)
   const store = useStore()
   const data = useWhichData()
-  if (pageNumber.test(chosen)) return <Screen title="Docs"><ProjectPages project={null} /></Screen>
+  if (pageNumber.test(chosen)) return <Screen title="Docs"><ProjectPages project={null} docs={docs} /></Screen>
   if (!docs.pages) return <Screen title="Docs">{docs.waiting}</Screen>
   const pages = docs.pages
   return <DocsFolders>{(folders, empty) => <Docs {...docs} key={data} canChoose folders={folders} noFolders={empty} pages={pages} files={docs.files} onNew={(name, choices) => docs.onNew(name, choices).then((id) => {
@@ -133,8 +133,7 @@ export function LiveDocs() {
   })} />}</DocsFolders>
 }
 
-export function ProjectPages({ project }: { project: number | null }) {
-  const docs = useDocs(project)
+export function ProjectPages({ project, docs }: { project: number | null; docs: ReturnType<typeof useDocs> }) {
   const store = useStore()
   const data = useWhichData()
   const { entry } = useAddress()

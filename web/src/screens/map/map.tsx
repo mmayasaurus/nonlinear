@@ -59,6 +59,7 @@ export interface IssueMapProps extends SearchHere {
   onLongestBy: (measure: Measure) => void
   /** The other ways to look at the same issues, at the left of the bar. */
   ways?: ReactNode
+  saveView?: ReactNode
   onOpen: (id: string) => void
   /** Every change goes out here. The map sends nothing by itself: whoever shows it does, and tells
       ⌘Z of it (`undoing.sent`). */
@@ -579,7 +580,7 @@ export function IssueMap(props: IssueMapProps) {
             </Popup>
           </span>
         </div>
-        <FilterBar {...filtering} found={count} of={inPlace} />
+        <FilterBar {...filtering} saveView={props.saveView} found={count} of={inPlace} />
         {note}
         <div className="issues-place" ref={ground}>
           {instead ? <div className="issues-empty">{instead}</div> : (
@@ -609,7 +610,9 @@ export function IssueMap(props: IssueMapProps) {
               }}
             >
               <p id="map-how" className="unseen">The arrow to the right goes to what waits, and the one to the left to what holds it up. Down and up go through all of them.</p>
-              {map && (
+              {map && (map.measure !== longestBy ? (
+                <section className="map-note" role="status"><h2>Finding the longest chain…</h2></section>
+              ) : (
                 <Note
                   map={map}
                   first={byId.get(map.begins?.id ?? '')}
@@ -632,7 +635,7 @@ export function IssueMap(props: IssueMapProps) {
                     if (target !== null) setLanding({ id: target })
                   }}
                 />
-              )}
+              ))}
               {!map && <p className="map-wait">Working out the map…</p>}
               {map && (
                 <Around value={boxes}>

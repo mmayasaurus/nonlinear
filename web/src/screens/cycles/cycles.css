@@ -64,18 +64,6 @@
       }
     }
   }
-  .cycle-none {
-    flex: 1;
-    display: flex;
-    justify-content: center;
-    align-items: flex-start;
-    padding: 150px 40px 24px;
-    overflow: auto;
-
-    @container screen (max-width: 860px) {
-      padding-top: 84px;
-    }
-  }
 
   /* What moved on. It stands above the list, with a place of its own to scroll if it is much. */
   .cycle-moved {

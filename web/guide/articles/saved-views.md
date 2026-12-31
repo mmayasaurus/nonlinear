@@ -12,7 +12,7 @@ Save a view to return to the same filters, order, groups, layout, and table colu
 ## Steps
 
 1. Open a team or project’s issues and choose what to show.
-2. Choose `button:Save view` in the toolbar. Enter a name and choose an icon.
+2. Choose `button:Save as a view` beside the filters or in the toolbar. Enter a name and choose an icon.
 3. Pick a team or choose `button:All teams`. A project view stays within its project.
 4. Choose `button:Save`. Open the view again from the sidebar or the command menu.
 
