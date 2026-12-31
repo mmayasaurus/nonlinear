@@ -149,17 +149,19 @@ export function Timeline(props: TimelineProps) {
     asked.current.showUndated = isOn
     ;(props.onShowUndated ?? setOwnShowUndated)(isOn)
   }
-  const { groups, matches, inPlace, count, control, note, noHits } = useViewSearch(props)
+  const { groups, matches, inPlace, count, control, note, word, noHits } = useViewSearch(props)
   const noResults = rows.length > 0 && matches.length === 0 && (noHits !== null || view.filter.length > 0 || view.snoozed === 'only')
   const all = useMemo(() => bars(groups, projects, today), [groups, projects, today])
   /** Somebody saw a bar once: from then on the days stay, also if the last date goes. */
   const [isBegun, setIsBegun] = useState(false)
   const hasDates = useMemo(() => isBegun || [...projects, ...rows].some((one) => spanOf(one, today).to !== null), [isBegun, projects, rows, today])
   if (!isBegun && hasDates) setIsBegun(true)
-  const isNone = !isBegun && !hasDates
+  // Whoever searches wants to see what was found, also if none of it has a day, and also if those
+  // without dates don't show otherwise.
+  const isNone = !isBegun && !hasDates && word === ''
   const lines = useMemo(
-    () => (isNone || noResults ? [] : unfolded(all, folded).filter((bar) => showUndated || bar.kind !== 'loose')),
-    [isNone, noResults, all, folded, showUndated],
+    () => (isNone || noResults ? [] : unfolded(all, folded).filter((bar) => showUndated || word !== '' || bar.kind !== 'loose')),
+    [isNone, noResults, all, folded, showUndated, word],
   )
   // All of its issues count, also those that the view leaves out.
   const done = useMemo(() => {
@@ -329,16 +331,16 @@ export function Timeline(props: TimelineProps) {
       focusOn(shown[0].id)
       return
     }
-    // All the matching issue lines are folded. Open just the first one's project.
-    let project = NO_PROJECT
-    for (const bar of all) {
-      if (bar.kind === 'project') project = bar.project?.id ?? NO_PROJECT
-      if (bar.kind === 'issue') {
-        fold(project)
-        focusOn(bar.id)
-        return
-      }
-    }
+    // No bar shows. The first one may be in a folded project: open just that one. If no hit has a
+    // day, go to the first line that counts those without dates: Enter shows them.
+    const at = (kind: Bar['kind']) => all.findIndex((bar) => bar.kind === kind)
+    const hit = at('issue') < 0 ? at('loose') : at('issue')
+    const bar = all[hit]
+    if (!bar) return
+    const above = all.slice(0, hit).findLast((one) => one.kind === 'project')
+    const project = above?.project?.id ?? NO_PROJECT
+    if (folded.includes(project)) fold(project)
+    focusOn(bar.id)
   }
   const { around, list } = useRows({
     known, today, off, show: view.show, onEdit: send, onOpen, returnTo,
