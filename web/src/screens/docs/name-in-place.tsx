@@ -30,6 +30,8 @@ export function NameInPlace({ writing, name, startsHere, back, onward, onWriting
   const [isWriting, setWriting] = useState((startsHere || isEmpty) && off === undefined)
   /** Whether the field has the focus once it is there: not if somebody only looks at the page. */
   const takesFocus = useRef(startsHere)
+  /** It is new only until somebody has been there once. Here it stays so. */
+  const [isNew] = useState(startsHere)
   const field = useRef<HTMLTextAreaElement>(null)
   const goesBack = useRef(false)
   const goesOn = useRef(false)
@@ -85,7 +87,7 @@ export function NameInPlace({ writing, name, startsHere, back, onward, onWriting
         if (event.key !== 'Enter' && event.key !== 'Escape') return
         event.preventDefault()
         goesBack.current = !isEmpty
-        goesOn.current = event.key === 'Enter' && startsHere
+        goesOn.current = event.key === 'Enter' && isNew
         leave(event.key === 'Enter')
       }}
     >

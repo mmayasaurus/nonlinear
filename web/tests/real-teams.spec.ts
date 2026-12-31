@@ -949,7 +949,7 @@ test.describe('Waiting on you', () => {
   test('a notice of Nonlinear’s own has its advice and no field, and one press closes it', async ({ nonlinear, openWindow }) => {
     const page = await openWindow({ path: '/waiting' })
     await expect(number(page)).toHaveText('1')
-    await expect(opened(page)).toContainText('There\'s no second backup folder yet')
+    await expect(opened(page)).toContainText('There’s no second backup folder yet')
     await expect(opened(page).getByRole('button', { name: 'Choose a folder…' })).toBeVisible()
     await expect(opened(page).getByRole('link', { name: 'View backups' })).toBeVisible()
     await expect(opened(page).getByRole('textbox')).toHaveCount(0)
