@@ -233,6 +233,24 @@ fn triage_is_one_decision_even_when_it_comments_or_links() {
                 .is_err()
         );
     }
+    let incoming = file(&other.ctx(), false);
+    b.store
+        .judge(
+            &a.ctx(),
+            &[incoming],
+            &Decline {
+                why: "Already fixed".into(),
+            },
+        )
+        .unwrap();
+    let notice = b.store.notice_for(other.id).unwrap().unwrap();
+    assert!(
+        notice
+            .line
+            .contains(&nonlinear_wire::by_an_agent("agent-a")),
+        "{}",
+        notice.line
+    );
     let ids = std::slice::from_ref(&id);
     for decision in [
         Decline {
@@ -308,7 +326,7 @@ fn a_template_copies_the_work_without_bypassing_triage() {
             description: "Steps".into(),
             priority: 2,
             kind: Some("Defect".into()),
-            owner: Some("owner".into()),
+            owner: Some("agent-a".into()),
             done_means: vec!["Works".into()],
             default_for: DefaultFor::Agents,
             ..Default::default()
@@ -317,6 +335,17 @@ fn a_template_copies_the_work_without_bypassing_triage() {
     };
     assert!(b.store.save_template(&a.ctx(), None, &form).is_err());
     form.id = b.store.save_template(&owner_ctx(), None, &form).unwrap().id;
+    b.store.rename_crew(&owner_ctx(), a.id, "agent-b").unwrap();
+    b.agent("agent-a", "two");
+    form.shape.owner = Some("agent-b".into());
+    assert_eq!(
+        b.store
+            .templates(nonlinear_core::Actor::Owner, None)
+            .unwrap()[0]
+            .shape
+            .owner,
+        form.shape.owner
+    );
     let mut request = new_issue("Reported");
     request.done_means.push("Checked".into());
     let filed = b.store.file(&a.ctx(), request.clone(), true, &[]).unwrap();
@@ -363,7 +392,7 @@ fn a_template_copies_the_work_without_bypassing_triage() {
         (old.title.as_str(), old.description.as_str(), old.priority),
         ("Reported", "Steps", 2)
     );
-    assert_eq!(old.owners, ["owner"]);
+    assert_eq!(old.owners, ["agent-b"]);
     assert_eq!(old.done_means.len(), 2);
     b.store
         .put_back(&owner_ctx(), TrashKind::Template, &form.id.to_string())

@@ -29,9 +29,33 @@ fn a_stale_view_cannot_replace_a_newer_one_and_trash_keeps_the_columns() {
         b.store.save_view(&owner_ctx(), missing),
         Err(nonlinear_core::CoreError::NotFound(_))
     ));
-    let (id, _) = b.store.save_view(&owner_ctx(), view.clone()).unwrap();
-    let issue = b.issue("First issue");
     let agent = b.agent("agent-a", "one");
+    let mut scoped = view.clone();
+    scoped.view["filter"] = json!([{"by":"owner","is":false,"any":["agent-a"]}]);
+    scoped.team = Some(1);
+    let (id, events) = b.store.save_view(&owner_ctx(), scoped).unwrap();
+    trash(&b, TrashKind::Team, "TST");
+    assert!(b.store.saved_views().unwrap().is_empty());
+    assert!(b.store.undo(&owner_ctx(), events[0], None).is_err());
+    let (replacement, _) = b.store.save_view(&owner_ctx(), view.clone()).unwrap();
+    assert!(
+        b.store
+            .put_back(&owner_ctx(), TrashKind::Team, "TST")
+            .is_err()
+    );
+    trash(&b, TrashKind::View, replacement);
+    b.store
+        .put_back(&owner_ctx(), TrashKind::Team, "TST")
+        .unwrap();
+    empty(&b, &[(TrashKind::View, &replacement)]);
+    let issue = b.issue("First issue");
+    b.store
+        .rename_crew(&owner_ctx(), agent.id, "agent-b")
+        .unwrap();
+    assert_eq!(
+        b.store.saved_views().unwrap()[0].view["filter"][0]["any"][0],
+        "agent-b"
+    );
     let list = || {
         b.store
             .list_issues(
@@ -72,7 +96,7 @@ fn a_stale_view_cannot_replace_a_newer_one_and_trash_keeps_the_columns() {
     trash(&b, kind, id.to_string());
     empty(&b, &[(kind, &id)]);
     let team = b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
-    let away = common::edits::agent_in(&b, "agent-b", &["TST"]);
+    let away = common::edits::agent_in(&b, "agent-c", &["TST"]);
     b.store
         .save_view(
             &owner_ctx(),
@@ -225,6 +249,7 @@ fn only_the_owner_can_replace_their_value_and_trashing_a_field_is_reversible() {
     b.store
         .set_field(&agent.ctx(), &id, "Size", Some("small"))
         .unwrap();
+    assert_eq!(b.store.search("small", 10).unwrap()[0].authors, ["agent-a"]);
     let edit = |from: &str, to: &str| {
         serde_json::from_value(json!({"what":{"issue":id},"changes":[{"field":"own","from":{(key.to_string()):from},"to":{(key.to_string()):to}}]})).unwrap()
     };

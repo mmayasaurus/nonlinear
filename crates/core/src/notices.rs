@@ -276,7 +276,7 @@ fn notice(
     let moves = moves(conn, crew, &recipient)?;
     let claims = of_claims(conn, crew, &recipient, when, said)?;
     let mut comments = conn.prepare_cached(
-        "SELECT c.id, t.prefix || '-' || i.number, c.body, c.outside
+        "SELECT c.id, t.prefix || '-' || i.number, c.body, c.outside, c.author
         FROM comments c JOIN issues i ON i.id=c.issue_id JOIN teams t ON t.id=i.team_id
         WHERE triage_for=?1 AND c.trashed_at IS NULL AND i.trashed_at IS NULL AND t.trashed_at IS NULL
         ORDER BY c.id LIMIT ?2")?;
@@ -287,9 +287,13 @@ fn notice(
         triage.push(r.get(0)?);
         let id: String = r.get(1)?;
         let body = crate::search::cut(&r.get::<_, String>(2)?, 200);
+        let author: String = r.get(4)?;
+        let agent = (author != "owner" && author != format!("crew:{crew}"))
+            .then(|| crate::views::shown(conn, author))
+            .transpose()?;
         words.push(format!(
             "New Triage comment on {id}. Run `non comments {id}` to read more.\n{}",
-            quoted_from(&body, r.get(3)?)
+            nonlinear_wire::quoted_by(&body, r.get(3)?, agent.as_deref())
         ));
     }
     let notes = crate::notes::waiting(conn, crew, None)?;

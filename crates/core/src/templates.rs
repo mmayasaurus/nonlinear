@@ -15,13 +15,17 @@ impl Store {
         team: Option<&str>,
     ) -> Result<Vec<IssueTemplate>, CoreError> {
         self.read(|conn| {
-            crate::teams::listed(
+            let mut all = crate::teams::listed(
                 conn,
                 actor,
                 team,
                 |team| list(conn, team, None),
                 |row| row.team.as_deref(),
-            )
+            )?;
+            for form in &mut all {
+                show_owner(conn, form)?;
+            }
+            Ok(all)
         })
     }
 
@@ -38,13 +42,27 @@ impl Store {
         }
         self.write(ctx, "save_template", &(from, to), |tx| {
             let before = crate::store::newest_event(tx.conn)?;
-            let id = save(tx, from, to)?;
+            let keep = |form: &IssueTemplate| -> Result<_, CoreError> {
+                let mut form = form.clone();
+                if let Some(owner) = &mut form.shape.owner {
+                    *owner = crate::people::author(tx.conn, owner)?;
+                }
+                Ok(form)
+            };
+            let id = save(tx, from.map(keep).transpose()?.as_ref(), &keep(to)?)?;
             Ok(SavedTemplate {
                 id,
                 events: crate::undo_rules::events_of_step(tx.conn, before)?,
             })
         })
     }
+}
+
+fn show_owner(conn: &Connection, form: &mut IssueTemplate) -> Result<(), CoreError> {
+    if let Some(owner) = &mut form.shape.owner {
+        *owner = crate::views::shown(conn, std::mem::take(owner))?;
+    }
+    Ok(())
 }
 
 fn list(
@@ -139,7 +157,8 @@ fn save(tx: &Tx, from: Option<&IssueTemplate>, to: &IssueTemplate) -> Result<i64
     if let Some(owner) = &shape.owner
         && from.is_none_or(|old| old.shape.owner != shape.owner)
     {
-        crate::people::person(tx.conn, &json!(owner))?.can_be_chosen()?;
+        let name = crate::views::shown(tx.conn, owner.clone())?;
+        crate::people::person(tx.conn, &json!(name))?.can_be_chosen()?;
     }
     let body = serde_json::to_string(shape)?;
     if to.id == 0 {
@@ -215,6 +234,7 @@ pub(crate) fn fill(
         }
         return Ok((None, false));
     };
+    show_owner(tx.conn, &mut one)?;
     let shape = &mut one.shape;
     let mut missing = false;
     if new.title.trim().is_empty() {

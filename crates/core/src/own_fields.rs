@@ -636,13 +636,16 @@ pub(crate) fn unfill(tx: &Tx, event: &Event) -> Result<String, CoreError> {
     Ok(format!("Restored {}.", field.name))
 }
 
-pub(crate) fn search_words(conn: &Connection, issue: i64) -> Result<Vec<String>, CoreError> {
+pub(crate) fn search_words(
+    conn: &Connection,
+    issue: i64,
+) -> Result<Vec<(String, String)>, CoreError> {
     let Some(values) = filled(conn, issue)? else {
         return Ok(Vec::new());
     };
     Ok(values
         .into_values()
-        .map(|v| format!("{} {}", v.name, v.text))
+        .map(|v| (format!("{} {}", v.name, v.text), v.by))
         .collect())
 }
 
