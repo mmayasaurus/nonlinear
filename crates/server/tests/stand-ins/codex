@@ -58,7 +58,7 @@ for line in sys.stdin:
             thread = p.get("threadId",str(uuid.uuid4()))
             reply(thread=dict(id=thread), model=p["model"], modelProvider="openai", cwd=folder,
                 sandbox=dict(type="workspaceWrite",networkAccess=False,writableRoots=[folder]),
-                approvalPolicy="on-request",approvalsReviewer="user",
+                approvalPolicy="on-request",approvalsReviewer={} if case == "unknown-reviewer" else "user",
                 serviceTier="ultrafast" if case == "paid-start" else "default",
                 **({} if case == "missing-sources" else dict(instructionSources=[])))
             continue
@@ -87,6 +87,14 @@ for line in sys.stdin:
             else: item["changes"].append(dict(path=folder+"/old",kind=dict(type="update",move_path=folder+"/new"),diff="+second"))
         else:
             item = dict(type="commandExecution",id="a",command="echo test",cwd=folder)
+        if text in ("child", "hook", "bad pipe", "old item"):
+            tell("item/agentMessage/delta", delta="kept", itemId="m", **ids)
+            if text == "child": tell("item/started",item=item,**dict(ids,threadId="child"))
+            if text == "hook": tell("hook/started", **ids)
+            if text == "bad pipe": tell("mcpServer/startupStatus/updated")
+            if text == "old item": tell("item/started",item=item,**dict(ids,turnId="old"))
+            tell("turn/completed",threadId=thread,turn=dict(id=ids["turnId"],status="completed"))
+            continue
         tell("item/started", item=dict(item,status="inProgress"), **ids)
         prompt = dict(itemId=item["id"],**ids)
         if text == "network": prompt["networkApprovalContext"] = dict(protocol="https")
@@ -99,7 +107,15 @@ for line in sys.stdin:
         assert response["id"] == 7
         decision = response["result"]["decision"]
         assert decision in ("accept","decline")
-        tell("item/completed",item=dict(item,status="completed" if decision == "accept" else "declined"),**ids)
+        if text == "declined then completed":
+            assert decision == "decline"
+            pathlib.Path(folder,"after-failure").write_text("changed")
+        if decision == "accept" or text == "declined output":
+            tell("item/"+item["type"]+"/outputDelta",itemId="a",delta="outside words",**ids)
+        tell("item/completed",item=dict(item,status="completed" if decision == "accept" or text == "declined then completed" else "declined"),**ids)
+        if text == "used twice":
+            tell("item/started", item=dict(item,status="inProgress"), **ids)
+            tell("item/completed",item=dict(item,status="completed"),**ids)
         tell("item/completed",item=dict(id="m",type="agentMessage",text=decision),**ids)
         tell("turn/completed",threadId=thread,turn=dict(id=ids["turnId"],status="completed"))
     elif method == "turn/start":

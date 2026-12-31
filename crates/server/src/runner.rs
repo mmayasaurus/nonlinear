@@ -521,14 +521,14 @@ pub(super) fn show(
             .join(", ");
         let mode = work.mode(&app.talks.book().rights);
         let policy = if work.codex() {
-            "Codex can’t ask before every step. It can read files outside this folder, edit files here and run commands here without asking. Additional access needs a separate decision. This choice is for this chat only."
+            "Codex can’t ask before every step. It can read files outside this folder, edit files here and run commands here without asking. This choice is for this chat only."
         } else {
-            "Claude Code can read and change files and run commands. Commands can reach outside this folder and send data out. Project settings, hooks and MCP servers stay off."
+            "Claude Code can read and change files and run commands. Commands can reach outside this folder and send data out. Nonlinear asks the program to turn off project settings, hooks and MCP servers."
         };
         let pane = WorkPane {
             title: "Work in this folder?",
             text: format!(
-                "{}\n\nWithout asking · {}\n{policy}\nSettings found here · {}\n\nFile copies can’t undo everything. Access ends when you choose Just talk or quit.",
+                "{}\n\nWithout asking · {}\nNonlinear can only check steps the program reports.\n{policy}\nSettings found here · {}\n\nFile copies can’t undo everything. Access ends when you choose Just talk or quit.",
                 work.description(),
                 mode.label(),
                 if settings.is_empty() {

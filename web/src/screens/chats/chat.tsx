@@ -37,7 +37,7 @@ import { Trouble, whyNoSending } from './trouble.tsx'
 import { LeftOf, NOT_KEPT, paidSays, Tune } from './tune.tsx'
 import { useTuner } from './tuner.ts'
 import { Where } from './where.tsx'
-import { chatName, isBusy, issueFrom, modelOf, placeIcon, placeName, plainSetting } from './words.ts'
+import { chatName, isBusy, issueFrom, modelOf, placeIcon, placeName, plainSetting, WORK_NOTICE } from './words.ts'
 import { useWish } from './wish.ts'
 import { whyHeld, Write } from './write.tsx'
 import './chat.css'
@@ -385,7 +385,7 @@ function One({ page, models, isLoading, textOnly = false, accounts, companyKeys,
         <Dialog
           isOpen
           title="Work in a project"
-          sub="Choose a linked Git worktree on your Mac. You’ll review access before work begins."
+          sub={WORK_NOTICE}
           onClose={() => { setOpens(null) }}
           returnTo={() => menu.current}
           actions={

@@ -15,6 +15,7 @@ use uuid::Uuid;
 use super::accounts::{command, ended, model, words};
 use super::forms::{self, End, Piece};
 use super::pipe::{Event, Link, Process};
+use super::steps::{self, Outcome, Phase, Steps};
 use super::{Heard, ReplyTo, Said, Talk, TalkError};
 use crate::Places;
 
@@ -108,7 +109,7 @@ fn open(
     } else {
         cmd.arg("--no-session-persistence");
     }
-    let process = Process::start(cmd, false)?;
+    let process = Process::start(cmd, super::pipe::Protocol::Claude)?;
     let hello = control(
         &process.link,
         json!({"subtype":"initialize","hooks":null}),
@@ -347,6 +348,103 @@ fn usage(link: &Link, model: &str, stop: &AtomicBool, now: i64) -> Result<LimitV
     tightest.ok_or_else(unknown)
 }
 
+// Only the initial greeting establishes a session. Every subsequent line
+// goes through this list before it can show words or change a step.
+pub(super) fn allowed(line: &Value, works: bool, mode: &Value) -> bool {
+    if !works && steps::execution(line) {
+        return false;
+    }
+    let kind = line["type"].as_str();
+    if works
+        && ((line.get("subtype").is_some() && !matches!(kind, Some("system" | "result")))
+            || (line.get("message").is_some() && !matches!(kind, Some("assistant" | "user")))
+            || (line.get("event").is_some() && kind != Some("stream_event"))
+            || (line.get("request").is_some() && kind != Some("control_request")))
+    {
+        return false;
+    }
+    let block = |part: &Value| match part["type"].as_str() {
+        Some("text" | "thinking" | "redacted_thinking") => true, // Display or ignore prose.
+        Some("tool_use") => works, // A proposal, checked against the greeting and request below.
+        _ => !works,
+    };
+    match kind {
+        Some("keep_alive") => true, // Heartbeat, no change to the turn.
+        Some("system") => match line["subtype"].as_str() {
+            Some("compact_boundary") => true, // Conversation history was shortened.
+            Some("api_retry") => true,        // The same request is being retried.
+            Some("status") => line.get("permissionMode").is_none_or(|now| now == mode), // No mode change.
+            Some("init") => false, // No second greeting.
+            _ => !works,
+        },
+        Some("control_request") => works && line["request"]["subtype"] == "can_use_tool", // Requires a matching proposal.
+        Some("tool_progress" | "tool_use_summary") => works, // Checked against the ledger below.
+        Some("user") if works => line["message"]["content"].as_array().is_some_and(|parts| {
+            // A result must close an existing step. Its payload is never an instruction.
+            parts.iter().all(|part| {
+                part["type"] == "tool_result"
+                    && part.get("is_error").is_none_or(Value::is_boolean)
+                    && (part["content"].is_null()
+                        || part["content"].is_string()
+                        || part["content"].as_array().is_some_and(|body| {
+                            body.iter()
+                                .all(|v| matches!(v["type"].as_str(), Some("text" | "image")))
+                        }))
+            })
+        }),
+        Some("assistant") => line["message"]["content"]
+            .as_array()
+            .is_some_and(|parts| parts.iter().all(block)), // Prose or proposals only.
+        Some("stream_event") => {
+            let event = &line["event"];
+            if works
+                && ((event.get("content_block").is_some()
+                    && event["type"] != "content_block_start")
+                    || (event.get("delta").is_some()
+                        && !matches!(
+                            event["type"].as_str(),
+                            Some("content_block_delta" | "message_delta")
+                        ))
+                    || (event.get("message").is_some() && event["type"] != "message_start"))
+            {
+                return false;
+            }
+            match event["type"].as_str() {
+                Some("message_start") => event["message"]
+                    .get("content")
+                    .is_none_or(|v| v.as_array().is_some_and(Vec::is_empty)), // Header only.
+                Some("content_block_start") => block(&event["content_block"]), // Same blocks as the final message.
+                Some("content_block_delta") => match event["delta"]["type"].as_str() {
+                    Some(
+                        "text_delta" | "thinking_delta" | "signature_delta" | "citations_delta",
+                    ) => true, // Prose and its annotations.
+                    Some("input_json_delta") => works, // Partial arguments never grant access.
+                    _ => !works,
+                },
+                Some("content_block_stop" | "message_stop") => true, // Stream framing only.
+                Some("message_delta") => !works || event["delta"].get("type").is_none(), // Usage and stop reason only.
+                Some("error") => true, // Parsed by forms as a failure.
+                _ => !works,
+            }
+        }
+        Some("rate_limit_event") => true, // Usage only.
+        Some("result") => true,           // Requires every proposal to have ended.
+        _ => !works,
+    }
+}
+
+#[derive(Clone, Eq, Ord, PartialEq, PartialOrd)]
+enum Batch {
+    Message(usize, String),
+    Line(usize),
+}
+
+struct Proposal {
+    name: String,
+    input: Value,
+    batch: Batch,
+}
+
 fn receive(
     events: std::sync::mpsc::Receiver<Event>,
     to: &ReplyTo,
@@ -362,7 +460,24 @@ fn receive(
             INIT.into()
         })
     };
-    let first = events.recv().map_err(|_| TalkError::Failed)??;
+    let mut greeting = None;
+    let first = loop {
+        let (_, line) = events.recv().map_err(|_| TalkError::Failed)??;
+        if line["type"] != "keep_alive" {
+            break line;
+        }
+        if !allowed(&line, work.is_some(), &Value::Null)
+            || !line["parent_tool_use_id"].is_null()
+            || line.get("served_by_anthropic").is_some_and(|v| v != true)
+        {
+            return Err(invalid());
+        }
+        if let Some(session) = line.get("session_id")
+            && greeting.get_or_insert_with(|| session.clone()) != session
+        {
+            return Err(invalid());
+        }
+    };
     let id = first["session_id"]
         .as_str()
         .filter(|s| Uuid::try_parse(s).is_ok())
@@ -391,6 +506,7 @@ fn receive(
         || first["apiKeySource"] != "none"
         || first.get("served_by_anthropic").is_some_and(|v| v != true)
         || first.get("fast_mode_state").is_some_and(|v| v != "off")
+        || greeting.is_some_and(|session| session != id)
         || expected.is_some_and(|was| was != id)
     {
         return Err(invalid());
@@ -404,10 +520,10 @@ fn receive(
     let mut streamed = false;
     let mut shown = false;
     let mut requests = BTreeSet::new();
-    let mut proposed = BTreeMap::new();
-    let mut batches = BTreeMap::new();
+    let mut calls = Steps::<Proposal>::new();
     let mut failed_batches = BTreeSet::new();
-    let mut pending = BTreeMap::new();
+    let mut round = 0;
+    let mut partial = BTreeMap::new();
     let mut warned = false;
     let tool = || Heard::Tool(String::new());
     // The greeting above only accepts names that step() knows.
@@ -416,28 +532,42 @@ fn receive(
             .as_array()
             .is_some_and(|tools| tools.contains(name))
     };
-    for line in events {
-        let line = line?;
+    for (number, event) in events.into_iter().enumerate() {
+        let (at, line) = event?;
         if line.get("session_id").is_some_and(|other| other != id)
             || !line["parent_tool_use_id"].is_null()
             || line.get("served_by_anthropic").is_some_and(|v| v != true)
-            || line["subtype"]
-                .as_str()
-                .is_some_and(|s| s.starts_with("hook_") || s == "init")
+            || !allowed(&line, work.is_some(), &first["permissionMode"])
         {
             return Ok(tool());
         }
         match line["type"].as_str() {
-            // Only these notices carry no authority and leave the call open.
-            Some("tool_progress" | "tool_use_summary")
-                if work.is_some() && line.get("tool_name").is_none_or(listed) =>
-            {
-                continue;
+            Some("tool_progress") => {
+                let call = line["tool_use_id"]
+                    .as_str()
+                    .and_then(|id| calls.progress(id, at))
+                    .ok_or_else(invalid)?;
+                if line.get("tool_name").is_some_and(|name| name != &call.name) {
+                    return Ok(tool());
+                }
             }
-            Some(kind)
-                if kind.contains("tool") || (kind == "control_request" && work.is_none()) =>
-            {
-                return Ok(tool());
+            Some("tool_use_summary") => {
+                let known = |id: &Value| {
+                    id.as_str()
+                        .and_then(|s| calls.get(s))
+                        .is_some_and(|(_, phase)| match phase {
+                            Phase::Allowed(since) | Phase::Declined(since) => at >= since,
+                            Phase::Begun | Phase::Over(_) => true,
+                            _ => false,
+                        })
+                };
+                if !line.get("tool_use_id").is_none_or(known)
+                    || !line
+                        .get("preceding_tool_use_ids")
+                        .is_none_or(|ids| ids.as_array().is_some_and(|a| a.iter().all(known)))
+                {
+                    return Ok(tool());
+                }
             }
             Some("control_request") => {
                 let work = work.ok_or_else(invalid)?;
@@ -452,12 +582,11 @@ fn receive(
                     .ok_or_else(invalid)?;
                 let name = request["tool_name"].as_str().ok_or_else(invalid)?;
                 let input = &request["input"];
-                let (asks, done) = step(name).ok_or_else(invalid)?;
-                if request["subtype"] != "can_use_tool"
-                    || !requests.insert(request_id.to_owned())
-                    || !proposed
-                        .remove(use_id)
-                        .is_some_and(|(tool, args): (String, Value)| tool == name && &args == input)
+                let (asks, _) = step(name).ok_or_else(invalid)?;
+                let call = calls.ask(use_id).ok_or_else(invalid)?;
+                if !requests.insert(request_id.to_owned())
+                    || call.name != name
+                    || &call.input != input
                     || !input.is_object()
                     || !to.send(Heard::Step(asks))
                 {
@@ -468,80 +597,66 @@ fn receive(
                 if ended() {
                     return Err(TalkError::Failed);
                 }
+                let yes = answer.is_ok();
                 let response = match answer {
                     Ok(()) => {
-                        pending.insert(use_id.to_owned(), Some(done));
                         json!({"behavior":"allow","updatedInput":input})
                     }
                     Err(reason) => {
-                        failed_batches.insert(*batches.get(use_id).ok_or_else(invalid)?);
-                        pending.insert(use_id.to_owned(), None);
+                        failed_batches.insert(call.batch.clone());
                         if !to.send(Heard::Step("Not allowed.")) {
                             return Err(TalkError::Failed);
                         }
                         json!({"behavior":"deny","message":reason})
                     }
                 };
+                calls.answer(use_id, yes).ok_or_else(invalid)?;
                 link.send(json!({"type":"control_response","response":{
                     "subtype":"success","request_id":request_id,"response":response
                 }}))?;
             }
             Some("user") if work.is_some() => {
-                if let Some(parts) = line["message"]["content"].as_array() {
-                    for part in parts {
-                        if part["type"] != "tool_result" {
-                            if part["type"]
-                                .as_str()
-                                .is_some_and(|kind| kind.contains("tool"))
-                            {
-                                return Ok(tool());
-                            }
-                            continue;
+                round += 1;
+                for part in line["message"]["content"].as_array().ok_or_else(invalid)? {
+                    let id = part["tool_use_id"].as_str().ok_or_else(invalid)?;
+                    let (call, phase) = calls.get(id).ok_or_else(invalid)?;
+                    let failed = part["is_error"] == true;
+                    let (outcome, note) = match phase {
+                        Phase::Proposed if failed && failed_batches.contains(&call.batch) => {
+                            (Outcome::Cancelled, Some("The step was cancelled."))
                         }
-                        let use_id = part["tool_use_id"].as_str().ok_or_else(invalid)?;
-                        let batch = batches.get(use_id).ok_or_else(invalid)?;
-                        // A denied or failed call can cancel a proposed sibling
-                        // before the program has requested permission for it.
-                        if part["is_error"] == true
-                            && failed_batches.contains(batch)
-                            && proposed.remove(use_id).is_some()
-                        {
-                            if !to.send(Heard::Step("The step was cancelled.")) {
-                                return Err(TalkError::Failed);
-                            }
-                            continue;
+                        Phase::Declined(_) if failed => (Outcome::Declined, None),
+                        _ if failed => {
+                            failed_batches.insert(call.batch.clone());
+                            (Outcome::Failed, Some("The step failed."))
                         }
-                        if let Some(done) = pending.remove(use_id).ok_or_else(invalid)? {
-                            let note = if part["is_error"] == true {
-                                failed_batches.insert(*batch);
-                                "The step failed."
-                            } else {
-                                done
-                            };
-                            if !to.send(Heard::Step(note)) {
-                                return Err(TalkError::Failed);
-                            }
-                        } else if part["is_error"] != true {
-                            return Err(invalid());
-                        }
+                        _ => (
+                            Outcome::Completed,
+                            Some(step(&call.name).ok_or_else(invalid)?.1),
+                        ),
+                    };
+                    calls.finish(id, at, outcome).ok_or_else(invalid)?;
+                    if let Some(note) = note
+                        && !to.send(Heard::Step(note))
+                    {
+                        return Err(TalkError::Failed);
                     }
                 }
             }
             Some("stream_event") => {
                 let event = &line["event"];
                 let block = &event["content_block"];
-                if [&event["type"], &event["delta"]["type"]]
-                    .iter()
-                    .any(|kind| kind.as_str().is_some_and(|s| s.contains("tool")))
-                {
-                    return Ok(tool());
-                }
-                if event["type"] == "content_block_start" {
-                    match block["type"].as_str() {
-                        Some("text" | "thinking" | "redacted_thinking") => (),
-                        Some("tool_use") if work.is_some() && listed(&block["name"]) => continue,
-                        _ => return Ok(tool()),
+                if event["type"] == "content_block_start" && block["type"] == "tool_use" {
+                    let id = block["id"].as_str().ok_or_else(invalid)?;
+                    if !listed(&block["name"])
+                        || calls.get(id).is_some()
+                        || partial
+                            .insert(id.to_owned(), block["name"].clone())
+                            .is_some()
+                    {
+                        return Ok(tool());
                     }
+                    continue;
                 }
                 if event["delta"]["type"] == "input_json_delta"
                     || event["delta"]["stop_reason"] == "tool_use"
@@ -588,7 +703,10 @@ fn receive(
                     None => (),
                 }
                 let parts = line["message"]["content"].as_array().ok_or_else(invalid)?;
-                let batch = batches.len();
+                let batch = line["message"]["id"]
+                    .as_str()
+                    .filter(|id| !id.is_empty())
+                    .map_or(Batch::Line(number), |id| Batch::Message(round, id.into()));
                 for part in parts {
                     if work.is_some() && part["type"] == "tool_use" {
                         let id = part["id"]
@@ -596,16 +714,21 @@ fn receive(
                             .filter(|id| !id.is_empty())
                             .ok_or_else(invalid)?;
                         let name = part["name"].as_str().ok_or_else(invalid)?;
-                        if batches.insert(id.to_owned(), batch).is_some() || !listed(&part["name"])
+                        if !listed(&part["name"])
+                            || partial.remove(id).is_some_and(|was| was != name)
                         {
                             return Err(invalid());
                         }
-                        proposed.insert(id.to_owned(), (name.to_owned(), part["input"].clone()));
-                    } else if !matches!(
-                        part["type"].as_str(),
-                        Some("text" | "thinking" | "redacted_thinking")
-                    ) {
-                        return Ok(tool());
+                        calls
+                            .propose(
+                                id,
+                                Proposal {
+                                    name: name.into(),
+                                    input: part["input"].clone(),
+                                    batch: batch.clone(),
+                                },
+                            )
+                            .ok_or_else(invalid)?;
                     }
                 }
                 if !streamed {
@@ -659,7 +782,7 @@ fn receive(
                 }
             }
             Some("result") => {
-                if !pending.is_empty() || !proposed.is_empty() {
+                if !calls.all_over() || !partial.is_empty() {
                     return Err(TalkError::Says("Claude Code didn’t report how a step ended. Check the folder before trying again.".into()));
                 }
                 if work.is_none()
@@ -686,6 +809,9 @@ fn receive(
             }
             _ => (),
         }
+    }
+    if !calls.all_over() || !partial.is_empty() {
+        return Err(invalid());
     }
     Ok(Heard::Ended(None))
 }

@@ -32,7 +32,7 @@ import { SmallSetting } from './setting-rows.tsx'
 import { byMoney, Money } from './tune.tsx'
 import { Where } from './where.tsx'
 import { changed } from './wish.ts'
-import { inPicker, inSmallWindow, LITTLE, modelOf, placeIcon, plainSetting, saysMoney, tuningWords, valueOf, whatIsLeft, type ChatAccount, type ModelGroup, type NoTalk, type OffAccount } from './words.ts'
+import { inPicker, inSmallWindow, LITTLE, modelOf, placeIcon, plainSetting, saysMoney, tuningWords, valueOf, whatIsLeft, WITHOUT_TOOLS, WORK_NOTICE, type ChatAccount, type ModelGroup, type NoTalk, type OffAccount } from './words.ts'
 import './pick.css'
 import './settings.css'
 
@@ -108,8 +108,8 @@ export function NewChat({ onStart, hasTabs = false, ...pick }: NewChatProps) {
             value={works(model) ? 'work' : 'talk'}
             onChange={(id) => { setWork(id === 'work' && model ? model.id : null) }}
             choices={[
-              { id: 'talk', name: 'Just talk', note: 'It answers. It can’t open files or run anything.' },
-              { id: 'work', name: 'Work in a project', note: model?.can_work ? 'Choose a folder on your Mac. You’ll review access there.' : 'Unavailable for this model here', isDisabled: !model?.can_work },
+              { id: 'talk', name: 'Just talk', note: WITHOUT_TOOLS },
+              { id: 'work', name: 'Work in a project', note: model?.can_work ? WORK_NOTICE : 'Unavailable for this model here', isDisabled: !model?.can_work },
             ]}
           />
           {works(model) && <WorkProject value={project} onChange={setProject} />}

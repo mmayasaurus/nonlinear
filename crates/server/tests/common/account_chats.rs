@@ -109,15 +109,22 @@ async fn claude_checks_each_init_before_any_words_and_resumes_after_a_restart() 
         "tools",
         "later",
         "unrecognized",
+        "user result",
+        "unknown command",
         "error",
         "crash",
         "broken",
+        "oversized",
     ] {
         let chat = begin(&s, &page).await;
         s.call(&page, say(chat, words)).await.ok();
         ended(&s, chat).await;
         let bad = page_of(&s, &page, chat).await;
-        let kept = if words == "broken" { "hello" } else { "" };
+        let kept = if matches!(words, "broken" | "oversized") {
+            "hello"
+        } else {
+            ""
+        };
         assert_eq!(bad["said"][1]["words"], kept, "{bad}");
         assert!(bad["said"][1]["state"]["failed"].is_string(), "{bad}");
     }
@@ -431,7 +438,13 @@ async fn only_the_mac_can_give_this_chat_this_folder_and_this_command() {
     next.lock().unwrap().push_back(Deny);
     s.call(&page, pane(None)).await.ok();
     ended(&s, chat).await;
-    for message in ["wrong mode", "provider tool", "unasked error"] {
+    for message in [
+        "wrong mode",
+        "provider tool",
+        "unasked error",
+        "early progress",
+        "unknown summary",
+    ] {
         s.call(&page, say(chat, message)).await.ok();
         ended(&s, chat).await;
         assert_eq!(fs::read_to_string(tree.join("worked")).unwrap(), latest);
@@ -543,7 +556,7 @@ async fn codex_needs_its_own_workspace_choice_and_answers_one_request_at_a_time(
         })
     }));
     let (s, page, home) = with_desk("codex", include_str!("../stand-ins/codex"), desk.clone());
-    let (project, _) = project_folder(&s, &desk, &home);
+    let (project, tree) = project_folder(&s, &desk, &home);
     let models = s.call(&page, chats(json!("models"))).await.ok();
     let chat = s
         .call(
@@ -571,6 +584,7 @@ async fn codex_needs_its_own_workspace_choice_and_answers_one_request_at_a_time(
         ("paid-config", "another service tier"),
         ("paid-start", "another service tier"),
         ("missing-sources", "instructions"),
+        ("unknown-reviewer", "version"),
         ("length", "answer length"),
     ] {
         fs::write(&trial, case).unwrap();
@@ -614,8 +628,25 @@ async fn codex_needs_its_own_workspace_choice_and_answers_one_request_at_a_time(
         assert_eq!(last["words"], expected, "{opened}");
         assert!(!opened.to_string().contains("+example"));
     }
-    for message in ["other turn", "missing file"] {
+    for message in [
+        "other turn",
+        "missing file",
+        "child",
+        "hook",
+        "bad pipe",
+        "old item",
+        "declined then completed",
+        "declined output",
+        "used twice",
+    ] {
         s.call(&page, say(chat, message)).await.ok();
+        if matches!(
+            message,
+            "declined then completed" | "declined output" | "used twice"
+        ) {
+            may_i(&s, &page, chat).await;
+            s.call(&page, pane(None)).await.ok();
+        }
         ended(&s, chat).await;
         let opened = page_of(&s, &page, chat).await;
         assert_eq!(opened["chat"]["work"]["asking"], false);
@@ -625,6 +656,15 @@ async fn codex_needs_its_own_workspace_choice_and_answers_one_request_at_a_time(
             .iter()
             .rfind(|line| line["by"] == "model")
             .unwrap();
-        assert!(last["state"]["failed"].is_string(), "{opened}");
+        assert!(last["state"]["failed"].is_string(), "{message}: {last}");
+        if matches!(message, "child" | "hook" | "bad pipe" | "old item") {
+            assert_eq!(last["words"], "kept");
+        }
+        if message == "declined then completed" {
+            let states = s.store.state_numbers(tree.to_str().unwrap()).unwrap();
+            let saved = s.store.file_state(*states.last().unwrap()).unwrap();
+            assert_eq!(saved.why, nonlinear_server::states::Why::After);
+            assert!(saved.list.paths.contains_key("after-failure"));
+        }
     }
 }

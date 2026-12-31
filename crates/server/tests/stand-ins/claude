@@ -77,12 +77,17 @@ for line in sys.stdin:
             send(type="assistant",message=dict(content=[dict(type="server_tool_use",id=turn,name="web_search",input={})]))
             send(type="result",subtype="success",is_error=False,result="unexpected")
             continue
-        send(type="assistant",message=dict(content=calls))
+        if text in ("early progress", "unknown summary"):
+            if text == "early progress": send(type="tool_progress",tool_use_id=turn,tool_name=tool,elapsed_time_seconds=4)
+            else: send(type="tool_use_summary",preceding_tool_use_ids=[turn])
+            send(type="result",subtype="success",is_error=False,result="unexpected")
+            continue
+        for call in calls:
+            send(type="assistant",message=dict(id="msg_1",content=[call]))
         if text == "unasked error":
             send(type="user",message=dict(content=[dict(type="tool_result",tool_use_id=turn,is_error=True)]))
             send(type="result",subtype="success",is_error=False,result="unexpected")
             continue
-        send(type="tool_progress",tool_use_id=turn,tool_name=tool,elapsed_time_seconds=4)
         send(type="control_request", request_id=turn, request=dict(
             subtype="can_use_tool",tool_use_id=turn,tool_name=tool,input=args_in))
         decision = json.loads(next(sys.stdin))
@@ -90,6 +95,7 @@ for line in sys.stdin:
         result = decision["response"]["response"]
         yes = result["behavior"] == "allow"
         if yes:
+            send(type="tool_progress",tool_use_id=turn,tool_name=tool,elapsed_time_seconds=4)
             assert result["updatedInput"] == args_in
             if (home / "mark-work").exists() and tool == "Bash": pathlib.Path("worked").write_text(turn)
         else:
@@ -99,12 +105,15 @@ for line in sys.stdin:
             assert not yes
             results.append(dict(type="tool_result",tool_use_id="sibling",is_error=True))
         send(type="user",message=dict(content=results))
-        send(type="tool_use_summary",summary="outside words")
+        send(type="tool_use_summary",preceding_tool_use_ids=[turn],summary="outside words")
         send(type="result",subtype="success",is_error=False,result="allowed" if yes else "refused")
         continue
     if text != "too soon":
         send(type="system",subtype="init",model="model-1",apiKeySource="none",served_by_anthropic=True,
              tools=["Read"] if text == "tools" else [],mcp_servers=[])
+    if text == "user result":
+        send(type="user",message=dict(content=[dict(type="tool_result",tool_use_id="unknown")]))
+    if text == "unknown command": send(type="futureCommand")
     if text == "error":
         send(type="result",subtype="error",is_error=True)
         continue
@@ -112,10 +121,12 @@ for line in sys.stdin:
     if text in ("later", "unrecognized"):
         kind = "tool_use" if text == "later" else "future_tool"
         send(type="stream_event",event=dict(type="content_block_start",content_block=dict(type=kind)))
+    send(type="new_information")
     send(type="rate_limit_event", rate_limit_info=dict(status="allowed_warning", utilization=1.0))
     reply = "resumed" if "--resume" in args else "hello"
     send(type="stream_event",event=dict(type="content_block_delta",delta=dict(type="text_delta",text=reply)))
     if text == "broken": print("{"); continue
+    if text == "oversized": print(" " * (4 << 20)); continue
     send(type="assistant",message=dict(content=[dict(type="text",text=reply)]))
     send(type="result",subtype="success",is_error=False,result=reply)
 ' "$@"

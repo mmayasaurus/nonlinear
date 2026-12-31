@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 
 use super::accounts::{command, ended, model, words};
 use super::pipe::{Event, Link, Process};
+use super::steps::{self, Outcome, Phase, Steps};
 use super::{Heard, Said, Talk, TalkError};
 use crate::Places;
 use crate::chats::runner::Work;
@@ -152,7 +153,7 @@ impl Servers {
         }
         let server = Arc::new(Process::start(
             command(places, account, &["app-server"])?,
-            true,
+            super::pipe::Protocol::Codex { works },
         )?);
         request(
             &server.link,
@@ -178,8 +179,7 @@ impl Servers {
     ) -> Result<Vec<ModelView>, TalkError> {
         let server = self.server(places, account, stop, false)?;
         plan(&server.link, stop)?;
-        let mut note =
-            String::from("Text messages only. Codex can check the time and send progress updates.");
+        let mut note = String::from("Text messages only. A tool call stops the reply.");
         for path in instructions(places, account) {
             if path.is_file() {
                 note.push_str(if path.ends_with("AGENTS.md") {
@@ -373,10 +373,10 @@ impl Servers {
             || started["sandbox"]["type"] != expected
             || (works
                 && (started["cwd"].as_str().map(Path::new) != Some(folder)
+                    || !started["thread"]["parentThreadId"].is_null()
                     || started["sandbox"]["networkAccess"] != false
-                    || started["approvalsReviewer"]
-                        .as_str()
-                        .is_some_and(|reviewer| reviewer != "user")
+                    || (!started["approvalsReviewer"].is_null()
+                        && started["approvalsReviewer"] != "user")
                     || !started["sandbox"]["writableRoots"]
                         .as_array()
                         .is_some_and(|roots| {
@@ -471,7 +471,6 @@ struct Active {
 
 impl Active {
     fn interrupt(&self, link: &Link, id: &str) -> Result<(), TalkError> {
-        self.stop.store(true, Ordering::SeqCst);
         if let Some(turn) = self
             .turn
             .lock()
@@ -536,7 +535,12 @@ impl Talk for Chat {
                         if active.stop.load(Ordering::SeqCst) {
                             active.interrupt(&link, &id)?;
                         }
-                        if !safe_turn(&answer["turn"], work.is_some()) {
+                        if turn.is_empty()
+                            || answer["turn"]
+                                .get("threadId")
+                                .is_some_and(|thread| thread != &id)
+                            || !safe_turn(&answer["turn"], work.is_some(), None)
+                        {
                             return Ok(Heard::Tool(String::new()));
                         }
                         if !to.send(Heard::Started {
@@ -549,7 +553,7 @@ impl Talk for Chat {
                             work,
                             link: &link,
                             thread: &id,
-                            items: BTreeMap::new(),
+                            items: Steps::new(),
                             requests: BTreeSet::new(),
                         });
                         receive(events, turn, &to, &active.stop, access.as_mut())
@@ -583,12 +587,14 @@ impl Talk for Chat {
     }
 
     fn stop_turn(&mut self) -> Result<(), TalkError> {
+        self.active.stop.store(true, Ordering::SeqCst);
         self.active.interrupt(&self.server.link, &self.id)
     }
     fn has_ended(&self) -> bool {
         self.server.ended()
     }
     fn end(self: Box<Self>) {
+        self.active.stop.store(true, Ordering::SeqCst);
         let _ = self.active.interrupt(&self.server.link, &self.id);
         self.server.link.leave(&self.id, self.active.said);
     }
@@ -627,12 +633,18 @@ struct Workspace<'a> {
     work: &'a Work,
     link: &'a Link,
     thread: &'a str,
-    items: BTreeMap<String, Value>,
+    items: Steps<Value>,
     requests: BTreeSet<String>,
 }
 
 impl Workspace<'_> {
-    fn step(&mut self, item: &Value, start: bool, to: &super::ReplyTo) -> Result<(), TalkError> {
+    fn step(
+        &mut self,
+        item: &Value,
+        start: bool,
+        at: std::time::Instant,
+        to: &super::ReplyTo,
+    ) -> Result<(), TalkError> {
         let id = item["id"]
             .as_str()
             .filter(|s| !s.is_empty())
@@ -643,21 +655,23 @@ impl Workspace<'_> {
             _ => return Err(version()),
         };
         let note = if start {
-            if self.items.insert(id.into(), item.clone()).is_some() {
+            if item["status"] != "inProgress" {
                 return Err(version());
             }
+            self.items.propose(id, item.clone()).ok_or_else(version)?;
             doing
         } else {
-            let earlier = self.items.remove(id).ok_or_else(version)?;
-            if earlier["type"] != item["type"] {
+            let (outcome, words) = match item["status"].as_str() {
+                Some("completed") => (Outcome::Completed, done),
+                Some("declined") => (Outcome::Declined, "Not allowed."),
+                Some("failed") => (Outcome::Failed, "The step failed."),
+                _ => return Err(version()),
+            };
+            let earlier = self.items.finish(id, at, outcome).ok_or_else(version)?;
+            if !same_step(earlier, item) {
                 return Err(version());
             }
-            match item["status"].as_str() {
-                Some("completed") => done,
-                Some("declined") => "Not allowed.",
-                Some("failed") => "The step failed.",
-                _ => return Err(version()),
-            }
+            words
         };
         to.send(Heard::Step(note))
             .then_some(())
@@ -680,10 +694,8 @@ impl Workspace<'_> {
         {
             return Err(version());
         }
-        let item = self
-            .items
-            .get(p["itemId"].as_str().ok_or_else(version)?)
-            .ok_or_else(version)?;
+        let item_id = p["itemId"].as_str().ok_or_else(version)?;
+        let item = self.items.ask(item_id).ok_or_else(version)?;
         let (tool, input) = match line["method"].as_str() {
             Some("item/commandExecution/requestApproval") if item["type"] == "commandExecution" => {
                 if !item["command"]
@@ -738,6 +750,7 @@ impl Workspace<'_> {
         if ended() {
             return Err(TalkError::Failed);
         }
+        self.items.answer(item_id, yes).ok_or_else(version)?;
         self.link
             .send(json!({"id":id,"result":{"decision":if yes {"accept"} else {"decline"}}}))
     }
@@ -751,22 +764,45 @@ fn receive(
     mut access: Option<&mut Workspace<'_>>,
 ) -> Result<Heard, TalkError> {
     let mut streamed = BTreeSet::new();
-    let mut calls = BTreeSet::new();
     let tool = || Heard::Tool(String::new());
-    let mut progress: Option<String> = None;
     loop {
         // The process can outlive this chat. Don't leave a reader behind
         // when an interrupt goes unanswered.
-        let line = match events.recv_timeout(Duration::from_millis(250)) {
+        let (at, line) = match events.recv_timeout(Duration::from_millis(250)) {
             Ok(line) => line?,
             Err(RecvTimeoutError::Timeout) if !stop.load(Ordering::SeqCst) => continue,
             Err(_) => break,
         };
         let p = &line["params"];
-        if p["turnId"].as_str().is_some_and(|id| id != turn) {
-            if line.get("id").is_some() {
-                return Err(version());
+        let Some(scope) = scope(&line, access.is_some()) else {
+            return Ok(tool());
+        };
+        let method = line["method"].as_str().unwrap_or_default();
+        let item = &p["item"];
+        if !safe_turn(&p["turn"], access.is_some(), access.as_deref()) {
+            return Ok(tool());
+        }
+        let different = p.get("turnId").is_some_and(|id| id != turn)
+            || p["turn"].get("id").is_some_and(|id| id != turn);
+        if let Some(workspace) = &access {
+            if different
+                || p.get("threadId").is_some_and(|id| id != workspace.thread)
+                || p["thread"]
+                    .get("id")
+                    .is_some_and(|id| id != workspace.thread)
+                || p["turn"]
+                    .get("threadId")
+                    .is_some_and(|id| id != workspace.thread)
+                || (matches!(method, "turn/started" | "turn/completed") && p["turn"]["id"] != turn)
+                || (matches!(scope, Scope::Turn | Scope::Step)
+                    && (p["threadId"] != workspace.thread
+                        || (p["turnId"] != turn && p["turn"]["id"] != turn)))
+            {
+                return Ok(tool());
             }
+        } else if different {
+            // Shared talk-only processes can finish an interrupted turn late.
+            // Its envelope and all its items have already passed the guard.
             continue;
         }
         if line.get("id").is_some() {
@@ -776,38 +812,16 @@ fn receive(
             workspace.approval(&line, turn, to, stop)?;
             continue;
         }
-        let item = &p["item"];
-        let method = line["method"].as_str().unwrap_or_default();
-        if p["turn"]["id"] == turn && !safe_turn(&p["turn"], access.is_some()) {
-            return Ok(tool());
-        }
-        if matches!(method, "item/started" | "item/completed") && !safe_item(item) {
-            let Some(workspace) = access.as_mut() else {
-                return Ok(tool());
-            };
-            if p["turnId"] != turn || p["threadId"] != workspace.thread {
-                return Err(version());
-            }
-            workspace.step(item, method == "item/started", to)?;
+        if scope == Scope::Step {
+            let workspace = access.as_mut().ok_or_else(version)?;
+            workspace.step(item, method == "item/started", at, to)?;
             continue;
-        }
-        // The same progress report can arrive both as a raw call and
-        // as a visible message. Only the latter has a stream of its own.
-        if item["type"] == "agentMessage" && item["delivery"] == "async" {
-            progress = None;
-        } else if (item["type"] == "agentMessage"
-            || method == "item/agentMessage/delta"
-            || (method == "turn/completed" && p["turn"]["id"] == turn))
-            && let Some(words) = progress.take()
-            && !to.send(Heard::Words(format!("{words}\n\n")))
-        {
-            break;
         }
         let piece = match method {
             "turn/completed" if p["turn"]["id"] == turn => {
                 if access
                     .as_ref()
-                    .is_some_and(|workspace| !workspace.items.is_empty())
+                    .is_some_and(|workspace| !workspace.items.all_over())
                 {
                     return Err(version());
                 }
@@ -842,89 +856,194 @@ fn receive(
                 }
                 Heard::Words(item["text"].as_str().ok_or_else(version)?.into())
             }
-            "rawResponseItem/completed" => match item["type"].as_str() {
-                Some("message" | "reasoning") => continue,
-                Some("configuration_update")
-                    if item.as_object().is_some_and(|o| o.len() == 2)
-                        && item["reasoning"].as_object().is_some_and(|o| o.len() == 1)
-                        && item["reasoning"]["effort"].is_string() =>
-                {
-                    continue;
-                }
-                Some("function_call")
-                    if item["name"] == "curr_time" && item["namespace"] == "clock" =>
-                {
-                    calls.insert(item["call_id"].as_str().ok_or_else(version)?.to_owned());
-                    continue;
-                }
-                Some("function_call")
-                    if item["name"] == "send_message_to_user_async"
-                        && item["namespace"].is_null() =>
-                {
-                    let args: Value =
-                        serde_json::from_str(item["arguments"].as_str().ok_or_else(version)?)
-                            .map_err(|_| version())?;
-                    let Some(words) = args["message"].as_str() else {
-                        return Ok(tool());
-                    };
-                    if !args.as_object().is_some_and(|o| o.len() == 1) {
-                        return Ok(tool());
-                    }
-                    if let Some(previous) = progress.replace(words.into())
-                        && !to.send(Heard::Words(format!("{previous}\n\n")))
-                    {
-                        break;
-                    }
-                    calls.insert(item["call_id"].as_str().ok_or_else(version)?.to_owned());
-                    continue;
-                }
-                Some("function_call_output")
-                    if item["call_id"].as_str().is_some_and(|id| calls.remove(id)) =>
-                {
-                    continue;
-                }
-                _ => return Ok(tool()),
-            },
             "item/agentMessage/delta" => {
                 streamed.insert(p["itemId"].as_str().ok_or_else(version)?.to_owned());
                 Heard::Words(p["delta"].as_str().ok_or_else(version)?.into())
             }
-            "item/commandExecution/outputDelta" | "item/fileChange/outputDelta"
-                if access.is_some() =>
-            {
+            "item/commandExecution/outputDelta" | "item/fileChange/outputDelta" => {
+                let workspace = access.as_mut().ok_or_else(version)?;
+                let id = p["itemId"].as_str().ok_or_else(version)?;
+                let active = workspace.items.progress(id, at).ok_or_else(version)?;
+                if (method == "item/commandExecution/outputDelta")
+                    != (active["type"] == "commandExecution")
+                {
+                    return Err(version());
+                }
                 continue;
             }
-            name if name.starts_with("item/reasoning/") => continue,
-            name if name.starts_with("item/") || p.get("item").is_some() => return Ok(tool()),
             _ => continue,
         };
         if !to.send(piece) {
             break;
         }
     }
+    if access.is_some_and(|workspace| !workspace.items.all_over()) {
+        return Err(version());
+    }
     Ok(Heard::Ended(None))
 }
 
-fn safe_turn(turn: &Value, works: bool) -> bool {
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Scope {
+    Account,
+    Service,
+    Thread,
+    Turn,
+    Step,
+    Unknown,
+}
+
+// Used both when routing the pipe and when reading an active turn. There
+// is no catch-all route for a working program, even between two messages.
+pub(super) fn scope(line: &Value, works: bool) -> Option<Scope> {
+    use Scope::*;
+    let p = &line["params"];
+    let item = &p["item"];
+    let method = line["method"].as_str().unwrap_or_default();
+    if !works && steps::execution(line) {
+        return None;
+    }
+    if !p["parentThreadId"].is_null()
+        || !p["thread"]["parentThreadId"].is_null()
+        || (p.get("thread").is_some() && method != "thread/started")
+        || (p.get("turn").is_some() && !matches!(method, "turn/started" | "turn/completed"))
+        || (p.get("item").is_some()
+            && !matches!(
+                method,
+                "item/started" | "item/completed" | "rawResponseItem/completed"
+            ))
+    {
+        return None;
+    }
+    if line.get("id").is_some() {
+        return match method {
+            // Requests still need a matching, unasked proposal and a Mac decision.
+            "item/commandExecution/requestApproval" | "item/fileChange/requestApproval"
+                if works =>
+            {
+                Some(Turn)
+            }
+            _ => None,
+        };
+    }
+    let scope = match method {
+        "account/updated" | "account/rateLimits/updated" => Account, // Sign-out and plan readings only.
+        // Diagnostics and receipts are never forwarded or treated as decisions.
+        "configWarning" | "deprecationNotice" | "serverRequest/resolved" => {
+            if p.get("threadId").is_some() {
+                Thread
+            } else {
+                Service
+            }
+        }
+        "thread/started" if !works || p["thread"].get("turns").is_none_or(|a| a == &json!([])) => {
+            Thread
+        } // Empty thread header.
+        "thread/status/changed" | "thread/name/updated" => Thread, // Display metadata.
+        "thread/tokenUsage/updated" | "thread/compacted" => Thread, // Context accounting.
+        "turn/started" | "turn/completed" => Turn, // The turn ID and summary are checked separately.
+        "turn/diff/updated" | "turn/plan/updated" => Turn, // Informational previews only.
+        "model/rerouted" | "error" => Turn,        // Provider status or failure.
+        "item/agentMessage/delta" | "item/plan/delta" => Turn, // Prose, never a request.
+        "item/reasoning/summaryPartAdded"
+        | "item/reasoning/summaryTextDelta"
+        | "item/reasoning/textDelta" => Turn, // Thinking, not displayed.
+        "item/started" | "item/completed" if safe_item(item, works) => Turn, // Messages and reasoning.
+        "item/started" | "item/completed"
+            if works
+                && matches!(
+                    item["type"].as_str(),
+                    Some("commandExecution" | "fileChange")
+                ) =>
+        {
+            Step
+        } // Must advance the step ledger.
+        "item/commandExecution/outputDelta" | "item/fileChange/outputDelta" if works => Turn, // Only while an allowed step runs.
+        "rawResponseItem/completed" => match item["type"].as_str() {
+            Some("message" | "reasoning") if prose(item, works) => Turn, // Duplicate of a message or reasoning.
+            Some("configuration_update")
+                if item.as_object().is_some_and(|o| o.len() == 2)
+                    && item["reasoning"].as_object().is_some_and(|o| o.len() == 1)
+                    && item["reasoning"]["effort"].is_string() =>
+            {
+                Turn
+            } // Reasoning effort alone.
+            _ => return None,
+        },
+        _ if !works && p.get("item").is_none() => Unknown,
+        _ => return None,
+    };
+    if matches!(scope, Service | Account)
+        && (p.get("turnId").is_some() || p.get("threadId").is_some())
+    {
+        return None;
+    }
+    Some(scope)
+}
+
+fn same_step(first: &Value, item: &Value) -> bool {
+    ["type", "command", "cwd", "changes"]
+        .iter()
+        .all(|key| first[*key] == item[*key])
+}
+
+fn safe_turn(turn: &Value, works: bool, workspace: Option<&Workspace<'_>>) -> bool {
     turn.get("items").is_none_or(|list| {
         list.as_array().is_some_and(|items| {
             items.iter().all(|item| {
-                safe_item(item)
-                    || (works
-                        && matches!(
-                            item["type"].as_str(),
-                            Some("commandExecution" | "fileChange")
-                        ))
+                if safe_item(item, works) {
+                    return true;
+                }
+                // A final summary can repeat a step, never introduce a new one.
+                let Some((first, Phase::Over(outcome))) =
+                    workspace.and_then(|w| w.items.get(item["id"].as_str()?))
+                else {
+                    return false;
+                };
+                same_step(first, item)
+                    && matches!(
+                        (outcome, item["status"].as_str()),
+                        (Outcome::Completed, Some("completed"))
+                            | (Outcome::Failed, Some("failed"))
+                            | (Outcome::Declined, Some("declined"))
+                    )
             })
         })
     })
 }
 
-fn safe_item(item: &Value) -> bool {
+// Only text and reasoning can be repeated in a message or turn summary.
+fn prose(item: &Value, works: bool) -> bool {
+    !steps::execution(item)
+        && (!works
+            || ["content", "summary"].iter().all(|key| {
+                let body = &item[*key];
+                body.is_null()
+                    || body.is_string()
+                    || body.as_array().is_some_and(|parts| {
+                        parts.iter().all(|part| {
+                            part.is_string()
+                                || matches!(
+                                    part["type"].as_str(),
+                                    Some(
+                                        "text"
+                                            | "input_text"
+                                            | "output_text"
+                                            | "summary_text"
+                                            | "reasoning_text"
+                                    )
+                                )
+                        })
+                    })
+            }))
+}
+
+fn safe_item(item: &Value, works: bool) -> bool {
     matches!(
         item["type"].as_str(),
         Some("agentMessage" | "userMessage" | "reasoning")
     ) && (item["questions"].is_null() || item["questions"] == json!([]))
+        && prose(item, works)
 }
 
 fn failure(error: &Value) -> Heard {

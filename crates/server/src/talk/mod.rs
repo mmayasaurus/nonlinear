@@ -5,7 +5,10 @@ mod accounts;
 mod again;
 mod claude;
 mod codex;
+#[cfg(test)]
+mod guard_tests;
 mod pipe;
+mod steps;
 pub use crate::chats::runner::Work;
 pub use accounts::on_accounts;
 pub(crate) use codex::NO_LENGTH;

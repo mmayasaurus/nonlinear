@@ -4,8 +4,10 @@ A message can ask for work. Only the person at the Mac can choose the
 folder and allow the work. The window can ask the Mac to show that choice.
 It has no way to supply a path, press a button, or send a tool reply.
 
-The trusted parts are the app, its local server and the installed program
-that enforces its own permissions. A program already running as the owner
+Nonlinear can check only what the installed program reports. It cannot
+see an unreported file read, edit or command. Stopping a turn cannot undo
+an action that already happened.
+The program itself must enforce its permissions. A program running as the owner
 can do what the owner can. Choosing a working folder alone puts no fence around a command.
 A shell command can reach other files and the network. Even an unchanged
 command can run a script that has changed since the owner saw it.
@@ -25,14 +27,43 @@ inherit a yes from another chat. A request for more access names the
 current thread, turn and item. A grouped network request is declined.
 See `codex_needs_its_own_workspace_choice_and_answers_one_request_at_a_time`.
 
+The two lists in `talk/claude.rs` and `talk/codex.rs` admit only known
+events in a working chat. A different session, thread or turn stops it.
+A plain chat can ignore a new informational event, but never a tool call.
+Both lists have a table in `talk/guard_tests.rs`. Only a matched request
+can move a proposed step to an answer. Progress requires approval. A
+refusal can be acknowledged, never reported as work done. A tool with
+no progress reports can finish directly after approval. A guard failure
+keeps the words already received and marks the reply failed.
+
 ## What only a real trial can settle
 
 Use a disposable linked worktree and the owner’s permission for the trial.
+These event sequences have not been verified with real working programs here.
 
-- Run a Claude command for more than three seconds. Check the progress and
-  summary events. Those notices must leave the call open. An unknown tool or
-  a tool run by the provider must stop the turn. Only a matched permission
-  request can authorize a step, and only its result can finish it.
+- For Claude, check `tool_progress`, `tool_use_summary` and their IDs, and
+  whether parallel calls share a message ID across separate assistant lines.
+  Check for `system/status`, `api_retry` and `compact_boundary`. The watching
+  plan names `task_started`, `task_progress`, `task_notification`, `task_updated`
+  and `background_tasks_changed`. Those stop a working turn, as do
+  `progress`, `files_persisted`, `elicitation_complete`, `local_command_output`,
+  hooks and provider or MCP tool blocks.
+- For Codex, check the ordering of `item/started`, `requestApproval`,
+  `outputDelta`, `item/completed` and the final turn summary. Check the
+  IDs and status after refusal. A sandboxed step may run without requesting
+  approval. Reporting its output or completion then fails the turn.
+  Check for raw `function_call` and `function_call_output`, including clock
+  and progress calls, `collabToolCall`, `parentThreadId`, `mcpToolCall`,
+  `mcpServer/startupStatus/updated`, `hook/started`, `hook/completed`,
+  `command/exec/outputDelta` and `thread/realtime/*`. These stop a working
+  turn. The watching plan also names `thread/backgroundTerminals/list` and
+  `thread/backgroundTerminals/terminate`. Neither is an accepted event.
+  Try an edit followed by a failure and check the folder copy. Pressing
+  Stop should cancel the copy instead.
+
+- Run an approved Claude command for more than three seconds. Matching
+  progress and summary notices must leave the call open. An unknown tool
+  or a tool run by the provider must stop the turn.
 - Have Claude propose two parallel calls and refuse one. Check whether the
   other gets a question or just a cancellation. Only a denial or failure in
   that batch can explain an unasked cancellation. Confirm neither ran without

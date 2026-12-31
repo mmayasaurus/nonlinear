@@ -859,7 +859,7 @@ test('a model that is starting says so, and one can write already', async ({ pag
 test('the line below says where the words go, and never more than somebody knows', async ({ page }) => {
   const foot = page.locator('.chat-foot')
   for (const [name, says] of [
-    ['second', 'Just talks. It can’t open files or run anything. Counts toward your plan.'],
+    ['second', 'Nonlinear asks the program to answer without tools. Counts toward your plan.'],
     ['stuck', 'Stays on this Mac. Just talks, and costs nothing.'],
     ['checklist', 'Runs on gpu-box. What you write goes there. Just talks. It can’t open files or run anything.'],
     ['notes', 'Runs on gpu-box. What you write goes there. Nothing goes anywhere else while it’s away.'],

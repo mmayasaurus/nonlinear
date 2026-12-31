@@ -89,6 +89,8 @@ export function whereItRuns(place: ChatPlace, runs?: RunsAt): WhereItRuns {
   }
 }
 
+export const WORK_NOTICE = 'Choose a linked Git worktree on your Mac. Nonlinear can only check steps the program reports.'
+export const WITHOUT_TOOLS = 'Nonlinear asks the program to answer without tools.'
 export const JUST_TALKS = 'Just talks. It can’t open files or run anything.'
 
 // ---------------------------------------------------------------- What is left of a plan
