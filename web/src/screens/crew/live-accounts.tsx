@@ -10,13 +10,16 @@ import type { Op } from '../../wire/Op.ts'
 import type { UsualSignIn } from '../../wire/UsualSignIn.ts'
 import type { WhichAccount } from '../../wire/WhichAccount.ts'
 import { useUndoing } from '../shell/undoing.tsx'
+import { programs } from './words.ts'
+import type { AiProgram } from '../../wire/AiProgram.ts'
+import { LiveAddKeyDialog, LiveKeysSection, useCompanyKeys } from '../keys/live-keys.tsx'
 import { AccountAdd, isWritingAnAccount } from './account-add.tsx'
 import { accountDraft } from './account-draft.ts'
 import { AccountRemove } from './account-remove.tsx'
 import { AccountRename } from './account-rename.tsx'
 import { AccountsPage } from './accounts-page.tsx'
 import { CrewScreen } from './head.tsx'
-import { ACCOUNTS, askAgain, byCrew, useAfterYes, useAskedEvery, useAskedOnReturn, useClosesWithItsData, useClosesWithYes, useForgets } from './live-asks.ts'
+import { ACCOUNTS, askAgain, byCrew, byWork, CREW, useAfterYes, useAskedEvery, useAskedOnReturn, useClosesWithItsData, useClosesWithYes, useForgets } from './live-asks.ts'
 import { useSignIns, type ToSignIn } from './sign-ins.ts'
 
 // The page "AI accounts" with what the store has. Each program says itself how it is signed in,
@@ -79,7 +82,12 @@ export function LiveAccounts() {
   if (!answer && problem !== undefined) {
     return (
       <CrewScreen page="accounts">
-        <div className="crew-empty"><Empty icon="key" title="Your accounts can’t be shown now">{problem}</Empty></div>
+        <div className="settings" data-place="accounts">
+          <div>
+            <div className="crew-empty"><Empty icon="key" title="Your accounts can’t be shown now">{problem}</Empty></div>
+            <LiveKeysSection />
+          </div>
+        </div>
       </CrewScreen>
     )
   }
@@ -102,8 +110,9 @@ export function LiveAccounts() {
         onAskAgain={askNow}
         onRename={(account) => { setOpen({ what: 'rename', which: { program: account.program, id: account.id } }) }}
         onRemove={(account) => { setOpen({ what: 'remove', which: { program: account.program, id: account.id } }) }}
+        keys={<LiveKeysSection />}
       />
-      {open?.what === 'add' && <Adding accounts={accounts} usual={answer?.usual ?? []} writing={writing} off={off} onClose={close} onAdded={signIn} />}
+      {open?.what === 'add' && <Adding found={answer?.found} accounts={accounts} usual={answer?.usual ?? []} writing={writing} off={off} onClose={close} onAdded={signIn} />}
       {open?.what === 'rename' && (
         <Renaming key={`${open.which.program}:${String(open.which.id)}`} which={open.which} account={target} accounts={accounts} isLoaded={answer !== undefined} writing={writing} off={off} onClose={close} />
       )}
@@ -117,6 +126,8 @@ export function LiveAccounts() {
 const ADDING: Op = { window: { add_account: { label: '', program: 'claude', own_key: false, usual: false } } }
 
 interface AddingProps {
+  startWith?: AiProgram | undefined
+  found?: readonly AiProgram[] | undefined
   accounts: readonly AccountView[]
   usual: readonly UsualSignIn[]
   writing: Drafting
@@ -126,17 +137,25 @@ interface AddingProps {
   onAdded: (account: ToSignIn) => void
 }
 
-export function Adding({ accounts, usual, writing, off, onClose, onAdded }: AddingProps) {
+export function Adding({ startWith, found, accounts, usual, writing, off, onClose, onAdded }: AddingProps) {
   const { send, isSaving, refused, changed, forget } = useSend()
   const calls = useUnsaved()
   const wasSent = isOnItsWay(calls, ADDING)
   const afterYes = useAfterYes(onClose)
   useClosesWithYes(calls, ADDING, isWritingAnAccount(writing.drafts), afterYes)
+  const drafts = useForgets(writing, refused, changed)
+  const { answer } = useCompanyKeys()
+  const [key, setKey] = useState<{ company: string; done: () => void }>()
+  if (key) return <LiveAddKeyDialog data={answer} company={key.company} onAdded={key.done} onClose={onClose} />
   return (
     <AccountAdd
+      startWith={startWith}
+      companies={answer?.companies}
+      found={found}
+      onKey={(company, done) => { setKey({ company, done }) }}
       accounts={accounts}
       usual={usual}
-      writing={useForgets(writing, refused, changed)}
+      writing={drafts}
       isSaving={isSaving || wasSent}
       off={off}
       refused={refused}
@@ -144,9 +163,11 @@ export function Adding({ accounts, usual, writing, off, onClose, onAdded }: Addi
         send({ window: { add_account: account } }, (id) => {
           then()
           afterYes()
-          // Without a number it is the program's usual sign-in that came back. How that is says its
-          // line, and "Sign in…" stands there if it has to be done.
-          if (typeof id === 'number' && !account.own_key) onAdded({ id, label: account.label, program: account.program })
+          const program = programs[account.program]
+          // Restoring an existing sign-in must never sign in over it.
+          if (!account.own_key && program.sign_in && (typeof id === 'number' || !program.usual && program.folder === null)) {
+            onAdded({ id: typeof id === 'number' ? id : null, label: account.label, program: account.program })
+          }
         })
       }}
       onClose={() => {
@@ -227,6 +248,7 @@ function Removing({
   const store = useStore()
   const { send, isSaving, refused, changed, forget } = useSend()
   const afterYes = useAfterYes(onClose)
+  const { answer: members } = useAnswer(CREW, byWork)
   const isGone = !account && !isSaving
   useLayoutEffect(() => {
     if (isGone) onClose()
@@ -234,6 +256,7 @@ function Removing({
   if (!account) return null
   return (
     <AccountRemove
+      members={members}
       account={account}
       accounts={accounts}
       users={crew.filter((one) => one.account === account.label)}

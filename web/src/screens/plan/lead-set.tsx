@@ -190,7 +190,7 @@ export function LeadSet({ project, crew, retired, models, accounts, more = {}, a
               hideLabel
               choices={[
                 ...groups.map(({ id, name: called, account }, i) => ({ id, name: called, note: left[i], icon: <Icon name={account ? 'cloud' : 'mac'} size={22} color={id === group.id ? 'acc' : 'mut'} /> })),
-                ...offs.map(({ id, account, why }) => ({ id, name: account.account.label, note: { sign_in: 'Not signed in', paid_key: 'Uses a paid key', no_program: 'Its program isn’t on this Mac' }[why], icon: 'cloud' as const, isDisabled: true })),
+                ...offs.map(({ id, account, why }) => ({ id, name: account.account.label, note: { sign_in: 'Not signed in', paid_key: 'Uses a paid key', own_key: 'Uses a plan key in the program', folder: 'Can’t open the account folder', no_program: 'Its program isn’t on this Mac', unknown: 'Couldn’t verify your plan', unavailable: 'No compatible models' }[why], icon: 'cloud' as const, isDisabled: true })),
               ]}
               value={group.id}
               onChange={(id) => { set('place', id) }}

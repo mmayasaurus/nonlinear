@@ -14,6 +14,7 @@ const needs: Partial<Record<Does, readonly string[]>> = {
   'move-left': cards, 'move-up': cards, 'move-down': cards, 'move-right': cards,
   status: issues, priority: issues, label: issues, owner: issues,
   send: ['/issue/:issue', '/new'],
+  'fill-page': ['/chats'],
 }
 /** These count everywhere. */
 const always: readonly Does[] = ['command', 'shortcuts', 'guide', 'undo', 'back']

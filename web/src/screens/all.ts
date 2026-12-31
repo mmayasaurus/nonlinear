@@ -1,5 +1,6 @@
 import { CanvasScreen } from './canvas/live.tsx'
 import { LiveTriage, useTriageCount } from './triage/live.tsx'
+import { ChatsScreen, OwnChatScreen } from './chats/live.tsx'
 import { LiveCommandMenu } from './command/live.tsx'
 import { LiveRooms, useUnreadRooms } from './rooms/live.tsx'
 import { CrewAndAccounts } from './crew/live.tsx'
@@ -43,6 +44,7 @@ export const screens: readonly Line[] = [
   { address: '/inbox', name: 'Inbox', place: 'news', icon: 'inbox', key: 'inbox', useCount: useHowManyUnread, screen: WhatHappened },
   { address: '/rooms', name: 'Rooms', place: 'news', icon: 'rooms', useCount: useUnreadRooms, screen: LiveRooms },
   { address: '/mine', name: 'My issues', place: 'news', icon: 'person', key: 'mine', screen: Mine },
+  { address: '/chats', name: 'Chats', place: 'news', icon: 'comment', key: 'chats', screen: ChatsScreen },
 
   { address: '/triage', name: 'Triage', place: 'news', icon: 'triage', useCount: useTriageCount, screen: LiveTriage },
   // The team that the window shows, and its projects.
@@ -99,6 +101,7 @@ export const screens: readonly Line[] = [
   // Reached from a menu or from another screen.
   { address: '/history', name: 'History', screen: AllHistory },
   { address: '/drafts', name: 'Drafts', screen: LiveDrafts },
+  { address: '/chat/:chat', name: ({ words }) => (words['chat'] ? `Chat ${words['chat']}` : 'A chat'), alone: true, screen: OwnChatScreen },
   { address: '/welcome', is: 'first-start', name: 'Welcome to Nonlinear', alone: true, screen: Welcome },
 
   // Always there, over whatever screen is open.

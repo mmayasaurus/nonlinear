@@ -110,21 +110,16 @@ impl Account {
 
     /// The model family of whoever runs on it.
     pub fn family(&self) -> &'static str {
-        match self.program {
-            AiProgram::Claude if self.own_key => "GLM",
-            AiProgram::Claude => "Claude",
-            AiProgram::Codex => "Codex",
-            AiProgram::Antigravity => "Gemini",
+        if self.own_key {
+            "GLM"
+        } else {
+            self.program.facts().family
         }
     }
 
     /// The program's usual sign-in.
     pub fn usual(program: AiProgram) -> Account {
-        let label = match program {
-            AiProgram::Claude => "Claude",
-            AiProgram::Codex => "Codex",
-            AiProgram::Antigravity => "Antigravity",
-        };
+        let label = program.facts().name;
         Account {
             id: None,
             label: label.into(),
@@ -162,7 +157,7 @@ impl Kept {
         let usual = AiProgram::ALL.into_iter().filter_map(|program| {
             let usual = Account::usual(program);
             match self.usual.iter().find(|one| one.program == program) {
-                None => Some(usual),
+                None => program.facts().usual.then_some(usual),
                 Some(one) => one.is_listed.then(|| Account {
                     label: one.label.clone(),
                     ..usual
@@ -199,7 +194,7 @@ impl Kept {
     /// if another account is called so by now.
     fn usual_of(&self, program: AiProgram) -> UsualSignIn {
         let kept = self.usual.iter().find(|one| one.program == program);
-        let is_listed = kept.is_none_or(|one| one.is_listed);
+        let is_listed = kept.map_or(program.facts().usual, |one| one.is_listed);
         let own = kept.map_or_else(|| Account::usual(program).label, |one| one.label.clone());
         let there = self.list();
         let is_free = |label: &String| {
@@ -336,8 +331,8 @@ impl Store {
     /// Adds an account and gives back its number. `folder` is the name of its own folder,
     /// which is there already. Owner only.
     ///
-    /// The usual sign-in of a program comes back if that is what is asked for, or if the list has
-    /// nothing else for that program. It has no number, and nobody uses the folder then.
+    /// Keep the original programs’ shared sign-ins. New programs use a separate folder
+    /// unless the owner chose the shared sign-in or the program only supports one.
     pub fn add_account(
         &self,
         ctx: &Ctx,
@@ -350,12 +345,19 @@ impl Store {
             let mut kept = Kept::read(tx.conn)?;
             let there = kept.list();
             let usual = kept.usual_of(new.program);
+            if new.usual && new.program.facts().sign_in.is_none() {
+                return Err(CoreError::Invalid(
+                    "This program has no shared sign-in.".into(),
+                ));
+            }
             if new.usual {
                 can_come_back(new, &usual)?;
             }
             // One with a key of its own needs a folder in any case.
             let is_alone = there.iter().all(|one| one.program != new.program);
-            let comes_back = new.usual || (!new.own_key && is_alone);
+            let facts = new.program.facts();
+            let shared = facts.usual || (facts.sign_in.is_some() && facts.folder.is_none());
+            let comes_back = new.usual || (!new.own_key && is_alone && shared);
             if !comes_back {
                 fits(new)?;
             }
@@ -364,6 +366,7 @@ impl Store {
                 true => usual.label,
                 false => readable_name(&new.label)?,
             };
+            check_command(new.program, &label)?;
             is_free(there, &label, None)?;
             clear_old_name(tx, &label)?;
             let id = (!comes_back).then(|| kept.next());
@@ -372,7 +375,7 @@ impl Store {
                     id,
                     label: label.clone(),
                     program: new.program,
-                    folder: Some(folder.into()),
+                    folder: new.program.folder_variable().map(|_| folder.into()),
                     own_key: new.own_key,
                 }),
                 None => kept.set_usual(new.program, &label, true),
@@ -404,6 +407,7 @@ impl Store {
                 return Err(CoreError::AccountRenamed(account.label));
             }
             let label = readable_name(label)?;
+            check_command(account.program, &label)?;
             let since = newest_event(tx.conn)?;
             is_free(all(tx.conn)?, &label, Some(which))?;
             rename(tx, &account, &label)?;
@@ -466,7 +470,7 @@ impl Store {
                     kept.removed.push(RemovedAccount {
                         id,
                         program: which.program,
-                        signed_in: !account.own_key,
+                        signed_in: !account.own_key && account.program.facts().sign_out.is_some(),
                         left: folder.clone().map(|folder| LeftFolder {
                             folder,
                             tried: false,
@@ -983,19 +987,36 @@ fn can_come_back(new: &NewAccount, usual: &UsualSignIn) -> Result<(), CoreError>
     Err(CoreError::Invalid(why))
 }
 
+// This is only shown in a command to paste. Never accept arguments, paths or shell syntax.
+fn check_command(program: AiProgram, name: &str) -> Result<(), CoreError> {
+    if program == AiProgram::Other
+        && (!name.starts_with(|c: char| c.is_ascii_alphanumeric())
+            || !name
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b"_-.+".contains(&c))
+            || AiProgram::from_command(name).is_some())
+    {
+        return Err(CoreError::Invalid(
+            "Enter just the command name. For a listed program, choose its company.".into(),
+        ));
+    }
+    Ok(())
+}
+
 fn fits(new: &NewAccount) -> Result<(), CoreError> {
-    let why = match (new.program, new.own_key) {
-        (AiProgram::Antigravity, _) => {
-            "Antigravity keeps one Google sign-in for the whole Mac, so there can't be a second \
-             account for it. Sign in with another one in Antigravity itself."
-        }
-        (AiProgram::Codex, true) => {
-            "Only Claude's program can work with a key from another maker's plan. Add this one \
-             for Claude instead."
-        }
-        (AiProgram::Codex, false) | (AiProgram::Claude, _) => return Ok(()),
-    };
-    Err(CoreError::Invalid(why.into()))
+    let facts = new.program.facts();
+    if facts.folder.is_none() && new.program != AiProgram::Other {
+        return Err(CoreError::Invalid(format!(
+            "{} uses one sign-in for the whole Mac. Sign in to another account in {}.",
+            facts.title, facts.title
+        )));
+    }
+    if new.own_key && facts.glm_guide.is_none() {
+        return Err(CoreError::Invalid(
+            "Choose Claude Code or Codex for a GLM plan key.".into(),
+        ));
+    }
+    Ok(())
 }
 
 /// Refuses a name that another account has.

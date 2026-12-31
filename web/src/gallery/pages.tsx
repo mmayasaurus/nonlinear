@@ -15,6 +15,7 @@ import { GuideArticles } from './guide.tsx'
 import { IconSets } from './icon-sets.tsx'
 import { IssueGallery } from './issue.tsx'
 import { Issues } from './issues.tsx'
+import { KeysGallery } from './keys.tsx'
 import { LeadScreens } from './lead.tsx'
 import { Lines } from './lines.tsx'
 import { MapPage } from './map.tsx'
@@ -50,6 +51,7 @@ export const pages: Readonly<Record<string, { about: string; show: () => ReactNo
   issue: { about: 'The page of one issue', show: () => <IssueGallery /> },
   code: { about: 'The Code tab of an issue: its changed files and one of them', show: () => <CodeScreens /> },
   crew: { about: 'Crew, one agent, adding one, AI accounts and hooks', show: () => <CrewScreens /> },
+  keys: { about: 'API keys, spending limits, models and chats on a key', show: () => <KeysGallery /> },
   rooms: { about: 'Rooms: the list, what was said, and who hears it', show: () => <RoomsGallery /> },
   there: { about: 'Who is there, pausing, talk between agents, and taking back', show: () => <ThereGallery /> },
   docs: { about: 'The pages of a project, one page with what an agent changed, and Docs', show: () => <DocsScreens /> },

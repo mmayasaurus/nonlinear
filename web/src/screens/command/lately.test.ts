@@ -7,8 +7,7 @@ import { isBuilt } from '../shell/screen.ts'
 import {
   canKeepAddress,
   keepInList,
-  latelyFileIds,
-  latelyIssueIds,
+  latelyIds,
   mergeLately,
   MOST_KEPT,
   MOST_SHOWN,
@@ -59,8 +58,12 @@ test('keeps newest first without duplicates up to 50 and merges pending in visit
   expect(canKeepAddress(normalizeAddress('/search?words=糸'))).toBe(true)
 
   expect(splitAddress('/team/TST/issues?view=list#top')).toEqual({ path: '/team/TST/issues', choices: '?view=list' })
-  expect(latelyIssueIds(['/issue/TST-1', '/issue/TST-2/history', '/waiting'], (id) => (id === 'TST-2' ? 'OTH-5' : id))).toEqual(['TST-1', 'OTH-5'])
-  expect(latelyFileIds(['/issue/TST-2/file/7?version=2', '/issue/TST-1'], (id) => (id === 'TST-2' ? 'OTH-5' : id))).toEqual([{ id: 7, issue: 'OTH-5' }])
+  const recent = latelyIds(
+    ['/issue/TST-1', '/issue/TST-2/history', '/waiting', '/issue/TST-2/file/7?version=2', '/issue/TST-2/file/7'],
+    (id) => (id === 'TST-2' ? 'OTH-5' : id),
+  )
+  expect(recent.issues).toEqual(['TST-1', 'OTH-5'])
+  expect(recent.files).toEqual([{ id: 7, issue: 'OTH-5' }])
 })
 
 test('permanent refusals leave the retry queue and later visits go on, while transient losses wait in order', async () => {

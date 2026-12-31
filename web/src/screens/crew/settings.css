@@ -7,6 +7,25 @@
     }
   }
 
+  .account-usage {
+    display: grid;
+    justify-items: end;
+    max-width: 220px;
+    text-align: right;
+    overflow-wrap: anywhere;
+
+    svg {
+      background: var(--line);
+      border-radius: 3px;
+      fill: var(--acc);
+    }
+
+    &[data-warn] {
+      color: var(--stuck);
+      svg { fill: currentcolor; }
+    }
+  }
+
   .hooks-none {
     padding: 16px;
   }
@@ -59,6 +78,25 @@
     }
   }
 
+  .settings[data-place='accounts'] > div {
+    width: 840px;
+  }
+
+  .account-company {
+    padding: 8px 16px;
+    background: var(--well);
+    color: var(--mut);
+    font-size: 13px;
+
+    &:not(:first-child) {
+      border-top: 1px solid var(--line);
+    }
+  }
+
+  .settings-list:has(.account-company) > .settings-line {
+    padding-block: 10px;
+  }
+
   .account-add {
     display: flex;
     flex-direction: column;
@@ -69,6 +107,37 @@
     }
   }
 
+  .account-companies .choices-all {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 175px), 1fr));
+  }
+
+  .account-companies {
+    .choice {
+      padding: 12px;
+      min-height: 48px;
+    }
+    .choice-words {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      width: 100%;
+    }
+    .choice-note {
+      font-size: 12px;
+      margin: 0;
+    }
+    .choice-chosen {
+      display: none;
+    }
+  }
+  .account-other {
+    display: flex;
+    gap: 18px;
+    border-top: 1px solid var(--line);
+    padding-top: 10px;
+  }
   .account-rename {
     display: flex;
     flex-direction: column;

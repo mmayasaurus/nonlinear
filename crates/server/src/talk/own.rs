@@ -43,8 +43,6 @@ const SENTENCE: usize = 600;
 /// How long an answer that is whole may still bring its tokens, and one that was refused its
 /// reason.
 const LAST: Duration = Duration::from_secs(3);
-/// The setting that every engine has: Messages always wants a number.
-const LONGEST_ANSWER: &str = "max_tokens";
 
 const NO_FORM: &str =
     "This program supports none of Nonlinear’s chat formats. Choose another model.";
@@ -99,16 +97,9 @@ impl Own {
     /// What can be set for a message.
     pub(crate) fn settings(&self, engine: &dyn Engine, model: &MacModel) -> Vec<ChatSetting> {
         let mut all = engine.settings(model);
-        let is_there = all.iter().any(|one| one.name() == LONGEST_ANSWER);
+        let is_there = all.iter().any(|one| one.name() == forms::LONGEST_ANSWER);
         if !is_there && engine.can(model).messages != Some(false) {
-            all.push(ChatSetting::Number {
-                name: LONGEST_ANSWER.into(),
-                label: "Reply limit".into(),
-                says: "In tokens.".into(),
-                from: 1.0,
-                to: 1e9,
-                usual: f64::from(forms::MESSAGES_MOST),
-            });
+            all.push(forms::longest_answer());
         }
         all
     }
@@ -435,7 +426,7 @@ struct Answer {
 }
 
 /// How an answer ended, if it didn't end well.
-enum Ended {
+pub(super) enum Ended {
     /// Somebody pressed Stop, or nobody listens any more.
     Stopped,
     Longest,
@@ -649,16 +640,7 @@ impl Answer {
         shorter: &mut Vec<(usize, Turn)>,
     ) -> Result<Question, Ended> {
         let app = self.app()?;
-        let mut turns = so_far(&app.store, self.said.answer.chat, self.said.before, shorter)?;
-        let mut current = Turn {
-            is_owner: true,
-            words: self.said.words.clone(),
-            pictures: Vec::new(),
-        };
-        for file in &self.said.files {
-            attach(&app.store, &mut current, file)?;
-        }
-        turns.push(current);
+        let turns = turns_for(&app.store, &self.said, shorter)?;
         Ok(Question {
             model: match &model.model {
                 nonlinear_core::ModelAt::Named(name) => Some(name.clone()),
@@ -702,6 +684,24 @@ fn fields(
 
 /// Everything that was said in a chat before this message, the oldest first. Lines of
 /// Nonlinear's own aren't among it, and neither is what still waits.
+pub(super) fn turns_for(
+    store: &Store,
+    said: &Said,
+    shorter: &mut Vec<(usize, Turn)>,
+) -> Result<Vec<Turn>, Ended> {
+    let mut turns = so_far(store, said.answer.chat, said.before, shorter)?;
+    let mut current = Turn {
+        is_owner: true,
+        words: said.words.clone(),
+        pictures: Vec::new(),
+    };
+    for file in &said.files {
+        attach(store, &mut current, file)?;
+    }
+    turns.push(current);
+    Ok(turns)
+}
+
 fn so_far(
     store: &Store,
     chat: i64,

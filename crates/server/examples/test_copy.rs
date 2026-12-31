@@ -71,6 +71,10 @@ fn main() {
     }
 }
 
+#[cfg(debug_assertions)]
+#[path = "support/companies.rs"]
+mod companies;
+
 fn serve(folder: &Path, port: u16, key: Option<String>) {
     // The browser can supply an answer before a restart. Only this test program
     // ever looks in this home folder.
@@ -88,11 +92,23 @@ fn serve(folder: &Path, port: u16, key: Option<String>) {
     }
     let mac = Arc::new(a_mac(folder));
     tells_of_copies(Arc::clone(&mac), folder.with_file_name("copies.jsonl"));
+    #[cfg(debug_assertions)]
+    let companies = home.join("company-keys").is_file();
+    #[cfg(debug_assertions)]
+    if companies {
+        mac.type_secret(nonlinear_server::Secret::new(
+            companies::KEY.as_bytes().to_vec(),
+        ));
+    }
     let mut window = Window::new(mac, CopyKind::Test).unwrap();
     if let Some(key) = key {
         window.key = key;
     }
     with_a_server(folder, async |store| {
+        #[cfg(debug_assertions)]
+        if companies {
+            window.company_port = Some(companies::start(|_, _, _| {}).await);
+        }
         run(store, folder, port, window).await;
     });
 }
@@ -110,6 +126,9 @@ fn a_mac(folder: &Path) -> StandIn {
     });
     mac.prepare(Answers {
         folder: picked.is_dir().then_some(picked),
+        #[cfg(debug_assertions)]
+        yes: fs::read(folder.with_file_name("home").join("company-keys"))
+            .is_ok_and(|s| s == b"yes"),
         ..Answers::default()
     });
     mac
@@ -298,6 +317,7 @@ async fn run(store: Arc<Store>, folder: &Path, port: u16, window: Window) {
     let settings = Settings {
         log: Log::standard(),
         window: Some(window),
+        talk_with: Some(nonlinear_server::talk::on_accounts(&places)),
         places: Some(places),
         counting: SOON,
         ..Settings::default()

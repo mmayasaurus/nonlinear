@@ -72,19 +72,20 @@ impl Source {
     /// folder.
     pub fn all(places: &Places, accounts: &[Account]) -> Vec<Source> {
         let homes = |account: &Account| -> Vec<PathBuf> {
+            let facts = account.program.facts();
+            if facts.sessions.is_empty() {
+                return Vec::new();
+            }
             if let Some(own) = places.folder_of(account) {
                 return vec![own];
             }
             let elsewhere = places.usual_folder(account.program).map(Path::to_owned);
-            let usual = |name| places.home.join(name);
-            match account.program {
-                AiProgram::Claude => vec![elsewhere.unwrap_or_else(|| usual(".claude"))],
-                AiProgram::Codex => {
-                    let usual = usual(".codex");
-                    let elsewhere = elsewhere.filter(|folder| !is_same(folder, &usual));
-                    elsewhere.into_iter().chain([usual]).collect()
-                }
-                AiProgram::Antigravity => Vec::new(),
+            let usual = places.home.join(facts.home);
+            if account.program == AiProgram::Codex {
+                let elsewhere = elsewhere.filter(|folder| !is_same(folder, &usual));
+                elsewhere.into_iter().chain([usual]).collect()
+            } else {
+                vec![elsewhere.unwrap_or(usual)]
             }
         };
         let of = |account: &Account| {
@@ -101,11 +102,7 @@ impl Source {
     /// The folders that are read, for telling the owner before they turn counting on. None if
     /// Nonlinear doesn't know this program's session files.
     pub fn folders(&self) -> Vec<PathBuf> {
-        let folders: &[&str] = match self.program {
-            AiProgram::Claude => &["projects"],
-            AiProgram::Codex => &["sessions", "archived_sessions"],
-            AiProgram::Antigravity => &[],
-        };
+        let folders = self.program.facts().sessions;
         folders.iter().map(|name| self.home.join(name)).collect()
     }
 }

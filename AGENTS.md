@@ -121,7 +121,9 @@ Read these before you change anything. The project owner is "the owner".
   on GitHub that nobody is shown, such as the newest commit of a pull
   request, how far back a change on GitHub can move
   an issue after going back, the word for names in the Keychain if a database
-  has none, the name of a key there, that it took a message of a chat to send it, what an AI
+  has none, the name of a key there, the models a provider offers and the estimated
+  and reported cost of each request, cached shapes for drawing a canvas,
+  that it took a message of a chat to send it, what an AI
   program calls its own copy of a chat, which model answers there, and with which model a
   run worked and how hard it thought), and
   the words of an answer in a chat as they come, at most twice a second for all

@@ -41,6 +41,8 @@ pub struct Window {
     pub(crate) server: Arc<std::sync::OnceLock<std::sync::Weak<App>>>,
     /// Only the build with the Linear stand-in accepts a port, always on this Mac.
     pub linear_port: Option<u16>,
+    #[cfg(debug_assertions)]
+    pub company_port: Option<u16>,
 }
 
 impl Window {
@@ -52,6 +54,8 @@ impl Window {
             copy,
             server: Default::default(),
             linear_port: None,
+            #[cfg(debug_assertions)]
+            company_port: None,
         })
     }
 }
@@ -445,7 +449,12 @@ pub(crate) async fn answer(
             }
         }
         WindowOp::AddAccount(new) => {
-            at_the_store(app, move |app| Ok(json!(accounts::add(app, &ctx, &new)?))).await
+            at_the_store(app, move |app| {
+                let id = accounts::add(app, &ctx, &new)?;
+                app.talks.look_again();
+                Ok(json!(id))
+            })
+            .await
         }
         WindowOp::RenameAccount {
             account,
@@ -483,7 +492,9 @@ pub(crate) async fn answer(
                 let done = removed::from_the_list(&its, &ctx, account, &moves);
                 drop(place);
                 done?;
-                Ok(json!(removed::clear_away(&its, account)))
+                let result = removed::clear_away(&its, account);
+                its.talks.look_again();
+                Ok(json!(result))
             });
             tokio::select! {
                 answer = work => answer?,
@@ -630,6 +641,16 @@ pub(crate) async fn answer(
             })
             .await
         }
+        WindowOp::CompanyKeys
+        | WindowOp::SaveCompanyKey { .. }
+        | WindowOp::AskCompanyKey { .. }
+        | WindowOp::ForgetCompanyKey { .. }
+        | WindowOp::AllKeysLimit { .. }
+        | WindowOp::KeyModels { .. }
+        | WindowOp::PickKeyModel { .. } => {
+            takes_its_time(link);
+            blocking(move || crate::keys::answer(&app, &ctx, op)).await?
+        }
         WindowOp::AskLinearKey | WindowOp::LinearKey | WindowOp::ForgetLinearKey => {
             takes_its_time(link);
             crate::linear_key::answer(app, window, op).await
@@ -640,7 +661,9 @@ pub(crate) async fn answer(
             ask(&app, window, turn, folder, move |desk, folder| {
                 desk.sign_in(to, folder.as_deref()).map(|()| Value::Null)
             })
-            .await
+            .await?;
+            app.talks.look_again();
+            Ok(Value::Null)
         }
         WindowOp::NonLink | WindowOp::LinkNon => {
             // The window of a backup shares the everyday app's Desk.

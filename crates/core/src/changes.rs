@@ -262,11 +262,10 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         }
         // ---- Chats with AI models. The words of an answer come another way as they are
         // written: only its end is an event. ----
-        "chat.again" | "chat.answer" | "chat.model" | "chat.name" | "chat.new" | "chat.say"
-        | "chat.tune" | "mac_engine.change" | "mac_model.add" | "mac_model.away"
-        | "mac_model.back" | "mac_model.change" | "mac_model.open" | "tuning.usual" => {
-            (&[Part::Chats], Others::None)
-        }
+        "company_key.change" | "company_key.limit" | "company_key.pick" | "chat.again"
+        | "chat.answer" | "chat.model" | "chat.name" | "chat.new" | "chat.say" | "chat.tune"
+        | "mac_engine.change" | "mac_model.add" | "mac_model.away" | "mac_model.back"
+        | "mac_model.change" | "mac_model.open" | "tuning.usual" => (&[Part::Chats], Others::None),
         "canvas.new" | "canvas.change" => (&[Part::Canvases], Others::None),
         "note.add" | "note.answer" | "note.settle" | "note.seen" => (&[Part::Notes], Others::None),
         "canvas.trash" | "canvas.put_back" | "note.trash" | "note.put_back" => {

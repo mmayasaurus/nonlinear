@@ -1982,6 +1982,10 @@ fn every_column_with_a_text_is_thought_of() {
             "mac_models",
             "file folder helper hub name start their_name usual",
         ),
+        // Key settings, chosen models and spending history outlive individual chats.
+        ("company_keys", "item settings state models ends_in"),
+        ("key_picks", "model"),
+        ("key_holds", "model"),
         ("own_tokens", "day what"),
         ("tuning_usual", "model program tuning"),
         // Readings: names of programs, limits, models and runs, hashes, and days.

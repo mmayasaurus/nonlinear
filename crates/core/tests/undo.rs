@@ -300,6 +300,7 @@ const STAY: &str = "canvas.new note.add note.answer note.seen note.settle triage
     requests.forget session.clear session.continue session.end session.lapse session.run
     session.run_end session.start session.take_over session.watch status.add team.add tokens.count
     trash.empty trash.finished
+    company_key.change company_key.limit company_key.pick
     chat.again chat.answer chat.model chat.name chat.new chat.say chat.tune tuning.usual
     mac_engine.change mac_model.add mac_model.away mac_model.back mac_model.change mac_model.open";
 

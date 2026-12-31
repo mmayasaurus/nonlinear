@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest'
 import { fewBasics } from '../../store/listed.ts'
 import type { DraftLine } from '../../store/store.ts'
+import { formatChatFiles, parseChatFiles } from '../chats/live.tsx'
 import { keptThings, saidOf } from './kept-things.ts'
 
 const draft = (about: string, name: string, text: string, at: number | null = 1): DraftLine => ({ about, name, text, from: '', at })
@@ -133,5 +134,20 @@ test('each destination keeps the draft’s page and scope, and leaves Copy it wh
     undefined,
     undefined,
     undefined,
+  ])
+
+  // Chat drafts group message text with waiting file picks (without exposing blob hashes) and lead to /chats.
+  const sha = 'a'.repeat(64)
+  const picks = formatChatFiles([{ sha, name: 'spec.md', size: 120 }]) ?? ''
+  expect(parseChatFiles(picks)).toEqual([{ sha, name: 'spec.md', size: 120 }])
+  expect(said(
+    draft('chat-4', 'words', 'Look at this'),
+    draft('chat-4', 'picks', picks),
+    draft('chat-4', 'name', 'Release notes'),
+    draft('chat-4', 'instructions', 'Be brief'),
+  )).toEqual([
+    { title: 'A message in a chat', words: 'Look at this\nspec.md', at: { screen: '/chats' } },
+    { title: 'A new name for a chat', words: 'Release notes', at: { screen: '/chats' } },
+    { title: 'Instructions for a chat', words: 'Be brief', at: { screen: '/chats' } },
   ])
 })

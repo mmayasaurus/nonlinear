@@ -6,7 +6,7 @@ pub struct Question {
     pub title: String,
     pub text: String,
     /// The button that Return presses.
-    pub first: &'static str,
+    pub first: String,
     pub second: Option<&'static str>,
 }
 
@@ -51,7 +51,7 @@ pub fn before_quitting(at_work: AtWork, is_everyday: bool) -> Option<Question> {
         } else {
             format!("{A_COPY} {text}")
         },
-        first: "Keep open",
+        first: "Keep open".into(),
         second: Some("Quit"),
     })
 }

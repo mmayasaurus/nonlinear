@@ -83,7 +83,7 @@ impl Keys for LinearKeys {
     }
 }
 
-fn keychain(error: NoSafe) -> Refusal {
+pub(crate) fn keychain(error: NoSafe) -> Refusal {
     let kind = match error {
         NoSafe::Silent => "keychain_silent",
         NoSafe::Refused => "keychain_refused",

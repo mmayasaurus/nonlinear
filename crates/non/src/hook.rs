@@ -78,7 +78,7 @@ pub(crate) fn run(given: &[OsString]) -> u8 {
         } else {
             None
         };
-        work(Program::given(&given), agent.as_deref(), most)
+        work(crate::hooks::given(&given), agent.as_deref(), most)
     });
     0
 }
@@ -128,6 +128,8 @@ struct Event {
     /// rest, as Claude Code writes them. Claude Code and Codex have no such field.
     #[serde(rename = "hookEventName")]
     groks_event_name: Value,
+    #[serde(rename = "sessionId")]
+    groks_session: Value,
 }
 
 /// What is made of it.
@@ -220,11 +222,29 @@ impl Event {
 fn work(program: Option<Program>, agent: Option<&str>, most: Duration) -> Option<()> {
     let began = Instant::now();
     let event = Event::read(io::stdin().lock());
-    let (event, program) = (event?, program?);
-    if event.is_from_grok(|name| env::var_os(name)) {
+    let (mut event, program) = (event?, program?);
+    if program == Program::Grok {
+        if event.session_id.is_null() {
+            event.session_id = event.groks_session.take();
+        }
+        if event.hook_event_name.is_null() {
+            let name = event.groks_event_name.as_str()?;
+            event.hook_event_name = json!(match name {
+                "session_start" => "SessionStart",
+                "session_end" => "SessionEnd",
+                "stop" => "Stop",
+                _ => name,
+            });
+        }
+    } else if event.is_from_grok(|name| env::var_os(name)) {
         return None;
     }
+    if program == Program::Kimi && event.agent_id == "main" {
+        event.agent_id = Value::Null;
+    }
     let Said { report, heard } = event.said()?;
+    // Only count an answer as heard when we know how the program delivers it.
+    let heard = heard && matches!(program, Program::Claude | Program::Codex);
     // The name that this place says, if it says one, and the folder that says it.
     let folder = event.folder()?;
     let (named, folder) = match whose(agent, folder.clone(), program) {
@@ -234,7 +254,7 @@ fn work(program: Option<Program>, agent: Option<&str>, most: Duration) -> Option
     // Without a name it could be any run here.
     let own = event.session_id.as_str();
     let own = own.filter(|own| !own.trim().is_empty())?;
-    let mut place = place::of_a_hook(&folder, program.name(), own).ok()?;
+    let mut place = place::of_a_hook(&folder, program.word(), own).ok()?;
     place.settings = settings(program, |name| env::var_os(name));
     let home = home().ok()?;
     let run = place.session.as_deref().unwrap_or_default();
@@ -398,7 +418,7 @@ fn work(program: Option<Program>, agent: Option<&str>, most: Duration) -> Option
 /// Hands a text to the agent, in the form of its program.
 fn say(program: Program, event: &Event, text: &str) -> Option<Printed> {
     let event = event.hook_event_name.as_str()?;
-    let answer = program.answer(event, &as_text(text));
+    let answer = answer(program, event, &as_text(text));
     Some(print(To::Output, What::Json(&answer)))
 }
 
@@ -536,7 +556,9 @@ fn real(folder: &Path) -> Option<PathBuf> {
 /// Nothing if it was given a folder that nobody else can find by this, or if there may be one
 /// that hooks don't get to see.
 fn settings(program: Program, variable: impl Fn(&str) -> Option<OsString>) -> Option<SettingsOf> {
-    let name = program.ai().folder_variable()?;
+    let Some(name) = program.folder_variable() else {
+        return Some(SettingsOf::Usual);
+    };
     match variable(name).filter(|folder| !folder.is_empty()) {
         None if program == Program::Claude && variable(SCRUB).is_some_and(|it| is_on(&it)) => None,
         None => Some(SettingsOf::Usual),
@@ -568,15 +590,13 @@ fn refused(error: ClientError, report: Report) -> Option<String> {
     Some(failed.text())
 }
 
-impl Program {
-    /// A text in the form in which this program hands it to its agent.
-    fn answer(self, event: &str, text: &str) -> Value {
-        match (self, event) {
-            (Program::Codex, "Stop") => json!({ "decision": "block", "reason": text }),
-            _ => json!({
-                "hookSpecificOutput": { "hookEventName": event, "additionalContext": text },
-            }),
-        }
+/// A text in the form in which this program hands it to its agent.
+fn answer(program: Program, event: &str, text: &str) -> Value {
+    match (program, event) {
+        (Program::Codex, "Stop") => json!({ "decision": "block", "reason": text }),
+        _ => json!({
+            "hookSpecificOutput": { "hookEventName": event, "additionalContext": text },
+        }),
     }
 }
 

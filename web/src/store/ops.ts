@@ -9,7 +9,7 @@ import type { What } from '../wire/What.ts'
 import type { WindowOp } from '../wire/WindowOp.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 import { lookPref } from '../theme/look.ts'
-import { callName } from './calls.ts'
+import { callName, kindOf } from './calls.ts'
 import type { Draft } from './store.ts'
 
 // What a call is about, and what of it can be changed before it is sent.
@@ -264,10 +264,11 @@ export function issuesOf(op: Op): string[] {
 }
 
 /** What else of the window looks different once this is done. */
-export function moreOf(op: Op): 'basics' | 'drafts' | 'asks' | 'crew' | 'backups' | 'brain' | 'usage' | undefined {
+export function moreOf(op: Op): 'basics' | 'drafts' | 'asks' | 'crew' | 'backups' | 'brain' | 'usage' | 'chats' | undefined {
   if (typeof op === 'string') return undefined
   if ('learn' in op) return 'brain'
   if ('window' in op && typeof op.window === 'object') {
+    if ('chats' in op.window && kindOf(op) !== 'looks') return 'chats'
     if ('change_hooks' in op.window) return 'crew'
     if ('count_tokens' in op.window) return 'usage'
     // Turned off, it closes the questions that are open. Whoever shows the folders goes by both.

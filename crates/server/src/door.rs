@@ -212,6 +212,8 @@ pub struct App {
     /// The looks at the session files of the AI programs.
     pub(crate) counting: Counting,
     pub(crate) talks: crate::chats::Talks,
+    pub(crate) key_turns: crate::talk::keyed::Active,
+    pub(crate) hosts: crate::keys::hosts::Hosts,
     /// The owner's own models.
     pub(crate) own: Arc<Own>,
     /// What the owner chose for them in the Mac's own window.
@@ -319,6 +321,8 @@ impl App {
             asked: Asked::default(),
             counting: Counting::default(),
             talks: crate::chats::Talks::default(),
+            key_turns: Default::default(),
+            hosts: Default::default(),
             own: Arc::new(Own::new(engines)),
             picks: crate::talk::own_calls::Picks::default(),
             looking_up: LookingUp::default(),

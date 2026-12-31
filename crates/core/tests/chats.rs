@@ -1438,7 +1438,7 @@ fn messages_open_at_the_end_and_load_backward_by_chat() {
     let asked = heard.lock().unwrap().clone();
     let sql = asked
         .iter()
-        .find(|sql| sql.contains("FROM chat_said") && sql.contains("ORDER BY id DESC"))
+        .find(|sql| sql.contains("FROM chat_said") && sql.contains("ORDER BY s.id DESC"))
         .unwrap();
     let plan = common::plan(&b, sql, Some(chat)).join("\n");
     assert!(
@@ -3070,12 +3070,15 @@ fn who_put_a_chat_in_the_trash_is_found_by_the_index() {
         "canvas",
         "chat",
         "comment",
+        "font",
         "issue",
         "label",
         "link",
+        "look",
         "note",
         "project",
         "team",
+        "template",
     ];
     let all: Vec<String> = events.iter().map(|of| format!("'{of}.trash'")).collect();
     assert_eq!(kinds_of(&index), all);
@@ -3083,10 +3086,11 @@ fn who_put_a_chat_in_the_trash_is_found_by_the_index() {
     assert_eq!(all.len(), TrashKind::ALL.len() - 1);
     let plan = common::plan(
         &b,
-        "SELECT kind, issue_id, before, actor FROM events
-         WHERE kind IN ('attachment.trash', 'brain.trash', 'canvas.trash', 'chat.trash', 'comment.trash',
-             'issue.trash', 'label.trash', 'link.trash', 'note.trash', 'project.trash', 'team.trash')
-         ORDER BY id",
+        &format!(
+            "SELECT kind, issue_id, before, actor FROM events
+         WHERE kind IN ({}) ORDER BY id",
+            all.join(", ")
+        ),
         None,
     );
     assert!(

@@ -218,6 +218,13 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("learn", Err(NEW)),
     ("resolve", Err(NEW)),
     // ---- Chats with AI models ----
+    ("save_company_key", Err(SETTING)),
+    (
+        "company_key_state",
+        Err("Undo can't restore access. Update the key in Settings."),
+    ),
+    ("all_keys_limit", Err(SETTING)),
+    ("pick_key_model", Err(SETTING)),
     ("chat_new", Err(NEW)),
     (
         "chat_say",

@@ -4,6 +4,7 @@ import type { Field } from '../../wire/Field.ts'
 import type { What } from '../../wire/What.ts'
 import { isAccountDraft } from '../crew/account-draft.ts'
 import { agentOfDraft } from '../crew/agent-draft.ts'
+import { parseChatFiles } from '../chats/live.tsx'
 import type { HowFar } from '../welcome/how-far.ts'
 import { isEmpty } from './draft.ts'
 import { draftIn, idOfNew, textsIn, type Begins } from './kept.ts'
@@ -31,6 +32,7 @@ function formOf({ about, name }: Kept): string | undefined {
   if (about.startsWith('team-') && name.startsWith('new status ')) return 'new status'
   if (about.startsWith('team-') && name.startsWith('new label ')) return 'new label'
   if (about === 'crew' && name.startsWith('account ')) return 'account'
+  if (/^chat-\d+$/.test(about) && (name === 'words' || name === 'picks')) return 'message'
   const agent = about === 'crew' ? agentOfDraft(name) : undefined
   return agent && `agent ${agent.id === undefined ? 'new' : String(agent.id)}`
 }
@@ -162,6 +164,22 @@ export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begin
       words,
       ...(canGo && { at: { screen: '/waiting', choices: { open: about } } }),
     }
+  }
+  if (/^chat-\d+$/.test(about)) {
+    const at = { screen: '/chats' } as const
+    if (name === 'words' || name === 'picks') {
+      const written = textOf('words')
+      const files = parseChatFiles(textOf('picks')).map(({ name: fileName }) => fileName)
+      return {
+        title: written === '' && files.length > 0 ? 'Files waiting to send in a chat' : 'A message in a chat',
+        words: [written, files.join(', ')].filter((part) => part !== '').join('\n'),
+        at,
+      }
+    }
+    if (name === 'name') return { title: 'A new name for a chat', words, at }
+    if (name === 'instructions') return { title: 'Instructions for a chat', words, at }
+    if (name.startsWith('line ')) return { title: `A setting in a chat (${name.slice(5)})`, words, at }
+    return { title: 'Something in a chat', words, at }
   }
   const what = whatOf(about)
   if (!what) return { title: 'Something that you wrote', words }

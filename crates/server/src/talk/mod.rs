@@ -1,8 +1,16 @@
 //! One conversation, whether the program has a process of its own, shares one
 //! with other chats or answers at an address. No operation here grants a tool.
 
+mod accounts;
+mod again;
+mod claude;
+mod codex;
+mod pipe;
+pub use accounts::on_accounts;
+pub(crate) use codex::NO_LENGTH;
 pub mod engine;
 pub mod forms;
+pub(crate) mod keyed;
 pub mod line;
 pub(crate) mod own;
 pub(crate) mod own_calls;
@@ -18,18 +26,35 @@ pub use stand_in::Prepared;
 
 use std::fmt::Debug;
 use std::path::Path;
-use std::sync::Weak;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, MutexGuard, TryLockError, Weak};
 
 use nonlinear_core::{Account, ChatToRun};
 use nonlinear_wire::{ChatFile, ChatState, LimitView, ModelView, SignedIn};
+
+// Another lookup can be waiting on a different program for many seconds.
+pub(crate) fn while_running<'a, T>(
+    mutex: &'a Mutex<T>,
+    stop: &AtomicBool,
+) -> Result<MutexGuard<'a, T>, TalkError> {
+    while !stop.load(Ordering::Relaxed) {
+        match mutex.try_lock() {
+            Ok(guard) => return Ok(guard),
+            Err(TryLockError::Poisoned(error)) => return Ok(error.into_inner()),
+            Err(TryLockError::WouldBlock) => {
+                std::thread::sleep(std::time::Duration::from_millis(20))
+            }
+        }
+    }
+    Err(TalkError::Failed)
+}
 
 /// A program is never found by a name or an option from the page. Where a program
 /// keeps its own copy, it checks the number before it accepts a message.
 pub trait TalkWith: Send + Sync + Debug {
     /// Stop looking as soon as the server asks. An empty list means the
     /// program answered and has no models. On error keep the last list.
-    fn models(&self, stop: &AtomicBool) -> Result<Vec<ModelView>, TalkError>;
+    fn models(&self, account: &Account, stop: &AtomicBool) -> Result<Vec<ModelView>, TalkError>;
     fn sign_in(&self, account: &Account, stop: &AtomicBool) -> SignedIn;
     fn start(
         &self,
@@ -37,15 +62,26 @@ pub trait TalkWith: Send + Sync + Debug {
         folder: &Path,
         run: &ChatToRun,
         account: Option<&Account>,
+        stop: &AtomicBool,
     ) -> Result<Box<dyn Talk>, TalkError>;
 }
+
+/// Run outside the chat lock, before taking the message from the store.
+pub type PlanCheck = Box<dyn FnOnce(&AtomicBool, i64) -> Result<LimitView, TalkError>>;
 
 /// Give the work to a reader or writer of the program. Never wait here for
 /// an answer or for room in a pipe. End must also stop a blocked writer.
 pub trait Talk: Send {
+    fn check_plan(&self) -> Option<PlanCheck> {
+        None
+    }
     fn say(&mut self, words: &Said) -> Result<(), TalkError>;
     /// On success, acknowledge with TurnEnded. Otherwise the server ends the program.
     fn stop_turn(&mut self) -> Result<(), TalkError>;
+    /// Does the program need another sign-in check outside its own protocol?
+    fn needs_sign_in(&self) -> bool {
+        false
+    }
     /// Also checked between turns, when there is nobody to reply to.
     fn has_ended(&self) -> bool {
         false
@@ -61,6 +97,8 @@ pub enum TalkError {
     Forgotten,
     SignIn,
     NoProgram,
+    /// Codex does not advertise which models take this setting.
+    NoLength,
     /// One of the owner's own models isn't running, and there is something to think about
     /// before it starts. The message stays where it is.
     AskFirst {
@@ -104,9 +142,11 @@ pub enum Heard {
         their_id: String,
         model: String,
     },
+    SignedOut,
     Thinks,
     Words(String),
-    /// A reading below 100 percent is only for display.
+    /// A reading alone never ends an accepted turn.
+    Reading(LimitView),
     Limit(LimitView),
     /// What the chat is doing until its first word comes, such as waiting for its turn.
     Now(ChatState),

@@ -27,6 +27,7 @@ import type { CodeFile } from '../wire/CodeFile.ts'
 import type { CodeFolder } from '../wire/CodeFolder.ts'
 import type { CodeLook } from '../wire/CodeLook.ts'
 import type { CommentView } from '../wire/CommentView.ts'
+import type { CompanyKeys } from '../wire/CompanyKeys.ts'
 import type { CrewMember } from '../wire/CrewMember.ts'
 import type { DraftView } from '../wire/DraftView.ts'
 import type { Emptied } from '../wire/Emptied.ts'
@@ -46,6 +47,7 @@ import type { NamedIn } from '../wire/NamedIn.ts'
 import type { IssueView } from '../wire/IssueView.ts'
 import type { Joining } from '../wire/Joining.ts'
 import type { KeptCopies } from '../wire/KeptCopies.ts'
+import type { KeyModels } from '../wire/KeyModels.ts'
 import type { MacModels } from '../wire/MacModels.ts'
 import type { MacPicked } from '../wire/MacPicked.ts'
 import type { ListPreview } from '../wire/ListPreview.ts'
@@ -228,6 +230,13 @@ interface ChatAnswers extends Record<Name<ChatOp>, unknown> {
 }
 
 interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
+  company_keys: CompanyKeys
+  save_company_key: number
+  ask_company_key: string | null
+  forget_company_key: null
+  all_keys_limit: null
+  key_models: KeyModels
+  pick_key_model: ModelView
   chats: ChatAnswers
   canvas_since: CanvasView
   finish_shapes: null
@@ -454,6 +463,13 @@ const ownerKinds = {
 } as const satisfies Record<Name<OwnerOp>, Kind>
 
 const windowKinds = {
+  company_keys: 'looks',
+  save_company_key: 'once',
+  ask_company_key: 'once',
+  forget_company_key: 'once',
+  all_keys_limit: 'once',
+  key_models: 'looks',
+  pick_key_model: 'once',
   chats: {
     models: 'looks',
     list: 'looks',
@@ -602,7 +618,7 @@ export type Look = Looks<Exclude<Op, { owner: OwnerOp } | { window: WindowOp }>,
 
 /** Those that only the owner can finish, in a dialog of the Mac. They take as long as that. */
 const dialogs: ReadonlySet<string> = new Set<Name<WindowOp> | Name<ChatOp>>([
-  'ask_linear_key', 'open_tool', 'pick_folder', 'save_as', 'practice_save_report', 'mac_pick', 'link_non',
+  'ask_company_key', 'ask_linear_key', 'open_tool', 'pick_folder', 'save_as', 'practice_save_report', 'mac_pick', 'link_non',
 ])
 
 /** Those that copy a whole backup before they answer. */
@@ -611,11 +627,12 @@ const longOnes: ReadonlySet<string> = new Set<Name<WindowOp>>(['look_inside', 'g
 /** Those for which the server asks somebody else first: another program, GitHub, the Mac, or a
     disk that may be slow. That can take minutes. */
 const askOthers: ReadonlySet<string> = new Set<Name<WindowOp> | Name<ChatOp>>([
+  'ask_company_key', 'forget_company_key', 'key_models', 'save_company_key', 'all_keys_limit',
   'ask_linear_key', 'linear_key', 'forget_linear_key',
   'practice_teams', 'practice_start', 'practice_choose', 'practice_stop', 'practice_progress', 'practice_report',
   'practice_save_report', 'practice_discard', 'practice_issue_url',
   'practice_look', 'practice_open', 'practice_agents', 'practice_throw_away',
-  'mac_models', 'mac_engines', 'mac_before', 'non_link', 'link_non', 'show_kept_copies',
+  'models', 'mac_models', 'mac_engines', 'mac_before', 'non_link', 'link_non', 'show_kept_copies',
   'code_look', 'code_file', 'code_tree', 'open_tool',
   'accounts', 'github', 'repos_to_choose', 'fit', 'mac_shows', 'backups', 'look_at_folder', 'before_going_back', 'kept_in_copies',
 ])
@@ -673,7 +690,9 @@ export const takesMinutes = (op: Op): boolean => longOnes.has(callName(op))
 
 export function dialogFor(op: Op): 'always' | 'maybe' | undefined {
   const chats = chatOf(op)
-  if (dialogs.has(chats === undefined ? callName(op) : nameOf(chats))) return 'always'
+  const name = chats === undefined ? callName(op) : nameOf(chats)
+  if (dialogs.has(name)) return 'always'
+  if (name === 'save_company_key' || name === 'all_keys_limit') return 'maybe'
   if (typeof chats !== 'object') return undefined
   // Only the server knows what a pick stands for and what a new start would open
   // that wasn't already allowed. Give it longer, but a lost reply must still time out.

@@ -29,7 +29,7 @@ use nonlinear_core::{
     QUIET, ReadLines, Report, Rows, Sign, SignOn, Spot, Start, Store, TrashKind, Trouble, What,
     WhichAccount,
 };
-use nonlinear_wire::Place;
+use nonlinear_wire::{KeyLimit, KeyLimits, KeySettings, Place};
 use proptest::prelude::*;
 use serde_json::json;
 use tempfile::TempDir;
@@ -1526,6 +1526,60 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
             ),
             ("system", "requests.forget", "", &replies),
         ],
+    );
+    let settings = KeySettings {
+        name: "Personal".into(),
+        company: "service".into(),
+        limits: KeyLimits {
+            day: KeyLimit::No,
+            month: KeyLimit::No,
+            month_day: 1,
+        },
+        service: None,
+        hosts: None,
+        retry_seconds: None,
+    };
+    let changed = [("owner", "company_key.change", "", "API key 1")];
+    says(
+        &|| {
+            done(
+                b.store
+                    .save_company_key(&owner(), None, &settings, None)
+                    .unwrap(),
+            )
+        },
+        &changed,
+    );
+    let seen_at = b.store.company_key(1).unwrap().row.changed_at;
+    says(
+        &|| {
+            b.store
+                .company_key_state(&owner(), 1, seen_at, false, None, None)
+                .unwrap()
+        },
+        &changed,
+    );
+    says(
+        &|| {
+            b.store
+                .limit_all_keys(&owner(), KeyLimit::Cents(100), 0)
+                .unwrap()
+        },
+        &[(
+            "owner",
+            "company_key.limit",
+            "",
+            "Monthly limit for all API keys",
+        )],
+    );
+    says(
+        &|| done(b.store.pick_key_model(&owner(), 1, "model-a").unwrap()),
+        &[(
+            "owner",
+            "company_key.pick",
+            "",
+            "Selected a model for API key 1",
+        )],
     );
     // Chats with AI models. Each line has the number of the chat, and no word of it.
     let new = nonlinear_core::NewChat {

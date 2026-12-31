@@ -232,7 +232,9 @@ pub fn parts(b: &Bench) -> BTreeMap<Part, String> {
                 let usual = rows("SELECT * FROM tuning_usual ORDER BY program, model");
                 let mac =
                     rows("SELECT id, usual FROM mac_models WHERE trashed_at IS NULL ORDER BY id");
-                format!("{list:?} {pages:?} {usual} {mac}")
+                let keys = b.store.company_keys().unwrap();
+                let picks = b.store.key_picks().unwrap();
+                format!("{list:?} {pages:?} {usual} {mac} {keys:?} {picks:?}")
             }
             Part::Looks => format!("{:?}", b.store.looks().unwrap()),
             // Kept in `lately.json` by the server, not in the database.

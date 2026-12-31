@@ -185,35 +185,27 @@ export async function sendPendingLately(
   return { saved, dropped, halted }
 }
 
-/** Issue IDs named by any of these addresses, translated to their current IDs. */
-export function latelyIssueIds(addresses: readonly string[], calledNow: (id: string) => string): string[] {
-  const ids = new Set<string>()
-  for (const address of addresses) {
-    const id = issueAt(splitAddress(address).path)
-    if (id !== undefined) ids.add(calledNow(id))
-  }
-  return [...ids]
-}
-
-export interface LatelyFile {
+interface LatelyFile {
   id: number
   issue: string
 }
 
-/** Attachment IDs named by `/issue/:issue/file/:file` addresses, with current issue IDs. */
-export function latelyFileIds(addresses: readonly string[], calledNow: (id: string) => string): LatelyFile[] {
-  const out: LatelyFile[] = []
-  const seen = new Set<number>()
+/** A file needs the current issue ID as well as its own name. */
+export function latelyIds(addresses: readonly string[], calledNow: (id: string) => string) {
+  const issues = new Set<string>()
+  const files = new Map<number, LatelyFile>()
   for (const address of addresses) {
     const { path } = splitAddress(address)
-    const [, issue, file] = /^\/issue\/([^/]+)\/file\/([1-9]\d{0,15})$/.exec(path) ?? []
-    if (issue === undefined || file === undefined) continue
+    const before = issueAt(path)
+    if (before === undefined) continue
+    const issue = calledNow(before)
+    issues.add(issue)
+    const file = /^\/issue\/[^/]+\/file\/([1-9]\d{0,15})$/.exec(path)?.[1]
+    if (file === undefined) continue
     const id = Number(file)
-    if (seen.has(id)) continue
-    seen.add(id)
-    out.push({ id, issue: calledNow(issue) })
+    if (!files.has(id)) files.set(id, { id, issue })
   }
-  return out
+  return { issues: [...issues], files: [...files.values()] }
 }
 
 export type LatelyIcon = IconName | { kind: 'status'; status: string } | { kind: 'project'; color: string | null }
@@ -425,8 +417,7 @@ export function useLatelyFiles(files: readonly LatelyFile[]): ReadonlyMap<number
   useEffect(() => {
     const items = JSON.parse(key) as LatelyFile[]
     const stops = items.map(({ id }) =>
-      // Its name stays the same. If it goes into the trash, the list itself leaves it out, and
-      // asking for it once more would only fail.
+      // The name stays the same. Lately drops trashed files before we need to ask again.
       store.watch({ file: { id, version: null } }, { parts: [] }),
     )
     return () => {

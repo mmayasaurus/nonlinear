@@ -181,7 +181,14 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::SessionFolders
             | WindowOp::CountTokens { .. }
             | WindowOp::WorkStats { .. } => what_was_used_and_what_was_done,
-            WindowOp::AskLinearKey
+            WindowOp::CompanyKeys
+            | WindowOp::SaveCompanyKey { .. }
+            | WindowOp::AskCompanyKey { .. }
+            | WindowOp::ForgetCompanyKey { .. }
+            | WindowOp::AllKeysLimit { .. }
+            | WindowOp::KeyModels { .. }
+            | WindowOp::PickKeyModel { .. }
+            | WindowOp::AskLinearKey
             | WindowOp::LinearKey
             | WindowOp::ForgetLinearKey
             | WindowOp::PracticeOpen
@@ -2833,7 +2840,10 @@ async fn what_the_window_asks_of_the_mac() {
         WindowOp::AskLinearKey,
         WindowOp::LinearKey,
         WindowOp::ForgetLinearKey,
-    ] {
+    ]
+    .into_iter()
+    .chain(common::window_ops::company_key_ops("word"))
+    {
         s.call(&window, json!({"window":op})).await.refused(403);
     }
     assert!(desk.asked().is_empty());

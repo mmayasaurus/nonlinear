@@ -46,8 +46,10 @@ export const rules: readonly Rule[] = [
   // Bars in charts, and grips. `mixed` works them out as `color-mix` and `opacity` do.
   { what: 'a gray bar on the page', needs: 3, text: 'mut', share: 0.7, over: 'panel', on: 'panel' },
   { what: 'a grip on a card', needs: 3, text: 'mut', share: 0.7, over: 'card', on: 'card' },
-  { what: 'a blue bar on its track', needs: 3, text: 'rev', on: 'rev', onShare: 0.18, over: 'panel' },
-  { what: 'a red bar on its track', needs: 3, text: 'stuck', on: 'stuck', onShare: 0.18, over: 'panel' },
+  ...(['panel', 'well', 'card'] as const).flatMap((over): Rule[] => [
+    { what: `a blue bar on its track over ${over}`, needs: 3, text: 'rev', on: 'rev', onShare: 0.18, over },
+    { what: `a red bar on its track over ${over}`, needs: 3, text: 'stuck', on: 'stuck', onShare: 0.18, over },
+  ]),
 
   // The line of what is done in a graph is the blue with some of the text's color, and lies at the edge
   // of its own band, 34% of the blue over the page.

@@ -15,6 +15,8 @@ export interface Carrier {
   /** Follows what changes after an event. `heard` gets each message, and `null` for a mere
       sign of life. It ends when the server ends it, and breaks as `call` does. */
   changes: (at: number, heard: (said: Reply | null) => void, until: AbortSignal) => Promise<void>
+  /** Follows words and states for all open chats in one stream (`/v1/words?chats=1,2`). */
+  words?: (chats: readonly number[], heard: (said: Reply | null) => void, until: AbortSignal) => Promise<void>
   folder?: (id: string, n: string, changed: () => void, until: AbortSignal) => Promise<void>
   file: {
     /** Fetches a file. With `first` only so many bytes of it, and then the connection ends: of
@@ -111,7 +113,6 @@ export function toTheServer(key: string, here = ''): Carrier {
     if (response.ok) return response
     throw refusal(response.status, await whole(() => response.text()))
   }
-
   const stream = async (path: string, heard: (value: unknown) => void, until: AbortSignal) => {
     const response = await fine(await send(path, { signal: until }))
     if (!response.body) throw new Lost(words.nothingToRead)
@@ -152,6 +153,8 @@ export function toTheServer(key: string, here = ''): Carrier {
     },
 
     changes: (at, heard, until) => stream(`/v1/changes?at=${String(at)}`, (value) => { heard(value as Reply | null) }, until),
+
+    words: (chats, heard, until) => stream(`/v1/words?chats=${chats.join(',')}`, (value) => { heard(value as Reply | null) }, until),
 
     folder: (id, n, changed, until) => stream(
       `/v1/folders/${encodeURIComponent(n)}/live?issue=${encodeURIComponent(id)}`,

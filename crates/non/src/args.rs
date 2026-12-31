@@ -60,7 +60,7 @@ pub(crate) enum Command {
         #[arg(value_name = "PROGRAM", required = true)]
         command: Vec<String>,
     },
-    /// Show how Claude Code or Codex automatically reports activity
+    /// Show how AI programs report activity
     #[command(after_help = "Example:\n  non hooks show --program claude")]
     Hooks {
         #[command(subcommand)]
@@ -75,15 +75,15 @@ pub(crate) enum Command {
                             ends.\n\nExample:\n  non mcp"
     )]
     Mcp,
-    /// Run automatically by Claude Code and Codex. Don’t run manually
+    /// Run automatically by AI programs. Don’t run manually
     #[command(
         hide = true,
         after_help = "It reads what happened from standard input. What to put \
                                          into the settings, so that they run it: non hooks show"
     )]
     Hook {
-        /// Which of the two runs it
-        #[arg(long, value_enum, value_name = "PROGRAM")]
+        /// Which program runs it
+        #[arg(long, value_parser = crate::hooks::parse, value_name = "PROGRAM")]
         program: Program,
     },
     /// Show your identity and shift status
@@ -773,7 +773,7 @@ pub(crate) enum Hooks {
     #[command(after_help = "Example:\n  non hooks show --program codex")]
     Show {
         /// Which program it is for
-        #[arg(long, value_enum, value_name = "PROGRAM")]
+        #[arg(long, value_parser = crate::hooks::parse, value_name = "PROGRAM")]
         program: Program,
     },
 }

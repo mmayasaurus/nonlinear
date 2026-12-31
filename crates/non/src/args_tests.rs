@@ -482,11 +482,9 @@ fn a_program_and_its_options_come_after_two_dashes() {
 #[test]
 fn the_help_says_which_variables_a_program_doesnt_get() {
     let help = shown(&["run", "--help"]);
-    for (_, names) in nonlinear_wire::PAID {
-        for name in names {
-            let there = help.lines().any(|line| line.trim() == *name);
-            assert!(there, "{name}: {help}");
-        }
+    for name in nonlinear_wire::paid() {
+        let there = help.lines().any(|line| line.trim() == name);
+        assert!(there, "{name}: {help}");
     }
     assert!(help.contains("--keep-env NAME"), "{help}");
 }

@@ -105,6 +105,7 @@ for (const what of ['agent', 'account'] as const) {
     const sent = sentBy(page)
     const call = agent ? 'add_crew' : 'add_account'
     await button(page, `Add an ${what}`).click()
+    if (!agent) await button(page, 'Next').click()
     const name = agent ? nameField(page) : dialog(page).getByRole('textbox', { name: 'Account name' })
     await name.fill(agent ? 'agent-c' : 'First')
     await breaks(page, call)
@@ -468,6 +469,7 @@ test.describe('the crew', () => {
         await dialog(page).getByRole('button', { name: /^Add/ }).last().click()
         await expect.poll(() => agentNamed(nonlinear, 'agent-n')).toBeDefined()
       } else {
+        await button(page, 'Next').click()
         await dialog(page).getByRole('textbox', { name: 'Account name' }).fill('Side plan')
         await button(page, 'Add and sign in…').click()
         await expect.poll(async () => (await nonlinear.call({ window: 'accounts' })).accounts.map(({ label }) => label)).toContain('Side plan')
@@ -1065,6 +1067,7 @@ test.describe('AI accounts', () => {
     const other = await openWindow({ path: '/crew/accounts' })
     await expect(line(other, 'Claude')).toBeVisible()
     await button(page, 'Add an account').click()
+    await button(page, 'Next').click()
     const name = dialog(page).getByRole('textbox', { name: 'Account name' })
     await expect(name).toHaveValue('Claude, account 2')
     await name.fill('Claude, for tests')
@@ -1089,6 +1092,7 @@ test.describe('AI accounts', () => {
     // One with a key: its maker's guide says where it goes, and no field here takes it.
     await button(page, 'Add an account').click()
     await dialog(page).getByText('GLM', { exact: true }).click()
+    await button(page, 'Next').click()
     await expect(dialog(page).getByRole('textbox')).toHaveCount(1)
     await button(page, 'Add account').click()
     await expect(line(page, 'GLM')).toContainText('Uses the key of your GLM plan')
@@ -1100,6 +1104,7 @@ test.describe('AI accounts', () => {
     await expect(line(page, 'Claude')).toHaveCount(0)
     await rested(page)
     await button(page, 'Add an account').click()
+    await button(page, 'Next').click()
     await expect(name).toHaveValue('Claude')
     await button(page, 'Add account').click()
     await expect(line(page, 'Claude')).toContainText('Signed in with a plan')
@@ -1189,23 +1194,27 @@ test.describe('AI accounts', () => {
     const antigravity = line(page, 'Antigravity')
     await button(page, 'Sign in… Antigravity').click()
     await expect(antigravity).toContainText('Google’s own sign-in is open in Terminal')
-    // It never says with what somebody is signed in.
+    await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1_000))
+    // The first unknown answer leaves the Terminal notice open.
     says(0)
     const sent = sentBy(page)
+    const first = page.waitForResponse((response) => response.url().endsWith('/v1/call') &&
+      callName((response.request().postDataJSON() as Call).op) === 'accounts')
+    await page.clock.fastForward(10_000)
+    await first
+    await rested(page)
+    expect(sent.count('accounts')).toBe(1)
+    await expect(antigravity).toContainText('Google’s own sign-in is open in Terminal')
+    // The second one closes it and stops the clock from asking again.
     await page.clock.fastForward(10_000)
     await expect(antigravity).toContainText('Unknown')
-    // Once can be a slow Mac. The second time in a row it counts.
-    const once = sent.count('accounts')
-    expect(once).toBeGreaterThan(0)
-    await page.clock.fastForward(10_000)
-    await expect.poll(() => sent.count('accounts')).toBeGreaterThan(once)
-    await rested(page)
-    const asked = sent.count('accounts')
+    await expect(button(page, 'Sign in… Antigravity')).toBeVisible()
+    expect(sent.count('accounts')).toBe(2)
     for (let i = 0; i < 3; i++) {
       await page.clock.fastForward(10_000)
       await rested(page)
     }
-    expect(sent.count('accounts')).toBe(asked)
+    expect(sent.count('accounts')).toBe(2)
   })
 
   test('one answer that nobody understands doesn’t end an open sign-in', async ({ nonlinear, openWindow }) => {
@@ -1234,6 +1243,7 @@ test.describe('AI accounts', () => {
     await button(page, 'Add an account').click()
     const name = dialog(page).getByRole('textbox', { name: 'Account name' })
     await dialog(page).getByText('Codex', { exact: true }).click()
+    await button(page, 'Next').click()
     await name.fill('First')
     const late = await hold(page, 'add_account')
     await button(page, 'Add and sign in…').click()
@@ -1241,15 +1251,14 @@ test.describe('AI accounts', () => {
     await name.press(toEndOfLine)
     await name.pressSequentially('!')
     await name.press('Backspace')
-    await dialog(page).getByText('Claude', { exact: true }).click()
-    await dialog(page).getByText('Codex', { exact: true }).click()
+    await expect(button(page, 'Back')).toBeDisabled()
     await late.no('Not this time.')
     await late.end()
     await expect(dialog(page).getByRole('alert')).toHaveText('Not this time.')
     await button(page, 'Cancel').click()
-    await button(page, /^Resume draft/).click()
+    await button(page, 'Resume account setup').click()
     await expect(name).toHaveValue('First')
-    await expect(dialog(page).getByRole('radio', { name: /^Codex/ })).toBeChecked()
+    await expect(dialog(page)).toContainText('Add Codex')
     // Another name for one that is there is kept in the same way.
     await button(page, 'Cancel').click()
     await rested(page)
@@ -1279,6 +1288,7 @@ test.describe('AI accounts', () => {
     const page = await openWindow({ path: '/crew/accounts', mayComplain: true, causes: [/^info: Web Inspector blocked /] })
     const name = dialog(page).getByRole('textbox', { name: 'Account name' })
     await button(page, 'Add an account').click()
+    await button(page, 'Next').click()
     await name.fill('First')
     const late = await hold(page, 'add_account')
     await button(page, 'Add and sign in…').click()
@@ -1292,7 +1302,7 @@ test.describe('AI accounts', () => {
     // It goes once more by itself.
     await expect.poll(() => late.held.length).toBe(2)
     await rested(page)
-    await button(page, /^Resume draft/).click()
+    await button(page, 'Resume account setup').click()
     await name.fill('Second')
     // It was opened again while the first one is saved, so Enter sends nothing yet.
     await name.press('Enter')
@@ -1319,6 +1329,7 @@ test.describe('AI accounts', () => {
     const sent = sentBy(page)
     const name = dialog(page).getByRole('textbox', { name: 'Account name' })
     await button(page, 'Add an account').click()
+    await button(page, 'Next').click()
     await name.fill('First')
     const late = await hold(page, 'add_account')
     await button(page, 'Add and sign in…').click()
@@ -1327,7 +1338,7 @@ test.describe('AI accounts', () => {
     await expect(row(page, 'agent-a')).toBeVisible()
     await page.goForward()
     await rested(page)
-    await button(page, /^Resume draft/).click()
+    await button(page, 'Resume account setup').click()
     await name.press('Enter')
     await rested(page)
     expect(late.held.length).toBe(1)

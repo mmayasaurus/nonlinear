@@ -415,6 +415,11 @@ pub(crate) struct Settled {
 ///   `op = "after_going_back"`, the owner's notice is raised, a `"note"` line is written into
 ///   the history, GitHub's restore mark is set, and finally `settings['put_back']` is cleared.
 pub(crate) fn leave_that_day(tx: &Tx, way: Way<'_>) -> Result<Settled, CoreError> {
+    // The backup may predate a removal or a lower spending limit.
+    tx.conn.execute(
+        "UPDATE company_keys SET state='paused' WHERE state <> 'removed'",
+        [],
+    )?;
     let mut settled = Settled::default();
     let rolled_back = std::cell::Cell::new(0);
     let (claim_note, step_call) = match &way {

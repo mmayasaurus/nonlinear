@@ -85,16 +85,16 @@ pub(crate) fn spoke(
     settings: &SettingsOf,
 ) -> Result<(), CoreError> {
     let is_it = |place: &Place| {
-        let usual = || match place.program {
-            AiProgram::Claude => Some(places.home.join(".claude")),
-            AiProgram::Codex => Some(places.home.join(".codex")),
-            AiProgram::Antigravity => None,
-        };
+        let usual = || Some(places.home.join(place.program.facts().home));
         let folder = match settings {
             SettingsOf::Usual => usual(),
             SettingsOf::Folder(folder) => Some(folder.clone()),
         };
-        let own = place.file.parent();
+        let own = place.file.ancestors().nth(
+            Path::new(place.program.facts().hook_file)
+                .components()
+                .count(),
+        );
         let same = own.zip(folder).is_some_and(|(own, it)| is_same(own, &it));
         same && place.program.word() == program
     };
@@ -233,11 +233,11 @@ fn with_settings(store: &Store) -> Result<Vec<Account>, CoreError> {
 fn all(places: &Places, accounts: &[Account]) -> Vec<Place> {
     let mut all = Vec::new();
     let mut add = |id: &str, name: &str, part, folder: PathBuf, account: &Account| {
-        let file = match account.program {
-            AiProgram::Claude => "settings.json",
-            AiProgram::Codex => "hooks.json",
-            AiProgram::Antigravity => return,
-        };
+        let facts = account.program.facts();
+        if matches!(facts.hooks, None | Some(nonlinear_wire::HookFormat::Kimi)) {
+            return;
+        }
+        let file = facts.hook_file;
         all.push(Place {
             id: id.into(),
             name: name.into(),
@@ -253,42 +253,52 @@ fn all(places: &Places, accounts: &[Account]) -> Vec<Place> {
             add(&id, &account.label, HookedPart::Terminal, folder, account);
             continue;
         }
-        match account.program {
-            AiProgram::Claude => {
-                let folder = places.claude.clone();
-                let folder = folder.unwrap_or_else(|| places.home.join(".claude"));
-                if folder.is_dir() || places.has(AiProgram::Claude) {
-                    add("claude", "Claude", HookedPart::Terminal, folder, account);
-                }
-            }
-            AiProgram::Codex => {
-                let usual = places.home.join(".codex");
-                match places.codex.clone().filter(|own| !is_same(own, &usual)) {
-                    Some(own) => {
-                        if usual.is_dir() {
-                            add(
-                                "codex-app",
-                                "Codex, the app",
-                                HookedPart::App,
-                                usual,
-                                account,
-                            );
-                        }
-                        let name = "Codex, in Terminal";
-                        add("codex", name, HookedPart::Terminal, own, account);
+        let program = account.program;
+        let facts = program.facts();
+        if facts.hooks.is_none() {
+            continue;
+        }
+        let usual = places.home.join(facts.home);
+        if program == AiProgram::Codex {
+            match places
+                .usual_folder(program)
+                .map(PathBuf::from)
+                .filter(|own| !is_same(own, &usual))
+            {
+                Some(own) => {
+                    if usual.is_dir() {
+                        add(
+                            "codex-app",
+                            "Codex, the app",
+                            HookedPart::App,
+                            usual,
+                            account,
+                        );
                     }
-                    // One file for both, and one approval.
-                    None if usual.is_dir() || places.has(AiProgram::Codex) => {
-                        let part = match places.has(AiProgram::Codex) {
-                            true => HookedPart::Terminal,
-                            false => HookedPart::App,
-                        };
-                        add("codex", "Codex", part, usual, account);
-                    }
-                    None => {}
+                    let name = "Codex, in Terminal";
+                    add("codex", name, HookedPart::Terminal, own, account);
                 }
+                // One file for both, and one approval.
+                None if usual.is_dir() || places.has(AiProgram::Codex) => {
+                    let part = match places.has(AiProgram::Codex) {
+                        true => HookedPart::Terminal,
+                        false => HookedPart::App,
+                    };
+                    add("codex", "Codex", part, usual, account);
+                }
+                None => {}
             }
-            AiProgram::Antigravity => {}
+        } else {
+            let folder = places.usual_folder(program).map_or(usual, PathBuf::from);
+            if folder.is_dir() || places.has(program) {
+                add(
+                    program.word(),
+                    facts.name,
+                    HookedPart::Terminal,
+                    folder,
+                    account,
+                );
+            }
         }
     }
     all
@@ -489,7 +499,21 @@ fn mark(text: Option<&str>) -> String {
 
 fn read(place: &Place) -> Result<Seen, Odd> {
     // Behind a link are the settings of somebody else, and the owner sees only this path.
-    let folder = place.file.parent().filter(|_| place.of_an_account);
+    if place.program == AiProgram::Grok && place.file.parent().is_some_and(Path::is_symlink) {
+        return Err(Odd(
+            "The hooks folder is a link. Check the folder in Grok before changing any hooks."
+                .into(),
+        ));
+    }
+    let folder = place
+        .file
+        .ancestors()
+        .nth(
+            Path::new(place.program.facts().hook_file)
+                .components()
+                .count(),
+        )
+        .filter(|_| place.of_an_account);
     if folder.is_some_and(|folder| folder.is_dir() && !is_own_folder(folder)) {
         return Err(Odd(
             "There is a link in the place of this account's folder, so the settings are those of \
@@ -499,6 +523,10 @@ fn read(place: &Place) -> Result<Seen, Odd> {
     }
     settings_file::read(&place.file).map_err(|why| {
         Odd(match why {
+            Unread::NoFolder if folder.is_some_and(|root| !root.is_dir()) => GONE.into(),
+            Unread::NoFolder if place.program == AiProgram::Grok => {
+                "Create the hooks folder inside your Grok settings folder, then look again.".into()
+            }
             Unread::NoFolder if place.of_an_account => GONE.into(),
             Unread::NoFolder => format!(
                 "The folder for its settings isn't there yet. Start {} once, then look again.",

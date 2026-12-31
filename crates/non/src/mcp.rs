@@ -353,7 +353,7 @@ fn asked(
                 // the one that works where the program was started.
                 None => there(at_work_in(agent, there(word.folder)?, word.program))?,
             };
-            let place = place::of_a_hook(&folder, word.program.name(), &word.session)?;
+            let place = place::of_a_hook(&folder, word.program.word(), &word.session)?;
             (place, Run::AsItSays)
         }
         Said::Unclear if is_about_who_asks(command) => {

@@ -163,17 +163,34 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | 12/1 | begun | #32, #34, #93 | The drawings are there. The results of the trial with real accounts aren't written down. |
 | 12/2 | finished | #78 | |
 | 12/3 | finished | #109 | |
+| 12/3b | begun | #0 | Claude Code checks the plan before taking each message and checks for tools before showing the answer. Tested with a stand-in. A second turn and an expired session still need a real trial. |
+| 12/4 | begun | #0 | Codex shares one app-server per account. Stand-ins covered cancellation, retries and usage updates during an answer. The app still needs a real trial for resumed events, tool servers at startup and the configured service tier. Gemini is separate. |
 | 12/5 | begun | #161 | The common engine layer, `mac_engines`, `own_tokens` and talking with Splash are built and tested with stand-ins. Starting each of the owner's real setups on a quiet Mac and comparing isn't done. |
 | 12/5a | begun | #76 | It is built and in use. Not sure: the one test with the real Keychain, which only the owner runs, isn't written down. |
-| 12/6 | begun | #143 | The pages are built with made-up chats. They aren't connected to the server. |
-| 12/7 | begun | #149 | Many chats side by side with tabs, floating and chat window minimum size are built. The pages show made-up chats in the gallery and aren't connected to the server. |
-| 12/8 | begun | #143 | The pages are built with made-up chats. They aren't connected to the server. |
+| 12/5d | begun | #0 | Direct chats at a selected address and busy retries share one engine. The computer setup page and certificate pinning remain. |
+| 12/6 | begun | #143, #0 | One picker offers text-only plan chats, API keys and Mac models. The program table selects the account chat engine. Connected to the server in `/chats` (list, search, `/v1/words` streaming, drafts with file picks, send, stop, go on, ask again, rename, tune, usual, switch model, trash with undo, make issue, empty state linking to AI accounts, guide article, and `real-chats.spec.ts`). Missing: `ChatOp::AskToo`, `sha` on `ChatFile` for sent image previews, paid-switch `Desk::yes` confirmation on `ChatOp::Tune`, and Stage 12b tool-approval ("Allow?") prompts. |
+| 12/7 | finished | #149, #0 | |
+| 12/8 | begun | #143, #0 | New chat defaults omit unsupported settings. Connected to the server for chat-side model tuning, switching, `mac_start`, and `MacModels`/`EngineView` state notes. Missing: the dedicated Mac models management page ("Your own models" settings, `BigStart` dialog wiring, and adding/changing/stopping engines from Preferences). |
 | 13/1 | begun | #187, #189 | Only the small lists `web/src/words/about.ts` and `elsewhere.ts` exist for the guide. The shared `SETTINGS` and `GONE` table, `MoreOptions`, the little "i" and folding Preferences are missing. |
 | 13/8b | begun | #171 | The setup screens are drawn in `setup_walk.py` and `setup_rest.py`. Reading the plan against the code and the owner's yes to the drawings are missing. |
 | tools/1 | begun | #72, #98, #171 | The drawings are there and updated. Reading the plan against the code, the owner's look at their own accounts, Step 2b's three drawings and the owner's yes are missing. |
 | keys/1 | begun | #88, #171 | The keys are drawn, and Anthropic profiles were added. The cloud-run pages (`CloudFirst` and the rest), `KeyAddressUnknown` and the owner's yes are missing. |
+| keys/9 | begun | #0 | The API keys section on AI accounts (add, edit, replace, remove, all-keys monthly limit, custom services, host privacy options, Mac password window handoff, paused-after-backup state), chat picker/spend/limit/paused handling, welcome link, gallery (`keys`), guide article (`api-keys`), and `real-keys.spec.ts` are built. Links to the company’s billing and key pages use the company catalog. Removal lists affected recent chats. Stale dialogs can’t overwrite changes in another window. Missing: agents/issues/projects/usage on keys, "Hold it exactly", issue/test limits, key walks, and running `real-keys.spec.ts` outside the sandbox. |
 | openrouter/1 | begun | #72, #88, #171 | Drawn for the main screens, including `AddOpenRouterWaits` and `OpenRouterKey`. `HostsMore`, the 2026-12-29 updates to the pictures and the owner's yes are missing. |
+| openrouter/3 | begun | #0 | The per-key virtualized model list (`web/src/screens/keys/key-models.tsx`) with search, filter chips, stars in preferences, plain-language + per-1M pricing (never treating missing/negative prices as free), refresh with cached error display, and direct typed model IDs is built. Missing: unified cross-account/key `models::all()` list and server-backed `NNNN_model_stars.sql`. The server keeps the lists, prices and typed names. Refreshing a list updates picker prices across windows. |
+| openrouter/4 | begun | #0 | Chats on any company or custom API key work end to end in the UI (model picker under API keys with prices, never auto-defaulting to a key, live spend below the input box, per-reply bill, limit/paused/retry trouble views, and host privacy settings). Missing: "Make an agent of it" (`crew.model`/`crew.key`), `NNNN_crew_model.sql`, and project-based host selection. Removing a key stops replies and retry waits. |
+| keys/4 | begun | #0 | Keys for chats, day and month limits, shared month and concurrent reservations using the higher of the prompt estimate and recent costs. Agent and exact limits remain. |
+| keys/5 | begun | #0 | Native entry, checks, Keychain storage, recovery after an interrupted save, native limit and removal confirmations, and pauses after restore for chats. Only newly entered keys save their last four characters. The wider permissions counter remains. |
+| keys/6 | begun | #0 | The company table and chat cost calculation are in place, including cached Messages input. Failed connections release the reservation. No agent meter yet. |
+| openrouter/6 | begun | #0 | One owner-supplied service address and form per row, with an optional key and prices. Messages supports “Longest answer”. The owner can also add a command by name. Program trials remain. |
 | programs/1 | finished | #91 | |
+| programs/2 | begun | #0 | One program table feeds the server, app, non and window. Program-specific readers remain in Rust. No new account table. |
+| programs/3 | begun | #0 | First start, company groups, Runs on with plan readings, moving several agents together, hooks, chat key choices and the guide are in place. Browser verification and the choices for automatic work remain. |
+| programs/4 | begun | #0 | Kimi accounts and Terminal commands. Hooks are pasted by hand. Plan readings, direct chat and real trials remain. |
+| programs/5 | begun | #0 | Grok accounts and JSON hooks. No status or sign-out command until the answer can be checked. Plan readings, direct chat and real trials remain. |
+| programs/6 | begun | #0 | One Muse account and JSON hooks. No usage probes yet. Contributor mode defaults to off for exec too. Plan readings, direct chat and real trials remain. |
+| programs/7 | begun | #0 | GLM Coding Plan in Codex or Claude Code with manual setup. Standard keys for chats. Automatic key setup, quota and real trials remain. |
+| programs/8 | begun | #0 | DeepSeek chat keys and a separate Harness folder. Headless prompts get the permission defaults too. Check Harness settings and try it. Agent access to saved chat keys remains. |
 
 ## Where it runs, finding things, and the guide
 

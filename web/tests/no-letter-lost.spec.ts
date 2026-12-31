@@ -131,8 +131,9 @@ test.describe('a letter while something else changes', () => {
       await nonlinear.call({ window: { set_pref: { key: 'welcome.step', value: step } } })
       const page = await openWindow({ path: '/welcome' })
       if (step === 'accounts') {
-        await expect(page.getByRole('list', { name: 'AI accounts' })).toBeVisible()
+        await expect(page.getByText(/Other options ·/)).toBeVisible()
         await page.getByRole('button', { name: 'Add another account…' }).press('Enter')
+        await page.getByRole('dialog').getByRole('button', { name: 'Next' }).press('Enter')
       }
       await expect(field(page, name)).toBeVisible()
       await holdForLetter(page, 'basics')

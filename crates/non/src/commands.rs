@@ -79,7 +79,7 @@ pub(crate) fn run(given: &[OsString], json: bool) -> u8 {
         Command::Hooks {
             what: Hooks::Show { program },
         } => {
-            let shown = program.show();
+            let shown = crate::hooks::ForHooks::show(*program);
             let done = Done {
                 ok: json!({ "file": shown.file, "settings": shown.settings, "mcp": shown.mcp }),
                 text: shown.text,

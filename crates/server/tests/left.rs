@@ -8,7 +8,7 @@ mod running;
 
 use std::collections::BTreeSet;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use common::open::{open, until};
 use nonlinear_core::what_remains;
@@ -28,18 +28,6 @@ const WITHOUT_ONE: [&str; 5] = [
     "nonlinear.db-wal",
     "nonlinear.lock",
 ];
-
-/// The files that make the tables, in the order in which they are used.
-fn table_files() -> Vec<PathBuf> {
-    let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../core/src/migrations");
-    let mut all: Vec<PathBuf> = fs::read_dir(folder)
-        .unwrap()
-        .map(|entry| entry.unwrap().path())
-        .filter(|path| path.extension().is_some_and(|end| end == "sql"))
-        .collect();
-    all.sort();
-    all
-}
 
 fn names(folder: &Path) -> BTreeSet<String> {
     let all = fs::read_dir(folder).unwrap();
@@ -98,12 +86,8 @@ fn everything_that_a_real_one_makes_says_that_there_was_a_database() {
         for end in ["", "-wal", "-shm"] {
             fs::remove_file(place.data.join(format!("nonlinear.db{end}"))).ok();
         }
-        let conn = Connection::open(&database).unwrap();
-        for file in table_files().iter().take(usize::try_from(before).unwrap()) {
-            conn.execute_batch(&fs::read_to_string(file).unwrap())
-                .unwrap();
-        }
-        conn.pragma_update(None, "user_version", before).unwrap();
+        let mut conn = Connection::open(&database).unwrap();
+        nonlinear_core::testing::make_tables(&mut conn, usize::try_from(before).unwrap());
     }
     // It finds `server.json`, so the last one was cut off, and there is a copy for that too.
     drop(Running::begin(&place.top).comes_up_or_ends(&place.top));

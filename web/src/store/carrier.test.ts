@@ -138,6 +138,26 @@ test('messages about changes are read, however they are cut into pieces', async 
   }
 })
 
+test('streamed chat words ask for those chats and read each piece', async () => {
+  let asked = ''
+  const news = [
+    { chat: 2, said: 5, words: 'Hi', piece: 1, whole: true },
+    { chat: 7, state: 'quiet' },
+  ]
+  const carrier = await at((request, response) => {
+    asked = request.url ?? ''
+    response.writeHead(200, { 'Content-Type': 'text/event-stream' })
+    for (const one of news) response.write(`data: ${JSON.stringify({ ok: one, notice: null, life: 'one' })}\n\n`)
+    response.end()
+  })
+  const heard: unknown[] = []
+  await carrier.words?.([2, 7], (said) => {
+    if (said) heard.push(said.ok)
+  }, never)
+  expect(asked).toBe('/v1/words?chats=2,7')
+  expect(heard).toEqual(news)
+})
+
 test('a file whose size nobody said comes whole all the same, or as much of it as was asked for', async () => {
   const carrier = await at((_request, response) => {
     // Without a size, in pieces.

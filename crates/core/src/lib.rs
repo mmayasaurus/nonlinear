@@ -32,6 +32,7 @@ mod chats;
 mod claims;
 mod clock;
 pub mod code;
+pub mod company_keys;
 mod crew;
 mod crew_settings;
 mod cut_off;
@@ -223,7 +224,9 @@ pub use pulls::{Followed, RepoFacts, RepoSeen, RepoToAsk, SeenPull, is_repo_name
 // What the screens asked for.
 pub use looks::is_a_color;
 pub use nonlinear_wire::{Filed, Had, Joining, MadeLike, NewFile};
-pub use prices::{BESIDE_FAST, Priced, plain_word, rate_of};
+pub use prices::{
+    BESIDE_FAST, Priced, highest_message_price, message_cost, message_price, plain_word, rate_of,
+};
 pub use remains::{ENGINES, FOR_OTHERS, Remains, what_remains};
 pub use restore::{Restored, restore_into};
 pub use runs::{Launched, Nameless, Thinks, ToldBy};

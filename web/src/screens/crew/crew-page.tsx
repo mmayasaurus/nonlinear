@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { Ago, useClock, When } from '../../parts/ago.tsx'
@@ -9,6 +9,9 @@ import { Empty } from '../../parts/empty.tsx'
 import { restKeys, type ReturnTo } from '../../parts/hanging.ts'
 import { useNextLine } from '../../parts/lines.ts'
 import { Leads } from '../../parts/link.tsx'
+import { Picker } from '../../parts/picker.tsx'
+import { Tick } from '../../parts/tick.tsx'
+import { accountChoices, AskAccounts, HowItRuns } from './account-state.tsx'
 import { listed } from '../../parts/listed.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { bringIntoSight } from '../../parts/scrolled.ts'
@@ -42,6 +45,11 @@ export interface CrewPageProps {
   writing: Drafting
   /** What the page's `useThrowAway` gave, if a form over it throws words away too. */
   drop?: ((name: string) => void) | undefined
+  onMove?: (agents: CrewView[], account: AccountView, done: () => void) => void
+  onAskAgain?: () => void
+  moving?: boolean
+  moveRefused?: string | undefined
+  onMoveChanged?: () => void
   onAdd: () => void
   onChange: (crew: CrewView) => void
   onShowSignOn: (crew: CrewView) => void
@@ -63,11 +71,33 @@ export function CrewPage({ members, retired, accounts, links, askedToStop = [], 
   const list = useRef<HTMLElement>(null)
   const { willComeBack } = useFocusInCrew(list, chosen, members)
   const lines = useNextLine()
+  const [checked, setChecked] = useState<number[]>([])
+  const [to, setTo] = useState<AccountView | null>(null)
+  const selected = members.map(({ crew }) => crew).filter(({ id }) => checked.includes(id))
+  const target = accounts.find(({ program, id }) => program === to?.program && id === to.id)
+  const moving = selected.filter(({ account }) => account !== target?.label)
+  const switches = target && moving.some((one) =>
+    one.family !== target.family || accounts.some((old) => old.label === one.account && old.program !== target.program))
+  const clear = () => {
+    if (list.current?.querySelector('.crew-move')?.contains(document.activeElement)) {
+      list.current.querySelector<HTMLElement>('[data-selected] input')?.focus()
+    }
+    setChecked([])
+    setTo(null)
+    does.onMoveChanged?.()
+  }
   return (
     <CrewScreen page="crew" action={<AddAgent writing={writing} onAdd={onAdd} off={off} />}>
       <PaidKey names={members.filter(isPaid).map(({ crew }) => crew.name)} href={links.accounts} />
       <div className="crew-body">
-        <section className="crew-list" aria-label="Crew" ref={list} tabIndex={-1} data-place="crew" data-plain-list>
+        <section className="crew-list" aria-label="Crew" ref={list} tabIndex={-1} data-place="crew" data-plain-list
+          onKeyDown={(event) => {
+            if (event.key === 'Escape' && selected.length && !does.moving && event.currentTarget.contains(event.target as Node)) {
+              event.stopPropagation()
+              clear()
+            }
+          }}
+        >
           <div className="crew-inside">
           <YouWereWriting {...writing} {...(drop && { drop })} gone={(name) => whoseWords(name, members, retired)} />
           {members.length === 0 ? (
@@ -90,6 +120,13 @@ export function CrewPage({ members, retired, accounts, links, askedToStop = [], 
                   <Member
                     key={member.crew.id}
                     member={member}
+                    selected={does.onMove && checked.includes(member.crew.id)}
+                    moving={does.moving}
+                    onSelect={(on) => {
+                      does.onMoveChanged?.()
+                      setTo(null)
+                      setChecked((ids) => on ? [...ids, member.crew.id] : ids.filter((id) => id !== member.crew.id))
+                    }}
                     href={links.agent(member.crew.id)}
                     isChosen={member.crew.id === chosen}
                     isPaid={isPaid(member)}
@@ -121,6 +158,35 @@ export function CrewPage({ members, retired, accounts, links, askedToStop = [], 
           />
           {folders && <FoldersCard {...folders} />}
           </div>
+          {selected.length > 0 && (
+            <div className="crew-move" role="group" aria-label="Move agents">
+              <div>
+                <strong role="status">{selected.length} selected</strong>
+                <Picker
+                  label="Move to another account"
+                  none="Move to another account"
+                  caret
+                  width={460}
+                  choices={accountChoices(accounts)}
+                  value={target?.label ?? null}
+                  isDisabled={does.moving ?? false}
+                  foot={does.onAskAgain && <AskAccounts ask={does.onAskAgain} />}
+                  onChange={(label) => { does.onMoveChanged?.(); setTo(accounts.find((one) => one.label === label) ?? null) }}
+                />
+                {target && <Button look="primary" off={off} isDisabled={!moving.length} isPending={does.moving ?? false}
+                  onPress={() => { does.onMove?.(moving, target, clear) }}>Move</Button>}
+                <Button look="quiet" isDisabled={does.moving ?? false} onPress={clear} label="Clear selection" icon="close">Esc</Button>
+              </div>
+              {target && (
+                <p>
+                  {switches && 'The new account may use a different model. '}
+                  {moving.some(({ on_shift }) => on_shift) && 'Current runs keep their account until they finish. '}
+                  <HowItRuns account={target} href={links.accounts} />
+                </p>
+              )}
+              {does.moveRefused && <No>{does.moveRefused}</No>}
+            </div>
+          )}
         </section>
         {beside && <div className="crew-beside">{beside}</div>}
       </div>
@@ -232,6 +298,9 @@ export function PaidKey({ names, href }: { names: readonly string[]; href: strin
 }
 
 interface MemberProps {
+  selected: boolean | undefined
+  moving: boolean | undefined
+  onSelect: (on: boolean) => void
   member: CrewMember
   href: string
   isChosen: boolean
@@ -240,13 +309,13 @@ interface MemberProps {
   menu: ReactNode
 }
 
-function Member({ member: { crew, last_heard, work }, href, isChosen, isPaid, isAskedToStop, menu }: MemberProps) {
+function Member({ selected, moving, onSelect, member: { crew, last_heard, work }, href, isChosen, isPaid, isAskedToStop, menu }: MemberProps) {
   const { words, color } = doingNow(work, crew.on_shift, isAskedToStop)
   const isLoud = color !== 'ink' && color !== 'mut'
   // On the ground of the one that is chosen some colors would be hard to read.
   const now = { color: `var(--${isChosen && color !== 'mut' ? 'ink' : color})` }
   return (
-    <li className="crew-row" data-key={crew.id} data-agent={crew.id} data-chosen={isChosen || undefined}>
+    <li className="crew-row" data-key={crew.id} data-agent={crew.id} data-chosen={isChosen || undefined} data-selected={selected || undefined}>
       <Leads href={href} className="crew-line crew-columns" current={isChosen}>
         <span className="crew-who">
           <Portrait name={crew.name} face={crew.portrait} size={38} silent />
@@ -272,6 +341,11 @@ function Member({ member: { crew, last_heard, work }, href, isChosen, isPaid, is
           {last_heard === null ? 'Not yet' : crew.on_shift ? <HeardAt at={last_heard} begins /> : <When at={last_heard} />}
         </span>
       </Leads>
+      {selected !== undefined && (
+        <span className="crew-select" data-key={`select ${String(crew.id)}`}>
+          <Tick hideLabel label={`Select ${crew.name}`} isSelected={selected} isDisabled={moving ?? false} onChange={onSelect} />
+        </span>
+      )}
       <span className="crew-more">{menu}</span>
     </li>
   )

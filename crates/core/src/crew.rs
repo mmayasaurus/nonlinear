@@ -599,7 +599,12 @@ impl Store {
                     "UPDATE sessions SET companion_key = (
                          SELECT id FROM crew_keys WHERE crew_id = ?1 AND revoked_at IS NULL
                      ), account = iif(?3 OR account IS NULL, ?4, account) WHERE id = ?2",
-                    params![crew, session, at.settings.is_some(), account],
+                    params![
+                        crew,
+                        session,
+                        at.settings.is_some() && account.is_some(),
+                        account
+                    ],
                 )?;
             }
             crate::runs::tie(tx, &session, at, Sign::Command)?;

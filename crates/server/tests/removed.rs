@@ -312,6 +312,19 @@ esac"#,
     assert_eq!(asked_the_mac(&s), 2);
     let trash = fs::read_dir(s.dir.path().join("Trash")).unwrap();
     assert_eq!(trash.count(), 2);
+
+    let kimi = WhichAccount {
+        program: AiProgram::Kimi,
+        id: Some(add(&s, "Second", "kimi", false)),
+    };
+    assert_eq!(left_of(&s, kimi), None);
+    assert_eq!(asked_the_mac(&s), 3);
+    let glm = WhichAccount {
+        program: AiProgram::Codex,
+        id: Some(add(&s, "Other GLM", "codex", true)),
+    };
+    let answer = s.asks(&remove(glm, &[])).ok();
+    assert!(answer["sign_out_warning"].is_null());
 }
 
 #[test]
@@ -906,6 +919,11 @@ fn without_places_only_the_list_can_change() {
     assert!(why.starts_with("This copy"), "{why}");
     assert_eq!(labels(&s).len(), 4);
     assert_eq!(left_of(&s, CLAUDE), None);
+    let command = WhichAccount {
+        program: AiProgram::Other,
+        id: Some(add(&s, "mytool", "other", false)),
+    };
+    assert_eq!(left_of(&s, command), None);
 }
 
 /// Whatever a damaged database says: nothing but a folder that Nonlinear made is touched.

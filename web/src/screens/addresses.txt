@@ -1,5 +1,8 @@
 /canvas/A-b_9
 /canvas/a
+/chat/1
+/chat/9007199254740991
+/chats
 /crew
 /crew/accounts
 /crew/crew

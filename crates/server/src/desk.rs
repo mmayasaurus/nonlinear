@@ -55,6 +55,11 @@ pub trait Desk: Send + Sync {
     /// one is a yes.
     fn yes(&self, words: &str, button: &'static str) -> bool;
 
+    /// A change of limits can name the amount that a cancellation keeps.
+    fn confirm(&self, words: &str, _keep: &str, button: &'static str) -> bool {
+        self.yes(words, button)
+    }
+
     /// Lets the owner choose where a copy of the file `from` goes, and puts it there. It
     /// begins with this name. Gives back where it is, or None if they didn't save it.
     ///

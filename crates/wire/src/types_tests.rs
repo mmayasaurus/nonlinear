@@ -42,3 +42,31 @@ fn no_file_is_left_over_from_a_type_that_is_gone() {
         "No type makes these files in web/src/wire/ any more. Take them out: {left_over:?}"
     );
 }
+
+/// Generate the page's catalog alongside the wire types. A different spelling could send
+/// an agent to the wrong command or give a key to the wrong company.
+#[test]
+fn programs_in_the_window() {
+    use crate::AiProgram;
+    let mut table = serde_json::Map::new();
+    for program in AiProgram::ALL {
+        let facts = program.facts();
+        assert_eq!(serde_json::json!(program), facts.word);
+        if program != AiProgram::Other {
+            assert_eq!(AiProgram::from_command(facts.command), Some(program));
+            assert!(
+                facts
+                    .command
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+            );
+        }
+        assert!(
+            table
+                .insert(facts.word.into(), serde_json::json!(facts))
+                .is_none()
+        );
+    }
+    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../web/src/wire/programs.json");
+    fs::write(file, serde_json::to_string_pretty(&table).unwrap() + "\n").unwrap();
+}

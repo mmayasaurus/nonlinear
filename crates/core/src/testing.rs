@@ -369,6 +369,11 @@ impl Bench {
     }
 }
 
+/// Build an older test database from the same ordered steps the app uses, including Rust steps.
+pub fn make_tables(conn: &mut Connection, version: usize) {
+    crate::table_files::bring_up_to_date(conn, &crate::store::MIGRATIONS[..version]).unwrap();
+}
+
 /// The file of a database that has nothing but its tables. Making one takes longer than most
 /// tests, so each program makes one, when it first needs it, and every bench begins with a copy.
 fn empty_database() -> &'static [u8] {

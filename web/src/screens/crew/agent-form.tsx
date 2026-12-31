@@ -17,7 +17,7 @@ import type { NewCrew } from '../../wire/NewCrew.ts'
 import type { RetiredView } from '../../wire/RetiredView.ts'
 import type { TeamView } from '../../wire/TeamView.ts'
 import { No } from './no.tsx'
-import { accountChoice, HowItRuns } from './account-state.tsx'
+import { accountChoices, AskAccounts, HowItRuns } from './account-state.tsx'
 import { agentDraft, asItWas, isLimited, kindOfPart, NO_ACCOUNT, shownOf, standsAs, teamsDraft, toSend, unwritten, WRITTEN, type FormPart } from './agent-draft.ts'
 import type { AccountView } from '../../wire/AccountView.ts'
 import { nameTrouble } from './words.ts'
@@ -36,6 +36,7 @@ export interface ChangedMeanwhile {
 }
 
 interface Common {
+  onAskAgain?: () => void
   crew: readonly CrewView[]
   retired: readonly Pick<RetiredView, 'id' | 'name' | 'portrait'>[]
   /** Nothing while the programs are still being asked: that takes a few seconds. */
@@ -229,10 +230,12 @@ function Form(props: AgentFormProps) {
           <Field label="Name" value={shown.name} onChange={(text) => { write('name', text) }} error={trouble} off={whileAway(off)} autoFocus autoComplete="off" />
           <Picker
             label="Account"
+            width={460}
+            foot={props.onAskAgain && <AskAccounts ask={props.onAskAgain} />}
             showLabel
             look="field"
             none="Choose an account"
-            choices={[...accounts.map(accountChoice), ...unknown, { id: NO_ACCOUNT, name: 'No accounts yet', note: 'An account is required to start' }]}
+            choices={[...accountChoices(accounts), ...unknown, { id: NO_ACCOUNT, name: 'No accounts yet', note: 'An account is required to start' }]}
             value={shown.account}
             onChange={(label) => { write('account', label) }}
             error={known && shown.account !== null && !isKnown && !hasIt && 'Nonlinear doesn’t know this account. Choose another.'}
