@@ -421,7 +421,6 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   quick: QuickReply
   tabs: { window: number; layout: WindowTabs | null; broken: boolean }
   keep_tabs: null
-  close_window: null
   new_window: null
   ask_linear_key: LinearKey | null
   linear_key: LinearKey | null
@@ -781,7 +780,6 @@ const windowKinds = {
   quick: 'once',
   tabs: 'looks',
   keep_tabs: 'once',
-  close_window: 'once',
   new_window: 'once',
   ask_linear_key: 'once',
   linear_key: 'looks',
@@ -867,7 +865,7 @@ const askOthers: ReadonlySet<string> = new Set<Name<WindowOp> | Name<ChatOp>>([
   'models', 'mac_models', 'mac_engines', 'mac_before', 'non_link', 'link_non', 'show_kept_copies',
   'show_docs_item', 'pick_docs_folder', 'add_docs_folder', 'change_docs_folder', 'read_docs_folder',
   'code_look', 'code_file', 'code_tree', 'open_tool',
-  'close_window', 'quick', 'running_text', 'stop_running',
+  'quick', 'running_text', 'stop_running',
   'accounts', 'github', 'repos_to_choose', 'fit', 'mac_shows', 'backups', 'look_at_folder', 'before_going_back', 'kept_in_copies',
 ])
 

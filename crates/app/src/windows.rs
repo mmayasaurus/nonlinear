@@ -206,10 +206,10 @@ pub fn build(
     let (usual, least) = shows.sizes();
     let mut script = shows.script();
     if crate::pages::has_our_page(label) {
-        let number = label
-            .strip_prefix(crate::pages::MORE)
-            .and_then(|id| id.parse::<u32>().ok())
-            .map_or(0, |id| id + 1);
+        let number = crate::pages::more_window(label).map_or(0, |(_, id)| id);
+        // WebKit won't close a window that wasn't opened by a script. Like Quick Add,
+        // ask for the red button without loading a page or waiting for the server.
+        script.push_str("\nwindow.close = () => location.assign('/window/close');");
         script.push_str(&format!("\nwindow.givenWindow = {number};"));
     }
     let mut window = WebviewWindowBuilder::new(app, label, shows.start())
@@ -250,9 +250,11 @@ pub fn build(
             if !shows.may_go(url) {
                 return false;
             }
-            if quick && matches!(url.path(), "/quick/hide" | "/quick/fit") {
+            if (quick && matches!(url.path(), "/quick/hide" | "/quick/fit"))
+                || url.path() == "/window/close"
+            {
                 if let Some(window) = app.get_webview_window(&label) {
-                    if url.path() == "/quick/hide" {
+                    if url.path() != "/quick/fit" {
                         let _ = window.close();
                     } else if let Some(height) = url.query().and_then(|n| n.parse().ok()) {
                         let _ = mac::place_quick(&window, Some(height));

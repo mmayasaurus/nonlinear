@@ -29,7 +29,9 @@ export function writer(store: Store, id: number) {
     for (const tab of waiting.tabs) {
       tab.entries = tab.entries.map((href) => {
         const clean = normalizeAddress(href)
-        return canKeepAddress(clean) ? clean : clean.split('?')[0] ?? '/'
+        if (canKeepAddress(clean)) return clean
+        const path = clean.split('?')[0]
+        return path && canKeepAddress(path) ? path : '/'
       })
     }
     send()

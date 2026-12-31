@@ -16,7 +16,7 @@ export interface SidebarTabHelpers {
 export interface TalkSidebar {
   controller: SidebarController
   defaultWidth?: number | undefined
-  /** Whether this chat/room owns global sidebar shortcuts (`⌥⌘B`, `⇧⌘T`) when focus is elsewhere. */
+  /** Whether this chat/room owns the global sidebar shortcut `⌥⌘B` when focus is elsewhere. */
   isActiveSurface?: boolean | undefined
   /** Whether background tasks can be opened in "+" and shown in Overview. */
   supportsTasks: boolean

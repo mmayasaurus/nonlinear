@@ -29,4 +29,7 @@ test('every address can have its own history and the last twenty closed tabs com
     expect(current(row).at).toBe(0)
   }
   expect(change(row, 'reopen')).toBe(row)
+  for (let i = 1; i <= 100; i++) row = change(row, { push: `/issue/TST-${String(i)}` })
+  expect(current(row).entries).toHaveLength(100)
+  expect(current(row).at).toBe(99)
 })

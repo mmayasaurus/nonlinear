@@ -8,7 +8,7 @@ import { isEmpty } from '../new/draft.ts'
 import { newIssuesOf } from '../new/filing.ts'
 import { aboutNew, draftIn, textsIn } from '../new/kept.ts'
 import { useAlike } from '../new/live.tsx'
-import { useGo } from '../shell/router.tsx'
+import { entryNow, useGo } from '../shell/router.tsx'
 import { addressOf, type ScreenProps } from '../shell/screen.ts'
 import { AwayBar } from '../shell/bars.tsx'
 import { QuickAdd, type QuickAddProps } from './quick-add.tsx'
@@ -63,8 +63,9 @@ export function LiveQuick({ close }: Partial<Pick<ScreenProps, 'close'>>) {
 
   useLayoutEffect(() => {
     document.title = 'Quick Add'
+    const entry = entryNow()
     const saved = its.shows((one) => {
-      if (!one) return
+      if (!one || entryNow() !== entry) return
       if (opens.current) leave(one.id)
       else setAdded(one)
     })

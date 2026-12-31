@@ -1299,8 +1299,9 @@ test.describe('the command menu about issues', () => {
     await expect(row(page, id)).toBeVisible()
     // The bar over several asks the same question.
     await page.mouse.move(3, 3)
+    await seen(page)
     await row(page, id).press('x')
-    await press(page, 'Trash', page.getByRole('toolbar'))
+    await press(page, 'Trash', page.getByRole('toolbar', { name: /1 issue selected/ }))
     await expect(ask).toContainText(`agent-a has ${id}. Its claim ends`)
     await agent.call({ unclaim: { id, reason: null } })
     await expect(ask).toHaveCount(0)

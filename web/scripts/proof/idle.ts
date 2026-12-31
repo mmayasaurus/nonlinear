@@ -2,7 +2,7 @@
 //
 //   node scripts/proof/idle.ts                 five minutes without a change, then five that are measured
 //   node scripts/proof/idle.ts --minutes 1
-//   node scripts/proof/idle.ts --tabs          compare one tab with thirty on the same page
+//   node scripts/proof/idle.ts --tabs          compare one tab with thirty, ending on the same page
 //
 // AGENTS.md says what has to be built first. The window is on the screen for as long.
 
@@ -35,10 +35,19 @@ try {
   if (tabs) {
     const count = 'document.querySelectorAll(".window-tab").length'
     await app.shows(app.first, `${count} === 1`)
-    for (let n = 2; n <= 30; n++) {
+    const pages = [
+      '/team/TST/issues', '/mine', '/inbox', '/history', '/projects', '/chats', '/rooms?room=TST-1',
+      '/docs', '/docs?doc=1', '/canvas/1', '/file/1', '/preferences/look', '/crew/crew', '/trash',
+      ...Array.from({ length: 14 }, (_, i) => `/issue/TST-${String(i + 1)}`),
+    ]
+    for (const [i, href] of pages.entries()) {
       await app.js(app.first, "window.dispatchEvent(new CustomEvent('nonlinear:tab', {detail: 'new-tab'}))")
-      await app.shows(app.first, `${count} === ${String(n)}`)
+      await app.shows(app.first, `${count} === ${String(i + 2)}`)
+      await app.js(app.first, `window.dispatchEvent(new CustomEvent('nonlinear:go', {detail: ${JSON.stringify(href)}}))`)
+      await app.shows(app.first, `location.pathname === ${JSON.stringify(href.split('?')[0])}`)
     }
+    await app.js(app.first, "window.dispatchEvent(new CustomEvent('nonlinear:tab', {detail: 'new-tab'}))")
+    await app.shows(app.first, `${count} === 30`)
   }
   const since = Date.now()
   await wait(minutes * 60_000)

@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent } from 'react'
+import { letterOf } from '../../keys.ts'
 import { undoNewest } from '../../parts/toast.tsx'
 import { current } from '../tabs/history.ts'
 import { addressOf } from './screen.ts'
@@ -33,24 +34,32 @@ function ownLink(at: EventTarget | null): string | undefined {
 }
 
 interface Does extends Going {
+  isSettingUp: boolean
   tabs: OpenTabs | undefined
   newTab: (address?: string) => void
   closeTab: (id: number) => void
 }
 
-export function useOwnKeys({ to, back, forward, tabs, newTab, closeTab }: Does) {
+const covered = () => document.querySelector('.veil, .pop, .picture-editor, [role="dialog"], [role="alertdialog"], [role="menu"]')
+
+export function useOwnKeys({ to, back, forward, tabs, newTab, closeTab, isSettingUp }: Does) {
   const close = () => {
     if (tabs && !current(tabs.row).pinned) closeTab(tabs.row.active)
   }
   const onTab = useEffectEvent((event: Event) => {
     if (!(event instanceof CustomEvent)) return
-    if (event.detail === 'new-tab') newTab()
-    else if (event.detail === 'close-tab') close()
-    else return
+    if (event.detail !== 'new-tab' && event.detail !== 'close-tab') return
+    if (!covered()) {
+      if (event.detail === 'close-tab') {
+        // Let the Mac close the last window tab just like the red button.
+        if (!tabs || (tabs.row.tabs.length === 1 && !current(tabs.row).pinned)) return
+        close()
+      } else if (!isSettingUp) newTab()
+    }
     event.preventDefault()
   })
   const onTabKey = useEffectEvent((event: KeyboardEvent) => {
-    if (!tabs || event.defaultPrevented || event.isComposing || event.altKey) return
+    if ((!event.ctrlKey && !event.metaKey) || !tabs || event.defaultPrevented || event.isComposing || event.altKey || isSettingUp || covered()) return
     const { row, act } = tabs
     const app = window.givenWindow !== undefined
     if (event.ctrlKey && !event.metaKey && (app ? event.key === 'Tab' : event.code === 'Backquote')) {
@@ -59,10 +68,11 @@ export function useOwnKeys({ to, back, forward, tabs, newTab, closeTab }: Does) 
       const next = row.tabs[(index + (event.shiftKey ? -1 : 1) + n) % n]
       if (next) act({ select: next.id })
     } else if (app && event.metaKey && !event.ctrlKey) {
-      if (event.shiftKey && event.code === 'KeyT' && row.closed.length) act('reopen')
+      const letter = letterOf(event)
+      if (event.shiftKey && letter === 'T' && row.closed.length && !document.activeElement?.closest('.stabs-pane')) act('reopen')
       else if (event.shiftKey) return
-      else if (event.code === 'KeyT') newTab()
-      else if (event.code === 'KeyW') close()
+      else if (letter === 'T') newTab()
+      else if (letter === 'W') close()
       else if (/^[1-9]$/.test(event.key)) {
         const next = event.key === '9' ? row.tabs.at(-1) : row.tabs[Number(event.key) - 1]
         if (next) act({ select: next.id })

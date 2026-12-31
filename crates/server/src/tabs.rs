@@ -43,7 +43,7 @@ fn read(store: &Store) -> Option<Windows> {
     fs::read(path)
         .ok()
         .and_then(|bytes| serde_json::from_slice::<Windows>(&bytes).ok())
-        .filter(|all| all.values().all(fits))
+        .filter(|all| !all.contains_key(&u32::MAX) && all.values().all(fits))
 }
 
 impl Tabs {
@@ -52,7 +52,7 @@ impl Tabs {
         let id = window.unwrap_or(*next);
         *next = (*next).max(id.saturating_add(1));
         let mut all = read(store);
-        let broken = all.is_none() && store.dir().join(TABS_FILE).exists();
+        let broken = all.is_none() && store.dir().join(TABS_FILE).symlink_metadata().is_ok();
         json!({"window": id, "layout": all.as_mut().and_then(|rows| rows.remove(&id)), "broken": broken})
     }
 
@@ -68,7 +68,7 @@ impl Tabs {
         }
         let mut all = read(store).unwrap_or_default();
         if let Some(layout) = layout {
-            if !fits(&layout) {
+            if window == u32::MAX || !fits(&layout) {
                 return Err(Refusal::invalid(
                     "These tabs couldn’t be saved. Check their addresses.",
                 ));

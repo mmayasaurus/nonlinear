@@ -31,6 +31,8 @@ export function WindowTabs({ tabs: { row, act, focusTab }, screens, names, onNew
   const store = useStore()
   const { copy } = useBasics()
   const preview = typeof copy === 'object' && 'backup' in copy
+  const useWaiting = screens.find((line) => line.address === '/waiting')?.useCount ?? noCount
+  const waiting = useWaiting()
   const list = useRef<HTMLDivElement>(null)
   const anchor = useRef<HTMLElement>(null)
   const dragging = useRef<number | undefined>(undefined)
@@ -44,11 +46,22 @@ export function WindowTabs({ tabs: { row, act, focusTab }, screens, names, onNew
     const here = tabOf(row.active)
     const strip = list.current
     if (!here || !strip) return
-    const show = () => { here.scrollIntoView({ inline: 'nearest', block: 'nearest' }) }
+    const edges = () => {
+      strip.toggleAttribute('data-left', strip.scrollLeft > 1)
+      strip.toggleAttribute('data-right', strip.scrollWidth - strip.clientWidth - strip.scrollLeft > 1)
+    }
+    const show = () => {
+      here.scrollIntoView({ inline: 'nearest', block: 'nearest' })
+      edges()
+    }
+    strip.addEventListener('scroll', edges)
     show()
     const watch = new ResizeObserver(show)
     watch.observe(strip)
-    return () => { watch.disconnect() }
+    return () => {
+      strip.removeEventListener('scroll', edges)
+      watch.disconnect()
+    }
   }, [row.active, row.tabs])
   useLayoutEffect(() => {
     if (focusTab !== undefined) tabOf(focusTab)?.focus()
@@ -65,23 +78,23 @@ export function WindowTabs({ tabs: { row, act, focusTab }, screens, names, onNew
     ask(id)
   }
   return (
-    <div className="window-tabs">
+    <nav aria-label="Tabs" className="window-tabs">
       <div role="tablist" aria-label="Window tabs" ref={list}>
         {row.tabs.map((tab, index) => {
           const { id, pinned } = tab
           const page = names[index]
           if (!page) return null
           const { path } = splitAddress(page.href)
-          const count = screens.find((line) => line.address === path)?.useCount
           const issue = page.kind === 'issue' && path.split('/')[2]
           const flags = issue ? store.row(issue)?.flags : undefined
           const waits = flags?.includes('waiting_on_you') || flags?.includes('needs_your_check')
           const selected = row.active === id
+          const count = selected && path !== '/waiting' && screens.find((line) => line.address === path)?.useCount
           const select = () => { act({ select: id }) }
           return (
             <div key={id} role="tab" aria-selected={selected} aria-controls="content" tabIndex={selected ? 0 : -1}
               className="window-tab" data-window-tab={id} data-kept={pinned || undefined} title={page.name}
-              aria-keyshortcuts="Shift+F10 Delete Alt+ArrowLeft Alt+ArrowRight"
+              aria-keyshortcuts={pinned ? 'Shift+F10 Alt+ArrowLeft Alt+ArrowRight' : 'Shift+F10 Delete Alt+ArrowLeft Alt+ArrowRight'}
               onClick={(event) => {
                 const part = event.target instanceof Element && event.target.closest('[data-takes-press]')
                 if (!part) select()
@@ -94,7 +107,8 @@ export function WindowTabs({ tabs: { row, act, focusTab }, screens, names, onNew
                 const n = row.tabs.length
                 if (event.shiftKey && event.key === 'F10') menu(id, event.currentTarget)
                 else if (event.key === 'Enter' || event.key === ' ') select()
-                else if (event.key === 'Delete' || event.key === 'Backspace') onClose(id)
+                else if (!pinned && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey &&
+                  (event.key === 'Delete' || event.key === 'Backspace')) onClose(id)
                 else if (by && event.altKey) move(id, index + by)
                 else if (by || event.key === 'Home' || event.key === 'End') {
                   const at = row.tabs[by ? (index + by + n) % n : event.key === 'Home' ? 0 : n - 1]
@@ -112,12 +126,15 @@ export function WindowTabs({ tabs: { row, act, focusTab }, screens, names, onNew
               onDrop={(event) => {
                 if (dragging.current === undefined) return
                 event.preventDefault()
-                move(dragging.current, index)
+                const from = dragging.current
+                dragging.current = undefined
+                move(from, index)
               }}
               onDragEnd={() => { dragging.current = undefined }}>
               <FavoriteMark favorite={page} />
               {pinned ? <span className="unseen">{page.name}, kept at the left</span> : <Title lines={1}>{page.name}</Title>}
               {waits && <Icon name="waiting" size={14} color="ask" label="Waiting on you" />}
+              {path === '/waiting' && <NumberWaiting count={waiting} />}
               {count && <Broke key={path} as="piece" name={`The number beside “${page.name}”`}><Waiting useCount={count} /></Broke>}
               {!pinned && <>
                 <span data-takes-press aria-hidden="true" className="tab-more" title="Tab actions"><Icon name="more" size={15} /></span>
@@ -130,7 +147,7 @@ export function WindowTabs({ tabs: { row, act, focusTab }, screens, names, onNew
       <IconButton label="New tab" icon="plus" size={28} onPress={() => { onNew() }} />
       <span className="unseen" role="status">{said}</span>
       {target && href && (
-        <Menu anchor={anchor} isOpen label="Tab actions" width={315} returnTo={() => tabOf(target.id) ?? list.current}
+        <Menu anchor={anchor} isOpen label="Tab actions" width={315} returnTo={() => tabOf(target.id) ?? list.current?.querySelector<HTMLElement>('[aria-selected="true"]')}
           onOpenChange={(open) => { if (!open) ask(undefined) }}>
           <MenuItem icon="plus" onAction={() => { act({ open: href }) }}>Open in new tab</MenuItem>
           {favorite && !preview && <MenuItem icon="pin" off={favorite.off} onAction={favorite.toggle}>{favorite.isOn ? 'Remove from sidebar' : 'Pin to sidebar'}</MenuItem>}
@@ -151,11 +168,16 @@ export function WindowTabs({ tabs: { row, act, focusTab }, screens, names, onNew
             onAction={() => { act('reopen') }}>Bring back the last one</MenuItem>
         </Menu>
       )}
-    </div>
+    </nav>
   )
 }
 
+const noCount = () => undefined
+
 function Waiting({ useCount }: { useCount: () => number | undefined }) {
-  const count = useCount()
+  return <NumberWaiting count={useCount()} />
+}
+
+function NumberWaiting({ count }: { count: number | undefined }) {
   return count ? <span className="tab-waiting">{count}<span className="unseen"> waiting</span></span> : null
 }

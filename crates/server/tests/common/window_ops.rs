@@ -533,7 +533,6 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
                 }],
             },
         },
-        WindowOp::CloseWindow { window: 0 },
     ]);
     ops
 }

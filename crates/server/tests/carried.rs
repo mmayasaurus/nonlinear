@@ -300,7 +300,6 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::OpenFile { .. }
             | WindowOp::ShowInFinder { .. }
             | WindowOp::Quick(_)
-            | WindowOp::CloseWindow { .. }
         | WindowOp::NewWindow { .. }
             | WindowOp::SignIn { .. }
             | WindowOp::NonLink
@@ -3750,10 +3749,6 @@ async fn what_the_window_asks_of_the_mac() {
     assert_eq!(
         asks(WindowOp::Quick(quick.clone())).await,
         (json!("done"), AskedOfMac::Quick(quick))
-    );
-    assert_eq!(
-        asks(WindowOp::CloseWindow { window: 1 }).await,
-        (Value::Null, AskedOfMac::CloseWindow { window: 1 })
     );
     let address = "/issues/TST-1?a=b#c".to_owned();
     let op = WindowOp::NewWindow {

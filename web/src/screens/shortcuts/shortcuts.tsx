@@ -51,6 +51,7 @@ export function Shortcuts({ isOpen, onClose, isThere = () => true, hasIssue = tr
                         <>
                           <div className="shortcuts-line"><dt>Back</dt><dd><Keys press={['⌘', '[']} /></dd></div>
                           <div className="shortcuts-line"><dt>Forward</dt><dd><Keys press={['⌘', ']']} /></dd></div>
+                          <div className="shortcuts-line"><dt>Reopen the last closed window tab</dt><dd><Keys press={['⇧', '⌘', 'T']} /></dd></div>
                           <div className="shortcuts-line"><dt>Add to or remove from Favorites</dt><dd><Keys press={['⌥', 'F']} /></dd></div>
                         </>
                       )}

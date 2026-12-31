@@ -9,7 +9,7 @@ const selected = (page: Page) => row(page).getByRole('tab', { selected: true })
 const entry = (page: Page, name: string) => page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name })
 const menu = (page: Page, name: string) => page.getByRole('menuitem', { name, exact: true })
 const fromMac = (page: Page, what: 'new-tab' | 'close-tab') =>
-  page.evaluate((detail) => window.dispatchEvent(new CustomEvent('nonlinear:tab', { detail })), what)
+  page.evaluate((detail) => window.dispatchEvent(new CustomEvent('nonlinear:tab', { detail, cancelable: true })), what)
 
 test('plain links, ⌘-click and the middle button keep separate histories, selections and scroll positions', async ({ openWindow }) => {
   const page = await openWindow({ ...shell, path: '/waiting' })
@@ -60,7 +60,7 @@ test('the Mac menu, the number keys, moving and keeping tabs, and closing the wi
   await selected(page).press('Shift+F10')
   await menu(page, 'Keep at the left').click()
   await expect(tabs(page).first()).toHaveAccessibleName(/kept at the left/)
-  await fromMac(page, 'close-tab')
+  expect(await fromMac(page, 'close-tab')).toBe(false)
   await expect(tabs(page)).toHaveCount(2)
   await entry(page, 'Preferences').click()
   await expect(tabs(page)).toHaveCount(3)
@@ -68,7 +68,7 @@ test('the Mac menu, the number keys, moving and keeping tabs, and closing the wi
   await expect(page).toHaveURL(/inbox$/)
   await page.keyboard.press('Control+Shift+Tab')
   await expect(page).toHaveURL(/preferences$/)
-  await fromMac(page, 'close-tab')
+  expect(await fromMac(page, 'close-tab')).toBe(false)
   await expect(tabs(page).last()).toBeFocused()
   await page.keyboard.press('Meta+Shift+t')
   await expect(page).toHaveURL(/preferences$/)
@@ -79,9 +79,8 @@ test('the Mac menu, the number keys, moving and keeping tabs, and closing the wi
   await selected(page).click({ button: 'right' })
   await menu(page, 'Close the others').click()
   await expect(tabs(page)).toHaveCount(1)
-  const closes = page.waitForRequest((request) => request.postData()?.includes('close_window') === true)
-  await fromMac(page, 'close-tab')
-  expect((await closes).postDataJSON()).toMatchObject({ op: { window: { close_window: { window: 0 } } } })
+  // The app closes the window when the page leaves the command to it.
+  expect(await fromMac(page, 'close-tab')).toBe(true)
 })
 
 test('thirty tabs have one page, the selected tab in sight and a way to another window', async ({ openWindow }) => {

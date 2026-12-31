@@ -15,6 +15,11 @@
       overflow: auto hidden;
       scrollbar-width: none;
       padding: 4px;
+      &[data-left] { --fade-left: 16px; }
+      &[data-right] { --fade-right: 16px; }
+      &:is([data-left], [data-right]) {
+        mask-image: linear-gradient(to right, transparent, var(--ink) var(--fade-left, 0px), var(--ink) calc(100% - var(--fade-right, 0px)), transparent);
+      }
     }
   }
 
@@ -22,7 +27,7 @@
     display: flex;
     flex: 0 1 218px;
     align-items: center;
-    min-width: 106px;
+    min-width: 120px;
     width: 218px;
     height: 34px;
     padding: 0 5px 0 9px;
@@ -48,6 +53,7 @@
     &:hover {
       background: var(--sel);
       --ko: var(--sel);
+      .tab-waiting { color: var(--ink); }
     }
     &[aria-selected='true'] {
       color: var(--ink);
@@ -76,7 +82,7 @@
     }
     &:not(:hover, :focus-visible, [data-press-held], [aria-selected='true']) .tab-close,
     &:not(:hover, :focus-visible, [data-press-held]) .tab-more {
-      visibility: hidden;
+      display: none;
     }
     @container (width < 150px) {
       .tab-more {

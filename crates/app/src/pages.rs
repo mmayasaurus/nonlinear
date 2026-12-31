@@ -18,6 +18,26 @@ pub const MORE: &str = "more-";
 pub const COPY: &str = "copy-";
 pub const PRACTICE: &str = "practice-";
 
+// An old window with unsaved work may outlive its server. Keep the number on
+// disk, but give the new window a different label until the app quits.
+pub fn more_label(start: u64, id: u32) -> String {
+    let label = format!("{MORE}{}", id - 1);
+    if start == 1 {
+        label
+    } else {
+        format!("{label}-{start}")
+    }
+}
+
+pub fn more_window(label: &str) -> Option<(u64, u32)> {
+    let rest = label.strip_prefix(MORE)?;
+    let (index, start) = rest.split_once('-').unwrap_or((rest, "1"));
+    Some((
+        start.parse().ok()?,
+        index.parse::<u32>().ok()?.checked_add(1)?,
+    ))
+}
+
 /// How long a page has to say that it took something.
 const TO_TAKE_IT: Duration = Duration::from_secs(5);
 

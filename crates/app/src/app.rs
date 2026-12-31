@@ -443,17 +443,10 @@ impl Nonlinear {
         thread::spawn(move || {
             me.wait_for_the_list();
             let begun = me.begin(number, anew);
-            // Read the rows off the main thread, before any page can save a new one.
-            let others = begun
-                .as_ref()
-                .ok()
-                .and_then(|begun| {
-                    let running = &begun.running;
-                    Some(running.tabs.others(running.store.upgrade()?.as_ref()))
-                })
-                .unwrap_or_default();
-            for id in &others {
-                me.count.fetch_max(u64::from(*id), Ordering::Relaxed);
+            if let Ok(begun) = &begun {
+                for id in &begun.running.others {
+                    me.count.fetch_max(u64::from(*id), Ordering::Relaxed);
+                }
             }
             let is_new = begun.as_ref().is_ok_and(|begun| begun.is_new);
             let begun = begun
@@ -468,31 +461,6 @@ impl Nonlinear {
             // A folder without any data is always shown: if there was some before, the owner has
             // to see that it is gone.
             me.show_at(&address, in_sight || is_new);
-            if in_sight && !others.is_empty() {
-                me.on_main(move |me| {
-                    for id in others.into_iter().take(MOST) {
-                        let shows = {
-                            let life = me.life();
-                            let Now::Running(running) = &life.now else {
-                                return;
-                            };
-                            if life.number != number {
-                                return;
-                            }
-                            me.page(running, "/")
-                        };
-                        if let Some(shows) = shows {
-                            let label = format!("{MORE}{}", id - 1);
-                            if let Err(error) = windows::build(&me.app, &label, shows, &me.log)
-                                .and_then(|window| me.bring_into_sight(&window))
-                            {
-                                me.log
-                                    .line(format!("a window couldn’t be reopened: {error}"));
-                            }
-                        }
-                    }
-                });
-            }
             me.end_the_turn();
             if let Some(why) = failed_exchange {
                 let running = {
@@ -838,9 +806,44 @@ impl Nonlinear {
             move |me| {
                 if let Err(error) = me.first_window(&address, in_sight) {
                     me.log.line(format!("a window couldn't be opened: {error}"));
+                } else if in_sight {
+                    me.reopen_others();
                 }
             }
         });
+    }
+
+    // At login the first window stays hidden until the owner asks to see it.
+    fn reopen_others(&self) {
+        let (number, others) = {
+            let mut life = self.life();
+            let number = life.number;
+            let Now::Running(running) = &mut life.now else {
+                return;
+            };
+            (number, std::mem::take(&mut running.others))
+        };
+        for id in others.into_iter().take(MOST) {
+            let shows = {
+                let life = self.life();
+                let Now::Running(running) = &life.now else {
+                    return;
+                };
+                if life.number != number {
+                    return;
+                }
+                self.page(running, "/")
+            };
+            if let Some(shows) = shows {
+                let label = pages::more_label(number, id);
+                if let Err(error) = windows::build(&self.app, &label, shows, &self.log)
+                    .and_then(|window| self.bring_into_sight(&window))
+                {
+                    self.log
+                        .line(format!("a window couldn’t be reopened: {error}"));
+                }
+            }
+        }
     }
 
     /// Whether the owner could see any window of ours, and will still see it in a moment.
@@ -1058,7 +1061,12 @@ impl Nonlinear {
                 "There are {MOST} more windows already. Close one of them, then try again."
             ));
         }
-        let label = format!("{MORE}{}", self.count.fetch_add(1, Ordering::Relaxed));
+        let id = u32::try_from(self.count.fetch_add(1, Ordering::Relaxed))
+            .ok()
+            .and_then(|n| n.checked_add(1))
+            .filter(|&n| n < u32::MAX)
+            .ok_or("No more window numbers are available.")?;
+        let label = pages::more_label(self.life().number, id);
         windows::build(&self.app, &label, shows, &self.log)
             .and_then(|window| self.bring_into_sight(&window))
             .map_err(|error| format!("The window couldn't be opened. Try again. Details: {error}"))
@@ -1436,17 +1444,16 @@ impl Nonlinear {
             self.hide(window);
         } else {
             lock(&self.silent).remove(window.label());
-            if let Some(id) = window
-                .label()
-                .strip_prefix(MORE)
-                .and_then(|id| id.parse::<u32>().ok())
-                && let Now::Running(running) = &self.life().now
+            if let Some((number, id)) = pages::more_window(window.label())
+                && let life = self.life()
+                && number == life.number
+                && let Now::Running(running) = &life.now
                 && let Some(store) = running.store.upgrade()
             {
                 let tabs = running.tabs.clone();
                 let log = self.log.clone();
                 thread::spawn(move || {
-                    if let Err(why) = tabs.closed(&store, id + 1) {
+                    if let Err(why) = tabs.closed(&store, id) {
                         log.line(why);
                     }
                 });
@@ -1525,6 +1532,20 @@ impl Nonlinear {
                     || window.label().starts_with(QUICK)
                 {
                     if entry != Entry::NewTab {
+                        let _ = window.close();
+                    }
+                } else if entry == Entry::CloseTab {
+                    // A page that hasn't loaded, or has stopped, has no listener.
+                    let asking = window.clone();
+                    let script = pages::saying("nonlinear:tab", &json!(entry.id()));
+                    if window
+                        .eval_with_callback(script, move |handled| {
+                            if handled != "true" {
+                                let _ = asking.close();
+                            }
+                        })
+                        .is_err()
+                    {
                         let _ = window.close();
                     }
                 } else if let Err(error) =
@@ -1772,23 +1793,6 @@ impl Front for Windows {
         });
         said.recv_timeout(A_WINDOW)
             .unwrap_or_else(|_| Err("Quick Add didn’t answer in time. Try again.".into()))
-    }
-
-    fn close_window(&self, id: u32) -> Result<(), String> {
-        let label = if id == 0 {
-            format!("{PAGE}{}", self.number)
-        } else {
-            format!("{MORE}{}", id - 1)
-        };
-        let window = self
-            .app
-            .get_webview_window(&label)
-            .filter(|one| one.is_focused().unwrap_or(false))
-            .ok_or("Select the window you want to close and try again.")?;
-        // Goes through close_requested, just like the red button.
-        window
-            .close()
-            .map_err(|_| "The window couldn’t close. Try again.".into())
     }
 
     fn new_window(&self, address: &str) -> Result<(), String> {

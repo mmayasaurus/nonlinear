@@ -143,10 +143,6 @@ pub trait Desk: Send + Sync {
     /// right behind `http://127.0.0.1:<port>`.
     fn new_window(&self, address: &str) -> Result<(), String>;
 
-    fn close_window(&self, _window: u32) -> Result<(), String> {
-        Err("Close this window in the app.".into())
-    }
-
     fn quick(&self, _what: Quick) -> Result<QuickReply, String> {
         Err("Open Quick Add from the Nonlinear app.".into())
     }
@@ -449,9 +445,6 @@ pub enum AskedOfMac {
         waiting: u32,
     },
     Quick(Quick),
-    CloseWindow {
-        window: u32,
-    },
     NewWindow {
         address: String,
     },
@@ -728,10 +721,6 @@ impl Desk for StandIn {
             _ => QuickReply::Done,
         };
         self.done(AskedOfMac::Quick(what)).map(|()| reply)
-    }
-
-    fn close_window(&self, window: u32) -> Result<(), String> {
-        self.done(AskedOfMac::CloseWindow { window })
     }
 
     fn new_window(&self, address: &str) -> Result<(), String> {

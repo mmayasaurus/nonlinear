@@ -22,7 +22,7 @@ import type { CopyKind } from '../../wire/CopyKind.ts'
 import { BackupActions } from '../backups/live-copy.tsx'
 import { PracticeActions } from '../practice/live.tsx'
 import { LiveProjectActions } from '../projects/live-actions.tsx'
-import { addressOfTab, current } from '../tabs/history.ts'
+import { current } from '../tabs/history.ts'
 import { WindowTabs } from '../tabs/tabs.tsx'
 import { splitAddress, useLately } from '../command/lately.ts'
 import { isOfTeam } from '../issues/of-team.ts'
@@ -283,7 +283,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
     !isAlone &&
     shown.to === 'screen' &&
     !(shown.at.issue !== undefined && shown.at.issue === gone)
-  const { star, list: favorites, hasFavorites, tabNames, favoriteFor, favoriteFolders } = useFavorites(lasting, views, currentPlace, canKeepLately && !isStill ? name : undefined, rows, snoozed, tabs?.row.tabs.map(addressOfTab))
+  const { star, list: favorites, hasFavorites, tabNames, favoriteFor, favoriteFolders } = useFavorites(lasting, views, currentPlace, canKeepLately && !isStill ? name : undefined, rows, snoozed, tabs?.row)
   const lately = useLately({ current: currentPlace, canKeep: canKeepLately, isStill })
   useEffect(() => {
     if (name !== undefined) document.title = name
@@ -475,15 +475,13 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   const closeTab = (id: number) => {
     if (!tabs) return
     if (tabs.row.tabs.length > 1) tabs.act({ close: id })
-    else store.call({ window: typeof copy === 'object' ? 'close_copy' : { close_window: { window: tabs.window } } }).catch((why: unknown) => {
-      toast({ text: 'This window wasn’t closed.', note: why instanceof Error ? why.message : String(why), wrong: true })
-    })
+    else if (tabs.row.active === id) window.close()
   }
   const to = (address: string) => {
     if (isSettingUp) toast({ text: 'Finish setting up Nonlinear first.', icon: 'blocked' })
     else go.to(address)
   }
-  useOwnKeys({ ...go, to, tabs, newTab, closeTab })
+  useOwnKeys({ ...go, to, tabs, newTab, closeTab, isSettingUp })
   useListKeys(main)
   const press = (does: Does) => {
     if (!isInGuide() && keys.current?.act(does) === true) return true

@@ -81,9 +81,10 @@ for (const { name, ...look } of looks) {
         - button "Forward" [disabled]
         - button "Hide main sidebar" [expanded]
         - button "Shortcuts"
-      - tablist "Window tabs":
-        - tab /Waiting on you.*waiting/ [selected]
-      - button "New tab"
+      - navigation "Tabs":
+        - tablist "Window tabs":
+          - tab /Waiting on you.*waiting/ [selected]
+        - button "New tab"
       - navigation "Main":
         - button "Test, go to another team": Test
         - link "New issue"
@@ -510,7 +511,8 @@ test('whoever stood a little above the end of a list that lost a few lines has t
   await expect(page.getByRole('row').first()).toBeVisible()
   // The opened line is the uppermost in sight each time. The list can only stand at its end then,
   // and the line is a little above what is in sight there: once it isn't drawn, and once it is.
-  for (const [id, above, gone] of [['TST-37', 96, issuesFrom(2, 6)], ['TST-36', 132, issuesFrom(7, 16)]] as const) {
+  // The tab strip leaves 42 fewer pixels for the list. Start that much farther from its end.
+  for (const [id, above, gone] of [['TST-37', 138, issuesFrom(2, 6)], ['TST-36', 174, issuesFrom(7, 16)]] as const) {
     await openAtTheEnd(page, id, above)
     await trashMeanwhile(page, nonlinear, gone)
     await keys(page, 'Meta+[')

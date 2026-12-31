@@ -544,10 +544,6 @@ pub enum WindowOp {
         window: u32,
         layout: WindowTabs,
     },
-    /// Asks the app to close this window in the usual way, checking for unsaved work.
-    CloseWindow {
-        window: u32,
-    },
     /// Opens another window. `address` is one of our own page, from the first `/` on, such
     /// as `/issues/ABC-12`.
     NewWindow {

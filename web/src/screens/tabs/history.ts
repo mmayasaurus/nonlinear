@@ -2,6 +2,8 @@ import { moveTabOrder, nextTabId } from '../../parts/side-tabs/tab-row.ts'
 import type { WindowTab } from '../../wire/WindowTab.ts'
 import type { WindowTabs } from '../../wire/WindowTabs.ts'
 
+const MOST = 100
+
 // Entry keys are for this run alone. Two visits to the same address have different places.
 export interface Tab extends WindowTab {
   keys: string[]
@@ -20,7 +22,12 @@ export function begin(href: string, kept?: WindowTabs | null): Row {
   const { active, tabs } = kept ?? { active: 1, tabs: [{ id: 1, entries: [href], at: 0, pinned: false }] }
   return {
     active, closed: [], next: tabs.reduce((n, { id }) => Math.max(n, id + 1), 1),
-    tabs: tabs.map((tab) => ({ ...tab, keys: tab.entries.map((_, i) => `visit-${String(tab.id)}-${String(i)}`) })),
+    tabs: tabs.map((tab) => {
+      // An older file can have more places. Keep the one that was in front.
+      const start = Math.max(0, Math.min(tab.at, tab.entries.length - MOST))
+      const entries = tab.entries.slice(start, start + MOST)
+      return { ...tab, entries, at: tab.at - start, keys: entries.map((_, i) => `visit-${String(tab.id)}-${String(i)}`) }
+    }),
   }
 }
 
@@ -81,8 +88,9 @@ export function change(row: Row, step: Step): Row {
   } else if ('replace' in step) {
     changed = { ...tab, entries: tab.entries.with(tab.at, step.replace), keys: tab.keys.with(tab.at, key) }
   } else {
-    const at = tab.at + 1
-    changed = { ...tab, at, entries: [...tab.entries.slice(0, at), step.push], keys: [...tab.keys.slice(0, at), key] }
+    const end = tab.at + 1
+    const start = Math.max(0, end + 1 - MOST)
+    changed = { ...tab, at: end - start, entries: [...tab.entries.slice(start, end), step.push], keys: [...tab.keys.slice(start, end), key] }
   }
   return { ...row, next: next + 1, tabs: tabs.with(tabs.indexOf(tab), changed) }
 }

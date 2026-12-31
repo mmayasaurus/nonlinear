@@ -414,7 +414,6 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::OpenNoticeSettings) => ("open notice settings", Shows),
         Op::Window(WindowOp::Tabs { .. }) => ("tabs", Shows),
         Op::Window(WindowOp::KeepTabs { .. }) => ("keep tabs", Sets),
-        Op::Window(WindowOp::CloseWindow { .. }) => ("close window", Shows),
         Op::Window(WindowOp::KeepLately { .. }) => ("keep lately", Sets),
         Op::Window(WindowOp::Lately) => ("lately", Shows),
     }

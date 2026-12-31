@@ -94,10 +94,6 @@ impl Front for Noted {
         self.note(format!("window {address}"));
         Ok(())
     }
-    fn close_window(&self, id: u32) -> Result<(), String> {
-        self.note(format!("close window {id}"));
-        Ok(())
-    }
     fn waiting(&self, waiting: u32) {
         self.note(format!("waiting {waiting}"));
     }

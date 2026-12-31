@@ -1382,15 +1382,6 @@ pub(crate) async fn answer(
                 Ok(Value::Null)
             }).await
         }
-        WindowOp::CloseWindow { window: id } => {
-            if app.is_only_looked_at() {
-                return Err(Refusal::invalid("Backup previews use a single window. Close the preview instead."));
-            }
-            let turn = app.busy.with("close window")?;
-            ask(&app, window, turn, nothing_first, move |desk, ()| {
-                desk.close_window(id).map(|()| Value::Null)
-            }).await
-        }
         WindowOp::KeepLately { address } => {
             at_the_store(app, move |app| {
                 app.lately.keep(&app.store, &address)?;

@@ -73,9 +73,12 @@ export function normalizeAddress(address: string): string {
 /** Whether `address` fits what the server accepts (`valid` in `crates/server/src/lately.rs`).
     Overly long or non-page addresses are never kept, queued, or offered. */
 export function canKeepAddress(address: string): boolean {
+  // Address::of and is_a_screen apply to the path alone.
+  const { path } = splitAddress(address)
   return (
-    address.startsWith('/') &&
-    !address.startsWith('//') &&
+    !path.includes('//') &&
+    !/^\/(?:v1(?:\/|$)|assets\/|frame$)/.test(path) &&
+    /^\/(?:[a-zA-Z0-9_~/-]|%(?:20|[89a-fA-F][a-fA-F0-9]))*$/.test(path) &&
     address.length <= MAX_ADDRESS &&
     /^[\x21-\x7e]+$/.test(address) &&
     !address.includes('\\')
@@ -282,7 +285,7 @@ function joinNote(parts: readonly (string | undefined)[]): string | undefined {
   return kept.length > 0 ? kept.join(' · ') : undefined
 }
 
-function matchScreen(built: readonly Built[], basics: Known, path: string) {
+export function matchScreen(built: readonly Built[], basics: Known, path: string) {
   const first = find(built, path)
   if (!first) return undefined
   const leads = lookUp(first.screen, first.parts, basics, path)
@@ -414,6 +417,10 @@ export function resolveLately(
         continue
       }
       const doc = (screen.address === '/docs' || at.page === 'pages') && params.get('doc')
+      if (doc === 'home' && at.page === 'pages') {
+        if (push({ address: target, words: 'Wiki home', note: at.project?.name, icon: 'docs' })) break
+        continue
+      }
       if (view || doc || (screen.address === '/file/:file' && named)) {
         const line = named?.get(doc ? `${canonicalPath}?doc=${doc}` : canonicalPath)
         if (!line) continue

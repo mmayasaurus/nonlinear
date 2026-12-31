@@ -12,7 +12,7 @@ Use the right-click menu to change one issue or apply the same change to several
 ## Steps
 
 1. Open `screen:/team/:team/issues`, a project’s issues or `screen:/mine`. Right-click a row or card, or open its three-dot menu. Choose **Status**, **Priority** or another field.
-2. To select several, check their boxes, Command-click individual issues or focus each and press `key:select`. To extend a selection, Shift-click or hold Shift and press the up or down arrow. `key:select-all` leaves out filtered issues and folded columns.
+2. To select several, check their boxes or focus each issue and press `key:select`. To extend a selection, Shift-click or hold Shift and press the up or down arrow. `key:select-all` leaves out filtered issues and folded columns.
 3. Right-click a selected issue. Check the count at the top of the menu. If you see an ID like `APP-21` instead, the menu applies to that issue alone.
 4. The bottom bar offers `button:Status` (`key:status`), `button:Priority` (`key:priority`), `button:Label` (`key:label`), `button:Project`, `button:Owner` (`key:owner`) and `button:Trash`. If a change would end an agent’s `word:claim`, check the warning before confirming.
 5. Open the three-dot menu on the bar for `button:Set milestone…`, `button:Set start date…`, `button:Set due date…` or `button:Copy as Markdown`. You can also move issues to another team or change your flags.

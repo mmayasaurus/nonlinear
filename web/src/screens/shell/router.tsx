@@ -19,7 +19,6 @@ declare global {
 export interface OpenTabs {
   row: Row
   act: (step: Step) => void
-  window: number
   focusTab?: number | undefined
 }
 const Tabs = createContext<OpenTabs | undefined>(undefined)
@@ -64,7 +63,7 @@ export function Router({ children, preview = false }: { children: ReactNode; pre
           window.history.replaceState(same && kept && typeof kept === 'object' ? { ...kept, ...state } : state, '', url)
         }
         positions.set(physical, key)
-        setNavigation({ row, act, type, navigator, window: id, focusTab })
+        setNavigation({ row, act, type, navigator, focusTab })
         if (!initial || requested || (!layout && url !== '/')) save?.(row)
       }
       const act = (step: Step) => {
@@ -86,6 +85,7 @@ export function Router({ children, preview = false }: { children: ReactNode; pre
         }
         show(type, focus)
       }
+      let moving: number | undefined
       const navigator: Navigator = {
         createHref: hrefOf,
         push: (to) => { act({ push: hrefOf(to) }) },
@@ -100,14 +100,18 @@ export function Router({ children, preview = false }: { children: ReactNode; pre
         go: (by) => {
           const tab = current(row)
           const key = tab.keys[tab.at + by]
-          if (key && positions.get(physical + by) === key) window.history.go(by)
-          else act({ by })
+          if (key && positions.get(physical + by) === key) {
+            moving = row.active
+            window.history.go(by)
+          } else act({ by })
         },
       }
       const pop = () => {
         const index = readEntry('physical')
         if (typeof index === 'number') {
-          row = change(row, { by: index - physical })
+          // A quick tab switch can beat the browser's answer to Back.
+          if (moving === undefined || moving === row.active) row = change(row, { by: index - physical })
+          moving = undefined
           physical = index
         } else {
           physical++
