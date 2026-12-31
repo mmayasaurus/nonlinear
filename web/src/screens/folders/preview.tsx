@@ -1,4 +1,4 @@
-import { lazy, Suspense, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { useClock } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
@@ -80,11 +80,12 @@ function Protected({ name, reveal, onClose }: Pick<Props, 'name' | 'reveal' | 'o
     send('show', () => reveal().then((result) => {
       if (typeof result !== 'object' || !('file' in result) || result.file.text === null) throw new Error('The file changed. Open it again.')
       show(result.file.text)
-      requestAnimationFrame(() => {
-        if (!document.activeElement || document.activeElement === document.body) close.current?.focus()
-      })
     }))
   }
+  // "Show file anyway" had the focus and is gone. Only once the page is drawn is there a next button.
+  useEffect(() => {
+    if (text !== undefined && (!document.activeElement || document.activeElement === document.body)) close.current?.focus()
+  }, [text])
   return (
     <div className="keys-file">
       <Scroller label={name} className="folder-scroll">
