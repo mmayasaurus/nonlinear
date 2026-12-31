@@ -944,7 +944,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
         (
             Op::Wait {
                 canvas: None,
-                after: None,
+                after: Some(0),
                 hold_ms: None,
             },
             true,

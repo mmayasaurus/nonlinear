@@ -340,23 +340,39 @@ impl Store {
         })
     }
 
-    /// Only the window may fetch a file kept just for a chat, canvas or font.
-    /// A sender may still attach their own upload of the same bytes.
-    /// Even somebody who knows the hash learns nothing about whether it is here.
-    pub fn outside_chats(
-        &self,
-        sha: &str,
-        attaching: Option<crate::Actor>,
-    ) -> Result<(), CoreError> {
-        let sender = attaching.map(crate::Actor::author).transpose()?;
+    /// Outside the window a file needs a live issue the caller can see, or
+    /// a receipt for an issue upload. The window never gets such receipts.
+    pub fn outside_chats(&self, sha: &str, actor: Actor, attaching: bool) -> Result<(), CoreError> {
+        check_hash(sha)?;
+        let crew = match actor {
+            Actor::Crew(id) => Some(id),
+            _ => None,
+        };
+        let sender = match actor {
+            Actor::ReadOnly if !attaching => None,
+            _ => Some(actor.author()?),
+        };
         let since = self.now() - crate::sent::UNATTACHED;
         self.read(|conn| {
-            let sql = "SELECT (EXISTS(SELECT 1 FROM chat_files WHERE sha = ?1)
-                       OR EXISTS(SELECT 1 FROM canvas_files WHERE sha = ?1)
-                       OR EXISTS(SELECT 1 FROM font_files WHERE sha = ?1))
-                       AND NOT EXISTS(SELECT 1 FROM attachment_versions WHERE sha = ?1)
-                       AND NOT EXISTS(SELECT 1 FROM file_senders WHERE sha=?1 AND sender=?2 AND at>?3)";
-            if conn.query_row(sql, params![sha.to_ascii_lowercase(),sender,since], |r| r.get::<_, bool>(0))? {
+            // A chat may have taken the same bytes since the upload. The
+            // sender can still attach them even after the pending note goes.
+            let sql = format!(
+                "SELECT EXISTS(
+                SELECT 1 FROM attachment_versions v JOIN attachments a ON a.id=v.attachment_id
+                JOIN issues i ON i.id=a.issue_id JOIN teams t ON t.id=i.team_id
+                WHERE v.sha=?1 AND a.trashed_at IS NULL AND i.trashed_at IS NULL AND t.trashed_at IS NULL
+                  AND ({} OR EXISTS(SELECT 1 FROM claims c WHERE c.issue_id=i.id
+                       AND c.crew_id=?2 AND c.ended_at IS NULL)))
+                OR (EXISTS(SELECT 1 FROM file_senders WHERE sha=?1 AND (sender=?3 OR ?3 IS NULL) AND at>?4)
+                    AND (?5 OR EXISTS(SELECT 1 FROM sent_files WHERE sha=?1)))",
+                crate::views::VISIBLE_TEAMS,
+            );
+            let allowed: bool = conn.query_row(
+                &sql,
+                params![sha.to_ascii_lowercase(), crew, sender, since, attaching],
+                |r| r.get(0),
+            )?;
+            if !allowed {
                 return Err(missing_file());
             }
             Ok(())
@@ -535,8 +551,7 @@ fn missing_file() -> CoreError {
     )
 }
 
-fn saved(dir: &Path, sha: &str) -> Result<Saved, CoreError> {
-    // Checked before it becomes part of a path.
+fn check_hash(sha: &str) -> Result<(), CoreError> {
     if sha.len() != 64 || !sha.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err(CoreError::Invalid(
             "That isn't a file's hash. A hash is the 64 characters, 0 to 9 and a to f, that \
@@ -544,6 +559,12 @@ fn saved(dir: &Path, sha: &str) -> Result<Saved, CoreError> {
                 .into(),
         ));
     }
+    Ok(())
+}
+
+fn saved(dir: &Path, sha: &str) -> Result<Saved, CoreError> {
+    // Checked before it becomes part of a path.
+    check_hash(sha)?;
     let sha = sha.to_ascii_lowercase();
     let (folder, path) = place(dir, &sha);
     // No link is followed, in the file's place or on the way to it: it could

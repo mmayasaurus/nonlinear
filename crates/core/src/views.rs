@@ -102,7 +102,7 @@ impl Store {
             let view = f
                 .view
                 .as_deref()
-                .map(|name| crate::views_saved::named(conn, name))
+                .map(|name| crate::views_saved::named(conn, ctx.actor, name))
                 .transpose()?;
             let open = open_condition("s.kind");
             let mut statement = conn.prepare(&format!(

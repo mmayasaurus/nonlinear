@@ -19,10 +19,10 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | 1a/4 | finished | #4 | |
 | 1a/5 | finished | #5 | |
 | 1a/6 | finished | #6 | |
-| 1a/7 | finished | #7 | |
+| 1a/7 | finished | #7, #0 | Agents can report answers in their teams, on issues they hold and on questions they asked. |
 | 1a/8 | finished | #8 | |
 | 1a/9 | finished | #9 | |
-| 1a/10 | finished | #10 | |
+| 1a/10 | finished | #10, #0 | Private window uploads and files in Trash no longer count as visible attachments. An agent can attach its own upload of the same bytes. |
 | 1a/11 | finished | #11 | |
 | 1a/12 | finished | #12 | |
 | 1a/13 | finished | #14 | |
@@ -38,7 +38,7 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | 1b/1 | finished | #20, #23, #26, #30 | |
 | 1b/2 | finished | #17, #18 | |
 | 1b/3 | finished | #22 | |
-| 1b/4 | finished | #29 | |
+| 1b/4 | finished | #29, #0 | Agent edits of anything except issues stop before lookup. |
 | 1b/4b | finished | #46 | |
 | 1b/5 | finished | #44, #56, #69 | |
 | 1b/6 | finished | #28 | |
@@ -78,8 +78,8 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | 3/1 | begun | #39, #98, #171 | The drawings are there and updated. Reading the plan against the code, saving real GraphQL answers and the tries with GitHub and git aren't written down. |
 | 4/1 | begun | #39, #98, #125, #171 | The views and their missing states are drawn. Reading the plan again once 1b is finished, checking every item named in Steps 2 and 3, and the owner's yes to the new drawings are missing. |
 | 4/3 | finished | #227, #0 | Start dates, first work claims, blockers, date checks and owner snooze with time and activity wakeups. Agents can still take snoozed issues. |
-| 4/4 | begun | #0 | Eight field types, issue values, search, undo, trash and agent commands. The large board timing is unmeasured. |
-| 4/5 | begun | #0 | Saved views, favorites, folders and reactions for owners and agents. The full filter comparison is open. |
+| 4/4 | begun | #0 | Eight field types, issue values, search, undo, trash and agent commands. Agents list shared fields and those of their teams. The large board timing is unmeasured. |
+| 4/5 | begun | #0 | Saved views, favorites, folders and reactions for owners and agents. View lookup and suggestions respect team access. The full filter comparison is open. |
 | 4/6 | begun | #0 | The look as one value, saved looks, own fonts and the look in the page before it is painted are there. Step 4, the look on the phone, is missing. |
 | 4/7a | finished | #97 | |
 | 4/7b | finished | #97 | |
@@ -127,10 +127,10 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | 7/16 | begun | #152 | Looking through folders and reading or editing notes and files as text are built in the gallery with made-up data. Server and core support and real data are missing. |
 | 7/17 | begun | #152 | The table grid for files is built in the gallery with made-up data. `crates/core/src/table.rs` and reading or saving real files are missing. |
 | 8/1 | begun | #39, #0 | The drawings are there and approved, and Excalidraw was tried in WebKit (`docs/notes/stage-8-trial.md`). The other questions of the trial are open: frames, hidden windows, "Try it", listening agents, and the app's own web view. |
-| 8/2 | finished | #0 | Drawing, version reads, conflict handling and undo are in place. An arrow can be edited, detached or restored after its target is removed. History groups consecutive edits by the owner on one canvas. |
+| 8/2 | finished | #0 | Drawing, version reads, conflict handling and undo are in place. An arrow can be edited, detached or restored after its target is removed. History groups consecutive edits by the owner on one canvas. Hidden and missing projects give the same refusal. |
 | 8/3 | begun | #0 | Free and shape notes, replies, receipts and settlement work. The part matcher is separate until working screens can supply their maps. |
 | 8/4 | begun | #0 | Trash counts canvases, notes and pictures. Restoring a backup warns when emptied canvases or notes return. Picking, making issues, search, briefs and inbox entries remain open. |
-| 8/5 | begun | #0 | The drawing and note calls, live changes, shape cache and waiting are in place. Frames, pointing, pictures and trying screens remain open. |
+| 8/5 | begun | #0 | The drawing and note calls, live changes, shape cache and waiting are in place. Read-only keys can wait from a previous event. Frames, pointing, pictures and trying screens remain open. |
 | 8/6 | begun | #0 | The CLI and MCP read and edit drawings, handle notes and wait for activity. Screen commands, pictures, selection and making issues are missing. |
 | 8/7 | begun | #0 | The canvas, Things, Changes and project and issue lists use live data. Focused tests cover typing during updates, refused saves and bound text. Browser checks in `web/tests/canvas.spec.ts` are pending. Renaming a canvas, sharing it and pictures of canvases in the list are missing. |
 | 8/9 | begun | #0 | Notes on a spot, an area or a loop have threads. Cancel keeps the draft. Focus and draft recovery still need browser checks. "Yes, here", "Put it elsewhere" and who is listening right now need calls that the core doesn't have, and parts of a screen need 8/8. |
@@ -140,7 +140,7 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | Task | State | Pull requests | What is missing |
 |---|---|---|---|
 | 9a/1 | begun | #125, #171 | The light, dark, small and missing state drawings are there, with Automations. Reading the plan against the code and Linear's changelog, a few small states such as calendar export, and the owner's yes to the new drawings are missing. |
-| 9a/3 | begun | #0 | Team and shared issue templates have separate drafts, default previews, usage counts, agent filing, undo and trash. Forms, sub-issues and project templates remain. |
+| 9a/3 | begun | #0 | Team and shared issue templates have separate drafts, default previews, usage counts, agent filing, undo and trash. Forms, sub-issues and project templates remain. Agents list shared templates and those of their teams. |
 | 9a/5 | begun | #0 | Team intake, reviewer permissions, required fields for To do, decisions, snooze, asking back, notices, undo and `non triage` are in place. Matching repeated declines remains. Triage calls the group Snoozed, including in announcements. |
 | 9a/6 | begun | #0 | Live Triage counts suggestions from similar titles in the team. Agent suggestions, Inbox, other teams and `non` remain. |
 | 9a/7 | begun | #151, #155, #172, #0 | Triage and issue templates use live data, including missing fields, similar issues and three suggestion actions. Timed deferrals end on the open page and refresh the sidebar count on every page. Rules and estimates still use sample data in the gallery. Browser verification, forms, project templates, sub-issues, agent suggestions and the Automations page remain. |

@@ -142,8 +142,12 @@ pub(crate) fn take_back(tx: &Tx, event: &Event) -> Result<String, CoreError> {
     Ok("Restored the previous view.".into())
 }
 
-pub(crate) fn named(conn: &Connection, name: &str) -> Result<SavedView, CoreError> {
-    let views = saved(conn)?;
+pub(crate) fn named(conn: &Connection, actor: Actor, name: &str) -> Result<SavedView, CoreError> {
+    let mut views = saved(conn)?;
+    let teams = crate::teams::limits_for(conn, actor)?;
+    if !teams.is_empty() {
+        views.retain(|v| v.team.is_none_or(|id| teams.iter().any(|t| t.0 == id)));
+    }
     let mut found = views.iter().filter(|v| name_key(&v.name) == name_key(name));
     match (found.next(), found.next()) {
         (Some(view), None) if view.view["v"] == 2 => Ok(view.clone()),

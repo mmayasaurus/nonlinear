@@ -29,7 +29,7 @@ fn a_stale_view_cannot_replace_a_newer_one_and_trash_keeps_the_columns() {
         b.store.save_view(&owner_ctx(), missing),
         Err(nonlinear_core::CoreError::NotFound(_))
     ));
-    let (id, _) = b.store.save_view(&owner_ctx(), view).unwrap();
+    let (id, _) = b.store.save_view(&owner_ctx(), view.clone()).unwrap();
     let issue = b.issue("First issue");
     let agent = b.agent("agent-a", "one");
     let list = || {
@@ -71,6 +71,30 @@ fn a_stale_view_cannot_replace_a_newer_one_and_trash_keeps_the_columns() {
     assert_eq!(b.store.saved_views().unwrap()[0].table, table);
     trash(&b, kind, id.to_string());
     empty(&b, &[(kind, &id)]);
+    let team = b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    let away = common::edits::agent_in(&b, "agent-b", &["TST"]);
+    b.store
+        .save_view(
+            &owner_ctx(),
+            SavedView {
+                team: Some(team),
+                ..view
+            },
+        )
+        .unwrap();
+    let lookup = |name: &str| {
+        b.store
+            .list_issues(
+                &away.ctx(),
+                nonlinear_core::ListFilter {
+                    view: Some(name.into()),
+                    ..Default::default()
+                },
+            )
+            .unwrap_err()
+            .to_string()
+    };
+    assert_eq!(lookup("By day"), lookup("Unknown"));
     assert!(
         b.store
             .put_back(&owner_ctx(), kind, &id.to_string())
