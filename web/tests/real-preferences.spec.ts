@@ -1408,6 +1408,21 @@ test.describe('the trash', () => {
     await page.locator('.toast').filter({ hasText: `Restored ${one}, Dye the wool.` }).getByRole('button', { name: 'Undo' }).click()
     await expect(lines(page)).toHaveCount(2)
     await expect.poll(() => trashed(nonlinear)).toHaveLength(2)
+
+    await lines(page).first().getByRole('checkbox').press('Space')
+    const search = page.getByRole('textbox', { name: 'Search Trash' })
+    await search.fill('no matches')
+    await expect(lines(page)).toHaveCount(0)
+    await search.fill('THE')
+    await page.getByRole('button', { name: /All kinds/ }).click()
+    await page.getByRole('option', { name: 'Issue', exact: true }).click()
+    await expect(lines(page)).toHaveCount(2)
+    await expect(lines(page).getByRole('checkbox', { checked: true })).toHaveCount(0)
+    for (const line of await lines(page).all()) await line.getByRole('checkbox').press('Space')
+    await page.getByRole('button', { name: 'Restore 2 items' }).press('Enter')
+    await expect(page.getByText('Trash is empty')).toBeVisible()
+    await page.locator('.toast').filter({ hasText: 'Restored 2 items.' }).getByRole('button', { name: 'Undo' }).click()
+    await expect(lines(page)).toHaveCount(2)
   })
 
   test('a no that comes when somebody is back in the trash is said there, and can be let go', async ({ nonlinear, openWindow }) => {
@@ -2193,6 +2208,7 @@ test.describe('the first start', () => {
 
   test('left for later, it doesn’t lead in a circle, also without a team', async ({ nonlinear, openWindow }) => {
     await fresh(nonlinear)
+    nonlinear.program('claude', 'if [ "$1" = --version ]; then echo 2.1.0; else exit 2; fi')
     await nonlinear.call({ owner: { call_owner: { name: 'Skipper' } } })
     const page = await openWindow()
     await expect(field(page, you)).toHaveValue('Skipper')
@@ -2207,6 +2223,21 @@ test.describe('the first start', () => {
     const next = await openWindow()
     await expect(next.getByRole('navigation', { name: 'Main' })).toBeVisible()
     expect(path(next)).not.toBe('/welcome')
+    const general = await openWindow({ path: '/preferences' })
+    const left = general.getByRole('region', { name: 'Left for later' })
+    await expect(left.getByRole('link', { name: 'Set up your first team' })).toHaveAttribute('href', '/teams/new')
+    await expect(left.getByText('Your AI accounts')).toBeVisible()
+    await pref(nonlinear, 'welcome.later.accounts').toBe(true)
+    await pref(nonlinear, 'welcome.later.agent').toBe(true)
+    // The test copy already has a crew.
+    await expect(left.getByText('Your first agent')).toHaveCount(0)
+    await left.getByRole('button', { name: 'Dismiss second backup folder' }).click()
+    await pref(nonlinear, 'welcome.later.backup').toBe(false)
+    await nonlinear.call({ owner: { put_back: [{ kind: 'team', id: 'TST' }] } })
+    await expect(left.getByText('Your first team')).toHaveCount(0)
+    const again = await openWindow({ path: '/preferences' })
+    await expect(heading(again, 'General')).toBeVisible()
+    await expect(again.getByRole('region', { name: 'Left for later' }).getByText('Second backup folder')).toHaveCount(0)
   })
 
   test('what was left for later says so, and has no green tick', async ({ nonlinear, openWindow }) => {

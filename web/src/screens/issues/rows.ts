@@ -47,7 +47,9 @@ const isOnIt = (row: HTMLElement | null, target: EventTarget) =>
 
 /** What a list and a board do alike: choosing several, opening one, and the keys. `around` is
     for what stands around the lists, `list` for each `GridList`. */
-export function useRows({ known, groups, chosen, onChoose, onOpen, onChange, onLookKey, snoozing, off }: RowsProps, isBoard = false) {
+export function useRows({ known, groups, chosen, onChoose, onOpen, onChange, onLookKey, snoozing, off }: RowsProps, isBoard = false,
+  folding?: { lines: readonly (Group | IssueRow)[]; focusOn: (id: string) => void },
+) {
   /** What Shift and the arrow keys have chosen so far, from where to where. It goes on only
       from there. */
   const span = useRef<{ from: string; to: string } | null>(null)
@@ -73,14 +75,42 @@ export function useRows({ known, groups, chosen, onChoose, onOpen, onChange, onL
     const [began, end] = [from === undefined ? -1 : line.indexOf(from), line.indexOf(to)]
     return began < 0 ? [to] : line.slice(Math.min(began, end), Math.max(began, end) + 1)
   }
-  /** Shift and an arrow key: the row with the focus and the next one. React Aria moves the
-      focus. What it would choose leaves out where it began. */
-  const byArrow = ({ target, key, shiftKey, metaKey, ctrlKey, altKey }: KeyboardEvent): ReadonlySet<string> | null => {
-    if (!shiftKey || metaKey || ctrlKey || altKey || (key !== 'ArrowDown' && key !== 'ArrowUp')) return null
+  /** Shift and an arrow choose both rows. J and K follow the same issues without choosing.
+      Plain arrows can also stop at a heading. */
+  const byKey = (event: KeyboardEvent): ReadonlySet<string> | null => {
+    const { target, key, shiftKey, metaKey, ctrlKey, altKey } = event
+    if (metaKey || ctrlKey || altKey) return null
+    const letter = folding && key.length === 1 && !shiftKey
+    const down = letter ? isKeyFor('down', event.nativeEvent) : shiftKey && key === 'ArrowDown'
+    const up = letter ? isKeyFor('up', event.nativeEvent) : shiftKey && key === 'ArrowUp'
+    if (!down && !up) return null
     const id = isOnIt(rowOf(target), target) ? rowOf(target)?.dataset['issue'] : undefined
-    const rows = groups.map((group) => group.rows.map((row) => row.id))
-    const line = isBoard ? rows.find((column) => id !== undefined && column.includes(id)) : rows.flat()
-    const next = id === undefined ? undefined : line?.[line.indexOf(id) + (key === 'ArrowDown' ? 1 : -1)]
+    const step = down ? 1 : -1
+    let next: string | undefined
+    if (folding && target instanceof HTMLElement) {
+      const at = folding.lines.findIndex((line) => line.id === target.dataset['key'])
+      if (at < 0) return null
+      event.preventDefault()
+      event.stopPropagation()
+      let i = at + step
+      let line = folding.lines[i]
+      while (line && 'of' in line) {
+        i += step
+        line = folding.lines[i]
+      }
+      next = line?.id
+      if (next === undefined) return null
+      folding.focusOn(next)
+      if (letter) return null
+      if (id === undefined) {
+        span.current = { from: next, to: next }
+        return new Set([...chosen, next])
+      }
+    } else {
+      const rows = groups.map((group) => group.rows.map((row) => row.id))
+      const line = isBoard ? rows.find((column) => id !== undefined && column.includes(id)) : rows.flat()
+      next = id === undefined ? undefined : line?.[line.indexOf(id) + step]
+    }
     if (id === undefined || next === undefined) return null
     const before = span.current?.to === id && chosen.has(id) ? span.current : { from: id, to: id }
     const now = new Set(chosen)
@@ -128,8 +158,8 @@ export function useRows({ known, groups, chosen, onChoose, onOpen, onChange, onL
           return
         }
         // React Aria sends an arrow key once more, to what is around the row.
-        if (isOnIt(at, event.target)) {
-          const now = byArrow(event)
+        if (isOnIt(at, event.target) || (folding && event.target instanceof Element && event.target.matches('.issue-group'))) {
+          const now = byKey(event)
           isArrowed.current = now !== null
           if (now) onChoose(now)
         }

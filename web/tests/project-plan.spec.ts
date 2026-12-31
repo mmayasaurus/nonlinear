@@ -302,7 +302,14 @@ test('a milestone is added, changed and moved right there, and a month means its
 
   // The grip takes it, the arrows lead to the place, and Enter puts it there.
   await button(page, 'Move One agent for each issue').focus()
-  for (const key of ['Enter', 'ArrowDown', 'ArrowDown', 'Enter']) await page.keyboard.press(key)
+  const place = page.locator(':focus')
+  await page.keyboard.press('Enter')
+  await expect(place).toHaveAttribute('aria-label', /^Insert /)
+  const began = await place.getAttribute('aria-label')
+  await page.keyboard.press('ArrowDown')
+  await expect(place).not.toHaveAttribute('aria-label', began ?? '')
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('Enter')
   expect((await called(page)).slice(0, 2)).toEqual(['onSaveMilestone new Bring old comments across  2027-02-28 month', 'onSaveMilestone 3 Undo that holds  2027-01-08 day'])
   expect((await called(page)).at(-1)).toMatch(/^onMoveMilestone 1 /)
 })

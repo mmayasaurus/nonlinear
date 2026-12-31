@@ -3,6 +3,7 @@ import { MenuItem, MenuSection, SubMenu } from '../../parts/menu.tsx'
 import { useAllDrafts, useBasics, useCalledNow, useDrafts, useNotNow, useRow, useRows, useStore } from '../../store/hooks.tsx'
 import type { DraftLine as Kept, DraftState } from '../../store/store.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
+import type { TeamView } from '../../wire/TeamView.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
 import { GoingFiles } from '../files/files.tsx'
 import { useSending } from '../files/live.ts'
@@ -24,6 +25,32 @@ import { NewIssue, type ReadListAnswer } from './new-issue.tsx'
 
 export function useNewIssues(): NewIssues {
   return newIssuesOf(useStore())
+}
+
+export function useNewAt(teams: readonly TeamView[], team?: string, project: number | null = null, cycle?: number) {
+  const drafts = useNewIssues()
+  const go = useGo()
+  if (!useIsBuilt()('/new')) return {}
+  const preferred = () => teams.find(({ prefix }) => prefix === (team ?? drafts.now().begins.team)) ?? teams[0]
+  return {
+    newInStatus: (statuses: number[]) => {
+      const own = (one: TeamView) => one.statuses.find(({ id, hidden }) => !hidden && statuses.includes(id))
+      const first = preferred()
+      const group = first && own(first) ? first : teams.find(own)
+      const status = group && own(group)
+      if (!group || !status) return undefined
+      return () => {
+        drafts.beginAt({ team: group.prefix, project, status: status.id, cycle })
+        go.to(cycle ? `/new?cycle=${String(cycle)}` : '/new')
+      }
+    },
+    onNewDay: (dueOn: string) => {
+      const group = preferred()
+      if (!group) return
+      drafts.beginAt({ team: group.prefix, project, dueOn })
+      go.to('/new')
+    },
+  }
 }
 
 const none: readonly IssueRow[] = []
@@ -80,7 +107,11 @@ export function LiveNewIssue({ close }: ScreenProps) {
     close()
   }
   const onFiled = useEffectEvent(shut)
+  const openedCycle = useRef<string>(undefined)
   useLayoutEffect(() => {
+    // Strict Mode repeats this effect for the same opening, including its starting choices.
+    if (parent === '' && openedCycle.current === cycle) return
+    openedCycle.current = parent === '' ? cycle : undefined
     const place = parentTeam !== undefined ? { team: parentTeam, project: parentProject ?? null } : undefined
     its.opens(parent === '' ? null : parent, place, Number(cycle))
     if (parent !== '') {

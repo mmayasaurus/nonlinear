@@ -1281,7 +1281,8 @@ test('in the smallest window nothing is cut off, and all can be pressed', async 
         if (isWide) found.push(`cut: ${one.className} ${one.innerText.slice(0, 60)}`)
         // A row of issues is the list screen's, and that one's own tests measure it.
         if (!one.matches('button, a, [role=link], input, textarea') || !one.checkVisibility() || one.closest('.issue-row')) continue
-        const { width, height } = (one.closest('.field-box') ?? one).getBoundingClientRect()
+        // A tick is pressed on its label. The field in it is only for the keys.
+        const { width, height } = (one.closest('label, .field-box') ?? one).getBoundingClientRect()
         if (width < 24 || height < 23.5) found.push(`small: ${String(width)} by ${String(height)} ${one.outerHTML.slice(0, 80)}`)
       }
       return found

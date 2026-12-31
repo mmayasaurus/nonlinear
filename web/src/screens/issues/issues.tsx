@@ -18,7 +18,7 @@ import { DisplayMenu } from './display.tsx'
 import { canCarry, withCarried, type Carried } from './carry.ts'
 import { isAllAsSent, isOnlyAsSent } from './edits.ts'
 import { FilterBar, FilterMenu } from './filter.tsx'
-import { IssueList } from './list.tsx'
+import { IssueList, listLines } from './list.tsx'
 import { LookPanel, LookSaid, useLooking, type Looks } from './look.tsx'
 import { cardLook, type RowsLook } from './row.tsx'
 import { useNoteTrashed } from './own-changes.ts'
@@ -36,8 +36,7 @@ export interface IssuesProps extends RowActions, Omit<RowsLook, 'show' | 'words'
   /** They go in one call. If it gives a promise, that breaks when the server says no: then what an agent
       changes there later is never taken for the change that was made here. */
   onEdit: (edits: Edit[], then?: () => void) => unknown
-  /** A card was put down by hand: with the pointer, or with the keys. Without it no card can be
-      moved like that. */
+  /** An issue was moved by hand, with the pointer or the keys. */
   onPlace?: ((place: Place) => unknown) | undefined
   /** What these are, for VoiceOver: "Issues of Claims and status". */
   label: string
@@ -52,6 +51,8 @@ export interface IssuesProps extends RowActions, Omit<RowsLook, 'show' | 'words'
   onOpen: (id: string) => void
   /** They go into the trash, all at once. It was asked already. */
   onTrash: (ids: string[]) => void
+  /** The groups folded in this list. */
+  folds?: [string[], (ids: string[]) => void]
   /** Which columns of the board somebody opened or folded, by their IDs. The others are as
       usual. Without these two it is forgotten when the screen goes. */
   open?: OpenColumns | undefined
@@ -64,6 +65,7 @@ export interface IssuesProps extends RowActions, Omit<RowsLook, 'show' | 'words'
   above?: ReactNode
   /** Instead of the list or the board, if the place has no issue at all: an `Empty`. */
   empty: ReactNode
+  newInStatus?: ((statuses: number[]) => (() => void) | undefined) | undefined
   /** Opens "New issue" from the empty board card. Without it the card omits the button and key hint. */
   onNew?: (() => void) | undefined
   /** Another way to look at them, instead of the list and the board. */
@@ -199,18 +201,28 @@ export function Issues(props: IssuesProps) {
   // What is folded or filtered away isn't there for anything here: it can't be chosen, and
   // nothing changes it. What is only scrolled away is.
   const isGroupOpen = another?.isOpen
+  const folds = !isBoard && !another ? props.folds : undefined
+  const foldedIds = folds?.[0]
+  const closed = useMemo(() => foldedIds && new Set(foldedIds), [foldedIds])
+  const fold = (id: string) => {
+    if (!folds) return
+    const [ids, change] = folds
+    change(ids.includes(id) ? ids.filter((one) => one !== id) : [...ids, id])
+  }
   const only = useMemo(() => (isBoard && room === 'least' ? onlyOpen(groups) : undefined), [isBoard, room, groups])
   const seen = useMemo(() => {
     if (isGroupOpen) return groups.filter(isGroupOpen)
+    if (closed?.size) return groups.filter(({ id, of }) => (groups.length === 1 && of.by === 'nothing') || !closed.has(id))
     return isBoard ? held.filter((group) => isColumnOpen(group, openNow, room, only)) : groups
-  }, [groups, held, isBoard, openNow, room, only, isGroupOpen])
+  }, [groups, held, isBoard, openNow, room, only, isGroupOpen, closed])
   const shown = useMemo(() => seen.flatMap((group) => group.rows), [seen])
+  const items = useMemo(() => closed && listLines(groups, closed), [groups, closed])
   const lines = useMemo(
     () =>
       isBoard
         ? seen.map((group) => ({ id: group.id, keys: group.rows.map(({ id }) => id), looks: group.rows.map((row) => cardLook(row, { show: view.show, known, showsProject, movedOn }, snoozing?.of)) }))
-        : [{ id: 'list', keys: shown.map(({ id }) => id) }],
-    [isBoard, seen, shown, view.show, known, showsProject, movedOn, snoozing?.of],
+        : [{ id: 'list', keys: (items ?? shown).map(({ id }) => id) }],
+    [isBoard, seen, shown, items, view.show, known, showsProject, movedOn, snoozing?.of],
   )
   /** Whether all that changed since the last picture was changed here: the view, the columns
       or what is searched for, and nothing else. An agent's change always brings new rows. */
@@ -226,7 +238,7 @@ export function Issues(props: IssuesProps) {
       if an agent did something to it in the same step. And not if what was sent never came:
       then an agent who does the same much later did it, and nobody here expects it. All that
       was sent for it in the last second counts together. */
-  const isOwn = (id: string) => {
+  const ownRow = (id: string) => {
     // A filter, a fold or a search from here took it out of sight, or brought it.
     if (wasHere.current || carried?.row.id === id) return true
     const isLately = (at: number | undefined) => at !== undefined && Date.now() - at <= OWN
@@ -237,7 +249,15 @@ export function Issues(props: IssuesProps) {
     const lately = its?.edits.filter(({ at, isGoing }) => isGoing || isLately(at)).map(({ edit }) => edit) ?? []
     return its !== undefined && isOnlyAsSent(its.before, row, lately)
   }
+  // A heading goes with the last issues that left it, even if they were folded away.
+  const heads = useMemo(() => new Map(closed && groups.map((group) => [group.id, group])), [groups, closed])
+  const previous = useRef(heads)
+  const isOwn = (id: string) => {
+    const group = heads.get(id) ?? previous.current.get(id)
+    return group ? wasHere.current || group.rows.every((row) => ownRow(row.id)) : ownRow(id)
+  }
   const { line, returnTo, focusBack, focusOn, stayInSight } = useLines({ around: place, shown: lines, isOwn, takes: another?.takes })
+  useLayoutEffect(() => { previous.current = heads }, [heads])
   const looks = another ? undefined : props.looks
   const looking = useLooking({ looks, rows: shown, isAway: carried !== null })
   useEffect(() => {
@@ -298,10 +318,12 @@ export function Issues(props: IssuesProps) {
   useSelected(picked.map(({ id }) => id), () => {
     choose(new Set())
   })
-  /** Hits of the search that a folded column keeps out of sight. */
+  /** Hits that a folded column or list group keeps out of sight. */
   const folded = useMemo(
-    () => (isBoard && word !== '' ? groups.filter((group) => group.rows.length > 0 && !isColumnOpen(group, columns, room, only)) : []),
-    [isBoard, word, groups, columns, room, only],
+    () => word === '' ? [] : isBoard
+      ? groups.filter((group) => group.rows.length > 0 && !isColumnOpen(group, columns, room, only))
+      : closed?.size ? groups.filter((group) => !seen.includes(group)) : [],
+    [isBoard, word, groups, columns, room, only, closed, seen],
   )
   // The bar takes some of the room. What was chosen last may not be in sight then.
   const wasChosen = useRef(false)
@@ -402,8 +424,11 @@ export function Issues(props: IssuesProps) {
                 const [inSight] = shown
                 const [away] = folded
                 const first = inSight ?? away?.rows[0]
-                // Nothing that was found is in sight: the first column that has some opens.
-                if (!inSight && away) onOpenColumns({ ...columns, [away.id]: true })
+                // If all hits are folded away, open the first group with a hit.
+                if (!inSight && away) {
+                  if (isBoard) onOpenColumns({ ...columns, [away.id]: true })
+                  else fold(away.id)
+                }
                 if (first) focusOn(first.id)
               }}
             />
@@ -436,12 +461,19 @@ export function Issues(props: IssuesProps) {
                 open={openNow}
                 onOpenColumns={onOpenColumns}
                 {...{ focusOn, hidden }}
+                newInStatus={props.newInStatus}
                 emptyBoard={isEmptyBoard ? { onNew: props.onNew } : undefined}
                 hand={onPlace && canCarry(view) ? { groups, carried, onCarry: setCarried, onPlace: placed, isByHand: view.sortBy === 'hand', sortBy: view.sortBy } : undefined}
                 whyNoMove={onPlace ? (off ?? (!canCarry(view) ? 'Cards move when they are grouped by status.' : undefined)) : undefined}
               />
             ) : (
-              <IssueList {...showing} label={label} />
+              <IssueList
+                key={view.sortBy === 'hand' && onPlace ? 'hand' : 'sorted'}
+                {...showing}
+                label={label}
+                onPlace={view.sortBy === 'hand' && onPlace ? placed : undefined}
+                folding={items && closed ? { lines: items, closed, open: seen, focusOn, onFold: fold } : undefined}
+              />
             )}
             <SeveralBar
               rows={picked}

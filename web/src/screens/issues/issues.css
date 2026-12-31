@@ -30,14 +30,26 @@
     outline: none;
   }
 
+  .issue-list:not([data-movable]) .table-grip {
+    display: none;
+  }
   .issue-group {
     display: flex;
+    outline: none;
     align-items: center;
     gap: 9px;
     min-height: 36px;
     padding: 4px 18px;
     background: var(--well);
     --ko: var(--well);
+  }
+  .issue-group[data-focus-visible],
+  .issue-group[data-press-held] {
+    outline: 2px solid var(--acc);
+    outline-offset: -2px;
+  }
+  .issue-group [aria-expanded="true"] .mark {
+    rotate: 90deg;
   }
   .issue-group-title {
     font-size: 14px;
@@ -102,6 +114,9 @@
   .issue-row > .tick-field {
     margin: 0 -6px 0 -10px;
   }
+  .issue-row > .table-grip + .tick-field {
+    margin-left: -6px;
+  }
   .issue-row > .issue-more {
     margin: 0 -10px 0 -6px;
   }
@@ -120,6 +135,7 @@
     margin: -4px 0 -4px -4px;
   }
   @media (hover: hover) {
+    .issue-row:not(:hover, :focus-within) .table-grip,
     :is(.issue-row, .issue-card):not(:hover, :focus-within) .issue-more,
     :is(.issue-list, .issue-cards, .mine):not([data-choosing]) :is(.issue-row, .issue-card):not(:hover, :focus-within) .tick-field {
       opacity: 0;
@@ -326,6 +342,11 @@
 
     .icon-button {
       margin-left: auto;
+    }
+    .icon-button + .icon-button {
+      margin-left: 0;
+    }
+    [data-turns] {
       rotate: 180deg;
     }
   }
@@ -410,6 +431,7 @@
     border-radius: 8px;
   }
 
+  .issue-list .react-aria-DropIndicator[data-drop-target],
   .issue-cards .react-aria-DropIndicator[data-drop-target] {
     outline: 1px solid var(--acc);
   }

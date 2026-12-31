@@ -25,6 +25,7 @@ export interface IssueDraft {
   team: string
   fields?: readonly string[]
   template?: number | undefined
+  feedback?: { page: number; words: string }
   title: string
   description: string
   /** Each line has an `id` of its own, so that the keyboard stays in it. */

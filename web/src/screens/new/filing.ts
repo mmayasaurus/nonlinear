@@ -9,7 +9,7 @@ import type { MadeIssue } from '../../wire/MadeIssue.ts'
 import type { NewIssue } from '../../wire/NewIssue.ts'
 import { staysWithNext } from '../files/files.tsx'
 import { onTheirWay, type Goes } from '../files/on-their-way.ts'
-import { emptyDraft, isEmpty, oneLine, toNewIssue, UNCLEAR, type IssueDraft } from './draft.ts'
+import { isEmpty, oneLine, toNewIssue, UNCLEAR, type IssueDraft } from './draft.ts'
 import type { Undoing } from '../shell/undoing.tsx'
 import { notesOfThisWindow, type Note, type Notes } from './notes.ts'
 import { aboutNew, draftIn, FROM_TITLE, idOfNew, isNothing, isSameText, leftOver, listRequest, parts, textsIn, textsOf, type Begins, type Part, type Texts } from './kept.ts'
@@ -328,13 +328,30 @@ export class NewIssues {
     this.#set({ open: id, begins })
   }
 
+  #openingAt: string | undefined
+
+  /** A column, day or milestone starts a fresh draft, leaving any words in the previous one. */
+  readonly beginAt = (place: Omit<Begins, 'parent' | 'priority'>) => {
+    this.#openingAt = this.#newId()
+    this.#goTo(this.#openingAt, { ...place, priority: 0, parent: null })
+  }
+
   /** The next one is open: an empty one, or one with this title and optional description.
       `after`: another of its kind. */
-  readonly begin = (title = '', after?: Begins, description = '') => {
+  readonly begin = (title = '', after?: Begins, description = '', page?: number) => {
     const id = this.#newId()
     this.#goTo(id, after ? { team: after.team, project: after.project, priority: after.priority, parent: after.parent, ...(after.cycle && { cycle: after.cycle }) } : this.#last())
     if (title.trim() !== '' || description.trim() !== '') {
-      this.change({ ...this.draft(id), ...(title.trim() !== '' && { title }), ...(description.trim() !== '' && { description }) })
+      const draft = this.draft(id)
+      if (page !== undefined) {
+        draft.feedback = { page, words: title }
+        // The core counts Unicode characters. Keep the rest of the note in the description.
+        const words = title.trimStart()
+        const first = /^[^\r\n\v\f\u0085\u2028\u2029]{0,500}/u.exec(words)?.[0] ?? ''
+        title = oneLine(first).replaceAll('\t', ' ').trimEnd()
+        description = words.slice(first.length).trimStart()
+      }
+      this.change({ ...draft, ...(title.trim() !== '' && { title }), ...(description.trim() !== '' && { description }) })
     }
   }
 
@@ -348,7 +365,9 @@ export class NewIssues {
     const { open } = this.#now
     const draft = this.draft(open)
     const { parent: its } = draft
-    const fromCycle = this.#now.begins.cycle
+    const { cycle: fromCycle, status, dueOn, milestone } = this.#now.begins
+    const leftUntouched = this.#openingAt !== open && (status != null || dueOn != null || milestone != null) && this.#isAsBegun(its)
+    this.#openingAt = undefined
     const isSent = this.#sent.some(({ id }) => id === open)
     if (parent !== null) {
       const known = this.#knownOf(parent, place)
@@ -356,10 +375,10 @@ export class NewIssues {
       const isOutdated = its === parent && known !== undefined && this.#isAsBegun(its) && (draft.team !== known.team || draft.project !== known.project)
       if (its !== parent || isSent || isOutdated) this.begin('', this.#partOf(parent, known))
     } else if (place) {
-      if (its !== null || draft.team !== place.team || draft.project !== place.project || isSent) {
+      if (its !== null || draft.team !== place.team || draft.project !== place.project || isSent || leftUntouched) {
         this.begin('', { ...place, priority: 0, parent: null })
       }
-    } else if (isSent || ((its !== null || (fromCycle != null && fromCycle !== cycle)) && this.#isAsBegun(its))) this.begin()
+    } else if (isSent || leftUntouched || ((its !== null || (fromCycle != null && fromCycle !== cycle)) && this.#isAsBegun(its))) this.begin()
   }
 
   /** Where `parent` belongs, if known from the store or from an earlier `opens` call. */
@@ -392,9 +411,10 @@ export class NewIssues {
     const draft = this.draft(open)
     const kept = this.#store.drafts(aboutNew(open)).drafts['picks']?.from ?? ''
     const known = kept === '' && parent !== null ? this.#knownOf(parent) : undefined
+    // Use the starting choices of this draft. "Create another" leaves out the status, day and milestone.
     const picks = kept !== ''
       ? [kept]
-      : [begins, ...(known && parent !== null ? [this.#partOf(parent, known)] : [])].map((one) => textsOf(emptyDraft(open, one)).picks)
+      : [begins, ...(known && parent !== null ? [this.#partOf(parent, known)] : [])].map((one) => textsOf(draftIn(open, textsIn({}), one)).picks)
     return isEmpty(draft) && !this.#awaitsFiles(open) && picks.includes(textsOf(draft).picks)
   }
 
@@ -882,7 +902,8 @@ export class NewIssues {
     const { id, texts } = sent
     this.#mayBeFiled.delete(id)
     this.#notes.drop(id)
-    const { team, project, owners } = draftIn(id, texts, this.#last())
+    const { team, project, owners, feedback } = draftIn(id, texts, this.#last())
+    if (feedback) this.#store.putAway(`page-${String(feedback.page)}`, 'wrong', feedback.words)
     // All of it goes, or all of it stays: half a draft would say something that nobody wrote.
     const isAsSent = isSameText(this.#textsOf(id), texts)
     if (isAsSent) this.#putAll(id)

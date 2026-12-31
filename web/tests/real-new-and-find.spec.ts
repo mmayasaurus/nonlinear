@@ -687,6 +687,19 @@ test.describe('Search', () => {
     await agent.call({ comment: { id: 'TST-4', body: 'They gave a lot of wool' } })
   }
 
+  test('a search result opens the matching fact in Shared brain', async ({ nonlinear, openWindow }) => {
+    const project = await nonlinear.call({ owner: { add_project: { team: 'TST', name: 'Wool', goal: '', color: null, state: null, priority: 0, lead: null, starts_on: null, due_on: null } } })
+    const learn = (text: string) => nonlinear.call({ learn: { project, kind: 'learned', text, source: null } })
+    const id = await learn('Use cold water.')
+    await learn('Allow time to dry.')
+    const page = await openWindow({ path: '/search?words=cold' })
+    await hits(page).filter({ hasText: 'cold' }).click()
+    const found = page.locator('.brain-lines > [data-match]')
+    await expect(found).toHaveAttribute('data-key', String(id))
+    await expect(found).toBeFocused()
+    await expect(found).toBeInViewport()
+  })
+
   test('hits come from the core, the words stand in the address, and it leads back to the same line', async ({ nonlinear, openWindow }) => {
     await words(nonlinear)
     // The reload breaks what is on its way.
@@ -978,6 +991,43 @@ test.describe('Drafts', () => {
 })
 
 test.describe('the command menu', () => {
+  test('team commands work with the main sidebar hidden', async ({ nonlinear, openWindow }) => {
+    await nonlinear.call({ owner: { add_team: { prefix: 'TST2', name: 'Second' } } })
+    const page = await openWindow({ path: '/team/TST/issues' })
+    await expect(heading(page, 'All issues')).toBeVisible()
+    await page.keyboard.press('Control+Meta+s')
+    await expect(page.getByRole('navigation', { name: 'Main' })).toBeHidden()
+    await page.keyboard.press('Meta+k')
+    await pick(page, 'Switch to Second')
+    await expect(page).toHaveURL(/\/team\/TST2\/issues/)
+    await page.keyboard.press('Meta+k')
+    await pick(page, 'Team settings')
+    await expect(page).toHaveURL(/\/team\/TST2\/settings$/)
+  })
+
+  test('a setting found by another name opens its tab and takes focus', async ({ openWindow }) => {
+    const page = await openWindow(start)
+    await isThere(page)
+    await page.keyboard.press('Meta+k')
+    await menu(page).getByRole('searchbox').fill('density')
+    await line(page, /Row height/).click()
+    await expect(page.getByRole('radiogroup', { name: 'Row height' }).getByRole('radio', { checked: true })).toBeFocused()
+    await page.keyboard.press('Meta+k')
+    await menu(page).getByRole('searchbox').fill('Your saved looks')
+    await pick(page, /^Your saved looks/)
+    await expect(page.locator('[data-setting="saved-looks"]')).toBeFocused()
+    expect(at(page).search).toBe('?part=icons')
+
+    await page.getByRole('link', { name: 'General', exact: true }).click()
+    const sendWith = page.getByRole('radiogroup', { name: 'Send with' }).getByRole('radio', { checked: true })
+    await expect(sendWith).toBeVisible()
+    await page.keyboard.press('Meta+k')
+    await menu(page).getByRole('searchbox').fill('Send with')
+    await pick(page, /^Send with/)
+    await expect(sendWith).toBeFocused()
+    expect(at(page).pathname).toBe('/preferences')
+  })
+
   test('it offers only what is there, goes there, and takes the last change back after a look at what it was', async ({ nonlinear, openWindow }) => {
     const id = await file(nonlinear.call, 'Dye the wool')
     const page = await openWindow({ ...start, mayComplain: true })
@@ -1399,6 +1449,13 @@ test('the list of shortcuts names only keys that do something here, and each doe
       await expect(list).toBeVisible()
       await page.keyboard.press('Escape')
       await expect(list).toHaveCount(0)
+    },
+    'Show or hide the main sidebar': async () => {
+      const side = page.getByRole('navigation', { name: 'Main' })
+      await page.keyboard.press('Control+Meta+s')
+      await expect(side).toBeHidden()
+      await page.getByRole('button', { name: 'Show main sidebar' }).click()
+      await expect(side).toBeVisible()
     },
     'Open guide for this screen': async () => {
       const pressGuide = () => page.evaluate(() => (document.activeElement ?? window).dispatchEvent(new KeyboardEvent('keydown', { key: '/', code: 'Slash', metaKey: true, shiftKey: true, bubbles: true, cancelable: true })))

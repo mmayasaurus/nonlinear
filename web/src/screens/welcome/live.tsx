@@ -289,6 +289,7 @@ function Backup({ onNext, ...shared }: Shared) {
 
 function Agent({ accounts, hasKey, problem, onNext, ...shared }: Shared & { accounts: readonly AccountView[] | undefined; hasKey: boolean; problem: string | undefined }) {
   const go = useGo()
+  const store = useStore()
   const { make, isSaving, refused, forget, textOf, write, putAway } = useStep()
   const off = useNotNow()
   const { non, unchecked, make: link } = useNonLink('Couldn’t create the link. Check it in Preferences → General.')
@@ -335,6 +336,7 @@ function Agent({ accounts, hasKey, problem, onNext, ...shared }: Shared & { acco
       }}
       onLater={() => {
         forget()
+        leaveForLater(store, 'agent')
         onNext('agent', 'over')
       }}
     />

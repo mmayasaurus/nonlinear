@@ -3,7 +3,7 @@ import type { ComponentProps, ReactNode } from 'react'
 import { beforeEach, expect, test, vi } from 'vitest'
 import { claims, waiting } from '../../gallery/planning-samples.ts'
 import type { Button as RealButton } from '../../parts/button.tsx'
-import { overlap } from './overlap.ts'
+import { overlaps } from './overlap.ts'
 import { WaitsNote } from './waits.tsx'
 
 let isOwn: (() => boolean) | undefined
@@ -54,10 +54,10 @@ beforeEach(() => {
   buttons.clear()
 })
 
-const early = overlap(waiting, [claims])
+const [early] = overlaps(waiting, [claims])
 
 test('WaitsNote tracks both buttons with useSentIt so refusals do not exempt an external removal', async () => {
-  expect(early).not.toBeNull()
+  expect(early).toBeDefined()
   if (!early) return
   let settleShift!: { yes: () => void; no: (why: unknown) => void }
   let settleFree!: { yes: () => void; no: (why: unknown) => void }
@@ -107,7 +107,7 @@ test('WaitsNote tracks both buttons with useSentIt so refusals do not exempt an 
 })
 
 test('WaitsNote marks an accepted "Remove dependency" as the owner’s doing', async () => {
-  expect(early).not.toBeNull()
+  expect(early).toBeDefined()
   if (!early) return
   const view = () => (
     <WaitsNote

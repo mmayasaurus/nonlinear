@@ -105,7 +105,16 @@ test('HTML that never ends takes no time, and changes nothing around it', () => 
   expect(drawn('<!--\n\n- one')).toContain('<li dir="ltr">one</li>')
 })
 
-test('web links open outside and other addresses need an exact issue or file path', () => {
+test('web links open outside and copied addresses open in the window', () => {
+  const copied = [
+    '/project/2', '/docs?doc=3', '/project/2/pages?doc=3', '/canvas/4', '/view/5', '/chats?chat=6',
+    '/rooms?room=room-everyone', '/rooms?room=room-pair-1-2&post=m7', '/rooms?room=TST-14&post=c8',
+    '/issue/TST-14', '/issue/TST-14/file/2?version=3', '/file/5?version=2', '/file/5',
+  ]
+  for (const link of copied) {
+    expect(addresses(drawn(`See ${link}. [Open](${link})`)), link).toEqual([escaped(link), escaped(link)])
+  }
+  expect(addresses(drawn('`/view/5` //project/2 /project/1/edit /rooms?room=TST-14&extra=x /file/3?version=0', false, () => undefined))).toEqual([])
   const html = drawn('[the page](https://example.com/a?b=1) and https://example.com/c')
   expect(html.match(/role="link"/g)).toHaveLength(2)
   expect(addresses(html)).toEqual([])
@@ -836,7 +845,7 @@ test('whatever a text refers to, what it shows was counted, and is not much more
   const pages = (name: string) => ({ one: '/page/1', two: `/page/${'x'.repeat(3_000)}` })[name]
   // Everything that shows what is written or known elsewhere, and what only looks like that.
   const uses = [
-    '[bug](/issue/TST-1) ', '[file](/issue/TST-1/file/1) ', '![plan](/issue/TST-1/file/2) ', '[a] ', '[x][a] ', '![x][a] ', '![][a] ', '[x y][a b] ', '[^f] ', 'TST-1 ', 'TST-2 ', 'TST-3 ', 'TST-4 ', '[TST-3][a] ', '| TST-2 | [a] ',
+    '/rooms?room=TST-1&post=c2 ', '[bug](/issue/TST-1) ', '[file](/issue/TST-1/file/1) ', '![plan](/issue/TST-1/file/2) ', '[a] ', '[x][a] ', '![x][a] ', '![][a] ', '[x y][a b] ', '[^f] ', 'TST-1 ', 'TST-2 ', 'TST-3 ', 'TST-4 ', '[TST-3][a] ', '| TST-2 | [a] ',
     'https://b.example/c ', 'www.b.example ', 'a@b.example ', '<https://b.example/d> ', '[x](https://b.example/e "f") ', 'TST-9 ', '&amp; ', 'some words ', '@agent-a ', '[@agent-a][a] ', '[[one]] ', '[[two#a|b]] ', '[[three]] ', '[[one|@agent-a]] ',
   ]
   const between = ['', '\n\n', '\n- ', '\n- [ ] ', '\n> ', '\n# ', '\n1. ', '\n|a|b|c|\n|-|:-:|-|\n|']

@@ -60,7 +60,7 @@
     > .mark {
       flex: none;
     }
-    > div {
+    > div:not(.tick-field) {
       flex: 1;
       min-width: 0;
       overflow-wrap: anywhere;
@@ -81,7 +81,7 @@
   .thrown-when {
     flex: 0 1 auto;
     min-width: 0;
-    max-width: 40%;
+    max-width: 30%;
     color: var(--mut);
     font-size: 13px;
     text-align: right;

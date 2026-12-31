@@ -11,13 +11,14 @@ interface MovingProps {
   /** The lines that there are now, by their keys, from the top down. */
   keys: readonly string[]
   nameOf: (key: string) => string
+  onTake?: (key: string) => void
   onMove: (keys: ReadonlySet<string>, to: string, place: 'before' | 'after') => void
 }
 
 /** For a `GridList` whose lines are moved by their grip, with the pointer or the keys: Enter
     takes a line, the arrows lead to the place, and Enter puts it there. Esc leaves it. Give the
     list all that this gives back: `<GridList {...useMoving({ … })}>`. */
-export function useMoving({ keys, nameOf, onMove, isDisabled = false }: MovingProps) {
+export function useMoving({ keys, nameOf, onTake, onMove, isDisabled = false }: MovingProps) {
   const box = useRef<HTMLElement>(null)
   /** What is moved now, and the lines that there were then. */
   const moved = useRef<{ key: string; all: readonly string[] } | null>(null)
@@ -27,6 +28,7 @@ export function useMoving({ keys, nameOf, onMove, isDisabled = false }: MovingPr
     pointerDragSource: 'handle',
     onDragStart: ({ keys: [key] }) => {
       moved.current = { key: String(key), all: keys }
+      onTake?.(String(key))
     },
     onReorder: ({ keys: which, target }) => {
       if (target.dropPosition !== 'on') onMove(new Set([...which].map(String)), String(target.key), target.dropPosition)
@@ -37,7 +39,7 @@ export function useMoving({ keys, nameOf, onMove, isDisabled = false }: MovingPr
       left, as `useNextLine` in parts/lines.ts has it: the one below, else the one above. */
   const look = useEffectEvent(() => {
     const was = moved.current
-    if (!was || keys.includes(was.key) || !dragAndDropHooks.isVirtualDragging?.()) return
+    if (!was || !dragAndDropHooks.isVirtualDragging?.() || keys.includes(was.key)) return
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
     const i = was.all.indexOf(was.key)
     const next = [...was.all.slice(i + 1), ...was.all.slice(0, i).reverse()].find((key) => keys.includes(key))
@@ -46,10 +48,9 @@ export function useMoving({ keys, nameOf, onMove, isDisabled = false }: MovingPr
     // Nobody here took it away, and the next key was meant for the move.
     restKeys()
   })
-  const all = keys.join(' ')
   useEffect(() => {
     look()
-  }, [all])
+  }, [keys])
   const ref = useCallback((list: HTMLElement | null) => {
     box.current = list
     list?.addEventListener('keydown', onEscape, true)

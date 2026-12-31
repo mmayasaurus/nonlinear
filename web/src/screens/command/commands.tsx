@@ -208,7 +208,7 @@ const changeInWords = ({ words, values }: LastChange) => (values ? `${words}: ${
 
 /** The same, where only some screens are there: `anywhere` with those that the window can go to,
     in the order in which it lists them. What makes something new stands with "New issue". */
-export function anywhereAmong({ makes, search, places }: { makes: readonly Reached[]; search?: Reached | undefined; places: readonly Reached[] }, act: (does: OnAnywhere) => void, last: LastChange | null, off?: string, none?: string): CommandGroup[] {
+export function anywhereAmong({ makes, search, places, sidebar, teams = [] }: { makes: readonly Reached[]; search?: Reached | undefined; places: readonly Reached[]; sidebar?: Command | undefined; teams?: readonly Command[] }, act: (does: OnAnywhere) => void, last: LastChange | null, off?: string, none?: string): CommandGroup[] {
   const to = ({ name, address, icon, key, note, onlyTyped }: Reached, words = name): Command => ({
     id: `go to ${address}`, words, icon, note, ...(onlyTyped && { onlyTyped }), ...(key && { caps: capsFor(key) }),
     onDo: () => {
@@ -218,8 +218,8 @@ export function anywhereAmong({ makes, search, places }: { makes: readonly Reach
   const [first] = anywhere(act, last, off, none)
   const always = first?.commands.filter(({ id, words }) => id === 'guide' || id === 'pause' || words === UNDO) ?? []
   return [
-    { title: 'Anywhere', commands: [...makes.map((one) => to(one)), ...(search ? [to(search, 'Search everything')] : []), ...always] },
-    { title: 'Go to', commands: places.map((one) => to(one)) },
+    { title: 'Anywhere', commands: [...makes.map((one) => to(one)), ...(search ? [to(search, 'Search everything')] : []), ...always, ...(sidebar ? [sidebar] : [])] },
+    { title: 'Go to', commands: [...places.map((one) => to(one)), ...teams] },
   ].filter(({ commands }) => commands.length > 0)
 }
 
@@ -357,6 +357,7 @@ export function arrange(
   more: readonly Command[] = [],
   guide: readonly Command[] = [],
   pages: readonly Command[] = [],
+  settings: readonly Command[] = [],
 ): Section[] {
   const words = plain(typed.trim())
   const shown: readonly CommandGroup[] = words === '' ? groups : [...groups.filter(({ onlyEmpty }) => !onlyEmpty), { title: 'Pages', commands: pages }]
@@ -380,6 +381,8 @@ export function arrange(
   return [
     { title: 'Begins with what you typed', isQuiet: true as const, lines: first },
     ...fit.map((group) => ({ ...group, lines: rest(group.lines) })),
+    // Settings already matched, sometimes by words that aren't in the label.
+    { title: 'Settings', lines: settings.map((command): Line => ({ id: command.id, command })) },
     { title: 'Issues', lines: rest(found) },
     { title: 'Not there?', lines: more.map((command): Line => ({ id: command.id, command })) },
     { title: 'From the guide', isGuide: true as const, lines: guide.map((command): Line => ({ id: command.id, command })) },

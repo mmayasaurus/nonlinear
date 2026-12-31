@@ -44,8 +44,10 @@ export function splitAddress(address: string): { path: string; choices: string }
   return query === -1 ? { path: clean, choices: '' } : { path: clean.slice(0, query), choices: clean.slice(query) }
 }
 
-/** Drops one-shot action parameters (such as `go_back`) and empty query values before keeping or
-    navigating to a Lately entry. */
+// These point to a match or ask a question once. They don't name a different page.
+const once = new Set(['go_back', 'away', 'fact', 'post', 'line'])
+
+/** Drop one-time choices and empty values before keeping a place. */
 export function normalizeAddress(address: string): string {
   const { path, choices } = splitAddress(address)
   if (choices === '') return path
@@ -58,7 +60,7 @@ export function normalizeAddress(address: string): string {
   }
   let changed = false
   for (const [key, value] of [...params.entries()]) {
-    if (key === 'go_back' || value === '') {
+    if (once.has(key) || value === '') {
       params.delete(key)
       changed = true
     }
@@ -93,7 +95,7 @@ function meaningfulChoices(choices: string): string {
   const params = new URLSearchParams(choices)
   let removed = false
   for (const [key, value] of [...params.entries()]) {
-    if (key === 'open' || key === 'go_back' || value === '') {
+    if (key === 'open' || once.has(key) || value === '') {
       params.delete(key)
       removed = true
     }
@@ -259,7 +261,6 @@ function choicesNote(choices: string, crew: readonly CrewView[]): string | undef
   const params = new URLSearchParams(choices)
   const parts: string[] = []
   for (const [key, value] of params) {
-    if (value === '' || key === 'open' || key === 'go_back') continue
     if (key === 'words') parts.push(`“${value}”`)
     else if (key === 'view') parts.push(value === 'board' ? 'Board' : value === 'list' ? 'List' : value)
     else if (key === 'agent') {
@@ -415,7 +416,8 @@ export function resolveLately(
       if (view || doc || (screen.address === '/file/:file' && named)) {
         const line = named?.get(doc ? `${canonicalPath}?doc=${doc}` : canonicalPath)
         if (!line) continue
-        if (push({ ...line, address: target, replaces: view ? `go to ${canonicalPath}` : undefined })) break
+        const note = screen.address === '/file/:file' ? joinNote([line.note, choicesNote(keptChoices, basics.crew)]) : line.note
+        if (push({ ...line, note, address: target, replaces: view ? `go to ${canonicalPath}` : undefined })) break
         continue
       }
       const extra = choicesNote(keptChoices, basics.crew)
@@ -454,6 +456,14 @@ export function useLatelyFiles(files: readonly LatelyFile[]) {
 
 export function useLatelyPageFiles(files: readonly { id: number }[]) {
   return useFileAnswers(files, pageFile)
+}
+
+export function pageFileNames(pageAnswers: ReturnType<typeof useLatelyPageFiles>) {
+  const named = new Map<string, Pick<LatelyPlace, 'words' | 'icon' | 'note'>>()
+  for (const [id, { answer, isGone }] of pageAnswers) {
+    if (answer && !isGone) named.set(addressOf('/file/:file', { file: id }), { words: plainName(answer.file.name), icon: 'file', note: answer.name })
+  }
+  return named
 }
 
 /** Watches file metadata for attachments currently listed in Lately, with a stable snapshot. */

@@ -28,24 +28,25 @@ export function goOn(store: Store, from: HowFar, to: HowFar): boolean {
   return true
 }
 
-/** The steps that can be left for later and have others after them. */
-type Left = 'team' | 'backup' | 'accounts'
-const laterOf = (step: Left) => `welcome.later.${step}`
+export type Left = 'team' | 'backup' | 'accounts' | 'agent'
+export const laterOf = (step: Left) => `welcome.later.${step}`
 
 export function leaveForLater(store: Store, step: Left) {
   store.setPref(laterOf(step), true)
 }
 
 /** Which steps were left for later. A team that is there is no thing for later any more. */
-export function useLeft(): readonly HowFar[] {
+export function useLeft(): readonly Left[] {
   const [team] = usePref<boolean>(laterOf('team'), false)
   const [backup] = usePref<boolean>(laterOf('backup'), false)
   const [accounts] = usePref<boolean>(laterOf('accounts'), false)
-  const hasTeam = useBasics().teams.length > 0
+  const [agent] = usePref<boolean>(laterOf('agent'), false)
+  const { teams, crew } = useBasics()
   const left: Left[] = []
-  if (team && !hasTeam) left.push('team')
+  if (team && teams.length === 0) left.push('team')
   if (backup) left.push('backup')
   if (accounts) left.push('accounts')
+  if (agent && crew.length === 0) left.push('agent')
   return left
 }
 

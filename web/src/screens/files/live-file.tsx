@@ -21,7 +21,7 @@ import { useChoice } from '../shell/router.tsx'
 import { addressOf, type ScreenProps } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import type { Proves } from '../usage-and-files.ts'
-import { useContent } from './content.ts'
+import { isDamaged, useContent } from './content.ts'
 import type { FilePageProps } from './file-page.tsx'
 import { GoingFiles } from './files.tsx'
 import { useFileVersions, usePageFileVersions, type Sending } from './live.ts'
@@ -57,13 +57,17 @@ const wrong = (text: string) => (why: unknown) => {
 
 /** Something that only the Mac can do. While it is at it, another press asks for nothing: a second
     dialog would open. What becomes of it is said at the edge, also when the page has gone. */
-function useAskMac() {
+function useAskMac(onDamage: (message: string) => void) {
   const store = useStore()
   const [asked] = useState(() => new Set<string>())
   return <O extends Op>(name: string, op: O, failed: string, then: (answer: AnswerTo<O>) => void = () => undefined) => {
     if (asked.has(name)) return
     asked.add(name)
-    store.call(op).then(then, wrong(failed)).finally(() => { asked.delete(name) }).catch(() => undefined)
+    store.call(op).then(then, (why: unknown) => {
+      // Files without a preview are first checked when the Mac is asked for a copy.
+      if (isDamaged(why)) onDamage(why.message)
+      wrong(failed)(why)
+    }).finally(() => { asked.delete(name) }).catch(() => undefined)
   }
 }
 
@@ -138,7 +142,6 @@ function OneFile({ file, on, project, here, proves, sending, changes, to }: OneF
   const basics = useBasics()
   const off = useNotNow()
   const undoing = useUndoing()
-  const ask = useAskMac()
   const goes = useGoesAway<HTMLDivElement>(to)
   // The one that was the newest when the page opened. If somebody adds another one meanwhile, this
   // one stays, and the page says that there is a newer one.
@@ -158,20 +161,13 @@ function OneFile({ file, on, project, here, proves, sending, changes, to }: OneF
     proves,
     owner: basics.owner_name ?? 'You',
     faceOf: (who) => [...basics.crew, ...basics.retired].find((one) => one.name === who)?.portrait,
-    onSave: () => {
-      ask('save', { window: { save_as: { id, version } } }, `“${name}” wasn’t saved.`, (at) => {
-        // Nothing, if the dialog was closed.
-        if (at !== null) toast({ text: `“${name}” is saved.`, note: at })
-      })
-    },
-    onOpen: () => { ask('open', { window: { open_file: { id, version } } }, `“${name}” wasn’t opened.`) },
-    onShowInFinder: () => { ask('show', { window: { show_in_finder: { id, version } } }, `“${name}” can’t be shown in Finder.`) },
     onAddVersion: (added) => {
       // Under the name of this file, whatever the other one is called.
       sending.onAttach([new File([added], name, { type: added.type })])
     },
     going: <GoingFiles {...sending} off={off} />,
     more: <>
+      <MenuItem icon="link" onAction={() => { copyLater('the file link', Promise.resolve(here)) }}>Copy link</MenuItem>
       <MenuItem icon="link" onAction={() => { copyLater('the link to this version', Promise.resolve(versionHref(version))) }}>Copy link to this version</MenuItem>
       <MenuItem
         icon="trash"
@@ -187,7 +183,7 @@ function OneFile({ file, on, project, here, proves, sending, changes, to }: OneF
       </MenuItem>
     </>,
     off,
-  } satisfies Omit<FilePageProps, 'content'>
+  } satisfies FileDetails
   return (
     <div className="file-screen" ref={goes}>
       <WithContent key={`${shown.sha} ${String(version)}`} name={name} shown={shown} page={page} />
@@ -195,10 +191,27 @@ function OneFile({ file, on, project, here, proves, sending, changes, to }: OneF
   )
 }
 
+type FileDetails = Omit<FilePageProps, 'content' | 'onSave' | 'onOpen' | 'onShowInFinder'>
+
 /** By itself, because what was fetched goes with the version that it is of. */
-function WithContent({ name, shown, page }: { name: string; shown: VersionView; page: Omit<FilePageProps, 'content'> }) {
-  const content = useContent(name, shown)
-  return <Suspense fallback={<p role="status">Opening the file…</p>}><FilePage {...page} content={content} /></Suspense>
+function WithContent({ name, shown, page }: { name: string; shown: VersionView; page: FileDetails }) {
+  const fetched = useContent(name, shown)
+  const [damage, setDamage] = useState<string>()
+  const ask = useAskMac(setDamage)
+  const content: FilePageProps['content'] = damage === undefined ? fetched : { state: 'refused', why: damage, damaged: true }
+  const { file: { id }, version } = page
+  const copy = { id, version, ...(content.state === 'refused' && content.damaged && { as_it_is: true }) }
+  const actions = {
+    onSave: () => {
+      ask('save', { window: { save_as: copy } }, `“${name}” wasn’t saved.`, (at) => {
+        // Nothing, if the dialog was closed.
+        if (at !== null) toast({ text: `“${name}” is saved.`, note: at })
+      })
+    },
+    onOpen: () => { ask('open', { window: { open_file: { id, version } } }, `“${name}” wasn’t opened.`) },
+    onShowInFinder: () => { ask('show', { window: { show_in_finder: copy } }, `“${name}” can’t be shown in Finder.`) },
+  }
+  return <Suspense fallback={<p role="status">Opening the file…</p>}><FilePage {...page} {...actions} content={content} /></Suspense>
 }
 
 /** There is no such file on the issue: it is in the trash, was removed for good, or never was. It

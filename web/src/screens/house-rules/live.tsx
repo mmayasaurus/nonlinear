@@ -21,7 +21,7 @@ import { choicesOf, countOf, EVERY, keyOf, rulesFor, WHOM, type RulesKnown } fro
 const RULES = { window: 'house_rules' } as const
 /** Which rules count also goes by the crew, by the projects and teams that they name, and by who has
     which issue. */
-const byRules = { anyIssue: true, parts: ['rules', 'trash', 'crew', 'names', 'projects', 'teams'] } as const
+export const byRules = { anyIssue: true, parts: ['rules', 'trash', 'crew', 'names', 'projects', 'teams'] } as const
 /** The page "Rules" with something chosen, such as `for` and `project-4`. */
 export const rulesPageOf = (choice: string, value: string) => `${addressOf('/crew/:page?', { page: 'rules' })}?${new URLSearchParams({ [choice]: value }).toString()}`
 

@@ -18,7 +18,7 @@ export const aboutNew = (id: string) => NEW + id
 export const idOfNew = (about: string) => (about.startsWith(NEW) ? about.slice(NEW.length) : undefined)
 
 /** What an issue has before anybody writes: where the last one was filed, or what it is a part of. */
-export type Begins = Pick<IssueDraft, 'team' | 'project' | 'priority' | 'parent' | 'cycle'>
+export type Begins = Pick<IssueDraft, 'team' | 'project' | 'priority' | 'parent' | 'cycle'> & Partial<Pick<IssueDraft, 'status' | 'dueOn' | 'milestone'>>
 
 const LINE = '- '
 
@@ -27,9 +27,10 @@ const LINE = '- '
 export const fileLine = ({ sha, name }: { sha: string; name: string }) => `file ${sha} ${name.replace(/[\r\n]+/g, ' ')}`
 
 /** What is picked, one thing on each line. What comes last on a line can have spaces in it. */
-function picksOf({ team, cycle, template, project, milestone, parent, status, priority, labels, owners, startsOn, dueOn, kind, area, fields, files, list, listTicks, round }: IssueDraft): string {
+function picksOf({ team, feedback, cycle, template, project, milestone, parent, status, priority, labels, owners, startsOn, dueOn, kind, area, fields, files, list, listTicks, round }: IssueDraft): string {
   return [
     `team ${team}`,
+    feedback !== undefined && `feedback ${JSON.stringify(feedback)}`,
     template !== undefined && `template ${String(template)}`,
     cycle != null && `cycle ${String(cycle)}`,
     project !== null && `project ${String(project)}`,
@@ -118,6 +119,16 @@ export function draftIn(id: string, texts: Texts, begins: Begins, before?: Issue
   const one = (name: string) => last.findLast((pair) => pair.name === name)?.value
   const several = (name: string) => once(pairs(picks).filter((pair) => pair.name === name).map(({ value }) => value))
   const team = one('team')
+  const note = one('feedback')
+  let feedback: IssueDraft['feedback']
+  if (note) {
+    try {
+      const saved = JSON.parse(note) as Partial<NonNullable<typeof feedback>> | null
+      if (typeof saved?.page === 'number' && typeof saved.words === 'string') feedback = { page: saved.page, words: saved.words }
+    } catch {
+      // If the link was lost, leave the page's draft alone.
+    }
+  }
   const files = several('file').flatMap((value) => {
     const [, sha, name] = /^([0-9a-f]{64}) (.+)$/.exec(value) ?? []
     return sha !== undefined && name !== undefined ? [{ sha, name }] : []
@@ -137,6 +148,7 @@ export function draftIn(id: string, texts: Texts, begins: Begins, before?: Issue
     title,
     description,
     doneMeans: linesIn(done_means, before),
+    ...(feedback && { feedback }),
     ...(one('template') && { template: number(one('template') ?? '') }),
     team: team ?? begins.team,
     ...(team === undefined && begins.cycle && { cycle: begins.cycle }),
@@ -144,11 +156,12 @@ export function draftIn(id: string, texts: Texts, begins: Begins, before?: Issue
     project: team === undefined ? begins.project : (number(one('project') ?? '') ?? null),
     priority: team === undefined ? begins.priority : (priority ?? (0 satisfies Priority)),
     parent: team === undefined ? begins.parent : (one('parent') ?? null),
-    status: number(one('status') ?? '') ?? null,
+    status: team === undefined ? begins.status ?? null : number(one('status') ?? '') ?? null,
     startsOn: one('start') ?? null,
-    dueOn: one('due') ?? null,
+    dueOn: team === undefined ? begins.dueOn ?? null : one('due') ?? null,
     ...(kind !== undefined ? { kind } : {}),
     ...(area !== undefined ? { area } : {}),
+    ...(team === undefined && begins.milestone !== undefined && { milestone: begins.milestone }),
     ...(one('milestone') !== undefined && { milestone: number(one('milestone') ?? '') }),
     labels: several('label').flatMap((value) => number(value) ?? []),
     ...(several('field').length > 0 && { fields: several('field') }),

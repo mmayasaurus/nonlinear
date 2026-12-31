@@ -155,7 +155,6 @@ export default function PageEditor(props: PageEditorProps) {
   const onHold = useEffectEvent(props.onHold)
   const onFail = useEffectEvent(props.onFail)
   const follow = (to: string, isOurs: boolean) => {
-    // Of what somebody wrote, only an issue and its files open in the window.
     if (isOurs || localLink(to, false)) props.onGo(to)
     else {
       const address = webAddress(to)

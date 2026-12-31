@@ -8,6 +8,7 @@ import { Dialog } from '../../parts/dialog.tsx'
 import { letGoOfNo, textOf } from '../../parts/drafts.ts'
 import { Field } from '../../parts/field.tsx'
 import { lettersAreShortcuts } from '../../parts/lines.ts'
+import { Opens } from '../../parts/numbers.tsx'
 import { isOnItsWay } from '../../parts/on-its-way.ts'
 import { Refused } from '../../parts/refused.tsx'
 import { Switch } from '../../parts/tick.tsx'
@@ -24,6 +25,7 @@ import { isBeingSaved, NameInPlace } from './name-in-place.tsx'
 
 export interface StatusesProps extends Pick<FromStore, 'useSend' | 'useUnsaved' | 'useDrafts' | 'useField' | 'edit'> {
   team: TeamView
+  onIssues: (status: StatusView) => void
   /** How many issues each has. Nothing until the server has said it. */
   counts: readonly HowMany[] | undefined
   off?: string | undefined
@@ -100,7 +102,7 @@ export function Statuses(props: StatusesProps) {
   )
 }
 
-function Row({ team, status, issues, off, edit, useField, useUnsaved }: StatusesProps & { status: StatusView; issues: number | undefined }) {
+function Row({ onIssues, team, status, issues, off, edit, useField, useUnsaved }: StatusesProps & { status: StatusView; issues: number | undefined }) {
   const { id, name, kind, hidden } = status
   const writing = useField({ status: id }, 'name', name)
   const isSaving = isBeingSaved(useUnsaved({ status: id }))
@@ -113,7 +115,9 @@ function Row({ team, status, issues, off, edit, useField, useUnsaved }: Statuses
         <NameInPlace label={`Name of ${name}`} {...{ name, writing, isOpen, isSaving, off }} onOpen={setOpen} />
       </span>
       <span className="team-line-means">{meansOf(kind)}</span>
-      <span className="team-line-count">{issues !== undefined && issues > 0 && counted(issues, 'issue')}</span>
+      <span className="team-line-count">{issues !== undefined && issues > 0 && (
+        <Opens label={`${counted(issues, 'issue')} with ${name}: show the issues`} onPress={() => { onIssues(status) }}>{counted(issues, 'issue')}</Opens>
+      )}</span>
       <span className="team-line-shown">
         {hasToShow(status, team.statuses) ? 'Always shown' : (
           <Switch

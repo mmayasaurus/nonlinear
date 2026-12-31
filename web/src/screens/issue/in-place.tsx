@@ -378,7 +378,8 @@ export function TitleInPlace({ title, outside, writing, onSave }: TitleProps) {
       ) : (
         <h1 className="issue-title">
           <StillWrites>
-            <MayBeOff ref={back} className="issue-title-words" onPress={it.start} aria-description="Click to edit">
+            {/* A draft from another window can change the words during a press. It still opens this title. */}
+            <MayBeOff ref={back} className="issue-title-words" again onPress={it.start} aria-description="Click to edit">
               <Words>{it.shown}</Words>
             </MayBeOff>
           </StillWrites>

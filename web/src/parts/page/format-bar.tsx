@@ -3,6 +3,7 @@ import { Toolbar } from 'react-aria-components/Toolbar'
 import type { Command } from '@milkdown/kit/prose/state'
 import { Button } from '../button.tsx'
 import { Field } from '../field.tsx'
+import { localLink } from '../markdown.tsx'
 import { webAddress } from '../link.tsx'
 import { Menu, MenuItem, MenuSection } from '../menu.tsx'
 import { codeOff, hasLook, kindOf, linkAt, setLink, toggleHighlight, toggleLook, turnInto, type Kind, type Look } from './commands.ts'
@@ -88,6 +89,7 @@ const nameOf = (kind: Kind) => kinds.find((one) => one.kind === kind)?.words ?? 
 /** What was typed, as an address that opens. Nobody has to type `https://`. */
 function asAddress(typed: string): string | undefined {
   const words = typed.trim()
+  if (localLink(words, false)) return words
   if (words === '' || /\s/.test(words)) return undefined
   if (/^[a-z][a-z0-9+.-]*:/i.test(words) && !/^[^/]*:\d/.test(words)) return webAddress(words)?.href
   return words.includes('.') || words.startsWith('localhost') ? webAddress(`https://${words}`)?.href : undefined

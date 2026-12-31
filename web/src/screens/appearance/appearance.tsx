@@ -198,6 +198,13 @@ export function Appearance(props: AppearanceProps) {
     const count = Object.keys(parts).length
     setWithUndo({ ...look, fonts: app ? { app } : {} }, on, 'One font now applies everywhere', `${String(count)} ${count === 1 ? 'area had its own font' : 'areas had their own fonts'}.`)
   }
+  const preview = part === 'colors' && (
+    <Preview
+      wears={wearing(look, edited, moreContrast, own)}
+      label={isSmall || edited !== shown ? `Preview in ${edited} mode` : 'How it looks'}
+      isTight={look.rows === 'compact'}
+    />
+  )
   const save = (
     <SaveLook
       name={newName}
@@ -285,6 +292,7 @@ export function Appearance(props: AppearanceProps) {
                 notes={notes}
                 onNotes={setNotes}
                 isSmall={isSmall}
+                preview={preview}
                 off={off}
               />
             </div>
@@ -293,11 +301,7 @@ export function Appearance(props: AppearanceProps) {
                 {edited !== shown && (
                   <p className="looks-which"><Icon name={edited === 'dark' ? 'moon' : 'sun'} size={17} />Preview in {edited} mode</p>
                 )}
-                <Preview
-                  wears={wearing(look, edited, moreContrast, own)}
-                  label={edited === shown ? 'How it looks' : `Preview in ${edited} mode`}
-                  isTight={look.rows === 'compact'}
-                />
+                {preview}
               </div>
             )}
           </div>
