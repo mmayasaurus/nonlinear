@@ -28,7 +28,7 @@ import type { Initiative as Goal, PlannedProject } from '../planning/made-of.ts'
 import { Ways } from '../planning/pieces.tsx'
 import { statusesBehind } from '../project/behind.ts'
 import { plannedOf } from '../project/from-server.ts'
-import { useKept } from '../shell/around.ts'
+import { useIsBuilt, useKept } from '../shell/around.ts'
 import { useNotedEdit, useSaidEdit } from '../shell/noted.ts'
 import { useChoice, useGo, useWords } from '../shell/router.tsx'
 import { addressOf } from '../shell/screen.ts'
@@ -54,7 +54,8 @@ export function LiveRoadmap() {
   const [folded, fold] = useKept<number[]>('folded', [])
   const go = useGo()
   const off = useNotNow()
-  if (!answer) return <Screen title="Roadmap">{problem ? <Problem>{problem}</Problem> : <p role="status">Loading projects…</p>}</Screen>
+  const projectsLink = useIsBuilt()('/projects') && <Button look="quiet" icon="list" href="/projects">Projects</Button>
+  if (!answer) return <Screen title="Roadmap" right={projectsLink}>{problem ? <Problem>{problem}</Problem> : <p role="status">Loading projects…</p>}</Screen>
   const planned = new Map(answer.planned.map((one) => [one.project.id, plannedOf(one)]))
   const listed = new Set(answer.projects.map(({ id }) => id))
   const visible = known.filter(({ id }) => listed.has(id))
@@ -70,7 +71,7 @@ export function LiveRoadmap() {
   const open = (id: number) => { select(String(id)) }
   return <>
     {problem && <Problem>{problem}</Problem>}
-    {way === 'list' ? <Roadmap initiatives={goals} projects={projects} today={today} folded={new Set(folded)} off={off}
+    {way === 'list' ? <Roadmap projectsLink={projectsLink} initiatives={goals} projects={projects} today={today} folded={new Set(folded)} off={off}
       onFold={(id, closed) => { fold(closed ? [...folded, id] : folded.filter((one) => one !== id)) }}
       ways={['list', 'timeline']} onWay={onWay} projectHref={projectHref} onNew={() => { open(0) }} onEdit={open}
       dates={({ project }) => <Dates project={project} today={today} />}
@@ -80,7 +81,7 @@ export function LiveRoadmap() {
         if (its) showThere(`project-${String(its.id)}`, { ...usualView, filter: statusesBehind('all', its, teams), finished: 'all', snoozed: 'show' })
         if ('project' in of) go.to(addressOf('/project/:project/:page?', { project: of.project, page: 'issues' }))
         if ('initiative' in of) setShow(of.initiative)
-      }} /> : <Screen title="Roadmap" right={<Button off={off} icon="plus" onPress={() => { open(0) }}>New initiative</Button>}>
+      }} /> : <Screen title="Roadmap" right={<>{projectsLink}<Button off={off} icon="plus" onPress={() => { open(0) }}>New initiative</Button></>}>
       <Ways label="Roadmap view" ways={everyWay} way={way} onWay={onWay} />
       <DatesAcross projects={visible} today={today} />
     </Screen>}

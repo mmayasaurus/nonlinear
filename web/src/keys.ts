@@ -84,6 +84,7 @@ const all = [
       { words: 'Inbox', does: [{ id: 'inbox', area: 'go', keys: ['I'] }] },
       { words: 'My issues', does: [{ id: 'mine', area: 'go', keys: ['M'] }] },
       { words: 'All issues', does: [{ id: 'all', area: 'go', keys: ['A'] }] },
+      { words: 'Projects', does: [{ id: 'projects', area: 'go', keys: ['P'] }] },
       { words: 'Chats', does: [{ id: 'chats', area: 'go', keys: ['H'] }] },
       { words: 'Crew and accounts', does: [{ id: 'crew', area: 'go', keys: ['C'] }] },
     ],

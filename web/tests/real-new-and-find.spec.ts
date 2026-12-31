@@ -1359,7 +1359,7 @@ test('the list of shortcuts names only keys that do something here, and each doe
   const isPlace = (name: string) => places.some((one) => one.startsWith(name))
   await page.keyboard.press('Escape')
   await expect(page.locator('.veil')).toHaveCount(0)
-  const leads = ['Waiting on you', 'Inbox', 'My issues', 'All issues', 'Chats', 'Crew and accounts']
+  const leads = ['Waiting on you', 'Inbox', 'My issues', 'All issues', 'Projects', 'Chats', 'Crew and accounts']
   expect(named.filter((name) => leads.includes(name)).sort()).toEqual(leads.filter(isPlace).sort())
   expect(named.includes('Expand or restore a chat')).toBe(isPlace('Chats'))
   // And what is done to an issue in a list, if there is a list.
