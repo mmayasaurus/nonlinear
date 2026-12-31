@@ -53,8 +53,15 @@ function matrixOf(look: Look): Matrix {
 }
 
 /** Changes the colors in place. What is clear stays clear. */
-export function recolor({ data }: Pixels, look: Look): void {
-  const [rr, rg, rb, r0, gr, gg, gb, g0, br, bg, bb, b0] = matrixOf(look)
+export const recolor = (pixels: Pixels, look: Look) => { mix(pixels, matrixOf(look)) }
+
+/** `invert(100%) hue-rotate(180deg) saturate(1.25)`, as the CSS filters have it. */
+const forDark = after(after(filters.negative, [2 * R - 1, 2 * G, 2 * B, 0, 2 * R, 2 * G - 1, 2 * B, 0, 2 * R, 2 * G, 2 * B - 1, 0]), strong(1.25))
+/** What Excalidraw does to a picture in the dark, where it turns the colors of the whole drawing around:
+    turned around twice, the picture looks as it should. */
+export const recolorForDark = (pixels: Pixels) => { mix(pixels, forDark) }
+
+function mix({ data }: Pixels, [rr, rg, rb, r0, gr, gg, gb, g0, br, bg, bb, b0]: Matrix): void {
   for (let i = 0; i < data.length; i += 4) {
     const [r, g, b] = [data[i] ?? 0, data[i + 1] ?? 0, data[i + 2] ?? 0]
     data[i] = rr * r + rg * g + rb * b + r0
@@ -94,8 +101,9 @@ export function blur({ data, width, height }: Pixels, radius: number): void {
   }
 }
 
-/** Fills everything around a spot that looks like it, up to where another color begins. */
-export function fill({ data, width, height }: Pixels, x: number, y: number, color: readonly [number, number, number], near = 40): void {
+/** Fills everything around a spot that looks like it, up to where another color begins. `by`: the same
+    picture in other colors, if those say what looks like it. */
+export function fill({ data: to, width, height }: Pixels, x: number, y: number, color: readonly [number, number, number], { data }: Pixels = { data: to, width, height }, near = 40): void {
   const [left, top] = [Math.floor(x), Math.floor(y)]
   if (left < 0 || top < 0 || left >= width || top >= height) return
   const start = (top * width + left) * 4
@@ -126,9 +134,11 @@ export function fill({ data, width, height }: Pixels, x: number, y: number, colo
     }
   }
   for (let at = 0; at < done.length; at++) {
-    if (!done[at]) continue
+    // An edge is a mix of both sides. Half of the color goes there, so that no pale line stays around it.
+    const isEdge = !done[at] && ((at % width > 0 && done[at - 1]) || (at % width < width - 1 && done[at + 1]) || done[at - width] || done[at + width])
+    if (!done[at] && !isEdge) continue
     const i = at * 4
-    ;[data[i], data[i + 1], data[i + 2], data[i + 3]] = [...color, 255]
+    for (const [c, its] of [...color, 255].entries()) to[i + c] = isEdge ? ((to[i + c] ?? 0) + its) / 2 : its
   }
 }
 

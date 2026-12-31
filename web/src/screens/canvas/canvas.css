@@ -432,8 +432,15 @@
       font-size: 13px;
     }
     .problem {
+      display: flex;
+      gap: 6px;
       margin: 0;
       color: var(--stuck);
+
+      > svg {
+        flex: none;
+        margin-top: 1px;
+      }
     }
   }
   .canvas-form-line {
@@ -446,6 +453,9 @@
       color: var(--mut);
       font-size: 13px;
       font-weight: 600;
+    }
+    > .segments {
+      justify-self: start;
     }
     .button {
       max-width: 100%;
@@ -539,6 +549,8 @@
   .canvas-tools {
     position: absolute;
     bottom: 18px;
+    /* A message above it doesn't touch it. */
+    padding-top: 8px;
     left: 50%;
     z-index: 5;
     display: flex;
@@ -912,7 +924,8 @@
   }
 }
 
-.canvas-screen .excalidraw {
+/* Twice, because its own dark colors come later. */
+.canvas-screen .excalidraw.excalidraw {
   --ui-font: var(--font-app);
   --color-primary: var(--acc);
   --color-primary-darker: var(--acc);
@@ -922,6 +935,9 @@
   --color-surface-primary-container: var(--sel);
   --color-on-primary-container: var(--ink);
   --color-surface-low: var(--well);
+  --color-surface-high: var(--well);
+  --color-slider-track: var(--sel);
+  --color-slider-thumb: var(--acc);
   --color-surface-mid: var(--well);
   --color-surface-lowest: var(--card);
   --color-on-surface: var(--ink);
@@ -945,7 +961,10 @@
   & .zoom-actions,
   & .HintViewer,
   & [data-testid='addToLibrary'],
-  & [data-testid='hyperlink'],
+  /* A link isn't kept here, and a picture is cropped under "Touch up…". */
+  & [aria-label='Add link'],
+  & [aria-label='Edit link'],
+  & [aria-label='Crop image'],
   & [data-testid='copyAsSvg'],
   & [data-testid='wrapSelectionInFrame'] {
     display: none;

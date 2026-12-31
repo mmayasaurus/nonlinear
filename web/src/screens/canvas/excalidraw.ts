@@ -4,6 +4,7 @@ import type { AppState, BinaryFileData, BinaryFiles, ExcalidrawImperativeAPI, Ex
 import type { Area } from '../../wire/Area.ts'
 import type { CanvasThing } from '../../wire/CanvasThing.ts'
 import { anew } from './copies.ts'
+import { recolorForDark } from './picture/pixels.ts'
 import { isKnown, labelOf, type Board, type Shape } from './sync.ts'
 
 // The only file that calls Excalidraw, because its next version changes these calls. It is loaded once a
@@ -11,6 +12,31 @@ import { isKnown, labelOf, type Board, type Shape } from './sync.ts'
 export default Excalidraw
 export type Api = ExcalidrawImperativeAPI
 export type { AppState, ExcalidrawProps }
+
+// In the dark Excalidraw turns all colors of a drawing around with CSS, and first those of each picture with
+// `filter` of a canvas, so that it looks as it should. WebKit has no such filter, and there every picture was
+// a negative. So this does it for that one use, once for each picture.
+if (typeof CanvasRenderingContext2D !== 'undefined' && !Reflect.has(CanvasRenderingContext2D.prototype, 'filter')) {
+  const turned = new WeakMap<HTMLImageElement, HTMLCanvasElement>()
+  const its = CanvasRenderingContext2D.prototype as { drawImage: (this: Omit<CanvasRenderingContext2D, 'filter'> & { filter?: string }, picture: CanvasImageSource, ...where: number[]) => void }
+  const { drawImage } = its
+  its.drawImage = function (picture, ...where) {
+    let from = picture
+    if (picture instanceof HTMLImageElement && this.filter?.startsWith('invert(100%)')) {
+      const made = turned.get(picture) ?? Object.assign(document.createElement('canvas'), { width: picture.naturalWidth, height: picture.naturalHeight })
+      const on = turned.has(picture) ? null : made.getContext('2d', { willReadFrequently: true })
+      if (on && made.width > 0 && made.height > 0) {
+        drawImage.call(on, picture, 0, 0)
+        const pixels = on.getImageData(0, 0, made.width, made.height)
+        recolorForDark(pixels)
+        on.putImageData(pixels, 0, 0)
+        turned.set(picture, made)
+      }
+      if (turned.has(picture)) from = made
+    }
+    drawImage.call(this, from, ...where)
+  }
+}
 
 /** What `updateScene` takes. We hand it shapes as they come from the server, and it looks at them itself. */
 type Elements = ReturnType<Api['getSceneElementsIncludingDeleted']>

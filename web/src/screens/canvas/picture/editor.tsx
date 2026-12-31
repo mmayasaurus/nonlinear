@@ -91,6 +91,8 @@ export function PictureEditor({ id, name, start, getPicture, keepPicture, onCutO
     return kept && goesOn ? { all: [start, kept], at: 1 } : { all: [start], at: 0 }
   })
   const now = all[at] ?? start
+  /** Somebody comes back to changes that they hadn't saved. */
+  const [isBack] = useState(at > 0)
   const [first, setFirst] = useState<{ sheet: HTMLCanvasElement; type: string } | string | null>(null)
   const [without, setWithout] = useState<{ sha: string; sheet: HTMLCanvasElement } | null>(null)
   const [steps] = useState(() => new Steps())
@@ -356,24 +358,30 @@ export function PictureEditor({ id, name, start, getPicture, keepPicture, onCutO
         <div className="canvas-tools" ref={bar}>
           <div className="canvas-bar" role="toolbar" aria-label="Picture tools">
             {tools.map((one) => (
-              <span key={one.id} className="canvas-tool" data-on={tool === one.id || undefined}>
+              <span key={one.id} className="canvas-tool" title={one.name} data-on={tool === one.id || undefined}>
                 <IconButton icon={one.icon} label={one.name} size={34} iconSize={19} aria-pressed={tool === one.id} off={off} onPress={() => { choose(one.id) }} />
               </span>
             ))}
             <span className="canvas-tool"><IconButton icon="undo" label="Undo (⌘Z)" size={34} iconSize={19} again isDisabled={at === 0} onPress={() => { go(at - 1) }} /></span>
-            <span className="canvas-tool"><IconButton icon="turn" label="Redo (⇧⌘Z)" size={34} iconSize={19} again isDisabled={at === all.length - 1} onPress={() => { go(at + 1) }} /></span>
+            <span className="canvas-tool"><IconButton icon="redo" label="Redo (⇧⌘Z)" size={34} iconSize={19} again isDisabled={at === all.length - 1} onPress={() => { go(at + 1) }} /></span>
           </div>
         </div>
       </div>
       <aside className="canvas-side picture-side" aria-label="Touch up">
         <div className="canvas-side-head picture-head">
           <strong><Words>{name}</Words></strong>
-          <Button size="small" isDisabled={isUntouched(now)} onPressStart={() => { setComparing(true) }} onPressEnd={() => { setComparing(false) }} label="Hold to compare with the original">Compare</Button>
+          <Button size="small" isDisabled={isUntouched(now)} onPressStart={() => { setComparing(true) }} onPressEnd={() => { setComparing(false) }}>Hold to see the original</Button>
         </div>
         <div className="canvas-side-body picture-body">
+          {!its && (
+            <p className="picture-part">
+              {isBack && isNew ? 'Your changes from last time are here. They aren’t saved yet.' : 'Pick a tool below the picture, or make a change here.'} The original is kept, so you can always go back to it.
+            </p>
+          )}
           {its && (
             <Part called={its.name}>
               <p>{its.says}</p>
+              {tool === 'text' && <Field label="Text" hideLabel look="medium" lines={2} autoFocus value={words} onChange={setWords} />}
               {paints && (
                 <>
                   <Swatches label="Color" hideLabel choices={colors.map((one) => ({ ...one, show: <span className="picture-color" style={{ background: one.id }} /> }))} value={colors.find((one) => one.id === color)?.id ?? null} onChange={setColor} />
@@ -390,7 +398,6 @@ export function PictureEditor({ id, name, start, getPicture, keepPicture, onCutO
               {tool === 'shape' && <Button size="small" icon="plus" off={off} isDisabled={noRoom} onPress={addShape}>Add in the middle</Button>}
               {tool === 'text' && (
                 <>
-                  <Field label="Text" look="medium" lines={2} autoFocus value={words} onChange={setWords} />
                   <Line name="Size" value={textSize} from={2} to={30} onMove={setTextSize} onDone={setTextSize} />
                   <Button size="small" icon="plus" off={off} isDisabled={text === null} onPress={addText}>Add text</Button>
                 </>
@@ -409,7 +416,7 @@ export function PictureEditor({ id, name, start, getPicture, keepPicture, onCutO
               ? <Button size="small" icon="person" off={off} isDisabled={noRoom} isPending={stateOf('cut').isSending} onPress={removeBackground}>Remove background</Button>
               : <Button size="small" icon="undo" off={off} onPress={() => { put({ from: now.from, look: now.look, steps: now.steps }) }}>Restore background</Button>}
             <Problem>{stateOf('cut').problem}</Problem>
-            {now.cut === undefined && <p>Your Mac does this by itself. The picture stays on it.</p>}
+            {now.cut === undefined && stateOf('cut').problem === undefined && <p>This happens on your Mac. The picture isn’t sent anywhere.</p>}
           </Part>
           <Part called="Filter">
             <Picker label="Filter" none="No filter" caret look="field" size="medium" choices={filters} value={look.filter} onChange={(to) => { setLook({ filter: to }, true) }} off={off} />
@@ -420,10 +427,10 @@ export function PictureEditor({ id, name, start, getPicture, keepPicture, onCutO
           </Part>
           <Part called="Shape and size">
             <div className="picture-row">
-              <IconButton icon="undo" label="Turn left" framed off={off} again isDisabled={noRoom} onPress={() => { add({ turn: 3 }) }} />
-              <IconButton icon="turn" label="Turn right" framed off={off} again isDisabled={noRoom} onPress={() => { add({ turn: 1 }) }} />
-              <IconButton icon="mirror" label="Flip left to right" framed off={off} again isDisabled={noRoom} onPress={() => { add({ mirror: 'x' }) }} />
-              <span className="picture-over"><IconButton icon="mirror" label="Flip top to bottom" framed off={off} again isDisabled={noRoom} onPress={() => { add({ mirror: 'y' }) }} /></span>
+              <span title="Turn left" className="picture-back"><IconButton icon="turn" label="Turn left" framed off={off} again isDisabled={noRoom} onPress={() => { add({ turn: 3 }) }} /></span>
+              <span title="Turn right"><IconButton icon="turn" label="Turn right" framed off={off} again isDisabled={noRoom} onPress={() => { add({ turn: 1 }) }} /></span>
+              <span title="Flip left to right"><IconButton icon="mirror" label="Flip left to right" framed off={off} again isDisabled={noRoom} onPress={() => { add({ mirror: 'x' }) }} /></span>
+              <span title="Flip top to bottom" className="picture-over"><IconButton icon="mirror" label="Flip top to bottom" framed off={off} again isDisabled={noRoom} onPress={() => { add({ mirror: 'y' }) }} /></span>
             </div>
             <Picker label="Cut into a shape" none="Cut into a shape…" caret look="field" size="medium" choices={cuts} value={null} onChange={(to) => { if (!noRoom) add({ cut: to }) }} off={off} />
             {size && <Numbers key={`${String(size.w)} ${String(size.h)}`} label="Size in pixels" value={size} keepsRatio most={{ w: 8_000, h: 8_000 }} onChange={(to) => { if (off === undefined) add({ size: to }) }} />}

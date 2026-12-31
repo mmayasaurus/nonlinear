@@ -63,7 +63,8 @@ test('the owner and an agent draw on one canvas, and a note on a spot reaches th
   await page.getByRole('menuitem', { name: 'Send to…' }).click()
   await page.getByRole('button', { name: 'Choose where…' }).click()
   await page.keyboard.type(other)
-  await page.getByRole('menuitem', { name: new RegExp(`^${other}`) }).click()
+  // VoiceOver says the status first: "To do TST-2".
+  await page.getByRole('menuitem', { name: new RegExp(other) }).click()
   await page.getByRole('radio', { name: 'Linked' }).click()
   await page.getByRole('button', { name: 'Send', exact: true }).click()
   await expect.poll(async () => (await agent.call({ canvas_list: { issue: other } })).map(({ id: one }) => one)).toEqual([canvas])

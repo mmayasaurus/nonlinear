@@ -41,6 +41,9 @@ export function Slider({ label, value, from, to, step, says, dots = false, onCha
     if (isOff) input.current?.setAttribute('aria-disabled', 'true')
   })
   const share = to > from ? (Math.min(to, Math.max(from, value)) - from) / (to - from) : 0
+  // What can go below zero is filled from there, so that nothing is filled at zero.
+  const zero = from < 0 && to > 0 ? -from / (to - from) : null
+  const fill = zero === null ? { width: along(share) } : { left: along(Math.min(zero, share)), width: `calc(${String(Math.abs(share - zero))} * (100% - 24px))` }
   const steps = dots ? Math.round((to - from) / step) + 1 : 0
   return (
     <div className="slider-around" {...whileOff}>
@@ -59,7 +62,7 @@ export function Slider({ label, value, from, to, step, says, dots = false, onCha
           if (!isOff) onChangeEnd(now)
         }}
       >
-        <span className="slider-fill" style={{ width: along(share) }} />
+        <span className="slider-fill" style={fill} />
         {Array.from({ length: steps }, (_, i) => (
           <span
             key={i}

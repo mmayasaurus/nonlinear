@@ -186,6 +186,11 @@ test('a picture is touched up in its place, its original stays, and a saved draw
   const colorAt = (share: number) => sheet.evaluate((its: HTMLCanvasElement, at) => [...its.getContext('2d')?.getImageData(its.width / 2, its.height * at, 1, 1).data ?? []], share)
   await expect.poll(() => colorAt(0.25)).toEqual([47, 158, 68, 255])
   expect(await colorAt(0.75)).toEqual([0, 0, 255, 255])
+  // Red and blue are almost the same gray, and still nothing more is filled.
+  await editor.getByRole('button', { name: /Filter/ }).click()
+  await page.getByRole('option', { name: 'Black and white' }).click()
+  await expect.poll(() => colorAt(0.75)).toEqual([18, 18, 18, 255])
+  await editor.getByRole('button', { name: 'Undo (⌘Z)' }).click()
   await editor.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(editor).toHaveCount(0)
   await expect(saved(page)).toHaveText('Saved')
@@ -220,5 +225,18 @@ test('a picture is touched up in its place, its original stays, and a saved draw
   const svg = await page.evaluate(() => [...window.canvased.server.files.values()].at(-1)?.text())
   expect(svg).toContain('data:font/woff2;base64,')
   expect(svg).not.toContain('127.0.0.1')
-  expect(said).toEqual([])
+  // Excalidraw gives each text a style of its own. The rules of the page keep that from the page, and it stays in the file.
+  expect(svg).toContain('white-space: pre')
+
+  // In the dark the page turns all colors of a drawing around, so a picture has to be turned around before.
+  await open(page, { has: 'empty', mode: 'dark' })
+  await drop(null)
+  await expect.poll(() => page.locator('canvas.static').evaluate((its: HTMLCanvasElement) => {
+    const { left, top, width } = its.getBoundingClientRect()
+    const sharp = its.width / width
+    // Its red half. Turned around it is a pale red.
+    const [, green = 0, , clear] = its.getContext('2d')?.getImageData((320 - left) * sharp, (320 - top) * sharp, 1, 1).data ?? []
+    return [clear, green > 60]
+  })).toEqual([255, true])
+  expect(said.filter((one) => !one.includes('style-src'))).toEqual([])
 })

@@ -500,7 +500,7 @@ export function Canvas(props: CanvasProps) {
   }
   const parts = taking && taking.what !== 'links' ? partsOf(things.filter((thing) => boxOf(thing) === undefined && byN.has(thing.n)), selected) : null
   const [wholeCanvas] = parts ?? []
-  const partFrom = parts && (parts.find(({ id }) => id === (taking?.from === 'here' ? 'selected' : taking?.from)) ?? wholeCanvas)
+  const partFrom = parts && (parts.find(({ id }) => id === taking?.from) ?? wholeCanvas)
   /** To an agent it goes as a note, which it hears of in whatever program it works. */
   const agents: readonly Destination[] = props.askable
     .filter(({ name }) => name.toLowerCase().includes(findPlace.trim().toLowerCase()))
@@ -678,18 +678,23 @@ export function Canvas(props: CanvasProps) {
           {saving.refused !== null ? 'Not saved' : unsaved === 0 ? 'Saved' : off === undefined ? 'Saving…' : `${counted(unsaved, 'change')} not saved yet`}
         </span>
         <WhoIsHere waiting={props.waiting} last={lastOther} people={people} />
-        <span ref={maker} className="canvas-into-button"><Button icon="mine" off={readOnly ?? off} onPress={() => { setIsMaking(true) }}>Turn into issues…</Button></span>
-        <span ref={more} className="canvas-into-button">
-          <Menu label="More about this canvas" button={<IconButton icon="more" label="More" />}>
-            <MenuItem icon="text" off={readOnly} onAction={() => { setIsNaming(true) }}>Rename</MenuItem>
-            <MenuItem icon="file" off={readOnly ?? off} onAction={() => { setTaking({ what: 'save', from: 'here' }) }}>Save as…</MenuItem>
-            <MenuItem icon="send" off={readOnly ?? off} onAction={() => { setTaking({ what: 'send', from: 'here' }) }}>Send to…</MenuItem>
-            <MenuItem icon="link" off={readOnly ?? off} right={props.links.length > 0 && String(props.links.length)} onAction={() => { setTaking({ what: 'links', from: 'here' }) }}>Linked places…</MenuItem>
-            <MenuRule />
-            <MenuItem icon="trash" off={readOnly ?? off} onAction={props.onTrash}>Move to Trash</MenuItem>
-          </Menu>
-        </span>
-        <IconButton icon="beside" label={hasSide ? 'Hide the side panel' : 'Show the side panel'} aria-expanded={hasSide} onPress={() => { setHasSide(!hasSide); setPointed(null) }} />
+        {/* A picture that is touched up covers all that these are about. */}
+        {touched === undefined && (
+          <>
+            <span ref={maker} className="canvas-into-button"><Button icon="mine" off={readOnly ?? off} onPress={() => { setIsMaking(true) }}>Turn into issues…</Button></span>
+            <span ref={more} className="canvas-into-button">
+              <Menu label="More about this canvas" button={<IconButton icon="more" label="More" />}>
+                <MenuItem icon="text" off={readOnly} onAction={() => { setIsNaming(true) }}>Rename</MenuItem>
+                <MenuItem icon="file" off={readOnly ?? off} onAction={() => { setTaking({ what: 'save', from: 'all' }) }}>Save as…</MenuItem>
+                <MenuItem icon="send" off={readOnly ?? off} onAction={() => { setTaking({ what: 'send', from: 'all' }) }}>Send to…</MenuItem>
+                <MenuItem icon="link" off={readOnly ?? off} right={props.links.length > 0 && String(props.links.length)} onAction={() => { setTaking({ what: 'links', from: 'all' }) }}>Linked places…</MenuItem>
+                <MenuRule />
+                <MenuItem icon="trash" off={readOnly ?? off} onAction={props.onTrash}>Move to Trash</MenuItem>
+              </Menu>
+            </span>
+            <IconButton icon="beside" label={hasSide ? 'Hide the side panel' : 'Show the side panel'} aria-expanded={hasSide} onPress={() => { setHasSide(!hasSide); setPointed(null) }} />
+          </>
+        )}
       </PageHead>
       <Problem>{props.drawingProblem}</Problem>
       <Problem>{props.notesProblem}</Problem>
@@ -839,7 +844,7 @@ export function Canvas(props: CanvasProps) {
               />
             </Beside>
           )}
-          <Tools onTouchUp={picture && touching === null ? () => { touch(picture.id) } : undefined} tool={tool} onTool={choose} marking={marking} onMarking={setMarking} onPicture={() => { chooser.current?.click() }} onScreen={addScreen} off={readOnly} />
+          {touching === null && <Tools onTouchUp={picture && (() => { touch(picture.id) })} tool={tool} onTool={choose} marking={marking} onMarking={setMarking} onPicture={() => { chooser.current?.click() }} onScreen={addScreen} off={readOnly} />}
           {api && its && isThere && (
             <Zoom
               zoom={view.zoom}

@@ -1,5 +1,5 @@
 import { blur, fill, recolor, rgbOf } from './pixels.ts'
-import { isPlain, sizeAfter, type Cut, type Look, type Step, type Touched, type Way } from './steps.ts'
+import { isPlain, plain, sizeAfter, type Cut, type Look, type Step, type Touched, type Way } from './steps.ts'
 
 // Does the steps to a picture. The same code draws what somebody sees and what is saved.
 
@@ -142,8 +142,9 @@ export function paint(its: Drawing, step: Step): void {
   its.restore()
 }
 
-/** Does one step, and leaves the picture before it as it was. */
-export function doStep(from: HTMLCanvasElement, step: Step): HTMLCanvasElement {
+/** Does one step, and leaves the picture before it as it was. `came`: that picture in the colors that it
+    came in. */
+export function doStep(from: HTMLCanvasElement, step: Step, came = from): HTMLCanvasElement {
   if ('stroke' in step || 'erase' in step || 'shape' in step || 'text' in step) {
     const made = copyOf(from)
     paint(on(made), step)
@@ -153,7 +154,7 @@ export function doStep(from: HTMLCanvasElement, step: Step): HTMLCanvasElement {
     const made = copyOf(from)
     const its = on(made)
     const pixels = its.getImageData(0, 0, made.width, made.height)
-    fill(pixels, step.fill.x, step.fill.y, rgbOf(step.fill.color))
+    fill(pixels, step.fill.x, step.fill.y, rgbOf(step.fill.color), came === from ? pixels : on(came).getImageData(0, 0, made.width, made.height))
     its.putImageData(pixels, 0, 0)
     return made
   }
@@ -185,6 +186,8 @@ export class Steps {
   /** The first is the picture without any step. `null`: it was let go of, because all of them take a lot
       of room. */
   #done: { step: Step | null; picture: HTMLCanvasElement | null }[] = []
+  /** The same steps without the colors that were set. */
+  #came: Steps | null = null
 
   /** `below`: the original, or what was cut out of it. */
   draw(below: HTMLCanvasElement, { look, steps }: Pick<Touched, 'look' | 'steps'>): HTMLCanvasElement {
@@ -202,8 +205,10 @@ export class Steps {
     let picture = this.#done[same]?.picture ?? below
     // Of a big one only the last few stay. The first always does, because the colors take longest.
     const keeps = Math.max(2, Math.floor(60_000_000 / (picture.width * picture.height)))
-    for (const step of steps.slice(same)) {
-      picture = doStep(picture, step)
+    for (const [i, step] of [...steps.entries()].slice(same)) {
+      // How far a fill goes is told by the picture as it came. Else another filter would send it elsewhere.
+      const came = 'fill' in step && !isPlain(look) ? (this.#came ??= new Steps()).draw(below, { look: plain, steps: steps.slice(0, i) }) : picture
+      picture = doStep(picture, step, came)
       this.#done.push({ step, picture })
       const old = this.#done.length - 1 - keeps
       if (old > 0) this.#done.splice(old, 1, { step: this.#done[old]?.step ?? null, picture: null })

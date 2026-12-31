@@ -23,7 +23,7 @@ export function Links({ links, onTakeOff, onAdd, onClose, returnTo, off }: {
   return (
     <Dialog
       title="Linked places"
-      sub="They always show the newest version. Nobody else sees this canvas."
+      sub="Each one shows the newest version of this canvas."
       isOpen
       width={480}
       onClose={onClose}
