@@ -1,13 +1,15 @@
 //! Where a canvas is linked: issues show it as a card, and a chat is given the newest picture with
 //! the next message. A link is a field of the canvas, so history, undo and "changed since" are those
 //! of every edit. What it leads to can be in the trash. Then nobody sees the link, and it stays.
-use nonlinear_wire::{CanvasLink, CanvasOfChat, LinkedTo};
+use nonlinear_wire::{CanvasLink, CanvasOfChat, Field, LinkedTo};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
 use super::{get, thing};
-use crate::edit_forms::links;
-use crate::issues::{find_issue, issue_name};
+use crate::edit_forms::{Diff, object};
+use crate::edit_rules::Rule;
+use crate::issues::{issue_name, known_issue, why_hidden};
+use crate::things::Thing;
 use crate::{Actor, CoreError, Store, Tx};
 
 const SHOWN: &str =
@@ -42,15 +44,38 @@ pub(super) fn of(conn: &Connection, canvas: i64) -> Result<Vec<CanvasLink>, Core
     Ok(sorted(all))
 }
 
-/// How a row names it. Nothing can be linked to what isn't there.
-fn row_of(conn: &Connection, link: &CanvasLink) -> Result<(&'static str, i64, u32), CoreError> {
+/// How a row names it. Nothing can be linked to what isn't there. `in_trash`: it may lie in the
+/// trash, but not be removed for good.
+fn row_of(
+    conn: &Connection,
+    link: &CanvasLink,
+    in_trash: bool,
+) -> Result<(&'static str, i64, u32), CoreError> {
     let on = link.thing.unwrap_or(0);
     match &link.to {
-        LinkedTo::Issue(id) => Ok(("issue", find_issue(conn, id)?.id, on)),
+        LinkedTo::Issue(id) => {
+            let (found, shows) = known_issue(conn, id)?;
+            let is_there = shows
+                || in_trash
+                    && conn.query_row(
+                        "SELECT emptied_at IS NULL FROM issues WHERE id=?1",
+                        [found.id],
+                        |r| r.get(0),
+                    )?;
+            if !is_there {
+                return Err(CoreError::NotFound(why_hidden(
+                    conn,
+                    found.id,
+                    &found.name,
+                )?));
+            }
+            Ok(("issue", found.id, on))
+        }
         LinkedTo::Chat(id) => conn
             .query_row(
-                "SELECT id FROM chats WHERE id=?1 AND trashed_at IS NULL",
-                [id],
+                "SELECT id FROM chats WHERE id=?1
+                 AND (trashed_at IS NULL OR (?2 AND emptied_at IS NULL))",
+                params![id, in_trash],
                 |r| Ok(("chat", r.get(0)?, on)),
             )
             .optional()?
@@ -60,38 +85,57 @@ fn row_of(conn: &Connection, link: &CanvasLink) -> Result<(&'static str, i64, u3
     }
 }
 
-pub(super) fn tidied(to: &Value) -> Option<Value> {
-    Some(json!(sorted(links(to)?)))
-}
-
-pub(super) fn set(tx: &Tx, canvas: i64, to: &Value) -> Result<(), CoreError> {
-    let before = of(tx.conn, canvas)?;
-    let after = links(to).unwrap_or_default();
-    for link in before.iter().filter(|link| !after.contains(link)) {
-        let (kind, id, on) = row_of(tx.conn, link)?;
-        tx.conn.execute(
+/// Takes these links off and puts those on. The others stay as they are, also those that nobody
+/// sees because what they lead to is in the trash. The event says only what was really changed.
+pub(super) fn set(tx: &Tx, canvas: &Thing, rule: &Rule, to: &Value) -> Result<(), CoreError> {
+    let diff: Diff = object(to).unwrap_or_default();
+    let undoes = tx.call.is_some_and(|call| call.undoes.is_some());
+    let (mut on, mut off) = (Vec::new(), Vec::new());
+    for link in diff.remove.iter().filter_map(object::<CanvasLink>) {
+        let (kind, id, at) = match row_of(tx.conn, &link, true) {
+            // Then its links went with it.
+            Err(CoreError::NotFound(_)) => continue,
+            found => found?,
+        };
+        let gone = tx.conn.execute(
             "DELETE FROM canvas_links WHERE canvas_id=?1 AND to_kind=?2 AND to_ref=?3 AND thing=?4",
-            params![canvas, kind, id, on],
+            params![canvas.id, kind, id, at],
         )?;
+        if gone > 0 {
+            off.push(link);
+        }
     }
-    for link in after.iter().filter(|link| !before.contains(link)) {
+    for link in diff.add.iter().filter_map(object::<CanvasLink>) {
         // As with a pick: taking a change back can lead to a screen that was removed since.
-        if let Some(on) = link.thing
-            && tx.call.is_none_or(|call| call.undoes.is_none())
-            && thing(tx.conn, canvas, &format!("#{on}"))?.is_none_or(|one| one.gone)
+        if let Some(at) = link.thing
+            && !undoes
+            && thing(tx.conn, canvas.id, &format!("#{at}"))?.is_none_or(|one| one.gone)
         {
             return Err(CoreError::Invalid(
                 "That design isn’t on the canvas anymore. Choose another one.".into(),
             ));
         }
-        let (kind, id, on) = row_of(tx.conn, link)?;
-        tx.conn.execute(
+        let (kind, id, at) = row_of(tx.conn, &link, undoes)?;
+        let new = tx.conn.execute(
             "INSERT INTO canvas_links(canvas_id,to_kind,to_ref,thing) VALUES(?1,?2,?3,?4)
              ON CONFLICT DO NOTHING",
-            params![canvas, kind, id, on],
+            params![canvas.id, kind, id, at],
         )?;
+        if new > 0 {
+            on.push(link);
+        }
     }
-    Ok(())
+    if on.is_empty() && off.is_empty() {
+        return Ok(());
+    }
+    canvas
+        .said()
+        .field(
+            Field::Links,
+            json!({"add": off, "remove": on}),
+            json!({"add": on, "remove": off}),
+        )
+        .save(tx, rule.event)
 }
 
 impl Store {
@@ -131,12 +175,19 @@ impl Store {
     }
 
     /// The chat has the canvas as it was at this change. Nobody decides that, so it is no history.
-    pub fn canvas_was_sent(&self, chat: i64, canvas: i64, change: i64) -> Result<(), CoreError> {
+    /// `on`: the one screen of it that was sent. Another one that is linked there still waits.
+    pub fn canvas_was_sent(
+        &self,
+        chat: i64,
+        canvas: i64,
+        on: Option<u32>,
+        change: i64,
+    ) -> Result<(), CoreError> {
         self.without_history(|tx| {
             tx.conn.execute(
                 "UPDATE canvas_links SET sent=max(sent,?3)
-                 WHERE to_kind='chat' AND to_ref=?1 AND canvas_id=?2",
-                params![chat, canvas, change],
+                 WHERE to_kind='chat' AND to_ref=?1 AND canvas_id=?2 AND thing=?4",
+                params![chat, canvas, change, on.unwrap_or(0)],
             )?;
             Ok(())
         })

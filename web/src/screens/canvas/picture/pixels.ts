@@ -133,12 +133,19 @@ export function fill({ data: to, width, height }: Pixels, x: number, y: number, 
       }
     }
   }
+  const [red, green, blue] = color
   for (let at = 0; at < done.length; at++) {
     // An edge is a mix of both sides. Half of the color goes there, so that no pale line stays around it.
     const isEdge = !done[at] && ((at % width > 0 && done[at - 1]) || (at % width < width - 1 && done[at + 1]) || done[at - width] || done[at + width])
     if (!done[at] && !isEdge) continue
     const i = at * 4
-    for (const [c, its] of [...color, 255].entries()) to[i + c] = isEdge ? ((to[i + c] ?? 0) + its) / 2 : its
+    // What is clear has a color too, that nobody sees. The less of it there is, the less it counts.
+    const clear = isEdge ? (to[i + 3] ?? 0) : 0
+    const all = clear + 255
+    to[i] = ((to[i] ?? 0) * clear + red * 255) / all
+    to[i + 1] = ((to[i + 1] ?? 0) * clear + green * 255) / all
+    to[i + 2] = ((to[i + 2] ?? 0) * clear + blue * 255) / all
+    to[i + 3] = isEdge ? all / 2 : 255
   }
 }
 

@@ -407,6 +407,12 @@ pub fn all_there_is(b: &Bench) -> Value {
         // When a brief last held a line, and whose, is noted by looking at one.
         ("brain", &["last_used_at", "last_used_by"], "id"),
         ("canvases", &["change_no"], "id"),
+        // How far a chat has it is nobody's decision.
+        (
+            "canvas_links",
+            &["sent"],
+            "canvas_id, to_kind, to_ref, thing",
+        ),
         ("notes", &[], "id"),
         ("note_replies", &[], "id"),
         ("note_seen", &[], "note_id, who"),

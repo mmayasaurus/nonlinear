@@ -146,11 +146,6 @@ pub(crate) fn lines(value: &Value) -> Option<Vec<Line>> {
     value.as_array()?.iter().map(object).collect()
 }
 
-/// Where a canvas is linked.
-pub(crate) fn links(value: &Value) -> Option<Vec<CanvasLink>> {
-    value.as_array()?.iter().map(object).collect()
-}
-
 /// A list of texts.
 pub(crate) fn texts(value: &Value) -> Option<Vec<String>> {
     let each = value.as_array()?.iter();
@@ -199,8 +194,13 @@ pub(crate) fn fits(field: Field, value: &Value, side: Side) -> Result<(), CoreEr
             "written as {\"thing\": 3, \"name\": \"...\", \"why\": \"\"}, or null for none",
         ),
         Field::Links => (
-            links(value).is_some(),
-            "a list such as [{\"to\": {\"issue\": \"...\"}, \"thing\": null}]",
+            is_from && none
+                || object::<Diff>(value).is_some_and(|diff| {
+                    let mut all = diff.add.iter().chain(&diff.remove);
+                    all.all(|link| object::<CanvasLink>(link).is_some())
+                }),
+            "written as {\"add\": [...], \"remove\": [...]}, with links such as \
+             {\"to\": {\"issue\": \"...\"}, \"thing\": null}",
         ),
         Field::Priority => (
             value.as_u64().is_some_and(|priority| priority <= 4),

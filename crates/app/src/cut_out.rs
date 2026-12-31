@@ -61,18 +61,22 @@ fn cut(picture: &str) -> Result<Vec<u8>, String> {
     // SAFETY: each call has the types of the Mac's headers: VNRequestHandler.h, VNRequest.h
     // and VNObservation.h. A debug build of objc2 compares them.
     unsafe {
-        let request: Retained<AnyObject> =
+        // Whatever the Mac doesn't give is asked for as an `Option`: without it objc2 panics.
+        let request: Option<Retained<AnyObject>> =
             msg_send![class(c"VNGenerateForegroundInstanceMaskRequest")?, new];
+        let request = request.ok_or(FAILED)?;
         let handler: Allocated<AnyObject> = msg_send![class(c"VNImageRequestHandler")?, alloc];
         let address = NSURL::fileURLWithPath(&NSString::from_str(picture));
-        let handler: Retained<AnyObject> =
+        let handler: Option<Retained<AnyObject>> =
             msg_send![handler, initWithURL: &*address, options: &*options];
+        let handler = handler.ok_or(FAILED)?;
         let requests = NSArray::from_retained_slice(std::slice::from_ref(&request));
         let () = msg_send![&handler, performRequests: &*requests, error: _].map_err(failed)?;
 
         let found: Option<Retained<NSArray>> = msg_send![&request, results];
         let found = found.and_then(|all| all.firstObject()).ok_or(NOTHING)?;
-        let all: Retained<AnyObject> = msg_send![&found, allInstances];
+        let all: Option<Retained<AnyObject>> = msg_send![&found, allInstances];
+        let all = all.ok_or(NOTHING)?;
         let count: usize = msg_send![&all, count];
         if count == 0 {
             return Err(NOTHING.into());
@@ -105,7 +109,8 @@ unsafe fn png_of(pixels: NonNull<Pixels>) -> Result<Vec<u8>, String> {
         let image = NonNull::new(image).filter(|_| status == 0).ok_or(FAILED)?;
         let image = CFRetained::from_raw(image);
         let bitmap: Allocated<AnyObject> = msg_send![class(c"NSBitmapImageRep")?, alloc];
-        let bitmap: Retained<AnyObject> = msg_send![bitmap, initWithCGImage: &*image];
+        let bitmap: Option<Retained<AnyObject>> = msg_send![bitmap, initWithCGImage: &*image];
+        let bitmap = bitmap.ok_or(FAILED)?;
         let options = NSDictionary::<NSString, AnyObject>::new();
         const PNG: usize = 4;
         let png: Option<Retained<NSData>> =

@@ -8,7 +8,6 @@ import { Refused } from '../../store/carrier.ts'
 import type { Beside, Store } from '../../store/store.ts'
 import type { CanvasOf } from '../../wire/CanvasOf.ts'
 import type { CanvasView } from '../../wire/CanvasView.ts'
-import type { NotesOf } from '../../wire/NotesOf.ts'
 import type { Overtaken } from '../../wire/Overtaken.ts'
 import type { NewIssue } from '../../wire/NewIssue.ts'
 import type { ProjectView } from '../../wire/ProjectView.ts'
@@ -21,6 +20,7 @@ import { useUndoing } from '../shell/undoing.tsx'
 import { AllCanvases, CanvasesOfIssue, NewCanvas } from './all.tsx'
 import { Canvas } from './canvas.tsx'
 import { LooksFiled, type Wanted } from './into-issues.tsx'
+import { asPicture } from './picture/kind.ts'
 import { useDestinations } from './places.tsx'
 import { Sync } from './sync.ts'
 
@@ -201,7 +201,7 @@ function There({ id, data, first }: { id: number; data: number; first: CanvasVie
       onApplied={setThrough}
       sync={kept.sync}
       people={{ owner: owner ?? 'You', crew }}
-      getPicture={async (sha) => (await store.fetchFile(sha)).blob}
+      getPicture={async (sha) => asPicture((await store.fetchFile(sha)).blob)}
       keepPicture={async (picture, name) => (await store.sendFile(new File([picture], name, { type: picture.type }))).sha}
       onCutOut={(sha) => store.call({ window: { cut_out: { sha } } })}
       onSaveFile={(sha, name) => store.call({ window: { save_made: { sha, name } } })}
@@ -237,8 +237,9 @@ function There({ id, data, first }: { id: number; data: number; first: CanvasVie
 
 const none: readonly string[] = []
 const hrefOf = (id: number) => addressOf('/canvas/:canvas', { canvas: String(id) })
-function useOpenNotes(of: NotesOf): ReadonlyMap<number, number> {
-  const { answer } = useAnswer({ notes: of }, { parts: notesBy })
+/** By their canvas. An issue also shows canvases that are linked there, and their notes belong elsewhere. */
+function useOpenNotes(): ReadonlyMap<number, number> {
+  const { answer } = useAnswer({ notes: 'all' }, { parts: notesBy })
   return useMemo(() => {
     const open = new Map<number, number>()
     for (const { pin: { canvas: { canvas } }, state } of answer ?? []) if (state !== 'settled') open.set(canvas, (open.get(canvas) ?? 0) + 1)
@@ -257,7 +258,7 @@ function useCards() {
   const store = useStore()
   const { owner_name: owner, crew } = useBasics()
   const people: People = { owner: owner ?? 'You', crew }
-  return { people, useThings, getPicture: async (sha: string) => (await store.fetchFile(sha)).blob }
+  return { people, useThings, getPicture: async (sha: string) => asPicture((await store.fetchFile(sha)).blob) }
 }
 const useThings = (id: number) => useAnswer({ canvas: { id, at: null } }, { parts: drawingBy }).answer?.things
 
@@ -277,7 +278,7 @@ export function ProjectCanvases({ project }: { project: ProjectView }) {
     <AllCanvases
       canvases={answer}
       problem={problem}
-      openNotes={useOpenNotes('all')}
+      openNotes={useOpenNotes()}
       href={hrefOf}
       onAdd={useAdd({ project: project.id })}
       off={useNotNow()}
@@ -290,5 +291,5 @@ export function ProjectCanvases({ project }: { project: ProjectView }) {
 /** What the page of an issue shows of its canvases. */
 export function IssueCanvases({ issue }: { issue: string }) {
   const { answer, problem } = useAnswer({ canvas_list: { issue } }, { parts: drawingBy, issues: [issue] })
-  return <CanvasesOfIssue issue={issue} canvases={answer} problem={problem} openNotes={useOpenNotes({ issue })} href={hrefOf} onAdd={useAdd({ issue })} off={useNotNow()} {...useCards()} />
+  return <CanvasesOfIssue issue={issue} canvases={answer} problem={problem} openNotes={useOpenNotes()} href={hrefOf} onAdd={useAdd({ issue })} off={useNotNow()} {...useCards()} />
 }

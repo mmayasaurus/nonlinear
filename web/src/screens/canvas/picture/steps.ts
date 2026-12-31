@@ -68,6 +68,19 @@ export function sizeAfter({ w, h }: { w: number; h: number }, step: Step): { w: 
   return 'size' in step ? step.size : { w, h }
 }
 
+/** The same step for a copy of the picture that is smaller by this. */
+export function scaled(step: Step, by: number): Step {
+  const at = ([x, y]: readonly [number, number]) => [x * by, y * by] as const
+  if ('crop' in step) return { crop: { x: step.crop.x * by, y: step.crop.y * by, w: step.crop.w * by, h: step.crop.h * by } }
+  if ('size' in step) return { size: { w: step.size.w * by, h: step.size.h * by } }
+  if ('stroke' in step) return { stroke: { ...step.stroke, way: step.stroke.way.map(at), width: step.stroke.width * by } }
+  if ('erase' in step) return { erase: { way: step.erase.way.map(at), width: step.erase.width * by } }
+  if ('fill' in step) return { fill: { ...step.fill, x: step.fill.x * by, y: step.fill.y * by } }
+  if ('shape' in step) return { shape: { ...step.shape, from: at(step.shape.from), to: at(step.shape.to), width: step.shape.width * by } }
+  if ('text' in step) return { text: { ...step.text, x: step.text.x * by, y: step.text.y * by, size: step.text.size * by } }
+  return step
+}
+
 /** An area inside of the picture, in whole pixels, and at least one of them. */
 export function inside({ x, y, w, h }: Area, of: { w: number; h: number }): Area {
   const [left, top] = [Math.min(of.w - 1, Math.max(0, Math.round(x))), Math.min(of.h - 1, Math.max(0, Math.round(y)))]

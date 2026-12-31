@@ -1751,7 +1751,7 @@ pub(crate) fn file_of_chat(chat: i64) -> String {
 
 /// The name a file gets: the last part of what was given, so that it can never
 /// say where to put anything.
-pub(crate) fn file_name(given: &str) -> Result<String, CoreError> {
+pub fn file_name(given: &str) -> Result<String, CoreError> {
     let refuse = |why: &str| Err(CoreError::Invalid(why.into()));
     let last = given.rsplit(['/', '\\']).next().unwrap_or(given);
     let name: String = last.trim().nfc().collect();

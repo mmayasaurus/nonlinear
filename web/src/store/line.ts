@@ -197,7 +197,7 @@ const waitsSince = ({ state, sentAt, since }: Waiting) => (state === 'sending' ?
 const waitsForOwner = (one: Waiting) => one.state === 'sending' && dialogFor(one.op) !== undefined
 
 // Undo concerns the whole edit, even if just one of its fields changed again.
-const inPieces = (field: Field) => field === 'owners' || field === 'labels'
+const inPieces = (field: Field) => field === 'owners' || field === 'labels' || field === 'links'
 const choicesOf = ({ op, choice = choiceOf(op) }: { op: Op; choice?: string }) => choice === undefined
   ? changesOf(op).flatMap(({ what, change }) => inPieces(change.field) ? [] : [JSON.stringify([what, change.field])])
   : [choice]

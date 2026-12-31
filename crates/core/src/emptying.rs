@@ -1113,6 +1113,9 @@ const BLANK: &[(TrashKind, &str)] = &[
     (TrashKind::Canvas, "DELETE FROM canvas_things WHERE canvas_id IN (SELECT value FROM json_each(:these))"),
     (TrashKind::Canvas, "DELETE FROM canvas_changes WHERE canvas_id IN (SELECT value FROM json_each(:these))"),
     (TrashKind::Canvas, "DELETE FROM canvas_files WHERE canvas_id IN (SELECT value FROM json_each(:these))"),
+    (TrashKind::Canvas, "DELETE FROM canvas_links WHERE canvas_id IN (SELECT value FROM json_each(:these))"),
+    (TrashKind::Issue, "DELETE FROM canvas_links WHERE to_kind='issue' AND to_ref IN (SELECT value FROM json_each(:these))"),
+    (TrashKind::Chat, "DELETE FROM canvas_links WHERE to_kind='chat' AND to_ref IN (SELECT value FROM json_each(:these))"),
     (
         // Where its model was stays: that is no word of it. The name of the model can be one.
         TrashKind::Chat,

@@ -228,6 +228,8 @@ fn compare(
     let field = change.field;
     let as_seen = match (thing.kind, field) {
         (Kind::Issue, _) => edit_issue::as_seen(tx, thing, change, purpose)?,
+        // Two who link it to different places don't undo each other.
+        (Kind::Canvas, Field::Links) => true,
         (Kind::Project, Field::Labels) => {
             projects::labels(tx.conn, thing)?.as_seen(change, purpose)?
         }

@@ -408,7 +408,7 @@ pub fn the_rest_is_edited(b: &Bench, crew: i64, says: Says) {
         (Field::Title, json!("Sketch"), json!("The lock"), "canvas.title", "Sketch", "The lock"),
         (Field::Picked, null(), pick(""), "canvas.pick", "", "Two buttons"),
         (Field::Picked, pick(""), pick("Easy."), "canvas.pick", "Two buttons", "Two buttons: Easy."),
-        (Field::Links, json!([]), json!([{"to": {"issue": waits}, "thing": 1}]), "canvas.link", "", &waits),
+        (Field::Links, null(), add(json!([{"to": {"issue": waits}, "thing": 1}])), "canvas.link", "", &waits),
     ];
     change_each(b, &What::Canvas(canvas), named, says);
 

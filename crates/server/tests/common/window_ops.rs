@@ -86,6 +86,7 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
         WindowOp::CanvasWasSent {
             chat: 0,
             canvas: 0,
+            thing: None,
             change: 0,
         },
         WindowOp::OpenLink {

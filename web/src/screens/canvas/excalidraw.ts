@@ -336,16 +336,35 @@ const LONGEST = 8_192
 /** Around a drawing. A screen fills its picture by itself. */
 const EDGE = 16
 
+/** What leaves the app says nothing of ours: not which files the server has, nor what was done to a picture. */
+function asGiven(all: readonly Shape[], files: BinaryFiles): { shapes: Shape[]; files: BinaryFiles } {
+  const names = new Map<string, string>()
+  const nameOf = (id: string) => {
+    const name = names.get(id) ?? crypto.randomUUID()
+    names.set(id, name)
+    return name
+  }
+  return {
+    shapes: all.map((shape) => ({ ...shape, customData: undefined, ...(typeof shape['fileId'] === 'string' && { fileId: nameOf(shape['fileId']) }) })),
+    files: Object.fromEntries(Object.entries(files).map(([id, file]) => [nameOf(id), { ...file, id: nameOf(id) }])) as BinaryFiles,
+  }
+}
+
 /** A file of these shapes. One screen alone is cut off at its edges, with all that lies on it. */
-export async function fileOf(all: readonly Shape[], ids: readonly string[] | null, files: BinaryFiles, how: HowToSave): Promise<Blob> {
-  const chosen = shapesOf(all, ids)
+export async function fileOf(all: readonly Shape[], ids: readonly string[] | null, kept: BinaryFiles, how: HowToSave): Promise<Blob> {
+  const { shapes, files } = asGiven(shapesOf(all, null), kept)
+  const chosen = shapesOf(shapes, ids)
   if (chosen.length === 0) throw new Error('There’s nothing here to save. Draw something first.')
-  if (how.as === 'excalidraw') return new Blob([serializeAsJSON(asElements(chosen), {}, files, 'local')], { type: 'application/json' })
+  if (how.as === 'excalidraw') {
+    // It would say at which address this window was.
+    const drawing = JSON.parse(serializeAsJSON(asElements(chosen), {}, files, 'local')) as object
+    return new Blob([JSON.stringify({ ...drawing, source: undefined }, null, 2)], { type: 'application/json' })
+  }
   const screen = ids?.length === 1 ? chosen.find(({ id, type }) => id === ids[0] && type === 'frame') : undefined
   // Its types name a file that isn't in the package, so TypeScript knows nothing of it.
   const given = {
     // An agent's things lie on a screen without belonging to it, so all of them are looked at.
-    elements: screen ? shapesOf(all, null) : chosen, files, exportPadding: screen ? 0 : EDGE, exportingFrame: screen ?? null,
+    elements: screen ? shapes : chosen, files, exportPadding: screen ? 0 : EDGE, exportingFrame: screen ?? null,
     appState: { exportBackground: how.hasGround, viewBackgroundColor: 'white', exportWithDarkMode: false },
   }
   if (how.as === 'svg') {

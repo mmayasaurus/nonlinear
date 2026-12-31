@@ -20,6 +20,17 @@ const copyOf = (from: HTMLCanvasElement) => {
   return made
 }
 
+/** A smaller copy of a big picture, for as long as a slider moves, and by how much it is smaller. */
+export function smaller(from: HTMLCanvasElement, most = 1_400): { picture: HTMLCanvasElement; by: number } | null {
+  const by = most / Math.max(from.width, from.height)
+  if (by >= 1) return null
+  const picture = sheet(from.width * by, from.height * by)
+  const its = on(picture)
+  its.imageSmoothingQuality = 'high'
+  its.drawImage(from, 0, 0, picture.width, picture.height)
+  return { picture, by }
+}
+
 /** A picture as it came, in its own size. One that is made of lines has none, and gets a big one. */
 export async function original(blob: Blob): Promise<HTMLCanvasElement> {
   const address = URL.createObjectURL(blob)
@@ -192,6 +203,8 @@ export class Steps {
   /** `below`: the original, or what was cut out of it. */
   draw(below: HTMLCanvasElement, { look, steps }: Pick<Touched, 'look' | 'steps'>): HTMLCanvasElement {
     const isNew = this.#below !== below || this.#look !== look
+    // It takes as much room as all of this, so it goes as soon as nothing needs it.
+    if (this.#below !== below || isPlain(look) || !steps.some((step) => 'fill' in step)) this.#came = null
     let same = 0
     while (!isNew && same < steps.length && this.#done[same + 1]?.step === steps[same]) same++
     if (isNew || !this.#done[same]?.picture) {

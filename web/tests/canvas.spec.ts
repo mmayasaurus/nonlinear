@@ -228,6 +228,8 @@ test('a picture is touched up in its place, its original stays, and a saved draw
   // Excalidraw gives each text a style of its own. The rules of the page keep that from the page, and it stays in the file.
   expect(svg).toContain('white-space: pre')
 
+  expect(svg).not.toMatch(/[0-9a-f]{64}/)
+
   // In the dark the page turns all colors of a drawing around, so a picture has to be turned around before.
   await open(page, { has: 'empty', mode: 'dark' })
   await drop(null)
@@ -238,5 +240,62 @@ test('a picture is touched up in its place, its original stays, and a saved draw
     const [, green = 0, , clear] = its.getContext('2d')?.getImageData((320 - left) * sharp, (320 - top) * sharp, 1, 1).data ?? []
     return [clear, green > 60]
   })).toEqual([255, true])
+
+  // A text that stands there is saved, also if nobody pressed "Add text". No key reaches the window behind.
+  await page.getByRole('button', { name: 'Touch up…' }).click()
+  await page.evaluate(() => { window.addEventListener('keydown', ({ key }) => { document.title += ` ${key}` }) })
+  const title = await page.title()
+  await editor.getByRole('slider', { name: 'Contrast' }).focus()
+  for (const key of ['ArrowRight', 'c', 'Meta+z']) await page.keyboard.press(key)
+  expect(await page.title()).toBe(title)
+  await editor.getByRole('button', { name: 'Text', exact: true }).click()
+  await editor.getByRole('textbox', { name: 'Text' }).fill('Mine')
+  await editor.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(editor).toHaveCount(0)
+  await expect.poll(async () => (await kept())[0]?.customData?.touched).toMatchObject({ look: { contrast: 0 }, steps: [{ text: { words: 'Mine' } }] })
+
+  // Without the focus on the drawing, Backspace would go one page back.
+  await expect(page.locator('.excalidraw-container')).toBeFocused()
+
+  // A drawing that leaves the app has the picture, and nothing of how it was made or where.
+  await page.getByRole('button', { name: 'More', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Save as…' }).click()
+  await page.getByRole('radio', { name: 'Excalidraw' }).click()
+  await page.getByRole('button', { name: 'Save…' }).click()
+  await expect(page.getByText(/^Saved “.*\.excalidraw”/)).toBeVisible()
+  const given = await page.evaluate(() => [...window.canvased.server.files.values()].at(-1)?.text())
+  expect(given).toContain('data:image/png;base64,')
+  expect(given).not.toMatch(/[0-9a-f]{64}|touched|Mine|127\.0\.0\.1/)
+
+  // Another window saves another picture there meanwhile. Neither of the two is lost.
+  await page.getByRole('button', { name: 'Touch up…' }).click()
+  await editor.getByRole('button', { name: 'Turn right' }).click()
+  await page.evaluate(() => {
+    const { server } = window.canvased
+    const [picture] = [...server.things.values()]
+    const body = picture?.body as { customData: { touched: { from: string } } }
+    server.save('owner', server.row.change, '', [{ whole: { ...body, fileId: body.customData.touched.from, customData: null } }])
+  })
+  await editor.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(editor.getByText('changed in another window')).toBeVisible()
+  await editor.getByRole('button', { name: 'Save as a copy' }).click()
+  await expect(editor).toHaveCount(0)
+  await expect.poll(async () => (await kept()).map(({ customData }) => customData?.touched?.steps.length ?? 0)).toEqual([0, 2])
+
+  // An agent deletes the picture meanwhile. The editor stays, and what was done to it can still be kept.
+  await page.getByRole('button', { name: 'Touch up…' }).click()
+  await editor.getByRole('button', { name: 'Turn left' }).click()
+  await page.evaluate(() => {
+    const { server } = window.canvased
+    const copy = [...server.things.values()].at(-1)
+    if (copy) server.save('agent-a', server.row.change, '', [{ remove: { thing: copy.id } }])
+  })
+  await expect.poll(async () => (await kept()).length).toBe(1)
+  await editor.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(editor.getByText('was deleted from the canvas')).toBeVisible()
+  await editor.getByRole('button', { name: 'Save as a copy' }).click()
+  await expect(editor).toHaveCount(0)
+  await expect.poll(async () => (await kept()).length).toBe(2)
+  await expect(page.getByRole('toolbar', { name: 'Drawing tools' })).toBeVisible()
   expect(said.filter((one) => !one.includes('style-src'))).toEqual([])
 })

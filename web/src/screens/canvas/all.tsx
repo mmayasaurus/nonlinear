@@ -98,7 +98,7 @@ function Seen({ id, only, picked, useThings, getPicture }: { id: number; only: n
   const things = useThings(id)
   if (!things) return null
   const shown = only === null ? things : onlyThis(things, only)
-  return shown.length === 0 ? <span>This screen was deleted</span> : <Sketch things={shown} picked={only === null ? picked : undefined} getPicture={getPicture} />
+  return shown.length === 0 ? <span>This part was deleted</span> : <Sketch things={shown} picked={only === null ? picked : undefined} getPicture={getPicture} />
 }
 
 const Faces = ({ who, people, size = 22 }: { who: readonly string[]; people: People; size?: number }) => (

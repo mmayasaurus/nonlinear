@@ -17,6 +17,11 @@ export interface Part {
   thing: number | null
 }
 
+/** What a file of this is called. An agent can have named it, so nothing that can't be seen goes into the
+    name, and nothing that the Mac doesn't take. */
+export const fileNameOf = (name: string, otherwise: string) =>
+  Array.from(name.replace(/[\p{C}“”/:\\]/gu, '')).slice(0, 60).join('').trim().replace(/^\./, '') || otherwise
+
 /** Everything, what is selected, and each screen and picture. */
 export function partsOf(things: readonly CanvasThing[], selected: readonly CanvasThing[]): Part[] {
   const inside = insideOf(things)

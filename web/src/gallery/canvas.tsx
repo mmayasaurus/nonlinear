@@ -4,6 +4,7 @@ import { toast, Toasts } from '../parts/toast.tsx'
 import { AllCanvases, CanvasesOfIssue, type Shows } from '../screens/canvas/all.tsx'
 import { Canvas } from '../screens/canvas/canvas.tsx'
 import type { Destination } from '../screens/canvas/send-to.tsx'
+import { asPicture } from '../screens/canvas/picture/kind.ts'
 import { Sync } from '../screens/canvas/sync.ts'
 import { useLook } from '../theme/look.ts'
 import type { Overtaken } from '../wire/Overtaken.ts'
@@ -128,7 +129,7 @@ function OneCanvas({ has, count, isOff }: { has: string | null; count: number; i
       links={[{ link: { to: { issue: 'TST-9' }, thing: null }, name: 'TST-9 Drag a card between columns', href: '/issue/TST-9' }]}
       onTakeOff={() => Promise.resolve()}
       useDrafts={store.useDrafts}
-      getPicture={(sha) => { const file = server.files.get(sha); return file ? Promise.resolve(file) : Promise.reject(new Error('It is not there.')) }}
+      getPicture={(sha) => { const file = server.files.get(sha); return file ? asPicture(new Blob([file])) : Promise.reject(new Error('It is not there.')) }}
       keepPicture={(file) => server.addFile(file)}
       onNote={(note) => server.note(note)}
       onAnswer={(note, text) => server.reply(note, 'owner', text)}

@@ -80,7 +80,12 @@ pub(crate) fn field_words(
                 Some(issue) => issue.to_owned(),
                 None => "a chat".to_owned(),
             };
-            let all: Vec<_> = value.as_array().into_iter().flatten().map(to).collect();
+            let all: Vec<_> = value["add"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(to)
+                .collect();
             (!all.is_empty()).then(|| all.join(", "))
         }
         Field::Touches | Field::Repos => list(value),

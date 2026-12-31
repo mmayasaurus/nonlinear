@@ -62,4 +62,14 @@ fn what_is_clear_stays_clear() {
     };
     // An RGBA picture (kind 6) of 8 by 2.
     assert_eq!(&png[16..26], [0, 0, 0, 8, 0, 0, 0, 2, 8, 6]);
+
+    // Whatever the Mac finds in it, or can't read, is an answer in words and never a panic.
+    let folder = tempfile::tempdir().unwrap();
+    let picture = folder.path().join("made-up.png");
+    for bytes in [&png[..], b"no picture"] {
+        std::fs::write(&picture, bytes).unwrap();
+        let words = cut_out(&picture).err();
+        assert!(words.is_none_or(|why| why == NOTHING || why == FAILED));
+    }
+    assert!(cut_out(&folder.path().join("nowhere.png")).is_err());
 }

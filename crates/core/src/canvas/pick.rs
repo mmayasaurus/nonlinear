@@ -17,7 +17,7 @@ pub(crate) fn tidied(field: Field, to: &Value) -> Result<Option<Value>, CoreErro
         return Ok(Some(json!(clean_title(to.as_str().unwrap_or_default())?)));
     }
     if field == Field::Links {
-        return Ok(links::tidied(to));
+        return Ok(None);
     }
     Ok(object::<CanvasPick>(to).map(|pick| {
         json!(CanvasPick {
@@ -42,13 +42,15 @@ pub(crate) fn now(conn: &Connection, canvas: &Thing, field: Field) -> Result<Val
 
 pub(crate) fn set(tx: &Tx, canvas: &Thing, rule: &Rule, change: &Change) -> Result<(), CoreError> {
     let Change { field, to, .. } = change;
+    if *field == Field::Links {
+        return links::set(tx, canvas, rule, to);
+    }
     let before = now(tx.conn, canvas, *field)?;
     if before == *to {
         return Ok(());
     }
     match field {
         Field::Title => canvas.store(tx, "title", to)?,
-        Field::Links => links::set(tx, canvas.id, to)?,
         _ => {
             if let Some(pick) = object::<CanvasPick>(to) {
                 at_most(NAME, &pick.name, "A name", "Use a shorter name.")?;

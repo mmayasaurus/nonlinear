@@ -12,9 +12,10 @@ import { Tick } from '../../../parts/tick.tsx'
 import { toast, useBelowToasts } from '../../../parts/toast.tsx'
 import type { Area } from '../../../wire/Area.ts'
 import { Problem, useSending } from '../../panes/sending.tsx'
-import { original, paint, saved, Steps } from './draw.ts'
+import { WRITING } from '../../shortcuts/use-shortcuts.ts'
+import { original, paint, saved, smaller, Steps } from './draw.ts'
 import { hexOf } from './pixels.ts'
-import { inside, isUntouched, middleOf, plain, readTouched, sizeAfter, type Cut, type Filter, type Look, type ShapeKind, type Step, type Touched } from './steps.ts'
+import { inside, isUntouched, middleOf, plain, readTouched, scaled, sizeAfter, type Cut, type Filter, type Look, type ShapeKind, type Step, type Touched } from './steps.ts'
 import './editor.css'
 
 // A picture of the canvas, touched up in its place. The original stays as it came, and everything here is a
@@ -93,9 +94,12 @@ export function PictureEditor({ id, name, start, getPicture, keepPicture, onCutO
   const now = all[at] ?? start
   /** Somebody comes back to changes that they hadn't saved. */
   const [isBack] = useState(at > 0)
+  /** What the picture was when these changes were begun. Another window or an agent can have changed it since. */
+  const [isOther] = useState(() => { const from = drafting.drafts[draft]?.from; return at > 0 && from !== undefined && from !== '' && from !== JSON.stringify(start) })
   const [first, setFirst] = useState<{ sheet: HTMLCanvasElement; type: string } | string | null>(null)
   const [without, setWithout] = useState<{ sha: string; sheet: HTMLCanvasElement } | null>(null)
   const [steps] = useState(() => new Steps())
+  const [quickSteps] = useState(() => new Steps())
   const [tool, setTool] = useState<Tool | null>(null)
   const [color, setColor] = useState<string>(colors[2].id)
   const [width, setWidth] = useState(3)
@@ -114,6 +118,7 @@ export function PictureEditor({ id, name, start, getPicture, keepPicture, onCutO
   const stage = useRef<HTMLDivElement>(null)
   const view = useRef<HTMLCanvasElement>(null)
   const bar = useRef<HTMLDivElement>(null)
+  const textField = useRef<HTMLTextAreaElement>(null)
   useBelowToasts(bar)
   const { send, stateOf } = useSending()
   const isBusy = ['cut', 'save', 'copy'].some((key) => stateOf(key).isSending)
@@ -160,20 +165,25 @@ export function PictureEditor({ id, name, start, getPicture, keepPicture, onCutO
     if (isDone) put({ ...now, look: next })
   }
   const go = (to: number) => { setPast({ all, at: Math.min(all.length - 1, Math.max(0, to)) }) }
-  // Nothing is lost if the window goes, and whoever comes back goes on here.
-  const keep = useEffectEvent((what: Touched) => {
-    if (!isSame(what, start)) drafting.write(draft, JSON.stringify(what), undefined, 'choice')
-    else if (drafting.drafts[draft] !== undefined) drafting.throwAway(draft)
-  })
-  useEffect(() => { if (at > 0 || all.length > 1) keep(now) }, [now, at, all.length])
-
   const size = useMemo(() => (below ? now.steps.reduce(sizeAfter, { w: below.width, h: below.height }) : null), [below, now.steps])
   /** How big a line or a letter is in this picture: the same share of a small one and of a big one. */
   const share = size ? Math.max(size.w, size.h) / 400 : 1
   const thick = Math.max(1, width * share)
-  const text = size && tool === 'text' && words.trim() !== ''
+  const text = useMemo(() => (size && tool === 'text' && words.trim() !== ''
     ? { text: { words, color, size: textSize * 4 * share, ...(spot ?? { x: size.w * 0.1, y: size.h * 0.4 }) } }
-    : null
+    : null), [size, tool, words, color, textSize, share, spot])
+  /** All that is seen, so also a text that nobody has pressed "Add text" for. */
+  const whole = useMemo<Touched>(() => (text ? { ...now, steps: [...now.steps, text] } : now), [now, text])
+  // Nothing is lost if the window goes, and whoever comes back goes on here.
+  const keep = useEffectEvent((what: Touched) => {
+    if (!isSame(what, start)) drafting.write(draft, JSON.stringify(what), JSON.stringify(start), 'choice')
+    else if (drafting.drafts[draft] !== undefined) drafting.throwAway(draft)
+  })
+  const hasWritten = useRef(false)
+  useEffect(() => {
+    if (text) hasWritten.current = true
+    if (at > 0 || all.length > 1 || hasWritten.current) keep(whole)
+  }, [whole, text, at, all.length])
   const [begin, end] = [way[0], way.at(-1)]
   const drawing: Step | null = !begin || !end ? text
     : tool === 'brush' ? { stroke: { way, width: thick * 2, color } }
@@ -183,6 +193,9 @@ export function PictureEditor({ id, name, start, getPicture, keepPicture, onCutO
 
   // ---- What is seen ----
 
+  // The colors of a big picture take too long for each pixel that a slider moves.
+  const quick = useMemo(() => below && smaller(below), [below])
+  const stepsOfQuick = useMemo(() => (quick ? now.steps.map((step) => scaled(step, quick.by)) : []), [quick, now.steps])
   useEffect(() => {
     const box = stage.current
     if (!box) return
@@ -197,7 +210,9 @@ export function PictureEditor({ id, name, start, getPicture, keepPicture, onCutO
   useLayoutEffect(() => {
     const to = view.current
     if (!to || !below || !shown || zoom <= 0) return
-    const picture = isComparing && sheet ? sheet : steps.draw(below, { look, steps: now.steps })
+    const picture = isComparing && sheet ? sheet
+      : moving && quick ? quickSteps.draw(quick.picture, { look, steps: stepsOfQuick })
+      : steps.draw(below, { look, steps: now.steps })
     const sharp = zoom * window.devicePixelRatio
     to.width = Math.max(1, Math.round(shown.w * sharp))
     to.height = Math.max(1, Math.round(shown.h * sharp))
@@ -205,7 +220,7 @@ export function PictureEditor({ id, name, start, getPicture, keepPicture, onCutO
     if (!on) return
     on.imageSmoothingQuality = 'high'
     on.scale(to.width / shown.w, to.height / shown.h)
-    on.drawImage(picture, 0, 0)
+    on.drawImage(picture, 0, 0, shown.w, shown.h)
     if (drawing && !isComparing) paint(on, drawing)
   })
   const spotAt = ({ clientX, clientY }: { clientX: number; clientY: number }): readonly [number, number] => {
@@ -217,6 +232,7 @@ export function PictureEditor({ id, name, start, getPicture, keepPicture, onCutO
 
   const choose = (to: Tool) => {
     const next = tool === to ? null : to
+    addText()
     setTool(next)
     setWay([])
     setArea(next === 'crop' && size ? middleOf(size, size.w / size.h) : null)
@@ -255,10 +271,12 @@ export function PictureEditor({ id, name, start, getPicture, keepPicture, onCutO
     if (area.w < size.w || area.h < size.h) add({ crop: area })
     setTool(null)
     setArea(null)
+    // The button that was pressed goes away.
+    stage.current?.focus()
   }
   const addText = () => {
     if (!text) return
-    add(text)
+    put(whole)
     setWords('')
     setSpot(null)
   }
@@ -286,17 +304,22 @@ export function PictureEditor({ id, name, start, getPicture, keepPicture, onCutO
     if (moved) put({ ...now, steps: [...now.steps.slice(0, -1), moved] })
   }
   const onKeyDown = (event: KeyboardEvent) => {
-    const inField = event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement
+    // As from a dialog, no key goes on to the canvas or the window behind it. A list that is open has its own.
+    event.stopPropagation()
+    if (event.defaultPrevented || !(event.target instanceof Element) || !event.currentTarget.contains(event.target)) return
+    const inField = event.target.closest(WRITING) !== null
     if (event.metaKey && event.key.toLowerCase() === 'z' && !inField) {
       event.preventDefault()
-      event.stopPropagation()
       go(at + (event.shiftKey ? 1 : -1))
       return
     }
-    if (event.key === 'Escape' && tool !== null && !event.defaultPrevented) {
+    if (event.key === 'Escape') {
       event.preventDefault()
-      event.stopPropagation()
-      choose(tool)
+      if (tool !== null) choose(tool)
+      else if (!inField && !isBusy) {
+        leave()
+        return
+      }
       stage.current?.focus()
       return
     }
@@ -322,20 +345,19 @@ export function PictureEditor({ id, name, start, getPicture, keepPicture, onCutO
   const save = (asCopy: boolean) => {
     if (!below || !size || first === null || typeof first === 'string') return
     send(asCopy ? 'copy' : 'save', async () => {
-      const touched = isUntouched(now) ? null : now
-      const picture = touched ? await saved(steps.draw(below, now), first.type) : await getPicture(now.from)
+      const touched = isUntouched(whole) ? null : whole
+      const picture = touched ? await saved(steps.draw(below, whole), first.type) : await getPicture(whole.from)
       await onSave({ picture, size, touched, before: start.steps.reduce(sizeAfter, { w: first.sheet.width, h: first.sheet.height }) }, asCopy)
-      if (drafting.drafts[draft] !== undefined) drafting.throwAway(draft)
       onClose()
     })
   }
-  const isNew = !isSame(now, start)
+  const isNew = !isSame(whole, start)
   const leave = () => {
     onClose()
     if (!isNew) return
     drafting.throwAway(draft)
     toast({ text: 'Changes to the picture discarded.', onlyWayBack: true, action: { name: 'Undo', icon: 'undo', onPress: () => {
-      drafting.write(draft, JSON.stringify(now), undefined, 'choice')
+      drafting.write(draft, JSON.stringify(whole), JSON.stringify(start), 'choice')
       onOpenAgain()
     } } })
   }
@@ -370,18 +392,18 @@ export function PictureEditor({ id, name, start, getPicture, keepPicture, onCutO
       <aside className="canvas-side picture-side" aria-label="Touch up">
         <div className="canvas-side-head picture-head">
           <strong><Words>{name}</Words></strong>
-          <Button size="small" isDisabled={isUntouched(now)} onPressStart={() => { setComparing(true) }} onPressEnd={() => { setComparing(false) }}>Hold to see the original</Button>
+          <Button size="small" isDisabled={isUntouched(whole)} onPressStart={() => { setComparing(true) }} onPressEnd={() => { setComparing(false) }}>Hold to see the original</Button>
         </div>
         <div className="canvas-side-body picture-body">
           {!its && (
             <p className="picture-part">
-              {isBack && isNew ? 'Your changes from last time are here. They aren’t saved yet.' : 'Pick a tool below the picture, or make a change here.'} The original is kept, so you can always go back to it.
+              {isBack && isNew ? (isOther ? 'Your changes from last time are here, but this picture was changed since. Save yours as a copy to keep both.' : 'Your changes from last time are here. They aren’t saved yet.') : 'Pick a tool below the picture, or make a change here.'} The original is kept, so you can always go back to it.
             </p>
           )}
           {its && (
             <Part called={its.name}>
               <p>{its.says}</p>
-              {tool === 'text' && <Field label="Text" hideLabel look="medium" lines={2} autoFocus value={words} onChange={setWords} />}
+              {tool === 'text' && <Field label="Text" hideLabel look="medium" lines={2} autoFocus inputRef={textField} value={words} onChange={setWords} />}
               {paints && (
                 <>
                   <Swatches label="Color" hideLabel choices={colors.map((one) => ({ ...one, show: <span className="picture-color" style={{ background: one.id }} /> }))} value={colors.find((one) => one.id === color)?.id ?? null} onChange={setColor} />
@@ -399,7 +421,7 @@ export function PictureEditor({ id, name, start, getPicture, keepPicture, onCutO
               {tool === 'text' && (
                 <>
                   <Line name="Size" value={textSize} from={2} to={30} onMove={setTextSize} onDone={setTextSize} />
-                  <Button size="small" icon="plus" off={off} isDisabled={text === null} onPress={addText}>Add text</Button>
+                  <Button size="small" icon="plus" off={off} isDisabled={text === null} onPress={() => { addText(); textField.current?.focus() }}>Add text</Button>
                 </>
               )}
               {tool === 'crop' && size && area && (
@@ -412,9 +434,8 @@ export function PictureEditor({ id, name, start, getPicture, keepPicture, onCutO
             </Part>
           )}
           <Part called="Background">
-            {now.cut === undefined
-              ? <Button size="small" icon="person" off={off} isDisabled={noRoom} isPending={stateOf('cut').isSending} onPress={removeBackground}>Remove background</Button>
-              : <Button size="small" icon="undo" off={off} onPress={() => { put({ from: now.from, look: now.look, steps: now.steps }) }}>Restore background</Button>}
+            {/* One button for both, so that it keeps the focus. */}
+            <Button size="small" icon={now.cut === undefined ? 'person' : 'undo'} off={off} isDisabled={now.cut === undefined && noRoom} isPending={stateOf('cut').isSending} onPress={() => { if (now.cut === undefined) removeBackground(); else put({ from: now.from, look: now.look, steps: now.steps }) }}>{now.cut === undefined ? 'Remove background' : 'Restore background'}</Button>
             <Problem>{stateOf('cut').problem}</Problem>
             {now.cut === undefined && stateOf('cut').problem === undefined && <p>This happens on your Mac. The picture isn’t sent anywhere.</p>}
           </Part>
@@ -435,7 +456,7 @@ export function PictureEditor({ id, name, start, getPicture, keepPicture, onCutO
             <Picker label="Cut into a shape" none="Cut into a shape…" caret look="field" size="medium" choices={cuts} value={null} onChange={(to) => { if (!noRoom) add({ cut: to }) }} off={off} />
             {size && <Numbers key={`${String(size.w)} ${String(size.h)}`} label="Size in pixels" value={size} keepsRatio most={{ w: 8_000, h: 8_000 }} onChange={(to) => { if (off === undefined) add({ size: to }) }} />}
           </Part>
-          {!isUntouched(now) && <Button look="text" size="small" icon="undo" onPress={() => { put({ from: now.from, look: plain, steps: [] }) }}>Back to the original</Button>}
+          {!isUntouched(whole) && <Button look="text" size="small" icon="undo" onPress={() => { setWords(''); put({ from: now.from, look: plain, steps: [] }); stage.current?.focus() }}>Back to the original</Button>}
         </div>
         <div className="canvas-side-foot picture-foot">
           <Problem>{problem}</Problem>
@@ -487,10 +508,13 @@ function Numbers({ label, value, most, keepsRatio = false, onChange }: { label: 
     setTyped(null)
     const number = Math.round(Number(text))
     if (!Number.isFinite(number) || number < 1 || number === value[side]) return
-    const other = side === 'w' ? 'h' : 'w'
-    const share = Math.min(most[side], number) / value[side]
-    const to = { ...value, [side]: Math.min(most[side], number) }
-    onChange(keepsRatio ? { ...to, [other]: Math.min(most[other], Math.max(1, Math.round(value[other] * share))) } : to)
+    if (!keepsRatio) {
+      onChange({ ...value, [side]: Math.min(most[side], number) })
+      return
+    }
+    // Neither side gets longer than it may, and both by the same.
+    const share = Math.min(number / value[side], most.w / value.w, most.h / value.h)
+    onChange({ w: Math.max(1, Math.round(value.w * share)), h: Math.max(1, Math.round(value.h * share)) })
   }
   const field = (side: 'w' | 'h', called: string) => (
     <Field label={called} look="medium" inputMode="numeric" value={typed?.side === side ? typed.text : String(value[side])} onChange={(text) => { setTyped({ side, text }) }} onBlur={done} onKeyDown={({ key }) => { if (key === 'Enter') done() }} />

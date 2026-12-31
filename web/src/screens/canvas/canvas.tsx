@@ -34,6 +34,7 @@ import { IntoIssues, type Wanted } from './into-issues.tsx'
 import { Links } from './links.tsx'
 import { areaOf, dragged, isWhole, liesOn, markNow, partAt, partOf, pathOf, placeOf, whereIs, type PartAt } from './marks.ts'
 import { PictureEditor, type Result } from './picture/editor.tsx'
+import { asPicture, pictures } from './picture/kind.ts'
 import { plain, readTouched, type Touched } from './picture/steps.ts'
 import type { LinkRow } from './places.tsx'
 import { boxOf, nameOf, insideOf, titled } from './said.ts'
@@ -43,7 +44,7 @@ import { SendTo, type Destination } from './send-to.tsx'
 import { usePicture } from './sketch.tsx'
 import { askFor, Start, type Begins } from './start.tsx'
 import type { Shape, Sync } from './sync.ts'
-import { partsOf, type Part } from './take.tsx'
+import { fileNameOf, partsOf, type Part } from './take.tsx'
 import { goesOnIn, Talk, type Askable } from './talk.tsx'
 import { Things } from './things.tsx'
 import { Tools, Zoom, type Marking, type ScreenSize, type Tool } from './tools.tsx'
@@ -117,8 +118,6 @@ interface View {
   /** What is selected, by its IDs. */
   selected: string
 }
-/** What a picture may be, as files that every web view can show. */
-const pictures = 'image/png,image/jpeg,image/gif,image/webp,image/svg+xml'
 /** A drawing of Excalidraw's, which this can take in and save. */
 const DRAWING = '.excalidraw'
 /** Where touching up a picture begins. One that was cropped by Excalidraw is its whole self, and cropped. */
@@ -168,8 +167,8 @@ export function Canvas(props: CanvasProps) {
   /** What is being saved, sent or linked, and of which part it began. */
   const [taking, setTaking] = useState<{ what: 'save' | 'send' | 'links'; from: string; isLinking?: true } | null>(null)
   const [isNaming, setIsNaming] = useState(props.title.isWritten)
-  /** The picture that is being touched up, by its ID. */
-  const [touching, setTouching] = useState<string | null>(null)
+  /** The picture that is being touched up, as it was when that began. It can change or go meanwhile. */
+  const [touching, setTouching] = useState<Shape | null>(null)
   const [findPlace, setFindPlace] = useState('')
   /** A selection that somebody took out of their message. */
   const [leftOut, setLeftOut] = useState('')
@@ -301,17 +300,18 @@ export function Canvas(props: CanvasProps) {
   const addPictures = async (files: readonly File[], where: { x: number; y: number }) => {
     if (!its || !api || readOnly !== undefined) return
     const drawings = files.filter(({ name }) => name.toLowerCase().endsWith(DRAWING))
-    const fine = files.filter(({ type }) => pictures.split(',').includes(type))
+    const others = await Promise.all(files.filter((file) => !drawings.includes(file)).map(async (file) => ({ name: file.name, picture: await asPicture(file) })))
+    const fine = others.filter(({ picture: { type } }) => type !== '')
     if (fine.length + drawings.length < files.length) toast({ text: 'Only pictures and Excalidraw files can go on a canvas.', note: 'Attach other files to the issue instead.', wrong: true })
     for (const file of drawings) await addDrawing(file, where)
-    for (const [i, file] of fine.entries()) {
+    for (const [i, { name, picture: file }] of fine.entries()) {
       try {
-        const [sha, { data, size }] = await Promise.all([keepPicture(file, file.name), dataOf(file).then(async (its) => ({ ...its, size: await sizeOf(its.data) }))])
+        const [sha, { data, size }] = await Promise.all([keepPicture(file, name), dataOf(file).then(async (its) => ({ ...its, size: await sizeOf(its.data) }))])
         const share = Math.min(1, WIDEST / size.w)
         its.addPicture(api, { sha, type: file.type, data })
         its.draw(api, [{ type: 'image', fileId: sha, status: 'saved', x: where.x + i * 24, y: where.y + i * 24, width: size.w * share, height: size.h * share }])
       } catch (why) {
-        toast({ text: `${file.name} wasn’t added.`, note: why instanceof Error ? why.message : String(why), wrong: true, stays: true })
+        toast({ text: `${name} wasn’t added.`, note: why instanceof Error ? why.message : String(why), wrong: true, stays: true })
       }
     }
   }
@@ -458,19 +458,28 @@ export function Canvas(props: CanvasProps) {
   }
   // ---- Touching up a picture ----
 
+  // Only once the drawing isn't `inert` anymore. Without the focus on it, Backspace would be "one page back".
+  const wasTouching = useRef(false)
+  const comesBack = useEffectEvent(focusDrawing)
+  useEffect(() => {
+    if (touching === null && wasTouching.current) comesBack()
+    wasTouching.current = touching !== null
+  }, [touching])
+
   /** The one picture that is selected. */
   const [picture] = view.selected === '' || view.selected.includes(' ') || readOnly !== undefined ? [] : things.filter(({ id, n }) => id === view.selected && byN.get(n)?.type === 'image')
   const touch = (id: string) => {
     api?.updateScene({ appState: { croppingElementId: null } })
-    setTouching(id)
+    const shape = [...byN.values()].find((one) => one.id === id)
+    if (shape) setTouching({ ...shape })
   }
-  const touched = touching === null ? undefined : [...byN.values()].find(({ id }) => id === touching)
   const saveTouched = async (shape: Shape, { picture: blob, before, size, touched: now }: Result, asCopy: boolean) => {
     if (!its || !api) throw new Error('The canvas didn’t load. Reload the window and try again.')
     const [sha, { type, data }] = await Promise.all([keepPicture(blob, 'picture'), dataOf(blob)])
     // As it lies there now: somebody can have moved it meanwhile.
     const there = (api.getSceneElements() as unknown as readonly Shape[]).find(({ id }) => id === shape.id)
     if (!there && !asCopy) throw new Error('This picture was deleted from the canvas meanwhile. Choose “Save as a copy” to keep your changes.')
+    if (there && there['fileId'] !== shape['fileId'] && !asCopy) throw new Error('This picture was changed in another window or by an agent. Choose “Save as a copy” to keep both.')
     const old = there ?? shape
     const at = placeOf(old)
     // A pixel stays as big as it was, so what is cropped gets smaller and nothing is stretched.
@@ -483,6 +492,16 @@ export function Canvas(props: CanvasProps) {
     if (asCopy) its.draw(api, [{ type: 'image', status: 'saved', ...next, x: at.x + at.w + 24, y: at.y }])
     // Its middle stays where it was.
     else its.change(api, [old.id], () => ({ ...next, x: at.x + (at.w - w) / 2, y: at.y + (at.h - h) / 2 }))
+    // The draft stays until the server has the drawing.
+    sync.flush()
+    const stop = sync.subscribe(() => { isSaved() })
+    const isSaved = () => {
+      const { unsaved: left, refused } = sync.state()
+      if (left > 0 && refused === null) return
+      stop()
+      if (refused === null) drafting.throwAway(`picture ${shape.id}`)
+    }
+    isSaved()
   }
 
   // ---- Saving and sending ----
@@ -494,8 +513,7 @@ export function Canvas(props: CanvasProps) {
     return await (screen && pictureOfScreen(screen, how.scale)) ?? its.fileOf(api.getSceneElements(), part.ids, api.getFiles(), how)
   }
   const save = async (part: Part, how: HowToSave) => {
-    const name = (part.ids === null ? canvas.title : part.name).replace(/[“”/:\\]/g, '').trim() || 'Canvas'
-    const file = `${name}.${how.as}`
+    const file = `${fileNameOf(part.ids === null ? canvas.title : part.name, 'Canvas')}.${how.as}`
     return props.onSaveFile(await keepPicture(await draw(part, how), file), file)
   }
   const parts = taking && taking.what !== 'links' ? partsOf(things.filter((thing) => boxOf(thing) === undefined && byN.has(thing.n)), selected) : null
@@ -506,11 +524,11 @@ export function Canvas(props: CanvasProps) {
     .filter(({ name }) => name.toLowerCase().includes(findPlace.trim().toLowerCase()))
     .map(({ name, says }) => ({
       id: `agent ${name}`, name, note: says, icon: <Face who={name} people={people} size={20} />, group: 'Agents', linked: null,
-      send: async ({ part, picture, text }) => {
+      send: async ({ part, getPicture: picture, text }) => {
         const on = part.ids === null ? [] : things.filter((thing) => part.ids?.includes(thing.id) === true)
         const areas = on.flatMap(({ n }) => { const shape = byN.get(n); return shape ? [placeOf(shape)] : [] })
         const spot = { change: sync.seen(), mark: areas.length === 0 ? 'whole' as const : { box: around(areas) }, on: on.slice(0, 8).map(({ n }) => ({ thing: n, within: { x: 0, y: 0, w: 1, h: 1 } })) }
-        await props.onNote({ pin: { canvas: { canvas: canvas.id, spot } }, body: text === '' ? `Please look at this: ${part.name}.` : text, for_who: name, picture: picture.sha })
+        await props.onNote({ pin: { canvas: { canvas: canvas.id, spot } }, body: text === '' ? `Please look at this: ${part.name}.` : text, for_who: name, picture: (await picture()).sha })
       },
     }))
   const addScreen = ({ name, w, h }: ScreenSize) => {
@@ -588,7 +606,7 @@ export function Canvas(props: CanvasProps) {
     }
   }
 
-  const touchedThing = touching === null ? undefined : thingsById.get(touching)
+  const touchedThing = touching === null ? undefined : thingsById.get(touching.id)
   const pictureName = touchedThing ? nameOf(touchedThing) : 'Picture'
   const backToMore = () => more.current?.querySelector('button')
   const canDraw = readOnly === undefined
@@ -611,7 +629,12 @@ export function Canvas(props: CanvasProps) {
     // A drawing can bring live pages along. Those stay out, and so do links.
     if (data.elements) {
       const fine = data.elements.filter(({ type }) => !['iframe', 'embeddable', 'magicframe'].includes(type))
-      Object.assign(data, { elements: fine.map((one) => ({ ...one, link: null })) })
+      // What another program notes in a shape isn't ours. The original of a picture is known only if it is or was on
+      // this canvas: the server would refuse a drawing with one that it doesn't have.
+      const ever = (api?.getSceneElementsIncludingDeleted() ?? []) as unknown as readonly Shape[]
+      const known = new Set(ever.flatMap((shape) => { const its = readTouched(shape['customData']); return its ? [JSON.stringify([its.from, its.cut])] : [] }))
+      const noted = (custom: unknown) => { const its = readTouched(custom); return its && known.has(JSON.stringify([its.from, its.cut])) ? { touched: its } : undefined }
+      Object.assign(data, { elements: fine.map((one) => ({ ...one, link: null, customData: noted(one.customData) })) })
       // Of a picture that comes with it only a smaller copy is there, so it is kept as it is.
       for (const { id, dataURL } of Object.values(data.files ?? {})) keepUnder(id, dataURL)
     }
@@ -660,7 +683,7 @@ export function Canvas(props: CanvasProps) {
         onMove={(id, x, y) => { its.change(api, [id], (shape) => ({ x: Number(shape['x']) + x, y: Number(shape['y']) + y })) }}
         onDelete={(id) => { its.takeAway(api, id) }}
         onCopy={(id) => { its.copy(api, id) }}
-        onTouchUp={(id) => { setTouching(id) }}
+        onTouchUp={(id) => { const shape = shapeOf(id); if (shape) setTouching({ ...shape }) }}
         onTake={(what, id) => { setTaking({ what, from: id }) }}
         onAdd={(type, words) => {
           const { x, y } = middle()
@@ -679,7 +702,7 @@ export function Canvas(props: CanvasProps) {
         </span>
         <WhoIsHere waiting={props.waiting} last={lastOther} people={people} />
         {/* A picture that is touched up covers all that these are about. */}
-        {touched === undefined && (
+        {touching === null && (
           <>
             <span ref={maker} className="canvas-into-button"><Button icon="mine" off={readOnly ?? off} onPress={() => { setIsMaking(true) }}>Turn into issues…</Button></span>
             <span ref={more} className="canvas-into-button">
@@ -902,21 +925,17 @@ export function Canvas(props: CanvasProps) {
             {tips(side, isMarking) !== undefined && <p className="canvas-side-foot">{tips(side, isMarking)}</p>}
           </aside>
         )}
-        {touched && touching !== null && (
+        {touching && (
           <PictureEditor
-            // An agent can put another picture there meanwhile.
-            key={`${touching} ${startOf(touched).from}`}
-            id={touching}
+            key={touching.id}
+            id={touching.id}
             name={pictureName}
-            start={startOf(touched)}
+            start={startOf(touching)}
             {...{ getPicture, keepPicture, drafting }}
             onCutOut={props.onCutOut}
-            onSave={(result, asCopy) => saveTouched(touched, result, asCopy)}
-            onClose={() => {
-              setTouching(null)
-              requestAnimationFrame(focusDrawing)
-            }}
-            onOpenAgain={() => { setTouching(touched.id) }}
+            onSave={(result, asCopy) => saveTouched(touching, result, asCopy)}
+            onClose={() => { setTouching(null) }}
+            onOpenAgain={() => { setTouching(touching) }}
             off={readOnly ?? off}
           />
         )}
@@ -952,11 +971,16 @@ export function Canvas(props: CanvasProps) {
           first={partFrom}
           draw={draw}
           keep={(picture) => keepPicture(picture, 'canvas.png')}
+          seen={sync.seen}
           places={[...agents, ...props.places]}
           onFind={(typed) => { setFindPlace(typed); props.onFindPlace(typed) }}
           drafting={drafting}
           onSent={(to, { isLinked }) => { toast({ text: isLinked ? `Linked to ${to.name}.` : `Sent to ${to.name}.` }) }}
-          onClose={() => { setTaking(null) }}
+          onClose={() => {
+            setTaking(null)
+            setFindPlace('')
+            props.onFindPlace('')
+          }}
           returnTo={backToMore}
           off={readOnly ?? off}
         />
@@ -1150,11 +1174,17 @@ function dataOf(blob: Blob): Promise<{ type: string; data: string }> {
   })
 }
 /** Without asking anybody: the page's policy lets nothing be fetched from a `data:` address. */
-function fromData(data: string): Promise<Blob> {
+async function fromData(data: string): Promise<Blob> {
   const [head = '', body = ''] = data.split(',')
-  const type = /^data:([^;]+);base64$/.exec(head)?.[1]
-  if (type === undefined) return Promise.reject(new Error('The picture couldn’t be read.'))
-  return Promise.resolve(new Blob([Uint8Array.from(atob(body), (letter) => letter.charCodeAt(0))], { type }))
+  let letters = ''
+  try {
+    if (/^data:[^,]*;base64$/.test(head)) letters = atob(body)
+  } catch {
+    // It is damaged, and is refused below.
+  }
+  const picture = await asPicture(new Blob([Uint8Array.from(letters, (letter) => letter.charCodeAt(0))]))
+  if (picture.type === '') throw new Error('The picture couldn’t be read.')
+  return picture
 }
 function sizeOf(data: string): Promise<{ w: number; h: number }> {
   return new Promise((done, fail) => {

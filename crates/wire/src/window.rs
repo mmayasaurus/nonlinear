@@ -299,9 +299,11 @@ pub enum WindowOp {
         chat: i64,
     },
     /// The chat has this canvas now as it was at this change, so it goes along once for each.
+    /// `thing`: the one screen of it that was sent, by its number, or `null` for all of it.
     CanvasWasSent {
         chat: i64,
         canvas: i64,
+        thing: Option<u32>,
         change: i64,
     },
     /// Opens an `http` or `https` address in the owner's browser.

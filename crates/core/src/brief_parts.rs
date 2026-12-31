@@ -324,17 +324,21 @@ impl About<'_> {
                      WHERE canvas_id = canvases.id AND to_kind = 'issue' AND to_ref = ?1 AND thing > 0)
              FROM canvases WHERE trashed_at IS NULL AND (issue_id = ?1 OR id IN (
                  SELECT canvas_id FROM canvas_links WHERE to_kind = 'issue' AND to_ref = ?1))
-             ORDER BY id DESC LIMIT ?2",
+             ORDER BY id DESC",
         )?;
-        let mut rows = statement.query(params![self.issue.id, CANVASES_NAMED])?;
+        let mut rows = statement.query([self.issue.id])?;
         let mut lines = Vec::new();
-        while let Some(row) = rows.next()? {
+        let mut named = 0;
+        while let Some(row) = rows.next()?
+            && named < CANVASES_NAMED
+        {
             let (id, open): (i64, i64) = (row.get(0)?, row.get(3)?);
             // One that is linked here can be another team's.
             match crate::canvas::get(self.conn, self.ctx.actor, id) {
                 Err(CoreError::NotFound(_)) => continue,
                 found => drop(found?),
             }
+            named += 1;
             let notes =
                 nonlinear_wire::counted(usize::try_from(open).unwrap_or_default(), "open note");
             let label = format!("Canvas {id}, {notes}. To read it: non canvas {id}. Its title");

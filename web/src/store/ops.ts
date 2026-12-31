@@ -343,6 +343,7 @@ export function asFrom(field: Field, now: JsonValue): JsonValue {
       return has ? true : now
     case 'labels':
     case 'owners':
+    case 'links':
       return null
     default:
       return now

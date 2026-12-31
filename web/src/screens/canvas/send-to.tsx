@@ -8,7 +8,7 @@ import { Words } from '../../parts/long-words.tsx'
 import { Menu, MenuItem, MenuSection } from '../../parts/menu.tsx'
 import { Segments } from '../../parts/segments.tsx'
 import { Problem, useSending } from '../panes/sending.tsx'
-import { WhatToTake, type Part } from './take.tsx'
+import { fileNameOf, WhatToTake, type Part } from './take.tsx'
 
 // "Send to…". Where something can go is a list that the page is given, so a new kind of place, such as a
 // room, is another entry in `useDestinations` in live.tsx, and nothing changes here.
@@ -16,8 +16,12 @@ import { WhatToTake, type Part } from './take.tsx'
 /** What goes there. */
 export interface ToSend {
   part: Part
-  /** The picture as it is now, kept by the server already. */
-  picture: { name: string; sha: string }
+  /** The picture as it is now, which the server has then. A card on an issue needs none. `change`: the last
+      one that is in it. */
+  getPicture: () => Promise<{ name: string; sha: string; change: number }>
+  /** Does one step of the sending. If a later one fails and somebody presses Send again, what is done is done,
+      and nothing is said or attached twice. */
+  once: (step: string, act: () => Promise<unknown>) => Promise<void>
   /** What the owner wrote. It can be empty. */
   text: string
   /** The place also shows the canvas from now on, always as it is then. */
@@ -39,7 +43,7 @@ export interface Destination {
   send: (what: ToSend) => Promise<unknown>
 }
 
-export function SendTo({ startsLinked, parts, first, draw, keep, places, onFind, drafting, onSent, onClose, returnTo, off }: {
+export function SendTo({ startsLinked, parts, first, draw, keep, seen, places, onFind, drafting, onSent, onClose, returnTo, off }: {
   /** Somebody came to link it, and not to send a picture. */
   startsLinked: boolean
   parts: readonly Part[]
@@ -47,6 +51,8 @@ export function SendTo({ startsLinked, parts, first, draw, keep, places, onFind,
   draw: ComponentProps<typeof WhatToTake>['draw']
   /** Hands the picture to the server. */
   keep: (picture: Blob) => Promise<string>
+  /** The last change of the server's that is on the drawing. */
+  seen: () => number
   /** Those that fit what was typed last. */
   places: readonly Destination[]
   onFind: (typed: string) => void
@@ -61,6 +67,8 @@ export function SendTo({ startsLinked, parts, first, draw, keep, places, onFind,
   const [to, setTo] = useState<Destination | null>(null)
   const [way, setWay] = useState<'now' | 'linked'>(startsLinked ? 'linked' : 'now')
   const chooser = useRef<HTMLSpanElement>(null)
+  /** What was done already of sending this part to this place. */
+  const done = useRef({ of: '', steps: new Map<string, unknown>() })
   const { send, stateOf } = useSending()
   const { isSending, problem } = stateOf('send')
   const text = drafting.drafts['send']?.text ?? ''
@@ -69,9 +77,23 @@ export function SendTo({ startsLinked, parts, first, draw, keep, places, onFind,
   const sendIt = () => {
     if (!to) return
     send('send', async () => {
-      const name = part.ids === null ? 'canvas.png' : `${part.name.replace(/[“”/:\\]/g, '').trim() || 'design'}.png`
-      const what: ToSend = { part, picture: { name, sha: await keep(await draw(part)) }, text: text.trim(), isLinked }
-      await to.send(what)
+      const of = JSON.stringify([to.id, part.id, isLinked])
+      if (done.current.of !== of) done.current = { of, steps: new Map() }
+      const { steps } = done.current
+      const kept = async <T,>(step: string, act: () => Promise<T>): Promise<T> => {
+        if (!steps.has(step)) steps.set(step, await act())
+        return steps.get(step) as T
+      }
+      const what: ToSend = {
+        part, text: text.trim(), isLinked,
+        getPicture: () => kept('picture', async () => {
+          const change = seen()
+          return { name: `${part.ids === null ? 'canvas' : fileNameOf(part.name, 'design')}.png`, sha: await keep(await draw(part)), change }
+        }),
+        once: async (step, act) => { await kept(`send ${step}`, act) },
+      }
+      // The place as it is now, and not as it was when it was chosen.
+      await (places.find(({ id }) => id === to.id) ?? to).send(what)
       onSent(to, what)
     }, () => {
       drafting.putAway('send', text)

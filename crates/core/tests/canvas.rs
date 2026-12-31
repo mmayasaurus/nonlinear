@@ -158,7 +158,7 @@ fn pins_follow_the_drawing_and_an_old_receipt_cannot_hide_a_reply() {
 #[test]
 fn the_last_copy_of_a_picture_can_be_in_a_removed_shape_or_a_note() {
     use nonlinear_core::{Home, Store, restore_into, testing::shown};
-    use nonlinear_wire::{NotesOf, TrashId, TrashKind};
+    use nonlinear_wire::{Change, Edit, Field, NotesOf, TrashId, TrashKind, What};
     let b = Bench::quick();
     let s = &b.store;
     let issue = b.issue("Sketch");
@@ -171,6 +171,17 @@ fn the_last_copy_of_a_picture_can_be_in_a_removed_shape_or_a_note() {
             },
         )
         .unwrap();
+    // It is linked elsewhere, and one from elsewhere is linked to its issue. Both links go with it.
+    let other = b.issue("Another one");
+    let title = "Icons".into();
+    let of = CanvasOf::Issue(other.clone());
+    let icons = s.add_canvas(&owner_ctx(), NewCanvas { of, title }).unwrap();
+    for (from, to) in [(id, &other), (icons, &issue)] {
+        let to = json!({"add":[{"to":{"issue":to},"thing":null}]});
+        let (field, from, what) = (Field::Links, json!(null), What::Canvas(from));
+        let changes = vec![Change { field, from, to }];
+        s.edit(&owner_ctx(), &[Edit { what, changes }]).unwrap();
+    }
     let image = s.save_blob(&owner_ctx(), &b"drawing"[..]).unwrap().0;
     let original = s.save_blob(&owner_ctx(), &b"photo"[..]).unwrap().0;
     let picture = s.save_blob(&owner_ctx(), &b"spot"[..]).unwrap().0;
@@ -236,6 +247,7 @@ fn the_last_copy_of_a_picture_can_be_in_a_removed_shape_or_a_note() {
     s.read(|conn| {
         for table in [
             "canvas_files",
+            "canvas_links",
             "canvas_changes",
             "canvas_things",
             "note_replies",
@@ -327,7 +339,7 @@ fn a_pick_is_the_owners_and_reaches_whoever_builds_it() {
 
 #[test]
 fn a_link_leads_only_to_whoever_may_see_the_canvas_and_a_chat_gets_each_change_once() {
-    use nonlinear_wire::{Change, Edit, Field, What};
+    use nonlinear_wire::{Change, Edit, Field, TrashKind, What};
     let b = Bench::quick();
     let a = b.agent("agent-a", "test");
     let s = &b.store;
@@ -339,48 +351,69 @@ fn a_link_leads_only_to_whoever_may_see_the_canvas_and_a_chat_gets_each_change_o
     };
     let there = common::create(&b, new);
     let title = "Lock screen".into();
-    let of = CanvasOf::Issue(b.issue("Sketch"));
-    let id = s.add_canvas(&owner_ctx(), NewCanvas { of, title }).unwrap();
+    let sketch = CanvasOf::Issue(b.issue("Sketch"));
+    let canvas = |of: &CanvasOf, title: String| {
+        let of = of.clone();
+        s.add_canvas(&owner_ctx(), NewCanvas { of, title }).unwrap()
+    };
+    let own = canvas(&CanvasOf::Issue(there.clone()), "Its own".into());
+    let id = canvas(&sketch, title);
     let frame = json!([{"add":{"type":"frame","name":"Two buttons","x":0,"y":0}}]);
     let mut first = drawing(id, 0, frame);
     first.say = "Added a screen".into();
     s.draw(&a.ctx(), first).unwrap();
     let chat = nonlinear_core::testing::chat_with_file(s, b"photo").0;
-    let links = json!([{"to":{"chat":chat},"thing":null},{"to":{"issue":there},"thing":1}]);
-    let change = Change {
-        field: Field::Links,
-        from: json!([]),
-        to: links,
+    let edit = |id, to| {
+        let (field, from) = (Field::Links, json!(null));
+        let (what, changes) = (What::Canvas(id), vec![Change { field, from, to }]);
+        s.edit(&owner_ctx(), &[Edit { what, changes }]).unwrap()
     };
-    let what = What::Canvas(id);
-    let changes = vec![change];
-    let made = s.edit(&owner_ctx(), &[Edit { what, changes }]).unwrap();
+    let to_chat = |on: Option<u32>| json!({"to":{"chat":chat},"thing":on});
+    let to_issue = json!({"to":{"issue":there},"thing":1});
+    let made = edit(id, json!({"add":[to_chat(None), to_issue]}));
 
     let on = |actor| s.canvases(actor, CanvasOf::Issue(there.clone())).unwrap();
-    assert_eq!(on(Actor::Owner)[0].links.len(), 2);
-    // Whoever works only over there can read the issue, and hears nothing of the canvas.
-    assert!(on(away.ctx().actor).is_empty());
-    assert!(
-        !s.brief(&away.ctx(), &there, None)
-            .unwrap()
-            .contains("Lock screen")
-    );
+    let links = || s.canvas(Actor::Owner, id, None).unwrap().canvas.links;
+    assert_eq!(links().len(), 2);
+    // Whoever works only over there can read the issue, and hears nothing of the canvas. However
+    // many are linked there, they don't take the place of its own.
+    for n in 0..4 {
+        let more = canvas(&sketch, format!("More {n}"));
+        edit(more, json!({"add":[{"to":{"issue":there},"thing":null}]}));
+    }
+    let seen: Vec<_> = on(away.ctx().actor).iter().map(|one| one.id).collect();
+    assert_eq!(seen, [own]);
+    let brief = s.brief(&away.ctx(), &there, None).unwrap();
+    assert!(brief.contains("Its own") && !brief.contains("Lock screen"));
     assert!(
         s.brief(&a.ctx(), &there, None)
             .unwrap()
             .contains("linked #1")
     );
     // And an agent never hears of a chat.
-    assert!(
-        s.canvases(a.ctx().actor, CanvasOf::All).unwrap()[0]
-            .links
-            .is_empty()
-    );
+    let shown = s.canvases(a.ctx().actor, CanvasOf::All).unwrap();
+    assert!(shown.iter().all(|one| one.links.is_empty()));
 
     let new = || s.canvases_of_chat(chat).unwrap().remove(0);
     assert_eq!((new().sent, new().says), (0, vec!["Added a screen".into()]));
-    s.canvas_was_sent(chat, id, 1).unwrap();
+    s.canvas_was_sent(chat, id, None, 1).unwrap();
     assert_eq!((new().sent, new().says.len()), (1, 0));
+    // One screen of it that is linked there too has still to go along.
+    let one = edit(id, json!({"add":[to_chat(Some(1))]}));
+    s.canvas_was_sent(chat, id, None, 1).unwrap();
+    let sent = s.canvases_of_chat(chat).unwrap();
+    assert_eq!(sent.iter().map(|one| one.sent).collect::<Vec<_>>(), [1, 0]);
+    s.undo(&owner_ctx(), one[0], None).unwrap();
+
+    // Taking back one link leaves the others alone, also while the issue is in the trash.
+    let chat_off = edit(id, json!({"remove":[to_chat(None)]}));
+    s.trash(&owner_ctx(), TrashKind::Issue, &there).unwrap();
+    assert!(links().is_empty());
+    s.undo(&owner_ctx(), chat_off[0], None).unwrap();
+    s.put_back(&owner_ctx(), TrashKind::Issue, &there).unwrap();
+    assert_eq!(links().len(), 2);
+    s.trash(&owner_ctx(), TrashKind::Issue, &there).unwrap();
     s.undo(&owner_ctx(), made[0], None).unwrap();
-    assert!(on(Actor::Owner).is_empty() && s.canvases_of_chat(chat).unwrap().is_empty());
+    s.put_back(&owner_ctx(), TrashKind::Issue, &there).unwrap();
+    assert!(links().is_empty() && s.canvases_of_chat(chat).unwrap().is_empty());
 }
