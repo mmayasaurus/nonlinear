@@ -218,7 +218,12 @@ fn facts(node: &Value, head: &str) -> PullFacts {
     let mut changes = false;
     for review in reviews["nodes"].as_array().into_iter().flatten() {
         match review["state"].as_str() {
-            Some("CHANGES_REQUESTED") => changes = true,
+            Some("CHANGES_REQUESTED") => {
+                changes = true;
+                if let Some(login) = outside(&review["author"]["login"]) {
+                    facts.details.requested_by.push(login);
+                }
+            }
             Some("APPROVED" | "DISMISSED") => {}
             _ => known = false,
         }

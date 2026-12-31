@@ -3,6 +3,6 @@ import type { PullCheck } from "./PullCheck.ts";
 import type { PullThread } from "./PullThread.ts";
 
 /**
- * A check name or a path is always outside text.
+ * Check names, paths and reviewer logins are always outside text.
  */
-export type PullDetails = { checks: Array<PullCheck>, threads: Array<PullThread>, other_comments: number | null, last_comment_at: number | null, };
+export type PullDetails = { checks: Array<PullCheck>, threads: Array<PullThread>, requested_by: Array<string>, other_comments: number | null, last_comment_at: number | null, };

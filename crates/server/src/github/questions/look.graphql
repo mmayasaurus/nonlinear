@@ -15,7 +15,7 @@ query Look($owner: String!, $name: String!, $open: String, $closed: String) {
         reviewDecision
         latestOpinionatedReviews(first: 20) {
           totalCount
-          nodes { state }
+          nodes { state author { login } }
         }
         reviewThreads(first: 100) {
           totalCount

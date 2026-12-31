@@ -119,7 +119,7 @@ fn whoever_a_rule_is_for_hears_it_once_and_nobody_else() {
     let start = hears(&b, &a).unwrap();
     are_the_same(
         &start,
-        "These rules are in the owner’s own words and apply to all your work here. \
+        "These are the owner’s own words. Each rule says when it applies. \
          If rules conflict, the rule listed last takes priority.\n\
          Rule 1, for every agent:\n> Explain new words\n\
          Rule 2, for you alone:\n> Slow down\n> Rule 9, for you alone:",
@@ -260,6 +260,14 @@ fn a_long_rule_is_named_and_never_cut() {
     let all = b.store.rules_for(&a.ctx()).unwrap();
     assert_eq!(all.not_at_start, 1);
     assert!(all.text.contains("word word"));
+    // The owner can add a rule between the answer to `non rules` and the notice that goes with it.
+    house_rule(&b, "Added meanwhile");
+    let notice = b
+        .store
+        .notice_to_send(a.id, Some(&spot(&b, &a)), Some(&all.text))
+        .unwrap()
+        .unwrap();
+    assert!(notice.line.contains("Added meanwhile"));
     // The brief says what it left out.
     let brief = b.store.brief(&a.ctx(), &b.issue("One"), None).unwrap();
     assert!(brief.contains("> A short one") && !brief.contains("word word"));

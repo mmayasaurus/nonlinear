@@ -211,12 +211,13 @@ pub enum PullVerdict {
     Unknown,
 }
 
-/// A check name or a path is always outside text.
+/// Check names, paths and reviewer logins are always outside text.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct PullDetails {
     pub checks: Vec<PullCheck>,
     pub threads: Vec<PullThread>,
+    pub requested_by: Vec<String>,
     pub other_comments: Option<u32>,
     pub last_comment_at: Option<Ms>,
 }
