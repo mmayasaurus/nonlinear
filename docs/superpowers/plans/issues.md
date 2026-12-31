@@ -401,6 +401,8 @@ A task is written `9e/10b`: the plan, then the number. The names of the plans st
 | 12/13 | Let Codex, Antigravity and other programs work in a project | 12/12 |
 | 12/13b | Let an agent program work that Nonlinear doesn't know | 12/13, openrouter/6 |
 | 12/13c | A project knows its folder and its repository at GitHub | 12/13 |
+| 12/13d | An agent in a chat remembers and has its tools, as in its own app | 12/13 |
+| 12/13e | What agents know about you and about a project | 12/13 |
 | 12/14 | A chat shows its issues and pull requests beside it | 12/13 |
 | 12/15 | "May I?": answer in the pane what an agent asks for | 12/14 |
 | 12/15b | An agent hands a small task to a model of your own | |
@@ -5973,6 +5975,22 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: A project has a folder on this Mac and a repository at GitHub, either of them alone or both, and a folder's own repository is offered and never linked by itself.
 - Done: A new chat, an orchestrator and its agents begin with the project's folder and branch, say so in one line, and can be told otherwise.
 - Done: A folder that is gone is said before anything starts.
+
+### 12/13d
+
+- For: An agent that works in Nonlinear can do what it can in its own app.
+- Done: Memory, rule files, skills, MCP servers, hooks, helpers and web each have a setting at the agent and at the chat, and begin with "As in its own app" where the chat works in a project.
+- Done: What isn't open in Nonlinear yet says so.
+- Done: A program saves a memory in its own folder without a question, and nothing beside that folder.
+- Done: An attack on each of them has been tried before it is opened.
+
+### 12/13e
+
+- For: The owner explains themselves and their projects once.
+- Done: "About you" is written at Rules, says who gets it, and never leaves with something that is shared.
+- Done: A project's settings lead to what agents should know about it, and it is the same text as in its shared brain.
+- Done: A working chat begins with it, with the rules and with its issue.
+- Done: The shared brain can be looked through for doubles, contradictions and what is out of date, and nothing changes without a yes.
 
 ### 12/14
 
