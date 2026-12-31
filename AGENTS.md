@@ -255,8 +255,8 @@ a busy computer, not for a mistake that comes and goes: `main` and the night try
 they find gets its cause looked for.
 
 **What is left out isn't lost.** Each push to `main` runs all Linux jobs. If `main` has changed, it also
-gets a full round on Macs every four hours, with workspace clippy and the whole Rust suite (`checks`),
-the whole browser suite (`e2e (1)`, `e2e (2)`), the finished app and its clippy checks (`app`), and just
+gets a full round on Macs every eight hours, with workspace clippy and the whole Rust suite (`checks`),
+the whole browser suite (`e2e (1)` to `e2e (4)`, two at a time), the finished app and its clippy checks (`app`), and just
 the real windows in `mac`. It takes three Macs at most, so two are left for pull requests. "Run
 workflow" at the workflow "CI" does that for any branch at once. A red round on `main` comes before
 everything else.

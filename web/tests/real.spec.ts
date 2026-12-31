@@ -57,7 +57,10 @@ test.describe('the list and the board', () => {
     await sizeHeading(page).click()
     const width = field(page, 'Column width in pixels')
     await width.fill('180')
+    // Display just closed. Wait for the new popup to take keys.
+    await seen(page)
     await width.press('Enter')
+    await expect(width).toBeHidden()
     await sizeHeading(page).click()
     await button(page, 'Sort low to high').click()
     await button(page, /^Save view$/).click()

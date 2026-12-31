@@ -25,7 +25,8 @@ const message = (page: Page, text: string | RegExp) => page.locator('.toast').fi
 test('Triage reviews a manual filing and Undo puts it back in the queue', async ({ nonlinear, openWindow }) => {
   const page = await openWindow({ path: '/team/TST/settings' })
   const toggle = page.getByRole('group', { name: 'Triage', exact: true }).getByRole('switch', { name: 'On', exact: true })
-  await toggle.click()
+  await toggle.press('Space')
+  await expect(toggle).toBeChecked()
   const queue = page.locator('#sidebar a[href="/triage"]')
   await expect(queue).toBeVisible()
   await expect.poll(async () => (await basics(nonlinear)).teams[0]?.statuses.find((one) => one.kind === 'triage')?.hidden).toBe(false)
@@ -35,6 +36,8 @@ test('Triage reviews a manual filing and Undo puts it back in the queue', async 
   await expect(queue).toContainText('1')
   await queue.click()
   await expect(page.getByRole('group', { name: 'Your answer' })).toBeVisible()
+  // Let the keys settle on the first issue in the queue.
+  await page.waitForTimeout(500)
   await page.keyboard.press('1')
   const current = async () => (await nonlinear.call({ view: { id } })).status_kind
   await expect.poll(current).toBe('todo')
@@ -50,9 +53,13 @@ test('an issue becomes a template without overwriting a new draft', async ({ non
   await page.getByRole('menuitem', { name: 'Save as a template…' }).click()
   const name = page.getByRole('dialog', { name: 'Save as a template' })
   await name.getByRole('textbox', { name: 'Name' }).fill('Checklist')
-  await name.getByRole('button', { name: 'Save template' }).click()
+  const save = name.getByRole('button', { name: 'Save template' })
+  await expect(save).toBeEnabled()
+  await away(page)
+  await save.click()
   await expect(name).toBeHidden()
   await expect.poll(async () => (await nonlinear.call({ templates: { team: 'TST' } }))[0]?.name).toBe('Checklist')
+  await page.waitForTimeout(500)
   await page.keyboard.press('c')
   const draft = page.getByRole('dialog', { name: 'New issue' })
   const title = draft.getByRole('textbox', { name: 'Title' })
@@ -63,6 +70,7 @@ test('an issue becomes a template without overwriting a new draft', async ({ non
   await expect(draft.getByRole('textbox', { name: 'Description' })).toHaveValue('Steps to follow')
   await expect(draft.getByRole('button', { name: 'Clear type Feature' })).toBeVisible()
   const more = draft.getByRole('button', { name: 'More', exact: true })
+  await page.waitForTimeout(500)
   await more.press('Enter')
   await page.getByRole('menuitem', { name: 'Area' }).press('ArrowRight')
   await page.getByRole('menuitemradio', { name: 'Core' }).press('Enter')
@@ -1026,18 +1034,21 @@ test.describe('Waiting on you', () => {
   })
 
   test('work is accepted without words and sent back with them', async ({ nonlinear, openWindow }) => {
+    // The newest version of each file can't play. And out of sight, the player lets go of a film.
+    const unplayable = /^failed: http:\/\/127\.0\.0\.1:\d+\/[0-9a-f-]{36}$/
     const agent = await nonlinear.asAgent('agent-a')
     const good = await toCheck(nonlinear, agent, 'Dye the wool', 'dye.mp4', readFileSync(new URL('../src/gallery/film.mp4', import.meta.url)))
     const bad = await toCheck(nonlinear, agent, 'Card the fleece', 'card.wav', Buffer.from(await (await tone()).arrayBuffer()))
     const player = async (where: Page, kind: 'video' | 'audio') => {
-      await where.locator('.file-player').scrollIntoViewIfNeeded()
-      const media = where.locator(`.file-player ${kind}`)
+      // An issue has two: its newest version among its files, which can't play here, and below, the
+      // one that was named as proof.
+      await where.locator('.file-player').last().scrollIntoViewIfNeeded()
+      const media = where.locator('.file-player').last().locator(kind)
       await expect.poll(() => media.evaluate((one: HTMLMediaElement) => one.duration)).toBeGreaterThan(0)
       expect(await media.evaluate((one: HTMLMediaElement) => one.paused && one.controls && !one.autoplay)).toBe(true)
       return media.elementHandle()
     }
-    // Out of sight, the player lets go of the film, also while it is still loading.
-    const issue = await openWindow({ path: `/issue/${good}`, causes: [/^failed: http:\/\/127\.0\.0\.1:\d+\/[0-9a-f-]{36}$/] })
+    const issue = await openWindow({ path: `/issue/${good}`, causes: [unplayable] })
     const before = await player(issue, 'video')
     await before.evaluate((one) => { (one as HTMLVideoElement).currentTime = 2 })
     await issue.locator('.issue-top').evaluate((top: HTMLElement) => {
@@ -1050,7 +1061,7 @@ test.describe('Waiting on you', () => {
     await back.focus()
     await back.dispatchEvent('error')
     await expect(issue.getByRole('main')).toBeFocused()
-    await player(await openWindow({ path: `/issue/${bad}` }), 'audio')
+    await player(await openWindow({ path: `/issue/${bad}`, causes: [unplayable] }), 'audio')
     const page = await openWindow({ path: `/waiting?open=check-${good}` })
     await expect(number(page)).toHaveText('2')
     await expect(opened(page)).toContainText('agent-a finished this')

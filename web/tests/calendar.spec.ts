@@ -82,7 +82,7 @@ test('an issue is dragged to another day, and to the side its date is taken away
   await drag(page, inMonth(page, 'TST-36'), day(page, '2026-12-30'))
   await expect(day(page, '2026-12-30').getByRole('button', { name: '3 more on Wednesday, December 30, show all' })).toBeVisible()
   // Anywhere there counts, not only on another issue.
-  await drag(page, inMonth(page, 'TST-13'), page.getByText('Drag one onto a day'))
+  await drag(page, inMonth(page, 'TST-13'), page.getByText('Drag an issue onto a day'))
   await expect(aside(page, 'TST-13')).toHaveCount(1)
   expect(await sent(page)).toEqual([['TST-36 due_on 2026-12-30'], ['TST-13 due_on null']])
   await expect(status(page)).toHaveText('TST-13 no longer has a due date.')
@@ -290,7 +290,7 @@ test('a question that comes when an issue is put down by the keyboard gives the 
   // Backwards one first comes past the issue itself.
   for (let i = 0; i < 3; i++) await page.keyboard.press('Shift+Tab')
   await page.keyboard.press('Enter')
-  await expect(page.getByRole('dialog')).toContainText('would be due on January 3')
+  await expect(page.getByRole('dialog')).toContainText('The new due date, January 3, is before the start date, January 4.')
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(day(page, '2027-01-05').locator('[data-issue="TST-17"]')).toBeFocused()
