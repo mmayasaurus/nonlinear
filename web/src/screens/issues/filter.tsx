@@ -23,6 +23,7 @@ export interface FilterProps {
   showsProject?: boolean | undefined
   /** Whether issues can be put away here. Then what is snoozed is a filter too. */
   canSnooze?: boolean | undefined
+  canFilterByCycle?: boolean
 }
 
 /** What the filter for snoozed issues can be. The first is the usual one. */
@@ -99,10 +100,10 @@ const near = ({ rows, known, showsProject = false }: Pick<FilterProps, 'rows' | 
   showsProject ? known : { ...known, projects: known.projects.filter(({ id }) => rows.some(({ project }) => project === id)) }
 
 /** The button "Filter" with its menu: one line for each kind, and behind it what it can be. */
-export function FilterMenu({ view, onView, rows, known, today, showsProject = false, canSnooze = false }: FilterProps) {
+export function FilterMenu({ view, onView, rows, known, today, showsProject = false, canSnooze = false, canFilterByCycle = true }: FilterProps) {
   const [isOpen, setIsOpen] = useState(false)
   const { anchor, open, question } = useDays(view, onView)
-  const kinds = [...filterKinds.filter((by) => (by !== 'project' || showsProject) && (by !== 'milestone' || near({ rows, known, showsProject }).projects.some(({ milestones = [] }) => milestones.length > 0)) && (by !== 'cycle' || known.teams.some((team) => team.cycles))), ...(known.fields ?? []).map(({ id }) => `own ${String(id)}` as FilterBy)]
+  const kinds = [...filterKinds.filter((by) => (by !== 'project' || showsProject) && (by !== 'milestone' || near({ rows, known, showsProject }).projects.some(({ milestones = [] }) => milestones.length > 0)) && (by !== 'cycle' || canFilterByCycle && known.teams.some((team) => team.cycles))), ...(known.fields ?? []).map(({ id }) => `own ${String(id)}` as FilterBy)]
   return (
     <>
       <Menu

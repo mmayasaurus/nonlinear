@@ -21,7 +21,7 @@ import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 import { asksOthers, callName, dialogFor, kindOf, takesMinutes, type AnswerTo, type Look } from './calls.ts'
 import { Lost, Refused, type Carrier } from './carrier.ts'
 import { Line, type Before, type Unsaved } from './line.ts'
-import { asDraft, bothTexts, changesOf, linesShown, DRAFT, draftAbout, draftPlace, draftsOf, isDraftKept, isDraftKey, isForFolder, isKeptIn, issuesOf, keeps, moreOf, prefOf, statusSeen, textOf } from './ops.ts'
+import { asDraft, bothTexts, changesOf, linesShown, DRAFT, draftAbout, draftPlace, draftsOf, isDraftKept, isDraftKey, isForFolder, isKeptIn, issuesOf, keeps, moreOf, prefOf, savedForm, statusSeen, textOf } from './ops.ts'
 import { Turns } from './turns.ts'
 import { byTeamAndNumber, isView, nothingSeen, see, viewSeen, type OnTop, type Seen, type SharedBasics, type There } from './seen.ts'
 import { plain, same, thingOf } from './shown.ts'
@@ -516,7 +516,10 @@ export class Store {
   #lastWords(): Leaving {
     for (const { op } of this.#line.unsaved()) {
       if (prefOf(op)) continue
-      for (const { about, name, draft } of draftsOf(op)) this.#keepDraft(about, name, draft)
+      // A form for something new keeps its own drafts, and they are there when it opens again. A
+      // second one would only stand among the drafts, and lead nowhere.
+      const isKept = (about: string, text: string) => about === callName(op) && this.allDrafts().some((one) => one.text.trim() === text.trim())
+      for (const { about, name, draft } of draftsOf(op)) if (!isKept(about, draft.text)) this.#keepDraft(about, name, draft)
     }
     this.#line.keepReasons()
     this.#saveForClose()
@@ -657,7 +660,7 @@ export class Store {
   readonly #onClock = () => {
     const now = Date.now()
     if (now - this.#lastHeard > this.#patience.silence) this.#stream?.abort()
-    if (this.#wordStream && now - this.#lastWordsHeard > this.#patience.silence) this.#wordStream.abort()
+    if (this.#wordStream && now - this.#lastWordsHeard > this.#patience.silence) this.#syncWords(true)
     if (Math.abs(now - this.#refreshed) < REFRESH || this.#standing.is !== 'here') return
     // Nobody sees this window. It is told once it is seen again, and then this comes at once.
     if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
@@ -1014,6 +1017,9 @@ export class Store {
     const failed = [...this.#asked.values()].filter((one) => one.watchers.size > 0 && (one.retry ?? one.underWay ?? one.next) !== undefined)
     this.#line.loaded(number, (op) => {
       if (failed.length === 0) return false
+      // A failed history or preview must not hold up a form that already has its saved value.
+      const form = savedForm(op)
+      if (form) return failed.some((one) => callName(one.op) === form.read)
       const issues = issuesOf(op)
       const part = moreOf(op)
       const parts = part && part !== 'basics' ? [part] : []
@@ -1378,6 +1384,7 @@ export class Store {
     }
     const thing = this.#basics && thingOf(this.#basics, what)
     const value = thing && Object.hasOwn(thing, field) ? (thing as unknown as Record<string, JsonValue>)[field] : undefined
+    if (field === 'cycles' && thing && 'team' in what) return value ?? null
     return typeof value === 'object' && value !== null ? undefined : value
   }
 

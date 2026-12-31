@@ -25,7 +25,7 @@ use crate::refusal::Refusal;
 use crate::talk::{Heard, ReplyTo, Said, Talk, TalkError, forms, own_calls};
 
 const ROOM: &str = "All other chats are busy. Nonlinear will send this message when one finishes.";
-const FAILED: &str = "The program couldn't answer. Try again or choose another model.";
+pub(crate) const FAILED: &str = "The program couldn't finish its reply. You can retry with this model or switch to another one.";
 const COPY: &str = "This chat continued from Nonlinear's copy.";
 const CHOOSE: &str = "That model isn't listed. Check the model list again.";
 // Allow the whole Stop reply time and two more seconds for the system to
@@ -57,6 +57,7 @@ struct Book {
     save_failed: bool,
     models: Vec<ModelView>,
     looked_at: Option<Instant>,
+    invalidated: Option<Instant>,
     last_model: u32,
     // A Codex account has one process, however many threads it has.
     codex: BTreeMap<i64, Option<i64>>,
@@ -149,6 +150,7 @@ impl Talks {
         if !needed() {
             return;
         }
+        let started = Instant::now();
         // Whoever doesn't answer keeps what it offered last.
         let mut complete = true;
         let of_accounts = match &app.settings.talk_with {
@@ -209,7 +211,8 @@ impl Talks {
             offered.extend(keyed);
         }
         book.offer(offered);
-        if !is_whole {
+        // A sign-in can finish while a different account is still being asked.
+        if !is_whole || book.invalidated.is_some_and(|at| at >= started) {
             book.looked_at = last;
         }
     }
@@ -230,7 +233,9 @@ impl Talks {
 
     /// After a change to the models or the settings they support.
     pub(crate) fn look_again(&self) {
-        self.book().looked_at = None;
+        let mut book = self.book();
+        book.looked_at = None;
+        book.invalidated = Some(Instant::now());
     }
 
     /// The owner has started a model after all. Its chats don't ask any more.
@@ -447,6 +452,7 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
             place: m.place,
         }))
     };
+    let in_background = matches!(op, ChatOp::New { .. } | ChatOp::Say { .. });
     let mut send_to = match op {
         ChatOp::Say { chat, .. } | ChatOp::GoOn { chat } | ChatOp::AskAgain { chat } => Some(chat),
         _ => None,
@@ -458,9 +464,12 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
         talks.book().remember(chat, run.place);
     }
     let result = match op {
-        ChatOp::New { model } => {
-            let new = choice(model, None)?;
-            let chat = store.chat_new_from_list(ctx, model, new.as_ref())?;
+        ChatOp::New { model, tuning } => {
+            let settings = tuning
+                .as_ref()
+                .map(|change| Tuning::default().changed(change));
+            let new = choice(model, settings.as_ref())?;
+            let chat = store.chat_new_from_list(ctx, model, new.as_ref(), tuning.as_ref())?;
             let mut book = talks.book();
             if !repeat && !book.paused {
                 if let Some(new) = new {
@@ -560,7 +569,14 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
             };
             store.chat_set_model_from_list(ctx, chat, model, new.as_ref())?;
             if let Some(new) = new {
-                talks.book().remember(chat, new.place);
+                let mut book = talks.book();
+                book.remember(chat, new.place);
+                if different
+                    && matches!(book.state(chat), ChatState::Waits(_))
+                    && !book.answers.contains_key(&chat)
+                {
+                    book.set(app, chat, ChatState::Quiet);
+                }
             }
             if different {
                 changed(app, chat);
@@ -572,7 +588,9 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
     };
     drop(one);
     if !repeat && let Some(chat) = send_to {
-        dispatch(app, Some(chat));
+        // New and Say acknowledge the save. The queue starts the program and
+        // reports any trouble in the chat, even if the window has closed.
+        dispatch(app, if in_background { None } else { Some(chat) });
     }
     talks.book().wake();
     Ok(result)
@@ -1090,25 +1108,6 @@ fn begin(app: &Arc<App>, chat: i64, request: Request) {
             if !talks.book().current(app, chat) {
                 return Err(problem());
             }
-            let model = talks
-                .book()
-                .model_of(&run)
-                .cloned()
-                .map_err(|_| ChatWait::Problem(CHOOSE.into()))?;
-            // A saved choice may predate the first refusal of answer length.
-            // The engine omits it, without changing the owner's saved settings.
-            let mut tuning = run.tuning.clone();
-            if matches!(
-                model.place,
-                ChatPlace::Account { program, .. } if program.facts().chat == Some(ChatEngine::Codex)
-            ) && !model
-                .can
-                .iter()
-                .any(|setting| setting.name() == "model_verbosity")
-            {
-                tuning.0.remove("model_verbosity");
-            }
-            check(&model, &tuning).map_err(|_| ChatWait::Problem(CHOOSE.into()))?;
         }
         // A running program can outlive its sign-in. Check before taking
         // another message, while it can still wait untouched in the store.
@@ -1131,8 +1130,11 @@ fn begin(app: &Arc<App>, chat: i64, request: Request) {
                 if found.own_key || program.facts().chat.is_none() {
                     return Err(ChatWait::NoProgram);
                 }
-                if provider.sign_in(&found, &stop) != SignedIn::Plan {
-                    return Err(ChatWait::SignIn);
+                match provider.sign_in(&found, &stop) {
+                    None => return Err(ChatWait::NoProgram),
+                    Some(SignedIn::Unknown(why)) => return Err(ChatWait::Problem(why)),
+                    Some(SignedIn::No | SignedIn::PaidKey) => return Err(ChatWait::SignIn),
+                    Some(SignedIn::Plan) => (),
                 }
                 drop(checking);
                 // The account may have gone during sign-in. Keep it from
@@ -1144,6 +1146,26 @@ fn begin(app: &Arc<App>, chat: i64, request: Request) {
         if !new {
             return Ok((run, None));
         }
+        // A missing program or a sign-in problem can itself leave the model off the list.
+        let model = talks
+            .book()
+            .model_of(&run)
+            .cloned()
+            .map_err(|_| ChatWait::Problem(CHOOSE.into()))?;
+        // A saved choice may predate the first refusal of answer length.
+        // The engine omits it, without changing the owner's saved settings.
+        let mut tuning = run.tuning.clone();
+        if matches!(
+            model.place,
+            ChatPlace::Account { program, .. } if program.facts().chat == Some(ChatEngine::Codex)
+        ) && !model
+            .can
+            .iter()
+            .any(|setting| setting.name() == "model_verbosity")
+        {
+            tuning.0.remove("model_verbosity");
+        }
+        check(&model, &tuning).map_err(|_| ChatWait::Problem(CHOOSE.into()))?;
         launching = Some(
             talks
                 .launching
@@ -1692,6 +1714,16 @@ pub(crate) fn heard(app: &Arc<App>, chat: i64, id: i64, heard: Heard) -> bool {
             wait = Some(ChatWait::SignIn);
             SaidState::Stopped
         }
+        // Continue makes sense after an interruption only if the program said something.
+        Heard::Ended(None)
+            if book
+                .running
+                .get(&chat)
+                .is_some_and(|run| run.account.is_some())
+                && book.answers[&chat].words.trim().is_empty() =>
+        {
+            SaidState::Failed(FAILED.into())
+        }
         Heard::Ended(None) => SaidState::Stopped,
         Heard::Ended(Some(_)) => SaidState::Failed(FAILED.into()),
         Heard::Problem(says) => SaidState::Failed(says),
@@ -1979,6 +2011,39 @@ impl Talks {
     }
 }
 
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+fn running_chat(app: &Arc<App>) -> i64 {
+    let chat = answer(
+        app,
+        &nonlinear_core::testing::owner_ctx(),
+        ChatOp::New {
+            model: 1,
+            tuning: None,
+        },
+    )
+    .unwrap()
+    .as_i64()
+    .unwrap();
+    until(|| {
+        let book = app.talks.book();
+        book.running.contains_key(&chat) && !book.starting.contains_key(&chat)
+    });
+    chat
+}
+
+#[cfg(test)]
+const WAIT: Duration = Duration::from_secs(10);
+
+#[cfg(test)]
+fn until(so: impl Fn() -> bool) {
+    let since = Instant::now();
+    while !so() {
+        assert!(since.elapsed() < WAIT);
+        thread::sleep(Duration::from_millis(5));
+    }
+}
+
 #[test]
 #[allow(clippy::unwrap_used)]
 fn an_old_choice_cannot_name_a_different_model_after_a_refresh() {
@@ -2029,10 +2094,7 @@ fn a_word_waiting_at_the_gate_can_still_be_followed_by_the_stop_reply() {
     };
     let app = Arc::new(App::new(Arc::new(b.store), 1, settings).unwrap());
     app.talks.refresh(&app, None);
-    let chat = answer(&app, &owner_ctx(), ChatOp::New { model: 1 })
-        .unwrap()
-        .as_i64()
-        .unwrap();
+    let chat = running_chat(&app);
     let question = app.store.chat_say(&owner_ctx(), chat, "one", &[]).unwrap();
     let id = app.store.chat_take(question).unwrap().unwrap();
     app.talks.book().running.get_mut(&chat).unwrap().program = Box::new(Reading);
@@ -2093,10 +2155,7 @@ mod between_calls {
         // Drive the clock and the queue here, one step at a time.
         app.talks.book().wake = Some(mpsc::sync_channel(1).0);
         app.talks.refresh(&app, None);
-        let chat = answer(&app, &owner_ctx(), ChatOp::New { model: 1 })
-            .unwrap()
-            .as_i64()
-            .unwrap();
+        let chat = running_chat(&app);
         let which = app.talks.book().running[&chat].account.unwrap();
         (app, chat, which)
     }
@@ -2171,8 +2230,8 @@ mod between_calls {
             },
         )
         .unwrap();
-        result.try_recv().unwrap().unwrap();
-        assert!(result.try_recv().unwrap().is_err());
+        result.recv_timeout(WAIT).unwrap().unwrap();
+        assert!(result.recv_timeout(WAIT).unwrap().is_err());
         app.stop_chats().unwrap();
     }
 
@@ -2358,8 +2417,6 @@ mod going_back {
     use nonlinear_core::testing::{Bench, owner_ctx, shown};
     use std::sync::mpsc;
 
-    const WAIT: Duration = Duration::from_secs(10);
-
     fn chat_without_a_program(store: Store) -> (Arc<App>, Arc<Prepared>, i64) {
         let fake = Arc::new(Prepared::default());
         let settings = crate::Settings {
@@ -2375,14 +2432,6 @@ mod going_back {
         };
         let chat = app.store.chat_new(&owner_ctx(), &new).unwrap();
         (app, fake, chat)
-    }
-
-    fn until(so: impl Fn() -> bool) {
-        let since = Instant::now();
-        while !so() {
-            assert!(since.elapsed() < WAIT);
-            thread::sleep(Duration::from_millis(5));
-        }
     }
 
     // Let the pause begin inside the next write, while the chat still holds its gate.
@@ -2784,14 +2833,7 @@ fn going_back_waits_for_a_quiet_program_already_on_its_way_out() {
     };
     let app = Arc::new(App::new(Arc::new(b.store), 1, settings).unwrap());
     app.talks.refresh(&app, None);
-    let chat = answer(
-        &app,
-        &nonlinear_core::testing::owner_ctx(),
-        ChatOp::New { model: 1 },
-    )
-    .unwrap()
-    .as_i64()
-    .unwrap();
+    let chat = running_chat(&app);
     // The clock has taken it out of the list but hasn't finished ending it.
     let run = app.talks.book().take_program(chat).unwrap();
     let (done, heard) = std::sync::mpsc::channel();
@@ -2819,12 +2861,8 @@ fn a_running_chat_needs_no_list_even_when_its_model_disappears() {
         ..crate::Settings::default()
     };
     let app = Arc::new(App::new(Arc::new(b.store), 1, settings).unwrap());
-    let ctx = nonlinear_core::testing::owner_ctx();
     app.talks.refresh(&app, None);
-    let chat = answer(&app, &ctx, ChatOp::New { model: 1 })
-        .unwrap()
-        .as_i64()
-        .unwrap();
+    let chat = running_chat(&app);
     app.talks.book().models.remove(0);
     app.talks.book().looked_at = Some(Instant::now() - Duration::from_secs(31));
     answer(
@@ -2838,6 +2876,7 @@ fn a_running_chat_needs_no_list_even_when_its_model_disappears() {
         },
     )
     .unwrap();
+    until(|| !fake.sent().is_empty());
     assert_eq!(fake.looks(), 1);
     assert_eq!(fake.sent().len(), 1);
     app.stop_chats().unwrap();
@@ -2875,7 +2914,7 @@ fn tuning_and_starting_ask_only_for_a_missing_model() {
     let app = Arc::new(App::new(Arc::new(b.store), 1, settings).unwrap());
     let ask = |op| answer(&app, &nonlinear_core::testing::owner_ctx(), op).unwrap();
     ask(ChatOp::Models);
-    let chat = ask(ChatOp::New { model: 1 }).as_i64().unwrap();
+    let chat = running_chat(&app);
     ask(ChatOp::Stop { chat });
     let tune = || {
         ask(ChatOp::Tune {
@@ -2897,6 +2936,7 @@ fn tuning_and_starting_ask_only_for_a_missing_model() {
         files: vec![],
         drawings: None,
     });
+    until(|| !fake.sent().is_empty());
     assert_eq!(fake.looks(), 3);
     assert_eq!(fake.sent().len(), 1);
     app.stop_chats().unwrap();

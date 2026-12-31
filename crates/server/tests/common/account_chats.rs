@@ -43,6 +43,10 @@ async fn codex_shares_one_program_but_never_a_turn_or_a_paid_key() {
         steps.iter().map(|s| &s["value"]).collect::<Vec<_>>(),
         ["low", "high"]
     );
+    let missing = kept(&s);
+    s.call(&page, say(missing, "kept")).await.ok();
+    let open = waiting(&s, &page, missing, json!("no_program")).await;
+    assert_eq!(open["said"][0]["state"], "waits");
     let a = begin(&s, &page).await;
     let b = begin(&s, &page).await;
     s.call(&page, say(a, "unsafe")).await.ok();
@@ -55,10 +59,19 @@ async fn codex_shares_one_program_but_never_a_turn_or_a_paid_key() {
     let good = page_of(&s, &page, b).await;
     assert_eq!(good["said"][1]["words"], "reply", "{good}");
     assert_eq!(good["limit"]["used"], 36.0);
+    let failed = begin(&s, &page).await;
+    s.call(&page, say(failed, "failure")).await.ok();
+    ended(&s, failed).await;
+    let partial = page_of(&s, &page, failed).await;
+    assert_eq!(partial["said"][1]["words"], "reply", "{partial}");
+    assert!(
+        partial["said"][1]["state"]["failed"].is_string(),
+        "{partial}"
+    );
     let sent = home.path().join("sent");
     let pids = fs::read_to_string(&sent).unwrap();
-    assert_eq!(pids.lines().count(), 2);
-    assert_eq!(pids.lines().next(), pids.lines().last());
+    assert_eq!(pids.lines().count(), 3);
+    assert!(pids.lines().all(|pid| Some(pid) == pids.lines().next()));
     let c = begin(&s, &page).await;
     fs::write(home.path().join("full"), "").unwrap();
     s.call(&page, say(b, "no credits")).await.ok();
@@ -83,12 +96,21 @@ async fn claude_checks_each_init_before_any_words_and_resumes_after_a_restart() 
     let (s, page, home) = with_program("claude", include_str!("../stand-ins/claude"));
     let models = s.call(&page, chats(json!("models"))).await.ok();
     assert_eq!(models.as_array().unwrap().len(), 1, "{models}");
-    for words in ["too soon", "tools", "later", "unrecognized"] {
+    for words in [
+        "too soon",
+        "tools",
+        "later",
+        "unrecognized",
+        "error",
+        "crash",
+        "broken",
+    ] {
         let chat = begin(&s, &page).await;
         s.call(&page, say(chat, words)).await.ok();
         ended(&s, chat).await;
         let bad = page_of(&s, &page, chat).await;
-        assert_eq!(bad["said"][1]["words"], "", "{bad}");
+        let kept = if words == "broken" { "hello" } else { "" };
+        assert_eq!(bad["said"][1]["words"], kept, "{bad}");
         assert!(bad["said"][1]["state"]["failed"].is_string(), "{bad}");
     }
     let chat = begin(&s, &page).await;
@@ -115,9 +137,9 @@ async fn claude_checks_each_init_before_any_words_and_resumes_after_a_restart() 
     let key = win.key.clone();
     let s = Server::on(dir, clock.clone(), clock, |settings| {
         settings.window = Some(win);
-        settings.talk_with = Some(nonlinear_server::talk::on_accounts(&Places::under(
-            home.path(),
-        )));
+        let places = Places::under(home.path());
+        settings.talk_with = Some(nonlinear_server::talk::on_accounts(&places));
+        settings.places = Some(places);
     });
     let page = Agent { key, ..s.owner() };
     s.call(&page, say(chat, "continue")).await.ok();
@@ -127,9 +149,19 @@ async fn claude_checks_each_init_before_any_words_and_resumes_after_a_restart() 
         page_of(&s, &page, chat).await["said"][3]["words"],
         "resumed"
     );
+    let accounts = || s.call(&page, json!({"window":"accounts"}));
+    let models = || s.call(&page, chats(json!("models")));
+    accounts().await.ok();
+    assert_eq!(models().await.ok().as_array().unwrap().len(), 1);
     fs::write(home.path().join("key"), "").unwrap();
+    accounts().await.ok();
+    assert_eq!(models().await.ok(), json!([]));
     s.call(&page, say(chat, "stay here")).await.ok();
     let waiting = waiting(&s, &page, chat, json!("sign_in")).await;
     assert_eq!(waiting["said"][4]["state"], "waits");
+    assert!(!home.path().join("sent").exists());
+    fs::rename(home.path().join("key"), home.path().join("off")).unwrap();
+    accounts().await.ok();
+    assert_eq!(models().await.ok().as_array().unwrap().len(), 1);
     assert!(!home.path().join("sent").exists());
 }

@@ -3,6 +3,7 @@ import { useAllDrafts, useAnswer, useBasics, useStore } from '../../store/hooks.
 import type { Store } from '../../store/store.ts'
 import { BY_CHATS, LIST_OP } from '../chats/props.ts'
 import { pageHref } from '../find/leads.ts'
+import { keyOf } from '../house-rules/who.tsx'
 import { copyLater } from '../copying.ts'
 import { useIsBuilt } from '../shell/around.ts'
 import { useGo } from '../shell/router.tsx'
@@ -10,7 +11,7 @@ import { addressOf } from '../shell/screen.ts'
 import { useHowFar, useIsStarting } from '../welcome/how-far.ts'
 import { DraftsPage, type DraftOnPage } from './drafts-page.tsx'
 import { idOfNew } from './kept.ts'
-import { isIssue, isLeftOut, keptThings, saidOf, type Said } from './kept-things.ts'
+import { isIssue, isLeftOut, isSchedule, keptThings, saidOf, type Said } from './kept-things.ts'
 import { throwing, useNewIssues } from './live.tsx'
 
 /** All drafts as a page: what each belongs to, and the way there. */
@@ -33,6 +34,7 @@ export function LiveDrafts() {
   const { answer: roadmap } = useAnswer(things.some(({ about }) => /^initiative-[1-9]\d*$/.test(about)) ? 'roadmap' : undefined, { parts: ['projects', 'trash'] })
   const { answer: chats } = useAnswer(things.some(({ about }) => /^chat-\d+$/.test(about)) ? LIST_OP : undefined, BY_CHATS)
   const { answer: rules } = useAnswer(things.some(({ about }) => /^rule-\d+$/.test(about)) ? { window: 'house_rules' } : undefined, { parts: ['rules', 'trash'] })
+  const { answer: trash } = useAnswer(things.some(({ about }) => isSchedule(about)) ? { window: 'trash' } : undefined, { parts: ['trash'] })
   // The chat list only includes the most recent chats. Check older ones individually.
   const gone = useGone(things.flatMap(({ about }) => {
     if (isIssue(about)) return [about]
@@ -45,14 +47,19 @@ export function LiveDrafts() {
     const page = isPage ? pages?.find(({ id }) => about === `page-${String(id)}`) : undefined
     const missing = /^initiative-[1-9]\d*$/.test(about) && roadmap && !roadmap.initiatives.some(({ id }) => about === `initiative-${String(id)}`)
     const isRule = /^rule-\d+$/.test(about)
-    const isGone = missing || (isRule && rules?.rules.some(({ id }) => about === `rule-${String(id)}`) === false) || said.isGone === true || gone.includes(about) || (isPage && pages !== undefined && !page)
+    const rule = isRule ? rules?.rules.find(({ id }) => about === `rule-${String(id)}`) : undefined
+    const isAutomationGone = isSchedule(about) && trash?.items.some(({ kind, id }) => kind === 'automation' && id === thing.drafts[0]?.name) === true
+    const isGone = missing || isAutomationGone || (isRule && rules && !rule) || said.isGone === true || gone.includes(about) || (isPage && pages !== undefined && !page)
+    // A specific rule only shows under a recipient it already has.
+    const first = rule?.is_for[0]
+    const destination = first && first !== 'everybody' && said.at ? { ...said.at, choices: { for: keyOf(first) } } : said.at
     const isNew = idOfNew(about) !== undefined
-    const to = isStill || isGone ? undefined : page && isBuilt('/docs') ? pageHref(page) : destinationOf(said.at, isBuilt)
+    const to = isStill || isGone ? undefined : page && isBuilt('/docs') ? pageHref(page) : destinationOf(destination, isBuilt)
     return {
       id, title: page ? `Draft for “${page.name}”` : said.title, words: said.words, savedAt: at,
       refused: now.refused[id],
       isUnclear: id in now.unclear,
-      gone: isGone ? (isPage ? 'This page is in Trash or was removed. Your draft is still here.' : isRule ? 'This rule is in Trash or was removed. Your draft is still here.' : about.startsWith('chat-') ? 'This chat is in Trash or was removed. Your draft is still here.' : isIssue(about) ? `${about} is in Trash or was removed. Your draft is still here.` : 'The original item is gone. Your draft is still here.') : undefined,
+      gone: isGone ? (isPage ? 'This page is in Trash or was removed. Your draft is still here.' : isAutomationGone ? 'This automation is in Trash. Your draft is still here.' : isRule ? 'This rule is in Trash or was removed. Your draft is still here.' : about.startsWith('chat-') ? 'This chat is in Trash or was removed. Your draft is still here.' : isIssue(about) ? `${about} is in Trash or was removed. Your draft is still here.` : 'The original item is gone. Your draft is still here.') : undefined,
       onOpen: to === undefined ? undefined : () => {
         if (isNew) its.openDraft(id)
         go.to(to)

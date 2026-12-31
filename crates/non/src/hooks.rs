@@ -258,7 +258,7 @@ impl ForHooks for Program {
 /// Where the `non` is that runs now. An agent can be in a folder that brings its own
 /// `non`, and what that prints would pass for Nonlinear's word. If it can't be said, the
 /// name has to do.
-fn this_non() -> String {
+pub(crate) fn this_non() -> String {
     let path = env::current_exe().and_then(absolute).ok();
     let path = path.and_then(|path| path.into_os_string().into_string().ok());
     path.filter(|path| is_readable_line(path))

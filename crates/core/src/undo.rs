@@ -903,7 +903,12 @@ pub(crate) fn who_changed(
     // A move to another team changes these too, and a proof changes a line. So does a check that
     // passes.
     let also: &[&str] = match field {
-        Field::Status | Field::Order | Field::Project | Field::Labels => &["issue.team"],
+        Field::Status
+        | Field::Order
+        | Field::Project
+        | Field::Milestone
+        | Field::Cycle
+        | Field::Labels => &["issue.team"],
         Field::DoneMeans => &["proof.add", "check.pass"],
         _ => &[],
     };

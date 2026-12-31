@@ -3,6 +3,7 @@ import { Icon } from '../../icons/icon.tsx'
 import type { IconName } from '../../icons/icons.ts'
 import { ProjectMark } from '../../icons/marks.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
+import type { Drafting } from '../../parts/drafts.ts'
 import type { PickerChoice } from '../../parts/picker.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
 import type { HouseRule } from '../../wire/HouseRule.ts'
@@ -44,6 +45,38 @@ export function whomOf(key: string): RuleFor {
   }
 }
 
+export const WHOM = 'whom'
+
+export function readWhom(text: string): string[] {
+  if (!text) return []
+  try {
+    const keys: unknown = JSON.parse(text)
+    if (Array.isArray(keys) && keys.every((key: unknown) => typeof key === 'string' && keyOf(whomOf(key)) === key)) return keys as string[]
+  } catch {
+    // An unreadable choice must never turn a rule into one for everybody.
+  }
+  return []
+}
+
+/** One choice, even when several agents are picked. Keep what stood there at the first pick. */
+export function ruleScope(writing: Drafting, current: RuleFor[], saving: boolean) {
+  const draft = writing.drafts[WHOM]
+  const shown = current.map(keyOf)
+  const whom = draft ? readWhom(draft.text) : shown
+  const base = draft ? readWhom(draft.from) : shown
+  // The server puts the choices in its own order.
+  const matches = (keys: readonly string[]) => keys.length === shown.length && keys.every((key) => shown.includes(key))
+  return {
+    whom,
+    from: matches(whom) || matches(base) ? current : base.map(whomOf),
+    onWhom: (keys: readonly string[]) => {
+      if (saving || !matches(keys)) writing.write(WHOM, JSON.stringify(keys), JSON.stringify(shown), 'choice')
+      else if (draft) writing.throwAway(WHOM)
+    },
+    saved: () => { writing.putAway(WHOM, JSON.stringify(whom)) },
+  }
+}
+
 /** Capitals make no other type of agent and no other model. The server says so too. */
 const asOne = (key: string) => {
   const whom = whomOf(key)
@@ -62,7 +95,7 @@ export interface Named {
 }
 
 /** What it is called. What is in the trash or has retired says so. */
-export function namedOf(key: string, { crew, retired, projects, teams }: RulesKnown): Named {
+export function namedOf(key: string, { crew, retired, projects, teams }: Omit<RulesKnown, 'models'>): Named {
   const whom = whomOf(key)
   if (whom === 'everybody') return { name: 'Every agent', icon: 'crew' }
   if ('family' in whom) return { name: `Every ${whom.family} agent`, icon: 'cloud' }

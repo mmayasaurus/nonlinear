@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { issueViews } from '../../keys.ts'
-import { useNotNow, usePref } from '../../store/hooks.tsx'
+import { useNotNow, usePref, useStore } from '../../store/hooks.tsx'
 import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
 import { useChoice } from '../shell/router.tsx'
 import { isOwn, dues, shows, sorts, usualView, type Condition, type FilterBy, type GroupBy, type View } from './view.ts'
@@ -59,23 +59,30 @@ export function viewFrom(kept: JsonValue, usual: View = usualView): View {
 /** Each choice checks the saved value when the window first needs it. */
 const isAnything = (value: JsonValue): value is JsonValue => value !== null
 
-/** The views of this window, by their place. */
-const mine = new Map<string, unknown>()
+/** The views of this window, by their place. `data`: as `whichData()` has it. A restored backup has views of its own. */
+const mine = { data: 0, views: new Map<string, unknown>() }
 
 export function useViewPref<T>(key: string, read: (value: JsonValue) => T, snapshot?: JsonValue): [T, (next: T) => void] {
   const [kept, keep] = usePref<JsonValue>(key, null, isAnything)
   const notNow = useNotNow()
-  const [own, setOwn] = useState(() => {
-    if (snapshot !== undefined) return read(snapshot)
-    if (mine.has(key)) return mine.get(key) as T
-    const value = read(kept)
-    mine.set(key, value)
-    return value
-  })
+  const data = useStore().whichData()
+  // After a backup was restored its settings come a little later, and the window is away until then.
+  const isLoaded = mine.data === data || notNow === undefined
+  const begin = (): { data: number | undefined; value: T } => {
+    if (snapshot !== undefined) return { data, value: read(snapshot) }
+    if (!isLoaded) return { data: undefined, value: read(kept) }
+    if (mine.data !== data) Object.assign(mine, { data, views: new Map() })
+    if (!mine.views.has(key)) mine.views.set(key, read(kept))
+    return { data, value: mine.views.get(key) as T }
+  }
+  const [had, setHad] = useState(begin)
+  const now = had.data !== data && isLoaded ? begin() : had
+  if (now !== had) setHad(now)
+  const own = now.value
   return [own, (next) => {
-    setOwn(next)
+    setHad({ data, value: next })
     if (snapshot !== undefined) return
-    mine.set(key, next)
+    mine.views.set(key, next)
     const { v } = named(kept)
     if (notNow === undefined && (typeof v !== 'number' || v <= usualView.v)) keep(next as JsonValue)
   }]
@@ -84,7 +91,7 @@ export function useViewPref<T>(key: string, read: (value: JsonValue) => T, snaps
 /** For a link that leads to some of the issues of a place: this window shows them there from now on. What was
     kept for the next window stays as it is, until somebody changes the view themselves. */
 export function showThere(place: string, view: View) {
-  mine.set(`view.${place}`, view)
+  mine.views.set(`view.${place}`, view)
 }
 
 /** `place` is a name that stays, such as `team-3`. */

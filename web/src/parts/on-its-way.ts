@@ -48,6 +48,16 @@ export function commentOnItsWay(unsaved: readonly UnsavedOp[], issue: string): b
   return isOnItsWay(unsaved, { comment: { id: issue, body: '' } })
 }
 
+/** What becomes of the next update of a project right now, if it was sent and has no answer yet. */
+export function updateOnItsWay(unsaved: readonly UnsavedOp[], project: number): 'publish' | 'keep' | undefined {
+  for (const op of going(unsaved)) {
+    if (typeof op !== 'object') continue
+    if ('draft_update' in op && op.draft_update.project === String(project)) return 'keep'
+    if ('owner' in op && typeof op.owner === 'object' && 'publish_update' in op.owner && op.owner.publish_update.project === project) return 'publish'
+  }
+  return undefined
+}
+
 /** Which field something new was written in. The field takes letters while it is on its way, so
     the words can be others by the time that somebody comes back to it. */
 function fieldOf(op: Op): string {

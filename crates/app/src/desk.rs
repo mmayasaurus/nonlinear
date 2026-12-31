@@ -389,6 +389,11 @@ impl Desk for Mac {
 
     fn sign_in(&self, to: SignInTo, folder: Option<&Path>) -> Result<(), String> {
         let (name, mut words) = sign_in(to)?;
+        // Keep Terminal's choices first, then the same fallbacks as Places::found.
+        let local = nonlinear_wire::LOCAL_BIN;
+        let more = nonlinear_wire::OTHER_BINS.join(":");
+        let path = format!("\nexport PATH=\"${{PATH:-/usr/bin:/bin}}:$HOME/{local}:{more}\"\n");
+        words = words.replacen('\n', &path, 1);
         if let SignInTo::Ai { program, .. } = to {
             let paid = nonlinear_wire::paid().collect::<Vec<_>>().join(" ");
             let mut setup = format!("\nunset {paid}\n");

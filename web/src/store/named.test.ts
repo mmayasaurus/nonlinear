@@ -167,6 +167,8 @@ test('a value as a person calls it', () => {
   expect(value('status', 99)).toBeUndefined()
   expect(value('project', 7)).toBe('The window')
   expect(value('project', null)).toBe('none')
+  expect(value('cycles', null)).toBe('off')
+  expect(value('cycles', { weeks: 2, weekday: 1, ahead: 3, carry: false })).toContain('Monday')
   expect(value('estimate', 3)).toBe('3')
   expect(value('due_on', '2026-12-28')).toMatch(/28/)
   expect(value('hidden', true)).toBe('yes')

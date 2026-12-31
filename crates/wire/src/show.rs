@@ -31,6 +31,8 @@ pub struct Show {
     pasted: bool,
     /// The reader used a tool of `non mcp`, and typed nothing.
     pub by_a_tool: bool,
+    /// How this reader starts a command, including a name given on the command line.
+    pub non: String,
 }
 
 /// Several blocks with an empty line between them.
@@ -110,6 +112,7 @@ impl Show {
             me: me.map(name_key),
             pasted: false,
             by_a_tool: false,
+            non: "non".into(),
         }
     }
 
@@ -121,6 +124,7 @@ impl Show {
             me: None,
             pasted: true,
             by_a_tool: false,
+            non: "non".into(),
         }
     }
 
@@ -196,11 +200,12 @@ impl Show {
             let issue = &item.issue;
             let why = match item.why {
                 NextKind::Answered => format!(
-                    " A question{} was answered. Read the answer with non view {}",
+                    " A question{} was answered. Read the answer with {} view {}",
                     item.asked_by
                         .as_ref()
                         .map(|name| format!(" {} asked", self.who(name)))
                         .unwrap_or_default(),
+                    self.non,
                     issue.id
                 ),
                 NextKind::Check => " Work is finished. A claim now reserves the review.".into(),
@@ -469,7 +474,10 @@ impl Show {
             let files: Vec<String> = files.collect();
             let mut part = format!("## Files\n{}", files.join("\n"));
             if !self.pasted {
-                part.push_str("\nTo look at one, copy it first: non save FILE-NUMBER --to PATH");
+                part.push_str(&format!(
+                    "\nTo look at one, copy it first: {} save FILE-NUMBER --to PATH",
+                    self.non
+                ));
             }
             parts.push(part);
         }
@@ -478,7 +486,7 @@ impl Show {
         if let Some(handoff) = handoffs.next() {
             let mut part = format!("## Last handoff\n{}", self.handoff(handoff, issue.outside));
             if handoffs.next().is_some() {
-                let command = format!("non brief {id} --part handoff");
+                let command = format!("{} brief {id} --part handoff", self.non);
                 part.push_str(&format!(
                     "\n{}",
                     self.with_more("There are older ones too", &command)
@@ -737,7 +745,7 @@ impl Show {
                 more => Some(format!("There are {more} more")),
             };
             if let Some(more) = more {
-                let command = format!("non brief {} --part decided", issue.id);
+                let command = format!("{} brief {} --part decided", self.non, issue.id);
                 part.push_str(&format!("\n{}", self.with_more(&more, &command)));
             }
             parts.push(part);
@@ -837,8 +845,8 @@ impl Show {
         let mut part = String::from("## Comments");
         if hidden > 0 {
             part.push_str(&format!(
-                "\nThese are the newest {NEWEST} of {count}. All of them: non comments {}",
-                issue.id
+                "\nThese are the newest {NEWEST} of {count}. All of them: {} comments {}",
+                self.non, issue.id
             ));
         }
         for comment in &issue.comments[hidden..] {

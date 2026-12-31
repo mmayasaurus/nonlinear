@@ -2,11 +2,13 @@ import { nameOfChange } from '../../store/named.ts'
 import type { DraftLine as Kept, SharedBasics } from '../../store/store.ts'
 import type { Field } from '../../wire/Field.ts'
 import type { What } from '../../wire/What.ts'
+import { namedOf, readWhom, WHOM } from '../house-rules/who.tsx'
 import { isAccountDraft } from '../crew/account-draft.ts'
 import { agentOfDraft } from '../crew/agent-draft.ts'
 import { CODE_QUOTES_DRAFT, quoteLabel, quotesIn } from '../../parts/side-tabs/code-quote.ts'
 import { parseChatFiles } from '../chats/live.tsx'
 import { roomExtras, WORDS } from '../rooms/write.tsx'
+import { scheduleDraftWords } from '../repeats/words.ts'
 import { readField } from '../table/field-draft.ts'
 import type { HowFar } from '../welcome/how-far.ts'
 import { isEmpty } from './draft.ts'
@@ -33,6 +35,7 @@ function formOf({ about, name }: Kept): string | undefined {
   if (isIssue(about)) return name.startsWith('code note') ? 'code note' : undefined
   if (about === 'welcome' && name === 'prefix') return 'team'
   if (about === 'add-team') return 'team'
+  if (/^rule-(new|\d+)$/.test(about)) return 'words'
   if (about.startsWith('initiative-')) return 'initiative'
   if (about.startsWith('team-') && name.startsWith('new project ')) return 'new project'
   if (about.startsWith('team-') && name.startsWith('new status ')) return 'new status'
@@ -45,6 +48,9 @@ function formOf({ about, name }: Kept): string | undefined {
 }
 
 export const isIssue = (about: string) => /^[A-Z][A-Z0-9]*-\d+$/.test(about)
+
+/** Drafts of the automations of a team that run on a schedule, each by the number of its automation. */
+export const isSchedule = (about: string) => /^rules-\d+-schedule$/.test(about)
 
 /** A new issue that is on its way to the server is no draft now, and one with nothing but a team
     has nothing that anybody would write again. */
@@ -217,7 +223,18 @@ export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begin
   if (/^note-\d+$/.test(about)) return { title: 'Reply to note ' + about.slice(5), words }
   if (/^template-(all|\d+)-(new|\d+)$/.test(about)) return { title: 'Issue template · ' + name, words }
   if (/^rules-\d+$/.test(about)) return { title: 'Triage rule', words }
+  if (first && isSchedule(about)) {
+    const team = known.teams.find(({ id }) => about === `rules-${String(id)}-schedule`)
+    const its = scheduleDraftWords(first)
+    return {
+      title: `${name === 'new' ? 'A new schedule' : `A change to ${its.name === undefined ? 'a schedule' : `the schedule “${its.name}”`}`}${team ? ` in ${team.name}` : ''}`,
+      words: its.words,
+      ...(team ? { at: { screen: '/team/:team/settings/:page?', parts: { team: team.prefix, page: 'automations' } } } : { isGone: true }),
+    }
+  }
   if (/^rule-(new|\d+)$/.test(about)) {
+    const forWhom = readWhom(textOf(WHOM)).map((key) => namedOf(key, known).name)
+    const words = [textOf('words'), forWhom.length ? `For: ${forWhom.join(', ')}` : ''].filter(Boolean).join('\n')
     return { title: about === 'rule-new' ? 'A new rule for agents' : 'Changes to a rule for agents', words, at: { screen: '/crew/:page?', parts: { page: 'rules' } } }
   }
   if (/^room-(everyone|project-\d+|one-\d+|pair-\d+-\d+)$/.test(about) || (isIssue(about) && (name.startsWith('become ') || drafts.some((one) => Object.hasOwn(roomExtras, one.name))))) {

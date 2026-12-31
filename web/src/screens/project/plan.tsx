@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { dayInWords } from '../../parts/ago.tsx'
 import { later } from '../../parts/days.ts'
+import { updateOnItsWay } from '../../parts/on-its-way.ts'
 import { toast } from '../../parts/toast.tsx'
 import { useAnswer, useBasics, useDrafts, useNotNow, usePref, useStore, useUnsaved } from '../../store/hooks.tsx'
 import type { Change } from '../../wire/Change.ts'
@@ -73,6 +74,7 @@ function Shown({ plan, way, onWay }: { plan: ProjectPlan; way: PlanWay; onWay: (
   const goal = useNotedField(what, 'goal', project.goal)
   const drafts = useDrafts(about)
   const unsaved = useUnsaved(what)
+  const onItsWay = updateOnItsWay(useUnsaved(), project.id)
   const [view] = useKeptView(about)
   const [behind, setBehind] = useState<Behind | null>(null)
   const isRunning = project.state !== 'planned'
@@ -144,7 +146,12 @@ function Shown({ plan, way, onWay }: { plan: ProjectPlan; way: PlanWay; onWay: (
     return answer
   }
   const onPublish = ({ draft, health, text }: WrittenUpdate) =>
-    say({ owner: { publish_update: { project: project.id, draft, health, text } } }, () => { toast({ text: `Published the update for ${project.name}.` }) })
+    say({ owner: { publish_update: { project: project.id, draft, health, text } } }, () => {
+      // Here too: whoever sent it can be at another page by now, and its words would wait to be published again.
+      drafts.putAway('update', text, '')
+      drafts.putAway('update health', health, '')
+      toast({ text: `Published the update for ${project.name}.` })
+    })
   const shared = { planned, crew, today, ways, onWay, onShowIssues, off, onPublish }
   return (
     <>
@@ -152,11 +159,16 @@ function Shown({ plan, way, onWay }: { plan: ProjectPlan; way: PlanWay; onWay: (
         <Updates
           {...shared}
           writing={writing}
+          onItsWay={onItsWay}
           draft={plan.draft}
           since={plan.since}
           earlier={updates}
           onOlder={hasOlder ? onOlder : undefined}
-          onKeep={({ draft, health, text }) => say({ draft_update: { project: String(project.id), over: draft, health, text } }, () => { toast({ text: 'Saved the draft.' }) })}
+          onKeep={({ draft, health, text }) => say({ draft_update: { project: String(project.id), over: draft, health, text } }, () => {
+            drafts.putAway('update', text, text)
+            drafts.putAway('update health', health, health)
+            toast({ text: 'Saved the draft.' })
+          })}
           onCopy={(markdown) => { copyLater('the update', Promise.resolve(markdown)) }}
         />
       ) : (
@@ -165,6 +177,7 @@ function Shown({ plan, way, onWay }: { plan: ProjectPlan; way: PlanWay; onWay: (
           others={others}
           update={update}
           waiting={plan.draft && { draft: plan.draft, since: plan.since }}
+          isUpdateOnItsWay={onItsWay !== undefined}
           goal={goal}
           isGoalSaving={unsaved.some(({ state }) => state === 'saving' || state === 'said')}
           writing={drafts}

@@ -48,6 +48,8 @@ export interface OverviewProps {
   /** An update that waits to be published, with what was counted since the last one. */
   waiting?: { draft: UpdateDraft; since: Facts } | null | undefined
   onPublish: (update: WrittenUpdate) => Promise<unknown>
+  /** An update was sent before somebody looked at something else and came back. */
+  isUpdateOnItsWay?: boolean
   /** What it is for, as it is written here. */
   goal: Writing
   isGoalSaving: boolean
@@ -89,7 +91,6 @@ export function Overview(props: OverviewProps) {
 function Inside(props: OverviewProps) {
   const { planned, others, today, update, ways, onWay, onShow, onShowIssues, onWriteUpdate, onShift, onWaitsFor, timelineHref, off } = props
   const { project, steps } = planned
-  /** Nothing has begun yet: no milestone is the present one, there is no graph, and nobody asks for an update. */
   const isPlanned = project.state === 'planned'
   const [isNarrow, watch] = useNarrow(SMALL)
   const whole = useRef<HTMLElement>(null)
@@ -106,10 +107,10 @@ function Inside(props: OverviewProps) {
           {early && <OnTheTimeline {...{ planned, today, timelineHref }} overlap={early} returnTo={() => list.current} />}
           {isNarrow && (props.waiting ?? update) && <UpdateInShort update={update} draft={props.waiting?.draft} whole={whole} />}
           <section ref={list} tabIndex={-1} aria-label="Milestones">
-            <Milestones ref={list} milestones={steps} onSave={props.onSaveMilestone} onMove={props.onMoveMilestone} onTrash={props.onTrashMilestone} {...{ today, isPlanned, onShow, off }} writing={props.writing} />
-            {isPlanned && waits.length > 0 && (
+            <Milestones ref={list} milestones={steps} onSave={props.onSaveMilestone} onMove={props.onMoveMilestone} onTrash={props.onTrashMilestone} {...{ today, onShow, off }} writing={props.writing} />
+            {(isPlanned || project.state === 'started') && waits.length > 0 && (
               <p className="overview-agents plan-quiet">
-                Until <Words>{listed(waits)}</Words> {waits.length === 1 ? 'is' : 'are'} finished, agents see this project’s issues last. Each brief lists the dependencies. Work can still start.
+                Until <Words>{listed(waits)}</Words> {waits.length === 1 ? 'is' : 'are'} finished, agents see this project’s issues after other work, except urgent ones. They can still claim them.
               </p>
             )}
           </section>
@@ -119,7 +120,7 @@ function Inside(props: OverviewProps) {
         </div>
         <aside aria-label="About the project" className="overview-side">
           {props.waiting
-            ? <DraftWaits ref={whole} {...props.waiting} {...{ planned, today, onShowIssues, off }} lastDay={update} crew={props.crew} isBegun={['update', 'update health'].some((name) => props.writing.drafts[name] !== undefined)} onPublish={props.onPublish} onWrite={onWriteUpdate} roomHref={props.roomHref} />
+            ? <DraftWaits ref={whole} {...props.waiting} {...{ planned, today, onShowIssues, off }} lastDay={update} crew={props.crew} isBegun={['update', 'update health'].some((name) => props.writing.drafts[name] !== undefined)} onPublish={props.onPublish} isOnItsWay={props.isUpdateOnItsWay === true} onWrite={onWriteUpdate} roomHref={props.roomHref} />
             : <Update ref={whole} today={today} update={update} isPlanned={isPlanned} crew={props.crew} onShowIssues={onShowIssues} onWrite={onWriteUpdate} off={off} />}
           <About {...props} />
         </aside>

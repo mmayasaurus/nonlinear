@@ -31,7 +31,7 @@ test('an open issue stops showing a clean pull request when GitHub stops answeri
   const pull: PullView = {
     repo: 'a/b', number: 7, state: 'open', title: '', branch: '', from_outside: false, url: '/pull/7',
     status: { looked_at, valid_until: looked_at + 600_000, verdict: 'clean', running: 0, failed: 0, checks_complete: true, passed: 1, total: 1, reasons: [] },
-    details: { checks: [{ name: 'Build', result: 'passed', duration: 2_000 }], threads: [], other_comments: 0, last_comment_at: null },
+    details: { checks: [{ name: 'Build', result: 'passed', duration: 2_000 }], threads: [], requested_by: [], other_comments: 0, last_comment_at: null },
   }
   await page.route('**/v1/call', async (route) => {
     const { op } = route.request().postDataJSON() as { op: { view?: { id: string } } }
@@ -55,6 +55,8 @@ test('a cycle assignment and the projects in an initiative survive a reload', as
   await expect(cycles).toHaveCount(0)
   await page.getByRole('group', { name: 'Cycles', exact: true }).getByRole('switch', { name: 'On', exact: true }).press('Space')
   await expect(cycles).toBeVisible()
+  // The link is there before the answer is.
+  await expect.poll(async () => (await nonlinear.call({ cycles: { team: 'TST' } })).length).toBeGreaterThan(0)
   const [current] = await nonlinear.call({ cycles: { team: 'TST' } })
   if (!current) throw new Error('No current cycle.')
   const id = await file(nonlinear.call, 'Check the dates', { cycle: current.id })
@@ -82,14 +84,28 @@ test('a cycle assignment and the projects in an initiative survive a reload', as
   await open.click()
   await edit.getByRole('textbox', { name: 'Goal' }).fill('Keep these changes')
   await nonlinear.call({ owner: { save_initiative: { from, to: { ...from, goal: 'Another version' } } } })
-  await edit.getByRole('button', { name: 'Review changes…' }).click()
+  const review = edit.getByRole('button', { name: 'Review changes…' })
+  await review.click()
+  // Whoever takes the saved version can still take that back.
+  const undo = message(page, 'Draft discarded').getByRole('button', { name: 'Undo' })
+  await page.getByRole('button', { name: 'Use the saved version' }).click()
+  await expect(edit.getByRole('textbox', { name: 'Goal' })).toHaveValue('Another version')
+  await undo.click()
+  await expect(edit.getByRole('textbox', { name: 'Goal' })).toHaveValue('Keep these changes')
+  await review.click()
   await page.getByRole('button', { name: 'Replace it with mine' }).click()
   await expect(edit).toBeHidden()
   expect((await nonlinear.call('roadmap')).initiatives[0]?.goal).toBe('Keep these changes')
   await open.click()
   await edit.getByRole('textbox', { name: 'Goal' }).fill('Copy these words')
   await nonlinear.call({ owner: { trash: [{ kind: 'initiative', id: String(from.id) }] } })
-  await expect(page.getByRole('region', { name: 'Unsent draft' })).toContainText('Copy these words')
+  const unsent = page.getByRole('region', { name: 'Unsent draft' })
+  await expect(unsent).toContainText('Copy these words')
+  // The last words go, and the way back stays.
+  await unsent.getByRole('button', { name: 'Discard my draft' }).click()
+  await expect(unsent).toHaveCount(0)
+  await undo.click()
+  await expect(unsent).toContainText('Copy these words')
 })
 
 test('Triage reviews a manual filing and Undo puts it back in the queue', async ({ nonlinear, openWindow }) => {

@@ -128,8 +128,8 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   const [chosenTeam, setTeam] = useState(keptTeam)
   const team = (basics.teams.find(({ prefix }) => prefix === chosenTeam) ?? basics.teams[0])?.prefix
   const hasCycles = !!basics.teams.find((one) => one.prefix === team)?.cycles
-  const offered = useMemo(() => built.filter(({ makes, address }) => (!isStill || !makes) &&
-    (address !== '/triage' || hasTriage) && (address !== '/team/:team/cycles' || hasCycles)), [built, isStill, hasTriage, hasCycles])
+  const lasting = useMemo(() => built.filter(({ makes, address }) => (!isStill || !makes) && (address !== '/triage' || hasTriage)), [built, isStill, hasTriage])
+  const offered = useMemo(() => lasting.filter(({ address }) => address !== '/team/:team/cycles' || hasCycles), [lasting, hasCycles])
   const home = homeOf(built, team)
   const isStarting = useIsStarting()
   const start = isStarting && !isStill ? built.find(({ is }) => is === 'first-start')?.address : undefined
@@ -148,6 +148,8 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   const shownPath = below.path
   const linkedTeam = basics.teams.find((one) => one.repos.length > 0)
   const isAlone = shown.to === 'screen' && shown.screen.alone === true
+  /** The first start is on the screen. Only its own buttons lead on, or it would stay unfinished. */
+  const isSettingUp = isAlone && start !== undefined
   // An issue that goes to another team has another address then, and its screen goes on.
   const shownName = useNameOf(shown, shownPath)
   const overName = useNameOf(here, address.path)
@@ -211,10 +213,10 @@ function Window({ lines, copy: madeUp }: ShellProps) {
     <Panel
       guide={guide}
       at={titled.to === 'screen' ? titled.at : {}}
-      canOpen={(path) => !!find(offered, path)}
+      canOpen={(path) => !isSettingUp && !!find(offered, path)}
       off={standing.is !== 'here' ? notNow : undefined}
       onSearchEverything={
-        isThere('/search')
+        isThere('/search') && !isSettingUp
           ? (words) => {
               closeGuide()
               go.to(searchFor(words))
@@ -243,7 +245,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
     !isAlone &&
     shown.to === 'screen' &&
     !(shown.at.issue !== undefined && shown.at.issue === gone)
-  const { star, list: favorites, hasFavorites } = useFavorites(offered, views, currentPlace, canKeepLately && !isStill ? name : undefined)
+  const { star, list: favorites, hasFavorites } = useFavorites(lasting, views, currentPlace, canKeepLately && !isStill ? name : undefined)
   const lately = useLately({ current: currentPlace, canKeep: canKeepLately, isStill })
   useEffect(() => {
     if (name !== undefined) document.title = name
@@ -413,7 +415,11 @@ function Window({ lines, copy: madeUp }: ShellProps) {
     }
   }, [])
   const newWindow = useCallback((to: string) => store.call({ window: { new_window: { address: to } } }), [store])
-  useOwnKeys({ ...go, newWindow })
+  const to = (address: string) => {
+    if (isSettingUp) toast({ text: 'Finish setting up Nonlinear first.', icon: 'blocked' })
+    else go.to(address)
+  }
+  useOwnKeys({ ...go, to, newWindow })
   useListKeys(main)
   const press = (does: Does) => {
     if (!isInGuide() && keys.current?.act(does) === true) return true

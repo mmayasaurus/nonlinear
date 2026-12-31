@@ -49,7 +49,6 @@ function Calendar({ team }: { team: TeamView }) {
   const selected = Number(choice)
   const requested = Number.isSafeInteger(selected) ? selected : 0
   const { answer, problem } = useAnswer({ cycles: { team: prefix, show: requested } }, { team: prefix, parts: ['teams', 'trash'] })
-  const rows = useRows({ team: prefix })
   const path = addressOf('/team/:team/cycles', { team: prefix })
   const cycleHref = (id: number) => `${path}?cycle=${String(id)}`
   const { all, current, upcoming, past, cycle, ids, left, done, moved, movedOn } = useMemo(() => {
@@ -65,6 +64,7 @@ function Calendar({ team }: { team: TeamView }) {
       movedOn: new Map(cycle?.moves),
     }
   }, [answer, requested])
+  const rows = useRows(cycle?.state === 'over' ? {} : { team: prefix })
   const go = useGo()
   const off = useNotNow()
   const today = useClock(dayAt)
@@ -125,7 +125,7 @@ function Calendar({ team }: { team: TeamView }) {
   const title = `Cycle ${String(cycle.number)}`
   const newIssue = () => {
     filing.begin('', { team: prefix, cycle: cycle.id, project: null, priority: 0, parent: null })
-    go.to('/new')
+    go.to(`/new?cycle=${String(cycle.id)}`)
   }
   const waiting = rows.filter((row) => row.cycle === cycle.id && left.has(row.id)
     && ['todo', 'progress', 'review', 'needs_check'].includes(row.status_kind))
@@ -151,7 +151,7 @@ function Calendar({ team }: { team: TeamView }) {
   )
   return <>
     {problem && <Problem>{problem}</Problem>}
-    <Place key={cycle.id} team={team} place={`cycle-${String(cycle.id)}`} label={title} kept="Kept for this cycle" include={ids} renderIssues={(issues) => {
+    <Place key={cycle.id} team={cycle.state === 'over' ? undefined : team} place={`cycle-${String(cycle.id)}`} label={title} kept="Kept for this cycle" include={ids} renderIssues={(issues) => {
       if (cycle.state === 'running') return <CycleNow {...common} cycle={show(cycle)} issues={{ ...issues, movedOn, onNew: newIssue }} flow={flow(cycle)}
         came={{ ...cycle, in_the_break: [] }} usual={usual} carry={team.cycles?.carry}
         next={next && { cycle: next, planned: next.total }}

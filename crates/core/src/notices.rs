@@ -197,7 +197,7 @@ impl Store {
             }
             if !notice.rules.is_empty() {
                 let unheard =
-                    crate::house_rules::unheard(conn, crew, recipient.session.as_deref())?;
+                    crate::house_rules::unheard(conn, crew, recipient.session.as_deref(), None)?;
                 // There is no limit to how many rules somebody writes.
                 let told: BTreeSet<_> = notice.rules.iter().collect();
                 if unheard.rules.iter().any(|one| told.contains(one)) {
@@ -362,10 +362,7 @@ fn notice(
         }
     }
     drop(looks);
-    let mut rules = crate::house_rules::unheard(conn, crew, recipient.session.as_deref())?;
-    if said.is_some_and(crate::house_rules::has_all) {
-        rules.line = String::new();
-    }
+    let rules = crate::house_rules::unheard(conn, crew, recipient.session.as_deref(), said)?;
     if pulls.is_empty()
         && news.is_empty()
         && moves.is_empty()
@@ -406,7 +403,7 @@ fn notice(
             crate::notes::On::Canvas(canvas) => format!("New note or reply on canvas {canvas}. Run `non notes --canvas {canvas}` to read note {note}."),
             // The name of a file is somebody's words too, so it has a line of its own.
             crate::notes::On::Lines(spot) => format!(
-                "New code note or reply on {0}, originally on {1}. Run `non notes --issue {0}` to read note {note}. File:\n{2}",
+                "New code note or reply on {0}, saved on {1}. Run `non notes --issue {0}` to read note {note}. File:\n{2}",
                 spot.issue,
                 nonlinear_wire::lines_called(spot.from, spot.to),
                 nonlinear_wire::quoted("", &spot.path),
@@ -414,7 +411,7 @@ fn notice(
         });
     }
     parts.extend(words);
-    // They are for all that the agent does, so nothing stands before them.
+    // The owner's rules come first.
     if !rules.line.is_empty() {
         parts.insert(0, rules.line);
     }

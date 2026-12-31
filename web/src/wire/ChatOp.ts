@@ -10,7 +10,11 @@ import type { Tuning } from "./Tuning.ts";
  * The window chooses a model by its number in the server's list. Only the server
  * makes a `NewChat` with a name and a place.
  */
-export type ChatOp = "models" | { "list": ChatFind } | { "open": { chat: number, before: number | null, } } | { "new": { model: number, } } | { "say": { chat: number, words: string, files: Array<NewChatFile>, drawings?: Array<ChatDrawing>, } } | { "go_on": { chat: number, } } | { "ask_again": { chat: number, } } | { "stop": { chat: number, } } | { "tune": { chat: number, tuning: Tuning, 
+export type ChatOp = "models" | { "list": ChatFind } | { "open": { chat: number, before: number | null, } } | { "new": { model: number, 
+/**
+ * Changes to the usual settings, before the first start.
+ */
+tuning?: Tuning, } } | { "say": { chat: number, words: string, files: Array<NewChatFile>, drawings?: Array<ChatDrawing>, } } | { "go_on": { chat: number, } } | { "ask_again": { chat: number, } } | { "stop": { chat: number, } } | { "tune": { chat: number, tuning: Tuning, 
 /**
  * `null`: they stay as they are.
  */

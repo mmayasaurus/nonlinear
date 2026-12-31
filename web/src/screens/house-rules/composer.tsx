@@ -49,6 +49,12 @@ export interface ComposerProps {
 
 const wordsIn = ({ writing, from = '' }: Pick<ComposerProps, 'writing' | 'from'>) => writing.drafts[WORDS] ? textOf(writing, WORDS) : from
 
+/** Going back to the original words while saving is another edit. */
+export function writeRuleWords(writing: Drafting, text: string, from: string | undefined, saving: boolean) {
+  if (!saving && text === (from ?? '')) writing.throwAway(WORDS)
+  else writing.write(WORDS, text, from)
+}
+
 /** The field with the words, and for whom they are. */
 function Inside({ lines, look, ...of }: ComposerProps & { lines: number; look: 'large' | 'bare' }) {
   const { label, placeholder, from, whom, choices, known, writing, sending, looksLike, conflict, onSave, off, fieldRef, autoFocus = false } = of
@@ -71,9 +77,7 @@ function Inside({ lines, look, ...of }: ComposerProps & { lines: number; look: '
           value={words}
           onChange={(text) => {
             sending.changed?.()
-            // As it stood is no draft.
-            if (text === (from ?? '')) writing.throwAway(WORDS)
-            else writing.write(WORDS, text, from)
+            writeRuleWords(writing, text, from, sending.isSaving)
           }}
           onKeyDown={(event) => {
             // Escape is for the form around it.

@@ -86,6 +86,8 @@ export interface NewIssueProps {
   onForget: (ids: string[]) => void
   /** Where the page of all drafts lives, if it is built. */
   allDraftsHref?: string | undefined
+  /** Where a team is added. An issue needs one. */
+  addTeamHref?: string | undefined
   /** Drafts on that page that aren't in `drafts`. */
   otherDrafts?: number | undefined
   /** Issues that may be the same one. The first three are shown. */
@@ -237,7 +239,7 @@ interface LoadedList {
 }
 
 function Writing({
-  isOpen, draft: given, onChange, basics, templates, onTemplate, beginWithTemplate, previewingTemplate, kept, drafts, onOpenDraft, onThrowAway, onPutBack, onForget, allDraftsHref, otherDrafts, alike, onOpenIssue, filed,
+  isOpen, draft: given, onChange, basics, templates, onTemplate, beginWithTemplate, previewingTemplate, kept, drafts, onOpenDraft, onThrowAway, onPutBack, onForget, allDraftsHref, addTeamHref, otherDrafts, alike, onOpenIssue, filed,
   another, onAnother, onCreate, onReadList, onConvertToList, onWriteOne, onCreateMany, added, listState, creating, refused, unsure, onAttach, coming, more, own, off, closedHere, onClose,
 }: NewIssueProps & { closedHere: () => boolean }) {
   // A draft can outlive its cycle. Let the owner choose where to file it.
@@ -246,6 +248,7 @@ function Writing({
   const expired = given.cycle && !cycles.some(({ id }) => id === given.cycle)
   const fileOff = off ?? (expired ? 'This cycle is no longer available. Choose another cycle or No cycle.' : undefined)
   const draft = { ...given, labels: pickedLabels(basics.labels, given.labels) }
+  const needsTeam = basics.teams.length === 0 && addTeamHref !== undefined
   const box = useGoesAway<HTMLDivElement>(undefined, closedHere)
   const title = useRef<HTMLTextAreaElement>(null)
   const text = useRef<HTMLTextAreaElement>(null)
@@ -550,21 +553,21 @@ function Writing({
       <header className="new-issue-head">
         <Heading slot="title">
           {isList
-            ? (draft.parent === null ? 'New issues in' : <><Words>{`Sub-issues of ${draft.parent}`}</Words> in</>)
-            : (draft.parent === null ? 'New issue in' : <><Words>{`Sub-issue of ${draft.parent}`}</Words> in</>)}
+            ? (draft.parent === null ? (needsTeam ? 'New issues' : 'New issues in') : <><Words>{`Sub-issues of ${draft.parent}`}</Words> in</>)
+            : (draft.parent === null ? (needsTeam ? 'New issue' : 'New issue in') : <><Words>{`Sub-issue of ${draft.parent}`}</Words> in</>)}
         </Heading>
-        <Picker
+        {needsTeam ? <Button look="text" href={addTeamHref}>Add a team first</Button> : <Picker
           label="Team"
           look="beside"
           caret
           none="Pick a team"
           choices={basics.teams.map(({ prefix, name }) => ({ id: prefix, name, right: prefix }))}
-          value={draft.team}
+          value={draft.team || null}
           off={rests}
           onChange={(team) => {
             if (rests === undefined) onChange(intoTeam(draft, team, basics), draft)
           }}
-        />
+        />}
         {!isList && templates && templates.length > 0 && onTemplate && (
           <Picker label="Use a template" none="Use a template" caret off={rests}
             isOpen={choosing} onOpenChange={setChoosing}

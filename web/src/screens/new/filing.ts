@@ -14,6 +14,7 @@ import type { Undoing } from '../shell/undoing.tsx'
 import { notesOfThisWindow, type Note, type Notes } from './notes.ts'
 import { aboutNew, draftIn, FROM_TITLE, idOfNew, isNothing, isSameText, leftOver, listRequest, parts, textsIn, textsOf, type Begins, type Part, type Texts } from './kept.ts'
 import { addedWords, countedIssues } from './several.ts'
+import { isOfTeam } from '../issues/of-team.ts'
 
 // What the window knows about new issues, beside their drafts, which are the store's: which one
 // is open, which are on their way to the server, and what it said to them. New issue can be
@@ -216,7 +217,7 @@ export class NewIssues {
     const kept = this.#store.pref(prefs.last)
     const { team, project } = (typeof kept === 'object' && kept !== null && !Array.isArray(kept) ? kept : {}) as { team?: unknown; project?: unknown }
     const its = teams.find(({ prefix }) => prefix === team)
-    const found = its && projects.find((one) => one.id === project && one.team === its.prefix)
+    const found = its && projects.find((one) => one.id === project && isOfTeam(one, its.prefix))
     return { team: (its ?? teams[0])?.prefix ?? '', project: found?.id ?? null, priority: 0, parent: null }
   }
 
@@ -341,12 +342,13 @@ export class NewIssues {
       goes on writing, and neither is a draft that belongs somewhere else. A sub-issue in which
       somebody has written or picked something stays: they go on with it. `place` comes from the
       page of a project or from a parent that may no longer be among the current issues. */
-  readonly opens = (parent: string | null = null, place?: ParentPlace) => {
+  readonly opens = (parent: string | null = null, place?: ParentPlace, cycle?: number) => {
     // It began when there was no team yet, as at the first start, so nobody has written in it.
     if (this.#now.begins.team === '') this.#set({ begins: this.#last() })
     const { open } = this.#now
     const draft = this.draft(open)
     const { parent: its } = draft
+    const fromCycle = this.#now.begins.cycle
     const isSent = this.#sent.some(({ id }) => id === open)
     if (parent !== null) {
       const known = this.#knownOf(parent, place)
@@ -357,7 +359,7 @@ export class NewIssues {
       if (its !== null || draft.team !== place.team || draft.project !== place.project || isSent) {
         this.begin('', { ...place, priority: 0, parent: null })
       }
-    } else if (isSent || (its !== null && this.#isAsBegun(its))) this.begin()
+    } else if (isSent || ((its !== null || (fromCycle != null && fromCycle !== cycle)) && this.#isAsBegun(its))) this.begin()
   }
 
   /** Where `parent` belongs, if known from the store or from an earlier `opens` call. */
@@ -383,16 +385,16 @@ export class NewIssues {
     return { ...this.#last(), ...(known && { team: known.team, project: known.project }), parent }
   }
 
-  /** Whether the open sub-issue has only what it began with. After the page was loaded anew nobody
+  /** Whether the open issue has only what it began with. After the page was loaded anew nobody
       knows `begins` any more, so `picks` keeps what it began with in `from`. */
-  #isAsBegun(parent: string): boolean {
+  #isAsBegun(parent: string | null): boolean {
     const { open, begins } = this.#now
     const draft = this.draft(open)
     const kept = this.#store.drafts(aboutNew(open)).drafts['picks']?.from ?? ''
-    const known = kept === '' ? this.#knownOf(parent) : undefined
+    const known = kept === '' && parent !== null ? this.#knownOf(parent) : undefined
     const picks = kept !== ''
       ? [kept]
-      : [begins, ...(known ? [this.#partOf(parent, known)] : [])].map((one) => textsOf(emptyDraft(open, one)).picks)
+      : [begins, ...(known && parent !== null ? [this.#partOf(parent, known)] : [])].map((one) => textsOf(emptyDraft(open, one)).picks)
     return isEmpty(draft) && !this.#awaitsFiles(open) && picks.includes(textsOf(draft).picks)
   }
 

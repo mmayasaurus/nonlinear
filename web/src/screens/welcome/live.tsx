@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { listed } from '../../parts/listed.ts'
 import { toast } from '../../parts/toast.tsx'
-import { useAnswer, useDrafts, useNotNow, useSend, useStore } from '../../store/hooks.tsx'
+import { useAnswer, useDrafts, useNotNow, usePref, useSend, useStore } from '../../store/hooks.tsx'
 import { same } from '../../store/shown.ts'
 import type { SharedBasics, Store } from '../../store/store.ts'
 import type { AccountView } from '../../wire/AccountView.ts'
@@ -287,11 +287,12 @@ function Backup({ onNext, ...shared }: Shared) {
   )
 }
 
-function Agent({ accounts, problem, onNext, ...shared }: Shared & { accounts: readonly AccountView[] | undefined; problem: string | undefined }) {
+function Agent({ accounts, hasKey, problem, onNext, ...shared }: Shared & { accounts: readonly AccountView[] | undefined; hasKey: boolean; problem: string | undefined }) {
   const go = useGo()
   const { make, isSaving, refused, forget, textOf, write, putAway } = useStep()
   const off = useNotNow()
   const { non, unchecked, make: link } = useNonLink('Couldn’t create the link. Check it in Preferences → General.')
+  const [linksNon, onLinksNon] = usePref<boolean>('welcome.link_non', true)
   const text = textOf('agent')
   return (
     <StartAgent
@@ -302,6 +303,9 @@ function Agent({ accounts, problem, onNext, ...shared }: Shared & { accounts: re
       name={text ?? ''}
       onName={write('agent')}
       accounts={accounts}
+      hasKey={hasKey}
+      linksNon={linksNon}
+      onLinksNon={onLinksNon}
       problem={problem}
       nonProblem={typeof non === 'string' ? unchecked : non.problem}
       nonAt={typeof non === 'string' || non.linked || non.problem ? null : non.path}
@@ -347,7 +351,7 @@ function Accounts({ step, onNext, ...shared }: Shared & { step: 'accounts' | 'ag
       if (firstAccount(accounts) || hasKey) left = left.filter((id) => id !== 'accounts')
       else if (!firstToTry(accounts) && !left.includes('accounts')) left = [...left, 'accounts']
     }
-    return <Agent {...shared} left={left} onNext={onNext} accounts={accounts} problem={problem} />
+    return <Agent {...shared} left={left} onNext={onNext} accounts={accounts} hasKey={hasKey} problem={problem} />
   }
   return (
     <>

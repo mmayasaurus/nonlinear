@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Button } from '../../parts/button.tsx'
 import { Empty } from '../../parts/empty.tsx'
 import { Refused } from '../../store/carrier.ts'
-import { useAnswer, useBasics, useIssue, useNotNow, usePref, useSend, useStanding, useStore, useWhichData } from '../../store/hooks.tsx'
+import { useAnswer, useBasics, useIssue, useLast, useNotNow, usePref, useSameIssue, useSend, useStanding, useStore, useWhichData } from '../../store/hooks.tsx'
 import type { Against } from '../../wire/Against.ts'
 import type { CodeFile } from '../../wire/CodeFile.ts'
 import type { CodeFolder } from '../../wire/CodeFolder.ts'
@@ -20,15 +20,16 @@ export function useCodeFolders(id: string) {
 }
 
 export default function Code({ id }: { id: string }) {
-  const data = useWhichData()
-  const { answer, problem } = useCodeFolders(id)
+  const key = JSON.stringify([useWhichData(), useSameIssue(id)])
+  const { answer: folders, problem } = useCodeFolders(id)
+  const answer = useLast(folders, key)
   const [chosen, choose] = useKept<string | undefined>('code-folder', undefined)
   const [against, compare] = useKept<Against>('code-against', 'start')
   const folder = answer?.find(({ n }) => n === chosen) ?? answer?.[0]
-  if (!answer) return problem === undefined ? null : <Empty icon="folder" title="Can’t show the work folder">{problem}</Empty>
+  if (!answer || (!folders && problem !== undefined)) return problem === undefined ? null : <Empty icon="folder" title="Can’t show the work folder">{problem}</Empty>
   if (!folder) return <NoFolder issue={id} />
   return (
-    <Work key={JSON.stringify([data, id])} {...{ id, folder, against }}
+    <Work key={key} {...{ id, folder, against }}
       folders={answer} onFolder={choose} onAgainst={compare} />
   )
 }

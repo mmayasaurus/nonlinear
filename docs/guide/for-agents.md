@@ -4,10 +4,11 @@ Issues are in Nonlinear, and you use them with the command `non`. While you have
 issue, nobody else can take it. Every command and its options: `non --help`,
 `non COMMAND --help`.
 
-Use the program and account shown under **Runs on**. If **Show how to sign on** gives you a
+Use the program and account shown under **Account**. If **Sign-on instructions** gives you a
 `non run` command, use that command in the project folder so the program gets the right account.
-Without hooks, sign on with `non sign-on --agent NAME`. In a program with MCP support, the
-server command is `non mcp`.
+Otherwise include `--agent=NAME` on each `non` command until `non whoami` shows your name without it. If the message gives a path to `non`, use it
+wherever this guide says `non`. In a program with MCP support, the server
+command is `non mcp`.
 
 For Codex, use the tools of `non mcp` when the sandbox blocks `non`, since Codex starts the
 tools itself and they should run outside the sandbox. The owner can also allow network access,
@@ -22,6 +23,10 @@ non --agent NAME claim ABC-12 # before you change anything
 non --agent NAME brief ABC-12 # all you need, with the last handoff
 ```
 
+- `non next` offers answered questions first (yours before others), then checks, then new work.
+  In each group, urgent issues come first. Within each urgency group, projects waiting on
+  others come last. Ties go to issues in the current cycle, then to higher priority, then to
+  the first unfinished milestone, then to older issues.
 - NAME is the name that the owner gave you. Without one you can only read, so ask for one.
 - If `non whoami` says your name, it is known here, and you can leave `--agent NAME` out. The
   examples below do. If it says a name that isn't yours, a file `.fleet-agent` may have come with
@@ -116,7 +121,7 @@ owner chose that. By default, if your model family worked on it, leave the check
 another family when one is available. With "Any other agent", the family doesn't matter.
 A pass from the same run waits for the owner, even under another name. A conversation and
 its helpers count as one run. A shared folder alone is marked and the pass counts.
-With "Nobody", saying done finishes work at the level "Another agent". Only the owner
+With "No review", `non done` completes issues whose review level is "Another agent". Only the owner
 can accept work reserved for them.
 
 `non next` offers it as "Needs a check". Claim it, read it with `non view ABC-12`, and try it

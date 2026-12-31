@@ -3812,6 +3812,8 @@ fn notices_are_offered_until_a_page_takes_it_and_then_never_again() {
 #[test]
 fn the_menus_do_what_they_say() {
     let mac = Mac::new();
+    // While Nonlinear is being set up, no menu leads away from that.
+    mac.fill(|_| {});
     let app = mac.start();
     let page = app.page();
     let menus = app.does("menus").to_string();
@@ -3945,6 +3947,8 @@ fn quick_add_keeps_its_draft_and_has_its_own_key() {
 #[test]
 fn the_number_goes_away_when_nonlinear_has_stopped() {
     let mac = Mac::new();
+    // While Nonlinear is being set up there is no number.
+    mac.fill(|_| {});
     let app = mac.start();
     let page = app.page();
     // In the menu bar as well. The sign there is as big as the Mac shows it, so it isn't made

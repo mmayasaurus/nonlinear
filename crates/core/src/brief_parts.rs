@@ -266,6 +266,9 @@ impl About<'_> {
                 lines.push(field("Project goal", &goal, project));
             }
         }
+        if let Some(number) = view.cycle_number {
+            lines.push(format!("Cycle {number}"));
+        }
         if let Some(milestone) = &view.milestone {
             let note: String = self.conn.query_row(
                 "SELECT note FROM milestones WHERE id = ?1",
@@ -282,11 +285,13 @@ impl About<'_> {
         if let Some(of) = view.project {
             let (waits, outside) = crate::milestones::held_back_by(self.conn, self.ctx.actor, of)?;
             if !waits.is_empty() {
-                lines.push(field(
-                    "This project depends on the following projects. You can still start this issue",
-                    &waits.join("\n"),
-                    outside,
-                ));
+                let label = if waits.len() == 1 {
+                    "Project dependency"
+                } else {
+                    "Project dependencies"
+                };
+                lines.push(field(label, &waits.join("\n"), outside));
+                lines.push("You can still work on this issue.".into());
             }
         }
         if let Some(start) = &view.starts_on {
@@ -433,12 +438,15 @@ impl About<'_> {
             all = row.get(4)?;
             let id: i64 = row.get(0)?;
             let label = format!(
-                "Open note {id}, originally on {} of this file",
+                "Open note {id}, saved on {} of this file",
                 lines_called(spot.from, spot.to)
             );
             lines.push(field(&label, &spot.path, self.view.outside));
             let code = crate::search::cut(&spot.quote.lines, NOTE_LETTERS);
-            lines.push(quoted_code(&code, NOTE_LINES));
+            lines.push(format!(
+                "Original quote. {}",
+                quoted_code(&code, NOTE_LINES)
+            ));
             let author = shown(self.conn, row.get(3)?)?;
             lines.push(field_by(
                 &format!("Note {id} by {}", who(&author)),

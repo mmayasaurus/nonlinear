@@ -8,7 +8,8 @@ import { dayAt, later } from '../../parts/days.ts'
 import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
 import { toast } from '../../parts/toast.tsx'
 import { useThrowAway } from '../../parts/thrown-away.ts'
-import { dueAfter, repeatWords } from '../repeats/words.ts'
+import { YouWereWriting } from '../../parts/you-were-writing.tsx'
+import { scheduleDraftWords, scheduleWords } from '../repeats/words.ts'
 import { ComeBack, type ScheduleDraft } from '../repeats/come-back.tsx'
 import { useTemplates } from '../templates/live.tsx'
 import { Ago, useClock, When } from '../../parts/ago.tsx'
@@ -165,14 +166,14 @@ export function LiveAutomations({ team, tabs }: { team: TeamView; tabs: RulesPro
     </TeamStep>
   }
   const tried = trial.answer
-  const clock = typeof editing?.when === 'object' && 'clock' in editing.when ? editing.when.clock : null
   const forms = templates.answer ?? []
   if (editing !== undefined) {
     const current = timed ?? null
     const key = String(editing?.id ?? 'new')
     const kept = schedules.drafts[key]
     let pending: ScheduleDraft | undefined
-    let original = editing
+    // Until somebody changes something, the form is about what is saved now.
+    let original = current ?? editing
     if (kept) {
       try {
         pending = JSON.parse(kept.text) as ScheduleDraft
@@ -190,11 +191,10 @@ export function LiveAutomations({ team, tabs }: { team: TeamView; tabs: RulesPro
     }
     const next = current?.next_at
     const savedClock = typeof current?.when === 'object' && 'clock' in current.when ? current.when.clock : undefined
+    const clock = savedClock ?? (typeof editing?.when === 'object' && 'clock' in editing.when ? editing.when.clock : null)
     const scheduleOff = off ?? (editing && !current ? 'This automation is in Trash.' : current && !savedClock ? 'This automation no longer has a schedule.' : undefined)
     const conflict = current && savedClock && JSON.stringify(current) !== JSON.stringify({ ...original, next_at: current.next_at })
-      ? [`“${current.name}”`, current.on ? 'On' : 'Off', repeatWords({ ...savedClock, each: 1 }),
-        savedClock.first_on && `Starts ${savedClock.first_on}`, `Due date · ${dueAfter(savedClock.due_after_days)}`,
-        savedClock.turns.map(whoName).join(', ') || 'Use template', savedClock.wait ? 'Wait until it closes' : 'File another issue'].filter(Boolean).join(' · ')
+      ? [`“${current.name}”`, current.on ? 'On' : 'Off', scheduleWords({ ...savedClock, repeat: { ...savedClock, each: 1 } }, savedClock.wait)].join(' · ')
       : ''
     const form = forms.find((one) => one.id === clock?.template)
     const owner = upcoming.answer?.next_owner ?? (clock?.turns.length ? undefined : form?.shape.owner)
@@ -275,7 +275,12 @@ export function LiveAutomations({ team, tabs }: { team: TeamView; tabs: RulesPro
       {kept && <Button look="text" onPress={() => { discard(key); close() }}>Discard schedule draft</Button>}
     </TeamStep>
   }
+  const lost = Object.fromEntries(Object.entries(schedules.drafts).filter(([key]) => key !== 'new' && !all.some(({ id }) => String(id) === key))
+    .map(([key, draft]) => [key, { ...draft, ...scheduleDraftWords(draft, forms) }]))
   const extra = <>
+    <YouWereWriting drafts={Object.fromEntries(Object.entries(lost).map(([key, { from, words }]) => [key, { from, text: words }]))}
+      write={schedules.write} throwAway={schedules.throwAway} drop={discard}
+      gone={(key) => (key in lost ? `in ${lost[key]?.name === undefined ? 'a schedule' : `the schedule “${lost[key].name}”`} that is in Trash or was removed` : null)} />
     {error}
     <Refused what="Couldn’t refresh custom fields.">{fieldProblem}</Refused>
   </>

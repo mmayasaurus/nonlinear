@@ -45,8 +45,8 @@
 /project/9007199254740991/room
 /project/9007199254740991/settings
 /projects/new
-/roadmap
 /quick
+/roadmap
 /rooms
 /search
 /team/A1B2C3D/cycles

@@ -384,6 +384,8 @@ function Retiring({ crew, isHere, off, returnTo, onClose }: RetiringProps) {
 
 /** Whoever left the first agent for later has never been asked about the link. */
 function SigningOn(props: Omit<AgentSignOnProps, 'link'>) {
+  const everyday = useBasics().copy === 'everyday'
   const { non, failure, isLinking, make } = useNonLink()
-  return <AgentSignOn {...props} link={typeof non === 'string' ? undefined : { non, failure, isLinking, onLink: make }} />
+  const link = typeof non === 'string' ? (everyday ? non : undefined) : { non, failure, isLinking, onLink: make }
+  return <AgentSignOn {...props} link={link} />
 }

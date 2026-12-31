@@ -26,7 +26,8 @@ import type { ModelView } from '../../wire/ModelView.ts'
 import type { Op } from '../../wire/Op.ts'
 import type { CommandGroup } from '../command/commands.tsx'
 import { programs } from '../crew/words.ts'
-import { useSignIns } from '../crew/sign-ins.ts'
+import { useLiveAccounts } from '../crew/live-accounts.tsx'
+import { askAgain } from '../crew/live-asks.ts'
 import { useLook, useSettled } from '../find/look.ts'
 import { priceLookupKey, type KeyModelPriceInfo, type KeyModelPrices } from '../keys/chat-keys.ts'
 import { LiveAddKeyDialog, LiveKeyModelsDialog, useCompanyKeys } from '../keys/live-keys.tsx'
@@ -56,13 +57,11 @@ const BROKEN_PREF = 'chats.page.broken'
 const PICKS = 'picks'
 
 const MODELS_OP = { window: { chats: 'models' } } as const
-const ACCOUNTS_OP = { window: 'accounts' } as const
 const LIMITS_OP = { window: 'limits' } as const
 const MAC_MODELS_OP = { window: { chats: 'mac_models' } } as const
 const MAC_ENGINES_OP = { window: { chats: 'mac_engines' } } as const
 
 const BY_MODELS = { parts: ['chats', 'crew'] as const }
-const BY_ACCOUNTS = { parts: ['crew'] as const }
 const BY_LIMITS = { parts: ['usage', 'crew'] as const }
 const BY_MAC = { parts: ['chats'] as const }
 
@@ -133,12 +132,15 @@ function useSharedChatsData() {
   const go = useGo()
   const isBuilt = useIsBuilt()
   const { answer: modelsAnswer } = useAnswer(MODELS_OP, BY_MODELS)
-  const { answer: accountsAnswer } = useAnswer(ACCOUNTS_OP, BY_ACCOUNTS)
+  const { answer: accountsAnswer, signIn, signingIn } = useLiveAccounts()
   const { answer: limitsAnswer } = useAnswer(LIMITS_OP, BY_LIMITS)
   const { answer: macModelsAnswer } = useAnswer(MAC_MODELS_OP, BY_MAC)
   const { answer: macEnginesAnswer } = useAnswer(MAC_ENGINES_OP, BY_MAC)
   const { answer: companyKeys } = useCompanyKeys()
-  const { signIn } = useSignIns(accountsAnswer?.accounts)
+  // Follow the same checks as AI accounts, including the return from Terminal.
+  useEffect(() => {
+    if (signingIn.length > 0) askAgain(store, MODELS_OP)
+  }, [store, signingIn])
 
   // Read cached model prices (local only, no network) for saved keys so the picker shows prices.
   const [keyPrices, setKeyPrices] = useState<KeyModelPrices>(() => new Map())
@@ -897,11 +899,9 @@ export function ChatsScreen() {
       isLoading={isLoading}
       off={off}
       onNew={(model, tuning, then) => {
-        starting.send({ window: { chats: { new: { model: model.id } } } }, (chatId) => {
+        const settings = tuning && Object.keys(tuning).length > 0 ? { tuning } : {}
+        starting.send({ window: { chats: { new: { model: model.id, ...settings } } } }, (chatId) => {
           if (typeof chatId !== 'number') return
-          if (tuning && Object.keys(tuning).length > 0) {
-            store.send({ window: { chats: { tune: { chat: chatId, tuning, instructions: null } } } }).answer.catch(() => undefined)
-          }
           const created: ChatRow = {
             id: chatId,
             name: '',

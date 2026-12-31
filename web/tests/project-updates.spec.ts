@@ -148,6 +148,11 @@ test('if an agent changes its draft while the owner writes, neither text is lost
   await expect(said).toBeVisible()
   // One sentence about it is enough.
   await expect(page.getByText(/updated this draft while you had it open/)).toHaveCount(0)
+  // Until both were compared, a press would put the owner's words over ones that they haven't read.
+  await page.waitForTimeout(500)
+  await enter(page, 'Publish')
+  await enter(page, 'Save draft')
+  expect(await called(page)).toEqual([])
   await enter(page, 'Compare both')
   await expect(page.getByRole('alertdialog')).toContainText('Another text of the agent.')
   await enter(page, 'Use mine')
@@ -165,6 +170,21 @@ test('if an agent changes its draft while the owner writes, neither text is lost
   // Who isn't writing just sees the new one.
   await others(page, { draft: { ...theirs, text: 'A fourth one.' } })
   await expect(words(page)).toHaveValue('A fourth one.')
+})
+
+test('if the draft is published elsewhere while the owner writes, their words aren’t published after it by themselves', async ({ page }) => {
+  await open(page, 'UpdateWrite')
+  await words(page).fill('My own words.')
+  await others(page, { draft: null })
+  await expect(page.getByText('This draft was published. Your edits aren’t in it, but they’re still here.')).toBeVisible()
+  await expect(button(page, 'Publish')).toBeDisabled()
+  // Right after a change the page takes no press.
+  await page.waitForTimeout(500)
+  await enter(page, 'Use them for the next update')
+  await expect(words(page)).toBeFocused()
+  await health(page, 'On track').click()
+  await enter(page, 'Publish')
+  expect(await called(page)).toEqual(['onPublish new on_track: My own words.'])
 })
 
 test('throwing one’s own words away in "Compare both" has an Undo', async ({ page }) => {
@@ -379,10 +399,10 @@ test('a project that would begin too early says so, with both ways out', async (
   await expect(page.getByText('Phone app waits for Claims and status. It starts on January 18, but the other project ends on January 29.')).toBeVisible()
   await expect(page.getByRole('img', { name: 'Claims and status ends on January 29. Phone app starts on January 18: 11 days of overlap.' })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Open the timeline' })).toHaveAttribute('href', '#timeline')
-  // It hasn't begun: no milestone is the present one, and nobody asks for an update.
-  await expect(page.getByText('Now', { exact: true })).toHaveCount(0)
+  // The first unfinished milestone is current even before the first update.
+  await expect(page.getByText('Now', { exact: true })).toBeVisible()
   await expect(page.getByRole('region', { name: 'Latest update' })).toHaveText('No updates yetUpdate requests start when the project starts.')
-  await expect(page.getByRole('region', { name: 'Milestones' })).toContainText('Until Claims and status is finished, agents see this project’s issues last. Each brief lists the dependencies. Work can still start.')
+  await expect(page.getByRole('region', { name: 'Milestones' })).toContainText('Until Claims and status is finished, agents see this project’s issues after other work, except urgent ones.')
   await expect(page.getByRole('slider')).toHaveCount(0)
 
   await button(page, 'Delay by 11 days').focus()
@@ -399,14 +419,14 @@ test('it doesn’t have to wait, and one that ends earlier isn’t in its way', 
   await enter(page, 'Remove dependency')
   await expect(page.getByRole('heading', { name: /^This project starts/ })).toHaveCount(0)
   expect(await called(page)).toEqual(['onWaitsFor 1 off'])
-  await expect(page.getByRole('region', { name: 'Milestones' })).not.toContainText('your agents get these issues last')
+  await expect(page.getByRole('region', { name: 'Milestones' })).not.toContainText('agents see this project’s issues last among urgent issues and again among the rest')
 
   await open(page, 'ProjectWaits')
   const other = await shown(page)
   await others(page, { others: [{ ...other, waits_for: [], project: { ...other.project, id: 1, name: 'Claims and status', state: 'started', due_on: '2027-01-10' } }] })
   await expect(page.getByRole('heading', { name: /^This project starts/ })).toHaveCount(0)
   // It still waits, and says so.
-  await expect(page.getByRole('region', { name: 'Milestones' })).toContainText('your agents get these issues last')
+  await expect(page.getByRole('region', { name: 'Milestones' })).toContainText('agents see this project’s issues last among urgent issues and again among the rest')
 })
 
 test('the timeline link gives the focus to Milestones when the projects no longer overlap', async ({ page }) => {

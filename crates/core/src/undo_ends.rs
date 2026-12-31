@@ -244,6 +244,8 @@ pub(crate) fn came_in_since(
         // An edit of an existing template, field or view adds nothing. A view can change scope.
         let created = match added {
             "template.save" => " AND (kind!='template.save' OR before ->> 'value' IS NULL)",
+            "milestone.save" => " AND (kind!='milestone.save' OR before ->> 'value' IS NULL)",
+            "automation.save" => " AND (kind!='automation.save' OR before ->> 'value' IS NULL)",
             "own_field.save" => " AND (kind!='own_field.save' OR before ->> 'saved' IS NULL)",
             "view.save" => " AND (kind!='view.save' OR before ->> '$.saved.team' IS NOT after ->> '$.saved.team'
                          OR before ->> '$.saved.project' IS NOT after ->> '$.saved.project')",
@@ -335,6 +337,17 @@ pub(crate) fn came_in_since(
             &format!("project_id IN ({projects}) OR (project_id IS NULL AND {team})"),
         ),
         added(TrashKind::Template, "template.save", team),
+        added(TrashKind::Automation, "automation.save", team),
+        added(
+            TrashKind::Milestone,
+            "milestone.save",
+            &format!("project_id IN ({projects})"),
+        ),
+        added(
+            TrashKind::DocsFolder,
+            "docs_folder.add",
+            &format!("project_id IN ({projects})"),
+        ),
         added(TrashKind::OwnField, "own_field.save", team),
         added(TrashKind::Comment, "comment.add", on_issue),
         added(TrashKind::Link, "link.add", on_issue),

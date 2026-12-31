@@ -55,7 +55,8 @@ pub trait TalkWith: Send + Sync + Debug {
     /// Stop looking as soon as the server asks. An empty list means the
     /// program answered and has no models. On error keep the last list.
     fn models(&self, account: &Account, stop: &AtomicBool) -> Result<Vec<ModelView>, TalkError>;
-    fn sign_in(&self, account: &Account, stop: &AtomicBool) -> SignedIn;
+    /// None if the program isn't installed.
+    fn sign_in(&self, account: &Account, stop: &AtomicBool) -> Option<SignedIn>;
     fn start(
         &self,
         chat: i64,

@@ -1187,8 +1187,15 @@ async fn a_note_on_lines_reaches_whoever_has_the_issue_and_stays_at_its_lines() 
     }
     ask(&code.window, right(&at)).await.ok();
     assert_eq!(place().await, json!([5, 6, "sure"]));
-    fs::write(tree.join("one.rs"), &changed).unwrap();
+    // The original lines return elsewhere. Both views still follow the owner's correction.
+    fs::write(tree.join("one.rs"), format!("{changed}{}", start.concat())).unwrap();
     assert_eq!(place().await, json!([4, 5, "sure"]));
+    fs::write(tree.join("one.rs"), [0, 255]).unwrap();
+    let unreadable = ask(&code.window, json!({"notes": {"issue": code.id}}))
+        .await
+        .ok();
+    assert_eq!(unreadable[0]["found"], "lost");
+    assert_eq!(unreadable[0]["pin"]["lines"]["from"], 4);
     fs::write(
         tree.join("one.rs"),
         [&start[..3], &start[5..]].concat().concat(),

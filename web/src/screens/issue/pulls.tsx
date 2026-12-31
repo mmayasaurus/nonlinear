@@ -85,7 +85,14 @@ export function PullPanel({ pull }: { pull: PullView }) {
           <strong>{verdict === 'clean' ? 'Ready to merge' : label}</strong>
           {status && (!stale || stale === 'unknown') && <span>Checked <Ago at={status.looked_at} short /></span>}
         </div>
-        {!stale && status?.reasons.map((reason) => <p className="pull-reason" key={reason}><Icon {...marks[verdict]} size={16} />{reason}</p>)}
+        {!stale && status?.reasons.map((reason) => (
+          <p className="pull-reason" key={reason}>
+            <Icon {...marks[verdict]} size={16} />
+            {reason === 'A reviewer requested changes' && details?.requested_by.length
+              ? <span><bdi><Words>{details.requested_by.join(', ')}</Words></bdi> requested changes</span>
+              : reason}
+          </p>
+        ))}
         {details && details.threads.length > 0 && (
           <ul aria-label="Open review threads">
             {details.threads.map(({ path, line, outdated }, i) => (

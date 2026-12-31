@@ -71,7 +71,7 @@ function useDraftsHere(first: Record<string, Draft> = {}): DraftsOver {
     drafts,
     write: (name, text, shown = '') => { put(name, (now) => ({ from: now?.from ?? shown, text })) },
     writeOver: (name, text, shown) => { put(name, (now) => ({ from: now?.from ?? shown, text })) },
-    putAway: (name, sent) => { put(name, (now) => draftAfter(now, sent)) },
+    putAway: (name, sent, saved) => { put(name, (now) => draftAfter(now, sent, saved)) },
     throwAway: (name) => { put(name, () => null) },
   }
 }

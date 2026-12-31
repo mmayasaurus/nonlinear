@@ -198,7 +198,7 @@ fn save(tx: &Tx, from: Option<&Initiative>, mut to: Initiative) -> Result<(), Co
 }
 
 pub(crate) fn take_back(tx: &Tx, event: &crate::undo::Event) -> Result<String, CoreError> {
-    let from: Initiative = serde_json::from_value(event.after["value"].clone())?;
+    let mut from: Initiative = serde_json::from_value(event.after["value"].clone())?;
     if event.before.is_null() {
         let all = list(tx.conn)?;
         if !all.contains(&from) || all.iter().any(|g| g.parent == Some(from.id)) {
@@ -209,10 +209,46 @@ pub(crate) fn take_back(tx: &Tx, event: &crate::undo::Event) -> Result<String, C
         crate::trash::put_in(tx, &item, None)?;
         return Ok("Moved the initiative to Trash.".into());
     }
-    save(
-        tx,
-        Some(&from),
-        serde_json::from_value(event.before["value"].clone())?,
-    )?;
+    let mut to: Initiative = serde_json::from_value(event.before["value"].clone())?;
+    // A project can have gone into the trash since, or come back. Only what this change did to the projects is
+    // taken back, and the others stay as they are now.
+    let only_in = |some: &[i64], others: &[i64]| -> Vec<i64> {
+        some.iter()
+            .copied()
+            .filter(|p| !others.contains(p))
+            .collect()
+    };
+    let (added, removed) = (
+        only_in(&from.projects, &to.projects),
+        only_in(&to.projects, &from.projects),
+    );
+    let all = crate::rows::projects(tx.conn)?;
+    let shows = |p: &i64| all.iter().any(|one| one.id == *p);
+    let now = list(tx.conn)?.into_iter().find(|g| g.id == from.id);
+    let mut now = now.ok_or_else(stale)?.projects;
+    now.retain(shows);
+    if added.iter().any(|p| shows(p) && !now.contains(p)) || removed.iter().any(|p| now.contains(p))
+    {
+        return Err(stale());
+    }
+    // Those in the trash too, or they would be here again with their project.
+    for (sql, some) in [
+        (
+            "DELETE FROM initiative_projects WHERE initiative=?1 AND project=?2",
+            &added,
+        ),
+        (
+            "INSERT OR IGNORE INTO initiative_projects(initiative,project) VALUES(?1,?2)",
+            &removed,
+        ),
+    ] {
+        for p in some.iter().filter(|p| !shows(p)) {
+            tx.conn.execute(sql, params![from.id, p])?;
+        }
+    }
+    to.projects = only_in(&now, &added);
+    to.projects.extend(removed.iter().filter(|p| shows(p)));
+    from.projects = now;
+    save(tx, Some(&from), to)?;
     Ok("Restored the initiative.".into())
 }

@@ -277,8 +277,10 @@ fn signing_in_runs_only_fixed_commands() {
         let last = text.trim_end().lines().last().unwrap();
         assert_eq!(last, format!("exec {line}"));
         assert_eq!(did.len(), 1);
-        // The shell would run what stands in these.
-        assert!(!text.contains(['`', '$']), "{text}");
+        // Only PATH and HOME are expanded, both inside one quoted assignment.
+        let path = r#"export PATH="${PATH:-/usr/bin:/bin}:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin""#;
+        assert!(text.contains(path), "{text}");
+        assert!(!text.replacen(path, "", 1).contains(['`', '$']), "{text}");
     }
 }
 
@@ -379,8 +381,10 @@ fn a_second_account_signs_in_in_its_own_folder() {
     // setting from Terminal must not send the sign-in to a different service.
     let dir = TempDir::new().unwrap();
     let b = bench(true, None);
+    let bin = dir.path().join(".local/bin");
+    fs::create_dir_all(&bin).unwrap();
     nonlinear_core::testing::stand_in(
-        &dir.path().join("kimi"),
+        &bin.join("kimi"),
         r#"test "$1" = login && test -z "$KIMI_MODEL_SAMPLE" && echo signed-in"#,
     );
     b.mac
@@ -390,7 +394,8 @@ fn a_second_account_signs_in_in_its_own_folder() {
     let (_, text) = did[0].split_once('\n').unwrap();
     let login = Command::new("/bin/bash")
         .env_clear()
-        .env("PATH", dir.path())
+        .env("HOME", dir.path())
+        .env("PATH", "/usr/bin:/bin")
         .env("KIMI_MODEL_SAMPLE", "a-model")
         .args(["-c", text])
         .output()

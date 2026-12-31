@@ -55,6 +55,8 @@ export interface UpdatesProps {
   every?: UpdateEvery | undefined
   /** What the owner is writing here, under `update` and `update health`. */
   writing: DraftsOver
+  /** What was sent from here before somebody looked at something else and came back. */
+  onItsWay?: 'publish' | 'keep' | undefined
   /** Both give back what ends with the server's answer, with a yes or a no. */
   onPublish: (update: WrittenUpdate) => Promise<unknown>
   onKeep: (update: WrittenUpdate) => Promise<unknown>
@@ -78,14 +80,15 @@ export function Updates(props: UpdatesProps) {
 }
 
 function Inside(props: UpdatesProps) {
-  const { planned: { project, steps }, crew, today, ways, onWay, draft, since, earlier, onOlder, every, writing, onCopy, onEvery, onShowIssues, off } = props
+  const { planned: { project, steps }, crew, today, ways, onWay, draft, since, earlier, onOlder, every, writing, onItsWay, onCopy, onEvery, onShowIssues, off } = props
   const [isNarrow, watch] = useNarrow(SMALL)
   const [last] = earlier
   const behind = lateSteps(steps, today)
   const lastDay = last ? dayAt(last.at) : null
   const field = useRef<HTMLTextAreaElement>(null)
   const publish = useRef<HTMLButtonElement>(null)
-  const [going, setGoing] = useState<'publish' | 'keep' | null>(null)
+  const [sending, setSending] = useState<'publish' | 'keep' | null>(null)
+  const going = sending ?? onItsWay ?? null
   /** One that is out, and that somebody reads again. */
   const [reading, setReading] = useState<ProjectUpdate | null>(null)
   const [refused, setRefused] = useState<{ how: 'publish' | 'keep'; why: string } | null>(null)
@@ -97,22 +100,27 @@ function Inside(props: UpdatesProps) {
   /** Chosen here, or by whoever wrote the draft. Never by Nonlinear. */
   const health = healths.find((one) => one === written) ?? draft?.health ?? null
   const isReady = health !== null && text.trim() !== ''
+  /** The draft that these words began with is another one by now, or was published. Until somebody has chosen, a press
+      would put them over words that they haven't read, or publish a second update. */
+  const isOther = going === null && isOtherDraft(writing, shown)
+  const unsure = off ?? (!isOther ? undefined : draft ? 'Choose between the two drafts first' : 'Decide what happens to your edits first')
   // Whoever has words of their own in the field is told about the others below it, and can look at both.
   const anew = draft && before && (writing.drafts[WORDS] === undefined || draft.health !== before.health) ? anewWords(draft, before) : null
 
   const send = (how: 'publish' | 'keep') => {
-    if (health === null || going !== null || !isReady || isJustNow()) return
+    if (health === null || going !== null || !isReady || isOther || isJustNow()) return
     setRefused(null)
-    setGoing(how)
+    setSending(how)
     const finishSent = onSent(how === 'publish' ? null : { health, text })
-    const over = () => { setGoing(null) }
+    const over = () => { setSending(null) }
     Promise.resolve()
       .then(() => props[how === 'publish' ? 'onPublish' : 'onKeep']({ draft: draft?.id ?? null, health, text }))
       .then(() => {
         // Its fields are empty then, and the button turns itself off.
         if (how === 'publish' && document.activeElement === publish.current) field.current?.focus()
-        writing.putAway(WORDS, text)
-        writing.putAway(HEALTH, health)
+        // What was written on after a press on Publish belongs to the next update, which has no draft yet.
+        writing.putAway(WORDS, text, how === 'publish' ? '' : text)
+        writing.putAway(HEALTH, health, how === 'publish' ? '' : health)
         finishSent(true)
         over()
       }, (wrong: unknown) => {
@@ -175,13 +183,20 @@ function Inside(props: UpdatesProps) {
               }}
             />
             <p role="status" className="update-anew">{anew !== null && <Words>{anew}</Words>}</p>
-            {draft && <Changed draft={draft} crew={crew} writing={writing} shown={shown} onSeen={onSeen} onDrop={() => { drop(WORDS) }} returnTo={() => field.current} />}
+            {isOther && draft && <Changed draft={draft} crew={crew} writing={writing} shown={shown} onSeen={onSeen} onDrop={() => { drop(WORDS) }} returnTo={() => field.current} />}
+            {isOther && !draft && (
+              <WhileHere role="status" className="update-changed" returnTo={() => field.current}>
+                <p>This draft was published. Your edits aren’t in it, but they’re still here.</p>
+                <Button look="text" onPress={() => { writing.throwAway(WORDS); writing.writeOver(WORDS, text, '') }}>Use them for the next update</Button>
+                <Button look="text" onPress={() => { drop(WORDS) }}>Discard them</Button>
+              </WhileHere>
+            )}
           </section>
           {isNarrow && counts}
           <div className="update-send">
             <div className="update-ways">
-              <Button ref={publish} look="primary" size="tall" off={off} isPending={going === 'publish'} isDisabled={!isReady && going === null} onPress={() => { send('publish') }}>Publish</Button>
-              <Button size="tall" off={off} isPending={going === 'keep'} isDisabled={!isReady && going === null} onPress={() => { send('keep') }}>Save draft</Button>
+              <Button ref={publish} look="primary" size="tall" off={unsure} isPending={going === 'publish'} isDisabled={!isReady && going === null} onPress={() => { send('publish') }}>Publish</Button>
+              <Button size="tall" off={unsure} isPending={going === 'keep'} isDisabled={!isReady && going === null} onPress={() => { send('keep') }}>Save draft</Button>
               <Button look="quiet" icon="docs" isDisabled={text.trim() === '' || since === null} onPress={copy}>Copy as Markdown</Button>
             </div>
             <Refused what={refused?.how === 'publish' ? 'Not published.' : 'Not saved.'} isKept>{refused?.why}</Refused>
@@ -246,13 +261,17 @@ function WrittenBy({ draft: { drafted_by, at, done_since }, crew, onShowIssues }
   )
 }
 
+/** Whether the words in the field began with another draft than the one that is there. */
+function isOtherDraft({ drafts: { [WORDS]: mine } }: DraftsOver, shown: string): boolean {
+  return mine !== undefined && mine.from !== shown && mine.text !== shown
+}
+
 /** Whoever wrote the draft has changed it while the owner was writing here. The owner's words stay
     in the field, and both can be looked at. */
 function Changed({ draft, crew, writing, shown, onSeen, onDrop, returnTo }: { draft: UpdateDraft; crew: readonly CrewView[]; writing: DraftsOver; shown: string; onSeen: () => void; onDrop: () => void; returnTo: () => HTMLElement | null }) {
   const [isOpen, setOpen] = useState(false)
   const mine = writing.drafts[WORDS]
-  const isOther = mine !== undefined && mine.from !== shown && mine.text !== shown
-  if (!isOther) return null
+  if (mine === undefined) return null
   const pick = (by: () => void) => () => {
     by()
     onSeen()

@@ -13,7 +13,7 @@ import type { PracticeProgress } from '../../wire/PracticeProgress.ts'
 import type { PracticeTeam } from '../../wire/PracticeTeam.ts'
 import { Setting } from '../preferences/head.tsx'
 import { AsNamed } from '../said/folder-name.tsx'
-import { counted, sizeInWords } from '../said/said.ts'
+import { counted, sizeInWords, typeName } from '../said/said.ts'
 import { Teams, Who } from './choose.tsx'
 import { Foot, general, Loss, practice, Problem, security, TeamNames, type PracticeProps } from './parts.tsx'
 import { Report } from './report.tsx'
@@ -340,6 +340,7 @@ function Running({ progress: run, expectedIssues, saved, pending, off, send, res
       ? `About ${counted(Math.max(1, Math.round((((now - first.at) / (pct - first.pct)) * (100 - pct)) / 60_000)), 'minute')} left`
       : `${String(pct)}%`
   const doingCount = activeCount(run, expectedIssues)
+  const action = run.phase === 'fetching' ? 'Fetching ' : run.phase === 'translating' ? 'Copying ' : ''
   const summary = fetchedSummary(run)
   return <>
     <h2 tabIndex={-1} aria-live="polite">{stopped ? 'Copy stopped' : until !== null ?
@@ -379,7 +380,7 @@ function Running({ progress: run, expectedIssues, saved, pending, off, send, res
         <div className="practice-hero-top">
           <span className="practice-hero-doing">
             <StatusMark kind="progress" size={20} silent />
-            <strong>{run.phase === 'fetching' && 'Fetching '}{run.doing && <Words>{run.doing}</Words>}</strong>
+            <strong>{run.doing && <Words>{action ? action + run.doing : typeName(run.doing)}</Words>}</strong>
             {doingCount && <span className="practice-hero-count">{doingCount}</span>}
           </span>
           <span className="practice-hero-right">{rightStatus}</span>

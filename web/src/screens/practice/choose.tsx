@@ -52,6 +52,18 @@ export function Teams({ teams, back, start, off, pending }: Step & {
 }) {
   const [picked, pick] = useState<string[]>([])
   const { search, shown, matches, more } = useMatches(teams, 'Find a team', (one) => one.key + ' ' + one.name)
+  const access = <div className="practice-box">
+    {teams.length > 0 && <h3>Is a team missing?</h3>}
+    <p>Check which teams this key can read in Linear, or use a key with access to the team you want.</p>
+    <div className="practice-line">
+      <Button look="text" href={security}>Open Linear’s Security &amp; Access</Button>
+      <Button onPress={back}>Use a different key</Button>
+    </div>
+  </div>
+  if (!teams.length) return <>
+    <h2 tabIndex={-1}>This key can’t see any teams</h2>
+    {access}
+  </>
   const selected = new Set(picked)
   const issues = teams.reduce((total, one) => total + (selected.has(one.id) ? one.issue_count : 0), 0)
   return <>
@@ -86,14 +98,7 @@ export function Teams({ teams, back, start, off, pending }: Step & {
       {more}
     </section>
     <p>Archived issues are included. Issues in Linear’s trash stay there and count separately.</p>
-    <div className="practice-box">
-      <h3>Is a team missing?</h3>
-      <p>Check which teams the key can access. Add the team in Linear or create another key.</p>
-      <div className="practice-line">
-        <Button look="text" href={security}>Open Linear’s Security &amp; Access</Button>
-        <Button onPress={back}>Use a different key</Button>
-      </div>
-    </div>
+    {access}
     <Foot note={`${counted(picked.length, 'team')} chosen · ${counted(issues, 'issue')}`}>
       <Button onPress={back} isPending={pending}>Back</Button>
       <Button look="primary" off={off} isDisabled={!picked.length} isPending={pending} onPress={() => { start(picked) }}>Continue</Button>

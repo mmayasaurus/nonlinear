@@ -36,18 +36,30 @@ pub(crate) fn last_planned(conn: &Connection, team: i64) -> Result<i64, CoreErro
 }
 
 pub(crate) fn check(
-    conn: &Connection,
+    tx: &Tx,
     team: Option<i64>,
     id: i64,
-    undo: bool,
+    undo_issue: Option<i64>,
 ) -> Result<(), CoreError> {
+    let conn = tx.conn;
+    // A finished cycle can only show issues it kept at the close.
     let last = team.map(|id| last_planned(conn, id)).transpose()?;
     if !conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM cycles WHERE id=?1 AND team_id=?2
-         AND (?3 OR (end_event IS NULL AND number<=?4)))",
-        params![id, team, undo, last],
+         AND ((end_event IS NULL AND ends_on>=?3 AND (number<=?4 OR ?5 IS NOT NULL))
+              OR (?5 IS NOT NULL AND CAST(?5 AS TEXT) IN (
+                  SELECT value FROM json_each(result,'$.left')
+                  UNION ALL SELECT value FROM json_each(result,'$.done')
+                  UNION ALL SELECT value FROM json_each(result,'$.canceled')))))",
+        params![id, team, today(tx.now)?.to_string(), last, undo_issue],
         |r| r.get::<_, bool>(0),
     )? {
+        if undo_issue.is_some() {
+            return Err(CoreError::Invalid(
+                "That cycle ended without this issue. Choose a current or upcoming cycle instead."
+                    .into(),
+            ));
+        }
         return Err(CoreError::Invalid(
             "Choose a current or upcoming cycle for this team.".into(),
         ));
@@ -111,7 +123,18 @@ pub(crate) fn configure(
         // the initial setup leaves no finished cycle behind.
         if let Some((id, start, _)) = planned.first()
             && *start <= now.to_string()
-            && !tx.call.is_some_and(|call| call.undoes.is_some())
+            && match tx.call.and_then(|call| call.undoes) {
+                None => true,
+                Some(step) => tx.conn.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM events WHERE kind='team.cycles'
+                     AND after->>'team'=?1 AND id<?2)",
+                    [
+                        team,
+                        crate::undo_rules::original_step(tx.conn, step)?.unwrap_or(step),
+                    ],
+                    |r| r.get::<_, bool>(0),
+                )?,
+            }
         {
             tx.conn.execute(
                 "UPDATE cycles SET paused_on=?1 WHERE id=?2",
@@ -123,8 +146,8 @@ pub(crate) fn configure(
     let settings: CycleSettings = serde_json::from_value(value.clone())?;
     let width = 7 * i64::from(settings.weeks);
     let resumed = tx.conn.execute(
-        "UPDATE cycles SET paused_on=NULL WHERE team_id=?1 AND paused_on=?2",
-        params![team, now.to_string()],
+        "UPDATE cycles SET paused_on=NULL WHERE team_id=?1 AND paused_on IS NOT NULL",
+        [team],
     )? > 0;
     // A change to carryover or the planning horizon keeps dates set by hand.
     if resumed || before["weeks"] == settings.weeks && before["weekday"] == settings.weekday {
@@ -203,40 +226,63 @@ fn add(tx: &Tx, team: i64, start: Date, settings: &CycleSettings) -> Result<Date
     Ok(next)
 }
 
-fn end_cycle(
+// On restore, one event covers every planned cycle through this one.
+// Each keeps its own result, even if the only open work was in an earlier cycle.
+fn end_cycles_through(
     tx: &Tx,
     id: i64,
     next: Option<i64>,
     last: &str,
     restored: Option<Ms>,
     notify: bool,
-) -> Result<(), CoreError> {
+) -> Result<bool, CoreError> {
     let (team, prefix, number, start): (i64, String, i64, String) = tx.conn.query_row(
         "SELECT t.id,t.prefix,c.number,c.starts_on FROM cycles c JOIN teams t ON t.id=c.team_id WHERE c.id=?1",
         [id],
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?,r.get(3)?)),
     )?;
+    let mut ending = vec![(id, number, start, last.to_owned())];
+    if restored.is_some() {
+        let mut earlier = tx.conn.prepare(
+            "SELECT id,number,starts_on,ends_on FROM cycles
+             WHERE team_id=?1 AND end_event IS NULL AND number<?2 ORDER BY number",
+        )?;
+        for row in earlier.query_map([team, number], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+        })? {
+            ending.push(row?);
+        }
+    }
     let mut q = tx.conn.prepare(
         "SELECT i.id FROM issues i JOIN statuses s ON s.id=i.status_id
          WHERE i.cycle_id=?1 AND i.team_id=?2 AND i.trashed_at IS NULL
            AND s.kind IN ('todo','progress','review','needs_check') ORDER BY i.id",
     )?;
-    let issues = q
-        .query_map([id, team], |r| r.get(0))?
-        .collect::<Result<Vec<i64>, _>>()?;
-    let count = issues.len();
+    let mut count = 0;
+    let mut work = Vec::new();
+    for (id, number, start, last) in ending {
+        let issues = q
+            .query_map([id, team], |r| r.get(0))?
+            .collect::<Result<Vec<i64>, _>>()?;
+        count += issues.len();
+        work.push((empty(id, number, start, last, CycleState::Over), issues));
+    }
     let what = if count == 1 { "issue" } else { "issues" };
-    let reason = if let Some(to) = next {
+    let reason = if count == 0 {
+        format!("{prefix} cycle {number} ended with no open issues.")
+    } else if let Some(to) = next {
         let target: i64 =
             tx.conn
                 .query_row("SELECT number FROM cycles WHERE id=?1", [to], |r| r.get(0))?;
         if restored.is_some() {
-            format!(
-                "{prefix} resumed after the backup was restored. Unfinished work moved directly to cycle {target}."
-            )
+            format!("{prefix} resumed. {count} open {what} moved to cycle {target}.")
         } else {
             format!("{prefix} cycle {number} ended. {count} open {what} moved to cycle {target}.")
         }
+    } else if restored.is_some() {
+        format!(
+            "{prefix} has {count} open {what} in past cycles. Open Cycles to decide what to move."
+        )
     } else {
         format!(
             "{prefix} cycle {number} ended with {count} open {what}. Open Cycles to decide what to move."
@@ -248,30 +294,15 @@ fn end_cycle(
         Value::Null,
         json!({"team":team,"cycle":id,"ends_on":last,"next":next,"reason":reason}),
     )?;
-    let mut result = empty(id, number, start, last.to_owned(), CycleState::Over);
-    history(tx.conn, &mut result, today(tx.now)?, restored)?;
-    if next.is_some() {
-        let moved = issues
-            .iter()
-            .map(ToString::to_string)
-            .collect::<std::collections::HashSet<_>>();
-        result.left.retain(|name| !moved.contains(name));
-        result.moved = issues.iter().map(ToString::to_string).collect();
-        result.carried = result.moved.len() as u32;
-        result.moved_to = next;
-    }
-    tx.conn.execute(
-        "UPDATE cycles SET ends_on=?1,end_event=?2,result=?3,total=?4,completed=?5,paused_on=NULL WHERE id=?6",
-        params![last, newest_event(tx.conn)?, serde_json::to_string(&result)?,result.total,result.completed,id],
-    )?;
-    if notify {
+    let event = newest_event(tx.conn)?;
+    if notify && count > 0 {
         if restored.is_some() {
             crate::inbox::tell_anyway(
                 tx,
                 crate::InboxKind::Automation,
                 crate::inbox::About::default(),
             )?;
-        } else if count > 0 {
+        } else {
             crate::inbox::tell(
                 tx,
                 crate::InboxKind::Automation,
@@ -279,10 +310,80 @@ fn end_cycle(
             )?;
         }
     }
-    if let Some(to) = next {
-        for issue in issues {
-            assign(tx, issue, Some(to), Some(last))?;
+    for (mut result, issues) in work {
+        history(tx.conn, &mut result, today(tx.now)?, restored)?;
+        if next.is_some() {
+            let moved = issues
+                .iter()
+                .map(ToString::to_string)
+                .collect::<std::collections::HashSet<_>>();
+            result.left.retain(|name| !moved.contains(name));
+            result.moved = issues.iter().map(ToString::to_string).collect();
+            result.carried = result.moved.len() as u32;
+            result.moved_to = next;
         }
+        tx.conn.execute(
+            "UPDATE cycles SET ends_on=?1,end_event=?2,result=?3,total=?4,completed=?5,
+             paused_on=NULL WHERE id=?6",
+            params![
+                result.ends_on,
+                event,
+                serde_json::to_string(&result)?,
+                result.total,
+                result.completed,
+                result.id
+            ],
+        )?;
+        if let Some(to) = next {
+            for issue in issues {
+                assign(tx, issue, Some(to), Some(&result.ends_on))?;
+            }
+        }
+    }
+    Ok(count > 0)
+}
+
+// Keep the dates and results of cycles that were already planned. Skip
+// unplanned weeks and carry each open issue directly to today's cycle.
+fn resume(tx: &Tx, team: i64, settings: &CycleSettings, saved: Ms) -> Result<(), CoreError> {
+    let day = today(tx.now)?;
+    let planned = open(tx.conn, team)?;
+    let Some((_, _, last)) = planned.last() else {
+        return Ok(());
+    };
+    let mut start = plus(last.parse().map_err(|_| invalid())?, 1)?;
+    if start <= day {
+        let width = 7 * i64::from(settings.weeks);
+        let aligned = plus(start, -offset(start, settings))?;
+        let days = i64::from(aligned.until(day).map_err(|_| invalid())?.get_days());
+        start = start.max(plus(aligned, days / width * width)?);
+        add(tx, team, start, settings)?;
+    }
+    let planned = open(tx.conn, team)?;
+    let day = day.to_string();
+    let (past, now) = planned.split_at(planned.partition_point(|c| c.2 < day));
+    if let Some((id, _, last)) = past.last() {
+        let current = now.first().ok_or_else(invalid)?.0;
+        end_cycles_through(
+            tx,
+            *id,
+            settings.carry.then_some(current),
+            last,
+            Some(saved),
+            true,
+        )?;
+    }
+    fill(tx, team, settings)
+}
+
+pub(crate) fn restore_team(tx: &Tx, team: i64) -> Result<(), CoreError> {
+    let (settings, saved): (Option<String>, Ms) = tx.conn.query_row(
+        "SELECT cycles,trashed_at FROM teams WHERE id=?1",
+        [team],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    if let Some(value) = settings {
+        resume(tx, team, &serde_json::from_str(&value)?, saved)?;
     }
     Ok(())
 }
@@ -306,13 +407,14 @@ pub(crate) fn advance(tx: &Tx, restored: Option<Ms>) -> Result<(), CoreError> {
     }
     let day = today(tx.now)?.to_string();
     let mut paused = tx.conn.prepare_cached(
-        "SELECT id,paused_on FROM cycles WHERE end_event IS NULL AND paused_on<?1",
+        "SELECT c.id,c.paused_on FROM cycles c JOIN teams t ON t.id=c.team_id
+         WHERE c.end_event IS NULL AND c.paused_on<?1 AND t.trashed_at IS NULL AND t.cycles IS NULL",
     )?;
     let stopped = paused
         .query_map([&day], |r| Ok((r.get(0)?, r.get::<_, String>(1)?)))?
         .collect::<Result<Vec<_>, _>>()?;
     for (id, last) in stopped {
-        end_cycle(tx, id, None, &last, None, false)?;
+        end_cycles_through(tx, id, None, &last, restored, false)?;
     }
     let mut q = tx.conn.prepare_cached(
         "SELECT DISTINCT t.id,t.cycles FROM cycles c JOIN teams t ON t.id=c.team_id
@@ -325,26 +427,8 @@ pub(crate) fn advance(tx: &Tx, restored: Option<Ms>) -> Result<(), CoreError> {
         .collect::<Result<Vec<_>, _>>()?;
     for (team, value) in teams {
         let settings: CycleSettings = serde_json::from_str(&value)?;
-        if restored.is_some() {
-            // Make the destination first. One move per issue, no work or
-            // notifications invented for the intervening cycles.
-            let planned = open(tx.conn, team)?;
-            let last: Date = planned
-                .last()
-                .ok_or_else(invalid)?
-                .2
-                .parse()
-                .map_err(|_| invalid())?;
-            let mut start = plus(last, 1)?;
-            while start.to_string() <= day {
-                start = add(tx, team, start, &settings)?;
-            }
-            let planned = open(tx.conn, team)?;
-            let current = planned.iter().find(|c| c.2 >= day).ok_or_else(invalid)?.0;
-            for (i, (id, _, last)) in planned.iter().take_while(|c| c.2 < day).enumerate() {
-                end_cycle(tx, *id, Some(current), last, restored, i == 0)?;
-            }
-            fill(tx, team, &settings)?;
+        if let Some(saved) = restored {
+            resume(tx, team, &settings, saved)?;
             continue;
         }
         loop {
@@ -356,8 +440,23 @@ pub(crate) fn advance(tx: &Tx, restored: Option<Ms>) -> Result<(), CoreError> {
                 break;
             }
             let next = planned.get(1).map(|c| c.0).filter(|_| settings.carry);
-            end_cycle(tx, *id, next, last, None, true)?;
+            let since = newest_event(tx.conn)?;
+            let had_work = end_cycles_through(tx, *id, next, last, None, true)?;
             fill(tx, team, &settings)?;
+            if had_work && next.is_some() {
+                // Clock changes precede the caller's step. Let each carryover
+                // run its rules before the next missed boundary.
+                let run = Tx {
+                    call: Some(crate::store::Call {
+                        op: "automation_run",
+                        step: newest_event(tx.conn)? + 1,
+                        undoes: None,
+                        rolled_back: &std::cell::Cell::new(0),
+                    }),
+                    ..*tx
+                };
+                crate::store::follow(&run, since)?;
+            }
         }
     }
     Ok(())
@@ -535,7 +634,7 @@ fn dates(
                 tx.conn
                     .query_row("SELECT cycles FROM teams WHERE id=?1", [team], |r| r.get(0))?;
             let settings: CycleSettings = serde_json::from_str(&settings)?;
-            end_cycle(
+            end_cycles_through(
                 tx,
                 *previous,
                 settings.carry.then_some(id),
@@ -634,8 +733,9 @@ fn history(
         });
     }
     // Starting the next cycle early can close this one partway through a day.
-    // Its end event, not midnight, decides which changes belong to its last point.
+    // Use the end event then. A restore must exclude later claim resets.
     if c.state == CycleState::Over
+        && restored.is_none()
         && let Some(last) = cutoffs.last_mut()
     {
         *last = Ms::MAX;
@@ -648,7 +748,7 @@ fn history(
             CASE WHEN e.kind='issue.team' THEN (SELECT kind FROM statuses WHERE id=e.after->>'status')
                  ELSE e.after->>'kind' END,
             CASE WHEN e.kind='issue.team' THEN e.after->>'cycle' ELSE e.after->>'$.fields.cycle' END,
-            e.after->>'carried', coalesce(e.op IN ('go_back','after_going_back'),0)
+            e.after->>'carried', coalesce(e.op IN ('go_back','after_going_back','put_back','undo','undo_since'),0)
          FROM (SELECT DISTINCT issue_id FROM events
                WHERE kind='issue.cycle' AND json_extract(after,'$.fields.cycle')=?1) m
          JOIN events e ON e.issue_id=m.issue_id
@@ -714,15 +814,13 @@ fn history(
             };
             points[from..].fill(counts);
         }
-        // Work finished before the backup stays finished. Don't extend
-        // a claim into the gap or count progress in a missed cycle.
+        // Keep work already finished, but don't extend a claim into the gap.
         if let Some(saved) = &saved {
             for (d, point) in c.days.iter().zip(&mut points) {
                 if d.day > *saved
-                    && let Some((begun, done)) = point
+                    && let Some((begun, _)) = point
                 {
                     *begun = false;
-                    *done &= c.starts_on <= *saved;
                 }
             }
         }

@@ -234,5 +234,6 @@ export function isOnlyAsSent(before: IssueRow, row: IssueRow, edits: readonly Ed
     })
     if (JSON.stringify(left(before)) !== JSON.stringify(left(row))) return false
   }
-  return named.every((field) => sent.has(field) || isSame(field))
+  // A milestone goes and comes with its project.
+  return named.every((field) => sent.has(field) || (field === 'milestone' && sent.has('project')) || isSame(field))
 }

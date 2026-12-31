@@ -107,7 +107,7 @@ impl Store {
         self.read(|conn| {
             let (prefs, unread) = all_prefs(conn)?;
             Ok(Basics {
-                teams: teams(conn)?,
+                teams: teams(conn, now)?,
                 projects: projects(conn)?,
                 labels: labels(conn)?,
                 crew: crew(conn, awake_until(conn, now, self.limits())?)?,
@@ -438,7 +438,7 @@ fn live_claims(conn: &Connection, quiet_before: Ms) -> Result<HashMap<i64, Claim
 
 // ---- Basics ----
 
-fn teams(conn: &Connection) -> Result<Vec<TeamView>, CoreError> {
+fn teams(conn: &Connection, now: Ms) -> Result<Vec<TeamView>, CoreError> {
     let mut statement =
         conn.prepare("SELECT team_id, id, name, kind, hidden FROM statuses ORDER BY position, id")?;
     let mut rows = statement.query([])?;
@@ -473,10 +473,12 @@ fn teams(conn: &Connection) -> Result<Vec<TeamView>, CoreError> {
                 let last = crate::cycles::last_planned(conn, id)?;
                 Some(
                     conn.prepare_cached(
-                        "SELECT id,number,end_event IS NOT NULL FROM cycles
+                        "SELECT id,number,end_event IS NOT NULL OR ends_on<?3 FROM cycles
                      WHERE team_id=?1 AND (number<=?2 OR end_event IS NOT NULL) ORDER BY number",
                     )?
-                    .query_map([id, last], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+                    .query_map((id, last, crate::cycles::today(now)?.to_string()), |r| {
+                        Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+                    })?
                     .collect::<Result<_, _>>()?,
                 )
             } else {

@@ -10,6 +10,7 @@ import { choicesFor, cycleChoices, labelChoices, lines, MANY, NONE, projectChoic
 import { toCycle, toLabel, toMilestone, toOwner, toPriority, toProject, toStatus } from './edits.ts'
 import type { Changing } from './rows.ts'
 import type { Known } from './view.ts'
+import { isOfTeam } from './of-team.ts'
 
 type ChangeMenuProps = {
   what: Changing
@@ -124,7 +125,7 @@ export function ChangeMenu({ what, rows, known, off, ...hung }: ChangeMenuProps)
       // A project belongs to one team.
       if (teams.size > 1) return menu(0, <MenuItem off="They are in different teams, and a project belongs to one.">No project for all of them</MenuItem>)
       const choices = [
-        ...projectChoices({ ...known, projects: known.projects.filter(({ team }) => teams.has(team)) }),
+        ...projectChoices({ ...known, projects: known.projects.filter((one) => rows.every((row) => isOfTeam(one, row.team))) }),
         { id: NONE, values: [null], name: 'No project', icon: 'close' as const },
       ]
       return oneOf(choices, common(rows, ({ project }) => (project === null ? NONE : String(project))), (id) => {

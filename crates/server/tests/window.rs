@@ -1901,7 +1901,10 @@ fn the_mac_hears_of_each_line_once_and_when_it_is_over() {
         s.store.told_on_the_mac().unwrap().0 == early
     });
     assert_eq!(told().len(), before);
+    // Nor is there a number on the icon that would lead away from them.
+    until("no number meanwhile", || badge() == Some(0));
     step("over");
+    until("the number after them", || badge() == Some(2));
 
     // Nobody wanted to hear until now that an issue needs somebody. The next question shows that
     // the choice has arrived.

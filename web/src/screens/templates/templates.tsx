@@ -32,6 +32,7 @@ import { saveTemplateInTurn } from './in-turn.ts'
 import type { Ask, DefaultFor, IssueShape, ProjectShape, TemplateView } from './made-of.ts'
 import { besideName, forWhom, linesOf, partsOf, usedSays } from './words.ts'
 import './templates.css'
+import { isOfTeam } from '../issues/of-team.ts'
 
 /** A shared draft uses "all" in place of the team number, even before its first save. */
 export interface TemplatesProps extends Pick<TeamStepProps, 'tabs'>, Pick<FromStore, 'useDrafts' | 'useAllDrafts' | 'write'> {
@@ -695,8 +696,8 @@ function Picks({ team, known, types, estimates, off, shape, onPick }: PicksProps
           pick('labels', to)
           seen.labels.chose(to)
         }} />}
-      {(project !== null || known.projects.some((one) => one.team === team.prefix)) && <Picker label="Project" none="Project" icon="folder" {...opens('project')} value={project}
-        choices={[{ id: NO_NUMBER, name: 'No project' }, ...known.projects.filter((one) => one.team === team.prefix).map(({ id, name, color }) => ({ id, name, icon: <ProjectMark color={color} size={15} /> }))]}
+      {(project !== null || known.projects.some((one) => isOfTeam(one, team.prefix))) && <Picker label="Project" none="Project" icon="folder" {...opens('project')} value={project}
+        choices={[{ id: NO_NUMBER, name: 'No project' }, ...known.projects.filter((one) => isOfTeam(one, team.prefix)).map(({ id, name, color }) => ({ id, name, icon: <ProjectMark color={color} size={15} /> }))]}
         onChange={(to) => { pick('project', to === NO_NUMBER ? null : to) }} />}
       <Picker label="Owner" none="Owner" icon="person" {...opens('owner')} value={owner}
         choices={[

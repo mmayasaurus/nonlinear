@@ -13,7 +13,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use nonlinear_core::{Account, CoreError, Ctx, Store, held_words};
-use nonlinear_wire::{AccountView, Accounts, AtWorkOn, NewAccount, RunsOn, SignInTo, WhichAccount};
+use nonlinear_wire::{
+    AccountView, Accounts, AtWorkOn, NewAccount, Part, RunsOn, SignInTo, WhichAccount,
+};
 use uuid::Uuid;
 
 use crate::door::App;
@@ -46,6 +48,8 @@ pub(crate) struct Asked {
     last: Mutex<Option<(Instant, Accounts)>>,
     /// While removal holds the lock, the window can still read the last answer.
     going: Mutex<Option<(WhichAccount, Option<Accounts>)>>,
+    /// Looking at the link again on window focus mustn't start another login shell.
+    pub(crate) non_by_name: std::sync::OnceLock<bool>,
     /// The server ends, and no program may outlive it.
     pub(crate) stop: AtomicBool,
 }
@@ -250,6 +254,20 @@ pub(crate) fn ask(app: &App, since: Instant) -> Result<Accounts, CoreError> {
         going,
     };
     if let Some(mut last) = last {
+        // Terminal doesn't tell us when sign-in finishes. A fresh account check does.
+        if let Some((_, before)) = &*last
+            && answer.accounts.iter().any(|now| {
+                now.program.facts().chat.is_some()
+                    && before.accounts.iter().any(|was| {
+                        was.program == now.program
+                            && was.id == now.id
+                            && was.signed_in != now.signed_in
+                    })
+            })
+        {
+            app.talks.look_again();
+            app.live.name(Part::Chats);
+        }
         *last = Some((asked, answer.clone()));
     }
     Ok(answer)

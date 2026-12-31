@@ -5439,9 +5439,29 @@ async fn what_is_said_in_a_chat() {
     let chats = |op| Op::Window(WindowOp::Chats(op));
     let models: Vec<ModelView> = ask(&s, &window, chats(ChatOp::Models)).await;
     let model = models[1].id;
-    let chat: i64 = ask(&s, &window, chats(ChatOp::New { model })).await;
-    let working: Vec<i64> = ask(&s, &window, chats(ChatOp::WhoWorks)).await;
-    assert_eq!(working, [chat]);
+    let chat: i64 = ask(
+        &s,
+        &window,
+        chats(ChatOp::New {
+            model,
+            tuning: None,
+        }),
+    )
+    .await;
+    // New and Say return the receipt before the program has to be running.
+    let started = || async {
+        let since = std::time::Instant::now();
+        loop {
+            let working: Vec<i64> = ask(&s, &window, chats(ChatOp::WhoWorks)).await;
+            if !working.is_empty() {
+                assert_eq!(working, [chat]);
+                break;
+            }
+            assert!(since.elapsed() < std::time::Duration::from_secs(10));
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    };
+    started().await;
     let tuning = Tuning(BTreeMap::from([("effort".into(), json!("high"))]));
     let _: () = ask(
         &s,
@@ -5489,6 +5509,7 @@ async fn what_is_said_in_a_chat() {
         drawings: None,
     };
     let said: nonlinear_wire::ChatSent = ask(&s, &window, chats(say)).await;
+    started().await;
     let _: () = ask(&s, &window, chats(ChatOp::Stop { chat })).await;
     let again: Option<i64> = ask(&s, &window, chats(ChatOp::AskAgain { chat })).await;
     let _: () = ask(&s, &window, chats(ChatOp::Stop { chat })).await;

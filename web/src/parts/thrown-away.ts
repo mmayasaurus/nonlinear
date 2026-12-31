@@ -77,7 +77,7 @@ export function useThrowAway(writing: Throwing): (name: string) => void {
       const isNewer = stands && stands.text.trim() !== '' && (isGoing || stands.text.trim() !== stands.from.trim())
       const since = isNewer ? [stands.text] : []
       const old = [first, ...others].map(({ text }) => text)
-      const all = isGoing ? [...since, ...old] : [...old, ...since]
+      const all = (isGoing ? [...since, ...old] : [...old, ...since]).filter((text) => text.trim() !== '')
       write(name, all.join(between?.(name) ?? '\n\n'), first.from)
     }
   }
@@ -85,7 +85,8 @@ export function useThrowAway(writing: Throwing): (name: string) => void {
     const draft = now.current.drafts[name]
     if (thrown.current.texts.length === 0) now.current.onBegin?.()
     now.current.throwAway(name)
-    if (!draft || draft.text.trim() === '') return
+    // A field that was emptied is a change too. Only one that never had anything has nothing to give back.
+    if (!draft || (draft.text.trim() === '' && draft.from.trim() === '')) return
     const { texts: before, close } = thrown.current
     const texts = [...before, { name, draft }]
     const mine: Thrown = { texts }
