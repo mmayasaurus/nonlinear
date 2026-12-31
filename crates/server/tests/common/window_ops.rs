@@ -520,6 +520,20 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             address: format!("/{word}"),
         },
         WindowOp::Lately,
+        WindowOp::Tabs { window: Some(0) },
+        WindowOp::KeepTabs {
+            window: 0,
+            layout: nonlinear_wire::WindowTabs {
+                active: 1,
+                tabs: vec![nonlinear_wire::WindowTab {
+                    id: 1,
+                    entries: vec!["/waiting".into()],
+                    at: 0,
+                    pinned: false,
+                }],
+            },
+        },
+        WindowOp::CloseWindow { window: 0 },
     ]);
     ops
 }

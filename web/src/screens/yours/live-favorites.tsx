@@ -23,7 +23,7 @@ import { useOwnKey } from './own-key.ts'
 import { viewAddress } from './saved-views.tsx'
 
 export function useFavorites(built: readonly Built[], views: SavedView[] | undefined, address: string, name: string | undefined,
-  rows: readonly IssueRow[], snoozed: ReadonlyMap<string, unknown> | undefined) {
+  rows: readonly IssueRow[], snoozed: ReadonlyMap<string, unknown> | undefined, tabAddresses: readonly string[] = []) {
   const { answer } = useAnswer({ window: 'favorites' }, { parts: ['views', 'teams', 'trash'] })
   const basics = useBasics()
   const store = useStore()
@@ -38,7 +38,9 @@ export function useFavorites(built: readonly Built[], views: SavedView[] | undef
   const [closed, fold] = useState(new Set<number>())
   const from = answer ?? []
   const folders = from.filter(({ href }) => href === null)
-  const pages = from.flatMap((item) => item.href === null ? [] : [{ ...item, href: item.href }])
+  const kept = from.flatMap((item) => item.href === null ? [] : [{ ...item, href: item.href }])
+  // Resolve both lists together. A page in several tabs needs only one answer.
+  const pages = [...kept, ...tabAddresses.map((href, position) => ({ href, position, id: -1 - position, name: '', folder: null }))]
   const { issues, files, pageFiles } = latelyIds(pages.map(({ href }) => href), store.calledNow)
   const fileAnswers = useLatelyFiles(files)
   const pageAnswers = useLatelyPageFiles(pageFiles)
@@ -87,8 +89,8 @@ export function useFavorites(built: readonly Built[], views: SavedView[] | undef
   const docs = useAnswer(places.some(({ doc }) => doc) ? { pages: { project: null, words: '' } } : undefined, { parts: ['pages', 'trash'] })
   const rooms = useAnswer(places.some(({ room }) => room) ? 'rooms' : undefined, byRoom)
   const drawings = useAnswer(places.some(({ canvas }) => canvas) ? { canvas_list: 'all' } : undefined, { parts: ['canvases', 'trash'] })
-  const { answer: trash } = useAnswer(places.some(({ doc, room, canvas }) => doc || room || canvas) ? { window: 'trash' } : undefined, { parts: ['trash'] })
-  const favorites: Favorite[] = places.map(({ item, path, doc, room, canvas, folder }) => {
+  const { answer: trash } = useAnswer(places.some(({ doc, room, canvas }) => doc || room || canvas) || issues.some((id) => !rowOf(id)) ? { window: 'trash' } : undefined, { parts: ['trash'] })
+  const resolved: Favorite[] = places.map(({ item, path, doc, room, canvas, folder }) => {
     const unavailable = { ...item, kind: 'view' as const, name: 'Page unavailable. Check Trash.' }
     const loading = { ...unavailable, name: 'Loading…' }
     const missing = (kind: string, id: string) => {
@@ -123,7 +125,7 @@ export function useFavorites(built: readonly Built[], views: SavedView[] | undef
       if (file && !file.answer && !file.problem && !file.isGone) return loading
     }
     const [target] = resolveLately([item.href], '', {
-      named, folders: locations.answer ?? [],
+      includeStandalone: true, named, folders: locations.answer ?? [],
       fileOf: (id) => {
         const got = fileAnswers.get(id)
         return got?.answer ?? (got?.problem !== undefined && off === undefined ? 'gone' : undefined)
@@ -141,12 +143,17 @@ export function useFavorites(built: readonly Built[], views: SavedView[] | undef
       const count = counts.get(view.id)
       return { ...item, kind: 'view', name: view.name, icon: view.icon, ...(count !== undefined && { count }) }
     }
-    if (!target && older.isLoading && latelyIds([item.href], store.calledNow).issues.length) return loading
+    if (!target) {
+      const [issue] = latelyIds([item.href], store.calledNow).issues
+      if (issue && !rowOf(issue)) return older.isLoading ? loading : missing('issue', issue)
+    }
     if (!target || !icon) return unavailable
     const page = { ...item, href: target.address, name: target.note ? `${target.words} · ${target.note}` : target.words }
     if (typeof icon === 'string') return { ...page, kind: 'view', icon }
     return icon.kind === 'status' ? { ...page, kind: 'issue', status_kind: icon.status } : { ...page, kind: 'project', color: icon.color }
   })
+  const favorites = resolved.slice(0, kept.length)
+  const tabNames = resolved.slice(kept.length)
   const here = normalizeAddress(address)
   const change = (to: FavoriteItem[], message: string, then?: () => void) => {
     const form = then ? folderForm : sending
@@ -217,5 +224,5 @@ export function useFavorites(built: readonly Built[], views: SavedView[] | undef
       onNewFolder={(folder, then) => { add(null, folder, then) }}
       isAddingFolder={folderForm.isSaving} folderRefused={folderForm.refused} />
   )
-  return { star, list, hasFavorites, favoriteFor, favoriteFolders: answer && { folders, putIn } }
+  return { star, list, hasFavorites, tabNames, favoriteFor, favoriteFolders: answer && { folders, putIn } }
 }

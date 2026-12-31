@@ -170,8 +170,8 @@ const bindings = groups.flatMap(({ lines }) => lines.flatMap(({ does }) => does)
 /** These are the Mac's, the menu's of the app or the web view's. None may become ours. ⌘Z and
     ⌘A are in that menu too, for texts. They are ours only where nobody types. */
 export const taken: readonly string[] = [
-  '⌘Q', '⌘W', '⌘H', '⌥⌘H', '⌘M', '⌘C', '⌘X', '⌘V', '⇧⌘Z', '⌘,', '⌘`', '⌘Tab', '⌘Space', '⌃⌘F', '⌃⌘Space',
-  '⌘N', '⌘T', '⌘O', '⌘S', '⌘P', '⌘G', '⌘R', '⌘L', '⌘[', '⌘]', '⌘+', '⌘-', '⌘0', '⌘.',
+  '⌘Q', '⌘H', '⌥⌘H', '⌘M', '⌘C', '⌘X', '⌘V', '⇧⌘Z', '⌘,', '⌘`', '⌘Tab', '⌘Space', '⌃⌘F', '⌃⌘Space',
+  '⌘N', '⌘O', '⌘S', '⌘P', '⌘G', '⌘R', '⌘L', '⌘[', '⌘]', '⌘+', '⌘-', '⌘0', '⌘.',
 ]
 
 /** How long G waits for its letter, in milliseconds. */

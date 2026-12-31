@@ -1,0 +1,92 @@
+@layer screens {
+  .window-tabs {
+    grid-area: 1 / 2;
+    display: flex;
+    gap: 4px;
+    align-items: center;
+    min-width: 0;
+    padding-right: 8px;
+    --ko: var(--side);
+
+    > [role='tablist'] {
+      display: flex;
+      min-width: 0;
+      gap: 4px;
+      overflow: auto hidden;
+      scrollbar-width: none;
+      padding: 4px;
+    }
+  }
+
+  .window-tab {
+    display: flex;
+    flex: 0 1 218px;
+    align-items: center;
+    min-width: 106px;
+    width: 218px;
+    height: 34px;
+    padding: 0 5px 0 9px;
+    gap: 5px;
+    border-radius: 8px;
+    color: var(--mut);
+    user-select: none;
+    cursor: default;
+    container-type: inline-size;
+
+    &[data-kept] {
+      flex: none;
+      min-width: 36px;
+      width: auto;
+      container-type: normal;
+      padding: 0 9px;
+    }
+    > .title {
+      flex: 1;
+      min-width: 0;
+      word-break: break-all;
+    }
+    &:hover {
+      background: var(--sel);
+      --ko: var(--sel);
+    }
+    &[aria-selected='true'] {
+      color: var(--ink);
+      font-weight: 600;
+      background: var(--card);
+      --ko: var(--card);
+      box-shadow: 0 0 0 1px var(--line);
+    }
+    &:is(:focus-visible, [data-press-held]) {
+      outline: 2px solid var(--acc);
+      outline-offset: 2px;
+    }
+    [data-takes-press] {
+      display: grid;
+      place-items: center;
+      flex: none;
+      width: 24px;
+      height: 24px;
+      color: var(--mut);
+      border-radius: 5px;
+
+      &:hover {
+        background: var(--sel);
+        --ko: var(--sel);
+      }
+    }
+    &:not(:hover, :focus-visible, [data-press-held], [aria-selected='true']) .tab-close,
+    &:not(:hover, :focus-visible, [data-press-held]) .tab-more {
+      visibility: hidden;
+    }
+    @container (width < 150px) {
+      .tab-more {
+        display: none;
+      }
+    }
+  }
+
+  .tab-waiting {
+    color: var(--acc);
+    font-weight: 600;
+  }
+}

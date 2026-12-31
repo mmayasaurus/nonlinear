@@ -343,6 +343,8 @@ export class Listed implements Carrier {
     if (typeof op === 'object' && 'window' in op && op.window === 'drafts') return [...this.drafts.values()]
     if (typeof op === 'object' && 'window' in op && op.window === 'lately') return [...this.lately]
     if (typeof op === 'object' && 'window' in op && typeof op.window === 'object') {
+      if ('tabs' in op.window) return { window: op.window.tabs.window ?? 0, layout: null, broken: false }
+      if ('keep_tabs' in op.window) return this.#remember(call, null)
       if ('keep_lately' in op.window) {
         const { address } = op.window.keep_lately
         this.lately = [address, ...this.lately.filter((one) => one !== address)].slice(0, 50)

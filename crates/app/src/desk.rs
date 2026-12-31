@@ -26,6 +26,7 @@ use crate::saved;
 pub trait Front: Send + Sync {
     /// `address` is one of our own page, from the first `/` on.
     fn new_window(&self, address: &str) -> Result<(), String>;
+    fn close_window(&self, id: u32) -> Result<(), String>;
     fn quick(&self, what: Quick) -> Result<QuickReply, String>;
     /// So many things wait for the owner.
     fn waiting(&self, waiting: u32);
@@ -381,6 +382,10 @@ impl Desk for Mac {
 
     fn new_window(&self, address: &str) -> Result<(), String> {
         self.front.new_window(address)
+    }
+
+    fn close_window(&self, id: u32) -> Result<(), String> {
+        self.front.close_window(id)
     }
 
     fn quick(&self, what: Quick) -> Result<QuickReply, String> {

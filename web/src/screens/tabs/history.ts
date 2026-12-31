@@ -1,0 +1,88 @@
+import { moveTabOrder, nextTabId } from '../../parts/side-tabs/tab-row.ts'
+import type { WindowTab } from '../../wire/WindowTab.ts'
+import type { WindowTabs } from '../../wire/WindowTabs.ts'
+
+// Entry keys are for this run alone. Two visits to the same address have different places.
+export interface Tab extends WindowTab {
+  keys: string[]
+}
+export interface Row {
+  tabs: Tab[]
+  active: number
+  closed: { tab: Tab; index: number }[]
+  next: number
+}
+
+export type Step = { open: string } | { select: number } | { close: number } | { others: number } | 'reopen'
+  | { pin: number } | { move: number; to: number } | { push: string } | { replace: string } | { by: number }
+
+export function begin(href: string, kept?: WindowTabs | null): Row {
+  const { active, tabs } = kept ?? { active: 1, tabs: [{ id: 1, entries: [href], at: 0, pinned: false }] }
+  return {
+    active, closed: [], next: tabs.reduce((n, { id }) => Math.max(n, id + 1), 1),
+    tabs: tabs.map((tab) => ({ ...tab, keys: tab.entries.map((_, i) => `visit-${String(tab.id)}-${String(i)}`) })),
+  }
+}
+
+export function saved({ active, tabs }: Row): WindowTabs {
+  return { active, tabs: tabs.map(({ id, entries, at, pinned }) => ({ id, entries, at, pinned })) }
+}
+
+export function current(row: Row): Tab {
+  const tab = row.tabs.find(({ id }) => id === row.active)
+  if (!tab) throw new Error('No tab is selected.')
+  return tab
+}
+
+export const addressOfTab = (tab: Tab) => tab.entries[tab.at] ?? '/'
+export const entryOfTab = (tab: Tab) => tab.keys[tab.at] ?? 'default'
+
+export function change(row: Row, step: Step): Row {
+  const { tabs, active, next, closed } = row
+  const left = tabs.filter((tab) => tab.pinned).length
+  if (step === 'reopen') {
+    const [last, ...rest] = closed
+    if (!last) return row
+    const index = last.tab.pinned ? Math.min(left, last.index) : Math.max(left, last.index)
+    return { ...row, active: last.tab.id, closed: rest, tabs: tabs.toSpliced(index, 0, last.tab) }
+  }
+  if ('select' in step) return active !== step.select && tabs.some(({ id }) => id === step.select) ? { ...row, active: step.select } : row
+  if ('move' in step || 'pin' in step) {
+    const from = tabs.findIndex(({ id }) => id === ('move' in step ? step.move : step.pin))
+    const tab = tabs[from]
+    if (!tab) return row
+    if ('pin' in step) {
+      const changed = tabs.with(from, { ...tab, pinned: !tab.pinned })
+      return { ...row, tabs: moveTabOrder(changed, from, tab.pinned ? left - 1 : left) }
+    }
+    const to = tab.pinned ? Math.min(left - 1, step.to) : Math.max(left, step.to)
+    return { ...row, tabs: moveTabOrder(tabs, from, to) }
+  }
+  if ('close' in step || 'others' in step) {
+    const removed = tabs.map((tab, index) => ({ tab, index })).filter(({ tab }) =>
+      'close' in step ? tab.id === step.close : tab.id !== step.others && !tab.pinned)
+    const gone = new Set(removed.map(({ tab }) => tab))
+    const here = tabs.filter((tab) => !gone.has(tab))
+    if (!removed.length || !here.length) return row
+    const nextId = 'others' in step ? step.others : nextTabId(tabs, step.close, here, 0, (tab) => tab.id)
+    return { ...row, tabs: here, active: 'close' in step && active !== step.close ? active : nextId ?? active, closed: [...removed, ...closed].slice(0, 20) }
+  }
+  const tab = current(row)
+  const key = `step-${String(next)}`
+  if ('open' in step || ('push' in step && tab.pinned)) {
+    const href = 'open' in step ? step.open : step.push
+    return { ...row, active: next, next: next + 1, tabs: [...tabs, { id: next, pinned: false, at: 0, entries: [href], keys: [key] }] }
+  }
+  let changed: Tab
+  if ('by' in step) {
+    const at = tab.at + step.by
+    if (at < 0 || at >= tab.entries.length || at === tab.at) return row
+    changed = { ...tab, at }
+  } else if ('replace' in step) {
+    changed = { ...tab, entries: tab.entries.with(tab.at, step.replace), keys: tab.keys.with(tab.at, key) }
+  } else {
+    const at = tab.at + 1
+    changed = { ...tab, at, entries: [...tab.entries.slice(0, at), step.push], keys: [...tab.keys.slice(0, at), key] }
+  }
+  return { ...row, next: next + 1, tabs: tabs.with(tabs.indexOf(tab), changed) }
+}

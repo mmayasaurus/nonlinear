@@ -43,6 +43,7 @@ pub struct Window {
     /// Only for the small window. It can't ask for any of the Mac's other tools.
     pub quick_key: String,
     pub desk: Arc<dyn Desk>,
+    pub tabs: Arc<crate::Tabs>,
     pub copy: CopyKind,
     pub(crate) server: Arc<std::sync::OnceLock<std::sync::Weak<App>>>,
     /// Only the build with the Linear stand-in accepts a port, always on this Mac.
@@ -58,6 +59,7 @@ impl Window {
             key: new_key(STARTS)?,
             quick_key: new_key(STARTS)?,
             desk,
+            tabs: Arc::default(),
             copy,
             server: Default::default(),
             linear_port: None,
@@ -172,6 +174,8 @@ pub(crate) async fn answer(
                 | WindowOp::SaveMade { .. }
                 | WindowOp::ExportPages { .. }
                 | WindowOp::PracticeIssueUrl { .. }
+                | WindowOp::Tabs { .. }
+                | WindowOp::KeepTabs { .. }
                 | WindowOp::CloseCopy
         )
     {
@@ -1366,6 +1370,26 @@ pub(crate) async fn answer(
                 desk.open_notice_settings().map(|()| Value::Null)
             })
             .await
+        }
+        WindowOp::Tabs { window: id } => {
+            let tabs = window.tabs.clone();
+            at_the_store(app, move |app| Ok(tabs.get(&app.store, id))).await
+        }
+        WindowOp::KeepTabs { window: id, layout } => {
+            let tabs = window.tabs.clone();
+            at_the_store(app, move |app| {
+                tabs.keep(&app.store, id, Some(layout))?;
+                Ok(Value::Null)
+            }).await
+        }
+        WindowOp::CloseWindow { window: id } => {
+            if app.is_only_looked_at() {
+                return Err(Refusal::invalid("Backup previews use a single window. Close the preview instead."));
+            }
+            let turn = app.busy.with("close window")?;
+            ask(&app, window, turn, nothing_first, move |desk, ()| {
+                desk.close_window(id).map(|()| Value::Null)
+            }).await
         }
         WindowOp::KeepLately { address } => {
             at_the_store(app, move |app| {

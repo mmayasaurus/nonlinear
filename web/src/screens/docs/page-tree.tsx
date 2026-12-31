@@ -11,6 +11,7 @@ import { lettersAreShortcuts, useLines } from '../../parts/lines.ts'
 import { ListLayout } from '../../parts/list-layout.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Title } from '../../parts/title.tsx'
+import { pageHref } from '../find/leads.ts'
 import { plainName } from '../files/kinds.ts'
 import { fileIcon } from '../files/said.tsx'
 import type { PageLine, ProjectFile } from './made-of.ts'
@@ -194,6 +195,7 @@ export function PageTree({ homeName, isHome, onHome, tree, own, files, onFile, o
   ) : (
     <TreeItem
       id={line.id}
+      data-tab-href={pageHref(line.page)}
       textValue={isDue(line.page) ? `${line.page.name}, needs a fresh look` : line.page.name}
       hasChildItems={line.inside.length > 0}
       className="docs-line"

@@ -7,7 +7,9 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
 
-use nonlinear_wire::{CREW_FILE, LATELY_FILE, OWNER_FILE, READ_FILE, SERVER_FILE, Snapshot};
+use nonlinear_wire::{
+    CREW_FILE, LATELY_FILE, OWNER_FILE, READ_FILE, SERVER_FILE, Snapshot, TABS_FILE,
+};
 
 use crate::backup_keep::{BACKUPS, OF_THE_MAC, snapshots_in};
 use crate::backup_make::DATABASE;
@@ -28,7 +30,7 @@ pub(crate) const BEFORE_UPGRADE: &str = "before-upgrade";
 /// Everything in a data folder that Nonlinear only makes once it has a database, but for the
 /// copies from before an upgrade. A test in the server looks at what a real one makes. So whoever
 /// adds something new there finds out that it belongs here.
-const ONCE_THERE_IS_ONE: [&str; 13] = [
+const ONCE_THERE_IS_ONE: [&str; 14] = [
     // In a data folder that a backup was just put into, until the owner is told.
     crate::go_back::NOTE,
     FILES,
@@ -42,6 +44,7 @@ const ONCE_THERE_IS_ONE: [&str; 13] = [
     OWNER_FILE,
     READ_FILE,
     LATELY_FILE,
+    TABS_FILE,
     // Written when a server takes calls, and taken away when it stops.
     SERVER_FILE,
 ];

@@ -1299,7 +1299,7 @@ test.describe('the command menu about issues', () => {
     await expect(row(page, id)).toBeVisible()
     // The bar over several asks the same question.
     await page.mouse.move(3, 3)
-    await row(page, id).click({ modifiers: ['Meta'] })
+    await row(page, id).press('x')
     await press(page, 'Trash', page.getByRole('toolbar'))
     await expect(ask).toContainText(`agent-a has ${id}. Its claim ends`)
     await agent.call({ unclaim: { id, reason: null } })
@@ -1349,8 +1349,8 @@ test.describe('the command menu about issues', () => {
   test('several that are selected change together, and in one step back', async ({ nonlinear, openWindow }) => {
     const [first, second, third] = [await file(nonlinear.call, 'Dye the wool'), await file(nonlinear.call, 'Card the fleece'), await file(nonlinear.call, 'Spin the yarn')]
     const page = await openList(openWindow)
-    await row(page, first).click({ modifiers: ['Meta'] })
-    await row(page, second).click({ modifiers: ['Meta'] })
+    await row(page, first).press('x')
+    await row(page, second).press('x')
     await openMenu(page)
     await expect(menu(page).getByText(/^2 issues selected: /)).toBeVisible()
     await pick(page, /^Change priority/)

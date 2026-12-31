@@ -235,6 +235,7 @@ function Line({ id, line, editor, onMore, isHere, canMove, portraitOf, onRemove 
       id={id}
       textValue={said}
       className="favorite"
+      data-tab-href={line.is === 'favorite' ? line.favorite.href : undefined}
       data-inside={(line.is === 'favorite' && line.inside !== null) || undefined}
       data-here={isHere || undefined}
       data-folder={line.is === 'folder' || undefined}
@@ -246,7 +247,7 @@ function Line({ id, line, editor, onMore, isHere, canMove, portraitOf, onRemove 
               <Grip />
             </Handle>
           )}
-          {line.is === 'folder' ? <Icon name="folder" /> : <Mark favorite={line.favorite} portraitOf={portraitOf} />}
+          {line.is === 'folder' ? <Icon name="folder" /> : <FavoriteMark favorite={line.favorite} portraitOf={portraitOf} />}
           <span className="side-name"><Title lines={1}>{name}</Title></span>
           {line.is === 'folder' && !line.isOpen && line.holds > 0 && <span className="side-count">{line.holds}</span>}
           {line.is === 'folder' && <span className="favorite-fold" data-open={line.isOpen || undefined}><Icon name="chevron" size={13} color="mut" /></span>}
@@ -265,7 +266,7 @@ function Line({ id, line, editor, onMore, isHere, canMove, portraitOf, onRemove 
 }
 
 /** What it is, as the rest of the window shows it. */
-function Mark({ favorite: { kind, color = null, status_kind: status, flag, icon, name }, portraitOf }: { favorite: Favorite; portraitOf: FavoritesProps['portraitOf'] }) {
+export function FavoriteMark({ favorite: { kind, color = null, status_kind: status, flag, icon, name }, portraitOf }: { favorite: Favorite; portraitOf?: FavoritesProps['portraitOf'] }) {
   switch (kind) {
     case 'issue':
       return flag ? <FlagMark kind={flag} size={17} silent /> : <StatusMark kind={status ?? 'todo'} size={17} silent />

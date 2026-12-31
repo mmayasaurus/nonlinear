@@ -26,8 +26,6 @@ const MAX_ADDRESS: usize = 2_000;
 /// More than 50 full addresses with formatting could ever take. Keeps a huge broken file from
 /// being read into memory.
 const MAX_FILE: u64 = 512 * 1024;
-/// How the name of an unfinished file begins until it is whole. Matches `keyring::unfinished`.
-const UNFINISHED: &str = ".lately.json-";
 /// How many random characters stand at the end of an unfinished file. Matches `keyring::RANDOM`.
 const RANDOM: usize = 6;
 
@@ -53,7 +51,7 @@ impl Lately {
         list.insert(0, address.to_owned());
         list.truncate(MOST);
         let bytes = serde_json::to_vec_pretty(&list).map_err(CoreError::from)?;
-        write_atomic(dir, &bytes)
+        write_atomic(dir, FILE, &bytes)
     }
 
     /// The kept addresses that still exist right now, newest first, with moved issues rewritten to
@@ -222,11 +220,12 @@ fn read_file(dir: &Path) -> Vec<String> {
     clean
 }
 
-/// Writes `lately.json` beside its place first and renames it in one step, so readers always see
+/// Writes the file beside its place first and renames it in one step, so readers always see
 /// the whole old file or the whole new one.
-fn write_atomic(dir: &Path, bytes: &[u8]) -> Result<(), Refusal> {
+pub(crate) fn write_atomic(dir: &Path, name: &str, bytes: &[u8]) -> Result<(), Refusal> {
+    let write_failed = |error| write_failed(name, error);
     let mut file = tempfile::Builder::new()
-        .prefix(UNFINISHED)
+        .prefix(&crate::keyring::unfinished(name))
         .rand_bytes(RANDOM)
         .permissions(Permissions::from_mode(0o600))
         .tempfile_in(dir)
@@ -237,13 +236,13 @@ fn write_atomic(dir: &Path, bytes: &[u8]) -> Result<(), Refusal> {
         .map_err(write_failed)?;
     file.write_all(bytes).map_err(write_failed)?;
     wait_for_the_disk(file.as_file()).map_err(write_failed)?;
-    file.persist(dir.join(FILE))
+    file.persist(dir.join(name))
         .map_err(|error| write_failed(error.error))?;
     wait_for_the_disk(&File::open(dir).map_err(write_failed)?).map_err(write_failed)?;
     Ok(())
 }
 
-fn write_failed(error: io::Error) -> Refusal {
+fn write_failed(name: &str, error: io::Error) -> Refusal {
     let advice = match error.kind() {
         ErrorKind::StorageFull | ErrorKind::QuotaExceeded => {
             "The disk is full. Free up some space, then try again."
@@ -251,7 +250,7 @@ fn write_failed(error: io::Error) -> Refusal {
         _ => "Check that you're allowed to change the data folder and what is in it.",
     };
     CoreError::Internal(format!(
-        "Nonlinear couldn't save {FILE} in its data folder. {advice}"
+        "Nonlinear couldn't save {name} in its data folder. {advice}"
     ))
     .into()
 }

@@ -235,6 +235,7 @@ export interface LatelyPlace {
 }
 
 export interface ResolveLatelyContext {
+  includeStandalone?: boolean
   built: readonly Built[]
   basics: Known & { crew: readonly CrewView[] }
   rowOf: (id: string) => IssueRow | undefined
@@ -310,7 +311,7 @@ function canonicalIdentity(address: string, built: readonly Built[], basics: Kno
 export function resolveLately(
   addresses: readonly string[],
   current: string,
-  { built, basics, rowOf, calledNow, icons, fileOf, named, folders }: ResolveLatelyContext,
+  { built, basics, rowOf, calledNow, icons, fileOf, named, folders, includeStandalone }: ResolveLatelyContext,
 ): LatelyPlace[] {
   const here = canonicalIdentity(current, built, basics, calledNow)
   const seen = new Set<string>([here])
@@ -331,7 +332,7 @@ export function resolveLately(
     const matched = matchScreen(built, basics, path)
     if (!matched) continue
     const { screen, at, parts } = matched
-    if (screen.over === true || screen.alone === true) continue
+    if (!includeStandalone && (screen.over === true || screen.alone === true)) continue
 
     const keptChoices = meaningfulChoices(choices)
     if (at.issue !== undefined) {

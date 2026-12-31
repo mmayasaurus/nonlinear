@@ -204,6 +204,14 @@ pub fn build(
     log: &Log,
 ) -> tauri::Result<WebviewWindow> {
     let (usual, least) = shows.sizes();
+    let mut script = shows.script();
+    if crate::pages::has_our_page(label) {
+        let number = label
+            .strip_prefix(crate::pages::MORE)
+            .and_then(|id| id.parse::<u32>().ok())
+            .map_or(0, |id| id + 1);
+        script.push_str(&format!("\nwindow.givenWindow = {number};"));
+    }
     let mut window = WebviewWindowBuilder::new(app, label, shows.start())
         .title("Nonlinear")
         .inner_size(usual.width, usual.height)
@@ -218,7 +226,7 @@ pub fn build(
         // Else the page hears nothing of what is dragged, not even its own cards.
         .disable_drag_drop_handler()
         // In the main frame only.
-        .initialization_script(shows.script());
+        .initialization_script(script);
     let quick = label.starts_with(crate::pages::QUICK);
     if quick {
         window = window

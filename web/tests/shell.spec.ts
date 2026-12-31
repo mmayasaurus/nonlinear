@@ -81,6 +81,9 @@ for (const { name, ...look } of looks) {
         - button "Forward" [disabled]
         - button "Hide main sidebar" [expanded]
         - button "Shortcuts"
+      - tablist "Window tabs":
+        - tab /Waiting on you.*waiting/ [selected]
+      - button "New tab"
       - navigation "Main":
         - button "Test, go to another team": Test
         - link "New issue"
@@ -805,6 +808,7 @@ test('an issue that comes back from the trash has its name again', async ({ nonl
   await nonlinear.call({ owner: { trash: [{ kind: 'issue', id: 'TST-7', held_by }] } })
   await expect(page.getByRole('heading', { name: 'TST-7 is in Trash' })).toBeVisible()
   await expect(page).toHaveTitle('Nothing here')
+  await expect(page.getByRole('tab', { name: /TST-7.*in Trash/ })).toBeVisible()
   await nonlinear.call({ owner: { put_back: [{ kind: 'issue', id: 'TST-7' }] } })
   await expect(heading(page, 'TST-7')).toBeVisible()
   await expect(page).toHaveTitle(/^TST-7, /)
@@ -1073,7 +1077,7 @@ test('Tab begins with a way past the sidebar, and reaches everything in it', asy
   await page.getByRole('list', { name: 'Agents on shift' }).waitFor()
   await skip.focus()
   const reached: string[] = []
-  for (let at = 0; at < 21; at++) {
+  for (let at = 0; at < 23; at++) {
     await keys(page, 'Tab')
     reached.push((await focused(page)).replace(/\d+$/, ''))
   }
@@ -1082,6 +1086,8 @@ test('Tab begins with a way past the sidebar, and reaches everything in it', asy
     'Forward',
     'Hide main sidebar',
     'Shortcuts',
+    expect.stringMatching(/^Waiting on you/),
+    'New tab',
     'Test, go to another team',
     'New issue',
     'Waiting on you',
@@ -1578,50 +1584,6 @@ test('whoever goes on while an address is put right stays where they went', asyn
   await lead(page, '/issue/tst-3')
   await expect(heading(page, 'TST-3')).toBeVisible()
   await expect.poll(() => path(page)).toBe('/issue/TST-3')
-})
-
-// ---- A second window ----
-
-test('a link pressed with ⌘, or with the middle button, opens the same screen in a second window', async ({ openWindow }) => {
-  const page = await openWindow({ ...shell, path: '/waiting' })
-  const asked = () =>
-    page.waitForRequest((request) => request.url().endsWith('/v1/call') && (request.postData() ?? '').includes('new_window'))
-  for (const how of [{ modifiers: ['Meta' as const] }, { button: 'middle' as const }]) {
-    const [request] = await Promise.all([asked(), entry(page, 'Preferences').click(how)])
-    expect((request.postDataJSON() as { op: unknown }).op).toEqual({ window: { new_window: { address: '/preferences' } } })
-    // The server takes one of these at a time and refuses a second one meanwhile, so the next
-    // press waits for the answer to this one.
-    expect((await request.response())?.ok()).toBe(true)
-  }
-  // With what is behind the `?`.
-  await lead(page, '/inbox')
-  const [withChoice] = await Promise.all([asked(), page.getByRole('link', { name: 'The board' }).click({ modifiers: ['Meta'] })])
-  expect((withChoice.postDataJSON() as { op: unknown }).op).toEqual({ window: { new_window: { address: '/team/TST/issues?view=board' } } })
-  expect((await withChoice.response())?.ok()).toBe(true)
-  await lead(page, '/waiting')
-  await page.getByRole('main').focus()
-  // This window stays where it is.
-  await expect(heading(page, 'Waiting on you')).toBeVisible()
-  expect(path(page)).toBe('/waiting')
-  // A plain press goes there in this window, and asks for none.
-  let more = 0
-  page.on('request', (request) => {
-    if ((request.postData() ?? '').includes('new_window')) more += 1
-  })
-  await entry(page, 'Preferences').click()
-  await expect(heading(page, 'General')).toBeVisible()
-  expect(more).toBe(0)
-
-  // What the server answers if the app opens no window is said.
-  const refusal = { stand_down: null, message: 'There are 8 more windows already. Close one of them, then try again.', detail: null, notice: null }
-  const again = await openWindow({ ...shell, path: '/waiting', mayComplain: true })
-  await again.route('**/v1/call', async (route) => {
-    if (!(route.request().postData() ?? '').includes('new_window')) return route.fallback()
-    await route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify(refusal) })
-  })
-  await again.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Inbox' }).click({ modifiers: ['Meta'] })
-  await expect(again.getByRole('region', { name: 'Messages' })).toContainText('No new window was opened.')
-  await expect(again.getByRole('region', { name: 'Messages' })).toContainText('There are 8 more windows already.')
 })
 
 test('where the app leads the window, it goes without loading anew', async ({ openWindow }) => {

@@ -123,7 +123,7 @@ const Picked = () => <Icon name="check" size={16} color="done" />
 function Card({ canvas, notes, href, people, from, ...fills }: CardProps & { from: string | undefined }) {
   const { title, things, picked, who, at } = canvas
   return (
-    <li className="canvas-card" data-key={canvas.id}>
+    <li className="canvas-card" data-tab-href={href} data-key={canvas.id}>
       <Preview canvas={canvas} {...fills} />
       <div>
         <p className="canvas-card-title"><TextLink href={href}><Words>{title}</Words></TextLink><Faces who={who} people={people} /></p>
@@ -204,7 +204,7 @@ const Line = ({ sign, children }: { sign: ReactNode; children: ReactNode }) => <
 function Large({ canvas, notes, href, people, only, linkedFrom, ...of }: CardProps & { only: number | null; linkedFrom: string | undefined }) {
   const { title, picked, things, who } = canvas
   return (
-    <div className="canvas-best">
+    <div className="canvas-best" data-tab-href={href}>
       <Preview canvas={canvas} only={only} {...of} />
       <div>
         <h3><TextLink href={href}><Words>{title}</Words></TextLink></h3>
@@ -257,7 +257,7 @@ export function CanvasesOfIssue({ issue, canvases = [], problem, openNotes, href
           {own.filter((one) => one !== best).map((canvas) => {
             const open = notesOn(canvas)
             return (
-              <li key={canvas.id} className="canvas-row">
+              <li key={canvas.id} className="canvas-row" data-tab-href={href(canvas.id)}>
                 <Icon name="shape" size={18} color="mut" />
                 <span className="canvas-row-title"><TextLink href={href(canvas.id)}><Words>{canvas.title}</Words></TextLink></span>
                 {open > 0 && <span className="canvas-row-notes">{counted(open, 'open note')}</span>}

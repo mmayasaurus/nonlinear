@@ -129,6 +129,7 @@ pub struct Running {
     pub quick_key: String,
     /// Weak, because the folder is held as long as anybody has the store.
     pub store: Weak<Store>,
+    pub tabs: Arc<nonlinear_server::Tabs>,
     stop: oneshot::Sender<()>,
     over: Receiver<()>,
 }
@@ -171,6 +172,7 @@ pub fn begin(
     let (say_up, up) = mpsc::channel();
     let running = Running {
         ours: Ours::on(port),
+        tabs: window.tabs.clone(),
         key: window.key.clone(),
         quick_key: window.quick_key.clone(),
         store: Arc::downgrade(&store),
@@ -247,6 +249,7 @@ impl Running {
             ours: Ours::on(1),
             key: String::new(),
             quick_key: String::new(),
+            tabs: Arc::default(),
             store: Weak::new(),
             stop: oneshot::channel().0,
             over: mpsc::channel().1,

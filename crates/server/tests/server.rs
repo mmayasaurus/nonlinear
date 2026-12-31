@@ -3947,6 +3947,7 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::ListRoom { .. }
         | WindowOp::SeenRoom { .. }
         | WindowOp::PreviewUndo { .. }
+        | WindowOp::KeepTabs { .. }
         | WindowOp::KeepLately { .. } => true,
         WindowOp::CanvasSince { .. }
         | WindowOp::FindInRooms { .. }
@@ -4014,6 +4015,7 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::Quick(
             Quick::Show | Quick::Hide | Quick::Open { .. } | Quick::Fit { .. } | Quick::Shortcut,
         )
+        | WindowOp::CloseWindow { .. }
         | WindowOp::NewWindow { .. }
         | WindowOp::Running(_)
         | WindowOp::RunningCounts
@@ -4058,6 +4060,7 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::AtLogin { on: None }
         | WindowOp::ReadList { .. }
         | WindowOp::WhoWaits { .. }
+        | WindowOp::Tabs { .. }
         | WindowOp::Lately => false,
     }
 }
@@ -4307,7 +4310,10 @@ async fn a_copy_that_can_only_be_looked_at_changes_nothing() {
         ) {
             // The copy has no backups of its own, and no folder from before.
             answer.refused(404);
-        } else if matches!(op, WindowOp::NewWindow { .. } | WindowOp::Quick(_)) {
+        } else if matches!(
+            op,
+            WindowOp::NewWindow { .. } | WindowOp::CloseWindow { .. } | WindowOp::Quick(_)
+        ) {
             // The Mac would show that address in the Nonlinear of every day.
             let why = answer.refused(400);
             assert!(

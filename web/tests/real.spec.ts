@@ -251,9 +251,9 @@ test.describe('the list and the board', () => {
     await has(nonlinear, first).toBe({ labels: ['Urgent wool'] })
     await page.keyboard.press('Escape')
     await expect(row(page, first)).toBeFocused()
-    // Several at once, with the mouse, in one call.
-    await row(page, first).click({ modifiers: ['Meta'] })
-    await row(page, second).click({ modifiers: ['Meta'] })
+    // Several at once, in one call.
+    await row(page, first).press('x')
+    await row(page, second).press('x')
     await page.getByRole('toolbar', { name: '2 issues selected' }).getByRole('button', { name: /^Priority/ }).click()
     // The messages about the changes before stand there too, and lie behind the menu.
     await expect(page.locator('.toast')).not.toHaveCount(0)
@@ -331,7 +331,7 @@ test.describe('the list and the board', () => {
     await page.setViewportSize({ width, height })
     // While some are selected, Esc closes the look first.
     await page.keyboard.press('x')
-    await row(page, other).click({ modifiers: ['Meta'] })
+    await row(page, other).press('x')
     const bar = page.getByRole('toolbar', { name: '2 issues selected' })
     await expect(bar).toBeVisible()
     await seen(page)
@@ -575,7 +575,7 @@ test.describe('the list and the board', () => {
   test('the trash says what is about to happen, and brings it back', async ({ nonlinear, openWindow }) => {
     const { first, second } = await two(nonlinear)
     const page = await openWindow({ path: '/team/TST/issues' })
-    await row(page, first).click({ modifiers: ['Meta'] })
+    await row(page, first).press('x')
     await page.getByRole('toolbar').getByRole('button', { name: 'Trash' }).click()
     await page.getByRole('button', { name: 'Put in the trash' }).click()
     await expect(row(page, first)).toHaveCount(0)
@@ -588,7 +588,7 @@ test.describe('the list and the board', () => {
     await nonlinear.call({ owner: { add_team: { prefix: 'WEB', name: 'Website' } } })
     const { first } = await two(nonlinear)
     const page = await openWindow({ path: '/team/TST/issues' })
-    await row(page, first).click({ modifiers: ['Meta'] })
+    await row(page, first).press('x')
     await page.getByRole('toolbar').getByRole('button', { name: 'More' }).click()
     await page.getByRole('menuitem', { name: 'Move it to another team…' }).click()
     const dialog = page.getByRole('dialog', { name: `Move ${first} to another team` })
@@ -652,7 +652,7 @@ test.describe('the page of an issue', () => {
     const third = await file(nonlinear.call, 'Spin the yarn')
     const page = await openWindow({ path: '/team/TST/issues' })
     const changes = async (ids: string[], name: string) => {
-      for (const id of ids) await row(page, id).click({ modifiers: ['Meta'] })
+      for (const id of ids) await row(page, id).press('x')
       const priority = page.getByRole('toolbar').getByRole('button', { name: /^Priority/ })
       await priority.click()
       await choose(page, name)

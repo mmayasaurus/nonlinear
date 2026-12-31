@@ -443,6 +443,18 @@ impl Nonlinear {
         thread::spawn(move || {
             me.wait_for_the_list();
             let begun = me.begin(number, anew);
+            // Read the rows off the main thread, before any page can save a new one.
+            let others = begun
+                .as_ref()
+                .ok()
+                .and_then(|begun| {
+                    let running = &begun.running;
+                    Some(running.tabs.others(running.store.upgrade()?.as_ref()))
+                })
+                .unwrap_or_default();
+            for id in &others {
+                me.count.fetch_max(u64::from(*id), Ordering::Relaxed);
+            }
             let is_new = begun.as_ref().is_ok_and(|begun| begun.is_new);
             let begun = begun
                 .map(|begun| begun.running)
@@ -456,6 +468,31 @@ impl Nonlinear {
             // A folder without any data is always shown: if there was some before, the owner has
             // to see that it is gone.
             me.show_at(&address, in_sight || is_new);
+            if in_sight && !others.is_empty() {
+                me.on_main(move |me| {
+                    for id in others.into_iter().take(MOST) {
+                        let shows = {
+                            let life = me.life();
+                            let Now::Running(running) = &life.now else {
+                                return;
+                            };
+                            if life.number != number {
+                                return;
+                            }
+                            me.page(running, "/")
+                        };
+                        if let Some(shows) = shows {
+                            let label = format!("{MORE}{}", id - 1);
+                            if let Err(error) = windows::build(&me.app, &label, shows, &me.log)
+                                .and_then(|window| me.bring_into_sight(&window))
+                            {
+                                me.log
+                                    .line(format!("a window couldn’t be reopened: {error}"));
+                            }
+                        }
+                    }
+                });
+            }
             me.end_the_turn();
             if let Some(why) = failed_exchange {
                 let running = {
@@ -1399,6 +1436,21 @@ impl Nonlinear {
             self.hide(window);
         } else {
             lock(&self.silent).remove(window.label());
+            if let Some(id) = window
+                .label()
+                .strip_prefix(MORE)
+                .and_then(|id| id.parse::<u32>().ok())
+                && let Now::Running(running) = &self.life().now
+                && let Some(store) = running.store.upgrade()
+            {
+                let tabs = running.tabs.clone();
+                let log = self.log.clone();
+                thread::spawn(move || {
+                    if let Err(why) = tabs.closed(&store, id + 1) {
+                        log.line(why);
+                    }
+                });
+            }
             let _ = window.destroy();
         }
     }
@@ -1459,6 +1511,29 @@ impl Nonlinear {
     fn chosen(self: &Arc<Self>, entry: Entry) {
         match entry {
             Entry::Open => self.show(),
+            Entry::NewTab | Entry::CloseTab | Entry::CloseWindow => {
+                let Some(window) = self
+                    .app
+                    .webview_windows()
+                    .into_values()
+                    .find(|one| one.is_focused().unwrap_or(false))
+                else {
+                    return;
+                };
+                if entry == Entry::CloseWindow
+                    || !pages::has_our_page(window.label())
+                    || window.label().starts_with(QUICK)
+                {
+                    if entry != Entry::NewTab {
+                        let _ = window.close();
+                    }
+                } else if let Err(error) =
+                    window.eval(pages::saying("nonlinear:tab", &json!(entry.id())))
+                {
+                    self.log
+                        .line(format!("the window didn’t get the tab command: {error}"));
+                }
+            }
             Entry::QuickAdd => self.on_main(Self::toggle_quick),
             Entry::NewIssue => self.go(NEW_ISSUE, None),
             Entry::Waiting => self.go(WAITING_ON_YOU, None),
@@ -1697,6 +1772,23 @@ impl Front for Windows {
         });
         said.recv_timeout(A_WINDOW)
             .unwrap_or_else(|_| Err("Quick Add didn’t answer in time. Try again.".into()))
+    }
+
+    fn close_window(&self, id: u32) -> Result<(), String> {
+        let label = if id == 0 {
+            format!("{PAGE}{}", self.number)
+        } else {
+            format!("{MORE}{}", id - 1)
+        };
+        let window = self
+            .app
+            .get_webview_window(&label)
+            .filter(|one| one.is_focused().unwrap_or(false))
+            .ok_or("Select the window you want to close and try again.")?;
+        // Goes through close_requested, just like the red button.
+        window
+            .close()
+            .map_err(|_| "The window couldn’t close. Try again.".into())
     }
 
     fn new_window(&self, address: &str) -> Result<(), String> {

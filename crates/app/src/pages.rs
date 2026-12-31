@@ -68,7 +68,7 @@ impl Pages {
 }
 
 /// True if the page called `preventDefault`.
-fn saying(event: &str, detail: &Value) -> String {
+pub(crate) fn saying(event: &str, detail: &Value) -> String {
     let what = json!({ "cancelable": true, "detail": detail });
     format!(
         "!window.dispatchEvent(new CustomEvent({}, {what}))",
