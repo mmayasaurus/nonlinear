@@ -55,6 +55,8 @@ test('a cycle assignment and the projects in an initiative survive a reload', as
   await expect(cycles).toHaveCount(0)
   await page.getByRole('group', { name: 'Cycles', exact: true }).getByRole('switch', { name: 'On', exact: true }).press('Space')
   await expect(cycles).toBeVisible()
+  // The link is there before the answer is.
+  await expect.poll(async () => (await nonlinear.call({ cycles: { team: 'TST' } })).length).toBeGreaterThan(0)
   const [current] = await nonlinear.call({ cycles: { team: 'TST' } })
   if (!current) throw new Error('No current cycle.')
   const id = await file(nonlinear.call, 'Check the dates', { cycle: current.id })
