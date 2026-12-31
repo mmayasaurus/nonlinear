@@ -55,6 +55,7 @@ import { asRow } from './as-row.ts'
 import { crewNowOf } from './holder.tsx'
 import { checkedSince, IssuePage } from './issue-page.tsx'
 import { changeMeans } from './means-changes.ts'
+import { WebLinks } from './web-links.tsx'
 import { useSendsFrom } from './sent.ts'
 import { isOfTeam } from '../issues/of-team.ts'
 
@@ -254,6 +255,7 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
   const data = useWhichData()
   const read = useAnswer({ window: { history: { issue: id, before: null, limit: lines, by: 'everyone' } } }, { issues: [id] })
   const pageOf = useIssuePages(id)
+  const webLinks = useAnswer({ links: { id } }, { issues: [id], parts: ['trash'] })
   const { page } = useKeptHistory(read, lines, data)
   const past = page?.lines ?? noLines
   const texts = useHistoryTexts(past, data)
@@ -420,6 +422,14 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
         onOpenFact={setOpenFact}
         underComment={({ attachment }) => attachment && playerFor(attachment, issue)}
         canvases={<IssueCanvases issue={id} />}
+        webLinks={<WebLinks {...webLinks} writing={writing}
+          onAdd={(url, title, then) => {
+            send('web link', url, { window: { add_link: { id, url: url.trim(), title: title.trim() } } }, then)
+          }}
+          onRemove={(link) => {
+            undoing.sent(send('remove link', null, { owner: { trash: [{ kind: 'link', id: String(link) }] } }, saved(nothing)).answer)
+          }}
+        />}
         history={past}
         onShowTexts={texts.show}
         isMoreHistory={past.length >= lines}

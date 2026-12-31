@@ -75,6 +75,25 @@
     font-size: 13px;
   }
 
+  .prefs-later {
+    border: 1px solid var(--line);
+    border-radius: 10px;
+
+    li {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+      padding: 8px 12px;
+    }
+    li + li {
+      border-top: 1px solid var(--line);
+    }
+    strong {
+      margin-right: auto;
+    }
+  }
+
   .prefs-switches {
     display: grid;
     justify-items: start;

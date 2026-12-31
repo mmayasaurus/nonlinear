@@ -978,6 +978,15 @@ test.describe('Drafts', () => {
 })
 
 test.describe('the command menu', () => {
+  test('a setting found by another name opens its tab and takes focus', async ({ openWindow }) => {
+    const page = await openWindow(start)
+    await isThere(page)
+    await page.keyboard.press('Meta+k')
+    await menu(page).getByRole('searchbox').fill('density')
+    await line(page, /Row height/).click()
+    await expect(page.getByRole('radiogroup', { name: 'Row height' }).getByRole('radio', { checked: true })).toBeFocused()
+  })
+
   test('it offers only what is there, goes there, and takes the last change back after a look at what it was', async ({ nonlinear, openWindow }) => {
     const id = await file(nonlinear.call, 'Dye the wool')
     const page = await openWindow({ ...start, mayComplain: true })

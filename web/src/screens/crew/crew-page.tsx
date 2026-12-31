@@ -146,6 +146,7 @@ export function CrewPage({ members, running, total, countsProblem, retired, acco
                     isAskedToStop={askedToStop.includes(member.crew.id)}
                     menu={
                       <AgentMenu
+                        rulesHref={links.rules?.(member.crew.id)}
                         name={member.crew.name}
                         off={off}
                         isWriting={isWritingAbout(writing.drafts, member.crew.id)}

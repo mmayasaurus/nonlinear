@@ -357,6 +357,7 @@ export function arrange(
   more: readonly Command[] = [],
   guide: readonly Command[] = [],
   pages: readonly Command[] = [],
+  settings: readonly Command[] = [],
 ): Section[] {
   const words = plain(typed.trim())
   const shown: readonly CommandGroup[] = words === '' ? groups : [...groups.filter(({ onlyEmpty }) => !onlyEmpty), { title: 'Pages', commands: pages }]
@@ -380,6 +381,8 @@ export function arrange(
   return [
     { title: 'Begins with what you typed', isQuiet: true as const, lines: first },
     ...fit.map((group) => ({ ...group, lines: rest(group.lines) })),
+    // Settings already matched, sometimes by words that aren't in the label.
+    { title: 'Settings', lines: settings.map((command): Line => ({ id: command.id, command })) },
     { title: 'Issues', lines: rest(found) },
     { title: 'Not there?', lines: more.map((command): Line => ({ id: command.id, command })) },
     { title: 'From the guide', isGuide: true as const, lines: guide.map((command): Line => ({ id: command.id, command })) },

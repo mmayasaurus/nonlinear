@@ -259,6 +259,7 @@ export interface IssuePageProps {
   underComment?: (comment: CommentView) => ReactNode
   /** The canvases of the issue. */
   canvases?: ReactNode
+  webLinks?: ReactNode
   /** Thumbnail image URL for an attached file when shown in large proof cards. */
   filePicture?: ((file: FileView) => string | undefined) | undefined
   /** Inline video/audio player for an attached file when shown in large proof cards. */

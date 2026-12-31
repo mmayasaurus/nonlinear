@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
 import { ColorArea } from 'react-aria-components/ColorArea'
 import { ColorField } from 'react-aria-components/ColorField'
 import { parseColor, type Color as Picked } from 'react-aria-components/ColorPicker'
@@ -10,6 +10,7 @@ import { ToggleButtonGroup } from 'react-aria-components/ToggleButtonGroup'
 import { Icon } from '../../icons/icon.tsx'
 import { StatusMark } from '../../icons/marks.tsx'
 import { Button } from '../../parts/button.tsx'
+import { Dialog } from '../../parts/dialog.tsx'
 import { useOff } from '../../parts/off.tsx'
 import { Popup } from '../../parts/popup.tsx'
 import { Segments } from '../../parts/segments.tsx'
@@ -59,11 +60,23 @@ interface OwnColorsProps {
   onNotes: (notes: Notes) => void
   /** There is no room beside the colors, so the picker hangs on the one that is pressed. */
   isSmall: boolean
+  preview: ReactNode
   off?: string | undefined
 }
 
+function SmallPreview({ side, children }: { side: Side; children: ReactNode }) {
+  const [open, setOpen] = useState(false)
+  const label = `Preview in ${side} mode`
+  return (
+    <>
+      <Button look="quiet" label={label} icon={side === 'dark' ? 'moon' : 'sun'} onPress={() => { setOpen(true) }}>Preview</Button>
+      <Dialog title={label} isOpen={open} onClose={() => { setOpen(false) }} close="Close preview">{children}</Dialog>
+    </>
+  )
+}
+
 /** Nine colors of one's own, for the light side of a theme and for its dark one. */
-export function OwnColors({ look, name, shown, side, onSide, onMove, onLook, onPlain, notes, onNotes, isSmall, off }: OwnColorsProps) {
+export function OwnColors({ look, name, shown, side, onSide, onMove, onLook, onPlain, notes, onNotes, isSmall, preview, off }: OwnColorsProps) {
   const [at, setAt] = useState<Color>('acc')
   const [isOpen, setOpen] = useState(false)
   const well = useRef<HTMLDivElement>(null)
@@ -158,6 +171,7 @@ export function OwnColors({ look, name, shown, side, onSide, onMove, onLook, onP
           >
             Reset to theme
           </Button>
+          {isSmall && <SmallPreview side={side}>{preview}</SmallPreview>}
         </div>
         {!isSmall && picker}
         {isSmall && (

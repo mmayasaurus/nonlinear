@@ -247,6 +247,7 @@ function OneIssue(props: IssuePageProps) {
                     {props.canvases}
                     <Means issue={issue} to={to} writing={writing} onMeans={props.onMeans} onRestoreFile={props.onRestoreFile} />
                     <Ties {...ties} />
+                    {props.webLinks}
                     <Files
                       {...uploads}
                       files={issue.attachments}

@@ -31,6 +31,7 @@ export interface CrewLinks {
   pull: (pull: PullMark) => string
   /** The crew page with this agent's work beside the list. */
   agent: (id: number) => string
+  rules?: (id: number) => string | undefined
   /** The questions of this agent, in "Waiting on you". */
   questions: (crew: CrewView) => string | undefined
   accounts: string

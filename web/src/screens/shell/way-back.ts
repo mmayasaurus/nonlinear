@@ -114,8 +114,7 @@ export const waysBack: Readonly<Record<ChangeName, 'goes back' | 'passed over' |
   attach_to_page: 'passed over',
   save_look: isNew('Move it to Trash instead.'),
   add_font: isNew('Move it to Trash instead.'),
-  // No page of this window shows the links of an issue yet.
-  add_link: isNew(),
+  add_link: isNew('Move it to Trash instead.'),
   resolve: isNew(),
   add_crew: isNew('Retire them instead.'),
   add_account: isNew(),

@@ -2207,6 +2207,19 @@ test.describe('the first start', () => {
     const next = await openWindow()
     await expect(next.getByRole('navigation', { name: 'Main' })).toBeVisible()
     expect(path(next)).not.toBe('/welcome')
+    const general = await openWindow({ path: '/preferences' })
+    const left = general.getByRole('region', { name: 'Left for later' })
+    await expect(left.getByRole('link', { name: 'Set up your first team' })).toHaveAttribute('href', '/teams/new')
+    await pref(nonlinear, 'welcome.later.agent').toBe(true)
+    // The test copy already has a crew.
+    await expect(left.getByText('Your first agent')).toHaveCount(0)
+    await left.getByRole('button', { name: 'Dismiss second backup folder' }).click()
+    await pref(nonlinear, 'welcome.later.backup').toBe(false)
+    await nonlinear.call({ owner: { put_back: [{ kind: 'team', id: 'TST' }] } })
+    await expect(left.getByText('Your first team')).toHaveCount(0)
+    const again = await openWindow({ path: '/preferences' })
+    await expect(heading(again, 'General')).toBeVisible()
+    await expect(again.getByRole('region', { name: 'Left for later' }).getByText('Second backup folder')).toHaveCount(0)
   })
 
   test('what was left for later says so, and has no green tick', async ({ nonlinear, openWindow }) => {

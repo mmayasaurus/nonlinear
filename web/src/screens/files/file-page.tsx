@@ -50,6 +50,7 @@ export interface FilePageProps {
 export function FilePage(props: FilePageProps) {
   const { issue, project, file, version, more, onSave, onOpen, onShowInFinder, off } = props
   const { name } = file
+  const damaged = props.content.state === 'refused' && props.content.damaged
   const step = <Icon name="chevron" size={14} color="mut" />
   return (
     <div className="file-page">
@@ -60,11 +61,11 @@ export function FilePage(props: FilePageProps) {
           {step}
         </nav>
         <h1 title={name}><Words>{name}</Words></h1>
-        <span className="file-does">
+        {!damaged && <span className="file-does">
           <Button size="snug" off={off} onPress={onSave}>Save as…</Button>
           {opensOnMac(name) && <Button size="snug" off={off} onPress={onOpen}>Open</Button>}
           <Button size="snug" off={off} onPress={onShowInFinder}>Show in Finder</Button>
-        </span>
+        </span>}
         {use(Around)?.favorite}
         {more !== undefined && <Menu label="More" button={<IconButton icon="more" iconSize={18} label="More" />}>{more}</Menu>}
       </header>
@@ -95,7 +96,7 @@ function Version({ file, version, versionHref, content, onSave, onOpen, onShowIn
 
   const view = () => {
     if (content.state === 'fetching') return <FetchingView got={content.got} size={bytes ?? 0} />
-    if (content.state === 'refused') return <InsteadView {...instead} why="refused" said={content.why} />
+    if (content.state === 'refused') return <InsteadView {...instead} why={content.damaged ? 'mismatch' : 'refused'} said={content.why} />
     if (isText) return <TextView text={content.text} name={name} />
     if ((kind === 'film' || kind === 'sound') && (bytes ?? 0) > MOST_TO_PLAY) return <InsteadView {...instead} why="big" />
     if (failure) return <InsteadView {...instead} why={failure} />
