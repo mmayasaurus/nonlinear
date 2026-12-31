@@ -7,10 +7,12 @@ import { ScreenFrame } from '../../parts/screen-frame.tsx'
 import { toast, Toasts } from '../../parts/toast.tsx'
 import { useAnswer, useBasics, useCalledNow, useIssue, useNotNow, usePref, useRow, useRows, useSameIssue, useStanding, useStore } from '../../store/hooks.tsx'
 import { useChosenLook } from '../../theme/chosen-look.ts'
-import { isKeyFor, type Does } from '../../keys.ts'
+import { isKeyFor, isSendWith, SEND_WITH_PREF, type Does, type SendWith } from '../../keys.ts'
 import { isComposing } from '../../parts/composing.ts'
+import { SendWithContext } from '../../parts/send-with.ts'
 import type { CopyKind } from '../../wire/CopyKind.ts'
 import { BackupActions } from '../backups/live-copy.tsx'
+import { useLately } from '../command/lately.ts'
 import { Panel } from '../guide/panel.tsx'
 import { captureFocus, useGuide, type FocusBack } from '../guide/use-guide.ts'
 import { byWork, CREW } from '../crew/live-asks.ts'
@@ -112,6 +114,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   // ---- The team that the sidebar shows ----
 
   const [keptTeam, keepTeam] = usePref<string>(prefs.team, '')
+  const [sendWith] = usePref<SendWith>(SEND_WITH_PREF, 'usual', isSendWith)
   const [chosenTeam, setTeam] = useState(keptTeam)
   const team = (basics.teams.find(({ prefix }) => prefix === chosenTeam) ?? basics.teams[0])?.prefix
   const home = homeOf(built, team)
@@ -203,6 +206,13 @@ function Window({ lines, copy: madeUp }: ShellProps) {
       : titled.to === 'screen'
         ? nameOf(titled.screen, titled.at, row)
         : undefined
+  const currentPlace = below.path + below.choices
+  const canKeepLately =
+    !isOver &&
+    !isAlone &&
+    shown.to === 'screen' &&
+    !(shown.at.issue !== undefined && shown.at.issue === gone)
+  const lately = useLately({ current: currentPlace, canKeep: canKeepLately, isStill })
   useEffect(() => {
     if (name !== undefined) document.title = name
   }, [name])
@@ -457,6 +467,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   }
 
   return (
+    <SendWithContext value={sendWith === 'usual' ? undefined : sendWith}>
     <LinksProvider openLink={openLink} issue={issue} agent={agent}>
       <Around value={around}>
         <div className="window">
@@ -531,7 +542,15 @@ function Window({ lines, copy: madeUp }: ShellProps) {
           }
           return (
             <Broke key={piece} as="piece" name={piece} onBroke={onClose}>
-              <Piece isOpen={open === piece} onClose={onClose} press={press} reach={reach} openGuide={(id) => { openGuide(id, { takes: true, returnTo: beforeAlways.current }) }} />
+              <Piece
+                isOpen={open === piece}
+                onClose={onClose}
+                press={press}
+                reach={reach}
+                offered={offered}
+                lately={lately}
+                openGuide={(id) => { openGuide(id, { takes: true, returnTo: beforeAlways.current }) }}
+              />
             </Broke>
           )
         })}
@@ -543,6 +562,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
         <NotSaved />
       </Toasts>
     </LinksProvider>
+    </SendWithContext>
   )
 }
 

@@ -28,6 +28,9 @@ export interface Command {
   /** It changes something at once, with no choice and no question after it. Typing never
       marks such a line, and Enter does it only after an arrow or the pointer went to it. */
   changes?: true
+  /** Another command ID that this line already covers while nothing is typed (such as an entry
+      in "Go to" for the same address as a "Lately" line). */
+  replaces?: string | undefined
   onDo: () => void
 }
 
@@ -35,6 +38,8 @@ export interface CommandGroup {
   title: string
   /** Before the title: the mark of the issue that the lines are about. */
   icon?: ReactElement
+  /** Shown only while nothing is typed (such as "Lately"). */
+  onlyEmpty?: true
   commands: readonly Command[]
 }
 
@@ -320,8 +325,17 @@ export function arrange(
   guide: readonly Command[] = [],
 ): Section[] {
   const words = plain(typed.trim())
-  const fit = groups.map(({ title, icon, commands }) => ({
-    title, icon, lines: commands.filter((one) => hasWords(one.words, words)).map((command): Line => ({ id: command.id, command })),
+  const shown = words === '' ? groups : groups.filter(({ onlyEmpty }) => !onlyEmpty)
+  const replaced =
+    words === ''
+      ? new Set(shown.flatMap(({ commands }) => commands.flatMap(({ replaces }) => (replaces === undefined ? [] : [replaces]))))
+      : undefined
+  const fit = shown.map(({ title, icon, commands }) => ({
+    title,
+    icon,
+    lines: commands
+      .filter((one) => (replaced === undefined || title !== 'Go to' || !replaced.has(one.id)) && hasWords(one.words, words))
+      .map((command): Line => ({ id: command.id, command })),
   }))
   const found: Line[] = words === '' ? [] : issues.map((issue) => ({ id: lineOfIssue(issue.id), issue }))
   const begins = ({ command, issue }: Line) =>

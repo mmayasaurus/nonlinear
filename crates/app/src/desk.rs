@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use nonlinear_core::GoingBack;
-use nonlinear_server::{Desk, MacNotice, Opened, Told};
+use nonlinear_server::{AskFor, Desk, MacNotice, NotTyped, Opened, Secret, Told};
 use nonlinear_wire::{
     AiProgram, MacShows, NO_PROFILES, NonLink, SignInTo, before_the_folder, for_a_shell,
     is_readable_line,
@@ -38,6 +38,7 @@ pub trait Front: Send + Sync {
     fn look_inside(&self, copy: Opened) -> Result<(), String>;
     /// Closes the window on the copy at this port.
     fn close_copy(&self, port: u16);
+    fn before_closing_practice(&self, port: u16) -> Result<(), String>;
     /// Asks the pages while they can still save.
     fn before_going_back(&self) -> Result<Vec<String>, String>;
     /// Stops the server, puts the copy of a backup that is ready in the place of the data
@@ -64,7 +65,11 @@ impl Mac {
             return false;
         };
         let folder = place.parent().and_then(|folder| folder.canonicalize().ok());
-        folder.is_some_and(|folder| folder.starts_with(data))
+        folder.is_some_and(|folder| {
+            folder.starts_with(&data)
+                || folder.starts_with(nonlinear_wire::practice_folder(&data))
+                || folder.starts_with(nonlinear_wire::practice_unfinished(&data))
+        })
     }
 
     fn sign_in_with(&self, name: &str, words: &str) -> io::Result<PathBuf> {
@@ -126,6 +131,19 @@ exit 1
 }
 
 impl Desk for Mac {
+    fn ask_secret(&self, for_what: &AskFor) -> Result<Secret, NotTyped> {
+        let (send, receive) = std::sync::mpsc::channel();
+        let words = for_what.clone();
+        crate::mac::later(move || {
+            let _ = send.send(crate::mac::ask_secret(&words));
+        });
+        receive.recv().unwrap_or_else(|_| {
+            Err(NotTyped::NotShown(
+                "The window couldn't open. Try again.".into(),
+            ))
+        })
+    }
+
     fn pick_folder(&self, why: &str) -> Option<PathBuf> {
         self.outside.choose_folder(why)
     }
@@ -306,6 +324,10 @@ impl Desk for Mac {
 
     fn look_inside(&self, copy: Opened) -> Result<(), String> {
         self.front.look_inside(copy)
+    }
+
+    fn before_closing_practice(&self, port: u16) -> Result<(), String> {
+        self.front.before_closing_practice(port)
     }
 
     fn close_copy(&self, port: u16) {

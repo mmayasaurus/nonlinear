@@ -2,7 +2,7 @@
 title: Change an issue where it stands
 chapter: Issues and the board
 words: [edit, update, status, priority, description, comment, branch]
-files: [web/src/screens/issue/screen.tsx, web/src/screens/issue/issue-page.tsx, web/src/screens/issue/in-place.tsx, web/src/screens/issue/facts.tsx, web/src/screens/issue/menu.tsx, web/src/screens/issue/activity.tsx]
+files: [web/src/screens/issue/screen.tsx, web/src/screens/issue/issue-page.tsx, web/src/screens/issue/in-place.tsx, web/src/screens/issue/facts.tsx, web/src/screens/issue/menu.tsx, web/src/screens/issue/activity.tsx, web/src/screens/issue/quote.ts, web/src/screens/issue/quote-button.tsx]
 gallery: [issue?show=page, issue?show=free]
 checked: 2026-12-30 9ffb9fce2
 tried: not yet
@@ -23,3 +23,4 @@ Every part of an issue can be edited directly on `screen:/issue/:issue`, with no
 - **Markdown** is plain text with simple marks (like `#` for headings). `button:Copy a name for its branch` copies a ready-to-use `word:branch` name.
 - If changing **Status** or putting the issue in the trash would end an agent’s `word:claim`, Nonlinear asks first.
 - Most field edits can be undone with `key:undo` or from `screen:/issue/:issue/history`.
+- Select words in the description or a comment and press `button:Quote in a comment` (or pick it from `key:command`) to quote them in the comment box. Choose whether `key:send` or Enter sends comments under **Send with** in `screen:/preferences/general`.

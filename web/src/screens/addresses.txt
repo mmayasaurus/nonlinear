@@ -18,6 +18,7 @@
 /preferences/backups
 /preferences/general
 /preferences/look
+/preferences/practice
 /project/1
 /project/1/brain
 /project/1/issues

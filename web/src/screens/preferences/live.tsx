@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { isSendWith, SEND_WITH_PREF, type SendWith } from '../../keys.ts'
 import { useNotNow, usePref, useStanding, useStore, useUnsaved } from '../../store/hooks.tsx'
 import { asKept, isDraftKey, prefOf } from '../../store/ops.ts'
 import { isMode, isRowHeight, lookPrefs, rowsPref, usualLook, usualRows, type Look } from '../../theme/look.ts'
 import { LiveBackups } from '../backups/live.tsx'
+import { LivePractice, LivePracticeSetting } from '../practice/live.tsx'
 import type { ScreenProps } from '../shell/screen.ts'
 import { Preferences } from './general.tsx'
 import type { Saving, Written } from './head.tsx'
@@ -15,6 +17,7 @@ import { tellings, type Telling } from './telling.ts'
 // Preferences, with what the store has.
 
 export function PreferencesScreen({ page }: ScreenProps) {
+  if (page === 'practice') return <LivePractice />
   return page === 'look' ? <Appearance /> : page === 'backups' ? <LiveBackups /> : <General />
 }
 
@@ -93,16 +96,20 @@ function General() {
   useEffect(() => leave, [leave])
   const mac = useMac()
   const [notices, setNotice] = useNotices()
+  const [sendWith, setSendWith] = usePref<SendWith>(SEND_WITH_PREF, 'usual', isSendWith)
   const [asks, setAsks] = useState(false)
   return (
     <>
       <Preferences
+        practice={<LivePracticeSetting />}
         saving={saving}
         name={name.writing}
         nameRefused={name.refused}
         isNameSaving={name.isSaving}
         atLogin={login.on}
         onAtLogin={login.set}
+        sendWith={sendWith}
+        onSendWith={setSendWith}
         non={link.non}
         nonFailure={link.failure}
         isLinking={link.isLinking}

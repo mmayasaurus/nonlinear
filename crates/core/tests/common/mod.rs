@@ -215,6 +215,8 @@ pub fn parts(b: &Bench) -> BTreeMap<Part, String> {
                     rows("SELECT id, usual FROM mac_models WHERE trashed_at IS NULL ORDER BY id");
                 format!("{list:?} {pages:?} {usual} {mac}")
             }
+            // Kept in `lately.json` by the server, not in the database.
+            Part::Lately => String::new(),
         }
     };
     Part::ALL.map(|part| (part, shown(part))).into()

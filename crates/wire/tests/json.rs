@@ -37,6 +37,22 @@ fn a_call_reads_as_it_is_written() {
         json!({ "name_in_folder": {
             "name": "agent-a", "folder": "/work/new", "repo": "/work/repo/.git",
         } }),
+        json!({ "window": "ask_linear_key" }),
+        json!({ "window": "linear_key" }),
+        json!({"window":"practice_teams"}),
+        json!({"window":{"practice_start":{"since":null,"teams":["TST"]}}}),
+        json!({"window":{"practice_choose":{"me":null,"crew":{},"started":{},"type_group":null,"area_group":null}}}),
+        json!({"window":"practice_progress"}),
+        json!({"window":"practice_stop"}),
+        json!({"window":"practice_report"}),
+        json!({ "window": "practice_look" }),
+        json!({ "window": "practice_open" }),
+        json!({ "window": {"practice_throw_away":{"since":1}} }),
+        json!({ "window": {"practice_agents":{"since":1,"on":true}} }),
+        json!({ "window": "practice_discard" }),
+        json!({ "window": {"practice_save_report":{"since":1}} }),
+        json!({ "window": {"practice_issue_url":{"id":"TST-1"}} }),
+        json!({ "window": "forget_linear_key" }),
         json!({ "window": "name_folders" }),
         json!({ "window": "waiting_on_you" }),
         json!({ "owner": { "set_waits_for_me": { "limit": 0 } } }),
@@ -45,6 +61,8 @@ fn a_call_reads_as_it_is_written() {
         json!({ "window": { "answer_name_folder": { "id": 3, "counts": true } } }),
         json!({ "window": { "answer_name_folder": { "id": 3, "counts": false, "seen": 1_700_000_000_000_i64 } } }),
         json!({ "window": "drafts" }),
+        json!({ "window": "lately" }),
+        json!({ "window": { "keep_lately": { "address": "/issue/TST-1" } } }),
         json!({ "window": { "drafts_named": { "keys": ["draft.TST-1.comment"] } } }),
         json!({ "window": { "set_draft": {
             "key": "draft.TST-1.comment", "there": "Half", "value": { "from": "", "text": "Half a" },
@@ -209,6 +227,7 @@ fn what_the_server_does_not_know_is_never_ignored() {
         json!({ "owner": { "trash": [{ "kind": "issue", "id": "TST-1", "anyway": true }] } }),
         json!({ "owner": { "empty_trash": [{ "kind": "everything", "id": "", "event": 1 }] } }),
         json!({ "owner": { "empty_trash": { "these": [], "anyway": "yes", "force": true } } }),
+        json!({ "window": { "keep_lately": { "address": "/waiting", "extra": true } } }),
     ] {
         let error = from_value::<Call>(call(op.clone())).unwrap_err();
         // For that reason, and not because something is missing.
@@ -393,17 +412,20 @@ fn rows_and_what_they_come_with_look_like_this() {
         CopyKind::Everyday,
         CopyKind::Test,
         CopyKind::Backup { of: 1 },
-        CopyKind::Practice { since: 2 },
+        CopyKind::Practice {
+            since: 2,
+            filled: nonlinear_wire::PracticeFrom::Linear,
+        },
     ];
     assert_eq!(
         to_value(copies).unwrap(),
-        json!(["everyday", "test", { "backup": { "of": 1 } }, { "practice": { "since": 2 } }])
+        json!(["everyday", "test", { "backup": { "of": 1 } }, { "practice": { "since": 2, "filled":"linear" } }])
     );
     assert_eq!(
         to_value(Part::ALL).unwrap(),
         json!([
             "teams", "projects", "labels", "crew", "names", "brain", "asks", "inbox", "backups",
-            "prefs", "drafts", "trash", "usage", "chats"
+            "prefs", "drafts", "trash", "usage", "chats", "lately"
         ])
     );
 }

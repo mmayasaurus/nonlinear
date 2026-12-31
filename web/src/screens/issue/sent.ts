@@ -144,11 +144,18 @@ export function savingOf(one: Sent, unsaved: readonly Unsaved[]): Saving | undef
 
 /** "Try again" of a place. As long as the store has the change, that is for the store: maybe
     nobody knows whether it was done, and only the store asks for it under the same number. */
-export function sendAgain(store: Store, issue: string, place: Place) {
+export function sendAgain(store: Store, issue: string, place: Place): boolean {
   const one = all.find(isAt(store, issue, place))
   const its = one && inStore(store.unsaved(), one)
-  if (its) its.again()
-  else if (one?.stage.is === 'refused') one.again?.()
+  if (its) {
+    its.again()
+    return true
+  }
+  if (one?.stage.is === 'refused' && one.again) {
+    one.again()
+    return true
+  }
+  return false
 }
 
 export interface SendsFrom {
@@ -157,7 +164,7 @@ export interface SendsFrom {
       again", and also if the page is gone by then. A no shows at the place, and
       fails the `answer`. Nobody has to look at that one. */
   send: <O extends Op>(place: Place, words: string | null, op: O, then?: (answer: AnswerTo<O> | undefined) => void) => { answer: Promise<AnswerTo<O>> }
-  onAgain: (place: Place) => void
+  onAgain: (place: Place) => boolean
   onLeave: (place: Place) => void
 }
 
@@ -233,9 +240,7 @@ export function useSendsFrom(issue: string, comments: readonly CommentView[]): S
   return {
     saving,
     send,
-    onAgain: (place) => {
-      sendAgain(store, issue, place)
-    },
+    onAgain: (place) => sendAgain(store, issue, place),
     onLeave: (place) => {
       const one = at(place)
       if (!one) return

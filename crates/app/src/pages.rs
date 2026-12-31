@@ -15,6 +15,7 @@ pub const PAGE: &str = "page-";
 pub const MORE: &str = "more-";
 /// The window on a copy of a backup that is looked into. The port of its server follows.
 pub const COPY: &str = "copy-";
+pub const PRACTICE: &str = "practice-";
 
 /// How long a page has to say that it took something.
 const TO_TAKE_IT: Duration = Duration::from_secs(5);
@@ -23,9 +24,14 @@ pub fn is_ours(label: &str) -> bool {
     label.starts_with(PAGE) || label.starts_with(MORE)
 }
 
+/// Ask Practice to save its drafts when quitting or going back.
+pub fn can_edit(label: &str) -> bool {
+    is_ours(label) || label.starts_with(PRACTICE)
+}
+
 /// Every window that shows our page, including one looking into a backup.
 pub fn has_our_page(label: &str) -> bool {
-    is_ours(label) || label.starts_with(COPY)
+    can_edit(label) || label.starts_with(COPY)
 }
 
 /// Never on the main thread.

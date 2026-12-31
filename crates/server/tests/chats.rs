@@ -769,6 +769,22 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | WindowOp::Hooks
                 | WindowOp::HookChange { .. }
                 | WindowOp::ChangeHooks { .. }
+                | WindowOp::AskLinearKey
+                | WindowOp::LinearKey
+                | WindowOp::ForgetLinearKey
+                | WindowOp::PracticeOpen
+                | WindowOp::PracticeThrowAway { .. }
+                | WindowOp::PracticeDiscard
+                | WindowOp::PracticeAgents { .. }
+                | WindowOp::PracticeStart { .. }
+                | WindowOp::PracticeChoose(_)
+                | WindowOp::PracticeStop
+                | WindowOp::PracticeLook
+                | WindowOp::PracticeTeams
+                | WindowOp::PracticeSaveReport { .. }
+                | WindowOp::PracticeIssueUrl { .. }
+                | WindowOp::PracticeReport
+                | WindowOp::PracticeProgress
                 | WindowOp::PickFolder { .. }
                 | WindowOp::SaveAs { .. }
                 | WindowOp::OpenLink { .. }
@@ -810,7 +826,9 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | WindowOp::Tokens { .. }
                 | WindowOp::SessionFolders
                 | WindowOp::CountTokens { .. }
-                | WindowOp::WorkStats { .. } => "nothing",
+                | WindowOp::WorkStats { .. }
+                | WindowOp::KeepLately { .. }
+                | WindowOp::Lately => "nothing",
                 WindowOp::Chats(chat) => match chat {
                     ChatOp::New { .. }
                     | ChatOp::Say { .. }

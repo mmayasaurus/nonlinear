@@ -16,6 +16,7 @@ macro_rules! queries {
 }
 
 queries!(
+    KeyOwner,
     Who,
     CountStates,
     CountCycles,

@@ -4,7 +4,9 @@ import { InputContext } from 'react-aria-components/Input'
 import { Icon } from '../../icons/icon.tsx'
 import { StatusMark } from '../../icons/marks.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
+import { sendKeyHint, sendsHere } from '../../keys.ts'
 import { Button, IconButton } from '../../parts/button.tsx'
+import { isComposing } from '../../parts/composing.ts'
 import { textOf, type Drafting, type Sending } from '../../parts/drafts.ts'
 import { Field } from '../../parts/field.tsx'
 import { PAUSE } from '../../parts/hanging.ts'
@@ -14,6 +16,7 @@ import { Words } from '../../parts/long-words.tsx'
 import { AllOff } from '../../parts/off.tsx'
 import type { Piece } from '../../parts/pieces.ts'
 import { Refused } from '../../parts/refused.tsx'
+import { useSendGuard, useSendWith } from '../../parts/send-with.ts'
 import { isUnseen, type Came, type Change } from '../../parts/seen.ts'
 import type { Name } from './made-of.ts'
 import { choicesFor, firstOf, givenAfter, placeOf, readGiven, resolveGiven, takenAfter, writeGiven, writtenOf, type CanBeNamed, type Closed, type Mention } from './naming.ts'
@@ -44,7 +47,7 @@ export interface WriteProps {
   off: string | undefined
   field: RefObject<HTMLTextAreaElement | null>
   small: boolean
-  onSay: (text: string, names: Name[], files: readonly string[], then: () => void) => void
+  onSay: (text: string, names: Name[], files: readonly string[], then: () => void) => unknown
   onAddFiles: (files: File[]) => void
   onLeaveOut: (key: string) => void
 }
@@ -62,6 +65,7 @@ const shortFor = (room: RoomHere['room']) => (typeof room === 'object' && 'pair'
 /** The line to write in, the list of names behind an @, and who hears it. */
 export function Write({ here, can, writing, saying, files, off, field, small, onSay, onAddFiles, onLeaveOut }: WriteProps) {
   const around = use(AllOff)
+  const sendWith = useSendWith('enter')
   const text = textOf(writing, WORDS)
   const all = useMemo(() => [...can.special, ...can.here, ...can.others], [can])
   const keptNames = textOf(writing, NAMES)
@@ -97,17 +101,21 @@ export function Write({ here, can, writing, saying, files, off, field, small, on
   const isEmpty = text.trim() === '' && files.length === 0
   const held = files.some(({ state }) => state === 'sending') ? 'Not before the files are here' : files.some(({ state }) => state !== 'here') ? 'Leave out the file that didn’t get here' : undefined
   const why = off ?? held
+  const guard = useSendGuard(saying.isSaving)
   const send = () => {
     // A key sends as little as the button does.
     if (isEmpty || saying.isSaving || why !== undefined || around !== undefined) return
-    onSay(text.trim(), chosen.map(({ name }) => name), files.map(({ key }) => key), () => {
-      writing.putAway(WORDS, text)
-      // Whoever has written on meanwhile keeps the names, also in another field for the same room.
-      // Those that are left without their text count for nothing, and go with the next letter.
-      if (latest.current === text) writing.throwAway(NAMES)
+    guard.run(() => {
+      const started = onSay(text.trim(), chosen.map(({ name }) => name), files.map(({ key }) => key), () => {
+        writing.putAway(WORDS, text)
+        // Whoever has written on meanwhile keeps the names, also in another field for the same room.
+        // Those that are left without their text count for nothing, and go with the next letter.
+        if (latest.current === text) writing.throwAway(NAMES)
+      })
+      // The button turns itself off once the field is empty, and would lose the focus.
+      if (started !== false) field.current?.focus()
+      return started
     })
-    // The button turns itself off once the field is empty, and would lose the focus.
-    field.current?.focus()
   }
 
   return (
@@ -119,11 +127,9 @@ export function Write({ here, can, writing, saying, files, off, field, small, on
       onBlur={names.leave}
       onFocus={names.look}
       onKeyDown={(event) => {
-        if (event.target !== field.current || names.onKeyDown(event)) return
-        // Shift and Enter make a new line, as everywhere where one talks.
-        if (event.key !== 'Enter' || event.shiftKey || event.altKey) return
+        if (isComposing(event) || names.onKeyDown(event) || !sendsHere(event, sendWith)) return
         event.preventDefault()
-        send()
+        if (!event.repeat) send()
       }}
     >
       <p className="unseen" role="status">{names.said}</p>
@@ -158,6 +164,7 @@ export function Write({ here, can, writing, saying, files, off, field, small, on
       {names.list && <NamesList {...names.list} can={can} here={here} />}
       <Refused isKept>{saying.refused}</Refused>
       <Foot id={footId} here={here} chosen={chosen} tooLong={tooLong} text={text} />
+      <p className="field-hint">{sendKeyHint(sendWith)}</p>
     </div>
   )
 }
@@ -318,7 +325,7 @@ function useNames({ text, all, active, tooLong, field, onTake }: UseNames) {
     if (event.key === 'ArrowDown') move(1)
     else if (event.key === 'ArrowUp') move(-1)
     else if (event.key === 'Enter' || event.key === 'Tab') {
-      if (!isUnseen(performance.now(), came.current, changes.current, LIST)) take(marked)
+      if (!event.repeat && !isUnseen(performance.now(), came.current, changes.current, LIST)) take(marked)
     } else if (event.key === 'Escape') setClosed({ at: open.at, text })
     else return false
     event.preventDefault()

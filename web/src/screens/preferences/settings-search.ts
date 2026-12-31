@@ -4,7 +4,7 @@ import type { SettingsPageMeta } from '../shell/settings-find.ts'
 import { tellings } from './telling.ts'
 
 /** The pages of Preferences, shared by `all.ts`, the settings list, and each page's head. */
-export const preferencesPages = { general: 'General', look: 'Appearance', backups: 'Backups' } as const
+export const preferencesPages = { general: 'General', look: 'Appearance', backups: 'Backups', practice: 'Practice' } as const
 export type PreferencesPage = keyof typeof preferencesPages
 
 /** Searchable words and settings for each page of Preferences, standing beside its pages so
@@ -18,6 +18,11 @@ export const preferencesSearch: Readonly<Record<PreferencesPage, SettingsPageMet
         id: 'start-by-itself',
         name: 'Start by itself',
         words: ['when you log in to this mac', 'start at login', 'autostart', 'auto start', 'login', 'log in', 'startup', 'launch', 'boot', 'mac starts'],
+      },
+      {
+        id: 'send-with',
+        name: 'Send with',
+        words: ['enter', 'command enter', 'keyboard', 'comment', 'reply', 'message', 'chat', 'chats', 'send', 'everywhere'],
       },
       { id: 'the-command-non', name: 'The command non', words: ['terminal', 'link', 'path', 'agents'] },
       {
@@ -50,6 +55,10 @@ export const preferencesSearch: Readonly<Record<PreferencesPage, SettingsPageMet
       },
       { id: 'row-height', name: 'Height of a row', words: ['row height', 'roomy', 'compact', 'tight', 'density', 'spacing'] },
     ],
+  },
+  practice: {
+    behindPage: 'general',
+    words: ['Linear', 'copy', 'import', 'key', 'teams', 'report', 'compare 20'],
   },
   backups: {
     words: ['backup', 'restore', 'copies', 'snapshots', 'data'],

@@ -29,11 +29,20 @@ const TICK: Duration = Duration::from_millis(100);
 
 #[derive(Default, Clone)]
 pub struct Stop {
+    interactive: bool,
     stopped: Arc<AtomicBool>,
     until: Arc<AtomicU64>,
 }
 
 impl Stop {
+    /// Only background copies can wait for the next allowance.
+    pub fn interactive() -> Self {
+        Self {
+            interactive: true,
+            ..Self::default()
+        }
+    }
+
     pub fn stop(&self) {
         self.stopped.store(true, Ordering::Relaxed);
     }
@@ -44,7 +53,7 @@ impl Stop {
         (until != 0).then_some(until)
     }
 
-    pub(crate) fn check(&self) -> Result<(), Error> {
+    pub fn check(&self) -> Result<(), Error> {
         if self.stopped.load(Ordering::Relaxed) {
             Err(Error::Stopped)
         } else {
@@ -63,6 +72,22 @@ pub struct Linear {
 }
 
 impl Linear {
+    /// A build with the stand-in can only use its loopback port. In the app
+    /// only the everyday board with the owner's Keychain can ask Linear.
+    pub fn for_board(key: Secret, everyday: bool, port: Option<u16>) -> Option<Self> {
+        #[cfg(feature = "testing")]
+        {
+            if everyday {
+                return None;
+            }
+            Some(Self::testing(port?, key))
+        }
+        #[cfg(not(feature = "testing"))]
+        {
+            (everyday && port.is_none()).then(|| Self::new(key))
+        }
+    }
+
     pub fn new(key: Secret) -> Self {
         let agent = Agent::config_builder()
             .proxy(None)
@@ -150,6 +175,46 @@ impl Linear {
         stop.check()
     }
 
+    /// One question before saving a key. No paging, retries or waits for the next hour.
+    /// Only the window gets the company's words, separately from our errors.
+    pub fn check_key(&self) -> Result<(String, String), (Error, Option<String>)> {
+        let (status, _, body) = self
+            .send(Query::KeyOwner, &json!({}), &Stop::default())
+            .map_err(|error| (error, None))?;
+        let outside = |text: &str| text.replace(self.key.open(), "…");
+        let errors = &body["errors"];
+        let list = errors.as_array().map_or(&[][..], Vec::as_slice);
+        if status == 200 && (errors.is_null() || errors.as_array().is_some_and(Vec::is_empty)) {
+            let name = |field: &str| {
+                body["data"][field]["name"]
+                    .as_str()
+                    .filter(|name| !name.trim().is_empty())
+                    .map(outside)
+                    .ok_or((Error::Answer, None))
+            };
+            return Ok((name("viewer")?, name("organization")?));
+        }
+        let messages = list
+            .iter()
+            .filter_map(|error| error["message"].as_str())
+            .map(outside)
+            .collect::<Vec<_>>()
+            .join("\n");
+        let error = if status == 429
+            || status >= 500
+            || list
+                .iter()
+                .any(|error| error["extensions"]["code"] == "RATELIMITED")
+        {
+            Error::Server
+        } else if status == 401 || !list.is_empty() {
+            Error::Key
+        } else {
+            Error::Answer
+        };
+        Err((error, (!messages.is_empty()).then_some(messages)))
+    }
+
     pub(crate) fn ask(
         &self,
         query: Query,
@@ -191,6 +256,9 @@ impl Linear {
                 return Err(Error::Key);
             }
             if status == 429 || code("RATELIMITED") {
+                if stop.interactive {
+                    return Err(Error::Limited);
+                }
                 self.wait_for_limit(&headers, limited, stop, waiting)?;
                 limited = true;
                 continue;

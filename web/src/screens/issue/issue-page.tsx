@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { When } from '../../parts/ago.tsx'
+import { offToWrite } from '../../parts/away.ts'
 import { useGoesAway } from '../../parts/hanging.ts'
 import { Leads } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
@@ -31,6 +32,8 @@ import { Means } from './means.tsx'
 import { IssueMenu } from './menu.tsx'
 import { Attach, Face, quotedText } from './pieces.tsx'
 import { checkPlace, isOnItsWay, sendingOf, type IssuePageProps } from './props.ts'
+import { QuoteInComment } from './quote-button.tsx'
+import { appendQuote } from './quote.ts'
 import { between, placeAgain, SavingNote, ThrowAway } from './saving.tsx'
 import { BelongsTo, FirstTies, Ties } from './ties.tsx'
 import { Why } from './why.tsx'
@@ -62,7 +65,40 @@ function OneIssue(props: IssuePageProps) {
   })
   const aside = useRef<HTMLElement>(null)
   const more = useRef<HTMLSpanElement>(null)
+  const commentField = useRef<HTMLTextAreaElement>(null)
+  const pendingCaret = useRef<{ text: string; caret: number } | null>(null)
+  const commentDraft = writing.drafts.comment?.text ?? ''
   const [isTrashAsked, setTrashAsked] = useState(false)
+
+  useLayoutEffect(() => {
+    const pending = pendingCaret.current
+    if (!pending || pending.text !== commentDraft) return
+    pendingCaret.current = null
+    const box = commentField.current
+    if (!box) return
+    box.scrollIntoView({ block: 'nearest' })
+    box.focus()
+    box.setSelectionRange(pending.caret, pending.caret)
+  }, [commentDraft])
+
+  const quoteInComment = (selected: string) => {
+    const box = commentField.current
+    if (!box || box.readOnly || box.disabled || offToWrite(off) !== undefined) return
+    const next = appendQuote(commentDraft, selected)
+    if (!next) return
+    pendingCaret.current = next
+    writing.write('comment', next.text)
+    window.getSelection()?.removeAllRanges()
+    // When triggered from ⌘K, React Aria's Dialog FocusScope restores focus on unmount; move
+    // focus into the comment field on the next frame if it isn't already there.
+    requestAnimationFrame(() => {
+      const current = commentField.current
+      if (!current || current.value !== next.text || document.activeElement === current) return
+      current.scrollIntoView({ block: 'nearest' })
+      current.focus()
+      current.setSelectionRange(next.caret, next.caret)
+    })
+  }
   const { rows, known } = useMemo(() => {
     const { row, known } = asRow(issue, flags, choices, crew)
     return { rows: [row], known }
@@ -210,6 +246,7 @@ function OneIssue(props: IssuePageProps) {
                       people={people}
                       to={to}
                       writing={writing}
+                      commentField={commentField}
                       talkHref={props.talkHref}
                       underComment={props.underComment}
                       onOlder={props.onOlder}
@@ -221,6 +258,7 @@ function OneIssue(props: IssuePageProps) {
                       reactions={props.yours?.reactions}
                     />
                   </article>
+                  <QuoteInComment container={page} field={commentField} disabled={offToWrite(off) !== undefined} onQuote={quoteInComment} />
                   {waitsForYou && (
                     <Foot>
                       <Verdict

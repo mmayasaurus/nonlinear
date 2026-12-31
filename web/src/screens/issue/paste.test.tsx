@@ -45,7 +45,7 @@ afterEach(() => {
 const draw = (off?: string) => {
   const onAttach = vi.fn<(files: File[]) => void>()
   const uploads = { onAttach }
-  const props = { ...samples['page'], choices, crew, writing: { saving: {}, unsaved: [] }, to: {}, uploads, off } as unknown as IssuePageProps
+  const props = { ...samples['page'], choices, crew, writing: { drafts: {}, saving: {}, unsaved: [] }, to: {}, uploads, off } as unknown as IssuePageProps
   renderToStaticMarkup(<IssuePage {...props} />)
   return onAttach
 }

@@ -31,6 +31,7 @@ nix = { workspace = true, features = ["user"] }
 notify = { workspace = true }
 p256 = { workspace = true }
 rust-embed = { workspace = true, optional = true }
+rusqlite = { workspace = true }
 rustix = { workspace = true, features = ["net"] }
 saphyr-parser = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
@@ -49,6 +50,7 @@ objc2-foundation = { workspace = true, features = ["NSProcessInfo"] }
 security-framework = { workspace = true }
 
 [dev-dependencies]
+nonlinear-linear = { path = "../linear", features = ["testing"] }
 proptest = { workspace = true }
 rand = { workspace = true }
 # For the test bench.

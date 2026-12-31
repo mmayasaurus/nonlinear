@@ -646,6 +646,17 @@
     gap: 6px;
     margin-top: 15px;
   }
+  .issue-quote {
+    position: fixed;
+    top: -9999px;
+    left: -9999px;
+    z-index: 12;
+    visibility: hidden;
+    border-radius: 8px;
+    background: var(--card);
+    box-shadow: var(--shadow-menu);
+    --ko: var(--card);
+  }
 
   /* Only there to know when what is in it goes away. */
   .issue-goes,

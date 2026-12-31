@@ -25,7 +25,7 @@ const asked = new URLSearchParams(window.location.search).get('copy')
 const made = new Date().setHours(13, 10, 0, 0)
 const copy: CopyKind | undefined =
   asked === 'backup' ? { backup: { of: made } }
-  : asked === 'practice' ? { practice: { since: made } }
+  : asked === 'practice' ? { practice: { filled: 'linear', since: made } }
   : asked === 'everyday' ? 'everyday'
   : undefined
 

@@ -173,10 +173,12 @@ pub enum Part {
     /// Which chats there are, how each is set, and that something was said in one. The words
     /// of an answer come another way while it is written.
     Chats,
+    /// Which pages were open lately, in `lately.json`.
+    Lately,
 }
 
 impl Part {
-    pub const ALL: [Part; 14] = [
+    pub const ALL: [Part; 15] = [
         Part::Teams,
         Part::Projects,
         Part::Labels,
@@ -191,6 +193,7 @@ impl Part {
         Part::Trash,
         Part::Usage,
         Part::Chats,
+        Part::Lately,
     ];
 }
 
@@ -273,6 +276,7 @@ pub enum CopyKind {
     /// One to try things out in, made at this time.
     Practice {
         since: Ms,
+        filled: crate::PracticeFrom,
     },
 }
 

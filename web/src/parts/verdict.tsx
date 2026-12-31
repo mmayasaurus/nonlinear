@@ -1,4 +1,5 @@
 import { use, useRef, useState } from 'react'
+import { sendKeyCaps, sendKeyHint, sendsHere } from '../keys.ts'
 import { whileAway } from './away.ts'
 import { Icon } from '../icons/icon.tsx'
 import type { DoneMeans } from '../wire/DoneMeans.ts'
@@ -11,6 +12,7 @@ import { Words } from './long-words.tsx'
 import { AllOff, StillWrites } from './off.tsx'
 import type { CheckOnItsWay } from './on-its-way.ts'
 import { Refused } from './refused.tsx'
+import { useSendGuard, useSendWith } from './send-with.ts'
 import './verdict.css'
 
 type Kind = 'check' | 'send back'
@@ -74,9 +76,9 @@ export interface VerdictProps {
   /** Accepts it: `(text, then) => send({ check: { id, pass: true, text } }, then)`. Without
       words of the owner's the text is "Accepted.", because the server asks for one. `then` has
       to be called once the server has it, and not before. */
-  onAccept: (text: string, then: () => void) => void
+  onAccept: (text: string, then: () => void) => unknown
   /** Sends it back with what is missing. `then` as above. */
-  onSendBack: (text: string, then: () => void) => void
+  onSendBack: (text: string, then: () => void) => unknown
   /** Why nothing can be sent now. What is written can still be written. */
   off?: string | undefined
   /** What the team calls the two statuses, if not this. */
@@ -117,6 +119,8 @@ function Said({ issue, finishedAt, writing, sending, onItsWay, onAccept, onSendB
   const sentIt = useSentIt(isGoing)
   const box = useGoesAway<HTMLDivElement>(returnTo, sentIt.isOwn)
   const allOff = use(AllOff)
+  const sendWith = useSendWith()
+  const guard = useSendGuard(isBusy)
   const mayNot = off !== undefined || allOff !== undefined
   /** For the `then` of a call: the draft goes, unless somebody has written on meanwhile. */
   const sent = (name: string, text: string) => () => {
@@ -127,13 +131,17 @@ function Said({ issue, finishedAt, writing, sending, onItsWay, onAccept, onSendB
 
   const accept = () => {
     if (mayNot || isBusy) return
-    sentIt.sent()
-    onAccept(seen.trim() || ACCEPTED, sent(saw, seen))
+    guard.run(() => {
+      sentIt.sent()
+      return onAccept(seen.trim() || ACCEPTED, sent(saw, seen))
+    })
   }
   const sendBack = () => {
     if (mayNot || isBusy || lacks.trim() === '') return
-    sentIt.sent()
-    onSendBack(lacks.trim(), sent(missing, lacks))
+    guard.run(() => {
+      sentIt.sent()
+      return onSendBack(lacks.trim(), sent(missing, lacks))
+    })
   }
   const cancel = () => {
     // While it is on its way, the issue goes back whatever is pressed here.
@@ -150,8 +158,9 @@ function Said({ issue, finishedAt, writing, sending, onItsWay, onAccept, onSendB
         ref={box}
         className="verdict"
         onKeyDown={(event) => {
-          if (event.key === 'Enter' && event.metaKey) sendBack()
-          else if (event.key === 'Escape') cancel()
+          if (sendsHere(event, sendWith)) {
+            if (!event.repeat) sendBack()
+          } else if (event.key === 'Escape') cancel()
           else return
           event.preventDefault()
           event.stopPropagation()
@@ -159,6 +168,7 @@ function Said({ issue, finishedAt, writing, sending, onItsWay, onAccept, onSendB
       >
         <Field
           label="What is missing?"
+          hint={sendKeyHint(sendWith)}
           lines={2}
           autoFocus={back === 'opened'}
           off={whileAway(off)}
@@ -176,7 +186,7 @@ function Said({ issue, finishedAt, writing, sending, onItsWay, onAccept, onSendB
           <Button isDisabled={isBusy} onPress={cancel}>
             Cancel
           </Button>
-          <Button look="primary" isDisabled={lacks.trim() === ''} isPending={isBusy} off={off} keys="⌘ Enter" onPress={sendBack}>
+          <Button look="primary" isDisabled={lacks.trim() === ''} isPending={isBusy} off={off} keys={sendKeyCaps(sendWith)} onPress={sendBack}>
             Send it back
           </Button>
         </div>

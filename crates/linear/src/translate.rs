@@ -14,24 +14,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub type PersonId = String;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum StatusKind {
-    Progress,
-    Review,
-    NeedsCheck,
-}
-
-#[derive(Clone, Debug, Default)]
-pub struct Choices {
-    /// User IDs only. External users and programs never speak for the owner.
-    pub me: Option<PersonId>,
-    pub crew: BTreeMap<PersonId, String>,
-    pub started: BTreeMap<String, StatusKind>,
-    pub type_group: Option<String>,
-    pub area_group: Option<String>,
-}
+pub use nonlinear_wire::{Choices, PersonId, StatusKind};
 
 pub fn suggest(raw: &dyn RawRead) -> Result<Choices, Error> {
     let mut choices = Choices::default();
@@ -199,6 +182,7 @@ const ISSUES: usize = 50;
 
 struct Copy<'a> {
     store: &'a Store,
+    stop: &'a crate::Stop,
     tell: &'a dyn Fn(Progress),
     saved: &'a dyn Fn(&str) -> Result<Option<String>, Error>,
     report: Translated,
@@ -242,6 +226,7 @@ impl Copy<'_> {
     }
 
     fn write(&mut self, kind: Kind, mut batch: Batch) -> Result<(), Error> {
+        self.stop.check()?;
         let n = batch.records();
         if n == 0 {
             return Ok(());
@@ -327,10 +312,24 @@ pub fn translate_with_files(
     tell: &dyn Fn(Progress),
     saved: &dyn Fn(&str) -> Result<Option<String>, Error>,
 ) -> Result<Translated, Error> {
+    translate_until(raw, choices, into, tell, saved, &crate::Stop::default())
+}
+
+/// As for a translation by hand, but a running copy can stop between batches.
+pub fn translate_until(
+    raw: &dyn RawRead,
+    choices: &Choices,
+    into: &Store,
+    tell: &dyn Fn(Progress),
+    saved: &dyn Fn(&str) -> Result<Option<String>, Error>,
+    stop: &crate::Stop,
+) -> Result<Translated, Error> {
+    stop.check()?;
     let mut report = Translated::default();
     let people = People::new(into, choices, &mut report)?;
     let mut copy = Copy {
         store: into,
+        stop,
         tell,
         saved,
         report,

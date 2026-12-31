@@ -22,6 +22,11 @@
       opacity: 0;
     }
 
+    /* Also if somebody chooses while it still comes up: React Aria would wait until it is there. */
+    &[data-exiting] {
+      transition: none;
+    }
+
     /* React Aria holds it to the room below. But beside something it can move up when it
        grows, and doing both at once is an error to the browser. */
     &:is([data-placement='left'], [data-placement='right']) {

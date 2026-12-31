@@ -3,6 +3,7 @@
 // and missing settings) without duplicating frame logic.
 import { useEffect, useState } from 'react'
 import { accounts, hookPlaces, members, retired } from '../../../gallery/crew-samples.ts'
+import { PracticeExample } from '../../../gallery/practice.tsx'
 import { FoldersInSettings } from '../../../gallery/screens-waiting.tsx'
 import type { Drafting } from '../../../parts/drafts.ts'
 import { toast } from '../../../parts/toast.tsx'
@@ -81,11 +82,12 @@ function useLoaded(delay: number, key: string): boolean {
 
 export function MadeUpPreferences({ page }: ScreenProps) {
   const mode = useSettingsMode()
-  const pageId = page === 'look' || page === 'backups' ? page : 'general'
+  const pageId = page === 'look' || page === 'backups' || page === 'practice' ? page : 'general'
   const isLoaded = useLoaded(useSettingsDelay(), pageId)
   const [name, setName] = useState('Owner')
   const [draft, setDraft] = useState<string | null>(null)
   const [atLogin, setAtLogin] = useState(false)
+  const [sendWith, setSendWith] = useState<'usual' | 'command' | 'enter'>('usual')
   const [tells, setTells] = useState<Telling[]>(tellings.filter(({ usual }) => usual).map(({ id }) => id))
   const [look, setLook] = useState<Look>(usualLook)
   const [rowHeight, setRowHeight] = useState<RowHeight>('roomy')
@@ -98,6 +100,7 @@ export function MadeUpPreferences({ page }: ScreenProps) {
     )
   }
 
+  if (page === 'practice') return <PracticeExample page="Key" off={undefined} />
   if (page === 'look') {
     return (
       <PreferencesLook
@@ -149,6 +152,9 @@ export function MadeUpPreferences({ page }: ScreenProps) {
       }}
       atLogin={atLogin}
       onAtLogin={setAtLogin}
+      sendWith={sendWith}
+      onSendWith={setSendWith}
+      practice={<PracticeExample page="Find" off={undefined} />}
       non={{ path: '~/.local/bin/non', linked: true, problem: null }}
       tells={tells}
       onTell={(what, on) => {

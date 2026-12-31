@@ -198,12 +198,16 @@ test.describe('the crew', () => {
     await button(page, 'Go on writing about a new agent').click()
     await expect(nameField(page)).toHaveValue('agent-n')
     await expect(goodAt(page)).toHaveValue('Knots')
+    // The programs are asked anew after a reload, and nothing can be added before they have answered.
+    await expect(dialog(page).getByRole('button', { name: /Runs on$/ })).toContainText('Claude')
     const sent = sentBy(page)
     await goodAt(page).focus()
     await page.keyboard.type(' and more')
     await page.keyboard.press('Enter')
     await page.keyboard.press('Enter')
     await expect(page.getByRole('dialog', { name: 'agent-n is in the crew' })).toBeVisible()
+    // Its line, which has the focus afterwards, can come later than the answer.
+    await expect(row(page, 'agent-n')).toBeVisible()
     await rested(page)
     await page.keyboard.press('Escape')
     await expect(row(page, 'agent-n').getByRole('link')).toBeFocused()

@@ -216,9 +216,14 @@ test('a small window with a field in it stays, with what was written', async ({ 
   await tell(page, 'gallery-answers')
   await expect(tip(page)).toHaveCount(0)
   await expect(why).toHaveValue('It was lost')
-  // Off again, and closed by hand: it doesn't open.
+  // Off again, and closed by hand: it doesn't open. The first Esc takes the reason away. The pointer
+  // rests elsewhere: the button that comes to lie under it would say its reason too.
+  await page.mouse.move(5, 5)
   await tell(page, 'gallery-answers')
-  await keys(page, 'Escape', 'Escape')
+  await expect(tip(page)).toHaveText(words)
+  await keys(page, 'Escape')
+  await expect(tip(page)).toHaveCount(0)
+  await keys(page, 'Escape')
   await until(page, off(page).getByRole('button', { name: 'Give a reason' }))
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await keys(page, 'Enter')

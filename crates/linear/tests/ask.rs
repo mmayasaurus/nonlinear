@@ -95,6 +95,7 @@ fn the_key_is_in_no_log_and_no_error() {
     let key = Secret::new(KEY.into()).unwrap();
     assert_eq!(format!("{key:?}"), "a key");
     for error in [
+        client.check_key().unwrap_err().0,
         client.who(&Stop::default()).err().unwrap(),
         client
             .file(

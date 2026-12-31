@@ -25,7 +25,6 @@ everyday = ["nonlinear-core/everyday", "pages"]
 # For tries: the app does what it is told on standard input. Never together with `everyday`.
 trial = [
     "objc2-app-kit/NSGraphics",
-    "objc2-app-kit/NSTextField",
     "objc2-foundation/NSAppleEventDescriptor",
     "objc2-foundation/NSData",
     "objc2-foundation/NSDate",
@@ -40,7 +39,6 @@ trial = [
     "objc2-app-kit/NSRunningApplication",
     "objc2-app-kit/libc",
     "objc2-app-kit/NSStatusBarButton",
-    "objc2-app-kit/NSView",
     "objc2-web-kit/WKSnapshotConfiguration",
     "objc2-web-kit/objc2-app-kit",
 ]
@@ -78,6 +76,9 @@ objc2-app-kit = { workspace = true, features = [
     "NSMenu",
     "NSMenuItem",
     "NSResponder",
+    "NSSecureTextField",
+    "NSTextField",
+    "NSView",
     "NSWindow",
 ] }
 objc2-core-foundation = { workspace = true, features = ["CFDate", "CFRunLoop", "CFString", "block2"] }

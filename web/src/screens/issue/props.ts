@@ -109,7 +109,7 @@ export interface Writing extends Drafting {
   /** "Try again", after a refusal, where the words are still those that were sent: sends the
       same once more. If they aren't, the page sends what stands there now as a new change,
       and that takes the place of the one that was refused. */
-  onAgain: (place: Place) => void
+  onAgain: (place: Place) => unknown
   /** Nothing is to be said about this place any more: what was refused there is given up. */
   onLeave: (place: Place) => void
 }
@@ -261,12 +261,12 @@ export interface IssuePageProps {
   /** One field of the issue, as `Edit` takes it. `then`: see `Writing`. */
   onEdit: (change: Change, then: () => void) => void
   onMeans: (change: MeansChange, then: () => void) => void
-  onAnswer: (ask: number, answer: string, then: () => void) => void
+  onAnswer: (ask: number, answer: string, then: () => void) => unknown
   onNotStuck: () => void
   /** Without words of the owner's the text is "Accepted.", because the server asks for one. */
-  onAccept: (text: string, then: () => void) => void
-  onSendBack: (text: string, then: () => void) => void
-  onComment: (text: string, then: () => void) => void
+  onAccept: (text: string, then: () => void) => unknown
+  onSendBack: (text: string, then: () => void) => unknown
+  onComment: (text: string, then: () => void) => unknown
   onEditComment: (id: number, from: string, to: string, then: () => void) => void
   onTrashComment: (id: number) => void
   /** `whose`: the name of who had it when the owner was asked. If somebody else has it by

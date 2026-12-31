@@ -25,6 +25,9 @@ pub(crate) struct Cli {
     /// Answer with one JSON document, also when something goes wrong
     #[arg(long, global = true)]
     pub json: bool,
+    /// Use the open practice copy
+    #[arg(long, global = true)]
+    pub practice: bool,
     #[command(subcommand)]
     pub command: Command,
 }
@@ -728,7 +731,8 @@ const TEXT_AFTER_ID: [&[&str]; 6] = [
 ];
 
 /// In such a text these alone could be meant either way.
-const NEVER_GUESSED: [&str; 8] = [
+const NEVER_GUESSED: [&str; 9] = [
+    "--practice",
     "--json",
     "--agent",
     "--anyway",

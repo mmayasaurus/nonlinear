@@ -80,6 +80,7 @@ test('buildSettingsGroups makes the two groups of SettingsToday in order, with e
     ['General', '/preferences'],
     ['Appearance', '/preferences/look'],
     ['Backups', '/preferences/backups'],
+    ['Practice', '/preferences/practice'],
   ])
   expect(groups[1]?.pages.map(({ name, href }) => [name, href])).toEqual([
     ['Crew', '/crew'],
@@ -105,7 +106,7 @@ test('buildSettingsGroups makes the two groups of SettingsToday in order, with e
 test('the window lists and finds only pages that have real data', () => {
   const groups = buildSettingsGroups(screens.filter(isBuilt))
   expect(groups.map(({ title, pages }) => [title, pages.map(({ name }) => name)])).toEqual([
-    ['Preferences', ['General', 'Appearance', 'Backups']],
+    ['Preferences', ['General', 'Appearance', 'Backups', 'Practice']],
     ['Crew and accounts', ['Crew', 'AI accounts', 'Hooks', 'Names in folders']],
   ])
 })
@@ -177,6 +178,8 @@ test('findSettings finds pages and settings by name, way, and extra words, with 
     ['start at login', 'start-by-itself'],
     ['autostart', 'start-by-itself'],
     ['log-in', 'start-by-itself'],
+    ['send with', 'send-with'],
+    ['command enter', 'send-with'],
     ['external disk', 'where-backups-are'],
     ['money', 'add-account'],
     ['api key', 'add-account'],
@@ -195,7 +198,12 @@ test('a page behind another one has no entry of its own, and the search finds it
   const groups = buildSettingsGroups(todayBuilt)
   // Every page that says so names a page that is there.
   const behind = groups.flatMap(({ pages }) => pages).filter((page) => 'behind' in page)
-  expect(behind.map(({ name, behind: before }) => [name, before])).toEqual([['Names in folders', { name: 'Crew', href: '/crew' }]])
+  expect(behind.map(({ name, behind: before }) => [name, before])).toEqual([
+    ['Practice', { name: 'General', href: '/preferences' }],
+    ['Names in folders', { name: 'Crew', href: '/crew' }],
+  ])
+  expect(findSettings(groups, 'Linear').some(({ href }) => href === '/preferences/practice')).toBe(true)
+  expect(findSettings(groups, 'Practice')[0]).toMatchObject({ kind: 'page', name: 'Practice', href: '/preferences/practice' })
 
   const words = findSettings(groups, 'names in folders')
   expect(words[0]).toMatchObject({ kind: 'page', name: 'Names in folders', way: 'Crew and accounts, Crew', href: '/crew/folders' })
