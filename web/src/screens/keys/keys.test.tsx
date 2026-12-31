@@ -140,8 +140,8 @@ test('chat pickers and FirstChat never default to an API key', () => {
   expect(newChatHtml).not.toContain('aria-selected="true"')
   const pickWords = words(newChatHtml)
   expect(pickWords).toContain('API keys')
-  expect(pickWords).toContain('Costs real money')
-  expect(pickWords).toContain('$0.60 / $2.40 per 1M')
+  expect(pickWords).toContain('May cost money')
+  expect(pickWords).toContain('$0.60 in · $2.40 out')
   expect(pickWords).toContain('Price not reported')
   expect(pickWords).toContain('Choose a model')
   expect(pickWords).not.toContain('Start model-a')
@@ -300,5 +300,5 @@ test('models list handles 420 items and shows refresh errors beside cached data'
     />,
   ))
   expect(bigWords).toContain('420 models')
-  expect(bigWords).toContain('Models without a reported price are never treated as free.')
+  expect(bigWords).toContain('Prices for 1M tokens')
 })

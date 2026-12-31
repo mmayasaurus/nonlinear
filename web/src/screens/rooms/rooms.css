@@ -595,7 +595,7 @@
       background: var(--well);
     }
   }
-  .room-settled > .refused:empty {
+  .room-settled > .refused[data-empty] {
     display: none;
   }
   .room-settled-head {
@@ -705,7 +705,7 @@
       width: 32px;
       padding: 0;
     }
-    .refused:not(:empty) {
+    .refused:not([data-empty]) {
       margin: 6px 2px 0;
     }
   }

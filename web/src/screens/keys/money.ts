@@ -97,13 +97,14 @@ function centsInWords(cents: number): string {
 }
 
 /** Plain-language summary of a model price (page estimate + exact rate per million tokens). */
-export function formatModelPrice(price: ModelPrice | null, isFrom = false): { main: string; exact?: string; isFree: boolean; isUnknown: boolean } {
+export function formatModelPrice(price: ModelPrice | null, isFrom = false, variable = false): { main: string; exact?: string; isFree: boolean; isUnknown: boolean } {
+  if (variable) return { main: 'Depends on the model it picks', isFree: false, isUnknown: true }
   if (!isKnownPrice(price)) {
     return { main: 'Price not reported', isFree: false, isUnknown: true }
   }
   if (price.input === 0 && price.output === 0) {
     return {
-      main: isFrom ? 'From free (varies by host)' : 'Free',
+      main: 'Free',
       isFree: true,
       isUnknown: false,
     }
@@ -111,20 +112,13 @@ export function formatModelPrice(price: ModelPrice | null, isFrom = false): { ma
   const read100Cents = (price.input * 100 * TOKENS_PER_PAGE) / MICROS_PER_DOLLAR / 10_000
   const write10Cents = (price.output * 10 * TOKENS_PER_PAGE) / MICROS_PER_DOLLAR / 10_000
   const lead = isFrom ? 'From about' : 'About'
-  const exactLead = isFrom ? 'From ' : ''
+  const exactLead = isFrom ? 'from ' : ''
   return {
-    main: `${lead} ${centsInWords(read100Cents)} to read 100 pages, ${centsInWords(write10Cents)} to write 10`,
-    exact: `${exactLead}${formatRate(price.input)} in / ${formatRate(price.output)} out per 1M tokens`,
+    main: `${lead} ${centsInWords(read100Cents)} to read 100 pages, ${centsInWords(write10Cents)} to write 10.`,
+    exact: `${exactLead}${formatRate(price.input)} in · ${formatRate(price.output)} out`,
     isFree: false,
     isUnknown: false,
   }
-}
-
-/** Compact single-line price for model pickers and summaries. */
-export function formatCompactPrice(price: ModelPrice | null, isFrom = false): string {
-  if (!isKnownPrice(price)) return 'Price not reported'
-  if (price.input === 0 && price.output === 0) return isFrom ? 'From free' : 'Free'
-  return `${isFrom ? 'From ' : ''}${formatRate(price.input)} / ${formatRate(price.output)} per 1M`
 }
 
 /** Formats a context window size in tokens into readable words ("128K tokens"). */

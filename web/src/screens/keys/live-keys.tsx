@@ -238,6 +238,8 @@ export function LiveKeyModelsDialog({
             setFresh({ id: keyId, data: result })
             setRefreshing(false)
             store.askAgain(cachedOp).catch(() => undefined)
+            // The picker matches each price to the date on the key's list.
+            store.askAgain(COMPANY_KEYS_OP).catch(() => undefined)
           },
           (why: unknown) => {
             if (signal.cancelled) return

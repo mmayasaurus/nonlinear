@@ -60,7 +60,8 @@ export const isSchedule = (about: string) => /^rules-\d+-schedule$/.test(about)
 export function isLeftOut({ id, about, drafts }: KeptThing, creating: string | undefined, unsure: Readonly<Record<string, string>>): boolean {
   // Somebody chose a place for a note and wrote nothing.
   if (drafts.some((one) => ['note', 'code note'].includes(formOf(one) ?? '')) && !drafts.some(({ name, text }) => (name === 'note' || name === 'code note') && text.trim() !== '')) return true
-  if (idOfNew(about) === undefined) return drafts.every(({ text, from }) => text.trim() === '' && from.trim() === '')
+  if (idOfNew(about) === undefined) return drafts.every(({ name, text, from }) =>
+    text.trim() === '' && (from.trim() === '' || (name === 'words' && /^chat-\d+$/.test(about))))
   if (id === creating || id in unsure) return true
   return isEmpty(draftIn(id, textsIn(Object.fromEntries(drafts.map((one) => [one.name, one]))), { team: '', project: null, priority: 0, parent: null }))
 }
@@ -69,8 +70,6 @@ export function isLeftOut({ id, about, drafts }: KeptThing, creating: string | u
 export function keptThings(all: readonly Kept[]): KeptThing[] {
   const things = new Map<string, Kept[]>()
   for (const one of all) {
-    // Older windows saved fold positions separately. The words are in the message.
-    if (one.name === 'pasted' && /^chat-\d+$/.test(one.about)) continue
     const id = idOfNew(one.about) ?? `${one.about} ${formOf(one) ?? one.name}`
     things.set(id, [...(things.get(id) ?? []), one])
   }

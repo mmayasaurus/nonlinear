@@ -150,6 +150,9 @@ pub struct KeyModel {
     pub tools: Option<bool>,
     pub price: Option<ModelPrice>,
     pub is_from: bool,
+    // The router quotes no rate until it chooses a model.
+    #[serde(default)]
+    pub variable_price: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

@@ -24,6 +24,7 @@ import type { KeyRow } from '../../wire/KeyRow.ts'
 import type { ModelView } from '../../wire/ModelView.ts'
 import type { Tuning } from '../../wire/Tuning.ts'
 import { keyPickerSection, type KeyModelPrices } from '../keys/chat-keys.ts'
+import { PriceHeading, PriceNote } from '../keys/model-price.tsx'
 import type { MoreOfModel, MoreOfModels, RunsAt } from './not-in-wire.ts'
 import { SmallSetting } from './setting-rows.tsx'
 import { byMoney, Money } from './tune.tsx'
@@ -250,6 +251,8 @@ function Inside({ onAddKey, models, accounts, isLoading, modelProblem, companyKe
   const marked = went !== null && lines.includes(went) ? went : first
   const model = models.find((one) => keyOf(one) === marked)
   const keyModelInfo = keySection.models.find(({ model: one }) => keyOf(one) === marked)
+  const [over, setOver] = useState<string | null>(null)
+  const highlighted = over === null ? keyModelInfo : keySection.models.find(({ model: one }) => keyOf(one) === over)
   const browseItem = keySection.browse.find(({ id }) => id === marked)
   const offAccount = offs.find(({ id }) => id === marked)
   const offKey = keySection.off.find(({ id }) => id === marked)
@@ -282,6 +285,7 @@ function Inside({ onAddKey, models, accounts, isLoading, modelProblem, companyKe
       onKeyDownCapture={(event) => {
         // What hangs on something in here, such as a list of choices, has keys of its own.
         if (!event.currentTarget.contains(event.target as Node) || isComposing(event)) return
+        if (event.key.startsWith('Arrow') || event.key === 'Home' || event.key === 'End') setOver(null)
         virtual.onKeyDownCapture(event)
         const { key, shiftKey, target } = event
         const isAtLines = target instanceof HTMLInputElement ? target.type === 'search' : isWholeList(target) || (target instanceof Element && target.closest('[role=option]') !== null)
@@ -296,6 +300,7 @@ function Inside({ onAddKey, models, accounts, isLoading, modelProblem, companyKe
         inputValue={typed}
         onInputChange={(now) => {
           setTyped(now)
+          setOver(null)
           setWent(null)
         }}
       >
@@ -316,7 +321,11 @@ function Inside({ onAddKey, models, accounts, isLoading, modelProblem, companyKe
           />
           <Keys press={['Esc']} />
         </SearchField>
-          <div className="pick-left">
+          <div className="pick-left" onPointerMove={(event) => {
+            const key = lineOf(event.target as Element)
+            if (key !== null) setOver(key)
+          }}>
+            {keySection.models.length > 0 && <PriceHeading />}
             {lines.length === 0 ? (
               <p className="pick-nothing" role="status">
                 {modelProblem ? <Words>{modelProblem}</Words> : isLoading ? 'Looking for your models…' : models.length + accounts.length + (companyKeys?.keys.filter(({ state }) => state !== 'removed').length ?? 0) === 0
@@ -354,13 +363,13 @@ function Inside({ onAddKey, models, accounts, isLoading, modelProblem, companyKe
                   <ListBoxSection key="api-keys" id="api-keys">
                     <Header className="chat-pick-group">
                       <strong>API keys</strong>
-                      <span data-little="true">Costs real money</span>
+                      <span data-little="true">May cost money</span>
                     </Header>
-                    {keySection.models.map(({ model: one, keyName, priceText }) => (
+                    {keySection.models.map(({ model: one, keyName, price }) => (
                       <Line
                         key={one.id}
                         model={one}
-                        notes={[one.id === before?.id && lastIs, keyName, noteOf ? noteOf(one) : priceText]}
+                        notes={[one.id === before?.id && lastIs, keyName, noteOf?.(one), price.exact ?? price.main]}
                         runs={undefined}
                       />
                     ))}
@@ -439,6 +448,14 @@ function Inside({ onAddKey, models, accounts, isLoading, modelProblem, companyKe
               </ListBox>
               </Reached>
             )}
+            {highlighted && (
+              <PriceNote
+                words={highlighted.price.main}
+                asOf={highlighted.listed ? highlighted.keyRow?.models_at : undefined}
+                company={highlighted.keyRow?.settings.company}
+                listed={highlighted.listed ? highlighted.model.name : undefined}
+              />
+            )}
           </div>
       </Autocomplete>
           {/* Outside of the search, or its lists would take themselves for the one below the line. */}
@@ -449,12 +466,12 @@ function Inside({ onAddKey, models, accounts, isLoading, modelProblem, companyKe
                 <div className="pick-where">
                   <Icon {...placeIcon(model.place, more[model.id]?.runs)} size={16} />
                   <div>
-                    <Where place={model.place} runs={more[model.id]?.runs} />
+                    {!keyModelInfo && ('account' in model.place ? 'Included in your plan' : <Where place={model.place} runs={more[model.id]?.runs} />)}
                     {keyModelInfo && (
                       <p>
                         <Words>{keyModelInfo.keyName}</Words>
                         {keyModelInfo.companyName !== '' && <> · <Words>{keyModelInfo.companyName}</Words></>}
-                        {' · '}<Words>{keyModelInfo.priceText}</Words>
+                        {!keyModelInfo.price.isFree && <span className="costs-money"> · Costs real money.</span>}
                       </p>
                     )}
                     {!keyModelInfo && model.note !== null && <p><Words>{model.note}</Words></p>}

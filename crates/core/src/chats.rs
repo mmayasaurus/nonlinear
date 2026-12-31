@@ -268,7 +268,7 @@ impl Store {
             }
             if !typed.is_empty() {
                 let Found { chats, in_trash } = chat_search::found(conn, &typed, limit)?;
-                let one = format!("SELECT {SHOWN} FROM chats WHERE id = ?1");
+                let one = format!("SELECT {SHOWN}, {ASKS} FROM chats WHERE id = ?1");
                 let mut one = conn.prepare(&one)?;
                 let rows = chats.into_iter().map(|(chat, found)| {
                     let mut row = one.query_row([chat], row_of)?;
@@ -276,7 +276,7 @@ impl Store {
                     Ok(row)
                 });
                 let chats = rows.collect::<Result<_, CoreError>>()?;
-                return Ok(ChatList { chats, in_trash });
+                return with_questions(conn, chats, in_trash);
             }
             let mut statement = conn.prepare(&listed())?;
             let chats = statement
@@ -285,7 +285,7 @@ impl Store {
             let sql = "SELECT count(*) FROM chats
                        WHERE trashed_at IS NOT NULL AND emptied_at IS NULL";
             let in_trash = conn.query_row(sql, [], |r| r.get(0))?;
-            Ok(ChatList { chats, in_trash })
+            with_questions(conn, chats, in_trash)
         })
     }
 
@@ -493,17 +493,34 @@ pub(crate) fn said_of(tx: &Tx, kind: &str, chat: i64) -> Result<(), CoreError> {
 /// its instructions are isn't among that, so a list never reads them. Whoever opens a chat
 /// gets them with it.
 const SHOWN: &str =
-    "id, name, program, account, mac_model, model, used_at, lead_project, lead_crew,
-    CASE WHEN lead_project IS NOT NULL THEN EXISTS (
+    "id, name, program, account, mac_model, model, used_at, lead_project, lead_crew";
+
+const ASKS: &str = "CASE WHEN lead_project IS NOT NULL THEN EXISTS (
         SELECT 1 FROM chat_said s WHERE s.chat_id = chats.id
         AND s.plan_question IS NOT NULL AND s.plan_reply IS NULL
     ) ELSE 0 END AS has_open_ask";
+
+fn with_questions(
+    conn: &Connection,
+    mut chats: Vec<ChatRow>,
+    in_trash: u32,
+) -> Result<ChatList, CoreError> {
+    // A former orchestrator's questions stay in the conversation, but can't be answered.
+    for row in chats.iter_mut().filter(|row| row.has_open_ask) {
+        match crate::orchestrator::chat_project(conn, row.id) {
+            Ok(_) => {}
+            Err(CoreError::Forbidden(_)) => row.has_open_ask = false,
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(ChatList { chats, in_trash })
+}
 
 /// The chats that aren't in the trash, whichever was used last first, `?1` of them at most.
 /// An index has them in this order.
 pub(crate) fn listed() -> String {
     format!(
-        "SELECT {SHOWN} FROM chats WHERE trashed_at IS NULL
+        "SELECT {SHOWN}, {ASKS} FROM chats WHERE trashed_at IS NULL
          ORDER BY used_at DESC, id DESC LIMIT ?1"
     )
 }
@@ -570,7 +587,7 @@ impl Kept {
 /// A chat by its number, wherever it is, but for one that was removed for good.
 pub(crate) fn kept(conn: &Connection, id: i64) -> Result<Kept, CoreError> {
     let sql = format!(
-        "SELECT {SHOWN}, tuning, instructions, their_id, trashed_at, emptied_at FROM chats WHERE id = ?1"
+        "SELECT {SHOWN}, 0, tuning, instructions, their_id, trashed_at, emptied_at FROM chats WHERE id = ?1"
     );
     let found = conn.query_row(&sql, [id], Kept::read).optional()?;
     let chat =

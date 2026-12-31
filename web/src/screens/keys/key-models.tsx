@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { GridList, GridListItem } from 'react-aria-components/GridList'
 import { Virtualizer } from 'react-aria-components/Virtualizer'
+import { When } from '../../parts/ago.tsx'
 import { Button, IconButton } from '../../parts/button.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
 import { Field } from '../../parts/field.tsx'
@@ -13,7 +14,7 @@ import type { Company } from '../../wire/Company.ts'
 import type { KeyModel } from '../../wire/KeyModel.ts'
 import type { KeyModels } from '../../wire/KeyModels.ts'
 import type { KeyRow } from '../../wire/KeyRow.ts'
-import { HeardAt } from '../crew/heard.tsx'
+import { PriceHeading, PriceNote } from './model-price.tsx'
 import { formatModelPrice, formatReads, isFreePrice } from './money.ts'
 import './keys.css'
 
@@ -90,17 +91,23 @@ export function KeyModelsDialog({
     return [...matching].sort((a, b) => Number(starredSet.has(b.name)) - Number(starredSet.has(a.name)))
   }, [allModels, onlyStarred, onlyFree, onlyPictures, onlyTools, starredSet, typed])
 
+  const [marked, mark] = useState<string | null>(null)
   const trimmed = typed.trim()
-  const exactListed = trimmed !== '' && filtered.some((one) => one.name === trimmed)
+  const exactListed = trimmed === '' ? undefined : filtered.find((one) => one.name === trimmed)
   // A typed ID can't bypass a filter. In particular, a missing price never means free.
   const filtering = onlyStarred || onlyFree || onlyPictures || onlyTools
   const showDirectPick = trimmed !== '' && !exactListed && !filtering
+  const highlighted = filtered.find((one) => one.name === marked) ?? exactListed ?? (showDirectPick ? undefined : filtered[0])
+  const markRow = (target: EventTarget) => {
+    const name = target instanceof Element && target.closest<HTMLElement>('[data-model]')?.dataset['model']
+    if (name) mark(name)
+  }
   const canRefresh = listsModels && onRefresh !== undefined
 
   const updatedText =
     data?.as_of != null ? (
       <>
-        {allModels.length} {allModels.length === 1 ? 'model' : 'models'} · updated <HeardAt at={data.as_of} />
+        {allModels.length} {allModels.length === 1 ? 'model' : 'models'} · updated <When at={data.as_of} form="date" />
       </>
     ) : isLoading || isRefreshing ? (
       'Fetching model list…'
@@ -122,6 +129,7 @@ export function KeyModelsDialog({
       <div className="models-dialog">
         <div className="models-top">
           <span className="models-updated">{updatedText}</span>
+          {(allModels.length > 0 || showDirectPick) && <PriceHeading />}
           {canRefresh && (
             <Button size="snug" icon="undo" isPending={isRefreshing} off={off} onPress={onRefresh}>
               Refresh
@@ -140,7 +148,7 @@ export function KeyModelsDialog({
             icon="search"
             placeholder={listsModels ? 'Search models or type any model ID…' : 'Type a model ID (for example, model-a)…'}
             value={typed}
-            onChange={setTyped}
+            onChange={(now) => { mark(null); setTyped(now) }}
             onKeyDown={(event) => {
               if (event.key === 'Enter' && (exactListed || showDirectPick) && !isPicking && off === undefined) {
                 event.preventDefault()
@@ -163,7 +171,7 @@ export function KeyModelsDialog({
         )}
 
         {showDirectPick && (
-          <div className="models-typed">
+          <div className="models-typed" onFocusCapture={() => { mark(null) }} onPointerEnter={() => { mark(null) }}>
             <span>
               Use exact model ID <strong><Words>{trimmed}</Words></strong>
             </span>
@@ -189,13 +197,24 @@ export function KeyModelsDialog({
               </p>
             </div>
           ) : (
-            <div className="models-list-wrap">
+            <div
+              className="models-list-wrap"
+              onFocusCapture={(event) => { markRow(event.target) }}
+              onPointerMove={(event) => { markRow(event.target) }}
+            >
               <Virtualizer layout={ListLayout} layoutOptions={{ estimatedRowSize: 68 }} shouldObserveItemSize>
                 <GridList
                   aria-label={`Models for ${row.settings.name}`}
                   className="models-list"
                   items={filtered}
                   dependencies={[starredSet, isPicking, off, pickVerb]}
+                  selectionMode="single"
+                  disallowEmptySelection
+                  selectedKeys={highlighted ? [highlighted.name] : []}
+                  onSelectionChange={(keys) => {
+                    const [key] = keys === 'all' ? [] : keys
+                    if (typeof key === 'string') mark(key)
+                  }}
                 >
                   {(model) => (
                     <ModelGridRow
@@ -226,9 +245,14 @@ export function KeyModelsDialog({
           )
         )}
 
-        <p className="keys-foot">
-          Page estimates assume 700 tokens per page. Models without a reported price are never treated as free.
-        </p>
+        {showDirectPick && !highlighted && <PriceNote words={formatModelPrice(row.settings.service?.price ?? null).main} />}
+        {highlighted && (
+          <PriceNote
+            words={formatModelPrice(highlighted.price, highlighted.is_from, highlighted.variable_price).main}
+            company={row.settings.company}
+            listed={highlighted.name}
+          />
+        )}
       </div>
     </Dialog>
   )
@@ -253,7 +277,7 @@ function ModelGridRow({
 }) {
   const displayName = model.title?.trim() || model.name
   const showId = displayName !== model.name
-  const price = formatModelPrice(model.price, model.is_from)
+  const price = formatModelPrice(model.price, model.is_from, model.variable_price)
   const caps = [
     formatReads(model.reads),
     model.tools === true ? 'Uses tools' : null,
@@ -264,6 +288,7 @@ function ModelGridRow({
     <GridListItem
       id={model.name}
       className="model-row"
+      data-model={model.name}
       textValue={`${displayName} ${model.name} ${price.main}`}
     >
       <span className="model-star" data-starred={isStarred || undefined}>
@@ -283,8 +308,7 @@ function ModelGridRow({
           {caps.length > 0 && <span className="model-caps">· {caps.join(' · ')}</span>}
         </div>
         <div className="model-price" data-free={price.isFree || undefined} data-unknown={price.isUnknown || undefined}>
-          {price.main}
-          {price.exact !== undefined && <span className="model-exact"> ({price.exact})</span>}
+          {price.exact ?? price.main}
         </div>
       </div>
       <Button size="snug" isPending={isPicking} off={off} onPress={onPick}>

@@ -56,11 +56,14 @@ pub(super) fn list(app: &App, id: i64, refresh: bool) -> Result<Value, Refusal> 
                         continue;
                     }
                     let is_from = row.strict_hosts.is_some();
+                    let quoted = |field: &str| {
+                        let value = &model["pricing"][field];
+                        value
+                            .as_f64()
+                            .or_else(|| value.as_str()?.parse::<f64>().ok())
+                    };
                     let rate = |field: &str| {
-                        model["pricing"][field]
-                            .as_str()?
-                            .parse::<f64>()
-                            .ok()
+                        quoted(field)
                             .filter(|n| *n >= 0. && *n < 9000.)
                             .map(|n| (n * 1e12).round() as u64)
                     };
@@ -84,6 +87,8 @@ pub(super) fn list(app: &App, id: i64, refresh: bool) -> Result<Value, Refusal> 
                             .as_array()
                             .map(|a| a.iter().any(|v| v == "tools")),
                         price,
+                        variable_price: is_from
+                            && (quoted("prompt") == Some(-1.) || quoted("completion") == Some(-1.)),
                         is_from: is_from
                             || row.prices.iter().any(|p| p.model == name && p.from > 0),
                     });

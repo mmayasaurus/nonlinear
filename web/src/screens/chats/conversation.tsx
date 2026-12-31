@@ -1,5 +1,4 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { flushSync } from 'react-dom'
 import { isKeyFor } from '../../keys.ts'
 import { Button } from '../../parts/button.tsx'
 import { isComposing } from '../../parts/composing.ts'
@@ -94,12 +93,13 @@ export function useChatTools({ page, does, off, saving, sendOff }: Pick<ChatProp
       toEnd()
     } else if (!off && !sendOff && isKeyFor('chat-model', event)) open('goes_on')
     else if (!off && !sendOff && isKeyFor('chat-effort', event)) {
-      // Esc goes to the popup only once focus is inside it, even while it opens.
-      flushSync(() => { open('tune') })
-      const sheet = document.querySelector('.tune')
-      const effort = sheet?.querySelector<HTMLElement>(':is(input, button)[aria-label*="effort" i], [aria-label*="effort" i] button[aria-checked=true]')
-      const target = effort ?? sheet?.querySelector<HTMLElement>('[aria-label*="effort" i] button') ?? sheet?.querySelector<HTMLElement>('.tune-top button')
-      target?.focus()
+      open('tune')
+      requestAnimationFrame(() => {
+        const sheet = document.querySelector('.tune')
+        const effort = sheet?.querySelector<HTMLElement>(':is(input, button)[aria-label*="effort" i], [aria-label*="effort" i] button[aria-checked=true]')
+        const target = effort ?? sheet?.querySelector<HTMLElement>('[aria-label*="effort" i] button') ?? sheet?.querySelector<HTMLElement>('.tune-top button')
+        target?.focus()
+      })
     } else if (!area.closest('.chats') && does.onChatsKey && ((!off && isKeyFor('new-chat', event)) || isKeyFor('next-chat', event))) {
       does.onChatsKey(isKeyFor('new-chat', event) ? 'new' : 'next')
     } else return

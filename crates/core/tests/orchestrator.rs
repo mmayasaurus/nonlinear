@@ -256,7 +256,23 @@ fn a_role_stops_working_when_its_project_or_crew_member_goes_away() {
     assert_eq!(run.model, chosen.model);
     assert_eq!(run.tuning, settings);
     assert_eq!(run.their_id, None);
+    common::edits::suggest(
+        &b,
+        chat,
+        "Ask me.",
+        json!({"question":"Which one?", "choices":["First","Second"]}),
+    );
+    let asks = || {
+        b.store
+            .chats(&nonlinear_core::ChatFind::default())
+            .unwrap()
+            .chats
+            .iter()
+            .any(|row| row.id == chat && row.has_open_ask)
+    };
+    assert!(asks());
     trash(&b, TrashKind::Project, 1);
+    assert!(!asks());
     assert!(!can_lead());
     put_back(&b, TrashKind::Project, 1);
     assert!(can_lead());

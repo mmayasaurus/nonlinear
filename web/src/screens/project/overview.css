@@ -148,7 +148,7 @@
       flex: 1 1 220px;
       margin: 0;
     }
-    .refused:not(:empty) {
+    .refused:not([data-empty]) {
       margin-top: 8px;
     }
   }
@@ -224,7 +224,7 @@
       font-family: inherit;
       font-weight: 600;
     }
-    .refused:empty {
+    .refused[data-empty] {
       display: none;
     }
   }

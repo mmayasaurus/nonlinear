@@ -18,7 +18,7 @@ interface RefusedProps {
 export function Refused({ what = 'Not sent.', isKept = false, children }: RefusedProps) {
   const words = useRef<HTMLSpanElement>(null)
   return (
-    <p className={children === undefined ? 'unseen' : 'refused'}>
+    <p className="refused" data-empty={children === undefined || undefined} role={children === undefined ? 'presentation' : undefined}>
       <span ref={words} role="status">
         {children !== undefined && <><strong>{what}</strong> <AnyWords>{children}</AnyWords>{isKept && ' What you wrote is still here.'}</>}
       </span>

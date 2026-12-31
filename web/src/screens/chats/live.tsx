@@ -184,15 +184,15 @@ export function useSharedChatsData() {
       savedKeys.map(({ id }) =>
         store
           .call({ window: { key_models: { id, refresh: false } } })
-          .then((res) => ({ id, models: res.models }))
-          .catch(() => ({ id, models: [] })),
+          .then(({ models, as_of }) => ({ id, models, as_of }))
+          .catch(() => ({ id, models: [], as_of: null })),
       ),
     )
       .then((results) => {
         if (cancelled) return
         const next = new Map<string, KeyModelPriceInfo>()
-        for (const { id, models: list } of results) {
-          for (const one of list) next.set(priceLookupKey(id, one.name), { price: one.price, is_from: one.is_from })
+        for (const { id, models: list, as_of } of results) {
+          for (const one of list) next.set(priceLookupKey(id, one.name), { price: one.price, is_from: one.is_from, variable_price: one.variable_price, as_of })
         }
         setKeyPrices(next)
       })
@@ -883,7 +883,7 @@ function ChatBody({ children, ...props }: ChatProps & Pick<LiveChatProps, 'child
 function ChatDraft({ chat }: { chat: number }) {
   const writing = useDrafts(`chat-${String(chat)}`)
   return <YouWereWriting {...writing} gone={(name) => {
-    if (name === PICKS || name === CODE_QUOTES_DRAFT || name === ABOUT || name === 'pasted') return null
+    if (name === PICKS || name === CODE_QUOTES_DRAFT || name === ABOUT) return null
     if (askOfDraft(name) !== null) return 'as an answer to a question in a chat that’s no longer available'
     return name === WORDS ? `in chat ${String(chat)}, which is no longer available` : 'in the settings of a chat that’s no longer available'
   }} />
@@ -891,13 +891,15 @@ function ChatDraft({ chat }: { chat: number }) {
 
 // ---------------------------------------------------------------- Main screen (`/chats`)
 
+const BY_LIST = { parts: [...BY_CHATS.parts, 'projects', 'crew'] as const }
+
 export function ChatsScreen() {
   const store = useStore()
   const off = useNotNow()
   const data = useWhichData()
   const isBuilt = useIsBuilt()
   const kept = useKeptChatsPage(off)
-  const { answer: listAnswer, problem: listProblem } = useAnswer(LIST_OP, BY_CHATS)
+  const { answer: listAnswer, problem: listProblem } = useAnswer(LIST_OP, BY_LIST)
   const { models, accounts, companyKeys, keyPrices, more, startTookByModel, accountsHref, isLoading, modelProblem, onSignIn, onManageKeys } = useSharedChatsData()
   const [addingKey, setAddingKey] = useState<string | boolean>(false)
   const { browseKeyModels, keyDialog } = useKeyModels(companyKeys)
@@ -945,7 +947,7 @@ export function ChatsScreen() {
     () => (query === '' ? undefined : ({ window: { chats: { list: { words: query, limit: 0 } } } } as const)),
     [query],
   )
-  const searched = useLook(searchOp, BY_CHATS)
+  const searched = useLook(searchOp, BY_LIST)
   const searchAnswer = searched?.answer
   const result = useMemo(() => searchAnswer && { words: query, list: searchAnswer }, [query, searchAnswer])
   const lastFound = useLast(result, String(data))

@@ -83,7 +83,7 @@
   }
 
   /* Every no that has no button in sight any more. */
-  .chat-nos > .refused:not(:empty) {
+  .chat-nos > .refused:not([data-empty]) {
     padding: 6px 16px 3px;
   }
 
@@ -248,7 +248,7 @@
     gap: 8px;
     margin-top: 9px;
   }
-  .halt-words > .refused:not(:empty) {
+  .halt-words > .refused:not([data-empty]) {
     margin-top: 7px;
   }
 

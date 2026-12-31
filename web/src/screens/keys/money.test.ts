@@ -1,7 +1,6 @@
 import { expect, test } from 'vitest'
 import {
   formatChatSpend,
-  formatCompactPrice,
   formatLimit,
   formatModelPrice,
   formatMoney,
@@ -29,19 +28,19 @@ test('unknown or negative model prices are never treated as free', () => {
   expect(isFreePrice(null)).toBe(false)
   expect(isFreePrice({ input: -1, output: -1 })).toBe(false)
   expect(isFreePrice({ input: 0, output: 0 })).toBe(true)
-  expect(formatModelPrice(null)).toEqual({ main: 'Price not reported', isFree: false, isUnknown: true })
-  expect(formatModelPrice({ input: -1, output: -1 })).toEqual({ main: 'Price not reported', isFree: false, isUnknown: true })
-  expect(formatCompactPrice(null)).toBe('Price not reported')
-  expect(formatCompactPrice({ input: 0, output: 0 })).toBe('Free')
-  expect(formatCompactPrice({ input: 1, output: 10_001 })).toBe('$0.000001 / $0.010001 per 1M')
+  expect(formatModelPrice(null).main).toBe('Price not reported')
+  expect(formatModelPrice(null, true, true).main).toBe('Depends on the model it picks')
+  expect(formatModelPrice({ input: 0, output: 0 }, true).main).toBe('Free')
+  expect(formatModelPrice({ input: 1_250_000, output: 10_000_000 }, true).exact).toBe('from $1.25 in · $10 out')
+  expect(formatModelPrice({ input: 1, output: 10_001 }).exact).toBe('$0.000001 in · $0.010001 out')
   expect(formatModelPrice({ input: 600_000, output: 2_400_000 })).toEqual({
-    main: 'About 4 cents to read 100 pages, 2 cents to write 10',
-    exact: '$0.60 in / $2.40 out per 1M tokens',
+    main: 'About 4 cents to read 100 pages, 2 cents to write 10.',
+    exact: '$0.60 in · $2.40 out',
     isFree: false,
     isUnknown: false,
   })
   expect(formatModelPrice({ input: 600_000, output: 2_400_000 }, true).main).toBe(
-    'From about 4 cents to read 100 pages, 2 cents to write 10',
+    'From about 4 cents to read 100 pages, 2 cents to write 10.',
   )
 })
 

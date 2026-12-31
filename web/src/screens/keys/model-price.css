@@ -1,0 +1,9 @@
+@layer screens {
+  .price-heading,
+  .price-note {
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--mut);
+    overflow-wrap: anywhere;
+  }
+}

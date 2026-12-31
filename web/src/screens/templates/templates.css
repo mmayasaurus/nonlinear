@@ -142,7 +142,7 @@
         font-weight: 400;
       }
     }
-    > .refused:empty {
+    > .refused[data-empty] {
       display: none;
     }
   }

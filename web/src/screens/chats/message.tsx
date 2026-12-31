@@ -53,7 +53,7 @@ export function useMessage(writing: ChatWriting, field: RefObject<HTMLTextAreaEl
   visible += text.slice(end)
 
   const keep = (words: string, pieces: Fold[]) => {
-    if (words === '') writing.throwAway(WORDS)
+    if (words === '' && !pieces.length) writing.throwAway(WORDS)
     else if (pieces.length || writing.drafts[WORDS]?.from) {
       const positions = pieces.length ? JSON.stringify([words.length, ...pieces.map(({ at, length }) => [at, length])]) : ''
       writing.write(WORDS, words, positions, 'message')
