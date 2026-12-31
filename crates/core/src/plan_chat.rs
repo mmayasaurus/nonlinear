@@ -96,7 +96,7 @@ impl Store {
             if message.contains('-') {
                 let names: Vec<_> = crate::pull_ids::ids(&message).map(|(_, name)| name.id()).collect();
                 if !names.is_empty() {
-                    let mut query = conn.prepare(&format!(
+                    let mut query = conn.prepare_cached(&format!(
                         "SELECT t.prefix || '-' || i.number, i.title, i.description, s.kind
                          FROM issues i JOIN teams t ON t.id=i.team_id
                          JOIN statuses s ON s.id=i.status_id
