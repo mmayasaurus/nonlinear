@@ -70,6 +70,7 @@ The approved look, and the scripts that draw it.
 - `rules_page.py`: the unified page Rules and Custom instructions in the model selector (set `rules1`): `RulePage` (+ Small, + Dark) with the top "What should be different?" box ("For: Every agent"), "For every agent" rules with how each is kept and switches, "For some agents" with the dropdown and Madder's rules, and compact "What protects you" plus folded numbers always in sight; `RulePagePick` (+ Dark) with the search field, five groups, rule counts and "More"; `RulePageFirst` on the first day with three one-press examples; `RulePageNew` writing a rule for two targets at once with how Nonlinear will keep it; `RulePageModel` with a model's company text choices and warning open under "More options"; `CustomPick` with Model, Effort and Custom instructions in the new conversation selector; `CustomBox` (+ Dark), `CustomBoxGoes` showing that broader scopes stand on Rules, `CustomRunning` with the small mark on the model button and running-chat notice, `CustomAgent` on the new agent form, and `CustomPhone` at 390 px wide
 - `automations.py`: the unified page Automations, a team settings tab for all that happens by itself (set `one1`): `Automations` (+ Dark, + Small) with "For: this team" and "For: all teams", GitHub-to-Triage, a triage line setting label and priority, an issue that comes back every Monday, both saved-view bell lines, one owner line, when each last ran and switches; `AutomationNew` (+ Dark, + Small) with When (kinds to choose from), Only if, Then, 30-day preview and folded More options; `AutomationBack` (+ Small) for a recurring issue with next one, "Skip the next one", schedule and issue preview; `AutomationBell` on saved view "Needs me today" with its two bell switches and link to Automations; `AutomationDid` (+ Dark) showing what a line did lately with issue, time and Undo where possible; `AutomationsEmpty` with three suggestions, none switched on; `AutomationRefused` (+ Dark) for a line paused because its label is in the trash with ways to mend it; and `AutomationPhone` at 390 × 844 to read and switch off or on
 - `teams_and_agents.py` (set `teams31`, December 18, 2026) brings teams and people together, shows an orchestrator’s agents beside its chat, and gives every page the same window tabs, sidebar sections and menus. See the list below for the four plans.
+- `chat_messages.py` (set `chats31`, December 18, 2026) shows what you can do at a message, the work around the text field and the pieces you can add to a chat.
 - `icon.py`: the app's icon, three proposals on one sheet (`AppIcon`, on the canvas page "Themes and icons"): at 512, 128, 32 and 16 pixels, in the Dock, and as the sign in the menu bar. **C, needle and thread, is the one**
 - What several of the new screens share is at the end of `kit.py`: every flag with its mark, color and word, menus, small windows, keys
 - `project/`: the finished screens, made to open in a Claude Design canvas
@@ -698,3 +699,16 @@ These drawings take the place of the older ones where the plans changed on Decem
 The folders in `FavoriteFolder` become named sections. In `SidebarOwn`, Docs is moving into Every morning. Look and feel is in Wool shop, so it no longer appears under Projects.
 
 `BringOtherAi` replaces the first choice in `ChatsBringIn`. The steps for bringing in conversations continue there. `BringRemembers` shows the separate review of a pasted answer.
+
+### Set `chats31` · At a message and around the text field
+
+| Plan | Drawings |
+| --- | --- |
+| Stage 12, Tasks 7b and 15d, at an answer | `ChatMessage`, `ChatMessageDark`, `ChatMessageSmall`, `ChatMessageMore` |
+| Stage 12, Task 15d, starting again and finding your place | `ChatForked`, `ChatChapters` |
+| Stage 12, Task 15d, what one answer changed | `ChatChanged`, `ChatChangedDark` |
+| Stage 12, Tasks 14, 15c and 15d, above and below the field | `ChatAround`, `ChatAroundSmall`, `ChatAroundSet` |
+| Stage 12, Tasks 15 and 15d, what an agent may do | `ChatGoAhead`, `ChatGoAheadDark` |
+| Stage 14, Task 5b, pieces for a conversation | `ChatMods`, `ChatModsDark`, `ChatModOwn`, `ChatModMake` |
+
+These drawings use the window tabs of `TabsEverything`. The choices in `ChatGoAhead` take the place of the older ones under Edits. `ChatForked` follows “Only the conversation.” The seven files under the answer in `ChatChanged` belong to that turn. The Changed files switch in `ChatAroundSet` covers the whole chat.

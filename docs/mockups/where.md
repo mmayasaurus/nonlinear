@@ -415,6 +415,17 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `ChatNew` | New chat model picker and purpose chooser | `begun` | `/chats`, pick.tsx, live.tsx | The company header lacks an account switcher. Work in a project is disabled. |
 | `ChatNewWork` | New local-model chat set to work in project | `not built` | pick.tsx | Disabled ("Comes later"); project and supervisor pickers missing |
 | `ChatNewCode` | A new conversation in a project | not built | chat.tsx | Change the folder, starting branch or copy above the first message. |
+| `ChatMessage`, `ChatMessageDark`, `ChatMessageSmall` | At an answer in a project | begun | `/chats`, said.tsx, write.tsx | Copy exists. The time, new chat, menu, file counts and work lines are missing. |
+| `ChatMessageMore` | The menu of an answer | not built | said.tsx | The same choices appear on right-click. |
+| `ChatForked` | New chat from here | not built | `/chats` | Both tabs stay open. The new chat links back at the last shared message. |
+| `ChatChapters` | Chapter lines and the list beside the chat | not built | `/chats` | Jump to a chapter, rename it or remove it. |
+| `ChatChanged`, `ChatChangedDark` | The files one answer changed | not built | `/chats` | Open a file in the panel, open all or go back to before the turn. |
+| `ChatAround`, `ChatAroundSmall` | Suggestions, commands and steps | not built | write.tsx | A suggestion’s menu can hide it here or everywhere. |
+| `ChatAroundSet` | Preferences, Chats, Around the text field | not built | Preferences | Move or switch off each part above and below the field. |
+| `ChatGoAhead`, `ChatGoAheadDark` | What the agent may do and for how long | not built | `/chats` | The choice opens in the app’s pane. The time left stays in sight. |
+| `ChatMods`, `ChatModsDark` | Add to this chat | not built | `/chats` | Ten pieces for one chat, all chats or a project. |
+| `ChatModOwn` | A line of my own | not built | Add to this chat | A condition, words and a button that fills the field. |
+| `ChatModMake` | Describe it | not built | Add to this chat | Build with an agent beside a sample chat and choose what the piece may do. |
 | `ChatMove` | Dragging a chat tile to another drop zone | `built` | `/chats`, many.tsx, carry.ts | |
 | `ChatFloat` | Floating chat with menu; command approval in chat | `begun` | `/chats`, many.tsx, chat.tsx | Command approval is missing. Work in a project is disabled. |
 | `ChatTune` | Model tuning popover from chat composer | `begun` | `/chats`, chat.tsx, tune.tsx | No permission choices for project work or link to What may cost money. |
