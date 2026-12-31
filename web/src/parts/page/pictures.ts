@@ -1,6 +1,7 @@
 // How the editor draws a picture. It is no part of React, so it is drawn by hand, as `PagePicture`
 // draws it in a text that is only read.
 import { NodeSelection, Plugin, type Command } from '@milkdown/kit/prose/state'
+import { wordNodes } from '../long-words.tsx'
 import { farPicture, fileIn, type FilesHere } from './files.tsx'
 
 export interface PictureAttrs {
@@ -35,7 +36,7 @@ export const pictureViews = (files: () => FilesHere | undefined, far: Shown, dra
             if (isShown) {
               dom.removeAttribute('data-picture')
               img.alt = alt || file?.name || 'Picture'
-              caption.textContent = alt
+              caption.replaceChildren(...wordNodes(alt))
               dom.replaceChildren(img, ...(alt === '' ? [] : [caption]))
               if (shown !== undefined) img.src = shown
               else if (at && loaded !== `${String(at.id)} ${file?.sha ?? ''}`) {
@@ -52,7 +53,7 @@ export const pictureViews = (files: () => FilesHere | undefined, far: Shown, dra
               return
             }
             dom.dataset['picture'] = src
-            dom.textContent = alt ? `Picture: ${alt}` : 'Picture'
+            dom.replaceChildren(...wordNodes(alt ? `Picture: ${alt}` : 'Picture'))
             if (farPicture(src) !== undefined) dom.append(' · select it to show it here')
           }
           draws.add(draw)

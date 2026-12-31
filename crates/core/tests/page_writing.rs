@@ -649,6 +649,27 @@ fn a_live_list_shows_an_agent_only_its_issues_and_keeps_every_line() {
         write(&[low, gone.unwrap().clone()]),
         "mood: good\npriority: low\nlabel: gone"
     );
+    // Neither does one beside a team or a view that is gone, unless another one is chosen.
+    let text = "team: OLD\nview: Gone";
+    assert_eq!(s.issues_lines(text, None, None, &[]).unwrap(), text);
+    let other = s.issues_lines(text, Some("TST"), None, &[]).unwrap();
+    assert_eq!(other, "team: TST\nview: Gone");
+
+    for name in ["A \"B\"", "\"A\", B", "\"A\""] {
+        let project = b
+            .store
+            .add_project(&owner_ctx(), common::edits::new_project(name))
+            .unwrap();
+        let of = serde_json::json!({"by":"project","is":true,"any":[project]});
+        let text = s.issues_lines("", None, None, &[of]).unwrap();
+        let block = s.issues_block(&owner_ctx(), &text).unwrap();
+        assert_eq!(
+            block.filter[0]["any"],
+            serde_json::json!([project]),
+            "{text}"
+        );
+        assert!(block.unknown.is_empty(), "{text}");
+    }
 }
 
 #[test]

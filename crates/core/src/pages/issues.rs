@@ -53,12 +53,15 @@ struct Line<'a> {
     is_odd: bool,
 }
 
-/// Values that are written one after the other. One with a comma in it stands in quotes.
+/// Values that are written one after the other. One with a comma in it stands in quotes, and a
+/// quote inside those is written twice.
 fn values(text: &str) -> Vec<String> {
     let (mut all, mut now, mut quoted) = (Vec::new(), String::new(), false);
-    for c in text.chars() {
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
         match c {
-            '"' => quoted = !quoted,
+            '"' if quoted && chars.next_if_eq(&'"').is_some() => now.push('"'),
+            '"' if quoted || now.trim().is_empty() => quoted = !quoted,
             ',' if !quoted => all.push(std::mem::take(&mut now)),
             c => now.push(c),
         }
@@ -71,8 +74,8 @@ fn values(text: &str) -> Vec<String> {
 }
 
 fn written(value: &str) -> String {
-    if value.contains(',') {
-        format!("\"{value}\"")
+    if value.contains(',') || value.starts_with('"') {
+        format!("\"{}\"", value.replace('"', "\"\""))
     } else {
         value.to_owned()
     }
@@ -199,6 +202,12 @@ fn read<'a>(c: &Connection, text: &'a str) -> Result<Vec<Line<'a>>, CoreError> {
     Ok(lines)
 }
 
+fn has_team(c: &Connection, prefix: &str) -> Result<bool, CoreError> {
+    let sql =
+        "SELECT EXISTS(SELECT 1 FROM teams WHERE prefix=?1 COLLATE NOCASE AND trashed_at IS NULL)";
+    Ok(c.query_row(sql, [prefix], |r| r.get(0))?)
+}
+
 /// A condition as a line of the block.
 fn line_of(c: &Connection, condition: &Value) -> Result<Option<String>, CoreError> {
     let by = condition["by"].as_str().unwrap_or_default();
@@ -245,15 +254,12 @@ impl Store {
             for line in read(c, text)? {
                 match line.says {
                     Says::Team(prefix) => {
-                        let sql = "SELECT id FROM teams WHERE prefix=?1 COLLATE NOCASE AND trashed_at IS NULL";
-                        match c.query_row(sql, [&prefix], |r| r.get::<_, i64>(0)) {
-                            Ok(_) => block.team = Some(prefix.to_ascii_uppercase()),
-                            Err(rusqlite::Error::QueryReturnedNoRows) => {
-                                block.unknown.push(line.text.into());
-                                // No team is none of them, and not all.
-                                filter.push(json!({"by":"status","is":true,"any":[{}]}));
-                            }
-                            Err(error) => return Err(error.into()),
+                        if has_team(c, &prefix)? {
+                            block.team = Some(prefix.to_ascii_uppercase());
+                        } else {
+                            block.unknown.push(line.text.into());
+                            // No team is none of them, and not all.
+                            filter.push(json!({"by":"status","is":true,"any":[{}]}));
                         }
                     }
                     Says::View(name) => match views_saved::named(c, ctx.actor, &name) {
@@ -352,19 +358,25 @@ impl Store {
             let mut out: Vec<String> = Vec::new();
             for line in read(c, text)? {
                 match &line.says {
+                    // A team or view that isn't there any more lists nothing. Its line stays until
+                    // somebody chooses another one: without it the list would show far too much.
                     Says::Team(prefix) => {
-                        if team.is_some_and(|one| one.eq_ignore_ascii_case(prefix)) {
+                        let stays = match team {
+                            Some(one) => one.eq_ignore_ascii_case(prefix),
+                            None => !has_team(c, prefix)?,
+                        };
+                        if stays {
                             team = None;
                             out.push(line.text.into());
                         }
                     }
                     Says::View(name) => {
-                        if view.is_some()
-                            && views_saved::named(c, crate::Actor::Owner, name)
-                                .ok()
-                                .map(|one| one.id)
-                                == view
-                        {
+                        let stays = match views_saved::named(c, Actor::Owner, name) {
+                            Ok(one) => view == Some(one.id),
+                            Err(CoreError::Invalid(_)) => view.is_none(),
+                            Err(error) => return Err(error),
+                        };
+                        if stays {
                             view = None;
                             out.push(line.text.into());
                         }

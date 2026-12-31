@@ -243,6 +243,12 @@ export function Words({ children }: { children: string }) {
   ))
 }
 
+/** The same for what is drawn by hand, without React. */
+export function wordNodes(words: string): (string | HTMLElement)[] {
+  const text = words.replace(hiddenHyphen, '')
+  return cut(text, placesToBreak(text)).flatMap((piece, i) => [...(i > 0 ? [document.createElement('wbr')] : []), ...inPieces(piece)])
+}
+
 interface Node {
   type: string
   tagName?: string
