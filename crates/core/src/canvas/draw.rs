@@ -283,7 +283,7 @@ impl<'a> Save<'a> {
                     return Err(CoreError::Changed {
                         what: format!("Shape #{} on canvas {canvas}", item.n),
                         field: Field::Body,
-                        now: json!({"thing":item.n,"body":item.body,"gone":item.gone,"by":by,"change":self.canvas.row.change}),
+                        now: json!({"thing":item.n,"body":item.body,"gone":item.gone,"by":by,"outside":self.canvas.row.outside,"change":self.canvas.row.change}),
                         asked: None,
                     });
                 }
@@ -448,15 +448,16 @@ fn check_target(conn: &Connection, canvas: i64, target: &Value) -> Result<(), Co
     if let Some(id) = target
         && !thing(conn, canvas, id)?.is_some_and(|i| !i.gone)
     {
-        let names: Option<String> = conn.query_row(
-            "SELECT group_concat('#'||n||' '||(thing ->> 'name'),', ') FROM
-            (SELECT n,thing FROM canvas_things WHERE canvas_id=?1 AND NOT gone ORDER BY n LIMIT 20)",
+        // Names can be words from different agents. The numbers alone identify the shapes.
+        let numbers: Option<String> = conn.query_row(
+            "SELECT group_concat('#'||n,', ') FROM
+            (SELECT n FROM canvas_things WHERE canvas_id=?1 AND NOT gone ORDER BY n LIMIT 20)",
             [canvas],
             |r| r.get(0),
         )?;
         return Err(CoreError::Invalid(format!(
             "Choose an arrow endpoint on this canvas. Available shapes\n{}",
-            nonlinear_wire::quoted("", names.as_deref().unwrap_or("none"))
+            numbers.as_deref().unwrap_or("none")
         )));
     }
     Ok(())

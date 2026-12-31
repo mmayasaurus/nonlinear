@@ -15,13 +15,13 @@ use nonlinear_wire::{CanvasChange, CanvasOf, CanvasRow, CanvasThing, CanvasView,
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
-use crate::access::{can_see_team, visible_issue_id};
+use crate::access::{can_see_parent, visible_issue_id};
 use crate::issues::{clean_title, find_issue, issue_name};
 use crate::views::shown;
 use crate::{Actor, CoreError, Ctx, Store};
 pub use find_again::find_again;
 pub(crate) use pick::{becomes, now, set, tidied};
-pub(crate) use screens::to_fill;
+pub(crate) use screens::{designer, to_fill};
 pub(crate) use undo::undo_event;
 
 fn missing() -> CoreError {
@@ -41,11 +41,26 @@ pub(crate) struct Canvas {
     pub project: Option<i64>,
 }
 
+impl Canvas {
+    pub(crate) fn allowed(&self, conn: &Connection, actor: Actor) -> Result<bool, CoreError> {
+        can_see_parent(
+            conn,
+            actor,
+            self.team,
+            self.project.filter(|_| self.issue.is_none()),
+        )
+    }
+}
+
 pub(crate) fn get(conn: &Connection, actor: Actor, id: i64) -> Result<Canvas, CoreError> {
     let sql = format!(
         "SELECT c.title,c.change_no,t.id,c.issue_id,coalesce(c.project_id,i.project_id),
             c.created_at,c.picked,(SELECT made_issue FROM canvas_things
-                WHERE canvas_id=c.id AND n=c.picked ->> 'thing') {PARENT} AND c.id=?1"
+                WHERE canvas_id=c.id AND n=c.picked ->> 'thing'),
+            coalesce(i.outside, EXISTS(SELECT 1 FROM imported_ids WHERE kind='project' AND ours=c.project_id)),
+            CASE WHEN c.created_by<>'owner' AND NOT EXISTS(SELECT 1 FROM events e
+                WHERE e.issue_id IS c.issue_id AND e.kind='canvas.title' AND e.after ->> 'canvas'=c.id) THEN c.created_by END
+            {PARENT} AND c.id=?1"
     );
     type Row = (
         String,
@@ -56,8 +71,10 @@ pub(crate) fn get(conn: &Connection, actor: Actor, id: i64) -> Result<Canvas, Co
         i64,
         Option<String>,
         Option<i64>,
+        bool,
+        Option<String>,
     );
-    let (title, change, team, issue, project, made, picked, filed): Row = conn
+    let (title, change, team, issue, project, made, picked, filed, outside, title_by): Row = conn
         .prepare_cached(&sql)?
         .query_row([id], |r| {
             Ok((
@@ -69,11 +86,13 @@ pub(crate) fn get(conn: &Connection, actor: Actor, id: i64) -> Result<Canvas, Co
                 r.get(5)?,
                 r.get(6)?,
                 r.get(7)?,
+                r.get(8)?,
+                r.get(9)?,
             ))
         })
         .optional()?
         .ok_or_else(missing)?;
-    if !can_see_team(conn, actor, team)? {
+    if !can_see_parent(conn, actor, team, project.filter(|_| issue.is_none()))? {
         return Err(missing());
     }
     let of = match issue {
@@ -85,6 +104,8 @@ pub(crate) fn get(conn: &Connection, actor: Actor, id: i64) -> Result<Canvas, Co
             id,
             of,
             title,
+            outside,
+            title_by: title_by.map(|by| shown(conn, by)).transpose()?,
             change,
             at: made,
             who: Vec::new(),
@@ -157,7 +178,7 @@ impl Store {
                     (team, None, Some(*id))
                 }
             };
-            if !can_see_team(tx.conn, ctx.actor, team)? {
+            if !can_see_parent(tx.conn, ctx.actor, team, project)? {
                 return Err(missing());
             }
             tx.conn.execute(
@@ -178,7 +199,7 @@ impl Store {
                 CanvasOf::Project(id) => (None, Some(id)),
             };
             let sql = format!(
-                "SELECT c.id,t.id {PARENT} AND (?1 IS NULL OR c.issue_id=?1 OR EXISTS(SELECT 1
+                "SELECT c.id {PARENT} AND (?1 IS NULL OR c.issue_id=?1 OR EXISTS(SELECT 1
                     FROM canvas_links l WHERE l.canvas_id=c.id AND l.to_kind='issue' AND l.to_ref=?1))
                 AND (?2 IS NULL OR coalesce(c.project_id,i.project_id)=?2) ORDER BY c.id DESC"
             );
@@ -186,8 +207,10 @@ impl Store {
             let mut rows = stmt.query(params![issue, project])?;
             let mut list = Vec::new();
             while let Some(r) = rows.next()? {
-                if can_see_team(conn, actor, r.get(1)?)? {
-                    list.push(with_people(conn, get(conn, actor, r.get(0)?)?.row)?)
+                match get(conn, actor, r.get(0)?) {
+                    Ok(canvas) => list.push(with_people(conn, canvas.row)?),
+                    Err(CoreError::NotFound(_)) => continue,
+                    Err(err) => return Err(err),
                 }
             }
             Ok(list)
@@ -205,12 +228,12 @@ impl Store {
     /// The names of those among the crew who may see this canvas.
     pub fn who_of_these_sees(&self, id: i64, crew: &[i64]) -> Result<Vec<String>, CoreError> {
         self.read(|conn| {
-            let team = get(conn, Actor::Owner, id)?.team;
+            let canvas = get(conn, Actor::Owner, id)?;
             let mut names = Vec::new();
             let mut works =
                 conn.prepare_cached("SELECT 1 FROM crew WHERE id=?1 AND trashed_at IS NULL")?;
             for &one in crew {
-                if works.exists([one])? && can_see_team(conn, Actor::Crew(one), team)? {
+                if works.exists([one])? && canvas.allowed(conn, Actor::Crew(one))? {
                     names.push(shown(conn, Actor::Crew(one).author()?)?);
                 }
             }

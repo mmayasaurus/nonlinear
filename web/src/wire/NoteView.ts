@@ -13,4 +13,4 @@ issue: string | null, plain?: string,
 /**
  * The screens that it is on and that wait for whoever the note is for.
  */
-to_fill?: Array<number>, };
+to_fill?: Array<number>, outside?: boolean, part_by?: string, };

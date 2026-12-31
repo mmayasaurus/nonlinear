@@ -24,7 +24,7 @@ fn late_steps_are_atomic_and_every_version_can_come_back() {
             },
         )
         .unwrap();
-    s.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    let other = s.add_team(&owner_ctx(), "OTH", "Other").unwrap();
     let away = common::edits::agent_in(&b, "agent-b", &["OTH"]);
     assert!(s.canvas(away.ctx().actor, id, None).is_err());
     assert!(
@@ -46,6 +46,38 @@ fn late_steps_are_atomic_and_every_version_can_come_back() {
     assert!(
         s.ask_screens(&owner_ctx(), serde_json::from_value(ask).unwrap())
             .is_err()
+    );
+    let project = s
+        .add_project(&owner_ctx(), common::edits::new_project("Shared"))
+        .unwrap();
+    common::seed(
+        &b,
+        "seed",
+        &format!("INSERT INTO project_teams(project_id,team_id) VALUES({project},{other})"),
+    );
+    let of = CanvasOf::Project(project);
+    let shared = s
+        .add_canvas(
+            &away.ctx(),
+            NewCanvas {
+                of: of.clone(),
+                title: "Together".into(),
+            },
+        )
+        .unwrap();
+    assert_eq!(s.canvases(away.ctx().actor, of).unwrap()[0].id, shared);
+    assert_eq!(
+        s.who_of_these_sees(shared, &[away.id]).unwrap(),
+        ["agent-b"]
+    );
+    let ask = json!({"canvas":shared,"text":"Draw it.","who":["agent-b"],"size":[390,844]});
+    s.ask_screens(&owner_ctx(), serde_json::from_value(ask).unwrap())
+        .unwrap();
+    assert_eq!(
+        s.notes(away.ctx().actor, nonlinear_wire::NotesOf::Canvas(shared))
+            .unwrap()
+            .len(),
+        1
     );
     let view = |at| s.canvas(Actor::Owner, id, at).unwrap();
     let first = s
@@ -184,6 +216,10 @@ fn pins_follow_the_drawing_and_an_old_receipt_cannot_hide_a_reply() {
         spot.mark,
         CanvasMark::Strokes(vec![vec![(45., 10.), (50., 5.)]])
     );
+    s.canvas_undo(&a.ctx(), id, None, None).unwrap();
+    assert_eq!(thread().found, Found::Sure);
+    s.canvas_undo(&owner_ctx(), id, Some(4), None).unwrap();
+    assert_eq!(thread().found, Found::Lost);
     s.canvas_undo(&a.ctx(), id, None, None).unwrap();
     assert_eq!(thread().found, Found::Sure);
 }

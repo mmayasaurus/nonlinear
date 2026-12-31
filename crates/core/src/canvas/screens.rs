@@ -151,6 +151,10 @@ pub(super) fn made_by(conn: &Connection, item: &CanvasThing) -> Result<Option<St
     let Some((id, _)) = html_of(item) else {
         return Ok(None);
     };
+    designer(conn, id)
+}
+
+pub(crate) fn designer(conn: &Connection, id: i64) -> Result<Option<String>, CoreError> {
     // The owner may have changed a word in it. It is still the agent's screen.
     Ok(conn
         .query_row(
@@ -362,6 +366,7 @@ fn put(
     save.put(old, item)?;
     let drawn = save.finish(say, note, None)?;
     Ok(ScreenSaved {
+        outside: canvas.row.outside,
         change: drawn.change,
         event: drawn.event,
         thing: n,
@@ -573,6 +578,8 @@ impl Store {
                 None => there.html,
             };
             Ok(ScreenView {
+                outside: place.row.outside,
+                by: designer(conn, there.id)?.map(|by| shown(conn, by)).transpose()?,
                 thing: item.n,
                 name: item.name,
                 change: place.row.change,

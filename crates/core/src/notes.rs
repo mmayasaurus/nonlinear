@@ -30,7 +30,7 @@ pub(crate) fn member(
 ) -> Result<people::Person, CoreError> {
     let person = people::person(conn, &json!(name))?.can_be_chosen()?;
     if let Some(id) = person.crew
-        && !claims::may_work_in(conn, id, place.team)?
+        && !place.allowed(conn, Actor::Crew(id))?
     {
         return Err(CoreError::Invalid("Choose a member of this team.".into()));
     }
@@ -66,7 +66,7 @@ fn recipient(
     }
     for who in choices.into_iter().flatten().filter(|s| s != author) {
         if let Some(id) = who.strip_prefix("crew:").and_then(|n| n.parse().ok())
-            && claims::may_work_in(conn, id, place.team)?
+            && place.allowed(conn, Actor::Crew(id))?
             && conn.query_row(
                 "SELECT trashed_at IS NULL FROM crew WHERE id=?1",
                 [id],
@@ -269,16 +269,20 @@ impl Store {
             let mut result = Vec::new();
             while let Some(r) = rows.next()? {
                 let id = r.get(0)?;
-                match place_of(conn, actor, id) {
-                    Ok(_) => (),
+                let outside = match place_of(conn, actor, id) {
+                    Ok(place) => place.row.outside,
                     Err(CoreError::NotFound(_)) => continue,
                     Err(err) => return Err(err),
-                }
+                };
                 let mut pin = serde_json::from_str(&r.get::<_, String>(1)?)?;
-                let (found, to_fill) = match &mut pin {
+                let (found, to_fill, part_by) = match &mut pin {
                     PinnedTo::Canvas { canvas, spot } => {
                         let found = canvas::spots::locate(conn, *canvas, spot)?;
-                        (found, canvas::to_fill(conn, *canvas, spot)?)
+                        let part_by = match spot.on.iter().find(|on| on.part.is_some()).and_then(|on| on.html) {
+                            Some(html) => canvas::designer(conn, html)?.map(|by| shown(conn, by)).transpose()?,
+                            None => None,
+                        };
+                        (found, canvas::to_fill(conn, *canvas, spot)?, part_by)
                     }
                 };
                 let state = match r.get::<_, String>(2)?.as_str() {
@@ -287,6 +291,8 @@ impl Store {
                     _ => NoteState::Open,
                 };
                 let mut note = NoteView {
+                    outside,
+                    part_by,
                     id,
                     pin,
                     found,

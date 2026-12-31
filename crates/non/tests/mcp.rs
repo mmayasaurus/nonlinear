@@ -161,7 +161,7 @@ fn an_agent_reads_no_more_of_it_than_it_has_to() {
             _ => size += length,
         }
     }
-    assert!(size <= 14_100, "{size}");
+    assert!(size <= 13_000, "{size}");
     assert!(rooms <= 900, "{rooms}");
     assert!(extra <= 1_000, "{extra}");
 }
@@ -321,6 +321,25 @@ fn the_tools_keep_the_origin_of_text() {
         json!({"folder":folder, "title":"From elsewhere", "outside":true}),
     );
     assert_eq!(a.ok(&["view", "TST-1"])["outside"], true);
+    let canvas = a.ok(&["canvas", "new", "TST-1", "Sketch"]);
+    team.agent("agent-b").does(&[
+        "canvas",
+        "screen",
+        &canvas.to_string(),
+        "Start",
+        "--html",
+        "<button data-name='go'>Go</button>",
+    ]);
+    let html = mcp.does(
+        "canvas_html",
+        json!({"folder":folder,"canvas":canvas,"name":"Start"}),
+    );
+    assert!(
+        html.contains("Written by someone outside")
+            && html.contains("agent-b")
+            && html.contains("go"),
+        "{html}"
+    );
     let id = team.issue("Mine");
     mcp.does("claim", json!({"folder":folder, "ids":[id]}));
     mcp.does(

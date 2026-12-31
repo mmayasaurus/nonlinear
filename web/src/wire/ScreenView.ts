@@ -10,4 +10,4 @@ change: number, version: number, html: string, parts: Array<ScreenPart>,
 /**
  * The oldest first.
  */
-versions: Array<ScreenVersion>, };
+versions: Array<ScreenVersion>, outside?: boolean, by?: string, };

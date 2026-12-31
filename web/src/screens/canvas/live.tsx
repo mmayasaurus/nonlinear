@@ -208,7 +208,7 @@ function There({ id, data, first }: { id: number; data: number; first: CanvasVie
     })
   }
   const askable = crew
-    .filter(({ teams, teams_in_trash }) => teams.length + teams_in_trash.length === 0 || (team !== undefined && teams.includes(team)))
+    .filter(({ teams, teams_in_trash }) => teams.length + teams_in_trash.length === 0 || (team !== undefined && teams.includes(team)) || project?.partner_teams?.some((other) => teams.includes(other)) === true)
     .map(({ name, portrait, family, on_shift: isHere }) => {
       const status = waiting?.includes(name) ? 'Waiting for notes.' : isHere ? 'On shift. Will read your note at the next step.' : 'Off shift. Will read your note on the next shift.'
       return { name, portrait, says: family ? `${family} · ${status}` : status }

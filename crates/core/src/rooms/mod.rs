@@ -6,7 +6,7 @@ pub(crate) mod told;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
-use crate::claims::{holder, may_work_in};
+use crate::claims::holder;
 use crate::issues::{Found, add_comment, find_issue};
 use crate::sizes::{ATTACH, LONG, at_most};
 use crate::views::{self, shown};
@@ -83,15 +83,7 @@ impl Place {
                     )
                     .optional()?
                     .ok_or_else(missing)?;
-                if let Some(c) = crew
-                    && !may_work_in(conn, c, team)?
-                    && !conn.query_row(
-                        "SELECT EXISTS(SELECT 1 FROM project_teams p JOIN crew_teams c USING(team_id)
-                     JOIN teams t ON t.id=p.team_id WHERE p.project_id=?1 AND c.crew_id=?2 AND t.trashed_at IS NULL)",
-                        (id, c),
-                        |r| r.get::<_, bool>(0),
-                    )?
-                {
+                if !crate::access::can_see_parent(conn, actor, team, Some(*id))? {
                     return Err(missing());
                 }
                 (Some(*id), None, None)

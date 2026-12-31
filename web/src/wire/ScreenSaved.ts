@@ -13,4 +13,4 @@ notes: Array<[number, Found]>,
 /**
  * Names that more than one part has. They can't tell those parts apart.
  */
-twice: Array<string>, };
+twice: Array<string>, outside?: boolean, };

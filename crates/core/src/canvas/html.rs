@@ -455,22 +455,10 @@ pub(super) fn meant<'a>(parts: &'a [ScreenPart], said: &str) -> Result<&'a Scree
             ));
         }
     }
-    let names: Vec<_> = parts
-        .iter()
-        .filter_map(|part| part.name.as_deref())
-        .take(20)
-        .collect();
-    Err(CoreError::Invalid(format!(
-        "This screen has no part like that. Its named parts\n{}",
-        nonlinear_wire::quoted(
-            "",
-            &if names.is_empty() {
-                "none".to_owned()
-            } else {
-                names.join(", ")
-            }
-        )
-    )))
+    // The saved screen shows the names with their author and any outside warning.
+    Err(invalid(
+        "This screen has no part like that. Check the name or path in the saved HTML.",
+    ))
 }
 
 fn at<'a>(doc: &'a Document, path: &str) -> Result<NodeRef<'a>, CoreError> {

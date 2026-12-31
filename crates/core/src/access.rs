@@ -18,6 +18,26 @@ pub(crate) fn can_see_team(conn: &Connection, actor: Actor, team: i64) -> Result
     }
 }
 
+/// A project room or canvas is shared with its other active teams. An issue
+/// in that project still belongs to its own team alone.
+pub(crate) fn can_see_parent(
+    conn: &Connection,
+    actor: Actor,
+    team: i64,
+    project: Option<i64>,
+) -> Result<bool, CoreError> {
+    if can_see_team(conn, actor, team)? {
+        return Ok(true);
+    }
+    let (Actor::Crew(crew), Some(project)) = (actor, project) else {
+        return Ok(false);
+    };
+    Ok(conn.prepare_cached(
+        "SELECT 1 FROM project_teams p JOIN crew_teams c USING(team_id)
+         JOIN teams t ON t.id=p.team_id WHERE p.project_id=?1 AND c.crew_id=?2 AND t.trashed_at IS NULL",
+    )?.exists((project, crew))?)
+}
+
 /// A related issue can move to another team or go into Trash while the link stays.
 pub(crate) fn visible_issue_id(
     conn: &Connection,

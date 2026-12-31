@@ -4,7 +4,8 @@ use std::path::Path;
 use nonlinear_wire::{
     Area, CanvasMark, CanvasOf, CanvasRow, CanvasStep, CanvasView, Draw, Drawn, Found, NewCanvas,
     NewNote, NoteState, NoteView, NotesOf, On, Op, PinnedTo, ProjectLook, PutPicture, PutScreen,
-    Saved, ScreenPart, ScreenSaved, ScreenView, Spot, counted, hex, quoted,
+    Saved, ScreenPart, ScreenSaved, ScreenView, Show, Spot, counted, hex, quoted, quoted_by,
+    quoted_from,
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -18,27 +19,44 @@ fn parent(id: &str) -> CanvasOf {
         .map_or_else(|_| CanvasOf::Issue(id.into()), CanvasOf::Project)
 }
 
-fn row(c: &CanvasRow) -> String {
+// On an outside issue the outside warning takes the place of the agent warning.
+// Keep the author's name too when the heading doesn't already give it.
+fn with_author(text: &str, outside: bool, by: Option<&str>) -> String {
+    let words = quoted_by(text, outside, by);
+    match by {
+        Some(name) if outside => format!("{}\n{words}", quoted("By ", name)),
+        _ => words,
+    }
+}
+
+fn row(show: &Show, c: &CanvasRow) -> String {
     let mut text = format!(
         "Canvas {} at change {}\n{}",
         c.id,
         c.change,
-        quoted("", &c.title)
+        with_author(
+            &c.title,
+            c.outside,
+            c.title_by.as_deref().and_then(|by| show.another(by))
+        )
     );
     if let Some(pick) = &c.picked {
         text.push_str(&format!(
             "\nThe owner picked #{}\n{}",
             pick.thing,
-            quoted("", &pick.name)
+            quoted_from(&pick.name, c.outside)
         ));
         if !pick.why.is_empty() {
-            text.push_str(&format!("\n{}", quoted("Why: ", &pick.why)));
+            text.push_str(&format!(
+                "\n{}",
+                quoted_from(&format!("Why: {}", pick.why), c.outside)
+            ));
         }
     }
     text
 }
 
-fn thread(note: &NoteView) -> String {
+fn thread(show: &Show, note: &NoteView) -> String {
     let PinnedTo::Canvas { canvas, spot } = &note.pin;
     let state = match note.state {
         NoteState::Open => "open",
@@ -72,15 +90,22 @@ fn thread(note: &NoteView) -> String {
         }
     }
     if let Some(part) = part {
+        let by = note.part_by.as_deref().and_then(|by| show.another(by));
         // Only a window can measure it. A note of an agent comes without.
         let size = if part.at.w > 0. {
             format!(", {:.0} × {:.0}", part.at.w, part.at.h)
         } else {
             String::new()
         };
-        text.push_str(&format!("\nPart{size}\n{}", quoted("", &part.called())));
+        text.push_str(&format!(
+            "\nPart{size}\n{}",
+            with_author(&part.called(), note.outside, by)
+        ));
         if part.name.is_some() && !part.text.is_empty() {
-            text.push_str(&format!("\n{}", quoted("Its text: ", &part.text)));
+            text.push_str(&format!(
+                "\n{}",
+                quoted_by(&format!("Its text: {}", part.text), note.outside, by)
+            ));
         }
     }
     if !note.to_fill.is_empty() {
@@ -104,22 +129,22 @@ fn thread(note: &NoteView) -> String {
     text.push_str(&format!(
         "\n{}\n{}",
         quoted("By ", &note.author),
-        quoted("", &note.body)
+        quoted_by(&note.body, note.outside, show.another(&note.author))
     ));
     for reply in &note.replies {
         text.push_str(&format!(
             "\n{}\n{}",
             quoted("Reply by ", &reply.author),
-            quoted("", &reply.body)
+            quoted_by(&reply.body, note.outside, show.another(&reply.author))
         ));
     }
     text
 }
 
-fn sketch(view: CanvasView, notes: Vec<NoteView>) -> String {
+fn sketch(show: &Show, view: CanvasView, notes: Vec<NoteView>) -> String {
     let mut text = format!(
         "{}\n{}, {}.",
-        row(&view.canvas),
+        row(show, &view.canvas),
         nonlinear_wire::counted(view.things.len(), "shape"),
         nonlinear_wire::counted(notes.len(), "note")
     );
@@ -162,13 +187,13 @@ fn sketch(view: CanvasView, notes: Vec<NoteView>) -> String {
         .filter(|s| !s.is_empty())
         {
             line.push('\n');
-            line.push_str(&quoted("", value));
+            line.push_str(&quoted_by(value, view.canvas.outside, show.another(by)));
         }
         line
     });
     let mut budget = 1470_usize.saturating_sub(text.split_whitespace().count());
     let mut omitted = 0;
-    for line in notes.iter().map(thread).chain(shapes) {
+    for line in notes.iter().map(|note| thread(show, note)).chain(shapes) {
         let count = line.split_whitespace().count();
         if count > budget || text.len() + line.len() > 24_000 {
             omitted += 1;
@@ -202,7 +227,7 @@ fn steps(text: &str) -> Result<Vec<CanvasStep>, Failed> {
         .collect()
 }
 
-fn drawn(_: &nonlinear_wire::Show, done: Drawn) -> String {
+fn drawn(_: &Show, done: Drawn) -> String {
     let shapes = done
         .things
         .iter()
@@ -244,7 +269,7 @@ fn screen_saved(canvas: i64, done: &ScreenSaved) -> String {
     if !done.twice.is_empty() {
         text.push_str(&format!(
             "\nGive each part a unique data-name. These names appear more than once.\n{}",
-            quoted("", &done.twice.join(", "))
+            quoted_from(&done.twice.join(", "), done.outside)
         ));
     }
     if done.parts == 0 {
@@ -317,18 +342,21 @@ impl Ready {
             None => {
                 let id = id.ok_or_else(|| Failed::new("Enter a canvas number."))?;
                 let notes = self.before(command, Op::Notes(NotesOf::Canvas(id)))?;
-                self.look(command, Op::Canvas { id, at: None }, |_, view| {
-                    sketch(view, notes)
+                self.look(command, Op::Canvas { id, at: None }, |show, view| {
+                    sketch(show, view, notes)
                 })
             }
             Some(CanvasCommand::List { of }) => self.look(
                 command,
                 Op::CanvasList(of.as_deref().map_or(CanvasOf::All, parent)),
-                |_, rows: Vec<CanvasRow>| {
+                |show, rows: Vec<CanvasRow>| {
                     if rows.is_empty() {
                         "No canvases found.".into()
                     } else {
-                        rows.iter().map(row).collect::<Vec<_>>().join("\n")
+                        rows.iter()
+                            .map(|canvas| row(show, canvas))
+                            .collect::<Vec<_>>()
+                            .join("\n")
                     }
                 },
             ),
@@ -358,7 +386,9 @@ impl Ready {
                     let now = &error.detail["now"];
                     if let (Some(n), Some(change)) = (now["thing"].as_u64(), now["change"].as_i64()) {
                         let current = if now["gone"] == true { "Removed".into() } else { now["body"].to_string() };
-                        error.message = format!("Shape #{n} changed. Nothing was saved. Review it before using --seen {change}.\n{}", quoted("", &current));
+                        let outside = now["outside"] == true;
+                        let by = now["by"].as_str().and_then(|by| self.show.another(by));
+                        error.message = format!("Shape #{n} changed. Nothing was saved. Review it before using --seen {change}.\n{}", with_author(&current, outside, by));
                     }
                     error
                 })
@@ -412,7 +442,8 @@ impl Ready {
                     version: *version,
                     part: part.clone(),
                 };
-                let mut done = self.look(command, op, |_, view: ScreenView| {
+                let mut done = self.look(command, op, |show, view: ScreenView| {
+                    let by = view.by.as_deref().and_then(|by| show.another(by));
                     let parts: Vec<_> = view
                         .parts
                         .iter()
@@ -422,11 +453,16 @@ impl Ready {
                         "Screen #{}, version {}, at change {}.",
                         view.thing, view.version, view.change
                     );
+                    let mut words = Vec::new();
                     if !parts.is_empty() {
-                        text.push_str(&format!("\n{}", quoted("Named parts: ", &parts.join(", "))));
+                        words.push(format!("Named parts: {}", parts.join(", ")));
                     }
                     if to.is_none() {
-                        text.push_str(&format!("\n{}", quoted("", &view.html)));
+                        words.push(view.html);
+                    }
+                    if !words.is_empty() {
+                        text.push('\n');
+                        text.push_str(&with_author(&words.join("\n"), view.outside, by));
                     }
                     text
                 })?;
@@ -497,11 +533,15 @@ impl Ready {
         self.look(
             command,
             Op::Notes(canvas.map_or(NotesOf::All, NotesOf::Canvas)),
-            |_, notes: Vec<NoteView>| {
+            |show, notes: Vec<NoteView>| {
                 if notes.is_empty() {
                     "No notes found.".into()
                 } else {
-                    notes.iter().map(thread).collect::<Vec<_>>().join("\n")
+                    notes
+                        .iter()
+                        .map(|note| thread(show, note))
+                        .collect::<Vec<_>>()
+                        .join("\n")
                 }
             },
         )

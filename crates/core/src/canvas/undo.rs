@@ -126,18 +126,42 @@ impl Store {
     ) -> Result<Drawn, CoreError> {
         self.write(ctx, "canvas_undo", &(id, change, anyway), |tx| {
             get(tx.conn, ctx.actor, id)?;
-            let sql = "SELECT c.event,c.n FROM canvas_changes c JOIN events e ON e.id=c.event
-                WHERE c.canvas_id=?1 AND ((?2 AND ?3 IS NOT NULL AND c.n=?3) OR
-                ((NOT ?2 OR ?3 IS NULL) AND e.actor=?4 AND c.undoes IS NULL AND e.op<>'ask_screens'
-                AND NOT EXISTS(SELECT 1 FROM canvas_changes u WHERE u.canvas_id=c.canvas_id AND u.undoes=c.n)))
-                ORDER BY c.n DESC LIMIT 1";
-            let (event, n): (i64, i64) = tx
-                .conn
-                .query_row(sql, params![id, ctx.actor == Actor::Owner, change, ctx.actor.author()?], |r| Ok((r.get(0)?, r.get(1)?)))
-                .optional()?
-                .ok_or_else(|| CoreError::Invalid("There’s no drawing change to undo.".into()))?;
+            let mut changes = tx.conn.prepare(
+                "SELECT c.event,c.n,e.step FROM canvas_changes c JOIN events e ON e.id=c.event
+                 WHERE c.canvas_id=?1 AND ((?2 IS NOT NULL AND c.n=?2) OR
+                 (?2 IS NULL AND e.actor=?3 AND c.undoes IS NULL AND e.op<>'ask_screens'))
+                 ORDER BY c.n DESC",
+            )?;
+            let exact = change.filter(|_| ctx.actor == Actor::Owner);
+            let mut rows = changes.query(params![id, exact, ctx.actor.author()?])?;
+            let (event, n): (i64, i64) = loop {
+                let row = rows.next()?.ok_or_else(|| {
+                    CoreError::Invalid("There’s no drawing change to undo.".into())
+                })?;
+                if exact.is_some() {
+                    break (row.get(0)?, row.get(1)?);
+                }
+                // The original tells whose change this is. After a redo, take back
+                // the redo itself so its shapes still have the expected change number.
+                let first = row.get(2)?;
+                if let Some((last, true)) =
+                    crate::undo_rules::last_about(tx.conn, first, i64::MAX, None)?
+                {
+                    if last == first {
+                        break (row.get(0)?, row.get(1)?);
+                    }
+                    break tx.conn.query_row(
+                        "SELECT c.event,c.n FROM canvas_changes c JOIN events e ON e.id=c.event
+                         WHERE c.canvas_id=?1 AND e.step=?2",
+                        (id, last),
+                        |r| Ok((r.get(0)?, r.get(1)?)),
+                    )?;
+                }
+            };
             if change.is_some_and(|wanted| wanted != n) {
-                return Err(CoreError::Forbidden("You can only undo your own latest drawing change.".into()));
+                return Err(CoreError::Forbidden(
+                    "You can only undo your own latest drawing change.".into(),
+                ));
             }
             // What the history doesn't take back isn't taken back here either.
             if let Err(why) = crate::undo_rules::verdict_on(tx.conn, event)? {

@@ -167,7 +167,7 @@ Task 2 waits for 1b's Tasks 5 and 6 and, because of the tables, for its Task 20;
 - [ ] **Step 5: Commit.** `git commit -m "docs: draw the canvas and write down what its trial showed"`
 
 ### Task 2: Core: canvases, things and changes
-The drawing and note tables share `0004_canvas.sql`. The parent issue or project determines the team on each read and write, including after a move. `canvas_things` keeps the current thing, its stable number and an optional rendering cache. `canvas_changes` links each change to its event and keeps the old values of changed fields. `canvas_files` keeps pictures needed by any revision or note. See `crates/core/src/canvas/{mod,draw,undo}.rs`, `crates/wire/src/canvas.rs` and `crates/core/tests/canvas.rs`.
+The drawing and note tables share `0004_canvas.sql`. An issue canvas follows its issue’s team, including after a move. A project canvas, its notes and requests for screens are open to every active team that shares the project. `canvas_things` keeps the current thing, its stable number and an optional rendering cache. `canvas_changes` links each change to its event and keeps the old values of changed fields. `canvas_files` keeps pictures needed by any revision or note. See `crates/core/src/canvas/{mod,draw,undo}.rs`, `crates/wire/src/canvas.rs` and `crates/core/tests/canvas.rs`.
 
 The existing change stream names `Part::Canvases` and `Part::Notes`. A window asks for `CanvasSince` with the change number it last applied. It receives a `CanvasView` with the changed things, including removals, and changes in order. A full read omits removed things. A project list includes the canvases on its issues, including older finished issues and issues on partner teams. New arrow endpoints must exist. Use `null` to detach one.
 
@@ -275,7 +275,7 @@ The drawing, note, undo and wait calls are in `call.rs`. The window uses `Canvas
 
 *Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 11 gives `non wait` two more reasons to end: an issue is done, or the checks of a pull request are through.*
 
-`crates/non/src/canvas.rs` handles sketches and threads. `commands.rs` handles waiting. MCP uses the same command definitions in `args.rs`. Examples and checks are in `help.txt`, `args_tests.rs` and `crates/non/tests/{cli,mcp}.rs`.
+`crates/non/src/canvas.rs` handles sketches and threads. `commands.rs` handles waiting. MCP uses the same command definitions in `args.rs`. Both use `quoted_by` for canvas text, including conflicts. The parent issue or imported project supplies the outside warning. Examples and checks are in `help.txt`, `args_tests.rs` and `crates/non/tests/{cli,mcp}.rs`.
 
 | Command | MCP tool | Does |
 |---|---|---|
@@ -283,11 +283,11 @@ The drawing, note, undo and wait calls are in `call.rs`. The window uses `Canvas
 | `canvas shot 7 [--note 4 \| --thing 3 \| --area x,y,w,h] [--to FILE] [--large]` (another name: `canvas picture` puts one there) | `canvas_shot` | Planned. A picture. Without `--to` in the Mac's folder for temporary files |
 | `canvas draw 7 --seen 212 --say "…" -` | `canvas_draw` | The shape list, from standard input |
 | `canvas screen 7 "Name" FILE [--part keep] [--size 390x844] [--seen 12]` | `canvas_screen` | Adds a screen, or a new version of the one with that name |
-| `canvas undo 7` | `canvas_undo` | Takes back its own last change |
-| `notes [--canvas 7]`, `note 4 "…" [--did] [--change 2]`, `note new --canvas 7 [--thing 3] "…"` | `notes`, `note`, `note_new` | Lists, replies or adds a note. Screen parts and making issues are still planned. |
+| `canvas undo 7` | `canvas_undo` | Takes back its own last change still in effect, following any undo and redo |
+| `notes [--canvas 7]`, `note 4 "…" [--did] [--change 2]`, `note new --canvas 7 [--thing 3] "…"` | `notes`, `note`, `note_new` | Lists, replies or adds a note. Use `--part` with `--thing` for a screen part. Making issues is still planned. |
 | `wait [7] [--for 100s]` | `wait` | Ends on a pending note or reply, or new activity by another writer |
 
-- [ ] **Step 1: Write the failing tests:** the text of a canvas is as shown above, under 1,500 words, and says what it left out; every text by somebody is quoted; a late change exits 1 with what stands there now and the number to use next; `wait` without `--for` ends after 100 seconds for the command and 50 for MCP, and takes at most 60 minutes and 25 minutes, if the agent's program waits that long; MCP offers 36 tools including nine for drawings, notes and waiting; a picture is an image in the answer; `--json` for each; with Nonlinear closed, `wait` ends with the known message; a screen whose text needs its script gets a warning, and so does one with fewer than half of its buttons and fields named.
+- [ ] **Step 1: Write the failing tests:** the text of a canvas is as shown above, under 1,500 words, and says what it left out; every text by somebody is quoted; a late change exits 1 with what stands there now and the number to use next; `wait` without `--for` ends after 100 seconds for the command and 50 for MCP, and takes at most 60 minutes and 25 minutes, if the agent's program waits that long; the main MCP tool list stays within 13,000 characters as measured in `mcp.rs`; a picture is an image in the answer; `--json` for each; with Nonlinear closed, `wait` ends with the known message; a screen whose text needs its script gets a warning, and so does one with fewer than half of its buttons and fields named.
 - [ ] **Step 2: Implement.** The help says three things to an agent: give every part that can be talked about a `data-name`, and keep it from version to version; the first look must stand without scripts; look at the picture after each change. Why 100 and 50 seconds: Claude's Bash waits 2 minutes unless told otherwise (`code.claude.com/docs/en/tools-reference`), Codex stops an MCP tool after 60 seconds (`developers.openai.com/codex/mcp`), Claude ends a silent MCP call after 30 minutes (`/docs/en/mcp`).
 - [ ] **Step 3: Run the tests, and commit.** `git commit -m "non: let agents read a canvas, draw on it and answer notes"`
 

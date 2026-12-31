@@ -27,4 +27,4 @@ project: number | null,
 /**
  * Where the owner linked it. Only the window is told.
  */
-links: Array<CanvasLink>, };
+links: Array<CanvasLink>, outside?: boolean, title_by?: string, };

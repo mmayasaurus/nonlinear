@@ -926,12 +926,12 @@ pub(crate) enum PageCommand {
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum CanvasCommand {
-    /// List canvases
+    /// List canvases by issue or project
     List {
         /// Issue ID or project number
         of: Option<String>,
     },
-    /// Create a canvas
+    /// Create an issue or project canvas
     New {
         /// Issue ID or project number
         of: String,
@@ -959,7 +959,7 @@ Example:
         /// JSON array of shapes or add, change and remove steps
         steps: String,
     },
-    /// Add an HTML screen. Reuse its name for a new version
+    /// Save HTML. Reuse a name to update a screen
     #[command(
         after_help = r##"Include all HTML and CSS in one file. Scripts and external URLs are removed. Give each part a stable data-name so notes stay attached.
 Example:
@@ -1032,7 +1032,7 @@ Example:
         #[arg(long)]
         note: Option<i64>,
     },
-    /// List the project’s screen styles
+    /// List project styles
     #[command(after_help = "Example:\n  non canvas look 7")]
     Look {
         /// Canvas number

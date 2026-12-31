@@ -46,6 +46,11 @@ pub struct CanvasRow {
     /// Where the owner linked it. Only the window is told.
     #[serde(default)]
     pub links: Vec<CanvasLink>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub outside: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub title_by: Option<String>,
 }
 
 /// Something that shows a canvas as it is now: a card that opens it, or a chat that is given
@@ -251,6 +256,8 @@ pub struct ScreenSaved {
     pub notes: Vec<(i64, crate::Found)>,
     /// Names that more than one part has. They can't tell those parts apart.
     pub twice: Vec<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub outside: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -265,6 +272,11 @@ pub struct ScreenView {
     pub parts: Vec<crate::ScreenPart>,
     /// The oldest first.
     pub versions: Vec<ScreenVersion>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub outside: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub by: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

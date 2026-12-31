@@ -377,7 +377,7 @@ impl About<'_> {
     /// themselves are one command away, because this part is never shortened.
     fn canvases(&self) -> Result<Vec<String>, CoreError> {
         let mut statement = self.conn.prepare(
-            "SELECT id, title, picked, (SELECT count(*) FROM notes WHERE pin_kind = 'canvas'
+            "SELECT id, (SELECT count(*) FROM notes WHERE pin_kind = 'canvas'
                  AND pin_ref = canvases.id AND trashed_at IS NULL AND state <> 'settled'),
                  (SELECT group_concat('#' || thing, ', ') FROM canvas_links
                      WHERE canvas_id = canvases.id AND to_kind = 'issue' AND to_ref = ?1 AND thing > 0)
@@ -391,28 +391,32 @@ impl About<'_> {
         while let Some(row) = rows.next()?
             && named < CANVASES_NAMED
         {
-            let (id, open): (i64, i64) = (row.get(0)?, row.get(3)?);
+            let (id, open): (i64, i64) = (row.get(0)?, row.get(1)?);
             // One that is linked here can be another team's.
-            match crate::canvas::get(self.conn, self.ctx.actor, id) {
+            let canvas = match crate::canvas::get(self.conn, self.ctx.actor, id) {
                 Err(CoreError::NotFound(_)) => continue,
-                found => drop(found?),
-            }
+                found => found?.row,
+            };
             named += 1;
             let notes =
                 nonlinear_wire::counted(usize::try_from(open).unwrap_or_default(), "open note");
             let label = format!("Canvas {id} ({notes}). Run non canvas {id} to view it. Title");
-            lines.push(field(&label, &row.get::<_, String>(1)?, false));
-            if let Some(these) = row.get::<_, Option<String>>(4)? {
+            lines.push(field_by(
+                &label,
+                &canvas.title,
+                canvas.outside,
+                canvas.title_by.as_deref().and_then(|by| self.another(by)),
+            ));
+            if let Some(these) = row.get::<_, Option<String>>(2)? {
                 lines.push(format!(
                     "The owner linked {these} on canvas {id} to this issue."
                 ));
             }
-            let Some(picked) = row.get::<_, Option<String>>(2)? else {
+            let Some(pick) = canvas.picked else {
                 continue;
             };
-            let pick: nonlinear_wire::CanvasPick = serde_json::from_str(&picked)?;
             let label = format!("Design the owner picked on canvas {id} (#{})", pick.thing);
-            lines.push(field(&label, &pick.name, false));
+            lines.push(field(&label, &pick.name, canvas.outside));
             let is_html: bool = self.conn.query_row(
                 "SELECT EXISTS(SELECT 1 FROM canvas_things WHERE canvas_id = ?1 AND n = ?2
                      AND NOT gone AND thing ->> '$.body.customData.screen.id' IS NOT NULL)",
@@ -427,7 +431,7 @@ impl About<'_> {
                 ));
             }
             if !pick.why.is_empty() {
-                lines.push(field("Why", &pick.why, false));
+                lines.push(field("Why", &pick.why, canvas.outside));
             }
         }
         Ok(lines)

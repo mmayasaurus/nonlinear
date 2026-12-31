@@ -171,6 +171,11 @@ pub struct NoteView {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[cfg_attr(feature = "types", ts(optional, as = "Option<Vec<u32>>"))]
     pub to_fill: Vec<u32>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub outside: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub part_by: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

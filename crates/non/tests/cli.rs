@@ -263,7 +263,7 @@ fn json_is_valid_for_every_command() {
             &canvas,
             "--seen",
             "0",
-            r#"[{"type":"rectangle","x":1,"y":2}]"#,
+            r#"[{"type":"rectangle","x":1,"y":2,"label":"Box"}]"#,
         ],
     );
     assert_eq!(json(&a, &["canvas", &canvas])["canvas"]["change"], 1);
@@ -274,6 +274,27 @@ fn json_is_valid_for_every_command() {
     .to_string();
     json(&a, &["note", &note, "Moved", "--did"]);
     assert_eq!(json(&a, &["notes", "--canvas", &canvas])[0]["state"], "did");
+    let sketch = b.does(&["canvas", &canvas]);
+    let warning = nonlinear_wire::by_an_agent("agent-a");
+    for words in ["Box", "Here", "Moved"] {
+        assert!(
+            sketch.contains(&format!("{warning}\n> {words}")),
+            "{sketch}"
+        );
+    }
+    let conflict = b.non(&[
+        "canvas",
+        "draw",
+        &canvas,
+        "--seen",
+        "0",
+        r##"[{"remove":{"thing":"#1"}}]"##,
+    ]);
+    assert!(
+        conflict.err.contains(&warning) && conflict.err.contains("Box"),
+        "{}",
+        conflict.err
+    );
     json(&a, &["wait", &canvas, "--for", "0s"]);
     let events = json(&a, &["edit", "TST-1", "--priority", "2"]);
     assert_eq!(events.as_array().unwrap().len(), 1);
@@ -579,6 +600,12 @@ fn colors_and_control_characters_in_titles_are_not_printed() {
     // A title can't have them, and what else is in an issue can.
     let odd = "\u{1b}[31mred\u{7}\u{1b}]0;window\u{7}\rover \u{202e}back\u{200b}";
     let id = team.issue_with(json!({ "title": "Plain", "description": odd, "outside": true }));
+    let canvas = a.ok(&["canvas", "new", &id, "Drawing"]).to_string();
+    a.does(&["note", "new", "--canvas", &canvas, "Here"]);
+    assert!(
+        a.does(&["notes", "--canvas", &canvas])
+            .contains("Written by someone outside")
+    );
     a.does(&["comment", &id, odd]);
     a.does(&["claim", &id]);
     a.does(&["stuck", &id, odd]);
