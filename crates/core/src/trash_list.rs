@@ -517,7 +517,7 @@ fn holds(
             "(SELECT count(*) FROM projects WHERE team_id = ?1 AND trashed_at IS NULL)".into(),
             "(SELECT count(*) FROM labels WHERE team_id = ?1 AND trashed_at IS NULL)".into(),
             "(SELECT count(*) FROM brain LEFT JOIN projects ON projects.id = project_id
-                 WHERE coalesce(brain.team_id, projects.team_id) = ?1
+                 WHERE (projects.team_id = ?1 OR project_id IS NULL AND brain.team_id = ?1)
                      AND brain.trashed_at IS NULL)"
                 .into(),
         ],
@@ -638,9 +638,19 @@ fn decisions_that_stay(
     id: i64,
 ) -> Result<Vec<DecisionStays>, CoreError> {
     let facts = match kind {
-        TrashKind::Project => "brain.project_id IS ?1",
-        TrashKind::Team => "coalesce(brain.team_id, projects.team_id) IS ?1",
-        _ => "0",
+        TrashKind::Project => "brain.project_id IS ?1".to_owned(),
+        TrashKind::Team => {
+            let passes_on: Vec<String> = crate::trash::next_leads(conn, id, Lead::Trash)?
+                .iter()
+                .map(|(project, _, _)| project.to_string())
+                .collect();
+            format!(
+                "(brain.project_id IS NULL AND brain.team_id IS ?1
+                  OR projects.team_id IS ?1 AND brain.project_id NOT IN ({}))",
+                passes_on.join(",")
+            )
+        }
+        _ => "0".to_owned(),
     };
     let Some(issues) = along(kind, false) else {
         return Ok(Vec::new());

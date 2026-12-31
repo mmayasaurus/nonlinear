@@ -161,7 +161,7 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | 9h/3 | begun | #168, #222 | Parsing a pasted list, `Op::CreateMany`, `WindowOp::ReadList`, `non create --from -`, the MCP tool and the New issue pasted-list flow are built. Turning a description into sub-issues is missing. |
 | 9h/4 | begun | #163 | Four link kinds in the core and `PullKind` in wire are built. `non pr --part` and choosing a link kind by hand wait on stage 3. |
 | 9h/7 | begun | #208 | Space looks at an issue in the list, on the board and in My issues, and cards move with Option and an arrow. The look at a project and at a search hit is missing. |
-| 9h/8 | begun | #201, #222, #227, #0 | `issues.status_since`, `WindowOp::InStatuses`, the list, board and table column display, filter and sort, and time in each status on an issue are built. The 9b measure and showing how long beside Stuck are missing. |
+| 9h/8 | begun | #201, #222, #227, #0 | `issues.status_since`, `WindowOp::InStatuses`, the list, board and table column display, filter and sort, and time in each status on an issue are built. The undo walk checks that a later visit keeps its start time even when two moves share a millisecond. The 9b measure and showing how long beside Stuck are missing. |
 | 9h/9 | finished | #224 | |
 | 9h/10 | finished | #205 | |
 | 9h/11 | begun | #162, #222 | `OwnerOp::AddTeamLike` in the core and the "Like" choice on Add a team are built. Copying templates and automations is missing. |

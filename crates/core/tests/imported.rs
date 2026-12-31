@@ -2915,6 +2915,12 @@ fn a_team_still_in_the_trash_keeps_its_shared_project() {
     let rule = s
         .learn(&owner_ctx(), "rule", "Team rule.", None, Some(p))
         .unwrap();
+    // As a decision made on the other team's issue is filed.
+    common::seed(
+        &b,
+        "seed",
+        "UPDATE brain SET team_id=(SELECT id FROM teams WHERE prefix='TST2')",
+    );
     trash(&b, TrashKind::Team, "TST2");
     trash(&b, TrashKind::Team, "TST");
     let shown = s
