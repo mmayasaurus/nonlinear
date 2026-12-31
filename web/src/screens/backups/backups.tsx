@@ -134,7 +134,7 @@ export function Backups({
             ) : second?.state === 'failed' ? (
               'The last copy to the second folder failed.'
             ) : overdue ? (
-              second.lastCopy === null ? 'The second folder is unavailable. No copy has been confirmed.' : 'The second folder is unavailable. Its last copy is over a day old.'
+              second.lastCopy === null ? 'The second backup folder is unavailable.' : 'The second backup folder is unavailable. Its last copy is over a day old.'
             ) : (
               <>
                 Latest backup <When at={newest} form="at" />.

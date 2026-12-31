@@ -402,7 +402,7 @@ impl Request {
         match end {
             Some(End::Whole) => Ok(Heard::TurnEnded),
             Some(End::Longest) => Ok(Heard::Stopped(
-                "The reply reached its length limit. Press \"Continue\" for the rest.",
+                "The reply reached its length limit. Press \"Continue\" to ask for more.",
             )),
             _ => Err(http::BROKEN.into()),
         }

@@ -42,7 +42,7 @@ function reminder(question: string): string | undefined {
   }
   if (what === 'The second backup folder can’t be reached') {
     if (advice.startsWith('Connect the disk')) {
-      return 'This closes when the next copy succeeds. If you close it and nothing changes, you’ll see it again after a day.'
+      return 'This warning closes when the next copy succeeds. If you close it and nothing changes, you’ll see it again after a day.'
     }
     if (advice.startsWith('Check the disk') || advice.startsWith('The disk isn’t responding')) {
       return 'If you close this, you won’t see the same warning again until a copy succeeds or you choose another folder.'
@@ -52,7 +52,7 @@ function reminder(question: string): string | undefined {
     return 'If you close this and the problem continues, you’ll see it again after a day.'
   }
   if (what === 'Nonlinear couldn’t put back these files from a backup' || what === 'Some attached files couldn’t be copied into the last backup') {
-    return 'If you close this, you’ll see another warning only when a new file joins the list.'
+    return 'If you close this, you’ll see another warning only when a new file is added to the list.'
   }
   if (what.startsWith('The backup made just before going back')) {
     return 'This notice is about one backup. Once you close it, it won’t come back.'

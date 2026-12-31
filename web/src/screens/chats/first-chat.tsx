@@ -67,14 +67,14 @@ export function FirstChat({ models, accounts, companyKeys, more = {}, last, onSt
         ) : noModels ? (
           <>
             <p>
-              {unavailable ? 'Your account has no chat models available right now. ' : withoutChat ? `You’re signed in to ${programs[withoutChat.account.program].name}. It doesn’t support Chats. ` : ''}
+              {unavailable ? 'No chat models are available for your account right now. ' : withoutChat ? `You’re signed in to ${programs[withoutChat.account.program].name}. It doesn’t support Chats. ` : ''}
               {hasSavedKeys
-                ? 'Choose a model from your API keys to start chatting.'
+                ? 'To start chatting, choose a model that uses one of your API keys.'
                 : withoutChat || unavailable
                   ? 'Choose another program in AI accounts or add an API key.'
                   : offAccounts.length > 0
-                    ? 'Sign in to an AI account with a plan under AI accounts, or add an API key to start your first chat.'
-                    : 'No AI account is signed in yet. Add an account under AI accounts, or add an API key to start your first chat.'}
+                    ? 'To start your first chat, open AI accounts and sign in with a plan, or add an API key.'
+                    : 'No account is signed in for Chats yet. Add one in AI accounts or add an API key to start your first chat.'}
             </p>
             <div className="first-chat-actions">
               {hasSavedKeys && (

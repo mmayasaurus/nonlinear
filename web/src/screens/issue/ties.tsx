@@ -33,7 +33,7 @@ const tiedAs: Record<string, string> = {
   blocks: 'Blocked by this issue',
   blocked_by: 'Blocks this issue',
   related: 'Related to this issue',
-  duplicate_of: 'This issue is a duplicate of that one',
+  duplicate_of: 'Duplicated by this issue',
   duplicated_by: 'Duplicate of this issue',
 }
 const sameTie = (has: string, how: TieKind | null) => has === how || (has === 'duplicated_by' && how === 'duplicate_of')

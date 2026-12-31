@@ -40,7 +40,7 @@ fn rows_of(block: &IssuesBlock, non: &str) -> String {
     match (lines.is_empty(), block.more) {
         (true, _) => lines.push("No open issues match now.".into()),
         (_, 0) => {}
-        (_, more) => lines.push(format!("{more} more fit. Use {non} list to see them.")),
+        (_, more) => lines.push(format!("{more} more. See open issues with {non} list.")),
     }
     for line in &block.unknown {
         lines.push(format!("This line isn’t understood: {line}"));
@@ -363,7 +363,7 @@ impl Ready {
                 let done = self.change(cmd, Op::WritePage(write), |show, result: Wrote| match result {
                     Wrote::Done { beside, .. } if !beside.is_empty() => format!("Saved page {page}. The owner can review the conflicting text beside it."),
                     Wrote::Done { .. } => format!("Saved page {page}."),
-                    Wrote::WhichStart => format!("Sign on and read the page with {} page {page} before writing it.", show.non),
+                    Wrote::WhichStart => format!("Before editing, sign on and read the page with {} page {page}.", show.non),
                     Wrote::LeavesOut { pieces, writers, .. } => {
                         let parts = pieces.iter().zip(&writers)
                             .map(|(piece, by)| quoted_by(piece, false, show.another(by)))
@@ -379,7 +379,7 @@ impl Ready {
                             })
                             .collect::<Vec<_>>()
                             .join("\n");
-                        format!("Run {} page {page} and revise your text, or repeat the write with --beside.\n{parts}", show.non)
+                        format!("Run {} page {page} and revise your text, or retry with --beside to save conflicts for the owner to review.\n{parts}", show.non)
                     }
                 })?;
                 if done.ok.get("done").is_some() {

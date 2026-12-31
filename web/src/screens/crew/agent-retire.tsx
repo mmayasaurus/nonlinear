@@ -105,7 +105,7 @@ export function AgentRetire({ crew, work, refused, isSaving = false, off, onReti
             <p><Words>{`${back.length + stays.length > 0 ? 'It' : name} is checking ${few(checks)}. Another reviewer will need to take over.`}</Words></p>
           )}
           {owns.length > 0 && <p>{few(owns)} {owns.length === 1 ? 'loses its' : 'lose their'} owner.</p>}
-          {shared.length > 0 && <p><Words>{`${name} will no longer own ${few(shared)}. The other owners stay.`}</Words></p>}
+          {shared.length > 0 && <p><Words>{`${name} will no longer own ${few(shared)}. The other owners won’t change.`}</Words></p>}
           <p>The agent can no longer sign on. Its name stays on all its past work.</p>
         </div>
       </div>

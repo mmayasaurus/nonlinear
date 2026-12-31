@@ -71,11 +71,11 @@ export function Projects(props: ProjectsProps) {
   return (
     <Screen title="Projects" sub={counted(projects.length, 'project')} right={<>
       {roadmapHref && <Button look="quiet" icon="goal" href={roadmapHref}>Roadmap</Button>}
-      {newHref && <Button look="primary" icon="plus" href={newHref}>New project</Button>}
+      {newHref && <Button look="primary" icon="plus" href={newHref}>Add a project</Button>}
     </>}>
       <Problem>{problem}</Problem>
       {projects.length === 0 ? <Quiet><Empty title="No projects yet" icon="folder">
-        {newHref && 'Choose New project to add one or paste a list.'}
+        {newHref && 'Choose “Add a project” to enter a name or paste a list.'}
       </Empty></Quiet> : <>
         <div className="projects-tools">
           <Field label="Search projects" hideLabel placeholder="Search projects" icon="search" look="medium"
@@ -86,12 +86,12 @@ export function Projects(props: ProjectsProps) {
         </div>
         {hidden > 0 && <WhileHere className="projects-hidden">
           <span role="status">{hiddenText}</span>
-          <Button look="text" size="small" onPress={reveal}>Show all</Button>
+          <Button look="text" size="small" onPress={reveal}>Show hidden</Button>
         </WhileHere>}
         <div ref={list} className="projects-list" {...actions.events}>
           {shown.length === 0 ? (
             <Quiet>{hidden === 0
-              ? <Empty title="No matching projects" icon="search" actions={<Button onPress={clear}>Clear filters</Button>} />
+              ? <Empty title="No matching projects" icon="search" actions={<Button onPress={clear}>Clear search and filters</Button>} />
               : <Empty title="All matching projects are hidden" icon="folder" />}</Quiet>
           ) : <>
             <div className="projects-head projects-columns" aria-hidden="true">

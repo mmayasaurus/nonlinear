@@ -132,7 +132,7 @@ export function ViewActions({ reload, copy, place, saved, view, table, team, pro
           <Button isDisabled={sending.isSaving} onPress={() => {
             reload(saved)
             close()
-          }}>Back to how it was</Button>
+          }}>Revert to saved view</Button>
         )}
         {blocked && <p>{blocked}</p>}
         <Refused what="View not saved." isKept>{sending.refused}</Refused>

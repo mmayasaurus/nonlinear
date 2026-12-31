@@ -69,7 +69,7 @@ pub(crate) fn find(non: &str, rooms: &[RoomView], given: &str) -> Result<RoomId,
     }
     first
         .map(|view| view.room.clone())
-        .ok_or_else(|| Failed::new(format!("No matching room. Run {non} rooms to list rooms.")))
+        .ok_or_else(|| Failed::new(format!("No matching room. See the list with {non} rooms.")))
 }
 
 pub(crate) fn said(given: Option<&str>) -> Result<Option<SaidId>, Failed> {

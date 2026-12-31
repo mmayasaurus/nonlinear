@@ -18,7 +18,7 @@ test('the Projects heading leaves the fold alone and Back restores the filtered 
   await expect(side.getByRole('button', { name: 'Expand projects' })).toHaveAttribute('aria-expanded', 'false')
   const grid = page.getByRole('grid', { name: 'Projects' })
   await expect(grid.getByText('Old work')).toHaveCount(0)
-  await page.getByRole('button', { name: 'Show all', exact: true }).click()
+  await page.getByRole('button', { name: 'Show hidden', exact: true }).click()
   await expect(grid.getByText('Old work')).toBeVisible()
   await field(page, 'Search projects').fill('work')
   await page.getByRole('button', { name: 'Filter', exact: true }).click()

@@ -358,7 +358,7 @@ function NewTemplate(props: TemplatesProps) {
   )
   return props.templates.length ? ask : (
     <Empty icon={kinds.issue.icon} title="No templates yet" actions={ask}>
-      A template gives issues a consistent structure and helps you include everything.
+      Use a template to include the same details each time you create an issue or project.
     </Empty>
   )
 }

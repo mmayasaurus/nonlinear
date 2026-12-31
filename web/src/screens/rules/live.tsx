@@ -422,7 +422,7 @@ function Runs({ automation, onTrash, words, recent, date, historyState, before, 
     <div ref={summary} tabIndex={-1} className="automation-summary">
       <Icon name={triggers[triggerOf(automation.when)].icon} size={20} color="acc" />
       <div>{words}
-        <p>{historyState ?? (count > 0 ? <>{count} {count === 1 ? 'run' : 'runs'} in 30 days · {todaysRuns.filter((run) => !run.failed).length} today{recent[0] && !recent[0].failed && <> · Last ran <Ago at={recent[0].at} /></>}</> : recent.length ? 'No successful runs in 30 days' : 'No runs in 30 days')}</p>
+        <p>{historyState ?? (count > 0 ? <>{count} successful {count === 1 ? 'run' : 'runs'} in 30 days · {todaysRuns.filter((run) => !run.failed).length} today{recent[0] && !recent[0].failed && <> · Last ran <Ago at={recent[0].at} /></>}</> : recent.length ? 'No successful runs in 30 days' : 'No runs in 30 days')}</p>
       </div>
       {!historyState && today.length > 0 && <RunButton icon="undo" returnTo={() => summary.current} off={off} isPending={sending.isSaving} onPress={() => { confirm({ date, events: today }) }}>Undo today’s changes…</RunButton>}
     </div>

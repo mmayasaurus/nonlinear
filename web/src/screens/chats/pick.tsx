@@ -96,7 +96,7 @@ export function NewChat({ onStart, hasTabs = false, ...pick }: NewChatProps) {
         const paid = money.filter((one) => valueOf(plainSetting(one), model.usual) === true)
         return (
           <>
-          {paid.length > 0 && <Money settings={paid} isSure={saysMoney(model, about)} tuning={tuning} onMoney={change} noYes="You can’t turn this on when starting a chat." />}
+          {paid.length > 0 && <Money settings={paid} isSure={saysMoney(model, about)} tuning={tuning} onMoney={change} noYes="You can’t turn this back on while starting a chat." />}
           {small.length > 0 && <Popup
             label={`How ${model.name} is set`}
             side="top end"
@@ -491,9 +491,9 @@ function Inside({ onAddKey, models, accounts, isLoading, modelProblem, companyKe
             </Button>
             {keys && model && (
               <p className="pick-keys">
-                <Keys press={['⏎']} /> beside the others
-                <Button look="text" size="small" label="Start as a tab" off={offNow} isPending={isPending} onPress={() => { act(true) }}>
-                  <Keys press={['⇧', '⏎']} silent /> as a tab
+                <Keys press={['⏎']} /> side by side
+                <Button look="text" size="small" label="Start chat in a tab" off={offNow} isPending={isPending} onPress={() => { act(true) }}>
+                  <Keys press={['⇧', '⏎']} silent /> in a tab
                 </Button>
               </p>
             )}

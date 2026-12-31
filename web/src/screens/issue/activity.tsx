@@ -268,7 +268,7 @@ function Comment({ comment, to, writing, onEditComment, onTrashComment }: Commen
       {attachment && <OneFile file={attachment} href={to.file(attachment.id, attachment.version)} />}
       {gone && <p className="issue-note">
         It came with <NoFile file={gone} />
-        {!gone.removed && <>. <TextLink href={to.file(gone.id, null)}>Restore file</TextLink></>}
+        {!gone.removed && <>. <TextLink href={to.file(gone.id, null)}>Restore file…</TextLink></>}
       </p>}
     </>
   )

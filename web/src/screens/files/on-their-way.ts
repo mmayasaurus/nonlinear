@@ -577,7 +577,7 @@ export class OnTheirWay {
         text: `This window stays open because ${count(going.length)} ${going.length === 1 ? 'is' : 'are'} still uploading.`,
         note: 'Close it when the upload finishes.',
         icon: 'clip',
-        action: { name: going.length === 1 ? 'Stop it' : 'Stop all', onPress: () => { this.#stop((one) => going.some(({ until }) => until === one.until)) } },
+        action: { name: going.length === 1 ? 'Stop' : 'Stop all', onPress: () => { this.#stop((one) => going.some(({ until }) => until === one.until)) } },
       })
     } else if (asked.state === 'needs_you' && refused.length > 0 && !this.#hasSaid) {
       // Whenever that turns out: while another file was still going, nobody could say it yet.
