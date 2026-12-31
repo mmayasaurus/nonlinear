@@ -241,9 +241,22 @@ impl Tool {
                             | "fact"
                             | "why"
                             | "choice"
-                    ) | ("pages", "words")
+                    ) | (_, "canvas")
+                        | ("canvas" | "note", "id")
+                        | ("canvas_new", "title")
+                        | ("canvas_draw", "say" | "note")
+                        | ("note" | "note_new", "text")
+                        | ("set", "field" | "value" | "clear")
+                        | ("react", "emoji" | "comment")
+                        | ("list", "view")
+                        | ("pages", "words" | "project")
+                        | ("page", "page" | "section" | "version")
+                        | ("write_page", "text")
                         | ("comment" | "resolve", "text")
-                        | ("create", "label" | "desc" | "done_means")
+                        | (
+                            "create",
+                            "label" | "desc" | "done_means" | "template" | "title"
+                        )
                         | ("stuck", "clear")
                 )
             {

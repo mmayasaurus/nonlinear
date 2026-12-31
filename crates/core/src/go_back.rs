@@ -1370,7 +1370,7 @@ pub(crate) fn said_at_a_refused_start(error: CoreError, data: &Path) -> CoreErro
         None => format!("{message}{more}"),
     };
     match error {
-        CoreError::Internal(message) => CoreError::Internal(add(message)),
+        CoreError::Internal(message) => CoreError::InternalAfterRestore(add(message)),
         CoreError::CantUse { why, message } => CoreError::CantUse {
             why,
             message: add(message),
@@ -1603,7 +1603,9 @@ fn not_gone_back(why: &CoreError, chosen: Option<&Path>) -> CoreError {
     };
     match why {
         CoreError::NotFound(_) => CoreError::NotFound(words),
-        CoreError::Invalid(_) | CoreError::CantUse { .. } => CoreError::Invalid(words),
+        CoreError::Invalid(_) | CoreError::NotFolder { .. } | CoreError::CantUse { .. } => {
+            CoreError::Invalid(words)
+        }
         _ => CoreError::Internal(words),
     }
 }

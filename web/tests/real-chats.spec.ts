@@ -8,6 +8,8 @@ import { noPlan } from './real-parts.ts'
 // speaks the local Splash protocol over a Unix socket inside the test's own home folder.
 
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' })
+// Where the model runs arrives separately. A press during that change is held back.
+const standInOffer = (page: Page) => button(page, 'picked Stays on this Mac. Costs nothing.')
 const field = (page: Page) => page.getByRole('textbox', { name: /^Write to/ })
 
 // Its name, its tab and what VoiceOver hears say the same words.
@@ -132,7 +134,7 @@ test('a chat streams an answer in pieces from a stand-in, stops mid-answer, and 
   await expect(page.getByRole('link', { name: 'Chats', exact: true })).toHaveAttribute('aria-current', 'page')
   await expect(page.getByRole('heading', { name: 'Start a chat' })).toBeVisible()
 
-  await button(page, /^picked\b/).click()
+  await standInOffer(page).click()
   await expect(field(page)).toBeVisible()
 
   const chat = page.locator('.chat[data-chat]')
@@ -159,7 +161,7 @@ test('a chat streams an answer in pieces from a stand-in, stops mid-answer, and 
   await page.mouse.move(3, 3)
   await button(page, 'Stop').click()
   await expect(page.getByText('Stopped here')).toBeVisible()
-  await expect(button(page, 'Go on')).toBeVisible()
+  await expect(button(page, 'Continue')).toBeVisible()
   await expect(button(page, 'Ask again')).toBeVisible()
 
   // Reloading keeps the open chat, its messages, and its stopped state.
@@ -172,9 +174,9 @@ test('a chat streams an answer in pieces from a stand-in, stops mid-answer, and 
   await expect(page.getByText('Stopped here')).toBeVisible()
 
   // Continuing finishes the answer cleanly.
-  await button(page, 'Go on').click()
+  await button(page, 'Continue').click()
   await expect(said(page).getByText('second piece.')).toBeVisible()
-  await expect(button(page, 'Go on')).toHaveCount(0)
+  await expect(button(page, 'Continue')).toHaveCount(0)
 })
 
 test('an empty Chats page with no signed-in AI account explains what is missing and links to AI accounts', async ({ nonlinear, openWindow }) => {
@@ -191,7 +193,7 @@ test('renaming, moving to trash with undo, and reopening after reload work end t
   await installStandInModel(nonlinear)
   const page = await openWindow({ path: '/chats', mayComplain: true })
 
-  await button(page, /^picked\b/).click()
+  await standInOffer(page).click()
   await field(page).fill('First question')
   await button(page, 'Send').click()
   await expect(said(page).getByText('First piece second piece.')).toBeVisible()

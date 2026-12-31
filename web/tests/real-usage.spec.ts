@@ -325,8 +325,8 @@ test.describe('the page of a file', () => {
       return detail.state
     })
     for (let tries = 0; tries < 3; tries++) expect(await leaves()).toBe('needs_you')
-    await expect(toast(page, 'This window stays, because 1 file wasn’t attached.')).toHaveCount(1)
-    await expect(toast(page, 'This window stays')).toContainText('a.txt. Let it go.')
+    await expect(toast(page, 'This window stays open because 1 file wasn’t attached.')).toHaveCount(1)
+    await expect(toast(page, 'This window stays')).toContainText('a.txt. Discard before closing this window.')
     await expectNothingCutOff(page)
     await picture(page, testInfo.outputPath('removed-while-sending.png'))
     await button(page, 'Dismiss a.txt').focus()
@@ -617,7 +617,7 @@ test.describe('files on their way to an issue', () => {
     }, how)
     expect(await asks('begin')).toBe('saving')
     expect(await asks('stayed')).toBe('saving')
-    await expect(page.locator('.toast')).toContainText('This window stays, because 2 files are still on their way.')
+    await expect(page.locator('.toast')).toContainText('This window stays open because 2 files are still uploading.')
     go()
     await expect.poll(() => names(nonlinear, id)).toEqual(['a.txt 2', 'b.txt 1'])
     await expect.poll(() => asks('begin')).toBe('done')
@@ -669,7 +669,7 @@ test.describe('files on their way to an issue', () => {
       return detail.state
     })
     await expect.poll(state).toBe('needs_you')
-    await expect(page.locator('.toast').filter({ hasText: 'This window stays, because 1 file wasn’t attached.' }).first()).toBeVisible()
+    await expect(page.locator('.toast').filter({ hasText: 'This window stays open because 1 file wasn’t attached.' }).first()).toBeVisible()
     await page.unroute('**/v1/blobs')
     await page.locator('.toast').getByRole('button', { name: 'Try again' }).click()
     await expect.poll(() => names(nonlinear, id)).toEqual(['a.txt 1'])
@@ -684,7 +684,8 @@ test.describe('a page that is loaded again', () => {
     const id = await file(nonlinear, 'Dye the wool')
     const { id: number } = await attach(nonlinear, id, 'a.txt', 'one')
     const page = await openWindow({ path: at(id, number), mayComplain: true })
-    const other = await openWindow({ path: at(id, number), causes: [/^failed: \/v1\/changes$/] })
+    // It is loaded again below, which cuts off what it was just asking.
+    const other = await openWindow({ path: at(id, number), causes: [/^failed: \/v1\/(changes|call)$/] })
     await expect(text(other)).toContainText('one')
     const go = await hold(page)
     await choose(page, 'Add a new version', { name: 'a.txt', content: 'two' })

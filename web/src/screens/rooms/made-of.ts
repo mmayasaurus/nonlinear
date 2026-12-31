@@ -139,7 +139,7 @@ export interface PauseView {
   name: string
   by: string
   at: Ms
-  /** `null`: until the owner says "Go on". */
+  /** `null`: until the owner says "Continue". */
   until: Ms | null
 }
 

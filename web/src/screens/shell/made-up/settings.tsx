@@ -3,6 +3,7 @@
 // and missing settings) without duplicating frame logic.
 import { useEffect, useState } from 'react'
 import { accounts, hookPlaces, members, retired } from '../../../gallery/crew-samples.ts'
+import { sampleCompanyKeysEmpty } from '../../../gallery/keys-samples.ts'
 import { PracticeExample } from '../../../gallery/practice.tsx'
 import { FoldersInSettings } from '../../../gallery/screens-waiting.tsx'
 import type { Drafting } from '../../../parts/drafts.ts'
@@ -14,6 +15,7 @@ import { CrewPage } from '../../crew/crew-page.tsx'
 import { CrewScreen } from '../../crew/head.tsx'
 import { HooksPage } from '../../crew/hooks-page.tsx'
 import type { CrewLinks } from '../../crew/types.ts'
+import { KeysSection } from '../../keys/keys-section.tsx'
 import { Preferences } from '../../preferences/general.tsx'
 import { PreferencesHead } from '../../preferences/head.tsx'
 import { Appearance, type AppearancePart } from '../../appearance/appearance.tsx'
@@ -186,6 +188,19 @@ export function MadeUpCrew({ page }: ScreenProps) {
     return (
       <AccountsPage
         accounts={isEmpty ? [] : accounts}
+        keys={
+          <KeysSection
+            data={sampleCompanyKeysEmpty}
+            onAdd={nothing}
+            onEdit={nothing}
+            onReplace={nothing}
+            onModels={nothing}
+            onRemove={nothing}
+            onEnterKey={nothing}
+            onConfirmNoKey={nothing}
+            onAllLimit={nothing}
+          />
+        }
         crew={members.map(({ crew }) => crew)}
         writing={isEmpty ? accountWriting : emptyDrafting}
         askedAt={isEmpty ? null : now}

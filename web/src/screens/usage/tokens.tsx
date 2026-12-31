@@ -68,10 +68,10 @@ export function Tokens({ tokens, span, onSpan, by, onBy, asTable, onAsTable, onC
       <div className="usage-head">
         <h2>Tokens</h2>
         <Explained what="How tokens are counted">
-          <p><strong>A token</strong> is a piece of a word. Programs use tokens to measure how much an agent reads and writes.</p>
+          <p>AI programs measure text in <strong>tokens</strong>, which can be parts of words.</p>
           <p><strong>Read again</strong> is text a program reused from its cache.</p>
           <p><strong>Nobody in the crew</strong> includes your own usage and anything Nonlinear can’t attribute to an agent.</p>
-          <p><strong>Not counted</strong> at an agent: nothing that was read can be told to be its own.</p>
+          <p><strong>Not counted</strong> means Nonlinear couldn’t match any usage to that agent.</p>
           <p>Claude Code also uses a small model for side jobs. That isn’t in these numbers.</p>
         </Explained>
         <p className="usage-sub">{counted ? inAll(counted) : notCounting && 'Read and written by your agents'}</p>

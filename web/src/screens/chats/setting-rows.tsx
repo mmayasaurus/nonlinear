@@ -358,7 +358,7 @@ function WordsRow({ setting, tuning, onChange, lines }: Of<'words'> & Pick<RowPr
   const [isIn, setIn] = useState(false)
   useEffect(() => {
     // It comes below the line, and that can be the last one in sight.
-    if (no !== undefined && box.current?.contains(document.activeElement)) box.current.scrollIntoView({ block: 'nearest' })
+    if (no !== undefined && box.current?.contains(document.activeElement)) box.current.scrollIntoView({ block: 'center' })
   }, [no])
   return (
     <Row name={label} says="">

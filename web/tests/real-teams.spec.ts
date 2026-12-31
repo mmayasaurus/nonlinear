@@ -25,7 +25,8 @@ const message = (page: Page, text: string | RegExp) => page.locator('.toast').fi
 test('Triage reviews a manual filing and Undo puts it back in the queue', async ({ nonlinear, openWindow }) => {
   const page = await openWindow({ path: '/team/TST/settings' })
   const toggle = page.getByRole('group', { name: 'Triage', exact: true }).getByRole('switch', { name: 'On', exact: true })
-  await toggle.click()
+  await toggle.press('Space')
+  await expect(toggle).toBeChecked()
   const queue = page.locator('#sidebar a[href="/triage"]')
   await expect(queue).toBeVisible()
   await expect.poll(async () => (await basics(nonlinear)).teams[0]?.statuses.find((one) => one.kind === 'triage')?.hidden).toBe(false)
@@ -35,6 +36,8 @@ test('Triage reviews a manual filing and Undo puts it back in the queue', async 
   await expect(queue).toContainText('1')
   await queue.click()
   await expect(page.getByRole('group', { name: 'Your answer' })).toBeVisible()
+  // Let the keys settle on the first issue in the queue.
+  await page.waitForTimeout(500)
   await page.keyboard.press('1')
   const current = async () => (await nonlinear.call({ view: { id } })).status_kind
   await expect.poll(current).toBe('todo')
@@ -50,9 +53,13 @@ test('an issue becomes a template without overwriting a new draft', async ({ non
   await page.getByRole('menuitem', { name: 'Save as a template…' }).click()
   const name = page.getByRole('dialog', { name: 'Save as a template' })
   await name.getByRole('textbox', { name: 'Name' }).fill('Checklist')
-  await name.getByRole('button', { name: 'Save template' }).click()
+  const save = name.getByRole('button', { name: 'Save template' })
+  await expect(save).toBeEnabled()
+  await away(page)
+  await save.click()
   await expect(name).toBeHidden()
   await expect.poll(async () => (await nonlinear.call({ templates: { team: 'TST' } }))[0]?.name).toBe('Checklist')
+  await page.waitForTimeout(500)
   await page.keyboard.press('c')
   const draft = page.getByRole('dialog', { name: 'New issue' })
   const title = draft.getByRole('textbox', { name: 'Title' })
@@ -63,6 +70,7 @@ test('an issue becomes a template without overwriting a new draft', async ({ non
   await expect(draft.getByRole('textbox', { name: 'Description' })).toHaveValue('Steps to follow')
   await expect(draft.getByRole('button', { name: 'Clear type Feature' })).toBeVisible()
   const more = draft.getByRole('button', { name: 'More', exact: true })
+  await page.waitForTimeout(500)
   await more.press('Enter')
   await page.getByRole('menuitem', { name: 'Area' }).press('ArrowRight')
   await page.getByRole('menuitemradio', { name: 'Core' }).press('Enter')
@@ -142,7 +150,7 @@ test.describe('My issues', () => {
       await page.keyboard.press('Meta+z')
       release?.()
       await expect(row).toBeVisible()
-      await expect(message(page, 'Took back')).toBeVisible()
+      await expect(message(page, `Undid the change to the flag of ${id}.`)).toBeVisible()
     })
   }
 
@@ -413,9 +421,9 @@ test.describe('projects', () => {
     expect(await projectNow(nonlinear, id)).toMatchObject({ state: 'planned', color: null })
     // The server is gone for a moment: nothing can be changed, and it goes on by itself.
     await nonlinear.kill()
-    await expect(page.getByText(/doesn’t answer/).first()).toBeVisible()
+    await expect(page.getByRole('status', { name: 'Nonlinear isn’t responding' })).toBeVisible()
     await nonlinear.startAgain()
-    await expect(page.getByText(/doesn’t answer/)).toHaveCount(0)
+    await expect(page.getByRole('status', { name: 'Nonlinear isn’t responding' })).toHaveCount(0)
     await page.getByRole('radio', { name: 'Paused' }).click()
     await expect.poll(async () => (await projectNow(nonlinear, id))?.state).toBe('paused')
   })
@@ -1026,17 +1034,21 @@ test.describe('Waiting on you', () => {
   })
 
   test('work is accepted without words and sent back with them', async ({ nonlinear, openWindow }) => {
+    // The newest version of each file can't play. And out of sight, the player lets go of a film.
+    const unplayable = /^failed: http:\/\/127\.0\.0\.1:\d+\/[0-9a-f-]{36}$/
     const agent = await nonlinear.asAgent('agent-a')
     const good = await toCheck(nonlinear, agent, 'Dye the wool', 'dye.mp4', readFileSync(new URL('../src/gallery/film.mp4', import.meta.url)))
     const bad = await toCheck(nonlinear, agent, 'Card the fleece', 'card.wav', Buffer.from(await (await tone()).arrayBuffer()))
     const player = async (where: Page, kind: 'video' | 'audio') => {
-      await where.locator('.file-player').scrollIntoViewIfNeeded()
-      const media = where.locator(`.file-player ${kind}`)
+      // An issue has two: its newest version among its files, which can't play here, and below, the
+      // one that was named as proof.
+      await where.locator('.file-player').last().scrollIntoViewIfNeeded()
+      const media = where.locator('.file-player').last().locator(kind)
       await expect.poll(() => media.evaluate((one: HTMLMediaElement) => one.duration)).toBeGreaterThan(0)
       expect(await media.evaluate((one: HTMLMediaElement) => one.paused && one.controls && !one.autoplay)).toBe(true)
       return media.elementHandle()
     }
-    const issue = await openWindow({ path: `/issue/${good}` })
+    const issue = await openWindow({ path: `/issue/${good}`, causes: [unplayable] })
     const before = await player(issue, 'video')
     await before.evaluate((one) => { (one as HTMLVideoElement).currentTime = 2 })
     await issue.locator('.issue-top').evaluate((top: HTMLElement) => {
@@ -1049,7 +1061,7 @@ test.describe('Waiting on you', () => {
     await back.focus()
     await back.dispatchEvent('error')
     await expect(issue.getByRole('main')).toBeFocused()
-    await player(await openWindow({ path: `/issue/${bad}` }), 'audio')
+    await player(await openWindow({ path: `/issue/${bad}`, causes: [unplayable] }), 'audio')
     const page = await openWindow({ path: `/waiting?open=check-${good}` })
     await expect(number(page)).toHaveText('2')
     await expect(opened(page)).toContainText('agent-a finished this')
@@ -1079,11 +1091,11 @@ test.describe('Waiting on you', () => {
     await opened(page).getByRole('textbox').fill('Bl')
     await expect(page.locator('.screen-sub')).toContainText('1 item')
     await nonlinear.kill()
-    await expect(page.getByText(/doesn’t answer/).first()).toBeVisible()
+    await expect(page.getByRole('status', { name: 'Nonlinear isn’t responding' })).toBeVisible()
     await expect(page.locator('.screen-sub')).toContainText('1 item')
     await opened(page).getByRole('textbox').fill('Blue.')
     await nonlinear.startAgain()
-    await expect(page.getByText(/doesn’t answer/)).toHaveCount(0)
+    await expect(page.getByRole('status', { name: 'Nonlinear isn’t responding' })).toHaveCount(0)
     await expect(opened(page).getByRole('textbox')).toHaveValue('Blue.')
     await opened(page).getByRole('textbox').focus()
     await page.keyboard.press('Meta+Enter')
@@ -1106,7 +1118,7 @@ test.describe('Waiting on you', () => {
 
     const page = await openWindow({ path: '/waiting', mayComplain: true })
     await expect(opened(page).getByRole('link', { name: `${issue}, Dye the wool` })).toBeVisible()
-    await expect(opened(page)).toContainText('decisions of this team')
+    await expect(opened(page)).toContainText('It’s also saved in this team’s decisions, where every agent can find it.')
   })
 })
 
@@ -1136,7 +1148,7 @@ test.describe('teams', () => {
     await field(page, 'Team name').fill('Test garden')
     await expect(field(page, 'Issue ID prefix')).toHaveValue('TES')
     await field(page, 'Issue ID prefix').fill('tst')
-    await expect(page.getByText('Another team has TST already.')).toBeVisible()
+    await expect(page.getByText('Another team uses TST. Choose a different prefix.')).toBeVisible()
     await expect(button(page, 'Add Test garden')).toBeDisabled()
     await field(page, 'Issue ID prefix').fill('gar')
     await expect(page.getByText('Your first issue will be GAR-1.')).toBeVisible()
@@ -1431,7 +1443,7 @@ test.describe('teams', () => {
     await expect(elseList(page)).toContainText('No exceptions yet.')
 
     // A type that an issue of the team has is offered, and the page says what counts there now.
-    await button(page, /^Add: Something else/).click()
+    await button(page, `Add: ${ELSE}`).click()
     const dialog = page.getByRole('dialog', { name: ELSE })
     await pickIn(page, 'Project', 'Website')
     await expect(dialog.getByRole('status')).toHaveText('Now: Different model if available (set for all of Test).')
@@ -1443,7 +1455,7 @@ test.describe('teams', () => {
     expect(await reads()).toEqual({ who: 'owner', from: 'project', set_for: 'the project Website' })
 
     // The nearest counts: the type in this project, set in the second window.
-    await button(other, /^Add: Something else/).click()
+    await button(other, `Add: ${ELSE}`).click()
     await pickIn(other, 'Project', 'Website')
     await pickIn(other, 'Type of work', 'Docs')
     await expect(other.getByRole('dialog', { name: ELSE }).getByRole('status')).toHaveText('Now: Only me (set for the whole project).')
@@ -1494,7 +1506,7 @@ test.describe('teams', () => {
     await nonlinear.call({ edit: [{ what: { team: 'TST' }, changes: [{ field: 'who_checks', from: own('other_kind'), to: own('owner') }] }] })
     send()
     // Nothing is written over. The window asks, and shows what is there.
-    await expect(page.getByText('The choice of who checks is another one by now')).toBeVisible()
+    await expect(page.getByText('The choice of who checks has changed')).toBeVisible()
     expect(await now()).toBe('owner')
     await expect(whoChecks(page).getByRole('radio', { name: 'Only me' })).toBeChecked()
     await expect(button(page, 'Keep Only me')).toBeVisible()
@@ -1502,7 +1514,7 @@ test.describe('teams', () => {
     await button(page, 'Change it to No review').click()
     await expect.poll(now).toBe('nobody')
     await expect(whoChecks(page).getByRole('radio', { name: 'No review' })).toBeChecked()
-    await expect(page.getByText('The choice of who checks is another one by now')).toHaveCount(0)
+    await expect(page.getByText('The choice of who checks has changed')).toHaveCount(0)
   })
 })
 

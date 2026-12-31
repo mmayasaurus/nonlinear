@@ -158,8 +158,10 @@ fn the_second_folder_is_looked_at_before_it_is_chosen_and_after() {
     let second = top.join("second");
     fs::create_dir(&second).unwrap();
     let looked = look_at(&second);
-    assert_eq!(looked["kind"], json!("folder"));
-    assert_eq!(looked["name"], json!("second"));
+    // The temporary folder can be on an external disk.
+    let (kind, name) = nonlinear_core::name_of_place(&second, Some(&cloud));
+    assert_eq!(looked["kind"], json!(kind));
+    assert_eq!(looked["name"], json!(name));
     assert_eq!(looked["state"], json!("same_disk"));
     assert_eq!(looked["last_copy"], Value::Null);
     let in_the_cloud = look_at(&cloud.join("Nonlinear"));
@@ -221,7 +223,7 @@ fn the_second_folder_is_looked_at_before_it_is_chosen_and_after() {
     let away = backups(&s)["second"].clone();
     assert_eq!(away["state"], json!("away"));
     assert_eq!(away["last_copy"], json!(made.at));
-    assert_eq!(away["name"], json!("second"));
+    assert_eq!(away["name"], json!(name));
     // The next backup finds that out. Nothing is said yet: a disk that goes along comes back.
     s.clock.advance(61_000);
     s.store.back_up().unwrap();

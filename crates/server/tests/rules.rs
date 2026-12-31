@@ -485,13 +485,15 @@ fn only_these_files_start_programs() {
     const PAID: &str = "crates/wire/src/paid.rs";
     let all = code();
     // Whatever `Command` is called there, these two words lead to it. Leave out only
-    // the sign of life that says somebody gave a command.
+    // the two enum variants that report a command already running.
     let starters: Vec<&str> = all
         .iter()
         .filter(|(_, code)| {
             has(code, "process")
                 && has(
-                    &code.replace(".heard(session, Sign::Command)", ""),
+                    &code
+                        .replace(".heard(session, Sign::Command)", "")
+                        .replace("RunningKind::Command", ""),
                     "Command",
                 )
         })
@@ -571,13 +573,15 @@ fn only_these_files_start_programs() {
 /// under "Every change".
 #[test]
 fn only_what_nobody_decides_is_saved_without_history() {
-    const MAY: [(&str, &str); 29] = [
+    const MAY: [(&str, &str); 30] = [
         // When somebody was last heard from.
         ("claims.rs", "asked_from heard looked_at note_change_in"),
         ("crew.rs", "asked_elsewhere session_for"),
         ("hooks.rs", "note_hook_sign"),
         // When a brief last held a line of the shared brain.
         ("brief.rs", "brief"),
+        // The last full version a shift read is the base for its next edit.
+        ("pages/tree.rs", "page_section"),
         (
             "runs.rs",
             "is_there program_is_closed report report_after_retirement",

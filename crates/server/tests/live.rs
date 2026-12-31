@@ -61,14 +61,18 @@ fn a_stream_from_an_old_number_begins_with_what_it_missed() {
     let mut following = s.follow(at);
     let missed = following.changes();
     assert_eq!(names(&missed, "issues"), [second.as_str()]);
-    assert_eq!(names(&missed, "parts"), ["backups", "prefs"]);
+    // Filing an issue can change the Triage count in the inbox.
+    assert_eq!(names(&missed, "parts"), ["inbox", "backups", "prefs"]);
     assert_eq!(missed["at"], newest(&s.store));
     assert_eq!(missed["too_many"], false);
     // From there on it hears of what happens now, and of nothing twice.
     let third = s.issue("three");
     let next = following.changes();
     assert_eq!(names(&next, "issues"), [third.as_str()]);
-    assert_eq!(names(&next, "parts"), [""; 0]);
+    assert_eq!(names(&next, "parts"), ["inbox"]);
+    s.asks(&json!({ "set_pref": { "key": "list", "value": 2 } }))
+        .ok();
+    assert_eq!(names(&following.changes(), "parts"), ["prefs"]);
     // It is a stream of text that no one keeps.
     let headers = &following.head.headers;
     assert_eq!(headers["content-type"], "text/event-stream");

@@ -148,7 +148,7 @@ function Place({ place, label, kept, team, project, saved }: PlaceProps) {
   const onTrash = (ids: string[]) => {
     const has = new Map(rows.map(({ id, claim }) => [id, hadOf(claim)]))
     // With whoever the question named: if somebody else has one of them by now, nothing goes.
-    const then = said(ids.length === 1 ? `${ids[0] ?? ''} is in the trash.` : `${counted(ids.length, 'issue')} are in the trash.`, ids)
+    const then = said(`Moved ${ids.length === 1 ? ids[0] ?? '' : counted(ids.length, 'issue')} to Trash.`, ids)
     undoing.sent(store.send({ owner: { trash: ids.map((id) => ({ kind: 'issue', id, held_by: has.get(id) ?? null })) } }, then).answer)
   }
   const searchHere = useState<string | null>(null)

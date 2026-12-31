@@ -249,7 +249,9 @@ impl ServerHandler for Tools {
             let agent = agent.as_deref();
             work(&all, agent, &asked.name, given, said, until)
         });
-        let Came { text, code, told } = came.await;
+        let Came {
+            text, code, told, ..
+        } = came.await;
         if let Some(told) = told {
             let mut untold = self.untold.lock().unwrap_or_else(PoisonError::into_inner);
             untold.insert(context.id, told);
@@ -268,6 +270,7 @@ struct Came {
     text: String,
     code: u8,
     told: Option<Told>,
+    retired: bool,
 }
 
 impl From<Failed> for Came {
@@ -275,6 +278,7 @@ impl From<Failed> for Came {
         Came {
             text: failed.text(),
             code: failed.code(),
+            retired: failed.is_retired(),
             told: None,
         }
     }
@@ -305,7 +309,7 @@ fn work(
     let mut came = asked(all, agent, name, given, said, until).unwrap_or_else(Came::from);
     // A command says it with its exit code. The sentence for somebody who was retired says
     // it itself.
-    if came.code == STAND_DOWN && !came.text.contains("STAND DOWN") {
+    if came.code == STAND_DOWN && !came.retired {
         came.text.insert_str(0, "STAND DOWN\n");
     }
     came
@@ -405,6 +409,7 @@ fn asked(
         code,
         notice,
         kept_out,
+        retired,
     } = ready.answer(command);
     if kept_out && run == Run::MayBeOld {
         // What the server says goes for another run, and this may be the same one.
@@ -422,7 +427,12 @@ fn asked(
         text.push_str(&format!("\n\n{}", notice.line));
     }
     let told = notice.map(|notice| Told { ready, notice });
-    Ok(Came { text, code, told })
+    Ok(Came {
+        text,
+        code,
+        told,
+        retired,
+    })
 }
 
 /// Whether the answer depends on who asks. If that isn't known, there is none.

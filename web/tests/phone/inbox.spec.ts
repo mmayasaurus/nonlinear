@@ -29,7 +29,7 @@ test('while you were away: what may need a look first, and what went well in one
         - listitem:
           - link /agent-c sent work back .* TST-28, .* New/
         - listitem:
-          - link /An issue needed somebody .* TST-9, Draw the pencil icon set New/
+          - link /An issue was left unclaimed .* TST-9, Draw the pencil icon set New/
       - button "4 went well 3 finished, 1 pull request merged"
   `)
   await expect(button(page, /went well/)).toHaveAttribute('aria-expanded', 'false')

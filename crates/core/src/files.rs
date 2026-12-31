@@ -76,10 +76,8 @@ impl PutBackWhy {
     pub(crate) fn from_core_error(error: &CoreError) -> PutBackWhy {
         match error {
             CoreError::Stopping | CoreError::GoingBack => PutBackWhy::Stopped,
-            CoreError::Invalid(message) if message.contains("is a link") => PutBackWhy::Link,
-            CoreError::Invalid(message) if message.contains("isn't a folder") => {
-                PutBackWhy::NotAFolder
-            }
+            CoreError::NotFolder { link: true, .. } => PutBackWhy::Link,
+            CoreError::NotFolder { link: false, .. } => PutBackWhy::NotAFolder,
             CoreError::Internal(message) if message == crate::error::DISK_FULL => {
                 PutBackWhy::DiskFull
             }
@@ -622,12 +620,15 @@ pub(crate) fn real_folder(dir: &Path, path: &Path, found: &Metadata) -> Result<(
         return Ok(());
     };
     let name = path.strip_prefix(dir).unwrap_or(path).display();
-    Err(CoreError::Invalid(about_path(
-        &format!(
-            "Nonlinear keeps files only in real folders, and \"{name}\" in the folder below {what}"
+    Err(CoreError::NotFolder {
+        link: found.is_symlink(),
+        message: about_path(
+            &format!(
+                "Nonlinear keeps files only in real folders, and \"{name}\" in the folder below {what}"
+            ),
+            dir,
         ),
-        dir,
-    )))
+    })
 }
 
 /// Copies into a new file beside the others, and gives it its final name only
