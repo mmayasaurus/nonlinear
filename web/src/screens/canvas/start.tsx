@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Button } from '../../parts/button.tsx'
 import type { Drafting } from '../../parts/drafts.ts'
 import { Field } from '../../parts/field.tsx'
+import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Menu, MenuItem } from '../../parts/menu.tsx'
 import type { People } from '../../parts/notes/notes.tsx'
@@ -40,8 +41,10 @@ const Doodle = () => (
   </svg>
 )
 
-export function Start({ drafting, askable, who, people, issues, onDraw, onAsk, onPicture, onScreen, onIssue, isSending, problem, off }: {
+export function Start({ drafting, returnTo, askable, who, people, issues, onDraw, onAsk, onPicture, onScreen, onIssue, isSending, problem, off }: {
   drafting: Drafting
+  /** Where the focus goes if somebody else draws first, and this goes while it has the focus. */
+  returnTo: ReturnTo
   askable: readonly Askable[]
   who: string | null
   people: People
@@ -55,11 +58,13 @@ export function Start({ drafting, askable, who, people, issues, onDraw, onAsk, o
   problem: string | undefined
   off: string | undefined
 }) {
-  const text = drafting.drafts['ask']?.text ?? ''
+  // The same words as in "Talk": they are still there when an agent draws first, and this goes.
+  const text = drafting.drafts['talk']?.text ?? ''
+  const box = useGoesAway<HTMLDivElement>(returnTo)
   const [count, setCount] = useState<Many>(3)
   const its = askable.find(({ name }) => name === who)
   return (
-    <div className="canvas-start">
+    <div className="canvas-start" ref={box}>
       <div className="canvas-start-inside">
         <p className="canvas-start-title">What should it look like?</p>
         <div className="canvas-start-cards">
@@ -76,7 +81,7 @@ export function Start({ drafting, askable, who, people, issues, onDraw, onAsk, o
               ? <p>No agent works in this team yet. Add one in Crew and accounts.</p>
               : (
                 <>
-                  <Field label="What would you like to see?" hideLabel placeholder="What would you like to see?" lines={3} look="medium" value={text} onChange={(to) => { drafting.write('ask', to) }} off={off} />
+                  <Field label="What would you like to see?" hideLabel placeholder="What would you like to see?" lines={3} look="medium" value={text} onChange={(to) => { drafting.write('talk', to) }} off={off} />
                   <div className="canvas-start-who">
                     <AskWhom label="Agent" askable={askable} value={who} onChange={(name) => { drafting.write('talk for', name, undefined, 'choice') }} people={people} />
                     <Picker label="Versions" none="Versions" icon="mock" caret choices={many.map((id) => ({ id, name: versions(id), icon: 'mock' }))} value={count} onChange={setCount} />

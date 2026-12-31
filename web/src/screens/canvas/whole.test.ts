@@ -56,18 +56,25 @@ test('an agent moves a box that was drawn by hand: its words go along, also afte
 })
 
 test('a screen takes its parts along, and a deleted one leaves them on the canvas', async () => {
-  const { change, takeAway } = await import('./excalidraw.ts')
+  const { change, copy, takeAway } = await import('./excalidraw.ts')
   const one = (id: string, more: Record<string, unknown>) => ({ id, type: 'rectangle', x: 10, y: 10, version: 1, versionNonce: 1, isDeleted: false, index: null, ...more })
   let all: readonly Shape[] = [
-    one('screen', { type: 'frame', x: 0 }), one('box', { frameId: 'screen' }),
-    one('words', { type: 'text', containerId: 'box' }), one('beside', {}),
+    one('screen', { type: 'frame', x: 0, width: 200, height: 200 }), one('box', { frameId: 'screen' }),
+    one('words', { type: 'text', containerId: 'box' }), one('beside', { x: 500 }),
+    // An agent only says where it is.
+    one('drawn', { width: 50, height: 50 }),
   ]
-  const api = { getSceneElementsIncludingDeleted: () => all, updateScene: ({ elements }: { elements: readonly Shape[] }) => { all = elements } } as unknown as Parameters<typeof change>[0]
+  const api = { getSceneElementsIncludingDeleted: () => all, getSceneElements: () => all, updateScene: ({ elements }: { elements: readonly Shape[] }) => { all = elements } } as unknown as Parameters<typeof change>[0]
   change(api, ['screen'], (shape) => ({ x: Number(shape['x']) + 5 }))
-  expect(all.map((shape) => shape['x'])).toEqual([5, 15, 15, 10])
+  expect(all.map((shape) => shape['x'])).toEqual([5, 15, 15, 500, 15])
+  copy(api, 'screen')
+  const copied = all.slice(5)
+  expect(copied.map((shape) => shape['x'])).toEqual([29, 39, 39, 39])
+  expect(copied.filter((shape) => shape['frameId'] === copied[0]?.id)).toHaveLength(3)
+  all = all.slice(0, 5)
   takeAway(api, 'screen')
-  expect(all.map(({ isDeleted }) => isDeleted)).toEqual([true, false, false, false])
+  expect(all.map(({ isDeleted }) => isDeleted)).toEqual([true, false, false, false, false])
   expect(by(all, 'box')['frameId']).toBeNull()
   takeAway(api, 'box')
-  expect(all.map(({ isDeleted }) => isDeleted)).toEqual([true, true, true, false])
+  expect(all.map(({ isDeleted }) => isDeleted)).toEqual([true, true, true, false, false])
 })

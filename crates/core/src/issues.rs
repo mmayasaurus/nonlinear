@@ -39,6 +39,13 @@ pub(crate) struct Found {
     pub name: String,
 }
 
+/// What on a canvas an issue is made of.
+#[derive(serde::Serialize)]
+enum MadeOf {
+    Note(i64),
+    Pick(i64, u32),
+}
+
 impl Store {
     /// Creates an issue and gives back its ID. One that looks like a duplicate
     /// is refused, unless `anyway`.
@@ -83,7 +90,19 @@ impl Store {
         new: NewIssue,
         anyway: bool,
     ) -> Result<Filed, CoreError> {
-        self.file_from(ctx, new, anyway, &[], Some(note))
+        self.file_from(ctx, new, anyway, &[], Some(MadeOf::Note(note)))
+    }
+
+    /// And for the design that was picked on one, by its number there.
+    pub fn pick_to_issue(
+        &self,
+        ctx: &Ctx,
+        canvas: i64,
+        thing: u32,
+        new: NewIssue,
+        anyway: bool,
+    ) -> Result<Filed, CoreError> {
+        self.file_from(ctx, new, anyway, &[], Some(MadeOf::Pick(canvas, thing)))
     }
 
     fn file_from(
@@ -92,21 +111,25 @@ impl Store {
         new: NewIssue,
         anyway: bool,
         blocked_by: &[String],
-        note: Option<i64>,
+        from: Option<MadeOf>,
     ) -> Result<Filed, CoreError> {
         // Before the change, which makes everyone else wait.
         let given = Given::read(&new);
         let given = given.map(|given| given.with(self.brought(ctx, &new.files)));
         let files: Vec<&str> = new.files.iter().map(|file| file.sha.as_str()).collect();
-        let input = (&new, anyway, blocked_by, note);
+        let input = (&new, anyway, blocked_by, &from);
         self.write_naming(ctx, "create_issue", &input, &files, |tx| {
             let given = given?;
             let place = Destination::of(tx, &new)?;
             let (issue, event) = insert_issue(tx, &new, given, place, anyway)?;
             crate::named_in::issue(tx.conn, issue.id)?;
             set_relations(tx, &issue, "blocks", blocked_by, &[])?;
-            if let Some(note) = note {
-                crate::notes::becomes(tx, note, issue.id)?;
+            match from {
+                Some(MadeOf::Note(note)) => crate::notes::becomes(tx, note, issue.id)?,
+                Some(MadeOf::Pick(canvas, thing)) => {
+                    crate::canvas::becomes(tx, canvas, thing, issue.id)?
+                }
+                None => (),
             }
             // Keep the whole answer with the request. The issue may be in the trash
             // by the time the window hears it.

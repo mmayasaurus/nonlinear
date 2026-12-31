@@ -29,12 +29,17 @@ export class CanvasServer {
   readonly #hear: () => void
 
   constructor(title: string, hear: () => void) {
-    this.row = { id: 7, of: { issue: 'TST-14' }, title, change: 0, at: Date.now(), who: [], things: 0, picked: null }
+    this.row = { id: 7, of: { issue: 'TST-14' }, title, change: 0, at: Date.now(), who: [], things: 0, picked: null, picked_issue: null }
     this.#hear = hear
   }
 
   pick(picked: CanvasRow['picked']) {
     this.row.picked = picked
+    this.row.picked_issue = null
+    this.#hear()
+  }
+  pickBecomes(issue: string) {
+    this.row.picked_issue = issue
     this.#hear()
   }
 

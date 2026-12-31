@@ -406,6 +406,8 @@ export function writtenIn(op: Op): Written[] {
   const changes = changesOf(op)
   if (changes.length > 0) {
     return changes.flatMap(({ change: { field, to } }) =>
+      // Of a design that was picked, only the reason was written.
+      field === 'picked' ? textsIn(field, to, new Set(['name'])) :
       isTyped(field) || alsoWritten.has(field) ? textsIn(field, to, picked) : [],
     )
   }

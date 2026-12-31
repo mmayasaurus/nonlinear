@@ -13,7 +13,7 @@ import type { Overtaken } from '../../wire/Overtaken.ts'
 import type { NewIssue } from '../../wire/NewIssue.ts'
 import type { ProjectView } from '../../wire/ProjectView.ts'
 import { useSaidHere } from '../panes/said-here.ts'
-import { useNotedEdit, useNotedField } from '../shell/noted.ts'
+import { useNotedField } from '../shell/noted.ts'
 import { useChoice, useGo } from '../shell/router.tsx'
 import { addressOf, type ScreenProps } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
@@ -149,7 +149,7 @@ function There({ id, data, first }: { id: number; data: number; first: CanvasVie
   const store = useStore()
   const go = useGo()
   const undoing = useUndoing()
-  const say = useSaidHere()
+  const say = useSaidHere(true)
   const { owner_name: owner, crew, projects, copy } = useBasics()
   const standing = useStanding()
   const notNow = useNotNow()
@@ -173,11 +173,12 @@ function There({ id, data, first }: { id: number; data: number; first: CanvasVie
   const inProject = project?.id ?? ofIssue?.project ?? null
   const issues = [...(ofIssue ? [ofIssue] : []), ...rows.filter((row) => row !== ofIssue && inProject !== null && row.project === inProject)].slice(0, 200).map(({ id: name, title }) => ({ id: name, title }))
   const title = useNotedField({ canvas: id }, 'title', canvas.title)
-  const edit = useNotedEdit()
   const onIssue = ({ note, title: called, description, anyway, picture }: Wanted & { picture: string | null }) => {
     const made: NewIssue = { ...plain, team: team ?? null, title: called, description, project: inProject, files: picture === null ? [] : [{ name: note ? `note-${String(note.id)}.png` : 'design.png', sha: picture }] }
     const tell = (filed: { id: string; events: number[] } | undefined) => { if (filed) undoing.changed(`${filed.id} was created.`, filed.events, [filed.id]) }
-    const answer = note ? say({ owner: { note_to_issue: { note: note.id, issue: made, anyway } } }, tell) : say({ owner: { file_issue: { issue: made, anyway } } }, tell)
+    const answer = note ? say({ owner: { note_to_issue: { note: note.id, issue: made, anyway } } }, tell)
+      : canvas.picked ? say({ owner: { pick_to_issue: { canvas: id, thing: canvas.picked.thing, issue: made, anyway } } }, tell)
+      : say({ owner: { file_issue: { issue: made, anyway } } }, tell)
     undoing.sent(answer)
     return answer.catch((why: unknown) => {
       const alike = why instanceof Refused && typeof why.detail === 'object' && why.detail !== null && 'issues' in why.detail ? (why.detail as unknown as { issues: { id: string }[] }).issues : []
@@ -192,7 +193,13 @@ function There({ id, data, first }: { id: number; data: number; first: CanvasVie
       {...{ canvas, news, notes, useDrafts, askable, overtaken, parent, drawingProblem, notesProblem, title, issues, onIssue }}
       waiting={waiting ?? none}
       issueHref={(name) => addressOf('/issue/:issue', { issue: name })}
-      onPick={(to) => edit([{ what: { canvas: id }, changes: [{ field: 'picked', from: canvas.picked, to }] }])}
+      onPick={(to) => {
+        const answer = say({ edit: [{ what: { canvas: id }, changes: [{ field: 'picked', from: canvas.picked, to }] }] }, (events) => {
+          undoing.noted(events ?? [], [], `The picked design of “${canvas.title}” was changed.`)
+        })
+        undoing.sent(answer)
+        return answer
+      }}
       first={first}
       onApplied={setThrough}
       sync={kept.sync}
@@ -238,7 +245,7 @@ function useOpenNotes(of: NotesOf): ReadonlyMap<number, number> {
 }
 /** Makes a canvas, and opens it. */
 function useAdd(of: CanvasOf) {
-  const say = useSaidHere()
+  const say = useSaidHere(true)
   const go = useGo()
   return async (title: string) => { go.to(hrefOf(await say({ canvas_new: { of, title } }))) }
 }
@@ -250,7 +257,8 @@ function useCards() {
   const people: People = { owner: owner ?? 'You', crew }
   return { people, useThings, getPicture: async (sha: string) => (await store.fetchFile(sha)).blob }
 }
-const useThings = (id: number) => useAnswer({ canvas: { id, at: null } }, { parts: drawingBy }).answer?.things
+/** A change never changes afterward, so this is asked once for each. The list says when there is a new one. */
+const useThings = (id: number, change: number) => useAnswer({ canvas: { id, at: change } }, { issues: [] }).answer?.things
 
 /** "New canvas" at the head of the project, while its canvases are open. */
 export function NewProjectCanvas({ project }: { project: ProjectView }) {

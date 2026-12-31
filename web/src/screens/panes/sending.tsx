@@ -59,6 +59,8 @@ interface Told {
   /** Each one is a thing of its own, also with the same key: the no to one isn't over because
       another one went out after it. */
   isOfItsOwn?: boolean
+  /** If the whole part has gone by then, "Not saved" says it, and no message does. */
+  isKept?: boolean
 }
 
 /** `useSending` for something that can be left before the answer is there. The no stands at its
@@ -76,14 +78,14 @@ export function useSendingTold() {
   }, [])
   return {
     stateOf,
-    send: (key: string, { no, isSeen = () => true, isOfItsOwn = false }: Told, what: () => Promise<unknown>, then?: () => void, again?: boolean) => {
+    send: (key: string, { no, isSeen = () => true, isOfItsOwn = false, isKept = false }: Told, what: () => Promise<unknown>, then?: () => void, again?: boolean) => {
       const mine = (last.current[key] ?? 0) + 1
       last.current = { ...last.current, [key]: mine }
       send(key, async () => {
         try {
           await what()
         } catch (why) {
-          if (!isHere.current || !isSeen() || (isOfItsOwn && last.current[key] !== mine)) toast({ text: no, note: why instanceof Error ? why.message : String(why), wrong: true, stays: true })
+          if (isHere.current ? !isSeen() || (isOfItsOwn && last.current[key] !== mine) : !isKept) toast({ text: no, note: why instanceof Error ? why.message : String(why), wrong: true, stays: true })
           throw why
         }
       }, then, again)

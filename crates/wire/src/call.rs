@@ -475,6 +475,14 @@ pub enum OwnerOp {
         #[serde(default)]
         anyway: bool,
     },
+    /// The same for the design that was picked on a canvas.
+    PickToIssue {
+        canvas: i64,
+        thing: u32,
+        issue: NewIssue,
+        #[serde(default)]
+        anyway: bool,
+    },
     /// Answers the team's number.
     AddTeam {
         prefix: String,

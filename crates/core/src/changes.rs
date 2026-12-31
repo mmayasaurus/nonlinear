@@ -255,7 +255,7 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         | "mac_model.back" | "mac_model.change" | "mac_model.open" | "tuning.usual" => {
             (&[Part::Chats], Others::None)
         }
-        "canvas.new" | "canvas.change" | "canvas.pick" | "canvas.title" => {
+        "canvas.new" | "canvas.change" | "canvas.issue" | "canvas.pick" | "canvas.title" => {
             (&[Part::Canvases], Others::None)
         }
         "note.add" | "note.answer" | "note.issue" | "note.settle" | "note.seen" => {

@@ -177,6 +177,7 @@ const deeds: Record<string, string> = {
   'canvas.pick': 'picked a design on a canvas',
   'canvas.title': 'renamed a canvas',
   'note.issue': 'made an issue out of a note',
+  'canvas.issue': 'made an issue out of a design',
   'crew.rename': 'gave an agent another name',
   'crew.key': 'gave an agent a new key',
   'crew.retire': 'retired an agent',

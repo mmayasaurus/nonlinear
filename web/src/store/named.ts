@@ -1,5 +1,6 @@
 import { priorityName } from '../icons/marks.tsx'
 import { dayInWords, isDay } from '../parts/ago.tsx'
+import type { CanvasPick } from '../wire/CanvasPick.ts'
 import type { Field } from '../wire/Field.ts'
 import type { Op } from '../wire/Op.ts'
 import type { What } from '../wire/What.ts'
@@ -117,6 +118,7 @@ const calls: Record<string, (id: string) => string> = {
   answer_note: () => 'A reply to a note',
   settle_note: () => 'A note’s status',
   note_to_issue: () => 'A new issue',
+  pick_to_issue: () => 'A new issue',
   learn: () => 'A new line of the shared brain',
   add_team: () => 'A new team',
   add_team_like: () => 'A new team',
@@ -200,6 +202,10 @@ export function nameOfValue(field: Field, value: JsonValue, { teams, projects }:
   if (field === 'who_checks') {
     const line = asLine(value)
     return line && lineInWords(line, new Map(projects.map(({ id, name }) => [id, name])))
+  }
+  if (field === 'picked' && value !== null) {
+    const { name, why } = value as unknown as CanvasPick
+    return why === '' ? name : `${name}: ${why}`
   }
   if (value === null || value === '') return field === 'priority' ? priorityName(0) : 'none'
   if (typeof value === 'boolean') return value ? 'yes' : 'no'

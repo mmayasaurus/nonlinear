@@ -37,6 +37,9 @@ pub struct CanvasRow {
     pub things: u32,
     #[serde(default)]
     pub picked: Option<CanvasPick>,
+    /// The issue that was made of the picked design.
+    #[serde(default)]
+    pub picked_issue: Option<String>,
 }
 
 /// What the owner decided on. The name and the reason are those of that day.

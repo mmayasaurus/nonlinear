@@ -83,6 +83,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::AnswerNote { .. } => ("answer note", Works),
         Op::Owner(OwnerOp::SettleNote { .. }) => ("settle note", Owner),
         Op::Owner(OwnerOp::NoteToIssue { .. }) => ("note to issue", Owner),
+        Op::Owner(OwnerOp::PickToIssue { .. }) => ("pick to issue", Owner),
         Op::Window(WindowOp::CanvasSince { .. }) => ("canvas since", Shows),
         Op::Window(WindowOp::FinishShapes { .. }) => ("finish shapes", Sets),
         Op::Window(WindowOp::WhoWaits { .. }) => ("who waits", Shows),
@@ -398,7 +399,11 @@ pub(crate) async fn answer(
                 | Op::CanvasUndo { .. }
                 | Op::AddNote(_)
                 | Op::AnswerNote { .. }
-                | Op::Owner(OwnerOp::SettleNote { .. } | OwnerOp::NoteToIssue { .. })
+                | Op::Owner(
+                    OwnerOp::SettleNote { .. }
+                        | OwnerOp::NoteToIssue { .. }
+                        | OwnerOp::PickToIssue { .. }
+                )
                 | Op::Run(_)
                 | Op::Owner(OwnerOp::BackUpNow | OwnerOp::SetSecondBackupFolder { .. }))
         )
@@ -1298,6 +1303,19 @@ impl Asked<'_> {
                     }
                 }
                 value(store.note_to_issue(ctx, note, issue, anyway))
+            }
+            OwnerOp::PickToIssue {
+                canvas,
+                thing,
+                issue,
+                anyway,
+            } => {
+                if self.caller != Caller::Window {
+                    for file in &issue.files {
+                        store.outside_chats(&file.sha, Some(ctx.actor))?;
+                    }
+                }
+                value(store.pick_to_issue(ctx, canvas, thing, issue, anyway))
             }
             OwnerOp::SetWaitsForMe { limit } => value(store.set_waits_for_me(ctx, limit)),
             OwnerOp::CallOwner { name, from } => {

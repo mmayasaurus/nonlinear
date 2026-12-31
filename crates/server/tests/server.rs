@@ -534,6 +534,12 @@ fn owner_ops() -> Vec<OwnerOp> {
             issue: serde_json::from_value(json!({"title": "Made of a note"})).unwrap(),
             anyway: false,
         },
+        OwnerOp::PickToIssue {
+            canvas: 1,
+            thing: 1,
+            issue: serde_json::from_value(json!({"title": "Made of a design"})).unwrap(),
+            anyway: false,
+        },
         OwnerOp::AddTeam {
             prefix: "TSU".into(),
             name: "Another".into(),

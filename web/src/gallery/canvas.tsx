@@ -47,9 +47,9 @@ const drawn = new CanvasServer('Answer from the lock screen', () => undefined)
 fill(drawn)
 const inIt = drawn.view().things
 const rows: readonly CanvasRow[] = [
-  { id: 7, of: { issue: 'TST-14' }, title: 'Answer from the lock screen', change: 41, at: NOW - 60_000, who: ['agent-a', 'owner'], things: 16, picked: { thing: 12, name: 'Two big buttons', why: 'It’s hard to get wrong, even half asleep.' } },
-  { id: 5, of: { project: 1 }, title: 'How an answer travels', change: 6, at: NOW - 30 * 3_600_000, who: ['owner'], things: 9, picked: null },
-  { id: 2, of: { project: 1 }, title: 'Icons for the watch', change: 0, at: NOW - 9 * 86_400_000, who: ['agent-b', 'owner'], things: 0, picked: null },
+  { id: 7, of: { issue: 'TST-14' }, title: 'Answer from the lock screen', change: 41, at: NOW - 60_000, who: ['agent-a', 'owner'], things: 16, picked: { thing: 12, name: 'Two big buttons', why: 'It’s hard to get wrong, even half asleep.' }, picked_issue: null },
+  { id: 5, of: { project: 1 }, title: 'How an answer travels', change: 6, at: NOW - 30 * 3_600_000, who: ['owner'], things: 9, picked: null, picked_issue: null },
+  { id: 2, of: { project: 1 }, title: 'Icons for the watch', change: 0, at: NOW - 9 * 86_400_000, who: ['agent-b', 'owner'], things: 0, picked: null, picked_issue: null },
 ]
 function Lists({ has }: { has: string }) {
   const [shows, onShows] = useState<Shows>('all')
@@ -110,6 +110,7 @@ function OneCanvas({ has, count, isOff }: { has: string | null; count: number; i
       onPick={(pick) => { server.pick(pick); return Promise.resolve() }}
       onIssue={({ note, title: called }) => {
         if (note) server.changeNote(note.id, () => ({ issue: 'TST-15' }))
+        else server.pickBecomes('TST-16')
         toast({ text: `“${called}” was created.` })
         return Promise.resolve()
       }}

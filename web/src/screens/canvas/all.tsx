@@ -26,8 +26,8 @@ interface CanvasesProps {
   openNotes: ReadonlyMap<number, number>
   href: (id: number) => string
   people: People
-  /** What is on one of them. Asked for only once its picture is in sight. */
-  useThings: (id: number) => readonly CanvasThing[] | undefined
+  /** What is on one of them after that change. Asked for only once its picture is in sight. */
+  useThings: (id: number, change: number) => readonly CanvasThing[] | undefined
   getPicture: (sha: string) => Promise<Blob>
   /** Makes one, and leads to it. */
   onAdd: (title: string) => Promise<unknown>
@@ -45,6 +45,7 @@ export function NewCanvas({ onAdd, off, button }: Pick<CanvasesProps, 'onAdd' | 
     if (title === null || isEmpty || off !== undefined) return
     send('new', async () => { await onAdd(title.trim()) }, () => { setTitle(null) })
   }
+  const close = () => { if (!isSending) setTitle(null) }
   return (
     <span ref={opener}>
       {button(() => { setTitle('') })}
@@ -53,11 +54,12 @@ export function NewCanvas({ onAdd, off, button }: Pick<CanvasesProps, 'onAdd' | 
           title="New canvas"
           isOpen
           width={440}
-          onClose={() => { setTitle(null) }}
+          onClose={close}
+          stays={isSending}
           returnTo={() => opener.current?.querySelector('button')}
           actions={
             <>
-              <Button onPress={() => { setTitle(null) }}>Cancel</Button>
+              <Button isDisabled={isSending} onPress={close}>Cancel</Button>
               <Button look="primary" isDisabled={isEmpty} isPending={isSending} off={off} onPress={add}>Create canvas</Button>
             </>
           }
@@ -89,12 +91,15 @@ function Preview({ canvas, useThings, getPicture }: Pick<CardProps, 'canvas' | '
   }, [])
   return (
     <span className="canvas-preview" ref={place}>
-      {canvas.things === 0 ? <span>Nothing drawn yet</span> : isSeen && <Seen id={canvas.id} picked={canvas.picked?.thing} {...{ useThings, getPicture }} />}
+      {canvas.things === 0 ? <span>Nothing drawn yet</span> : isSeen && <Seen id={canvas.id} change={canvas.change} picked={canvas.picked?.thing} {...{ useThings, getPicture }} />}
     </span>
   )
 }
-function Seen({ id, picked, useThings, getPicture }: { id: number; picked: number | undefined } & Pick<CardProps, 'useThings' | 'getPicture'>) {
-  const things = useThings(id)
+function Seen({ id, change, picked, useThings, getPicture }: { id: number; change: number; picked: number | undefined } & Pick<CardProps, 'useThings' | 'getPicture'>) {
+  const now = useThings(id, change)
+  // The picture before stays until the new one is there.
+  const [things, setThings] = useState(now)
+  if (now && now !== things) setThings(now)
   return things && <Sketch things={things} picked={picked} getPicture={getPicture} />
 }
 

@@ -1119,6 +1119,17 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
             ("owner", "note.issue", "", "Note 1"),
         ],
     );
+    says(
+        &|| {
+            let new = serde_json::from_value(json!({"title": "From a design", "team": "TST"}));
+            let filed = b.store.pick_to_issue(&owner(), 1, 1, new.unwrap(), true);
+            filed.unwrap();
+        },
+        &[
+            ("owner", "issue.create", "", "From a design"),
+            ("owner", "canvas.issue", "", "Canvas 1"),
+        ],
+    );
     for (kind, name, title) in [
         (TrashKind::Note, "note", "Note 1"),
         (TrashKind::Canvas, "canvas", "Canvas 1"),

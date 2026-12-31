@@ -684,7 +684,7 @@ pub fn all_goes_into_the_trash(b: &Bench, one: &Ctx, says: Says) {
         &[
             // First what stays loses its ties to what goes.
             ("owner", "issue.parent", "BIN-1", ""),
-            ("owner", "issue.unrelate", "BIN-1 blocks TST-24", ""),
+            ("owner", "issue.unrelate", "BIN-1 blocks TST-25", ""),
             (
                 "owner",
                 "issue.label",

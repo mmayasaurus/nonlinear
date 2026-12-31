@@ -130,6 +130,18 @@ test('what is drawn while the server is away, or says no, is saved later, also a
   expect([one.sync.state(), server.things.get('c')?.gone]).toEqual([{ unsaved: 0, refused: null }, false])
 })
 
+test('a name that is still on its way is taken: the next screen comes without it, and nothing is refused', async () => {
+  const server = new CanvasServer('A', () => undefined)
+  const { paper, sync, draw } = open(server)
+  draw('a', { type: 'frame', name: 'Phone' })
+  draw('b', { type: 'frame', name: 'phone' })
+  paper.draw('c', { type: 'frame', name: 'Tablet' })
+  draw('d', { type: 'frame', name: 'Tablet' })
+  await settled()
+  expect(sync.state()).toEqual({ unsaved: 0, refused: null })
+  expect([...server.things.values()].map(({ name }) => name)).toEqual(['Phone', '', 'Tablet', ''])
+})
+
 test('two windows and an agent change the same things at once, and all end up the same', async () => {
   const server = new CanvasServer('A', () => undefined)
   const windows = [open(server), open(server)]

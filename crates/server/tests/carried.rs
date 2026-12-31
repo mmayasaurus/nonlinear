@@ -82,7 +82,9 @@ fn seen_by(op: &Op) -> fn() {
         Op::EditIssue { .. } => an_issue_and_what_it_waits_for,
         Op::Relate { .. } | Op::Unrelate { .. } => how_issues_are_tied,
         Op::Owner(op) => match op {
-            OwnerOp::SettleNote { .. } | OwnerOp::NoteToIssue { .. } => a_drawing_in_two_places,
+            OwnerOp::SettleNote { .. }
+            | OwnerOp::NoteToIssue { .. }
+            | OwnerOp::PickToIssue { .. } => a_drawing_in_two_places,
             OwnerOp::NotRelated { .. } => how_issues_are_tied,
             OwnerOp::AddTeamLike { .. } => a_team_like_another,
             OwnerOp::SetWaitsForMe { .. } => what_is_next,
@@ -2309,6 +2311,18 @@ async fn a_drawing_in_two_places() {
     refused(&s, &window, into()).await;
     let notes: Vec<NoteView> = ask(&s, &window, Op::Notes(NotesOf::Canvas(canvas))).await;
     assert_eq!(notes[0].issue, Some(made.id));
+    // And one design, too.
+    let design = |thing| {
+        Op::Owner(OwnerOp::PickToIssue {
+            canvas,
+            thing,
+            issue: plain("Build the box"),
+            anyway: true,
+        })
+    };
+    let _: Filed = ask(&s, &window, design(1)).await;
+    refused(&s, &window, design(1)).await;
+    refused(&s, &window, design(99)).await;
     // The window sees who waits, and only as long as they do.
     let who = async || -> Vec<String> {
         ask(&s, &window, Op::Window(WindowOp::WhoWaits { canvas })).await
@@ -2324,9 +2338,16 @@ async fn a_drawing_in_two_places() {
             hold_ms: Some(1_000),
         },
     );
+    // The call that waits gets there in its own time, and stays for a second.
     let looks = async {
-        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
-        who().await
+        let begun = std::time::Instant::now();
+        loop {
+            let now = who().await;
+            if !now.is_empty() || begun.elapsed() > std::time::Duration::from_secs(10) {
+                break now;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
     };
     assert_eq!(tokio::join!(waits, looks).1, ["agent-a"]);
 }

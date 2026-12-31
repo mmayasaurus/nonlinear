@@ -55,8 +55,10 @@ function saidIn(notes: readonly NoteView[], changes: readonly CanvasChange[]) {
 export const goesOnIn = (notes: readonly NoteView[], who: string): NoteView | undefined =>
   notes.findLast(({ pin, state, for_who: to, author }) => isWhole(pin.canvas.spot.mark) && state !== 'settled' && (to === who || author === who))
 
-export function Talk({ notes, changes, people, askable, who, drafting, about, onAboutNothing, whereOf, onOpenNote, onTakeBack, onSend, isSending, problem, off }: {
-  notes: readonly NoteView[]
+export function Talk({ notes, isLoading, changes, people, askable, who, drafting, about, onAboutNothing, whereOf, onOpenNote, onTakeBack, onSend, isSending, problem, off }: {
+  /** `undefined`: they aren't there yet, or couldn't be loaded. */
+  notes: readonly NoteView[] | undefined
+  isLoading: boolean
   changes: readonly CanvasChange[]
   people: People
   askable: readonly Askable[]
@@ -74,7 +76,7 @@ export function Talk({ notes, changes, people, askable, who, drafting, about, on
   problem: string | undefined
   off: string | undefined
 }) {
-  const said = saidIn(notes, changes)
+  const said = saidIn(notes ?? [], changes)
   const list = useRef<HTMLOListElement>(null)
   const last = said.at(-1)?.key
   useLayoutEffect(() => { list.current?.scrollTo({ top: list.current.scrollHeight }) }, [last])
@@ -82,11 +84,19 @@ export function Talk({ notes, changes, people, askable, who, drafting, about, on
   const isEmpty = text.trim() === ''
   const gone = new Set(changes.flatMap(({ undoes }) => (undoes === null ? [] : [undoes])))
   const its = askable.find(({ name }) => name === who)
-  const send = () => { if (!isEmpty && !isSending && who !== null && off === undefined) onSend(text) }
+  const field = useRef<HTMLInputElement & HTMLTextAreaElement>(null)
+  const send = () => {
+    if (isEmpty || isSending || who === null || off !== undefined) return
+    // The button is off as soon as the words are gone, and couldn't keep the focus.
+    field.current?.focus()
+    onSend(text)
+  }
   return (
     <div className="canvas-talk">
       {said.length === 0
-        ? <Empty title="Talk about this canvas">Say what you’d like to see. Your agent answers here and draws on the canvas.</Empty>
+        ? notes
+          ? <Empty title="Talk about this canvas">Say what you’d like to see. Your agent answers here and draws on the canvas.</Empty>
+          : <p className="canvas-talk-loads" role="status">{isLoading && 'Loading messages…'}</p>
         : (
           <ol className="canvas-talk-said" ref={list} tabIndex={0} aria-label="Conversation">
             {said.map((one) => 'change' in one
@@ -125,6 +135,7 @@ export function Talk({ notes, changes, people, askable, who, drafting, about, on
                 hideLabel
                 placeholder={who === null ? 'Message' : `Message ${who}`}
                 lines={2}
+                inputRef={field}
                 look="medium"
                 value={text}
                 onChange={(to) => { drafting.write('talk', to) }}

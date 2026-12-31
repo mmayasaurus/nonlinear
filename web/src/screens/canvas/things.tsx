@@ -98,9 +98,11 @@ export function Things({ things, notes, people, picked, onShow, onPoint, onPick,
   const inOrder = top.flatMap(({ id }) => [id, ...(unfolded.includes(id) ? (partsOf.get(id) ?? []).map((part) => part.id) : [])])
   // By what it says: the list is made anew at each draw.
   const keys = JSON.stringify(inOrder)
-  const [lines, setLines] = useState({ keys, shown: [{ id: 'things', keys: inOrder }] })
-  if (lines.keys !== keys) setLines({ keys, shown: [{ id: 'things', keys: inOrder }] })
-  const { line, returnTo } = useLines({ around, shown: lines.shown, isOwn: (id) => own.current.has(id) })
+  /** What whoever sits here has folded or looks for. */
+  const view = JSON.stringify([typed, [...folded]])
+  const [lines, setLines] = useState({ keys, view, isOwn: false, shown: [{ id: 'things', keys: inOrder }] })
+  if (lines.keys !== keys || lines.view !== view) setLines({ keys, view, isOwn: lines.view !== view, shown: lines.keys === keys ? lines.shown : [{ id: 'things', keys: inOrder }] })
+  const { line, returnTo } = useLines({ around, shown: lines.shown, isOwn: (id) => lines.isOwn || own.current.has(id) })
   const now = open && things.find(({ id }) => id === open.id)
   const [name, setName] = useState('')
   const remove = (id: string) => {
@@ -159,7 +161,11 @@ export function Things({ things, notes, people, picked, onShow, onPoint, onPick,
   return (
     <div
       className="canvas-things"
-      onBlur={({ currentTarget, relatedTarget }) => { if (!currentTarget.contains(relatedTarget)) onPoint(null) }}
+      onBlur={({ currentTarget, relatedTarget }) => {
+        if (currentTarget.contains(relatedTarget)) return
+        onPoint(null)
+        setMoving(null)
+      }}
       ref={around}
       // Before the list, which takes the arrows to the right and left for itself.
       onKeyDownCapture={(event) => {
@@ -185,7 +191,7 @@ export function Things({ things, notes, people, picked, onShow, onPoint, onPick,
         does()
       }}
     >
-      <p className="canvas-moving" role="status">{moving !== null && 'Use the arrow keys to move it, and hold ⇧ for small steps. Press Enter when you’re done.'}</p>
+      <p className="canvas-moving" role="status">{things.some(({ id }) => id === moving) && 'Use the arrow keys to move it, and hold ⇧ for small steps. Press Enter when you’re done.'}</p>
       <div className="canvas-things-head">
         <Field label="Find a thing" hideLabel placeholder="Find a thing" look="medium" icon="search" value={find} onChange={setFind} />
         <span ref={adder}>

@@ -3,6 +3,7 @@ import '@excalidraw/excalidraw/index.css'
 import type { AppState, BinaryFileData, ExcalidrawImperativeAPI, ExcalidrawProps } from '@excalidraw/excalidraw/types'
 import type { Area } from '../../wire/Area.ts'
 import type { CanvasThing } from '../../wire/CanvasThing.ts'
+import { screensOf } from './said.ts'
 import { labelOf, type Board, type Shape } from './sync.ts'
 
 // The only file that calls Excalidraw, because its next version changes these calls. It is loaded once a
@@ -210,12 +211,15 @@ export function zoomTo(api: Api, zoom: number, room: { w: number; h: number }): 
   api.updateScene({ appState: { zoom: { value: next as AppState['zoom']['value'] }, scrollX: scrollX + off(room.w), scrollY: scrollY + off(room.h) }, captureUpdate: CaptureUpdateAction.NEVER })
 }
 
+/** Which screen each shape is on, by the same rule as in the list of things. */
+const onScreens = (shapes: readonly Shape[]) => screensOf(shapes.filter(({ isDeleted }) => !isDeleted).map((shape) => ({ id: shape.id, body: shape }) as unknown as CanvasThing))
+
 /** Changes shapes as a hand would. What stands in a box moves with it, and what is on a screen too. */
 export function change(api: Api, ids: readonly string[], to: (shape: Shape) => Partial<Shape>): void {
   const all = new Set(ids)
   const shapes = asShapes(api.getSceneElementsIncludingDeleted())
-  const goesWith = (shape: Shape, by: 'containerId' | 'frameId') => typeof shape[by] === 'string' && all.has(shape[by])
-  for (const by of ['frameId', 'containerId'] as const) for (const shape of shapes) if (goesWith(shape, by)) all.add(shape.id)
+  for (const [part, screen] of onScreens(shapes)) if (all.has(screen)) all.add(part)
+  for (const shape of shapes) if (typeof shape['containerId'] === 'string' && all.has(shape['containerId'])) all.add(shape.id)
   api.updateScene({
     elements: asElements(shapes.map((shape) => {
       if (!all.has(shape.id) || shape.isDeleted) return shape
@@ -275,14 +279,16 @@ export async function pictureOf(api: Api, area: Area, margin: number, mark: (on:
 /** A copy beside it, with the words that stand in it. */
 export function copy(api: Api, id: string): void {
   const all = asShapes(api.getSceneElements())
-  const parts = new Set([id, ...all.filter((shape) => shape['frameId'] === id).map((shape) => shape.id)])
+  const on = onScreens(all)
+  const parts = new Set([id, ...all.filter((shape) => on.get(shape.id) === id).map((shape) => shape.id)])
   const its = all.filter((shape) => parts.has(shape.id) || (typeof shape['containerId'] === 'string' && parts.has(shape['containerId'])))
   const names = new Map(its.map((shape) => [shape.id, crypto.randomUUID()]))
   const made = its.map((shape) => ({
     ...structuredClone(shape), id: names.get(shape.id), index: null, version: 1,
     x: Number(shape['x']) + 24, y: Number(shape['y']) + 24,
     ...(typeof shape['containerId'] === 'string' && { containerId: names.get(shape['containerId']) }),
-    ...(shape['frameId'] === id && { frameId: names.get(id) }),
+    // The copy lies partly on the first screen. Its parts say which one is theirs.
+    ...(on.get(shape.id) === id && { frameId: names.get(id) }),
     // An arrow leads to the first one, and not to its copy.
     boundElements: ((shape['boundElements'] as { id: string; type: string }[] | null) ?? []).flatMap((one) => (names.has(one.id) ? [{ ...one, id: names.get(one.id) }] : [])),
   }))

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { CanvasThing } from '../../wire/CanvasThing.ts'
+import { around } from './marks.ts'
 import { boxOf, typeOf, wordsOf } from './said.ts'
 
 // A small picture of a canvas, for the lists of canvases. Drawn from what the server has, so it is always
@@ -19,19 +20,21 @@ const number = (one: unknown) => (typeof one === 'number' && Number.isFinite(one
 const bodyOf = ({ body }: CanvasThing) => (typeof body === 'object' && body !== null && !Array.isArray(body) ? body : {}) as Record<string, unknown>
 /** What a hand draws can have thousands of points. In a small picture nobody misses most of them. */
 const MOST = 60
+/** With more things than this, the smallest ones are left out. */
+const THINGS = 400
 
 function placeOf(thing: CanvasThing): Drawn {
   const { x, y, width, height, points, fontSize } = bodyOf(thing)
   const all = (Array.isArray(points) ? points : []) as Point[]
   const each = Math.max(1, Math.ceil(all.length / MOST))
-  const some = all.filter((_, i) => i % each === 0 || i === all.length - 1).map(([px, py]) => [number(px), number(py)] as const)
+  const some: Point[] = all.filter((_, i) => i % each === 0 || i === all.length - 1).map(([px, py]) => [number(px), number(py)])
   const words = typeOf(thing) === 'text' ? wordsOf(thing).split('\n') : []
   const size = number(fontSize) || 20
   const [w, h] = [number(width) || Math.max(0, ...words.map((line) => line.length)) * size * 0.55, number(height) || words.length * size * 1.25]
-  if (some.length === 0) return { thing, x: number(x), y: number(y), w, h, points: [[0, 0], [w, h]] }
-  // An arrow can begin at its right end.
-  const [left, top] = [Math.min(...some.map(([px]) => px)), Math.min(...some.map(([, py]) => py))]
-  return { thing, x: number(x) + left, y: number(y) + top, w: Math.max(...some.map(([px]) => px)) - left, h: Math.max(...some.map(([, py]) => py)) - top, points: some.map(([px, py]) => [px - left, py - top]) }
+  if (some.length === 0) some.push([0, 0], [w, h])
+  // An arrow can begin at its right end, and an agent can give any shape a width below zero.
+  const its = around(some.map(([px, py]) => ({ x: px, y: py, w: 0, h: 0 })))
+  return { thing, x: number(x) + its.x, y: number(y) + its.y, w: its.w, h: its.h, points: some.map(([px, py]) => [px - its.x, py - its.y]) }
 }
 
 /** The colors are those of whoever drew it. Black is what nobody chose, so it follows the theme. */
@@ -112,13 +115,13 @@ export function Sketch({ things, picked, getPicture }: { things: readonly Canvas
   })
   if (shown.length === 0) return null
   const edge = 24
-  const [left, top] = [Math.min(...shown.map(({ x }) => x)) - edge, Math.min(...shown.map(({ y }) => y)) - edge]
-  const [right, bottom] = [Math.max(...shown.map(({ x, w }) => x + w)) + edge, Math.max(...shown.map(({ y, h }) => y + h)) + edge]
+  const { x: left, y: top, w: wide, h: high } = around(shown)
+  const big = shown.length > THINGS ? new Set(shown.toSorted((one, other) => other.w * other.h - one.w * one.h).slice(0, THINGS)) : undefined
   const best = shown.find(({ thing }) => thing.n === picked)
   const isPale = ({ thing, x, y }: Drawn) => best !== undefined && thing.n !== picked && !(x >= best.x && y >= best.y && x <= best.x + best.w && y <= best.y + best.h)
   return (
-    <svg className="canvas-sketch" viewBox={`${String(left)} ${String(top)} ${String(right - left)} ${String(bottom - top)}`} aria-hidden="true" strokeLinecap="round" strokeLinejoin="round">
-      {shown.map((drawn) => <g key={drawn.thing.id} opacity={isPale(drawn) ? 0.4 : undefined}><One drawn={drawn} inside={inside.get(drawn.thing.id)} getPicture={getPicture} /></g>)}
+    <svg className="canvas-sketch" viewBox={`${String(left - edge)} ${String(top - edge)} ${String(wide + 2 * edge)} ${String(high + 2 * edge)}`} aria-hidden="true" strokeLinecap="round" strokeLinejoin="round">
+      {(big ? shown.filter((drawn) => big.has(drawn)) : shown).map((drawn) => <g key={drawn.thing.id} opacity={isPale(drawn) ? 0.4 : undefined}><One drawn={drawn} inside={inside.get(drawn.thing.id)} getPicture={getPicture} /></g>)}
     </svg>
   )
 }

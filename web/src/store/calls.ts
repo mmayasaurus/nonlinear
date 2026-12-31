@@ -171,6 +171,7 @@ interface OwnerAnswers extends Record<Name<OwnerOp>, unknown> {
   put_back: CameBack
   empty_trash: Emptied
   note_to_issue: Filed
+  pick_to_issue: Filed
   file_issue: Filed
   join_labels: number[]
   call_owner: number[]
@@ -403,6 +404,7 @@ const ownerKinds = {
   join_labels: 'changes',
   file_issue: 'changes',
   note_to_issue: 'changes',
+  pick_to_issue: 'changes',
   call_owner: 'changes',
   set_waits_for_me: 'changes',
   set_second_backup_folder: 'changes',

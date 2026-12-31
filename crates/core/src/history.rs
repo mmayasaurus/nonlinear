@@ -774,7 +774,9 @@ fn words(
             format!("Nothing of it is left{but}")
         }),
         // ---- Chats with AI models: which one, and never a word of it. ----
-        "canvas.new" | "canvas.change" => number("canvas").map(|id| format!("Canvas {id}")),
+        "canvas.new" | "canvas.change" | "canvas.issue" => {
+            number("canvas").map(|id| format!("Canvas {id}"))
+        }
         "note.add" | "note.answer" | "note.issue" | "note.settle" | "note.seen" => {
             number("note").map(|id| format!("Note {id}"))
         }

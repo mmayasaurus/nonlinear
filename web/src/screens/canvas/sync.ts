@@ -349,6 +349,11 @@ export class Sync {
       if (box && this.#known.get(box.id)?.isShort === true) all.set(box.id, box)
     }
     const names = new Map(this.things().map(({ id, name }) => [name.trim().toLowerCase(), id]))
+    // What the server doesn't have yet has its name as well.
+    for (const [id, step] of [...(this.#going ?? []), ...this.#next]) {
+      const name = 'whole' in step ? (step.whole as { name?: string }).name : undefined
+      if (name !== undefined) names.set(name.trim().toLowerCase(), id)
+    }
     for (const [id, shape] of all) {
       const known = this.#known.get(id)
       if (shape.isDeleted) {
@@ -361,7 +366,10 @@ export class Sync {
         const taken = names.get(name.trim().toLowerCase())
         // A copy has the name of what it was made from, and a name is there once.
         if (name === '' || (taken !== undefined && taken !== id)) delete body['name']
-        else body['name'] = name
+        else {
+          body['name'] = name
+          names.set(name.trim().toLowerCase(), id)
+        }
         this.#next.set(id, { whole: body as JsonValue })
       }
       this.#keep(shape, known?.change ?? 0, false)

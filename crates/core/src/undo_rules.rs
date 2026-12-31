@@ -345,8 +345,8 @@ pub(crate) fn way(kind: &str) -> Way {
         // that a new issue was filed with goes where the issue goes. What the owner began to
         // write for an issue went with it to another team, and goes back with it: the move
         // itself does that.
-        "attachment.add" | "board.renumber" | "claim.end" | "draft.set" | "label.create"
-        | "note.issue" | "session.end" => Way::None,
+        "attachment.add" | "board.renumber" | "canvas.issue" | "claim.end" | "draft.set"
+        | "label.create" | "note.issue" | "session.end" => Way::None,
         _ => Way::Never,
     }
 }
