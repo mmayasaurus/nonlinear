@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useClock } from '../../parts/ago.tsx'
 import { AllOff } from '../../parts/off.tsx'
 import { Button } from '../../parts/button.tsx'
@@ -28,8 +28,36 @@ const withBegun = (written: Filter, begun: Filter): Filter => [
   ...begun.filter(({ by }) => !written.some((one) => one.by === by && one.any.length > 0)),
 ]
 
+/** So many lists of a window are read by themselves. Each can show fifty issues, and nothing that
+    counts how much a page shows knows of them. */
+const AT_ONCE = 20
+/** The lists that are there, in the order in which they came. */
+let here: readonly string[] = []
+const listening = new Set<() => void>()
+const nowHere = (all: readonly string[]) => {
+  here = all
+  for (const tell of listening) tell()
+}
+
 /** A live list of issues in a page. The core reads its lines, so an agent gets the same list. */
-export function IssuesBlock({ text, onText }: IssuesBlockProps) {
+export function IssuesBlock(props: IssuesBlockProps) {
+  const id = useId()
+  const [isAsked, ask] = useState(false)
+  const join = useCallback((tell: () => void) => {
+    listening.add(tell)
+    nowHere([...here, id])
+    return () => {
+      listening.delete(tell)
+      nowHere(here.filter((one) => one !== id))
+    }
+  }, [id])
+  const at = useSyncExternalStore(join, () => here.indexOf(id))
+  if (at === -1) return <div className="page-issues"><p role="status" className="page-issues-says">Loading issues…</p></div>
+  if (isAsked || at < AT_ONCE) return <Shown {...props} />
+  return <div className="page-issues"><Button look="quiet" size="small" onPress={() => { ask(true) }}>Show issues</Button></div>
+}
+
+function Shown({ text, onText }: IssuesBlockProps) {
   const store = useStore()
   const off = useNotNow()
   const latest = useRef(0)

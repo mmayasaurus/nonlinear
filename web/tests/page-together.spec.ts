@@ -142,6 +142,22 @@ test('a row goes where it is dragged, also before anybody wrote, and the grips g
   await expect(window.getByRole('menuitem', { name: 'Delete row' })).toBeVisible()
 })
 
+test.describe('lists of issues', () => {
+  test.use({ issues: 5 })
+  test('each list in a page shows its issues, and of very many the first twenty by themselves', async ({ nonlinear, openWindow }) => {
+    const page = await make(nonlinear, Array.from({ length: 22 }, (_, i) => `List ${String(i + 1)}\n\n\`\`\`issues\nteam: TST\n\`\`\`\n`).join('\n'))
+    const window = await openWindow({ path: `/docs?doc=${String(page)}` })
+    const lists = window.getByRole('region', { name: 'Issues', exact: true })
+    await expect(lists).toHaveCount(20)
+    await expect(lists.first()).toContainText('TST-5')
+    const others = window.getByRole('button', { name: 'Show issues', exact: true })
+    await expect(others).toHaveCount(2)
+    await others.last().click()
+    await expect(lists).toHaveCount(21)
+    await expect(lists.last()).toContainText('TST-5')
+  })
+})
+
 test('a picture that is still on its way keeps its place while others write, and comes also after its page was left', async ({ nonlinear, openWindow }) => {
   const page = await make(nonlinear, 'First.\n\nMiddle.\n\nLast.\n')
   const other = await nonlinear.call({ new_page: { project: null, parent: null, private: false, name: 'Other', text: 'Something else.\n' } })

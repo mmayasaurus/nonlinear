@@ -343,10 +343,9 @@ impl Store {
         filter: &[Value],
     ) -> Result<String, CoreError> {
         self.read(|c| {
-            let mut left: Vec<&Value> = filter
-                .iter()
-                .filter(|one| one["any"].as_array().is_some_and(|any| !any.is_empty()))
-                .collect();
+            let says_something =
+                |one: &Value| one["any"].as_array().is_some_and(|any| !any.is_empty());
+            let mut left: Vec<&Value> = filter.iter().collect();
             let (mut team, mut view) = (team, view);
             let mut out: Vec<String> = Vec::new();
             for line in read(c, text)? {
@@ -373,9 +372,11 @@ impl Store {
                             continue;
                         };
                         let now = left.remove(at);
+                        // Also a line about something that has another name by now: it lists nothing, and
+                        // stays until somebody takes it away.
                         if now == was {
                             out.push(line.text.into());
-                        } else {
+                        } else if says_something(now) {
                             out.extend(line_of(c, now)?);
                         }
                     }
@@ -390,7 +391,7 @@ impl Store {
             if let Some(team) = team {
                 out.insert(0, format!("team: {team}"));
             }
-            for condition in left {
+            for condition in left.into_iter().filter(|one| says_something(one)) {
                 out.extend(line_of(c, condition)?);
             }
             Ok(out.join("\n"))
