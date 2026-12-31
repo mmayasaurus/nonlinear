@@ -295,7 +295,7 @@ fn the_plans_come_in_once_and_what_changes_in_them_later_is_told_apart() {
     board.changes(WINDOWS_PLAN, heading, "### Task 4: Programs");
     for _ in 0..2 {
         let left = board.brings(&[WINDOWS, COPY]);
-        assert!(left.contains("was changed by somebody"), "{left}");
+        assert!(left.contains("was edited, so its text was kept"), "{left}");
         assert!(left.contains(nothing), "{left}");
     }
     let now = board.issues();
@@ -424,7 +424,7 @@ fn what_the_owner_wrote_below_the_line_stays_when_the_plan_changes() {
     board.changes(WINDOWS_PLAN, "### Task 4:", "### Task 4: Programs and more");
     for _ in 0..2 {
         let left = board.brings(&[WINDOWS]);
-        assert!(left.contains("was changed by somebody"), "{left}");
+        assert!(left.contains("was edited, so its text was kept"), "{left}");
         assert!(left.contains(NOTHING), "{left}");
     }
     assert_eq!(text(&board.issues()["15 4"]), theirs);
