@@ -1166,6 +1166,7 @@ test('in a small window the name of a look stays when the list around it closes'
   await name.fill('Violet')
   await page.keyboard.press('Escape')
   await expect(name).toHaveCount(0)
+  await expect(button(page, 'Save this look…')).toBeFocused()
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await page.mouse.move(5, 5)

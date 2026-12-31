@@ -38,14 +38,7 @@ test('agents may, or may not', async ({ page }) => {
 test('a field moves by its grip: with the pointer, and with the keys', async ({ page }) => {
   await openYours(page, 'fields')
   const grip = page.getByRole('button', { name: 'Move Who asked for it' })
-  const [a, b] = [await grip.boundingBox(), await line(page, 1).boundingBox()]
-  if (!a || !b) throw new Error('It is not on the page.')
-  await page.mouse.move(a.x + 12, a.y + 12)
-  await page.mouse.down()
-  await page.mouse.move(a.x + 14, a.y + 4, { steps: 3 })
-  await page.mouse.move(b.x + 40, b.y + 4, { steps: 8 })
-  await page.mouse.move(b.x + 42, b.y + 4)
-  await page.mouse.up()
+  await grips(page, 'Who asked for it', 1)
   await expectSent(page, ['move', 5, 1])
   await expect.poll(() => keys(page)).toEqual([5, 1, 2, 3, 4])
 
@@ -204,6 +197,8 @@ const grips = async (page: Page, from: string, to: number) => {
   await page.mouse.move(a.x + 14, a.y + 4, { steps: 3 })
   await page.mouse.move(b.x + 40, b.y + 4, { steps: 8 })
   await page.mouse.move(b.x + 42, b.y + 4)
+  // The first mark can still be beside the line we picked up.
+  await expect(list(page).locator(`.field-between[data-drop-target]:has(+ [data-key="${String(to)}"])`)).toBeVisible()
   await page.mouse.up()
 }
 

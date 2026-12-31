@@ -1606,7 +1606,7 @@ test('a column is moved by its grip, with the pointer and with the keys, and Esc
   await page.mouse.move(to.x + 60, to.y + 12, { steps: 6 })
   await page.mouse.move(to.x + 60, to.y + 2, { steps: 3 })
   // It is let go where a line shows that it would come.
-  await expect(shownList(page).locator('[data-drop-target]')).toHaveCount(1)
+  await expect(shownList(page).locator('[data-drop-target]:has(+ [data-key="status"])')).toHaveCount(1)
   await page.mouse.up()
   await expect.poll(() => listed(page)).toEqual(['Show me first', 'Status', 'Who has it', 'Due', 'Hours saved', 'How much it helps'])
   expect((await kept(page)).columns).toEqual(['own 3', 'status', 'who', 'due', 'own 2', 'own 1'])

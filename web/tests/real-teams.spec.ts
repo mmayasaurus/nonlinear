@@ -1068,6 +1068,7 @@ async function drag(page: Page, line: Locator, below: Locator) {
   await page.mouse.down()
   await page.mouse.move(to.x + 100, to.y + to.height / 2, { steps: 5 })
   await page.mouse.move(to.x + 200, to.y + to.height - 3, { steps: 5 })
+  await expect.poll(() => below.evaluate((row) => row.nextElementSibling?.hasAttribute('data-drop-target'))).toBe(true)
   await page.mouse.up()
 }
 
