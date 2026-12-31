@@ -53,7 +53,7 @@ export function missing(issue: InTriage, wanted: readonly Need[]): Need[] {
 }
 
 export function wantsSays(to: string, lacks: readonly Need[]): string {
-  return `Before it goes to ${to}, this team wants ${listed(lacks.map((need) => needs[need].words))}.`
+  return `Before moving this issue to ${to}, add ${listed(lacks.map((need) => needs[need].words))}.`
 }
 
 /** On which day one comes back, inside a sentence: "tomorrow", "on Monday", "on January 14". */

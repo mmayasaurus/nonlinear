@@ -68,7 +68,7 @@ export function StopAll({ ends, asks, saving: { isSaving, refused }, onStop, onC
       }
       actions={
         <>
-          <Button {...answer('after_step')}>Let them finish their step first</Button>
+          <Button {...answer('after_step')}>Let agents finish this step</Button>
           <Button look="danger" {...answer('now')}>Stop everything now</Button>
         </>
       }
@@ -79,7 +79,7 @@ export function StopAll({ ends, asks, saving: { isSaving, refused }, onStop, onC
             <span><StopMark size={14} /></span>
             <div>
               <strong>{ends.length === 1 ? '1 agent stops' : `${String(ends.length)} agents stop`}</strong>
-              <p>{ends.length === 1 ? 'Nonlinear started it, so it can end it. What it wrote so far stays in its folder.' : 'Nonlinear started them, so it can end them. What they wrote so far stays in their folders.'}</p>
+              <p>{ends.length === 1 ? 'Nonlinear can stop the agent it started. Files the agent wrote stay in its folder.' : 'Nonlinear can stop the agents it started. Files they wrote stay in their folders.'}</p>
             </div>
             <Faces agents={ends} />
           </li>
@@ -105,7 +105,7 @@ export function StopAll({ ends, asks, saving: { isSaving, refused }, onStop, onC
           <span><Icon name="check" size={19} color="done" /></span>
           <div>
             <strong>Nothing is lost</strong>
-            <p>Everybody keeps their issue. The plan, the rooms and your answers stay as they are.</p>
+            <p>Agents keep their claims. The plan, rooms and your answers stay as they are.</p>
           </div>
         </li>
       </ul>

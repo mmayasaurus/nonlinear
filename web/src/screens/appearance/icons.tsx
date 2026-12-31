@@ -7,8 +7,8 @@ import type { WholeLook } from '../yours/made-of.ts'
 import { SidePicture } from './preview.tsx'
 
 const sets: readonly { id: IconSet; name: string; says: string }[] = [
-  { id: 'pencil', name: 'Pencil', says: 'One thin line, as if drawn by hand' },
-  { id: 'stamp', name: 'Stamp', says: 'Filled and bold, seen from far away' },
+  { id: 'pencil', name: 'Pencil', says: 'Thin, hand-drawn lines' },
+  { id: 'stamp', name: 'Stamp', says: 'Bold, filled shapes' },
   { id: 'yarn', name: 'Yarn', says: 'Soft thread with a running stitch' },
 ]
 

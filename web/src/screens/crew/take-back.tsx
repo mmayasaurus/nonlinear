@@ -86,7 +86,7 @@ export function TakeBack({ crew, since, onSince, all, trouble, onAgain, onOlder,
       title={`Undo changes by ${name}`}
       onClose={close}
       {...(returnTo && { returnTo })}
-      note={refused !== undefined && !isSaving ? <No>{refused}</No> : <><strong>Nothing is changed yet.</strong> Afterwards one Undo puts all of it back.</>}
+      note={refused !== undefined && !isSaving ? <No>{refused}</No> : <><strong>Nothing has changed yet.</strong> Afterward, one Undo restores all these changes.</>}
       actions={
         <>
           <Button onPress={close}>Cancel</Button>
@@ -106,10 +106,10 @@ export function TakeBack({ crew, since, onSince, all, trouble, onAgain, onOlder,
     >
       <div className="take-back" ref={inside} tabIndex={-1}>
         <Since name={name} portrait={crew.portrait} since={since} now={now} own={own} onOwn={setOwn} onSince={onSince} off={off} />
-        {onNewest && <Button look="text" isDisabled={isSaving} onPress={onNewest}>Back to newest</Button>}
+        {onNewest && <Button look="text" isDisabled={isSaving} onPress={onNewest}>Back to latest</Button>}
         <div role="status" className="take-back-says">
-          {all === undefined && trouble === undefined && <p>{`Looking at what ${name} changed…`}</p>}
-          {isNothing && <p>{`${name} has changed nothing since then.`}</p>}
+          {all === undefined && trouble === undefined && <p>{`Loading changes by ${name}…`}</p>}
+          {isNothing && <p>{`${name} hasn’t made any changes since then.`}</p>}
           {all && !isNothing && events.length === 0 && all.moved_on.length === 0 && <p>None of these changes can be undone.</p>}
         </div>
         {trouble !== undefined && all === undefined && (
@@ -118,7 +118,7 @@ export function TakeBack({ crew, since, onSince, all, trouble, onAgain, onOlder,
         {all && back.length > 0 && <GoesBack lines={back} />}
         {all && all.moved_on.length > 0 && (
           <section>
-            <h3>{`Changed again since then, ${String(choices.size)}`} <small>You choose</small></h3>
+            <h3>{`Edited again, ${String(choices.size)}`} <small>Choose what to keep</small></h3>
             <ul className="there-card take-back-moved">
               {[...choices].map(([event, group]) => {
                 const first = group[0]
@@ -136,14 +136,14 @@ export function TakeBack({ crew, since, onSince, all, trouble, onAgain, onOlder,
                           <small><Words>{words.said}</Words></small>
                         </div>
                       })}
-                      {(several || first.together) && <p>These changes go back together.</p>}
+                      {(several || first.together) && <p>These changes must be undone together.</p>}
                       {first.together?.map((line) => (
                         <p key={line.event}><Words>{[line.issue, pastInWords(line)].filter(Boolean).join(' · ')}</Words></p>
                       ))}
                     </div>
                     <Segments
                       label={`${several ? 'Changes' : what}${first.issue === null ? '' : ` of ${first.issue}`}`}
-                      choices={[{ id: 'keep', name: several ? 'Keep changes' : keep }, { id: 'back', name: several ? 'Restore changes' : put }]}
+                      choices={[{ id: 'keep', name: several ? 'Keep changes' : keep }, { id: 'back', name: several ? 'Undo changes' : put }]}
                       value={also.has(event) ? 'back' : 'keep'}
                       onChange={(to) => {
                         saving.changed?.()
@@ -240,7 +240,7 @@ function GoesBack({ lines }: { lines: UndoAll['back'] }) {
   const today = useClock(dayAt)
   return (
     <section>
-      <h3>{`Goes back, ${String(lines.length)}`} <small>As it is now, and as it will be</small></h3>
+      <h3>{`Will undo, ${String(lines.length)}`} <small>Current and previous values</small></h3>
       <ul className="there-card take-back-goes">
         {lines.map((line) => {
           const { what, now, then } = goesBack(line, today)
@@ -279,7 +279,7 @@ function Stays({ cant }: Pick<UndoAll, 'cant'>) {
   const [only] = reasons.size === 1 ? reasons : []
   return (
     <section>
-      <h3>{`Stays as it is, ${String(lines.length)}`} {only !== undefined && <small><Words>{only.replace(/\.$/, '')}</Words></small>}</h3>
+      <h3>{`Will keep, ${String(lines.length)}`} {only !== undefined && <small><Words>{only.replace(/\.$/, '')}</Words></small>}</h3>
       <ul className="take-back-stays">
         {lines.map(({ key, issue, said, why }) => (
           <li key={key}>

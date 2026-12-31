@@ -36,7 +36,7 @@ interface AskWhatIsMissingProps extends Omit<PicksProps, 'onEdit'> {
 export function AskWhatIsMissing({ anchor, isOpen, onClose, returnTo, ...inside }: AskWhatIsMissingProps) {
   return (
     <Popup
-      label={`Take ${inside.issue.id}: something is missing`}
+      label={`Accept ${inside.issue.id}: missing requirements`}
       side="top start"
       width={412}
       anchor={anchor}

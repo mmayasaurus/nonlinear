@@ -2419,6 +2419,8 @@ fn every_column_with_a_text_is_thought_of() {
     trash(&b, TrashKind::Look, look);
     trash(&b, TrashKind::Font, font);
     empty(&b, &[(TrashKind::Look, &look), (TrashKind::Font, &font)]);
+    trash(&b, TrashKind::DocsFolder, folder);
+    empty(&b, &[(TrashKind::DocsFolder, &folder)]);
     let left: Vec<(String, String)> = b
         .store
         .read(|conn| {

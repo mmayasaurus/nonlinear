@@ -100,7 +100,7 @@ export function Start({ drafting, returnTo, askable, who, people, issues, onDraw
             <ScreenSizes onScreen={onScreen} />
           </Menu>
           {issues.length > 0 && (
-            <Menu label="Start from an issue" side="top" width={360} search="Find an issue" nothing="No issue matches." button={<Button icon="todo">Start from an issue…</Button>}>
+            <Menu label="Start from an issue" side="top" width={360} search="Find an issue" nothing="No matching issues." button={<Button icon="todo">Start from an issue…</Button>}>
               {issues.map((issue) => <MenuItem key={issue.id} text={`${issue.id} ${issue.title}`} right={issue.id} onAction={() => { onIssue(issue) }}><Words>{issue.title}</Words></MenuItem>)}
             </Menu>
           )}

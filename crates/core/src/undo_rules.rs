@@ -95,7 +95,7 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ),
     (
         "ask_opinions",
-        Err("You can’t undo a request once it’s sent. Settle its notes instead."),
+        Err("You can’t undo a request once it’s sent. Resolve its notes instead."),
     ),
     ("add_note", Err(NEW)),
     (

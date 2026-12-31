@@ -76,7 +76,7 @@ export function KeysSection({
         <div>
           <h2 id="api-keys-heading">API keys</h2>
           <p>
-            Keys stay in your Mac’s Keychain and never appear in this page. Chats on an API key cost real money at that company.
+            API keys stay in your Mac’s Keychain and never appear on this page. Chats using a key cost real money at that company.
           </p>
         </div>
         <Button data-setting="api-keys" icon="plus" onPress={onAdd} off={addOff}>
@@ -103,7 +103,7 @@ export function KeysSection({
               <div>
                 <h3>Some API keys are paused after restoring from a backup</h3>
                 <p>
-                  Anything spent since that backup isn’t in Nonlinear’s count. Check your billing page at each company before turning a key back on.
+                  Nonlinear’s totals exclude spending since that backup. Check each company’s billing page before turning a key back on.
                 </p>
               </div>
             </div>
@@ -118,7 +118,7 @@ export function KeysSection({
               <Icon name="key" size={20} />
               <div>
                 <strong>No API keys yet</strong>
-                <p>Add a key for any supported company—or another compatible service—to chat with their models, with spending limits or no limit.</p>
+                <p>Add a key to chat with models from a supported company or compatible service. You can set spending limits or choose No limit.</p>
               </div>
               <Button onPress={onAdd} off={addOff}>Add a key…</Button>
             </div>

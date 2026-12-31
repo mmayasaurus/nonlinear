@@ -55,7 +55,7 @@ function RoomTalkOf(props: TalkProps & { small?: boolean }) {
   // shows. So they follow a moment later, and the next letter goes before them.
   const later = useDeferredValue(props)
   return (
-    <section className={small ? 'room-talk room-talk-small' : 'room-talk'} aria-label="What was said" aria-busy={page === null || undefined}>
+    <section className={small ? 'room-talk room-talk-small' : 'room-talk'} aria-label="Conversation" aria-busy={page === null || undefined}>
       <AllThatWasSaid {...later} toField={toField} />
       {answers && <div className="room-reply">
         <Icon name="undo" size={16} color="acc" />
@@ -165,14 +165,14 @@ const AllThatWasSaid = memo(function AllThatWasSaid(props: TalkProps & { toField
     if (id === null) return null
     const line = page.lines.find((one) => 'asks' in one && one.asks.id === id)
     if (line && 'asks' in line) return line.asks.answer === null ? null : overAnswer(line.asks, text, unsaved)
-    return about === issueOf({ here }) && !page.more ? `as an answer to a question about ${about} that isn’t here any more` : null
+    return about === issueOf({ here }) && !page.more ? `as a reply to a question about ${about} that’s no longer here` : null
   }
   return (
     <>
       <News page={page} />
       <p className="unseen" role="status">{circle && <Words>{circleSaid(circle)}</Words>}</p>
       {/* Tab reaches it, and then the arrows scroll it: WebKit doesn't see to that by itself. */}
-      <div ref={box} className="room-scrolls" role="group" aria-label={`What was said in ${here.name}`} tabIndex={0}>
+      <div ref={box} className="room-scrolls" role="group" aria-label={`Messages in ${here.name}`} tabIndex={0}>
         <div>
           {(hasEarlier || page?.more === true) && (
             <Further isPending={isLoading && !hasEarlier} returnTo={toBox} onPress={() => { leave(); if (!earlier()) props.onEarlier() }}>Show earlier messages</Further>
@@ -272,10 +272,9 @@ function NothingYet({ name, isEveryone }: { name: string; isEveryone: boolean })
   return (
     <li className="room-nothing">
       <Icon name="rooms" size={38} color="acc" />
-      <h2>Nobody has written here yet</h2>
+      <h2>No messages yet</h2>
       <p>
-        <Words>{isEveryone ? 'This is the room of everybody.' : `This is the room of ${name}.`}</Words> Agents write here when they need help, or know
-        something that others should know. So can you.
+        <Words>{isEveryone ? 'Everyone shares this room.' : `This room is for ${name}.`}</Words> You and your agents can ask for help or share updates here.
       </p>
     </li>
   )
@@ -391,7 +390,7 @@ function Talk({ said, answers, ...props }: TalkOfProps) {
     return (
       <li ref={line} data-key={key} className="room-talk-of" tabIndex={-1}>
         <OpenTalk said={said} answers={answers} sending={sending} returnTo={goesOn} onSettleTalk={(then) => { settle(true, then) }} {...props} />
-        <Refused what="Not settled.">{sending?.refused}</Refused>
+        <Refused what="Couldn’t resolve the conversation.">{sending?.refused}</Refused>
       </li>
     )
   }
@@ -407,7 +406,7 @@ function Talk({ said, answers, ...props }: TalkOfProps) {
         </MayBeOff>
         {isOpen && <OpenAgain sending={sending} off={off} returnTo={goesOn} onOpen={(then) => { settle(false, then) }} />}
       </div>
-      <Refused what="Not opened.">{sending?.refused}</Refused>
+      <Refused what="Couldn’t reopen the conversation.">{sending?.refused}</Refused>
       {isOpen && <div id={id} className="room-settled-all"><Messages said={said} answers={answers} returnTo={goesOn} {...props} /></div>}
     </li>
   )
@@ -446,7 +445,7 @@ function OpenAgain({ sending = still, off, returnTo, onOpen }: SettlesProps & { 
   const box = useGoesAway<HTMLSpanElement>(returnTo, isTheirs)
   return (
     <span ref={box} className="room-settled-act">
-      <Button look="text" isPending={isBusy} off={off} onPress={() => { send(onOpen) }}>Open it again</Button>
+      <Button look="text" isPending={isBusy} off={off} onPress={() => { send(onOpen) }}>Reopen</Button>
     </span>
   )
 }
@@ -457,8 +456,8 @@ function Again({ said, opened, isBusy, off, onSettle }: { said: SaidView; opened
   const by = opened.by === 'owner' ? 'you' : opened.by
   return (
     <div className={isOwn(said) ? 'room-again room-again-own' : 'room-again'}>
-      <Note icon="undo" color="acc" right={<Button look="text" isPending={isBusy} off={off} onPress={onSettle}>Settle it</Button>}>
-        <Words>{`${had} had settled this. It is open again since ${by} ${opened.by_answer ? 'answered' : 'opened it'} ${atTime(opened.at, now)}.`}</Words>
+      <Note icon="undo" color="acc" right={<Button look="text" isPending={isBusy} off={off} onPress={onSettle}>Resolve</Button>}>
+        <Words>{`${had} resolved this. It reopened when ${by} ${opened.by_answer ? 'answered' : 'opened it'} ${atTime(opened.at, now)}.`}</Words>
       </Note>
     </div>
   )
@@ -530,7 +529,7 @@ function Message({ said, isAnswer = false, settle, returnTo, ...props }: OneProp
   )
   const made = became.map((one) => madeHref
     ? <Made key={JSON.stringify(one)} made={one} isOwn={own} issue={issue} href={madeHref(one)} />
-    : 'decision' in one && <Note key={one.decision} icon="seal">Saved as a decision in the shared brain.</Note>)
+    : 'decision' in one && <Note key={one.decision} icon="seal">Saved as a decision in Shared brain.</Note>)
   const marks = 'comment' in said.id && props.underComment?.(said.id.comment)
   const more = <More said={said} settle={settle} returnTo={returnTo} {...props} />
   if (own) {
@@ -595,7 +594,7 @@ function Readers({ agents, read }: { agents: readonly AgentNow[]; read: Map<numb
 function More({ said, settle, returnTo, toBox, toField, off, writing, remove, onTrash, onMake, onDecide, onCopyLink, onSettle }: OneProps & { said: SaidView; settle?: SettleAction | undefined; returnTo?: (() => HTMLElement | null) | undefined }) {
   const anchor = useRef<HTMLButtonElement>(null)
   const isWritten = writing.drafts[becomeDraft(said)] !== undefined
-  const whose = isOwn(said) ? 'your message' : `the message of ${said.by}`
+  const whose = isOwn(said) ? 'your message' : `${said.by}’s message`
   const back = () => returnTo?.() ?? toBox()
   const reply = () => {
     writing.write('room reply', saidKey(said.id))
@@ -607,14 +606,14 @@ function More({ said, settle, returnTo, toBox, toField, off, writing, remove, on
       <Menu label="This message" width={316} returnTo={back} button={<IconButton ref={anchor} icon="more" label={`More about ${whose}`} size={28} />}>
         <MenuItem icon="undo" onAction={reply}>Reply</MenuItem>
         {onDecide && <MenuItem icon="seal" off={off} onAction={() => { onDecide(said) }}>Save as a decision…</MenuItem>}
-        {onMake && <MenuSection title="Make something of it">
-          <MenuItem icon={<StatusMark kind="todo" size={17} silent />} note="Something to do" off={off} onAction={() => { onMake('issue', said) }}>An issue…</MenuItem>
-          <MenuItem icon={<Icon name="seal" size={17} color="check" />} note={isWritten ? 'Go on with what you wrote' : 'Counts for everybody from now on'} off={off} onAction={() => { onMake('decision', said) }}>A decision…</MenuItem>
-          <MenuItem icon={<Icon name="brain" size={17} color="mut" />} note={isWritten ? 'Go on with what you wrote' : 'Good to know. Kept in the shared brain'} off={off} onAction={() => { onMake('fact', said) }}>A fact…</MenuItem>
+        {onMake && <MenuSection title="Create from message">
+          <MenuItem icon={<StatusMark kind="todo" size={17} silent />} note="Something to do" off={off} onAction={() => { onMake('issue', said) }}>Create issue…</MenuItem>
+          <MenuItem icon={<Icon name="seal" size={17} color="check" />} note={isWritten ? 'Resume draft' : 'Applies to everyone from now on'} off={off} onAction={() => { onMake('decision', said) }}>Make a decision…</MenuItem>
+          <MenuItem icon={<Icon name="brain" size={17} color="mut" />} note={isWritten ? 'Resume draft' : 'Save in Shared brain'} off={off} onAction={() => { onMake('fact', said) }}>Save as fact…</MenuItem>
         </MenuSection>}
         {onMake && <MenuRule />}
-        {settle && onSettle && <MenuItem icon="check" off={off} isDisabled={settle.isBusy} onAction={() => { if (!settle.isBusy) settle.onSettle() }}>Settle it</MenuItem>}
-        {onCopyLink && <MenuItem icon="link" onAction={() => { onCopyLink(said.id) }}>Copy a link to it</MenuItem>}
+        {settle && onSettle && <MenuItem icon="check" off={off} isDisabled={settle.isBusy} onAction={() => { if (!settle.isBusy) settle.onSettle() }}>Resolve</MenuItem>}
+        {onCopyLink && <MenuItem icon="link" onAction={() => { onCopyLink(said.id) }}>Copy message link</MenuItem>}
         {onTrash && <MenuRule />}
         {onTrash && <MenuItem icon="trash" off={off} onAction={() => { remove({ said, anchor }) }}>Move to Trash…</MenuItem>}
       </Menu>
@@ -656,7 +655,7 @@ export function HowFar({ names, crew, issue, onCopyLine }: HowFarProps) {
   if (!only) return null
   if (rows.length === 1) return <OneReach reach={only.reach} onCopyLine={onCopyLine} />
   return (
-    <ul className="room-reach" aria-label="How far it got">
+    <ul className="room-reach" aria-label="Delivery status">
       {rows.map(({ reach, agent }) => (
         <li key={reach.key}>
           <Portrait name={reach.name} face={agent?.portrait} size={24} silent />
@@ -683,7 +682,7 @@ function OneReach({ reach, onCopyLine }: { reach: Reach; onCopyLine: (crew: numb
 
 function CopyLine({ reach: { crew, name }, onCopyLine }: { reach: Reach; onCopyLine: (crew: number) => void }) {
   if (crew === null) return null
-  return <Button look="text" label={`Copy a line for it, for ${name}`} onPress={() => { onCopyLine(crew) }}>Copy a line for it</Button>
+  return <Button look="text" label={`Copy command for ${name}`} onPress={() => { onCopyLine(crew) }}>Copy command</Button>
 }
 
 // ---------- Back and forth ----------
@@ -698,10 +697,10 @@ function Circle({ circle, toField, off, leaving, onLeave }: { circle: CircleView
       <h2><Icon name="rooms" color="acc" /> <Words>{circleSaid(circle)}</Words></h2>
       <p><Words>{circleWhy(circle)}</Words></p>
       <div className="room-circle-acts">
-        <Button look="primary" icon="comment" onPress={() => { toField()?.focus() }}>Say something</Button>
-        <Button isPending={isBusy} off={off} onPress={() => { send((then) => { onLeave(circle, then) }) }}>Leave it</Button>
+        <Button look="primary" icon="comment" onPress={() => { toField()?.focus() }}>Write a message</Button>
+        <Button isPending={isBusy} off={off} onPress={() => { send((then) => { onLeave(circle, then) }) }}>Dismiss</Button>
       </div>
-      <Refused what="Not left.">{leaving.refused}</Refused>
+      <Refused what="Couldn’t dismiss the notice.">{leaving.refused}</Refused>
     </li>
   )
 }

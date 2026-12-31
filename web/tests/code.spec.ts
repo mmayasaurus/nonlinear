@@ -34,7 +34,7 @@ test('a saved file shows at once, whoever reads keeps their place, and a file wi
   await page.getByRole('link', { name: 'Code', exact: true }).click()
   const choose = (name: string) => page.getByRole('row').getByText(name, { exact: true }).click()
   await choose('.env')
-  const reveal = page.getByRole('button', { name: 'Show it anyway', exact: true })
+  const reveal = page.getByRole('button', { name: 'Show file anyway', exact: true })
   await expect(reveal).toBeVisible()
   await expect(page.getByText('leave this closed')).toHaveCount(0)
   await reveal.click()
@@ -60,7 +60,7 @@ test('a saved file shows at once, whoever reads keeps their place, and a file wi
   await choose('.env')
   await expect(reveal).toBeVisible()
   await expect(page.getByText('leave this closed')).toHaveCount(0)
-  await page.getByRole('button', { name: 'Show it anyway, .env' }).click()
+  await page.getByRole('button', { name: 'Show file anyway, .env' }).click()
   await expect(page.getByText('leave this closed')).toBeVisible()
   // A working watch needs only one connection.
   expect(followed).toBe(1)

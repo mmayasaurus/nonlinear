@@ -1464,6 +1464,8 @@ async fn every_call_does_its_work_for_an_agent_and_none_of_it_as_nonlinear() {
         let expected = match op {
             // Nothing to offer before the agent is on shift.
             Op::Next { .. } | Op::Judge { .. } => 400,
+            // There is no such folder.
+            Op::Folder { .. } => 400,
             // Nothing is kept under that hash, its own work is no work to check,
             // and it has let go of the issue by saying that it's done.
             Op::Attach { .. } | Op::AttachToPage { .. } | Op::CanvasPicture(_) => 404,
@@ -1501,7 +1503,11 @@ async fn the_owner_may_do_what_agents_do_and_its_own() {
             | Op::Unclaim { .. }
             | Op::Ask(_)
             | Op::AskAnswered { .. } => 403,
-            Op::ReadNew | Op::Next { .. } | Op::Check { .. } | Op::Judge { .. } => 400,
+            Op::ReadNew
+            | Op::Next { .. }
+            | Op::Check { .. }
+            | Op::Judge { .. }
+            | Op::Folder { .. } => 400,
             Op::Attach { .. } | Op::AttachToPage { .. } | Op::CanvasPicture(_) => 404,
             _ => 200,
         };

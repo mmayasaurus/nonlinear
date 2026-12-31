@@ -167,7 +167,7 @@ export function KeyFormDialog({
     const input = parsePricePerMillion(priceIn)
     const output = parsePricePerMillion(priceOut)
     if (input === null || output === null) {
-      priceError = 'Enter non-negative dollar prices per million tokens for both input and output, or turn off known price.'
+      priceError = 'Enter input and output prices of $0 or more per million tokens, or turn off “I know the price per million tokens”.'
     } else {
       parsedPrice = { input, output }
     }
@@ -291,10 +291,10 @@ export function KeyFormDialog({
         {waitingForKey ? (
           <div className="key-waiting-box" role="status">
             <strong>
-              {waitingForKey.cancelled ? 'Key entry was cancelled.' : 'Your key settings were saved, and the key still needs to be entered.'}
+              {waitingForKey.cancelled ? 'Key entry canceled.' : 'Settings saved. You still need to enter the key.'}
             </strong>
             <p>
-              “<Words>{trimmedName}</Words>” is saved as waiting in AI accounts. Press <strong>Enter key…</strong> to open the Mac password window again, or close this dialog and finish later.
+              “<Words>{trimmedName}</Words>” is waiting for a key in AI accounts. Press <strong>Enter key…</strong> to open the Mac password window again, or close this dialog and finish later.
             </p>
             <Refused what="Key was not saved.">{refused}</Refused>
           </div>
@@ -431,7 +431,7 @@ export function KeyFormDialog({
                     )}
                   </>
                 ) : (
-                  <p className="keys-all-note">Without prices, requests are tracked as unpriced instead of guessed as free.</p>
+                  <p className="keys-all-note">Without prices, Nonlinear marks requests as unpriced. It never assumes they’re free.</p>
                 )}
               </div>
             )}
@@ -558,7 +558,7 @@ export function KeyFormDialog({
                 </p>
                 {mode === 'add' && activeNeedsKey && (
                   <p className="keys-muted">
-                    This page never has a field for your API key—the Mac’s own password window asks for it next.
+                    This page never asks for your API key. Enter it in your Mac’s password window next.
                   </p>
                 )}
               </div>

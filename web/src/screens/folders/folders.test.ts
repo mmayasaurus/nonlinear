@@ -67,6 +67,6 @@ test('where something lies, what it is, and what was done to it', () => {
   expect([kindInWords({ ...entry, kind: 'table', count: 1 }), kindInWords({ ...entry, kind: 'folder', count: 1_200 }), kindInWords({ ...entry, kind: 'keys', count: null })]).toEqual(['Table, 1 row', 'Folder, 1,200 inside', 'May hold passwords'])
   const did = (one: OutsideChange['did']) => changeInWords({ id: 1, path: 'a', name: 'a', kind: 'note', at: 0, by: 'owner', did: one })
   expect([did({ lines_added: 1 }), did({ lines_gone: 2 }), did({ lines_changed: 3 }), did({ rows_changed: 1 }), did({ ticked: 2 }), did({ named: 'b' }), did('made'), did('trashed'), did('put_back')]).toEqual([
-    'You added 1 line', 'You took out 2 lines', 'You changed 3 lines', 'You changed 1 row', 'You ticked 2 boxes', 'You gave it this name. It was “b”', 'You made it', 'You moved it to your Mac’s Trash', 'You restored it',
+    'You added 1 line', 'You removed 2 lines', 'You changed 3 lines', 'You changed 1 row', 'You ticked 2 boxes', 'You renamed it from “b”', 'You made it', 'You moved it to your Mac’s Trash', 'You restored it',
   ])
 })

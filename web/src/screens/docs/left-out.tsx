@@ -72,14 +72,14 @@ export function LeftOutStrip({ leftOut, face, onPutBack, onLeave, returnTo, off 
                   does('leave', onLeave, () => {
                     toast({
                       text: isOne ? 'It stays out' : 'They stay out',
-                      note: 'What you wrote is still in the versions.',
+                      note: 'Your text is still in Versions.',
                       icon: 'check',
                       action: {
                         name: 'Restore',
                         icon: 'undo',
                         onPress: () => {
                           onPutBack().then(putBack, (why: unknown) => {
-                            toast({ text: 'Nothing was put back', note: why instanceof Error ? why.message : 'Try again in a moment.', wrong: true, stays: true })
+                            toast({ text: 'Nothing was restored', note: why instanceof Error ? why.message : 'Try again in a moment.', wrong: true, stays: true })
                           })
                         },
                       },
@@ -87,13 +87,13 @@ export function LeftOutStrip({ leftOut, face, onPutBack, onLeave, returnTo, off 
                   })
                 }}
               >
-                {isOne ? 'Leave it out' : 'Leave them out'}
+                {isOne ? 'Keep mine out' : 'Leave them out'}
               </Button>
             </Quietly>
           </>
         }
       >
-        <strong><Words>{`${whoIs(by)} took out ${much}`}</Words></strong>, {isNew ? 'just now' : <Ago at={at} />}.
+        <strong><Words>{`${whoIs(by)} removed ${much}`}</Words></strong>, {isNew ? 'just now' : <Ago at={at} />}.
       </Strip>
       {problem !== undefined && <Refused what="Nothing was changed.">{problem}</Refused>}
     </div>
@@ -112,9 +112,9 @@ export function leftOutSlots({ by, pieces }: PageLeftOut): Slot[] {
 
 function Gone({ isOutside, writtenAt, text }: { isOutside: boolean; writtenAt: number; text: string }): ReactNode {
   return (
-    <section className="docs-left-out" aria-label="What you wrote, and was taken out">
+    <section className="docs-left-out" aria-label="Your removed text">
       <p>
-        {isOutside ? <>You wrote this here <Ago at={writtenAt} />. It isn’t in the file any more.</> : 'Your text is no longer on the page.'}
+        {isOutside ? <>You wrote this here <Ago at={writtenAt} />. It’s no longer in the file.</> : 'Your text is no longer on the page.'}
       </p>
       <Markdown text={text} />
     </section>

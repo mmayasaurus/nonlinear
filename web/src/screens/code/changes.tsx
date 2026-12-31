@@ -304,7 +304,7 @@ function Text({ file: { before, now, cut }, head, side, onSide, stay, path, summ
           )}
           {wide && (
             <Segments
-              label="How to compare"
+              label="Comparison layout"
               choices={[{ id: 'one', name: 'Unified' }, { id: 'two', name: 'Side by side' }]}
               value={side}
               onChange={onSide}
@@ -321,7 +321,7 @@ function Text({ file: { before, now, cut }, head, side, onSide, stay, path, summ
       )}
       {summary}
       {cut && <p className="code-message">Only the beginning is shown. Open the folder in another app to see the whole file.</p>}
-      {isGuess && <p className="code-message">Too much changed to match the lines, so the old and new versions are shown one after the other.</p>}
+      {isGuess && <p className="code-message">Too many lines changed to match them up. The old version appears first, followed by the new one.</p>}
       {!cut && rows.length > 0 && added + removed === 0 && <p className="code-message">The text didn’t change. The file may have a new name or new permissions.</p>}
       {beside && (
         <div className="code-columns">
@@ -344,7 +344,7 @@ function Text({ file: { before, now, cut }, head, side, onSide, stay, path, summ
           if ('folded' in piece) return (
             <div className="code-fold" key={piece.id} data-line>
               <span>{many(piece.folded.length)} unchanged lines</span>
-              <Button size="snug" onPress={() => { stay(); open(new Set([...opened, ...piece.folded.map(({ id }) => id)])) }}>Show them</Button>
+              <Button size="snug" onPress={() => { stay(); open(new Set([...opened, ...piece.folded.map(({ id }) => id)])) }}>Show lines</Button>
             </div>
           )
           const rowIndex = rowIndexById.get(piece.id) ?? -1

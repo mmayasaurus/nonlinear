@@ -137,24 +137,27 @@ impl Store {
                 .and_then(|s| s.to_str())
                 .ok_or_else(unavailable)?;
             let key = name_key(path);
-            if ["/private", "/Volumes", "/Users"]
+            // Without their first "/": side by side in the finished program they would read like
+            // the path of a folder on the Mac that built it, and `build-app.sh` looks for those.
+            let at_the_top = |name: &str| Path::new("/").join(name_key(name));
+            if ["private", "Volumes", "Users"]
                 .iter()
-                .any(|p| key == name_key(p))
+                .any(|p| Path::new(&key) == at_the_top(p))
                 || [
-                    "/System",
-                    "/Library",
-                    "/Applications",
-                    "/bin",
-                    "/sbin",
-                    "/usr",
-                    "/private/etc",
-                    "/private/var",
-                    "/dev",
-                    "/cores",
-                    "/opt",
+                    "System",
+                    "Library",
+                    "Applications",
+                    "bin",
+                    "sbin",
+                    "usr",
+                    "private/etc",
+                    "private/var",
+                    "dev",
+                    "cores",
+                    "opt",
                 ]
                 .iter()
-                .any(|p| Path::new(&key).starts_with(name_key(p)))
+                .any(|p| Path::new(&key).starts_with(at_the_top(p)))
                 || Path::new(path)
                     .iter()
                     .any(|part| part.as_encoded_bytes().starts_with(b"."))

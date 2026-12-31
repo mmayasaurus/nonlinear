@@ -361,7 +361,7 @@ function useRoom({ room, name }: Pick<RoomView, 'room' | 'name'>) {
     fileHref: ({ id: file, version }) => `${addressOf('/issue/:issue/file/:file', { issue: key, file })}?version=${String(version)}`,
     files: attached ? [{ key: attached.key, name: attached.name, state: 'here' }]
       : upload ? [{ key: upload, name: upload, state: 'sending' }]
-      : file ? [{ key: file, name: file.replace(/^waiting /, ''), state: { refused: 'Wait for the file or leave it out and attach it again.' } }] : [],
+      : file ? [{ key: file, name: file.replace(/^waiting /, ''), state: { refused: 'Wait for the upload or remove the file and attach it again.' } }] : [],
     ...(id && !file && !upload && { onAddFiles: attach }),
     ...(file && !upload && { onLeaveOut: () => { writing.putAway('room file', file) } }),
     circle: null, settling: {}, leaving: { isSaving: false, refused: undefined },

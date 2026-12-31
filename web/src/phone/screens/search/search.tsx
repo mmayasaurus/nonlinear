@@ -55,16 +55,16 @@ export function Search({ to, cancel, typed, onType, found, crew, days }: SearchP
           <SearchField className="search-box" aria-label="Search" value={typed} onChange={onType}>
             <Icon name="search" size={22} color="mut" />
             <Input ref={field} placeholder="Search" enterKeyHint="search" autoComplete="off" />
-            {typed !== '' && <Round icon="close" size={21} tone="mut" label="Empty it" onPress={() => { onType(''); field.current?.focus() }} />}
+            {typed !== '' && <Round icon="close" size={21} tone="mut" label="Clear search" onPress={() => { onType(''); field.current?.focus() }} />}
           </SearchField>
           <Say href={cancel}>Cancel</Say>
         </div>
       }
     >
       {newest.length > 0 && <Rows>{newest.map(({ key, hit }) => <li key={key} data-key={key}><Hit hit={hit} words={words} crew={crew} href={to.issue(hit.id)} /></li>)}</Rows>}
-      {isNothing && <Empty title={`Nothing found for “${words}”`}>Check how it is spelled, or try one word less.</Empty>}
+      {isNothing && <Empty title={`Nothing found for “${words}”`}>Check the spelling or try fewer words.</Empty>}
       <div className="well far">
-        <Small>This phone holds all open work, and {days === null ? 'everything that was finished' : `what was finished in the last ${String(days)} days`}. {days === null ? 'Long texts are whole on your Mac only.' : 'Older things are on your Mac.'}</Small>
+        <Small>This phone holds all open work, and {days === null ? 'everything that was finished' : `what was finished in the last ${String(days)} days`}. {days === null ? 'Full versions of long texts are only on your Mac.' : 'Older items are on your Mac.'}</Small>
       </div>
     </Screen>
   )

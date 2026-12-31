@@ -68,7 +68,7 @@ test('a part is found, chosen and noted, and the note follows it into the next v
 
   // Drawn over: the strokes belong to the note, and the agent gets two pictures.
   await more.click()
-  await page.getByRole('menuitem', { name: 'Draw on it' }).click()
+  await page.getByRole('menuitem', { name: 'Draw on this part' }).click()
   await page.mouse.move(x - 40, y)
   await page.mouse.down()
   await page.mouse.move(x + 40, y + 6, { steps: 5 })
@@ -181,7 +181,7 @@ test('what another window saved of the styles isn’t replaced unseen', async ({
   await page.evaluate(() => { window.canvased.setLook({ colors: [{ name: 'card', light: '#00bb00', dark: '#00bb00' }], fonts: [], sizes: [], corners: [] }) })
   await expect(page.getByText('These styles were changed in another window.')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Save styles' })).toBeDisabled()
-  await page.getByRole('button', { name: 'Use those' }).click()
+  await page.getByRole('button', { name: 'Use new styles' }).click()
   await expect(card).toHaveValue('#00bb00')
   await expect(accent).toBeHidden()
   // The one that is removed last leaves the focus in the dialog.

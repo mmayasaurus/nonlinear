@@ -15,17 +15,17 @@ const said = (...given: Parameters<typeof line>) => {
 
 describe('what goes back', () => {
   it.each([
-    ['The label “Database”: Added > Off again', 'issue.label', null, 'Database'],
-    ['The labels “One, Two”: Taken off > On again', 'issue.label', 'One, Two', null],
-    ['The day it is due: December 23 > December 28', 'issue.due_on', '2026-12-28', '2026-12-23'],
+    ['The label “Database”: Added > Removed', 'issue.label', null, 'Database'],
+    ['The labels “One, Two”: Removed > Restored', 'issue.label', 'One, Two', null],
+    ['Due date: December 23 > December 28', 'issue.due_on', '2026-12-28', '2026-12-23'],
     ['The priority: Medium > High', 'issue.priority', 'High', 'Medium'],
     ['The area: Claims > Nothing', 'issue.area', null, 'Claims'],
-    ['Try 200 claims: Filed > In the trash', 'issue.create', null, 'Try 200 claims'],
-    ['The issue: In the trash > Out again', 'issue.trash', null, null],
-    ['The description: Changed > As it was', 'issue.description', 'Old', 'New'],
-    ['The description: Added > Out again', 'issue.description', null, 'New'],
-    ['The goal of a project: Changed > As it was', 'project.goal', 'Old', 'New'],
-    ['“Stuck”: Set > Off again', 'issue.stuck', null, 'It stops'],
+    ['Try 200 claims: Filed > In Trash', 'issue.create', null, 'Try 200 claims'],
+    ['The issue: In Trash > Restored', 'issue.trash', null, null],
+    ['The description: Changed > Previous version', 'issue.description', 'Old', 'New'],
+    ['The description: Added > Removed', 'issue.description', null, 'New'],
+    ['The goal of a project: Changed > Previous version', 'project.goal', 'Old', 'New'],
+    ['“Stuck”: Set > Removed', 'issue.stuck', null, 'It stops'],
   ] as const)('%s', (words, what, before, after) => {
     expect(said(what, before, after)).toBe(words)
   })
@@ -58,5 +58,5 @@ it('what stays is one line for each issue and deed', () => {
   const all = whatStays([
     [line('claim.start', null, null), why], [line('proof.add', null, 'One'), why], [line('proof.add', null, 'Two'), why], [line('ask.answer', null, null, 'TST-28'), why],
   ])
-  expect(all.map((one) => `${one.issue ?? ''} ${one.said}`)).toEqual(['TST-14 agent-a claimed it', 'TST-14 2 lines of “Done means” were shown to work', 'TST-28 agent-a answered'])
+  expect(all.map((one) => `${one.issue ?? ''} ${one.said}`)).toEqual(['TST-14 agent-a claimed it', 'TST-14 Proof added for 2 requirements under “Done means”', 'TST-28 agent-a answered'])
 })

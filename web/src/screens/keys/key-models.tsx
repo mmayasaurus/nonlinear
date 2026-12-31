@@ -103,7 +103,7 @@ export function KeyModelsDialog({
     ) : isLoading || isRefreshing ? (
       'Fetching model list…'
     ) : listsModels ? (
-      'Model list hasn’t been fetched yet.'
+      'Model list not loaded yet.'
     ) : (
       'This service doesn’t list models. Type any model ID below.'
     )
@@ -127,8 +127,8 @@ export function KeyModelsDialog({
           )}
         </div>
 
-        <Refused what="Could not refresh models.">{data?.problem}</Refused>
-        <Refused what="Could not select model.">{pickRefused}</Refused>
+        <Refused what="Couldn’t refresh models.">{data?.problem}</Refused>
+        <Refused what="Couldn’t select the model.">{pickRefused}</Refused>
 
         <div className="models-search">
           <Field
@@ -218,7 +218,7 @@ export function KeyModelsDialog({
             <div className="models-list-wrap">
               <p className="models-empty">
                 {listsModels
-                  ? 'No models are cached yet. Press Refresh to fetch the list, or type a model ID above.'
+                  ? 'No saved model list yet. Press Refresh or enter a model ID above.'
                   : 'Type the exact model ID above and press Enter to use it.'}
               </p>
             </div>

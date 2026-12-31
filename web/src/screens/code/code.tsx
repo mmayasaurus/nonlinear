@@ -183,7 +183,7 @@ export function CodeTab({ compact = false, followIn, single, onOpenOwnTab, issue
           {!compact && picker}
           {!isSmall && query.trim() !== '' && matches.length === 0 && look && <p className="code-message" role={statusRole}>No matching files.</p>}
           {!isSmall && <Files files={matches} selected={current?.path} onOpen={onOpen} onShow={show} {...{ active, author, portrait, onOpenOwnTab }} />}
-          {!isSmall && look && look.more > 0 && <p className="code-message">{look.more.toLocaleString('en-US')} more files aren’t listed.</p>}
+          {!isSmall && look && look.more > 0 && <p className="code-message">{look.more.toLocaleString('en-US')} more {look.more === 1 ? 'file isn’t' : 'files aren’t'} listed.</p>}
           {!compact && follow}
         </section>}
         <div className="code-main">
@@ -269,7 +269,7 @@ function Files({ files, selected, onOpen, onShow, active, author, portrait, onOp
                   <small>{active === id ? <span className="code-active">Writing now</span> : <>{did[file.how]}{file.at !== null && <>, <Ago at={file.at} short /></>}</>}</small>
                 ) : placeOf(id) !== '' && <small><AsNamed>{placeOf(id)}</AsNamed></small>}
               </div>
-              {!file.how && <Button size="small" look="plain" label={`Show it anyway, ${asOneLine(id)}`} onPress={() => { onShow(file) }}>Show it anyway</Button>}
+              {!file.how && <Button size="small" look="plain" label={`Show file anyway, ${asOneLine(id)}`} onPress={() => { onShow(file) }}>Show file anyway</Button>}
             </GridListItem>
           ) : (
             <GridListItem id={id} isDisabled className="code-place" textValue={asOneLine(head ?? '')}><AsNamed>{head ?? ''}</AsNamed></GridListItem>
@@ -338,7 +338,7 @@ export function OpenFile({ change, heading, file, problem, onShow, isShowing, si
       {!file || hidden ? head(null) : null}
       {problem !== undefined && <p className="code-message" role={statusRole}>{problem}</p>}
       {hidden ? (
-        <Empty icon="key" title="This file may hold passwords" actions={<Button isPending={isShowing} onPress={() => { stay(); onShow() }}>Show it anyway</Button>}>
+        <Empty icon="key" title="This file may hold passwords" actions={<Button isPending={isShowing} onPress={() => { stay(); onShow() }}>Show file anyway</Button>}>
           It stays visible until you open another file or leave this tab. Agents may still be able to read it.
         </Empty>
       ) : file ? (

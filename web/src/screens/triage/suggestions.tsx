@@ -96,7 +96,7 @@ export function Suggestions({ issue, team, types, known, row, hrefOf, onSettle, 
     const from = seen.fromOf(field)
     const what = `${fields[field]} ${name}`
     send(id, {
-      no: take ? `${what} wasn’t set on ${issue.id}.` : `The suggestion “${what}” is still at ${issue.id}.`,
+      no: take ? `${what} wasn’t set on ${issue.id}.` : `The suggestion “${what}” is still on ${issue.id}.`,
       isSeen: () => shownIds.current.has(id),
     }, async () => {
       const changed = changes[id]
@@ -135,7 +135,7 @@ export function Suggestions({ issue, team, types, known, row, hrefOf, onSettle, 
                     <Words>{`${by ?? 'Nonlinear'}: “${why.said}”`}</Words>
                   ) : (
                     <>
-                      <Similar {...why.similar} {...{ issue, row, hrefOf, onRelate, off }} /> have it.
+                      This value appears on <Similar {...why.similar} {...{ issue, row, hrefOf, onRelate, off }} />.
                     </>
                   )}
                 </p>
@@ -196,8 +196,8 @@ function Similar({ of, have, ids, issue, row, hrefOf, onRelate, off }: SimilarPr
               {one && foundMark(one)}
               <div>
                 <TextLink href={hrefOf(id)}>{one ? <FoundLine issue={one} /> : id}</TextLink>
-                {!isLinked && onRelate && <Relate id={id} off={off} no={`${issue.id} and ${id} don’t link to each other.`} onRelate={() => onRelate(issue.id, id)} />}
-                <p className="triage-linked" role="status">{isLinked && 'They link to each other'}</p>
+                {!isLinked && onRelate && <Relate id={id} off={off} no={`${issue.id} and ${id} aren’t linked.`} onRelate={() => onRelate(issue.id, id)} />}
+                <p className="triage-linked" role="status">{isLinked && 'Issues linked'}</p>
               </div>
             </li>
           )
@@ -226,7 +226,7 @@ function Relate({ id, no, off, onRelate }: { id: string; no: string; off: string
       >
         Related to this issue
       </Button>
-      <Refused what="They aren’t linked.">{problem}</Refused>
+      <Refused what="Issues aren’t linked.">{problem}</Refused>
     </div>
   )
 }

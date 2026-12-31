@@ -94,20 +94,20 @@ export function OwnColors({ look, name, shown, side, onSide, onMove, onLook, onP
   const says = isSmall
     ? 'Press a color to change it.'
     : side === shown
-      ? `For the ${side} side of ${name}. Its ${other(side)} side has its own.`
-      : `You change the ${side} side of ${name}. Your window stays ${shown}.`
+      ? `Editing ${name} in ${side} mode. ${other(side)} mode has separate colors.`
+      : `Editing ${name} in ${side} mode. Your window stays in ${shown} mode.`
   return (
-    <section className="looks-section" data-setting="own-colors" aria-label="Your own colors">
+    <section className="looks-section" data-setting="own-colors" aria-label="Custom colors">
       <div className="looks-section-head">
-        <h2>Your own colors</h2>
+        <h2>Custom colors</h2>
         <Segments
-          label="Which side"
+          label="Mode to edit"
           value={side}
           onChange={(to) => {
             setOpen(false)
             onSide(to)
           }}
-          choices={[{ id: 'light', name: 'Light side' }, { id: 'dark', name: 'Dark side' }]}
+          choices={[{ id: 'light', name: 'Light mode' }, { id: 'dark', name: 'Dark mode' }]}
         />
       </div>
       <p className="looks-quiet" role="status">{says}</p>
@@ -115,7 +115,7 @@ export function OwnColors({ look, name, shown, side, onSide, onMove, onLook, onP
         <div className="looks-wells" ref={well}>
           <ToggleButtonGroup
             {...around}
-            aria-label="Which color"
+            aria-label="Color to edit"
             selectionMode="single"
             disallowEmptySelection
             selectedKeys={[at]}
@@ -155,7 +155,7 @@ export function OwnColors({ look, name, shown, side, onSide, onMove, onLook, onP
               onPlain(side)
             }}
           >
-            Back to the theme
+            Reset to theme
           </Button>
         </div>
         {!isSmall && picker}
@@ -195,7 +195,7 @@ function Picker({ name, value, says, onPick, off }: PickerProps) {
   const { isOff, whileOff, why } = useOff(off)
   /** What was typed as a number and not sent yet. If the page goes while the field has the focus, nobody hears of it. */
   const typed = useRef('')
-  useNotSaved(() => (typed.current.toLowerCase() === value ? null : { words: typed.current, why: off === undefined ? 'You went on before Enter.' : `${off}.` }))
+  useNotSaved(() => (typed.current.toLowerCase() === value ? null : { words: typed.current, why: off === undefined ? 'You left before pressing Enter.' : `${off}.` }))
   const done = (to: Picked) => {
     // What was typed when the server went away comes when the field is left. Then it waits, as a color that is moved.
     onPick(asHex(to), !isOff)
@@ -228,7 +228,7 @@ function Picker({ name, value, says, onPick, off }: PickerProps) {
       >
         <span className="looks-swatch" style={{ background: value }} />
         <ColorField
-          aria-label="The number of the color"
+          aria-label="Hex color"
           value={color}
           isReadOnly={isOff}
           onChange={(to) => {
@@ -285,7 +285,7 @@ function Readable({ look, side, shown, onLook, notes: { kept, mended }, onNotes,
     onNotes({ kept, mended: { after: JSON.stringify([next.theme, side, after]), words: fixedWords(colors, after, moved, surfaces), before: ownOf(look, side) } })
     onLook(next)
   }
-  const count = bad.length === 1 ? '1 color can’t be read well' : `${String(bad.length)} colors can’t be read well`
+  const count = bad.length === 1 ? '1 color has low contrast' : `${String(bad.length)} colors have low contrast`
   const marks = bad.filter((id) => id !== 'panel' && id !== 'side').slice(0, 4)
   const better = marks.length > 0 && kept !== says ? colorsOf(withOwn(look, side, fix(baseOf(look, side), ownOf(look, side)).own), side) : null
   return (
@@ -294,13 +294,13 @@ function Readable({ look, side, shown, onLook, notes: { kept, mended }, onNotes,
         {bad.length === 0 && mended?.after !== says && (
           <p className="looks-fine">
             <StatusMark kind="done" size={18} silent />
-            Everything is easy to read, on every ground.
+            All colors have enough contrast against their backgrounds.
           </p>
         )}
         {bad.length === 0 && mended?.after === says && (
           <div className="looks-mended">
             <StatusMark kind="done" size={20} silent />
-            <p><strong>Everything can be read now.</strong> {mended.words}</p>
+            <p><strong>All colors now have enough contrast.</strong> {mended.words}</p>
             <Button
               look="text"
               off={off}
@@ -318,7 +318,7 @@ function Readable({ look, side, shown, onLook, notes: { kept, mended }, onNotes,
           <div className="looks-mended">
             <StatusMark kind="stuck" size={18} silent />
             <p>{count}.</p>
-            <Button look="text" off={off} onPress={mend}>Fix it for me</Button>
+            <Button look="text" off={off} onPress={mend}>Improve contrast</Button>
           </div>
         )}
       </div>
@@ -341,10 +341,10 @@ function Readable({ look, side, shown, onLook, notes: { kept, mended }, onNotes,
             >
               Keep {bad.length === 1 ? 'it' : 'them'}
             </Button>
-            <Button look="primary" icon="brush" off={off} onPress={mend}>Fix it for me</Button>
+            <Button look="primary" icon="brush" off={off} onPress={mend}>Improve contrast</Button>
           </div>
           {better && (
-            <ul className="looks-pairs" aria-label="What the button changes">
+            <ul className="looks-pairs" aria-label="Proposed color changes">
               {marks.map((id) => {
                 const called = wells.find((one) => one.id === id)?.name
                 return (

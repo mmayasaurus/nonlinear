@@ -10,10 +10,11 @@ gallery: [Templates, TemplatesNone]
 checked: 2026-12-30 f2bbcffc2
 tried: not yet
 ---
-Use a template to start new issues with a title, description, **Done means** checklist, type, priority, labels, project, and owner. In team settings, go to **General** → **More options** and open `screen:/team/:team/settings/templates`, choose **This team** or **All teams**, then choose `button:New template`. You can also open an issue’s menu and choose `button:Save as a template`.
+Use a template to start new issues with a title, description, **Done means** checklist, type, priority, labels, project, and owner. In team settings, go to **General** → **More options** and open `screen:/team/:team/settings/templates`. Choose **This team** or **All teams**, then press `button:New template`.
 
 ## Good to know
 
+- You can also open an issue’s menu and choose `button:Save as a template`.
 - Under **Default for**, choose **Me**, **My agents**, or **Both**. Choose **Nobody** to use the template only when you select it. A team’s own default takes precedence over a shared default. Opening and closing a new issue leaves no draft if you haven’t changed anything.
 - Press `key:new-template` or choose `button:Use a template` in `screen:/new`. Your existing title and description stay in place. Review the checklist and fill in the blanks in single brackets.
 - Use double brackets around a page name, like [[Delivery notes]], in the description. The link follows page renames once you file the issue. Update the template yourself if the page name changes.

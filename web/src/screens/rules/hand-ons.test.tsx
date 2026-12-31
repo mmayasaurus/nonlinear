@@ -156,7 +156,7 @@ test('throwing away a refused hand-on draft uses the shared undoable disposal an
       undoSecond = undefined
       press()
       expect(drafts['hand on']).toEqual({ from: '7', text: '12' })
-      expect(toasts.at(-1)?.text).toBe('Your earlier words didn’t come back.')
+      expect(toasts.at(-1)?.text).toBe('Couldn’t restore your earlier draft.')
       finished = true
     }
     return null

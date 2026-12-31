@@ -137,7 +137,7 @@ export function RuleForm({ live, endTrial, hasConflict, isOpen, draft, onChange,
           </div>
           {live && <Part name="When" note={undefined}>
             <div className="automation-actions">
-              {([['enters_triage', 'Enters Triage'], ['filed', 'Issue filed'], ['got_stuck', 'Gets stuck'], ['sent_back', 'Sent back twice'], ['parts_ended', 'Last sub-issue closes']] as const).map(([id, name]) =>
+              {([['enters_triage', 'Enters Triage'], ['filed', 'Issue created'], ['got_stuck', 'Gets stuck'], ['sent_back', 'Sent back twice'], ['parts_ended', 'Last sub-issue closes']] as const).map(([id, name]) =>
                 <Button key={id} aria-pressed={when === id} look={when === id ? 'primary' : 'plain'} onPress={() => { trigger(id) }}>{name}</Button>)}
               <Picker label="Status changes to" none="Status changes to…" caret choices={given.team.statuses.filter((one) => !one.hidden)}
                 value={typeof when === 'object' && 'becomes' in when ? when.becomes : null} onChange={(becomes) => { trigger({ becomes }) }} />
@@ -251,9 +251,9 @@ export function RuleForm({ live, endTrial, hasConflict, isOpen, draft, onChange,
           {live && whyNot && <p role="alert">{whyNot}</p>}
           {live && draft.then.length > 0 && <p><Words>{sentence(draft, known)}</Words></p>}
           {(!live || draft.then.length > 0) && <WouldHave tried={tried} live={live} />}
-          {live && <MoreOptions count={2} about="How often this automation can run">
+          {live && <MoreOptions count={2} about="Run limits">
             {(['minute', 'hour'] as const).map((key) => <div className="automation-actions" key={key}>
-              <Field label={key === 'minute' ? 'Runs per minute' : 'Runs per hour on one issue'} value={options[key] === null ? '' : String(options[key])}
+              <Field label={key === 'minute' ? 'Runs per minute' : 'Runs per issue per hour'} value={options[key] === null ? '' : String(options[key])}
                 onChange={(value) => { if (/^\d*$/.test(value) && Number.isFinite(Number(value))) set({ options: { ...options, [key]: value === '' ? null : Number(value) } }) }} />
               <Button onPress={() => { set({ options: { ...options, [key]: options[key] === null ? defaults[key] : null } }) }}>{options[key] === null ? 'Use default limit' : 'No limit'}</Button>
               {options[key] === null && <span>No limit</span>}
@@ -410,9 +410,9 @@ function WouldHave({ tried, live }: { tried: Tried | null; live?: boolean | unde
   const shown = isAll ? (tried?.changed ?? []) : (tried?.changed.slice(0, 3) ?? [])
   return (
     <section className="rule-tried" aria-labelledby="rule-tried">
-      {live && <><strong>What would it have done?</strong><p>Last 30 days · Nothing was changed.</p>
+      {live && <><strong>What would this automation have done?</strong><p>Preview of the last 30 days. Nothing changed.</p>
         {tried?.problem && <p role="alert">{tried.problem}</p>}
-        {!!tried?.unknown && <p>Not known for {tried.unknown} {tried.unknown === 1 ? 'event' : 'events'}. History is incomplete.</p>}</>}
+        {!!tried?.unknown && <p>No result for {tried.unknown} {tried.unknown === 1 ? 'event' : 'events'}. History is incomplete.</p>}</>}
       <header>
         <div role="status">
           <h3 id="rule-tried">

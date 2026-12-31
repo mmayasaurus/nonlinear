@@ -30,7 +30,9 @@ Find and work on issues:
   areas        List areas with open issues
   projects     List your teams' projects and their numbers
   pages        Find pages by title or text
-  page         Read, write, add to, create or check a page
+  page         Read, write, extend, create or check a page, attach files or list versions
+  folders      List the folders in Docs that you can read
+  folder       List or read what is in a folder of Docs
   mine         Show issues you own or have claimed
   search       Search issues, comments, pages, filenames, decisions and facts
   brief        Get a one-page overview to start work
@@ -43,7 +45,7 @@ Find and work on issues:
   react        Add or remove a reaction on an issue or comment
   fields       List custom fields and their choices
   set          Set or clear a custom field on an issue
-  edit         Change its fields, such as priority, labels, due date or description
+  edit         Change issue fields such as priority, labels, due date or description
   attach       Attach a file to an issue
   prove        Submit proof for the issue or a line of "Done means"
   handoff      Record what you tried, what works and what's next

@@ -98,7 +98,7 @@ export function nameOfWaits({ is, to }: Waits): string {
     phone, and else it lies online until the Mac takes it. */
 export function waitsSaid(one: Waits, mac: MacNow): string {
   const what = one.is === 'answer' || one.is === 'new' ? null : nameOfWaits(one)
-  if (one.refused !== undefined) return `${what ?? nameOfWaits(one)} wasn’t taken`
-  if (mac.is === 'offline' || mac.is === 'used_up') return what === null ? 'Waits to be sent' : `${what} waits to be sent`
+  if (one.refused !== undefined) return `${what ?? nameOfWaits(one)} wasn’t accepted`
+  if (mac.is === 'offline' || mac.is === 'used_up') return what === null ? 'Queued to send' : `${what} is queued to send`
   return what === null ? 'Waiting for your Mac' : `${what} waits for your Mac`
 }
