@@ -294,6 +294,7 @@ const deeds: Record<string, string> = {
 const settingNames: Record<string, string> = {
   'look.theme': 'the theme', 'look.mode': 'whether the window is light or dark', 'look.font': 'the font',
   'look.rows': 'row height', 'shell.sidebar': 'the width of the sidebar', 'shell.team': 'which team the sidebar shows',
+  'shell.sidebar.hidden': 'whether the main sidebar is hidden',
   'shell.projects.folded': 'whether Projects is folded', 'shell.shift.folded': 'whether On shift now is folded',
 }
 const settingOf = (key: string) => settingNames[key] ?? (key.startsWith('view.') ? 'how a list of issues is shown' : 'a setting')

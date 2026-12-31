@@ -77,7 +77,6 @@ function SideHeading({ id, name, count, fold: [folded, setFolded], returnTo, hre
 }
 
 export interface SidebarProps {
-  tools?: ReactNode
   /** The screens that are built. */
   built: readonly Built[]
   teams: readonly TeamView[]
@@ -106,7 +105,7 @@ export interface SidebarProps {
   onShift?: ReactNode
 }
 
-export function Sidebar({ tools, built, teams, team, onTeam, projects, projectFold, rows, snoozed, here, width, isUsual, onWidth, favorites, onShift }: SidebarProps) {
+export function Sidebar({ built, teams, team, onTeam, projects, projectFold, rows, snoozed, here, width, isUsual, onWidth, favorites, onShift }: SidebarProps) {
   const entries = (place: Built['place']) => built.filter((line) => line.place === place)
   const ofProject = built.find((line) => line.place === 'project')
   const allProjects = built.find((line) => line.address === '/projects')
@@ -129,7 +128,6 @@ export function Sidebar({ tools, built, teams, team, onTeam, projects, projectFo
     ...news.filter((line) => line.address === '/roadmap')]
   return (
     <nav id="sidebar" className="side-frame" aria-label="Main" style={{ width }}>
-      {tools}
       <div className="side">
         <div className="side-head">
           <Logo />
@@ -362,6 +360,7 @@ export function Edge({ width, isUsual, onWidth }: Pick<SidebarProps, 'width' | '
       onPointerMove={onPointerMove}
       onPointerUp={letGo}
       onPointerCancel={letGo}
+      onLostPointerCapture={letGo}
       onDoubleClick={() => {
         onWidth(undefined, true)
       }}

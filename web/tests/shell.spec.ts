@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import type { Locator, Page } from '@playwright/test'
 import type { Had } from '../src/wire/Had.ts'
 import type { IssueRow } from '../src/wire/IssueRow.ts'
+import { pointAt, press } from './gallery.ts'
 import { expect, expectBigEnough, expectNoBarriers, expectNothingCutOff, expectWellMade, looks, picture, test, type Nonlinear } from './nonlinear.ts'
 
 // The window around every screen, tried with screens that are made up:
@@ -75,11 +76,12 @@ for (const { name, ...look } of looks) {
         - paragraph:
           - strong: Test copy
           - text: Nothing in here is real. Try anything you like.
-      - navigation "Main":
+      - region "Window":
         - button "Back" [disabled]
         - button "Forward" [disabled]
         - button "Hide main sidebar" [expanded]
         - button "Shortcuts"
+      - navigation "Main":
         - button "Test, go to another team": Test
         - link "New issue"
         - list:
@@ -1134,9 +1136,17 @@ test('Tab begins with a way past the sidebar, and reaches everything in it', asy
   const show = next.getByRole('button', { name: 'Show main sidebar' })
   await expect(show).toHaveAttribute('aria-expanded', 'false')
   await expect(next.getByRole('button', { name: 'Shortcuts' })).toBeInViewport()
+  await expectWellMade(next)
   await show.press('Enter')
-  await expect(next.getByRole('button', { name: 'Hide main sidebar' })).toBeFocused()
+  const hide = next.getByRole('button', { name: 'Hide main sidebar' })
+  await expect(hide).toBeFocused()
   await expect(entry(next, 'Inbox')).toBeVisible()
+  // Press the same spot again without moving the pointer or waiting for a new button.
+  await pointAt(next, hide)
+  await press(next)
+  await expect(show).toBeVisible()
+  await press(next, 2)
+  await expect(hide).toBeVisible()
   await expect(other.getByRole('navigation', { name: 'Main' })).toBeHidden()
 })
 

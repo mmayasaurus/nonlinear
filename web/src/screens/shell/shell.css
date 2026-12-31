@@ -13,10 +13,22 @@
     flex: 1;
     min-height: 0;
 
+    /* The same buttons stay under the pointer when the sidebar goes away. */
+    &:has(> .window-tools):not([data-sidebar-hidden]) {
+      --tools-height: 34px;
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr);
+      grid-template-rows: var(--tools-height) minmax(0, 1fr);
+
+      > .screen-frame {
+        grid-area: 1 / 2 / 3 / 3;
+      }
+    }
+
     &[data-sidebar-hidden] {
       flex-direction: column;
 
-      /* Keep the settings search and each list's place while the sidebar is out of sight. */
+      /* Keep each list's place while the sidebar is out of sight. */
       .side-frame {
         display: none;
       }
@@ -91,10 +103,10 @@
   .window-tools {
     display: flex;
     flex: none;
-    flex-wrap: wrap;
     align-items: center;
     padding: 6px 9px 0;
     color: var(--mut);
+    --ko: var(--side);
 
     .icon-button:first-child svg {
       transform: rotate(180deg);
@@ -102,12 +114,30 @@
     [aria-controls='sidebar'] svg {
       transform: scaleX(-1);
     }
+    [data-waiting] {
+      position: relative;
+
+      &::after {
+        position: absolute;
+        top: 1px;
+        right: 1px;
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--acc);
+        box-shadow: 0 0 0 1px var(--ko);
+        content: '';
+      }
+    }
     .icon-button[data-off] {
       opacity: 0.45;
     }
     .button {
       padding: 0 3px;
-      font-size: 12px;
+    }
+    kbd {
+      width: 26px;
+      padding: 0;
     }
     .button:not(.button ~ .button) {
       margin-left: auto;
@@ -121,7 +151,7 @@
     min-width: 0;
     min-height: 0;
 
-    .window-tools + :is(.side, .set-side) {
+    .window-tools + & > :is(.side, .set-side) {
       padding-top: 4px;
     }
   }
@@ -392,7 +422,8 @@
      pointed at or held. */
   .side-edge {
     position: absolute;
-    top: 8px;
+    /* The edge starts beside the tools, level with the top of the page. */
+    top: calc(8px - var(--tools-height, 0px));
     right: 0;
     bottom: 8px;
     width: 8px;

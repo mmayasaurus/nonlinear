@@ -42,7 +42,7 @@ function latelyIcon(icon: LatelyIcon): Command['icon'] {
 }
 
 /** The command menu, with what the screen that is open is about, and all that can be reached. */
-export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately, openGuide }: AlwaysProps) {
+export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately, openGuide, sidebarAction }: AlwaysProps) {
   const store = useStore()
   const basics = useBasics()
   const { crew } = basics
@@ -273,7 +273,12 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
             })),
           }] : []),
           ...(chat ? [chat] : []),
-          ...anywhereAmong({ makes: places.filter(({ makes }) => makes), search, places: places.filter((one) => !one.makes && !one.isSearch) }, (does) => {
+          ...anywhereAmong({
+            makes: places.filter(({ makes }) => makes), search, places: places.filter((one) => !one.makes && !one.isSearch),
+            sidebar: sidebarAction === undefined ? undefined : {
+              id: sidebarAction, words: sidebarAction, icon: 'sidepanel', caps: capsFor('main-sidebar'), onDo: () => { press('main-sidebar') },
+            },
+          }, (does) => {
             if (does.what === 'go' && does.address === '/quick') {
               store.call({ window: { quick: 'show' } }).catch((why: unknown) => {
                 toast({ text: 'Quick Add didn’t open.', note: why instanceof Error ? why.message : 'Try again.', wrong: true })

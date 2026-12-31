@@ -94,6 +94,8 @@ export interface AlwaysProps {
   onClose: () => void
   /** Does what this key does while nothing is open, and says whether it did. */
   press: (does: Does) => boolean
+  /** Absent when the main sidebar isn't available, including in Settings. */
+  sidebarAction?: string | undefined
   /** The screens that somebody can go to from anywhere now, in the order of the list: those that
       are built, and need nothing in their address but a team. */
   reach: readonly Reach[]
