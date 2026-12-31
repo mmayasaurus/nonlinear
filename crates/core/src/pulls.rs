@@ -134,6 +134,8 @@ pub struct RepoToAsk {
     pub name: String,
     /// A team has it that didn't at the last look, so all that are open have to be seen again.
     pub whole: bool,
+    /// A team that uses this repository has a live claim.
+    pub active: bool,
     /// All that changed before this has been seen, by GitHub's clock. Nothing if nobody has
     /// ever looked.
     pub known_until: Option<Ms>,
@@ -164,7 +166,9 @@ impl Store {
                              (SELECT max(updated_at) FROM pull_requests WHERE repo_id = repos.id), 0))
                          FROM repo_teams JOIN repos ON repos.id = repo_id
                          WHERE team_id = teams.id AND linked_at IS NOT NULL
-                             AND repos.name = chosen.value)
+                             AND repos.name = chosen.value),
+                     EXISTS(SELECT 1 FROM claims JOIN issues i ON i.id=claims.issue_id
+                         WHERE claims.ended_at IS NULL AND i.team_id=teams.id AND i.trashed_at IS NULL)
                  FROM teams, json_each(teams.repos) chosen
                  WHERE teams.trashed_at IS NULL ORDER BY teams.id, chosen.key",
             )?;
@@ -172,17 +176,20 @@ impl Store {
             let mut all: Vec<RepoToAsk> = Vec::new();
             while let Some(row) = rows.next()? {
                 let (name, known_until): (String, Option<Ms>) = (row.get(0)?, row.get(1)?);
+                let active: bool = row.get(2)?;
                 let there = all
                     .iter_mut()
                     .find(|one| one.name.eq_ignore_ascii_case(&name));
                 match there {
                     Some(there) => {
+                        there.active |= active;
                         there.whole |= known_until.is_none();
                         there.known_until = there.known_until.max(known_until);
                     }
                     None => all.push(RepoToAsk {
                         name,
                         whole: known_until.is_none(),
+                        active,
                         known_until,
                     }),
                 }
@@ -1095,6 +1102,10 @@ impl Pull<'_> {
 /// A line of the history about a pull request. Only what there is since says something.
 pub(crate) fn about_a_pull(conn: &Connection, side: &Value) -> Result<Option<String>, CoreError> {
     let what = match side["what"].as_str() {
+        Some("clean") => "passed all checks and reviews",
+        Some("blocked") => "needs attention before it can merge",
+        Some("waiting") => "is waiting for GitHub",
+        Some("unknown") => "has an unknown merge status",
         Some("a draft") => "is a draft",
         Some("open") => "is open",
         Some("ready") => "is ready to be looked at",
@@ -1276,7 +1287,7 @@ pub(crate) fn forget_unlinked(
 /// like, so those of the repository itself come first.
 const SHOWN: &str = "
     SELECT issue_pulls.issue_id, repos.name, pull_requests.number, pull_requests.state,
-        pull_requests.from_outside, pull_requests.title, pull_requests.branch
+        pull_requests.from_outside, repos.github_id, pull_requests.commit_id, pull_requests.title, pull_requests.branch
     FROM json_each(?1) these
     CROSS JOIN issue_pulls ON issue_pulls.issue_id = these.value AND issue_pulls.kind <> 'not'
     CROSS JOIN pull_requests ON pull_requests.id = issue_pulls.pull_id AND commit_id <> ''
@@ -1287,16 +1298,24 @@ const SHOWN: &str = "
 type Marks = HashMap<i64, (Vec<PullMark>, u32)>;
 
 /// The marks for the rows of these issues, all with one question.
-pub(crate) fn pulls_of(conn: &Connection, these: &str) -> Result<Marks, CoreError> {
-    marks(conn.prepare(SHOWN)?.query([these])?)
+pub(crate) fn pulls_of(
+    store: Option<&Store>,
+    conn: &Connection,
+    these: &str,
+) -> Result<Marks, CoreError> {
+    marks(store, conn.prepare(SHOWN)?.query([these])?)
 }
 
 /// The same for each of the crew, or for only one: those of the issues that it works on, or was
 /// the last to work on. In the same order, and each once.
-pub(crate) fn pulls_by_crew(conn: &Connection, only: Option<i64>) -> Result<Marks, CoreError> {
+pub(crate) fn pulls_by_crew(
+    store: &Store,
+    conn: &Connection,
+    only: Option<i64>,
+) -> Result<Marks, CoreError> {
     let sql = "
         SELECT DISTINCT claims.crew_id, repos.name, pull_requests.number, pull_requests.state,
-            pull_requests.from_outside
+            pull_requests.from_outside, repos.github_id, pull_requests.commit_id
         FROM issue_pulls
         JOIN claims ON claims.id = (SELECT max(id) FROM claims
             WHERE claims.issue_id = issue_pulls.issue_id AND claims.kind = 'work')
@@ -1306,11 +1325,11 @@ pub(crate) fn pulls_by_crew(conn: &Connection, only: Option<i64>) -> Result<Mark
         JOIN repos ON repos.id = pull_requests.repo_id
         WHERE issue_pulls.kind <> 'not' AND (?1 IS NULL OR claims.crew_id = ?1)
         ORDER BY pull_requests.from_outside, pull_requests.number DESC, repos.name";
-    marks(conn.prepare(sql)?.query([only])?)
+    marks(Some(store), conn.prepare(sql)?.query([only])?)
 }
 
 /// Each row begins with whose it is. Then comes what the mark says.
-fn marks(mut rows: Rows) -> Result<Marks, CoreError> {
+fn marks(store: Option<&Store>, mut rows: Rows) -> Result<Marks, CoreError> {
     let mut found = Marks::new();
     while let Some(row) = rows.next()? {
         let (marks, in_all) = found.entry(row.get(0)?).or_default();
@@ -1318,32 +1337,52 @@ fn marks(mut rows: Rows) -> Result<Marks, CoreError> {
         if marks.len() == IN_A_ROW {
             continue;
         }
-        let mark = PullMark {
+        let mut mark = PullMark {
+            status: None,
             repo: row.get(1)?,
             number: row.get(2)?,
             state: state_of(&row.get::<_, String>(3)?)?,
             from_outside: row.get(4)?,
         };
+        if let (Some(store), Some(repo)) = (store, row.get(5)?) {
+            let commit: String = row.get(6)?;
+            mark.status = store
+                .pull_looks()
+                .get(repo, mark.number, &commit, mark.state)
+                .map(|one| one.current(store));
+        }
         marks.push(mark);
     }
     Ok(found)
 }
 
 /// The pull requests of one issue, with their titles.
-pub(crate) fn pulls_on(conn: &Connection, issue: i64) -> Result<Vec<PullView>, CoreError> {
+pub(crate) fn pulls_on(
+    store: &Store,
+    conn: &Connection,
+    issue: i64,
+) -> Result<Vec<PullView>, CoreError> {
     let mut statement = conn.prepare(SHOWN)?;
     let mut rows = statement.query([json!([issue]).to_string()])?;
     let mut found = Vec::new();
     while let Some(row) = rows.next()? {
         let (repo, number): (String, u32) = (row.get(1)?, row.get(2)?);
+        let state = state_of(&row.get::<_, String>(3)?)?;
+        let commit: String = row.get(6)?;
+        let looks = store.pull_looks();
+        let seen = row
+            .get::<_, Option<i64>>(5)?
+            .and_then(|id| looks.get(id, number, &commit, state));
         found.push(PullView {
+            status: seen.map(|one| one.current(store)),
+            details: seen.map(|one| one.details.clone()),
             url: format!("https://github.com/{repo}/pull/{number}"),
             repo,
             number,
-            state: state_of(&row.get::<_, String>(3)?)?,
+            state,
             from_outside: row.get(4)?,
-            title: row.get(5)?,
-            branch: row.get(6)?,
+            title: row.get(7)?,
+            branch: row.get(8)?,
         });
     }
     Ok(found)

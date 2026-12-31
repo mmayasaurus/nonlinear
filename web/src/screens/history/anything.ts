@@ -3,6 +3,7 @@ import type { Part } from '../../wire/Part.ts'
 /** Whether something that happens to a part has a line in the history. Each part has to be here, also
     a new one, or this doesn't compile. */
 const hasLines: Readonly<Record<Part, boolean>> = {
+  pulls: false,
   snooze: true,
   fields: true,
   views: true,

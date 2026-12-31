@@ -31,7 +31,7 @@ export function asRow(issue: IssueView, flags: readonly Flag[], choices: Choices
     children: [subs.filter(({ open }) => !open).length, subs.length],
     files: issue.attachments.length,
     comments: issue.comments.length,
-    pulls: issue.pulls.map(({ repo, number, state, from_outside }) => ({ repo, number, state, from_outside })),
+    pulls: issue.pulls.map(({ repo, number, state, from_outside, status }) => ({ repo, number, state, from_outside, ...(status && { status }) })),
     pulls_in_all: issue.pulls.length,
     starts_on: issue.starts_on,
     began_at: issue.began_at,

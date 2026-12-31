@@ -264,7 +264,7 @@ pub fn parts(b: &Bench) -> BTreeMap<Part, String> {
             }
             Part::Looks => format!("{:?}", b.store.looks().unwrap()),
             // Kept in `lately.json` by the server, not in the database.
-            Part::Lately | Part::Running => String::new(),
+            Part::Lately | Part::Running | Part::Pulls => String::new(),
         }
     };
     Part::ALL.map(|part| (part, shown(part))).into()

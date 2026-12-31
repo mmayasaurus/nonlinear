@@ -61,7 +61,7 @@ impl Store {
                     );
                     let since = self.now() - LINGERS;
                     let values = named_params! { ":since": since, ":team": team };
-                    rows_where(conn, &current, values, quiet_before)?
+                    rows_where(self, conn, &current, values, quiet_before)?
                 }
                 Rows::These(ids) => {
                     let mut found = Vec::new();
@@ -79,7 +79,7 @@ impl Store {
                     }
                     let these = serde_json::to_string(&found)?;
                     let values = named_params! { ":these": these };
-                    rows_where(conn, LISTED, values, quiet_before)?
+                    rows_where(self, conn, LISTED, values, quiet_before)?
                 }
                 Rows::Finished { before, limit } => {
                     let values = named_params! {
@@ -92,7 +92,7 @@ impl Store {
                             WHERE f.finished_at < :before
                               AND f.trashed_at IS NULL AND ft.trashed_at IS NULL
                             ORDER BY f.finished_at DESC LIMIT :limit))";
-                    rows_where(conn, last, values, quiet_before)?
+                    rows_where(self, conn, last, values, quiet_before)?
                 }
             };
             let at = newest_event(conn)?;
@@ -145,12 +145,13 @@ struct Made {
 ///
 /// What hangs on them is looked up once for all of them, not once for each.
 fn rows_where(
+    store: &Store,
     conn: &Connection,
     condition: &str,
     values: impl Params,
     quiet_before: Ms,
 ) -> Result<Vec<IssueRow>, CoreError> {
-    let found = numbered_where(conn, condition, values, quiet_before)?;
+    let found = numbered_where(Some(store), conn, condition, values, quiet_before)?;
     Ok(found.into_iter().map(|(_, row)| row).collect())
 }
 
@@ -162,6 +163,7 @@ pub(crate) fn rows_of(
 ) -> Result<HashMap<i64, IssueRow>, CoreError> {
     let these = serde_json::to_string(issues)?;
     let found = numbered_where(
+        None,
         conn,
         LISTED,
         named_params! { ":these": these },
@@ -172,6 +174,7 @@ pub(crate) fn rows_of(
 
 /// The same, each with its issue's number in the database.
 pub(crate) fn numbered_where(
+    store: Option<&Store>,
     conn: &Connection,
     condition: &str,
     values: impl Params,
@@ -218,7 +221,7 @@ pub(crate) fn numbered_where(
     let mut labels = labels_of(conn, &these)?;
     let mut owners = owners_of(conn, &these)?;
     let (mut blockers, mut open) = blockers_of(conn, &these)?;
-    let mut pulls = pulls_of(conn, &these)?;
+    let mut pulls = pulls_of(store, conn, &these)?;
     let mut claims = live_claims(conn, quiet_before)?;
     let mut same_files = same_files_now(conn)?;
     let finished = found.into_iter().map(|mut one| {

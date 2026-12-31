@@ -647,6 +647,7 @@ fn a_notice_is_about_100_questions_and_the_rest_comes_next() {
         changed_at: first.asks[0].changed_at,
     };
     let too_many = Notice {
+        pulls: Vec::new(),
         notes: Vec::new(),
         triage: Vec::new(),
         line: first.line.clone(),

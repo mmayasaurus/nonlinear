@@ -6,15 +6,23 @@ use rustix::process::{Pid, getpgid};
 use super::{Answer, NoAnswer, Question, TAKEN_OUT, read, start};
 
 #[test]
-fn only_three_addresses_are_known() {
+fn only_known_questions_leave() {
     for known in [
         "rate_limit",
         "user/repos?sort=pushed&per_page=100",
-        "repos/somebody/something/pulls?state=all",
-        "repositories/1000/pulls?state=all&page=2",
+        "user/repos?page=2",
     ] {
         assert!(Question::to(known).is_some(), "{known}");
     }
+    assert!(Question::look("a/../b", None, None).is_none());
+    let question = Question::look("a/b", Some("mutation { other }"), None).unwrap();
+    let input: serde_json::Value = serde_json::from_str(question.input.as_ref().unwrap()).unwrap();
+    assert_eq!(
+        input["query"],
+        include_str!("github/questions/look.graphql")
+    );
+    assert!(!input["query"].as_str().unwrap().contains("mutation"));
+    assert_eq!(input["variables"]["open"], "mutation { other }");
     for other in [
         "",
         "/rate_limit",
@@ -74,18 +82,18 @@ fn the_next_page_is_only_followed_to_where_it_may_lead() {
         let said = answer(&format!("HTTP/2.0 200 OK\r\nLink: {link}\r\n\r\n")).unwrap();
         said.next().map(|next| next.address)
     };
-    let page = |n: u8| format!("<https://api.github.com/repositories/5/pulls?page={n}>");
+    let page = |n: u8| format!("<https://api.github.com/user/repos?page={n}>");
     let both = format!("{}; rel=\"next\", {}; rel=\"last\"", page(2), page(6));
-    assert_eq!(next(&both).as_deref(), Some("repositories/5/pulls?page=2"));
+    assert_eq!(next(&both).as_deref(), Some("user/repos?page=2"));
     let last = format!("{}; rel=\"prev\", {}; rel=\"first\"", page(5), page(1));
     assert_eq!(next(&last), None);
     for elsewhere in [
-        "https://example.com/repositories/5/pulls?page=2",
-        "https://api.github.com.example.com/repositories/5/pulls",
-        "http://api.github.com/repositories/5/pulls",
+        "https://example.com/user/repos?page=2",
+        "https://api.github.com.example.com/user/repos",
+        "http://api.github.com/user/repos",
         "https://api.github.com/user/emails",
-        "https://api.github.com/repositories/5/pulls?x={owner}",
-        "repositories/5/pulls",
+        "https://api.github.com/user/repos?x={owner}",
+        "user/repos",
     ] {
         assert_eq!(
             next(&format!("<{elsewhere}>; rel=\"next\"")),
@@ -105,7 +113,7 @@ fn no_token_of_the_environment_goes_along() {
 /// sign-in otherwise.
 #[test]
 fn it_is_in_a_group_of_its_own() {
-    let mut running = start(Path::new("/bin/sleep"), &["60".into()]).unwrap();
+    let mut running = start(Path::new("/bin/sleep"), &["60".into()], None).unwrap();
     let it = Pid::from_child(&running.child);
     let its_group = getpgid(Some(it));
     running.child.kill().unwrap();

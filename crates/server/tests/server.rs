@@ -831,6 +831,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
     let id = || "TST-1".to_owned();
     let text = || "Some words.".to_owned();
     let notice = Notice {
+        pulls: Vec::new(),
         notes: Vec::new(),
         triage: Vec::new(),
         line: String::new(),

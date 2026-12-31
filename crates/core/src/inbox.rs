@@ -712,7 +712,13 @@ impl Store {
             let quiet_before = quiet_before(conn, now, self.limits())?;
             let mut checks = Vec::new();
             for issue in to_check(conn, true)? {
-                checks.push(issue_view(conn, issue, quiet_before, crate::Actor::Owner)?);
+                checks.push(issue_view(
+                    self,
+                    conn,
+                    issue,
+                    quiet_before,
+                    crate::Actor::Owner,
+                )?);
             }
             Ok(Waiting {
                 asks: for_the_owner(conn, now)?,

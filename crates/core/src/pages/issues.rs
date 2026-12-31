@@ -322,6 +322,7 @@ impl Store {
                 }
             }
             let mut rows: Vec<(i64, IssueRow)> = crate::rows::numbered_where(
+                Some(self),
                 c,
                 "i.id IN (SELECT value FROM json_each(?1))",
                 [json!(ids).to_string()],

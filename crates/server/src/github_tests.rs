@@ -105,20 +105,10 @@ async fn an_unchanged_answer_still_gives_the_time_on_github() {
     let b = Bench::quick();
     let github = unchanged(b.dir.path());
     let app = App::new(Arc::new(b.store), 0, Settings::default()).unwrap();
-    let mut answer = super::Pulls::default();
-    let changed = github
-        .read(
-            &app,
-            "repos/somebody/something/pulls?state=all&sort=updated&direction=desc&per_page=50"
-                .into(),
-            Some("\"one\"".into()),
-            None,
-            &mut answer,
-        )
-        .await;
-    assert!(matches!(changed, Ok(false)));
-    assert_eq!(answer.answered_at, Some(1_798_333_200_000));
-    assert_eq!(answer.ahead.len(), 1);
+    let question = super::Question::look("somebody/something", None, None).unwrap();
+    let (answer, _) = github.ask(&app, &question).await.unwrap();
+    assert_eq!(answer.status, 304);
+    assert_eq!(super::date_of(&answer), Some(1_798_333_200_000));
 }
 
 #[tokio::test]
@@ -143,14 +133,8 @@ async fn setting_the_clock_during_or_after_a_question_keeps_the_time_of_the_exch
         store.start_worked().unwrap();
         let backup = store.back_up().unwrap();
         let app = App::new(store, 0, Settings::default()).unwrap();
-        let mut page = super::Pulls::default();
-        let read = github.read(
-            &app,
-            "repos/somebody/something/pulls".into(),
-            None,
-            None,
-            &mut page,
-        );
+        let question = super::Question::look("somebody/something", None, None).unwrap();
+        let read = github.ask(&app, &question);
         // Poll the question first. While it waits for the program, change the clock.
         let change = async {
             clock.advance(1000);
@@ -163,11 +147,12 @@ async fn setting_the_clock_during_or_after_a_question_keeps_the_time_of_the_exch
             clock.set(clock.now() + jump);
         }
         clock.advance(2000);
-        assert_eq!(answer, Ok(false), "during {during}, jump {jump}");
+        let (page, at) = answer.unwrap();
+        assert_eq!(page.status, 304, "during {during}, jump {jump}");
         let repo = RepoSeen {
             linked_as: "somebody/something".into(),
-            answered_at: page.answered_at.unwrap(),
-            ahead: page.ahead[0],
+            answered_at: super::date_of(&page).unwrap(),
+            ahead: Some(at - date - 1000),
             last_look: None,
             whole: false,
             facts: None,
@@ -189,4 +174,30 @@ async fn setting_the_clock_during_or_after_a_question_keeps_the_time_of_the_exch
     }
     // GitHub gives whole seconds. Include the time the question and the save took.
     assert_eq!(marks, [date + 1000 + 3000 + 5 * MINUTE; 4]);
+}
+
+#[test]
+fn the_smallest_live_allowance_counts_and_our_share_can_run_out_first() {
+    let github = super::GitHub::new(super::Asking::default(), None);
+    let known = super::Known::default();
+    let look = |left: u32, seconds: i64, cost: u32| {
+        let header = format!(
+            "Date: Sun, 27 Dec 2026 01:00:00 GMT\r\nX-RateLimit-Reset: {}",
+            1_798_333_200 + seconds
+        );
+        let body =
+            serde_json::json!({"data":{"rateLimit":{"remaining":left,"cost":cost,"limit":5000}}});
+        let mut limits = super::lock(&github.limits);
+        limits.spent(&refusal(&header), &body, NOW);
+        limits.until(NOW)
+    };
+    assert_eq!(look(2_000, 100, 1), None);
+    assert_eq!(github.pause_of(&known), Duration::from_secs(60));
+    assert_eq!(look(1_999, 100, 1), None);
+    assert_eq!(look(3_000, 200, 1), None);
+    assert_eq!(github.pause_of(&known), Duration::from_secs(300));
+    assert_eq!(look(499, 100, 1), Some(NOW + 101_000));
+    assert_eq!(super::lock(&github.limits).until(NOW + 101_000), None);
+    assert_eq!(github.pause_of(&known), Duration::from_secs(60));
+    assert!(look(2_500, 200, 1_500).is_some());
 }

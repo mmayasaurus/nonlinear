@@ -823,6 +823,11 @@ export class Store {
 
   /** Notes that these may be others by now. If nobody says which drafts, it is all of them. */
   #isOld({ issues = [], parts = [], drafts = [], clock = false }: { issues?: readonly string[]; parts?: readonly Part[]; drafts?: readonly string[]; clock?: boolean }) {
+    if (parts.includes('pulls')) {
+      const linked = new Set(issues)
+      for (const row of this.#rows.values()) if (row.pulls.length > 0) linked.add(row.id)
+      issues = [...linked]
+    }
     this.#mayBeCalledAnew(issues)
     for (const id of issues) this.#old.issues.add(id)
     this.#old.basics ||= parts.some((part) => basicParts.has(part))
@@ -2185,6 +2190,7 @@ const isMove = (op: Op) => typeof op === 'object' && 'owner' in op && typeof op.
 function goesBy({ watchers, op, said }: Asked, touches: (id: string) => boolean, any: boolean, parts: readonly Part[]): boolean {
   if (isView(op)) {
     const view = said.answer as unknown as Partial<IssueView> | undefined
+    if (parts.includes('pulls') && (!view || view.pulls?.length)) return true
     // Of the crew only names stand in there. Whoever claims something else changes nothing of it: that
     // happens all day long, and a window can have hundreds of issues that it goes by.
     if (parts.some((part) => part === 'teams' || part === 'labels' || part === 'names')) return true

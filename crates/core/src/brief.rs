@@ -259,6 +259,7 @@ impl Store {
             let issue = find_issue(conn, id)?;
             let quiet_before = quiet_before(conn, self.now(), self.limits())?;
             let view = issue_view_for(
+                self,
                 conn,
                 issue.id,
                 quiet_before,

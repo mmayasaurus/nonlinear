@@ -360,7 +360,15 @@ impl About<'_> {
         let all = &self.view.pulls;
         let named = all.iter().take(PULLS_NAMED);
         let mut lines: Vec<String> = named
-            .map(|pull| field(&pull.label(), &pull.title, true))
+            .map(|pull| {
+                let title = field(&pull.label(), &pull.title, true);
+                let status = pull.standing(self.now);
+                if status.is_empty() {
+                    title
+                } else {
+                    format!("{title}\n{status}")
+                }
+            })
             .collect();
         let more = all.len().saturating_sub(PULLS_NAMED);
         if more > 0 {

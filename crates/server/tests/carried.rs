@@ -1799,6 +1799,7 @@ async fn a_question_and_its_answers() {
     assert_eq!(notice.asks[0].ask, number);
     // One about something else leaves it due.
     let nothing = Notice {
+        pulls: Vec::new(),
         notes: Vec::new(),
         triage: Vec::new(),
         line: String::new(),

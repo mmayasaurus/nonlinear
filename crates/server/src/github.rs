@@ -4,7 +4,10 @@
 //! It is a task of its own and no regular job: a GitHub that is slow would hold up the
 //! backups and the claims otherwise. `gh.rs` has the program that is asked.
 
-use std::collections::{BTreeMap, HashSet};
+mod allowance;
+mod look;
+
+use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::panic::AssertUnwindSafe;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex as Lock, MutexGuard, PoisonError};
@@ -14,10 +17,8 @@ use axum::http::StatusCode;
 use futures_util::FutureExt;
 use jiff::Timestamp;
 use jiff::fmt::rfc2822;
-use nonlinear_core::{
-    CoreError, Ms, Part, PullState, RepoFacts, RepoSeen, RepoToAsk, SeenPull, Trouble, is_repo_name,
-};
-use nonlinear_wire::{CopyKind, GhState, GitHubNow, RepoChoice, RepoNow};
+use nonlinear_core::{CoreError, Ms, Part, RepoSeen, RepoToAsk, Trouble, is_repo_name};
+use nonlinear_wire::{CopyKind, GhState, GitHubAllowance, GitHubNow, RepoChoice, RepoNow};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use tokio::sync::{Mutex, Notify, watch};
@@ -30,19 +31,7 @@ use crate::jobs;
 use crate::refusal::Refusal;
 use crate::window::Window;
 
-/// What is wanted of each pull request, one on a line. Without this an answer has many times
-/// as much in it.
-const PULLS: &str = ".[]|{number,title,body,state,draft,created_at,closed_at,merged_at,updated_at,\
-    by:.user.type,\
-    branch:.head.ref,commit:.head.sha,from:.head.repo.full_name,base:.base.ref,stack_base:.stack.base.ref,\
-    repo:.base.repo.full_name,repo_id:.base.repo.id,private:.base.repo.private,\
-    default_branch:.base.repo.default_branch}";
 const REPOS: &str = ".[]|{full_name,private,pushed_at,archived}";
-
-/// The type of an account that is a person's. The others are `Bot` and `Organization`, by the
-/// schemas that GitHub publishes for its webhooks. The page about pull requests names no values,
-/// so whatever else stands there is no person.
-const A_PERSON: &str = "User";
 
 /// How many pages of repositories are read, at 100 each.
 const PAGES_TO_CHOOSE: usize = 10;
@@ -87,8 +76,6 @@ pub struct Asking {
     pub soon_for: Duration,
     /// How long a page counts as open after it has asked.
     pub open_for: Duration,
-    /// How many pages of pull requests are read in one look, at 50 each.
-    pub pages: usize,
 }
 
 impl Default for Asking {
@@ -102,7 +89,6 @@ impl Default for Asking {
             soon: Duration::from_secs(5),
             soon_for: Duration::from_secs(10 * 60),
             open_for: Duration::from_secs(15),
-            pages: 40,
         }
     }
 }
@@ -152,11 +138,14 @@ pub(crate) struct GitHub {
 /// What is known of a linked repository besides the database.
 #[derive(Debug, Clone, Default)]
 struct Known {
-    /// The tag of the last answer. If nothing has changed since, that costs nothing of the
-    /// limit. It belongs to the address, and with another name all of this begins anew.
-    tag: Option<String>,
-    /// All that changed before this has been seen.
-    until: Option<Ms>,
+    open: Option<String>,
+    closed: Option<String>,
+    /// Keep the same cutoff while following older pages of closed requests.
+    since: Option<Ms>,
+    /// Changes during pagination belong to the next pass as well.
+    through: Option<Ms>,
+    quiet: bool,
+    active: bool,
     looked_at: Option<Ms>,
     gone: bool,
     /// GitHub had no answer about it the last time, though it answers.
@@ -169,8 +158,6 @@ struct Known {
     /// A look had to leave something out. So something may be missing, and nobody can tell for
     /// sure any more how all of it was at the last one.
     left_out: bool,
-    /// All that are open were wanted then.
-    was_whole: bool,
 }
 
 /// The page that shows how the link is doing, if one is open.
@@ -184,6 +171,10 @@ struct Page {
 /// When GitHub may be asked again.
 #[derive(Debug, Default)]
 struct Limits {
+    graph: BTreeMap<Ms, GitHubAllowance>,
+    share_ends: Option<Ms>,
+    spent_here: u32,
+    work: VecDeque<(Instant, Duration)>,
     /// Those that are used up, by the name and the time that GitHub gives. It has two with the
     /// same name, so one that still has something left says nothing about the other.
     used_up: BTreeMap<(String, i64), Ms>,
@@ -200,6 +191,7 @@ impl Limits {
         // One that is further ahead than any wait can be comes from a clock that was set back.
         let holds = |until: &Ms| (now..=now.saturating_add(DAY)).contains(until) && *until > now;
         self.used_up.retain(|_, until| holds(until));
+        self.allowance(now);
         self.pause = self.pause.filter(holds);
         self.used_up.values().copied().chain(self.pause).max()
     }
@@ -333,10 +325,19 @@ impl GitHub {
             waits: self.asking.patience,
             gives_up: self.asking.gives_up,
         };
+        let started = Instant::now();
         let began = app.store.elapsed();
         let asked = gate.ask(&self.asking.gh, question, patience).await;
         let (awake, elapsed) = app.store.elapsed();
         let passed = elapsed - began.1;
+        if question.is_about_one() {
+            // Use the same awake clock as the timeout check. A clock jump during
+            // the question cannot cost more than the time we actually waited.
+            let took = Duration::from_millis(u64::try_from(awake - began.0).unwrap_or(0));
+            lock(&self.limits)
+                .work
+                .push_back((Instant::now(), took.min(started.elapsed())));
+        }
         if let Ok(answer) = &asked {
             if is_stale(passed, awake - began.0, patience.waits) {
                 // Its turn is again at once. That says nothing about how GitHub is.
@@ -349,7 +350,7 @@ impl GitHub {
                 app.store.measured_github_time(date, began);
             }
         }
-        drop(gate);
+
         let now = app.store.now();
         let away = Went::Away { since: now };
         let answer = match asked {
@@ -369,7 +370,14 @@ impl GitHub {
             }
         };
         let had_to_wait = lock(&self.limits).until(now).is_some();
-        lock(&self.limits).note(&answer, now);
+        {
+            let mut limits = lock(&self.limits);
+            limits.note(&answer, now);
+            // Refusals also carry the shared allowance, even without a GraphQL body.
+            if question.is_about_one() && answer.status != 200 {
+                limits.spent(&answer, &serde_json::Value::Null, now);
+            }
+        }
         let no = match answer.status {
             200 | 304 => {
                 self.went(app, Went::Fine);
@@ -439,7 +447,12 @@ impl GitHub {
             })
             .collect();
         repos.sort_by_key(|repo| key(&repo.name));
-        Ok(GitHubNow { gh, repos })
+        let allowance = lock(&self.limits).allowance(app.store.now());
+        Ok(GitHubNow {
+            gh,
+            repos,
+            allowance,
+        })
     }
 
     async fn state(&self, app: &App) -> Result<GhState, Refusal> {
@@ -626,17 +639,20 @@ impl GitHub {
             let known = {
                 let mut all = lock(&self.repos);
                 let known = all.entry(key(&repo.name)).or_default();
-                // Another team has it since the last look, so that one has to be made anew.
-                let is_new = repo.whole && !known.was_whole;
-                let is_due = known
+                known.active = repo.active || repo.whole;
+                if known
                     .asked
-                    .is_none_or(|at| at.elapsed() >= self.pause_of(known));
-                if !is_new && !is_due {
+                    .is_some_and(|at| at.elapsed() < self.pause_of(known))
+                {
                     continue;
+                }
+                if self.rest_for_work().is_some()
+                    || lock(&self.limits).until(app.store.now()).is_some()
+                {
+                    break;
                 }
                 known.asked = Some(Instant::now());
                 known.tried = known.asked;
-                known.was_whole = repo.whole;
                 known.clone()
             };
             let began = app.store.now();
@@ -644,6 +660,7 @@ impl GitHub {
             let now = app.store.now();
             let mut all = lock(&self.repos);
             let known = all.entry(key(&repo.name)).or_default();
+            let new_name = looked.as_ref().ok().map(|seen| key(&seen.name));
             let before = (known.gone, known.is_odd, known.left_out);
             // Without an answer, or if that couldn't be saved, nothing is known about it.
             known.is_odd = match looked {
@@ -653,23 +670,38 @@ impl GitHub {
             };
             match looked {
                 Ok(seen) => {
-                    (known.tag, known.until) = (seen.tag, seen.until);
-                    known.left_out |= seen.left_out;
-                    known.last_look = (!known.left_out).then_some((began, seen.answered_at));
+                    if known.closed.is_none() {
+                        known.through = seen.answered_at;
+                    }
+                    known.open = seen.open;
+                    known.closed = seen.closed;
+                    known.since = if known.closed.is_some() {
+                        seen.since
+                    } else {
+                        known.through
+                    };
+                    known.quiet = seen.quiet;
+                    known.left_out = seen.left_out;
+                    known.last_look =
+                        (!known.left_out && known.open.is_none() && known.closed.is_none())
+                            .then_some((began, seen.answered_at));
                     (known.looked_at, known.gone) = (Some(now), false);
-                    // If all of it is wanted again, that is for a team that came since.
-                    known.was_whole = false;
+                    app.live.name(Part::Pulls);
                 }
                 Err(No::Gone) => (known.looked_at, known.gone) = (Some(now), true),
-                Err(No::Answer) => {
-                    // Its turn is as soon as there are answers again.
-                    (known.asked, known.was_whole) = (None, false);
-                    return;
-                }
+                Err(No::Answer) => return,
                 // The first isn't GitHub's fault. The log has both.
                 Err(No::Save | No::Odd) => {}
             }
             let after = (known.gone, known.is_odd, known.left_out);
+            // A rename must not give the same repository a second turn this minute.
+            if let Some(name) = new_name
+                && name != key(&repo.name)
+            {
+                let renamed = known.clone();
+                all.remove(&key(&repo.name));
+                all.insert(name, renamed);
+            }
             drop(all);
             if after.1 != before.1 {
                 app.settings.log.line(match after.1 {
@@ -684,141 +716,143 @@ impl GitHub {
     }
 
     fn pause_of(&self, known: &Known) -> Duration {
-        match known.gone {
-            true => self.asking.gone,
-            false => self.asking.every,
+        if known.gone {
+            return self.asking.gone.max(self.asking.every);
+        }
+        let slow = lock(&self.limits)
+            .graph
+            .values()
+            .any(|limit| limit.remaining < 2_000);
+        if slow || (known.quiet && !known.active) {
+            self.asking.every.saturating_mul(5)
+        } else {
+            self.asking.every
         }
     }
 
-    /// Looks at one repository, and hands what is new there to the core. Nothing if nothing is.
+    // Leave room for one more slow answer. No question runs alongside another.
+    fn rest_for_work(&self) -> Option<Duration> {
+        let mut limits = lock(&self.limits);
+        let minute = Duration::from_secs(60);
+        while limits
+            .work
+            .front()
+            .is_some_and(|(at, _)| at.elapsed() >= minute)
+        {
+            limits.work.pop_front();
+        }
+        let used: Duration = limits.work.iter().map(|(_, took)| *took).sum();
+        let room = Duration::from_secs(30)
+            .saturating_sub(self.asking.patience.min(Duration::from_secs(20)));
+        if used <= room {
+            return None;
+        }
+        Some(minute.saturating_sub(limits.work.front()?.0.elapsed()))
+    }
+
     async fn look(&self, app: &Arc<App>, repo: &RepoToAsk, known: &Known) -> Result<Seen, No> {
-        let address = |state: &str| {
-            let name = &repo.name;
-            format!("repos/{name}/pulls?state={state}&sort=updated&direction=desc&per_page=50")
-        };
-        let mut open = Pulls::default();
-        if repo.whole {
-            // The oldest can be on the last of a hundred pages if all are asked for.
-            self.read(app, address("open"), None, None, &mut open)
-                .await?;
-        }
-        // Without either of the first two nobody has ever looked, and then only what was closed
-        // since this look began counts.
-        let until = known.until.max(repo.known_until).or(open.answered_at);
-        // Unchanged says nothing about what a team wants that wasn't there before.
-        let tag = known.tag.clone().filter(|_| !repo.whole);
-        let mut all = Pulls::default();
-        if !self.read(app, address("all"), tag, until, &mut all).await? {
-            // An unchanged answer can still be the first dated look after going back.
-            all.tag.clone_from(&known.tag);
-        }
-        let odd = open.odd + all.odd;
-        // Once, and not each minute if none can be read.
-        if odd > 0 && !known.is_odd {
-            let log = &app.settings.log;
-            log.line(format!("{odd} pull requests of a repository can't be read"));
-        }
-        if odd > 0 && all.seen.is_empty() {
-            // Then GitHub says it in another way by now, and it isn't an empty repository.
-            return Err(No::Odd);
-        }
-        // The next look goes on from the newest, so nobody asks for these again. If nobody knows
-        // of a time to look back to, the oldest were closed before it was linked.
-        let left_out = odd > 0 || open.is_cut_short || (all.is_cut_short && until.is_some());
-        // By the first answer: whatever was closed since then was open when it was linked.
-        let answered_at = open.answered_at.or(all.answered_at);
-
-        let newest = all.seen.iter().map(|(_, pull)| pull.updated_at).max();
-        // Those that came last are first, because they are newer.
-        let mut seen = all.seen;
-        seen.extend(open.seen);
-        let facts = seen.first().map(|(facts, _)| facts.clone());
-        let pulls: Vec<SeenPull> = seen.into_iter().map(|(_, pull)| pull).collect();
-        let about = RepoSeen {
-            linked_as: repo.name.clone(),
-            whole: repo.whole,
-            answered_at: answered_at.unwrap_or_else(|| app.store.now()),
-            // Without a time in one of the answers nobody can tell for that one.
-            ahead: open.ahead.into_iter().chain(all.ahead).min().flatten(),
-            last_look: known.last_look,
-            facts,
-        };
-        let saved = {
-            let app = Arc::clone(app);
-            let save = move || match app.store.is_in_place() {
-                true => app.store.saw_pulls(&about, &pulls).map(drop),
-                false => Err(CoreError::Stopping),
-            };
-            blocking(save).await.map_err(|_| No::Save)?
-        };
-        match saved {
-            Ok(()) => Ok(Seen {
-                answered_at,
-                tag: all.tag,
-                until: newest.max(until),
-                left_out,
-            }),
-            // Another repository has this name now.
-            Err(CoreError::NotFound(_)) => Err(No::Gone),
-            Err(CoreError::Stopping | CoreError::GoingBack) => Err(No::Save),
-            Err(error) => {
-                self.write_down(app, "saving what GitHub said", &error);
-                Err(No::Save)
-            }
-        }
-    }
-
-    /// Reads pages of pull requests, the newest first, until everything on one has been seen
-    /// before. Says no if nothing has changed since the answer with this tag.
-    async fn read(
-        &self,
-        app: &App,
-        address: String,
-        tag: Option<String>,
-        until: Option<Ms>,
-        into: &mut Pulls,
-    ) -> Result<bool, No> {
-        // The name was checked when it was linked, and again here.
-        let mut next = Some(Question::to(address).ok_or(No::Gone)?);
-        for page in 0..self.asking.pages {
-            let Some(mut question) = next else {
-                return Ok(true);
-            };
-            question.only = Some(PULLS);
-            question.unless = tag.clone().filter(|_| page == 0);
-            let (answer, asked_at) = self.ask(app, &question).await?;
-            // GitHub gives whole seconds, and it answered after it was asked. So this is less
-            // than the truth, if anything, and what happened there never seems later than it was.
-            into.ahead
-                .push(date_of(&answer).map(|date| asked_at - date - 1000));
-            if page == 0 {
-                into.answered_at = date_of(&answer);
-                into.tag = answer.header("etag").map(Into::into);
-            }
-            if answer.status == 304 {
-                return Ok(false);
-            }
-            let (lines, odd) = lines_of::<Line>(&answer.body);
-            into.odd += odd;
-            let oldest = lines.last().map(|line| line.updated_at.0);
-            into.seen.extend(lines.into_iter().map(Line::read));
-            next = answer.next();
-            // Several can have changed in the same second.
-            if oldest
-                .zip(until)
-                .is_some_and(|(oldest, until)| oldest < until)
+        let question = Question::look(&repo.name, known.open.as_deref(), known.closed.as_deref())
+            .ok_or(No::Gone)?;
+        let (answer, asked_at) = self.ask(app, &question).await?;
+        let answered_at = date_of(&answer);
+        let since = known.since.or(repo.known_until).or(answered_at);
+        let now = app.store.now();
+        let app = Arc::clone(app);
+        let repo = repo.clone();
+        let last_look = known.last_look;
+        let was_odd = known.is_odd;
+        let first_page = known.open.is_none() && known.closed.is_none();
+        blocking(move || {
+            let root = serde_json::from_str::<serde_json::Value>(&answer.body).unwrap_or_default();
+            let limited = root["errors"].as_array().is_some_and(|errors| {
+                errors.iter().any(|error| {
+                    error["type"] == "RATE_LIMITED"
+                        || error["message"]
+                            .as_str()
+                            .is_some_and(|s| s.to_ascii_lowercase().contains("rate limit"))
+                })
+            });
             {
-                return Ok(true);
+                let mut limits = lock(&app.github.limits);
+                limits.spent(&answer, &root, now);
+                if limited {
+                    limits.refused(&answer, now);
+                }
+                if limits.until(now).is_some() {
+                    app.live.name(Part::Teams);
+                }
             }
-        }
-        if next.is_some() {
-            into.is_cut_short = true;
-            app.settings.log.line(
-                "a repository has more pull requests than Nonlinear reads at once, so the oldest \
-                 were left out",
-            );
-        }
-        Ok(true)
+            if limited {
+                return Err(No::Answer);
+            }
+            let page = look::read(&root, since)?;
+            if page.odd > 0 {
+                if !was_odd {
+                    app.settings.log.line(format!(
+                        "{} pull requests of a repository can't be read",
+                        page.odd
+                    ));
+                }
+                if page.pulls.is_empty() {
+                    return Err(No::Odd);
+                }
+            }
+            let id = page.repo.github_id;
+            let name = page.repo.name.clone();
+            let quiet = page.open.is_none()
+                && page.closed.is_none()
+                && page.odd == 0
+                && (page.quiet
+                    || first_page
+                        && answered_at.is_some_and(|at| {
+                            page.pulls
+                                .iter()
+                                .all(|pull| pull.updated_at <= at.saturating_sub(HOUR))
+                        }));
+            let about = RepoSeen {
+                linked_as: repo.name,
+                whole: repo.whole,
+                answered_at: answered_at.unwrap_or(now),
+                ahead: answered_at.map(|at| asked_at.saturating_sub(at).saturating_sub(1000)),
+                last_look,
+                facts: Some(page.repo),
+            };
+            if !app.store.is_in_place() {
+                return Err(No::Save);
+            }
+            match app.store.saw_pulls(&about, &page.pulls) {
+                Ok(_) => {
+                    app.store
+                        .saw_checks(id, &page.pulls, page.facts)
+                        .map_err(|error| {
+                            app.github.write_down(
+                                &app,
+                                "saving the status of a pull request",
+                                &error,
+                            );
+                            No::Save
+                        })?;
+                    Ok(Seen {
+                        name,
+                        answered_at,
+                        since,
+                        quiet,
+                        open: page.open,
+                        closed: page.closed,
+                        left_out: page.odd > 0,
+                    })
+                }
+                Err(CoreError::NotFound(_)) => Err(No::Gone),
+                Err(CoreError::Stopping | CoreError::GoingBack) => Err(No::Save),
+                Err(error) => {
+                    app.github
+                        .write_down(&app, "saving what GitHub said", &error);
+                    Err(No::Save)
+                }
+            }
+        })
+        .await
+        .map_err(|_| No::Save)?
     }
 
     // ---- After a round ----
@@ -859,6 +893,9 @@ impl GitHub {
         if let Some(until) = lock(&self.limits).until(app.store.now()) {
             let left = u64::try_from(until - app.store.now()).unwrap_or(0);
             return Duration::from_millis(left).min(every);
+        }
+        if let Some(wait) = self.rest_for_work() {
+            return wait.min(every);
         }
         let left = |asked: Option<Instant>, pause: Duration| {
             asked.map_or(Duration::ZERO, |at| pause.saturating_sub(at.elapsed()))
@@ -919,24 +956,13 @@ pub(crate) async fn follow(app: Arc<App>) {
 
 /// What a look has found out for the next one.
 struct Seen {
+    name: String,
     answered_at: Option<Ms>,
-    tag: Option<String>,
-    until: Option<Ms>,
+    open: Option<String>,
+    closed: Option<String>,
+    since: Option<Ms>,
+    quiet: bool,
     left_out: bool,
-}
-
-/// What stood on some pages.
-#[derive(Default)]
-struct Pulls {
-    seen: Vec<(RepoFacts, SeenPull)>,
-    /// How many can't be read. One of them must not hold up all the others for ever.
-    odd: usize,
-    is_cut_short: bool,
-    /// How far the Mac's clock is ahead of GitHub's by each answer, or nothing if that one
-    /// didn't say.
-    ahead: Vec<Option<Ms>>,
-    answered_at: Option<Ms>,
-    tag: Option<String>,
 }
 
 /// A time as GitHub writes it, such as `2026-12-27T01:09:56Z`.
@@ -949,66 +975,6 @@ impl TryFrom<String> for Time {
 
     fn try_from(text: String) -> Result<Time, jiff::Error> {
         Ok(Time(text.parse::<Timestamp>()?.as_millisecond()))
-    }
-}
-
-/// A pull request as `PULLS` asks for it.
-#[derive(Deserialize)]
-struct Line {
-    number: u32,
-    title: String,
-    body: Option<String>,
-    state: String,
-    #[serde(default)]
-    draft: bool,
-    created_at: Time,
-    closed_at: Option<Time>,
-    merged_at: Option<Time>,
-    updated_at: Time,
-    branch: String,
-    commit: String,
-    from: Option<String>,
-    base: String,
-    stack_base: Option<String>,
-    /// What kind of account has opened it.
-    by: Option<String>,
-    repo: String,
-    repo_id: i64,
-    private: bool,
-    default_branch: String,
-}
-
-impl Line {
-    fn read(self) -> (RepoFacts, SeenPull) {
-        let state = match (self.merged_at, self.state.as_str()) {
-            (Some(_), _) => PullState::Merged,
-            (None, "closed") => PullState::Closed,
-            _ if self.draft => PullState::Draft,
-            _ => PullState::Open,
-        };
-        let facts = RepoFacts {
-            github_id: self.repo_id,
-            name: self.repo,
-            private: self.private,
-            default_branch: self.default_branch,
-        };
-        let pull = SeenPull {
-            number: self.number,
-            title: self.title,
-            body: self.body.unwrap_or_default(),
-            branch: self.branch,
-            base: self.base,
-            stack_base: self.stack_base,
-            commit: self.commit,
-            state,
-            from: self.from,
-            by_a_person: self.by.as_deref() == Some(A_PERSON),
-            created_at: self.created_at.0,
-            closed_at: self.closed_at.map(|at| at.0),
-            merged_at: self.merged_at.map(|at| at.0),
-            updated_at: self.updated_at.0,
-        };
-        (facts, pull)
     }
 }
 

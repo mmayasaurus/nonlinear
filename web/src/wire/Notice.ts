@@ -9,6 +9,10 @@ import type { NoticeNews } from "./NoticeNews.ts";
  */
 export type Notice = { 
 /**
+ * Claim, repository, pull request and the observation that was delivered.
+ */
+pulls?: Array<[number, number, number, number]>, 
+/**
  * A note and the last reply heard, or zero for the original note.
  */
 notes?: Array<[number, number]>, 
