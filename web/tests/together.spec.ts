@@ -174,8 +174,10 @@ for (const size of ['usual', 'least'] as const) {
       await expect(page.getByRole('main'), what).toBeFocused()
       await page.keyboard.press('Meta+[')
       await expect.poll(() => path(page), what).toBe(address)
-      await expect(page.locator(`main li[data-key="${key}"]:focus-within`), what).toHaveCount(1)
-      await expect(page.locator(':focus'), what).toBeInViewport()
+      // The line and not what has the focus in it: the box of a tick is drawn, and the real one can't be seen.
+      const line = page.locator(`main li[data-key="${key}"]:focus-within`)
+      await expect(line, what).toHaveCount(1)
+      await expect(line, what).toBeInViewport({ ratio: 0.9 })
     }
   })
 
