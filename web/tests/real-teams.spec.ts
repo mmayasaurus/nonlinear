@@ -44,7 +44,7 @@ test('Triage reviews a manual filing and Undo puts it back in the queue', async 
 })
 
 test('an issue becomes a template without overwriting a new draft', async ({ nonlinear, openWindow }) => {
-  const id = await file(nonlinear.call, 'Original title', { description: 'Steps to follow' })
+  const id = await file(nonlinear.call, 'Original title', { description: 'Steps to follow', area: 'Core' })
   const page = await openWindow({ path: `/issue/${id}` })
   await page.getByRole('button', { name: `More about ${id}` }).click()
   await page.getByRole('menuitem', { name: 'Save as a template…' }).click()
@@ -61,6 +61,15 @@ test('an issue becomes a template without overwriting a new draft', async ({ non
   await page.getByRole('option', { name: /Checklist/ }).click()
   await expect(title).toHaveValue('My draft')
   await expect(draft.getByRole('textbox', { name: 'Description' })).toHaveValue('Steps to follow')
+  await expect(draft.getByRole('button', { name: 'Clear type Feature' })).toBeVisible()
+  const more = draft.getByRole('button', { name: 'More', exact: true })
+  await more.press('Enter')
+  await page.getByRole('menuitem', { name: 'Area' }).press('ArrowRight')
+  await page.getByRole('menuitemradio', { name: 'Core' }).press('Enter')
+  await expect(draft.getByRole('button', { name: 'Clear area Core' })).toBeVisible()
+  await draft.getByRole('button', { name: 'Clear type Feature' }).press('Enter')
+  await expect(more).toBeFocused()
+  await expect(title).toHaveValue('My draft')
 })
 
 test('an open issue follows new mentions and the choice of its team', async ({ nonlinear, openWindow }) => {

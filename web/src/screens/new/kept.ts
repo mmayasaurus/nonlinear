@@ -27,17 +27,18 @@ const LINE = '- '
 export const fileLine = ({ sha, name }: { sha: string; name: string }) => `file ${sha} ${name.replace(/[\r\n]+/g, ' ')}`
 
 /** What is picked, one thing on each line. What comes last on a line can have spaces in it. */
-function picksOf({ team, template, kind, project, parent, status, priority, labels, owners, startsOn, dueOn, files, list, listTicks, round }: IssueDraft): string {
+function picksOf({ team, template, project, parent, status, priority, labels, owners, startsOn, dueOn, kind, area, files, list, listTicks, round }: IssueDraft): string {
   return [
     `team ${team}`,
     template !== undefined && `template ${String(template)}`,
-    kind !== undefined && `kind ${kind}`,
     project !== null && `project ${String(project)}`,
     parent !== null && `parent ${parent}`,
     status !== null && `status ${String(status)}`,
     priority !== 0 && `priority ${String(priority)}`,
     startsOn !== null && `start ${startsOn}`,
     dueOn !== null && `due ${dueOn}`,
+    kind != null && `kind ${kind}`,
+    area != null && `area ${area}`,
     list !== undefined && `list ${list}`,
     round !== undefined && `round ${String(round)}`,
     ...(listTicks?.on.map((key) => `tick ${key}`) ?? []),
@@ -117,6 +118,8 @@ export function draftIn(id: string, texts: Texts, begins: Begins, before?: Issue
     const [, sha, name] = /^([0-9a-f]{64}) (.+)$/.exec(value) ?? []
     return sha !== undefined && name !== undefined ? [{ sha, name }] : []
   })
+  const kind = one('kind') ?? one('type')
+  const area = one('area')
   const priority = priorities.find((level) => String(level) === one('priority'))
   const list = one('list')
   const tickOn = once(last.filter((pair) => pair.name === 'tick').map(({ value }) => value))
@@ -130,7 +133,6 @@ export function draftIn(id: string, texts: Texts, begins: Begins, before?: Issue
     title,
     description,
     doneMeans: linesIn(done_means, before),
-    ...(one('kind') && { kind: one('kind') }),
     ...(one('template') && { template: number(one('template') ?? '') }),
     team: team ?? begins.team,
     project: team === undefined ? begins.project : (number(one('project') ?? '') ?? null),
@@ -139,6 +141,8 @@ export function draftIn(id: string, texts: Texts, begins: Begins, before?: Issue
     status: number(one('status') ?? '') ?? null,
     startsOn: one('start') ?? null,
     dueOn: one('due') ?? null,
+    ...(kind !== undefined ? { kind } : {}),
+    ...(area !== undefined ? { area } : {}),
     labels: several('label').flatMap((value) => number(value) ?? []),
     owners: several('owner'),
     files,

@@ -22,7 +22,6 @@ export interface IssueDraft {
   /** The team's prefix. */
   team: string
   template?: number | undefined
-  kind?: string | undefined
   title: string
   description: string
   /** Each line has an `id` of its own, so that the keyboard stays in it. */
@@ -40,6 +39,10 @@ export interface IssueDraft {
   owners: readonly string[]
   startsOn: string | null
   dueOn: string | null
+  /** Optional type (e.g. "bug", "feature") chosen under More. */
+  kind?: string | null | undefined
+  /** Optional area chosen under More. */
+  area?: string | null | undefined
   /** Sent already, see `Saved`. */
   files: readonly { sha: string; name: string }[]
   /** When set, `description` holds a pasted list of issues, and this names which field it was
@@ -108,6 +111,7 @@ export function intoTeam(
     ...draft,
     team,
     template: undefined,
+    area: undefined,
     project: null,
     status: statusesOf(team).find((one) => one.kind === kind)?.id ?? null,
     labels: draft.labels.filter((id) => labels.some((one) => one.id === id && (one.team === null || one.team === team))),
@@ -165,7 +169,7 @@ export function toNewIssue(draft: IssueDraft, labels: readonly LabelView[]): New
     title: draft.title.trim(),
     description: draft.description,
     kind: draft.kind ?? null,
-    area: null,
+    area: draft.area ?? null,
     priority: draft.priority,
     project: draft.project,
     parent: draft.parent,

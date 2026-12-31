@@ -43,5 +43,5 @@ test('a place with no issues and no dated projects shows its empty state', () =>
   const withoutDates = projects.slice(0, 1).map((one) => ({ ...one, starts_on: null, due_on: null }))
   expect(renderCalendar({ rows: [], projects: [] })).toContain('There is nothing here yet')
   expect(renderCalendar({ rows: [], projects: withoutDates })).toContain('There is nothing here yet')
-  expect(renderCalendar({ rows: undated, projects: withoutDates })).toContain('Nothing has a date yet')
+  expect(renderCalendar({ rows: undated, projects: withoutDates })).toContain('No due dates yet')
 })

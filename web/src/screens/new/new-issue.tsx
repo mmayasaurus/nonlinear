@@ -32,6 +32,7 @@ import type { ListPreview } from '../../wire/ListPreview.ts'
 import type { NewIssue as WireNewIssue } from '../../wire/NewIssue.ts'
 import { pickedLabels } from '../issues/edits.ts'
 import { Refused } from '../said/refused.tsx'
+import { typeName } from '../said/said.ts'
 import { labelChoices, NO_PROJECT, ownerChoices, priorityChoices, projectChoices } from './choices.tsx'
 import { intoTeam, isEmpty, oneLine, pastedLines, UNCLEAR, type DraftLine, type IssueDraft } from './draft.ts'
 import { Drafts } from './drafts.tsx'
@@ -1118,12 +1119,12 @@ interface PicksProps extends Pick<NewIssueProps, 'draft' | 'basics' | 'more'> {
 /** What else is known about it already. All of it can stay empty. */
 function Picks({ draft, set, basics, more }: PicksProps) {
   const { team, startsOn, dueOn } = draft
-  const picks = useRef<HTMLDivElement>(null)
+  const moreButton = useRef<HTMLButtonElement>(null)
   const statuses = basics.teams.find(({ prefix }) => prefix === team)?.statuses.filter(({ hidden }) => !hidden) ?? []
   // What the server takes by itself.
   const status = draft.status ?? statuses.find(({ kind }) => kind === 'todo')?.id ?? null
   return (
-    <div className="new-issue-picks" ref={picks}>
+    <div className="new-issue-picks">
       <Picker
         label="Project"
         none="Project"
@@ -1143,10 +1144,6 @@ function Picks({ draft, set, basics, more }: PicksProps) {
           set({ status: now })
         }}
       />
-      {draft.kind && <Picker label="Type" none="Type" icon="shape" value={draft.kind}
-        returnTo={() => picks.current?.querySelector<HTMLElement>('button')}
-        choices={[{ id: '', name: 'No type' }, { id: draft.kind, name: draft.kind }]}
-        onChange={(kind) => { set({ kind: kind || undefined }) }} />}
       <Picker
         label="Priority"
         none="Priority"
@@ -1204,8 +1201,18 @@ function Picks({ draft, set, basics, more }: PicksProps) {
           </Button>
         }
       />
+      {draft.kind != null && (
+        <Button size="snug" icon="shape" look="secondary" onPress={() => { set({ kind: null }); moreButton.current?.focus() }} label={`Clear type ${typeName(draft.kind)}`}>
+          {typeName(draft.kind)}
+        </Button>
+      )}
+      {draft.area != null && (
+        <Button size="snug" icon="folder" look="secondary" onPress={() => { set({ area: null }); moreButton.current?.focus() }} label={`Clear area ${draft.area}`}>
+          <Words>{draft.area}</Words>
+        </Button>
+      )}
       {more && (
-        <Menu label="More about it" side="bottom start" button={<Button size="snug" icon="more" look="quiet">More</Button>}>
+        <Menu label="More about it" side="bottom start" button={<Button ref={moreButton} size="snug" icon="more" look="quiet">More</Button>}>
           {more}
         </Menu>
       )}

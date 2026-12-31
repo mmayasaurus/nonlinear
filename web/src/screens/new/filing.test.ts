@@ -7,7 +7,7 @@ import { Store, type Patience } from '../../store/store.ts'
 import type { NewIssue } from '../../wire/NewIssue.ts'
 import { readNotes } from '../files/noted.ts'
 import { onTheirWay } from '../files/on-their-way.ts'
-import type { IssueDraft } from './draft.ts'
+import { intoTeam, type IssueDraft } from './draft.ts'
 import { NewIssues } from './filing.ts'
 import { aboutNew, parts, type Texts } from './kept.ts'
 import { notesIn } from './notes.ts'
@@ -92,12 +92,16 @@ test('what is written is kept from the first letter, and another window begins w
   const { open: id } = its.now()
   // Nothing is kept before anybody writes.
   expect(server.drafts.size).toBe(0)
-  its.change({ ...its.draft(id), title: 'Dye', project: 7 })
+  its.change({ ...its.draft(id), title: 'Dye', project: 7, template: 2, kind: 'bug', area: 'core' })
   // The project is in the picks, which are saved by themselves.
   await until('the draft', () => kept(server, id) === 'Dye' && kept(server, id, 'picks') !== null && server.basics.prefs['new.open'] === id)
   const later = await open(server)
   expect(later.its.now().open).toBe(id)
-  expect(later.its.draft(id)).toMatchObject({ title: 'Dye', team: 'TST', project: 7 })
+  const draft = later.its.draft(id)
+  expect(draft).toMatchObject({ title: 'Dye', team: 'TST', project: 7, template: 2, kind: 'bug', area: 'core' })
+  later.its.change(intoTeam(draft, 'WEB', server.basics), draft)
+  expect(later.its.draft(id).area).toBeUndefined()
+  expect(later.its.draft(id).template).toBeUndefined()
 })
 
 test('it is filed once however often somebody presses, and then the draft goes', async () => {

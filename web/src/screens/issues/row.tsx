@@ -123,12 +123,13 @@ function Waited({ row }: { row: IssueRow }) {
     go by their names, because another window can change those. No times and no signs of life. */
 export function cardLook(row: IssueRow, { show, known, showsProject, movedOn }: Pick<RowsLook, 'show' | 'known' | 'showsProject' | 'movedOn'>): string {
   const shown = (what: Show, its: unknown) => (show.includes(what) ? its : null)
-  const { title, claim, due_on, done_means, files, comments, outside, flags } = row
+  const { title, claim, due_on, done_means, files, comments, outside, flags, pulls, pulls_in_all } = row
   const project = showsProject ? known.projects.find(({ id }) => id === row.project)?.name : undefined
   const labels = labelsOf(row, known).map(({ name }) => name)
   return JSON.stringify([
     title, project, shown('who', [claim?.crew, claim?.kind]), shown('labels', [labels.slice(0, LABELS), labels.length]), shown('due', due_on),
-    shown('done_means', done_means), shown('files', files), shown('comments', comments), outside, flags,
+    shown('done_means', done_means), shown('files', files), shown('comments', comments),
+    pulls[0] ? [pulls[0].number, pulls_in_all] : null, outside, flags,
     movedWords(movedOn?.get(row.id)),
   ])
 }
@@ -241,6 +242,8 @@ function Facts({ row, isCard = false }: { row: IssueRow; isCard?: boolean }) {
   const [met, of] = row.done_means
   const labels = show.includes('labels') ? labelsOf(row, known) : []
   const others = labels.slice(LABELS)
+  const [firstPull] = row.pulls
+  const extraPulls = Math.max(0, row.pulls_in_all - 1)
   const facts = [
     ...labels.slice(0, LABELS).map(({ id, name, color }) => (
       <span key={`label ${String(id)}`} className="issue-fact"><LabelDot color={color} /><span><Words>{name}</Words></span></span>
@@ -257,6 +260,19 @@ function Facts({ row, isCard = false }: { row: IssueRow; isCard?: boolean }) {
     show.includes('done_means') && of > 0 && count('todo', `${String(met)}/${String(of)}`, `${String(met)} of ${String(of)} shown to work`),
     show.includes('files') && row.files > 0 && count('clip', String(row.files), row.files === 1 ? '1 file' : `${String(row.files)} files`),
     show.includes('comments') && row.comments > 0 && count('comment', String(row.comments), row.comments === 1 ? '1 comment' : `${String(row.comments)} comments`),
+    firstPull && (
+      <span
+        key="pulls"
+        className="issue-fact"
+        title={extraPulls > 0 ? `Pull request ${String(firstPull.number)} and ${String(extraPulls)} more` : `Pull request ${String(firstPull.number)}`}
+      >
+        <Icon name="pr" size={15} />
+        <span>
+          Pull request {firstPull.number}
+          {extraPulls > 0 && ` +${String(extraPulls)}`}
+        </span>
+      </span>
+    ),
     moved !== null && <span key="moved" className="issue-fact"><Icon name="cycle" size={15} /><span>{moved}</span></span>,
     row.outside && <FromOutside key="outside" />,
   ].filter(Boolean)
@@ -322,28 +338,30 @@ function MoreFlags({ row, flags, hidden }: { row: IssueRow; flags: readonly Flag
     >
       <div className="issue-why">
         <h3>Why {row.id} needs a look</h3>
-        <ul>
-          {flags.map((kind) => (
-            <li key={kind}>
-              <FlagMark kind={kind} size={18} silent />
-              <span className="issue-why-words">
-                <strong><FlagWords kind={kind} row={row} /></strong>
-                <span>{why?.(row, kind) ?? flagWhy(kind, row, today)}</span>
-              </span>
-              {kind === 'flagged' && (
-                <Button
-                  look="text"
-                  off={off}
-                  onPress={() => {
-                    onEdit(toFlagged([row], false))
-                  }}
-                >
-                  Take it off
-                </Button>
-              )}
-            </li>
-          ))}
-        </ul>
+        {isOpen && (
+          <ul>
+            {flags.map((kind) => (
+              <li key={kind}>
+                <FlagMark kind={kind} size={18} silent />
+                <span className="issue-why-words">
+                  <strong><FlagWords kind={kind} row={row} /></strong>
+                  <span>{why?.(row, kind) ?? flagWhy(kind, row, today)}</span>
+                </span>
+                {kind === 'flagged' && (
+                  <Button
+                    look="text"
+                    off={off}
+                    onPress={() => {
+                      onEdit(toFlagged([row], false))
+                    }}
+                  >
+                    Take it off
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
     </Popup>
     </>

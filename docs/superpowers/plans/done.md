@@ -68,7 +68,7 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | 1c/4 | finished | #219 | |
 | 1c/5 | finished | #225 | Practice has its own folder, server and keys. After a restart, choose the same teams to continue. The page and the first real run belong to 1c/7. |
 | 1c/6 | finished | #219 | |
-| 1c/7 | begun | #225 | The pages are built. The first run with the owner's own key, "Compare 20" by eye and trying one agent are missing. |
+| 1c/7 | begun | #225, #0 | The pages match the drawings for key setup, team timing and warnings, folded people/status matching, progress/wait bars, report status/Linear links and the Practice top bar. Still missing: server support for team project/archived counts, Practice Agents state in the top bar, direct Compare 20 navigation and made-up issues, plus the first run with the owner's own key, "Compare 20" by eye and trying one agent. |
 | 2/1 | begun | #39, #88, #98, #171 | The missing phone and threat-model screens are drawn now. Reading the plan against the code once 1b is finished and the owner's yes to the new drawings are missing. |
 | 2/2 | finished | #94 | |
 | 2/5 | finished | #104 | |
@@ -85,10 +85,10 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | 4/8b | begun | #172, #0 | Every window wears the look at once, with own colors, a font for each part, own fonts and icons. It was tried in Chromium only. The four extra looks of Step 2 in `look.spec.ts`, the look tests in WebKit and a try in the Mac app are missing. |
 | 4/8c | begun | #172, #227, #0 | The live Appearance page has all three parts, saved looks and own fonts. The gallery applies another window’s look before sending a waiting color. The saved looks test waits for focus between dialogs. “Use the built-in look” in the Mac's menu compiles, but nobody has tried it there. The browser tests in WebKit are missing too. |
 | 4/9 | begun | #172, #227 | Snooze, reactions, favorites in folders and custom fields are built in the gallery with made-up data. The field tests wait for the drop marker at the chosen row. Saved views, core and server support, and their place in the live app are missing. |
-| 4/10 | begun | #150, #181, #227 | The table uses real issues and keeps column choices. The drag test checks where the column will land before releasing it. Custom fields still need Task 4. |
-| 4/11 | begun | #148, #227 | Calendar uses team and project issues. The live drag and undo still need a WebKit check. |
-| 4/12 | begun | #148, #227 | Timeline uses issue and project dates. Moving bars in the live window still needs a WebKit check. |
-| 4/13 | begun | #140, #227 | Map uses live dependencies across teams. Drawing a link and undoing it still need a WebKit check. |
+| 4/10 | begun | #150, #181, #227, #0 | The table uses real issues, keeps column choices, and has heading menus, header drag-reorder, live resize width badges, title rename, time-in-status column and claim info. Custom fields still need Task 4. |
+| 4/11 | begun | #148, #227, #0 | Calendar uses team and project issues, with week-start/project-bars display controls, narrow Month/Week drawer, and due-only move confirmation. The live drag and undo still need a WebKit check. |
+| 4/12 | begun | #148, #227, #0 | Timeline uses issue and project dates, with horizontal scrolling, left/right off-screen jump pills, undated-count display toggle, and searchable undated popover with Set dates. Moving bars in the live window still needs a WebKit check. |
+| 4/13 | begun | #140, #227, #0 | Map uses live dependencies across teams, with collapse back to longest chain / fold again, circle box labels, and filtered-empty tie action. Drawing a link and undoing it still need a WebKit check. |
 | 4/16 | begun | #172 | The Quick-Add and key-picker pages are built in the gallery with made-up data. The Mac global hotkey, floating window in `crates/app` and real data are missing. |
 
 ## Rooms, the orchestrator, pages and the canvas
@@ -144,7 +144,7 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | 9h/3 | begun | #168, #222 | Parsing a pasted list, `Op::CreateMany`, `WindowOp::ReadList`, `non create --from -`, the MCP tool and the New issue pasted-list flow are built. Turning a description into sub-issues is missing. |
 | 9h/4 | begun | #163 | Four link kinds in the core and `PullKind` in wire are built. `non pr --part` and choosing a link kind by hand wait on stage 3. |
 | 9h/7 | begun | #208 | Space looks at an issue in the list, on the board and in My issues, and cards move with Option and an arrow. The look at a project and at a search hit is missing. |
-| 9h/8 | begun | #201, #222, #227 | `issues.status_since`, `WindowOp::InStatuses`, the list and board display, filter and sort, and time in each status on an issue are built. The time button keeps its hit area within its own row when it wraps below Status. The table column, the 9b measure and showing how long beside Stuck are missing. |
+| 9h/8 | begun | #201, #222, #227, #0 | `issues.status_since`, `WindowOp::InStatuses`, the list, board and table column display, filter and sort, and time in each status on an issue are built. The 9b measure and showing how long beside Stuck are missing. |
 | 9h/9 | finished | #224 | |
 | 9h/10 | finished | #205 | |
 | 9h/11 | begun | #162, #222 | `OwnerOp::AddTeamLike` in the core and the "Like" choice on Add a team are built. Copying templates and automations is missing. |
@@ -188,6 +188,6 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | guide/1 | finished | #171, #195 | |
 | guide/2 | begun | #187 | Reading article heads, checking shape, the Vite plugin and the Article component are built. Resolving `setting:` forms waits on stage 13's `SETTINGS` table, and `head.ts` still accepts `tried: not yet`. |
 | guide/3 | finished | #189 | |
-| guide/4 | begun | #189 | The panel, search and shell wiring work in the app. `use-guide.test.ts` and the before-and-after draw timing written into `docs/notes/guide-results.md` are missing. |
+| guide/4 | begun | #189, #0 | The panel, search, collapsible All articles with current-screen mark, nothing-found options, offline footer, Search everything card and shell wiring work in the app. `use-guide.test.ts` and the before-and-after draw timing written into `docs/notes/guide-results.md` are missing. |
 | guide/5 | finished | #200 | |
 | guide/6 | begun | #202, #204 | All 86 articles are written so every built screen has one. None has been tried step by step by hand yet (all say `tried: not yet`), and `scripts/guide-old.sh`, `docs/notes/guide-old.md`, `web/tests/guide-buttons.spec.ts` and checking `non:` in `crates/non/src/mentions_tests.rs` are missing. |

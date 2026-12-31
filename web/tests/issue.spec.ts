@@ -1793,6 +1793,9 @@ test('after something is done by the keys, the focus stays near it', async ({ pa
   await pick('Remove requirement')
   await expect(line(page, 'Done means', 1)).toBeFocused()
   await expect(line(page, 'Done means', 1)).toContainText('What couldn’t come over is listed')
+  // First comes the grip that moves the line, then the box to tick.
+  await page.keyboard.press('Tab')
+  await expect(button(page, 'Reorder requirement 2')).toBeFocused()
   await page.keyboard.press('Tab')
   await page.keyboard.press('Enter')
   await expect(page.getByRole('dialog', { name: 'What shows that you met this requirement?' })).toBeVisible()

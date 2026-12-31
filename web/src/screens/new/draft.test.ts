@@ -40,8 +40,8 @@ test('a draft is empty only if nobody wrote or attached anything', () => {
 })
 
 test('the server gets the words without the spaces around them, and labels by their names', () => {
-  expect(toNewIssue({ ...full, labels: [1, 3] }, labels)).toEqual({
-    team: 'TST', title: 'Say who has it', description: 'More\n\nwords', kind: null, area: null, priority: 2, project: 7,
+  expect(toNewIssue({ ...full, kind: 'bug', area: 'core', labels: [1, 3] }, labels)).toEqual({
+    team: 'TST', title: 'Say who has it', description: 'More\n\nwords', kind: 'bug', area: 'core', priority: 2, project: 7,
     parent: 'TST-1', labels: ['label 1', 'Size › label 3'], done_means: ['It is said'], touches: [], outside: false,
     status: full.status, owners: full.owners, starts_on: full.startsOn, due_on: full.dueOn, files: full.files,
   })

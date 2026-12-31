@@ -1,5 +1,6 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { issueViews } from '../../keys.ts'
+import { capsFor, issueViews } from '../../keys.ts'
+import { Keys } from '../../parts/keys.tsx'
 import { Segments } from '../../parts/segments.tsx'
 import { useClock } from '../../parts/ago.tsx'
 import { Button, IconButton } from '../../parts/button.tsx'
@@ -30,6 +31,7 @@ import { LiveTimeline } from '../timeline/live.tsx'
 import { useWithFinished } from './finished.ts'
 import { Issues, type IssuesProps } from './issues.tsx'
 import { useKeptView } from './kept-view.ts'
+import { LiveFlagWhy } from './live-why.tsx'
 import { LiveLook } from './look-inside.tsx'
 import { usualView } from './view.ts'
 
@@ -151,6 +153,7 @@ function Place({ place, label, kept, team, project }: PlaceProps) {
     usual: usualView,
     showsProject: project === undefined,
     looks: LiveLook,
+    why: (row, kind) => <LiveFlagWhy row={row} kind={kind} today={today} />,
     onOpen: (id) => { go.to(addressOf('/issue/:issue', { issue: id })) },
     onPlace: (to) => {
       const answer = store.place(to, said(to.from === to.status ? `${to.id} has another place in its column.` : `The status of ${to.id} was changed.`, [to.id]))
@@ -163,11 +166,17 @@ function Place({ place, label, kept, team, project }: PlaceProps) {
       copyLater(ids.length === 1 ? (ids[0] ?? '') : counted(ids.length, 'issue'), text)
     },
     onSearchEverything: isBuilt('/search') ? (typed) => { go.to(searchFor(typed)) } : undefined,
+    onNew: isBuilt('/new') ? onNew : undefined,
     empty: (
       <Empty
         title="Nothing here yet"
         icon="list"
-        actions={isBuilt('/new') && <Button look="primary" icon="plus" off={off} onPress={onNew}>New issue</Button>}
+        actions={isBuilt('/new') && (
+          <>
+            <Button look="primary" icon="plus" off={off} onPress={onNew}>New issue</Button>
+            <span className="issue-board-empty-hint">or <Keys press={capsFor('new')} /></span>
+          </>
+        )}
       >
         Write down one thing that needs doing. You or an agent can pick it up.
       </Empty>

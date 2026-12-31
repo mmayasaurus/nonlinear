@@ -29,7 +29,7 @@ export interface TableProps {
   onFolded: (folded: readonly string[]) => void
   fields: readonly OwnField[]
   drafts?: CellDrafts | undefined
-  /** Opens "A field of your own". Without it there is no button for that. */
+  /** Opens "New custom field". Without it there is no button for that. */
   onAddField?: (() => void) | undefined
   /** Leads to where another choice of a field is made. */
   onAddChoice?: ((field: OwnField) => void) | undefined

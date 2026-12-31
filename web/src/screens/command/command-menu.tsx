@@ -1,8 +1,9 @@
 import { use, useLayoutEffect, useRef, useState, type ContextType, type ReactNode, type RefObject } from 'react'
+import { Header } from 'react-aria-components/Header'
 import { MenuStateContext } from 'react-aria-components/Menu'
 import { setInteractionModality } from 'react-aria/useFocusVisible'
 import { articles } from '../../guide/articles.ts'
-import { Flag, flagKind, FromOutside, StatusMark } from '../../icons/marks.tsx'
+import { Flag, FromOutside, StatusMark } from '../../icons/marks.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { capsFor } from '../../keys.ts'
 import { Button, Lead } from '../../parts/button.tsx'
@@ -11,14 +12,17 @@ import { Found } from '../../parts/found.tsx'
 import { MOVES } from '../../parts/hanging.ts'
 import { Keys } from '../../parts/keys.tsx'
 import { useVirtualLines } from '../../parts/lines.ts'
+import { Words } from '../../parts/long-words.tsx'
 import { MenuItem, MenuLines, MenuRule, MenuSection } from '../../parts/menu.tsx'
 import { hasWords } from '../../parts/plain.ts'
 import { isByWheel, MOVED, WHEELED } from '../../parts/press.ts'
 import { Title } from '../../parts/title.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
+import { useToday } from '../brain/today.ts'
 import { findArticles, wordsOf } from '../guide/search.ts'
-import { finishes } from '../issues/flags.ts'
+import { flagsOf } from '../issues/flags.ts'
+import { FlagWords } from '../issues/words.tsx'
 import { arrange, canDo, fromTheGuide, marksFirst, mayChoose, stillTrue, type Command, type CommandGroup } from './commands.tsx'
 import { lineAt, useSteadyPress } from './steady-press.ts'
 import './command-menu.css'
@@ -59,6 +63,7 @@ export function CommandMenu(props: CommandMenuProps) {
 
 /** It is there only while the menu is open, so it begins anew each time. */
 function Open({ onClose, groups, isWaiting = false, onSearch, found, crew, onOpenIssue, onSearchEverything, onNewIssue, onShortcuts, onGuide }: CommandMenuProps) {
+  const today = useToday()
   const [typed, setTyped] = useState('')
   const [opened, setOpened] = useState(isWaiting ? undefined : groups)
   if (!opened && !isWaiting) setOpened(groups)
@@ -182,7 +187,7 @@ function Open({ onClose, groups, isWaiting = false, onSearch, found, crew, onOpe
   if (!went && lines !== fresh) setLines(fresh)
 
   // All that says where the lines stand and how high they are.
-  const stand = JSON.stringify(sections.map(({ title, lines }) => [title, lines.map(({ id, command, issue }) => [id, command?.off ?? command?.note, issue?.title])]))
+  const stand = JSON.stringify(sections.map(({ title, lines }) => [title, lines.map(({ id, command, issue }) => [id, command?.off ?? command?.note, command?.right, issue?.title])]))
   useLayoutEffect(() => {
     slidAt.current = pointer.current
     isOther.current = true
@@ -304,9 +309,18 @@ function Open({ onClose, groups, isWaiting = false, onSearch, found, crew, onOpe
           </div>
         }
       >
-        {sections.flatMap(({ title, icon, isQuiet, lines }, index) => {
+        {sections.flatMap(({ title, icon, isQuiet, isGuide, lines }, index) => {
           const section = (
-            <MenuSection key={title} {...(isQuiet ? { label: title } : { title, ...(icon && { icon }) })}>
+            <MenuSection
+              key={title}
+              {...(isQuiet || isGuide ? { label: title } : { title, ...(icon && { icon }) })}
+            >
+              {isGuide && (
+                <Header className="pop-title command-guide-title">
+                  <span><Words>{title}</Words></span>
+                  <span>Opens in Guide</span>
+                </Header>
+              )}
               {lines.map(({ id, command: one, issue }) =>
                 issue ? (
                   <MenuItem
@@ -318,7 +332,7 @@ function Open({ onClose, groups, isWaiting = false, onSearch, found, crew, onOpe
                         <StatusMark kind={issue.status_kind} size={17} />
                       </LineLead>
                     }
-                    right={<About issue={issue} crew={crew} />}
+                    right={<About issue={issue} crew={crew} today={today} />}
                     onAction={choose(id)}
                   >
                     <span className="command-issue">
@@ -336,7 +350,13 @@ function Open({ onClose, groups, isWaiting = false, onSearch, found, crew, onOpe
                     icon={<LineLead listRef={list}><Lead icon={one.icon} size={17} /></LineLead>}
                     off={one.off}
                     note={one.note}
-                    right={one.id === 'search-everything' ? 'Comments, files, shared brain' : one.caps && <Keys press={one.caps} />}
+                    right={
+                      one.id === 'search-everything'
+                        ? 'Comments, files, shared brain'
+                        : one.right !== undefined
+                          ? <span className="command-guide-right"><Words>{one.right}</Words></span>
+                          : one.caps && <Keys press={one.caps} />
+                    }
                     onAction={choose(id)}
                   >
                     {title === 'Not there?' ? one.words : <Found words={words}>{one.words}</Found>}
@@ -345,7 +365,7 @@ function Open({ onClose, groups, isWaiting = false, onSearch, found, crew, onOpe
               )}
             </MenuSection>
           )
-          return title === 'From the guide' && index > 0 ? [<MenuRule key="guide-rule" />, section] : [section]
+          return isGuide && index > 0 ? [<MenuRule key="guide-rule" />, section] : [section]
         })}
       </MenuLines>
     </div>
@@ -365,12 +385,13 @@ function LineLead({ listRef, children }: { listRef: RefObject<ListState | null>;
 }
 
 /** That somebody outside wrote it, the first flag, and who has it. */
-function About({ issue: { flags: [flag], status_kind, claim, outside }, crew }: { issue: IssueRow; crew: readonly CrewView[] }) {
+function About({ issue, crew, today }: { issue: IssueRow; crew: readonly CrewView[]; today: string }) {
+  const [flag] = flagsOf(issue, today)
   return (
     <>
-      {outside && <FromOutside />}
-      {flag !== undefined && !finishes(status_kind) && <Flag kind={flagKind(flag)} />}
-      {claim && <Portrait name={claim.crew} face={crew.find(({ name }) => name === claim.crew)?.portrait} size={20} />}
+      {issue.outside && <FromOutside />}
+      {flag !== undefined && <Flag kind={flag}><FlagWords kind={flag} row={issue} /></Flag>}
+      {issue.claim && <Portrait name={issue.claim.crew} face={crew.find(({ name }) => name === issue.claim?.crew)?.portrait} size={20} />}
     </>
   )
 }

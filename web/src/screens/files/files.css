@@ -131,6 +131,62 @@
     }
   }
 
+  .files-proofs {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+    gap: 12px;
+    margin-top: 6px;
+  }
+
+  .files-proof-card {
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: var(--card);
+    overflow: hidden;
+    --ko: var(--card);
+
+    > .proof-picture {
+      display: grid;
+      grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+      place-items: center;
+      height: 150px;
+      background: var(--well);
+      --ko: var(--well);
+
+      img {
+        width: 100%;
+        height: 100%;
+        min-height: 0;
+        object-fit: cover;
+        object-position: top;
+      }
+    }
+  }
+
+  .files-proof-name {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 12px;
+    border-top: 1px solid var(--line);
+    font-weight: 600;
+
+    > .mark {
+      flex: none;
+    }
+    .link {
+      min-width: 0;
+      overflow: hidden;
+      text-decoration-color: transparent;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+
+      &[data-hovered] {
+        text-decoration-color: currentcolor;
+      }
+    }
+  }
+
   .file-chip {
     display: inline-flex;
     align-items: center;

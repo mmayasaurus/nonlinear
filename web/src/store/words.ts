@@ -69,7 +69,7 @@ export const words = {
   /** The two values of a field that somebody else changed first. `name` is the field's. */
   anotherByNow: (name: string) => `The ${name} has changed`,
   /** For a field that somebody gave its name. */
-  fieldByNow: (name: string) => `“${name}” has another value by now`,
+  fieldByNow: (name: string) => `“${name}” changed while you were editing`,
   inAnotherWindow: (name: string) => `You changed the ${name} in another window`,
   beforeYou: (who: string, name: string) => `${who} changed the ${name} before you`,
   keptCantBeRead: (name: string) => `Couldn’t read the saved value for “${name}”.`,

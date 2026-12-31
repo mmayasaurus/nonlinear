@@ -1,11 +1,12 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { useDrop } from 'react-aria/useDrop'
 import { Button as Pressed } from 'react-aria-components/Button'
 import { GridList, GridListItem } from 'react-aria-components/GridList'
 import { useDragAndDrop } from 'react-aria-components/useDragAndDrop'
 import { Virtualizer } from 'react-aria-components/Virtualizer'
-import { onlyHeld } from '../../keys.ts'
+import { capsFor, onlyHeld } from '../../keys.ts'
 import { Button, IconButton } from '../../parts/button.tsx'
+import { Keys } from '../../parts/keys.tsx'
 import { ListLayout } from '../../parts/list-layout.ts'
 import { toast } from '../../parts/toast.tsx'
 import type { Place } from '../../store/store.ts'
@@ -37,6 +38,8 @@ interface BoardProps extends RowsProps {
   focusOn: (id: string) => void
   /** The issues that would be here if their team didn't hide the status, in their columns. */
   hidden: readonly Group[]
+  /** When the whole board has no issues at all: keep the columns and explain each one. */
+  emptyBoard?: { onNew?: (() => void) | undefined } | undefined
   /** Cards can be moved by hand. */
   hand?: Hand | undefined
   /** Why cards can't be moved on this board right now. Shown when somebody presses ⌥ and an arrow on a card. */
@@ -88,13 +91,16 @@ export function isColumnOpen({ id, of }: Group, open: OpenColumns, room: Room, o
 
 /** The issues of a view as cards in columns. Each column scrolls by itself and draws only
     what is in sight. */
-export function IssueBoard({ lit, room, open, onOpenColumns, focusOn, hidden, hand, whyNoMove, ...props }: BoardProps) {
+export function IssueBoard({ lit, room, open, onOpenColumns, focusOn, hidden, emptyBoard, hand, whyNoMove, ...props }: BoardProps) {
   const { groups, chosen } = props
   // A card that is held has left its column only for the eye.
   const real = hand?.groups ?? groups
-  const only = useMemo(() => (room === 'least' ? onlyOpen(real) : undefined), [room, real])
+  const only = room === 'least' ? onlyOpen(real) : undefined
   // What is folded can't be chosen.
   const opened = groups.filter((group) => isColumnOpen(group, open, room, only))
+  const emptyCardIn = emptyBoard
+    ? (opened.find(({ of }) => of.by === 'status' && of.kind === 'todo') ?? opened[0])?.id
+    : undefined
   const { around, list } = useRows({ ...props, groups: opened }, true)
   const carrying = useCarrying({ hand, whyNoMove, props, focusOn, isInSight: (id) => opened.some(({ rows }) => rows.some((row) => row.id === id)) })
   const board = useRef<HTMLDivElement>(null)
@@ -141,6 +147,7 @@ export function IssueBoard({ lit, room, open, onOpenColumns, focusOn, hidden, ha
             {...{ watch, scrolled }}
             isOpen={isColumnOpen(group, open, room, only)}
             canFold={!isColumnOpen(group, {}, room, only) || Object.hasOwn(open, group.id)}
+            empty={emptyBoard && emptyColumn(group, group.id === emptyCardIn, emptyBoard.onNew, props.off)}
             onTurn={(isOpen) => {
               turned.current = group
               onOpenColumns({ ...open, [group.id]: isOpen })
@@ -181,10 +188,37 @@ interface ColumnProps {
   isOpen: boolean
   /** It is folded as long as nobody opens it. */
   canFold: boolean
+  /** Shown inside the column when the entire board has no issues yet. */
+  empty?: ReactNode
   onTurn: (isOpen: boolean) => void
 }
 
-function Column({ group, props, lit, list, carrying, isNear, watch, scrolled, isOpen, canFold, onTurn }: ColumnProps) {
+const emptySays: Record<string, string> = {
+  progress: 'Claimed by you or an agent, so no one else does the same work.',
+  review: 'Its pull request is open.',
+  needs_check: 'Work is finished and waiting for review.',
+}
+
+function emptyColumn(group: Group, hasCard: boolean, onNew: (() => void) | undefined, off: string | undefined): ReactNode {
+  if (hasCard) {
+    return (
+      <div className="issue-board-empty">
+        <h3>Nothing here yet</h3>
+        <p>Write down one thing that needs doing. You or an agent can pick it up.</p>
+        {onNew && (
+          <div className="issue-board-empty-acts">
+            <Button look="primary" off={off} onPress={onNew}>New issue</Button>
+            <span className="issue-board-empty-hint">or <Keys press={capsFor('new')} /></span>
+          </div>
+        )}
+      </div>
+    )
+  }
+  const says = group.of.by === 'status' ? emptySays[group.of.kind] : undefined
+  return says ? <p className="issue-column-empty">{says}</p> : null
+}
+
+function Column({ group, props, lit, list, carrying, isNear, watch, scrolled, isOpen, canFold, empty, onTurn }: ColumnProps) {
   const { known } = props
   const name = groupHead(group.of, known).title
   const said = `${name}, ${issues(group.rows.length)}`
@@ -229,7 +263,7 @@ function Column({ group, props, lit, list, carrying, isNear, watch, scrolled, is
           />
         )}
       </h2>
-      {isNear ? <Cards {...{ group, props, lit, list, carrying, name, scrolled }} /> : <FarCards {...{ group, scrolled }} />}
+      {empty !== undefined ? empty : isNear ? <Cards {...{ group, props, lit, list, carrying, name, scrolled }} /> : <FarCards {...{ group, scrolled }} />}
     </section>
   )
 }

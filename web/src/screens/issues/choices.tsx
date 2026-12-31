@@ -29,7 +29,7 @@ export const filters: Record<FilterBy, { name: string; icon: IconName | ReactEle
   flag: { name: 'Flag', icon: 'flag' },
   in_status: { name: 'In this status for more than … days', icon: 'away' },
   status: { name: 'Status', icon: <StatusMark kind="todo" size={16} silent /> },
-  who: { name: 'Who has it', icon: 'crew' },
+  who: { name: 'Claimed by', icon: 'crew' },
   priority: { name: 'Priority', icon: <PriorityMark level={2} silent /> },
   label: { name: 'Label', icon: 'tag' },
   due: { name: 'Due', icon: 'calendar' },
@@ -64,7 +64,7 @@ export function choicesFor(by: FilterBy, rows: readonly IssueRow[], known: Known
       return [
         ...sorted([...known.crew.map(({ name }) => name), ...names(({ claim }) => claim?.crew ?? null)])
           .map((name) => one(name, whoName(name), <Face name={name} known={known} />)),
-        none('Nobody'),
+        none('Unclaimed'),
       ]
     case 'owner':
       return [OWNER, ...sorted([...known.crew.map(({ name }) => name), ...rows.flatMap(({ owners }) => owners)]).filter((name) => name !== OWNER)]

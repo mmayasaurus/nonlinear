@@ -130,7 +130,7 @@ test('two questions that close by themselves in the same moment both say their s
       columns,
       find: () => null,
       heading: () => null,
-      whereIs: (id) => `${id} isn’t here any more.`,
+      whereIs: (id) => `${id} is no longer available.`,
       onAsk: () => undefined,
     })
     if (step === 0) {
@@ -143,8 +143,8 @@ test('two questions that close by themselves in the same moment both say their s
   renderToStaticMarkup(<Harness />)
   flush()
   const texts = state.toasts.map(({ text }) => text)
-  expect(texts).toContain('None of these issues is here any more. Nothing was changed.')
-  expect(texts).toContain('TST-34 isn’t here any more. Nothing was changed.')
+  expect(texts).toContain('These issues are no longer available. Nothing was changed.')
+  expect(texts).toContain('TST-34 is no longer available. Nothing was changed.')
 })
 
 test('answering Only this one checks the value again when an agent changed it while the question was open', () => {
@@ -162,7 +162,7 @@ test('answering Only this one checks the value again when an agent changed it wh
       columns,
       find: () => null,
       heading: () => null,
-      whereIs: (id) => `${id} isn’t here any more.`,
+      whereIs: (id) => `${id} is no longer available.`,
       onAsk: () => undefined,
     })
     if (step === 0) {
@@ -179,7 +179,7 @@ test('answering Only this one checks the value again when an agent changed it wh
   }
   const html = renderToStaticMarkup(<Harness />)
   expect(sent).toEqual([])
-  expect(html).toContain('data-both="“Hours saved” has another value by now"')
+  expect(html).toContain('data-both="“Hours saved” changed while you were editing"')
   expect(html).toContain('TST-14')
 })
 
@@ -201,7 +201,7 @@ test('answering Change all sends unchanged issues and asks about any that an age
       columns,
       find: () => null,
       heading: () => null,
-      whereIs: (id) => `${id} isn’t here any more.`,
+      whereIs: (id) => `${id} is no longer available.`,
       onAsk: () => undefined,
     })
     if (step === 0) {
@@ -219,7 +219,7 @@ test('answering Change all sends unchanged issues and asks about any that an age
   const html = renderToStaticMarkup(<Harness />)
   // TST-14 (unchanged) is sent; TST-34 (already 33) needs nothing; TST-15 (changed 4 -> 9) is NOT overwritten and goes to Both.
   expect(sent).toEqual([[{ what: { issue: 'TST-14' }, changes: [{ field: 'own', from: { 2: 6 }, to: { 2: 33 } }] }]])
-  expect(html).toContain('data-both="“Hours saved” has another value by now"')
+  expect(html).toContain('data-both="“Hours saved” changed while you were editing"')
   expect(html).toContain('TST-15')
 })
 
@@ -258,7 +258,7 @@ test('several changed issues go to Both one after another, and only the edited i
       columns,
       find: () => null,
       heading: () => null,
-      whereIs: (id) => `${id} isn’t here any more.`,
+      whereIs: (id) => `${id} is no longer available.`,
       onAsk: () => undefined,
     })
     if (step === 0) {
@@ -294,7 +294,7 @@ test('several changed issues go to Both one after another, and only the edited i
   expect(sent).toEqual([[{ what: { issue: 'TST-14' }, changes: [{ field: 'own', from: { 2: 7 }, to: { 2: 33 } }] }]])
   // Closing TST-15's Both says it wasn't saved, without claiming it is kept as a draft.
   expect(state.toasts).toEqual([{
-    text: 'What you wrote in Hours saved of TST-15 wasn’t saved.',
+    text: 'Couldn’t save Hours saved for TST-15.',
     note: 'You wrote: “33”',
     stays: true,
     wrong: true,
@@ -321,7 +321,7 @@ test('when the edited issue already has the wanted value, its draft is cleared e
       columns,
       find: () => null,
       heading: () => null,
-      whereIs: (id) => `${id} isn’t here any more.`,
+      whereIs: (id) => `${id} is no longer available.`,
       onAsk: () => undefined,
     })
     if (step === 0) {
@@ -341,7 +341,7 @@ test('when the edited issue already has the wanted value, its draft is cleared e
   const html = renderToStaticMarkup(<Harness />)
   expect(sent).toEqual([])
   expect(putAway).toHaveBeenCalledOnce()
-  expect(html).toContain('data-both="“Hours saved” has another value by now"')
+  expect(html).toContain('data-both="“Hours saved” changed while you were editing"')
   expect(html).toContain('TST-15')
 })
 
@@ -366,7 +366,7 @@ test('when the edited issue already has the wanted value, its draft is cleared w
       columns,
       find: () => null,
       heading: () => null,
-      whereIs: (id) => `${id} isn’t here any more.`,
+      whereIs: (id) => `${id} is no longer available.`,
       onAsk: () => undefined,
     })
     if (step === 0) {

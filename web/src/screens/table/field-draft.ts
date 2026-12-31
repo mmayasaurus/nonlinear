@@ -37,10 +37,10 @@ export function withMovedChoices(draft: FieldDraft, keys: ReadonlySet<string>, t
 export function finished(draft: FieldDraft, taken: readonly string[]): { field: NewOwnField } | { missing: string | null; twice?: true } {
   const name = draft.name.trim()
   if (name === '') return { missing: null }
-  if (taken.some((one) => one.toLowerCase() === name.toLowerCase())) return { missing: 'There is a field with this name already. Give it another one.', twice: true }
+  if (taken.some((one) => one.toLowerCase() === name.toLowerCase())) return { missing: 'A field with this name already exists. Choose another name.', twice: true }
   const choices = hasChoices(draft.kind) ? draft.choices.map(({ name: one, color }) => ({ name: one.trim(), color })).filter((one) => one.name !== '') : []
   if (hasChoices(draft.kind) && choices.length === 0) return { missing: null }
   const names = choices.map((one) => one.name.toLowerCase())
-  if (new Set(names).size < names.length) return { missing: 'Two choices have the same name. Change one of them.' }
+  if (new Set(names).size < names.length) return { missing: 'Two choices have the same name. Rename one.' }
   return { field: { name, kind: draft.kind, agents_may_set: draft.agents, choices } }
 }

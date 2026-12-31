@@ -9,6 +9,8 @@ const numbers = (value: JsonValue): value is number[] => Array.isArray(value) &&
 export function LiveTimeline({ place, ...props }: TimelineProps & { place: string }) {
   const [zoom, keep] = useViewPref(`timeline.zoom.${place}`, (value) => value === 'week' || value === 'quarter' ? value : 'month')
   const [folded, fold] = useViewPref(`timeline.folded.${place}`, (value) => asKept(value, none, numbers))
+  const [showUndated, keepUndated] = useViewPref(`timeline.undated.${place}`, (value) => (typeof value === 'boolean' ? value : true))
   return <Timeline {...props} zoom={zoom} onZoom={keep}
-    folded={folded} onFolded={fold} />
+    folded={folded} onFolded={fold}
+    showUndated={showUndated} onShowUndated={keepUndated} />
 }

@@ -115,7 +115,7 @@ describe('moving', () => {
   test('an end that would still be before the start isn’t moved, and it says why', () => {
     const early = issue('TST-1', { starts_on: '2027-01-10', due_on: '2026-12-31' })
     expect(shifted(early, 1, 'end', today)).toBeNull()
-    expect(whyNot(early, 1, 'end', today)).toBe('TST-1 would be due January 1, before it starts on January 10, so nothing was moved.')
+    expect(whyNot(early, 1, 'end', today)).toBe('TST-1 would be due January 1, before it starts on January 10. Nothing moved.')
     // Far enough it is in time, and as a whole it always is.
     expect(changes(shifted(early, 10, 'end', today))).toEqual(['due_on "2026-12-31" > "2027-01-10"'])
     expect(changes(shifted(early, 1, 'all', today))).toEqual(['due_on "2026-12-31" > "2027-01-01"', 'starts_on "2027-01-10" > "2027-01-01"'])
@@ -123,11 +123,11 @@ describe('moving', () => {
   })
   test('why an end goes no further back', () => {
     const oneDay = issue('TST-1', { starts_on: '2026-12-28', due_on: '2026-12-28' })
-    expect(whyNot(oneDay, -1, 'end', today)).toBe('TST-1 ends on the day it begins, so its end can’t go back any further.')
-    expect(whyNot(project(7, { starts_on: '2026-12-28', due_on: '2026-12-28' }), -1, 'end', today)).toBe('Project 7 ends on the day it begins, so its end can’t go back any further.')
+    expect(whyNot(oneDay, -1, 'end', today)).toBe('TST-1 starts and ends on the same day. Move the start date first.')
+    expect(whyNot(project(7, { starts_on: '2026-12-28', due_on: '2026-12-28' }), -1, 'end', today)).toBe('Project 7 starts and ends on the same day. Move the start date first.')
     expect(whyNot(both, -9, 'end', today)).toBeNull()
     expect(whyNot(both, 0, 'end', today)).toBeNull()
-    expect(whyNot(issue('TST-1', { began_at: noon('2026-12-15') }), 1, 'all', today)).toBe('It has no date there that can be moved.')
+    expect(whyNot(issue('TST-1', { began_at: noon('2026-12-15') }), 1, 'all', today)).toBe('There’s no date to move.')
   })
   test('a project moves alone', () => {
     const one = project(7, { starts_on: '2026-12-28', due_on: '2027-01-25' })
@@ -143,26 +143,26 @@ describe('moving', () => {
   })
   test('a concurrent start or state change stops a move, and names what changed', () => {
     const mark = issue('TST-1', { due_on: '2027-01-04' })
-    expect(barChanged(mark, { ...mark, starts_on: '2027-01-02' })).toBe('Somebody else changed the dates of TST-1 meanwhile, so nothing was moved.')
+    expect(barChanged(mark, { ...mark, starts_on: '2027-01-02' })).toBe('The dates changed for TST-1. Nothing moved.')
     // An agent begins working on it while it has no planned start: its bar now starts today.
-    expect(barChanged(mark, { ...mark, began_at: noon(today) })).toBe('Somebody else changed the dates of TST-1 meanwhile, so nothing was moved.')
+    expect(barChanged(mark, { ...mark, began_at: noon(today) })).toBe('The dates changed for TST-1. Nothing moved.')
     const begun = issue('TST-1', { began_at: noon('2026-12-21'), due_on: '2026-12-28' })
-    expect(barChanged(begun, { ...begun, began_at: noon('2026-12-25') })).toBe('Somebody else changed the dates of TST-1 meanwhile, so nothing was moved.')
+    expect(barChanged(begun, { ...begun, began_at: noon('2026-12-25') })).toBe('The dates changed for TST-1. Nothing moved.')
     expect(barChanged(begun, { ...begun, began_at: noon('2026-12-21') + 60_000 })).toBeNull()
     // With a planned start already there, when somebody began does not change the bar.
     expect(barChanged(both, { ...both, began_at: noon(today) })).toBeNull()
     const donePlanned = issue('TST-1', { starts_on: '2026-12-14', finished_at: noon('2026-12-20'), status_kind: 'done' })
-    expect(barChanged(donePlanned, { ...donePlanned, finished_at: noon('2026-12-22') })).toBe('Somebody else changed the dates of TST-1 meanwhile, so nothing was moved.')
-    expect(barChanged(both, both, new Set())).toBe('TST-1 isn’t in sight any more, so nothing was moved.')
+    expect(barChanged(donePlanned, { ...donePlanned, finished_at: noon('2026-12-22') })).toBe('The dates changed for TST-1. Nothing moved.')
+    expect(barChanged(both, both, new Set())).toBe('TST-1 is no longer in this view. Nothing moved.')
     // Projects: finished, canceled, gone, or dates changed.
     const one = project(7, { starts_on: '2026-12-28', due_on: '2027-01-25', state: 'started' })
     expect(barChanged(one, one)).toBeNull()
     expect(barChanged(one, { ...one, goal: 'Updated' })).toBeNull()
-    expect(barChanged(one, { ...one, state: 'completed' })).toBe('Project 7 was finished meanwhile, so nothing was moved.')
-    expect(barChanged(one, { ...one, state: 'canceled' })).toBe('Project 7 was canceled meanwhile, so nothing was moved.')
-    expect(barChanged(one, undefined)).toBe('Project 7 isn’t here any more, so nothing was moved.')
-    expect(barChanged(one, { ...one, due_on: '2027-01-30' })).toBe('Somebody else changed the dates of Project 7 meanwhile, so nothing was moved.')
-    expect(barChanged(one, { ...one, state: 'completed', due_on: '2027-01-30' })).toBe('Project 7 was finished meanwhile and somebody else changed the dates of Project 7 meanwhile, so nothing was moved.')
+    expect(barChanged(one, { ...one, state: 'completed' })).toBe('Project 7 is now closed. Nothing moved.')
+    expect(barChanged(one, { ...one, state: 'canceled' })).toBe('Project 7 was canceled. Nothing moved.')
+    expect(barChanged(one, undefined)).toBe('Project 7 is no longer available. Nothing moved.')
+    expect(barChanged(one, { ...one, due_on: '2027-01-30' })).toBe('The dates changed for Project 7. Nothing moved.')
+    expect(barChanged(one, { ...one, state: 'completed', due_on: '2027-01-30' })).toBe('Project 7 is now closed and the dates changed for Project 7. Nothing moved.')
     // One that was already finished before can still be moved.
     const finished = { ...one, state: 'completed' }
     expect(barChanged(finished, finished)).toBeNull()

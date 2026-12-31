@@ -24,6 +24,7 @@ import { IssueCanvases } from '../canvas/live.tsx'
 import { copyLater } from '../copying.ts'
 import { toIssue, useIssueFiles } from '../files/live.ts'
 import { onTheirWay } from '../files/on-their-way.ts'
+import { fitPictures, usePictureUrls } from '../files/pictures.ts'
 import { playerFor } from '../files/player.tsx'
 import { useHistoryUndo } from '../history/history.tsx'
 import { useTakingBack } from '../history/live.tsx'
@@ -336,12 +337,36 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
     })
   }
   const { row } = asRow(issue, flags, choices, crew)
+  const allRows = useRows()
+  const subClaims = useMemo(() => {
+    const map = new Map<string, string>()
+    for (const link of issue.links) {
+      if (link.kind !== 'child') continue
+      const sub = allRows.find(({ id: rowId }) => rowId === link.issue)
+      if (sub?.claim) map.set(link.issue, sub.claim.crew)
+    }
+    return map
+  }, [issue.links, allRows])
+  const proofItems = useMemo(() => {
+    if (issue.status_kind !== 'needs_check') return []
+    return fitPictures(issue.attachments.flatMap((file) => {
+      const latest = file.versions[0]
+      return latest ? [{ key: String(file.id), sha: latest.sha, name: file.name, size: latest.size }] : []
+    }))
+  }, [issue.status_kind, issue.attachments])
+  const filePictureUrl = usePictureUrls(proofItems, off !== undefined)
 
   return (
     <div className="issue-screen" onClickCapture={openFile}>
       <IssuePage
         tabs={typeof copy === 'string' && <IssueTabs id={id} code={false} />}
-        {...{ name, flags, choices, crew, spent, to, writing, off, found, uploads, openFact }}
+        {...{ name, flags, choices, crew, spent, to, writing, off, found, uploads, openFact, subClaims }}
+        filePicture={(file) => filePictureUrl(String(file.id))}
+        filePlayer={(file) => {
+          const latest = file.versions[0]
+          if (!latest) return undefined
+          return playerFor({ id: file.id, version: latest.version, name: file.name, newest: latest.version, outside: file.outside }, issue)
+        }}
         statusTimes={{
           entries: statusTimesAnswer?.answer,
           fetchedAt: statusTimesAt && statusTimesAt.of === statusTimesAnswer ? statusTimesAt.at : undefined,
@@ -368,6 +393,11 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
         onEdit={edit}
         onMeans={(change, then) => {
           changeMeans({ store, issue: id, shown: issue.done_means, attach, sent: undoing.sent }, change, saved(then))
+        }}
+        onRestoreFile={(fileId) => {
+          undoing.sent(send(placeOf('file', fileId), null, { owner: { put_back: [{ kind: 'file', id: String(fileId) }] } }, (back) => {
+            if (back) undoing.noted(back.events, [id], 'Restored file from Trash.')
+          }).answer)
         }}
         onAnswer={(ask, answer, then) => {
           send(answerDraft(ask), answer, { owner: { answer: { ask, answer } } }, then)

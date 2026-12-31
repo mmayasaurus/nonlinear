@@ -615,8 +615,8 @@ test.describe('stopping everything', () => {
     await expect(says).toHaveCount(0)
     await expect(sent(page)).toHaveText([JSON.stringify({ stop: 'now' })])
     await expect(page.locator('.stopped-bar').getByRole('status')).toContainText('You stopped everything at 2:55 PM.')
-    await expect(heads(page)).toHaveText(['Stopped, 3', 'Stop requested, 3', 'Weren’t working, 3'])
-    await expect(line(page, 2)).toContainText(/Hasn’t looked yet.*In the Claude app.*Close it there/)
+    await expect(heads(page)).toHaveText(['Stopped, 3', 'Asked to stop, 3', 'Weren’t working, 3'])
+    await expect(line(page, 2)).toContainText(/Stop request pending.*In the Claude app.*Close it there/)
     // What opened the window is gone, so the page has the focus.
     await expect(button(page, 'Stop everything')).toHaveCount(0)
     await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).not.toBe('BODY')

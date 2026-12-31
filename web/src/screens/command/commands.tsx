@@ -25,6 +25,8 @@ export interface Command {
   off?: string | undefined
   /** Smaller, below the words. */
   note?: string | undefined
+  /** Quiet note at the right of the line, such as a guide summary. */
+  right?: string | undefined
   /** It changes something at once, with no choice and no question after it. Typing never
       marks such a line, and Enter does it only after an arrow or the pointer went to it. */
   changes?: true
@@ -293,6 +295,7 @@ export interface Section {
   icon?: ReactElement | undefined
   /** The title is only for VoiceOver. */
   isQuiet?: true
+  isGuide?: true
   lines: Line[]
 }
 
@@ -317,6 +320,7 @@ export function stillTrue(opened: readonly CommandGroup[], now: readonly Command
 export interface GuideHit {
   article: { id: string; title: string }
   why: string
+  otherName?: true
   summary?: string | undefined
 }
 
@@ -325,12 +329,12 @@ const MOST_GUIDE = 4
 
 /** Articles from the guide, as lines for the last group of the command menu. */
 export function fromTheGuide(hits: readonly GuideHit[], open: (id: string) => void): Command[] {
-  return hits.slice(0, MOST_GUIDE).map(({ article, why, summary }) => ({
+  return hits.slice(0, MOST_GUIDE).map(({ article, why, otherName, summary }) => ({
     id: `guide ${article.id}`,
     words: article.title,
     icon: <Icon name="help" size={17} color="acc" />,
     // Without a summary, or with an empty one, the line says why it is here.
-    note: summary && !why.startsWith('Called ') ? summary : why,
+    right: summary && !otherName ? summary : why,
     onDo: () => {
       open(article.id)
     },
@@ -373,7 +377,7 @@ export function arrange(
     ...fit.map((group) => ({ ...group, lines: rest(group.lines) })),
     { title: 'Issues', lines: rest(found) },
     { title: 'Not there?', lines: more.map((command): Line => ({ id: command.id, command })) },
-    { title: 'From the guide', lines: guide.map((command): Line => ({ id: command.id, command })) },
+    { title: 'From the guide', isGuide: true as const, lines: guide.map((command): Line => ({ id: command.id, command })) },
   ].filter(({ lines }) => lines.length > 0)
 }
 

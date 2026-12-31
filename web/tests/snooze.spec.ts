@@ -86,7 +86,7 @@ test('before the claim of an agent ends, it is asked', async ({ page }) => {
   await line(page, /^Monday/).click()
   await ask.getByRole('button', { name: 'End claim and snooze' }).click()
   await expectSent(page, ['snooze', { until: at('21'), end_claim: { crew: 'agent-a', since: expect.any(Number) } }])
-  await expect(page.getByText('Nobody has it')).toBeVisible()
+  await expect(page.getByText('Unclaimed')).toBeVisible()
 })
 
 test('the question goes if somebody else has the issue by now', async ({ page }) => {
@@ -388,7 +388,7 @@ test('nor if some are finished and the others are snoozed', async ({ page }) => 
   await openYours(page, 'snoozed')
   await button(page, 'Show all').click()
   await button(page, 'Display').click()
-  await button(page, 'How long it has waited').click()
+  await button(page, 'Time in status').click()
   await page.getByRole('button', { name: /Finished issues/ }).click()
   await page.getByRole('option', { name: 'None' }).click()
   // The list is closed, and then the window around it.

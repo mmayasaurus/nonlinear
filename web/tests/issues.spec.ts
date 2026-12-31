@@ -2511,7 +2511,7 @@ test('the wait on rows and cards and its filter count on at midnight', { tag: '@
   const today = issue.getByRole('img', { name: 'In this status since today' })
   await expect(today).toHaveCount(0)
   await press(page, 'Display')
-  await press(page, 'How long it has waited')
+  await press(page, 'Time in status')
   await page.keyboard.press('Escape')
   await expect(today).toHaveText('Today')
   await expect(issue).toHaveAccessibleName(/, in this status since today$/)
@@ -2536,7 +2536,7 @@ test('Display groups, sorts and says what each row shows', async ({ page }) => {
   await press(page, 'Display')
   const display = page.getByRole('dialog', { name: 'Display' })
   await display.getByRole('button', { name: /Group by/ }).click()
-  await page.getByRole('option', { name: 'Who has it' }).click()
+  await page.getByRole('option', { name: 'Claimed by' }).click()
   await display.getByRole('button', { name: 'Labels', exact: true }).click()
   await display.getByRole('button', { name: 'Number', exact: true }).click()
   await page.keyboard.press('Escape')
@@ -2544,7 +2544,7 @@ test('Display groups, sorts and says what each row shows', async ({ page }) => {
   await expect(row(page, 'TST-14')).toContainText('Database')
   await expect(row(page, 'TST-14')).not.toContainText('TST-14')
   await press(page, 'Display')
-  await display.getByRole('button', { name: 'Back to the usual' }).click()
+  await display.getByRole('button', { name: 'Reset display' }).click()
   await expect(page.locator('.issue-group').nth(1)).toContainText('In progress')
 })
 
@@ -2567,11 +2567,11 @@ test('a list that closes just as its window gets the focus again gives it back t
   for (const way of ['pointer', 'keys']) {
     if (way === 'pointer') {
       await by.click()
-      await page.getByRole('option', { name: 'Who has it' }).click()
+      await page.getByRole('option', { name: 'Claimed by' }).click()
       await expect(page.locator('html')).toHaveAttribute('data-late', 'dialog')
     } else {
       await page.keyboard.press('Enter')
-      await expect(page.getByRole('option', { name: 'Who has it' })).toBeFocused()
+      await expect(page.getByRole('option', { name: 'Claimed by' })).toBeFocused()
       await page.keyboard.press('Escape')
     }
     await expect(page.getByRole('listbox')).toHaveCount(0)
