@@ -39,8 +39,9 @@ use the plans you pay for already. A paid key can cost you money with each reque
    "Done means", write one line for each thing that has to be so at the end. This helps your
    agents the most.
 6. **Start your agent.** In "Crew", open the agent’s menu and choose "Sign-on instructions".
-   Press "Copy the text" and paste it into a new session in your project folder. If you see two
-   "Copy" buttons, run the command in Terminal in that folder first, then paste the message.
+   If you see "Copy the text", press it and paste the message into a new session in your project folder.
+   If you see two "Copy" buttons, run the first command in Terminal in your project folder.
+   Then copy the message and send it in the session that opens.
    Keep the path to `non` if the instructions give one.
 7. **Watch the board.** The card moves to "In progress" when the agent claims it.
 8. **Add a second agent** the same way. Give each agent a name of its own.
@@ -168,7 +169,7 @@ lost.
 **To get something back:** open "Preferences", then "Backups", and press "Preview backup". Nothing
 changes while you look. "Restore this backup…" takes all of Nonlinear back to that time, and
 what happened since then isn't in it. Nonlinear first makes a backup of how it is now, so you can
-come back.
+restore your current data later. If the database is damaged, Nonlinear can’t make that backup.
 
 **What isn't in there:** the code of your projects, and conversations stored by your AI programs. Nonlinear
 can't bring those back. Your code is safe once it is committed and pushed: git has saved it, and

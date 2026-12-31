@@ -25,7 +25,7 @@ use crate::refusal::Refusal;
 use crate::talk::{Heard, ReplyTo, Said, Talk, TalkError, forms, own_calls};
 
 const ROOM: &str = "All other chats are busy. Nonlinear will send this message when one finishes.";
-pub(crate) const FAILED: &str = "The program couldn't answer. Try again or choose another model.";
+pub(crate) const FAILED: &str = "The program couldn't finish its reply. You can retry with this model or switch to another one.";
 const COPY: &str = "This chat continued from Nonlinear's copy.";
 const CHOOSE: &str = "That model isn't listed. Check the model list again.";
 // Allow the whole Stop reply time and two more seconds for the system to

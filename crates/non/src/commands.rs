@@ -1016,7 +1016,7 @@ impl Ready {
                     |show, issues: Vec<IssueView>, _| match (issues.is_empty(), narrowed) {
                         (false, _) => show.list(&issues),
                         (true, true) => {
-                            format!("No open issues match. List all open issues with {non} list")
+                            format!("No open issues match. List all open issues with {non} list --limit 0")
                         }
                         (true, false) => {
                             format!("No open issues. Create one with {non} create TITLE")
@@ -1029,7 +1029,7 @@ impl Ready {
                 self.look(command, op, |show, areas: Vec<(String, u32)>| {
                     if areas.is_empty() {
                         return format!(
-                            "No open issues have an area. List all open issues with {non} list"
+                            "No open issues have an area. List all open issues with {non} list --limit 0"
                         );
                     }
                     format!(

@@ -3274,6 +3274,7 @@ async fn crash_while_sending(at: &'static str, waiting: bool) {
     if waiting {
         slow.inner.prepare(vec![]);
         s.call(&page, say(chat, "first")).await.ok();
+        until(|| slow.inner.sent().len() == 1).await;
         if at == "start" {
             s.call(
                 &page,
@@ -3293,7 +3294,7 @@ async fn crash_while_sending(at: &'static str, waiting: bool) {
         s.call(&page, say(chat, "kept")).await.ok();
     }
     until(|| slow.crash.0.lock().unwrap().is_none()).await;
-    let failed = "The program couldn't answer";
+    let failed = "The program couldn't finish its reply";
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {
             let open = page_of(&s, &page, chat).await;
@@ -3360,6 +3361,7 @@ async fn a_crash_in_end_on_a_press_gives_the_place_back() {
     let chat = begin(&s, &page).await;
     slow.inner.prepare(vec![]);
     s.call(&page, say(chat, "first")).await.ok();
+    until(|| slow.inner.sent().len() == 1).await;
     s.call(
         &page,
         chats(json!({"tune":{"chat":chat,"tuning":{},"instructions":"next"}})),
@@ -3372,7 +3374,7 @@ async fn a_crash_in_end_on_a_press_gives_the_place_back() {
         .ok();
     let said = s.store.chat(chat, None).unwrap().said;
     assert!(
-        matches!(&said[1].state, SaidState::Failed(why) if why.starts_with("The program couldn't answer"))
+        matches!(&said[1].state, SaidState::Failed(why) if why.starts_with("The program couldn't finish its reply"))
     );
     let next = begin(&s, &page).await;
     assert_eq!(slow.inner.begun(), [chat, next]);
@@ -3384,6 +3386,7 @@ async fn a_crash_in_end_on_the_queue_leaves_the_next_chat_its_place() {
     let chat = begin(&s, &page).await;
     slow.inner.prepare(vec![]);
     s.call(&page, say(chat, "first")).await.ok();
+    until(|| slow.inner.sent().len() == 1).await;
     let next = begin(&s, &page).await;
     s.call(&page, say(next, "second")).await.ok();
     slow.crash.once("end");

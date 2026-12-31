@@ -124,7 +124,7 @@ fn what_nobody_can_tell_is_said_in_words_and_is_never_a_plan() {
     let SignedIn::Unknown(why) = signed_in(&s, "Codex") else {
         panic!("started");
     };
-    assert!(why.contains("can't be started"), "{why}");
+    assert!(why.contains("couldn't start it"), "{why}");
 }
 
 #[test]
@@ -378,7 +378,7 @@ fn nothing_that_a_program_prints_gets_out() {
     let path = program(&s, "codex", "");
     fs::write(&path, odd).unwrap();
     let mut signed_in = is_clean(&s, "no answer");
-    for why in ["didn't answer in time", "can't be started"] {
+    for why in ["didn't answer in time", "couldn't start it"] {
         let one = signed_in.next().unwrap();
         assert!(
             matches!(&one, SignedIn::Unknown(it) if it.contains(why)),

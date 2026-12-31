@@ -253,7 +253,7 @@ export function StartAccounts({ accounts, found = [], onChoose, signingIn = [], 
     >
       {accounts === undefined && !rest.error && <p role="status">{looking}</p>}
       {installed?.length === 0 && more.length === 0 && (
-        <p role="status">No AI programs were found on this Mac. Install one, then choose Check again.</p>
+        <p role="status">Nonlinear couldn’t find an AI program on this Mac. Install one and choose “Check again”, or choose “Do this later”.</p>
       )}
       {installed && installed.length > 0 && (
         <Scroller className="start-accounts" label="AI accounts">
@@ -382,7 +382,7 @@ export function StartAgent({ name, onName, accounts: known, hasKey = false, prob
             off={saving}
             choices={accountChoices(accounts)}
             hint={known === undefined ? (problem ? <Words>{problem}</Words> : looking)
-              : !works && hasKey ? 'API keys are only for chats. An agent needs an AI program that’s signed in. You can do this later.'
+              : !works && hasKey ? 'The API key you added is for chats. To start an agent, sign in to an AI program. You can also choose “Do this later”.'
               : !works ? 'None of your accounts can run an agent yet. You can do this later.'
               : !found ? 'None of your accounts is signed in with a plan. Choose one, or do this later.'
               : hint && <Words>{hint}</Words>}
