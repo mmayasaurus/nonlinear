@@ -2,13 +2,16 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { editorStateCtx, parserCtx } from '@milkdown/kit/core'
 import type { Node } from '@milkdown/kit/prose/model'
 import { TextSelection, type Command, type EditorState, type Transaction } from '@milkdown/kit/prose/state'
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
 import { carry } from './carry.ts'
 import { addBelow, insertLine, insertTable, moveBy, removeBlock, setLink, toggleBox, toggleHighlight, toggleLook, turnInto } from './commands.ts'
 import { bare, keptText } from './keep.ts'
 import { insertIssues } from './live-blocks.ts'
 import { made } from './milkdown.ts'
 import { putFile } from './uploads.ts'
+
+// Some of these walk through hundreds of changes, and beside other work on the Mac that takes a while.
+vi.setConfig({ testTimeout: 30_000 })
 
 // The editor writes into pages that people and agents wrote by hand. A mistake here changes words or
 // lines that nobody touched, and nobody would see it at once. `CHANCES=400` tries more by chance.

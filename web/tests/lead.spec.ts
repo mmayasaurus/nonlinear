@@ -2156,6 +2156,8 @@ test('the window for the lead can be closed while Nonlinear doesn’t answer, an
   await press(page, 'Assign orchestrator')
   await expect(button(page, 'Cancel')).toBeDisabled()
   await away(page)
+  // It is drawn a moment later, and a button that is off can't take the focus.
+  await expect(button(page, 'Cancel')).toBeEnabled()
   await press(page, 'Cancel')
   await expect(who(page)).toHaveCount(0)
   await away(page, null)

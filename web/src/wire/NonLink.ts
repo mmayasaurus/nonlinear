@@ -7,4 +7,4 @@ export type NonLink = { path: string, linked: boolean,
 /**
  * What stands in the way of making the link.
  */
-problem: string | null, };
+problem: string | null, command?: string, };

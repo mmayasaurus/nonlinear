@@ -16,6 +16,7 @@ fn show() -> Show {
         me: Some(crate::name_key("agent-a")),
         pasted: false,
         by_a_tool: false,
+        non: "non".into(),
     }
 }
 
@@ -767,6 +768,7 @@ fn for_nobody(issue: &Value, pasted: bool) -> String {
         me: None,
         pasted,
         by_a_tool: false,
+        non: "non".into(),
     };
     show.view(&serde_json::from_value::<IssueView>(issue.clone()).unwrap())
 }

@@ -957,6 +957,10 @@ pub struct NonLink {
     pub linked: bool,
     /// What stands in the way of making the link.
     pub problem: Option<String>,
+    // The shell word to copy when Terminal can't use the short name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub command: Option<String>,
 }
 
 /// What stays of a copy of a backup when its window is closed, because the owner made it.

@@ -615,9 +615,10 @@ test('how to sign on: one text to paste, or a command first if the account has a
   // With "=", so that a name that looks like an option is still a name.
   expect(await kept()).toEqual([
     'In Nonlinear, where our issues are, your name is agent-a.\n' +
+      'Start every Nonlinear command with non --agent=agent-a\n' +
       'Sign on first: non --agent=agent-a sign-on\n' +
       'Then see what you could do: non --agent=agent-a next\n' +
-      'For everything else: non --help',
+      'For everything else: non --agent=agent-a --help',
   ])
   await page.keyboard.press('Escape')
   await expect(button(page, 'More about agent-a')).toBeFocused()
@@ -632,10 +633,11 @@ test('how to sign on: one text to paste, or a command first if the account has a
   await expect(page.getByRole('alert')).toHaveText('Couldn’t copy. Select the text and press ⌘C.')
   await expect(button(page, 'Copy the message')).toBeVisible()
 
-  // Whoever left the first agent for later was never asked about the link, and none of this works without it.
+  // Whoever left the first agent for later was never asked about the link, so the command names the app itself.
   await open(page, 'crew', { 'no-link': '1' })
   await choose(page, 'agent-a', 'Sign-on instructions')
-  await expect(dialog(page)).toContainText('It isn’t set up on this Mac yet.')
+  await expect(dialog(page)).toContainText('Choose “Link non” or use the full path below.')
+  await expect(dialog(page)).toContainText('/Applications/Nonlinear.app/Contents/MacOS/non --agent=agent-a sign-on')
   await button(page, 'Link non').press('Enter')
   await expect(button(page, 'Link non')).toBeHidden()
   await expect(dialog(page).locator('.agent-sign-on')).toBeFocused()
@@ -645,7 +647,7 @@ test('how to sign on: one text to paste, or a command first if the account has a
   await open(page, 'crew', { lost: '1' })
   await choose(page, 'agent-g', 'Sign-on instructions')
   await expect(dialog(page)).toContainText('Account: Claude, account 2')
-  await expect(dialog(page)).toContainText('Nonlinear doesn’t know the account Claude, account 2 here.')
+  await expect(dialog(page)).toContainText('Nonlinear can’t find the account Claude, account 2.')
   await expect(dialog(page)).not.toContainText('non --agent')
   await expect(dialog(page).getByRole('button')).toHaveText(['Done'])
   // It can keep that account, and its form says at the field that it isn't known.

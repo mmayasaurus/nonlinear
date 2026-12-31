@@ -26,6 +26,9 @@ const TIMEOUT: Duration = if cfg!(test) {
     Duration::from_secs(60)
 };
 const TICK: Duration = Duration::from_millis(100);
+// In the finished program one text stands right behind another. The line ends keep them apart, so
+// that `scripts/check-addresses.sh` can read this address.
+const LINEAR_API: &str = "\nhttps://api.linear.app/graphql\n".trim_ascii();
 
 #[derive(Default, Clone)]
 pub struct Stop {
@@ -117,7 +120,7 @@ impl Linear {
         if let Some(port) = self.port {
             return format!("http://127.0.0.1:{port}/graphql");
         }
-        "https://api.linear.app/graphql".into()
+        LINEAR_API.into()
     }
 
     pub(crate) fn now_ms(&self) -> u64 {
@@ -178,8 +181,15 @@ impl Linear {
     /// One question before saving a key. No paging, retries or waits for the next hour.
     /// Only the window gets the company's words, separately from our errors.
     pub fn check_key(&self) -> Result<(String, String), (Error, Option<String>)> {
+        self.check_key_until(&Stop::default())
+    }
+
+    pub(crate) fn check_key_until(
+        &self,
+        stop: &Stop,
+    ) -> Result<(String, String), (Error, Option<String>)> {
         let (status, _, body) = self
-            .send(Query::KeyOwner, &json!({}), &Stop::default())
+            .send(Query::KeyOwner, &json!({}), stop)
             .map_err(|error| (error, None))?;
         let outside = |text: &str| text.replace(self.key.open(), "…");
         let errors = &body["errors"];
@@ -247,15 +257,23 @@ impl Linear {
                 result => result?,
             };
             let errors = &body["errors"];
-            let code = |name: &str| {
-                errors
-                    .as_array()
-                    .is_some_and(|list| list.iter().any(|e| e["extensions"]["code"] == name))
+            // Linear's SDK identifies errors by extensions.type. Some answers
+            // give a code instead, including the examples for rate limits.
+            let has = |code: &str, kind: &str| {
+                errors.as_array().is_some_and(|list| {
+                    list.iter().any(|e| {
+                        let ext = &e["extensions"];
+                        ext["code"] == code || ext["type"] == kind
+                    })
+                })
             };
-            if status == 401 || code("UNAUTHENTICATED") || code("AUTHENTICATION_ERROR") {
+            if status == 401
+                || has("UNAUTHENTICATED", "authentication error")
+                || has("AUTHENTICATION_ERROR", "authentication error")
+            {
                 return Err(Error::Key);
             }
-            if status == 429 || code("RATELIMITED") {
+            if status == 429 || has("RATELIMITED", "ratelimited") {
                 if stop.interactive {
                     return Err(Error::Limited);
                 }
@@ -271,7 +289,9 @@ impl Linear {
                 self.wait(server_retries, stop)?;
                 continue;
             }
-            if code("FORBIDDEN") || code("FEATURE_NOT_ACCESSIBLE") {
+            if has("FORBIDDEN", "forbidden")
+                || has("FEATURE_NOT_ACCESSIBLE", "feature not accessible")
+            {
                 return Err(Error::Hidden);
             }
             if status == 403 {

@@ -37,15 +37,22 @@ impl Linear {
         #[cfg(not(feature = "testing"))]
         let uri = upload(url)?;
 
+        let mut redirected: Option<Uri> = None;
         let mut limited = false;
         let mut retries = 0;
         loop {
             stop.check()?;
             let timeout = Some(super::TIMEOUT);
-            let request = self
-                .agent
-                .get(uri.clone())
-                .header("Authorization", self.key.header()?)
+            // Keep automatic redirects off. Only the original upload gets a key,
+            // even if the signed address points back to the same host.
+            let request = match &redirected {
+                None => self
+                    .agent
+                    .get(uri.clone())
+                    .header("Authorization", self.key.header()?),
+                Some(target) => self.agent.get(target.clone()),
+            };
+            let request = request
                 .config()
                 .timeout_global(None)
                 .timeout_resolve(timeout)
@@ -56,21 +63,37 @@ impl Linear {
                 .timeout_per_write(timeout)
                 .build();
             let signal = stop.clone();
+            let has_key = redirected.is_none();
             let result = worker(stop, move || {
                 let mut answer = request.call().map_err(|_| Error::Connection)?;
                 match answer.status().as_u16() {
                     200 => read_file(&mut answer.body_mut().as_reader(), &signal)
                         .map(Download::Complete),
                     429 => Ok(Download::Wait(answer.into_parts().0.headers)),
-                    401 => Err(Error::Key),
+                    301 | 302 | 303 | 307 | 308 => {
+                        let target = answer
+                            .headers()
+                            .get("location")
+                            .and_then(|v| v.to_str().ok())
+                            .and_then(|s| s.parse::<Uri>().ok())
+                            .ok_or(Error::Redirect)?;
+                        Ok(Download::Redirect(target))
+                    }
                     300..=399 => Err(Error::Redirect),
-                    403 | 404 | 410 => Err(Error::Gone),
+                    401 if has_key => Err(Error::Key),
+                    401 | 403 | 404 | 410 => Err(Error::Gone),
                     400..=499 => Err(Error::Refused),
                     500..=599 => Err(Error::Server),
                     _ => Err(Error::Connection),
                 }
             });
             match result {
+                Ok(Download::Redirect(target)) => {
+                    if redirected.is_some() || !file_target(&uri, &target) {
+                        return Err(Error::Redirect);
+                    }
+                    redirected = Some(target);
+                }
                 Ok(Download::Complete(mut file)) => {
                     let mut buf = [0; 64 * 1024];
                     let mut count = 0;
@@ -92,13 +115,32 @@ impl Linear {
                     retries += 1;
                     self.wait(retries, stop)?;
                 }
+                // This file only, or the key? One small question tells. Without it, a key that
+                // was taken back in the middle would leave out all files and say they are gone.
+                Err(Error::Key) => {
+                    return Err(self
+                        .check_key_until(stop)
+                        .map_or_else(|(error, _)| error, |_| Error::Gone));
+                }
                 Err(error) => return Err(error),
             }
         }
     }
 }
 
+fn file_target(original: &Uri, target: &Uri) -> bool {
+    // The test reader must stay on its stand-in's port.
+    if original.scheme_str() == Some("http") {
+        return target.scheme() == original.scheme() && target.authority() == original.authority();
+    }
+    target.scheme_str() == Some("https")
+        && target
+            .authority()
+            .is_some_and(|a| !a.as_str().contains('@'))
+}
+
 enum Download {
+    Redirect(Uri),
     Wait(ureq::http::HeaderMap),
     Complete(SpooledTempFile),
 }
@@ -180,7 +222,18 @@ mod tests {
 
     #[test]
     fn only_the_uploads_host_over_https() {
-        assert!(upload("https://uploads.linear.app/file?x=1").is_ok());
+        let original = upload("https://uploads.linear.app/file?x=1").unwrap();
+        assert!(file_target(
+            &original,
+            &"https://elsewhere.invalid/file".parse().unwrap()
+        ));
+        for url in [
+            "http://uploads.linear.app/file",
+            "https://uploads.linear.app@elsewhere.invalid/file",
+            "/file",
+        ] {
+            assert!(!file_target(&original, &url.parse().unwrap()));
+        }
         for url in [
             "http://uploads.linear.app/file",
             "https://uploads.linear.app:8443/file",

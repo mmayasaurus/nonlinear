@@ -174,7 +174,8 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
   const places = reach.map(({ name, address, line }): Reached & { makes: boolean; isSearch: boolean } => ({
     name, address, icon: line.icon ?? icons[line.address] ?? 'point', key: line.key, makes: line.makes === true, isSearch: line.key === 'search',
   }))
-  if (isBuilt('/preferences/:page?', 'practice') && (typeof basics.copy !== 'object' || 'practice' in basics.copy)) {
+  // From a screen that stands alone, such as the first start, only the screen leads on.
+  if (reach.length > 0 && isBuilt('/preferences/:page?', 'practice') && (typeof basics.copy !== 'object' || 'practice' in basics.copy)) {
     places.push({
       name: typeof basics.copy === 'object' ? 'Compare 20 in Practice' : 'Practice from Linear',
       address: addressOf('/preferences/:page?', { page: 'practice' }),
@@ -185,7 +186,7 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
     places.push({ name: 'Quick Add', address: '/quick', icon: 'write', key: undefined, makes: true, isSearch: false })
   }
   const search = places.find(({ isSearch }) => isSearch)
-  const canMake = places.some(({ key }) => key === 'new')
+  const makes = places.find(({ key }) => key === 'new')
 
   const latelyGroup: CommandGroup[] = useMemo(() => {
     if (!isOpen || !lately || !offered || lately.addresses.length === 0) return []
@@ -283,9 +284,10 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
         crew={crew}
         onOpenIssue={(issue) => { go.to(addressOf('/issue/:issue', { issue })) }}
         onSearchEverything={search ? (words) => { go.to(searchFor(words)) } : undefined}
-        onNewIssue={canMake ? (title) => {
+        onNewIssue={makes ? (title) => {
           newIssues.begin(title)
-          press('new')
+          // Not by its key: on a project that begins an issue of its own, without this title.
+          go.to(makes.address)
         } : undefined}
         onShortcuts={() => { press('shortcuts') }}
         onGuide={openGuide}

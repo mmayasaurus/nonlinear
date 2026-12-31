@@ -45,12 +45,17 @@ for line in sys.stdin:
     if text != "too soon":
         send(type="system",subtype="init",model="model-1",apiKeySource="none",served_by_anthropic=True,
              tools=["Read"] if text == "tools" else [],mcp_servers=[])
+    if text == "error":
+        send(type="result",subtype="error",is_error=True)
+        continue
+    if text == "crash": sys.exit(1)
     if text in ("later", "unrecognized"):
         kind = "tool_use" if text == "later" else "future_tool"
         send(type="stream_event",event=dict(type="content_block_start",content_block=dict(type=kind)))
     send(type="rate_limit_event", rate_limit_info=dict(status="allowed_warning", utilization=1.0))
     reply = "resumed" if "--resume" in args else "hello"
     send(type="stream_event",event=dict(type="content_block_delta",delta=dict(type="text_delta",text=reply)))
+    if text == "broken": print("{"); continue
     send(type="assistant",message=dict(content=[dict(type="text",text=reply)]))
     send(type="result",subtype="success",is_error=False,result=reply)
 ' "$@"

@@ -314,7 +314,8 @@ fn all_of(conn: &Connection, who: &WhoGets) -> Result<RulesTold, CoreError> {
         .map(|(told, _)| told)
         .collect();
     let said: Vec<_> = rules.iter().map(one).collect();
-    let not_at_start = u32::try_from(fitting(&said).1).unwrap_or(u32::MAX);
+    let not_at_start =
+        u32::try_from(fitting(&said).iter().filter(|goes| !**goes).count()).unwrap_or(u32::MAX);
     Ok(RulesTold {
         rules,
         text: full_text(&said),
@@ -323,20 +324,15 @@ fn all_of(conn: &Connection, who: &WhoGets) -> Result<RulesTold, CoreError> {
     })
 }
 
-/// As many as go along with one reply, and how many don't. A short one still goes when a long
-/// one before it didn't.
-fn fitting(said: &[String]) -> (Vec<&str>, usize) {
+/// Which go along with one reply. A short one still goes when a long one before it didn't.
+fn fitting(said: &[String]) -> Vec<bool> {
     let mut left = AT_ONCE;
-    let mut fits = Vec::new();
-    for text in said {
-        let long = text.chars().count();
-        if long <= left {
-            left -= long;
-            fits.push(text.as_str());
-        }
-    }
-    let out = said.len() - fits.len();
-    (fits, out)
+    let goes = said.iter().map(|text| {
+        let rest = left.checked_sub(text.chars().count());
+        left = rest.unwrap_or(left);
+        rest.is_some()
+    });
+    goes.collect()
 }
 
 /// For the brief of an issue: each rule that counts there, for its part "How to work here".
@@ -419,8 +415,21 @@ pub(crate) fn unheard(
         if heard.is_empty() {
             lines.push(BEFORE.to_owned());
         }
-        let (fits, out) = fitting(&said);
-        lines.extend(fits.into_iter().map(str::to_owned));
+        let goes = fitting(&said);
+        let out = goes.iter().filter(|goes| !**goes).count();
+        // What is left out stays unheard, so it comes with a later reply. One that is too long
+        // for any reply is only in `non rules`, and that has been said then.
+        let mut each = said.iter().zip(&goes);
+        rules.retain(|_| {
+            each.next()
+                .is_none_or(|(text, goes)| *goes || text.chars().count() > AT_ONCE)
+        });
+        lines.extend(
+            said.into_iter()
+                .zip(goes)
+                .filter(|one| one.1)
+                .map(|one| one.0),
+        );
         if out > 0 {
             let which = nonlinear_wire::counted(out, "rule");
             lines.push(format!(

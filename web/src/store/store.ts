@@ -513,7 +513,12 @@ export class Store {
   #lastWords(): Leaving {
     for (const { op } of this.#line.unsaved()) {
       if (prefOf(op)) continue
-      for (const { about, name, draft } of draftsOf(op)) this.#keepDraft(about, name, draft)
+      // A form for something new keeps its own drafts, and they are there when it opens again. A
+      // second one would only stand among the drafts, and lead nowhere. What is written about something
+      // that is there, such as a comment, has a number in its name and is no form's.
+      const isKept = (about: string, text: string) => about === callName(op)
+        && this.allDrafts().some((one) => one.text.trim() === text.trim() && !/-[1-9]\d*$/.test(one.about))
+      for (const { about, name, draft } of draftsOf(op)) if (!isKept(about, draft.text)) this.#keepDraft(about, name, draft)
     }
     this.#line.keepReasons()
     this.#saveForClose()
@@ -654,7 +659,7 @@ export class Store {
   readonly #onClock = () => {
     const now = Date.now()
     if (now - this.#lastHeard > this.#patience.silence) this.#stream?.abort()
-    if (this.#wordStream && now - this.#lastWordsHeard > this.#patience.silence) this.#wordStream.abort()
+    if (this.#wordStream && now - this.#lastWordsHeard > this.#patience.silence) this.#syncWords(true)
     if (Math.abs(now - this.#refreshed) < REFRESH || this.#standing.is !== 'here') return
     // Nobody sees this window. It is told once it is seen again, and then this comes at once.
     if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return

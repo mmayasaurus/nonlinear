@@ -112,11 +112,29 @@ export function DocsFolders({ children }: { children: (folders: ReactNode, empty
             </Leads>
             <span className="docs-wiki-goal"><Title>{plainName(one.path ?? '')}</Title></span>
             <span className="docs-wiki-goal">{agentsInWords[access(one)]}</span>
+            {one.project !== null && <span className="docs-wiki-goal"><Title>{projects.find(({ id }) => id === one.project)?.name ?? ''}</Title></span>}
           </li>
         ))}
       </ul>}
     </section>,
     answer?.length === 0,
+  )
+}
+
+/** The folders that somebody added for this project, above its pages. */
+export function ProjectFolders({ project }: { project: number }) {
+  const { copy } = useBasics()
+  const { answer } = useAnswer(typeof copy === 'object' ? undefined : 'folders', { parts: ['pages', 'trash', 'projects'] })
+  const its = answer?.filter((one) => one.project === project) ?? []
+  if (its.length === 0) return null
+  return (
+    <nav className="docs-ways-bar" aria-label="Folders on this Mac">
+      {its.map((one) => (
+        <Leads key={one.id} href={folderHref(one.id)} className="docs-wiki-page">
+          <Icon name="folder" size={18} /><Title>{plainName(one.name)}</Title>
+        </Leads>
+      ))}
+    </nav>
   )
 }
 

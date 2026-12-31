@@ -208,7 +208,8 @@ impl Run<'_> {
             .into());
         }
         // Before anybody is told that it runs.
-        if !is_there(program) {
+        let path = path_for_run(program);
+        if !is_there(program, &path) {
             let why = "isn't there, so nothing was started. Check how it is spelled. Without a \
                        \"/\" in it, it has to be in one of the folders of PATH.";
             return Err(self.cant_start(why, NOT_THERE));
@@ -313,6 +314,7 @@ impl Run<'_> {
         }
 
         let mut command = Command::new(program);
+        command.env("PATH", path);
         let mut args = words;
         if let Some(ai) = AiProgram::from_command(&place.program) {
             let facts = ai.facts();
@@ -456,7 +458,7 @@ fn counts_here(
         Ok((file.counts(&mut client, &place)?, client))
     });
     let asked = asked.ok_or_else(|| Trouble::Later(NO_ANSWER.into()))?;
-    asked.map_err(trouble)
+    asked.map_err(|error| trouble(error, "non"))
 }
 
 /// Whether there is another data folder by now. A refusal or a lost answer can belong to the one
@@ -501,6 +503,8 @@ fn sign_on(
     runs_on: &mut Option<RunsOn>,
 ) -> Result<(), Trouble> {
     let until = Instant::now() + longest(BEFORE, "NON_TEST_BEFORE");
+    let non =
+        crate::words::non_for((named.source == identity::Source::Option).then_some(&named.name));
     let name = named.name.clone();
     let started = Instant::now();
     let late = || Trouble::Later(NO_ANSWER.into());
@@ -533,7 +537,7 @@ fn sign_on(
         .ok_or_else(late)?;
         client = back;
         follow.crew = client.crew.clone();
-        who.map_err(trouble)?
+        who.map_err(|error| trouble(error, &non))?
     };
     if who != SignedIn::Crew {
         let here = place.clone();
@@ -584,7 +588,7 @@ fn sign_on(
             why,
             status: Some(200),
         } => Trouble::Stop(format!("{why}\nNothing was started.").into()),
-        other => trouble(other),
+        other => trouble(other, &non),
     })?;
     *runs_on = shaped(&answer.ok);
     let Some(account) = runs_on.as_ref() else {
@@ -628,12 +632,12 @@ fn sign_on(
                 wait = most;
                 thread::sleep(PAUSE);
             }
-            Err(error) => return Err(trouble(error)),
+            Err(error) => return Err(trouble(error, &non)),
         }
     }
 }
 
-fn trouble(error: ClientError) -> Trouble {
+fn trouble(error: ClientError, non: &str) -> Trouble {
     let refused = match error {
         ClientError::FolderChanged => return Trouble::Changed,
         ClientError::Refused(body)
@@ -646,7 +650,7 @@ fn trouble(error: ClientError) -> Trouble {
         ClientError::Refused(body) => return Trouble::Later(body.message),
         ClientError::Words(why) | ClientError::Unclear { why, .. } => return Trouble::Later(why),
         ClientError::NotRunning => return Trouble::Later(NOT_RUNNING.into()),
-        ClientError::Later(why) => return trouble(*why),
+        ClientError::Later(why) => return trouble(*why, non),
         _ => return Trouble::Later(NO_ANSWER.into()),
     };
 
@@ -654,8 +658,8 @@ fn trouble(error: ClientError) -> Trouble {
     let on = args::Command::SignOn { take_over: false };
     let mut failed = failed(ClientError::Refused(refused), &on);
     failed.hint = match nameless {
-        true => Some(before_the_start(&failed)),
-        false => hint(&failed, &on),
+        true => Some(before_the_start(non, &failed)),
+        false => hint(non, &failed, &on),
     };
     failed.message.push_str("\nNothing was started.");
     Trouble::Stop(failed.into())
@@ -747,15 +751,41 @@ fn not_for(runs_on: &RunsOn, program: &str) -> Option<String> {
     ))
 }
 
+/// A session started by the whole path to non must be able to call it by name.
+/// For a known AI command, look where the app looks after Terminal's own folders.
+fn path_for_run(program: &str) -> OsString {
+    let path = env::var_os("PATH").unwrap_or_else(|| "/usr/bin:/bin".into());
+    let mut folders = env::split_paths(&path).collect::<Vec<_>>();
+    if let Ok(non) = env::current_exe()
+        && let Some(bin) = non.parent()
+        && bin.is_absolute()
+    {
+        let first = folders.iter().map(|folder| folder.join("non"));
+        match first.into_iter().find(|one| one.is_file()) {
+            Some(one) if one.canonicalize().ok() == non.canonicalize().ok() => (),
+            // Another one would answer to the name.
+            Some(_) => folders.insert(0, bin.into()),
+            // Last, so that no other program in that folder goes before one of theirs.
+            None => folders.push(bin.into()),
+        }
+    }
+    if !program.contains('/') && AiProgram::from_command(program).is_some() {
+        if let Some(home) = env::home_dir().filter(|home| home.is_absolute()) {
+            folders.push(home.join(nonlinear_wire::LOCAL_BIN));
+        }
+        folders.extend(nonlinear_wire::OTHER_BINS.map(PathBuf::from));
+    }
+    env::join_paths(folders).unwrap_or(path)
+}
+
 /// Whether there is something by this name that could be started. Whether it can be is
 /// for the system to say.
-fn is_there(program: &str) -> bool {
+fn is_there(program: &str, path: &std::ffi::OsStr) -> bool {
     let is_file = |path: &Path| path.metadata().is_ok_and(|about| !about.is_dir());
     if program.contains('/') {
         return is_file(Path::new(program));
     }
-    let folders = env::var_os("PATH").unwrap_or_else(|| "/usr/bin:/bin".into());
-    env::split_paths(&folders).any(|folder| is_file(&folder.join(program)))
+    env::split_paths(path).any(|folder| is_file(&folder.join(program)))
 }
 
 /// What the program is called where agents are listed.

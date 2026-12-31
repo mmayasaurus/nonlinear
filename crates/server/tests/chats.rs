@@ -225,6 +225,7 @@ async fn only_numbers_and_settings_from_the_list_can_be_chosen() {
         json!({"new":{"model":"--other"}}),
         json!({"new":{"model":there,"path":"/"}}),
         json!({"new":{"model":999}}),
+        json!({"new":{"model":there,"tuning":{"unknown":true}}}),
         json!({"usual":{"model":999,"tuning":{"effort":"high"}}}),
         json!({"usual":{"model":there,"tuning":{"unknown":true}}}),
         json!({"usual":{"model":there,"tuning":{"effort":"unknown"}}}),
@@ -252,7 +253,7 @@ async fn the_window_can_look_and_write_even_without_a_program() {
         .await
         .ok();
     let id = s.call(&page, say(chat, "zyrkonflux")).await.ok();
-    let open = page_of(&s, &page, chat).await;
+    let open = after_start(&s, &page, chat).await;
     assert_eq!(open["chat"]["name"], "kept");
     assert_eq!(open["said"][0]["id"], id["said"]);
     assert_eq!(open["said"][0]["state"], "waits");
@@ -298,11 +299,28 @@ async fn a_stream_belongs_only_to_this_page_and_names_its_chats() {
 async fn begin(s: &Server, page: &Agent) -> i64 {
     let models = s.call(page, chats(json!("models"))).await.ok();
     let model = &models[0]["id"];
-    s.call(page, chats(json!({"new":{"model":model}})))
+    let chat = s
+        .call(page, chats(json!({"new":{"model":model}})))
         .await
         .ok()
         .as_i64()
-        .unwrap()
+        .unwrap();
+    after_start(s, page, chat).await;
+    chat
+}
+
+async fn after_start(s: &Server, page: &Agent, chat: i64) -> Value {
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let open = page_of(s, page, chat).await;
+            if open["chat"]["state"] != "starts" {
+                return open;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap()
 }
 
 async fn until(mut so: impl FnMut() -> bool) {
@@ -408,8 +426,11 @@ async fn no_plan_no_message_and_no_program() {
     fake.signed_in(SignedIn::Unknown("unknown".into()));
     let chat = begin(&s, &page).await;
     s.call(&page, say(chat, "kept")).await.ok();
-    let open = page_of(&s, &page, chat).await;
-    assert_eq!(open["chat"]["state"], json!({"waits":"sign_in"}));
+    let open = after_start(&s, &page, chat).await;
+    assert_eq!(
+        open["chat"]["state"],
+        json!({"waits":{"problem":"unknown"}})
+    );
     assert_eq!(open["said"][0]["state"], "waits");
     assert!(fake.begun().is_empty());
     assert!(fake.sent().is_empty());
@@ -478,6 +499,13 @@ async fn a_used_up_plan_says_until_when_and_tries_nothing_again() {
         json!({"waits":{"limit":{"until":123}}})
     );
     assert_eq!(open["said"][0]["words"], "kept");
+    assert_eq!(fake.sent().len(), 1);
+    s.call(&page, chats(json!({"model":{"chat":chat,"model":2}})))
+        .await
+        .ok();
+    let switched = page_of(&s, &page, chat).await;
+    assert_eq!(switched["chat"]["state"], "quiet");
+    assert!(switched["limit"].is_null());
     assert_eq!(fake.sent().len(), 1);
 }
 
@@ -603,7 +631,9 @@ async fn the_seventh_program_takes_the_place_of_the_quietest() {
     assert_eq!(fake.begun().len(), 7);
     for id in 2..=7 {
         fake.prepare(vec![]);
+        let before = fake.sent().len();
         s.call(&page, say(id, "one")).await.ok();
+        until(|| fake.sent().len() > before).await;
     }
     let last = begin(&s, &page).await;
     s.call(&page, say(last, "two")).await.ok();
@@ -1028,7 +1058,8 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 starts.push(name);
                 let sends = !matches!(op, Op::Window(WindowOp::Chats(ChatOp::New { .. })));
                 // The page has its answer as soon as the words are saved. They go out after that.
-                until(|| fake.sent().len() > before.1 || !sends).await;
+                until(|| fake.begun().len() > before.0 && (!sends || fake.sent().len() > before.1))
+                    .await;
                 let after = (fake.begun().len(), fake.sent().len(), fake.looks());
                 assert_eq!(
                     after,
@@ -1065,13 +1096,17 @@ async fn stream(s: &Server, page: &Agent, path: &str) -> Body {
 
 async fn next(body: &mut Body) -> Value {
     use http_body_util::BodyExt;
-    let data = tokio::time::timeout(Duration::from_secs(5), body.frame())
-        .await
-        .unwrap()
-        .unwrap()
-        .unwrap()
-        .into_data()
-        .unwrap();
+    let data = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let data = body.frame().await.unwrap().unwrap().into_data().unwrap();
+            // A beat can come while the chats are starting.
+            if data != ":\n\n" {
+                return data;
+            }
+        }
+    })
+    .await
+    .unwrap();
     let reply: Value = serde_json::from_str(
         std::str::from_utf8(&data)
             .unwrap()
@@ -1144,6 +1179,7 @@ async fn six_chats_and_the_live_updates_are_two_connections() {
         let chat = begin(&s, &page).await;
         fake.prepare(vec![Heard::Words(i.to_string())]);
         s.call(&page, say(chat, "one")).await.ok();
+        until(|| fake.sent().len() == i).await;
     }
     let mut got = Vec::new();
     for _ in 1..=6 {
@@ -1177,6 +1213,7 @@ async fn a_repeated_new_chat_needs_no_model_list_but_must_match_the_first_reques
     let new = |i: usize| chats(json!({"new":{"model":models[i]["id"]}}));
     let id = Uuid::new_v4();
     let first = s.repeat(&page, id, new(0)).await.ok();
+    until(|| !fake.begun().is_empty()).await;
     let (s, page) = again(s, &fake);
     assert_eq!(s.repeat(&page, id, new(0)).await.ok(), first);
     for changed in [new(1), say(first.as_i64().unwrap(), "different")] {
@@ -1580,6 +1617,9 @@ fn pipe(script: &str) -> (Open, tempfile::TempDir) {
 fn run(s: &Open) -> i64 {
     let chat = start_one(s);
     s.window(&say(chat, "private words")).ok();
+    common::open::until("the first answer to start", || {
+        s.store.chat(chat, None).unwrap().said.len() > 1
+    });
     chat
 }
 
@@ -1759,7 +1799,10 @@ async fn a_chat_never_starts_in_a_folder_with_instructions_in_it() {
     fs::write(folder.join("AGENTS.md"), "kept").unwrap();
     s.call(&page, say(chat, "one")).await.ok();
     assert!(fake.begun().is_empty());
-    assert_eq!(page_of(&s, &page, chat).await["said"][0]["state"], "waits");
+    assert_eq!(
+        after_start(&s, &page, chat).await["said"][0]["state"],
+        "waits"
+    );
     assert_eq!(
         fs::read_to_string(folder.join("AGENTS.md")).unwrap(),
         "kept"
@@ -1848,12 +1891,12 @@ fn again(s: Server, fake: &Arc<impl TalkWith + 'static>) -> (Server, Agent) {
 }
 
 async fn two_wait_after_sign_in(s: &Server, page: &Agent, fake: &Prepared) -> i64 {
-    fake.signed_in(SignedIn::Unknown("Wait.".into()));
+    fake.signed_in(SignedIn::No);
     let chat = begin(s, page).await;
     for text in ["one", "two"] {
         s.call(page, say(chat, text)).await.ok();
     }
-    let before = page_of(s, page, chat).await;
+    let before = after_start(s, page, chat).await;
     assert_eq!(before["chat"]["state"], json!({"waits":"sign_in"}));
     assert_eq!(before["said"][0]["state"], "waits");
     assert_eq!(before["said"][1]["state"], "waits");
@@ -1917,7 +1960,9 @@ async fn a_new_send_names_and_sends_what_waits_in_order() {
     let (s, page, fake) = talking();
     let chat = begin(&s, &page).await;
     fake.prepare(vec![]);
-    for text in ["first", "second", "third"] {
+    s.call(&page, say(chat, "first")).await.ok();
+    until(|| fake.sent().len() == 1).await;
+    for text in ["second", "third"] {
         s.call(&page, say(chat, text)).await.ok();
     }
     s.call(&page, chats(json!({"stop":{"chat":chat}})))
@@ -1949,6 +1994,7 @@ async fn after_a_start_a_message_needs_no_open_picker() {
     let chat = begin(&s, &page).await;
     let (s, page) = again(s, &fake);
     s.call(&page, say(chat, "one")).await.ok();
+    ended(&s, chat).await;
     assert_eq!(fake.sent().len(), 1);
     assert_eq!(fake.looks(), 2);
 }
@@ -2104,8 +2150,8 @@ async fn a_chat_keeps_its_files_until_the_trash_is_emptied() {
         .await
         .ok();
     s.call(&page, say(chat, "one")).await.ok();
-    assert_eq!(fake.sent().len(), 1);
     ended(&s, chat).await;
+    assert_eq!(fake.sent().len(), 1);
     s.call(&page, json!({"owner":{"trash":[{"kind":"chat","id":"1"}]}}))
         .await
         .ok();
@@ -2132,7 +2178,7 @@ async fn the_wait_names_the_instructions_in_the_folder() {
     fs::create_dir_all(&path).unwrap();
     fs::write(path.join("CLAUDE.md"), "stay").unwrap();
     s.call(&page, say(chat, "one")).await.ok();
-    let open = page_of(&s, &page, chat).await;
+    let open = after_start(&s, &page, chat).await;
     assert!(
         open["chat"]["state"]["waits"]["problem"]
             .as_str()
@@ -2152,6 +2198,7 @@ async fn a_new_message_after_our_copy_is_labelled_and_indented() {
     s.call(&page, say(chat, "two\r\nthree\u{2028}four"))
         .await
         .ok();
+    ended(&s, chat).await;
     assert!(
         fake.sent()[1]
             .words
@@ -2186,6 +2233,7 @@ async fn taking_back_a_put_back_stops_the_chat() {
     }
     fake.prepare(vec![]);
     s.call(&page, say(chat, "one")).await.ok();
+    until(|| !fake.sent().is_empty()).await;
     let event = s.one::<i64>("SELECT max(id) FROM events WHERE kind='chat.put_back'");
     s.call(
         &page,
@@ -2216,6 +2264,7 @@ async fn a_failed_save_is_said_once_until_a_save_works() {
     let chat = begin(&s, &page).await;
     fake.prepare(vec![]);
     s.call(&page, say(chat, "one")).await.ok();
+    until(|| !fake.sent().is_empty()).await;
     let refuse = |on: bool| {
         s.store
             .with_writer(|conn| Ok(conn.pragma_update(None, "query_only", on)?))
@@ -2252,6 +2301,7 @@ async fn a_program_that_stops_its_turn_can_answer_again() {
     let chat = begin(&s, &page).await;
     fake.prepare(vec![]);
     s.call(&page, say(chat, "one")).await.ok();
+    until(|| !fake.sent().is_empty()).await;
     s.call(&page, chats(json!({"stop":{"chat":chat}})))
         .await
         .ok();
@@ -2428,10 +2478,10 @@ impl TalkWith for Slow {
         }
         Ok(models)
     }
-    fn sign_in(&self, account: &nonlinear_core::Account, stop: &AtomicBool) -> SignedIn {
+    fn sign_in(&self, account: &nonlinear_core::Account, stop: &AtomicBool) -> Option<SignedIn> {
         self.crash.here("sign_in");
         if let Some(places) = &self.sign_in_at {
-            return nonlinear_server::look(places, account, stop).signed_in;
+            return Some(nonlinear_server::look(places, account, stop).signed_in);
         }
         if account.id.is_none() {
             self.pause(stop);
@@ -2468,10 +2518,16 @@ impl TalkWith for Slow {
 
 fn start_one(s: &Open) -> i64 {
     let model = s.asks(&json!({"chats":"models"})).ok()[0]["id"].clone();
-    s.asks(&json!({"chats":{"new":{"model":model}}}))
+    let chat = s
+        .asks(&json!({"chats":{"new":{"model":model}}}))
         .ok()
         .as_i64()
-        .unwrap()
+        .unwrap();
+    let open = json!({"chats":{"open":{"chat":chat,"before":null}}});
+    common::open::until_it_answers("the first start", || {
+        s.asks(&open).ok()["chat"]["state"] != "starts"
+    });
+    chat
 }
 
 #[test]
@@ -2528,6 +2584,7 @@ fn a_refused_backup_lets_a_chat_start_again() {
         .refused(404);
     assert_eq!(fake.ended(), [chat]);
     s.window(&say(chat, "again")).ok();
+    common::open::until("the message", || !fake.sent().is_empty());
     assert_eq!(fake.sent().len(), 1);
 }
 
@@ -2538,7 +2595,12 @@ fn the_window_looking_into_a_backup_reads_chats_without_asking_a_program() {
     let chat = start_one(&s);
     s.window(&say(chat, "in the copy")).ok();
     common::open::until("an answer", || {
-        s.store.chat(chat, None).unwrap().said[1].state == SaidState::Whole
+        s.store
+            .chat(chat, None)
+            .unwrap()
+            .said
+            .get(1)
+            .is_some_and(|reply| reply.state == SaidState::Whole)
     });
     let old = s.store.back_up().unwrap();
     let before = (fake.looks(), fake.begun(), fake.sent().len());
@@ -2594,6 +2656,46 @@ fn send_without_waiting(s: &Open, op: &Value) -> std::net::TcpStream {
     stream.write_all(head.as_bytes()).unwrap();
     stream.write_all(&body).unwrap();
     stream
+}
+
+#[tokio::test]
+async fn new_and_say_are_saved_once_while_sign_in_is_still_waiting() {
+    let (s, page, slow) = with_slow(1);
+    let model = s.call(&page, chats(json!("models"))).await.ok()[0]["id"].clone();
+    slow.wait.store(true, Ordering::SeqCst);
+    let new = chats(json!({"new":{"model":model,"tuning":{"effort":"high"}}}));
+    let new_id = Uuid::new_v4();
+    let chat = s
+        .repeat(&page, new_id, new.clone())
+        .await
+        .ok()
+        .as_i64()
+        .unwrap();
+    until(|| slow.asking.load(Ordering::SeqCst)).await;
+    assert_eq!(
+        s.store.chat_to_run(chat).unwrap().tuning.0["effort"],
+        "high"
+    );
+    assert_eq!(s.repeat(&page, new_id, new).await.ok(), chat);
+    assert!(slow.inner.begun().is_empty());
+    s.call(&page, chats(json!({"stop":{"chat":chat}})))
+        .await
+        .ok();
+    slow.asking.store(false, Ordering::SeqCst);
+    let send = say(chat, "once");
+    let id = Uuid::new_v4();
+    let receipt = s.repeat(&page, id, send.clone()).await.ok();
+    until(|| slow.asking.load(Ordering::SeqCst)).await;
+    assert_eq!(s.repeat(&page, id, send).await.ok(), receipt);
+    let open = page_of(&s, &page, chat).await;
+    assert_eq!(open["chat"]["state"], "starts");
+    assert_eq!(open["said"].as_array().unwrap().len(), 1);
+    assert_eq!(open["said"][0]["state"], "waits");
+    assert!(slow.inner.sent().is_empty());
+    slow.wait.store(false, Ordering::SeqCst);
+    ended(&s, chat).await;
+    assert_eq!(slow.inner.sent().len(), 1);
+    assert_eq!(slow.inner.sent()[0].words, "once");
 }
 
 #[test]
@@ -2724,6 +2826,7 @@ fn a_slow_sign_in_lets_its_account_go_and_another_chat_start() {
         &json!({"window":{"remove_account":{"account":{"program":program,"id":null},"moves":[]}}}),
     );
     s.window(&say(second, "two")).ok();
+    common::open::until("the other message", || !slow.inner.sent().is_empty());
     let sent = since.elapsed();
     let left = common::open::got(&mut std::io::BufReader::new(take_off)).0;
     let took = since.elapsed();
@@ -2858,7 +2961,7 @@ fn a_sign_in_that_never_answers_leaves_the_folder_for_the_next_start() {
         "{left}"
     );
     assert!(left.contains(folder.file_name().unwrap().to_str().unwrap()));
-    assert!(folder.join("last").exists());
+    common::open::until("the last write", || folder.join("last").exists());
     assert!(s.store.removed_accounts().unwrap()[0].left.is_some());
     assert!(slow.inner.begun().is_empty());
 
@@ -2952,6 +3055,7 @@ async fn a_word_from_the_previous_turn_cannot_join_the_next() {
     ended(&s, chat).await;
     fake.prepare(vec![]);
     s.call(&page, say(chat, "two")).await.ok();
+    until(|| fake.sent().len() == 2).await;
     assert!(!fake.sent()[0].answer.send(Heard::Words("old".into())));
     fake.reply(chat, Heard::Words("new".into()));
     fake.reply(chat, Heard::TurnEnded);
@@ -2995,6 +3099,7 @@ async fn a_used_up_plan_keeps_the_next_message_until_a_press() {
     let chat = begin(&s, &page).await;
     fake.prepare(vec![]);
     s.call(&page, say(chat, "one")).await.ok();
+    until(|| fake.sent().len() == 1).await;
     s.call(&page, say(chat, "two")).await.ok();
     fake.reply(
         chat,
@@ -3060,6 +3165,7 @@ async fn all_programs_end_before_waiting_for_a_last_save() {
         fake.prepare(vec![]);
         s.call(&page, say(chat, "begin")).await.ok();
     }
+    until(|| fake.sent().len() == 2).await;
     let app = s.app.clone();
     let (stopping, ended) = s
         .store
@@ -3162,6 +3268,7 @@ async fn crash_while_sending(at: &'static str, waiting: bool) {
     if waiting {
         slow.inner.prepare(vec![]);
         s.call(&page, say(chat, "first")).await.ok();
+        until(|| slow.inner.sent().len() == 1).await;
         if at == "start" {
             s.call(
                 &page,
@@ -3181,7 +3288,7 @@ async fn crash_while_sending(at: &'static str, waiting: bool) {
         s.call(&page, say(chat, "kept")).await.ok();
     }
     until(|| slow.crash.0.lock().unwrap().is_none()).await;
-    let failed = "The program couldn't answer";
+    let failed = "The program couldn't finish its reply";
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {
             let open = page_of(&s, &page, chat).await;
@@ -3248,6 +3355,7 @@ async fn a_crash_in_end_on_a_press_gives_the_place_back() {
     let chat = begin(&s, &page).await;
     slow.inner.prepare(vec![]);
     s.call(&page, say(chat, "first")).await.ok();
+    until(|| slow.inner.sent().len() == 1).await;
     s.call(
         &page,
         chats(json!({"tune":{"chat":chat,"tuning":{},"instructions":"next"}})),
@@ -3260,7 +3368,7 @@ async fn a_crash_in_end_on_a_press_gives_the_place_back() {
         .ok();
     let said = s.store.chat(chat, None).unwrap().said;
     assert!(
-        matches!(&said[1].state, SaidState::Failed(why) if why.starts_with("The program couldn't answer"))
+        matches!(&said[1].state, SaidState::Failed(why) if why.starts_with("The program couldn't finish its reply"))
     );
     let next = begin(&s, &page).await;
     assert_eq!(slow.inner.begun(), [chat, next]);
@@ -3272,6 +3380,7 @@ async fn a_crash_in_end_on_the_queue_leaves_the_next_chat_its_place() {
     let chat = begin(&s, &page).await;
     slow.inner.prepare(vec![]);
     s.call(&page, say(chat, "first")).await.ok();
+    until(|| slow.inner.sent().len() == 1).await;
     let next = begin(&s, &page).await;
     s.call(&page, say(next, "second")).await.ok();
     slow.crash.once("end");
@@ -3507,7 +3616,7 @@ async fn a_rules_folder_must_be_empty_and_never_a_link() {
         }
         s.call(&page, say(chat, "one")).await.ok();
         assert!(fake.begun().is_empty());
-        let open = page_of(&s, &page, chat).await;
+        let open = after_start(&s, &page, chat).await;
         assert!(
             open["chat"]["state"]["waits"]["problem"]
                 .as_str()
@@ -3532,7 +3641,7 @@ async fn instructions_beside_the_cache_stop_a_start() {
         fs::write(&path, "keep").unwrap();
         s.call(&page, say(chat, "one")).await.ok();
         assert!(fake.begun().is_empty(), "{name}");
-        let open = page_of(&s, &page, chat).await;
+        let open = after_start(&s, &page, chat).await;
         assert!(
             open["chat"]["state"]["waits"]["problem"]
                 .as_str()
@@ -3659,7 +3768,9 @@ async fn a_waiting_message_to_a_running_chat_passes_a_slow_sign_in() {
     let two = begin(&s, &page).await;
     for chat in [one, two] {
         slow.inner.prepare(vec![]);
+        let before = slow.inner.sent().len();
         s.call(&page, say(chat, "first")).await.ok();
+        until(|| slow.inner.sent().len() > before).await;
         s.call(&page, say(chat, &format!("next {chat}"))).await.ok();
     }
     // Only the first chat has to start again after this answer.

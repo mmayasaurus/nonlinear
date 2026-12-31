@@ -253,6 +253,10 @@ pub enum ChatOp {
     /// Answers the number of the chat.
     New {
         model: u32,
+        /// Changes to the usual settings, before the first start.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "types", ts(optional))]
+        tuning: Option<Tuning>,
     },
     /// Answers ChatSent, even if the message has to wait.
     Say {

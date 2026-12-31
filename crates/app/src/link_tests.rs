@@ -55,6 +55,10 @@ fn leads_to(link: &Path) -> PathBuf {
 fn a_link_is_made_where_it_is_said_and_nothing_else_changes() {
     let mac = Mac::new();
     assert_eq!(look(&mac.home(), &mac.non()), Link::Missing);
+    assert_eq!(
+        status(&mac.home(), &mac.non()).command,
+        Some(nonlinear_wire::for_a_shell(mac.non().to_str().unwrap()))
+    );
     // Looking makes nothing.
     assert!(!mac.home().join(".local").exists());
     make(&mac.home(), &mac.non()).unwrap();
@@ -63,6 +67,7 @@ fn a_link_is_made_where_it_is_said_and_nothing_else_changes() {
     assert_eq!(look(&mac.home(), &mac.non()), Link::There);
     let linked = status(&mac.home(), &mac.non());
     assert!(linked.linked && linked.problem.is_none());
+    assert_eq!(linked.command.as_deref(), Some(SHOWN));
     let all = |dir: PathBuf| fs::read_dir(dir).unwrap().count();
     assert_eq!(all(mac.home()), 1);
     assert_eq!(all(mac.home().join(".local")), 1);

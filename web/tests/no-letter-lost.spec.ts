@@ -129,6 +129,7 @@ test.describe('a letter while something else changes', () => {
   for (const [step, name] of [['you', 'What should your agents call you?'], ['team', 'Team name'], ['team', 'Issue ID prefix'], ['accounts', 'Account name'], ['agent', 'Agent name']] as const) {
     test(`the first start: ${name}`, async ({ nonlinear, openWindow }) => {
       await nonlinear.call({ window: { set_pref: { key: 'welcome.step', value: step } } })
+      if (step === 'accounts') nonlinear.program('claude', 'exit 1')
       const page = await openWindow({ path: '/welcome' })
       if (step === 'accounts') {
         await expect(page.getByText(/Other options ·/)).toBeVisible()

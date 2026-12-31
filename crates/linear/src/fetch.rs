@@ -203,6 +203,7 @@ impl Linear {
         }
         let mut run = Run {
             hidden: Vec::new(),
+            details: true,
             team_keys: account.teams.into_iter().map(|t| (t.id, t.key)).collect(),
             labels: BTreeSet::new(),
             groups: BTreeSet::new(),
@@ -378,6 +379,8 @@ pub(crate) fn workspace_vars(query: Query, teams: &[String]) -> Value {
 
 struct Run<'a> {
     hidden: Vec<Hidden>,
+    // A refusal applies only to the current team list and its nested pages.
+    details: bool,
     team_keys: BTreeMap<String, String>,
     labels: BTreeSet<String>,
     groups: BTreeSet<String>,
@@ -390,22 +393,40 @@ struct Run<'a> {
 
 impl Run<'_> {
     fn ask(
-        &self,
+        &mut self,
         kind: Kind,
         query: Query,
-        vars: Value,
+        mut vars: Value,
         first: &mut usize,
         saved: bool,
     ) -> Result<Value, Error> {
-        self.linear
-            .ask(query, vars, first, saved, self.stop, &|until| {
-                (self.tell)(Progress {
-                    kind,
-                    records: 0,
-                    waits_until: Some(until),
+        let optional = matches!(query, Query::Issues | Query::Histories | Query::History);
+        if optional {
+            vars["details"] = json!(self.details);
+        }
+        let mut ask = |vars| {
+            self.linear
+                .ask(query, vars, first, saved, self.stop, &|until| {
+                    (self.tell)(Progress {
+                        kind,
+                        records: 0,
+                        waits_until: Some(until),
+                    })
                 })
-            })
-            .map(|(data, _)| data)
+                .map(|(data, _)| data)
+        };
+        // A refusal at a saved cursor already gets a fresh start in walk or
+        // children. Never save a partial response or skip a required list.
+        if optional && self.details && !saved {
+            match ask(vars.clone()) {
+                Err(Error::Hidden) => vars["details"] = json!(false),
+                other => return other,
+            }
+            let data = ask(vars)?;
+            self.details = false;
+            return Ok(data);
+        }
+        ask(vars)
     }
 
     fn start(&self, kind: Kind, of: Option<&str>) -> Mark {
@@ -478,6 +499,7 @@ impl Run<'_> {
         of: Option<&str>,
         mut vars: Value,
     ) -> Result<(), Error> {
+        self.details = true;
         let mut mark = self.start(kind, of);
         let mut saved = mark.cursor.is_some();
         let mut seen: BTreeSet<_> = mark.cursor.iter().cloned().collect();
@@ -537,10 +559,9 @@ impl Run<'_> {
             for (id, mut node) in rows {
                 if refreshed {
                     retried.remove(&id);
-                    if self.hidden[before..]
-                        .iter()
-                        .any(|h| h.kind == parent && h.id.as_ref() == Some(&id))
-                    {
+                    if self.hidden[before..].iter().any(|h| {
+                        h.kind == parent && h.id.as_ref() == Some(&id) && h.reason != Error::Details
+                    }) {
                         continue;
                     }
                 }
@@ -573,11 +594,20 @@ impl Run<'_> {
             }
             // A stop loses the report. Revisit the first gap on the next run
             // so that it is either filled or reported again.
-            if self.hidden.len() > before && unfinished.is_none() {
+            if (!self.details || self.hidden.len() > before) && unfinished.is_none() {
                 unfinished = Some(mark);
             }
             mark = next;
             self.keep(kind, of, kept, unfinished.as_ref().unwrap_or(&mark).clone())?;
+        }
+        if !self.details {
+            self.hidden.push(Hidden {
+                kind,
+                team: of.map(String::from),
+                team_key,
+                id: None,
+                reason: Error::Details,
+            });
         }
         Ok(())
     }
@@ -588,7 +618,24 @@ impl Run<'_> {
                 for label in node["labelIds"].as_array().ok_or(Error::Answer)? {
                     self.label(text(label)?)?;
                 }
-                self.complete(id, node, Query::IssueReleases)?;
+                if self.details {
+                    match self.complete(id, node, Query::IssueReleases) {
+                        Err(Error::Hidden) => {
+                            // A later page of releases can be refused on its own.
+                            node.as_object_mut()
+                                .ok_or(Error::Answer)?
+                                .remove("releases");
+                            self.hidden.push(Hidden {
+                                kind: Kind::Issue,
+                                team: None,
+                                team_key: None,
+                                id: Some(id.into()),
+                                reason: Error::Details,
+                            });
+                        }
+                        other => other?,
+                    }
+                }
                 self.complete(id, node, Query::IssueSubscribers)?;
                 self.children(id, node, "relations", Query::Relations, Kind::Relation)?;
                 self.children(id, node, "inverseRelations", Query::Inverse, Kind::Relation)?;
@@ -762,7 +809,7 @@ impl Run<'_> {
     }
 
     // These lists stay inside the parent. Save it only after their last page.
-    fn complete(&self, id: &str, node: &mut Value, query: Query) -> Result<(), Error> {
+    fn complete(&mut self, id: &str, node: &mut Value, query: Query) -> Result<(), Error> {
         let (kind, root, name) = match query {
             Query::IssueReleases => (Kind::Issue, "issue", "releases"),
             Query::ProjectMembers => (Kind::Project, "project", "members"),

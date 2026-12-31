@@ -1075,13 +1075,18 @@ fn a_hard_stop_never_sends_a_message_twice() {
         });
         let (_server, printed) = with_a_page_and(&place, &set);
         let page = Page::at(&printed);
+        // See what survived the stop before replaying the call. If the first
+        // server never got the message, the replay starts it in the background.
+        let open = || page.does(&json!({"window":{"chats":{"open":{"chat":chat,"before":null}}}}));
+        let before = open();
+        let waited = before["said"][0]["state"] == "waits";
         let (_, again) = page.repeat(&page.key, &say, id).unwrap();
         assert!(again["ok"]["said"].is_number(), "{again}");
-        let open = page.does(&json!({"window":{"chats":{"open":{"chat":chat,"before":null}}}}));
+        let open = open();
         let said = open["said"].as_array().unwrap();
         assert_eq!(said.iter().filter(|one| one["words"] == word).count(), 1);
-        let waited = said[0]["state"] == "waits";
         if waited {
+            assert_eq!(said[0]["state"], "waits");
             assert!(
                 !fs::read_to_string(home.join("heard"))
                     .unwrap_or_default()
@@ -1100,7 +1105,7 @@ fn a_hard_stop_never_sends_a_message_twice() {
         let heard = fs::read_to_string(home.join("heard")).unwrap_or_default();
         let count = heard.matches(&word).count();
         assert!(count <= 1, "round {round}");
-        if waited {
+        if waited || before["said"] == json!([]) {
             assert_eq!(count, 1, "round {round}");
         }
     }

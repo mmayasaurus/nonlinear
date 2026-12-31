@@ -815,9 +815,9 @@ fn everything_finds_a_data_folder_that_was_named_by_a_part_of_its_path() {
     let id = team.issue("One");
     // From the agent's folder, as somebody may have typed it.
     let folders = a.with("NONLINEAR_HOME", "../../data");
-    let non = program();
+    // The PATH above doesn't include the folder of non.
     let text = team.real(&format!(
-        r#"echo "$NONLINEAR_HOME"; cd / && '{non}' claim {id} > /dev/null"#
+        r#"echo "$NONLINEAR_HOME"; cd / && non claim {id} > /dev/null"#
     ));
     let said = says(&folders, &[], &text);
     assert_eq!((said.code, said.err.as_str()), (Some(0), ""), "{said:?}");

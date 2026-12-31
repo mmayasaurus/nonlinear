@@ -2272,6 +2272,7 @@ test.describe('the first start', () => {
 
   test('an agent that was added right before the window went isn’t asked for twice', async ({ nonlinear, openWindow }) => {
     await fresh(nonlinear)
+    nonlinear.program('claude', plan)
     await at(nonlinear, 'agent')
     const page = await openWindow({ mayComplain: true, causes: [/./] })
     await field(page, agent).fill('agent-c')
@@ -2397,12 +2398,13 @@ test.describe('the first start', () => {
     await page.route('**/v1/call', async (route) => {
       if (inside(route).name !== 'accounts') return route.fallback()
       const response = await route.fetch()
-      const said = (await response.json()) as { ok: { accounts: { id: number | null; label: string }[] } }
+      const said = (await response.json()) as { ok: { accounts: { id: number | null; label: string; installed: boolean }[] } }
       // Two more accounts of the first program, and its usual one is gone.
       const [first] = said.ok.accounts
       if (!first) throw new Error('There is no program at all.')
       const accounts = [{ ...first, id: 7, label: 'work', installed: true, own_key: true, signed_in: { unknown: why } }, { ...first, id: 8, label: 'home' }, ...said.ok.accounts.slice(1)]
-      count = accounts.length
+      // A usual sign-in whose program isn't on this Mac is no choice.
+      count = accounts.filter(({ id, installed }) => id !== null || installed).length
       await route.fulfill({ response, json: { ...said, ok: { ...said.ok, accounts } } })
     })
     await expect(heading(page, 'General')).toBeVisible()
@@ -2467,6 +2469,7 @@ test.describe('the first start', () => {
 
   test('a name for the agent that is written while another one is being added isn’t lost with the end of the first start', async ({ nonlinear, openWindow }) => {
     await fresh(nonlinear)
+    nonlinear.program('claude', plan)
     await at(nonlinear, 'agent')
     const [one, other] = [await openWindow({ mayComplain: true }), await openWindow({ mayComplain: true })]
     await field(one, agent).fill('agent-c')
@@ -2489,6 +2492,7 @@ test.describe('the first start', () => {
   })
 
   test('the step of the agent says that it looks for the programs, and why it can’t', async ({ nonlinear, openWindow }) => {
+    nonlinear.program('claude', plan)
     await fresh(nonlinear)
     await at(nonlinear, 'agent')
     const page = await openWindow({ path: '/preferences', mayComplain: true })
@@ -2509,6 +2513,8 @@ test.describe('the first start', () => {
   })
 
   test('when the chosen program goes away the first step for an agent offers the best one left', async ({ nonlinear, openWindow }) => {
+    nonlinear.program('claude', plan)
+    nonlinear.program('codex', 'if [ "$1" = --version ]; then echo "codex-cli 0.150.0"; else echo "Logged in using ChatGPT" >&2; fi')
     await at(nonlinear, 'agent')
     const [best, picked] = (await nonlinear.call({ window: 'accounts' })).accounts.filter(({ id }) => id === null)
     if (!best || !picked) throw new Error('This needs two programs.')
@@ -2532,6 +2538,7 @@ test.describe('the first start', () => {
 
   test('a no stands in the step and goes with the next letter, and two presses are one team', async ({ nonlinear, openWindow }) => {
     await fresh(nonlinear)
+    nonlinear.program('claude', plan)
     const page = await openWindow({ mayComplain: true })
     await field(page, you).fill('agent-a')
     await page.keyboard.press('Enter')

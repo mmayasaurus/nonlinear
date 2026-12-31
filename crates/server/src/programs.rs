@@ -80,7 +80,7 @@ impl Places {
     pub fn under(home: &Path) -> Places {
         Places {
             home: home.into(),
-            search: vec![home.join(".local/bin")],
+            search: vec![home.join(nonlinear_wire::LOCAL_BIN)],
             folders: Vec::new(),
             tokens: false,
             accounts: home.join(PathBuf::from_iter(ACCOUNTS_FOLDER)),
@@ -121,7 +121,7 @@ impl Places {
         // top.
         let path = variable("PATH").unwrap_or_default();
         let path = env::split_paths(&path).filter(|folder| folder.is_absolute());
-        let more = ["/opt/homebrew/bin", "/usr/local/bin"].map(PathBuf::from);
+        let more = nonlinear_wire::OTHER_BINS.map(PathBuf::from);
         let mut search: Vec<PathBuf> = path.collect();
         search.append(&mut places.search);
         search.extend(more);
@@ -403,6 +403,7 @@ fn check_sign_in(
         }));
     };
     let command = starts(places, path, words, account.program, folder.as_deref());
+    let retry = "Choose “Check again” in setup or “Refresh” in AI accounts.";
     Ok(match ask(command, places.patience, stop) {
         Ok(said) => understood(account.program, &said).unwrap_or_else(|| {
             unknown(format!(
@@ -411,11 +412,10 @@ fn check_sign_in(
             ))
         }),
         Err(NoAnswer::NotStarted) => unknown(format!(
-            "{name} is there but can't be started. Try it once in Terminal, then ask again."
+            "Nonlinear found {name} but couldn't start it. Open it in Terminal. {retry}"
         )),
         Err(NoAnswer::Silent) => unknown(format!(
-            "{name} didn't answer in time. Ask again. If that doesn't help, start it once in \
-             Terminal."
+            "{name} didn't answer in time. {retry} If that doesn't help, start it once in Terminal."
         )),
     })
 }
