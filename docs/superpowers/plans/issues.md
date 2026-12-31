@@ -409,7 +409,7 @@ A task is written `9e/10b`: the plan, then the number. The names of the plans st
 | 12/15 | "May I?": answer in the pane what an agent asks for | 12/14 |
 | 12/15b | An agent hands a small task to a model of your own | |
 | 12/15c | What a chat needs while its agent works: "/" and "@", a plan first, notes sent together | 12/15 |
-| 12/15d | At every message: a new chat from here, chapters, reading aloud; what a turn changed; suggestions; "Go ahead" | 12/7b, 12/15 |
+| 12/15d | Fork, chapters and more at every message, what a turn changed, suggestions, "Go ahead" | 12/7b, 12/15 |
 | 12/16 | Let one of your own models work, then attack chats that work | 12/15, 9i/3 |
 | 13/1 | Easy settings first, the rest folded, and words explained by a little "i" | |
 | 13/2 | Get the certificate, and try the signed app | 1b/20 |
@@ -434,6 +434,7 @@ A task is written `9e/10b`: the plan, then the number. The names of the plans st
 | 14/2 | Named places in the window where an add-on can stand | |
 | 14/3 | Add-ons without code: put in, switch off, take out | |
 | 14/5 | Add-ons with a page of their own, behind glass | 14/2, 14/4 |
+| 14/5b | Small pieces for a conversation, ready made and your own | 12/15d |
 | 14/6 | Add-ons that run in a program of their own | 14/1, 14/4, 9e/7, 11/11, tools/13, openrouter/6 |
 | 14/9 | The public list of add-ons, with an automatic check | |
 | 14/11 | Attack add-ons, and ask the owner | 14/10 |
@@ -6370,6 +6371,14 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: The phone shows only an add-on's data and runs none of its code.
 - Done: Its page can't reach the owner's key or the internet.
 - Done: Its page can't lead the window somewhere else.
+
+### 14/5b
+
+- For: Somebody makes their chats look and help the way they like.
+- Done: A small selection of ready pieces can be put into a chat with one press, and taken out again.
+- Done: A line of one's own is made without code, and it runs nothing.
+- Done: An agent builds a piece from a description, beside a made-up conversation in which it already stands.
+- Done: No piece moves the text field, answers "May I?", switches on "Go ahead" or changes what was said.
 
 ### 14/6
 
