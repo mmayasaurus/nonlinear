@@ -928,6 +928,11 @@
       font-family: inherit;
       font-size: inherit;
       font-weight: 400;
+
+      /* Already 24px tall. When the time wraps, the extra hit area reaches into Status. */
+      &::before {
+        content: none;
+      }
     }
   }
   .issue-status-comma {
