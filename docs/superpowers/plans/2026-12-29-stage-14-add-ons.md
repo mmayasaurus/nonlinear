@@ -500,21 +500,21 @@ pub fn rights_grew(current: &GrantedRights, next: &[WantedRight], old_tools: &To
 | Last test run | Green or red, when, and how many | In the line below |
 | My list | A few boxes to tick for yourself. The agent sees it only if you say so | In the panel |
 | Scratchpad | Words you don't want to send yet. Can be made a page | In the panel |
-| Files touched | All of this conversation, with plus and minus | In the panel |
+| Changed files | All of this conversation, with plus and minus | In the panel |
 | Timer | How long you have been at it, and a quiet word after a time you choose. Off at first, also here | In the line below |
 | A sheep that knits | It knits while the agent works, sleeps when it waits, and looks at you when it needs you. The scarf gets longer with the day. Still if the Mac is set to less motion | Beside the text field |
 
-**2. Without code.** "Make your own" › "A line of my own": *When* (the conditions of the automations: files changed, a check is red, half full, an hour went by …) *show* (words, a number, a bar, a button that puts a command into the text field). It is data and runs nothing.
+**2. Without code.** "Make your own" › "Create an add-on": *When* (the conditions of the automations: files changed, a check fails, half full, an hour went by …) *show* (words, a number, a bar, a button that puts a command into the text field). It is data and runs nothing.
 
-**3. With an agent.** "Make your own" › "Describe it": the page of part 6 above, with a made-up conversation at the right in which the piece already stands. "Show me how many tests are left" is enough. It becomes an add-on like any other, sealed, with its rights to untick.
+**3. With an agent.** "Make your own" › "Build with an agent": the page of part 6 above, with a made-up conversation at the right in which the piece already stands. "Show me how many tests are left" is enough. It becomes an add-on like any other, sealed, with its rights to untick.
 
 **New places** beside those of part 5: `chat.above`, `chat.line`, `chat.beside`, `chat.panel`, `chat.message` (an entry in the menu of a message), and `chat.slash` from there. Each piece in `chat.above` and `chat.line` has one line and a largest width, and can't push the text field away.
 
-**New rights:** `chats.read` "Reads this conversation" (this one, or those you pick), `chats.draft` "Puts words into your text field", `chats.send` "Sends messages in your name". The last one begins unticked, always.
+**New rights:** `chats.read` "Read this chat" (this one, or those you pick), `chats.draft` "Fill in the message field", `chats.send` "Sends messages in your name". The last one begins unticked, always.
 
 **What none may do, and the page says so:** answer "May I?", switch on "Go ahead", change what was said, or draw something that looks like our own questions: a piece always has its name at hover, and what asks for a right stands in the app's own trusted page. *In Claude Code a mod can approve a command by itself (`code.claude.com/docs/en/plugins/mods/admin`). Here it can hold one back (`steps.guard`), but not wave one through. Who wants that has "Go ahead".*
 
-**A mod made for Claude Code** draws inside Claude Code and can't be put in here. "Describe it" takes its folder as a pattern, and the agent builds the same thing for here.
+**A mod made for Claude Code** draws inside Claude Code and can't be put in here. "Build with an agent" takes its folder as a pattern, and the agent builds the same thing for here.
 
 Drawings: `ChatMods`, `ChatModOwn`, `ChatModMake`.
 

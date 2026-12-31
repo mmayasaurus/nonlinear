@@ -80,8 +80,14 @@ def checks():
             '<span style="width: 7px; height: 7px; box-sizing: border-box; border: 1.5px solid var(--prog); border-radius: 50%"></span></span>')
 
 
+def context_used(compact=False, main=False):
+    percent = "76%" if main else "62%"
+    label = f"{percent} context used"
+    return quiet_button(percent, attrs=f'aria-label="{label}"') if compact else quiet_button(label)
+
+
 def work_line(compact=False, ahead="", dots=False, main=False):
-    menu = 'aria-haspopup="menu"'
+    menu = 'aria-haspopup="menu" aria-expanded="false"'
     parts = [] if compact else [quiet_button("Claims and status", attrs=menu)]
     if main:
         parts += [quiet_button("main", attrs=menu), quiet_button("Main folder", attrs=menu)]
@@ -90,16 +96,16 @@ def work_line(compact=False, ahead="", dots=False, main=False):
             parts.append(quiet_button("non-14", attrs=menu))
         parts += [quiet_button("non-14-single-claim, own copy", attrs=menu),
                   quiet_button("7 files" if compact else "7 files, 2 not pushed")]
-        pr = "PR 33" if compact or dots else "Pull request 33: checks running"
+        pr = "PR 33" if compact or dots else "PR 33: checks running"
         parts.append(quiet_button(pr + (checks() if dots else "")))
-    permission = "Asks" if compact else "Asks for risky things"
-    if ahead == "An hour":
-        permission = "Go ahead · 42 min"
+    permission = "Asks" if compact else "Asks before risky actions"
+    if ahead == "1 hour":
+        permission = "Go ahead · 42 min left"
     elif ahead == "Always":
-        permission = "Asks, although all others go ahead"
-    parts.append(quiet_button(permission, "color: var(--prog); font-weight: 700" if ahead == "An hour" else "",
+        permission = "Asks here · Go ahead elsewhere"
+    parts.append(quiet_button(permission, "color: var(--prog); font-weight: 700" if ahead == "1 hour" else "",
                               f'aria-haspopup="dialog" aria-expanded="{str(bool(ahead)).lower()}"'))
-    parts.append(quiet_button("76% full" if main else "62% full"))
+    parts.append(context_used(compact, main))
     # Center the full work line under the field even when it reaches beyond the text measure.
     return (f'<span style="display: flex; align-items: center; justify-content: center; gap: {5 if compact else 7}px">'
             + '<span aria-hidden="true">·</span>'.join(parts) + '</span>')
@@ -118,15 +124,15 @@ def signs(p, opened):
     fork = p.ic("pr", 17, "transform: rotate(180deg)")
     def sign(label, mark):
         return swap(tool(p, "more", label), p.ic("more", 16), mark)
-    more = tool(p, "more", "More about this answer", opened).replace(
+    more = tool(p, "more", "More actions for this reply", opened).replace(
         "<button ", f'<button aria-haspopup="menu" aria-expanded="{str(opened).lower()}" ')
     menu = ""
     if opened:
-        choices = [(fork, "New chat from here"), (p.ic("waiting", 17), "Ask on the side"), None,
+        choices = [(fork, "New chat from here"), (p.ic("waiting", 17), "Ask a side question"), None,
                    (copy, "Copy", kbd("⌘", "C")), (p.ic("text", 17), "Copy as Markdown"), (p.ic("link", 17), "Copy link"), None,
-                   (p.ic("flag", 17), "Mark as chapter"), (issue.sign("sound", 17), "Read aloud"), None,
-                   (p.st("todo", 17), "Make an issue"), (p.ic("docs", 17), "Make a page"),
-                   (p.ic("brain", 17), "Add to the shared brain"), None, (code.sign("again", 17), "Answer again")]
+                   (p.ic("flag", 17), "Start a chapter here"), (issue.sign("sound", 17), "Read aloud"), None,
+                   (p.st("todo", 17), "Create issue"), (p.ic("docs", 17), "Create page"),
+                   (p.ic("brain", 17), "Add to the shared brain"), None, (code.sign("again", 17), "Regenerate reply")]
         menu = tabs.popup(choices, "bottom: calc(100% + 4px); right: 0", 244)
     return (f'<span style="display: inline-flex; position: relative; align-items: center; gap: 1px; {SMALL}; {MUT}">'
             f'<time datetime="2026-12-18T14:44" title="Friday, December 18, 2026, 2:44 PM" style="margin-right: 5px">2:44 PM</time>'
@@ -160,7 +166,7 @@ def changes(p, opened=False):
     summary = swap(summary, p.ic("chevron", 12), DOWN(p, 12))
     rows = []
     for i, (name, folder, plus, minus) in enumerate(FILES):
-        status = "New" if not minus else "Gone" if not plus else ""
+        status = "New" if not minus else "Deleted" if not plus else ""
         look = "background: var(--soft); --ko: var(--soft)" if i == 0 else "background: none"
         rows.append(
             f'<li><button aria-pressed="{str(i == 0).lower()}" style="display: flex; align-items: center; gap: 9px; '
@@ -168,7 +174,7 @@ def changes(p, opened=False):
             f'{p.ic("file", 15, MUT)}<span style="font-weight: 600">{name}</span><span style="{MUT}">{folder}</span>'
             f'<span style="margin-left: auto; {MUT}">{status}</span>{counts(plus, minus)}</button></li>')
     end = (f'<div style="display: flex; align-items: center; gap: 16px; border-top: 1px solid var(--line); padding: 8px 9px 4px">'
-           f'<button style="{LINK}">Open all</button>{quiet_button(p.ic("undo", 15) + "Go back to before this")}</div>')
+           f'<button style="{LINK}">Open all</button>{quiet_button(p.ic("undo", 15) + "Undo these changes…")}</div>')
     return (summary.removesuffix("</li>") + f'<ul style="{UL}; margin: 4px 0">{"".join(rows)}</ul>{end}</li>')
 
 
@@ -176,12 +182,12 @@ def exchange(p, short=False, hover=False, more=False, expanded=False):
     before = [] if short else [
         said(p, "you", "How did two agents get the same issue?"),
         step(p, "docs", "Read NON-14 and the notes on both claims"),
-        said(p, "it", "Both agents checked before either one wrote its name down. They both saw a free issue."),
-        said(p, "it", "I can make the check and the claim happen in one step. What should the second agent see?"),
+        said(p, "it", "Both agents saw the issue as available because neither had claimed it yet."),
+        said(p, "it", "I can make checking and claiming a single step. What should the second agent see?"),
     ]
     actions = signs(p, more) if hover else ""
-    answer = ("The first agent gets the issue. The second sees who has it, when they took it, "
-              "and which issue they can take instead.")
+    answer = ("The first agent gets the issue. The second sees who claimed it and when, "
+              "along with another issue they can claim.")
     return before + [
         said(p, "you", "Tell the second agent who got there first and offer another issue."),
         step(p, "write", "Changed how agents claim an issue", "1 min 20 sec"),
@@ -194,7 +200,7 @@ def exchange(p, short=False, hover=False, more=False, expanded=False):
 def ChatMessage(small=False, mode="Light", more=False):
     p = Page()
     box = field(p, work_line(small), running(p))
-    return window(p, "At an answer", chat(p, exchange(p, small, True, more), box, compact=small), small, mode)
+    return window(p, "Message actions", chat(p, exchange(p, small, True, more), box, compact=small), small, mode)
 
 
 def ChatMessageMore():
@@ -205,17 +211,17 @@ def ChatForked():
     p = Page()
     old = "".join(exchange(p))
     back = (f'<a href="ChatMessage.dc.html" style="display: flex; gap: 6px; align-items: center; font-weight: 600; color: var(--acc)">'
-            f'{p.ic("undo", 15)}From Merino’s conversation, 2:44 PM</a>')
+            f'{p.ic("undo", 15)}From Merino’s chat, 2:44 PM</a>')
     items = [f'<li><ol style="{UL}; display: flex; flex-direction: column; gap: 13px; {MUT}">{old}</ol></li>', rooms.day(back)]
     opened = [tabs.chat_tab(p, "Merino"), (p.av("Merino", 20), "New chat", True)]
-    box = field(p, "Only the conversation. Merino can’t open files or run anything.", focus=True)
+    box = field(p, "Chat only. Merino can’t open files or run commands.", focus=True)
     talk = chat(p, items, box, issue_bar=False)
     browser = watch._header_toggle(p, "globe", "Browser", href="WatchBrowser.dc.html")
     return window(p, "New chat from here", swap(talk, browser, ""), opened=opened)
 
 
 def panel(p, label, inner, width):
-    return (f'<aside aria-label="Beside the conversation" style="flex: 0 0 {width}px; min-height: 0; display: flex; flex-direction: column; '
+    return (f'<aside aria-label="Beside the chat" style="flex: 0 0 {width}px; min-height: 0; display: flex; flex-direction: column; '
             f'border-left: 1px solid var(--line)"><div style="display: flex; align-items: center; height: 42px; padding: 0 10px; '
             f'border-bottom: 1px solid var(--line)"><div role="tablist" aria-label="Panel" style="display: flex; gap: 4px; flex: 1">'
             + "".join(f'<button role="tab" aria-selected="{str(active).lower()}" tabindex="{0 if active else -1}" '
@@ -227,12 +233,12 @@ def panel(p, label, inner, width):
 
 def ChatChanged(mode="Light"):
     p = Page()
-    diff = (code.below(code.lines(code.WHY, 12, 12)) + code.same(14)
+    diff = (code.below(code.lines(code.WHY, 12, 12)) + code.same(14).replace("14 lines are the same.", "14 unchanged lines").replace("Show them", "Expand")
             + code.below(code.lines(code.CLAIM, 30, 34)))
     right = panel(p, "claims.rs", code.filehead(p, right="", about="crates/core/src") + code.sheet_(diff, "Changes to claims.rs"), 508)
     box = field(p, work_line(True), running(p))
     left = chat(p, exchange(p, short=True, expanded=True), box, panel=True, compact=True)
-    return window(p, "What changed in this answer", code.across(left, right), mode=mode)
+    return window(p, "File changes in this reply", code.across(left, right), mode=mode)
 
 
 def ChatChapters():
@@ -252,26 +258,26 @@ def ChatChapters():
         rooms.day("Tests"),
         said(p, "you", "What happens when you reach the end of the first page?"),
         step(p, "start", "Tried the import with two pages", "12 sec"),
-        said(p, "it", "It asks for the first page again. I’ll use the marker at the end of each page to ask for the next one."),
+        said(p, "it", "The importer keeps fetching the first page. I’ll use the marker at the end of each page to fetch the next one."),
         step(p, "start", "Ran the tests again", "14 passed"),
-        said(p, "it", "Both pages came through. Each issue shows up once."),
+        said(p, "it", "Both pages imported. Each issue appears once."),
         rooms.day("The import"),
         said(p, "you", "Try it with the backup. How many issues do we have on each side?"),
-        said(p, "it", "All 264 are here. I counted 212 open issues and 52 closed ones on both sides."),
+        said(p, "it", "The counts match. Both have 212 open issues and 52 closed, for a total of 264."),
         said(p, "it", "Three people who wrote comments have left the team. Should I keep their names?"),
     ]
-    end = f'<div style="text-align: center; margin-bottom: 10px"><button style="{SEC}; {SMALL}">{DOWN(p, 14)}To the end · 3 new</button></div>'
+    end = f'<div style="text-align: center; margin-bottom: 10px"><button style="{SEC}; {SMALL}">{DOWN(p, 14)}Jump to latest · 3 new messages</button></div>'
     box = field(p, work_line(main=True), end)
     return window(p, "Chapters", code.across(chat(p, items, box, panel=True, issue_bar=False), right))
 
 
 # Above and below the field
-COMMANDS = [("/test", "Run the tests"), ("/commit", "Commit and push"), ("/compact", "Shorten the conversation")]
+COMMANDS = [("/test", "Run the tests"), ("/commit", "Commit and push"), ("/compact", "Shorten the chat")]
 
 
 def suggestion(cmd, words="", highlight=False):
     look = "background: var(--sel); --ko: var(--sel)" if highlight else ""
-    return (f'<button aria-haspopup="menu" style="{SEC}; height: 30px; padding: 0 9px; {SMALL}; '
+    return (f'<button aria-haspopup="menu" aria-expanded="{str(highlight).lower()}" style="{SEC}; height: 30px; padding: 0 9px; {SMALL}; '
             f'font-weight: 400; {look}"><code style="{MONO}; font-weight: 600; color: var(--acc)">{cmd}</code>{words}</button>')
 
 
@@ -281,8 +287,7 @@ def suggestions(p, menu=False):
         here = menu and cmd == "/commit"
         button = suggestion(cmd, words, here)
         if here:
-            choices = [("", "Not in this chat"), ("", "Never suggest this"), None, (p.ic("plus", 16), "Add my own…")]
-            button = button.replace("<button ", '<button aria-expanded="true" ')
+            choices = [("", "Hide in this chat"), ("", "Never suggest this"), None, (p.ic("plus", 16), "Add a suggestion…")]
             button += tabs.popup(choices, "bottom: calc(100% + 5px); left: 0", 200)
         buttons.append(f'<span style="display: flex; position: relative">{button}</span>')
     return f'<div style="display: flex; gap: 7px; margin-bottom: 5px">{"".join(buttons)}</div>'
@@ -321,7 +326,7 @@ def ChatAroundSet():
             f'<a href="ChatMods.dc.html" style="{SEC}">{p.ic("plus", 16)}Add to this chat…</a></div>'
             f'<div inert style="border: 1px solid var(--line); border-radius: 10px; padding-top: 14px; background: var(--well)">{preview}</div>'
             + settings_group("Above the text field", ["Suggestions", "In the background", "Steps", "Changed files"])
-            + settings_group("Below the text field", ["Project", "Branch", "Pull request", "What it may do", "How full"]))
+            + settings_group("Below the text field", ["Project", "Branch", "Pull request", "Permissions", "Context used"]))
     return window(p, "Around the text field", settings_list.page_bar("Chats") + column(body, wide=980),
                   opened=[(p.ic("display", 17), "Preferences", True)], side=side)
 
@@ -362,33 +367,33 @@ def custom_time(p):
 MAY = ["Ask me before anything", "Ask me for the risky things", "Go ahead"]
 
 
-def ChatGoAhead(mode="Light", duration="An hour"):
+def ChatGoAhead(mode="Light", duration="1 hour"):
     """The owner opened it from the line under the conversation. It never comes up by itself."""
     p = Page()
     all_chats = duration == "Always"
     small = duration == "Custom…"
-    scopes = ("Only this conversation", "For all conversations")
-    scope = rad(p, "Conversations", scopes[1] if all_chats else scopes[0], *scopes)
-    label = "What your agents may do" if all_chats else "What Merino may do"
+    scopes = ("This chat", "All chats")
+    scope = rad(p, "Chats", scopes[1] if all_chats else scopes[0], *scopes)
+    label = "What your agents can do" if all_chats else "What Merino can do"
     choices = radios(label, "Go ahead", MAY, heading=False)
-    how_long = rad(p, "For how long", duration, "An hour", "Custom…", "Always")
+    how_long = rad(p, "Duration", duration, "1 hour", "Custom…", "Always")
     extra = custom_time(p) if small else ""
     if all_chats:
         extra = (f'<div style="display: flex; justify-content: space-between; margin-top: 15px; padding-top: 12px; '
-                 f'border-top: 1px solid var(--line); {SMALL}"><span style="{MUT}">This conversation</span>'
+                 f'border-top: 1px solid var(--line); {SMALL}"><span style="{MUT}">This chat</span>'
                  f'<strong>Ask me for the risky things</strong></div>')
     who = "Your agents" if all_chats else "Merino"
     inner = (f'<div style="padding: 14px 18px 10px"><div style="display: flex; margin-bottom: 12px">{scope}</div>{choices}'
              f'<p style="margin: 6px 0 14px; {SMALL}; {MUT}">Also called Bypass permissions or Full Access</p>'
-             f'<div style="display: flex; align-items: center; justify-content: space-between"><strong>For how long</strong>{how_long}</div>{extra}'
-             f'<p style="line-height: 1.45; margin: 12px 0 5px; text-wrap: pretty">{who} can delete files and send things out without asking you first.</p>'
+             f'<div style="display: flex; align-items: center; justify-content: space-between"><strong>Duration</strong>{how_long}</div>{extra}'
+             f'<p style="line-height: 1.45; margin: 12px 0 5px; text-wrap: pretty">{who} can delete files and send data without asking you first.</p>'
              f'<a href="AgentsMay.dc.html" style="{LINK}; {SMALL}">All projects and chats</a></div>')
     action = "Turn on" if small else "Done"
     pane = swap(pane_dialog(p, label, 432, inner + footer("", "", f'<button style="{PRIM}">{action}</button>')),
                 "Nonlinear asks you", label)
     over = f'<div style="position: absolute; z-index: 3; right: 12%; bottom: 53px">{pane}</div>'
     box = field(p, work_line(compact=small, ahead=duration), running(p))
-    caption = "Go ahead for a custom time" if small else "This conversation still asks" if all_chats else "Go ahead for an hour"
+    caption = "Go ahead for a custom duration" if small else "This chat still requires approval" if all_chats else "Go ahead for an hour"
     return window(p, caption, chat(p, exchange(p, short=small), box, compact=small), small, mode, over)
 
 
@@ -424,12 +429,12 @@ def example(p, name):
         return f'<span>{p.ic("check", 13, "color: var(--done)")} Read the issue<br>{p.ic("todo", 13)} Try it twice</span>'
     if name == "Scratchpad":
         return f'<span style="border-left: 2px solid var(--line); padding-left: 8px">Ask about<br>the lock…</span>'
-    if name == "Files touched":
+    if name == "Changed files":
         return f'<span>claims.rs<br>{counts(14, 7)}</span>'
     samples = {
         "Suggestions": f'<code style="{MONO}; color: var(--acc)">/test</code> Run the tests',
         "In the background": code.sign("terminal", 14) + "3 running · 42 sec",
-        "What’s left": "17% of the week left",
+        "What’s left": "17% left this week",
         "Checks": "PR 33 " + checks(),
         "Last test run": p.ic("check", 14, "color: var(--done)") + "212 passed · 2:41",
         "Timer": p.ic("away", 15) + "1 hr 12 min",
@@ -441,14 +446,14 @@ def example(p, name):
 
 
 PIECES = [
-    ("Suggestions", "Commands that fit what you’re doing."),
-    ("In the background", "What’s running and for how long."),
-    ("What’s left", "How much of your plan is left."),
-    ("Checks", "One dot for each check."),
-    ("Last test run", "When it ran and how many passed."),
-    ("My list", "Things to tick off as you go."),
+    ("Suggestions", "Commands for your current task."),
+    ("In the background", "Which commands are running and for how long."),
+    ("What’s left", "How close you are to your plan limit."),
+    ("Checks", "Status of each pull request check."),
+    ("Last test run", "When the tests ran and how many passed."),
+    ("My list", "Tasks you can check off as you go."),
     ("Scratchpad", "Notes you can turn into a page."),
-    ("Files touched", "Every file changed in this chat."),
+    ("Changed files", "Every file changed in this chat."),
     ("Timer", "A reminder when it’s time to stop."),
     ("A sheep that knits", "The scarf grows as you work."),
 ]
@@ -470,13 +475,13 @@ def ChatMods(mode="Light"):
     items = exchange(p) + [said(p, "you", "Now try it with 200 agents."), step(p, "start", "Working for 1 min 20 sec")]
     box = field(p, work_line(dots=True), writing=True, beside=beside)
     talk = chat(p, items, box)
-    scope = rad(p, "Where to add it", "For this chat", "For this chat", "For all chats", "For a project")
+    scope = rad(p, "Where to add it", "This chat", "This chat", "All chats", "A project")
     head = (f'<div style="display: flex; align-items: center; gap: 14px; padding: 17px 18px 16px 22px">'
             f'<h2 style="font-size: 19px; flex: 1; margin: 0">Add to this chat</h2>{scope}{tool(p, "close", "Close")}</div>')
     pieces = (f'<ul style="{UL}; padding: 0 20px 18px; display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px">'
               + "".join(piece(p, *entry) for entry in PIECES) + "</ul>")
-    make = f'<button aria-haspopup="menu" style="{SEC}">{p.ic("plus", 16)}Make your own…</button>'
-    limit = "No add-on can answer “May I?”, turn on “Go ahead,” change a message or imitate a question from Nonlinear."
+    make = f'<button aria-haspopup="menu" aria-expanded="false" style="{SEC}">{p.ic("plus", 16)}Make your own…</button>'
+    limit = "Add-ons can’t answer permission requests, turn on “Go ahead,” edit messages or mimic Nonlinear’s prompts."
     over = veil(dialog("Add to this chat", 1000, head + pieces + footer(limit, "", make)), 104)
     return window(p, "Add to this chat", talk, mode=mode, over=over)
 
@@ -492,23 +497,23 @@ def preview(p, items, piece_, foot, working=False):
 def ChatModOwn():
     p = Page()
     def pick(name):
-        return f'<button aria-haspopup="listbox" style="{SEC}; justify-content: space-between">{name}{DOWN(p, 12)}</button>'
+        return f'<button aria-haspopup="listbox" aria-expanded="false" style="{SEC}; justify-content: space-between">{name}{DOWN(p, 12)}</button>'
     def value(label, text):
         return (f'<input aria-label="{label}" value="{text}" style="min-width: 0; border: 1px solid var(--line); '
                 f'border-radius: 7px; background: var(--card); padding: 6px 11px; {MONO if text.startswith("/") else ""}">')
     form = (f'<div style="display: grid; align-items: center; grid-template-columns: 58px 110px 1fr; gap: 12px">'
-            f'<strong>When</strong><span style="grid-column: span 2">{pick("a check is red")}</span>'
-            f'<strong>Show</strong>{pick("Words")}{value("Words to show", "Something broke")}'
-            f'<span style="{MUT}">and</span>{pick("Button")}{value("Command to put in the text field", "/fix")}</div>')
+            f'<strong>When</strong><span style="grid-column: span 2">{pick("a check fails")}</span>'
+            f'<strong>Show</strong>{pick("Text")}{value("Text to show", "Something broke")}'
+            f'<span style="{MUT}">and</span>{pick("Button")}{value("Command to insert", "/fix")}</div>')
     example_ = preview(p, [said(p, "you", "How did the checks go?"),
                            said(p, "it", "Five passed. The test with two agents failed.")],
                        f'{p.st("stuck", 16)}Something broke{suggestion("/fix")}',
                        work_line(True))
-    content = (title("A line of my own") + f'<div style="padding: 20px">{form}'
-               f'<h3 style="margin: 24px 0 9px; font-size: 14px">In the chat</h3>{example_}</div>'
+    content = (title("Create an add-on") + f'<div style="padding: 20px">{form}'
+               f'<h3 style="margin: 24px 0 9px; font-size: 14px">Preview</h3>{example_}</div>'
                + footer("", "Cancel", f'<button style="{PRIM}">Add to this chat</button>'))
-    over = veil(dialog("A line of my own", 660, content), 160)
-    return window(p, "A line of my own", chat(p, exchange(p), field(p, work_line())), over=over)
+    over = veil(dialog("Create an add-on", 660, content), 160)
+    return window(p, "Create an add-on", chat(p, exchange(p), field(p, work_line())), over=over)
 
 
 def ChatModMake():
@@ -517,11 +522,11 @@ def ChatModMake():
         said(p, "you", "Show me how many tests are left"),
         said(p, "it", "Where should the count go?"),
         said(p, "you", "Just above the text field. Hide it when the last test finishes."),
-        step(p, "write", "Made the counter", "28 sec"),
-        said(p, "it", "The counter reads the test results in this chat. It stays hidden if the results don’t give a total."),
+        step(p, "write", "Created the counter", "28 sec"),
+        said(p, "it", "The counter appears only when the test results in this chat include a total."),
     ]
-    box = field(p, quiet_button("Main folder", attrs='aria-haspopup="menu"') + ' · '
-                + quiet_button("Asks", attrs='aria-haspopup="dialog" aria-label="Asks for risky things"'))
+    box = field(p, quiet_button("Main folder", attrs='aria-haspopup="menu" aria-expanded="false"') + ' · '
+                + quiet_button("Asks", attrs='aria-haspopup="dialog" aria-expanded="false" aria-label="Asks before risky actions"'))
     left = chat(p, items, box, panel=True, issue_bar=False)
     sample = preview(p, [said(p, "you", "Try all 200 again, please."),
                          said(p, "it", "I’ll start with the ones that failed last time."),
@@ -530,34 +535,34 @@ def ChatModMake():
                      f'{p.ic("todo", 16, "color: var(--acc)")}12 tests left',
                      work_line(True), True)
     rights = (f'<section style="margin-top: 22px; border-top: 1px solid var(--line); padding-top: 18px">'
-              f'<h3 style="font-size: 15px; margin: 0 0 9px">What the counter may do</h3>'
-              f'{tick_line(p, "Reads this conversation", True)}{tick_line(p, "Puts words into your text field")}</section>')
+              f'<h3 style="font-size: 15px; margin: 0 0 9px">Counter permissions</h3>'
+              f'{tick_line(p, "Read this chat", True)}{tick_line(p, "Fill in the message field")}</section>')
     right = (f'<section style="flex: 0 0 49%; min-width: 0; padding: 24px; box-sizing: border-box; background: var(--well)">'
-             f'<h2 style="font-size: 16px; margin: 0 0 14px">In a sample chat</h2>{sample}{rights}'
-             f'<button style="{PRIM}; margin-top: 20px">Use it in my chats</button></section>')
-    body = settings_list.page_bar("Describe it") + code.across(left, chats.edge(at=51), right)
-    return window(p, "Describe it", body, opened=[tabs.chat_tab(p, "Merino"), (p.ic("write", 17), "Describe it", True)])
+             f'<h2 style="font-size: 16px; margin: 0 0 14px">Chat preview</h2>{sample}{rights}'
+             f'<button style="{PRIM}; margin-top: 20px">Use in my chats</button></section>')
+    body = settings_list.page_bar("Build with an agent") + code.across(left, swap(chats.edge(at=51), "Make bigger or smaller", "Resize preview"), right)
+    return window(p, "Build with an agent", body, opened=[tabs.chat_tab(p, "Merino"), (p.ic("write", 17), "Build with an agent", True)])
 
 
 chats31 = [
-    [("ChatMessage", "At an answer", ChatMessage, False),
-     ("ChatMessageDark", "At an answer, dark", lambda: ChatMessage(mode="Dark"), False),
-     ("ChatMessageSmall", "At an answer, smallest window", lambda: ChatMessage(True), True)],
-    [("ChatMessageMore", "The menu at an answer", ChatMessageMore, False),
+    [("ChatMessage", "Message actions", ChatMessage, False),
+     ("ChatMessageDark", "Message actions, dark", lambda: ChatMessage(mode="Dark"), False),
+     ("ChatMessageSmall", "Message actions, smallest window", lambda: ChatMessage(True), True)],
+    [("ChatMessageMore", "Message menu", ChatMessageMore, False),
      ("ChatForked", "New chat from here", ChatForked, False),
-     ("ChatChapters", "Chapters in a conversation", ChatChapters, False)],
-    [("ChatChanged", "What changed in this answer", ChatChanged, False),
-     ("ChatChangedDark", "What changed in this answer, dark", lambda: ChatChanged("Dark"), False)],
+     ("ChatChapters", "Chat chapters", ChatChapters, False)],
+    [("ChatChanged", "File changes in this reply", ChatChanged, False),
+     ("ChatChangedDark", "File changes in this reply, dark", lambda: ChatChanged("Dark"), False)],
     [("ChatAround", "Suggestions and work in progress", ChatAround, False),
      ("ChatAroundSmall", "Suggestions and work in progress, smallest window", lambda: ChatAround(True), True),
      ("ChatAroundSet", "Around the text field", ChatAroundSet, False)],
     [("ChatGoAhead", "Go ahead for an hour", ChatGoAhead, False),
      ("ChatGoAheadDark", "Go ahead for an hour, dark", lambda: ChatGoAhead("Dark"), False),
-     ("ChatGoAheadAll", "This conversation still asks", ChatGoAheadAll, False),
-     ("ChatGoAheadTime", "Go ahead for a custom time, smallest window", ChatGoAheadTime, True)],
+     ("ChatGoAheadAll", "This chat still requires approval", ChatGoAheadAll, False),
+     ("ChatGoAheadTime", "Go ahead for a custom duration, smallest window", ChatGoAheadTime, True)],
     [("ChatMods", "Add to this chat", ChatMods, False),
      ("ChatModsDark", "Add to this chat, dark", lambda: ChatMods("Dark"), False)],
-    [("ChatModOwn", "A line of my own", ChatModOwn, False),
-     ("ChatModMake", "Describe it", ChatModMake, False)],
+    [("ChatModOwn", "Create an add-on", ChatModOwn, False),
+     ("ChatModMake", "Build with an agent", ChatModMake, False)],
 ]
 chats31 = [[(name, caption, newest(draw), small) for name, caption, draw, small in row] for row in chats31]

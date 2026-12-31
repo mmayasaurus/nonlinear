@@ -846,7 +846,7 @@ pub enum AccountsToo { No, Plans, PlansAndKeys }
 Store::{may_ask_accounts(crew: i64) -> AccountsToo, set_may_ask_accounts(crew: i64, to: AccountsToo)}     // beside its `may_ask_helper`. Only the owner sets it. `No` for everybody at first
 ChatSaid { .., pub handed: Option<i64> }                                                         // the pick behind this answer
 ```
-`OfferWork` starts nothing. Its button brings up the pane (`Desk::show_pane` with stage 6's `Yes { goal }`), and there is the press. Where "What agents may do without asking" (made by 12b) says "Go ahead" for this project, the press on the button is enough. So stage 6's test that no `Offered` starts anything stays as it is. The words on the button are ours.
+`OfferWork` starts nothing. Its button brings up the pane (`Desk::show_pane` with stage 6's `Yes { goal }`), and there is the press. Where "What agents can do without asking" (made by 12b) says "Go ahead" for this project, the press on the button is enough. So stage 6's test that no `Offered` starts anything stays as it is. The words on the button are ours.
 
 - [ ] **Step 1: Write the failing tests for handing on:**
 ```rust

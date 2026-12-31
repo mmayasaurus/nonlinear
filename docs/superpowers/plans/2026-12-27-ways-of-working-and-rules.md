@@ -733,7 +733,7 @@ These plans change none of them themselves. "With" says which task brings the ch
 | **12a** | Tasks 6 and 8, `Write.tsx`, `Tune.tsx`; the drawings `Chat` and `ChatTune` | **One button beside the text box with model and effort ("model-b, High"). It opens the small window with the model on top, "Automatic" first, the effort under it, and "Custom instructions" as the third line. At the top of a chat only who it is.** In a chat with somebody of the crew it changes that chat. The same in 12b, 6a and 11c. "Make it the usual for agent-b": a new field of a crew member, with 12b | 12a's Task 6 |
 | | Tasks 2, 3, 6, 8 | `ChatPlace::Automatic`; the first entry of the list; two chats begin with one `Say`; `chats.told`; the instructions of a chat move into the one store, and "Goes for" comes with them | 28, 30, 34 |
 | 12b | Task 14 | `<Steps>` beside the chat | 54 |
-| | Task 15 | "What agents may do without asking" is made there, and "Give this to…" goes by it | 40 |
+| | Task 15 | "What agents can do without asking" is made there, and "Give this to…" goes by it | 40 |
 | 6a | the chat with the main agent, `Talk.tsx` | A card under an answer, made of the owner's own message | 54b |
 | 12 | "Somebody always looks after them"; Task 16 | At each of the owner's own models the choices "It works alone", "May lead" and "May review and check", off at first. That plan makes them; here they are only read (`OwnModelMay`) | 27, 37 |
 | | Task 15b, helpers | Nothing in its call. `HelperNot::NobodyFree` and a second switch, for accounts, come beside it; what agents are told says "or on another account" where that is on | 40 |

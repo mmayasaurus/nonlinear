@@ -5998,6 +5998,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: What isn't open in Nonlinear yet says so.
 - Done: A program saves a memory in its own folder without a question, and nothing beside that folder.
 - Done: An attack on each of them has been tried before it is opened.
+- Done: Where memory is set, it says that Codex shares one memory across all projects, with an "i" for the rest.
 
 ### 12/13e
 
@@ -6073,6 +6074,8 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: Above the text field stands what runs in the background and what fits next, and each of these can be switched off and moved.
 - Done: Suggestions come from rules on this Mac and ask no model.
 - Done: "Go ahead" is one press, for all conversations or one, for an hour, a time of one's own or always, says how long it holds, always shows, and is found as "Bypass permissions" and "Full Access".
+- Done: Each AI can have permissions, tools and memory settings of its own, and the owner chooses what counts when a project and an AI don't match.
+- Done: Preferences > Permissions shows all of it, and one choice can be applied to all.
 
 ### 12/16
 

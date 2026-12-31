@@ -415,23 +415,25 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `ChatNew` | New chat model picker and purpose chooser | `begun` | `/chats`, pick.tsx, live.tsx | The company header lacks an account switcher. Work in a project is disabled. |
 | `ChatNewWork` | New local-model chat set to work in project | `not built` | pick.tsx | Disabled ("Comes later"); project and supervisor pickers missing |
 | `ChatNewCode` | A new conversation in a project | not built | chat.tsx | Change the folder, starting branch or copy above the first message. |
-| `ChatMessage`, `ChatMessageDark`, `ChatMessageSmall` | At an answer in a project | begun | `/chats`, said.tsx, write.tsx | Copy exists. The time, new chat, menu, file counts and work lines are missing. |
-| `ChatMessageMore` | The menu of an answer | not built | said.tsx | The same choices appear on right-click. |
-| `ChatForked` | New chat from here | not built | `/chats` | Both tabs stay open. The new chat links back at the last shared message. |
+| `ChatMessage`, `ChatMessageDark`, `ChatMessageSmall` | Message actions in a project chat | begun | `/chats`, said.tsx, write.tsx | Copy exists. The time, new chat, menu, file counts and work lines are missing. |
+| `ChatMessageMore` | Message menu | not built | said.tsx | The same choices appear on right-click. |
+| `ChatForked` | New chat from here | not built | `/chats` | Both tabs stay open. The new chat links back to the last shared message. |
 | `ChatChapters` | Chapter lines and the list beside the chat | not built | `/chats` | Jump to a chapter, rename it or remove it. |
-| `ChatChanged`, `ChatChangedDark` | The files one answer changed | not built | `/chats` | Open a file in the panel, open all or go back to before the turn. |
+| `ChatChanged`, `ChatChangedDark` | File changes in one reply | not built | `/chats` | Open one file or all files, or choose “Undo these changes…” |
 | `ChatAround`, `ChatAroundSmall` | Suggestions, commands and steps | not built | write.tsx | A suggestion’s menu can hide it here or everywhere. |
-| `ChatAroundSet` | Preferences, Chats, Around the text field | not built | Preferences | Move or switch off each part above and below the field. |
-| `ChatTools`, `ChatToolsDark` | Tools, skills and plug-ins in this conversation | not built | `/chats` | Six are on. Notion is off only here. Sentry needs a new sign-in. |
-| `ChatToolsMore`, `ChatToolsMany` | The same with many, closed and with one group opened | not built | `/chats` | Three of each group at first. An opened list scrolls inside the window. |
-| `ChatGoAhead`, `ChatGoAheadDark` | Go ahead for an hour in one conversation | not built | `/chats` | Opens only when the owner presses it, in the app’s pane. The time left stays in sight. |
-| `ChatGoAheadAll` | Go ahead always for all conversations | not built | `/chats` | This conversation keeps its own choice and still asks about risky steps. |
+| `ChatAroundSet` | Preferences, Chats, Around the text field | not built | Preferences | Move or hide controls above and below the field, including “Context used.” |
+| `ChatTools`, `ChatToolsDark` | Tools, skills and plug-ins in this chat | not built | `/chats` | Six are on. Only Notion shows “Changed for this chat” and Reset. Sentry needs a new sign-in. |
+| `ChatToolsMore`, `ChatToolsMany` | A longer list, collapsed and expanded | not built | `/chats` | Each group starts with up to three items. Expand a group to scroll through the rest. |
+| `ChatGoAhead`, `ChatGoAheadDark` | Go ahead for an hour in this chat | not built | `/chats` | Only the owner can open the permissions panel. The remaining time stays visible. |
+| `ChatGoAheadAll` | Go ahead for all chats | not built | `/chats` | This chat still asks before risky actions. |
 | `ChatGoAheadTime` | Custom time in the smallest window | not built | `/chats` | Choose minutes, hours, days or a time to stop. |
-| `AgentsMay`, `AgentsMayDark`, `AgentsMaySmall` | Preferences, Permissions | not built | Preferences | What agents may do without asking: for all conversations, a project, a chat, a team or an agent. |
-| `AgentsMayAll` | Use one choice everywhere | not built | Preferences | Lists what it replaces before the press. |
-| `ChatMods`, `ChatModsDark` | Add to this chat | not built | `/chats` | Ten pieces for one chat, all chats or a project. |
-| `ChatModOwn` | A line of my own | not built | Add to this chat | A condition, words and a button that fills the field. |
-| `ChatModMake` | Describe it | not built | Add to this chat | Build with an agent beside a sample chat and choose what the piece may do. |
+| `AgentsMay`, `AgentsMayDark`, `AgentsMaySmall` | Preferences, Permissions | not built | Preferences | “All chats” sets the default. Each AI, project, chat, team and agent can override it. |
+| `AgentsMayMatch` | When a project and an AI don’t match | not built | Preferences | Three choices, and an example that says what will happen. |
+| `AgentsMayProject` | One project’s permissions | not built | Preferences | “Different for one AI…” stands at the end. |
+| `AgentsMayAll` | Apply to all | not built | Preferences | Lists the settings that will change before you confirm. |
+| `ChatMods`, `ChatModsDark` | Add to this chat | not built | `/chats` | Ten add-ons for this chat, all chats or a project. |
+| `ChatModOwn` | Create an add-on | not built | Add to this chat | Choose when to show text and a button that inserts a command. |
+| `ChatModMake` | Build with an agent | not built | Add to this chat | Preview the add-on in a sample chat and choose its permissions. |
 | `ChatMove` | Dragging a chat tile to another drop zone | `built` | `/chats`, many.tsx, carry.ts | |
 | `ChatFloat` | Floating chat with menu; command approval in chat | `begun` | `/chats`, many.tsx, chat.tsx | Command approval is missing. Work in a project is disabled. |
 | `ChatTune` | Model tuning popover from chat composer | `begun` | `/chats`, chat.tsx, tune.tsx | No permission choices for project work or link to What may cost money. |
@@ -774,8 +776,8 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `ToolsUpdated`, `ToolsUpdatedSmall` | Updated Tools tab with same-tool check, app sign-ins | not built | | |
 | `ToolStore`, `ToolStoreDark`, `ToolStoreSmall` | Find more in Tools and skills | not built | | Suggestions and the Registry switch move here from `ToolsUpdated`. |
 | `ToolStoreOpen` | Setting up a database tool | not built | | One sign-in for three AIs, with a choice of where to use it. |
-| `ToolStoreSteps` | Setting up a Claude Code plug-in | not built | | The key goes in the app’s own pane. Two skills can go to Codex. |
-| `ToolsWhere` | Where a tool is on | not built | | All conversations, projects and chats. Team and agent choices are under More options. |
+| `ToolStoreSteps` | Setting up a Claude Code plug-in | not built | | Paste the key in Nonlinear’s own panel. Import both skills into Codex. |
+| `ToolsWhere` | Where Notion is enabled | not built | | “All chats” sets the default. Projects and chats offer Default, On and Off. More options covers teams and agents. |
 | `ToolOpenTwoGroups`, `ToolOpenTwoGroupsDark`, `ToolOpenTwoGroupsSmall` | Tool detail with Only reads and Can change groups | not built | | |
 | `ToolAddChecked` | Pane confirmation for adding an unchecked tool | not built | | |
 | `ToolChanged` | Diff pane when a connected tool's description changed | not built | | |

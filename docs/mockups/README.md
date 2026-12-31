@@ -70,7 +70,7 @@ The approved look, and the scripts that draw it.
 - `rules_page.py`: the unified page Rules and Custom instructions in the model selector (set `rules1`): `RulePage` (+ Small, + Dark) with the top "What should be different?" box ("For: Every agent"), "For every agent" rules with how each is kept and switches, "For some agents" with the dropdown and Madder's rules, and compact "What protects you" plus folded numbers always in sight; `RulePagePick` (+ Dark) with the search field, five groups, rule counts and "More"; `RulePageFirst` on the first day with three one-press examples; `RulePageNew` writing a rule for two targets at once with how Nonlinear will keep it; `RulePageModel` with a model's company text choices and warning open under "More options"; `CustomPick` with Model, Effort and Custom instructions in the new conversation selector; `CustomBox` (+ Dark), `CustomBoxGoes` showing that broader scopes stand on Rules, `CustomRunning` with the small mark on the model button and running-chat notice, `CustomAgent` on the new agent form, and `CustomPhone` at 390 px wide
 - `automations.py`: the unified page Automations, a team settings tab for all that happens by itself (set `one1`): `Automations` (+ Dark, + Small) with "For: this team" and "For: all teams", GitHub-to-Triage, a triage line setting label and priority, an issue that comes back every Monday, both saved-view bell lines, one owner line, when each last ran and switches; `AutomationNew` (+ Dark, + Small) with When (kinds to choose from), Only if, Then, 30-day preview and folded More options; `AutomationBack` (+ Small) for a recurring issue with next one, "Skip the next one", schedule and issue preview; `AutomationBell` on saved view "Needs me today" with its two bell switches and link to Automations; `AutomationDid` (+ Dark) showing what a line did lately with issue, time and Undo where possible; `AutomationsEmpty` with three suggestions, none switched on; `AutomationRefused` (+ Dark) for a line paused because its label is in the trash with ways to mend it; and `AutomationPhone` at 390 × 844 to read and switch off or on
 - `teams_and_agents.py` (set `teams31`, December 18, 2026) brings teams and people together, shows an orchestrator’s agents beside its chat, and gives every page the same window tabs, sidebar sections and menus. See the list below for the four plans.
-- `chat_messages.py` (set `chats31`, December 18, 2026) shows what you can do at a message, the work around the text field and the pieces you can add to a chat.
+- `chat_messages.py` (set `chats31`, December 18, 2026) shows message actions, chat add-ons and the controls around the text field.
 - `tool_store.py` (set `store31`, December 18, 2026) shows where to find tools, skills and plug-ins and how to change which ones a chat can use.
 - `icon.py`: the app's icon, three proposals on one sheet (`AppIcon`, on the canvas page "Themes and icons"): at 512, 128, 32 and 16 pixels, in the Dock, and as the sign in the menu bar. **C, needle and thread, is the one**
 - What several of the new screens share is at the end of `kit.py`: every flag with its mark, color and word, menus, small windows, keys
@@ -701,26 +701,28 @@ The folders in `FavoriteFolder` become named sections. In `SidebarOwn`, Docs is 
 
 `BringOtherAi` replaces the first choice in `ChatsBringIn`. The steps for bringing in conversations continue there. `BringRemembers` shows the separate review of a pasted answer.
 
-### Set `chats31` · At a message and around the text field
+### Sets `chats31` and `may31` · Chat messages, add-ons and permissions
 
 | Plan | Drawings |
 | --- | --- |
-| Stage 12, Tasks 7b and 15d, at an answer | `ChatMessage`, `ChatMessageDark`, `ChatMessageSmall`, `ChatMessageMore` |
+| Stage 12, Tasks 7b and 15d, message actions | `ChatMessage`, `ChatMessageDark`, `ChatMessageSmall`, `ChatMessageMore` |
 | Stage 12, Task 15d, starting again and finding your place | `ChatForked`, `ChatChapters` |
-| Stage 12, Task 15d, what one answer changed | `ChatChanged`, `ChatChangedDark` |
+| Stage 12, Task 15d, file changes in a reply | `ChatChanged`, `ChatChangedDark` |
 | Stage 12, Tasks 14, 15c and 15d, above and below the field | `ChatAround`, `ChatAroundSmall`, `ChatAroundSet` |
-| Stage 12, Tasks 15 and 15d, what an agent may do, in which conversations and for how long | `ChatGoAhead`, `ChatGoAheadDark`, `ChatGoAheadAll`, `ChatGoAheadTime`, `AgentsMay`, `AgentsMayDark`, `AgentsMaySmall`, `AgentsMayAll` |
-| Stage 14, Task 5b, pieces for a conversation | `ChatMods`, `ChatModsDark`, `ChatModOwn`, `ChatModMake` |
+| Stage 12, Tasks 15 and 15d, agent permissions by chat and duration | `ChatGoAhead`, `ChatGoAheadDark`, `ChatGoAheadAll`, `ChatGoAheadTime`, `AgentsMay`, `AgentsMayDark`, `AgentsMaySmall`, `AgentsMayAll`, `AgentsMayMatch`, `AgentsMayProject` |
+| Stage 14, Task 5b, chat add-ons | `ChatMods`, `ChatModsDark`, `ChatModOwn`, `ChatModMake` |
 
-These drawings use the window tabs of `TabsEverything`. The choices in `ChatGoAhead` take the place of the older ones under Edits. `ChatForked` follows “Only the conversation.” The seven files under the answer in `ChatChanged` belong to that turn. The Changed files switch in `ChatAroundSet` covers the whole chat.
+These drawings use the window tabs of `TabsEverything`. The choices in `ChatGoAhead` take the place of the older ones under Edits. `ChatForked` shows “Chat only.” `ChatChanged` lists the seven files changed in one reply. The Changed files switch in `ChatAroundSet` covers the whole chat.
 
-### Set `store31` · Find more and choose where a tool is on
+The chat footer shows “62% context used.” Narrow chats show “62%” with the full label for screen readers. In Around the text field, the setting is “Context used.” In Permissions, “This chat” changes one chat and “All chats” sets the default. Projects marked “Default” inherit their permissions.
+
+### Set `store31` · Find more and choose where to use a tool
 
 | Plan | Drawings |
 | --- | --- |
 | Tools and skills, Task 18b, suggestions and search across lists | `ToolStore`, `ToolStoreDark`, `ToolStoreSmall` |
 | Task 18b, one sign-in for a database and three steps for a plug-in | `ToolStoreOpen`, `ToolStoreSteps` |
-| Task 12b, what this conversation uses | `ChatTools`, `ChatToolsDark`, `ChatToolsMore`, `ChatToolsMany` |
+| Task 12b, tools in this chat | `ChatTools`, `ChatToolsDark`, `ChatToolsMore`, `ChatToolsMany` |
 | Task 12b, the default and exceptions | `ToolsWhere` |
 
-Find more takes the place of the suggestions and Registry search in `ToolsUpdated`. The listings are examples. In the smallest window the list scrolls between the filters and the Registry switch. In `ToolsWhere`, Notion is on for Claims and status. Merino’s chat about NON-14 turns it off just there. That’s the one change in `ChatTools`.
+Find more takes the place of the suggestions and Registry search in `ToolsUpdated`. The listings are examples. In the smallest window the list scrolls between the filters and the Registry switch. In `ToolsWhere`, Notion is on for Claims and status. The choices are Default, On and Off. In `ChatTools`, only Notion says “Changed for this chat.” Reset restores the project default. The percentages under “Context used” show how much of the chat’s context each item uses.
