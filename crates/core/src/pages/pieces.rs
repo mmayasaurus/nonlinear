@@ -43,6 +43,26 @@ pub fn pieces(text: &str) -> Vec<Piece> {
     cut(text, parse_document(&arena, text, &options()), |_, _| {})
 }
 
+/// What a heading says, without the marks that make it one: `## Overview ##` has them at both
+/// ends, another has a line of `=` below.
+pub(super) fn heading_words(piece: &str) -> String {
+    let arena = Arena::new();
+    let page = parse_document(&arena, piece, &options());
+    let mut words = String::new();
+    let heading = page
+        .descendants()
+        .find(|n| matches!(n.data().value, NodeValue::Heading(_)));
+    for node in heading.into_iter().flat_map(|h| h.descendants()) {
+        match &node.data().value {
+            NodeValue::Text(text) => words.push_str(text),
+            NodeValue::Code(code) => words.push_str(&code.literal),
+            NodeValue::SoftBreak | NodeValue::LineBreak => words.push(' '),
+            _ => (),
+        }
+    }
+    words
+}
+
 /// What the page editor knows, and nothing else. What comrak would move or leave out of what it
 /// read stays in its place, because every line belongs to a piece.
 pub(super) fn options() -> Options<'static> {
