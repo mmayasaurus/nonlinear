@@ -19,12 +19,13 @@ import { Picker } from '../../parts/picker.tsx'
 import { MoreOptions } from '../team/step.tsx'
 import { Segments } from '../../parts/segments.tsx'
 import { MANY, TickSections } from '../issues/choices.tsx'
-import { conditionChoices, conditionKind, effectChoices, effectIcon, effectKinds, effectOf, effects, kindOf, notOutside, type EffectKind, type RuleKnown } from './kinds.tsx'
+import { Sentence, triggers, type Trigger, conditionChoices, conditionKind, effectChoices, effectIcon, effectKinds, effectOf, effects, kindOf, notOutside, type EffectKind, type RuleKnown } from './kinds.tsx'
 import { defaults, conditionKinds, type Effect, type RuleBy, type RuleCondition, type RuleDraft, type RuleView, type Tried } from './made-of.ts'
 import { sentence, triggerField, allHaveToBe, clashOf, clashSaid, effectName, isForOutside, valueName } from './words.ts'
 
 export interface RuleFormProps extends RuleKnown {
   live?: boolean | undefined
+  schedule?: ReactNode
   endTrial?: (() => void) | undefined
   hasConflict?: boolean | undefined
   isOpen: boolean
@@ -55,7 +56,7 @@ export interface RuleFormProps extends RuleKnown {
 
 /** A rule that is made or changed: what it asks, what it does, which other rule is in its way,
     and what it would have done with the last ones. */
-export function RuleForm({ live, endTrial, hasConflict, isOpen, draft, onChange, onClose, onCancel, returnTo, gone, said, rules, onSave, isSaving, refused, tried, onTry, off, ...given }: RuleFormProps) {
+export function RuleForm({ live, schedule, endTrial, hasConflict, isOpen, draft, onChange, onClose, onCancel, returnTo, gone, said, rules, onSave, isSaving, refused, tried, onTry, off, ...given }: RuleFormProps) {
   const { known } = given
   const close = useRef<HTMLButtonElement>(null)
   const isGone = Boolean(gone)
@@ -121,6 +122,7 @@ export function RuleForm({ live, endTrial, hasConflict, isOpen, draft, onChange,
       returnTo={returnTo}
       title={title}
       width={live ? 730 : 680}
+      {...(live && { close: 'Close' })}
       note={isGone ? undefined : live ? 'Applies to future changes only.' : 'This rule applies only to new arrivals.'}
       actions={isGone ? <Button ref={close} look="primary" onPress={onClose}>Close</Button> : (
         <>
@@ -146,13 +148,16 @@ export function RuleForm({ live, endTrial, hasConflict, isOpen, draft, onChange,
             <Field label={live ? 'Automation name' : 'Rule name'} autoFocus isReadOnly={isSaving} value={draft.name} onChange={(name) => { set({ name }) }} />
           </div>
           {live && <Part name="When" note={undefined}>
-            <div className="automation-actions">
-              {([['enters_triage', 'Enters Triage'], ['filed', 'Issue created'], ['got_stuck', 'Gets stuck'], ['sent_back', 'Sent back twice'], ['parts_ended', 'Last sub-issue closes']] as const).map(([id, name]) =>
-                <Button key={id} aria-pressed={when === id} look={when === id ? 'primary' : 'plain'} onPress={() => { trigger(id) }}>{name}</Button>)}
-              <Picker label="Status changes to" none="Status changes to…" caret choices={given.team.statuses.filter((one) => !one.hidden)}
-                value={typeof when === 'object' && 'becomes' in when ? when.becomes : null} onChange={(becomes) => { trigger({ becomes }) }} />
-              <Picker label="Field changes" none="Field changes…" caret choices={(['title', 'description', 'type', 'area', 'project', 'status', 'priority', 'owners', 'labels', 'due_on', 'estimate', 'proof_level', 'own'] as const).map((id) => ({ id, name: capital(triggerField(id)) }))}
-                value={typeof when === 'object' && 'changed' in when ? when.changed : null} onChange={(changed) => { trigger({ changed }) }} />
+            <div className="automation-triggers">
+              {(Object.keys(triggers) as Trigger[]).map((id) => {
+                const { name, icon } = triggers[id]
+                if (id === 'clock') return draft.id === null && <span key={id}>{schedule}</span>
+                if (id === 'becomes') return <Picker key={id} label={name} icon={icon} none="Status changes to…" caret choices={given.team.statuses.filter((one) => !one.hidden)}
+                  value={typeof when === 'object' && 'becomes' in when ? when.becomes : null} onChange={(becomes) => { trigger({ becomes }) }} />
+                if (id === 'changed') return <Picker key={id} label={name} icon={icon} none="Field changes…" caret choices={(['title', 'description', 'type', 'area', 'project', 'status', 'priority', 'owners', 'labels', 'due_on', 'estimate', 'proof_level', 'own'] as const).map((id) => ({ id, name: capital(triggerField(id)) }))}
+                  value={typeof when === 'object' && 'changed' in when ? when.changed : null} onChange={(changed) => { trigger({ changed }) }} />
+                return <Button key={id} icon={icon} aria-pressed={when === id} onPress={() => { trigger(id) }}>{name}</Button>
+              })}
             </div>
           </Part>}
           <Part name={live ? 'Only if' : 'If'} note={live ? 'Leave empty to match every issue on this team.' : allHaveToBe(only_if.length)}>
@@ -261,8 +266,7 @@ export function RuleForm({ live, endTrial, hasConflict, isOpen, draft, onChange,
             )}
           </div>
           {live && whyNot && <p role="alert">{whyNot}</p>}
-          {live && draft.then.length > 0 && <p><Words>{sentence(draft, known)}</Words></p>}
-          {(!live || draft.then.length > 0) && <WouldHave tried={tried} live={live} />}
+          {(!live || draft.then.length > 0) && <WouldHave tried={tried} live={live} preview={live && <Sentence rule={draft} known={known} />} />}
           {live && <MoreOptions count={2} about="Run limits">
             {(['minute', 'hour'] as const).map((key) => <div className="automation-actions" key={key}>
               <Field label={key === 'minute' ? 'Runs per minute' : 'Runs per issue per hour'} value={options[key] === null ? '' : String(options[key])}
@@ -416,22 +420,22 @@ function effectMenu({ given, draft, set, kind }: OneProps & { kind: EffectKind }
 }
 
 /** What it would have done with the last ones that came in. */
-function WouldHave({ tried, live }: { tried: Tried | null; live?: boolean | undefined }) {
+function WouldHave({ tried, live, preview }: { tried: Tried | null; live?: boolean | undefined; preview: ReactNode }) {
   const [isAll, setAll] = useState(false)
   const count = tried?.changed.length ?? 0
-  const shown = isAll ? (tried?.changed ?? []) : (tried?.changed.slice(0, 3) ?? [])
+  const shown = live && !isAll ? [] : isAll ? (tried?.changed ?? []) : (tried?.changed.slice(0, 3) ?? [])
   return (
     <section className="rule-tried" aria-labelledby="rule-tried">
-      {live && <><strong>What would this automation have done?</strong><p>Preview of the last 30 days. Nothing changed.</p>
+      {live && <><p>“{preview}”</p><span className="unseen">What would this automation have done?</span>
         {tried?.problem && <p role="alert">{tried.problem}</p>}
         {!!tried?.unknown && <p>No result for {tried.unknown} {tried.unknown === 1 ? 'event' : 'events'}. History is incomplete.</p>}</>}
       <header>
         <div role="status">
           <h3 id="rule-tried">
-            {live ? tried?.problem ? 'Couldn’t check history' : tried === null ? 'Checking history…' : `${String(count)} ${count === 1 ? 'match' : 'matches'} in ${String(tried.of)} ${tried.of === 1 ? 'event' : 'events'}` : tried === null ? 'Checking recent arrivals…' : tried.of === 0 ? 'No issues in Triage yet' : <>It would have changed <strong>{count === 0 ? 'none' : count} of the last {tried.of}</strong></>}
+            {live && <>Preview of the last 30 days. Nothing changed. </>}{live ? tried?.problem ? 'Couldn’t check history' : tried === null ? 'Checking history…' : `${String(count)} ${count === 1 ? 'match' : 'matches'} in ${String(tried.of)} ${tried.of === 1 ? 'event' : 'events'}` : tried === null ? 'Checking recent arrivals…' : tried.of === 0 ? 'No issues in Triage yet' : <>It would have changed <strong>{count === 0 ? 'none' : count} of the last {tried.of}</strong></>}
           </h3>
         </div>
-        {count > 3 && <Button again look="text" onPress={() => { setAll(!isAll) }}>{isAll ? 'Show 3' : `Show all ${String(count)}`}</Button>}
+        {count > (live ? 0 : 3) && <Button again look="text" aria-expanded={isAll} onPress={() => { setAll(!isAll) }}>{isAll ? live ? 'Hide matches' : 'Show 3' : `Show all ${String(count)}`}</Button>}
       </header>
       {shown.length > 0 && (
         <ul>

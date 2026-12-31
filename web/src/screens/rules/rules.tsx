@@ -14,6 +14,7 @@ import { useGoesAway } from '../../parts/hanging.ts'
 import { lettersAreShortcuts, useLines } from '../../parts/lines.ts'
 import { TextLink } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
+import { Picker } from '../../parts/picker.tsx'
 import { Refused } from '../../parts/refused.tsx'
 import { Switch } from '../../parts/tick.tsx'
 import { toast } from '../../parts/toast.tsx'
@@ -26,8 +27,8 @@ import { MoreOptions, TeamStep, type TeamStepProps } from '../team/step.tsx'
 import { NotYet, useWritten, type StepWriting } from '../team/written.tsx'
 import { madeIdOf, madeRuleId, markMadeMoved, noteMadeRule, saveHandOnsInTurn, saveInTurn } from './in-turn.ts'
 import { cleaned, draftOf, isSame, NEW, read, textOf, textOfDraft, wordsOf } from './draft.ts'
-import type { RuleKnown } from './kinds.tsx'
-import type { RuleDraft, RuleView, RuleWords, Tried } from './made-of.ts'
+import { Sentence, triggerOf, triggers, type Trigger, type RuleKnown } from './kinds.tsx'
+import { defaults, type RuleDraft, type RuleView, type RuleWords, type Tried } from './made-of.ts'
 import { RuleForm } from './rule-form.tsx'
 import { sentence, circleSaid, plainly, ruleSaid } from './words.ts'
 import './rules.css'
@@ -44,7 +45,9 @@ export interface RulesProps extends RuleKnown, Pick<TeamStepProps, 'tabs'>, Pick
     runs: readonly import('../../wire/AutomationRun.ts').AutomationRun[]
     scheduleDrafts?: Readonly<Record<string, Draft>>
     onSchedule: (id: number) => void
-    onSkip: (rule: number, at: number) => Promise<unknown>
+    kind: Trigger | 'all'
+    filter: (kind: Trigger | 'all') => void
+    schedule: ReactNode
     onRuns: (id: number) => void
     trash: readonly TrashItem[] | undefined
     restore: (item: TrashItem) => Promise<unknown>
@@ -72,6 +75,15 @@ export interface RulesProps extends RuleKnown, Pick<TeamStepProps, 'tabs'>, Pick
   /** Why nothing can be changed now. */
   off?: string | undefined
 }
+
+const kinds = (Object.keys(triggers) as Trigger[]).map((id) => ({
+  id, icon: triggers[id].icon, name: id === 'clock' ? 'On a schedule' : id === 'becomes' ? 'Status changes' : triggers[id].name,
+}))
+const suggestions = [
+  ['sent_back', 'An issue was sent back for the second time'],
+  ['got_stuck', 'An issue got stuck'],
+  ['parts_ended', 'The last sub-issue closed'],
+] as const
 
 const HAND_ON = 'hand on'
 /** A second change of the same rule: another window wrote it at the same time, or it came back
@@ -168,7 +180,8 @@ export function Rules(props: RulesProps) {
     return () => { cancelAnimationFrame(picture) }
   }, [returnFrom])
   const rules = order === null ? given : given.toSorted((a, b) => place(order, a.id) - place(order, b.id))
-  const named = rules.map(({ id }) => String(id)).join('\n')
+  const visible = live && live.kind !== 'all' ? rules.filter((rule) => triggerOf(rule.options?.when) === live.kind) : rules
+  const named = visible.map(({ id }) => String(id)).join('\n')
   const shownLines = useMemo(() => [{ id: 'rules', keys: named === '' ? [] : named.split('\n') }], [named])
   /** Rules moved in this window, until `useLines` has seen the new order. */
   const ownMove = useRef(new Set<string>())
@@ -335,13 +348,13 @@ export function Rules(props: RulesProps) {
   /** The rule currently held by a drag, with its name and neighbors right before it might vanish. */
   const held = useRef<{ id: number; name: string; next: readonly number[] } | null>(null)
   /** Latest list and connection state for a drag that ends during unmount cleanup. */
-  const dragNow = useRef({ rules, off })
+  const dragNow = useRef({ rules: visible, off })
   /** A keyboard move that ended because the held rule went away (or dragging was turned off). */
   const [stopped, setStopped] = useState<{ id: number; name: string; next: readonly number[] } | null>(null)
   useLayoutEffect(() => {
-    dragNow.current = { rules, off }
-    const current = held.current && rules.find((one) => one.id === held.current?.id)
-    if (current) held.current = { id: current.id, name: current.name, next: neighborsOf(rules, current.id) }
+    dragNow.current = { rules: visible, off }
+    const current = held.current && visible.find((one) => one.id === held.current?.id)
+    if (current) held.current = { id: current.id, name: current.name, next: neighborsOf(visible, current.id) }
   })
   useEffect(() => {
     if (!stopped) return
@@ -361,7 +374,7 @@ export function Rules(props: RulesProps) {
       const one = id === undefined ? undefined : rules.find((rule) => rule.id === Number(id))
       if (!one) return
       setSaid('')
-      held.current = { id: one.id, name: one.name, next: neighborsOf(rules, one.id) }
+      held.current = { id: one.id, name: one.name, next: neighborsOf(visible, one.id) }
     },
     onReorder: ({ keys, target }) => {
       const [id] = keys
@@ -389,22 +402,39 @@ export function Rules(props: RulesProps) {
   return (
     <TeamStep team={team} tabs={tabs} page={live ? 'automations' : undefined} name={live ? 'Automations' : 'Triage rules'} width={live ? 860 : 820} said={said} kept={kept}>
       {live ? <>
-        <p className="rules-intro">Automations run from top to bottom. The first one to set a field wins.</p>
-        <div className="automation-actions"><strong><Words>{team.name}</Words></strong>{live.extra}{newButton}</div>
-        {rules.length === 0 && !fresh && <div className="automation-empty">
-          <h2>No automations yet</h2>
-          <p>Choose a suggestion to review it. Nothing runs until you switch it on.</p>
-          {([['sent_back', 'An issue was sent back for the second time'], ['got_stuck', 'An issue got stuck'], ['parts_ended', 'The last sub-issue closed']] as const).map(([when, name]) =>
-            <div key={when} className="automation-actions"><span>{name}</span>
-              <Button onPress={() => {
-                writing.writeOver(NEW, textOfDraft({ ...emptyRule, name, options: { when, minute: 200, hour: 10, why: null, stopped_at: null }, then: [{ tell: name }] }), '')
-                begin(NEW)
-              }}>Test on the last 30 days</Button>
-            </div>)}
-        </div>}
+        {live.extra}
+        {rules.length === 0 && !fresh ? <WhileHere returnTo={() => add.current}>
+          <div className="automation-empty">
+            <div className="automation-symbol"><Icon name="filter" color="acc" size={22} /></div>
+            <h2>No automations yet</h2>
+            <p>Choose a suggestion to review it. Nothing runs until you switch it on.</p>
+            <header><h3>Three to start with</h3><span>None switched on</span></header>
+            <div className="rules-box">
+              {suggestions.map(([when, name]) => {
+                const idea = { ...emptyRule, name, options: { ...defaults, when }, then: [{ tell: name }] }
+                return <div key={when} className="automation-idea">
+                  <Icon name={triggers[when].icon} size={16} color="mut" />
+                  <div><Sentence rule={idea} known={known} /><p>Inbox message · “{name}”</p></div>
+                  <Button look="quiet" size="small" onPress={() => {
+                    writing.writeOver(NEW, textOfDraft(idea), '')
+                    begin(NEW)
+                  }}>Test on the last 30 days</Button>
+                  <Switch label={name} isSelected={false} off={off} onChange={() => { save(NEW, idea) }}>{''}</Switch>
+                </div>
+              })}
+            </div>
+          </div>
+        </WhileHere> : <p className="rules-intro">Automations run from top to bottom. The first one to set a field wins.</p>}
+        <div className="automation-actions automation-tools" data-empty={!rules.length || undefined}>
+          {rules.length > 0 && <Picker<Trigger | 'all'> label="Filter by kind" none="All kinds" caret
+            choices={[{ id: 'all', name: 'All kinds' }, ...kinds]} value={live.kind} onChange={live.filter} />}
+          {(live.scheduleDrafts?.new || fresh) && live.schedule}
+          {newButton}
+        </div>
+        {rules.length > 0 && !visible.length && <p role="status">No automations of this kind.</p>}
       </> : <p className="rules-intro">Rules run from top to bottom on new arrivals in Triage. If two rules set the same field, the first one wins.</p>}
-      <div ref={box} className={live && !rules.length ? undefined : 'rules-box'}>
-        {rules.length > 0 && (
+      <div ref={box} className={live && !visible.length ? undefined : live ? 'rules-box automation-list' : 'rules-box'}>
+        {visible.length > 0 && (
           <WhileHere returnTo={() => add.current ?? box.current?.querySelector<HTMLElement>('.rules-add')}>
           <GridList
             {...lettersAreShortcuts}
@@ -412,8 +442,8 @@ export function Rules(props: RulesProps) {
             aria-label={live ? 'Automations' : 'Triage rules'}
             className="rules-list"
             keyboardNavigationBehavior="tab"
-            items={rules}
-            dependencies={[turned, off, known, stateOf, writing.drafts]}
+            items={visible}
+            dependencies={[turned, off, known, stateOf, writing.drafts, live]}
           >
             {(rule) => {
               const { isSending, problem: no } = stateOf(`turn ${String(rule.id)}`)
@@ -461,6 +491,7 @@ export function Rules(props: RulesProps) {
       </MoreOptions></>}
       <RuleForm
         live={!!live}
+        schedule={live?.schedule}
         endTrial={live?.endTrial}
         hasConflict={hasConflict}
         {...{ known, team, types, areas, rows: props.rows, draft, rules, tried, onTry, off }}
@@ -555,29 +586,33 @@ function Rule({ live, rule, known, timesHref, off, isOn, problem, begun, onAgain
   const trash = live && <Button look="text" isPending={stateOf('trash').isSending} off={off} onPress={() => {
     send('trash', { no: 'Couldn’t move the automation to Trash.' }, () => live.onTrash(rule.id))
   }}>Move to Trash</Button>
+  const kind = triggerOf(trigger)
+  const grip = live ? <>
+    {why ? <StatusMark kind="stuck" size={16} silent /> : <Icon name={triggers[kind].icon} size={16} color={kind === 'clock' && isOn ? 'acc' : 'mut'} />}
+    <Grip />
+  </> : <Grip />
   const right = useRef<HTMLDivElement>(null)
   return (
     <>
       {off === undefined ? (
-        <Pressed slot="drag" className="rule-grip"><Grip /></Pressed>
+        <Pressed slot="drag" className="rule-grip">{grip}</Pressed>
       ) : (
-        <MayBeOff off={off} aria-label={`Move “${name}”`} className="rule-grip"><Grip /></MayBeOff>
+        <MayBeOff off={off} aria-label={`Move “${name}”`} className="rule-grip">{grip}</MayBeOff>
       )}
-      <div className="rule-words" data-rule={rule.id}>
+      <div className="rule-words" data-rule={rule.id} data-off={!isOn && !why || undefined}>
         {live ? <>
-          <MayBeOff className="rule-name" aria-description="Edit automation" onPress={onChange}><Words>{sentence(rule, known)}</Words></MayBeOff>
-          <div className="automation-meta"><Words>{name}</Words>
-            {isOn && rule.nextAt != null && <><span>Next <When at={rule.nextAt} form="line" /></span>
-              <Button look="text" isPending={stateOf('skip').isSending} off={off} onPress={() => {
-                const at = rule.nextAt
-                if (at != null) send('skip', { no: 'Couldn’t skip this issue.' }, () => live.onSkip(rule.id, at))
-              }}>Skip next issue</Button></>}
-            {live.historyState ?? (last ? <Button look="text" data-runs label={`View runs for ${name}`} onPress={() => { live.onRuns(rule.id) }}>
-              {last.failed ? 'Couldn’t run' : 'Last ran'} <Ago at={last.at} />{times > 0 && <> · {times} in 30 days</>}
-            </Button> : <span>No runs in 30 days</span>)}
-            {!why && trash}
-            <Refused what="Couldn’t update the automation.">{stateOf('skip').problem ?? stateOf('trash').problem}</Refused>
-          </div>
+          <MayBeOff className="rule-name" data-runs onPress={kind === 'clock' ? onChange : () => { live.onRuns(rule.id) }}>
+            <span className="unseen">{kind === 'clock' ? 'Edit automation' : 'View runs for'} <Words>{name}</Words>. </span>
+            <Sentence rule={rule} known={known} />
+            {(!why || isOn) && <span className="automation-meta">
+              <Words>{name}</Words> · {live.historyState ?? (last ? <>
+                {last.failed ? 'Couldn’t run' : 'Last ran'} <Ago at={last.at} />{times > 0 && <> · {times} in 30 days</>}
+              </> : 'No runs in 30 days')}
+              {isOn && rule.nextAt != null && <> · Next <When at={rule.nextAt} form="line" /></>}
+              {!isOn && ' · Off'}
+            </span>}
+          </MayBeOff>
+          <Refused what="Couldn’t update the automation.">{stateOf('trash').problem}</Refused>
         </> : <><h3>
           <MayBeOff off={off} className="rule-name" aria-description="Edit rule" onPress={onChange}><Words>{name}</Words></MayBeOff>
         </h3>
@@ -587,13 +622,14 @@ function Rule({ live, rule, known, timesHref, off, isOn, problem, begun, onAgain
         {!isOn && why && (
           <WhyItIsOff why={why} returnTo={() => right.current?.querySelector<HTMLElement>('input')}>
             {live && missing && <p>“<Words>{missing.title}</Words>” is in Trash.</p>}
-            {live && last?.failed && last.issue && <p>The automation left <TextLink href={addressOf('/issue/:issue', { issue: last.issue })}>{last.issue}</TextLink> unchanged.</p>}
+            {live && last?.failed && last.issue && last.title !== null && <p>The automation left <TextLink href={addressOf('/issue/:issue', { issue: last.issue })}>{last.issue}</TextLink> unchanged.</p>}
             <Button off={off} onPress={onChange}>{live ? 'Edit automation…' : 'Edit triage rule…'}</Button>
             {live && missing ? <Button off={off} isPending={stateOf('restore').isSending} onPress={() => {
               send('restore', { no: 'Couldn’t restore this item.' }, () => live.restore(missing))
             }}>Restore from Trash</Button> : <Button off={off} onPress={() => { onTurn(true) }}>{live ? 'Save and switch on' : 'Re-enable rule'}</Button>}
             <Refused what="Couldn’t restore this item.">{stateOf('restore').problem}</Refused>
             {trash}
+            {missing && <p className="rule-repair">Restore it or edit the automation before you switch it back on.</p>}
           </WhyItIsOff>
         )}
         <Refused what="Not changed.">{problem}</Refused>

@@ -614,22 +614,22 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `UpdateWrite`, `UpdateWriteDark`, `UpdateWriteSmall` | Project update composer beside counted facts, earlier updates | built | `/project/:project?way=updates` (plan.tsx, updates.tsx) | Nobody is asked for an update every week, and hours of work aren’t counted. |
 | `GraphNoDay` | Burn-up chart when too young or growing | built | `/project/:project` (course.tsx, pace.ts) | |
 | `ProjectWaits` | Project overview warning of overlapping prerequisite project | built | `/project/:project` (waits.tsx) | The link to a timeline of all projects is missing. |
-| `TeamPlanning`, `TeamPlanningSmall` | Team General settings: Triage, estimates, cycles, More | begun | `/team/:team/settings` (live.tsx, planning.tsx) | Triage and Cycles are live; Estimates, folded `More options`, `Own fields` and `Automations` tabs missing on live page (gallery `More options` still lists old Triage rules/Recurring) |
+| `TeamPlanning`, `TeamPlanningSmall` | Team General settings: Triage, estimates, cycles, More | begun | `/team/:team/settings` (live.tsx, planning.tsx) | Triage, Cycles, Custom fields and Automations are live; Estimates, folded `More options`, `Own fields` and `Automations` tabs missing on live page (gallery `More options` still lists old Triage rules/Recurring) |
 | `Estimates` | Issue estimate picker, list totals, too-big, legacy value | page ready | size.tsx, planning.tsx | Gallery only; not wired into live issues |
 | `VoteRuns`, `VoteRunsDark`, `VoteRunsSmall` | Active agent estimate vote beside an issue | page ready | running.tsx, planning.tsx | Gallery only |
 | `VoteOver` | Starting a vote, unanimous and split vote results | page ready | ask.tsx, over.tsx | Gallery only |
 | `CycleNext`, `CycleNextSmall` | Next cycle planning, capacity bar, dates, begin button | built | next.tsx, planning.tsx | Live in Cycles |
 | `CycleDays` | Confirm changed dates | begun | cycles/screen.tsx | Preview the neighboring cycles. The following cycle keeps its end date. |
 | `CycleOver` | Finished cycle: moved-on, done, canceled, past list | built | over.tsx, planning.tsx | Live in Cycles |
-| `PlanEmpty` | Empty states for all Stage 9a planning pages | begun | triage.tsx, templates.tsx, planning.tsx | Triage/Templates/Milestones/Updates/Cycles/Roadmap live; Automations empty state not built |
-| `Automations`, `AutomationsSmall`, `AutomationsDark` | Team Automations tab combining rules, schedules, bells | not built | | |
-| `AutomationNew`, `AutomationNewSmall`, `AutomationNewDark` | New automation modal: When, Only if, Then, preview | not built | | |
-| `AutomationBack`, `AutomationBackSmall` | Recurring issue detail with skip, schedule, preview | not built | | |
-| `AutomationBell` | Saved view bell popover linking to Automations | not built | | |
-| `AutomationDid`, `AutomationDidDark` | Automation run log with per-row Undo and bulk take-back | not built | | |
-| `AutomationsEmpty` | Empty Automations with three off-by-default suggestions | not built | | |
-| `AutomationRefused`, `AutomationRefusedDark` | Paused automation error card with label repair buttons | not built | | |
-| `AutomationPhone` | Phone list to view and toggle automations | not built | | |
+| `PlanEmpty` | Empty states for all Stage 9a planning pages | begun | triage.tsx, templates.tsx, planning.tsx | Triage/Templates/Milestones/Updates/Cycles/Roadmap live. See AutomationsEmpty below. |
+| `Automations`, `AutomationsSmall`, `AutomationsDark` | Team Automations tab with a kind filter | built | `/team/:team/settings/automations` (rules/rules.tsx, rules/live.tsx) | Each automation belongs to one team. Run limits are set per automation. Saved view bells are unavailable. |
+| `AutomationNew`, `AutomationNewSmall`, `AutomationNewDark` | New automation dialog with When, Only if, Then and a preview | built | rules/rule-form.tsx | The name is required. Schedules open their own editor. The engine has no GitHub, saved view or pull request triggers. Sent back twice has a fixed count. |
+| `AutomationBack`, `AutomationBackSmall` | Recurring issue detail with skip, schedule and preview | built | rules/live.tsx, repeats/come-back.tsx | Choose a template and save changes explicitly. Edit templates opens the team’s template list. |
+| `AutomationBell` | Saved view bell popover linking to Automations | not built | | The engine can’t trigger an automation from a saved view yet. |
+| `AutomationDid`, `AutomationDidDark` | Run history with Undo for one run or today’s changes | built | rules/live.tsx | Shows the last 30 days. The menu also holds Move to Trash. |
+| `AutomationsEmpty` | Empty Automations with three suggestions, all off | built | rules/rules.tsx | Uses three supported Inbox notifications. |
+| `AutomationRefused`, `AutomationRefusedDark` | Stopped automation with repair actions | built | rules/rules.tsx | Edit automation opens the full form. Restore from Trash appears when the missing item can be identified. |
+| `AutomationPhone` | Phone list to view and toggle automations | begun | rules/rules.tsx, rules/rules.css | The narrow web layout keeps editing available. There’s no separate phone screen. |
 | `PullStates` | Reference sheet of every pull request card state | not built | | |
 | `PullBoard`, `PullBoardDark` | Board with PR check rings and why-not-ready popover | not built | | |
 | `PullList` | Issue list grouped by PR readiness with chips | not built | | |
