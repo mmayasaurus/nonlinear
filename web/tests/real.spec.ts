@@ -374,7 +374,13 @@ test.describe('the list and the board', () => {
     await row(page, first).focus()
     await page.keyboard.press('Tab')
     await expect(button(page, `Move ${first}`)).toBeFocused()
-    for (const key of ['Enter', 'ArrowDown', 'ArrowDown', 'Enter']) await page.keyboard.press(key)
+    // It begins where the issue is. One further down is below the last one.
+    const place = page.locator(':focus')
+    await page.keyboard.press('Enter')
+    await expect(place).toHaveAttribute('aria-label', /^Insert between/)
+    await page.keyboard.press('ArrowDown')
+    await expect(place).toHaveAttribute('aria-label', /^Insert after/)
+    await page.keyboard.press('Enter')
     await expect.poll(() => inOrder(list)).toEqual([second, first])
   })
 
