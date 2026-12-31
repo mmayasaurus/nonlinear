@@ -525,14 +525,6 @@ test.describe('the list and the board', () => {
     await expect.poll(async () => (await nonlinear.call({ window: 'basics' })).prefs).toHaveProperty(['view.team-1', 'groupBy'], 'priority')
     // The other window keeps its own.
     await expect(other.locator('.issue-group')).toContainText(['To do'])
-    const third = await openWindow({ path: '/team/TST/issues' })
-    await expect(third.locator('.issue-group')).toContainText(['No priority'])
-    await third.getByRole('button', { name: 'Fold No priority' }).click()
-    await expect(row(third, first)).toHaveCount(0)
-    await expect.poll(async () => (await nonlinear.call({ window: 'basics' })).prefs).toHaveProperty(['list.folded.team-1'], ['priority 0'])
-    await third.reload()
-    await third.getByRole('button', { name: 'Open No priority' }).click()
-    await expect(row(third, first)).toBeVisible()
 
     await seen(one)
     await row(one, second).focus()
@@ -543,6 +535,15 @@ test.describe('the list and the board', () => {
     await one.keyboard.press('Meta+[')
     await expect(row(one, second)).toBeFocused()
     await expect(one.locator('.issue-group')).toContainText(['No priority'])
+
+    // Check persistence in a new window. Reloading would cut off the stream of changes.
+    await one.getByRole('button', { name: 'Fold No priority' }).click()
+    await expect(row(one, first)).toHaveCount(0)
+    await expect.poll(async () => (await nonlinear.call({ window: 'basics' })).prefs).toHaveProperty(['list.folded.team-1'], ['priority 0'])
+    const third = await openWindow({ path: '/team/TST/issues' })
+    await expect(third.locator('.issue-group')).toContainText(['No priority'])
+    await third.getByRole('button', { name: 'Open No priority' }).click()
+    await expect(row(third, first)).toBeVisible()
   })
 
   test('at midnight an issue that was due that day is overdue, by itself', async ({ nonlinear, openWindow }) => {

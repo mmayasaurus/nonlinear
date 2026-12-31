@@ -75,13 +75,17 @@ export function useRows({ known, groups, chosen, onChoose, onOpen, onChange, onL
     const [began, end] = [from === undefined ? -1 : line.indexOf(from), line.indexOf(to)]
     return began < 0 ? [to] : line.slice(Math.min(began, end), Math.max(began, end) + 1)
   }
-  /** Shift and an arrow choose the row with the focus and the next one. React Aria would
-      leave out where it began, and stop at a heading that cannot be chosen. */
-  const byArrow = (event: KeyboardEvent): ReadonlySet<string> | null => {
+  /** Shift and an arrow choose both rows. J and K follow the same issues without choosing.
+      Plain arrows can also stop at a heading. */
+  const byKey = (event: KeyboardEvent): ReadonlySet<string> | null => {
     const { target, key, shiftKey, metaKey, ctrlKey, altKey } = event
-    if (!shiftKey || metaKey || ctrlKey || altKey || (key !== 'ArrowDown' && key !== 'ArrowUp')) return null
+    if (metaKey || ctrlKey || altKey) return null
+    const letter = folding && key.length === 1 && !shiftKey
+    const down = letter ? isKeyFor('down', event.nativeEvent) : shiftKey && key === 'ArrowDown'
+    const up = letter ? isKeyFor('up', event.nativeEvent) : shiftKey && key === 'ArrowUp'
+    if (!down && !up) return null
     const id = isOnIt(rowOf(target), target) ? rowOf(target)?.dataset['issue'] : undefined
-    const step = key === 'ArrowDown' ? 1 : -1
+    const step = down ? 1 : -1
     let next: string | undefined
     if (folding && target instanceof HTMLElement) {
       const at = folding.lines.findIndex((line) => line.id === target.dataset['key'])
@@ -97,6 +101,7 @@ export function useRows({ known, groups, chosen, onChoose, onOpen, onChange, onL
       next = line?.id
       if (next === undefined) return null
       folding.focusOn(next)
+      if (letter) return null
       if (id === undefined) {
         span.current = { from: next, to: next }
         return new Set([...chosen, next])
@@ -154,7 +159,7 @@ export function useRows({ known, groups, chosen, onChoose, onOpen, onChange, onL
         }
         // React Aria sends an arrow key once more, to what is around the row.
         if (isOnIt(at, event.target) || (folding && event.target instanceof Element && event.target.matches('.issue-group'))) {
-          const now = byArrow(event)
+          const now = byKey(event)
           isArrowed.current = now !== null
           if (now) onChoose(now)
         }
