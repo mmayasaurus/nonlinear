@@ -126,7 +126,7 @@ function OneIssue(props: IssuePageProps) {
   }
   return (
     <AllOff value={off}>
-      <ThrowAway value={throwAway}>
+      <ThrowAway value={(place) => { throwAway(place === 'web link' ? ['web link', 'link title'] : place) }}>
         <DropFiles issue={issue.id} onAttach={uploads.onAttach} off={off}>
           <div ref={all} className="issue">
             <header className="issue-head">

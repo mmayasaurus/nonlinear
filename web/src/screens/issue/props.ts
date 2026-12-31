@@ -29,8 +29,8 @@ import type { IssueYours } from '../yours/of-issue.ts'
     one that is written while that is on its way is `new line 2`. */
 export type Place = string
 
-/** The place of one line, one comment, or a trashed proof file. A question has `answerDraft` of the parts. */
-export function placeOf(kind: 'line' | 'tick' | 'comment' | 'file', id: number): Place {
+/** The place of one line, one comment, one link, or a trashed proof file. A question has `answerDraft` of the parts. */
+export function placeOf(kind: 'line' | 'tick' | 'comment' | 'file' | 'link', id: number): Place {
   return `${kind} ${String(id)}`
 }
 

@@ -1,8 +1,9 @@
+import { useEffect } from 'react'
 import { Button } from '../../parts/button.tsx'
 import { useNextLine } from '../../parts/lines.ts'
 import { useAnswer, useBasics, useNotNow, useStore } from '../../store/hooks.tsx'
 import { BACKUPS } from '../backups/second-folder.ts'
-import { firstAccount } from '../crew/agent-draft.ts'
+import { stateOf } from '../crew/account-state.tsx'
 import { ACCOUNTS, byCrew, useAskedOnReturn } from '../crew/live-asks.ts'
 import { BY_KEYS, COMPANY_KEYS_OP } from '../keys/live-keys.tsx'
 import { Setting } from '../preferences/head.tsx'
@@ -10,6 +11,7 @@ import { useIsBuilt } from '../shell/around.ts'
 import { addressOf } from '../shell/screen.ts'
 import { laterOf, useHowFar, useLeft, type Left } from './how-far.ts'
 import { steps } from './step.tsx'
+import { firstToTry } from './welcome.tsx'
 
 const places: Record<Left, [address: string, page?: string]> = {
   team: ['/teams/new'],
@@ -32,10 +34,19 @@ export function LeftForLater() {
   const store = useStore()
   const off = useNotNow()
   const list = useNextLine()
+  const hasBackup = !!backups?.second
+  const hasAccount = !!(plans && (firstToTry(plans.accounts) || plans.accounts.some((one) => !one.folder_problem && stateOf(one).is === 'paid')))
+    || !!keys?.keys.some(({ state }) => state === 'saved')
+  // Once done, opening General needn't ask the programs about sign-ins again.
+  useEffect(() => {
+    if (off) return
+    if (hasBackup) store.setPref(laterOf('backup'), false)
+    if (hasAccount) store.setPref(laterOf('accounts'), false)
+  }, [store, off, hasBackup, hasAccount])
   const skipped = left.filter((id) => {
     if (!isBuilt(...places[id])) return false
-    if (id === 'backup') return !backups?.second
-    if (id === 'accounts') return !(plans && firstAccount(plans.accounts)) && !keys?.keys.some(({ state }) => state === 'saved')
+    if (id === 'backup') return backups !== undefined && !hasBackup
+    if (id === 'accounts') return plans !== undefined && keys !== undefined && !hasAccount
     return true
   })
   if (!here || skipped.length === 0) return null

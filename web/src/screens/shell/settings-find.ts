@@ -318,8 +318,11 @@ export function bringSetting(
   target: SettingTarget,
   onMissing: (message: string) => void,
 ): () => void {
-  if (focusSetting(frame, target)) return () => undefined
-  if (!frame.contains(document.activeElement)) frame.focus()
+  const blocked = () => frame.closest('[inert]') !== null
+  if (!blocked()) {
+    if (focusSetting(frame, target)) return () => undefined
+    if (!frame.contains(document.activeElement)) frame.focus()
+  }
 
   let stopped = false
   let next = 0
@@ -344,7 +347,7 @@ export function bringSetting(
   }
 
   const check = () => {
-    if (stopped) return
+    if (stopped || blocked()) return
     if (focusSetting(frame, target)) {
       stop()
       return
@@ -364,6 +367,8 @@ export function bringSetting(
     next = requestAnimationFrame(check)
   })
 
+  // The command menu may release the window after the first frame.
+  watching.observe(document, { subtree: true, attributes: true, attributeFilter: ['inert'] })
   watching.observe(frame, {
     subtree: true,
     childList: true,

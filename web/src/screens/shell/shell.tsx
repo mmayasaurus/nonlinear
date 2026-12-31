@@ -305,7 +305,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
 
   const chooseSetting = (hit: SettingHit, fromLink: boolean) => {
     const frame = main.current
-    if (hit.href === below.path) {
+    if (!isOver && hit.href === below.path) {
       // It can be on another part of the page that is open. The search is empty again by now, and
       // its link gone before the click, so the link doesn't lead there.
       if (hit.choices !== undefined && hit.settingId !== undefined) {

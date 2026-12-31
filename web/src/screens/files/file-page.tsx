@@ -8,12 +8,13 @@ import { Leads, TextLink } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Menu } from '../../parts/menu.tsx'
 import { Segments } from '../../parts/segments.tsx'
+import { WhileHere } from '../../parts/while-here.tsx'
 import type { FileView } from '../../wire/FileView.ts'
 import { Around } from '../shell/around.ts'
 import type { FileContent, Proves } from '../usage-and-files.ts'
 import { fileKind, MOST_TO_PLAY, opensOnMac, plainSize } from './kinds.ts'
 import { Face, Since, whoIs, type FaceOf } from './said.tsx'
-import { FetchingView, InsteadView, PictureView, PlayView, TextView, type Why } from './views.tsx'
+import { FetchingView, fileAction, InsteadView, PictureView, PlayView, TextView, type Why } from './views.tsx'
 import './files.css'
 
 const Pdf = lazy(() => import('./pdf.tsx'))
@@ -61,11 +62,11 @@ export function FilePage(props: FilePageProps) {
           {step}
         </nav>
         <h1 title={name}><Words>{name}</Words></h1>
-        {!damaged && <span className="file-does">
+        {!damaged && <WhileHere className="file-does" returnTo={fileAction}>
           <Button size="snug" off={off} onPress={onSave}>Save as…</Button>
           {opensOnMac(name) && <Button size="snug" off={off} onPress={onOpen}>Open</Button>}
           <Button size="snug" off={off} onPress={onShowInFinder}>Show in Finder</Button>
-        </span>}
+        </WhileHere>}
         {use(Around)?.favorite}
         {more !== undefined && <Menu label="More" button={<IconButton icon="more" iconSize={18} label="More" />}>{more}</Menu>}
       </header>

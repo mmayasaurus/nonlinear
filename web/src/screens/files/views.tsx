@@ -3,6 +3,7 @@ import { ProgressBar } from 'react-aria-components/ProgressBar'
 import { Button } from '../../parts/button.tsx'
 import { Empty } from '../../parts/empty.tsx'
 import { useGoesAway } from '../../parts/hanging.ts'
+import { WhileHere } from '../../parts/while-here.tsx'
 import type { IconName } from '../../icons/icons.ts'
 import { isArchive, opensOnMac, pieces, playsFor, textParts, typed } from './kinds.ts'
 
@@ -136,6 +137,8 @@ interface InsteadViewProps {
   off: string | undefined
 }
 
+export const fileAction = (parent: HTMLElement) => parent.closest('.file-page')?.querySelector<HTMLElement>('.file-instead button')
+
 /** What stands there if the file itself can't. It always says what can be done. */
 export function InsteadView({ why, name, kind, size, said, onSave, onOpen, onShowInFinder, off }: InsteadViewProps) {
   const canOpen = opensOnMac(name)
@@ -154,7 +157,7 @@ export function InsteadView({ why, name, kind, size, said, onSave, onOpen, onSho
     refused: ['Couldn’t load this file', said ?? ''],
   }[why]
   return (
-    <div className="file-instead">
+    <WhileHere key={why} className="file-instead" returnTo={fileAction}>
       <Empty
         icon={icon}
         title={title ?? ''}
@@ -167,6 +170,6 @@ export function InsteadView({ why, name, kind, size, said, onSave, onOpen, onSho
       >
         {words}
       </Empty>
-    </div>
+    </WhileHere>
   )
 }
