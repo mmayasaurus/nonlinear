@@ -312,8 +312,25 @@ pub struct Hold<'a> {
     pub likely: Option<u64>,
 }
 
+/// Millionths of a dollar available before this request reserves its estimate.
+#[derive(Clone, Copy)]
+pub struct Room {
+    pub left: u64,
+    which: &'static str,
+    pub stopped: &'static str,
+}
+
+impl Room {
+    pub fn exceeded(self) -> CoreError {
+        CoreError::Invalid(format!(
+            "This message would exceed {}. Change the limit or try again later.",
+            self.which
+        ))
+    }
+}
+
 impl Store {
-    pub fn hold(&self, ask: &Hold<'_>) -> Result<i64, CoreError> {
+    pub fn hold(&self, ask: &Hold<'_>) -> Result<(i64, Option<Room>), CoreError> {
         self.without_history(|tx| {
             self.takes_changes()?;
             let row = read(tx.conn, ask.key, tx.now)?.row;
@@ -339,28 +356,36 @@ impl Store {
                 |r| r.get(0),
             )?;
             let likely = recent.map(|n| n as u64).max(ask.likely);
-            let room = |limit, spent: u64, held: u64, which: &str| -> Result<(), CoreError> {
+            let mut least: Option<Room> = None;
+            let mut room = |limit, spent: u64, held: u64, which, stopped| -> Result<(), CoreError> {
                 if let Some(cents) = cents(limit)? {
                     let cost = likely.ok_or_else(|| CoreError::Invalid("No price is available. Refresh the model list or choose a model with a price.".into()))?;
                     let left = (cents as u64 * 10_000).saturating_sub(spent.saturating_add(held));
+                    let room = Room { left, which, stopped };
                     if cost > left || left == 0 {
-                        return Err(CoreError::Invalid(format!("This message would exceed {which}. Change the limit or try again later.")));
+                        return Err(room.exceeded());
+                    }
+                    if least.is_none_or(|old| left < old.left) {
+                        least = Some(room);
                     }
                 }
                 Ok(())
             };
-            room(row.settings.limits.day, row.today, row.held, "your daily limit")?;
-            room(row.settings.limits.month, row.spent, row.held, "your monthly limit")?;
+            room(row.settings.limits.day, row.today, row.held, "your daily limit",
+                "This reply stopped at your daily limit. Change the limit to continue.")?;
+            room(row.settings.limits.month, row.spent, row.held, "your monthly limit",
+                "This reply stopped at your monthly limit. Change the limit to continue.")?;
             let (month, _) = shared(tx.conn)?;
             if month != KeyLimit::No {
                 let all = totals(tx.conn, None, starts(tx.now, 0)?.1)?;
-                room(month, all.spent, all.held, "the monthly limit for all keys")?;
+                room(month, all.spent, all.held, "the monthly limit for all keys",
+                    "This reply stopped at the monthly limit for all keys. Change the limit to continue.")?;
             }
             tx.conn.execute(
                 "INSERT INTO key_holds(key_id,model,said,at,held) VALUES(?1,?2,?3,?4,?5)",
                 params![ask.key, ask.model, ask.said, tx.now, likely.map(|n| n.min(9_007_199_254_740_991) as i64)],
             )?;
-            Ok(tx.conn.last_insert_rowid())
+            Ok((tx.conn.last_insert_rowid(), least))
         })
     }
 

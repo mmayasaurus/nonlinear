@@ -921,7 +921,8 @@ test.describe('the list', () => {
 test.describe('a long list', () => {
   test.use({ issues: 300 })
   test('whoever comes back from an issue is where they were, far down', async ({ openWindow }) => {
-    const page = await openWindow({ path: '/team/TST/issues' })
+    // The issue shows its pictures, and going back stops one that is still on its way.
+    const page = await openWindow({ path: '/team/TST/issues', causes: [/^failed: \/v1\/blobs\/[0-9a-f]{64}$/] })
     const list = page.locator('[data-place]').filter({ has: page.locator('[data-issue]') }).first()
     await expect(row(page, 'TST-1').or(page.locator('[data-issue]')).first()).toBeVisible()
     await list.evaluate((one) => { one.scrollTop = 4_000 })
