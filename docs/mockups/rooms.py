@@ -209,13 +209,17 @@ def LeadSet():
     lab = "display: block; margin-bottom: 7px; font-weight: 600"
     faces = "".join(f'<button aria-label="{n}" aria-pressed="{"true" if i == 0 else "false"}" style="padding: 3px; border: 2px solid {"var(--acc)" if i == 0 else "transparent"}; border-radius: 15px; background: none; display: flex">{p.av(n, 42)}</button>' for i, n in enumerate([LEAD, "Cream sheep", "Black sheep", "Rust sheep", "Blue skein", "Violet skein", "Green skein", "Orange skein"]))
     own = f'<button aria-label="Your own picture" title="Your own picture" style="width: 42px; height: 42px; margin: 5px; display: grid; place-items: center; border: 1.5px dashed var(--mut); border-radius: 13px; background: none; {MUT}">{p.ic("plus", 18)}</button>'
-    how = lambda t: f'<span role="button" tabindex="0" style="display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--card); {SMALL}; {B}">{t}{DOWN(p, 11)}</span>'
-    c1 = choice(p, p.ic("cloud", 22, "color: var(--acc)"), "Claude", "Account 2, 33% of the week used", True, "").replace('<span style="display: flex; color: var(--acc)">', f'{how("Opus 5.6")}{how("High")}<span style="display: flex; color: var(--acc)">', 1)
-    c2 = choice(p, p.ic("cloud", 22, MUT), "Codex", "71% of the week used", False)
+    import openrouter as prices
+    plan = prices.formatModelPrice("plan")
+    how = lambda t: f'<button aria-haspopup="listbox" aria-expanded="false" style="{SEC}; height: 28px; padding: 0 9px; {SMALL}">{t}{DOWN(p, 11)}</button>'
+    claude = choice(p, p.ic("cloud", 22, "color: var(--acc)"), "Claude", f"Account 2 · {plan} · 33% of the week used", True)
+    c1 = (f'<div style="display: flex; align-items: center; gap: 8px">{claude.replace("width: 100%", "flex: 1", 1)}'
+          f'{how("Opus 5.6")}{how("High")}</div>')
+    c2 = choice(p, p.ic("cloud", 22, MUT), "Codex", f"{plan} · 71% of the week used", False)
     no = f'<p style="margin: 1px 2px 0; {SMALL}; line-height: 1.45; {MUT}">Gemini, GLM and the models of this Mac can’t lead yet. They can work for the one that leads.</p>'
-    fields = f'<div style="padding: 16px 20px 20px; display: flex; flex-direction: column; gap: 17px"><div>{seg(p, "Somebody new", "Somebody new", "One of my crew")}</div>{box("leadname", "What is it called?", LEAD, "Any name you like. You can change it at any time.", "320px", True)}<div><span style="{lab}">Its face</span><div style="display: flex; margin-left: -5px">{faces}{own}</div></div><div><span style="{lab}">What it runs on</span><div style="display: flex; flex-direction: column; gap: 8px">{c1}{c2}{no}</div></div></div>'
+    fields = f'<div style="padding: 16px 20px 20px; display: flex; flex-direction: column; gap: 17px"><div>{seg(p, "Somebody new", "Somebody new", "One of my crew")}</div>{box("leadname", "What is it called?", LEAD, "Any name you like. You can change it at any time.", "320px", True)}<div><span style="{lab}">Its face</span><div style="display: flex; margin-left: -5px">{faces}{own}</div></div><div><span style="{lab}">What it runs on</span><div style="display: flex; flex-direction: column; gap: 8px">{prices.price_head()}{c1}{c2}{prices.featured_row(p)}{no}</div></div></div>'
     d = dialog("Who leads Claims and status?", 620, title("Who leads Claims and status?", "Every project can have its own, or share one with another.") + fields + footer("It does nothing until you give it a goal.", "Cancel", f'<button style="{PRIM}">Give it the lead</button>'))
-    return planpage(p, "Giving a project an orchestrator", nolead(p), over=veil(d, 92), no_lead=True)
+    return prices.priced_page(planpage(p, "Giving a project an orchestrator", nolead(p), over=veil(d, 56), no_lead=True))
 
 # ------------------------------------------------ Its chat
 def goalbar(done, of):

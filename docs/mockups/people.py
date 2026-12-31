@@ -351,7 +351,7 @@ def TakeInvitation():
         f'<div style="display: flex; align-items: center; gap: 7px; margin-bottom: 2px; {SMALL}">'
         f'<span style="{B}; color: var(--acc)">Step 3 of 6</span>'
         f'<span aria-hidden="true" style="{MUT}">·</span>'
-        f'<span style="{MUT}">Invitation from Nora · Claims and status (Can comment)</span></div>'
+        f'<span style="{MUT}">Invitation from Nora · Claims and status (Can suggest)</span></div>'
         f'<h1 style="margin: 0; font-size: 23px; line-height: 1.2; font-weight: 700">Check who you join, and what Nora sees</h1>'
         f'<p style="margin: 4px 0 0; font-size: 14px; line-height: 1.45; max-width: 70ch; {MUT}; text-wrap: pretty">'
         f'Nothing connects before you press. Nora’s Mac learns your internet address and when Nonlinear is on, and sees what you write in their shared things.</p>'
@@ -536,16 +536,16 @@ def LeaveWalk():
 # 5 homes, 30 things total: 11 + 7 + 5 + 4 + 3 = 30.
 HOMES = [
  ("Nora", "Awake now", False, False, 11, "1 project, 7 pages, 2 canvases, 1 chat", [
-  ("docs", "How claims work", "Page · You both changed paragraph 2", "Can change", "2 versions", "SharedPageChat.dc.html"),
-  (wave("--rev", 17), "Phone app", "Project with its room · 9 open issues", "Can comment", "Up to date", "SharedIssue.dc.html"),
-  ("comment", "Merino, double claims", "Conversation · Up to now (14 messages)", "Can look", "Go on from here", "SharedPageChat.dc.html"),
+  ("docs", "How claims work", "Page · You both changed paragraph 2", "Can write", "2 versions", "SharedPageChat.dc.html"),
+  (wave("--rev", 17), "Phone app", "Project with its room · 9 open issues", "Can suggest", "Up to date", "SharedIssue.dc.html"),
+  ("comment", "Merino, double claims", "Conversation · Up to now (14 messages)", "Can read", "Go on from here", "SharedPageChat.dc.html"),
  ]),
  ("Tomas", "Asleep · as of last night, 9:40 PM", True, False, 7, "1 project, 5 pages, 1 canvas · 3 changes waiting", [
-  (wave("--prog", 17), "Claims and status", "Project with its room · NON-14 waiting, and 2 more changes", "Can change", "Waits for Tomas", "SharedIssue.dc.html"),
+  (wave("--prog", 17), "Claims and status", "Project with its room · NON-14 waiting, and 2 more changes", "Can write", "Waits for Tomas", "SharedIssue.dc.html"),
  ]),
- ("Ines", "Awake now", False, False, 5, "3 pages, 2 canvases · Look and feel icons", "Can comment", []),
- ("Ravi", "Awake now", False, False, 4, "4 files · Release checklist and test runs", "Can look", []),
- ("Emeka", "Hasn’t answered since November 16 (30 days)", False, True, 3, "1 project, 2 pages · Copy allowed", "Can look", []),
+ ("Ines", "Awake now", False, False, 5, "3 pages, 2 canvases · Look and feel icons", "Can suggest", []),
+ ("Ravi", "Awake now", False, False, 4, "4 files · Release checklist and test runs", "Can read", []),
+ ("Emeka", "Hasn’t answered since November 16 (30 days)", False, True, 3, "1 project, 2 pages · Copy allowed", "Can read", []),
 ]
 assert sum(h[4] for h in HOMES) == 30 and len(HOMES) == 5
 
@@ -614,8 +614,8 @@ def SharedWithMe(small=False, mode="Light"):
     cards = [
         home_card("Nora", "Awake now", False, False, 11, "1 project, 7 pages, 2 canvases, 1 chat · My agents may read: Off", HOMES[0][6][:2 if small else 3]),
         home_card("Tomas", "Asleep · as of last night, 9:40 PM", True, False, 7, "1 project, 5 pages, 1 canvas · 3 changes wait until Tomas’s Mac wakes", HOMES[1][6]),
-        home_card("Ines", "Awake now", False, False, 5, "3 pages, 2 canvases · Look and feel icons", [], "Can comment"),
-        home_card("Ravi", "Awake now", False, False, 4, "4 files · Release checklist and test runs", [], "Can look"),
+        home_card("Ines", "Awake now", False, False, 5, "3 pages, 2 canvases · Look and feel icons", [], "Can suggest"),
+        home_card("Ravi", "Awake now", False, False, 4, "4 files · Release checklist and test runs", [], "Can read"),
         home_card("Emeka", "Silent for 30 days (since November 16)", False, True, 3, "1 project, 2 pages · Emeka allowed keeping a copy", []),
     ]
     foot = (
@@ -667,7 +667,7 @@ def SharedIssue():
     a change that waits, a change that was refused (keeping your words), both values on Priority,
     'Somebody is at it' without claim/agent buttons, and a linked outside issue one can't open."""
     p = Page()
-    hdr = _shared_head(p, "Tomas", "NON-14 · Two agents can’t claim the same issue", "Can change", "Tomas’s Mac sleeps · as of last night, 9:40 PM", asleep=True)
+    hdr = _shared_head(p, "Tomas", "NON-14 · Two agents can’t claim the same issue", "Can write", "Tomas’s Mac sleeps · as of last night, 9:40 PM", asleep=True)
 
     # 1. Both values changed on Priority (compact banner right above issue body)
     both_bar = (
@@ -775,7 +775,7 @@ def SharedPageChat():
         f'<div style="flex: none; padding: 9px 16px; border-bottom: 1px solid var(--line); background: var(--well); --ko: var(--well); '
         f'display: flex; align-items: center; gap: 9px; {SMALL}">'
         f'{pic(p, "Nora", 22)}<div style="flex: 1; min-width: 0; line-height: 1.3">'
-        f'<strong>How claims work</strong> <span style="{MUT}">· From Nora · Can change</span></div>'
+        f'<strong>How claims work</strong> <span style="{MUT}">· From Nora · Can write</span></div>'
         f'<span style="display: inline-flex; align-items: center; gap: 5px; {MUT}; white-space: nowrap">{p.st("done", 14)}Awake now</span></div>'
     )
     def side_col(who_pic, label, sub, txt, left_b=False):
@@ -832,7 +832,7 @@ def SharedPageChat():
         f'<div style="flex: none; padding: 9px 16px; border-bottom: 1px solid var(--line); background: var(--well); --ko: var(--well); '
         f'display: flex; align-items: center; gap: 9px; {SMALL}">'
         f'{pic(p, "Nora", 22)}<div style="flex: 1; min-width: 0; line-height: 1.3">'
-        f'<strong>Merino, double claims</strong> <span style="{MUT}">· From Nora · Can look · Up to now</span></div>'
+        f'<strong>Merino, double claims</strong> <span style="{MUT}">· From Nora · Can read · Up to now</span></div>'
         f'<span style="{MUT}; white-space: nowrap">14 messages</span></div>'
     )
     def chat_turn(av_h, speaker, role_t, when, body_t, tinted=False):
@@ -932,9 +932,9 @@ def PeopleAllowance():
         ("Tomas", "Gets 1 project with its room, 9 pages and 1 canvas", "Own Nonlinear", "Last night"),
         ("Ines", "Gets 2 pages and 1 canvas (group: Design)", "Own Nonlinear", "Yesterday"),
         ("Ravi", "Gets 1 page · Not in Claims and status", "Own Nonlinear", "December 12"),
-        ("Emeka", "Gets 1 project with its room · Can look", "Own Nonlinear", "Today, 9:14 AM"),
-        ("Yuki", "Gets 1 conversation · Can look", "Web browser", "Monday"),
-        ("Aiko", "Gets 1 project · Can comment", "Own Nonlinear", "Today, 11:05 AM"),
+        ("Emeka", "Gets 1 project with its room · Can read", "Own Nonlinear", "Today, 9:14 AM"),
+        ("Yuki", "Gets 1 conversation · Can read", "Web browser", "Monday"),
+        ("Aiko", "Gets 1 project · Can suggest", "Own Nonlinear", "Today, 11:05 AM"),
     ]
     p_rows = [
         f'<li style="{"" if i == 0 else "border-top: 1px solid var(--line)"}">'
@@ -970,7 +970,7 @@ def GroupShareAll():
     p = Page()
     # Top card: Group "Design"
     members = [
-        ("Nora", "Designs the phone app", "Own line: Can change (beats group)"),
+        ("Nora", "Designs the phone app", "Own line: Can write (beats group)"),
         ("Ines", "Draws icons and marks", "Gets what Design gets"),
         ("Tomas", "Writes the guides", "Gets what Design gets"),
     ]
@@ -1005,14 +1005,14 @@ def GroupShareAll():
             f'<div style="display: flex; align-items: center; gap: 12px">'
             f'{lead_h}<span style="flex: 1; min-width: 0; line-height: 1.32"><strong style="font-size: 14px">{name}</strong>'
             f'{f"<span style=\"display: block; {SMALL}; {MUT}\">{sub_note}</span>" if sub_note else ""}</span>'
-            f'{rad(p, f"Right for {name}", right_v, "Can look", "Can comment", "Can change", pad=9)}'
+            f'{rad(p, f"Right for {name}", right_v, "Can read", "Can suggest", "Can write", pad=9)}'
             f'<label style="display: inline-flex; align-items: center; gap: 7px; {SMALL}; font-weight: 500; white-space: nowrap; margin-left: 6px">'
             f'{realtick(p, conv_on, f"Conversations too for {name}", 16)}Conversations, too</label></div></li>'
         )
     ev_rows = [
         ev_head,
-        ev_row(True, _pic_row(p, ["Nora", "Ines", "Tomas"], 22, 3), "Design (group, 3 people)", "Can comment", False, "Applies to all 4 projects, including new ones"),
-        ev_row(False, pic(p, "Ravi", 26), "Ravi", "Can look", False, "Overridden in Claims and status: Not this one"),
+        ev_row(True, _pic_row(p, ["Nora", "Ines", "Tomas"], 22, 3), "Design (group, 3 people)", "Can suggest", False, "Applies to all 4 projects, including new ones"),
+        ev_row(False, pic(p, "Ravi", 26), "Ravi", "Can read", False, "Overridden in Claims and status: Not this one"),
     ]
     honest_box = (
         f'<li style="padding: 11px 16px; border-top: 1px solid var(--line); background: var(--soft); --ko: var(--soft); {SMALL}; line-height: 1.48">'
@@ -1061,7 +1061,7 @@ def ProjectShareWith():
             f'{pic(p, n, 28)}'
             f'<span style="flex: 1; min-width: 0; line-height: 1.32"><strong style="font-size: 14px">{n}</strong>'
             f'<span style="display: block; {SMALL}; {MUT}">{source}</span></span>'
-            f'{rad(p, f"Access for {n}", right_v, "Can look", "Can comment", "Can change", "Not this one", pad=8)}'
+            f'{rad(p, f"Access for {n}", right_v, "Can read", "Can suggest", "Can write", "Not this one", pad=8)}'
             f'</div>{extra_html}</li>'
         )
     nora_more = (
@@ -1075,10 +1075,10 @@ def ProjectShareWith():
         f'<strong>Not this one</strong> overrides Ravi’s “Share everything” rule. Ravi sees nothing of this project, and the rest get a new key.</p>'
     )
     people_card = card([
-        prow(True, "Nora", "From Design (group) · Own line here", "Can change", nora_more),
-        prow(False, "Tomas", "From Design (group)", "Can comment"),
-        prow(False, "Emeka", "Added to Claims and status", "Can look"),
-        prow(False, "Ravi", "Has “Share everything” (Can look) · Excluded here", "Not this one", ravi_note, excluded=True),
+        prow(True, "Nora", "From Design (group) · Own line here", "Can write", nora_more),
+        prow(False, "Tomas", "From Design (group)", "Can suggest"),
+        prow(False, "Emeka", "Added to Claims and status", "Can read"),
+        prow(False, "Ravi", "Has “Share everything” (Can read) · Excluded here", "Not this one", ravi_note, excluded=True),
     ], "People in Claims and status")
 
     # Project sharing rights in sight: questions/checks passed on, Who is at it, Facts, Rules

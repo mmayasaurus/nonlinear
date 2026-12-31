@@ -127,14 +127,14 @@ def ProjectWho(small=False, mode="Light"):
     audience = people._sec_title("Who can see it", top_m=0) + card(rows, "Who can see it").replace(
         "<ul ", '<ul role="radiogroup" ', 1)
     rows = []
-    for name, right in [("Design", "Can comment"), ("Tomas", "Can change"), ("Emeka", "Can look")]:
+    for name, right in [("Design", "Can suggest"), ("Tomas", "Can write"), ("Emeka", "Can read")]:
         team = name == "Design"
         face = p.ic("crew", 24, MUT) if team else profiles.pic(p, name, 24 if small else 28)
         count = f'<span style="{SMALL}; {MUT}">, 4 people</span>' if team else ""
         text = (
             f'<span style="display: grid; place-items: center; width: 28px">{face}</span>'
             f'<span style="flex: 1"><strong>{name}</strong>{count}</span>'
-            f'{rad(p, f"Access for {name}", right, "Can look", "Can comment", "Can change")}'
+            f'{rad(p, f"Access for {name}", right, "Can read", "Can suggest", "Can write")}'
         )
         rows.append(teams.row(text, 42 if small else 54, not rows))
     rows.append(teams.adding(p, "Add a team or person"))
@@ -151,14 +151,14 @@ def TeamBothKinds():
     p = Page()
     head = people._team_people_tabs(p).replace("Settings of Nonlinear", "Settings of Docs")
     head = head.replace("</header>", pin_menu(p) + "</header>")
-    members = [("Fred", "This board", "Owner"), ("Tomas", "This board", "Can change"),
-               ("Ines", "Their own Nonlinear", "Can comment"), ("Carmen", "This board", "Can look"),
-               ("Jonas", "Their own Nonlinear", "Can change")]
+    members = [("Fred", "This board", "Owner"), ("Tomas", "This board", "Can write"),
+               ("Ines", "Their own Nonlinear", "Can suggest"), ("Carmen", "This board", "Can read"),
+               ("Jonas", "Their own Nonlinear", "Can write")]
     rows = []
     for name, where, right in members:
         face = profiles.pic(p, name, 28)
         access = ('<strong>Owner</strong>' if right == "Owner" else
-                  rad(p, f"Access for {name}", right, "Can look", "Can comment", "Can change"))
+                  rad(p, f"Access for {name}", right, "Can read", "Can suggest", "Can write"))
         text = (
             f'{face}<strong style="width: 165px">{name}</strong><span style="flex: 1; {SMALL}; {MUT}">{where}</span>'
             f'{access}'

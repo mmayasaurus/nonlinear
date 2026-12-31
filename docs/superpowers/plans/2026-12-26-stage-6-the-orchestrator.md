@@ -380,6 +380,8 @@ offers::words(&Offered, conn) -> OfferWords { button: String, says: String }    
 
 ### Task 5: Web: the Plan page with its chat
 
+For the orchestrator form, show the price beside each model and the highlighted model’s details and link with `formatModelPrice` from [The list](2026-12-27-openrouter-and-other-services.md#the-list), Task 3.
+
 *Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 20 hands the numbers of a list to this chat ("Ask about these 14").*
 
 **Files:** Create: `web/src/screens/plan/{Plan,Talk}.tsx`. Modify: the project page's tabs, 1b's shell and list of commands. Test: `web/tests/plan-chat.spec.ts`

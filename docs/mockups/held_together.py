@@ -1027,7 +1027,7 @@ def PageShare():
     choices_ul = (
         f'<ul role="radiogroup" aria-label="Your agents" style="{UL}; border: 1px solid var(--line); border-radius: 9px; overflow: hidden">'
         f'{opt("Can’t see it", "Only you see this page. No agent does, either.", on=True, first=True)}'
-        f'{opt("Can read it", "All agents of Claims and status can read it. Only you write here.")}'
+        f'{opt("Can read", "All agents of Claims and status can read it. Only you write here.")}'
         f'{opt("Can suggest", "Agents can suggest changes beside this page. You take, change or leave each one.")}'
         f'{opt("Can write", "All agents of Claims and status can read it and write in it.")}'
         f'</ul>'

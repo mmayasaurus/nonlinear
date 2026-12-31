@@ -314,15 +314,16 @@ def roomy(p, a):
 def MainAgent():
     """Every account can be chosen, and so can a model of one's own. What to know about one stands at it."""
     p = Page()
+    import openrouter as prices
     model_, effort_ = MODEL[LEAD]
     def can(a, first):
         on = a == TWO
         return f'<div role="radio" aria-checked="{"true" if on else "false"}" tabindex="{0 if on else -1}" style="display: flex; align-items: center; gap: 12px; padding: 7px 14px 8px 13px{"" if first else "; border-top: 1px solid var(--line)"}{"; background: var(--soft); --ko: var(--soft)" if on else ""}">{chats.ring(on)}<span style="flex: 1; min-width: 0; line-height: 1.4"><span style="font-size: 15px; {B}">{a}</span>{"" if a in (GLM, OWN) else f"<span style=\"display: block; {SMALL}; {MUT}\">{roomy(p, a)}</span>"}{f"<span style=\"display: block; {SMALL}; text-wrap: pretty\">{KNOW[a]}</span>" if a in KNOW else ""}</span>{gauge(ROOM[a][1]) if ROOM.get(a) else ""}</div>'
     list_ = f'<div role="radiogroup" aria-label="Account" style="border: 1px solid var(--line); border-radius: 10px; overflow: hidden">{"".join(can(a, i == 0) for i, a in enumerate((ONE, TWO, CODEX, KEY, GEMINI, GLM, OWN)))}</div>'
-    pick_ = lambda t, v: f'<div style="flex: 1; min-width: 0"><span style="{SMALL}; {B}">{named(t)}</span>{picked(p, v).replace("<button ", f"<button aria-label={chr(34)}{t}: {v}. Change{chr(34)} ", 1)}</div>'
-    body = f'<div style="padding: 15px 20px 20px; display: flex; flex-direction: column; gap: 15px">{list_}<div style="display: flex; gap: 12px">{pick_("Model", model_)}{pick_("Effort", effort_)}{pick_("If this account rests", "They wait")}</div></div>'
+    pick_ = lambda t, v: f'<div style="flex: 1; min-width: 0"><span style="{SMALL}; {B}">{named(t)}</span>{picked(p, v).replace("<button ", f"<button aria-expanded={chr(34)}false{chr(34)} aria-label={chr(34)}{t}: {v}. Change{chr(34)} ", 1)}</div>'
+    body = f'<div style="padding: 15px 20px 20px; display: flex; flex-direction: column; gap: 10px">{prices.price_head()}{list_}{prices.featured_row(p)}<div style="display: flex; gap: 12px">{pick_("Model", model_)}{pick_("Effort", effort_)}{pick_("If this account rests", "They wait")}</div></div>'
     d = dialog(f"What does {LEAD} run on?", 600, title(f"What does {LEAD} run on?", f"{LEAD} is your main agent. You talk with them, and they hand on the work.") + body + footer("Counts from your next message on.", "Cancel", f'<button style="{PRIM}">Save</button>'))
-    return page("Choosing the main agent", p, jobspage(p) + veil(d, 58))
+    return page("Choosing the main agent", p, jobspage(p) + veil(d, 28))
 
 # ------------------------------------------------ The question before the main agent picks for the first time
 # account, where what you write goes, may get work, private projects too

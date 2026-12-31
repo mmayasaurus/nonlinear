@@ -608,6 +608,8 @@ A program that you build may ask a model itself. To try it, it needs a key. With
 
 ### Task 9: Web: keys, limits and dollars
 
+For models on a key, show the price beside each model and the highlighted model’s details and link with `formatModelPrice` from [The list](2026-12-27-openrouter-and-other-services.md#the-list), Task 3.
+
 **Chat implementation, 2026-12-30.** AI accounts shows API keys. The add dialog uses `Company.keys_url` for “Get a key” when a documented address is available. Keep the version shown when a dialog opens. A stale save is refused and the owner can reopen the dialog. Chat totals cover the messages shown until all older messages are loaded. See `web/tests/real-keys.spec.ts`. The wider work below remains.
 
 **Files:** Create: `web/src/screens/keys/`, `crates/wire/walks/key-*.json`, `crates/server/src/walks/keys.rs`. Modify: `Connection`, `walk_of`, the accounts page, the form for an agent, the issue's properties, the chat's head, `usage/`, `docs/guide/for-you.md`. Test: `web/tests/{keys,only-on-key,dollars}.spec.ts`, `crates/server/tests/key_walks.rs`

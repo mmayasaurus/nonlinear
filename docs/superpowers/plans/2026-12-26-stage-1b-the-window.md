@@ -537,6 +537,8 @@ Icon, StatusMark, PriorityMark, Portrait, FlagMark, Ago, Button, Menu, Dialog, F
 
 ### Task 16: Crew, AI accounts and hooks
 
+For the agent form, show the price beside each model and the highlighted model’s details and link with `formatModelPrice` from [The list](2026-12-27-openrouter-and-other-services.md#the-list), Task 3.
+
 **Files:** Create: `crates/server/src/{programs,hooks}.rs`, `web/src/screens/crew/`. Modify: `crates/non/src/run.rs`. Test: `crates/server/tests/{programs,hooks}.rs`, `web/tests/crew.spec.ts`
 
 **Interfaces — Produces:** `Store::work_of(&self, crew: i64) -> Result<AgentWork, CoreError>` with `AgentWork { has: Vec<IssueRow>, checks: Vec<IssueRow>, owns: Vec<IssueRow>, lately: Vec<Lately>, waiting_on_you: u32, held_by: Vec<(String, String)> }` (`Lately { row, what: Done | LetGo | Checked | SentBack, at }`: what became of an issue in the last 24 hours; `held_by`: issue and session, so that a conversation knows its issue in 11c; it is for the owner only and not in `ClaimView`, which agents read too), and the part `<AgentWork crew={id} />`; `Program { name, path, version, signed_in: SignedIn }`, `enum SignedIn { Plan, PaidKey, No, Unknown(String) }`; `Account { label, program, folder: Option<PathBuf> }` in `settings`; `AccountView` gets `allowances: Option<KnownAllowances>` (defined in Task 18b; `None` until Task 18b fills it); `programs::look(&Account) -> Program`; `hooks::{show, add, take_away}(program) -> HookChange { file, before, after }`.

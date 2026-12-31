@@ -883,7 +883,7 @@ def AgentOnKey():
     return page("An agent running on an API key", p, sidebar_spend(p, "crew", live=("Cormo", "$2.40")) + main(bar_ + ny.beside(lst, strip_)))
 
 # ------------------------------------------------ 25. RunOnKey (dollars beside the chat)
-def key_chat(p, key, items, foot, pill, model_pair, line_="", now=False, writing=False, hint="", text="", bottom=True, off=False):
+def key_chat(p, key, items, foot, pill, model_pair, line_="", now=False, writing=False, hint="", text="", bottom=True, off=False, paid=True):
     """A chat pane with the model beside the text box (approved in routing.py) and live API key spend right in the head."""
     kind, name, *_ = ch.CHATS[key]
     head_ = (
@@ -897,6 +897,8 @@ def key_chat(p, key, items, foot, pill, model_pair, line_="", now=False, writing
     )
     ring_ = "; box-shadow: inset 0 2px 0 var(--acc)" if now else ""
     tune_btn = rt.modelbutton(p, *model_pair)
+    if paid:
+        foot = f'{openrouter.formatModelPrice(None)} · {foot}'
     box_ = ch.write_(p, hint or f"Write to {name if kind == 'crew' else model_pair[0]}", foot, writing, text, False, tune_btn, off=off)
     return f'<section aria-label="Chat: {name}" style="--ko: var(--panel); flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--panel){ring_}">{head_}{line_}<ol style="flex: 1; min-height: 0; overflow: hidden; list-style: none; margin: 0; padding: 16px 18px 14px; display: flex; flex-direction: column; justify-content: {"flex-end" if bottom else "flex-start"}; gap: 13px">{"".join(items)}</ol>{box_}</section>'
 
@@ -948,7 +950,7 @@ def RunOnKey():
     bot_right = key_chat(
         p, "wool", w_items,
         "Stays on this Mac. Just talks, and costs nothing.",
-        w_pill, ("Gemma 27B", "Imaginative"),
+        w_pill, ("Gemma 27B", "Imaginative"), paid=False,
     )
     body = ch.tabs(p, ("merino", "second", "wool"), "merino", states={"merino": "writes", "weld": "asks"}) + ch.panes(left_chat, top_right, bot_right, a=56, b=54)
     return page("A run on a key, with dollars beside the chat", p, sidebar_spend(p, "chats", chats=1, live=("Merino", "$1.85")) + main(body))

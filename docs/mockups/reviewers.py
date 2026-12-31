@@ -21,7 +21,7 @@ from teams import GRIP
 # Use the same key and models as Keys and ModelList.
 _, _, _, spent, limit, *_ = next(row for row in KEYS_DATA if row[0] == "OpenRouter")
 LEFT = f"{spent_fmt(limit - spent)} of {lim_fmt(limit)} left this month"
-SECOND = openrouter.MODELS[2][0]
+SECOND = openrouter.FEATURED[0]
 LOCAL = openrouter.FREE_ONE[0]
 
 
@@ -47,8 +47,8 @@ def review_settings(p, small, adding):
     number = rad(p, count, "2", "1", "2", "3", "Custom…", pad=8)
     line = "display: flex; align-items: center; gap: 12px"
     rows = [
-        ("Gemini", "Default", ""),
-        (SECOND, "OpenRouter", f"Paid · {LEFT}"),
+        ("Gemini", "Default", openrouter.formatModelPrice("plan")),
+        (SECOND, "OpenRouter", f"{openrouter.formatModelPrice(openrouter.FEATURED[5])} · about 6 cents a review"),
         (LOCAL, "On this Mac", "Free · Reads only"),
     ]
     return (
@@ -56,20 +56,24 @@ def review_settings(p, small, adding):
         f'background: var(--well); --ko: var(--well)">'
         f'<div style="{line}; justify-content: space-between"><strong style="font-size: 15px">{label}</strong>{flip(True, label)}</div>'
         f'<div style="{line}; flex-wrap: wrap; margin: 3px 0 10px"><span style="{B}">{count}</span>{number}'
-        f'<span style="{MUT}; {SMALL}">Each review uses the reviewer’s plan.</span></div>'
-        f'<h3 style="margin: 0 0 6px; font-size: 14px">Reviewers</h3>'
+        f'<span style="{MUT}; {SMALL}">Reviews use the reviewer’s plan or key.</span></div>'
+        f'<div style="{line}; justify-content: space-between; margin: 0 0 6px"><h3 style="margin: 0; font-size: 14px">Reviewers</h3>{openrouter.price_head()}</div>'
         f'<ol aria-label="Reviewers" style="{UL}; border: 1px solid var(--line); border-radius: 8px; '
         f'background: var(--card); --ko: var(--card)">'
         + "".join(reviewer_row(p, i, *row, small) for i, row in enumerate(rows, 1)) +
-        f'</ol><div style="{line}; margin-top: 6px">{flip(True, skip)}{skip}'
+        f'</ol><div style="{line}; justify-content: space-between; {SMALL}; {MUT}; margin-top: 6px">'
+        f'<span>OpenRouter · {LEFT}</span>{openrouter.more_link(SECOND)}</div>'
+        f'<div style="{SMALL}; {MUT}; margin-top: 3px">{openrouter.formatModelPrice(openrouter.FEATURED[5], pages=True)}</div><div style="{line}; margin-top: 6px">{flip(True, skip)}{skip}'
         f'<button aria-haspopup="dialog" aria-expanded="{str(adding).lower()}" style="{SEC}; margin-left: auto; '
         f'height: 28px; {SMALL}">{p.ic("plus", 14)}Add reviewer…</button></div></li>'
     )
 
 
 def reviewer_picker(p):
-    def option(name, note="", face=""):
-        return (f'<li><button style="{QUIET}; width: 100%; height: 31px; padding: 0 12px; gap: 9px; '
+    def option(name, note="", face="", highlighted=False):
+        focus = 'aria-current="true"' if highlighted else ""
+        look = "background: var(--sel); --ko: var(--sel)" if highlighted else ""
+        return (f'<li><button {focus} style="{QUIET}; {look}; width: 100%; height: 29px; padding: 0 12px; gap: 9px; '
                 f'justify-content: flex-start">{face}<span style="color: var(--ink); {B}">{name}</span>'
                 f'<span style="margin-left: auto; {SMALL}; {MUT}">{note}</span></button></li>')
 
@@ -83,21 +87,23 @@ def reviewer_picker(p):
             f'height: 34px; border: 1.5px solid var(--acc); border-radius: 8px">{p.ic("search", 16, MUT)}'
             f'<input type="search" aria-label="Find a reviewer" placeholder="Find a reviewer" '
             f'style="flex: 1; border: 0; background: none; padding: 0"></label>')
-    accounts = "".join(group(name, option("Default", model)) for name, model in (
+    accounts = "".join(group(name, option("Default", model), openrouter.formatModelPrice("plan")) for name, model in (
         (ONE, "Opus 5.6"), (TWO, "Opus 5.6"), ("ChatGPT", SECOND), ("Gemini", "")))
-    models = "".join(option(name, ("Paid" if price else "Free") + ("" if tools else " · Reads only"))
+    models = "".join(option(name, openrouter.formatModelPrice(price) + ("" if tools else " · Reads only"), highlighted=name == SECOND)
                      for name, _, _, tools, _, price, *_ in openrouter.MODELS)
-    more = f'<li><button aria-expanded="false" style="{LINK}; margin: 5px 12px 8px; {SMALL}">Show 485 more</button></li>'
+    more = f'<li><button aria-expanded="false" style="{LINK}; margin: 5px 12px 8px; {SMALL}">Show {openrouter.ALL - len(openrouter.MODELS)} more</button></li>'
     agents = "".join(option(name, "ChatGPT" if account == CODEX else account, p.av(name, 21))
                      for account in (ONE, TWO, CODEX) for name in on(account))
     choices = (accounts + group("OpenRouter", models + more, LEFT) +
                group("On this Mac", option(LOCAL, "Free · Reads only", p.ic("mac", 17, MUT))) +
                group("Your agents", agents))
     inner = (title("Add reviewer") + find +
-             f'<ul tabindex="0" aria-label="Available reviewers" style="{UL}; margin: 0 20px 14px; max-height: 646px; '
+             f'<div style="margin: 0 20px 7px">{openrouter.price_head()}</div>' +
+             f'<ul tabindex="0" aria-label="Available reviewers" style="{UL}; margin: 0 20px 14px; max-height: 538px; '
              f'overflow: auto; border: 1px solid var(--line); border-radius: 9px">{choices}</ul>' +
+             openrouter.price_detail(openrouter.FEATURED) +
              footer("Adding a paid reviewer lets it use the key up to its limit.", "Cancel", ""))
-    return veil(dialog("Add reviewer", 532, inner), 48)
+    return veil(dialog("Add reviewer", 602, inner), 32)
 
 
 def Reviewers(small=False, mode="Light", adding=False):
@@ -122,7 +128,7 @@ def ReviewRunning():
     body = swap(body, routing.waybar(p), progress)
     first = routing.review_line(p, "progress", "<strong>Gemini found 3 problems, Merino is fixing them</strong>",
                                 "An issue opened today shows “0 days” instead of “Today”.", "6 min")
-    waiting = routing.review_line(p, "todo", f"<strong>{SECOND}</strong> · OpenRouter", "", "Waiting for fixes")
+    waiting = routing.review_line(p, "todo", f"<strong>{SECOND}</strong> · OpenRouter", openrouter.formatModelPrice(openrouter.FEATURED[5]) + " per 1M tokens", "Waiting for fixes")
     review = (f'<div style="margin-top: 21px; padding: 12px 15px 11px; border: 1px solid var(--line); '
               f'border-radius: 10px; background: var(--card); --ko: var(--card)">'
               f'<h3 style="margin: 0 0 8px; font-size: 15px">Review before pull requests</h3>'
@@ -144,12 +150,12 @@ def ReviewRunning():
     return chat.window(p, "Review in progress", body, opened=opened, side=sidebar(p, "board"))
 
 
-def PageShareAgents(small=False):
+def PageShareAgents(small=False, decisions=False):
     p = Page()
     side, body = share.share_page_parts(p, small)
     choices = [
         ("Can’t see it", "Only you can see this page."),
-        ("Can read it", "All agents in Claims and status can read this page."),
+        ("Can read", "All agents in Claims and status can read this page."),
         ("Can suggest", "Agents in this project can suggest changes for you to review."),
         ("Can write", "All agents in Claims and status can read and edit this page."),
         ("Only some…", "Only the agents and AIs you choose can see this page."),
@@ -174,7 +180,7 @@ def PageShareAgents(small=False):
               f'border-radius: 9px; overflow: hidden">' +
               "".join(option(i, *c) for i, c in enumerate(choices)) +
               f'</ul><ul aria-label="Selected agents" style="{UL}; margin: 6px 0">'
-              f'{picked("Merino")}{picked("Shetland", "Can suggest")}</ul>'
+              f'{picked("Merino", "Can write" if decisions else "Can read")}{picked("Shetland", "Can suggest")}</ul>'
               f'<button aria-haspopup="dialog" aria-expanded="false" style="{LINK}; {SMALL}">Add agent or AI…</button></section>')
     send = (f'<section aria-label="Send to…" style="border-top: 1px solid var(--line); padding-top: 12px">'
             f'<div style="display: flex; align-items: center; gap: 12px"><h3 style="margin: 0; font-size: 15px">Send to…</h3>'
@@ -184,6 +190,13 @@ def PageShareAgents(small=False):
             f'<input aria-label="Message for Merino" value="Can you check when a claim ends?" style="flex: 1; min-width: 0; '
             f'padding: 0 10px; background: var(--card); border: 1px solid var(--line); border-radius: 7px">'
             f'<button style="{PRIM}">Send link</button></div></section>')
+    if decisions:
+        send = (f'<section style="border-top: 1px solid var(--line); padding-top: 12px">'
+                f'<h3 style="font-size: 15px; margin: 0">Who can accept suggestions</h3>'
+                f'<p style="{SMALL}; {MUT}; margin: 6px 0">You and people who can write. Agents can’t accept their own suggestions.</p>'
+                + "".join(f'<div style="display: flex; align-items: center; gap: 8px; min-height: 34px">{p.av(name, 20)}'
+                          f'<span style="flex: 1">{name}</span>{flip(name == "Merino", f"Let {name} accept suggestions on this page")}</div>'
+                          for name in ("Merino", "Shetland")) + '</section>')
     label = f"Share “{docs.TITLE}”"
     people = swap(share.other_people_off(), " Nothing leaves this Mac.", "")
     inner = (title(label, "" if small else "Page in Claims and status") +
@@ -206,4 +219,4 @@ review31 = [
     [("PageShareAgents", "Share a page with agents", PageShareAgents, False),
      ("PageShareAgentsSmall", "Share a page with agents, smallest window", lambda: PageShareAgents(True), True)],
 ]
-review31 = [[(name, caption, newest(draw), small) for name, caption, draw, small in row] for row in review31]
+review31 = [[(name, caption, newest(routing.told(draw)), small) for name, caption, draw, small in row] for row in review31]

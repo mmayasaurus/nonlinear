@@ -74,6 +74,8 @@ The approved look, and the scripts that draw it.
 - `tool_store.py` (set `store31`, December 18, 2026) shows where to find tools, skills and plug-ins and how to change which ones a chat can use.
 - `reviewers.py` (set `review31`, December 18, 2026) shows reviewers in Proof, reviews on an issue and page sharing with agents.
 - `token_use.py` (set `tokens31`, December 18, 2026) shows token use and the settings that affect it.
+- `page_suggest.py` (set `suggest31`) shows suggestions on a page and shares its passage and controls with `InboxSuggested` in `who_checks.py`.
+- `openrouter.py` (set `price31`) adds `ModelRightClick` and supplies the prices in the other model pickers.
 - `icon.py`: the app's icon, three proposals on one sheet (`AppIcon`, on the canvas page "Themes and icons"): at 512, 128, 32 and 16 pixels, in the Dock, and as the sign in the menu bar. **C, needle and thread, is the one**
 - What several of the new screens share is at the end of `kit.py`: every flag with its mark, color and word, menus, small windows, keys
 - `project/`: the finished screens, made to open in a Claude Design canvas
@@ -559,17 +561,21 @@ The owner hasn't said yes to these yet. All people and agents in them are made u
 
 ### OpenRouter, and any other service
 
-The owner hasn't said yes to these yet. The models, their prices and their numbers are samples. Read the service's own page before a number goes onto a real screen.
+The models, counts and rates are examples. The owner approved showing prices and one link for the highlighted model.
 
 | What | Drawings |
 |---|---|
 | Adding OpenRouter: sign in there, or paste a key | `AddOpenRouter` |
-| Its models in one list, with "Free" as the first filter | `ModelList`, `ModelListDark` |
+| Dated prices, the Free and Any price filters, sorting by price and a menu for each model | `ModelList`, `ModelListDark` |
+| Right-click a model without choosing it (set `price31`) | `ModelRightClick` |
+| Prices in chats, including models on another computer | `ChatNew`, `ChatNewWork`, `ChatNewOwn`, `ChatTunesOwn`, `OllamaCloud`, `RunOnKey`, `RunStopped` |
+| Choosing a model for an agent | `AgentAddPaid`, `AgentAccount`, `AgentRunsOn`, `AgentRunsOnOwn`, `AgentRunsOnOwnDark`, `AgentRunsOnOwnSmall` |
+| Choosing the orchestrator, main agent or reviewer | `LeadSet`, `MainAgent`, `Reviewers`, `ReviewersDark`, `ReviewersSmall`, `ReviewersAdd`, `ReviewRunning` |
 | An agent made of a model | `ModelToAgent` |
 | Any service by its address and a key | `AddAnother` |
 
 - **"Free" is one press away.** It is the first filter, and it says how many there are. It looks like the other filters while it isn't pressed, because models that cost something are in the list then.
-- **A price is said in pages,** and exactly in brackets behind it (`words`, `exact`). A page is taken as 700 tokens, and that stands behind the little "i".
+- `formatModelPrice` shows the cost to read and write a million tokens. The highlighted model gets a comparison in pages and one “More on OpenRouter ↗” link below the list. Right-clicking the model or opening its “…” menu offers the same link.
 - **Money stays in sight:** what the key may spend, that the key never ends by itself, and at a free model how many of the day's free requests are used. One sentence in `ModelToAgent` says what they are worth for an agent.
 - **A model that can't use tools** says "Chats only". Why is behind the little "i".
 - **No drawing shows a key.** The field says that it was pasted and where it is kept.
@@ -675,7 +681,7 @@ The owner said yes to these in the night to 2026-12-29.
 |---|---|
 | Proof: "Who checks an agent’s work" (four choices, per project/type, pull requests) | `WhoChecks`, `WhoChecksSmall`, `WhoChecksDark` |
 | AI account: "What may cost money" (paid credits and paid fast modes) | `AccountMoney`, `AccountMoneySmall`, `AccountMoneyDark` |
-| Inbox: filter "Suggested" (unified look with Take it, Change it, Leave it) | `InboxSuggested`, `InboxSuggestedSmall`, `InboxSuggestedDark` |
+| Inbox > Suggested with the passage and Accept, Edit and Decline | `InboxSuggested`, `InboxSuggestedSmall`, `InboxSuggestedDark` |
 
 - Updated in place to match `one-of-each.md`: "Share…" (`PageShare`, `ShareOne`, `AllShares`, `WhoCanSeeThis`, `DocsListSmall`, `PagePrivate`, `PageAbout`), "Open in…" (`DocsFolderText`, `DocsFolderGrid`, `DocsFileBoth`), "Practice" (`practice.py`, `BarPractice`, `PracticeBoard`, `PracticePutAway`, `SetupChapterTry`, `SetupIfWrong`, `BasicsJobWrite`), "Who checks an agent’s work" (`TeamProof`, `TeamProofChecks`, `AgentRunsOnOwn`, `WaysMoreNow`, `WayMoreNow`, `RulePage*`, setup drawings), "What may cost money" and tuning (`AccountProfiles`, `ChatGptAccount`, `AccountChoices`, `ChatTune`, `ChatTunes`, `ChatTunesOwn`), and unified "Suggested" (`Triage`, `TriageMulti`, `TriageStates`).
 
@@ -747,4 +753,17 @@ Find more takes the place of the suggestions and Registry search in `ToolsUpdate
 | Preview the changes from Balanced to Use less | `TokenUseLess` |
 | One project with a custom setting | `TokenUseCustom` |
 
-The bars come from Usage and stats. Each control changes the same setting as on its own page. The project shows the average for 12 finished issues and a way to reset the number of tool names.
+The bars come from Usage and stats. Effort uses the count for Thinking and answers. Use less lowers effort by one step. Each control changes the same setting as on its own page. The project shows the average for 12 finished issues and a way to reset how many tools are described at the start.
+
+### Set `suggest31` · Suggestions on a page
+
+| What | Drawings |
+|---|---|
+| How claims work, with a new sentence, one replacement in two places and a table edit | `PageSuggest`, `PageSuggestDark`, `PageSuggestSmall` |
+| Draft a change in Suggesting mode | `PageSuggestMode` |
+| The passage has changed since the suggestion | `PageSuggestChanged` |
+| Compare a rewrite side by side, section by section | `PageSuggestBig` |
+| Share… > Your agents, who can decide suggestions on this page | `PageSuggestAgents` |
+| Review the same passage in Inbox > Suggested | `InboxSuggested`, `InboxSuggestedDark`, `InboxSuggestedSmall` |
+
+Stage 9i, Task 22b covers suggestions. Stage 7 and Stage 9f cover sharing. The three Inbox drawings keep their places in `who_checks.py`.

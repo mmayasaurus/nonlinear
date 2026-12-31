@@ -1042,7 +1042,7 @@ def OllamaCloud():
             f'<div style="{SMALL}; {MUT}">{can} {dot} <span style="{NUM}">{ctx}</span></div>'
             f'</div>'
             f'<div style="flex: none; text-align: right; line-height: 1.35">'
-            f'<span style="display: block; {SMALL}; font-weight: 600; color: var(--prog); white-space: nowrap">Costs money by use</span>'
+            f'<span style="display: block; {SMALL}; font-weight: 600; color: var(--prog); white-space: nowrap">{openrouter.formatModelPrice(None)}</span>'
             f'<span style="display: block; {SMALL}; {MUT}; white-space: nowrap">Runs at Ollama</span></div></li>'
         )
     limit_bar_row = (
@@ -1164,7 +1164,7 @@ def ProgramAdd():
 def ChatNewOwn():
     """Changed New chat picker: On this Mac, then each computer by its name, with Costs money by use where it does."""
     p = Page()
-    account = lambda t, used: f'<button aria-haspopup="menu" style="display: flex; align-items: center; gap: 4px; height: 22px; padding: 0 5px; border: 0; border-radius: 6px; background: none; {SMALL}">{t}{DOWN(p, 10)}</button><span style="padding-left: 4px">{used}</span>'
+    account = lambda t, used: f'<button aria-haspopup="menu" aria-expanded="false" style="display: flex; align-items: center; gap: 4px; height: 22px; padding: 0 5px; border: 0; border-radius: 6px; background: none; {SMALL}">{t}{DOWN(p, 10)}</button><span style="padding-left: 4px">{used}</span>'
 
     def mrow(name, note="", on=False, c="--mut", kind="cloud"):
         ic_col = "color: var(--acc)" if kind in ("mac", "link") else MUT
@@ -1187,10 +1187,11 @@ def ChatNewOwn():
 
     lists = [
         grp("Claude", account("Account 1", "62% of the week used"),
-            mrow("Opus 5.6", "Used last"),
-            mrow("Sonnet 5.6")),
+            mrow("Opus 5.6", openrouter.formatModelPrice("plan")),
+            mrow("Sonnet 5.6", openrouter.formatModelPrice("plan"))),
         grp("Codex", '<span style="color: var(--prog); font-weight: 600">91% of these 30 days</span>',
-            mrow("GPT-6.3-Astra")),
+            mrow("GPT-6.3-Astra", openrouter.formatModelPrice("plan"))),
+        openrouter.picker_group(p),
         f'<div style="margin: 2px 6px 0; border-top: 1px solid var(--line); padding-top: 7px">'
         + grp("On this Mac", "<span>Costs nothing</span>",
               mrow("Gemma 27B", "Splash · Running", kind="mac"),
@@ -1203,8 +1204,8 @@ def ChatNewOwn():
         grp("attic", "<span>Home network · Unsealed</span>",
             mrow("Mistral 24B", "llama-server · 32K tokens", kind="link")),
         grp("Ollama", '<span style="color: var(--prog); font-weight: 600">Runs at Ollama · Costs money by use</span>',
-            mrow("Qwen 480B", "Costs money by use", c="--prog", kind="cloud"),
-            mrow("DeepSeek V3", "Costs money by use", c="--prog", kind="cloud")),
+            mrow("Qwen 480B", openrouter.formatModelPrice(None), c="--prog", kind="cloud"),
+            mrow("DeepSeek V3", openrouter.formatModelPrice(None), c="--prog", kind="cloud")),
         f'<div style="margin: 2px 6px 0; border-top: 1px solid var(--line); padding-top: 7px">'
         + grp("Gemini, in Antigravity", f'<span style="color: var(--prog); font-weight: 600">Not signed in</span><button style="{LINK}; margin-left: 9px">Sign in…</button>')
         + '</div>',
@@ -1216,7 +1217,10 @@ def ChatNewOwn():
         f'<span role="combobox" aria-label="Which model?" aria-expanded="true" aria-controls="models" aria-activedescendant="model-now" tabindex="0" style="flex: 1">{CARET}<span style="{MUT}">Which model?</span></span>'
         f'{kbd("esc")}</div>'
     )
-    left = f'<div role="listbox" id="models" aria-label="Models" style="flex: 1; min-width: 0; padding: 10px 10px 12px; display: flex; flex-direction: column; gap: 8px">{"".join(lists)}</div>'
+    left = f'<div role="listbox" id="models" tabindex="0" aria-label="Models" style="max-height: 582px; overflow: auto; flex: 1; min-width: 0; padding: 10px 10px 12px; display: flex; flex-direction: column; gap: 8px">{"".join(lists)}</div>'
+
+    left = (f'<div style="flex: 1; min-width: 0"><div style="padding: 10px 20px 0">{openrouter.price_head()}</div>'
+            f'{left}</div>')
 
     where_note = (
         f'<div role="note" style="display: flex; align-items: flex-start; gap: 9px; padding: 10px 12px; '
@@ -1232,7 +1236,7 @@ def ChatNewOwn():
         f'<div role="radiogroup" aria-label="What for?" style="display: flex; flex-direction: column; gap: 8px">{talk}{job}</div>'
         f'{where_note}'
         f'<span style="flex: 1"></span>'
-        f'<button aria-haspopup="dialog" style="display: flex; align-items: center; gap: 9px; min-height: 34px; padding: 0 10px; border: 1px solid var(--line); border-radius: 9px; background: none; text-align: left">'
+        f'<button aria-haspopup="dialog" aria-expanded="false" style="display: flex; align-items: center; gap: 9px; min-height: 34px; padding: 0 10px; border: 1px solid var(--line); border-radius: 9px; background: none; text-align: left">'
         f'{p.ic("display", 16, MUT)}<span style="flex: 1; font-weight: 500">Temperature 0.7</span>{DOWN(p, 12)}</button>'
         f'<div style="display: flex; flex-direction: column; gap: 7px">'
         f'<button style="{PRIM}; justify-content: center; height: 36px">Start Qwen 80B</button>'
@@ -1240,8 +1244,7 @@ def ChatNewOwn():
         f'</div></div>'
     )
     d = dialog("New chat", 830, find + f'<div style="display: flex">{left}{right}</div>')
-    under = sidebar(p, "chats", chats=1) + main(ch.tabs(p, ("merino", "second", "wool"), "merino") + ch.panes(ch.merino(p), ch.second(p), ch.wool(p)))
-    return page("A new chat, with your own models by computer", p, under + veil(d, 96))
+    return ch.picker_window(p, "A new chat, with your own models by computer", veil(d, 76))
 
 # ------------------------------------------------ 15. ChatTunesOwn (the changed ChatTunes)
 def ChatTunesOwn():
@@ -1357,7 +1360,7 @@ def ChatTunesOwn():
         f'<div role="note" style="display: flex; gap: 9px; padding: 9px 11px; border: 1px solid var(--prog); border-radius: 8px; '
         f'background: var(--well); --ko: var(--well); {SMALL}; line-height: 1.42">'
         f'<span style="display: flex; padding-top: 2px; color: var(--prog)">{p.ic("key", 15)}</span>'
-        f'<span><strong style="color: var(--prog)">Costs money by use.</strong> Counts toward your account at Ollama. Nonlinear can’t see how much is left.</span></div>'
+        f'<span><strong style="color: var(--prog)">Costs money by use.</strong> {openrouter.formatModelPrice(None)}. Counts toward your account at Ollama. Nonlinear can’t see how much is left.</span></div>'
     )
     c4 = tune_card(
         "Ollama’s cloud", "Listed under Ollama",
@@ -1670,7 +1673,7 @@ def AgentRunsOnOwn(small=False, mode="Light"):
             + comp_lbl("attic")
             + pick_row("Mistral 24B", "32K", ic=p.ic("link", 14, MUT), single=True)
             + comp_lbl("Ollama")
-            + pick_row("Qwen 480B", "Costs money by use", ic=p.ic("cloud", 14, "color: var(--prog)"), warn_sub=True)
+            + pick_row("Qwen 480B", openrouter.formatModelPrice(None), ic=p.ic("cloud", 14, "color: var(--prog)"), warn_sub=True)
         )
     else:
         acct_rows = [
@@ -1690,20 +1693,23 @@ def AgentRunsOnOwn(small=False, mode="Light"):
             + comp_lbl("attic")
             + pick_row("Mistral 24B", "llama-server · 32K", ic=p.ic("link", 14, MUT))
             + comp_lbl("Ollama")
-            + pick_row("Qwen 480B", "Costs money by use", ic=p.ic("cloud", 14, "color: var(--prog)"), warn_sub=True)
+            + pick_row("Qwen 480B", openrouter.formatModelPrice(None), ic=p.ic("cloud", 14, "color: var(--prog)"), warn_sub=True)
         )
 
+    acct_rows.append(comp_lbl("OpenRouter") + pick_row(openrouter.FEATURED[0],
+                     openrouter.formatModelPrice(openrouter.FEATURED[5]), single=not small))
     left_w = 224 if small else 290
     left_col = (
         f'<section aria-label="Runs on" style="flex: 0 0 {left_w}px; min-width: 0; max-height: 100%; box-sizing: border-box; border: 1px solid var(--line); '
         f'border-radius: 10px; background: var(--card); --ko: var(--card); padding: {"6px 5px" if small else "8px 7px"}; '
         f'display: flex; flex-direction: column; overflow: hidden">'
+        f'{openrouter.price_head()}<div role="listbox" tabindex="0" aria-label="Accounts and models" style="overflow: auto">'
         f'{sec_lbl("AI accounts")}'
         f'{"".join(acct_rows)}'
         f'<div style="margin: {"5px 4px 4px" if small else "9px 4px 7px"}; border-top: 1.5px solid var(--line)"></div>'
         f'{sec_lbl("Your own models")}'
         f'{own_rows}'
-        f'</section>'
+        f'</div></section>'
     )
 
     # Right column: settings after choosing Mistral 24B on gpu-box
@@ -1732,7 +1738,7 @@ def AgentRunsOnOwn(small=False, mode="Light"):
         pad_c = "6px 9px 6px" if small else "10px 12px 11px"
         if disabled:
             return (
-                f'<div role="radio" aria-checked="false" aria-disabled="true" style="padding: {pad_c}; border: 1px solid var(--line); border-radius: 9px; background: var(--well); --ko: var(--well); display: flex; gap: 8px; align-items: flex-start">'
+                f'<div role="radio" aria-checked="false" aria-disabled="true" tabindex="-1" style="padding: {pad_c}; border: 1px solid var(--line); border-radius: 9px; background: var(--well); --ko: var(--well); display: flex; gap: 8px; align-items: flex-start">'
                 f'<span style="display: flex; padding-top: 1px; {MUT}">{p.ic("blocked", 16)}</span>'
                 f'<span style="flex: 1; min-width: 0; line-height: 1.35"><span style="display: block; font-size: {13 if small else 14}px; font-weight: 700; {MUT}">{name}</span>'
                 f'<span style="display: block; margin-top: 2px; {SMALL}; {MUT}">{sub}</span></span></div>'
@@ -1754,16 +1760,16 @@ def AgentRunsOnOwn(small=False, mode="Light"):
 
     # Somebody checks its work vs It works alone
     checker_pick = (
-        f'<button aria-haspopup="listbox" style="{SEC}; height: {26 if small else 30}px; padding: 0 8px 0 9px; {SMALL}; font-weight: 500">'
+        f'<button aria-haspopup="listbox" aria-expanded="false" style="{SEC}; height: {26 if small else 30}px; padding: 0 8px 0 9px; {SMALL}; font-weight: 500">'
         f'{p.av("Merino", 18)}<span>Merino</span><span style="{MUT}">Claude</span>{DOWN(p, 11)}</button>'
     )
     check_card = (
-        f'<div style="padding: {"6px 9px 6px" if small else "10px 13px 11px"}; border: 1px solid var(--acc); border-radius: 9px; background: var(--soft); --ko: var(--soft)">'
-        f'<div role="radio" aria-checked="true" tabindex="0" style="display: flex; align-items: center; gap: 9px">'
+        f'<div style="padding: {"6px 9px 6px" if small else "10px 13px 11px"}; border: 1px solid var(--acc); border-radius: 9px; background: var(--soft); --ko: var(--soft); display: flex; align-items: center; gap: 9px">'
+        f'<div role="radio" aria-checked="true" tabindex="0" style="flex: 1; display: flex; align-items: center; gap: 9px">'
         f'{ring(True).replace("margin-top: 1px; ", "")}'
         f'<span style="flex: 1; min-width: 0; line-height: 1.35"><span style="font-size: {13 if small else 14}px; font-weight: 700">Somebody checks its work</span>'
         f'<span style="display: block; {SMALL}">{"Gives it work and checks everything first." if small else "Merino gives it work and checks everything before you do."}</span></span>'
-        f'{checker_pick}</div></div>'
+        f'</div>{checker_pick}</div>'
     )
     alone_sub = (
         "Follows team “Who checks an agent’s work”. Small models make more mistakes."

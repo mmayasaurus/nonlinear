@@ -15,11 +15,11 @@ from tools_more import fold_row, sec_h
 PRESETS = ("Use less", "Balanced", "Best results")
 # Only the five changes from Balanced. Both choices ask for one review.
 CHANGES = [
-    ("Effort", "Model default", "Low"),
+    ("Effort", "Model default", "One step lower"),
     ("Helpers", "As in its own app", "Off"),
     ("Suggest a new chat", "80% context used", "70% context used"),
     ("Room messages", "2 earlier messages", "Mentions and questions only"),
-    ("Tool names at the start", "Up to 20", "Up to 5"),
+    ("Tools described at the start", "Up to 20", "Up to 5"),
 ]
 
 
@@ -38,8 +38,8 @@ def preferences(p, small):
 def breakdown(custom, small):
     # The project has enough finished issues to show an average.
     total = 1_200_000 if custom else 2_400_000
-    shares = (40, 20, 13, 9, 8, 6, 4) if custom else (36, 22, 14, 10, 8, 6, 4)
-    names = ("Conversation so far", "Files and pages", "Tools", "Rules and memory", "Helpers", "Reviews", "Room messages")
+    shares = (28, 20, 15, 13, 9, 6, 5, 4) if custom else (26, 22, 16, 14, 8, 6, 5, 3)
+    names = ("Conversation so far", "Files and pages", "Thinking and answers", "Tools", "Rules and memory", "Helpers", "Reviews", "Room messages")
     counts = {name: total * pct // 100 for name, pct in zip(names, shares)}
     assert sum(counts.values()) == total and sum(shares) == 100
     most = max(counts.values())
@@ -58,8 +58,6 @@ def breakdown(custom, small):
         del INFO["Tokens"]
     head = sec_h("Last 7 days", detail, amount, top_m=16, small=small)
     table = usage.table([("Source", "174px", 0), ("Tokens", "auto", 1), ("Share", "64px", 1)], rows, 23 if small else 25)
-    # Effort counts reported reasoning within the conversation. It isn't another slice of the total.
-    counts["Effort"] = total * 12 // 100
     return head + table, counts
 
 
@@ -74,19 +72,20 @@ def settings(p, counts, custom, small):
             f'{"border-top: 1px solid var(--line)" if rows else ""}">'
             f'<div style="flex: 1; min-width: 0; line-height: 1.4"><strong style="{B}">{name}</strong>'
             f'<span style="margin-left: 10px; {SMALL}; {MUT}">{counts[measured]:,} tokens</span>'
-            f'<div style="{SMALL}; {MUT}">{note} <a href="{page}.dc.html" style="{LINK}">{link}</a></div>{reset}</div>'
+            f'<div style="{SMALL}; {MUT}">{note} <a href="{page}.dc.html" style="{LINK}">Also in {link}</a></div>{reset}</div>'
             f'{control}</li>')
 
-    row("When to suggest a new chat", "Conversation so far", "A summary can leave out details.", "ChatAroundSet", "Chats",
+    row("When to suggest a new chat", "Conversation so far", "If earlier, a summary can leave out details.", "ChatAroundSet", "Chats",
         value(p, "Suggest a new chat at", "80% context used"))
-    row("Tools", "Tools", "The AI has to look up more tools.", "ToolsUpdated", "Tools and skills",
-        value(p, "Tool names at the start", f'Up to {10 if custom else 20} names at the start'), custom)
-    row("Effort", "Effort", "The AI may miss details on harder tasks.", "ChatTune", "Tuning",
+    row("Effort", "Thinking and answers", "If lower, the AI may miss details on harder tasks.", "ChatTune", "Tuning",
         value(p, "Effort", "Model default"))
+    row("Tools described at the start", "Tools", "If fewer, the AI has to look up more tools first.", "ToolsUpdated", "Tools and skills",
+        rad(p, "Tools described at the start", "Up to 5" if custom else "Up to 20",
+            "Up to 20", "Up to 5", "All", pad=8), custom)
     helpers = (f'<div style="display: flex; align-items: center; gap: 6px">'
                f'{value(p, "Helpers", "As in its own app")}<span style="{SMALL}">Ultracode</span>{flip(False, "Ultracode")}</div>')
-    row("Helpers", "Helpers", "One AI does all the work.", "ChatTunes", "Tuning", helpers)
-    row("Reviewers", "Reviews", "Fewer reviews can miss problems.", "Reviewers", "Proof",
+    row("Helpers", "Helpers", "If off, one AI does all the work.", "ChatTunes", "Tuning", helpers)
+    row("Reviewers", "Reviews", "If fewer, problems can be missed.", "Reviewers", "Proof",
         rad(p, "Number of reviews", "1", "1", "2", "3", "Custom…", pad=8))
     rows.append(fold_row(p, "Show 3 more", "", "Memory, rule files and room messages", compact=True))
     return sec_h("Settings", "Last 7 days on this Mac", small=small) + card(rows, "Settings")

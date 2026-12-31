@@ -12549,6 +12549,85 @@
    "expand": "fill",
    "is_interactive": true
   },
+  "PageSuggest.dc.html": {
+   "x": 0,
+   "y": 255650,
+   "w": 1440,
+   "h": 900,
+   "title": "Suggestions on a page",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "PageSuggestDark.dc.html": {
+   "x": 1520,
+   "y": 255650,
+   "w": 1440,
+   "h": 900,
+   "title": "Suggestions on a page, dark",
+   "page": "later",
+   "expand": "fill"
+  },
+  "PageSuggestSmall.dc.html": {
+   "x": 3040,
+   "y": 255650,
+   "w": 960,
+   "h": 640,
+   "title": "Suggestions on a page, smallest window",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "PageSuggestMode.dc.html": {
+   "x": 0,
+   "y": 256780,
+   "w": 1440,
+   "h": 900,
+   "title": "Suggesting a change",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "PageSuggestChanged.dc.html": {
+   "x": 1520,
+   "y": 256780,
+   "w": 1440,
+   "h": 900,
+   "title": "The passage changed",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "PageSuggestBig.dc.html": {
+   "x": 3040,
+   "y": 256780,
+   "w": 1440,
+   "h": 900,
+   "title": "Compare a rewrite by section",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "PageSuggestAgents.dc.html": {
+   "x": 4560,
+   "y": 256780,
+   "w": 1440,
+   "h": 900,
+   "title": "Who can accept suggestions",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ModelRightClick.dc.html": {
+   "x": 0,
+   "y": 258140,
+   "w": 1440,
+   "h": 900,
+   "title": "Open a model\u2019s page from the chat picker",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
   "PhoneAdd.dc.html": {
    "x": 0,
    "y": 1074,
@@ -14631,6 +14710,14 @@
   "TokenUseSmall.dc.html",
   "TokenUseLess.dc.html",
   "TokenUseCustom.dc.html",
+  "PageSuggest.dc.html",
+  "PageSuggestDark.dc.html",
+  "PageSuggestSmall.dc.html",
+  "PageSuggestMode.dc.html",
+  "PageSuggestChanged.dc.html",
+  "PageSuggestBig.dc.html",
+  "PageSuggestAgents.dc.html",
+  "ModelRightClick.dc.html",
   "PhoneAdd.dc.html",
   "PhoneScan.dc.html",
   "PhoneDigits.dc.html",

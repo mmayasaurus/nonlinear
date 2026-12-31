@@ -173,13 +173,13 @@ def CanvasTogether():
 # One table for every drawing. way: the easy choice. projects: whole projects, with all that is in them. Then single things that were picked.
 WAYS = ["Only what I pick", "Whole projects", "My whole board"]
 IN = {"Claims and status": dict(pages=9, canvases=1), "Phone app": dict(pages=5, canvases=2)}  # what a whole project holds
-RIGHT = {"look": ("Can look", "see"), "comment": ("Can comment", "see and comment on"), "change": ("Can change", "see and change")}
+RIGHT = {"look": ("Can read", "see"), "comment": ("Can suggest", "read and suggest changes to"), "change": ("Can write", "see and change")}
 GETS = {"Nora": dict(way=1, projects=["Claims and status", "Phone app"], right="change", seen="Here now", after=True),
         "Tomas": dict(way=1, projects=["Claims and status"], right="comment", seen="Here now"),
         "Ines": dict(way=0, pages=2, canvases=1, right="change", seen="Yesterday"),
         "Ravi": dict(way=0, pages=1, right="look", seen="December 22"),
         "Emeka": dict(way=1, projects=["Claims and status"], right="look", seen="Today, 9:14 AM"),
-        "Yuki": dict(way=0, talks=1, right="comment", seen="Monday", room=True),
+        "Yuki": dict(way=0, talks=1, right="look", seen="Monday", room=True),
         "Luca": dict(way=0, files=4, right="look", seen="December 19"),
         "Hana": dict(way=0, pages=1, right="look", seen="", invited="December 26")}
 assert list(GETS) == PEOPLE[1:]
@@ -224,8 +224,8 @@ def People(mode="Light"):
 
 # what the table by kind holds for Nora: kind, how much, with which right
 MUCH = ["Nothing", "What I pick", "All in these projects", "Everything, also what is new"]
-KINDS = [("Projects and issues", MUCH[2], "Can change"), ("Pages and documents", MUCH[2], "Can change"), ("Files", MUCH[2], "Can change"), ("Canvases", MUCH[2], "Can change"),
-         ("Conversations", MUCH[1], "Can look"), ("Rooms", "The rooms of these projects", "Can write"), ("When I’m here", "Shown", "")]
+KINDS = [("Projects and issues", MUCH[2], "Can write"), ("Pages and documents", MUCH[2], "Can write"), ("Files", MUCH[2], "Can write"), ("Canvases", MUCH[2], "Can write"),
+         ("Conversations", MUCH[1], "Can read"), ("Rooms", "The rooms of these projects", "Can write"), ("When I’m here", "Shown", "")]
 assert KINDS[4][1] == MUCH[1], "Conversations are what the owner picks, in every easy choice."
 def Person(more=False):
     """What the owner shares with one person: one choice of three, what it means right now, and the table by kind behind its own line."""

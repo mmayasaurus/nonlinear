@@ -1096,6 +1096,8 @@ def grouped_account_menu(p):
         for name, sub_html, extra_line, pct, is_at in items:
             bg = "background: var(--sel); --ko: var(--sel)" if is_at else "background: none"
             g = gauge(pct) if pct is not None else ""
+            if company == "OpenRouter":
+                g, sub_html = f'<span style="{SMALL}; {MUT}">{sub_html}</span>', ""
             extra_h = f'<span style="display: block; {SMALL}; {MUT}; line-height: 1.3">{extra_line}</span>' if extra_line else ""
             rows.append(
                 f'<button role="option" aria-selected="{"true" if is_at else "false"}" style="display: block; width: 100%; box-sizing: border-box; padding: 2px 10px 3px; border: 0; border-radius: 7px; text-align: left; {bg}">'
@@ -1133,9 +1135,10 @@ def grouped_account_menu(p):
             ("Grok", "Not tried yet. It may not work.", no_hooks, None, False),
         ]),
     ]
+    groups.insert(2, ("OpenRouter", [(openrouter.FEATURED[0], openrouter.formatModelPrice(openrouter.FEATURED[5]), "", None, False)]))
     inner = "".join(grp(c, xs, i == 0) for i, (c, xs) in enumerate(groups))
     foot = f'<p style="display: flex; gap: 6px; margin: 3px 4px 0; padding: 5px 6px 2px; border-top: 1px solid var(--line); {SMALL}; {MUT}">Asked 2 minutes ago. <button style="{LINK}">Ask again</button></p>'
-    return f'<div style="{POP}; position: absolute; z-index: 4; right: 0; top: 44px; width: 520px"><div role="listbox" aria-label="Runs on, grouped by company">{inner}</div>{foot}</div>'
+    return f'<div style="{POP}; position: absolute; z-index: 4; right: 0; top: 44px; width: 520px">{openrouter.price_head()}<div role="listbox" tabindex="0" style="max-height: 500px; overflow: auto" aria-label="Runs on, grouped by company">{inner}</div>{foot}</div>'
 
 def AgentRunsOn():
     """Adding an agent: Runs on grouped by company once there are more than six accounts."""

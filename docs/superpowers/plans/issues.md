@@ -343,7 +343,8 @@ A task is written `9e/10b`: the plan, then the number. The names of the plans st
 | 9i/8 | | 12/6 |
 | 9i/11 | | 12/12 |
 | 9i/12 | | 12/12 |
-| 9i/22 | | 9a/3, 7/4, 7/5, 7/8, 7/12, 4/4, 7/9b |
+| 9i/22 | Templates and fields for pages | 9a/3, 7/4, 7/5, 7/8, 7/12, 4/4, 7/9b |
+| 9i/22b | Suggest changes to a page and review each passage on the page or in the Inbox | 9i/22, 7/22 |
 | 9i/23 | | 7/12 |
 | 9i/24 | | 12/15b |
 | 9i/25 | | 6/4, 6/5, 9b/19 |
@@ -740,7 +741,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: The owner can reorder Reviewers by dragging or using the keyboard. Ways of working set the count and use this same list.
 - Done: "Add reviewer…" searches by account across all connected AIs, keys, models at OpenRouter and other services, models on this Mac and crew members. New connections appear immediately.
 - Done: Each line can specify a model, effort and account or use the account's review defaults. Different models from the same company can have their own lines.
-- Done: Paid reviewers show the key's limit and the amount left. Free models say "Free". Models that can't run tests say "Reads only".
+- Done: Paid reviewers show prices, the key’s limit and what remains, plus average cost after ten reviews. Free models say "Free". Models that can't run tests say "Reads only".
 - Done: "Only for changes over … lines" and "Not for documents" are under More options.
 - Done: An older app refuses a newer database in plain words.
 - Done: The owner has opened the release app on their Mac, chosen a second backup folder off the Mac, and added the crew.
@@ -2179,7 +2180,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: "Skip the AI that wrote it" starts on and uses the model's maker across accounts and services, including Claude through OpenRouter.
 - Done: Removing an account leaves its line off and marked "Not connected". The issue names each reviewer skipped and why, including a missing sign-in or exhausted allowance.
 - Done: If no reviewer is available, Nonlinear asks by default. The owner can choose to wait or continue without review.
-- Done: Adding a paid reviewer approves charges for its reviews only up to the key's limit.
+- Done: Adding a paid reviewer approves charges for its reviews only up to the key’s limit. Show the price and, after ten reviews, the average cost per review.
 - Done: Every reviewer can read the change. Only those with folder access can run tests. Nonlinear tries a test named by a reviewer marked "Reads only".
 - Done: The next reviewer sees the builder's fixes. Reviews stop early by default when nothing important is found.
 - Done: The pull request waits until reviews finish. Agents the owner opened only get a reminder unless "Also for agents that I open myself" is on.
@@ -2880,7 +2881,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: If several teams use it, the page has a part for each.
 - Done: One key each takes an issue, declines it, finds its duplicate or puts it away, and the next one opens at once.
 - Done: What came from outside is marked, and can't be taken together with others in one go.
-- Done: Every suggestion has "Take it", "Change it" and "Leave it", and one by an agent also stands in the Inbox under "Suggested".
+- Done: Every suggestion has "Accept", "Edit" and "Decline", and one by an agent also stands in the Inbox under "Suggested".
 - Done: The pages show real issues and automations, and none that are made up.
 - Done: The page "Automations" has one line for each thing that happens by itself, for this team or for all.
 - Done: All other tests that the plan names for this task pass, too.
@@ -4380,7 +4381,7 @@ Each task has a heading of its own. The first answer is the pick.
 - For: Before anything is shared, the owner sees who gets what, and what stays behind.
 - Done: If sharing with people is off, "Other people" is one quiet line that leads to it, and "Your agents" above it works as before.
 - Done: With sharing on or off, "Only some…" and "Send to…" keep working above "Other people", including the access check and link to the latest page.
-- Done: The window begins with "Can look" and without an end.
+- Done: The window starts with "Can read" and no end date. "Can suggest" includes notes and replies. "Can write" lets people decide suggestions. Writing in a shared chat needs its own choice.
 - Done: People and groups are found by typing.
 - Done: It says before the press what goes along, what doesn't, and that nobody can call back what was read.
 - Done: It says what the other person's agents could do with it.
@@ -5146,11 +5147,11 @@ Each task has a heading of its own. The first answer is the pick.
 ### 9i/7b
 
 - For: The owner can see what used tokens on this Mac and decide what to change.
-- Done: Token use sits below By AI and explains tokens. The last seven days show bars, counts and shares in descending order, with no double counting and "Not known" for missing reports.
+- Done: Token use sits below By AI and explains tokens. The last seven days show bars, counts and shares in descending order, including Thinking and answers for Effort, with no double counting and "Not known" for missing reports.
 - Done: Tokens per finished issue appear from the tenth finished issue in the selected scope and period.
 - Done: All eight controls share their values with their original pages and show measured use, a tradeoff and a link. The largest appear first, with changes visible and the rest reachable by keyboard through "Show N more" and "Show fewer".
 - Done: All chats, AI, project and chat settings support overrides, Reset and "Apply to all…" with a preview and Undo.
-- Done: Use less, Balanced and Best results change only effort, helpers including Ultracode, review count, the new chat threshold, room context and tool name count. Balanced restores the original defaults and a manual change shows Custom.
+- Done: Use less, Balanced and Best results change only effort, helpers including Ultracode, review count, the new chat threshold, room context and initial tool descriptions. Use less lowers effort one step. Balanced restores defaults. A manual change shows Custom.
 - Done: The preview lists every old and new value, five changes from Balanced to Use less. Cancel changes nothing and Undo restores everything, including overrides. Permissions, memory, rule files and models stay untouched.
 - Done: At most three suggestions use only this Mac’s numbers and can be dismissed permanently. No model suggestions, automatic changes, scores or savings forecasts. A limit offers Use less once. Formatting, full answers and access to omitted text are preserved.
 - Done: The same ten jobs run in the original program and through Nonlinear with Use less and Best results. Each run records tokens, completion and tries for comparison with the original runs.
@@ -5318,14 +5319,25 @@ Each task has a heading of its own. The first answer is the pick.
 
 ### 9i/22
 
-- For: Pages of one kind look alike, can be listed like issues, and an agent can suggest a change without making it.
+- For: Pages of one kind look alike and can be listed like issues.
 - Done: A template for a page says what a good one looks like, to people and to agents.
 - Done: A place in it that wasn't filled in is named.
 - Done: What stands at the head of a page counts as its fields and stays as it was written.
 - Done: Pages can be listed by a field, such as all accepted decisions, in a page and by `non`.
-- Done: With "Can suggest" what an agent writes stands beside the page, with "Take it", "Change it" and "Leave it".
 - Done: No template runs a script.
 - Done: All other tests that the plan names for this task pass, too.
+
+### 9i/22b
+
+- For: Agents and people can propose changes without changing what the page says.
+- Done: The owner and agents can suggest first, then people with sharing. Read, suggest and write apply per page. Suggesting includes notes and replies. Agent writes become proposals with a reason and confirmation. Writers can also suggest.
+- Done: The owner and writers can switch between Editing and Suggesting. People who can only suggest stay in Suggesting.
+- Done: Each passage gets a decision, with linked edits grouped. Text, headings, pictures and table cells have signed, colored and underlined or struck changes. Rewrites over half the page appear side by side by section.
+- Done: Cards show author, time, reason, replies and Accept, Edit and Decline. The header counts suggestions and offers Next, Accept all, Decline all and Hide suggestions.
+- Done: Only the owner, people who can write and agents explicitly allowed for this page can decide. Agents never decide their own. Suggestions follow moved text. Changed passages wait with both texts and a warning, even in bulk.
+- Done: Accepting records both names in a new version. Undo brings back the page and suggestion. Declines stay in Past suggestions. The author hears the decision and any reason.
+- Done: Search, passages and `non page` show current words and the waiting count. `--suggestions` shows proposals. Suggested in the Inbox lets you act on every passage in sync with the page. Nothing blocks work or appears in Waiting on you.
+- Done: Issue descriptions, completion criteria, project goals and decisions use the same suggestion controls as rules and issue fields. Canvas versions keep Use this one and Remove.
 
 ### 9i/23
 
@@ -6721,7 +6733,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: The tool list matches the kind of chat and stays unchanged when there are no outside tools. A talk-only chat gets no canvas, code notes or proof tools. The chat gives the count and a way to find every deferred tool through the program’s search or `find_tool`.
 - Done: A test checks the full set of Nonlinear’s tools against 22,126 characters for names, descriptions and forms and 508 for instructions, without shortening them.
 - Done: The list of tools stays the same from the start of a run to its end.
-- Done: The initial limit is 20 tool names by default. Above the selected limit one command finds a tool and one uses it.
+- Done: By default up to 20 tools are described at the start. The other choices are five or all. Above the selected limit one command finds a tool and one uses it.
 - Done: A program that sorts many tools by itself gets all of them by name.
 - Done: If a tool of the account was left out, the one from Nonlinear is there in its place.
 - Done: Two tools with the same name get a number each. No tool can have the name of one of Nonlinear's own.
@@ -7075,13 +7087,13 @@ Each task has a heading of its own. The first answer is the pick.
 ### openrouter/3
 
 - For: Among four hundred models the owner finds the right one and knows what it costs.
-- Done: With 400 models the page stands within 200 ms.
-- Done: Models can be searched by name, by maker and by what they can do.
-- Done: Several filters work together.
+- Done: With 400 models the page appears within 200 ms. Search by name, maker or ability works with several filters, including Any price, and sorting by price.
 - Done: A star stays if a model gets another name, and one that is gone says so.
-- Done: Prices are said in words, also very small ones.
-- Done: What isn't told says "Not told", also whether a model is free.
-- Done: A model that some hosts sell for more says "from".
+- Done: Chat, agent and orchestrator forms, reviewers, Who does what, ways of working and helpers share one price component and `formatModelPrice` for every service and key. The list shows its date and refreshes prices with it.
+- Done: A single heading explains prices per million tokens. Rows show input and output prices on the right, including “from” for OpenRouter. The highlighted model shows the cost in pages, even for very small prices. After ten reviews the average cost appears.
+- Done: Free, included, router and unreported prices are distinct. Missing details say so. Unknown prices and routers never count as free.
+- Done: One model link follows the list and appears on right-click and in the full list’s row menus. Tab reaches it, arrows skip it and the browser opens without choosing, closing, scrolling or changing the search or highlight.
+- Done: OpenRouter links encode each segment of a listed ID, including model suffixes. Typed names and services without known model pages have no link.
 - Done: All other tests that the plan names for this task pass, too.
 
 ### openrouter/4
