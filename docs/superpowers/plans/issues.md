@@ -409,6 +409,7 @@ A task is written `9e/10b`: the plan, then the number. The names of the plans st
 | 12/15 | "May I?": answer in the pane what an agent asks for | 12/14 |
 | 12/15b | An agent hands a small task to a model of your own | |
 | 12/15c | What a chat needs while its agent works: "/" and "@", a plan first, notes sent together | 12/15 |
+| 12/15d | Fork, chapters and more at every message, what a turn changed, suggestions, "Go ahead" | 12/7b, 12/15 |
 | 12/16 | Let one of your own models work, then attack chats that work | 12/15, 9i/3 |
 | 13/1 | Easy settings first, the rest folded, and words explained by a little "i" | |
 | 13/2 | Get the certificate, and try the signed app | 1b/20 |
@@ -433,6 +434,7 @@ A task is written `9e/10b`: the plan, then the number. The names of the plans st
 | 14/2 | Named places in the window where an add-on can stand | |
 | 14/3 | Add-ons without code: put in, switch off, take out | |
 | 14/5 | Add-ons with a page of their own, behind glass | 14/2, 14/4 |
+| 14/5b | Small pieces for a conversation, ready made and your own | 12/15d |
 | 14/6 | Add-ons that run in a program of their own | 14/1, 14/4, 9e/7, 11/11, tools/13, openrouter/6 |
 | 14/9 | The public list of add-ons, with an automatic check | |
 | 14/11 | Attack add-ons, and ask the owner | 14/10 |
@@ -458,6 +460,7 @@ A task is written `9e/10b`: the plan, then the number. The names of the plans st
 | tools/10 | Add a tool in the app's own pane, and answer its questions there | tools/6, 12/11 |
 | tools/11 | Agents that Nonlinear starts have all that their account has | tools/6, 12/12 |
 | tools/12 | | tools/8, tools/9, tools/10, tools/11 |
+| tools/12b | Switch tools, skills and plug-ins on and off for all, a project or one chat | tools/12, 12/15d |
 | tools/13 | Attack outside tools, prove them, and ask the owner | tools/12 |
 | tools/13b | | tools/6, tools/7, tools/9, tools/10, programs/3b |
 | tools/14 | | 6c/26, 6c/29, 9h/22, 9i/6 |
@@ -465,6 +468,7 @@ A task is written `9e/10b`: the plan, then the number. The names of the plans st
 | tools/16 | | tools/15 |
 | tools/17 | The library of skills in the window | tools/16 |
 | tools/18 | | tools/4, tools/13, tools/17 |
+| tools/18b | "Find more": the stores of all AI companies in one place | tools/18, tools/9 |
 | tools/19 | Attack skills and suggestions, and prove them | tools/18 |
 | keys/1 | | nothing |
 | keys/2 | Try whether the AI programs work with a meter in between | nothing |
@@ -5994,6 +5998,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: What isn't open in Nonlinear yet says so.
 - Done: A program saves a memory in its own folder without a question, and nothing beside that folder.
 - Done: An attack on each of them has been tried before it is opened.
+- Done: Where memory is set, it says that Codex shares one memory across all projects, with an "i" for the rest.
 
 ### 12/13e
 
@@ -6038,6 +6043,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: If four agents ask at once, they are a list, and a press never lands on the next one.
 - Done: Nothing is ever allowed because of words in a message, a room or a note.
 - Done: What agents may do without asking has three steps with the same names everywhere, and begins with "Ask me before anything".
+- Done: When "Go ahead" expires, the current step finishes and the guard refuses new steps under the old permission. Nonlinear restarts the program in the same chat with the stricter setting unless a trial proved it can apply the change while running. The next step asks either way.
 - Done: All other tests that the plan names for this task pass, too.
 
 ### 12/15b
@@ -6059,6 +6065,22 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: How much of the work shows can be chosen, and a plan can come first in a single chat.
 - Done: Notes on lines go out together, and a question on the side leaves no trace in the talk.
 - Done: The line under a conversation says the branch, its state and what the agent may do at every width.
+
+### 12/15d
+
+- For: What one wants to do with a message, or needs next, is right there.
+- Done: A new chat begins at any message, and the old one stays whole.
+- Done: On the owner's messages, the time, Copy, New chat from here and More appear on hover or focus and stay hidden at rest. More includes "Edit and send again".
+- Done: "Quote" beside a selection quotes only those words. "Quote" below "Copy as Markdown" quotes the whole message. Both leave an unsent quote with the cursor below it.
+- Done: A message can be marked as a chapter, read aloud, quoted, and made into an issue, a page or a fact.
+- Done: Under an answer stands how many files it changed, with the lines, and each opens beside the chat.
+- Done: Above the text field stands what runs in the background and what fits next, and each of these can be switched off and moved.
+- Done: Suggestions come from rules on this Mac and ask no model.
+- Done: "Go ahead" is one press, for all conversations or one, for an hour, a time of one's own or always, says how long it holds, always shows, and is found as "Bypass permissions" and "Full Access".
+- Done: The active warning shows at every width even with Permissions hidden, including when inherited from All chats, an AI, a team, a project or an agent. The Permissions row says "Go ahead always shows".
+- Done: If "Go ahead" expires while the program runs, only the current step can finish without asking. The next step asks in the same chat.
+- Done: Each AI can have permissions, tools and memory settings of its own, and the owner chooses what counts when a project and an AI don't match.
+- Done: In Preferences > Permissions, "Apply to all…" lists every AI, team, project, agent and chat setting it replaces, including AI choices within teams and projects. Undo restores them all.
 
 ### 12/16
 
@@ -6315,6 +6337,7 @@ Each task has a heading of its own. The first answer is the pick.
 
 - For: Add-ons can put something into the window only where there is a place for them.
 - Done: Without an add-on nothing in the window looks different.
+- Done: chat.above, chat.line, chat.beside, chat.panel and chat.message each have types for what they receive and return. The old composer slot is gone. A slot alone grants no access to messages.
 - Done: The sidebar and Preferences can take entries from add-ons.
 - Done: A key of an add-on never takes the place of one of the Mac's or of Nonlinear's.
 - Done: Marks on issues by add-ons are off until they are turned on.
@@ -6359,6 +6382,14 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: The phone shows only an add-on's data and runs none of its code.
 - Done: Its page can't reach the owner's key or the internet.
 - Done: Its page can't lead the window somewhere else.
+
+### 14/5b
+
+- For: Somebody makes their chats look and help the way they like.
+- Done: A small selection of ready pieces can be put into a chat with one press, and taken out again.
+- Done: A button made without code belongs to the app and needs no add-on or permissions. Only the owner's click inserts its command in that chat. It never sends or runs the command.
+- Done: An agent builds a piece from a description, beside a made-up conversation in which it already stands.
+- Done: No piece moves the text field, answers "May I?", switches on "Go ahead" or changes what was said.
 
 ### 14/6
 
@@ -6695,6 +6726,15 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: "Off" and "Take it away" say what follows from them.
 - Done: All other tests that the plan names for this task pass, too.
 
+### tools/12b
+
+- For: One sees at a chat what its agent can use, and changes it there.
+- Done: Tools, skills and plug-ins go by one rule, for all, a team, a project, an agent or a chat, and the nearest counts.
+- Done: The line under a chat says how many there are, and a press opens them with switches.
+- Done: An expanded group includes every item and ends with "Show fewer". The list scrolls by keyboard, and the group stays open in this chat until collapsed.
+- Done: If tools load only at startup, the next message waits while the program restarts between messages and shows "Restarting with your new tools…". No message goes out with a tool shown as off.
+- Done: Nothing in the owner's own files changes, and what can't be switched for one chat says so.
+
 ### tools/13
 
 - For: Tools from outside are attacked before the owner's agents get them.
@@ -6775,6 +6815,15 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: Nothing goes to the internet before a press.
 - Done: A press opens the page on which the tool is added, and adds nothing by itself.
 - Done: All other tests that the plan names for this task pass, too.
+
+### tools/18b
+
+- For: Somebody finds a tool, a skill or a plug-in and sets it up without looking through four places.
+- Done: One page shows what the companies' lists and our own have, and says who looked at each thing.
+- Done: Each entry says before the press for which AIs it works and what is left to do by hand.
+- Done: With gh signed in, GitHub says "Already set up" without asking for a key. A service that still needs a key says "Needs a key".
+- Done: A tool on the internet is signed in to once, for every AI.
+- Done: The open registry is asked only if the owner switched it on.
 
 ### tools/19
 

@@ -329,7 +329,7 @@ The page gets the longer name with the first task that puts something else on it
 
 ## 4. Project settings
 
-**What was in conflict:** Stage 1b drew a simple form (`Name`, `What it is for`, `Mark`, `State`, `Priority`, `From/to`, `Labels`, `How to work here`, `Trash`). Stage 6 added `Agents here` including a `"Workers may start helpers of their own"` switch that conflicted with `LeadMay` and with Pre-Decision 5. Later plans added `API keys` (`ProjectPaidBy`), `Where work is saved` (`ProjectSaves`), `How it gets there`, `People` (9f), `Draft` & `Dependencies` (9a), and `What agents may do without asking` (12b).
+**What was in conflict:** Stage 1b drew a simple form (`Name`, `What it is for`, `Mark`, `State`, `Priority`, `From/to`, `Labels`, `How to work here`, `Trash`). Stage 6 added `Agents here` including a `"Workers may start helpers of their own"` switch that conflicted with `LeadMay` and with Pre-Decision 5. Later plans added `API keys` (`ProjectPaidBy`), `Where work is saved` (`ProjectSaves`), `How it gets there`, `People` (9f), `Draft` & `Dependencies` (9a), and `What agents can do without asking` (12b).
 
 **How it is now:** Easy basics at top, then one line that leads to this project's rules, then `Agents here` and `Runs on / API keys` (rights and money always in sight, with **Helpers of agents** replaced by a link to `Crew and accounts > Who does what`), then quiet one-line sections for `Where work is saved`, `How it gets there`, `Share…`, and `Trash`.
 
@@ -340,7 +340,7 @@ The page gets the longer name with the first task that puts something else on it
 | Basics | Core fields | `Name` · `What it is for` · `State` (`Draft` toggle from 9a) · `From` / `To` (with precision from 9a) · `Lead` (person or main agent, link to `Plan > Permissions`) | 1b (13), 6c (37), 9a (8, 10), 13 (1) | In sight |
 | Basics | Extra project fields | `Mark and color`, `Priority`, `Labels`, `Called here` (alias), `Waits for` (dependencies, 9a), `Update cadence` (every week / `Never`, 9a), `Phone notices for this project` (2) | 1b (13), 2 (11), 9a (8, 10), 13 (1) | Under "More options" |
 | Rules | This project's rules | `5 rules for this project`, which opens `Rules` with this project picked. Until 6c's Task 34 the field `How to work here` stands here | 1b (13), 6c (34) | In sight |
-| Agents here | Starting work & edits | `May Nonlinear begin work by itself?` (`No, I start it` / `What an automation of mine says` / `Whatever is ready and unclaimed`) · `What agents may do without asking` (`Ask me before anything`, at first / `Ask me for the risky things` / `Go ahead`) + `Always allowed commands` | 6 (11, 14), 12b (15) | In sight (rights) |
+| Agents here | Starting work & edits | `May Nonlinear begin work by itself?` (`No, I start it` / `What an automation of mine says` / `Whatever is ready and unclaimed`) · `What agents can do without asking` (`Ask me before anything`, at first / `Ask me for the risky things` / `Go ahead`) + `Always allowed commands` | 6 (11, 14), 12b (15) | In sight (rights) |
 | Agents here | Chat approval & GitHub sign-in | `My yes in the chat counts` (`No` / `Yes`) · `Workers use your sign-in at GitHub` (`No, Nonlinear does it for them` / `Yes`) | 6 (11, 13), Tools and skills (B) | In sight (rights) |
 | Agents here | Who checks an agent's work | `As in the team` (at first, and it says what that is) / the same four choices for this project | 1b (20) | In sight (rights) |
 | Agents here | Phone | `Chats of this project on the phone` (`No` / `Yes`) | 9h (21) | In sight (rights) |
