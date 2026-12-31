@@ -390,6 +390,7 @@ A task is written `9e/10b`: the plan, then the number. The names of the plans st
 | 12/5e | Lead the owner to models of their own, step by step | 12/5d, 12/9b, 2/10b |
 | 12/6 | The page of a chat, and the list of all models | 12/3, 1b/20 |
 | 12/7 | Put many chats beside each other, and bring them up by tabs | 12/6 |
+| 12/7b | The small things of a conversation: Esc, times, copy, find, notices, archive | 12/7 |
 | 12/8 | The page where you set how a model thinks and answers | 12/5, 12/6 |
 | 12/9 | Prove that chats lose nothing, and use them for the first time | 12/3b, 12/5, 12/7, 12/8 |
 | 12/9e | Bring in what another AI knows about you and your projects | 12/9b |
@@ -407,6 +408,7 @@ A task is written `9e/10b`: the plan, then the number. The names of the plans st
 | 12/14 | A chat shows its issues and pull requests beside it | 12/13 |
 | 12/15 | "May I?": answer in the pane what an agent asks for | 12/14 |
 | 12/15b | An agent hands a small task to a model of your own | |
+| 12/15c | What a chat needs while its agent works: "/" and "@", a plan first, notes sent together | 12/15 |
 | 12/16 | Let one of your own models work, then attack chats that work | 12/15, 9i/3 |
 | 13/1 | Easy settings first, the rest folded, and words explained by a little "i" | |
 | 13/2 | Get the certificate, and try the signed app | 1b/20 |
@@ -5862,6 +5864,14 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: The chats are the real ones, and none that are made up.
 - Done: All other tests that the plan names for this task pass, too.
 
+### 12/7b
+
+- For: A chat has the small things that everybody knows from other programs.
+- Done: Esc stops an answer, and one sees what the agent does and for how long.
+- Done: One gets back to the end, copies a piece of code, sees the time of a message, and gets back what was sent.
+- Done: A chat can be searched, archived, marked as unread and saved as text.
+- Done: A notice comes when a chat answers or asks while one looks elsewhere, and it can be switched off.
+
 ### 12/8
 
 - For: The owner makes a model think harder or answer faster, and sees when that costs something.
@@ -6040,6 +6050,14 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: A hidden file or one outside of the folder isn't sent.
 - Done: The owner has said yes to trying how long each company's program waits for an answer, and that is written down.
 - Done: All other tests that the plan names for this task pass, too.
+
+### 12/15c
+
+- For: Working beside an agent goes without detours.
+- Done: "/" and "@" work in the text field.
+- Done: How much of the work shows can be chosen, and a plan can come first in a single chat.
+- Done: Notes on lines go out together, and a question on the side leaves no trace in the talk.
+- Done: The line under a conversation says the branch, its state and what the agent may do at every width.
 
 ### 12/16
 
