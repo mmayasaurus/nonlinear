@@ -507,7 +507,7 @@ fn style(node: &NodeRef, property: &str, value: Option<&str>) -> Option<String> 
             ('"' | '\'', None) => quote = Some(c),
             (c, Some(q)) if c == q => quote = None,
             ('(', None) => deep += 1,
-            (')', None) => deep -= 1,
+            (')', None) if deep > 0 => deep -= 1,
             _ => (),
         }
         line.push(c);
@@ -725,6 +725,13 @@ mod tests {
         assert_eq!(meant(&page.parts, "two").unwrap().path, "0/2/1");
         let to = |to| changed(&page.html, "0/1", &to).unwrap().html;
         assert!(to(PartTo::Text("A <b>".into())).contains("<svg></svg>A &lt;b&gt;</button>"));
+        let odd = changed(
+            "<main><p style='color:red);width:20px'>Hi</p></main>",
+            "0/0",
+            &PartTo::TextColor(Some("#2c4a86".into())),
+        )
+        .unwrap();
+        assert!(odd.html.contains("width:20px"), "{}", odd.html);
         let color = to(PartTo::TextColor(Some("var(--accent)".into())));
         assert!(
             color.contains("A;B') ;color:var(--accent)")

@@ -165,9 +165,14 @@ impl Store {
             }
             at_most(LINE, &draw.say, "A summary", "Use a shorter summary.")?;
             check_note(tx.conn, draw.canvas, draw.note)?;
+            if draw.picture_was.is_some()
+                && !matches!(draw.steps.as_slice(), [CanvasStep::Whole(_)])
+            {
+                return Err(invalid("Save one picture at a time."));
+            }
             let mut save = Save::new(tx, &canvas)?;
             for step in &draw.steps {
-                save.step(step, draw.seen)?;
+                save.step(step, draw.seen, draw.picture_was.as_deref())?;
             }
             for (sha, check) in hashes.iter().zip(checked) {
                 self.keep_canvas_file(tx, draw.canvas, 0, sha, check)?;
@@ -244,7 +249,12 @@ impl<'a> Save<'a> {
         })
     }
 
-    fn step(&mut self, step: &CanvasStep, seen: i64) -> Result<(), CoreError> {
+    fn step(
+        &mut self,
+        step: &CanvasStep,
+        seen: i64,
+        picture_was: Option<&str>,
+    ) -> Result<(), CoreError> {
         let actor = self.tx.ctx.actor;
         let conn = self.tx.conn;
         let canvas = self.canvas.row.id;
@@ -269,6 +279,18 @@ impl<'a> Save<'a> {
             CanvasStep::Remove { thing } => (thing.clone(), Value::Null, false, true),
         };
         let old = thing(conn, canvas, &key)?;
+        if let Some(was) = picture_was {
+            let Some(item) = old.as_ref().filter(|item| !item.gone) else {
+                return Err(invalid(
+                    "This picture was deleted from the canvas meanwhile. Choose “Save as a copy” to keep your changes.",
+                ));
+            };
+            if item.body["fileId"] != was {
+                return Err(invalid(
+                    "This picture was changed in another window or by an agent. Choose “Save as a copy” to keep both.",
+                ));
+            }
+        }
         if let Some(item) = &old {
             if matches!(step, CanvasStep::Add(_)) || (whole && key != item.id) {
                 return Err(CoreError::Invalid(format!(

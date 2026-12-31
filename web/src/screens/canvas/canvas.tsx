@@ -695,6 +695,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
   const saveTouched = async (shape: Shape, { picture: blob, before, size, touched: now }: Result, asCopy: boolean) => {
     if (!its || !api) throw new Error('The canvas didn’t load. Reload the window and try again.')
     const [sha, { type, data }] = await Promise.all([keepPicture(blob, 'picture'), dataOf(blob)])
+    await sync.saved()
     // As it lies there now: somebody can have moved it meanwhile.
     const there = (api.getSceneElements() as unknown as readonly Shape[]).find(({ id }) => id === shape.id)
     if (!there && !asCopy) throw new Error('This picture was deleted from the canvas meanwhile. Choose “Save as a copy” to keep your changes.')
@@ -708,19 +709,14 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
     if (now) customData['touched'] = now
     else delete customData['touched']
     const next = { fileId: sha, crop: null, width: w, height: h, customData }
-    if (asCopy) its.draw(api, [{ type: 'image', status: 'saved', ...next, x: at.x + at.w + 24, y: at.y }])
-    // Its middle stays where it was.
-    else its.change(api, [old.id], () => ({ ...next, x: at.x + (at.w - w) / 2, y: at.y + (at.h - h) / 2 }))
-    // The draft stays until the server has the drawing.
-    sync.flush()
-    const stop = sync.subscribe(() => { isSaved() })
-    const isSaved = () => {
-      const { unsaved: left, refused } = sync.state()
-      if (left > 0 && refused === null) return
-      stop()
-      if (refused === null) drafting.throwAway(`picture ${shape.id}`)
+    if (asCopy) {
+      its.draw(api, [{ type: 'image', status: 'saved', ...next, x: at.x + at.w + 24, y: at.y }])
+      await sync.saved()
+    } else {
+      // Its middle stays where it was.
+      await sync.replacePicture({ ...old, ...next, x: at.x + (at.w - w) / 2, y: at.y + (at.h - h) / 2 }, String(shape['fileId']))
     }
-    isSaved()
+    drafting.throwAway(`picture ${shape.id}`)
   }
 
   // ---- Saving and sending ----

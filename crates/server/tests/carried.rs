@@ -2507,6 +2507,7 @@ async fn a_drawing_in_two_places() {
             seen: 0,
             say: "A box".into(),
             note: None,
+            picture_was: None,
             steps: vec![step],
         })
     };

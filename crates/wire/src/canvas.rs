@@ -161,6 +161,9 @@ pub struct Draw {
     pub say: String,
     pub note: Option<i64>,
     pub steps: Vec<CanvasStep>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub picture_was: Option<String>,
 }
 
 // Step is already the name of a step of a guided walk.

@@ -205,7 +205,9 @@ impl Tool {
             inputs: own
                 .map(Input::of)
                 .map(|mut input| {
-                    if name.starts_with("page ") && input.name == "text" {
+                    if (name.starts_with("page ") && input.name == "text")
+                        || (name == "canvas screen" && input.name == "html")
+                    {
                         input.needed = true;
                     }
                     input
