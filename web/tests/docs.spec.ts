@@ -222,7 +222,10 @@ test.describe('a new page', () => {
     await page.keyboard.press('Enter')
     await page.clock.runFor(2_000)
     await expect(title(page, 'What we decided')).toBeVisible()
-    await expect(title(page, 'What we decided').getByRole('button')).toBeFocused()
+    // Enter leads into the text. On the name the first space would open it again.
+    await page.keyboard.type('One rule for each day.')
+    await expect(page.locator('.page-write')).toContainText('One rule for each day.')
+    await expect(title(page, 'What we decided')).toBeVisible()
     await expect(line(page, 'What we decided')).toBeVisible()
   })
 
