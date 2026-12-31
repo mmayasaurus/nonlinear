@@ -661,6 +661,15 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
         (Item(Note, 99), &["draft.note-99.answer"]),
         (Item(HouseRule, 7), &["draft.rule-7.words"]),
         (
+            Item(Initiative, 3),
+            &[
+                "draft.initiative-3.name",
+                "draft.initiative-3.goal",
+                "draft.initiative-3.parent",
+                "draft.initiative-3.projects",
+            ],
+        ),
+        (
             Absent,
             &[
                 "draft.TST-1.comment 99",
@@ -678,6 +687,10 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
                 "draft.template-99-new.Title",
                 "draft.rules-99.new",
                 "draft.rule-new.words",
+                "draft.initiative-0.name",
+                "draft.initiative-0.goal",
+                "draft.initiative-0.parent",
+                "draft.initiative-0.projects",
                 "draft.room-everyone.comment",
                 "draft.room-everyone.code quotes",
                 "draft.room-everyone.comment names",

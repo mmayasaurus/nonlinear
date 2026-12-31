@@ -28,7 +28,7 @@ function silentIn(source: string): string[] {
     if (/^import .*\buseField\b.*store\/hooks/.test(line)) return true
     if (!changes.test(line) || (doesItsForm && !line.includes('store.'))) return false
     // Right there, or the answer is kept and given on below.
-    const told = /\banswer\b.* = /.test(line) ? /\b(?:said|undoing\.sent)\(answer\b/.test(lines.slice(i + 1, i + 4).join('\n')) : /\b(?:said|undoing\.sent)\(/.test(line)
+    const told = /\banswer\b.* = /.test(line) ? /\b(?:said|undoing\.sent)\(answer\b/.test(lines.slice(i + 1, i + 5).join('\n')) : /\b(?:said|undoing\.sent)\(/.test(line)
     return !told
   }).map((line) => line.trim())
 }

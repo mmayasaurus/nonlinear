@@ -41,6 +41,7 @@ const byItsPlace: Partial<Record<string, { abouts: string[]; fields: string[] }>
   },
   'screens/yours/saved-views.tsx': { abouts: ['team-TST', 'project-2', 'saved-2'], fields: ['view-name'] },
   'screens/templates/templates.tsx': { abouts: ['template-1-new'], fields: ['Title', 'Text', 'Done means', 'Sub-issues', 'Name'] },
+  'screens/initiatives/screen.tsx': { abouts: ['initiative-0', 'initiative-3'], fields: ['name', 'goal', 'parent', 'projects'] },
   'gallery/rooms.tsx': roomDrafts,
   'screens/rooms/live.tsx': roomDrafts,
   'screens/house-rules/house-rules.tsx': { abouts: [draftOf(0), draftOf(7)], fields: [RULE_WORDS] },
