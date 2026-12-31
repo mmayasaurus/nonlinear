@@ -9,7 +9,7 @@ import { useAnswer, useBasics, useRows, useSend, useStore, useWhichData } from '
 import type { AskView } from '../../wire/AskView.ts'
 import type { ChatOffer } from '../../wire/ChatOffer.ts'
 import { Chat } from '../chats/chat.tsx'
-import { useOlderRows } from '../history/titles.ts'
+import { useOlder } from '../history/titles.ts'
 import { addressOf } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import type { ChatProps } from './from-chats.ts'
@@ -56,8 +56,7 @@ function Decision({ item, project, ...card }: DecisionProps) {
   const data = useWhichData()
   const undoing = useUndoing()
   const leaving = useSend(undoing.sent)
-  const { offer, seal, taken, undone } = item
-  const event = taken?.events[0] ?? item.declined ?? undefined
+  const { offer, seal, taken, undone, undo_event: event } = item
   const ids = taken?.issues ?? []
   const [show, expand] = useState(false)
   return (
@@ -77,7 +76,7 @@ function Decision({ item, project, ...card }: DecisionProps) {
         <>
           <div className="lead-card-acts">
             {taken && !undone && ids.map((issue) => <TextLink key={issue} href={addressOf('/issue/:issue', { issue })}>{issue}</TextLink>)}
-            {event !== undefined && !undone && <Button look="text" off={card.off} onPress={() => { undo(event, Math.max(0, ids.length - 1), undefined, data) }}>Undo</Button>}
+            {event !== null && <Button look="text" off={card.off} onPress={() => { undo(event, Math.max(0, ids.length - 1), undefined, data) }}>Undo</Button>}
             <Button look="text" aria-expanded={show} onPress={() => { expand(!show) }}>{show ? 'Hide suggestion' : 'Show original suggestion'}</Button>
           </div>
           {show && <Original item={item} nameOf={nameOf} />}
@@ -144,15 +143,20 @@ export function useConversation(props: ChatProps) {
     const at = one.words.search(/^```nonlinear\s*$/m)
     return at === -1 ? one : { ...one, words: one.words.slice(0, at) }
   }), [props.page.said])
-  const mentioned = useMemo(() => new Map(said.flatMap((one) =>
-    one.by === 'model' && one.state === 'whole' ? [[one.id, { ids: [...new Set(one.words.match(issueId))], said: one.at, question: one.ask }] as const] : [],
-  )), [said])
-  const older = useOlderRows([...mentioned.values()].flatMap(({ ids }) => ids))
+  const mentioned = useMemo(() => {
+    const teams = new Set(known.teams.map(({ prefix }) => prefix))
+    return new Map(said.flatMap((one) => {
+      if (one.by !== 'model' || one.state !== 'whole') return []
+      const ids = [...new Set(one.words.match(issueId))].filter((id) => teams.has(id.slice(0, id.indexOf('-'))))
+      return [[one.id, { ids, said: one.at, question: one.ask }] as const]
+    }))
+  }, [said, known.teams])
+  const older = useOlder([...mentioned.values()].flatMap(({ ids }) => ids))
   const here = useMemo(() => ({
     known,
-    issueOf: (id: string) => store.row(id) ?? older.get(id),
+    issueOf: (id: string) => store.row(id) ?? older.rows.get(id),
     hrefOf: (issue: string) => addressOf('/issue/:issue', { issue }),
-  }), [known, store, older])
+  }), [known, store, older.rows])
   const below = useMemo<BelowAll>(() => Object.fromEntries([...mentioned].map(([id, { question }]) => {
     const item = offers.get(id)
     return [id, { offers: item ? [item.offer] : [], asks: question ? [question] : [] }]
@@ -164,7 +168,7 @@ export function useConversation(props: ChatProps) {
     const card = { lead, face, returnTo, off: props.off ?? sendOff }
     return (
       <Fragment key={'below ' + String(id)}>
-        {about && about.ids.length > 0 && <Live {...here} {...about} />}
+        {about && about.ids.length > 0 && <Live {...here} {...about} older={older} />}
         {item && chat.lead_project !== undefined && <Decision key={item.offer.id} {...card} item={item} project={chat.lead_project} />}
         {about?.question && <Question {...card} question={about.question} chat={chat.id} writing={props.writing} />}
       </Fragment>

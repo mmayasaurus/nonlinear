@@ -249,7 +249,7 @@ test('the chat names the account and stops before using paid credits', async ({ 
 test('the project, its issue and Chats share one private conversation and one review of the notes', async ({ nonlinear, openWindow }) => {
   const notes = 'Check the draft.\nRead the minutes.'
   const issues = [{ title: 'Check the draft', sentence: 'Check the draft.' }, { title: 'Read the minutes', sentence: 'Read the minutes.' }]
-  const reply = (value: unknown) => 'TST-1 is on the list.\n\n```nonlinear\n' + JSON.stringify(value) + '\n```'
+  const reply = (value: unknown) => 'TST-1 is on the list. Check UTF-8 and SHA-256.\n\n```nonlinear\n' + JSON.stringify(value) + '\n```'
   await installStandInModel(nonlinear, [
     reply({ issues }),
     reply({ question: 'Which report?', choices: ['The first one', 'Both'] }),
@@ -266,17 +266,31 @@ test('the project, its issue and Chats share one private conversation and one re
   await page.getByRole('radio', { name: 'Crew member' }).click()
   await button(page, /Who is it\?/).click()
   await page.getByRole('option', { name: 'agent-a' }).click()
+  await nonlinear.call({ edit: [{ what: { project }, changes: [{ field: 'orchestrator', from: null, to: 'agent-b' }] }] })
+  await expect(page.getByRole('dialog').getByRole('alert')).toContainText('orchestrator settings changed')
   await button(page, 'Assign orchestrator').click()
   const panel = page.getByRole('complementary', { name: 'Talk with your orchestrator' })
   await expect(panel).toBeVisible()
   const id = await nonlinear.call({ window: { chats: { plan: { project } } } })
   if (!id) throw new Error('Opening Plan should have kept the chat number.')
+  const askAgain = async () => {
+    await page.keyboard.press('Meta+k')
+    const menu = page.getByRole('dialog', { name: 'Command menu' })
+    await expect(menu).toBeVisible()
+    await page.keyboard.type('orchestrator')
+    await menu.getByRole('menuitem', { name: /Ask the orchestrator of TST/ }).click()
+    await expect(menu).toHaveCount(0)
+    await expect(field(page)).toBeFocused()
+  }
+  await button(page, 'Turn notes into issues…').focus()
+  await askAgain()
   await field(page).fill('Still writing')
   await button(page, 'Turn notes into issues…').click()
   await page.getByRole('textbox', { name: 'Notes' }).fill(notes)
   await button(page, 'Suggest issues').click()
   await expect(field(page)).toHaveValue('Still writing')
   await expect(panel.getByRole('link', { name: /, Compare the two reports$/ })).toBeVisible()
+  await expect(panel.getByRole('list', { name: 'How it is now' }).getByRole('listitem')).toHaveCount(1)
   await panel.getByRole('link', { name: 'Review issues…' }).click()
   const found = page.getByRole('list', { name: 'What was found' })
   await found.getByRole('textbox').first().fill('Check both drafts')
@@ -291,8 +305,21 @@ test('the project, its issue and Chats share one private conversation and one re
   await panel.getByRole('button', { name: 'Undo', exact: true }).click()
   await expect(page.getByRole('link', { name: /Check both drafts/ })).toHaveCount(0)
   await page.locator('.lead-sheet').getByRole('link', { name: /Compare the two reports/ }).click()
+  await button(page, 'Open guide for this screen').press('Enter')
+  const guide = page.getByRole('complementary', { name: 'Guide' })
+  await expect(guide).toBeVisible()
+  const ask = button(page, 'Ask about this')
+  await ask.press('Enter')
+  await expect(guide).toHaveCount(0)
+  await expect(button(page, `About ${issue}. Take it out`)).toBeVisible()
   await page.setViewportSize({ width: 960, height: 640 })
-  await button(page, 'Ask about this').press('Enter')
+  await button(page, `About ${issue}. Take it out`).press('Enter')
+  await button(page, 'Close the panel').focus()
+  await askAgain()
+  await expect(button(page, `About ${issue}. Take it out`)).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(ask).toBeFocused()
+  await ask.press('Enter')
   await expect(field(page)).toBeFocused()
   await expect(field(page)).toHaveValue('Still writing')
   await expect(button(page, `About ${issue}. Take it out`)).toBeVisible()
@@ -310,4 +337,18 @@ test('the project, its issue and Chats share one private conversation and one re
   await expect(button(page, 'Mark as done')).toBeVisible()
   expect((await nonlinear.call({ view: { id: issue } })).status_kind).not.toBe('done')
   expect((await nonlinear.call({ window: 'basics' })).projects.find((one) => one.id === project)?.goal).toBe('Keep the goal.')
+})
+
+test('Escape closes the orchestrator panel even before a model is chosen', async ({ nonlinear, openWindow }) => {
+  const project = await nonlinear.call({ owner: { add_project: { team: 'TST', name: 'TST', goal: '', color: null, state: 'started', priority: 0, lead: null, starts_on: null, due_on: null } } })
+  const issue = await file(nonlinear.call, 'Check the draft', { project })
+  await nonlinear.call({ edit: [{ what: { project }, changes: [{ field: 'orchestrator', from: null, to: 'agent-a' }] }] })
+  const page = await openWindow({ path: '/issue/' + issue, size: 'least' })
+  const ask = button(page, 'Ask about this')
+  await ask.press('Enter')
+  await expect(page.getByText('Choose a model to start this project’s chat.')).toBeVisible()
+  await expect(button(page, 'Close the panel')).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(ask).toBeFocused()
+  await expect(ask).toHaveAttribute('aria-expanded', 'false')
 })

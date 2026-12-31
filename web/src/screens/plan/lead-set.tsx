@@ -70,6 +70,7 @@ export interface NewLead {
 
 interface LeadSetProps extends Pick<ChatProps, 'companyKeys' | 'keyPrices' | 'onBrowseKeyModels' | 'isLoading' | 'modelProblem'> {
   current?: ProjectView
+  roleChanged?: boolean
   currentChat?: ChatProps['page'] | undefined
   chatRefused?: string | undefined
   project: string
@@ -103,7 +104,7 @@ const draft = (part: (typeof parts)[number]) => `lead ${part}`
 
 /** Gives a project an orchestrator: somebody new or one of the crew, a name for this project only,
     a face that nobody else has, and what it runs on. */
-export function LeadSet({ project, current, currentChat, crew, retired, models, accounts, more = {}, companyKeys, keyPrices, onBrowseKeyModels, isLoading, modelProblem, chatRefused, accountsHref, writing, sending, off, onGive, onClose, returnTo }: LeadSetProps) {
+export function LeadSet({ project, current, roleChanged, currentChat, crew, retired, models, accounts, more = {}, companyKeys, keyPrices, onBrowseKeyModels, isLoading, modelProblem, chatRefused, accountsHref, writing, sending, off, onGive, onClose, returnTo }: LeadSetProps) {
   const form = useId()
   const has = (part: (typeof parts)[number], usual = '') => textOf(writing, draft(part), usual)
   const set = (part: (typeof parts)[number], to: string) => {
@@ -170,7 +171,7 @@ export function LeadSet({ project, current, currentChat, crew, retired, models, 
       isOpen
       stays
       title={`Who will orchestrate ${project}?`}
-      sub="The model sees this chat, the project name and goal, eligible crew names, open issue summaries and details of project issues you mention, even closed ones."
+      sub="The model sees this chat, the project name, state and goal, eligible crew names, pauses on new claims, open issue summaries and details of project issues you mention, even closed ones."
       width={620}
       onClose={() => { if (canClose) onClose() }}
       returnTo={returnTo}
@@ -183,6 +184,7 @@ export function LeadSet({ project, current, currentChat, crew, retired, models, 
       }
     >
       <form id={form} className="lead-set" onSubmit={(event) => { event.preventDefault(); give() }}>
+        {roleChanged && <p role="alert">The project’s orchestrator settings changed, so check your choices before assigning.</p>}
         <Segments label="Choose an orchestrator" value={isNew ? 'new' : 'crew'} onChange={(kind) => { set('kind', kind) }} choices={[{ id: 'new', name: 'New agent' }, { id: 'crew', name: 'Crew member' }]} />
         {!isNew && field(
           <Picker

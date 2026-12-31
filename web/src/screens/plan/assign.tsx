@@ -19,13 +19,8 @@ function sameRole(project: ProjectView, saved: ProjectView) {
     && isSameTuning(project.orchestrator_tuning ?? {}, saved.orchestrator_tuning ?? {})
 }
 
-/** Keep the role the owner saw when opening the form. A different choice in another
-    window must be reported by the edit, even while a new crew member is being added. */
 export function Assign({ project, chat, returnTo, close }: { project: ProjectView; chat: number | null | undefined; returnTo: ReturnTo; close: () => void }) {
-  const [initial] = useState(project)
-  const [savedRole, setSavedRole] = useState<ProjectView>()
-  // Undo can put the original role back while a failed chat is still open for retry.
-  const was = savedRole && sameRole(project, savedRole) ? savedRole : initial
+  const [seen, setSeen] = useState(project)
   const store = useStore()
   const undoing = useUndoing()
   const { crew, retired } = useBasics()
@@ -49,7 +44,8 @@ export function Assign({ project, chat, returnTo, close }: { project: ProjectVie
     <>
       <LeadSet
         {...shared}
-        current={was}
+        current={project}
+        roleChanged={!edit.isSaving && !sameRole(project, seen)}
         currentChat={currentChat}
         chatRefused={open.refused}
         {...{ crew, retired, writing, off, returnTo, sending }}
@@ -62,13 +58,17 @@ export function Assign({ project, chat, returnTo, close }: { project: ProjectVie
           const data = store.whichData()
           const assign = (id: number, name: string, shown: string | null, face: string | null) => {
             if (store.whichData() !== data) return
-            const changes: Change[] = [
-              { field: 'orchestrator', from: was.orchestrator, to: name },
-              { field: 'shown_name', from: was.shown_name, to: shown },
-              { field: 'orchestrator_face', from: was.orchestrator_face ?? null, to: face },
-              { field: 'orchestrator_model', from: was.orchestrator_model ?? null, to: model },
-              { field: 'orchestrator_tuning', from: was.orchestrator_tuning ?? {}, to: tuning },
+            // Adding a new agent can take long enough for the role to change again.
+            const current = store.basics()?.projects.find((one) => one.id === projectId)
+            if (!current || !sameRole(current, project)) return
+            const fields: Change[] = [
+              { field: 'orchestrator', from: project.orchestrator, to: name },
+              { field: 'shown_name', from: project.shown_name, to: shown },
+              { field: 'orchestrator_face', from: project.orchestrator_face ?? null, to: face },
+              { field: 'orchestrator_model', from: project.orchestrator_model ?? null, to: model },
+              { field: 'orchestrator_tuning', from: project.orchestrator_tuning ?? {}, to: tuning },
             ]
+            const changes = fields.filter(({ from, to }) => !same(from, to))
             const start = () => {
               if (store.whichData() !== data) return
               const finish = () => {
@@ -85,14 +85,14 @@ export function Assign({ project, chat, returnTo, close }: { project: ProjectVie
                 && Object.entries(tuning).every(([key, value]) => same(currentChat.tuning[key], value))) finish()
               else open.send({ window: { chats: { lead: { project: projectId, crew: id, model: picked.id, tuning } } } }, finish)
             }
-            if (changes.every(({ from, to }) => same(from, to))) start()
+            if (changes.length === 0) start()
             else edit.send({ edit: [{ what: { project: projectId }, changes }] }, (events) => {
               if (store.whichData() !== data) return
               // If only opening the conversation fails, the saved role is the starting point for a retry.
-              const saved = { ...was, orchestrator: name, shown_name: shown, orchestrator_model: model, orchestrator_tuning: tuning }
+              const saved = { ...project, orchestrator: name, shown_name: shown, orchestrator_model: model, orchestrator_tuning: tuning }
               if (face === null) delete saved.orchestrator_face
               else saved.orchestrator_face = face
-              setSavedRole(saved)
+              setSeen(saved)
               undoing.changed(`Assigned an orchestrator to ${project.name}.`, events ?? [], [])
               start()
             })

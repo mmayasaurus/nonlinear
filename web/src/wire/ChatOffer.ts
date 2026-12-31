@@ -9,6 +9,6 @@ export type ChatOffer = { answer: number, offer: OfferView, notes: NotesView | n
  */
 seal: string, taken: OfferTaken | null, 
 /**
- * The decision that can still be undone to review this suggestion.
+ * The event to undo, if the owner can still take back this decision.
  */
-declined: number | null, undone: boolean, };
+undo_event: number | null, undone: boolean, };

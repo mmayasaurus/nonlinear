@@ -246,7 +246,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   const titled = isOver ? here : shown
   const guide = useGuide(titled, address.choices, typeof copy === 'string')
   const { isOpen, toggle, open: openGuide, close: closeGuide, turn: guideTurn } = guide
-  const lead = useLeadPanel(shownPath, below.choices, isOpen || isOver || isAlone)
+  const lead = useLeadPanel(shownPath, below.choices, isOver || isAlone, isOpen ? closeGuide : undefined)
   const panel = isOpen && (
     <Panel
       guide={guide}

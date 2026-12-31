@@ -82,6 +82,7 @@ test('followWords shares one stream across open chats, routes pieces, and reconn
   expect(one).toEqual([{ chat: 1, said: 10, words: 'Hel', piece: 1, whole: true }])
   expect(two).toEqual([{ chat: 2, state: 'writes' }])
 
+  server.sayNews({ chat: 2, state: 'quiet' })
   // Closing chat 2 restarts the stream with only chat 1; reconnect restores it after going away.
   stopTwo()
   await until('stream narrowed to chat 1', () => server.wordStreams.length === 1 && server.wordStreams[0]?.join() === '1')
@@ -93,10 +94,15 @@ test('followWords shares one stream across open chats, routes pieces, and reconn
   server.sayNews({ chat: 1, said: 10, words: 'lo', piece: 2, whole: false })
   expect(one.at(-1)).toEqual({ chat: 1, said: 10, words: 'lo', piece: 2, whole: false })
 
+  // Words can arrive before the state. A new reader needs the whole answer.
+  stopOne()
+  expect(server.wordStreams).toEqual([])
+  const stopPlan = store.followWords(1, (news) => { one.push(news) })
+
   // The same quiet chat moves from Plan to the issue panel and then to Chats.
   server.sayNews({ chat: 1, state: 'quiet' })
   const stream = server.wordStreams[0]
-  stopOne()
+  stopPlan()
   const stopPanel = store.followWords(1, (news) => { one.push(news) })
   stopPanel()
   const stopChat = store.followWords(1, (news) => { one.push(news) })
