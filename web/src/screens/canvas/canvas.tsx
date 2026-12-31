@@ -197,7 +197,7 @@ export function Canvas(props: CanvasProps) {
   }
   return (
     <div className={isGone ? 'screen docs-gone' : 'screen'}>
-      <YouWereWriting {...drafting} gone={(name) => (isGone && (name === 'note' || name === 'talk') ? 'on this canvas' : null)} />
+      <YouWereWriting {...drafting} gone={(name) => (isGone && (name === 'note' || name === 'talk' || name.startsWith('part ')) ? 'on this canvas' : null)} />
       {isGone ? (
         <Quiet>
           <h1 className="unseen">Canvas</h1>
@@ -1009,6 +1009,16 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
 
   return (
     <div ref={page} className="canvas-screen" onKeyDown={onPageKey}>
+      <div className="pane-lost">
+        <YouWereWriting {...drafting} gone={(name) => {
+          const part = name.startsWith('part ') && chosenOf(name.slice(5))
+          if (!part) return null
+          const html = thingsById.get(part.id)?.screen?.html
+          if (!html) return 'on a screen that was removed'
+          const shown = shownScreens.get(part.id)
+          return shown?.html === html && !shown.parts.has(part.path) ? 'in a part of the screen that was removed' : null
+        }} />
+      </div>
       <PageHead title={<CanvasTitle title={props.title} isOpen={isNaming} onOpen={setIsNaming} off={readOnly} />} {...(props.parent && { behind: props.parent })}>
         {paused && canDraw && draftPlace && <Button size="small" onPress={resumeNote}>Resume note</Button>}
         <span className="canvas-saved" role="status" data-waits={unsaved > 0 || undefined}>
@@ -1430,6 +1440,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
           draw={draw}
           keep={(picture) => keepPicture(picture, 'canvas.png')}
           seen={sync.seen}
+          look={props.look}
           places={[...agents, ...props.places]}
           onFind={(typed) => { setFindPlace(typed); props.onFindPlace(typed) }}
           drafting={drafting}

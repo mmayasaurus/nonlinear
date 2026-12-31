@@ -543,7 +543,7 @@ the_judging_is_one_of_the_six_programs_and_stands_in_the_usage()
 
 ### Task 29: Core: the one store of rules, and what an agent is told
 
-*Since 2026-12-31 a first part is there: `crates/core/src/house_rules.rs` and `0025_house_rules.sql`. It differs from the lines below in these ways. `HouseRule` has only `id`, `words`, `is_for` and `on`, and what comes later gets `#[serde(default)]`. `RuleFor` has `Everybody`, `Family` (the family in the crew's settings, in place of `Company`), `Model`, `Team` (by its number), `Project` and `Crew`. `house_rules` has the newest body and its version, and `house_rules_heard` the version that each shift has heard. The calls are `OwnerOp::SaveHouseRule` and the general trash. Task 26 isn't needed for it.*
+*Since 2026-12-31 a first part is there: `crates/core/src/house_rules.rs` and `0026_house_rules.sql`. It differs from the lines below in these ways. `HouseRule` has only `id`, `words`, `is_for` and `on`, and what comes later gets `#[serde(default)]`. `RuleFor` has `Everybody`, `Family` (the family in the crew's settings, in place of `Company`), `Model`, `Team` (by its number), `Project` and `Crew`. `house_rules` has the newest body and its version, and `house_rules_heard` the version that each shift has heard. The calls are `OwnerOp::SaveHouseRule` and the general trash. Task 26 isn't needed for it.*
 
 *Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 6 builds the one look for keys (`look_through::keys_only`). This task waits for it and uses it.*
 

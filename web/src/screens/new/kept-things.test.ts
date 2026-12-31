@@ -36,10 +36,10 @@ test('each says what it belongs to, and where it is written on', () => {
   ])
   expect(said(
     draft('page-2', 'text-7', 'Page'), draft('canvas-8', 'note place', 'Position'), draft('canvas-8', 'note', 'Note'),
-    draft('note-3', 'answer', 'Reply'), draft('room-project-7', 'comment names', 'Names'), draft('room-project-7', 'comment', 'Message'),
+    draft('canvas-8', 'part screen|0/1', 'Keep this'), draft('note-3', 'answer', 'Reply'), draft('room-project-7', 'comment names', 'Names'), draft('room-project-7', 'comment', 'Message'),
     draft('template-all-new', 'Title', 'Title'), draft('rules-1', 'new', 'Rule'),
   )).toMatchObject([
-    { words: 'Page' }, { words: 'Note', at: { parts: { canvas: '8' } } }, { words: 'Reply' },
+    { words: 'Page' }, { words: 'Note', at: { parts: { canvas: '8' } } }, { words: 'Keep this' }, { words: 'Reply' },
     { words: 'Message', at: { choices: { room: 'room-project-7' } } }, { words: 'Title' }, { words: 'Rule' },
   ])
   // Of what was picked there the name says enough.

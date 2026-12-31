@@ -95,16 +95,15 @@ pub(crate) fn check(look: &ProjectLook) -> Result<(), CoreError> {
 impl Store {
     /// The look that the screens of a canvas go by.
     pub fn canvas_look(&self, actor: Actor, canvas: i64) -> Result<Option<ProjectLook>, CoreError> {
-        self.read(|conn| of_canvas(conn, actor, canvas))
+        self.read(|conn| of_project(conn, get(conn, actor, canvas)?.project))
     }
 }
 
-fn of_canvas(
+pub(super) fn of_project(
     conn: &Connection,
-    actor: Actor,
-    canvas: i64,
+    project: Option<i64>,
 ) -> Result<Option<ProjectLook>, CoreError> {
-    let Some(project) = get(conn, actor, canvas)?.project else {
+    let Some(project) = project else {
         return Ok(None);
     };
     let look: Option<Option<String>> = conn

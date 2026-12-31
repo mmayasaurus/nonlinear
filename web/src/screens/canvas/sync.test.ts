@@ -61,6 +61,15 @@ test('an agent changes what is under the hand: nothing jumps, the hand wins, and
   hear()
   await settled()
   expect([paper.x('a'), server.draws.length, sync.state().unsaved]).toEqual([7, 1, 0])
+
+  // The drag keeps its place, but the server kept the newer HTML. Copy needs that mark now.
+  const mark = (id: number) => ({ screen: { id, version: id } })
+  paper.draw('screen', { type: 'frame', x: 30, customData: mark(1) })
+  const saved = server.save('owner', server.row.change, '', [{ whole: { id: 'screen', type: 'frame', x: 30, customData: mark(2) } }])
+  vi.spyOn(server, 'draw').mockResolvedValueOnce({ ...saved, corrected: server.view(saved.change - 1).things })
+  sync.changed()
+  await settled()
+  expect(paper.shapes().find(({ id }) => id === 'screen')).toMatchObject({ x: 30, customData: mark(2) })
 })
 
 test('typing stays unsaved through another change until the window flushes it', async () => {

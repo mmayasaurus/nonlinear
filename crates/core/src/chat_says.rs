@@ -184,6 +184,10 @@ impl Store {
                 if tx.take_drawing(chat, drawing)? {
                     attached.push((&drawing.file, checked));
                     text.push_str(gap);
+                    text.push_str(&drawing.caption);
+                    if !drawing.caption.is_empty() && !drawing.words.is_empty() {
+                        text.push_str("\n\n");
+                    }
                     text.push_str(&drawing.words);
                     gap = "\n";
                 }

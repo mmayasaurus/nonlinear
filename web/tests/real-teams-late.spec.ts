@@ -63,7 +63,11 @@ test.describe('a yes closes only its own window', () => {
     await of.keyboard.press('Escape')
     await expect(dialog(of)).toHaveCount(0)
     await away(of)
-    await button(of, /: add a status$/).click()
+    // Right after a dialog has gone, the page under it takes no press yet.
+    await expect(async () => {
+      await button(of, /: add a status$/).click()
+      await expect(field(of, 'Name')).toBeVisible({ timeout: 500 })
+    }).toPass()
     await field(of, 'Name').press(selectAll)
     await of.keyboard.type('Wait for ')
     held.go('on')
