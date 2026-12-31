@@ -78,7 +78,7 @@ export interface ChatDoes {
   /** A switch that costs real money. The Mac asks in a window of its own, so nothing has
       changed before `page.tuning` says so. `saving.money` is on its way as long as the Mac asks,
       and has the reason if nothing came of it. */
-  onMoney: (name: string, isOn: boolean) => void
+  onMoney?: (name: string, isOn: boolean) => void
   /** This chat goes on with another model. Use `store.send` as for `onTune`. */
   onOtherModel: (model: ModelView, then: () => void) => void
   /** Another chat begins with this one so far, with another model. `along`: what stands in the
@@ -97,6 +97,7 @@ export interface ChatDoes {
 
 export interface ChatProps {
   isLoading?: boolean | undefined
+  modelProblem?: string | undefined
   textOnly?: boolean
   /** The chat with what has come since in it: see `withNews`. */
   page: ChatPage

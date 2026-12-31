@@ -38,7 +38,7 @@ import { useTuner } from './tuner.ts'
 import { Where } from './where.tsx'
 import { chatName, isBusy, issueFrom, modelOf, placeIcon, placeName, plainSetting } from './words.ts'
 import { useWish } from './wish.ts'
-import { whyHeld, Write } from './write.tsx'
+import { TEXT_ONLY, whyHeld, Write } from './write.tsx'
 import './chat.css'
 
 /** Of several models the last one counts. */
@@ -55,7 +55,7 @@ export function Chat(props: ChatProps) {
   return <One key={props.page.chat.id} {...props} />
 }
 
-function One({ page, models, isLoading, textOnly = false, accounts, companyKeys, keyPrices, accountsHref, onBrowseKeyModels, onManageKeys, onAddKey, more = {}, moreOfChat, writing, files = [], saving = {}, does, off, pictureOf, panes, putAway, moves, isNow = false, sidebar }: ChatProps) {
+function One({ page, models, isLoading, modelProblem, textOnly = false, accounts, companyKeys, keyPrices, accountsHref, onBrowseKeyModels, onManageKeys, onAddKey, more = {}, moreOfChat, writing, files = [], saving = {}, does, off, pictureOf, panes, putAway, moves, isNow = false, sidebar }: ChatProps) {
   const { chat, said } = page
   const model = modelOf(chat, models)
   const about = model && more[model.id]
@@ -329,9 +329,9 @@ function One({ page, models, isLoading, textOnly = false, accounts, companyKeys,
         // Or the web view would leave the page and open the file.
         event.preventDefault()
         // What hangs on this chat, as a small window does, isn't the chat.
-        if (textOnly || inSmallWindow(event.target)) return
+        if (inSmallWindow(event.target)) return
         const { files: dropped, folders } = taken(event.dataTransfer)
-        if (mayAttach(dropped, folders, off)) does.onAddFiles(dropped)
+        if (mayAttach(dropped, folders, textOnly ? TEXT_ONLY : off)) does.onAddFiles(dropped)
       }}
     >
       {sidebar ? (
@@ -381,7 +381,7 @@ function One({ page, models, isLoading, textOnly = false, accounts, companyKeys,
       {(opens === 'goes_on' || opens === 'too' || opens === 'sees') && (
         <OtherModel
           what={opens}
-          {...{ models, accounts, companyKeys, keyPrices, more, isLoading }}
+          {...{ models, accounts, companyKeys, keyPrices, more, isLoading, modelProblem }}
           off={off ?? whyNotNow}
           {...(opens === 'sees' && { along: goAlong(along, files) })}
           last={opens === 'goes_on' && chosen ? { place: chosen.place, model: chosen.name } : chat}

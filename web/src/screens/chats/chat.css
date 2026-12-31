@@ -133,6 +133,7 @@
   }
 
   .said-owner {
+    position: relative;
     align-self: flex-end;
     display: flex;
     flex-direction: column;
@@ -197,9 +198,14 @@
     background: var(--panel);
     opacity: 0;
 
-    .said-model:is(:hover, :focus-within) > & {
+    :is(.said-model, .said-owner):is(:hover, :focus-within) > & {
       opacity: 1;
     }
+  }
+  .said-owner > .said-copy {
+    top: 5px;
+    right: 100%;
+    padding-right: 4px;
   }
 
   .said-picture {
@@ -408,10 +414,24 @@
     font-size: 13px;
     font-weight: 400;
 
-    .mark {
+    > .mark {
       flex: none;
       rotate: 90deg;
       color: var(--mut);
+    }
+  }
+  .tune-instructions {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--acc);
+
+    &::before {
+      content: '';
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: currentColor;
     }
   }
   .tune-button-words {

@@ -596,6 +596,29 @@ impl Store {
         })
     }
 
+    /// The same conversation, with files, for a model that gets each message separately.
+    pub fn chat_turns_before(&self, id: i64, before: i64) -> Result<Vec<ChatSaid>, CoreError> {
+        self.read(|conn| {
+            there(conn, id)?;
+            let ids = turn_ids(conn, id, before, true)?;
+            let mut end = ids.iter().max().map(|last| last.saturating_add(1));
+            let mut messages = BTreeMap::new();
+            while end.is_some() {
+                let (page, more) = said_before(conn, id, end)?;
+                end = page.first().map(|s| s.id);
+                messages.extend(page.into_iter().map(|s| (s.id, s)));
+                if !more {
+                    break;
+                }
+            }
+            Ok(ids
+                .into_iter()
+                .rev()
+                .filter_map(|id| messages.remove(&id))
+                .collect())
+        })
+    }
+
     /// The new message follows the same quoting rules as the copy above it.
     pub fn chat_new_message(words: &str) -> String {
         format!("The owner's new message:\n{}", indented(words, usize::MAX))
@@ -935,25 +958,32 @@ fn indented(text: &str, room: usize) -> String {
     lines.join("\n")
 }
 
+// Two questions can be saved before either answer begins. Put each answer just after
+// its question, even if its number comes after the next question. Sort only the numbers.
+fn turn_ids(conn: &Connection, chat: i64, before: i64, files: bool) -> Result<Vec<i64>, CoreError> {
+    let mut statement = conn.prepare(
+        "SELECT id FROM chat_said WHERE chat_id = ?1 AND coalesce(answers, id) < ?2
+         AND said_by IN ('owner', 'model') AND state IN ('whole', 'stopped', 'failed')
+         AND (?3 OR words <> '') ORDER BY coalesce(answers, id) DESC, id DESC",
+    )?;
+    Ok(statement
+        .query_map(params![chat, before, files], |r| r.get(0))?
+        .collect::<Result<_, _>>()?)
+}
+
 /// See `Store::chat_so_far`.
 fn so_far(conn: &Connection, chat: i64, before: i64, most: usize) -> Result<String, CoreError> {
-    // What was sent and what was answered, as far as it has words.
-    const IN_IT: &str = "chat_id = ?1 AND id < ?2 AND said_by IN ('owner', 'model')
-         AND state IN ('whole', 'stopped', 'failed') AND words <> ''";
-    let count = format!("SELECT count(*) FROM chat_said WHERE {IN_IT}");
-    let all: u32 = conn.query_row(&count, [chat, before], |r| r.get(0))?;
-    let all = all as usize;
+    let ids = turn_ids(conn, chat, before, false)?;
+    let all = ids.len();
     if all == 0 {
         return Ok(String::new());
     }
-    let mut statement = conn.prepare(&format!(
-        "SELECT said_by, state, words FROM chat_said WHERE {IN_IT} ORDER BY id DESC"
-    ))?;
-    let mut rows = statement.query([chat, before])?;
+    let mut statement =
+        conn.prepare("SELECT said_by, state, words FROM chat_said WHERE id = ?1")?;
     let (mut blocks, mut long) = (Vec::new(), 0);
-    while let Some(row) = rows.next()? {
-        let (by, state): (String, String) = (row.get(0)?, row.get(1)?);
-        let words: String = row.get(2)?;
+    for id in ids {
+        let (by, state, words): (String, String, String) =
+            statement.query_row([id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
         let who = match (&*by, &*state) {
             ("owner", _) => "The owner",
             (_, "whole") => "The model",

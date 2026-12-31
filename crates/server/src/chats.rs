@@ -87,6 +87,8 @@ struct Answer {
     ending: Option<SaidState>,
     note: Option<&'static str>,
     refused: bool,
+    // A reply may finish after the owner switched to a different account, key or Mac model.
+    other_account: bool,
     // While say has the program in hand, it isn't in running.
     sending: Option<nonlinear_wire::WhichAccount>,
     // Stop holds the gate. From this byte on, it saves the words itself.
@@ -571,6 +573,15 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
             if let Some(new) = new {
                 let mut book = talks.book();
                 book.remember(chat, new.place);
+                if let Some(who) = book.running.get(&chat).and_then(|run| run.account)
+                    && let Some(answer) = book.answers.get_mut(&chat)
+                {
+                    let original = ChatPlace::Account {
+                        program: who.program,
+                        account: who.id,
+                    };
+                    answer.other_account = original != new.place;
+                }
                 if different
                     && matches!(book.state(chat), ChatState::Waits(_))
                     && !book.answers.contains_key(&chat)
@@ -1371,6 +1382,7 @@ impl Answer {
             ending: None,
             note: None,
             refused: false,
+            other_account: false,
             sending: None,
             stopping: None,
         }
@@ -1708,6 +1720,10 @@ pub(crate) fn heard(app: &Arc<App>, chat: i64, id: i64, heard: Heard) -> bool {
             if let Some(answer) = book.answers.get_mut(&chat) {
                 answer.note = Some(why);
             }
+            SaidState::Stopped
+        }
+        Heard::Reading(_) if book.answers[&chat].other_account => return true,
+        Heard::SignedOut | Heard::Limit(_) if book.answers[&chat].other_account => {
             SaidState::Stopped
         }
         Heard::SignedOut => {
@@ -2158,6 +2174,24 @@ mod between_calls {
         let chat = running_chat(&app);
         let which = app.talks.book().running[&chat].account.unwrap();
         (app, chat, which)
+    }
+
+    #[test]
+    fn a_late_sign_out_does_not_block_the_new_account() {
+        let b = Bench::new();
+        let (app, chat, _) = quiet(b.store);
+        let question = app.store.chat_say(&owner_ctx(), chat, "one", &[]).unwrap();
+        let id = app.store.chat_take(question).unwrap().unwrap();
+        app.talks.book().answers.insert(chat, Answer::new(id));
+        app.talks.book().models[1].place = ChatPlace::Account {
+            program: nonlinear_wire::AiProgram::Codex,
+            account: None,
+        };
+        answer(&app, &owner_ctx(), ChatOp::Model { chat, model: 2 }).unwrap();
+        assert!(heard(&app, chat, id, Heard::Words("part".into())));
+        assert!(!heard(&app, chat, id, Heard::SignedOut));
+        assert_eq!(app.talks.book().state(chat), ChatState::Quiet);
+        assert_eq!(app.store.chat(chat, None).unwrap().said[1].words, "part");
     }
 
     #[test]

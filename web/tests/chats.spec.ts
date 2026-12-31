@@ -174,7 +174,7 @@ for (const isTurnedOff of [true, false]) {
     await expect(page.getByRole('option')).toHaveCount(1)
     const fast = page.getByRole('switch', { name: 'Fast mode. This is real money, also on a plan.' })
     await expect(fast).toBeChecked()
-    // One that is usually off isn't there: the Mac asks for that in the chat.
+    // Only a setting that starts on can be changed here.
     await expect(page.getByRole('dialog').getByRole('switch')).toHaveCount(1)
     // Another setting takes nothing away from it.
     await press(page, 'Low')
@@ -186,7 +186,7 @@ for (const isTurnedOff of [true, false]) {
       await fast.focus()
       await page.keyboard.press('Space')
       await expect(fast).not.toBeChecked()
-      await expect(page.getByRole('tooltip')).toHaveText('It can be turned on in the chat. The Mac asks there')
+      await expect(page.getByRole('tooltip')).toHaveText('You can’t turn this on when starting a chat.')
       await page.keyboard.press('Space')
       await expect(fast).not.toBeChecked()
     }
@@ -369,7 +369,7 @@ test('an answer with code, a table, HTML and a picture is only text with a forma
   await expect(last).toContainText('is only text')
 })
 
-test('copying an answer gives its Markdown', async ({ page }) => {
+test('copying either message gives its original words, including Markdown', async ({ page }) => {
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'clipboard', {
       value: { writeText: (text: string) => { (window as unknown as { copied: string }).copied = text; return Promise.resolve() } },
@@ -381,6 +381,8 @@ test('copying an answer gives its Markdown', async ({ page }) => {
   const copied = await page.evaluate(() => (window as unknown as { copied: string }).copied)
   expect(copied).toContain('Three things, and then you are **done**:')
   expect(copied).toContain('| agent-a | yes |')
+  await press(page, 'Copy your message')
+  expect(await page.evaluate(() => (window as unknown as { copied: string }).copied)).toBe('How do I test a claim?')
 })
 
 test('VoiceOver hears an answer once, when it is whole', async ({ page }) => {
@@ -1128,6 +1130,22 @@ test('“All chats” begins anew each time, also after a search', async ({ page
   expect(await did(page)).toEqual([['open', 1]])
 })
 
+test('with the pointer, a tab opens for the chosen result or the chosen new model', async ({ page }) => {
+  await page.setViewportSize(SMALL)
+  await open(page, 'chats/second', { tabs: '1' })
+  await button(page, 'All chats').click()
+  await page.getByText('Open as a tab', { exact: true }).click()
+  await option(page, /^Names for wool colors/).click()
+  expect(await did(page)).toEqual([['open as a tab', 2]])
+  await button(page, 'All chats').click()
+  await expect(page.getByRole('checkbox', { name: 'Open as a tab' })).not.toBeChecked()
+  await page.keyboard.press('Escape')
+  await button(page, 'New chat').click()
+  await option(page, /^GPT-6.3-Astra/).click()
+  await button(page, 'Start as a tab').click()
+  expect(await did(page)).toEqual([['open as a tab', 2], ['new', { model: 5, tuning: null, isTab: true }]])
+})
+
 test('a search that was refused says why, and doesn’t go on searching for ever', async ({ page }) => {
   await open(page, 'chats/second', { wait: '1' })
   await press(page, 'All chats')
@@ -1326,11 +1344,11 @@ test('Tab gets from what was said to all that can be done in a chat', async ({ p
   await open(page, 'chats/runs')
   await button(page, 'More about How a claim runs out').focus()
   const seen: string[] = []
-  for (let i = 0; i < 9; i++) {
+  for (let i = 0; i < 8; i++) {
     await page.keyboard.press('Tab')
     seen.push(await page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent ?? ''))
   }
-  expect(seen).toEqual(['What was said', 'Copy the answer', 'Continue', 'Ask again', 'Write to GPT-6.3-Astra', 'Model: GPT-6.3-Astra, Medium', 'Add a file', ...seen.slice(7)])
+  expect(seen).toEqual(['What was said', 'Copy your message', 'Copy the answer', 'Continue', 'Ask again', 'Write to GPT-6.3-Astra', 'Model: GPT-6.3-Astra, Medium', 'Add a file'])
 })
 
 const screens: [string, string, ((page: Page) => Promise<void>)?][] = [

@@ -47,6 +47,8 @@ export function whyHeld(files: readonly GoingAlong[]): string | undefined {
   return files.some(({ state }) => state !== 'here') ? 'Leave out the file that didn’t get here' : undefined
 }
 
+export const TEXT_ONLY = 'This chat only accepts text. Paste the part you want to discuss.'
+
 /** The line to write in, with what goes along above it. */
 export function Write({ to, writing, files, saving, isBusy, notNow, noPictures, textOnly, tune, foot, onAskOther, onOpenQuote, does }: WriteProps) {
   const field = useRef<HTMLTextAreaElement>(null)
@@ -91,7 +93,7 @@ export function Write({ to, writing, files, saving, isBusy, notNow, noPictures, 
         const { files: pasted, folders } = taken(event.clipboardData)
         if (pasted.length === 0 && folders === 0) return
         event.preventDefault()
-        if (!textOnly && mayAttach(pasted, folders, around)) does.onAddFiles(pastedFiles(pasted))
+        if (mayAttach(pasted, folders, textOnly ? TEXT_ONLY : around)) does.onAddFiles(pastedFiles(pasted))
       }}
     >
       <div role="status">

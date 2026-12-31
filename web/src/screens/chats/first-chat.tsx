@@ -3,9 +3,11 @@ import { Icon } from '../../icons/icon.tsx'
 import { Button } from '../../parts/button.tsx'
 import { Answer } from '../../parts/choices.tsx'
 import { useGoesAway, useSentIt, type ReturnTo } from '../../parts/hanging.ts'
+import { Refused } from '../../parts/refused.tsx'
 import type { ChatRow } from '../../wire/ChatRow.ts'
 import type { CompanyKeys } from '../../wire/CompanyKeys.ts'
 import type { ModelView } from '../../wire/ModelView.ts'
+import { programs } from '../crew/words.ts'
 import type { MoreOfModels } from './not-in-wire.ts'
 import { paidSays } from './tune.tsx'
 import { inPicker, modelOf, placeIcon, placeName, whereItRuns, whereKey, type ChatAccount } from './words.ts'
@@ -26,6 +28,7 @@ interface FirstChatProps {
   accountsHref?: string | undefined
   /** Models or accounts are still loading for the first time. */
   isLoading?: boolean | undefined
+  modelProblem?: string | undefined
   off?: string | undefined
   /** Where the focus goes if this disappears by itself while it has it. */
   returnTo?: ReturnTo | undefined
@@ -38,7 +41,7 @@ const FEW = 3
 
 /** Nothing is open yet: one press starts a chat. The model that was used last stands first, and
     then the first one of each company and of this Mac. */
-export function FirstChat({ models, accounts, companyKeys, more = {}, last, onStart, onEvery, onAddKey, isPending = false, accountsHref, isLoading = false, off, returnTo, isOwn }: FirstChatProps) {
+export function FirstChat({ models, accounts, companyKeys, more = {}, last, onStart, onEvery, onAddKey, isPending = false, accountsHref, isLoading = false, modelProblem, off, returnTo, isOwn }: FirstChatProps) {
   const every = useRef<HTMLButtonElement>(null)
   const sent = useSentIt(isPending)
   const own = () => sent.isOwn() || (isOwn?.() ?? false)
@@ -50,21 +53,28 @@ export function FirstChat({ models, accounts, companyKeys, more = {}, last, onSt
   const where = (model: ModelView) => whereKey(model, accounts, more)
   const some = [...(used ? [used] : []), ...firsts].filter((one, i, all) => all.findIndex((other) => where(other) === where(one)) === i).slice(0, FEW)
   const hasSavedKeys = (companyKeys?.keys ?? []).some(({ state }) => state === 'saved')
+  const withoutChat = accounts.find(({ account }) => account.installed && account.signed_in === 'plan' && !programs[account.program].chat)
+  const unavailable = offAccounts.some(({ why }) => why === 'unavailable')
   const noModels = some.length === 0 && (accountsHref !== undefined || onAddKey !== undefined)
   return (
     <div ref={box} className="first-chat" aria-busy={isLoading || undefined}>
       <div>
         <h2>Start a chat</h2>
-        {isLoading && some.length === 0 ? (
+        {modelProblem && some.length === 0 ? (
+          <Refused what="Couldn’t load your models.">{modelProblem}</Refused>
+        ) : isLoading && some.length === 0 ? (
           <p role="status">Looking for your models…</p>
         ) : noModels ? (
           <>
             <p>
+              {unavailable ? 'Your account has no chat models available right now. ' : withoutChat ? `You’re signed in to ${programs[withoutChat.account.program].name}. It doesn’t support Chats. ` : ''}
               {hasSavedKeys
-                ? 'Choose a model from your API keys to start chatting, or sign in to an AI account.'
-                : offAccounts.length > 0
-                  ? 'Sign in to an AI account with a plan under AI accounts, or add an API key to start your first chat.'
-                  : 'No AI account is signed in yet. Add an account under AI accounts, or add an API key to start your first chat.'}
+                ? 'Choose a model from your API keys to start chatting.'
+                : withoutChat || unavailable
+                  ? 'Choose another program in AI accounts or add an API key.'
+                  : offAccounts.length > 0
+                    ? 'Sign in to an AI account with a plan under AI accounts, or add an API key to start your first chat.'
+                    : 'No AI account is signed in yet. Add an account under AI accounts, or add an API key to start your first chat.'}
             </p>
             <div className="first-chat-actions">
               {hasSavedKeys && (
