@@ -22,8 +22,18 @@ use crate::refusal::Refusal;
 const POLICY: &str = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; \
                       style-src 'self' 'sha256-38RhXrc7EdReTKsOm23ZPOCUgniTUUcjky8QOOrQx6o='; \
                       img-src 'self' blob: data:; media-src blob:; font-src 'self'; \
-                      connect-src 'self'; worker-src 'self'; frame-src 'none'; \
+                      connect-src 'self'; worker-src 'self'; frame-src 'self'; \
                       base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+
+/// Where the empty page is that shows a screen of a canvas. It is the one page of ours that may
+/// stand in a frame: every other one says `frame-ancestors 'none'`.
+pub(crate) const FRAME: &str = "/frame";
+
+/// What a screen may do there: look like something, with what is in it. The frame itself has a
+/// `sandbox` without scripts, and the core cleans the HTML and CSS before saving them.
+const FRAME_POLICY: &str = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; \
+                            font-src data:; base-uri 'none'; form-action 'none'; \
+                            frame-ancestors 'self'";
 
 const NOT_BUILT: &str = "\
 Nonlinear is running, but this copy of it was built without its window.
@@ -59,6 +69,18 @@ pub(crate) fn page(look: Look) -> Response {
 /// A file that the page is made of, by its name under `/assets/`.
 pub(crate) fn asset(name: &str) -> Result<Response, Refusal> {
     asset_of(built, name)
+}
+
+/// The window puts a screen into this one, and only there does the policy above count for it: a
+/// page that is written into a frame without an address goes by the policy of ours.
+pub(crate) fn frame() -> Response {
+    let empty = Cow::Borrowed(&b"<!DOCTYPE html><title>Screen</title>"[..]);
+    let mut response = file(StatusCode::OK, "text/html; charset=utf-8", empty);
+    let policy = HeaderValue::from_static(FRAME_POLICY);
+    response
+        .headers_mut()
+        .insert(CONTENT_SECURITY_POLICY, policy);
+    response
 }
 
 /// The part of the look that can't stand in the page itself.

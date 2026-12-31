@@ -24,6 +24,7 @@ use crate::copies::Copies;
 use crate::door::{App, blocking, without_folder};
 use crate::listen::Link;
 use crate::refusal::Refusal;
+use crate::waits::Waits;
 use crate::{accounts, hooks, jobs, still_runs, window};
 
 /// What the log calls a call that can't be read.
@@ -77,12 +78,23 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::CanvasNew(_) => ("canvas new", Works),
         Op::CanvasDraw(_) => ("canvas draw", Works),
         Op::CanvasUndo { .. } => ("canvas undo", Works),
+        Op::CanvasScreen(_) => ("canvas screen", Works),
+        Op::CanvasHtml { .. } => ("canvas html", Looks),
+        Op::CanvasPicture(_) => ("canvas picture", Works),
+        Op::CanvasLook(_) => ("canvas look", Looks),
+        Op::Owner(OwnerOp::ChangePart(_)) => ("change part", Owner),
+        Op::Owner(OwnerOp::ScreenBack { .. }) => ("screen back", Owner),
+        Op::Owner(OwnerOp::AskScreens(_)) => ("ask screens", Owner),
+        Op::Owner(OwnerOp::AskOpinions(_)) => ("ask opinions", Owner),
         Op::Notes(_) => ("notes", Looks),
         Op::AddNote(_) => ("add note", Works),
         Op::AnswerNote { .. } => ("answer note", Works),
         Op::Owner(OwnerOp::SettleNote { .. }) => ("settle note", Owner),
+        Op::Owner(OwnerOp::NoteToIssue { .. }) => ("note to issue", Owner),
+        Op::Owner(OwnerOp::PickToIssue { .. }) => ("pick to issue", Owner),
         Op::Window(WindowOp::CanvasSince { .. }) => ("canvas since", Shows),
         Op::Window(WindowOp::FinishShapes { .. }) => ("finish shapes", Sets),
+        Op::Window(WindowOp::WhoWaits { .. }) => ("who waits", Shows),
         Op::Rooms => ("rooms", Looks),
         Op::Say(_) => ("say", Works),
         Op::ReadNew => ("read new", Works),
@@ -281,6 +293,10 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::ProjectFiles { .. }) => ("project files", Shows),
         Op::Window(WindowOp::PickFolder { .. }) => ("pick folder", Shows),
         Op::Window(WindowOp::SaveAs { .. }) => ("save as", Shows),
+        Op::Window(WindowOp::SaveMade { .. }) => ("save made", Shows),
+        Op::Window(WindowOp::CutOut { .. }) => ("cut out", Sets),
+        Op::Window(WindowOp::CanvasesOfChat { .. }) => ("canvases of chat", Shows),
+        Op::Window(WindowOp::CanvasWasSent { .. }) => ("canvas was sent", Sets),
         Op::Window(WindowOp::OpenLink { .. }) => ("open link", Shows),
         Op::Window(WindowOp::OpenFile { .. }) => ("open file", Shows),
         Op::Window(WindowOp::ShowInFinder { .. }) => ("show in finder", Shows),
@@ -466,9 +482,21 @@ pub(crate) async fn answer(
                 | Op::CanvasNew(_)
                 | Op::CanvasDraw(_)
                 | Op::CanvasUndo { .. }
+                | Op::CanvasScreen(_)
+                | Op::CanvasPicture(_)
+                | Op::Owner(
+                    OwnerOp::ChangePart(_)
+                        | OwnerOp::ScreenBack { .. }
+                        | OwnerOp::AskScreens(_)
+                        | OwnerOp::AskOpinions(_)
+                )
                 | Op::AddNote(_)
                 | Op::AnswerNote { .. }
-                | Op::Owner(OwnerOp::SettleNote { .. })
+                | Op::Owner(
+                    OwnerOp::SettleNote { .. }
+                        | OwnerOp::NoteToIssue { .. }
+                        | OwnerOp::PickToIssue { .. }
+                )
                 | Op::Run(_)
                 | Op::Runs(_)
                 | Op::Owner(OwnerOp::BackUpNow | OwnerOp::SetSecondBackupFolder { .. }))
@@ -526,13 +554,17 @@ pub(crate) async fn answer(
     };
     // A wait must hold neither a place in the store nor a turn for the agent.
     if let Ok(Op::Wait {
+        canvas,
         after: Some(at),
         hold_ms: Some(ms),
-        ..
     }) = &call.op
         && *ms > 0
     {
         let limit = Duration::from_millis(u64::from((*ms).min(10_000)));
+        let _waits = match caller {
+            Caller::Crew(crew) => Some(Waits::begin(&app.live, crew, *canvas)),
+            _ => None,
+        };
         // A timeout asks the same question once more, including any pending note.
         let _ = timeout(limit, app.live.after(*at)).await;
     }
@@ -1047,9 +1079,24 @@ impl Asked<'_> {
                 change,
                 anyway,
             } => value(store.canvas_undo(ctx, canvas, change, anyway.as_deref())),
+            Op::CanvasScreen(new) => value(store.put_screen(ctx, new)),
+            Op::CanvasHtml {
+                canvas,
+                thing,
+                version,
+                part,
+            } => value(store.screen_view(ctx.actor, canvas, &thing, version, part.as_deref())),
+            Op::CanvasPicture(new) => {
+                // Whoever names a picture has sent it, or may read it where it is.
+                if self.caller != Caller::Window && !store.is_on_a_canvas(ctx.actor, &new.sha)? {
+                    store.outside_chats(&new.sha, ctx.actor, true)?;
+                }
+                value(store.put_picture(ctx, new))
+            }
+            Op::CanvasLook(canvas) => value(store.canvas_look(ctx.actor, canvas)),
             Op::Notes(of) => value(store.notes(ctx.actor, of)),
             Op::AddNote(new) => {
-                if self.caller != Caller::Window && new.picture.is_some() {
+                if self.caller != Caller::Window && (new.picture.is_some() || new.plain.is_some()) {
                     return Err(only_the_window());
                 }
                 value(store.add_note(ctx, new))
@@ -1367,6 +1414,14 @@ impl Asked<'_> {
                 value(store.add_team_like(ctx, &prefix, &name, &like))
             }
             OwnerOp::SettleNote { note, settled } => value(store.settle_note(ctx, note, settled)),
+            OwnerOp::ChangePart(change) => value(store.change_part(ctx, change)),
+            OwnerOp::ScreenBack {
+                canvas,
+                thing,
+                version,
+            } => value(store.screen_back(ctx, canvas, thing, version)),
+            OwnerOp::AskScreens(ask) => value(store.ask_screens(ctx, ask)),
+            OwnerOp::AskOpinions(ask) => value(store.ask_opinions(ctx, ask)),
             OwnerOp::AddProject(new) => value(store.add_project(ctx, new)),
             OwnerOp::ChangePage { page, change } => value(store.change_page(ctx, page, &change)),
             OwnerOp::NotRelated { from, to } => value(store.not_related(ctx, &from, &to)),
@@ -1458,6 +1513,31 @@ impl Asked<'_> {
                     }
                 }
                 value(store.file_with_template(ctx, issue, anyway, &blocked_by, None, template))
+            }
+            OwnerOp::NoteToIssue {
+                note,
+                issue,
+                anyway,
+            } => {
+                if self.caller != Caller::Window {
+                    for file in &issue.files {
+                        store.outside_chats(&file.sha, ctx.actor, true)?;
+                    }
+                }
+                value(store.note_to_issue(ctx, note, issue, anyway))
+            }
+            OwnerOp::PickToIssue {
+                canvas,
+                thing,
+                issue,
+                anyway,
+            } => {
+                if self.caller != Caller::Window {
+                    for file in &issue.files {
+                        store.outside_chats(&file.sha, ctx.actor, true)?;
+                    }
+                }
+                value(store.pick_to_issue(ctx, canvas, thing, issue, anyway))
             }
             OwnerOp::SetWaitsForMe { limit } => value(store.set_waits_for_me(ctx, limit)),
             OwnerOp::SetLook(look) => value(store.set_look(ctx, &look)),

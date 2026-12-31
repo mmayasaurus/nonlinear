@@ -39,6 +39,13 @@ pub(crate) struct Found {
     pub name: String,
 }
 
+/// What on a canvas an issue is made of.
+#[derive(serde::Serialize)]
+enum MadeOf {
+    Note(i64),
+    Pick(i64, u32),
+}
+
 impl Store {
     /// Creates an issue and gives back its ID. One that looks like a duplicate
     /// is refused, unless `anyway`.
@@ -84,6 +91,60 @@ impl Store {
         template: Option<&str>,
         applied: Option<i64>,
     ) -> Result<Filed, CoreError> {
+        self.file_from(ctx, new, anyway, blocked_by, (template, applied), None)
+    }
+
+    /// The same for a note on a canvas. The note stays, and names the issue.
+    pub fn note_to_issue(
+        &self,
+        ctx: &Ctx,
+        note: i64,
+        new: NewIssue,
+        anyway: bool,
+    ) -> Result<Filed, CoreError> {
+        self.file_from(
+            ctx,
+            new,
+            anyway,
+            &[],
+            (None, None),
+            Some(MadeOf::Note(note)),
+        )
+    }
+
+    /// And for the design that was picked on one, by its number there.
+    pub fn pick_to_issue(
+        &self,
+        ctx: &Ctx,
+        canvas: i64,
+        thing: u32,
+        new: NewIssue,
+        anyway: bool,
+    ) -> Result<Filed, CoreError> {
+        self.file_from(
+            ctx,
+            new,
+            anyway,
+            &[],
+            (None, None),
+            Some(MadeOf::Pick(canvas, thing)),
+        )
+    }
+
+    fn file_from(
+        &self,
+        ctx: &Ctx,
+        new: NewIssue,
+        anyway: bool,
+        blocked_by: &[String],
+        (template, applied): (Option<&str>, Option<i64>),
+        from: Option<MadeOf>,
+    ) -> Result<Filed, CoreError> {
+        if from.is_some() && ctx.actor != Actor::Owner {
+            return Err(CoreError::Forbidden(
+                "Only the owner can turn a note or a design into an issue.".into(),
+            ));
+        }
         // Repeated labels and paths can take a long time to check. Do that before
         // anyone waits for the writer. A template only supplies missing labels.
         let checked = parse_labels(&new.labels).and_then(|labels| {
@@ -107,6 +168,18 @@ impl Store {
         let file = |tx: &Tx| {
             let (mut labels, touches) = checked?;
             let mut new = draft;
+            // Notes and their replies share the canvas's outside mark.
+            new.outside |= match from {
+                Some(MadeOf::Note(note)) => {
+                    crate::notes::place_of(tx.conn, ctx.actor, note)?
+                        .row
+                        .outside
+                }
+                Some(MadeOf::Pick(canvas, _)) => {
+                    crate::canvas::get(tx.conn, ctx.actor, canvas)?.row.outside
+                }
+                None => false,
+            };
             let (chosen, incomplete_template) = crate::templates::fill(tx, &mut new, template)?;
             if labels.is_empty() && !new.labels.is_empty() {
                 labels = parse_labels(&new.labels)?;
@@ -140,6 +213,13 @@ impl Store {
             }
             crate::named_in::issue(tx.conn, issue.id)?;
             set_relations(tx, &issue, "blocks", blocked_by, &[])?;
+            match from {
+                Some(MadeOf::Note(note)) => crate::notes::becomes(tx, note, issue.id)?,
+                Some(MadeOf::Pick(canvas, thing)) => {
+                    crate::canvas::becomes(tx, canvas, thing, issue.id)?
+                }
+                None => (),
+            }
             // Keep the whole answer with the request. The issue may be in the trash
             // by the time the window hears it.
             let events = if ctx.actor == Actor::Owner {
@@ -155,7 +235,15 @@ impl Store {
                 events,
             })
         };
-        if template.is_some() || applied.is_some() {
+        if from.is_some() {
+            self.write_naming(
+                ctx,
+                "create_issue",
+                &(&new, anyway, blocked_by, &from),
+                &files,
+                file,
+            )
+        } else if template.is_some() || applied.is_some() {
             self.write_naming(
                 ctx,
                 "create_issue",

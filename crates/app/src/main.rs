@@ -26,6 +26,7 @@ mod no_inspector {
 mod address;
 mod app;
 mod bundle;
+mod cut_out;
 mod desk;
 mod given;
 mod leaving;

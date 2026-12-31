@@ -32,6 +32,133 @@
     --ko: var(--well);
     user-select: none;
   }
+  /* What lies over the drawing lets something through that is being pasted. */
+  .canvas-ground[data-pastes] > :not(.canvas-drawing),
+  .canvas-ground[data-pastes] > :not(.canvas-drawing) * {
+    pointer-events: none;
+  }
+  /* Screens that are HTML lie below the drawing, which has no ground of its own. */
+  .canvas-screens {
+    --zoom: 1;
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 0;
+    height: 0;
+    transform-origin: 0 0;
+    pointer-events: none;
+  }
+  .canvas-page {
+    /* Its edge is as wide on the window however near the screen is. In a dark window a light screen gets a dark
+       edge with a line around it, or it would glare. */
+    --dark-edge: light-dark(transparent, var(--side));
+    --edge: calc(1px / var(--zoom)) color-mix(in srgb, var(--mut) 60%, transparent);
+    position: absolute;
+    border-radius: 8px;
+    background: var(--card);
+    box-shadow:
+      0 0 0 calc(4px / var(--zoom)) var(--dark-edge),
+      0 0 0 calc(5px / var(--zoom)) light-dark(transparent, color-mix(in srgb, var(--mut) 70%, transparent)),
+      0 0 0 var(--edge),
+      0 calc(6px / var(--zoom)) calc(24px / var(--zoom)) light-dark(color-mix(in srgb, var(--ink) 14%, transparent), transparent);
+    overflow: hidden;
+
+    &[data-phone] {
+      --edge: calc(3px / var(--zoom)) light-dark(var(--ink), transparent);
+      border-radius: 36px;
+    }
+    /* Somebody draws on this one, so it is seen through. */
+    &[data-is='bare'] {
+      background: none;
+      box-shadow: 0 0 0 calc(2px / var(--zoom)) var(--mut);
+    }
+    iframe {
+      display: block;
+      width: 100%;
+      height: 100%;
+      border: 0;
+      /* A page without a ground of its own is white, whatever the window wears. */
+      background: canvas;
+      color-scheme: light;
+    }
+    &[data-is='dark'] iframe {
+      color-scheme: dark;
+    }
+    > p {
+      position: absolute;
+      inset: 0;
+      margin: 0;
+      padding: 30px;
+      background: var(--card);
+      color: var(--mut);
+    }
+    /* What will stand there, while an agent works on it. */
+    &[data-is='waits'] {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 22px;
+      padding: 60px 28px;
+      border: calc(2px / var(--zoom)) dashed var(--mut);
+      box-shadow: none;
+
+      i {
+        flex: none;
+        width: 100%;
+        height: 14px;
+        border-radius: 12px;
+        background: color-mix(in srgb, var(--ink) 10%, transparent);
+      }
+    }
+  }
+  /* Above a screen: who made it, its name and its version. */
+  .canvas-label {
+    position: absolute;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    translate: 0 calc(-100% - 10px);
+    pointer-events: auto;
+
+    > .mark {
+      flex: none;
+    }
+    > .button {
+      flex: 0 1 auto;
+      min-width: 0;
+      height: auto;
+      padding: 2px 5px;
+      text-align: left;
+    }
+  }
+  .canvas-label-words {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    line-height: 1.3;
+
+    > * {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    > span {
+      color: var(--mut);
+      font-size: 13px;
+      font-weight: 400;
+    }
+  }
+  .canvas-below {
+    position: absolute;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 14px;
+
+    > * {
+      pointer-events: auto;
+    }
+  }
   .canvas-drawing {
     position: absolute;
     inset: 0;
@@ -63,9 +190,530 @@
     }
   }
 
+  /* The head: what a canvas is called, and who is at it. */
+  .canvas-screen .page-head h1 {
+    min-width: 0;
+    /* The button reaches out by its own padding. The heading does it, so that nothing of the first letter is cut. */
+    margin-left: -8px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+
+    .button {
+      max-width: 100%;
+      height: 30px;
+      padding: 0 8px;
+      font: inherit;
+    }
+  }
+  .canvas-naming {
+    display: block;
+    width: min(320px, 40vw);
+    font-size: 14px;
+    font-weight: 400;
+  }
+  .canvas-here {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    height: 32px;
+    padding: 0 11px 0 5px;
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    font-size: 13px;
+    white-space: nowrap;
+  }
+  .canvas-here-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 4px;
+    background: var(--done);
+
+    &[data-draws] {
+      background: var(--prog);
+    }
+  }
+  .canvas-into-button {
+    display: flex;
+  }
+  @container screen (max-width: 860px) {
+    .canvas-here > :nth-child(2) {
+      display: none;
+    }
+  }
+
+  /* An empty one. */
+  .canvas-start {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    display: grid;
+    align-items: start;
+    padding: 24px 20px 92px;
+    overflow: auto;
+    container: canvas-start / inline-size;
+    pointer-events: none;
+    user-select: text;
+  }
+  .canvas-start-inside {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    width: min(800px, 100%);
+    margin: clamp(0px, 4vh, 60px) auto 0;
+
+    p {
+      margin: 0;
+    }
+    section,
+    .canvas-start-with {
+      pointer-events: auto;
+    }
+  }
+  .canvas-start-title {
+    font-family: var(--font-head);
+    font-size: 26px;
+    text-align: center;
+  }
+  .canvas-start-cards {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 20px;
+
+    > section {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      min-width: 0;
+      padding: 20px 22px 22px;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: var(--card);
+      --ko: var(--card);
+      box-shadow: 0 8px 26px light-dark(color-mix(in srgb, var(--ink) 8%, transparent), transparent);
+    }
+    h2 {
+      font-size: 17px;
+    }
+    h2 + p,
+    .canvas-start-says {
+      color: var(--mut);
+      text-wrap: pretty;
+    }
+    .canvas-start-says {
+      font-size: 13px;
+    }
+    .button-tall {
+      justify-content: center;
+      margin-top: auto;
+    }
+  }
+  .canvas-start-doodle {
+    flex: 1;
+    display: grid;
+    place-items: center;
+    min-height: 120px;
+    border-radius: 10px;
+    background: var(--well);
+
+    svg {
+      width: min(300px, 90%);
+    }
+  }
+  .canvas-start-who {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .canvas-start-with {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 9px;
+    color: var(--mut);
+  }
+  .canvas-start-drop {
+    color: var(--mut);
+    font-size: 13px;
+    text-align: center;
+  }
+  @container canvas-start (max-width: 560px) {
+    .canvas-start-cards {
+      grid-template-columns: 1fr;
+    }
+    .canvas-start-doodle {
+      display: none;
+    }
+  }
+
+  .canvas-zoom {
+    position: absolute;
+    right: 14px;
+    bottom: 20px;
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    border-radius: 9px;
+    background: color-mix(in srgb, var(--well) 86%, transparent);
+
+    .button {
+      padding: 0 8px;
+    }
+  }
+  .canvas-size {
+    color: var(--mut);
+    font-size: 13px;
+  }
+
+  /* The one that the list or the pointer is on. */
+  .canvas-ring {
+    --x: 0px;
+    --y: 0px;
+    position: absolute;
+    border: 2px solid var(--acc);
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--acc) 9%, transparent);
+    box-shadow: 0 0 0 1.5px var(--card);
+
+    > span {
+      position: absolute;
+      /* It stays in sight, also beside a part as wide as the window. The sign of a note stands above it. */
+      top: max(8px, 6px - var(--y));
+      left: min(calc(100% + 4px), calc(100cqw - var(--x) - 200px));
+      max-width: 190px;
+      padding: 1px 7px 2px;
+      border-radius: 5px;
+      background: var(--acc);
+      color: var(--onacc);
+      font-size: 13px;
+      font-weight: 600;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      overflow: hidden;
+    }
+    &[data-chosen] {
+      background: none;
+
+      > .canvas-ring-more {
+        top: max(35px, 32px - var(--y));
+        padding: 0;
+        border: 1px solid var(--line);
+        background: var(--card);
+        --ko: var(--card);
+        pointer-events: auto;
+      }
+    }
+  }
+  .canvas-picked {
+    position: absolute;
+    display: grid;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    translate: -13px -13px;
+    border-radius: 13px;
+    background: var(--done);
+    --ko: var(--done);
+    box-shadow: 0 0 0 2px var(--card);
+    color: var(--panel);
+  }
+
+  .canvas-before-now {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    margin: 9px 0 6px;
+    padding: 10px;
+    border-radius: 10px;
+    background: var(--well);
+    --ko: var(--well);
+
+    figure {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+      min-width: 0;
+      margin: 0;
+    }
+    img {
+      max-width: 100%;
+      max-height: 90px;
+      border-radius: 6px;
+    }
+    figcaption {
+      color: var(--mut);
+      font-size: 13px;
+    }
+  }
+
+  .canvas-side-foot {
+    flex: none;
+    margin: 0;
+    padding: 11px 16px 13px;
+    border-top: 1px solid var(--line);
+    color: var(--mut);
+    font-size: 13px;
+    line-height: 1.45;
+    text-wrap: pretty;
+  }
+  .canvas-side-body:has(> .canvas-talk) {
+    display: flex;
+    overflow: hidden;
+  }
+  .canvas-talk {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+
+    > .nothing,
+    > .canvas-talk-loads {
+      flex: 1;
+      margin: 20px 16px;
+    }
+  }
+  .canvas-talk-said {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-height: 0;
+    margin: 0;
+    padding: 14px;
+    overflow: auto;
+    list-style: none;
+    outline-offset: -2px;
+
+    > li {
+      display: flex;
+      gap: 9px;
+
+      > div {
+        flex: 1;
+        min-width: 0;
+      }
+    }
+    > li[data-own] {
+      margin-left: 32px;
+      padding: 8px 12px;
+      border-radius: 12px 12px 4px 12px;
+      background: var(--soft);
+      --ko: var(--soft);
+    }
+    > .canvas-talk-drew {
+      align-items: center;
+      padding: 4px 10px;
+      border-radius: 8px;
+      background: var(--well);
+      --ko: var(--well);
+      font-size: 13px;
+
+      > span {
+        flex: 1;
+        min-width: 0;
+      }
+    }
+  }
+  .canvas-talk-write {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    padding: 11px 14px;
+    border-top: 1px solid var(--line);
+
+    p {
+      margin: 0;
+      color: var(--mut);
+      font-size: 13px;
+    }
+  }
+  .canvas-talk-to,
+  .canvas-talk-send {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 7px;
+  }
+  .canvas-talk-send {
+    flex-wrap: nowrap;
+    justify-content: space-between;
+  }
+  .canvas-about {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    max-width: 100%;
+    padding-left: 8px;
+    border-radius: 7px;
+    background: var(--soft);
+    --ko: var(--soft);
+    font-size: 13px;
+    font-weight: 600;
+
+    > span {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+
+  /* "Save as" and "Send to": a small picture, and a line for each choice. */
+  .canvas-form {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+
+    fieldset {
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      margin: 0;
+      padding: 0;
+      border: 0;
+    }
+    legend {
+      margin-bottom: 8px;
+      padding: 0;
+      font-weight: 600;
+    }
+    p {
+      margin: 0;
+    }
+    .canvas-form-line p {
+      margin: 7px 0 0;
+      color: var(--mut);
+      font-size: 13px;
+    }
+    .problem {
+      display: flex;
+      gap: 6px;
+      margin: 0;
+      color: var(--stuck);
+
+      > svg {
+        flex: none;
+        margin-top: 1px;
+      }
+    }
+  }
+  .canvas-form-line {
+    display: grid;
+    grid-template-columns: 74px 1fr;
+    align-items: baseline;
+    gap: 10px;
+
+    > span:first-child {
+      color: var(--mut);
+      font-size: 13px;
+      font-weight: 600;
+    }
+    > .segments {
+      justify-self: start;
+    }
+    .button {
+      max-width: 100%;
+    }
+  }
+  .canvas-take {
+    display: grid;
+    grid-template-columns: 116px 1fr;
+    align-items: center;
+    gap: 16px;
+  }
+  .canvas-take-picture {
+    display: grid;
+    place-items: center;
+    height: 88px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--well);
+    overflow: hidden;
+
+    img {
+      max-width: 100%;
+      max-height: 86px;
+    }
+  }
+  .canvas-links {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+
+    > li {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 0;
+
+      + li {
+        border-top: 1px solid var(--line);
+      }
+      > span:first-child {
+        flex: 1;
+        min-width: 0;
+      }
+    }
+  }
+
+  .canvas-into-filed {
+    margin: 0 0 6px;
+    color: var(--mut);
+  }
+  .canvas-into {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+
+    > li {
+      display: flex;
+      align-items: flex-start;
+      gap: 13px;
+      padding: 14px 0;
+
+      + li {
+        border-top: 1px solid var(--line);
+      }
+      > div:last-child {
+        flex: 1;
+        min-width: 0;
+      }
+      p {
+        margin: 5px 0 0;
+        color: var(--mut);
+        font-size: 13px;
+      }
+    }
+  }
+  .canvas-into-spot {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 104px;
+    height: 78px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--well);
+    overflow: hidden;
+
+    img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+  }
+
   .canvas-tools {
     position: absolute;
     bottom: 18px;
+    /* A message above it doesn't touch it. */
+    padding-top: 8px;
     left: 50%;
     z-index: 5;
     display: flex;
@@ -83,7 +731,7 @@
     border-radius: 12px;
     background: var(--card);
     --ko: var(--card);
-    box-shadow: 0 4px 16px color-mix(in srgb, var(--ink) 14%, transparent);
+    box-shadow: 0 4px 16px light-dark(color-mix(in srgb, var(--ink) 14%, transparent), transparent);
   }
   .canvas-tool {
     display: flex;
@@ -102,10 +750,11 @@
     }
   }
 
+  /* Only what is drawn on it: there are icons and faces in it too. */
   .canvas-marks,
-  .canvas-marks svg,
+  .canvas-marks > svg,
   .canvas-marker,
-  .canvas-marker svg {
+  .canvas-marker > svg {
     position: absolute;
     inset: 0;
     width: 100%;
@@ -113,6 +762,7 @@
   }
   .canvas-marks {
     z-index: 3;
+    container-type: size;
     overflow: clip;
     pointer-events: none;
   }
@@ -121,8 +771,8 @@
     outline: none;
     cursor: crosshair;
   }
-  .canvas-marks path,
-  .canvas-marker path {
+  .canvas-marks > svg path,
+  .canvas-marker > svg path {
     fill: none;
     stroke: var(--stuck);
     stroke-width: 2;
@@ -137,6 +787,11 @@
     &[data-now] {
       fill: color-mix(in srgb, var(--acc) 10%, transparent);
       stroke-width: 2.5;
+    }
+    &[data-strokes] {
+      fill: none;
+      stroke-linecap: round;
+      stroke-width: 3;
     }
   }
   /* The sign shows, and the button over it takes the press. */
@@ -187,7 +842,7 @@
     border-radius: 12px;
     background: var(--card);
     --ko: var(--card);
-    box-shadow: 0 10px 34px color-mix(in srgb, var(--ink) 22%, transparent);
+    box-shadow: 0 10px 34px light-dark(color-mix(in srgb, var(--ink) 22%, transparent), transparent);
     user-select: text;
   }
   .canvas-new-note {
@@ -229,7 +884,7 @@
     border-radius: 11px;
     background: var(--card);
     --ko: var(--card);
-    box-shadow: 0 4px 16px color-mix(in srgb, var(--ink) 14%, transparent);
+    box-shadow: 0 4px 16px light-dark(color-mix(in srgb, var(--ink) 14%, transparent), transparent);
     pointer-events: auto;
 
     p {
@@ -239,6 +894,7 @@
 
   .canvas-side {
     flex: 0 0 318px;
+    min-width: 0;
     display: flex;
     flex-direction: column;
     min-height: 0;
@@ -260,6 +916,10 @@
 
     > .nothing {
       margin: 20px 16px;
+    }
+    > .button {
+      width: calc(100% - 32px);
+      margin: 14px 16px;
     }
   }
   .canvas-changes {
@@ -326,7 +986,11 @@
     padding: 2px 8px 10px;
   }
   .canvas-thing {
-    display: block;
+    /* React Aria takes the box away from the cell in it, so the line itself holds what stands on it. */
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 36px;
     padding: 0 9px;
     border-radius: 8px;
     outline: none;
@@ -340,11 +1004,42 @@
       outline: 2px solid var(--acc);
       outline-offset: -2px;
     }
-    > [role='gridcell'] {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      min-height: 36px;
+    &[data-moving] {
+      background: var(--soft);
+      --ko: var(--soft);
+    }
+    &[aria-level='2'] {
+      min-height: 32px;
+    }
+    > .mark,
+    > * > .mark {
+      flex: none;
+    }
+  }
+  .canvas-folds {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    margin: 0 -6px 0 -4px;
+    border-radius: 5px;
+
+    &[data-hovered] {
+      background: var(--sel);
+      --ko: var(--sel);
+    }
+    [data-expanded] > * > & svg {
+      transform: rotate(90deg);
+    }
+  }
+  .canvas-moving {
+    margin: 0;
+
+    &:not(:empty) {
+      padding: 10px 16px;
+      background: var(--soft);
+      font-size: 13px;
     }
   }
   .canvas-thing-name {
@@ -388,6 +1083,103 @@
     }
   }
 
+  .canvas-small {
+    align-items: stretch;
+
+    > .button {
+      align-self: flex-end;
+    }
+  }
+  .canvas-small-row {
+    display: flex;
+    align-items: flex-end;
+    gap: 8px;
+
+    > :first-child {
+      flex: 1;
+    }
+  }
+  .canvas-swatch {
+    display: block;
+    flex: none;
+    width: 22px;
+    height: 22px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+  }
+  .canvas-form-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+
+    > * {
+      flex: 1 1 180px;
+    }
+  }
+  .canvas-form-says {
+    color: var(--mut);
+    font-size: 13px;
+    text-wrap: pretty;
+  }
+  .canvas-look {
+    section {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 8px;
+    }
+    h3 {
+      margin: 0;
+      font-size: 14px;
+    }
+  }
+  .canvas-look-behind {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: var(--soft);
+    --ko: var(--soft);
+
+    p {
+      flex: 1;
+    }
+  }
+  .canvas-look-line {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+
+    > .field {
+      flex: 1;
+      min-width: 0;
+    }
+    /* Above the fields of a color, past its swatch and before the cross. */
+    &.canvas-look-heads {
+      padding-right: 36px;
+      color: var(--mut);
+      font-size: 13px;
+
+      > span {
+        flex: 1;
+
+        &:not(:first-child) {
+          padding-left: 30px;
+        }
+      }
+    }
+    code {
+      flex: 0 1 130px;
+      overflow: hidden;
+      color: var(--mut);
+      font-size: 12px;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+
   @media (width < 1100px) {
     .canvas-side {
       position: absolute;
@@ -396,7 +1188,7 @@
       bottom: 0;
       z-index: 8;
       width: 300px;
-      box-shadow: -8px 0 24px color-mix(in srgb, var(--ink) 12%, transparent);
+      box-shadow: -8px 0 24px light-dark(color-mix(in srgb, var(--ink) 12%, transparent), transparent);
     }
   }
 }
@@ -411,7 +1203,8 @@
   }
 }
 
-.canvas-screen .excalidraw {
+/* Twice, because its own dark colors come later. */
+.canvas-screen .excalidraw.excalidraw {
   --ui-font: var(--font-app);
   --color-primary: var(--acc);
   --color-primary-darker: var(--acc);
@@ -421,6 +1214,9 @@
   --color-surface-primary-container: var(--sel);
   --color-on-primary-container: var(--ink);
   --color-surface-low: var(--well);
+  --color-surface-high: var(--well);
+  --color-slider-track: var(--sel);
+  --color-slider-thumb: var(--acc);
   --color-surface-mid: var(--well);
   --color-surface-lowest: var(--card);
   --color-on-surface: var(--ink);
@@ -429,7 +1225,7 @@
   --default-border-color: var(--line);
   --text-primary-color: var(--ink);
   --color-border-outline: var(--line);
-  --shadow-island: 0 4px 16px color-mix(in srgb, var(--ink) 14%, transparent);
+  --shadow-island: 0 4px 16px light-dark(color-mix(in srgb, var(--ink) 14%, transparent), transparent);
   --lg-button-size: 28px;
   font-family: var(--font-app);
 
@@ -440,9 +1236,14 @@
   & .main-menu-trigger,
   & .layer-ui__wrapper__top-right,
   & .layer-ui__wrapper__footer-right,
+  /* Ours stands at the right. */
+  & .zoom-actions,
   & .HintViewer,
   & [data-testid='addToLibrary'],
-  & [data-testid='hyperlink'],
+  /* A link isn't kept here, and a picture is cropped under "Touch up…". */
+  & [aria-label='Add link'],
+  & [aria-label='Edit link'],
+  & [aria-label='Crop image'],
   & [data-testid='copyAsSvg'],
   & [data-testid='wrapSelectionInFrame'] {
     display: none;

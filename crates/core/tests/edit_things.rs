@@ -5,9 +5,8 @@
 mod common;
 
 use common::edits::{
-    Event, add, all_there_is, basics, change, change_it, changed, difference, edit,
-    every_field_of_an_issue, invalid, kinds, left, new_project, nothing_changes, remove, row, set,
-    status, take_back,
+    Event, add, all_there_is, basics, change, change_it, changed, difference, edit, invalid,
+    issue_fields, kinds, left, new_project, nothing_changes, remove, row, set, status, take_back,
 };
 use common::{create, new_issue, newest_event, seed, who};
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
@@ -94,6 +93,12 @@ fn one_of_each() -> (Bench, Agent, Vec<Case>) {
     let (red, big) = (|| What::Label(red), || What::Label(big));
     let (one, crew) = (|| What::Status(backlog), || What::Crew(a.id));
     let fact = || What::Fact(fact);
+    let (canvas, _) = common::bin::annotated(&b, &id);
+    let frame = json!({"canvas":canvas,"seen":0,"steps":[{"add":{"type":"frame","name":"One","x":0,"y":0}}]});
+    b.store
+        .draw(&owner(), serde_json::from_value(frame).unwrap())
+        .unwrap();
+    let canvas = || What::Canvas(canvas);
     let cases = vec![
         (
             project(),
@@ -122,6 +127,7 @@ fn one_of_each() -> (Bench, Agent, Vec<Case>) {
         ),
         (project(), Field::State, json!("planned"), json!("started")),
         (project(), Field::Priority, json!(0), json!(3)),
+        (project(), Field::Look, json!(null), look("#123")),
         (
             project(),
             Field::Labels,
@@ -170,8 +176,25 @@ fn one_of_each() -> (Bench, Agent, Vec<Case>) {
             json!("Hm."),
             json!("Aha."),
         ),
+        (canvas(), Field::Title, json!("Sketch"), json!("The lock")),
+        (canvas(), Field::Picked, json!(null), pick("Easy.")),
+        (
+            canvas(),
+            Field::Links,
+            json!(null),
+            json!({"add":[{"to":{"issue":id},"thing":null}]}),
+        ),
     ];
     (b, a, cases)
+}
+
+fn pick(why: &str) -> Value {
+    json!({ "thing": 1, "name": "One", "why": why })
+}
+
+fn look(light: &str) -> Value {
+    let color = json!({ "name": "accent", "light": light, "dark": "#abc" });
+    json!({ "colors": [color], "fonts": [], "sizes": [], "corners": [] })
 }
 
 /// What kind of thing it is.
@@ -229,6 +252,7 @@ fn each_field_has_one_event_with_both_values() {
         // Somebody was quicker, with something else.
         if ![
             Field::Labels,
+            Field::Links,
             Field::Hidden,
             Field::PickOne,
             Field::RelatedByName,
@@ -249,6 +273,8 @@ fn each_field_has_one_event_with_both_values() {
 fn other_than(field: Field, value: &Value) -> Value {
     match (field, value) {
         (Field::Lead, _) => json!(null),
+        (Field::Look, _) => look("#456"),
+        (Field::Picked, _) => pick("Quick."),
         (Field::Orchestrator | Field::CheckedBy, _) => json!("agent-b"),
         (Field::State, _) => json!("paused"),
         (Field::Priority | Field::Position, _) => json!(2),
@@ -267,16 +293,15 @@ fn no_field_is_forgotten() {
     let (b, _, cases) = one_of_each();
     let mut known: Vec<(String, Field)> =
         cases.iter().map(|case| (kind(&case.0), case.1)).collect();
-    let (_, _, of_issues) = every_field_of_an_issue();
-    known.push(("issue".into(), Field::Own));
-    known.extend(of_issues.iter().map(|case| ("issue".into(), case.0)));
-    let mut things: Vec<What> = vec![What::Issue("TST-1".into())];
+    let (_, _, of_issues) = issue_fields();
+    known.extend(of_issues.into_iter().map(|field| ("issue".into(), field)));
+    let mut things = vec![What::Issue("TST-1".into())];
     for (what, ..) in cases {
         if !things.iter().any(|thing| kind(thing) == kind(&what)) {
             things.push(what);
         }
     }
-    assert_eq!(things.len(), 8);
+    assert_eq!(things.len(), 9);
     for field in Field::ALL {
         assert!(
             known.iter().any(|(_, known)| known == field),
@@ -340,6 +365,7 @@ fn what_makes_no_sense_is_refused_and_changes_nothing() {
         let begins = match field {
             // Not even the owner changes what an agent wrote.
             Field::Body => "An agent can't change a comment.",
+            Field::Title | Field::Picked | Field::Links => "Only the owner can rename a canvas",
             _ => "Only the owner changes ",
         };
         assert!(words.starts_with(begins), "{words}");

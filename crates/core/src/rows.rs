@@ -485,7 +485,7 @@ pub(crate) fn projects(conn: &Connection) -> Result<Vec<ProjectView>, CoreError>
     )?;
     let mut statement = conn.prepare(
         "SELECT projects.id, teams.prefix, projects.name, goal, color, lead.name, starts_on, due_on,
-             health, agreement, boss.name, shown_name, state, priority
+             health, agreement, boss.name, shown_name, state, priority, look
          FROM projects
          JOIN teams ON teams.id = projects.team_id
          LEFT JOIN crew lead ON lead.id = lead_crew_id
@@ -513,6 +513,10 @@ pub(crate) fn projects(conn: &Connection) -> Result<Vec<ProjectView>, CoreError>
                 state: r.get(12)?,
                 priority: r.get(13)?,
                 labels: labels.remove(&id).unwrap_or_default(),
+                // One that this version can't read is as good as none, and nothing is lost by it.
+                look: r
+                    .get::<_, Option<String>>(14)?
+                    .and_then(|look| serde_json::from_str(&look).ok()),
             })
         })?
         .collect::<Result<_, _>>()?;

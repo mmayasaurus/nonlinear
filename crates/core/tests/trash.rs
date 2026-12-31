@@ -2092,7 +2092,9 @@ fn every_column_with_a_text_is_thought_of() {
         ("messages", "author"),
         ("room_names", "who no_more"),
         ("room_seen", "who"),
+        ("canvas_links", "to_kind"),
         ("canvases", "created_by"),
+        ("canvas_screens", "author"),
         // A drawing's history can't be edited. The draw below puts the word in it.
         ("canvas_changes", "say things touched"),
         ("notes", "author for_who pin_kind state"),
@@ -2264,6 +2266,10 @@ fn every_column_with_a_text_is_thought_of() {
         )
         .unwrap();
     let (canvas, note) = common::bin::annotated(&b, &id);
+    let screen = json!({"canvas":canvas,"name":"Screen","html":format!("<p>{WORD}</p>")});
+    b.store
+        .put_screen(&owner_ctx(), serde_json::from_value(screen).unwrap())
+        .unwrap();
     let single = common::bin::room_message(&b, "See [[Overview]]");
     let reply = b
         .store
@@ -2349,6 +2355,9 @@ fn every_column_with_a_text_is_thought_of() {
             | ("asks", "choices")
             | ("issues", "touches")
             | ("chats", "tuning" | "copies") => format!("'[\"{WORD}\"]'"),
+            ("canvases", "picked") => {
+                format!("'{{\"thing\":1,\"name\":\"{WORD}\",\"why\":\"{WORD}\"}}'")
+            }
             ("claims" | "sessions" | "work_places", _) => format!("'/work/{branch}'"),
             // No two statuses have the same name, and no two versions the same place.
             _ => format!("'{WORD}' || rowid"),

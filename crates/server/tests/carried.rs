@@ -48,6 +48,10 @@ fn seen_by(op: &Op) -> fn() {
         | Op::CanvasNew(_)
         | Op::CanvasDraw(_)
         | Op::CanvasUndo { .. }
+        | Op::CanvasScreen(_)
+        | Op::CanvasHtml { .. }
+        | Op::CanvasPicture(_)
+        | Op::CanvasLook(_)
         | Op::Notes(_)
         | Op::AddNote(_)
         | Op::AnswerNote { .. } => a_drawing_in_two_places,
@@ -104,7 +108,13 @@ fn seen_by(op: &Op) -> fn() {
             | OwnerOp::Snooze(_)
             | OwnerOp::SaveField(_) => what_the_owner_is_told,
             OwnerOp::ChangePage { .. } => what_is_read,
-            OwnerOp::SettleNote { .. } => a_drawing_in_two_places,
+            OwnerOp::SettleNote { .. }
+            | OwnerOp::NoteToIssue { .. }
+            | OwnerOp::ChangePart(_)
+            | OwnerOp::ScreenBack { .. }
+            | OwnerOp::AskScreens(_)
+            | OwnerOp::AskOpinions(_)
+            | OwnerOp::PickToIssue { .. } => a_drawing_in_two_places,
             OwnerOp::NotRelated { .. } => how_issues_are_tied,
             OwnerOp::AddTeamLike { .. } => a_team_like_another,
             OwnerOp::SetWaitsForMe { .. } => what_is_next,
@@ -142,7 +152,11 @@ fn seen_by(op: &Op) -> fn() {
             WindowOp::SavedViews | WindowOp::Favorites | WindowOp::Snoozed => {
                 what_the_owner_is_told
             }
-            WindowOp::CanvasSince { .. } | WindowOp::FinishShapes { .. } => a_drawing_in_two_places,
+            WindowOp::CanvasSince { .. }
+            | WindowOp::WhoWaits { .. }
+            | WindowOp::FinishShapes { .. }
+            | WindowOp::CanvasesOfChat { .. }
+            | WindowOp::CanvasWasSent { .. } => a_drawing_in_two_places,
             WindowOp::DecideFrom { .. }
             | WindowOp::FindInRooms { .. }
             | WindowOp::RoomPage { .. }
@@ -235,6 +249,8 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::ExportPages { .. }
             | WindowOp::PickFolder { .. }
             | WindowOp::SaveAs { .. }
+            | WindowOp::SaveMade { .. }
+            | WindowOp::CutOut { .. }
             | WindowOp::OpenLink { .. }
             | WindowOp::OpenFile { .. }
             | WindowOp::ShowInFinder { .. }
@@ -2491,6 +2507,7 @@ async fn a_drawing_in_two_places() {
             seen: 0,
             say: "A box".into(),
             note: None,
+            picture_was: None,
             steps: vec![step],
         })
     };
@@ -2575,6 +2592,83 @@ async fn a_drawing_in_two_places() {
     .await;
     let notes: Vec<NoteView> = ask(&s, &window, Op::Notes(NotesOf::Canvas(canvas))).await;
     assert_eq!(notes[0].replies[0].id, reply);
+    // One note becomes one issue.
+    let into = || {
+        Op::Owner(OwnerOp::NoteToIssue {
+            note,
+            issue: plain("Move the box"),
+            anyway: true,
+        })
+    };
+    let made: Filed = ask(&s, &window, into()).await;
+    refused(&s, &window, into()).await;
+    let notes: Vec<NoteView> = ask(&s, &window, Op::Notes(NotesOf::Canvas(canvas))).await;
+    assert_eq!(notes[0].issue, Some(made.id));
+    // The owner asks for a screen, the agent fills it, and both change it.
+    let op = |op: Value| serde_json::from_value::<Op>(op).unwrap();
+    let asked = json!({"owner":{"ask_screens":{"canvas":canvas,"text":"Calm","who":["agent-a"],"size":[390,844]}}});
+    let asked: nonlinear_wire::ScreensAsked = ask(&s, &window, op(asked)).await;
+    let name = format!("#{}", asked.things[0]);
+    let html = "<p>Hi</p><script>no()</script>";
+    let fill = json!({"canvas_screen":{"canvas":canvas,"name":name,"html":html}});
+    let saved: nonlinear_wire::ScreenSaved = ask(&s, &a, op(fill)).await;
+    assert_eq!((saved.version, &*saved.left_out[0]), (1, "1 script"));
+    let to =
+        json!({"canvas":canvas,"thing":saved.thing,"version":1,"part":"0","to":{"text":"Hello"}});
+    refused(&s, &a, op(json!({"owner":{"change_part":to}}))).await;
+    let _: nonlinear_wire::ScreenSaved =
+        ask(&s, &window, op(json!({"owner":{"change_part":to}}))).await;
+    let back = json!({"owner":{"screen_back":{"canvas":canvas,"thing":saved.thing,"version":1}}});
+    let _: nonlinear_wire::ScreenSaved = ask(&s, &window, op(back)).await;
+    let read = json!({"canvas_html":{"canvas":canvas,"thing":name}});
+    let read: nonlinear_wire::ScreenView = ask(&s, &a, op(read)).await;
+    assert_eq!((read.version, read.versions.len()), (3, 3));
+    assert!(read.html.contains("<p>Hi</p>") && !read.html.contains("script"));
+    let look: Option<nonlinear_wire::ProjectLook> =
+        ask(&s, &a, op(json!({ "canvas_look": canvas }))).await;
+    assert_eq!(look, None);
+    // A picture that nobody has sent is on no canvas.
+    let picture = json!({"canvas":canvas,"name":"Logo","sha":"0".repeat(64)});
+    refused(&s, &a, op(json!({ "canvas_picture": picture }))).await;
+    // And one design, too.
+    let design = |thing| {
+        Op::Owner(OwnerOp::PickToIssue {
+            canvas,
+            thing,
+            issue: plain("Build the box"),
+            anyway: true,
+        })
+    };
+    let _: Filed = ask(&s, &window, design(1)).await;
+    refused(&s, &window, design(1)).await;
+    refused(&s, &window, design(99)).await;
+    // The window sees who waits, and only as long as they do.
+    let who = async || -> Vec<String> {
+        ask(&s, &window, Op::Window(WindowOp::WhoWaits { canvas })).await
+    };
+    assert_eq!(who().await, [""; 0]);
+    let after = s.store.newest().unwrap().event;
+    let waits = ask::<CanvasNews>(
+        &s,
+        &a,
+        Op::Wait {
+            canvas: Some(canvas),
+            after: Some(after),
+            hold_ms: Some(1_000),
+        },
+    );
+    // The call that waits gets there in its own time, and stays for a second.
+    let looks = async {
+        let begun = std::time::Instant::now();
+        loop {
+            let now = who().await;
+            if !now.is_empty() || begun.elapsed() > std::time::Duration::from_secs(10) {
+                break now;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    };
+    assert_eq!(tokio::join!(waits, looks).1, ["agent-a"]);
 }
 
 #[tokio::test]
@@ -3200,6 +3294,15 @@ async fn what_the_window_asks_of_the_mac() {
         assert_eq!(answer, Value::Null);
         assert_eq!(fs::read_to_string(path).unwrap(), words);
     }
+
+    // Something that the window made itself hangs on nothing, and is saved in the same way.
+    let sha = s.store.save_blob(&owner_ctx(), &b"drawn"[..]).unwrap().0;
+    let folder = s.folder("made");
+    chooses(&folder);
+    let name = "Sketch.png".to_owned();
+    let (answer, _) = asks(WindowOp::SaveMade { sha, name }).await;
+    assert_eq!(answer, json!(folder.join("Sketch.png")));
+    assert_eq!(fs::read(folder.join("Sketch.png")).unwrap(), b"drawn");
 
     let url = "https://example.com/a?b#c".to_owned();
     let (answer, asked) = asks(WindowOp::OpenLink { url: url.clone() }).await;
@@ -4942,6 +5045,7 @@ async fn what_is_said_in_a_chat() {
         chat,
         words: "How many?".into(),
         files: Vec::new(),
+        drawings: None,
     };
     let said: nonlinear_wire::ChatSent = ask(&s, &window, chats(say)).await;
     let _: () = ask(&s, &window, chats(ChatOp::Stop { chat })).await;

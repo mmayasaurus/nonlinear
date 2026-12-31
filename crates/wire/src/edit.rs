@@ -44,6 +44,7 @@ pub enum What {
     /// An entry of the shared brain.
     Fact(i64),
     Comment(i64),
+    Canvas(i64),
 }
 
 /// Makes `Field` with a list of all there are and what each is called, so that none can
@@ -76,7 +77,7 @@ macro_rules! fields {
 
 fields! {
     // ---- Issues ----
-    /// A text of one line.
+    /// A text of one line. Also for a canvas.
     Title: "title",
     /// A text.
     Description: "description",
@@ -202,6 +203,15 @@ fields! {
     ///
     /// Together with a `Group` that begins with this label, it says what that one allows.
     PickOne: "setting for one label at most",
+
+    // ---- Canvases ----
+    /// The design that the owner picked, as a `CanvasPick`, or `null`.
+    Picked: "picked design",
+    /// Where it is linked, as a list of `CanvasLink`.
+    Links: "links",
+
+    /// Of a project: how its screens look, as a `ProjectLook`, or `null`.
+    Look: "look",
 
     // ---- Crew, the shared brain and comments ----
     /// The name of a picture, or `null`.

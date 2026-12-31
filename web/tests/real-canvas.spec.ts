@@ -9,7 +9,9 @@ const saved = (page: Page) => page.locator('.canvas-saved')
 
 test('the owner and an agent draw on one canvas, and a note on a spot reaches the agent', async ({ nonlinear, openWindow }) => {
   const id = await file(nonlinear.call, 'Answer from the lock screen')
-  const page = await openWindow({ path: `/issue/${id}`, mayComplain: true })
+  const other = await file(nonlinear.call, 'Wake the watch')
+  // Playwright wants to run something in every frame, and in that of a screen nothing runs.
+  const page = await openWindow({ path: `/issue/${id}`, mayComplain: true, causes: [/ResizeObserver loop completed with undelivered notifications/, /Blocked script execution in '.*\/frame'/] })
   await page.getByRole('button', { name: 'New canvas' }).click()
   await page.getByRole('textbox', { name: 'Title' }).fill('First sketch')
   await page.keyboard.press('Enter')
@@ -34,19 +36,77 @@ test('the owner and an agent draw on one canvas, and a note on a spot reaches th
   await agent.call({ canvas_draw: { canvas, seen: before.canvas.change, say: 'Added a box', note: null, steps: [{ add: { type: 'rectangle', id: 'a', x: 300, y: 300, width: 160, height: 80, label: 'From an agent' } }] } })
   await expect(page.getByText('agent-a changed this')).toBeVisible()
 
+  // A screen comes as HTML, is cleaned, and stands in a frame of its own beside what is there.
+  const made = await agent.call({ canvas_screen: { canvas, name: 'Sign in', html: '<h1>Welcome</h1><button data-name="go">Go on</button><script>top.ran = 1</script>', part: null, size: [390, 500], seen: null, say: '', note: null } })
+  expect([made.version, made.left_out]).toEqual([1, ['1 script']])
+  await expect(page.locator('.canvas-page iframe').contentFrame().getByRole('button', { name: 'Go on' })).toBeVisible()
+  await expect(page.getByText('Version 1', { exact: true })).toBeVisible()
+
   await page.getByRole('radio', { name: 'Things' }).click()
   const line = page.getByRole('row', { name: /From an agent/ })
   await line.focus()
   await page.waitForTimeout(500)
   await page.keyboard.press('n')
   await page.getByRole('textbox', { name: 'What do you think?' }).fill('Make it green.')
-  await page.keyboard.press('Meta+Enter')
+  // A second window moves the canvas to Trash while a note is still being written.
+  const item = { kind: 'canvas' as const, id: String(canvas) }
+  await nonlinear.call({ owner: { trash: [item] } })
+  await expect(page.getByRole('heading', { name: 'This canvas is in Trash' })).toBeVisible()
+  await expect(drawing(page)).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'Unsent draft' })).toContainText('Make it green.')
+  await nonlinear.call({ owner: { put_back: [item] } })
+  await expect(drawing(page)).toBeVisible()
+  const draft = page.getByRole('textbox', { name: 'What do you think?' })
+  await expect(draft).toHaveValue('Make it green.')
+  await expect(page.locator('.canvas-page iframe').contentFrame().getByRole('button', { name: 'Go on' })).toBeVisible()
+  await draft.press('Meta+Enter')
   await expect.poll(async () => (await agent.call({ notes: { canvas } })).map(({ body }) => body)).toEqual(['Make it green.'])
+
+  // The note becomes one issue, and says which.
+  await page.getByRole('button', { name: 'Turn into issues…' }).click()
+  await page.getByRole('button', { name: 'Create 1 issue' }).click()
+  await page.getByRole('button', { name: 'Done', exact: true }).click()
+  await expect.poll(async () => (await agent.call({ notes: { canvas } }))[0]?.issue).toMatch(/^TST-/)
+
+  // Another name is there after a new start too.
+  await page.getByRole('heading', { level: 1 }).getByRole('button').click()
+  await page.getByRole('textbox', { name: 'Canvas name' }).fill('Lock screen')
+  // The keys rest for a moment after the title has made way for the field.
+  await page.waitForTimeout(500)
+  await page.keyboard.press('Enter')
+  await expect.poll(async () => (await agent.call({ canvas: { id: canvas, at: null } })).canvas.title).toBe('Lock screen')
+
+  // Linked to another issue, it has a card there that opens it.
+  await page.getByRole('button', { name: 'More', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Send to…' }).click()
+  await page.getByRole('button', { name: 'Choose where…' }).click()
+  await page.keyboard.type(other)
+  // VoiceOver says the status first: "To do TST-2".
+  await page.getByRole('menuitem', { name: new RegExp(other) }).click()
+  await page.getByRole('radio', { name: 'Linked' }).click()
+  await page.getByRole('button', { name: 'Send', exact: true }).click()
+  await expect.poll(async () => (await agent.call({ canvas_list: { issue: other } })).map(({ id: one }) => one)).toEqual([canvas])
 
   await page.reload()
   await expect(drawing(page)).toBeVisible()
   await page.getByRole('radio', { name: 'Things' }).click()
-  await expect(page.getByRole('row')).toHaveCount(2)
+  await expect(page.getByRole('row')).toHaveCount(5)
   await page.goBack()
-  await expect(page.getByRole('link', { name: /First sketch/ })).toBeVisible()
+  await expect(page.getByRole('link', { name: /Lock screen/ })).toBeVisible()
+  const there = await openWindow({ path: `/issue/${other}`, mayComplain: true, causes: [/Blocked script execution in '.*\/frame'/] })
+  await expect(there.getByRole('region', { name: 'Canvases' }).getByText(`Linked from ${id}`)).toBeVisible()
+
+  // Pasted into another canvas, the screen brings its HTML along.
+  const screen = (await agent.call({ canvas: { id: canvas, at: null } })).things.find(({ name }) => name === 'Sign in')
+  const second = await agent.call({ canvas_new: { of: { issue: id }, title: 'Second sketch' } })
+  await page.goto(`${new URL(page.url()).origin}/canvas/${String(second)}`)
+  await expect(drawing(page)).toBeVisible()
+  // Also while the pointer rests on the cards of an empty canvas.
+  await page.getByRole('button', { name: /Start drawing/ }).hover()
+  await page.evaluate((copied) => {
+    const clipboardData = new DataTransfer()
+    clipboardData.setData('text/plain', copied)
+    document.activeElement?.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))
+  }, JSON.stringify({ type: 'excalidraw/clipboard', elements: [screen?.body], files: {} }))
+  await expect(page.locator('.canvas-page iframe').contentFrame().getByRole('button', { name: 'Go on' })).toBeVisible()
 })

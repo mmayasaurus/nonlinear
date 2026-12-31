@@ -16,6 +16,7 @@ pub(crate) enum Kind {
     Crew,
     Fact,
     Comment,
+    Canvas,
 }
 
 impl Kind {
@@ -29,6 +30,7 @@ impl Kind {
             What::Crew(_) => Kind::Crew,
             What::Fact(_) => Kind::Fact,
             What::Comment(_) => Kind::Comment,
+            What::Canvas(_) => Kind::Canvas,
         }
     }
 
@@ -43,6 +45,7 @@ impl Kind {
             Kind::Crew => "crew member",
             Kind::Fact => "fact",
             Kind::Comment => "comment",
+            Kind::Canvas => "canvas",
         }
     }
 
@@ -57,6 +60,7 @@ impl Kind {
             Kind::Crew => ("crew", "crew"),
             Kind::Fact => ("brain", "brain"),
             Kind::Comment => ("comment", "comments"),
+            Kind::Canvas => ("canvas", "canvases"),
         }
     }
 
@@ -108,6 +112,10 @@ const FACTS: May = May::Owner(
 /// Only their own: see `set_comment`.
 const COMMENTS: May =
     May::Owner("An agent can't change a comment. To put something right, add another one.");
+
+const CANVASES: May = May::Owner(
+    "Only the owner can rename a canvas, pick a design, or link a canvas. Leave a note to suggest a change.",
+);
 
 const RULES: &[Rule] = &[
     // ---- Issues ----
@@ -232,6 +240,7 @@ const RULES: &[Rule] = &[
     rule(Kind::Project, Field::State, "project.state", PROJECTS),
     rule(Kind::Project, Field::Priority, "project.priority", PROJECTS),
     rule(Kind::Project, Field::Labels, "project.labels", PROJECTS),
+    rule(Kind::Project, Field::Look, "project.look", PROJECTS),
     // ---- Teams, statuses and labels ----
     rule(Kind::Team, Field::Name, "team.name", TEAMS),
     rule(Kind::Team, Field::ProofRules, "team.proof_rules", TEAMS),
@@ -266,6 +275,9 @@ const RULES: &[Rule] = &[
         FACTS,
     ),
     rule(Kind::Comment, Field::Body, "comment.body", COMMENTS),
+    rule(Kind::Canvas, Field::Title, "canvas.title", CANVASES),
+    rule(Kind::Canvas, Field::Picked, "canvas.pick", CANVASES),
+    rule(Kind::Canvas, Field::Links, "canvas.link", CANVASES),
 ];
 
 /// What an event of this kind changed: a field of a kind of thing. Nothing if it changed

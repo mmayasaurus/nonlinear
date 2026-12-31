@@ -205,7 +205,7 @@ type IssueField = Exclude<Field,
   | 'name' | 'goal' | 'color' | 'lead' | 'health' | 'agreement' | 'orchestrator'
   | 'shown_name' | 'state' | 'proof_rules' | 'who_checks' | 'repos' | 'related_by_name' | 'hidden' | 'position'
   | 'group' | 'pick_one' | 'portrait' | 'family' | 'strengths' | 'account' | 'teams' | 'text'
-  | 'checked_by' | 'check_again_on' | 'body'
+  | 'checked_by' | 'check_again_on' | 'body' | 'picked' | 'look' | 'links'
 >
 
 /** A question goes by the issue's page. A row may be gone two weeks after it was finished.

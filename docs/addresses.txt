@@ -164,6 +164,14 @@ https://github.com/whatwg/html/issues/7428 | only text, never called (tauri crat
 
 http://commonmark.org/xml/1.0 | only text, never called (comrak crate inside nonlinear-server and nonlinear-app: the XML namespace of CommonMark)
 
+# Libraries: html5ever (only text, never called)
+
+http://www.ibm.com/data/dtd/v11/ibmxhtml1-transitional.dtd* | only text, never called (html5ever, which reads the HTML that agents draw: the name of an old document type; * covers adjacent text)
+http://www.w3.org/TR/REC-html40/strict.dtd* | only text, never called (html5ever: the name of an old document type; * covers adjacent text)
+http://www.w3.org/TR/html4/strict.dtd* | only text, never called (html5ever: the name of an old document type; * covers adjacent text)
+http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd* | only text, never called (html5ever: the name of an old document type; * covers adjacent text)
+http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd* | only text, never called (html5ever: the name of an old document type; * covers adjacent text)
+
 # Libraries: urlpattern (only text, never called)
 
 http://dummy.test* | only text, never called (urlpattern crate inside nonlinear-app: placeholder base URL used locally to parse URL patterns; * covers adjacent binary bytes)

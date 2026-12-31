@@ -182,6 +182,7 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         | "project.health"
         | "project.labels"
         | "project.lead"
+        | "project.look"
         | "project.name"
         | "project.orchestrator"
         | "project.priority"
@@ -287,8 +288,11 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         "message.put_back" | "message.trash" => {
             (&[Part::Trash, Part::Rooms, Part::Inbox], Others::None)
         }
-        "canvas.new" | "canvas.change" => (&[Part::Canvases], Others::None),
-        "note.add" | "note.answer" | "note.settle" | "note.seen" => (&[Part::Notes], Others::None),
+        "canvas.new" | "canvas.change" | "canvas.issue" | "canvas.link" | "canvas.pick"
+        | "canvas.title" => (&[Part::Canvases], Others::None),
+        "note.add" | "note.answer" | "note.issue" | "note.settle" | "note.seen" => {
+            (&[Part::Notes], Others::None)
+        }
         "canvas.trash" | "canvas.put_back" | "note.trash" | "note.put_back" => {
             (&[Part::Trash, Part::Canvases, Part::Notes], Others::None)
         }
@@ -311,6 +315,8 @@ fn also_changed_by(kind: &str) -> &'static [Part] {
         // Whoever came on shift by itself counts as being there only while it has something.
         "claim.end" | "claim.start" => &[Part::Crew, Part::Rooms],
         "claim.told" | "issue.status" | "issue.title" => &[Part::Rooms],
+        // A canvas of that issue and its notes say where the words come from.
+        "issue.outside" => &[Part::Canvases, Part::Notes],
         "comment.add" => &[Part::Rooms, Part::Inbox],
         "comment.body" | "comment.trash" | "comment.put_back" | "handoff.add" => &[Part::Rooms],
         // A decision says on which issue its question was asked, by the ID of today, and not

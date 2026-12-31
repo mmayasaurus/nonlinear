@@ -81,6 +81,11 @@ pub enum WindowOp {
         canvas: i64,
         since: i64,
     },
+    /// The names of the agents that wait for notes on this canvas right now. Ask again when
+    /// the notes change.
+    WhoWaits {
+        canvas: i64,
+    },
     FinishShapes {
         canvas: i64,
         seen: i64,
@@ -376,6 +381,29 @@ pub enum WindowOp {
         version: Option<u32>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         as_it_is: bool,
+    },
+    /// Lets the owner save a file that this window made and sent, such as a picture of a canvas.
+    /// Answers where it is now, or `null` if they didn't save it.
+    SaveMade {
+        sha: String,
+        name: String,
+    },
+    /// Cuts out what stands in front in a picture that was sent, on this Mac and by the Mac itself.
+    /// Answers the hash of another picture of the same size, with nothing around it.
+    CutOut {
+        sha: String,
+    },
+    /// Answers a list of `CanvasOfChat`: what goes along with the next message there.
+    CanvasesOfChat {
+        chat: i64,
+    },
+    /// The chat has this canvas now as it was at this change, so it goes along once for each.
+    /// `thing`: the one screen of it that was sent, by its number, or `null` for all of it.
+    CanvasWasSent {
+        chat: i64,
+        canvas: i64,
+        thing: Option<u32>,
+        change: i64,
     },
     /// Opens an `http` or `https` address in the owner's browser.
     OpenLink {

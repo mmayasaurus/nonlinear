@@ -24,6 +24,8 @@ const NEARBY: usize = 10;
 const FILES_NAMED: i64 = 10;
 /// How many of its pull requests are. Strangers can open many that name it.
 const PULLS_NAMED: usize = 5;
+/// How many of its canvases are.
+const CANVASES_NAMED: i64 = 5;
 /// How many handoffs are never left out.
 const HANDOFFS_WHOLE: usize = 2;
 /// How many accounts of how it was resolved a checker reads.
@@ -297,6 +299,7 @@ impl About<'_> {
         }
         lines.extend(self.files()?);
         lines.extend(self.pulls());
+        lines.extend(self.canvases()?);
         let comments = view.comments.len();
         if comments > 0 {
             let s = if comments == 1 { "" } else { "s" };
@@ -368,6 +371,70 @@ impl About<'_> {
             ));
         }
         lines
+    }
+
+    /// What the owner decided on a canvas, and how many notes are still open there. The notes
+    /// themselves are one command away, because this part is never shortened.
+    fn canvases(&self) -> Result<Vec<String>, CoreError> {
+        let mut statement = self.conn.prepare(
+            "SELECT id, (SELECT count(*) FROM notes WHERE pin_kind = 'canvas'
+                 AND pin_ref = canvases.id AND trashed_at IS NULL AND state <> 'settled'),
+                 (SELECT group_concat('#' || thing, ', ') FROM canvas_links
+                     WHERE canvas_id = canvases.id AND to_kind = 'issue' AND to_ref = ?1 AND thing > 0)
+             FROM canvases WHERE trashed_at IS NULL AND (issue_id = ?1 OR id IN (
+                 SELECT canvas_id FROM canvas_links WHERE to_kind = 'issue' AND to_ref = ?1))
+             ORDER BY id DESC",
+        )?;
+        let mut rows = statement.query([self.issue.id])?;
+        let mut lines = Vec::new();
+        let mut named = 0;
+        while let Some(row) = rows.next()?
+            && named < CANVASES_NAMED
+        {
+            let (id, open): (i64, i64) = (row.get(0)?, row.get(1)?);
+            // One that is linked here can be another team's.
+            let canvas = match crate::canvas::get(self.conn, self.ctx.actor, id) {
+                Err(CoreError::NotFound(_)) => continue,
+                found => found?.row,
+            };
+            named += 1;
+            let notes =
+                nonlinear_wire::counted(usize::try_from(open).unwrap_or_default(), "open note");
+            let label = format!("Canvas {id} ({notes}). Run non canvas {id} to view it. Title");
+            lines.push(field_by(
+                &label,
+                &canvas.title,
+                canvas.outside,
+                canvas.title_by.as_deref().and_then(|by| self.another(by)),
+            ));
+            if let Some(these) = row.get::<_, Option<String>>(2)? {
+                lines.push(format!(
+                    "The owner linked {these} on canvas {id} to this issue."
+                ));
+            }
+            let Some(pick) = canvas.picked else {
+                continue;
+            };
+            let label = format!("Design the owner picked on canvas {id} (#{})", pick.thing);
+            lines.push(field(&label, &pick.name, canvas.outside));
+            let is_html: bool = self.conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM canvas_things WHERE canvas_id = ?1 AND n = ?2
+                     AND NOT gone AND thing ->> '$.body.customData.screen.id' IS NOT NULL)",
+                params![id, pick.thing],
+                |r| r.get(0),
+            )?;
+            if is_html {
+                lines.push(format!(
+                    "To read its HTML: non canvas html {id} '#{}' --to FILE. The colors and fonts \
+                     it uses: non canvas look {id}",
+                    pick.thing
+                ));
+            }
+            if !pick.why.is_empty() {
+                lines.push(field("Why", &pick.why, canvas.outside));
+            }
+        }
+        Ok(lines)
     }
 
     /// Who added a version of a file, if it wasn't whoever proved with it: a

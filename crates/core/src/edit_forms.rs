@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 
 use jiff::civil::Date;
+use nonlinear_wire::{CanvasLink, CanvasPick};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -188,11 +189,31 @@ pub(crate) fn fits(field: Field, value: &Value, side: Side) -> Result<(), CoreEr
         | Field::Account => (none || value.is_string(), "a text, or null for none"),
         Field::Status if is_from => (status_seen(value).is_some(), "the number of a status"),
         Field::Status => (status(value).is_some(), "the number of a status"),
+        Field::Picked => (
+            none || object::<CanvasPick>(value).is_some(),
+            "written as {\"thing\": 3, \"name\": \"...\", \"why\": \"\"}, or null for none",
+        ),
+        Field::Links => (
+            is_from && none
+                || object::<Diff>(value).is_some_and(|diff| {
+                    let mut all = diff.add.iter().chain(&diff.remove);
+                    all.all(|link| object::<CanvasLink>(link).is_some())
+                }),
+            "written as {\"add\": [...], \"remove\": [...]}, with links such as \
+             {\"to\": {\"issue\": \"...\"}, \"thing\": null}",
+        ),
+        Field::Look => (
+            none || object::<nonlinear_wire::ProjectLook>(value).is_some(),
+            "written as {\"colors\": [...], \"fonts\": [...], \"sizes\": [...], \"corners\": [...]}, or null for none",
+        ),
         Field::Priority => (
             value.as_u64().is_some_and(|priority| priority <= 4),
             "a number from 0 to 4: 1 is urgent, 4 is low and 0 is none",
         ),
-        Field::Own => (value.is_object(), "a set of fields by number"),
+        Field::Own => (
+            value.is_object(),
+            "a JSON object with field numbers as keys",
+        ),
         Field::Estimate => (
             none || value.as_f64().is_some_and(|estimate| estimate >= 0.0),
             "a number from 0 up, or null for none",
@@ -271,6 +292,9 @@ pub(crate) fn fits(field: Field, value: &Value, side: Side) -> Result<(), CoreEr
     }
     Err(CoreError::InvalidField {
         field,
-        message: format!("The {} has to be {wanted}.", field.called()),
+        message: match field {
+            Field::Own => format!("For custom fields, use {wanted}."),
+            _ => format!("The {} has to be {wanted}.", field.called()),
+        },
     })
 }

@@ -68,6 +68,12 @@ pub trait Desk: Send + Sync {
     /// fails, the copy has to go again, and it wasn't saved.
     fn save_as(&self, name: &str, from: &Path) -> Result<Option<PathBuf>, String>;
 
+    /// Cuts out what stands in front in a picture, and gives it back as a PNG of the same size.
+    /// Nothing leaves this Mac. A browser has no way to do that.
+    fn cut_out(&self, _picture: &Path) -> Result<Vec<u8>, String> {
+        Err("Removing a background works only in the Nonlinear app for Mac.".into())
+    }
+
     /// A folder the owner can hand to an app they choose on the Mac.
     fn open_tool(&self, _folder: &nonlinear_core::code::Fenced) -> Result<(), String> {
         Err("Open the folder in your editor on the Mac.".into())

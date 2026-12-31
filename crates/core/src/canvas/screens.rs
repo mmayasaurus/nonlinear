@@ -1,0 +1,825 @@
+//! Screens: a frame on the canvas with HTML in it. The frame is a thing like any other, so its
+//! place, its number, the history and undo are those of every thing. In its body it only names a
+//! line of `canvas_screens`, and nobody but this file ever changes that name. A drag that began
+//! before an agent's new version came would else bring the old one back.
+use std::collections::{BTreeMap, HashSet};
+
+use nonlinear_wire::{
+    AskScreens, CanvasMark, CanvasThing, ChangePart, Drawn, Found, On, PinnedTo, PutPicture,
+    PutScreen, ScreenMark, ScreenPart, ScreenSaved, ScreenVersion, ScreenView, ScreensAsked, Spot,
+    name_key,
+};
+use rusqlite::{Connection, OptionalExtension, params};
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+use super::draw::{Save, check_note, invalid};
+use super::{Canvas, get, html, spots, thing};
+use crate::sizes::{LINE, WHOLE, at_most};
+use crate::{Actor, CoreError, Ctx, Field, Store, Tx, views::shown};
+
+/// As big as a phone.
+const USUAL: (u32, u32) = (390, 844);
+/// The room between two screens. Their names stand above them.
+const APART: f64 = 80.;
+/// So many can be asked for at once.
+const MOST: usize = 6;
+
+/// The line in `canvas_screens`, and which version of its screen that is.
+fn html_of(item: &CanvasThing) -> Option<(i64, u32)> {
+    let mark = &item.body["customData"]["screen"];
+    Some((
+        mark["id"].as_i64()?,
+        u32::try_from(mark["version"].as_u64()?).ok()?,
+    ))
+}
+/// The author that was asked to fill it, while it is empty.
+fn waits_for(item: &CanvasThing) -> Option<&str> {
+    item.body["customData"]["asked"].as_str()
+}
+
+pub(super) fn check_reservation(tx: &Tx, item: &CanvasThing) -> Result<(), CoreError> {
+    if let Some(who) = waits_for(item)
+        && tx.ctx.actor != Actor::Owner
+        && who != tx.ctx.actor.author()?
+    {
+        return Err(CoreError::Invalid(format!(
+            "Screen #{} is reserved for {}. Choose another screen.",
+            item.n,
+            shown(tx.conn, who.to_owned())?
+        )));
+    }
+    Ok(())
+}
+
+/// The owner copies a screen, on this canvas or from another: its HTML comes along as the first version of a
+/// screen of its own, by whoever designed it. Only for the owner, who sees every canvas. An agent could name
+/// a screen of a team that it can't see.
+pub(super) fn bring(tx: &Tx, canvas: &Canvas, n: u32, body: &mut Value) -> Result<(), CoreError> {
+    let Some(from) = body["customData"]["screen"]["id"].as_i64() else {
+        return Ok(());
+    };
+    if tx.ctx.actor != Actor::Owner {
+        return Ok(());
+    }
+    let made = tx.conn.execute(
+        "INSERT INTO canvas_screens(canvas_id,n,version,change_no,author,at,html,parts)
+         SELECT ?1,?2,1,?3,coalesce((SELECT o.author FROM canvas_screens o WHERE o.canvas_id=s.canvas_id AND o.n=s.n
+             AND o.id<=s.id AND o.author<>'owner' ORDER BY o.id DESC LIMIT 1),s.author),?4,s.html,s.parts
+         FROM canvas_screens s WHERE s.id=?5",
+        params![canvas.row.id, n, canvas.row.change + 1, tx.now, from],
+    )?;
+    if made > 0 {
+        body["customData"]["screen"]["id"] = json!(tx.conn.last_insert_rowid());
+    } else {
+        // Its canvas was deleted for good. The window says why the frame is empty.
+        body["customData"]["gone"] = json!(true);
+    }
+    Ok(())
+}
+
+/// What stands in the body belongs to the server. Whatever a window sends there, the thing keeps its
+/// own. Only a copy brings a name along, which `bring` has made for it on this canvas.
+pub(super) fn keep_mark(
+    conn: &Connection,
+    canvas: i64,
+    old: Option<&CanvasThing>,
+    body: &mut Value,
+) -> Result<(), CoreError> {
+    let sent = body["customData"]["screen"].clone();
+    for key in ["screen", "asked"] {
+        let its = old.map(|old| old.body["customData"][key].clone());
+        let its = match its {
+            Some(its) => its,
+            None if key == "screen" && !sent.is_null() => {
+                let there: Option<u32> = conn
+                    .query_row(
+                        "SELECT version FROM canvas_screens WHERE id=?1 AND canvas_id=?2",
+                        params![sent["id"].as_i64(), canvas],
+                        |r| r.get(0),
+                    )
+                    .optional()?;
+                there.map_or(
+                    Value::Null,
+                    |version| json!({"id":sent["id"],"version":version}),
+                )
+            }
+            None => Value::Null,
+        };
+        if let Some(own) = body.get_mut("customData").and_then(Value::as_object_mut) {
+            own.remove(key);
+        }
+        if !its.is_null() {
+            if !body["customData"].is_object() {
+                body["customData"] = json!({});
+            }
+            body["customData"][key] = its;
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn mark(conn: &Connection, item: &CanvasThing) -> Result<Option<ScreenMark>, CoreError> {
+    if let Some((id, version)) = html_of(item) {
+        let by = match made_by(conn, item)? {
+            Some(by) => Some(by),
+            None => conn
+                .prepare_cached("SELECT author FROM canvas_screens WHERE id=?1")?
+                .query_row([id], |r| r.get(0))
+                .optional()?,
+        };
+        return Ok(Some(ScreenMark {
+            html: Some(id),
+            version,
+            by: by.map(|by| shown(conn, by)).transpose()?,
+            waits_for: None,
+        }));
+    }
+    let Some(who) = waits_for(item) else {
+        return Ok(None);
+    };
+    Ok(Some(ScreenMark {
+        html: None,
+        version: 0,
+        by: None,
+        waits_for: Some(shown(conn, who.to_owned())?),
+    }))
+}
+
+/// Who made what is on it now. For a screen that isn't the same as who put the frame there.
+pub(super) fn made_by(conn: &Connection, item: &CanvasThing) -> Result<Option<String>, CoreError> {
+    let Some((id, _)) = html_of(item) else {
+        return Ok(None);
+    };
+    designer(conn, id)
+}
+
+pub(crate) fn designer(conn: &Connection, id: i64) -> Result<Option<String>, CoreError> {
+    // The owner may have changed a word in it. It is still the agent's screen.
+    Ok(conn
+        .query_row(
+            "SELECT author FROM canvas_screens WHERE id<=?1 AND canvas_id=(SELECT canvas_id FROM canvas_screens WHERE id=?1)
+             AND n=(SELECT n FROM canvas_screens WHERE id=?1) AND author<>'owner' ORDER BY id DESC LIMIT 1",
+            [id],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
+/// The screens under a note that are still empty.
+pub(crate) fn to_fill(conn: &Connection, canvas: i64, spot: &Spot) -> Result<Vec<u32>, CoreError> {
+    let mut empty = Vec::new();
+    for on in &spot.on {
+        if let Some(item) = thing(conn, canvas, &format!("#{}", on.thing))?
+            && !item.gone
+            && waits_for(&item).is_some()
+        {
+            empty.push(item.n);
+        }
+    }
+    Ok(empty)
+}
+
+struct Kept {
+    id: i64,
+    change: i64,
+    html: String,
+    parts: Vec<ScreenPart>,
+}
+
+fn kept(conn: &Connection, id: i64) -> Result<Kept, CoreError> {
+    let sql = "SELECT change_no,html,parts FROM canvas_screens WHERE id=?1";
+    let (change, html, parts): (_, _, String) = conn
+        .prepare_cached(sql)?
+        .query_row([id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+    let parts = serde_json::from_str(&parts)?;
+    Ok(Kept {
+        id,
+        change,
+        html,
+        parts,
+    })
+}
+
+/// The parts of the screen as it is now, with the number of its HTML.
+pub(super) fn parts_now(
+    conn: &Connection,
+    item: &CanvasThing,
+) -> Result<Option<(i64, Vec<ScreenPart>)>, CoreError> {
+    let Some((id, _)) = html_of(item) else {
+        return Ok(None);
+    };
+    let parts: String = conn
+        .prepare_cached("SELECT parts FROM canvas_screens WHERE id=?1")?
+        .query_row([id], |r| r.get(0))?;
+    Ok(Some((id, serde_json::from_str(&parts)?)))
+}
+
+pub(super) fn meant<'a>(
+    parts: &'a [ScreenPart],
+    said: &ScreenPart,
+) -> Result<&'a ScreenPart, CoreError> {
+    let by = if said.path.is_empty() {
+        said.name.as_deref().unwrap_or_default()
+    } else {
+        &said.path
+    };
+    html::meant(parts, by)
+}
+
+fn is_there(conn: &Connection, canvas: i64, said: &str) -> Result<CanvasThing, CoreError> {
+    thing(conn, canvas, said)?
+        .filter(|item| !item.gone)
+        .ok_or_else(|| invalid("That screen isn’t on this canvas. Check its number or name."))
+}
+
+fn screen(conn: &Connection, canvas: i64, said: &str) -> Result<(CanvasThing, Kept), CoreError> {
+    let item = is_there(conn, canvas, said)?;
+    let Some((id, _)) = html_of(&item) else {
+        return Err(CoreError::Invalid(format!(
+            "#{} has no HTML yet. Send it with non canvas screen.",
+            item.n
+        )));
+    };
+    let kept = kept(conn, id)?;
+    Ok((item, kept))
+}
+
+/// Where the next thing goes: to the right of everything, with its top where the others have theirs.
+fn free_place(conn: &Connection, canvas: i64) -> Result<(f64, f64), CoreError> {
+    let sql = "SELECT max(max(coalesce(thing ->> '$.body.x',0),coalesce(thing ->> '$.body.x',0)+coalesce(thing ->> '$.body.width',0))),
+        min(coalesce(thing ->> '$.body.y',0)) FROM canvas_things WHERE canvas_id=?1 AND NOT gone";
+    let (right, top): (Option<f64>, Option<f64>) =
+        conn.query_row(sql, [canvas], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    Ok((right.map_or(0., |right| right + APART), top.unwrap_or(0.)))
+}
+
+fn fits(size: (u32, u32)) -> Result<(u32, u32), CoreError> {
+    let fine = |side| (40..=8000).contains(&side);
+    if fine(size.0) && fine(size.1) {
+        return Ok(size);
+    }
+    Err(invalid(
+        "Choose a width and height between 40 and 8,000 pixels, such as 390x844.",
+    ))
+}
+
+/// A new thing beside everything else. It gets its number from `save`.
+fn beside(
+    save: &mut Save,
+    canvas: i64,
+    name: &str,
+    (w, h): (u32, u32),
+    more: Value,
+) -> Result<CanvasThing, CoreError> {
+    let (x, y) = free_place(save.tx.conn, canvas)?;
+    save.last += 1;
+    let id = Uuid::new_v4().to_string();
+    let mut body = json!({"id":id,"name":name.trim(),"x":x,"y":y,"width":w,"height":h});
+    for (key, value) in more.as_object().into_iter().flatten() {
+        body[key] = value.clone();
+    }
+    Ok(CanvasThing {
+        id,
+        n: save.last,
+        name: name.trim().into(),
+        body,
+        whole: false,
+        by: String::new(),
+        change: 0,
+        gone: false,
+        screen: None,
+    })
+}
+
+/// An agent says what it has seen. What somebody else did since would be lost without a word.
+fn has_seen(
+    tx: &Tx,
+    canvas: &Canvas,
+    item: &CanvasThing,
+    made: (&str, i64),
+    seen: Option<i64>,
+) -> Result<(), CoreError> {
+    let (author, change) = made;
+    if author == tx.ctx.actor.author()? || seen.is_some_and(|seen| seen >= change) {
+        return Ok(());
+    }
+    let by = shown(tx.conn, author.to_owned())?;
+    Err(CoreError::Changed {
+        what: format!("Screen #{} on canvas {}", item.n, canvas.row.id),
+        field: Field::Body,
+        now: json!({"thing":item.n,"by":by,"change":canvas.row.change,"screen":true}),
+        asked: None,
+    })
+}
+
+/// Puts a version on its thing. Everybody who changes a screen comes through here.
+fn put(
+    tx: &Tx,
+    canvas: &Canvas,
+    old: Option<&CanvasThing>,
+    (name, size): (&str, Option<(u32, u32)>),
+    page: &html::Page,
+    (say, note): (&str, Option<i64>),
+) -> Result<ScreenSaved, CoreError> {
+    let id = canvas.row.id;
+    let mut save = Save::new(tx, canvas)?;
+    let mut item = match old {
+        Some(old) => old.clone(),
+        None => beside(
+            &mut save,
+            id,
+            name,
+            size.unwrap_or(USUAL),
+            json!({"type":"frame"}),
+        )?,
+    };
+    if let (Some((w, h)), Some(_)) = (size, old) {
+        item.body["width"] = json!(w);
+        item.body["height"] = json!(h);
+    }
+    let last: Option<u32> = tx.conn.query_row(
+        "SELECT max(version) FROM canvas_screens WHERE canvas_id=?1 AND n=?2",
+        params![id, item.n],
+        |r| r.get(0),
+    )?;
+    let version = last
+        .max(html_of(&item).map(|(_, version)| version))
+        .unwrap_or(0)
+        + 1;
+    tx.conn.execute(
+        "INSERT INTO canvas_screens(canvas_id,n,version,change_no,author,at,html,parts) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",
+        params![id, item.n, version, canvas.row.change + 1, tx.ctx.actor.author()?, tx.now, page.html, serde_json::to_string(&page.parts)?],
+    )?;
+    if !item.body["customData"].is_object() {
+        item.body["customData"] = json!({});
+    }
+    if let Some(own) = item.body["customData"].as_object_mut() {
+        own.remove("asked");
+        own.remove("gone");
+        own.insert(
+            "screen".into(),
+            json!({"id":tx.conn.last_insert_rowid(),"version":version}),
+        );
+    }
+    let n = item.n;
+    save.put(old, item)?;
+    let drawn = save.finish(say, note, None)?;
+    Ok(ScreenSaved {
+        outside: canvas.row.outside,
+        change: drawn.change,
+        event: drawn.event,
+        thing: n,
+        version,
+        parts: u32::try_from(page.parts.len()).unwrap_or(u32::MAX),
+        left_out: page.left_out.clone(),
+        notes: notes_on(tx.conn, id, n)?,
+        twice: page.twice.clone(),
+    })
+}
+
+/// The open notes on parts of a screen, and whether each still finds its part.
+fn notes_on(conn: &Connection, canvas: i64, n: u32) -> Result<Vec<(i64, Found)>, CoreError> {
+    let mut statement = conn.prepare(
+        "SELECT id,pin FROM notes WHERE pin_kind='canvas' AND pin_ref=?1 AND trashed_at IS NULL AND state<>'settled' ORDER BY id",
+    )?;
+    let mut rows = statement.query([canvas])?;
+    let mut found = Vec::new();
+    while let Some(row) = rows.next()? {
+        let PinnedTo::Canvas { mut spot, .. } = serde_json::from_str(&row.get::<_, String>(1)?)?;
+        if spot.on.iter().any(|on| on.thing == n && on.part.is_some()) {
+            found.push((row.get(0)?, spots::locate(conn, canvas, &mut spot)?));
+        }
+    }
+    Ok(found)
+}
+
+/// How wide and high a picture is, from its first bytes. Nothing for a kind that isn't known here.
+fn picture_size(bytes: &[u8]) -> Option<(u32, u32)> {
+    let two = |at: usize| {
+        Some(u32::from(u16::from_be_bytes(
+            bytes.get(at..at + 2)?.try_into().ok()?,
+        )))
+    };
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        let four = |at: usize| Some(u32::from_be_bytes(bytes.get(at..at + 4)?.try_into().ok()?));
+        return Some((four(16)?, four(20)?));
+    }
+    if bytes.starts_with(b"GIF8") {
+        let small = |at: usize| {
+            Some(u32::from(u16::from_le_bytes(
+                bytes.get(at..at + 2)?.try_into().ok()?,
+            )))
+        };
+        return Some((small(6)?, small(8)?));
+    }
+    if bytes.starts_with(&[0xff, 0xd8]) {
+        let mut at = 2;
+        // The size stands in the piece that begins the picture, behind those with other things.
+        while *bytes.get(at)? == 0xff {
+            let kind = *bytes.get(at + 1)?;
+            if matches!(kind, 0xc0..=0xcf) && !matches!(kind, 0xc4 | 0xc8 | 0xcc) {
+                return Some((two(at + 7)?, two(at + 5)?));
+            }
+            at += 2 + two(at + 2)? as usize;
+        }
+    }
+    None
+}
+
+impl Store {
+    /// A new screen beside the others, or a new version of the one with that name.
+    pub fn put_screen(&self, ctx: &Ctx, new: PutScreen) -> Result<ScreenSaved, CoreError> {
+        at_most(WHOLE, &new.html, "A screen", "Use smaller images.")?;
+        let whole = if new.part.is_none() {
+            Some(html::read(&new.html)?)
+        } else {
+            None
+        };
+        self.write(ctx, "canvas_screen", &new, |tx| {
+            let canvas = get(tx.conn, ctx.actor, new.canvas)?;
+            at_most(LINE, &new.say, "A summary", "Use a shorter summary.")?;
+            check_note(tx.conn, new.canvas, new.note)?;
+            let size = new.size.map(fits).transpose()?;
+            let old = thing(tx.conn, new.canvas, &new.name)?.filter(|item| !item.gone);
+            if old.is_none() && new.name.trim_start().starts_with('#') {
+                return Err(invalid(
+                    "That screen isn’t on this canvas. Check its number.",
+                ));
+            }
+            if let Some(item) = &old {
+                if item.body["type"] != "frame" {
+                    return Err(CoreError::Invalid(format!(
+                        "#{} isn’t a screen. Choose another name.",
+                        item.n
+                    )));
+                }
+                check_reservation(tx, item)?;
+                if let Some((id, _)) = html_of(item)
+                    && new.seen.is_none_or(|seen| seen < item.change)
+                {
+                    let there = kept(tx.conn, id)?;
+                    let (by, change) =
+                        super::undo::shown_since(tx.conn, new.canvas, item, there.change)?;
+                    has_seen(tx, &canvas, item, (&by, change), new.seen)?;
+                }
+            }
+            let page;
+            let page = match (&whole, &new.part) {
+                (Some(whole), _) => whole,
+                (None, part) => {
+                    let (_, there) = screen(tx.conn, new.canvas, &new.name)?;
+                    let part = html::meant(&there.parts, part.as_deref().unwrap_or_default())?;
+                    page = html::with_part(&there.html, &part.path, &new.html)?;
+                    &page
+                }
+            };
+            let say = if new.say.trim().is_empty() {
+                match (&old, &new.part) {
+                    (Some(item), Some(_)) => format!("Changed a part of {}", item.name),
+                    (Some(item), None) if html_of(item).is_some() => {
+                        format!("Made a new version of {}", item.name)
+                    }
+                    (Some(item), None) => format!("Made {}", item.name),
+                    (None, _) => format!("Added the screen {}", new.name.trim()),
+                }
+            } else {
+                new.say.clone()
+            };
+            put(
+                tx,
+                &canvas,
+                old.as_ref(),
+                (&new.name, size),
+                page,
+                (&say, new.note),
+            )
+        })
+    }
+
+    /// One small change by the owner, such as a word or a color.
+    pub fn change_part(&self, ctx: &Ctx, change: ChangePart) -> Result<ScreenSaved, CoreError> {
+        only_the_owner(ctx)?;
+        self.write(ctx, "change_part", &change, |tx| {
+            let canvas = get(tx.conn, ctx.actor, change.canvas)?;
+            let (item, there) = screen(tx.conn, change.canvas, &format!("#{}", change.thing))?;
+            if html_of(&item).is_none_or(|(_, version)| version != change.version) {
+                return Err(invalid(
+                    "This screen has changed. Review the new version and try again.",
+                ));
+            }
+            let part = html::meant(&there.parts, &change.part)?;
+            let page = html::changed(&there.html, &part.path, &change.to)?;
+            if page.html == there.html {
+                return Err(invalid("This part already has that setting."));
+            }
+            let say = format!(
+                "Changed the {} on {}",
+                part.called().replace('"', "'"),
+                item.name
+            );
+            put(tx, &canvas, Some(&item), ("", None), &page, (&say, None))
+        })
+    }
+
+    /// An older version becomes the newest one. The versions between stay.
+    pub fn screen_back(
+        &self,
+        ctx: &Ctx,
+        canvas: i64,
+        n: u32,
+        version: u32,
+    ) -> Result<ScreenSaved, CoreError> {
+        only_the_owner(ctx)?;
+        self.write(ctx, "screen_back", &(canvas, n, version), |tx| {
+            let place = get(tx.conn, ctx.actor, canvas)?;
+            let item = is_there(tx.conn, canvas, &format!("#{n}"))?;
+            let there = version_of(tx.conn, canvas, &item, Some(version))?;
+            let page = html::read(&there.html)?;
+            let say = format!("Went back to version {version} of {}", item.name);
+            put(tx, &place, Some(&item), ("", None), &page, (&say, None))
+        })
+    }
+
+    pub fn screen_view(
+        &self,
+        actor: Actor,
+        canvas: i64,
+        said: &str,
+        version: Option<u32>,
+        part: Option<&str>,
+    ) -> Result<ScreenView, CoreError> {
+        self.read(|conn| {
+            let place = get(conn, actor, canvas)?;
+            let item = is_there(conn, canvas, said)?;
+            let there = version_of(conn, canvas, &item, version)?;
+            let current = html_of(&item).map(|(id, _)| id);
+            let mut statement = conn.prepare(
+                "SELECT version,author,at FROM canvas_screens WHERE canvas_id=?1 AND (n=?2 OR id=?3) ORDER BY version",
+            )?;
+            let mut rows = statement.query(params![canvas, item.n, current])?;
+            let mut versions = Vec::new();
+            while let Some(row) = rows.next()? {
+                versions.push(ScreenVersion {
+                    version: row.get(0)?,
+                    by: shown(conn, row.get(1)?)?,
+                    at: row.get(2)?,
+                });
+            }
+            let version = conn.query_row(
+                "SELECT version FROM canvas_screens WHERE id=?1",
+                [there.id],
+                |r| r.get(0),
+            )?;
+            let html = match part {
+                Some(part) => html::of_part(&there.html, &html::meant(&there.parts, part)?.path)?,
+                None => there.html,
+            };
+            Ok(ScreenView {
+                outside: place.row.outside,
+                by: designer(conn, there.id)?.map(|by| shown(conn, by)).transpose()?,
+                thing: item.n,
+                name: item.name,
+                change: place.row.change,
+                version,
+                html,
+                parts: there.parts,
+                versions,
+            })
+        })
+    }
+
+    /// A picture beside what is there. The name of one that is there means another picture in its place.
+    pub fn put_picture(&self, ctx: &Ctx, new: PutPicture) -> Result<Drawn, CoreError> {
+        let checked = self.checked(&new.sha);
+        let size = match new.size {
+            Some(size) => Some(size),
+            None => self
+                .blob_for(ctx.actor, &new.sha, false)
+                .ok()
+                .and_then(|blob| std::fs::File::open(blob.path).ok())
+                .and_then(|file| {
+                    use std::io::Read;
+                    let mut first = Vec::new();
+                    file.take(1024 * 1024).read_to_end(&mut first).ok()?;
+                    picture_size(&first)
+                }),
+        };
+        self.write_naming(ctx, "canvas_picture", &new, &[&*new.sha], |tx| {
+            let canvas = get(tx.conn, ctx.actor, new.canvas)?;
+            at_most(LINE, &new.say, "A summary", "Use a shorter summary.")?;
+            check_note(tx.conn, new.canvas, new.note)?;
+            let Some((w, h)) = size.filter(|(w, h)| *w > 0 && *h > 0) else {
+                // If there is no such file, that is what it says.
+                crate::files::whole_file(tx.conn, self.dir(), &new.sha, checked)?;
+                return Err(invalid(
+                    "Send a PNG, JPEG, or GIF. For other formats, include the dimensions with --size, such as --size 800x600.",
+                ));
+            };
+            let old = thing(tx.conn, new.canvas, &new.name)?.filter(|item| !item.gone);
+            let mut save = Save::new(tx, &canvas)?;
+            // All of it is kept, and it can be pulled bigger.
+            let share = (f64::from(w.max(h)) / 1440.).max(1.);
+            let item = match &old {
+                Some(item) if item.body["type"] == "image" => {
+                    if item.change > new.seen.unwrap_or(0) && item.by != ctx.actor.author()? {
+                        return Err(CoreError::Changed {
+                            what: format!("Picture #{} on canvas {}", item.n, new.canvas),
+                            field: Field::Body,
+                            now: json!({"thing":item.n,"by":shown(tx.conn, item.by.clone())?,"change":canvas.row.change,"screen":true}),
+                            asked: None,
+                        });
+                    }
+                    let mut item = item.clone();
+                    // It keeps its place and its width, and gets the shape of the new one.
+                    let wide = item.body["width"].as_f64().unwrap_or(f64::from(w));
+                    item.body["height"] = json!(wide * f64::from(h) / f64::from(w));
+                    item.body["fileId"] = json!(new.sha);
+                    if let Some(body) = item.body.as_object_mut() {
+                        body.remove("crop");
+                        if let Some(data) = body.get_mut("customData").and_then(Value::as_object_mut) {
+                            data.remove("touched");
+                        }
+                    }
+                    item
+                }
+                Some(item) => {
+                    return Err(CoreError::Invalid(format!(
+                        "#{} isn’t a picture. Choose another name.",
+                        item.n
+                    )));
+                }
+                None => {
+                    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                    let small = |side: u32| ((f64::from(side) / share).round() as u32).max(1);
+                    let more = json!({"type":"image","fileId":new.sha,"status":"saved"});
+                    beside(&mut save, new.canvas, &new.name, (small(w), small(h)), more)?
+                }
+            };
+            save.put(old.as_ref(), item)?;
+            self.keep_canvas_file(tx, new.canvas, 0, &new.sha, checked)?;
+            let say = if new.say.trim().is_empty() {
+                format!("Added the picture {}", new.name.trim())
+            } else {
+                new.say.clone()
+            };
+            save.finish(&say, new.note, None)
+        })
+    }
+
+    /// Puts an empty screen there for each version that is asked for, and writes one note to each
+    /// agent. All of it or nothing: a screen that waits for somebody who never heard of it would
+    /// stay empty for good.
+    pub fn ask_screens(&self, ctx: &Ctx, ask: AskScreens) -> Result<ScreensAsked, CoreError> {
+        only_the_owner(ctx)?;
+        self.write(ctx, "ask_screens", &ask, |tx| {
+            let canvas = get(tx.conn, ctx.actor, ask.canvas)?;
+            let size = fits(ask.size)?;
+            if ask.who.is_empty() || ask.who.len() > MOST {
+                return Err(CoreError::Invalid(format!(
+                    "Ask for 1 to {MOST} versions at a time."
+                )));
+            }
+            let mut save = Save::new(tx, &canvas)?;
+            let names: Vec<Option<String>> = tx
+                .conn
+                .prepare("SELECT name_key FROM canvas_things WHERE canvas_id=?1 AND NOT gone")?
+                .query_map([ask.canvas], |r| r.get(0))?
+                .collect::<Result<_, _>>()?;
+            let taken: HashSet<String> = names.into_iter().flatten().collect();
+            let mut free = (1..)
+                .map(|n| format!("Version {n}"))
+                .filter(|name| !taken.contains(&name_key(name)));
+            let mut asked: BTreeMap<String, Vec<On>> = BTreeMap::new();
+            let (mut things, mut areas) = (Vec::new(), Vec::new());
+            for name in &ask.who {
+                let who = crate::notes::member(tx.conn, &canvas, name)?;
+                let Some(crew) = who.crew else {
+                    return Err(invalid("Choose an agent."));
+                };
+                let author = Actor::Crew(crew).author()?;
+                let called = free.next().unwrap_or_default();
+                let item = beside(
+                    &mut save,
+                    ask.canvas,
+                    &called,
+                    size,
+                    json!({"type":"frame","customData":{"asked":author}}),
+                )?;
+                let place = |key: &str| item.body[key].as_f64().unwrap_or_default();
+                areas.push((place("x"), place("y")));
+                things.push(item.n);
+                let on = On {
+                    thing: item.n,
+                    within: nonlinear_wire::Area {
+                        x: 0.,
+                        y: 0.,
+                        w: 1.,
+                        h: 1.,
+                    },
+                    part: None,
+                    html: None,
+                };
+                asked.entry(author).or_default().push(on);
+                save.put(None, item)?;
+            }
+            let count = things.len();
+            let what = if count == 1 {
+                "a screen".to_owned()
+            } else {
+                format!("{count} versions")
+            };
+            let change = save
+                .finish(&format!("Asked for {what}"), None, None)?
+                .change;
+            // An agent has to know what they are versions of, and the note only lies on the new ones.
+            let text = match &ask.of {
+                Some(of) => {
+                    let item = is_there(tx.conn, ask.canvas, &format!("#{}", of.thing))?;
+                    let screen = format!("#{} “{}”", item.n, item.name);
+                    let part = match (&of.part, parts_now(tx.conn, &item)?) {
+                        (Some(part), Some((_, parts))) => {
+                            format!(
+                                "the {} on {screen}. Keep the rest as it is",
+                                meant(&parts, part)?.called()
+                            )
+                        }
+                        _ => screen,
+                    };
+                    format!("{}\n\nMake versions of {part}.", ask.text.trim())
+                }
+                None => ask.text.trim().to_owned(),
+            };
+            let mut notes = Vec::new();
+            for (author, on) in asked {
+                let (left, top) = areas
+                    .iter()
+                    .fold((f64::INFINITY, f64::INFINITY), |(x, y), at| {
+                        (x.min(at.0), y.min(at.1))
+                    });
+                let area = nonlinear_wire::Area {
+                    x: left,
+                    y: top,
+                    w: areas.iter().fold(0_f64, |right, at| right.max(at.0)) + f64::from(size.0)
+                        - left,
+                    h: f64::from(size.1),
+                };
+                let pin = PinnedTo::Canvas {
+                    canvas: ask.canvas,
+                    spot: Spot {
+                        change,
+                        mark: CanvasMark::Box(area),
+                        on,
+                    },
+                };
+                notes.push(crate::notes::add_for(
+                    tx,
+                    &get(tx.conn, ctx.actor, ask.canvas)?,
+                    &pin,
+                    &text,
+                    Some(&author),
+                )?);
+            }
+            Ok(ScreensAsked { things, notes })
+        })
+    }
+}
+
+fn only_the_owner(ctx: &Ctx) -> Result<(), CoreError> {
+    if ctx.actor == Actor::Owner {
+        return Ok(());
+    }
+    Err(CoreError::Forbidden(
+        "Only the owner can do this. Send a new version of the screen instead.".into(),
+    ))
+}
+
+/// One version of a screen: the one that shows now, if nothing is said.
+fn version_of(
+    conn: &Connection,
+    canvas: i64,
+    item: &CanvasThing,
+    version: Option<u32>,
+) -> Result<Kept, CoreError> {
+    let current = html_of(item);
+    let id = match (version, current) {
+        (None, Some((id, _))) => Some(id),
+        (Some(version), Some((id, now))) if version == now => Some(id),
+        (Some(version), _) => conn
+            .query_row(
+                "SELECT id FROM canvas_screens WHERE canvas_id=?1 AND n=?2 AND version=?3",
+                params![canvas, item.n, version],
+                |r| r.get(0),
+            )
+            .optional()?,
+        (None, None) => None,
+    };
+    let id = id.ok_or_else(|| {
+        CoreError::Invalid(format!(
+            "#{} has no {} yet.",
+            item.n,
+            version.map_or("HTML".into(), |version| format!("version {version}"))
+        ))
+    })?;
+    kept(conn, id)
+}

@@ -1,15 +1,44 @@
-import { CaptureUpdateAction, convertToExcalidrawElements, Excalidraw, exportToCanvas, getCommonBounds } from '@excalidraw/excalidraw'
+import { CaptureUpdateAction, convertToExcalidrawElements, Excalidraw, exportToCanvas, exportToSvg, getCommonBounds, restoreElements, serializeAsJSON } from '@excalidraw/excalidraw'
 import '@excalidraw/excalidraw/index.css'
-import type { AppState, BinaryFileData, ExcalidrawImperativeAPI, ExcalidrawProps } from '@excalidraw/excalidraw/types'
+import type { AppState, BinaryFileData, BinaryFiles, ExcalidrawImperativeAPI, ExcalidrawProps } from '@excalidraw/excalidraw/types'
 import type { Area } from '../../wire/Area.ts'
 import type { CanvasThing } from '../../wire/CanvasThing.ts'
-import { labelOf, type Board, type Shape } from './sync.ts'
+import { anew } from './copies.ts'
+import { recolorForDark } from './picture/pixels.ts'
+import { isKnown, labelOf, type Board, type Shape } from './sync.ts'
+import { isDark, pictureOfScreen, standalone, type ScreensToSave } from './screen-picture.ts'
+import { screensOf } from './said.ts'
 
 // The only file that calls Excalidraw, because its next version changes these calls. It is loaded once a
 // canvas opens: `import type` from anywhere else is fine, and nothing more.
 export default Excalidraw
 export type Api = ExcalidrawImperativeAPI
 export type { AppState, ExcalidrawProps }
+
+// In the dark Excalidraw turns all colors of a drawing around with CSS, and first those of each picture with
+// `filter` of a canvas, so that it looks as it should. WebKit has no such filter, and there every picture was
+// a negative. So this does it for that one use, once for each picture.
+if (typeof CanvasRenderingContext2D !== 'undefined' && !Reflect.has(CanvasRenderingContext2D.prototype, 'filter')) {
+  const turned = new WeakMap<HTMLImageElement, HTMLCanvasElement>()
+  const its = CanvasRenderingContext2D.prototype as { drawImage: (this: Omit<CanvasRenderingContext2D, 'filter'> & { filter?: string }, picture: CanvasImageSource, ...where: number[]) => void }
+  const { drawImage } = its
+  its.drawImage = function (picture, ...where) {
+    let from = picture
+    if (picture instanceof HTMLImageElement && this.filter?.startsWith('invert(100%)')) {
+      const made = turned.get(picture) ?? Object.assign(document.createElement('canvas'), { width: picture.naturalWidth, height: picture.naturalHeight })
+      const on = turned.has(picture) ? null : made.getContext('2d', { willReadFrequently: true })
+      if (on && made.width > 0 && made.height > 0) {
+        drawImage.call(on, picture, 0, 0)
+        const pixels = on.getImageData(0, 0, made.width, made.height)
+        recolorForDark(pixels)
+        on.putImageData(pixels, 0, 0)
+        turned.set(picture, made)
+      }
+      if (turned.has(picture)) from = made
+    }
+    drawImage.call(this, from, ...where)
+  }
+}
 
 /** What `updateScene` takes. We hand it shapes as they come from the server, and it looks at them itself. */
 type Elements = ReturnType<Api['getSceneElementsIncludingDeleted']>
@@ -91,7 +120,7 @@ export function toWhole(things: readonly CanvasThing[], around: readonly Shape[]
     short.push({
       ...bare,
       // Excalidraw makes a frame only around shapes that it is given with it. So it is made as a box.
-      ...(type === 'frame' && { type: 'rectangle', customData: { frame: thing.name } }),
+      ...(type === 'frame' && { type: 'rectangle', customData: { ...(body['customData'] as object | undefined), frame: thing.name } }),
       ...(label && label.text.trim() !== '' && { label: { ...label, id: words?.id ?? labelOf(thing.id) } }),
       ...(from !== undefined && { start: { id: from } }),
       ...(to !== undefined && { end: { id: to } }),
@@ -118,8 +147,10 @@ export function toWhole(things: readonly CanvasThing[], around: readonly Shape[]
 }
 function asFrame(shape: Shape): Shape {
   const { customData, ...rest } = shape
-  const name = (customData as { frame?: string } | undefined)?.frame
-  return name === undefined ? shape : { ...rest, type: 'frame', name: name === '' ? null : name }
+  const { frame: name, ...own } = (customData ?? {}) as { frame?: string }
+  if (name === undefined) return shape
+  // What else stands there names the HTML of a screen.
+  return { ...rest, type: 'frame', name: name === '' ? null : name, ...(Object.keys(own).length > 0 && { customData: own }) }
 }
 /** A box again with the words that it has, so that they are laid out inside of it anew. */
 function boxOf(box: Record<string, unknown>, words: Shape): Record<string, unknown> {
@@ -168,6 +199,17 @@ export async function begun(api: Api): Promise<void> {
   while (performance.now() < until && (api.getAppState().isLoading || ![...document.fonts].some(({ family }) => /Excalifont/.test(family)))) await nextPicture()
 }
 
+/** The names of screens stand above them in our own letters, with who made them, and their edge is ours too. */
+// eslint-disable-next-line no-restricted-syntax -- `outline` is a setting of Excalidraw, and no color
+export const quietFrames = (api: Api) => { api.updateFrameRendering({ enabled: true, clip: true, name: false, outline: false }) }
+
+/** Brings some shapes into sight, or all of them. A screen has its name above it and a button below it, and
+    the tools stand at the bottom. */
+export function show(api: Api, those?: readonly Shape[], maxZoom = 1): void {
+  const hasScreen = (those ?? asShapes(api.getSceneElements())).some(({ type }) => type === 'frame')
+  api.scrollToContent(those && asElements(those), { fitToContent: true, animate: false, maxZoom, ...(hasScreen && { canvasOffsets: { top: 62, right: 16, bottom: 112, left: 16 } }) })
+}
+
 /** Waits for the letters of these texts: before that they would be measured in others, and cut off. */
 export async function lettersFor(things: readonly CanvasThing[]): Promise<void> {
   const families: Record<number, string> = { 1: 'Virgil', 3: 'Cascadia', 5: 'Excalifont', 6: 'Nunito', 7: 'Lilita One', 8: 'Comic Shanns' }
@@ -192,13 +234,49 @@ export function draw(api: Api, shapes: readonly Record<string, unknown>[], selec
   })
 }
 
-/** Changes shapes as a hand would. What stands in a box moves with it. */
+/** An empty screen to draw on. Whatever is drawn on it belongs to it from then on. */
+export function addScreen(api: Api, name: string, { x, y, w, h }: Area): void {
+  const made = asShapes(convertToExcalidrawElements([{ type: 'rectangle', x, y, width: w, height: h, customData: { frame: name } }])).map(asFrame)
+  api.updateScene({
+    elements: [...api.getSceneElementsIncludingDeleted(), ...asElements(made)],
+    appState: { selectedElementIds: Object.fromEntries(made.map(({ id }) => [id, true as const])) },
+    captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+  })
+}
+
+/** Zooms around the middle of what is in sight. */
+export function zoomTo(api: Api, zoom: number, room: { w: number; h: number }): void {
+  const next = Math.min(30, Math.max(0.1, zoom))
+  const { scrollX, scrollY, zoom: now } = api.getAppState()
+  const off = (size: number) => size / 2 / next - size / 2 / now.value
+  api.updateScene({ appState: { zoom: { value: next as AppState['zoom']['value'] }, scrollX: scrollX + off(room.w), scrollY: scrollY + off(room.h) }, captureUpdate: CaptureUpdateAction.NEVER })
+}
+
+/** Which screen each shape is on, by the same rule as in the list of things. */
+const onScreens = (shapes: readonly Shape[]) => screensOf(shapes.filter(({ isDeleted }) => !isDeleted).map((shape) => ({ id: shape.id, body: shape }) as unknown as CanvasThing))
+
+/** Changes shapes as a hand would. What stands in a box moves with it, and what is on a screen too. */
 export function change(api: Api, ids: readonly string[], to: (shape: Shape) => Partial<Shape>): void {
   const all = new Set(ids)
+  const shapes = asShapes(api.getSceneElementsIncludingDeleted())
+  for (const [part, screen] of onScreens(shapes)) if (all.has(screen)) all.add(part)
+  for (const shape of shapes) if (typeof shape['containerId'] === 'string' && all.has(shape['containerId'])) all.add(shape.id)
+  api.updateScene({
+    elements: asElements(shapes.map((shape) => {
+      if (!all.has(shape.id) || shape.isDeleted) return shape
+      return { ...shape, ...to(shape), version: shape.version + 1, versionNonce: Math.floor(Math.random() * 2 ** 31) }
+    })),
+    captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+  })
+}
+
+/** Takes one away, with the words in it. What was drawn on a screen stays, as when Excalidraw deletes one. */
+export function takeAway(api: Api, id: string): void {
   api.updateScene({
     elements: asElements(asShapes(api.getSceneElementsIncludingDeleted()).map((shape) => {
-      if (!all.has(shape.id) && !(typeof shape['containerId'] === 'string' && all.has(shape['containerId']))) return shape
-      return { ...shape, ...to(shape), version: shape.version + 1, versionNonce: Math.floor(Math.random() * 2 ** 31) }
+      const goes = shape.id === id || shape['containerId'] === id
+      if (shape.isDeleted || (!goes && shape['frameId'] !== id)) return shape
+      return { ...shape, ...(goes ? { isDeleted: true } : { frameId: null }), version: shape.version + 1, versionNonce: Math.floor(Math.random() * 2 ** 31) }
     })),
     captureUpdate: CaptureUpdateAction.IMMEDIATELY,
   })
@@ -209,8 +287,9 @@ export function addPicture(api: Api, picture: { sha: string; type: string; data:
   api.addFiles([file as unknown as BinaryFileData])
 }
 
-/** A picture of one spot, `margin` around it, with the mark drawn on it. */
-export async function pictureOf(api: Api, area: Area, margin: number, mark: (on: CanvasRenderingContext2D) => void): Promise<Blob | null> {
+/** A picture of one spot, `margin` around it, with the mark drawn on it. `under` draws the screens, which
+    lie below everything else. */
+export async function pictureOf(api: Api, area: Area, margin: number, mark: (on: CanvasRenderingContext2D) => void, under: (on: CanvasRenderingContext2D, area: Area) => Promise<void> = () => Promise.resolve()): Promise<Blob | null> {
   const [x, y, w, h] = [area.x - margin, area.y - margin, area.w + 2 * margin, area.h + 2 * margin]
   const near = api.getSceneElements().filter((one) => {
     const [left, top, right, bottom] = getCommonBounds([one])
@@ -224,6 +303,11 @@ export async function pictureOf(api: Api, area: Area, margin: number, mark: (on:
   if (!on) return null
   on.fillStyle = 'white'
   on.fillRect(0, 0, drawn.width, drawn.height)
+  on.save()
+  on.scale(scale, scale)
+  on.translate(-x, -y)
+  await under(on, { x, y, w, h })
+  on.restore()
   if (near.length > 0) {
     const [left, top] = getCommonBounds(near)
     // Its types name a file that isn't in the package, so TypeScript knows nothing of it.
@@ -239,17 +323,157 @@ export async function pictureOf(api: Api, area: Area, margin: number, mark: (on:
   return new Promise((done) => { drawn.toBlob(done, 'image/png') })
 }
 
+/** These, with what is on a screen among them and the words in a box. `null` is everything. */
+export function shapesOf(all: readonly Shape[], ids: readonly string[] | null): Shape[] {
+  const there = all.filter(({ isDeleted }) => !isDeleted)
+  if (ids === null) return there
+  const parts = new Set(ids)
+  const on = onScreens(there)
+  for (const [part, screen] of on) if (parts.has(screen)) parts.add(part)
+  return there.filter((shape) => parts.has(shape.id) || (typeof shape['containerId'] === 'string' && parts.has(shape['containerId']))).map((shape) => {
+    const frameId = on.get(shape.id)
+    return frameId && parts.has(frameId) ? { ...shape, frameId } : shape
+  })
+}
+
+function putIn(api: Api, made: readonly Record<string, unknown>[]) {
+  const inside = new Set(made.flatMap((one) => (one['containerId'] ? [one['id']] : [])))
+  api.updateScene({
+    elements: [...api.getSceneElementsIncludingDeleted(), ...made] as unknown as Elements,
+    appState: { selectedElementIds: Object.fromEntries(made.flatMap(({ id }) => (inside.has(id) ? [] : [[String(id), true as const]]))) },
+    captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+  })
+}
+
 /** A copy beside it, with the words that stand in it. */
 export function copy(api: Api, id: string): void {
-  const all = asShapes(api.getSceneElements())
-  const its = all.filter((shape) => shape.id === id || shape['containerId'] === id)
-  const names = new Map(its.map((shape) => [shape.id, crypto.randomUUID()]))
-  const made = its.map((shape) => ({
-    ...structuredClone(shape), id: names.get(shape.id), index: null, version: 1,
-    x: Number(shape['x']) + 24, y: Number(shape['y']) + 24,
-    ...(typeof shape['containerId'] === 'string' && { containerId: names.get(shape['containerId']) }),
-    // An arrow leads to the first one, and not to its copy.
-    boundElements: ((shape['boundElements'] as { id: string; type: string }[] | null) ?? []).flatMap((one) => (names.has(one.id) ? [{ ...one, id: names.get(one.id) }] : [])),
+  putIn(api, anew(shapesOf(asShapes(api.getSceneElements()), [id]), { x: 24, y: 24 }, true))
+}
+
+/** What a drawing can be saved as, and how its files end. */
+export const endings = { png: 'png', svg: 'svg', html: 'html', excalidraw: 'excalidraw' } as const
+export interface HowToSave {
+  as: keyof typeof endings
+  /** How big, for a PNG: 1 is as it stands on the canvas at 100%. */
+  scale: 1 | 2
+  /** White below it, instead of nothing. */
+  hasGround: boolean
+}
+/** No web view makes a picture that is longer. */
+const LONGEST = 8_192
+/** Around a drawing. A screen fills its picture by itself. */
+const EDGE = 16
+
+/** What leaves the app says nothing of ours: not which files the server has, nor what was done to a picture. */
+function asGiven(all: readonly Shape[], files: BinaryFiles): { shapes: Shape[]; files: BinaryFiles } {
+  const names = new Map<string, string>()
+  const nameOf = (id: string) => {
+    const name = names.get(id) ?? crypto.randomUUID()
+    names.set(id, name)
+    return name
+  }
+  return {
+    shapes: all.map((shape) => ({ ...shape, link: null, customData: undefined, ...(typeof shape['fileId'] === 'string' && { fileId: nameOf(shape['fileId']) }) })),
+    files: Object.fromEntries(Object.entries(files).filter(([id]) => names.has(id)).map(([id, { dataURL, mimeType }]) => [nameOf(id), { dataURL, mimeType, id: nameOf(id), created: 0 }])) as BinaryFiles,
+  }
+}
+
+/** A file of these shapes. One screen alone is cut off at its edges, with all that lies on it. */
+export async function fileOf(all: readonly Shape[], ids: readonly string[] | null, kept: BinaryFiles, how: HowToSave, screens: ScreensToSave): Promise<{ picture: Blob; words: string }> {
+  const selected = shapesOf(all, ids)
+  const { shapes: chosen, files } = asGiven(selected, kept)
+  const byId = new Map(screens.things.map((thing) => [thing.id, thing]))
+  const images: Shape[] = []
+  const text: string[] = []
+  for (const frame of selected) {
+    if (frame.type !== 'frame') continue
+    const thing = byId.get(frame.id)
+    if (!thing?.screen?.html) continue
+    const page = await screens.getScreen(thing)
+    if (page.version !== thing.screen.version) throw new Error('This screen changed. Reopen the dialog and try again.')
+    if (how.as === 'html' && ids?.length === 1 && ids[0] === frame.id) {
+      return { picture: standalone(page.html, screens.look, isDark(frame)), words: '' }
+    }
+    const { dataURL, words, ...place } = await pictureOfScreen(frame, page, screens.look, how.scale)
+    if (words) text.push(words)
+    const fileId = crypto.randomUUID()
+    files[fileId] = { id: fileId, mimeType: 'image/png', created: 0, dataURL } as unknown as BinaryFileData
+    const [image] = asShapes(convertToExcalidrawElements([{ type: 'image', fileId, status: 'saved', ...place }] as Parameters<typeof convertToExcalidrawElements>[0]))
+    if (!image) throw new Error('The screen couldn’t be drawn. Reload the canvas and try again.')
+    images.push({ ...image, frameId: frame.id })
+  }
+  if (how.as === 'html') throw new Error('Select a screen with HTML and try again.')
+  const words = text.length === 0 ? '' : `Screen text\n> ${text.join('\n\n').slice(0, 4000).replaceAll('\n', '\n> ')}`
+  const elements = [...images, ...chosen]
+  if (chosen.length === 0) throw new Error('There’s nothing here to save. Draw something first.')
+  if (how.as === 'excalidraw') {
+    // It would say at which address this window was.
+    const drawing = JSON.parse(serializeAsJSON(asElements(elements), {}, files, 'local')) as object
+    return { picture: new Blob([JSON.stringify({ ...drawing, source: undefined }, null, 2)], { type: 'application/json' }), words }
+  }
+  const screen = ids?.length === 1 ? chosen.find(({ id, type }) => id === ids[0] && type === 'frame') : undefined
+  // Its types name a file that isn't in the package, so TypeScript knows nothing of it.
+  const given = {
+    elements, files, exportPadding: screen ? 0 : EDGE, exportingFrame: screen ?? null,
+    appState: { exportBackground: how.hasGround, viewBackgroundColor: 'white', exportWithDarkMode: false },
+  }
+  if (how.as === 'svg') {
+    const drawn = await (exportToSvg as (of: object) => Promise<SVGSVGElement>)(given)
+    return { picture: new Blob([new XMLSerializer().serializeToString(drawn)], { type: 'image/svg+xml' }), words }
+  }
+  const drawn = await (exportToCanvas as (of: object) => Promise<HTMLCanvasElement>)({
+    ...given,
+    getDimensions: (width: number, height: number) => {
+      const scale = Math.min(how.scale, LONGEST / Math.max(width, height))
+      return { width: width * scale, height: height * scale, scale }
+    },
+  })
+  const blob = await new Promise<Blob | null>((done) => { drawn.toBlob(done, 'image/png') })
+  if (!blob) throw new Error('The picture couldn’t be made. Try a smaller part of the canvas.')
+  return { picture: blob, words }
+}
+
+/** The same without an open canvas: what the server has, drawn as somebody would see it. */
+export async function pictureOfThings(screens: ScreensToSave, ids: readonly string[] | null, getPicture: (sha: string) => Promise<{ type: string; data: string }>) {
+  const { things } = screens
+  await lettersFor(things)
+  const files: Record<string, unknown> = {}
+  await Promise.all(things.map(async ({ body }) => {
+    const { fileId: id } = body as { fileId?: unknown }
+    if (typeof id !== 'string') return
+    // Its place stays empty then, as on the canvas.
+    const its = await getPicture(id).catch(() => null)
+    if (its) files[id] = { id, dataURL: its.data, mimeType: its.type, created: 0 }
   }))
-  api.updateScene({ elements: [...api.getSceneElementsIncludingDeleted(), ...made] as unknown as Elements, captureUpdate: CaptureUpdateAction.IMMEDIATELY })
+  return fileOf(toWhole(things, [], things), ids, files as BinaryFiles, { as: 'png', scale: 1, hasGround: true }, screens)
+}
+
+/** The drawing in a file of Excalidraw's. `null`: it is none. */
+export function drawingIn(text: string): { shapes: Shape[]; files: { id: string; data: string }[] } | null {
+  let read: { type?: unknown; elements?: unknown; files?: Record<string, { id?: unknown; dataURL?: unknown }> | null } | null
+  try {
+    read = JSON.parse(text) as typeof read
+  } catch {
+    return null
+  }
+  if (read?.type !== 'excalidraw' || !Array.isArray(read.elements)) return null
+  // Old files lack what was added to a shape since. Excalidraw knows what that is.
+  const shapes = asShapes(restoreElements(read.elements as Elements, null, { repairBindings: true }))
+    .filter(({ type, isDeleted }) => !isDeleted && isKnown(type))
+    .map((shape) => ({ ...shape, link: null, customData: undefined }))
+  const files = Object.values(read.files ?? {}).flatMap(({ id, dataURL }) => (typeof id === 'string' && typeof dataURL === 'string' ? [{ id, data: dataURL }] : []))
+  return { shapes, files }
+}
+
+/** Puts a drawing from a file here, its upper left corner at this spot. `pictures`: what the server calls
+    each of its pictures. One that isn't among them stays out. */
+export function putDrawing(api: Api, shapes: readonly Shape[], pictures: ReadonlyMap<string, string>, at: { x: number; y: number }): void {
+  const here = shapes.flatMap((shape) => {
+    if (shape.type !== 'image') return [shape]
+    const sha = pictures.get(String(shape['fileId']))
+    return sha === undefined ? [] : [{ ...shape, fileId: sha, status: 'saved' }]
+  })
+  if (here.length === 0) return
+  const [left, top] = getCommonBounds(asElements(here))
+  putIn(api, anew(here, { x: at.x - left, y: at.y - top }, false))
 }

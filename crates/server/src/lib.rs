@@ -49,6 +49,7 @@ mod still_runs;
 pub mod talk;
 mod turns;
 mod usage;
+mod waits;
 mod watch;
 mod window;
 mod words;

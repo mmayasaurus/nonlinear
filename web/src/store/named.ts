@@ -1,5 +1,6 @@
 import { priorityName } from '../icons/marks.tsx'
 import { dayInWords, isDay } from '../parts/ago.tsx'
+import type { CanvasPick } from '../wire/CanvasPick.ts'
 import { lookPref } from '../theme/look.ts'
 import type { Field } from '../wire/Field.ts'
 import type { Op } from '../wire/Op.ts'
@@ -59,6 +60,9 @@ const fields: Record<Field, string> = {
   text: 'text',
   checked_by: 'last check',
   check_again_on: 'day of the next check',
+  picked: 'picked design',
+  links: 'links of the canvas',
+  look: 'look',
   body: 'text',
 }
 export const nameOfField = (field: Field): string => fields[field]
@@ -77,6 +81,7 @@ function nameOfThing(what: What, { teams, projects, labels, crew }: Named, calle
   if ('status' in what) return nameOfStatus(what.status, teams) ?? 'a status'
   if ('label' in what) return labels.find(({ id }) => id === what.label)?.name ?? 'a label'
   if ('crew' in what) return crew.find(({ id }) => id === what.crew)?.name ?? 'a crew member'
+  if ('canvas' in what) return `Canvas ${String(what.canvas)}`
   return 'fact' in what ? 'a line of the shared brain' : 'a comment'
 }
 
@@ -132,9 +137,17 @@ const calls: Record<string, (id: string) => string> = {
   canvas_new: () => 'A new canvas',
   canvas_draw: () => 'A drawing change',
   canvas_undo: () => 'Undo a drawing change',
+  canvas_screen: () => 'A screen on a canvas',
+  canvas_picture: () => 'A picture on a canvas',
+  change_part: () => 'A change to a screen',
+  screen_back: () => 'Going back to an older version',
+  ask_screens: () => 'A request for versions',
+  ask_opinions: () => 'A request for opinions',
   add_note: () => 'A new note',
   answer_note: () => 'A reply to a note',
   settle_note: () => 'A note’s status',
+  note_to_issue: () => 'A new issue',
+  pick_to_issue: () => 'A new issue',
   learn: () => 'A new line of the shared brain',
   add_team: () => 'A new team',
   add_team_like: () => 'A new team',
@@ -228,6 +241,10 @@ export function nameOfValue(field: Field, value: JsonValue, { teams, projects }:
   if (field === 'who_checks') {
     const line = asLine(value)
     return line && lineInWords(line, new Map(projects.map(({ id, name }) => [id, name])))
+  }
+  if (field === 'picked' && value !== null) {
+    const { name, why } = value as unknown as CanvasPick
+    return why === '' ? name : `${name}: ${why}`
   }
   if (value === null || value === '') return field === 'priority' ? priorityName(0) : 'none'
   if (typeof value === 'boolean') return value ? 'yes' : 'no'

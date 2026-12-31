@@ -204,6 +204,10 @@ impl Desk for Mac {
         Ok(Some(to))
     }
 
+    fn cut_out(&self, picture: &Path) -> Result<Vec<u8>, String> {
+        crate::cut_out::cut_out(picture)
+    }
+
     fn open_link(&self, url: &str) -> Result<(), String> {
         self.outside.open_link(url).map_err(|error| {
             format!("Your browser couldn't be opened. Try again. Details: {error}")

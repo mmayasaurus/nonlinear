@@ -564,8 +564,9 @@ function withLetters(address: string): string {
 /** Whether this stands in a link already. */
 const InLink = createContext(false)
 
-/** Only an issue and its file viewer can open inside the window from a written link. */
+/** Written links can open an issue, its file viewer or a canvas. */
 export function localLink(to: string, picture: boolean) {
+  if (!picture && /^\/canvas\/[1-9]\d{0,15}$/.test(to)) return Number.isSafeInteger(Number(to.slice(8)))
   const match = /^\/issue\/([^/]+)(?:\/file\/([1-9]\d{0,15}))?$/.exec(to)
   return match && anId.test(match[1] ?? '') && (!picture || match[2] !== undefined)
 }

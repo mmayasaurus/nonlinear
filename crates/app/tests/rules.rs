@@ -501,8 +501,8 @@ fn packing_adds_only_what_goes_along() {
 }
 
 #[test]
-fn only_three_files_talk_to_the_mac_itself() {
-    let allowed = ["mac.rs", "notice_center.rs", "trial.rs"];
+fn only_four_files_talk_to_the_mac_itself() {
+    let allowed = ["cut_out.rs", "mac.rs", "notice_center.rs", "trial.rs"];
     for token in ["unsafe", "unsafe_code"] {
         let found = with_word(token);
         let names: Vec<&str> = found.keys().map(String::as_str).collect();

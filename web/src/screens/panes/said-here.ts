@@ -11,7 +11,11 @@ import type { Op } from '../../wire/Op.ts'
 export function useSaidHere(keepsDrafts = false): <O extends Op>(op: O, then?: (said: AnswerTo<O> | undefined) => void) => Promise<AnswerTo<O>> {
   const store = useStore()
   const mine = useRef(new Set<number>())
-  useLayoutEffect(() => store.showsItself(({ key, needsYou }) => needsYou && mine.current.has(key)), [store])
+  useLayoutEffect(() => {
+    // Which of two values counts is always asked by the window.
+    const stop = store.showsItself(({ key, needsYou, state }) => needsYou && state !== 'changed' && mine.current.has(key))
+    return stop
+  }, [store])
   return useCallback(
     (op, then) => {
       // The same thing once more takes the place of the one that was refused.

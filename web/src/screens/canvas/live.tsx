@@ -1,20 +1,30 @@
 import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { Button } from '../../parts/button.tsx'
 import { Empty } from '../../parts/empty.tsx'
+import type { People } from '../../parts/notes/notes.tsx'
 import { toast } from '../../parts/toast.tsx'
 import { useAnswer, useBasics, useDrafts, useNotNow, useRows, useStanding, useStore, useWhichData } from '../../store/hooks.tsx'
+import { Refused } from '../../store/carrier.ts'
 import type { Beside, Store } from '../../store/store.ts'
+import type { CanvasRow } from '../../wire/CanvasRow.ts'
 import type { CanvasOf } from '../../wire/CanvasOf.ts'
 import type { CanvasView } from '../../wire/CanvasView.ts'
-import type { NotesOf } from '../../wire/NotesOf.ts'
+import type { OwnerOp } from '../../wire/OwnerOp.ts'
 import type { Overtaken } from '../../wire/Overtaken.ts'
+import type { NewIssue } from '../../wire/NewIssue.ts'
 import type { ProjectView } from '../../wire/ProjectView.ts'
+import type { ScreenSaved } from '../../wire/ScreenSaved.ts'
+import { useSettled } from '../find/look.ts'
 import { useSaidHere } from '../panes/said-here.ts'
-import { useGo } from '../shell/router.tsx'
+import { useNotedEdit, useNotedField } from '../shell/noted.ts'
+import { useChoice, useGo } from '../shell/router.tsx'
 import { addressOf, type ScreenProps } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
-import { AllCanvases, CanvasesOfIssue } from './all.tsx'
+import { AllCanvases, CanvasesOfIssue, NewCanvas } from './all.tsx'
 import { Canvas } from './canvas.tsx'
+import { LooksFiled, type Wanted } from './into-issues.tsx'
+import { asPicture } from './picture/kind.ts'
+import { useDestinations } from './places.tsx'
 import { Sync } from './sync.ts'
 
 // Canvases, with what the store has. Excalidraw isn't in here: canvas.tsx loads it once one is open.
@@ -56,7 +66,7 @@ function keptFor(store: Store, id: number, data: number, undoing: ReturnType<typ
     sync: new Sync(id, {
       draw: async (draw) => {
         // After going back to a backup the same number can be another canvas.
-        if (store.whichData() !== data) throw new Error('Nonlinear went back to a backup, so this drawing can’t be saved there anymore.')
+        if (store.whichData() !== data) throw new Error('A backup was restored. You can’t save this drawing in the restored copy.')
         const { key, answer } = store.send({ canvas_draw: draw })
         undoing.sent(answer)
         const end = store.showsItself((one) => one.key === key && one.needsYou)
@@ -105,6 +115,11 @@ function keptFor(store: Store, id: number, data: number, undoing: ReturnType<typ
   return kept
 }
 
+/** What a new issue doesn't say. */
+const plain: Omit<NewIssue, 'team' | 'title' | 'description' | 'project' | 'files' | 'outside'> = {
+  kind: null, area: null, priority: 0, parent: null, labels: [], done_means: [], touches: [], status: null, owners: [], due_on: null,
+}
+
 export function CanvasScreen({ words }: ScreenProps) {
   const data = useWhichData()
   const id = Number(words['canvas'])
@@ -139,14 +154,19 @@ function There({ id, data, first }: { id: number; data: number; first: CanvasVie
   const store = useStore()
   const go = useGo()
   const undoing = useUndoing()
-  const say = useSaidHere()
+  const say = useSaidHere(true)
   const { owner_name: owner, crew, projects, copy } = useBasics()
   const standing = useStanding()
   const notNow = useNotNow()
-  const [through, setThrough] = useState(first.canvas)
-  const { answer: news, problem: drawingProblem } = useAnswer({ window: { canvas_since: { canvas: id, since: through.change } } }, { parts: drawingBy })
-  const { answer: notes, problem: notesProblem } = useAnswer({ notes: { canvas: id } }, { parts: notesBy })
-  const canvas = news?.canvas ?? through
+  const [through, setThrough] = useState<CanvasRow | null>(first.canvas)
+  // After Trash the editor starts again. A delta would leave out everything drawn before it closed.
+  const { answer: news, problem: drawingProblem, isGone: drawingGone } = useAnswer(through
+    ? { window: { canvas_since: { canvas: id, since: through.change } } }
+    : { canvas: { id, at: null } }, { parts: drawingBy })
+  const { answer: notes, problem: notesProblem, isGone: notesGone } = useAnswer({ notes: { canvas: id } }, { parts: notesBy })
+  const isGone = drawingGone || notesGone || (through === null && !news)
+  if (isGone && through) setThrough(null)
+  const canvas = news?.canvas ?? through ?? first.canvas
   const { of } = canvas
   const issue = typeof of === 'object' && 'issue' in of ? of.issue : undefined
   const kept = useMemo(() => keptFor(store, id, data, undoing, issue), [store, id, data, undoing, issue])
@@ -157,18 +177,77 @@ function There({ id, data, first }: { id: number; data: number; first: CanvasVie
   const parent = issue !== undefined
     ? { name: issue, href: addressOf('/issue/:issue', { issue }) }
     : project && { name: project.name, href: addressOf('/project/:project/:page?', { project: project.id, page: 'canvases' }) }
+  const { answer: waiting } = useAnswer({ window: { who_waits: { canvas: id } } }, { parts: ['notes', 'names'] })
+  const rows = useRows(team === undefined ? undefined : { team })
+  const ofIssue = rows.find((row) => row.id === issue)
+  const inProject = canvas.project
+  const ofProject = projects.find((one) => one.id === inProject)
+  /** ⌘Z takes it back, as it does with what is drawn. */
+  const changeScreen = (op: OwnerOp, words: string) => {
+    const answer = say({ owner: op }, (saved: unknown) => {
+      if (saved !== undefined) undoing.noted([(saved as ScreenSaved).event], issue === undefined ? [] : [issue], words)
+    })
+    undoing.sent(answer)
+    return answer
+  }
+  const issues = [...(ofIssue ? [ofIssue] : []), ...rows.filter((row) => row !== ofIssue && inProject !== null && row.project === inProject)].slice(0, 200).map(({ id: name, title }) => ({ id: name, title }))
+  const edit = useNotedEdit()
+  const [typed, setTyped] = useState('')
+  const { places, links, takeOff } = useDestinations(canvas, useSettled(typed))
+  const title = useNotedField({ canvas: id }, 'title', canvas.title)
+  const onIssue = ({ note, title: called, description, anyway, picture }: Wanted & { picture: string | null }) => {
+    const made: NewIssue = { ...plain, outside: note?.outside === true || canvas.outside === true, team: team ?? null, title: called, description, project: inProject, files: picture === null ? [] : [{ name: note ? `note-${String(note.id)}.png` : 'design.png', sha: picture }] }
+    const tell = (filed: { id: string; events: number[] } | undefined) => { if (filed) undoing.changed(`${filed.id} was created.`, filed.events, [filed.id]) }
+    const answer = note ? say({ owner: { note_to_issue: { note: note.id, issue: made, anyway } } }, tell)
+      : canvas.picked ? say({ owner: { pick_to_issue: { canvas: id, thing: canvas.picked.thing, issue: made, anyway } } }, tell)
+      : say({ owner: { file_issue: { issue: made, anyway } } }, tell)
+    undoing.sent(answer)
+    return answer.catch((why: unknown) => {
+      const alike = why instanceof Refused && typeof why.detail === 'object' && why.detail !== null && 'issues' in why.detail ? (why.detail as unknown as { issues: { id: string }[] }).issues : []
+      throw alike.length === 0 ? why : new LooksFiled(`This looks like ${alike.slice(0, 3).map(({ id: one }) => one).join(', ')}. To create a separate issue, press Create again.`)
+    })
+  }
   const askable = crew
-    .filter(({ teams }) => teams.length === 0 || (team !== undefined && teams.includes(team)))
-    .map(({ name, portrait, on_shift: isHere }) => ({ name, portrait, says: isHere ? 'On shift. Reads it at its next step.' : 'Not on shift. Reads it when it starts again.' }))
+    .filter(({ teams, teams_in_trash }) => teams.length + teams_in_trash.length === 0 || (team !== undefined && teams.includes(team)) || project?.partner_teams?.some((other) => teams.includes(other)) === true)
+    .map(({ name, portrait, family, on_shift: isHere }) => {
+      const status = waiting?.includes(name) ? 'Waiting for notes.' : isHere ? 'On shift. Will read your note at the next step.' : 'Off shift. Will read your note on the next shift.'
+      return { name, portrait, says: family ? `${family} · ${status}` : status }
+    })
   return (
     <Canvas
-      {...{ canvas, news, notes, useDrafts, askable, overtaken, parent, drawingProblem, notesProblem }}
-      first={first}
+      {...{ canvas, news, notes, useDrafts, askable, overtaken, parent, drawingProblem, notesProblem, title, issues, onIssue }}
+      waiting={waiting ?? none}
+      issueHref={(name) => addressOf('/issue/:issue', { issue: name })}
+      onPick={(to) => {
+        const answer = say({ edit: [{ what: { canvas: id }, changes: [{ field: 'picked', from: canvas.picked, to }] }] }, (events) => {
+          undoing.noted(events ?? [], [], `The picked design of “${canvas.title}” was changed.`)
+        })
+        undoing.sent(answer)
+        return answer
+      }}
+      isGone={isGone}
+      first={through === null && news ? news : first}
       onApplied={setThrough}
       sync={kept.sync}
       people={{ owner: owner ?? 'You', crew }}
-      getPicture={async (sha) => (await store.fetchFile(sha)).blob}
+      getScreen={(thing) => store.call({ canvas_html: { canvas: id, thing: `#${String(thing)}`, version: null, part: null } })}
+      look={ofProject?.look ?? null}
+      project={ofProject?.name}
+      onLook={(to, from) => (ofProject ? edit([{ what: { project: ofProject.id }, changes: [{ field: 'look', from, to }] }]) : Promise.resolve())}
+      onAskOpinions={(ask) => say({ owner: { ask_opinions: { canvas: id, ...ask } } })}
+      onAskScreens={({ text, who, size, of: what }) => {
+        if (store.whichData() !== data) throw new Error('A backup was restored. Reopen the canvas and try again.')
+        return say({ owner: { ask_screens: { canvas: id, text, who, size: [size[0], size[1]], of: what } } })
+      }}
+      onPart={(change) => changeScreen({ change_part: { canvas: id, ...change } }, 'The part was changed.')}
+      onScreenBack={(thing, version) => changeScreen({ screen_back: { canvas: id, thing, version } }, 'An older version is back.')}
+      getPicture={async (sha) => asPicture((await store.fetchFile(sha)).blob)}
       keepPicture={async (picture, name) => (await store.sendFile(new File([picture], name, { type: picture.type }))).sha}
+      onCutOut={(sha) => store.call({ window: { cut_out: { sha } } })}
+      onSaveFile={(sha, name) => store.call({ window: { save_made: { sha, name } } })}
+      {...{ places, links }}
+      onFindPlace={setTyped}
+      onTakeOff={takeOff}
       onNote={(note) => say({ add_note: note })}
       onAnswer={(note, text) => say({ answer_note: { note, text, did: false, change_ref: null } })}
       onSettle={(note, settled) => say({ owner: { settle_note: { note, settled } } })}
@@ -196,9 +275,11 @@ function There({ id, data, first }: { id: number; data: number; first: CanvasVie
   )
 }
 
+const none: readonly string[] = []
 const hrefOf = (id: number) => addressOf('/canvas/:canvas', { canvas: String(id) })
-function useOpenNotes(of: NotesOf): ReadonlyMap<number, number> {
-  const { answer } = useAnswer({ notes: of }, { parts: notesBy })
+/** By their canvas. An issue also shows canvases that are linked there, and their notes belong elsewhere. */
+function useOpenNotes(): ReadonlyMap<number, number> {
+  const { answer } = useAnswer({ notes: 'all' }, { parts: notesBy })
   return useMemo(() => {
     const open = new Map<number, number>()
     for (const { pin: { canvas: { canvas } }, state } of answer ?? []) if (state !== 'settled') open.set(canvas, (open.get(canvas) ?? 0) + 1)
@@ -207,25 +288,57 @@ function useOpenNotes(of: NotesOf): ReadonlyMap<number, number> {
 }
 /** Makes a canvas, and opens it. */
 function useAdd(of: CanvasOf) {
-  const say = useSaidHere()
+  const say = useSaidHere(true)
   const go = useGo()
   return async (title: string) => { go.to(hrefOf(await say({ canvas_new: { of, title } }))) }
+}
+
+/** What the small pictures and the faces of a list need. */
+function useCards(canvases: readonly CanvasRow[] | undefined) {
+  const store = useStore()
+  const { owner_name: owner, crew } = useBasics()
+  const people: People = { owner: owner ?? 'You', crew }
+  return {
+    people, useThings,
+    getPicture: async (sha: string) => asPicture((await store.fetchFile(sha)).blob),
+    getScreen: async (canvas: number, thing: number) => {
+      // Read the same snapshot as useThings, even if another version is live by now.
+      const at = canvases?.find(({ id }) => id === canvas)?.change
+      const drawing = at === undefined ? undefined : store.answered({ canvas: { id: canvas, at } }).answer as CanvasView | undefined
+      const version = drawing?.things.find(({ n }) => n === thing)?.screen?.version
+      if (!version) throw new Error('The preview isn’t available. Reopen the canvas.')
+      const view = await store.call({ canvas_html: { canvas, thing: `#${String(thing)}`, version, part: null } })
+      if (view.version !== version || view.thing !== thing) throw new Error('The screen changed. Reopen the canvas.')
+      return view
+    },
+  }
+}
+/** A change never changes afterward, so this is asked once for each. The list says when there is a new one. */
+const useThings = (id: number, change: number) => useAnswer({ canvas: { id, at: change } }, { issues: [] }).answer?.things
+
+/** "New canvas" at the head of the project, while its canvases are open. */
+export function NewProjectCanvas({ project }: { project: ProjectView }) {
+  const off = useNotNow()
+  return <NewCanvas onAdd={useAdd({ project: project.id })} off={off} button={(open) => <Button look="primary" icon="plus" off={off} onPress={open}>New canvas</Button>} />
 }
 
 /** The page "Canvases" of a project. */
 export function ProjectCanvases({ project }: { project: ProjectView }) {
   const { answer, problem } = useAnswer({ canvas_list: { project: project.id } }, { parts: drawingBy, anyIssue: true })
   const rows = useRows()
+  const [shows, onShows] = useChoice('show', 'all', ['all', 'notes', 'picked'])
   const issues = new Map(rows.flatMap((row) => (row.project === project.id ? [[row.id, row.title] as const] : [])))
   return (
     <AllCanvases
       canvases={answer}
       problem={problem}
-      openNotes={useOpenNotes('all')}
+      openNotes={useOpenNotes()}
       href={hrefOf}
       onAdd={useAdd({ project: project.id })}
       off={useNotNow()}
       titleOf={(id) => issues.get(id)}
+      look={project.look ?? null}
+      {...{ shows, onShows, ...useCards(answer) }}
     />
   )
 }
@@ -233,5 +346,6 @@ export function ProjectCanvases({ project }: { project: ProjectView }) {
 /** What the page of an issue shows of its canvases. */
 export function IssueCanvases({ issue }: { issue: string }) {
   const { answer, problem } = useAnswer({ canvas_list: { issue } }, { parts: drawingBy, issues: [issue] })
-  return <CanvasesOfIssue canvases={answer} problem={problem} openNotes={useOpenNotes({ issue })} href={hrefOf} onAdd={useAdd({ issue })} off={useNotNow()} />
+  const { projects } = useBasics()
+  return <CanvasesOfIssue issue={issue} look={(canvas) => projects.find(({ id }) => id === canvas.project)?.look ?? null} canvases={answer} problem={problem} openNotes={useOpenNotes()} href={hrefOf} onAdd={useAdd({ issue })} off={useNotNow()} {...useCards(answer)} />
 }

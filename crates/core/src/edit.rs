@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 
 use crate::access::{find_to_change, may_change};
 use crate::board::place_in_words;
+use crate::canvas;
 use crate::crew_settings::{has_the_same_teams, teams_in_words};
 use crate::edit_events::name_of;
 use crate::edit_forms::{Side, fits};
@@ -243,6 +244,7 @@ fn tidied(kind: Kind, field: Field, to: &Value) -> Result<Option<Value>, CoreErr
         Kind::Team | Kind::Status => team_settings::tidied(field, to),
         Kind::Label => label_settings::tidied(field, to),
         Kind::Crew => crew_settings::tidied(field, to),
+        Kind::Canvas => canvas::tidied(field, to),
         Kind::Fact | Kind::Comment => Ok(None),
     }
 }
@@ -269,6 +271,8 @@ fn compare(
     let field = change.field;
     let as_seen = match (thing.kind, field) {
         (Kind::Issue, _) => edit_issue::as_seen(tx, thing, change, purpose)?,
+        // Two who link it to different places don't undo each other.
+        (Kind::Canvas, Field::Links) => true,
         (Kind::Project, Field::Labels) => {
             projects::labels(tx.conn, thing)?.as_seen(change, purpose)?
         }
@@ -428,6 +432,7 @@ pub(crate) fn now(conn: &Connection, thing: &Thing, field: Field) -> Result<Valu
         Kind::Crew => crew_settings::now,
         Kind::Fact => texts::fact_now,
         Kind::Comment => texts::comment_now,
+        Kind::Canvas => canvas::now,
     };
     now(conn, thing, field)
 }
@@ -476,6 +481,7 @@ fn make(tx: &Tx, planned: &Planned, purpose: Purpose) -> Result<(), CoreError> {
             Kind::Crew => crew_settings::set(tx, thing, rule, change, purpose)?,
             Kind::Fact => texts::set_fact(tx, thing, rule, change, purpose)?,
             Kind::Comment => texts::set_comment(tx, thing, rule, change)?,
+            Kind::Canvas => canvas::set(tx, thing, rule, change)?,
         }
     }
     Ok(())

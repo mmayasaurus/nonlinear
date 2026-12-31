@@ -26,6 +26,8 @@ export interface ProjectScreenProps {
   /** Who works in it now. Who leads it comes first. */
   crew: readonly CrewView[]
   onNew?: (() => void) | undefined
+  /** Another button in the place of "New issue", on a page that adds something else. */
+  action?: ReactNode
   /** Something else on the screen is what to press first. */
   isQuiet?: boolean
   off?: string | undefined
@@ -36,14 +38,14 @@ export interface ProjectScreenProps {
 
 /** A project's page with its head: the name with its menu, the tabs, and who works in it. */
 export function ProjectScreen(props: ProjectScreenProps) {
-  const { project, tab, issuesHref, planHref, roomHref, brainHref, pagesHref, canvasesHref, settingsHref, onTrash, crew, onNew, isQuiet = false, off, extra, children } = props
+  const { project, tab, issuesHref, planHref, roomHref, brainHref, pagesHref, canvasesHref, settingsHref, onTrash, crew, onNew, action, extra, isQuiet = false, off, children } = props
   const tabs = [
     { id: 'issues', name: 'Issues', href: issuesHref },
     ...(planHref === undefined ? [] : [{ id: 'plan', name: 'Plan', href: planHref } as const]),
     ...(roomHref === undefined ? [] : [{ id: 'room', name: 'Room', href: roomHref } as const]),
+    ...(canvasesHref === undefined ? [] : [{ id: 'canvases', name: 'Canvases', href: canvasesHref } as const]),
     ...(brainHref === undefined ? [] : [{ id: 'brain', name: 'Shared brain', href: brainHref } as const]),
     ...(pagesHref === undefined ? [] : [{ id: 'pages', name: 'Pages', href: pagesHref } as const]),
-    ...(canvasesHref === undefined ? [] : [{ id: 'canvases', name: 'Canvases', href: canvasesHref } as const]),
   ] as const
   const hasMenu = brainHref !== undefined || settingsHref !== undefined || onTrash !== undefined
   return (
@@ -75,7 +77,7 @@ export function ProjectScreen(props: ProjectScreenProps) {
           <span className="project-faces">
             {crew.slice(0, 5).map(({ id, name, portrait }) => <Portrait key={id} name={name} face={portrait} size={24} />)}
           </span>
-          {onNew && <Button look={isQuiet ? 'secondary' : 'primary'} icon="plus" off={off} onPress={onNew}><span className="project-new-issue">New issue</span></Button>}
+          {action ?? (onNew && <Button look={isQuiet ? 'secondary' : 'primary'} icon="plus" off={off} onPress={onNew}><span className="project-new-issue">New issue</span></Button>)}
           {extra}
         </PageHead>
         {children}

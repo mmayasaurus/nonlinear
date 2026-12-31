@@ -262,6 +262,7 @@ fn way_back(b: &Bench, event: &Event) -> Option<Edit> {
         .or(number("crew").map(What::Crew))
         .or(number("brain").map(What::Fact))
         .or(number("comment").map(What::Comment))
+        .or(number("canvas").map(What::Canvas))
         .or(number("team").map(|id| What::Team(prefix_of(b, id))))
         .unwrap_or_else(|| What::Issue(id_of(b, event.issue.unwrap())));
     let changes = fields.iter().map(|(name, now)| Change {
@@ -338,6 +339,14 @@ pub fn every_field_of_an_issue() -> (Bench, Agent, Vec<(Field, Value, Value)>) {
         (Field::NotStuck, json!("No idea."), json!(null)),
     ];
     (b, a, cases)
+}
+
+/// Custom fields have their own history format and edit cases in yours.rs.
+pub fn issue_fields() -> (Bench, Agent, Vec<Field>) {
+    let (b, a, cases) = every_field_of_an_issue();
+    let mut fields: Vec<_> = cases.into_iter().map(|case| case.0).collect();
+    fields.push(Field::Own);
+    (b, a, fields)
 }
 
 /// Everything about everything, as it is stored, without the history and what only says
@@ -418,6 +427,12 @@ pub fn all_there_is(b: &Bench) -> Value {
         ("page_texts", &[], "sha"),
         ("page_beside", &[], "id"),
         ("canvases", &["change_no"], "id"),
+        // How far a chat has it is nobody's decision.
+        (
+            "canvas_links",
+            &["sent"],
+            "canvas_id, to_kind, to_ref, thing",
+        ),
         ("notes", &[], "id"),
         ("note_replies", &[], "id"),
         ("note_seen", &[], "note_id, who"),

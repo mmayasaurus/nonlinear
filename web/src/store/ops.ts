@@ -270,7 +270,7 @@ export function issuesOf(op: Op): string[] {
 }
 
 /** What else of the window looks different once this is done. */
-export function moreOf(op: Op): 'basics' | 'drafts' | 'asks' | 'crew' | 'backups' | 'brain' | 'pages' | 'usage' | 'chats' | undefined {
+export function moreOf(op: Op): 'basics' | 'drafts' | 'asks' | 'crew' | 'backups' | 'brain' | 'pages' | 'usage' | 'chats' | 'canvases' | undefined {
   if (typeof op === 'string') return undefined
   if ('learn' in op) return 'brain'
   if ('new_page' in op || 'write_page' in op || 'check_page' in op || 'page_wrong' in op) return 'pages'
@@ -291,6 +291,7 @@ export function moreOf(op: Op): 'basics' | 'drafts' | 'asks' | 'crew' | 'backups
   if (pref) return isDraftKey(pref.key) ? 'drafts' : 'basics'
   const things = changesOf(op).map(({ what }) => what)
   if (things.some((what) => 'fact' in what)) return 'brain'
+  if (things.some((what) => 'canvas' in what)) return 'canvases'
   return things.some((what) => !('issue' in what)) ? 'basics' : undefined
 }
 
@@ -369,6 +370,7 @@ export function asFrom(field: Field, now: JsonValue): JsonValue {
       return has ? true : now
     case 'labels':
     case 'owners':
+    case 'links':
       return null
     default:
       return now
@@ -440,6 +442,8 @@ export function writtenIn(op: Op): Written[] {
   const changes = changesOf(op)
   if (changes.length > 0) {
     return changes.flatMap(({ change: { field, to } }) =>
+      // Of a design that was picked, only the reason was written.
+      field === 'picked' ? textsIn(field, to, new Set(['name'])) :
       isTyped(field) || alsoWritten.has(field) ? textsIn(field, to, picked) : [],
     )
   }

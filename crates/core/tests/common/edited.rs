@@ -288,6 +288,8 @@ pub fn projects_are_edited(b: &Bench, says: Says) {
         (Field::Orchestrator, null(), a(), "project.orchestrator", "", "agent-a"),
         (Field::ShownName, null(), json!("The boss"), "project.shown_name", "", "The boss"),
         (Field::Orchestrator, a(), z(), "project.orchestrator", "agent-a", "agent-b"),
+        (Field::Look, null(), json!({"colors":[{"name":"accent","light":"#123456","dark":"#abcdef"}],"fonts":[],"sizes":[],"corners":[]}),
+            "project.look", "", "accent #123456 / #abcdef"),
         (Field::State, json!("planned"), json!("paused"), "project.state", "planned", "paused"),
         (Field::Priority, json!(0), json!(1), "project.priority", "No priority", "Urgent"),
         (Field::Labels, null(), add(json!(["Size › Big"])), "project.labels", "", "Size › Big"),
@@ -406,6 +408,19 @@ pub fn the_rest_is_edited(b: &Bench, crew: i64, says: Says) {
     );
     change_each(b, &What::Comment(comment), vec![body], says);
 
+    let (canvas, _) = super::bin::annotated(b, &waits);
+    let drawing = json!({"canvas":canvas,"seen":0,"steps":[{"add":{"type":"frame","name":"Two buttons","x":0,"y":0}}]});
+    let draw = |step: &Value| serde_json::from_value(step.clone()).unwrap();
+    b.store.draw(&owner(), draw(&drawing)).unwrap();
+    let pick = |why| json!({"thing": 1, "name": "Two buttons", "why": why});
+    #[rustfmt::skip]
+    let named = vec![
+        (Field::Title, json!("Sketch"), json!("The lock"), "canvas.title", "Sketch", "The lock"),
+        (Field::Picked, null(), pick(""), "canvas.pick", "", "Two buttons"),
+        (Field::Picked, pick(""), pick("Easy."), "canvas.pick", "Two buttons", "Two buttons: Easy."),
+        (Field::Links, null(), add(json!([{"to": {"issue": waits}, "thing": 1}])), "canvas.link", "", &waits),
+    ];
+    change_each(b, &What::Canvas(canvas), named, says);
     use nonlinear_wire::{FavoriteItem, FieldKind, OwnField, SavedView, SetFavorites, Snooze};
     let view = SavedView {
         id: 0,
@@ -810,7 +825,7 @@ pub fn all_goes_into_the_trash(b: &Bench, one: &Ctx, says: Says) {
         &[
             // First what stays loses its ties to what goes.
             ("owner", "issue.parent", "BIN-1", ""),
-            ("owner", "issue.unrelate", "BIN-1 blocks TST-23", ""),
+            ("owner", "issue.unrelate", "BIN-1 blocks TST-25", ""),
             (
                 "owner",
                 "issue.label",

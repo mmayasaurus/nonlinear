@@ -372,6 +372,7 @@ fn about_change(conn: &Connection, what: &str, side: &Value) -> Result<Option<St
         Kind::Project | Kind::Team | Kind::Status => {
             one(conn, &format!("SELECT name FROM {table} WHERE id = ?1"), id)
         }
+        Kind::Canvas => one(conn, "SELECT title FROM canvases WHERE id = ?1", id),
         Kind::Issue | Kind::Comment => Ok(None),
     }
 }
@@ -912,8 +913,10 @@ fn words(
         "company_key.pick" => {
             number("key_id").map(|id| format!("Selected a model for API key {id}"))
         }
-        "canvas.new" | "canvas.change" => number("canvas").map(|id| format!("Canvas {id}")),
-        "note.add" | "note.answer" | "note.settle" | "note.seen" => {
+        "canvas.new" | "canvas.change" | "canvas.issue" => {
+            number("canvas").map(|id| format!("Canvas {id}"))
+        }
+        "note.add" | "note.answer" | "note.issue" | "note.settle" | "note.seen" => {
             number("note").map(|id| format!("Note {id}"))
         }
         "chat.again" | "chat.model" | "chat.name" | "chat.new" | "chat.say" | "chat.tune" => {

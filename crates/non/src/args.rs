@@ -93,7 +93,7 @@ pub(crate) enum Command {
     Whoami,
     /// Read a canvas
     ///
-    /// Use a subcommand to list or create canvases, draw or undo a change.
+    /// Use a subcommand to list or create canvases, draw, add screens and pictures, or undo a change.
     #[command(
         args_conflicts_with_subcommands = true,
         subcommand_negates_reqs = true,
@@ -926,12 +926,12 @@ pub(crate) enum PageCommand {
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum CanvasCommand {
-    /// List canvases
+    /// List canvases by issue or project
     List {
         /// Issue ID or project number
         of: Option<String>,
     },
-    /// Create a canvas
+    /// Create an issue or project canvas
     New {
         /// Issue ID or project number
         of: String,
@@ -959,6 +959,85 @@ Example:
         /// JSON array of shapes or add, change and remove steps
         steps: String,
     },
+    /// Save HTML. Reuse a name to update a screen
+    #[command(
+        after_help = r##"Include all HTML and CSS in one file. Scripts and external URLs are removed. Give each part a stable data-name so notes stay attached.
+Example:
+  non canvas screen 7 "Sign in" sign-in.html
+  non canvas screen 7 "Sign in" button.html --part keep --seen 12"##
+    )]
+    Screen {
+        /// Canvas number
+        canvas: i64,
+        /// Screen name or number, such as '#3'
+        name: String,
+        /// HTML file in your working folder
+        #[arg(required_unless_present = "html", conflicts_with = "html")]
+        file: Option<PathBuf>,
+        /// HTML text
+        #[arg(long, value_name = "TEXT")]
+        html: Option<String>,
+        /// Replace only this part
+        #[arg(long)]
+        part: Option<String>,
+        /// Width and height, like 390x844
+        #[arg(long, value_name = "SIZE")]
+        size: Option<String>,
+        /// Last change seen before another edit
+        #[arg(long)]
+        seen: Option<i64>,
+        /// Describe the change
+        #[arg(long)]
+        say: Option<String>,
+        /// Related note number
+        #[arg(long)]
+        note: Option<i64>,
+    },
+    /// Read the HTML of a screen
+    #[command(after_help = "Example:\n  non canvas html 7 \"Sign in\" --to sign-in.html")]
+    Html {
+        /// Canvas number
+        canvas: i64,
+        /// Screen name or number, such as '#3'
+        name: String,
+        /// Only this part
+        #[arg(long)]
+        part: Option<String>,
+        /// An older version
+        #[arg(long)]
+        version: Option<u32>,
+        /// Save it here
+        #[arg(long, value_name = "PATH")]
+        to: Option<PathBuf>,
+    },
+    /// Add a picture. Reuse its name to replace it
+    #[command(after_help = "Example:\n  non canvas picture 7 \"Logo\" logo.png")]
+    Picture {
+        /// Canvas number
+        canvas: i64,
+        /// Picture name or number, such as '#3'
+        name: String,
+        /// Picture file in your working folder
+        file: PathBuf,
+        /// Width and height, such as 800x600, if missing from the file
+        #[arg(long, value_name = "SIZE")]
+        size: Option<String>,
+        /// Last change you saw, required if another edit followed
+        #[arg(long)]
+        seen: Option<i64>,
+        /// Describe the change
+        #[arg(long)]
+        say: Option<String>,
+        /// Related note number
+        #[arg(long)]
+        note: Option<i64>,
+    },
+    /// List project styles
+    #[command(after_help = "Example:\n  non canvas look 7")]
+    Look {
+        /// Canvas number
+        canvas: i64,
+    },
     /// Undo your latest drawing change
     Undo {
         /// Canvas number
@@ -976,8 +1055,22 @@ pub(crate) enum NoteCommand {
         /// Shape number
         #[arg(long)]
         thing: Option<u32>,
+        /// Name or text of the screen part
+        #[arg(long, requires = "thing")]
+        part: Option<String>,
         /// Note text
         text: String,
+    },
+    /// Save the picture attached to a note
+    #[command(after_help = "Example:\n  non note picture 4 spot.png")]
+    Picture {
+        /// Note number
+        note: i64,
+        /// Where to save it
+        file: PathBuf,
+        /// Without what was drawn over it
+        #[arg(long)]
+        plain: bool,
     },
 }
 

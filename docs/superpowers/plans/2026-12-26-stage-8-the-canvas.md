@@ -167,7 +167,7 @@ Task 2 waits for 1b's Tasks 5 and 6 and, because of the tables, for its Task 20;
 - [ ] **Step 5: Commit.** `git commit -m "docs: draw the canvas and write down what its trial showed"`
 
 ### Task 2: Core: canvases, things and changes
-The drawing and note tables share `0004_canvas.sql`. The parent issue or project determines the team on each read and write, including after a move. `CanvasNew` gives the same refusal for a hidden or missing project. `canvas_things` keeps the current thing, its stable number and an optional rendering cache. `canvas_changes` links each change to its event and keeps the old values of changed fields. `canvas_files` keeps pictures needed by any revision or note. See `crates/core/src/canvas/{mod,draw,undo}.rs`, `crates/wire/src/canvas.rs` and `crates/core/tests/canvas.rs`.
+The drawing and note tables share `0004_canvas.sql`. An issue canvas follows its issue’s team, including after a move. A project canvas, its notes and requests for screens are open to every active team that shares the project. `canvas_things` keeps the current thing, its stable number and an optional rendering cache. `canvas_changes` links each change to its event and keeps the old values of changed fields. `canvas_files` keeps pictures needed by any revision or note. See `crates/core/src/canvas/{mod,draw,undo}.rs`, `crates/wire/src/canvas.rs` and `crates/core/tests/canvas.rs`. `CanvasNew` gives the same refusal for a hidden or missing project.
 
 The existing change stream names `Part::Canvases` and `Part::Notes`. A window asks for `CanvasSince` with the change number it last applied. It receives a `CanvasView` with the changed things, including removals, and changes in order. A full read omits removed things. A project list includes the canvases on its issues, including older finished issues and issues on partner teams. New arrow endpoints must exist. Use `null` to detach one.
 
@@ -208,7 +208,7 @@ one_change_is_one_event()                                // kind `canvas.change`
 - [ ] **Step 4: Run the tests.** Expected: 14 passed. **Step 5: Commit.** `git commit -m "core: add canvases, their things and their changes"`
 
 ### Task 3: Core: screens, and notes that keep their place
-The current thread tables are `notes`, `note_replies` and `note_seen` in the drawing migration. A note keeps its original `pin` as JSON and its `pin_kind` and `pin_ref` for lookups. A canvas sets these to `canvas` and its number. Add a variant of `PinnedTo` and the corresponding access and location checks for code. A reply keeps a text `change_ref` for a drawing change or later a commit. The reader computes `found`. Receipts cover the original note or the latest reply delivered. Working screens, their `screens` and `looks` tables, and links to issues created from notes are still planned.
+The current thread tables are `notes`, `note_replies` and `note_seen` in the drawing migration. A note keeps its original `pin` as JSON and its `pin_kind` and `pin_ref` for lookups. A canvas sets these to `canvas` and its number. Add a variant of `PinnedTo` and the corresponding access and location checks for code. A reply keeps a text `change_ref` for a drawing change or later a commit. The reader computes `found`. Receipts cover the original note or the latest reply delivered. Screen versions and their parts are in `canvas_screens`, the project’s styles in `projects.look`, and the issue created from a note in `notes.made_issue`.
 
 ```rust
 // notes of every kind
@@ -218,10 +218,9 @@ pub enum NoteState { Open, Did, Settled }                            // `Did`: a
 pub struct NoteView { pub id: i64, pub pin: PinnedTo, pub found: Found, pub state: NoteState, pub body: String, pub author: String,
   pub for_who: Option<String>, pub replies: Vec<NoteReply>, pub seen_by: Vec<NoteSeen>, pub picture: Option<String> }
 // what a note on a canvas is pinned to
-pub enum CanvasMark { Point { x: f64, y: f64 }, Box(Area), Loop(Vec<(f64, f64)>) }
+pub enum CanvasMark { Point { x: f64, y: f64 }, Box(Area), Loop(Vec<(f64, f64)>), Strokes(Vec<Vec<(f64, f64)>>), Whole }
 pub struct Spot { pub change: i64, pub mark: CanvasMark, pub on: Vec<On> }
-pub struct On { pub thing: u32, pub within: Area }   // fractions of the shape
-// Future support for working screens adds a part to On.
+pub struct On { pub thing: u32, pub within: Area, pub part: Option<ScreenPart>, pub html: Option<i64> }
 pub struct ScreenPart { pub name: Option<String>, pub id: Option<String>, pub role: String, pub text: String, pub path: String, pub at: Area }
 pub fn find_again(part: &ScreenPart, new: &[ScreenPart]) -> (Option<usize>, Found);                  // pure
 impl Store {
@@ -229,9 +228,7 @@ impl Store {
     pub fn notes(&self, actor: Actor, of: NotesOf) -> Result<Vec<NoteView>, CoreError>;                            // of a pin, an issue, or for somebody: a crew member or a person
     pub fn answer_note(&self, ctx: &Ctx, note: i64, text: &str, did: bool, change_ref: Option<&str>) -> Result<i64, CoreError>;
     pub fn settle_note(&self, ctx: &Ctx, note: i64, settled: bool) -> Result<(), CoreError>;         // the owner only
-    // Planned for working screens
-    pub fn put_screen(&self, ctx: &Ctx, new: NewScreen) -> Result<ScreenSaved, CoreError>;           // a new one, or a new version of `of`
-    pub fn looked(&self, look: NewLook) -> Result<Vec<Moved>, CoreError>;                            // places every open note again
+    pub fn put_screen(&self, ctx: &Ctx, new: PutScreen) -> Result<ScreenSaved, CoreError>;
 }
 ```
 **Finding a part again.** `nonlinear_core::find_again` matches `ScreenPart` values. Paths use `/` between levels. Distance counts the steps up to a common parent and back down. An unresolved tie leaves the pin lost. The first rule with exactly one match wins: (1) the same `data-name`: sure. (2) The same `id`: sure. (3) The same role and text: sure; among several, the one with the nearest path: guess. (4) The same role and path, with other text: guess. (5) None: lost. Two parts with one name don't count as a name, and the agent is told. A mark lies on the smallest part that holds all of it. If that is the whole screen, it lies on each part it covers by more than half, at most 8, and the note is as sure as the least sure of them.
@@ -251,10 +248,12 @@ an_agents_note_is_never_told_as_the_owners()
 the_notes_picture_is_kept_as_it_was()          // later changes don't touch it
 a_note_of_another_kind_needs_no_new_table()    // a made-up `pin_kind` in a test: listed, answered, seen, settled, searched, in the brief, in the trash
 ```
-- [ ] **Step 2: Run them.** Expected: they don't compile. **Step 3: Implement.** A screen's HTML is an attachment of 1b with its versions. `notes.rs` stores threads and checks the parent for access. `canvas/spots.rs` checks and locates shape and free marks. **Step 4: Run the tests.** Expected: 13 passed. **Step 5: Commit.** `git commit -m "core: add screens, and notes that keep their place"`
+- [ ] **Step 2: Run them.** Expected: they don't compile. **Step 3: Implement.** Each screen version keeps its cleaned HTML and parts in `canvas_screens`. `notes.rs` stores threads and checks the parent for access. `canvas/spots.rs` checks and locates shape and free marks. **Step 4: Run the tests.** Expected: 13 passed. **Step 5: Commit.** `git commit -m "core: add screens, and notes that keep their place"`
 
 ### Task 4: Core: pick, turn into issues, and everything that must know of a canvas
-The current code covers file retention, backups, restoring, drawing undo, trash and emptying it. The checks use `canvas.rs` and the existing undo, history, backup and trash checks. Picking, making issues, inbox, brief and search integration remain open.
+The current code covers file retention, backups, restoring, drawing undo, trash and emptying it. The restore proof compares both screen versions, the pick, the link and the issue made from a note. The checks use `canvas.rs` and the existing undo, history, backup and trash checks. Inbox and search integration remain open.
+
+**As built on 2026-12-30:** `0016_canvas_pick.sql` adds `canvases.picked`, `notes.made_issue` and `canvas_things.made_issue`. A pick and the name of a canvas are fields of an ordinary edit (`What::Canvas` with `Field::Picked` and `Field::Title`, in `canvas/pick.rs`), so history, undo and "changed since" are those of every edit. A pick isn't copied into the shared brain: the brief of the issue names the picked design, the reason and the number of open notes, so there is one place for it. `Store::note_to_issue` files an issue made of a note, one at a time, and goes back like any filing. `Store::pick_to_issue` does the same for the picked design. The issue is kept with the design, so it's still known after another pick and an undo. Until there are working screens, anything on a canvas can be picked. The names in the tests below are from before that.
 
 **Files:** Create: `canvas/pick.rs`. Modify: `files.rs`, `trash.rs`, `search.rs`, `brief_parts.rs`, `inbox.rs`, `backup_files.rs`. Test: `crates/core/tests/canvas_around.rs`  
 **Interfaces — Produces:** `Store::pick(&self, ctx, screen: i64, version: u32, over: &[i64], why: &str) -> Result<i64, CoreError>` (the decision's number); `Store::unpick(..)`; `Store::note_to_issue(&self, ctx, note: i64, new: NewIssue, anyway: bool) -> Result<String, CoreError>`; `TrashKind::{Canvas, Note}`; `InboxKind::{NoteAnswered, NoteLost}`, for notes of every kind.
@@ -262,7 +261,7 @@ The current code covers file retention, backups, restoring, drawing undo, trash 
 - [ ] **Step 2: Run them.** Expected: failures. **Step 3: Implement.** 1b's sweep asks one list of places that use a file; add ours there. **Step 4: Run the tests.** Expected: 12 passed. **Step 5: Commit.** `git commit -m "core: pick a screen, turn notes into issues, and keep canvases safe"`
 
 ### Task 5: Server: frame, "Try it", waiting, pointing, pictures
-The drawing, note, undo and wait calls are in `call.rs`. The window uses `CanvasSince` and `FinishShapes`. `Wait` uses the existing event stream in `live.rs` and returns a cursor for the next wait. A read-only key can use that cursor and has no changes of its own to skip. See `a_drawing_in_two_places` in `crates/server/tests/carried.rs`. The screen, frame, picture and pointing interfaces below remain planned.
+The drawing, note, undo and wait calls are in `call.rs`. The window uses `CanvasSince` and `FinishShapes`. `Wait` uses the existing event stream in `live.rs` and returns a cursor for the next wait. See `a_drawing_in_two_places` in `crates/server/tests/carried.rs`. The screen, frame, picture and pointing interfaces below remain planned. `crates/server/src/waits.rs` knows in memory which agents are in `Wait`, and the window asks with `WindowOp::WhoWaits`. A read-only key can use that cursor and has no changes of its own to skip.
 
 **Files:** Still to create: `crates/server/src/{frame,try_it,pointing,pictures}.rs`. Modify: `pages.rs`, `desk.rs`, `call.rs`, `wire/src/call.rs`. Test: `crates/server/tests/carried.rs`
 **Interfaces — Produces:** `Op::{Canvas, CanvasList, CanvasDraw, CanvasScreen, CanvasUndo, CanvasNew, CanvasPicture, AddNote, Notes, AnswerNote, NoteToIssue, Wait}`; `OwnerOp::{Pick, Unpick, SettleNote}`; `WindowOp::{CanvasSince, Looked, FinishShapes, PointAt, PictureMade, TryIt}`; `Desk::drawing_room(&self, on: bool)`, `Desk::try_out(&self, address: &str, title: &str, size: (u32, u32)) -> Result<(), String>`.
@@ -276,19 +275,19 @@ The drawing, note, undo and wait calls are in `call.rs`. The window uses `Canvas
 
 *Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 11 gives `non wait` two more reasons to end: an issue is done, or the checks of a pull request are through.*
 
-`crates/non/src/canvas.rs` handles sketches and threads. `commands.rs` handles waiting. MCP uses the same command definitions in `args.rs`. Examples and checks are in `help.txt`, `args_tests.rs` and `crates/non/tests/{cli,mcp}.rs`.
+`crates/non/src/canvas.rs` handles sketches and threads. `commands.rs` handles waiting. MCP uses the same command definitions in `args.rs`. Both use `quoted_by` for canvas text, including conflicts. The parent issue or imported project supplies the outside warning. Examples and checks are in `help.txt`, `args_tests.rs` and `crates/non/tests/{cli,mcp}.rs`.
 
 | Command | MCP tool | Does |
 |---|---|---|
 | `canvas 7`, `canvas list [ID]`, `canvas new ID "Title"` | `canvas`, `canvas_list`, `canvas_new` | Reads, lists, starts one |
-| `canvas picture 7 [--note 4 \| --thing 3 \| --area x,y,w,h] [--to FILE] [--large]` | `canvas_picture` | Planned. A picture. Without `--to` in the Mac's folder for temporary files |
+| `canvas shot 7 [--note 4 \| --thing 3 \| --area x,y,w,h] [--to FILE] [--large]` (another name: `canvas picture` puts one there) | `canvas_shot` | Planned. A picture. Without `--to` in the Mac's folder for temporary files |
 | `canvas draw 7 --seen 212 --say "…" -` | `canvas_draw` | The shape list, from standard input |
-| `canvas screen 7 "Title" FILE [--of 3] [--size 390x844]` | `canvas_screen` | Planned for working screens |
-| `canvas undo 7` | `canvas_undo` | Takes back its own last change |
-| `notes [--canvas 7]`, `note 4 "…" [--did] [--change 2]`, `note new --canvas 7 [--thing 3] "…"` | `notes`, `note`, `note_new` | Lists, replies or adds a note. Screen parts and making issues are still planned. |
+| `canvas screen 7 "Name" FILE [--part keep] [--size 390x844] [--seen 12]` | `canvas_screen` | Adds a screen, or a new version of the one with that name |
+| `canvas undo 7` | `canvas_undo` | Takes back its own last change still in effect, following any undo and redo |
+| `notes [--canvas 7]`, `note 4 "…" [--did] [--change 2]`, `note new --canvas 7 [--thing 3] "…"` | `notes`, `note`, `note_new` | Lists, replies or adds a note. Use `--part` with `--thing` for a screen part. Making issues is still planned. |
 | `wait [7] [--for 100s]` | `wait` | Ends on a pending note or reply, or new activity by another writer |
 
-- [ ] **Step 1: Write the failing tests:** the text of a canvas is as shown above, under 1,500 words, and says what it left out; every text by somebody is quoted; a late change exits 1 with what stands there now and the number to use next; `wait` without `--for` ends after 100 seconds for the command and 50 for MCP, and takes at most 60 minutes and 25 minutes, if the agent's program waits that long; MCP offers 36 tools including nine for drawings, notes and waiting; a picture is an image in the answer; `--json` for each; with Nonlinear closed, `wait` ends with the known message; a screen whose text needs its script gets a warning, and so does one with fewer than half of its buttons and fields named.
+- [ ] **Step 1: Write the failing tests:** the text of a canvas is as shown above, under 1,500 words, and says what it left out; every text by somebody is quoted; a late change exits 1 with what stands there now and the number to use next; `wait` without `--for` ends after 100 seconds for the command and 50 for MCP, and takes at most 60 minutes and 25 minutes, if the agent's program waits that long; the main MCP tool list stays within 13,000 characters as measured in `mcp.rs`; a picture is an image in the answer; `--json` for each; with Nonlinear closed, `wait` ends with the known message; a screen whose text needs its script gets a warning, and so does one with fewer than half of its buttons and fields named.
 - [ ] **Step 2: Implement.** The help says three things to an agent: give every part that can be talked about a `data-name`, and keep it from version to version; the first look must stand without scripts; look at the picture after each change. Why 100 and 50 seconds: Claude's Bash waits 2 minutes unless told otherwise (`code.claude.com/docs/en/tools-reference`), Codex stops an MCP tool after 60 seconds (`developers.openai.com/codex/mcp`), Claude ends a silent MCP call after 30 minutes (`/docs/en/mcp`).
 - [ ] **Step 3: Run the tests, and commit.** `git commit -m "non: let agents read a canvas, draw on it and answer notes"`
 
@@ -296,19 +295,22 @@ The drawing, note, undo and wait calls are in `call.rs`. The window uses `Canvas
 
 ### Task 7: Web: the canvas
 **Files:** Create: `web/src/screens/canvas/{excalidraw,sync}.ts`, `Canvas.tsx`, `List.tsx`, `web/no-mermaid/`. Modify: `package.json` (`overrides`), `vite.config.ts`, `keys.ts`, the project's and the issue's page, the head of a canvas (the window "Share…" of stage 7's Task 9b, with "Can write" for agents at first). Test: `web/tests/canvas.spec.ts`, `sync.test.ts`
+When another window moves a canvas to Trash, the editor closes. Its unfinished note stays visible and unsaved drawing changes can be saved as an Excalidraw file. Restore opens the full drawing again.
+
+**Also built on 2026-12-30:** `start.tsx` (an empty canvas), `talk.tsx`, `sketch.tsx` (the small picture in the lists, drawn from the things and without Excalidraw), `all.tsx` (cards, and the first canvas of an issue). A screen that somebody draws themselves is Excalidraw's `frame`, called "screen" everywhere. Its parts are what Excalidraw notes as `frameId`, or what lies on it completely (`screensOf` in `said.ts`). Task 8's screens come beside it.
 **Interfaces — Produces (as built on 2026-12-30):** `class Sync` in `sync.ts`: `open(board, things, change)`, `take(things, change)`, `changed()`, `flush()`, `again()`, `drop()` (returns Undo for a refused save), `name(id, name)`, `close()`, `state()`. It knows neither React nor Excalidraw. `excalidraw.ts` is the only file that calls Excalidraw: `boardOf(api)`, `toWhole(things, around, all)`, `draw`, `change`, `copy`, `pictureOf`. What the trial found is in `docs/notes/stage-8-trial.md`.
 - [ ] **Step 1: Write the failing tests:** what I drew is there after a reload, and in a second window within a second; an agent's shapes appear within a second, whole, with text that fits; a box under my hand doesn't move when an agent moves it (and what the agent did is in the list afterward); nothing of mine is replaced before it is saved (200 changes from each side at once, on 20 things: replayed, the end is the same in both windows and the core); undo takes back my stroke and leaves the agent's box; a dropped picture is kept in full (Excalidraw makes it smaller; our file is the original); without a server the canvas can still be drawn on and is saved when it comes back, and closing the window before that asks first; no built file names another address (esm.sh, excalidraw.com and others); the page asks no other address for anything (a trap for every request, with Chinese text and an emoji too); a pasted web address stays a text, and a pasted drawing with a live page in it arrives without that page; ⌘K is ours, and single letters are the canvas's while it has the focus; F6 goes from canvas to list to notes to changes and back, and Tab is never caught; with the keyboard alone: add a box and a text, name them, move them by 8 and by 1, put one in the trash.
 - [ ] **Step 2: Implement.** A stroke or a drag is saved when the hand lets go, typing after 1 second or as soon as the window asks to leave. The next read starts at the last change taken in. Changes from outside go in with `updateScene` and `NEVER`, by the core's change numbers and never through `reconcileElements`, which would drop an agent's change after a drag. They wait while a thing is under the hand or not saved yet. Pictures come in by our own way, not by Excalidraw's tool: the file goes to 1b's files first, whole, and its hash is the shape's `fileId`. Excalidraw can show live pages of its own, in a loose frame (its pull request 12191), so that is shut: `validateEmbeddable={false}`, and `onPaste` takes `iframe`, `embeddable` and `magicframe` out. Loaded only when a canvas is opened. Excalidraw's own menus for files, library, links, AI and "clear all" are off. Its light or dark follows ours. **Step 3: Commit.** `git commit -m "web: add the canvas"`
 
 ### Task 8: Web and app: working screens, the drawing room, "Try it"
-**Files:** Create: `web/src/looks/`, `crates/app/src/{drawing_room,try_it}.rs`. Test: `web/tests/screens.spec.ts`, `web/src/looks/*.test.ts`  
-**Interfaces — Produces:** `clean(html): { html, takenOut: string[] }`; `look(html, width, height): Promise<{ picture: Blob, map: ScreenPart[] }>`.
+**Files:** `crates/core/src/canvas/{html,css,screens}.rs`, `web/src/screens/canvas/{frames.ts,screens.tsx,screen-picture.ts}`, `web/tests/screens.spec.ts`.
+The core cleans HTML in `canvas/html.rs`. The window shows it in `/frame` and measures parts in `frames.ts`.
 - [ ] **Step 1: Write the failing tests:** a screen an agent sends is seen within 1 second (the frame itself, at its place) and is a picture within 3; the picture and the frame differ in fewer than 2 of 100 pixels for the 12 screens of the trial; the map has every button, field, link, heading, picture and named part that can be seen, at most 400, and nothing hidden; `clean` takes out scripts, `on…` attributes, `meta`, `base`, `link`, frames, and addresses other than `data:`, table of 40 cases; nothing in the frame runs, and the trap server counts 0; another size in the panel ("Phone", "Tablet", "Desktop", own) makes a new look, and the notes stay on their parts; pulling at a corner only makes the picture bigger; a screen that is broken HTML, empty, or 4,001 high (it says that it is big, and is shown).
-- [ ] **Step 2: Implement.** A screen is an `image` in Excalidraw with `customData.screen` and the picture's hash as `fileId`. The drawing room is made at the first need, with `background_throttling(Disabled)`, and closed after 10 quiet minutes.
+- [ ] **Step 2: Implement.** A screen is a `frame` with `customData.screen` pointing to its saved version. The window draws pictures from that frame.
 - [ ] **Step 3 (owner): "Try it".** Only after decision 4. A window with `incognito`, no key, no command, `on_navigation` for its own address only, `on_new_window` denied, WebRTC taken away in all frames. Attack it once more with the list of Task 1, by an agent that didn't build it. Expected: the trap server counts 0. With "May use the internet" that one window may, still without any key and without this Mac's own addresses; the policy of the others stays, and an agent can't turn it on. Closing it, or a script that never ends in it, changes nothing in the main window. **Step 4: Commit.** `git commit -m "web, app: show working screens, and let the owner try them"`
 
 ### Task 9: Web: marking and notes
-**Files:** Create: `web/src/screens/canvas/marks.ts`, `web/src/parts/notes/` (thread, state, who has seen it; stage 11 uses it too). Test: `web/tests/notes.spec.ts`
+**Files:** `web/src/screens/canvas/marks.ts`, `web/src/parts/notes/`, `web/src/screens/canvas/marks.test.ts`, `web/tests/{canvas,real-canvas,screens}.spec.ts`.
 - [ ] **Step 1: Write the failing tests:** pin, box and loop, on a drawing, on a screen's part, and across both; while marking, the part under the pointer lights up with its name; the marks stay in place while zooming and moving; a note is written with `⌘Enter`, and an unfinished one survives closing the window; the note's picture shows the spot with a margin of 24 pixels; "for agent-a" is chosen beforehand by the rule of Task 3 and can be changed; each note says whether its agent is listening now, will hear it at its next action (with when it was last heard), or that nobody will, with a line to copy; an answer appears in the thread within a second, with "Show what changed"; "Done, look" has Settle and Not yet; a guess has a question mark, "Yes, here" and "Put it elsewhere"; with the keyboard alone: from the list, `N` writes a note on a thing or on a part of a screen.
 - [ ] **Step 2: Implement.** Marks are a layer of ours above Excalidraw, never shapes of its own, so they are in no drawing and VoiceOver can read them. What is selected goes to the server at most every 300 ms. **Step 3: Commit.** `git commit -m "web: mark a spot and write a note"`
 
@@ -334,6 +336,8 @@ Their plans don't exist yet. So these two tasks say what must hold, not with whi
 
 ### Task 13: Talking beside the canvas (needs stage 6a)
 
+*(On 2026-12-30 the tab "Talk" came without a chat: each message is a note or a reply, about what is selected or about the whole canvas (`CanvasMark::Whole`), so it reaches an agent in any program. The chat of this task takes its place, or answers in it.)*
+
 *Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): the chip above the text box is the one part that its Task 8 uses for marked passages of an answer.*
 
 *(Updated on 2026-12-28, see [One page, several plans](2026-12-28-one-page-several-plans.md): model and effort sit beside the text box rather than in the chat head of `CanvasTalk` / `CanvasTalkSmall`; and 6a needs 12a and crew without waiting for Stage 5.)*
@@ -356,42 +360,57 @@ Their plans don't exist yet. So these two tasks say what must hold, not with whi
 
 **Rules for all of it:** It works without a paid service. The Mac takes out backgrounds by itself. A picture made by a paid model shows its price before and its cost after, and keeps to the limits of its key. It works with every AI company that Nonlinear knows, and says so where a model can't make pictures. The original of a picture always stays, and every step can be undone. A design is information for an agent, never an order.
 
+**As built on 2026-12-30** (Tasks 14 to 16, and of Task 8 what they need). Where the text above says something else, this counts:
+
+- **A screen is a live frame, and no picture with a map.** The owner decided so. The frame has `sandbox="allow-same-origin"` without scripts, its own address `/frame` with its own policy, and lies below Excalidraw's transparent canvas. So there is no `look` table, no `Looked` call, no drawing room and no html-to-image. The picture of a note is drawn from the page in the frame, through an SVG (`drawnScreen` in `frames.ts`). "Try it" doesn't exist.
+- **The size of the frame is the size of the page.** Pulling at a corner lays the screen out anew.
+- `0017_screens.sql`: the table `canvas_screens` has the cleaned HTML and the parts of each version. `notes.plain` is the picture without the drawing, and `projects.look` the look. A number of a version is never given out twice, also after an undo.
+- **Commands:** `non canvas screen 7 "Name" FILE.html [--part keep] [--size 390x844] [--seen 12]`, `canvas html`, `canvas picture`, `canvas look`, `note picture` and `note new --part`. The number of the canvas comes first, as in `canvas draw`. The same name again makes a new version, so there is no `--of`. As MCP tools: `canvas_screen` takes the HTML itself, and `canvas_picture` and `note_picture` don't exist, for the reason that `attach` has none: `non mcp` would open files with its own rights.
+- **What an agent hasn't seen isn't overwritten:** if somebody else made the version that is there, it needs `--seen`.
+- **Asking for versions** (`OwnerOp::AskScreens`) puts the empty frames there and writes one note to each agent, in one change. Only the owner or the agent asked for that version can fill its frame.
+- **Opinions** are notes, one for each point of view. The line below a screen counts what agents wrote on it.
+
 ### Task 14: Agents put pictures and screens on the canvas
 
 **Waits for:** 3, 5, 6, 8. **Files:** `crates/core/src/canvas/`, `crates/server/src/keys/pictures.rs`, `crates/non/src/canvas.rs`, `web/src/screens/canvas/make.tsx`.
-- [ ] `non canvas screen NAME FILE.html` and `non canvas picture NAME FILE.png` put it beside what is there, never on top. The same through MCP. A new version of a thing keeps its place, its notes and its number.
+- [x] `non canvas screen NAME FILE.html` and `non canvas picture NAME FILE.png` put it beside what is there, never on top. The same through MCP. A new version of a thing keeps its place, its notes and its number.
 - [ ] **"Make a picture"** on the canvas and for agents: words, up to four reference pictures or a marked spot, how many, which model of a key. It shows what it will cost if the price is known, runs in the background with "Stop", and puts the result beside the selection. Nothing is asked of a paid model without the owner's press or a limit they set.
-- [ ] **"Ask for versions":** two to six at once, from one agent or several, each in its own frame with who made it. While they work, empty frames stand there with the agent's name.
+- [x] **"Ask for versions":** one to six at once, from one agent or several. Only the owner and the agent asked for a version can change or remove its empty frame.
 
 ### Task 15: Click a section, and say or draw what should change
 
 **Waits for:** 9, 14. **Files:** `web/src/screens/canvas/parts.tsx`, `web/src/parts/notes/`.
-- [ ] Resting on a screen shows the outline of the part below the pointer with its name; a click selects it, `⌥↑` takes the part around it, the list of things has the parts too, for the keyboard and VoiceOver.
-- [ ] On a selected part: "Add a note", "Draw on it", "Change this…" (words go to the agent that made it, or another one), "Copy its HTML", "Make versions of this part".
-- [ ] What is drawn over a part belongs to its note: the agent gets the picture of the spot with and without the drawing, and the part's name, role, text and size.
-- [ ] Small changes without an agent: the text of a part, its color from the project's look, hide it. They make a new version.
+- [x] Resting on a screen shows the outline of the part below the pointer with its name; a click selects it, `⌥↑` takes the part around it, the list of things has the parts too, for the keyboard and VoiceOver.
+- [x] On a selected part: "Add a note", "Draw on it", "Change this…" (words go to the agent that made it, or another one), "Copy its HTML", "Make versions of this part".
+- [x] Strokes follow the first shape or screen part they are drawn on. The window saves each point as a share before rotation. If the shape disappears, the core gives its last position on the canvas.
+- [x] What is drawn over a part belongs to its note: the agent gets the picture of the spot with and without the drawing, and the part's name, role, text and size.
+- [x] Small changes without an agent: the text of a part, its color from the project's look, hide it. They make a new version.
 
 ### Task 16: A look for each project, and opinions from several agents
 
 **Waits for:** 14. **Files:** `NNNN_design_kit.sql`, `crates/core/src/kit.rs`, `web/src/screens/canvas/kit.tsx`.
 - [ ] A project has a look: colors with names (light and dark), fonts, sizes, corners, a logo, and parts such as a button, each a small piece of HTML. It can be made from a picture, from the project's CSS files, or by hand.
-- [ ] Screens use it by name (`var(--accent)`). Changing a color changes every screen on the canvas that uses it. An agent reads it with `non canvas look`, and it stands in the brief of an issue that belongs to a design.
-- [ ] **"Ask for opinions":** picked agents look at one screen from different points of view (first-time user, keyboard and VoiceOver, small window, wording). Each writes notes on parts, never changes anything, and one line on the canvas sums it up.
+- [x] Screens use it by name (`var(--accent)`). Changing a color changes every screen on the canvas that uses it. An agent reads it with `non canvas look`, and it stands in the brief of an issue that belongs to a design.
+- [x] **"Ask for opinions":** picked agents look at one screen from different points of view (first-time user, keyboard and VoiceOver, small window, wording). Each writes notes on parts, never changes anything, and one line on the canvas sums it up.
 
 ### Task 17: Touch up a picture
 
 **Waits for:** 7. **Files:** `web/src/screens/canvas/picture/`, `crates/app/src/cut_out.rs`.
-- [ ] A picture on the canvas opens in place with: **Remove background** (Apple's Vision, macOS 14 and later, on this Mac), crop, turn, mirror, size, cut into a shape, filters with a strength, brightness, contrast, saturation, warmth, blur; brush, eraser, fill, pick a color; text and shapes on it.
-- [ ] It keeps the original and the list of steps. "Compare" shows the original while it is held. "Back to the original" is always there. "Save as a copy" makes a second picture.
-- [ ] Works in the browser too, without Remove background, and says why.
+
+**As built on 2026-12-30:** Select a picture and press "Touch up…", or double-click it. The tool bar and the side panel are those of the canvas, with other tools in them. `picture/steps.ts` says what a step is, `pixels.ts` works out colors, blur and fill, because WebKit has no `filter` on a canvas, and `draw.ts` does the steps. The original's hash and the steps stand in the shape, in `customData.touched`, so sync, ⌘Z, "Take back" and history needed nothing new. What isn't saved yet is a draft. Background: `WindowOp::CutOut` to `Desk::cut_out`. The app calls Vision through `objc2`'s `msg_send!`, because its crate isn't among ours. Vision needs the Neural Engine and doesn't run in a command sandbox or on GitHub's Macs, so a test only checks that its calls are there with these types.
+- [ ] (Written. Nobody has seen a background go yet.) A picture on the canvas opens in place with: **Remove background** (Apple's Vision, macOS 14 and later, on this Mac), crop, turn, mirror, size, cut into a shape, filters with a strength, brightness, contrast, saturation, warmth, blur; brush, eraser, fill, pick a color; text and shapes on it.
+- [x] It keeps the original and the list of steps. "Compare" shows the original while it is held. "Back to the original" is always there. "Save as a copy" makes a second picture.
+- [x] Works in the browser too, without Remove background, and says why.
 
 ### Task 18: Save it, send it, keep it up to date
 
-**Waits for:** 2, 5. **Files:** `web/src/screens/canvas/save-as.tsx`, `crates/core/src/canvas/linked.rs`, `crates/server/src/canvas_files.rs`.
-- [ ] **Save as:** PNG (once and twice the size, with or without a ground), SVG, `.excalidraw`, HTML for a screen, for the whole canvas, a frame or the selection. `.excalidraw` files, pictures and HTML can be brought in by dropping them.
-- [ ] **"Send to…"** a chat, a room, an issue or a page: once, as it is now, or **linked**: a card with the newest picture, name and state, that opens the canvas.
-- [ ] **A canvas can belong to chats:** chosen ones get it by themselves. The next message there carries the newest picture and what changed in words, once for each change, and a chip above the text box says so and can be taken off. A chat on a paid key says what the picture adds.
-- [ ] What is private stays so: a canvas goes only where somebody sends it, and an agent sees it only if it may see the canvas.
+**Waits for:** 2, 5. **Files:** `web/src/screens/canvas/{save-as,send-to,links,take,places}.tsx`, `along.ts`, `copies.ts`, `crates/core/src/canvas/links.rs`, `0018_canvas_links.sql`.
+
+**As built on 2026-12-30:** A link is a field of the canvas (`Field::Links`), so history and undo are those of an edit. The page of an issue shows linked canvases as cards, and its brief names them for an agent that may see the canvas. The card is drawn from what the server has, so it needs no picture of its own. To an agent a canvas goes as a note. A room or a page receives a link to the whole canvas. This gives no new access. SVG files include the fonts they need.
+- [ ] **Save as** offers PNG, SVG and `.excalidraw` for a drawing or selection. Working screens appear as pictures in those files. You can also save a working screen as a standalone HTML file. Importing HTML is still open.
+- [x] **Send to** offers issues, agents, chats, rooms and pages. You can link a drawing to an issue or chat.
+- [ ] **Linked chats** show a new picture with the next message after a change. You can leave it out. The cost estimate for a picture on a paid key is still open.
+- [x] What is private stays so: a canvas goes only where somebody sends it, and an agent sees it only if it may see the canvas.
 
 ### Task 19: Use a design in the rest of the app
 

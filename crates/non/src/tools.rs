@@ -17,7 +17,7 @@ pub(crate) const FOLDER: &str = "folder";
 const REVIEWER: &str = "Only the team’s designated reviewer can do this in the terminal";
 
 /// The commands that have no tool, and why. An agent that asks for one gets to read it.
-const NONE: [(&str, &str); 16] = [
+const NONE: [(&str, &str); 18] = [
     ("page new", "Create a page with non page new"),
     (
         "page add",
@@ -33,6 +33,14 @@ const NONE: [(&str, &str); 16] = [
         "save",
         "Saving files here would use the MCP server’s permissions",
     ),
+    (
+        "canvas picture",
+        "Opening files here would use the MCP server’s permissions. You can include a picture in the screen’s HTML",
+    ),
+    (
+        "note picture",
+        "Saving files here would use the MCP server’s permissions",
+    ),
     ("triage", "Review Triage in the terminal"),
     ("triage ask", REVIEWER),
     ("triage decline", REVIEWER),
@@ -46,7 +54,7 @@ const NONE: [(&str, &str); 16] = [
 ];
 
 /// What a command takes and its tool doesn't.
-const NOT_GIVEN: [(&str, &str); 6] = [
+const NOT_GIVEN: [(&str, &str); 8] = [
     ("page", "raw"),
     ("page write", "file"),
     // It lets go of everything that another run has, and that may be the one that asks. So it
@@ -55,6 +63,8 @@ const NOT_GIVEN: [(&str, &str); 6] = [
     // These would be opened with the rights of this program. The text itself can be given.
     ("create", "description_file"),
     ("edit", "description_file"),
+    ("canvas screen", "file"),
+    ("canvas html", "to"),
     ("say", "file"),
 ];
 
@@ -195,7 +205,9 @@ impl Tool {
             inputs: own
                 .map(Input::of)
                 .map(|mut input| {
-                    if name.starts_with("page ") && input.name == "text" {
+                    if (name.starts_with("page ") && input.name == "text")
+                        || (name == "canvas screen" && input.name == "html")
+                    {
                         input.needed = true;
                     }
                     input
@@ -220,7 +232,7 @@ impl Tool {
             if !input.says.is_empty()
                 && !matches!(
                     (input.name.as_str(), input.kind),
-                    ("id" | "team", Kind::Text)
+                    ("id" | "team", Kind::Text) | ("canvas", Kind::Number)
                 )
                 && !matches!(
                     (self.name.as_str(), input.name.as_str()),
@@ -243,8 +255,13 @@ impl Tool {
                             | "choice"
                     ) | (_, "canvas")
                         | ("canvas" | "note", "id")
+                        | ("canvas_new" | "canvas_list", "of")
                         | ("canvas_new", "title")
-                        | ("canvas_draw", "say" | "note")
+                        | ("canvas_draw" | "canvas_screen", "say" | "note" | "seen")
+                        | ("canvas_screen", "html" | "name")
+                        | ("canvas_html", "version" | "part" | "name")
+                        | ("note", "did" | "change")
+                        | ("note_new", "thing")
                         | ("note" | "note_new", "text")
                         | ("set", "field" | "value" | "clear")
                         | ("react", "emoji" | "comment")

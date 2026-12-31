@@ -3,13 +3,14 @@
 use std::fmt;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use axum::http::{StatusCode, Uri};
 use nonlinear_core::{Actor, CoreError, Ctx, new_key};
 use nonlinear_wire::{ChatOp, CopyKind, GO_BACK_PAGE, Part, WindowOp, is_readable_line};
 use serde_json::{Value, json};
 use tokio::task;
+use tokio::time::timeout;
 
 use crate::auth::Address;
 use crate::backups;
@@ -30,6 +31,9 @@ pub(crate) const STARTS: &str = "nlw_";
 const WHY: usize = 200;
 /// The same for an address, in bytes.
 const ADDRESS: usize = 2048;
+/// How long the Mac may take to cut something out. Mostly it takes a second. The window gives up on
+/// any answer after a minute, and then nobody would hear why.
+const CUTTING: Duration = Duration::from_secs(45);
 
 /// The window, for a server that has one. The key is made at each start and is only ever in
 /// memory: whoever holds this gives it to the page, and nobody writes it anywhere.
@@ -82,6 +86,7 @@ pub(crate) async fn answer(
         && !matches!(
             &op,
             WindowOp::CanvasSince { .. }
+                | WindowOp::WhoWaits { .. }
                 | WindowOp::Rows(_)
                 | WindowOp::FindInRooms { .. }
                 | WindowOp::RoomPage { .. }
@@ -133,6 +138,7 @@ pub(crate) async fn answer(
                 | WindowOp::OpenFile { .. }
                 | WindowOp::ShowInFinder { .. }
                 | WindowOp::SaveAs { .. }
+                | WindowOp::SaveMade { .. }
                 | WindowOp::ExportPages { .. }
                 | WindowOp::PracticeIssueUrl { .. }
                 | WindowOp::CloseCopy
@@ -252,6 +258,13 @@ pub(crate) async fn answer(
         }
         WindowOp::CanvasSince { canvas, since } => {
             at_the_store(app, move |app| value(app.store.canvas_since(canvas, since))).await
+        }
+        WindowOp::WhoWaits { canvas } => {
+            let crew = app.live.waits.at(canvas);
+            at_the_store(app, move |app| {
+                value(app.store.who_of_these_sees(canvas, &crew))
+            })
+            .await
         }
         WindowOp::FinishShapes {
             canvas,
@@ -695,6 +708,55 @@ pub(crate) async fn answer(
             };
             ask(&app, window, turn, find, |desk, (name, from)| {
                 desk.save_as(&name, &from).map(|to| json!(to))
+            })
+            .await
+        }
+        WindowOp::SaveMade { sha, name } => {
+            takes_its_time(link);
+            let turn = app.busy.with_dialog("save as")?;
+            let find = move |app: &App| {
+                // It can have come from an agent, as the name of a screen.
+                let name = nonlinear_core::file_name(&name)?;
+                let kept = app.store.blob_for(Actor::Owner, &sha, false)?;
+                Ok((plain_name(&name), kept.path))
+            };
+            ask(&app, window, turn, find, |desk, (name, from)| {
+                desk.save_as(&name, &from).map(|to| json!(to))
+            })
+            .await
+        }
+        WindowOp::CutOut { sha } => {
+            takes_its_time(link);
+            let turn = app.busy.with("cut out")?;
+            let find = move |app: &App| Ok(app.store.blob_for(Actor::Owner, &sha, false)?.path);
+            let keeps = Arc::clone(&app);
+            let cut = ask(&app, window, turn, find, move |desk, from| {
+                let cut = desk.cut_out(&from)?;
+                let saved = keeps.store.save_blob(&ctx, &cut[..]);
+                saved
+                    .map(|(sha, _)| json!(sha))
+                    .map_err(|error| error.to_string())
+            });
+            // Nobody can stop the Mac at it. But whoever waits gets their window back.
+            timeout(CUTTING, cut).await.unwrap_or_else(|_| {
+                Err(Refusal::new(
+                    StatusCode::GATEWAY_TIMEOUT,
+                    "Removing the background took too long, so the picture is as it was. Try \
+                     again later, or make the picture smaller first.",
+                ))
+            })
+        }
+        WindowOp::CanvasesOfChat { chat } => {
+            at_the_store(app, move |app| value(app.store.canvases_of_chat(chat))).await
+        }
+        WindowOp::CanvasWasSent {
+            chat,
+            canvas,
+            thing,
+            change,
+        } => {
+            at_the_store(app, move |app| {
+                value(app.store.canvas_was_sent(chat, canvas, thing, change))
             })
             .await
         }

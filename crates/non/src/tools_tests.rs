@@ -60,6 +60,8 @@ fn no_tool_takes_a_path() {
     assert_eq!(
         paths,
         [
+            ("canvas_screen".to_owned(), "file".to_owned()),
+            ("canvas_html".to_owned(), "to".to_owned()),
             ("write_page".to_owned(), "file".to_owned()),
             ("say".to_owned(), "file".to_owned()),
             file("create"),

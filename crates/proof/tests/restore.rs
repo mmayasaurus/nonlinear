@@ -312,6 +312,39 @@ fn some_of_everything(place: &Place) -> (Running, Made) {
     store
         .draw(&owner_ctx(), serde_json::from_value(drawing).unwrap())
         .unwrap();
+    let screen = |html| {
+        let new = json!({"canvas":canvas,"name":"Start","html":html});
+        store
+            .put_screen(&owner_ctx(), serde_json::from_value(new).unwrap())
+            .unwrap()
+    };
+    screen("<button>Begin</button>");
+    let second = screen("<button>Start</button>");
+    assert_eq!(second.version, 2);
+    let pin =
+        json!({"canvas":{"canvas":canvas,"spot":{"change":second.change,"mark":"whole","on":[]}}});
+    let note = store
+        .add_note(
+            &owner_ctx(),
+            serde_json::from_value(json!({"pin":pin,"body":"Use the new button."})).unwrap(),
+        )
+        .unwrap();
+    let new = json!({"team":"TST","title":"Add the start button"});
+    let issue = store
+        .note_to_issue(
+            &owner_ctx(),
+            note,
+            serde_json::from_value(new).unwrap(),
+            true,
+        )
+        .unwrap();
+    let edit = json!({"what":{"canvas":canvas},"changes":[
+        {"field":"picked","from":null,"to":{"thing":second.thing,"name":"Start","why":"Clearer wording."}},
+        {"field":"links","from":null,"to":{"add":[{"to":{"issue":issue.id}}]}}
+    ]});
+    store
+        .edit(&owner_ctx(), &[serde_json::from_value(edit).unwrap()])
+        .unwrap();
     let page = store
         .new_page(
             &owner_ctx(),

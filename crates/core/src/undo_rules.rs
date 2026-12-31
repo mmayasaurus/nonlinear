@@ -77,6 +77,21 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("canvas_new", Err(NEW)),
     ("canvas_draw", Ok(())),
     ("canvas_undo", Ok(())),
+    ("canvas_screen", Ok(())),
+    ("screen_back", Ok(())),
+    ("change_part", Ok(())),
+    ("canvas_picture", Ok(())),
+    (
+        "ask_screens",
+        Err(
+            "You can’t undo a request once it’s sent. Remove the empty screens from the canvas \
+             instead.",
+        ),
+    ),
+    (
+        "ask_opinions",
+        Err("You can’t undo a request once it’s sent. Settle its notes instead."),
+    ),
     ("add_note", Err(NEW)),
     (
         "answer_note",
@@ -413,8 +428,8 @@ pub(crate) fn way(kind: &str) -> Way {
         // that a new issue was filed with goes where the issue goes. What the owner began to
         // write for an issue went with it to another team, and goes back with it: the move
         // itself does that.
-        "attachment.add" | "board.renumber" | "claim.end" | "draft.set" | "label.create"
-        | "session.end" => Way::None,
+        "attachment.add" | "board.renumber" | "canvas.issue" | "claim.end" | "draft.set"
+        | "label.create" | "note.issue" | "session.end" => Way::None,
         _ => Way::Never,
     }
 }

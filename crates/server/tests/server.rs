@@ -554,6 +554,40 @@ fn owner_ops() -> Vec<OwnerOp> {
             note: 1,
             settled: true,
         },
+        OwnerOp::ChangePart(
+            serde_json::from_value(
+                json!({"canvas":1,"thing":2,"version":1,"part":"0","to":{"hidden":true}}),
+            )
+            .unwrap(),
+        ),
+        OwnerOp::ScreenBack {
+            canvas: 1,
+            thing: 2,
+            version: 1,
+        },
+        OwnerOp::AskScreens(
+            serde_json::from_value(
+                json!({"canvas":1,"text":"x","who":["agent-a"],"size":[390,844]}),
+            )
+            .unwrap(),
+        ),
+        OwnerOp::AskOpinions(
+            serde_json::from_value(
+                json!({"canvas":1,"spot":{"change":1,"mark":"whole","on":[]},"asks":[{"who":"agent-a","text":"x"}]}),
+            )
+            .unwrap(),
+        ),
+        OwnerOp::NoteToIssue {
+            note: 1,
+            issue: serde_json::from_value(json!({"title": "Made of a note"})).unwrap(),
+            anyway: false,
+        },
+        OwnerOp::PickToIssue {
+            canvas: 1,
+            thing: 1,
+            issue: serde_json::from_value(json!({"title": "Made of a design"})).unwrap(),
+            anyway: false,
+        },
         OwnerOp::AddTeam {
             prefix: "TSU".into(),
             name: "Another".into(),
@@ -909,6 +943,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
                 seen: 0,
                 say: text(),
                 note: None,
+                picture_was: None,
                 steps: vec![nonlinear_wire::CanvasStep::Add(
                     json!({"type":"rectangle","x":1,"y":2}),
                 )],
@@ -921,6 +956,29 @@ fn agent_ops() -> Vec<(Op, bool)> {
                 change: None,
                 anyway: None,
             },
+            false,
+        ),
+        (
+            Op::CanvasScreen(
+                serde_json::from_value(json!({"canvas":1,"name":"One","html":"<p>x</p>"})).unwrap(),
+            ),
+            false,
+        ),
+        (
+            Op::CanvasHtml {
+                canvas: 1,
+                thing: "One".into(),
+                version: None,
+                part: None,
+            },
+            true,
+        ),
+        (Op::CanvasLook(1), true),
+        (
+            Op::CanvasPicture(
+                serde_json::from_value(json!({"canvas":1,"name":"Logo","sha":"0".repeat(64)}))
+                    .unwrap(),
+            ),
             false,
         ),
         (
@@ -1228,7 +1286,9 @@ async fn the_read_only_key_can_read_but_not_change() {
             (Op::Rooms, _) => assert_eq!(answer.status, 403),
             (Op::Next { .. }, _) => assert_eq!(answer.status, 400, "{op:?}"),
             // The read-only call to create it was refused.
-            (Op::Canvas { .. }, _) => assert_eq!(answer.status, 404),
+            (Op::Canvas { .. } | Op::CanvasHtml { .. } | Op::CanvasLook(_), _) => {
+                assert_eq!(answer.status, 404);
+            }
             (_, true) => assert_eq!(answer.status, 200, "{op:?}: {}", answer.body),
             (_, false) => {
                 let why = answer.refused(403);
@@ -1330,7 +1390,7 @@ async fn every_call_does_its_work_for_an_agent_and_none_of_it_as_nonlinear() {
             Op::Next { .. } | Op::Judge { .. } => 400,
             // Nothing is kept under that hash, its own work is no work to check,
             // and it has let go of the issue by saying that it's done.
-            Op::Attach { .. } => 404,
+            Op::Attach { .. } | Op::CanvasPicture(_) => 404,
             Op::Check { .. } => 409,
             Op::Unclaim { .. } => 409,
             _ => 200,
@@ -1366,7 +1426,7 @@ async fn the_owner_may_do_what_agents_do_and_its_own() {
             | Op::Ask(_)
             | Op::AskAnswered { .. } => 403,
             Op::ReadNew | Op::Next { .. } | Op::Check { .. } | Op::Judge { .. } => 400,
-            Op::Attach { .. } => 404,
+            Op::Attach { .. } | Op::CanvasPicture(_) => 404,
             _ => 200,
         };
         assert_eq!(answer.status, expected, "{op:?}: {}", answer.body);
@@ -3601,8 +3661,11 @@ async fn the_window_key_opens_everything_the_owner_may_do() {
             | WindowOp::PracticeThrowAway { .. }
             | WindowOp::PracticeSaveReport { .. }
             | WindowOp::AskToGoBack => 400,
+            // The word is no hash of a file.
+            WindowOp::SaveMade { .. } | WindowOp::CutOut { .. } => 400,
             // There are no two labels to join, and the window hears that as the owner would.
             WindowOp::CanvasSince { .. }
+            | WindowOp::WhoWaits { .. }
             | WindowOp::FinishShapes { .. }
             | WindowOp::BeforeJoin { .. }
             | WindowOp::HistoryTexts { .. }
@@ -3658,6 +3721,8 @@ fn sets_something(op: &WindowOp) -> bool {
         },
         WindowOp::StopRunning { .. }
         | WindowOp::FinishShapes { .. }
+        | WindowOp::CutOut { .. }
+        | WindowOp::CanvasWasSent { .. }
         | WindowOp::SetPref { .. }
         | WindowOp::AddLink { .. }
         | WindowOp::SetDraft { .. }
@@ -3737,6 +3802,8 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::ExportPages { .. }
         | WindowOp::PickFolder { .. }
         | WindowOp::SaveAs { .. }
+        | WindowOp::SaveMade { .. }
+        | WindowOp::CanvasesOfChat { .. }
         | WindowOp::OpenLink { .. }
         | WindowOp::OpenFile { .. }
         | WindowOp::ShowInFinder { .. }
@@ -3783,6 +3850,7 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::InSettings { .. }
         | WindowOp::AtLogin { on: None }
         | WindowOp::ReadList { .. }
+        | WindowOp::WhoWaits { .. }
         | WindowOp::Lately => false,
     }
 }
@@ -4003,9 +4071,10 @@ async fn a_copy_that_can_only_be_looked_at_changes_nothing() {
             | WindowOp::CodeFile { .. }
             | WindowOp::CodeTree { .. }
             | WindowOp::OpenTool { .. } => 403,
-            WindowOp::NonLink | WindowOp::KeyModels { .. } => 400,
+            WindowOp::NonLink | WindowOp::SaveMade { .. } | WindowOp::KeyModels { .. } => 400,
             WindowOp::RunningText { .. } => 404,
             WindowOp::CanvasSince { .. }
+            | WindowOp::WhoWaits { .. }
             | WindowOp::BeforeJoin { .. }
             | WindowOp::HistoryTexts { .. }
             | WindowOp::Chats(

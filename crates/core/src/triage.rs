@@ -4,8 +4,9 @@ use nonlinear_wire::{InTriage, Snoozed, Triage, TriageAnswer, TriageRule, name_k
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::json;
 
+use crate::access::{can_see_team, visible_issue_id};
 use crate::claims::{held_by, may_work_in, quiet_before, status_kind};
-use crate::issues::{Found, add_comment, find_issue, is_there, issue_name};
+use crate::issues::{Found, add_comment, find_issue};
 use crate::store::newest_event;
 use crate::teams::{Way, first_status, status_numbered, team_id};
 use crate::undo::Event;
@@ -126,22 +127,25 @@ impl Store {
             let mut rules = std::collections::BTreeMap::new();
             for pair in teams.query_map([team], |r| Ok((r.get(0)?, r.get(1)?)))? {
                 let (id, prefix) = pair?;
-                rules.insert(prefix, rule(conn, id)?);
+                if can_see_team(conn, ctx.actor, id)? {
+                    rules.insert(prefix, rule(conn, id)?);
+                }
             }
             let mut rows = conn.prepare(
-                "SELECT i.id, i.found_at FROM issues i JOIN teams t ON t.id=i.team_id
+                "SELECT i.id, i.found_at, t.prefix FROM issues i JOIN teams t ON t.id=i.team_id
                 JOIN statuses s ON s.id=i.status_id WHERE s.kind='triage' AND i.trashed_at IS NULL
                 AND t.trashed_at IS NULL AND (?1 IS NULL OR t.id=?1) ORDER BY i.created_at, i.id",
             )?;
             let mut waiting = Vec::new();
             let now = self.now();
             let before = quiet_before(conn, now, self.limits())?;
-            for row in rows.query_map([team], |r| Ok((r.get(0)?, r.get::<_, Option<i64>>(1)?)))? {
-                let (id, source) = row?;
-                let found_at = match source {
-                    Some(source) if is_there(conn, source)? => Some(issue_name(conn, source)?),
-                    _ => None,
-                };
+            let mut rows = rows.query([team])?;
+            while let Some(row) = rows.next()? {
+                if !rules.contains_key(&row.get::<_, String>(2)?) {
+                    continue;
+                }
+                let id = row.get(0)?;
+                let found_at = visible_issue_id(conn, ctx.actor, row.get(1)?)?;
                 waiting.push(InTriage {
                     issue: crate::views::issue_view(conn, id, before, ctx.actor)?,
                     found_at,

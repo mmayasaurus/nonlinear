@@ -16,9 +16,14 @@ import type { BrainPage } from '../wire/BrainPage.ts'
 import type { CameBack } from '../wire/CameBack.ts'
 import type { CanGoBack } from '../wire/CanGoBack.ts'
 import type { CanvasNews } from '../wire/CanvasNews.ts'
+import type { CanvasOfChat } from '../wire/CanvasOfChat.ts'
 import type { CanvasRow } from '../wire/CanvasRow.ts'
 import type { CanvasView } from '../wire/CanvasView.ts'
 import type { Drawn } from '../wire/Drawn.ts'
+import type { ProjectLook } from '../wire/ProjectLook.ts'
+import type { ScreenSaved } from '../wire/ScreenSaved.ts'
+import type { ScreenView } from '../wire/ScreenView.ts'
+import type { ScreensAsked } from '../wire/ScreensAsked.ts'
 import type { NoteView } from '../wire/NoteView.ts'
 import type { Changes } from '../wire/Changes.ts'
 import type { ChatList } from '../wire/ChatList.ts'
@@ -121,6 +126,10 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
   canvas_new: number
   canvas_draw: Drawn
   canvas_undo: Drawn
+  canvas_screen: ScreenSaved
+  canvas_html: ScreenView
+  canvas_picture: Drawn
+  canvas_look: ProjectLook | null
   notes: NoteView[]
   add_note: number
   answer_note: number
@@ -195,6 +204,10 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
 
 interface OwnerAnswers extends Record<Name<OwnerOp>, unknown> {
   settle_note: null
+  change_part: ScreenSaved
+  screen_back: ScreenSaved
+  ask_screens: ScreensAsked
+  ask_opinions: number[]
   add_team: number
   add_team_like: MadeLike
   change_page: null
@@ -219,6 +232,8 @@ interface OwnerAnswers extends Record<Name<OwnerOp>, unknown> {
   trash: number[]
   put_back: CameBack
   empty_trash: Emptied
+  note_to_issue: Filed
+  pick_to_issue: Filed
   file_issue: Filed
   join_labels: number[]
   call_owner: number[]
@@ -273,6 +288,7 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   find_in_rooms: [RoomId, SaidId][]
   canvas_since: CanvasView
   finish_shapes: null
+  who_waits: string[]
   room_page: RoomPage
   seen_room: null
   list_room: null
@@ -334,6 +350,10 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   project_files: ProjectFile[]
   pick_folder: string | null
   save_as: string | null
+  save_made: string | null
+  cut_out: string
+  canvases_of_chat: CanvasOfChat[]
+  canvas_was_sent: null
   open_link: null
   open_file: null
   show_in_finder: null
@@ -415,6 +435,10 @@ const kinds = {
   canvas_new: 'changes',
   canvas_draw: 'changes',
   canvas_undo: 'changes',
+  canvas_screen: 'changes',
+  canvas_html: 'looks',
+  canvas_picture: 'changes',
+  canvas_look: 'looks',
   notes: 'looks',
   add_note: 'changes',
   answer_note: 'changes',
@@ -485,6 +509,10 @@ const kinds = {
 
 const ownerKinds = {
   settle_note: 'changes',
+  change_part: 'changes',
+  screen_back: 'changes',
+  ask_screens: 'changes',
+  ask_opinions: 'changes',
   add_team: 'changes',
   add_team_like: 'changes',
   change_page: 'changes',
@@ -511,6 +539,8 @@ const ownerKinds = {
   empty_trash: 'changes',
   join_labels: 'changes',
   file_issue: 'changes',
+  note_to_issue: 'changes',
+  pick_to_issue: 'changes',
   call_owner: 'changes',
   save_template: 'changes',
   triage_rule: 'changes',
@@ -563,6 +593,7 @@ const windowKinds = {
   find_in_rooms: 'looks',
   canvas_since: 'looks',
   finish_shapes: 'once',
+  who_waits: 'looks',
   room_page: 'looks',
   seen_room: 'changes',
   list_room: 'changes',
@@ -625,6 +656,11 @@ const windowKinds = {
   project_files: 'looks',
   pick_folder: 'once',
   save_as: 'once',
+  save_made: 'once',
+  // The same picture gives the same again, and nothing is changed by it.
+  cut_out: 'once',
+  canvases_of_chat: 'looks',
+  canvas_was_sent: 'once',
   open_link: 'once',
   open_file: 'once',
   show_in_finder: 'once',
@@ -695,7 +731,7 @@ export type Look = Looks<Exclude<Op, { owner: OwnerOp } | { window: WindowOp }>,
 
 /** Those that only the owner can finish, in a dialog of the Mac. They take as long as that. */
 const dialogs: ReadonlySet<string> = new Set<Name<WindowOp> | Name<ChatOp>>([
-  'ask_company_key', 'ask_linear_key', 'export_pages', 'open_tool', 'pick_folder', 'save_as', 'practice_save_report', 'mac_pick', 'link_non',
+  'ask_company_key', 'ask_linear_key', 'export_pages', 'open_tool', 'pick_folder', 'save_as', 'save_made', 'practice_save_report', 'mac_pick', 'link_non',
 ])
 
 /** Those that copy a whole backup before they answer. */
@@ -705,7 +741,7 @@ const longOnes: ReadonlySet<string> = new Set<Name<WindowOp>>(['look_inside', 'g
     disk that may be slow. That can take minutes. */
 const askOthers: ReadonlySet<string> = new Set<Name<WindowOp> | Name<ChatOp>>([
   'ask_company_key', 'forget_company_key', 'key_models', 'save_company_key', 'all_keys_limit',
-  'ask_linear_key', 'linear_key', 'forget_linear_key',
+  'cut_out', 'ask_linear_key', 'linear_key', 'forget_linear_key',
   'practice_teams', 'practice_start', 'practice_choose', 'practice_stop', 'practice_progress', 'practice_report',
   'practice_save_report', 'practice_discard', 'practice_issue_url',
   'practice_look', 'practice_open', 'practice_agents', 'practice_throw_away',

@@ -689,6 +689,10 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
             | Op::CanvasNew(_)
             | Op::CanvasDraw(_)
             | Op::CanvasUndo { .. }
+            | Op::CanvasScreen(_)
+            | Op::CanvasHtml { .. }
+            | Op::CanvasPicture(_)
+            | Op::CanvasLook(_)
             | Op::Notes(_)
             | Op::AddNote(_)
             | Op::AnswerNote { .. }
@@ -756,6 +760,12 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
             | Op::NameInFolder { .. } => "nothing",
             Op::Owner(one) => match one {
                 OwnerOp::SettleNote { .. }
+                | OwnerOp::NoteToIssue { .. }
+                | OwnerOp::ChangePart(_)
+                | OwnerOp::ScreenBack { .. }
+                | OwnerOp::AskScreens(_)
+                | OwnerOp::AskOpinions(_)
+                | OwnerOp::PickToIssue { .. }
                 | OwnerOp::AddTeam { .. }
                 | OwnerOp::SaveField(_)
                 | OwnerOp::SaveView(_)
@@ -797,6 +807,7 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
             Op::Window(one) => match one {
                 WindowOp::FindInRooms { .. }
                 | WindowOp::CanvasSince { .. }
+                | WindowOp::WhoWaits { .. }
                 | WindowOp::FinishShapes { .. }
                 | WindowOp::RoomPage { .. }
                 | WindowOp::SeenRoom { .. }
@@ -870,6 +881,10 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | WindowOp::ExportPages { .. }
                 | WindowOp::PickFolder { .. }
                 | WindowOp::SaveAs { .. }
+                | WindowOp::SaveMade { .. }
+                | WindowOp::CutOut { .. }
+                | WindowOp::CanvasesOfChat { .. }
+                | WindowOp::CanvasWasSent { .. }
                 | WindowOp::OpenLink { .. }
                 | WindowOp::OpenFile { .. }
                 | WindowOp::ShowInFinder { .. }

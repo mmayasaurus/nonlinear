@@ -89,6 +89,7 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             canvas: 0,
             since: 0,
         },
+        WindowOp::WhoWaits { canvas: 0 },
         WindowOp::FinishShapes {
             canvas: 0,
             seen: 0,
@@ -159,6 +160,18 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             id: 1,
             version: None,
             as_it_is: false,
+        },
+        WindowOp::SaveMade {
+            sha: word.into(),
+            name: word.into(),
+        },
+        WindowOp::CutOut { sha: word.into() },
+        WindowOp::CanvasesOfChat { chat: 0 },
+        WindowOp::CanvasWasSent {
+            chat: 0,
+            canvas: 0,
+            thing: None,
+            change: 0,
         },
         WindowOp::OpenLink {
             url: format!("https://example.com/{word}"),
@@ -320,6 +333,7 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             chat: 1,
             words: word.into(),
             files: Vec::new(),
+            drawings: None,
         }),
         WindowOp::Chats(ChatOp::GoOn { chat: 1 }),
         WindowOp::Chats(ChatOp::AskAgain { chat: 1 }),

@@ -476,6 +476,7 @@ impl App {
                 let look = blocking(move || Look::chosen(&store)).await?;
                 Ok(Good::Whole(pages::page(look)))
             }
+            (Address::Frame, _) => Ok(Good::Whole(pages::frame())),
             // The one file that isn't built: it says how the owner wants the page.
             (Address::Asset("look.css"), _) => {
                 let store = Arc::clone(&self.store);

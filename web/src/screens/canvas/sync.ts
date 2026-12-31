@@ -74,6 +74,7 @@ export const TYPING = 1_000
 export const labelOf = (id: string) => `${id}:label`
 /** The shapes that the server takes. Whatever else is pasted doesn't come in. */
 const types: ReadonlySet<string> = new Set(['rectangle', 'ellipse', 'diamond', 'text', 'line', 'arrow', 'frame', 'freedraw', 'image'])
+export const isKnown = (type: string) => types.has(type)
 
 /** What Excalidraw notes for itself, or what no canvas has. */
 const own: ReadonlySet<string> = new Set(['version', 'versionNonce', 'updated', 'isDeleted', 'label', 'link'])
@@ -187,8 +188,8 @@ export class Sync {
 
   /** The drawing goes away. What was drawn still gets saved. */
   close() {
-    this.flush()
-    clearTimeout(this.#typing)
+    // A canvas moved to Trash during a drag won't get a pointerup.
+    this.#flush()
     this.#board = null
   }
 
@@ -207,13 +208,47 @@ export class Sync {
 
   /** Saves what is there now, also in the middle of a text. */
   readonly flush = () => {
-    if (!this.#board || this.#board.busy() === 'hand') return
+    if (this.#board?.busy() !== 'hand') this.#flush()
+  }
+
+  #flush() {
+    if (!this.#board) return
     clearTimeout(this.#typing)
     this.#typing = undefined
     if (this.#look()) this.#refused = null
     this.#takeWaiting()
     this.#send()
     this.#say()
+  }
+
+  /** The server chooses free names and places for new screens from the saved drawing. */
+  saved(): Promise<void> {
+    this.flush()
+    return new Promise((resolve, reject) => {
+      const check = () => {
+        const { unsaved, refused } = this.state()
+        if (unsaved && refused === null) return
+        stop()
+        if (refused !== null) reject(new Error(refused))
+        else resolve()
+      }
+      const stop = this.subscribe(check)
+      check()
+    })
+  }
+
+  /** Keep a touch-up out of the drawing and its retry queue until the store accepts it. */
+  async replacePicture(shape: Shape, was: string) {
+    const old = this.#things.get(shape.id)
+    if (!old || old.gone) throw new Error('This picture was deleted from the canvas meanwhile. Choose “Save as a copy” to keep your changes.')
+    const body = kept(shape)
+    if (old.name) body['name'] = old.name
+    const whole = body as JsonValue
+    const steps = [{ whole }]
+    const say = saidOf(steps, () => old)
+    const drawn = await this.#server.draw({ canvas: this.#canvas, seen: this.#seen, say, steps, note: null, picture_was: was })
+    this.#drawn(drawn, say)
+    this.take([{ ...old, body: whole, whole: true, by: 'owner', change: drawn.change }], this.#seen)
   }
 
   /** Only a refused save can be discarded. Keep its steps for Undo. */
@@ -349,6 +384,11 @@ export class Sync {
       if (box && this.#known.get(box.id)?.isShort === true) all.set(box.id, box)
     }
     const names = new Map(this.things().map(({ id, name }) => [name.trim().toLowerCase(), id]))
+    // What the server doesn't have yet has its name as well.
+    for (const [id, step] of [...(this.#going ?? []), ...this.#next]) {
+      const name = 'whole' in step ? (step.whole as { name?: string }).name : undefined
+      if (name !== undefined) names.set(name.trim().toLowerCase(), id)
+    }
     for (const [id, shape] of all) {
       const known = this.#known.get(id)
       if (shape.isDeleted) {
@@ -361,7 +401,10 @@ export class Sync {
         const taken = names.get(name.trim().toLowerCase())
         // A copy has the name of what it was made from, and a name is there once.
         if (name === '' || (taken !== undefined && taken !== id)) delete body['name']
-        else body['name'] = name
+        else {
+          body['name'] = name
+          names.set(name.trim().toLowerCase(), id)
+        }
         this.#next.set(id, { whole: body as JsonValue })
       }
       this.#keep(shape, known?.change ?? 0, false)
@@ -390,6 +433,12 @@ export class Sync {
     this.#say()
   }
 
+  #drawn(drawn: Drawn, say: string) {
+    const others = drawn.overtook.filter(({ by }) => by !== 'owner')
+    this.#tell.drawn(drawn, say)
+    if (others.length > 0) this.#tell.overtook(others, drawn.event)
+  }
+
   #send() {
     if (this.#going || this.#refused !== null) return
     // An agent has taken it away already, and the server refuses to do that twice.
@@ -400,12 +449,13 @@ export class Sync {
     this.#next = new Map()
     const steps = [...going.values()]
     // Told as seen only up to before what waits for the hand: then the server says who was overtaken.
-    const waiting = [...going.keys()].flatMap((id) => {
+    let seen = this.#seen
+    for (const id of going.keys()) {
       const [now, known] = [this.#things.get(id), this.#known.get(id)]
-      return now && now.change > (known?.change ?? 0) ? [now.change - 1] : []
-    })
+      if (now && now.change > (known?.change ?? 0)) seen = Math.min(seen, now.change - 1)
+    }
     const say = saidOf(steps, (id) => this.#things.get(id))
-    this.#server.draw({ canvas: this.#canvas, seen: Math.min(this.#seen, ...waiting), say, note: null, steps })
+    this.#server.draw({ canvas: this.#canvas, seen, say, note: null, steps })
       .then(
         (drawn) => {
           this.#going = null
@@ -422,11 +472,9 @@ export class Sync {
             if (n === undefined || (old && old.change >= drawn.change)) continue
             const body = 'whole' in step ? step.whole : { ...old?.body as object, ...('change' in step ? step.change.to as object : {}) }
             const name = (body as { name?: string }).name ?? ''
-            this.#things.set(id, { id, n, name, by: 'owner', body, change: drawn.change, whole: 'whole' in step || old?.whole === true, gone: 'remove' in step })
+            this.#things.set(id, { id, n, name, by: 'owner', body, change: drawn.change, whole: 'whole' in step || old?.whole === true, gone: 'remove' in step, ...(old?.screen && { screen: old.screen }) })
           }
-          const others = drawn.overtook.filter(({ by }) => by !== 'owner')
-          this.#tell.drawn(drawn, say)
-          if (others.length > 0) this.#tell.overtook(others, drawn.event)
+          this.#drawn(drawn, say)
           if (this.#board?.busy() === null) this.#takeWaiting()
           this.#send()
         },

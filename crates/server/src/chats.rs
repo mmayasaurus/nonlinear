@@ -471,8 +471,19 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
             }
             json!(chat)
         }
-        ChatOp::Say { chat, words, files } => {
-            let sent = store.chat_send(ctx, chat, &words, &files)?;
+        ChatOp::Say {
+            chat,
+            words,
+            files,
+            drawings,
+        } => {
+            let sent = store.chat_send(
+                ctx,
+                chat,
+                &words,
+                &files,
+                drawings.as_deref().unwrap_or_default(),
+            )?;
             if !repeat {
                 let mut book = talks.book();
                 for &id in sent.waiting.iter().chain([&sent.said]) {
@@ -2156,6 +2167,7 @@ mod between_calls {
                 chat,
                 words: "one".into(),
                 files: vec![],
+                drawings: None,
             },
         )
         .unwrap();
@@ -2658,6 +2670,7 @@ mod going_back {
                 chat,
                 words: "one".into(),
                 files: vec![],
+                drawings: None,
             };
             answer(&app, &owner_ctx(), say).unwrap();
         });
@@ -2821,6 +2834,7 @@ fn a_running_chat_needs_no_list_even_when_its_model_disappears() {
             chat,
             words: "one".into(),
             files: vec![],
+            drawings: None,
         },
     )
     .unwrap();
@@ -2881,6 +2895,7 @@ fn tuning_and_starting_ask_only_for_a_missing_model() {
         chat,
         words: "one".into(),
         files: vec![],
+        drawings: None,
     });
     assert_eq!(fake.looks(), 3);
     assert_eq!(fake.sent().len(), 1);
@@ -2922,6 +2937,7 @@ fn stopping_the_first_start_frees_the_place_for_another_message() {
                 chat,
                 words: chat.to_string(),
                 files: vec![],
+                drawings: None,
             },
         )
         .unwrap()

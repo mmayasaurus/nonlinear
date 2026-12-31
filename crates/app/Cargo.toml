@@ -6,7 +6,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 
-# As in the workspace, except for the first one: three files here talk to the Mac's own
+# As in the workspace, except for the first one: four files here talk to the Mac's own
 # interface, and that can't be done without `unsafe`. Each of them allows it for itself.
 [lints.rust]
 unsafe_code = "deny"
@@ -26,7 +26,6 @@ everyday = ["nonlinear-core/everyday", "pages"]
 trial = [
     "objc2-app-kit/NSGraphics",
     "objc2-foundation/NSAppleEventDescriptor",
-    "objc2-foundation/NSData",
     "objc2-foundation/NSDate",
     "objc2-foundation/NSNotification",
     "objc2-foundation/NSPathUtilities",
@@ -85,10 +84,12 @@ objc2-core-foundation = { workspace = true, features = ["CFDate", "CFRunLoop", "
 objc2-core-graphics = { workspace = true, features = [
     "CGEventSource",
     "CGEventTypes",
+    "CGImage",
 ] }
 objc2-foundation = { workspace = true, features = [
     "NSArray",
     "NSBundle",
+    "NSData",
     "NSDate",
     "NSDateFormatter",
     "NSDictionary",

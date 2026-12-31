@@ -116,6 +116,7 @@ Read these before you change anything. The project owner is "the owner".
   emptying of the trash has come, that the name of a folder goes with that once
   its agent has left,
   that an answer told an agent of an issue that it was given,
+  up to which change a chat was given the picture of a canvas,
   that another shift asked an already-open question,
   up to which line of the inbox the Mac was told,
   what is left of a removed account’s folder, what it knows of a repository
@@ -578,8 +579,8 @@ The Rust tests can still fail the job.
   holds that too, as WebKit's source says. No try can see a name being looked up.
 - The icons are made by `scripts/make-icons.py` from the drawing in `docs/mockups/icon.py`.
   Change the drawing, not the files.
-- `unsafe` is only in `src/mac.rs`, in `src/notice_center.rs`, and in `src/trial.rs`, which is in
-  no finished app.
+- `unsafe` is only in `src/mac.rs`, in `src/cut_out.rs`, in `src/notice_center.rs`, and in
+  `src/trial.rs`, which is in no finished app.
 - Notices on the Mac: `crates/server/src/mac_notices.rs` hands each line of the inbox to the app once,
   by the kinds that the owner chose, and says which are over. It also sets the number on the icon.
   `src/notices.rs` decides whether one comes, `src/words.rs` what it says. It
@@ -1353,7 +1354,33 @@ When you build a screen:
   agent's change after a drag is lost. Give Excalidraw only props that stay the same: with a new one at
   each draw it never stops drawing. `web/scripts/canvas-parts.ts` takes the addresses of others out of it
   and stops the build if a new version has them elsewhere. `docs/notes/stage-8-trial.md` says what was
-  tried. Notes on a spot are in `web/src/parts/notes/`, for other places too.
+  tried. Notes on a spot are in `web/src/parts/notes/`, for other places too. The lists of canvases draw
+  their small pictures with `sketch.tsx`, never with Excalidraw. "Talk" and "Ask an agent" have no messages
+  of their own: they send notes about the whole canvas. A screen that somebody draws is a `frame`, and
+  deleting one leaves what was drawn on it. The name and the picked design are fields of an edit on
+  `{ canvas: id }`, and so is where it is linked (`links`): the table `canvas_links` has the lines.
+  A picture that was touched up has `customData.touched` in its shape: the hash of its original, that of the
+  version without its background, and the steps (`picture/steps.ts`). `fileId` is what they give. A canvas keeps
+  the files of all three (`files_of` in `crates/core/src/canvas/draw.rs`), so whoever lets a shape name another
+  file adds it there. A shape that comes from a file or a copy goes through `anew` in `copies.ts`: with its old
+  ID it would take the place of the first one. Where a canvas can be sent is one list, `useDestinations` in
+  `places.tsx`. `goesAlong` in `along.ts` is all that a chat needs of the canvases that belong to it, and
+  `pictureOfScreen` in `screen-picture.ts` answers for the picture of a working screen.
+- **A screen that is HTML** is such a `frame` too. Its body names a line of `canvas_screens`
+  (`customData.screen`), and only `crates/core/src/canvas/screens.rs` changes that name: whatever a window
+  sends there, the thing keeps its own, or a drag would bring an old version back. The page goes by
+  `CanvasThing::screen`. **What an agent wrote never runs.** It is cleaned by `canvas/html.rs`, with
+  `canvas/css.rs` for its styles, before it is saved, and it stands in a frame without scripts at `/frame`,
+  which has a policy of its own. The window cleans nothing by itself. A page that is too deep or has too many
+  parts is refused before it is read, or one page could hold up everybody who writes. The frames lie below
+  Excalidraw's canvas, so no press ever reaches what is in them: `frames.ts` asks the page inside which part
+  is below the pointer. A part goes by its path, counted by elements from the body, in the core and in the
+  window alike. Only the window knows where a part is, and only the core (`find_again`) which one it is in
+  another version. The look of a project is a field of the project (`Field::Look`).
+  Every picture of a screen, for a note or a list, is its page written into an SVG by `addressOf` in
+  `frames.ts`, from a real frame: only there the styles are worked out, and the page's own policy refuses
+  them elsewhere. A screen that is pasted, on the same canvas too, is one of its own: `bring` copies its HTML,
+  and its history starts there.
 - **The map of what waits for what** (`web/src/screens/map/`) draws only what is in sight, so what
   a key leads to may not be on the page yet. `goTo` draws it, `reveal` moves the map to it, and
   then it gets the focus. `docs/notes/map-trial.md` says what React Flow and dagre can do and what

@@ -1,14 +1,62 @@
 //! Which issues an agent may change: one that it works on, or one that it filed, as long as
 //! nobody else has it and it is still to do. The owner may change all of them.
 
+use rusqlite::{Connection, OptionalExtension};
 use serde_json::json;
 
 use crate::claims::{
     NEEDS_CHECK, ended_in_the_trash, free_or_mine, holder, may_work_in, status_kind, wrong_team,
 };
-use crate::issues::{Found, find_issue, known_issue};
+use crate::issues::{Found, find_issue, issue_name, known_issue};
 use crate::teams::finishes;
 use crate::{Actor, CoreError, StandDownCode, Tx};
+
+pub(crate) fn can_see_team(conn: &Connection, actor: Actor, team: i64) -> Result<bool, CoreError> {
+    match actor {
+        Actor::Crew(id) => may_work_in(conn, id, team),
+        _ => Ok(true),
+    }
+}
+
+/// A project room or canvas is shared with its other active teams. An issue
+/// in that project still belongs to its own team alone.
+pub(crate) fn can_see_parent(
+    conn: &Connection,
+    actor: Actor,
+    team: i64,
+    project: Option<i64>,
+) -> Result<bool, CoreError> {
+    if can_see_team(conn, actor, team)? {
+        return Ok(true);
+    }
+    let (Actor::Crew(crew), Some(project)) = (actor, project) else {
+        return Ok(false);
+    };
+    Ok(conn.prepare_cached(
+        "SELECT 1 FROM project_teams p JOIN crew_teams c USING(team_id)
+         JOIN teams t ON t.id=p.team_id WHERE p.project_id=?1 AND c.crew_id=?2 AND t.trashed_at IS NULL",
+    )?.exists((project, crew))?)
+}
+
+/// A related issue can move to another team or go into Trash while the link stays.
+pub(crate) fn visible_issue_id(
+    conn: &Connection,
+    actor: Actor,
+    issue: Option<i64>,
+) -> Result<Option<String>, CoreError> {
+    let Some(id) = issue else { return Ok(None) };
+    let team: Option<i64> = conn
+        .prepare_cached(
+            "SELECT t.id FROM issues i JOIN teams t ON t.id=i.team_id
+             WHERE i.id=?1 AND i.trashed_at IS NULL AND t.trashed_at IS NULL",
+        )?
+        .query_row([id], |r| r.get(0))
+        .optional()?;
+    match team {
+        Some(team) if can_see_team(conn, actor, team)? => issue_name(conn, id).map(Some),
+        _ => Ok(None),
+    }
+}
 
 /// Looks up an issue for whoever wants to do something with it. If the owner put it in the
 /// trash while this agent had it, the refusal says so.

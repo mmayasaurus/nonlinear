@@ -148,6 +148,23 @@ pub enum Op {
     CanvasList(crate::CanvasOf),
     CanvasNew(crate::NewCanvas),
     CanvasDraw(crate::Draw),
+    /// Answers `ScreenSaved`.
+    CanvasScreen(crate::PutScreen),
+    /// The HTML of a screen, by its number or name. Answers `ScreenView`.
+    CanvasHtml {
+        canvas: i64,
+        thing: String,
+        /// The one that is there now, if nothing is said.
+        #[serde(default)]
+        version: Option<u32>,
+        /// Only this part of it.
+        #[serde(default)]
+        part: Option<String>,
+    },
+    /// Answers `Drawn`.
+    CanvasPicture(crate::PutPicture),
+    /// The look of the project that a canvas belongs to. Answers `ProjectLook` or `null`.
+    CanvasLook(i64),
     CanvasUndo {
         canvas: i64,
         change: Option<i64>,
@@ -529,6 +546,33 @@ pub enum OwnerOp {
     SettleNote {
         note: i64,
         settled: bool,
+    },
+    /// Answers `ScreenSaved`.
+    ChangePart(crate::ChangePart),
+    /// Makes an older version the newest one. Answers `ScreenSaved`.
+    ScreenBack {
+        canvas: i64,
+        thing: u32,
+        version: u32,
+    },
+    /// Answers `ScreensAsked`.
+    AskScreens(crate::AskScreens),
+    /// Answers the numbers of the notes, one for each.
+    AskOpinions(crate::AskOpinions),
+    /// Files an issue made of a note. Answers what `FileIssue` does.
+    NoteToIssue {
+        note: i64,
+        issue: NewIssue,
+        #[serde(default)]
+        anyway: bool,
+    },
+    /// The same for the design that was picked on a canvas.
+    PickToIssue {
+        canvas: i64,
+        thing: u32,
+        issue: NewIssue,
+        #[serde(default)]
+        anyway: bool,
     },
     SaveTemplate {
         from: Option<crate::IssueTemplate>,

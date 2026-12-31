@@ -74,6 +74,10 @@ fn description(command: &mut Command) -> Option<(&mut Option<PathBuf>, &mut Opti
             desc,
             ..
         } => Some((description_file, desc)),
+        Command::Canvas {
+            what: Some(CanvasCommand::Screen { file, html, .. }),
+            ..
+        } => Some((file, html)),
         _ => None,
     }
 }
@@ -119,6 +123,9 @@ fn from_file(command: &mut Command, home: &Path) -> Result<Option<Written>, Stri
     }
     if page {
         return Err("This page is too long. Write one section at a time.".into());
+    }
+    if matches!(command, Command::Canvas { .. }) {
+        return Err("This screen is too large. Use smaller pictures and try again.".into());
     }
     // A new one has no ID yet.
     let id = id_of(command).unwrap_or("ABC-12");
@@ -178,6 +185,10 @@ pub(crate) fn dashes(command: &mut Command, dash_is_text: bool) -> Vec<&mut Stri
             what: Some(CanvasCommand::Draw { steps, .. }),
             ..
         } => (None, vec![steps]),
+        Command::Canvas {
+            what: Some(CanvasCommand::Screen { html, .. }),
+            ..
+        } => (None, html.iter_mut().collect()),
         Command::Note {
             what: Some(NoteCommand::New { text, .. }),
             ..

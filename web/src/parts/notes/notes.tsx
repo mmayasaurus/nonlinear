@@ -1,5 +1,5 @@
+import { useId, useRef, useState, type ReactNode } from 'react'
 import { PageLinks } from '../../screens/docs/page-links.tsx'
-import { useId, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import type { NoteView } from '../../wire/NoteView.ts'
@@ -25,11 +25,12 @@ export function Face({ who, people, size = 28 }: { who: string; people: People; 
   return <Portrait name={who} face={people.crew.find(({ name }) => name === who)?.portrait} size={size} silent />
 }
 
-/** The sign of a note, with its number: at its spot, in the list and at its thread. */
-export function NoteSign({ number, state, found, size = 24 }: { number: number | null; state: NoteView['state']; found: NoteView['found']; size?: number }) {
+/** The sign of a note, with its number: at its spot, in the list and at its thread. `isPin`: at its
+    spot a check mark says that it is done, because no words stand beside it there. */
+export function NoteSign({ number, state, found, size = 24, isPin = false }: { number: number | null; state: NoteView['state']; found: NoteView['found']; size?: number; isPin?: boolean }) {
   return (
     <span className="note-sign" data-state={state} data-found={found} style={{ width: size, height: size }} aria-hidden="true">
-      {state === 'did' ? <Icon name="check" size={Math.round(size * 0.6)} /> : (number ?? '')}
+      {isPin && state === 'did' ? <Icon name="check" size={Math.round(size * 0.6)} /> : (number ?? '')}
       {found === 'guess' && state !== 'settled' && <span className="note-unsure">?</span>}
     </span>
   )
@@ -76,6 +77,8 @@ interface ThreadProps {
   onSettle: (settled: boolean) => void
   onTrash: () => void
   onClose: () => void
+  /** The issue that was made of it, as a link. */
+  filed?: ReactNode
   /** What an answer changed, if it says so. */
   changed?: (ref: string) => ReactNode
   isSending: boolean
@@ -84,12 +87,15 @@ interface ThreadProps {
 }
 
 /** One note with its answers. Only the owner settles it: an agent can say that it is done. */
-export function NoteThread({ note, where, people, answer, onWrite, onAnswer, onSettle, onTrash, onClose, changed, isSending, problem, off }: ThreadProps) {
+export function NoteThread({ note, where, people, answer, onWrite, onAnswer, onSettle, onTrash, onClose, filed, changed, isSending, problem, off }: ThreadProps) {
   const title = useId()
   const { says, color } = howFar(note)
   const said = [{ id: 0, author: note.author, body: note.body, at: note.at, change_ref: null as string | null }, ...note.replies]
   const isSettled = note.state === 'settled'
   const isEmpty = answer.trim() === ''
+  const isDone = note.state === 'did'
+  const field = useRef<HTMLInputElement & HTMLTextAreaElement>(null)
+  const [isNotYet, setNotYet] = useState(false)
   return (
     <section
       className="note-thread"
@@ -111,6 +117,7 @@ export function NoteThread({ note, where, people, answer, onWrite, onAnswer, onS
       <header>
         <NoteSign number={note.id} state={note.state} found={note.found} />
         <h2 id={title}>Note {note.id}, {where}</h2>
+        {isDone && <span className="note-far" data-color={color} role="status">{says}</span>}
         <Menu label="More about this note" button={<IconButton icon="more" label="More" size={28} />}>
           <MenuItem icon="trash" off={off} onAction={onTrash}>Move to Trash</MenuItem>
         </Menu>
@@ -128,15 +135,30 @@ export function NoteThread({ note, where, people, answer, onWrite, onAnswer, onS
           </li>
         ))}
       </ol>
-      <p className="note-far" data-color={color} role="status"><Words>{says}</Words></p>
+      {!isDone && <p className="note-far" data-color={color} role="status"><Words>{says}</Words></p>}
+      {filed !== undefined && <p className="note-filed">{filed}</p>}
       <div className="note-answer">
-        <Field label="Reply" hideLabel placeholder="Reply" lines={1} look="medium" value={answer} onChange={onWrite} off={off} />
+        <Field label="Reply" hideLabel placeholder={isNotYet && !isDone ? 'What’s still missing?' : 'Reply'} inputRef={field} lines={1} look="medium" value={answer} onChange={onWrite} off={off} />
       </div>
       {problem}
       <footer>
         {isSettled
           ? <Button size="small" icon="undo" off={off} onPress={() => { onSettle(false) }}>Reopen</Button>
-          : <Button size="small" look={note.state === 'did' && isEmpty ? 'primary' : 'secondary'} icon="check" off={off} onPress={() => { onSettle(true) }}>Settle</Button>}
+          : <Button size="small" look={isDone && isEmpty ? 'primary' : 'secondary'} icon="check" off={off} onPress={() => { onSettle(true) }}>{isDone ? 'Looks good, settle' : 'Settle'}</Button>}
+        {isDone && isEmpty && (
+          <Button
+            size="small"
+            off={off}
+            onPress={() => {
+              // Whoever made it only hears of words, so the field for them is next.
+              field.current?.focus()
+              setNotYet(true)
+              onSettle(false)
+            }}
+          >
+            Not yet
+          </Button>
+        )}
         {!isEmpty && <Button size="small" look="primary" keys="⌘ Enter" isPending={isSending} off={off} onPress={onAnswer}>Reply</Button>}
       </footer>
     </section>
