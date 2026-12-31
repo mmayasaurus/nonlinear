@@ -296,6 +296,16 @@ fn some_of_everything(place: &Place) -> (Running, Made) {
     store
         .pause(&owner_ctx(), &PauseWhat::Team("OTH".into()), None)
         .unwrap();
+    let rule = json!({"id":0,"team":"OTH","name":"Say hello","when":"filed","only_if":[],
+        "then":[{"comment":"Welcome."}],"on":true});
+    let rule = serde_json::from_value(rule).unwrap();
+    store
+        .save_automation(&owner_ctx(), None, &rule, None)
+        .unwrap();
+    let new = json!({"team":"OTH","title":"The rule greets this one"});
+    store
+        .create_issue(&owner_ctx(), serde_json::from_value(new).unwrap(), true)
+        .unwrap();
     let project = json!({ "team": "TST", "name": "A project", "goal": "To be there again" });
     let project = store
         .add_project(&owner_ctx(), serde_json::from_value(project).unwrap())
@@ -372,6 +382,18 @@ fn some_of_everything(place: &Place) -> (Running, Made) {
             )
             .unwrap();
     }
+    store
+        .attach_to_page(&owner_ctx(), page, "sketch.png", &picture, None, None)
+        .unwrap();
+    // What lies in a system folder can't be picked.
+    let notes = tempfile::Builder::new()
+        .prefix("notes-")
+        .tempdir_in("/tmp")
+        .unwrap();
+    let notes = store.pick_docs_folder(notes.path(), None).unwrap();
+    store
+        .add_docs_folder(&owner_ctx(), &notes, Some(project), false, false)
+        .unwrap();
     let look = json!({"v":1,"theme":"fleece","mode":"mac","rows":"roomy","icons":"pencil"});
     store
         .save_look(
