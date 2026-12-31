@@ -249,6 +249,20 @@ fn the_team_of_an_agent_and_its_last_model_count_too() {
 }
 
 #[test]
+fn rules_that_do_not_fit_come_with_a_later_reply() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    house_rule(&b, &format!("First {}", "word ".repeat(1000)));
+    house_rule(&b, &format!("Second {}", "word ".repeat(1000)));
+    let start = hears(&b, &a).unwrap();
+    assert!(start.contains("> First") && !start.contains("> Second"));
+    assert!(start.contains("1 rule from the owner. Run `non rules`"));
+    let next = hears(&b, &a).unwrap();
+    assert!(next.contains("> Second") && !next.contains("> First"));
+    assert_eq!(hears(&b, &a), None);
+}
+
+#[test]
 fn a_long_rule_is_named_and_never_cut() {
     let b = Bench::quick();
     let a = b.agent("agent-a", "one");
