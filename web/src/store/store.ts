@@ -311,6 +311,9 @@ export class Store {
       last sent, or a question about it answered. Only those are sent when the field is left: a
       draft of yesterday isn't saved because somebody clicked through its field. */
   readonly #typedHere = new Map<string, Draft>()
+  /** One text per window and page, including when the editor is opened again. */
+  readonly pageDraft = `text-${crypto.randomUUID()}`
+  readonly #pageWrites = new Map<number, { flush: boolean }>()
   /** What a draft of a field stood over right after its edit was saved: `#fieldSaved` sees to that. */
   readonly #wentOn = new Map<string, string>()
   /** Which draft a text was sent from, by what it is about and the text itself, if the draft has
@@ -485,6 +488,10 @@ export class Store {
   readonly leave = (how: 'begin' | 'ask' | 'stayed' | 'last' = 'begin'): Leaving => {
     if (how === 'last') return this.#lastWords()
     if (how === 'begin' || this.#noesBefore === undefined) {
+      for (const key of this.#typedHere.keys()) {
+        const { about, name } = draftPlace(key)
+        if (name === this.pageDraft) this.savePage(Number(about.slice('page-'.length)))
+      }
       this.#saveForClose()
       this.#noesBefore = this.#noes()
       this.#line.send()
@@ -1761,10 +1768,48 @@ export class Store {
   readonly write = (about: string, name: string, text: string | null, shown = '', kind: DraftKind = 'words') => {
     const key = `${DRAFT}${this.#calledNow(about)}.${name}`
     this.#joined.delete(key)
-    const draft: Draft | null = text === null ? null : { from: this.#draftNow(key)?.from ?? shown, text, ...(kind === 'choice' && { chosen: Date.now() }) }
+    const previous = name === this.pageDraft ? this.#typedHere.get(key) : this.#draftNow(key)
+    const draft: Draft | null = text === null ? null : { from: previous?.from ?? shown, text, ...(kind === 'choice' && { chosen: Date.now() }) }
     if (draft) this.#typedHere.set(key, draft)
     else this.#typedHere.delete(key)
     this.#setDraft(key, draft)
+  }
+
+  /** Blur, unmount and window close all flush the same edit. A second write must
+      wait until the first has advanced the draft's starting text. */
+  readonly savePage = (page: number, shown?: (sent: string, result: { at: number; text: string } | undefined) => void, refused?: (sent: string, why: string) => void) => {
+    const about = `page-${String(page)}`
+    const key = `${DRAFT}${about}.${this.pageDraft}`
+    const draft = this.#typedHere.get(key)
+    if (!draft || this.#previous || this.#closed) return
+    const writing = this.#pageWrites.get(page)
+    if (writing) {
+      writing.flush = true
+      return
+    }
+    const pending = { flush: false }
+    this.#pageWrites.set(page, pending)
+    const { text, from: start } = draft
+    const finish = () => {
+      if (this.#pageWrites.get(page) !== pending) return
+      this.#pageWrites.delete(page)
+      if (pending.flush && this.#typedHere.get(key)?.text !== text) this.savePage(page)
+    }
+    const { answer } = this.send({ write_page: { page, text, start, from: null, section: null, append: false, take_out: false, beside: false, cuts: false } }, (result) => {
+      if (this.#pageWrites.get(page) !== pending) return
+      if (result === undefined || (typeof result === 'object' && 'done' in result)) {
+        shown?.(text, result && { at: result.done.at, text: result.done.text ?? text })
+        if (this.#typedHere.get(key)?.text === text) this.#typedHere.delete(key)
+        this.putAway(about, this.pageDraft, text, text)
+      } else refused?.(text, 'Review the page and try saving again.')
+      finish()
+    })
+    void answer.catch((why: unknown) => {
+      // An expired reply also calls the success callback with no result.
+      if (why instanceof Refused && typeof why.detail === 'object' && why.detail !== null && 'done' in why.detail && why.detail.done === true) return
+      refused?.(text, why instanceof Error ? why.message : String(why))
+      finish()
+    })
   }
 
   /** Puts a draft away once the text that it had was sent and saved. If it says something else
@@ -1773,7 +1818,7 @@ export class Store {
       that is there already, how it stands there now. Then it is written over that. */
   readonly putAway = (about: string, name: string, sent: string, saved?: string) => {
     const key = `${DRAFT}${this.#calledNow(about)}.${name}`
-    const now = this.#draftNow(key)
+    const now = this.#draftNow(key) ?? (name === this.pageDraft ? this.#typedHere.get(key) : undefined)
     if (!now) return
     const left = leftOf(name, now, sent, saved)
     if (!left) this.#putAway(key)
@@ -1848,6 +1893,7 @@ export class Store {
   #finishDrafts() {
     for (const key of [...this.#typing.keys()]) this.#saveDraft(key, true)
     this.#typedHere.clear()
+    this.#pageWrites.clear()
     this.#joined.clear()
     this.#sentFrom.clear()
     this.#wentOn.clear()
@@ -1912,6 +1958,9 @@ export class Store {
       drafts[name] = draft
       states[name] = this.#draftState(key)
     }
+    // Removing a saved copy in another window must not clear this editor.
+    const local = this.#typedHere.get(start + this.pageDraft)
+    if (local) drafts[this.pageDraft] = local
     return { drafts, states }
   }
 

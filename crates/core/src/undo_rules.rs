@@ -228,6 +228,17 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("list_room", Err(SETTING)),
     ("learn", Err(NEW)),
     ("decide_from", Err(NEW)),
+    ("new_page", Err(NEW)),
+    (
+        "write_page",
+        Err("Open Versions to restore an earlier version of this page."),
+    ),
+    ("change_page", Err("Open the page to change it again.")),
+    ("check_page", Err("Open the page to check it again.")),
+    (
+        "page_wrong",
+        Err("Check the page again to clear this note."),
+    ),
     ("resolve", Err(NEW)),
     // ---- Chats with AI models ----
     ("save_company_key", Err(SETTING)),
@@ -374,10 +385,10 @@ pub(crate) fn way(kind: &str) -> Way {
         // Taking back that an issue was filed puts it into the trash, as long as nothing has
         // happened to it.
         "issue.create" => Way::Trash,
-        "message.trash" | "view.trash" | "own_field.trash" | "font.trash" | "look.trash"
-        | "canvas.trash" | "note.trash" | "link.trash" | "attachment.trash" | "brain.trash"
-        | "chat.trash" | "comment.trash" | "crew.retire" | "issue.trash" | "label.trash"
-        | "project.trash" | "team.trash" => Way::PutBack,
+        "page.trash" | "message.trash" | "view.trash" | "own_field.trash" | "font.trash"
+        | "look.trash" | "canvas.trash" | "note.trash" | "link.trash" | "attachment.trash"
+        | "brain.trash" | "chat.trash" | "comment.trash" | "crew.retire" | "issue.trash"
+        | "label.trash" | "project.trash" | "team.trash" => Way::PutBack,
         "font.put_back"
         | "look.put_back"
         | "canvas.put_back"
@@ -388,6 +399,7 @@ pub(crate) fn way(kind: &str) -> Way {
         | "view.put_back"
         | "own_field.put_back"
         | "message.put_back"
+        | "page.put_back"
         | "chat.put_back"
         | "comment.put_back"
         | "crew.bring_back"

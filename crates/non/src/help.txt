@@ -23,20 +23,20 @@ Your shift:
   run          Start an agent program on your shift, without any paid keys
   hooks        Show how AI programs report activity
   mcp          Expose these commands as MCP tools to the calling program
-Find work:
+Find and work on issues:
   next         List work you can claim now, starting with answers and checks, then new work
   triage       List issues in Triage or review one for your team
   list         List open issues
   areas        List areas with open issues
   projects     List your teams' projects and their numbers
+  pages        Find pages by title or text
+  page         Read, write, add to, create or check a page
   mine         Show issues you own or have claimed
-  search       Search issues, comments, filenames, decisions and facts
-Read an issue:
+  search       Search issues, comments, pages, filenames, decisions and facts
   brief        Get a one-page overview to start work
   view         Show status, files, questions and recent comments
   comments     List all comments on an issue
   save         Save an attachment to a new path
-Work on it:
   claim        Claim one or more issues or claim finished work for review
   unclaim      Release a claim
   comment      Add a comment to an issue

@@ -40,6 +40,7 @@ fn every_command_is_a_tool_or_says_why_not() {
 fn no_tool_takes_a_path() {
     let mut cli = Cli::command();
     cli.build();
+    assert!(!tool("write_page").only_looks());
     let mut paths = Vec::new();
     for tool in all() {
         let command = tool
@@ -59,6 +60,7 @@ fn no_tool_takes_a_path() {
     assert_eq!(
         paths,
         [
+            ("write_page".to_owned(), "file".to_owned()),
             ("say".to_owned(), "file".to_owned()),
             file("create"),
             file("edit")

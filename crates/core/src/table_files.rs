@@ -25,12 +25,29 @@ pub(crate) const BROKEN_TIE: &str = "something would point to nothing";
 #[derive(Clone)]
 pub(crate) struct TableFile {
     sql: &'static str,
+    step: Option<fn(&Transaction) -> HookResult>,
     then: Option<Then>,
 }
 
 impl TableFile {
     pub(crate) const fn new(sql: &'static str) -> TableFile {
-        TableFile { sql, then: None }
+        TableFile {
+            sql,
+            step: None,
+            then: None,
+        }
+    }
+
+    /// A migration in the fixed list can include a function without allocating a closure.
+    pub(crate) const fn with_step(
+        sql: &'static str,
+        step: fn(&Transaction) -> HookResult,
+    ) -> TableFile {
+        TableFile {
+            sql,
+            step: Some(step),
+            then: None,
+        }
     }
 
     #[cfg(test)]
@@ -40,7 +57,7 @@ impl TableFile {
     }
 
     /// One that also does something in Rust. It may do nothing but use the connection that it
-    /// is given, because it is also run on a database in memory. None does that yet.
+    /// is given, because it is also run on a database in memory.
     #[cfg(test)]
     pub(crate) fn and(
         sql: &'static str,
@@ -48,13 +65,21 @@ impl TableFile {
     ) -> TableFile {
         TableFile {
             sql,
+            step: None,
             then: Some(Arc::new(then)),
         }
     }
 
     /// Whether it surely does the same.
     pub(crate) fn is_the_same(&self, other: &TableFile) -> bool {
-        self.sql == other.sql && self.then.is_none() && other.then.is_none()
+        self.sql == other.sql
+            && self.then.is_none()
+            && other.then.is_none()
+            && match (self.step, other.step) {
+                (None, None) => true,
+                (Some(a), Some(b)) => std::ptr::fn_addr_eq(a, b),
+                _ => false,
+            }
     }
 
     pub(crate) fn step(&self) -> M<'static> {
@@ -62,7 +87,10 @@ impl TableFile {
     }
 
     fn and_at_the_end(&self, end: Option<Then>) -> M<'static> {
-        let all: Vec<Then> = self.then.iter().chain(&end).cloned().collect();
+        let mut all: Vec<Then> = self.then.iter().chain(&end).cloned().collect();
+        if let Some(step) = self.step {
+            all.insert(0, Arc::new(step));
+        }
         let step = if all.is_empty() {
             M::up(self.sql)
         } else {

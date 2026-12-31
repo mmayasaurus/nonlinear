@@ -35,6 +35,7 @@ pub enum TrashKind {
     Chat,
     /// A message outside an issue. Issue rooms use Comment.
     Message,
+    Page,
     /// A look that was saved under a name.
     Look,
     /// A font of the owner's own, with its files.
@@ -42,7 +43,7 @@ pub enum TrashKind {
 }
 
 impl TrashKind {
-    pub const ALL: [TrashKind; 18] = [
+    pub const ALL: [TrashKind; 19] = [
         TrashKind::Canvas,
         TrashKind::Note,
         TrashKind::Issue,
@@ -59,6 +60,7 @@ impl TrashKind {
         TrashKind::OwnField,
         TrashKind::Chat,
         TrashKind::Message,
+        TrashKind::Page,
         TrashKind::Look,
         TrashKind::Font,
     ];
@@ -169,6 +171,8 @@ pub struct Holds {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "types", ts(optional))]
     pub folder: Option<ChatFolder>,
+    #[serde(default)]
+    pub pages: u32,
 }
 
 /// Something in the trash. What only went along with it isn't a row of its own.

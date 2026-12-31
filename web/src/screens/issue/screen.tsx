@@ -7,6 +7,7 @@ import { clockNow } from '../../parts/clock.ts'
 import { restAfter } from '../../parts/drafts.ts'
 import { answerDraft } from '../../parts/question.tsx'
 import { toast } from '../../parts/toast.tsx'
+import { PagesAround } from '../../parts/markdown.tsx'
 import { checkPlace, factKeys, isOnItsWay, placeOf, type Choices, type CrewNow, type FoundIssue, type OpenFact, type TieKind, type To, type Writing } from './props.ts'
 import { useAnswer, useBasics, useCalledNow, useDrafts, useIssue, useNotNow, useRow, useRows, useSameIssue, useStore, useUnsaved, useWhichData } from '../../store/hooks.tsx'
 import { hadOf, statusNumber, statusSeen } from '../../store/ops.ts'
@@ -25,6 +26,7 @@ import { toIssue, useIssueFiles } from '../files/live.ts'
 import { onTheirWay } from '../files/on-their-way.ts'
 import { fitPictures, usePictureUrls } from '../files/pictures.ts'
 import { playerFor } from '../files/player.tsx'
+import { useIssuePages } from '../docs/page-links.tsx'
 import { useHistoryUndo } from '../history/history.tsx'
 import { useTakingBack } from '../history/live.tsx'
 import { useKeptHistory } from '../history/reader.ts'
@@ -252,6 +254,7 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
   // While more of them come, those that are there stay.
   const data = useWhichData()
   const read = useAnswer({ window: { history: { issue: id, before: null, limit: lines, by: 'everyone' } } }, { issues: [id] })
+  const pageOf = useIssuePages(id)
   const { page } = useKeptHistory(read, lines, data)
   const past = page?.lines ?? noLines
   const texts = useHistoryTexts(past, data)
@@ -377,6 +380,7 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
 
   return (
     <div className="issue-screen" onClickCapture={openFile}>
+      <PagesAround value={pageOf}>
       <IssuePage
         tabs={typeof copy === 'string' && <IssueTabs id={id} code={false} />}
         {...{ name, flags, choices, crew, spent, to, writing, off, found, uploads, openFact, subClaims }}
@@ -511,6 +515,7 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
           }).answer)
         }}
       />
+      </PagesAround>
       <HistoryTexts texts={texts} onUndo={undo} isUndoing={!!texts.line && takingBack.undoing.includes(texts.line.event)} off={off} />
       {question}
       {isMoving && <MovingTeam rows={[row]} onClose={() => { setMoving(false) }} />}

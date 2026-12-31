@@ -723,6 +723,13 @@ impl Going {
                      OR trashed_with IN (SELECT value FROM json_each(:projects))",
             ),
             (
+                TrashKind::Page,
+                "WITH RECURSIVE gone(id) AS (SELECT value FROM json_each(:pages)
+                    UNION SELECT id FROM pages WHERE project_id IN (SELECT value FROM json_each(:projects))
+                    UNION SELECT pages.id FROM pages JOIN gone ON pages.parent_id=gone.id)
+                 SELECT id FROM gone",
+            ),
+            (
                 TrashKind::Canvas,
                 "SELECT id FROM canvases WHERE issue_id IN (SELECT value FROM json_each(:issues))
                      OR project_id IN (SELECT value FROM json_each(:projects))",
@@ -763,6 +770,7 @@ impl Going {
             for (name, of) in [
                 (":teams", TrashKind::Team),
                 (":projects", TrashKind::Project),
+                (":pages", TrashKind::Page),
                 (":issues", TrashKind::Issue),
                 (":canvases", TrashKind::Canvas),
             ] {
@@ -934,6 +942,12 @@ fn empty(
     // Chats are found in a table of their own, and its index keeps words in the same way.
     if going.of(TrashKind::Chat).next().is_some() {
         chat_search::take_out(tx.conn, &going.list(TrashKind::Chat))?;
+    }
+    if going.of(TrashKind::Page).next().is_some() {
+        tx.conn.execute(
+            "DELETE FROM page_texts WHERE sha NOT IN (SELECT sha FROM page_versions)",
+            [],
+        )?;
     }
     blank_the_history(tx, &going)?;
     blank_the_replies(tx.conn)?;
@@ -1182,12 +1196,28 @@ const BLANK: &[(TrashKind, &str)] = &[
     ),
     (TrashKind::Note, "UPDATE notes SET pin='{}',picture=NULL,body='',trashed_at=coalesce(trashed_at,:now),emptied_at=:now WHERE id IN (SELECT value FROM json_each(:these))"),
     (TrashKind::Note, "DELETE FROM note_seen WHERE note_id IN (SELECT value FROM json_each(:these))"),
+    (TrashKind::Message, "DELETE FROM text_page_links WHERE message_id IN (SELECT value FROM json_each(:these))"),
+    (TrashKind::Note, "DELETE FROM text_page_links WHERE note_id IN (SELECT value FROM json_each(:these))
+        OR reply_id IN (SELECT id FROM note_replies WHERE note_id IN (SELECT value FROM json_each(:these)))"),
     (TrashKind::Note, "DELETE FROM note_replies WHERE note_id IN (SELECT value FROM json_each(:these))"),
     (TrashKind::Note, "DELETE FROM canvas_files WHERE note_id IN (SELECT value FROM json_each(:these))"),
     (TrashKind::Canvas, "UPDATE canvases SET title='',trashed_at=coalesce(trashed_at,:now),emptied_at=:now WHERE id IN (SELECT value FROM json_each(:these))"),
     (TrashKind::Canvas, "DELETE FROM canvas_things WHERE canvas_id IN (SELECT value FROM json_each(:these))"),
     (TrashKind::Canvas, "DELETE FROM canvas_changes WHERE canvas_id IN (SELECT value FROM json_each(:these))"),
     (TrashKind::Canvas, "DELETE FROM canvas_files WHERE canvas_id IN (SELECT value FROM json_each(:these))"),
+    (
+        TrashKind::Page,
+        "UPDATE pages SET name='',checked_until=NULL,checked_how=NULL,wrong_words=NULL,emptied_at=:now,trashed_at=coalesce(trashed_at,:now)
+         WHERE id IN (SELECT value FROM json_each(:these))",
+    ),
+    (TrashKind::Issue,"DELETE FROM text_page_links WHERE issue_id IN (SELECT value FROM json_each(:these))"),
+    (TrashKind::Comment,"DELETE FROM text_page_links WHERE comment_id IN (SELECT value FROM json_each(:these))"),
+    (TrashKind::Page,"UPDATE text_page_links SET to_page=NULL WHERE to_page IN (SELECT value FROM json_each(:these))"),
+    (TrashKind::Page,"UPDATE page_links SET to_page=NULL WHERE to_page IN (SELECT value FROM json_each(:these))"),
+    (TrashKind::Page,"DELETE FROM page_links WHERE page_id IN (SELECT value FROM json_each(:these))"),
+    (TrashKind::Page,"DELETE FROM page_beside WHERE page_id IN (SELECT value FROM json_each(:these))"),
+    (TrashKind::Page,"DELETE FROM page_reads WHERE page_id IN (SELECT value FROM json_each(:these))"),
+    (TrashKind::Page,"DELETE FROM page_versions WHERE page_id IN (SELECT value FROM json_each(:these))"),
     (
         // Where its model was stays: that is no word of it. The name of the model can be one.
         TrashKind::Chat,
@@ -2214,6 +2244,7 @@ fn blank_the_history(tx: &Tx, going: &Going) -> Result<(), CoreError> {
         TrashKind::View,
         TrashKind::OwnField,
         TrashKind::Message,
+        TrashKind::Page,
         TrashKind::Canvas,
         TrashKind::Note,
         // Those of a chat have its number and no word. They go like the others, so that

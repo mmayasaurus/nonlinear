@@ -140,6 +140,17 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             key: format!("key {word}"),
             value: json!({ word: word }),
         },
+        WindowOp::ExportPages { page: None },
+        WindowOp::PageCompare {
+            page: 1,
+            version: 1,
+        },
+        WindowOp::PageNamedIn { page: 1 },
+        WindowOp::TextPageLinks {
+            source: nonlinear_wire::PageSource::Message(1),
+        },
+        WindowOp::IssuePageLinks { id: "TST-1".into() },
+        WindowOp::ProjectFiles { project: None },
         WindowOp::PickFolder { why: word.into() },
         WindowOp::SaveAs {
             id: 1,

@@ -48,12 +48,14 @@ export interface Sending {
 /** The server said no. `message` is its own sentence, for whoever reads the screen. */
 export class Refused extends Error {
   override name = 'Refused'
+  readonly nothingDone: boolean
   readonly status: number
   readonly detail: JsonValue
   readonly life: string | undefined
 
-  constructor(status: number, { message, detail, life }: Pick<ErrorBody, 'message' | 'detail' | 'life'>) {
+  constructor(status: number, { message, detail, life, nothing_done }: Pick<ErrorBody, 'message' | 'detail' | 'life' | 'nothing_done'>) {
     super(message)
+    this.nothingDone = nothing_done === true
     this.status = status
     this.detail = detail
     this.life = life ?? undefined
@@ -80,7 +82,7 @@ function readable(text: string): unknown {
 function refusal(status: number, text: string): Refused {
   const body = readable(text) as Partial<ErrorBody> | null
   if (typeof body?.message !== 'string') throw new Lost(words.cantBeRead)
-  return new Refused(status, { message: body.message, detail: body.detail ?? null, life: body.life ?? null })
+  return new Refused(status, { message: body.message, detail: body.detail ?? null, life: body.life ?? null, nothing_done: body.nothing_done === true })
 }
 
 /** So many bytes may still be on their way when the page is gone, all such requests together.

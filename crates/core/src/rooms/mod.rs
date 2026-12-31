@@ -319,6 +319,7 @@ impl Store {
                         params![room, ctx.actor.author()?, tx.now, say.text, answers],
                     )?;
                     let id = tx.conn.last_insert_rowid();
+                    crate::pages::link_text(tx.conn, nonlinear_wire::PageSource::Message(id), &say.text)?;
                     tx.event("room.say", None, Value::Null, json!({"room":room,"message":id}))?;
                     SaidId::Message(id)
                 }

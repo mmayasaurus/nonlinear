@@ -82,6 +82,14 @@ const FROZEN: &[(&str, &str)] = &[
         "32ca1719d80053f8ef1cefede3e340952e0cbd509026e25eb0545685568bda26",
         "56f48f83cdff7e3e317910f07aa7619bb6831484ba851dc04988b505cd5a4299",
     ),
+    (
+        "d9713d66729484abd902562bec789ed6249c3647b7a39ec59bd90d702a0873a2",
+        "79a0296c9eda841de283ebc9186aabf4d186b7a724325c4ed7002d628c39ece5",
+    ),
+    (
+        "cc992422d152fee4ba28ebe8aabd321defa3d5b79e05be7345d89a56c9cfecaa",
+        "8df48a120c3f9cf35f7dc8ee2eaada367fc10a3d23dc309d4f2a528d5a9d4f1d",
+    ),
 ];
 
 /// Everything in a database by its kind and its name, with the words that made it.

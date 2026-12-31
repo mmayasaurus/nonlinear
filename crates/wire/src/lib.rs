@@ -16,6 +16,7 @@ mod inbox;
 mod looks;
 mod notes;
 mod own_models;
+mod pages;
 mod paid;
 pub mod pasted;
 mod path;
@@ -91,6 +92,7 @@ pub use own_models::{
     MacModelView, MacModels, MacPick, MacPicked, MacState, MacWarning, OwnTokens, OwnUse,
     RunsWhere, UNTIL_QUIT,
 };
+pub use pages::*;
 pub use paid::{NO_PROFILES, before_the_folder, paid, strip_by_prefix, take_out_paid};
 pub use path::{plain, repository_at};
 pub use practice::*;
@@ -146,8 +148,8 @@ pub use walk::{
 };
 pub use window::{
     BackupsView, BeforeGoingBack, Cloud, Fit, FitWhat, FromBefore, GO_BACK_PAGE, KeptCopies,
-    Leftover, LinearKey, MacShows, NonLink, PlaceKind, PlaceState, Point, SecondPlace, SignInTo,
-    Since, ToldInPage, WaitingOnYou, WindowOp,
+    Leftover, LinearKey, MacShows, NonLink, PageSource, PlaceKind, PlaceState, Point, SecondPlace,
+    SignInTo, Since, ToldInPage, WaitingOnYou, WindowOp,
 };
 // What the screens asked for.
 pub use asked::{Filed, NewFile};

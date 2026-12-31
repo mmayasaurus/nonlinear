@@ -254,7 +254,7 @@ function Comment({ comment, to, writing, onEditComment, onTrashComment }: Commen
           onEditComment(id, from, now, then)
         }}
         comment={{
-          isMine,
+          id, isMine,
           whose: isMine ? 'your' : `${whose}’s`,
           onTrash: () => {
             onTrashComment(id)

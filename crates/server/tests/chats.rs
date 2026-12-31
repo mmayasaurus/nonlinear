@@ -697,6 +697,13 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
             | Op::SetField { .. }
             | Op::Fields { .. }
             | Op::Areas { .. }
+            | Op::Pages { .. }
+            | Op::Page { .. }
+            | Op::PageVersions { .. }
+            | Op::NewPage(_)
+            | Op::WritePage(_)
+            | Op::CheckPage { .. }
+            | Op::PageWrong { .. }
             | Op::Projects
             | Op::Mine
             | Op::View { .. }
@@ -743,6 +750,7 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | OwnerOp::SetFavorites(_)
                 | OwnerOp::NotRelated { .. }
                 | OwnerOp::AddTeamLike { .. }
+                | OwnerOp::ChangePage { .. }
                 | OwnerOp::AddProject(_)
                 | OwnerOp::AddStatus { .. }
                 | OwnerOp::AddLabelToTeam(_)
@@ -793,6 +801,11 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | WindowOp::Basics
                 | WindowOp::WaitingOnYou
                 | WindowOp::NamedIn { .. }
+                | WindowOp::PageCompare { .. }
+                | WindowOp::PageNamedIn { .. }
+                | WindowOp::IssuePageLinks { .. }
+                | WindowOp::TextPageLinks { .. }
+                | WindowOp::ProjectFiles { .. }
                 | WindowOp::History { .. }
                 | WindowOp::CanGoBack { .. }
                 | WindowOp::HistoryTexts { .. }
@@ -841,6 +854,7 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | WindowOp::PracticeIssueUrl { .. }
                 | WindowOp::PracticeReport
                 | WindowOp::PracticeProgress
+                | WindowOp::ExportPages { .. }
                 | WindowOp::PickFolder { .. }
                 | WindowOp::SaveAs { .. }
                 | WindowOp::OpenLink { .. }

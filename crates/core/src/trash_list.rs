@@ -202,6 +202,7 @@ fn title(conn: &Connection, one: &Binned) -> Result<String, CoreError> {
         TrashKind::View => "SELECT NULL, name FROM saved_views WHERE id = ?1",
         TrashKind::OwnField => "SELECT NULL, name FROM own_fields WHERE id = ?1",
         TrashKind::Message => "SELECT NULL, body FROM messages WHERE id = ?1",
+        TrashKind::Page => "SELECT NULL, name FROM pages WHERE id = ?1",
         TrashKind::Canvas => "SELECT NULL, title FROM canvases WHERE id = ?1",
         TrashKind::Note => "SELECT NULL, body FROM notes WHERE id = ?1",
         TrashKind::Chat => "SELECT NULL, name FROM chats WHERE id = ?1",
@@ -229,7 +230,7 @@ pub(crate) fn who_put_it_there(conn: &Connection) -> Result<WentThere, CoreError
         "SELECT kind, issue_id, before, actor, id FROM events
          WHERE kind IN ('attachment.trash', 'brain.trash', 'canvas.trash', 'chat.trash', 'comment.trash',
              'font.trash', 'issue.trash', 'label.trash', 'link.trash', 'look.trash', 'message.trash',
-             'note.trash', 'project.trash', 'team.trash', 'template.trash', 'view.trash', 'own_field.trash')
+             'note.trash', 'page.trash', 'project.trash', 'team.trash', 'template.trash', 'view.trash', 'own_field.trash')
          ORDER BY id",
     )?;
     let mut rows = statement.query([])?;
@@ -429,6 +430,16 @@ fn holds(
                  AND i.trashed_at IS NULL
                  AND (SELECT trashed_at FROM teams WHERE teams.id = i.team_id) IS NULL"
         }
+        (None, TrashKind::Page) => {
+            let sql = "WITH RECURSIVE children(id) AS (
+                SELECT id FROM pages WHERE parent_id=?1
+                UNION SELECT p.id FROM pages p JOIN children c ON p.parent_id=c.id)
+                SELECT count(*) FROM children JOIN pages USING(id) WHERE emptied_at IS NULL";
+            return Ok(Holds {
+                pages: conn.query_row(sql, [id], |r| r.get(0))?,
+                ..Holds::default()
+            });
+        }
         (None, TrashKind::File) => {
             let sql = "SELECT count(*) FROM attachment_versions WHERE attachment_id = ?1";
             return Ok(Holds {
@@ -520,6 +531,7 @@ fn holds(
     );
     let mut holds = conn.query_row(&sql, [id], |r| {
         Ok(Holds {
+            pages: 0,
             open_issues: r.get(0)?,
             finished_issues: r.get(1)?,
             projects: r.get(2)?,
@@ -546,6 +558,19 @@ fn holds(
             [id],
             |r| r.get(0),
         )?;
+        let which = if kind == TrashKind::Team {
+            "team_id"
+        } else {
+            "project_id"
+        };
+        holds.pages = conn.query_row(
+            &format!(
+                "SELECT count(*) FROM pages JOIN projects ON projects.id=pages.project_id
+                      WHERE {which}=?1 AND pages.emptied_at IS NULL"
+            ),
+            [id],
+            |r| r.get(0),
+        )?;
     }
     if kind == TrashKind::Issue {
         // It holds no other issue.
@@ -566,6 +591,11 @@ fn holds(
                     AND team_id IS NULL AND trashed_at IS NULL) FROM projects WHERE id=?1",
                 )?
                 .query_row([project], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            holds.pages -= conn.query_row(
+                "SELECT count(*) FROM pages WHERE project_id=?1 AND emptied_at IS NULL",
+                [project],
+                |r| r.get::<_, u32>(0),
+            )?;
             holds.projects -= projects;
             holds.facts -= facts;
             holds.project_leads.push((project, prefix));

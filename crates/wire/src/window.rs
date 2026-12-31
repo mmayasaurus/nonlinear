@@ -12,6 +12,17 @@ use crate::{
     AccountMove, AiProgram, HookDoes, InboxFilter, NewAccount, Newest, Rows, TrashId, WhichAccount,
 };
 
+/// A single text that can link to a page. Issue descriptions use the public issue ID.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum PageSource {
+    Comment(i64),
+    Message(i64),
+    Note(i64),
+    Reply(i64),
+}
+
 /// Sent as `Op::Window`, with the window's own key. Nobody else may, not even the
 /// owner's key in a test copy.
 ///
@@ -326,6 +337,31 @@ pub enum WindowOp {
         place: String,
         does: HookDoes,
         seen: String,
+    },
+    /// Export a saved page and its children, or all shared pages. Cancel returns null.
+    ExportPages {
+        page: Option<i64>,
+    },
+    /// Answers a `PageCompare`: this version beside the page as it is now.
+    PageCompare {
+        page: i64,
+        version: u32,
+    },
+    /// Answers a list of `PageNamedIn`: the issues that link to this page.
+    PageNamedIn {
+        page: i64,
+    },
+    /// Saved page targets for one message, comment, note or reply.
+    TextPageLinks {
+        source: PageSource,
+    },
+    /// Saved page targets for an issue, by comment (or its description) and title.
+    IssuePageLinks {
+        id: String,
+    },
+    /// Answers a list of `ProjectFile`, newest first: those on the issues of one project or of all.
+    ProjectFiles {
+        project: Option<i64>,
     },
     /// Lets the owner choose a folder. Answers its path, or `null` if they didn't. `why`
     /// is the one line that they read above it.

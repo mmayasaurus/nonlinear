@@ -63,6 +63,13 @@ fn seen_by(op: &Op) -> fn() {
         Op::RunsOn => which_account_and_which_hooks,
         Op::Next { .. } => what_is_next,
         Op::List(_) | Op::Areas { .. } | Op::Mine | Op::Search { .. } => what_is_looked_for,
+        Op::Pages { .. }
+        | Op::Page { .. }
+        | Op::PageVersions { .. }
+        | Op::NewPage(_)
+        | Op::WritePage(_)
+        | Op::CheckPage { .. }
+        | Op::PageWrong { .. } => what_is_read,
         Op::Projects => what_is_added_to_a_team,
         Op::Links { .. } | Op::View { .. } | Op::Comments { .. } | Op::Brief { .. } => what_is_read,
         Op::Templates { .. }
@@ -96,6 +103,7 @@ fn seen_by(op: &Op) -> fn() {
             | OwnerOp::SetFavorites(_)
             | OwnerOp::Snooze(_)
             | OwnerOp::SaveField(_) => what_the_owner_is_told,
+            OwnerOp::ChangePage { .. } => what_is_read,
             OwnerOp::SettleNote { .. } => a_drawing_in_two_places,
             OwnerOp::NotRelated { .. } => how_issues_are_tied,
             OwnerOp::AddTeamLike { .. } => a_team_like_another,
@@ -126,6 +134,11 @@ fn seen_by(op: &Op) -> fn() {
             | OwnerOp::RenameFont { .. } => how_the_window_looks,
         },
         Op::Window(op) => match op {
+            WindowOp::PageCompare { .. }
+            | WindowOp::PageNamedIn { .. }
+            | WindowOp::IssuePageLinks { .. }
+            | WindowOp::TextPageLinks { .. }
+            | WindowOp::ProjectFiles { .. } => what_is_read,
             WindowOp::SavedViews | WindowOp::Favorites | WindowOp::Snoozed => {
                 what_the_owner_is_told
             }
@@ -219,6 +232,7 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::PracticeIssueUrl { .. }
             | WindowOp::PracticeReport
             | WindowOp::PracticeProgress
+            | WindowOp::ExportPages { .. }
             | WindowOp::PickFolder { .. }
             | WindowOp::SaveAs { .. }
             | WindowOp::OpenLink { .. }
@@ -805,22 +819,110 @@ async fn what_is_looked_for() {
 
 #[tokio::test]
 async fn what_is_read() {
-    let s = Server::new();
+    let (s, window, _) = with_a_window(CopyKind::Test);
+    let page: i64 = ask(
+        &s,
+        &s.owner(),
+        Op::NewPage(nonlinear_wire::NewPage {
+            name: "Notes".into(),
+            text: "First".into(),
+            ..Default::default()
+        }),
+    )
+    .await;
+    let _: Vec<nonlinear_wire::PageLine> = ask(
+        &s,
+        &s.owner(),
+        Op::Pages {
+            project: None,
+            words: "First".into(),
+        },
+    )
+    .await;
+    let v: nonlinear_wire::PageView = ask(
+        &s,
+        &s.owner(),
+        Op::Page {
+            page,
+            version: None,
+            section: None,
+        },
+    )
+    .await;
+    let _: nonlinear_wire::Wrote = ask(
+        &s,
+        &s.owner(),
+        Op::WritePage(nonlinear_wire::WritePage {
+            page,
+            from: Some(v.sha),
+            text: "Second".into(),
+            ..Default::default()
+        }),
+    )
+    .await;
+    let versions: Vec<nonlinear_wire::PageVersion> =
+        ask(&s, &s.owner(), Op::PageVersions { page }).await;
+    assert_eq!(versions.len(), 2);
+    let compare = WindowOp::PageCompare { page, version: 1 };
+    let compare: nonlinear_wire::PageCompare = ask(&s, &window, Op::Window(compare)).await;
+    assert_eq!(compare.stretches.len(), 1);
+    let named = WindowOp::PageNamedIn { page };
+    let named: Vec<nonlinear_wire::PageNamedIn> = ask(&s, &window, Op::Window(named)).await;
+    assert!(named.is_empty());
+    let files = WindowOp::ProjectFiles { project: None };
+    let _: Vec<nonlinear_wire::ProjectFile> = ask(&s, &window, Op::Window(files)).await;
+    let _: () = ask(
+        &s,
+        &s.owner(),
+        Op::PageWrong {
+            page,
+            words: "Review".into(),
+        },
+    )
+    .await;
+    let _: () = ask(
+        &s,
+        &s.owner(),
+        Op::CheckPage {
+            page,
+            until: None,
+            how: "Read".into(),
+        },
+    )
+    .await;
+    let _: () = owner(
+        &s,
+        OwnerOp::ChangePage {
+            page,
+            change: nonlinear_wire::PageAction::Owner(None),
+        },
+    )
+    .await;
     let issue = NewIssue {
-        description: "What it is about".into(),
+        description: "What it is about. See [[Notes]].".into(),
         done_means: vec!["It shines".into()],
         ..plain("A lamp")
     };
     let id = create(&s, issue).await;
+    let targets = WindowOp::IssuePageLinks { id: id.clone() };
+    let targets: Vec<(Option<i64>, String, i64)> = ask(&s, &window, Op::Window(targets)).await;
+    assert_eq!(targets, [(None, "Notes".into(), page)]);
     let other = create(&s, plain("A table")).await;
     let a = s.agent("agent-a").await;
-    for (issue, body) in [(&id, "First"), (&id, "Second"), (&other, "Elsewhere")] {
+    for (issue, body) in [(&id, "First"), (&id, "Second"), (&other, "See [[Notes]]")] {
         let comment = Op::Comment {
             outside: false,
             id: issue.clone(),
             body: body.into(),
         };
-        let _: i64 = ask(&s, &a, comment).await;
+        let saved: i64 = ask(&s, &a, comment).await;
+        if issue == &other {
+            let op = WindowOp::TextPageLinks {
+                source: nonlinear_wire::PageSource::Comment(saved),
+            };
+            let links: Vec<(String, i64)> = ask(&s, &window, Op::Window(op)).await;
+            assert_eq!(links, [("Notes".into(), page)]);
+        }
     }
     let seen: IssueView = ask(&s, &a, Op::View { id: other }).await;
     assert_eq!(seen.title, "A table");
@@ -3009,6 +3111,32 @@ async fn what_the_window_asks_of_the_mac() {
     let (answer, asked) = asks(WindowOp::PickFolder { why: why.clone() }).await;
     assert_eq!(answer, json!(folder));
     assert_eq!(asked, AskedOfMac::PickFolder { why });
+
+    // Never overwrite another page, even on a case-insensitive disk.
+    let long = "a".repeat(300);
+    for name in ["One/Two", "one:two", &long] {
+        s.store
+            .new_page(
+                &owner_ctx(),
+                &nonlinear_wire::NewPage {
+                    name: name.into(),
+                    text: format!("{name}\r\n"),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+    }
+    let (answer, _) = asks(WindowOp::ExportPages { page: None }).await;
+    let out = Path::new(answer.as_str().unwrap());
+    assert_eq!(fs::read_dir(out).unwrap().count(), 3);
+    assert_eq!(
+        fs::read_to_string(out.join("One-Two.md")).unwrap(),
+        "One/Two\r\n"
+    );
+    assert_eq!(
+        fs::read_to_string(out.join("one-two 2.md")).unwrap(),
+        "one:two\r\n"
+    );
 
     // Which version it is shows in what is in the copy.
     for (version, words) in [(None, "the second"), (Some(1), "the first")] {

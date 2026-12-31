@@ -34,6 +34,14 @@ test('each says what it belongs to, and where it is written on', () => {
     { title: 'The goal of Wool', words: 'Soft', at: { screen: '/project/:project/settings', parts: { project: 7 } } },
     { title: 'Something new for the shared brain of Wool', words: 'Wash first', at: { screen: '/project/:project/:page?', parts: { project: 7, page: 'brain' } } },
   ])
+  expect(said(
+    draft('page-2', 'text-7', 'Page'), draft('canvas-8', 'note place', 'Position'), draft('canvas-8', 'note', 'Note'),
+    draft('note-3', 'answer', 'Reply'), draft('room-project-7', 'comment names', 'Names'), draft('room-project-7', 'comment', 'Message'),
+    draft('template-all-new', 'Title', 'Title'), draft('rules-1', 'new', 'Rule'),
+  )).toMatchObject([
+    { words: 'Page' }, { words: 'Note', at: { parts: { canvas: '8' } } }, { words: 'Reply' },
+    { words: 'Message', at: { choices: { room: 'room-project-7' } } }, { words: 'Title' }, { words: 'Rule' },
+  ])
   // Of what was picked there the name says enough.
   expect(said(draft('crew', 'agent 3 teams', 'only TST'), draft('crew', 'agent 3 name', 'agent-x'))).toMatchObject([{ title: 'A change to agent-a', words: 'agent-x' }])
 })

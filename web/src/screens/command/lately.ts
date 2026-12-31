@@ -226,6 +226,7 @@ export interface ResolveLatelyContext {
   rowOf: (id: string) => IssueRow | undefined
   calledNow: (id: string) => string
   icons: Readonly<Record<string, IconName | undefined>>
+  named?: ReadonlyMap<string, Pick<LatelyPlace, 'words' | 'icon' | 'note'>>
   /** Current metadata for an attachment ID, `'gone'` if trashed/missing, or `undefined` if not
       yet loaded. */
   fileOf?: (id: number) => Pick<AttachedFile, 'name' | 'issue'> | 'gone' | undefined
@@ -294,7 +295,7 @@ function canonicalIdentity(address: string, built: readonly Built[], basics: Kno
 export function resolveLately(
   addresses: readonly string[],
   current: string,
-  { built, basics, rowOf, calledNow, icons, fileOf }: ResolveLatelyContext,
+  { built, basics, rowOf, calledNow, icons, fileOf, named }: ResolveLatelyContext,
 ): LatelyPlace[] {
   const here = canonicalIdentity(current, built, basics, calledNow)
   const seen = new Set<string>([here])
@@ -383,6 +384,14 @@ export function resolveLately(
       // Keep transient `?open=` on the target so Enter returns to the Inbox / Waiting entry that
       // was open last, while `identity` collapses all entries of that screen into one place.
       const target = canonicalPath + choices
+      const view = screen.address === '/view/:view'
+      const doc = (screen.address === '/docs' || at.page === 'pages') && new URLSearchParams(keptChoices).has('doc')
+      if (view || doc) {
+        const line = named?.get(view ? canonicalPath : identity)
+        if (!line) continue
+        if (push({ ...line, address: target, replaces: view ? `go to ${canonicalPath}` : undefined })) break
+        continue
+      }
       const extra = choicesNote(keptChoices, basics.crew)
       const icon: LatelyIcon = at.project
         ? { kind: 'project', color: at.project.color }

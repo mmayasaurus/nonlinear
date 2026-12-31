@@ -40,7 +40,7 @@ export interface CommandMenuProps {
   onSearch: (typed: string) => void
   /** The issues that were found, and for which words. Those for other words are shown only
       as far as they fit what is typed now. */
-  found: { words: string; issues: readonly IssueRow[] }
+  found: { words: string; issues: readonly IssueRow[]; pages?: readonly Command[] | undefined }
   crew: readonly CrewView[]
   onOpenIssue: (id: string) => void
   /** Without one of these two the menu doesn't offer that. */
@@ -176,7 +176,7 @@ function Open({ onClose, groups, isWaiting = false, onSearch, found, crew, onOpe
     words === '' || !onGuide
       ? []
       : fromTheGuide(findArticles(articles, words, { inBody: false }).map((hit) => ({ ...hit, summary: wordsOf(hit.article).first })), onGuide)
-  const sections = arrange(stillTrue(opened ?? [], groups), issues, words, more, guide)
+  const sections = arrange(stillTrue(opened ?? [], groups), issues, words, more, guide, found.pages)
   const lineOf = (id: string) => sections.flatMap(({ lines }) => lines).find((line) => line.id === id)
   const marks = useVirtualLines(typed, sections.flatMap(({ lines }) => lines.map(({ id }) => id)), found.words.trim() === words)
   // Until somebody goes somewhere, the first line is the one that Enter does, also when the

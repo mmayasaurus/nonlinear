@@ -1,3 +1,4 @@
+import { PageLinks } from '../docs/page-links.tsx'
 import { memo, useDeferredValue, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import type { IconName } from '../../icons/icons.ts'
@@ -521,7 +522,7 @@ function Message({ said, isAnswer = false, settle, returnTo, ...props }: OneProp
   const parsed = own ? parseCodeQuotes(text) : { quotes: [], rest: text }
   const bodyText = parsed.rest
   const hasWords = bodyText !== '' || (parsed.quotes.length === 0 && files.length === 0)
-  const words = hasWords ? <Markdown text={bodyText} outside={outside} names={names} /> : null
+  const words = hasWords ? <PageLinks source={said.id} text={bodyText}><Markdown text={bodyText} outside={outside} names={names} /></PageLinks> : null
   const attached = files.length > 0 && (
     <div className="room-files">
       {files.map((file) => <OneFile key={`${String(file.id)} ${String(file.version)}`} file={file} note="Open it here" href={fileHref(file)} />)}

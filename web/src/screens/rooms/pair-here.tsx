@@ -1,3 +1,4 @@
+import { PageLinks } from '../docs/page-links.tsx'
 import { useId, useState } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { FromOutside } from '../../icons/marks.tsx'
@@ -44,7 +45,7 @@ export function PairHere({ talk, faces, owner, href }: PairHereProps) {
                 <Portrait name={isOwn(one) ? owner : one.by} face={one.outside ? undefined : faces(one.by)} owner={isOwn(one)} size={22} silent />
                 <div>
                   <p><strong><Words>{isOwn(one) ? 'You' : one.by}</Words></strong> <small><When at={one.at} form="time" /></small>{one.outside && <> <FromOutside /></>}</p>
-                  <Markdown text={one.text} outside={one.outside} />
+                  <PageLinks source={one.id} text={one.text}><Markdown text={one.text} outside={one.outside} /></PageLinks>
                 </div>
               </li>
             ))}

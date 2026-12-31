@@ -14,6 +14,7 @@ const hasLines: Readonly<Record<Part, boolean>> = {
   crew: true,
   names: true,
   brain: true,
+  pages: true,
   asks: true,
   inbox: true,
   backups: true,

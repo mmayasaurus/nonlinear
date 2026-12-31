@@ -93,6 +93,11 @@ pub(crate) async fn answer(
                 | WindowOp::WaitingOnYou
                 | WindowOp::Basics
                 | WindowOp::NamedIn { .. }
+                | WindowOp::PageCompare { .. }
+                | WindowOp::PageNamedIn { .. }
+                | WindowOp::IssuePageLinks { .. }
+                | WindowOp::TextPageLinks { .. }
+                | WindowOp::ProjectFiles { .. }
                 | WindowOp::History { .. }
                 | WindowOp::CanGoBack { .. }
                 | WindowOp::HistoryTexts { .. }
@@ -128,6 +133,7 @@ pub(crate) async fn answer(
                 | WindowOp::OpenFile { .. }
                 | WindowOp::ShowInFinder { .. }
                 | WindowOp::SaveAs { .. }
+                | WindowOp::ExportPages { .. }
                 | WindowOp::PracticeIssueUrl { .. }
                 | WindowOp::CloseCopy
         )
@@ -624,6 +630,42 @@ pub(crate) async fn answer(
             .await
         }
 
+        WindowOp::ExportPages { page } => {
+            takes_its_time(link);
+            let turn = app.busy.with_dialog("export pages")?;
+            ask(
+                &app,
+                window,
+                turn,
+                move |app| Ok(app.store.pages_for_export(&ctx, page)?),
+                crate::page_export::save,
+            )
+            .await
+        }
+        WindowOp::PageCompare { page, version } => {
+            at_the_store(app, move |app| {
+                value(app.store.page_compare(&ctx, page, version))
+            })
+            .await
+        }
+        WindowOp::TextPageLinks { source } => {
+            at_the_store(app, move |app| {
+                value(app.store.text_page_links(&ctx, source))
+            })
+            .await
+        }
+        WindowOp::IssuePageLinks { id } => {
+            at_the_store(app, move |app| value(app.store.issue_page_links(&ctx, &id))).await
+        }
+        WindowOp::PageNamedIn { page } => {
+            at_the_store(app, move |app| value(app.store.page_named_in(&ctx, page))).await
+        }
+        WindowOp::ProjectFiles { project } => {
+            at_the_store(app, move |app| {
+                value(app.store.project_files(&ctx, project))
+            })
+            .await
+        }
         WindowOp::PickFolder { why } => {
             let fits = !why.trim().is_empty() && why.chars().count() <= WHY;
             if !fits || !is_readable_line(&why) {

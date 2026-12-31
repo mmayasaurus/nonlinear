@@ -34,7 +34,7 @@ fn who_has(team: &Team, id: &str) -> Value {
 
 /// Exactly these. A new command shows up here by itself, and somebody has to decide
 /// whether agents need it as a tool.
-const TOOLS: [&str; 40] = [
+const TOOLS: [&str; 46] = [
     "areas",
     "ask",
     "ask_answered",
@@ -52,6 +52,7 @@ const TOOLS: [&str; 40] = [
     "create",
     "done",
     "edit",
+    "fields",
     "handoff",
     "learn",
     "list",
@@ -60,13 +61,17 @@ const TOOLS: [&str; 40] = [
     "note",
     "note_new",
     "notes",
+    "page",
+    "pages",
     "projects",
     "prove",
+    "react",
     "read",
     "resolve",
     "rooms",
     "say",
     "search",
+    "set",
     "sign_off",
     "sign_on",
     "stuck",
@@ -75,6 +80,7 @@ const TOOLS: [&str; 40] = [
     "view",
     "wait",
     "whoami",
+    "write_page",
 ];
 
 #[test]
@@ -114,12 +120,15 @@ fn it_offers_exactly_these_tools() {
         "list",
         "areas",
         "projects",
+        "pages",
+        "page",
         "mine",
         "view",
         "comments",
         "rooms",
         "search",
         "brief",
+        "fields",
         "ask_list",
         "Hook",
     ];
@@ -316,6 +325,21 @@ fn the_tools_keep_the_origin_of_text() {
     assert_eq!(view["outside"], false);
     mcp.does("edit", json!({"folder":folder,"id":id,"desc":"Someone else's words","outside":true,"seen":view["seen"]}));
     assert_eq!(a.ok(&["view", &id])["outside"], true);
+
+    team.owner(json!({"new_page":{"name":"Notes","text":"First line.\nSecond line."}}));
+    let read = json!({"folder":folder, "page":"Notes"});
+    let shown = mcp.does("page", read);
+    assert!(shown.contains("> First line.\n> Second line."), "{shown}");
+    mcp.does(
+        "write_page",
+        json!({"folder":folder, "page":"Notes", "text":"First line.\nSecond line.\n\nLast line."}),
+    );
+    let old = mcp.does("page", json!({"folder":folder,"page":"Notes","version":1}));
+    assert!(old.contains("\nSaved by the owner."), "{old}");
+    assert_eq!(
+        a.does(&["page", "Notes", "--raw"]),
+        "First line.\nSecond line.\n\nLast line."
+    );
 }
 
 #[test]

@@ -506,6 +506,19 @@ async fn a_borrowed_name_is_refused() {
 /// How the door refuses the key that may only look.
 const LOOKS: &str = "This key is read-only.";
 
+fn number_field(name: &str) -> nonlinear_wire::OwnField {
+    nonlinear_wire::OwnField {
+        id: 0,
+        revision: 0,
+        team: None,
+        name: name.into(),
+        kind: nonlinear_wire::FieldKind::Number,
+        choices: vec![],
+        agents_may_set: true,
+        position: 1,
+    }
+}
+
 fn owner_ops() -> Vec<OwnerOp> {
     let crew = NewCrew {
         name: "agent-x".into(),
@@ -546,6 +559,31 @@ fn owner_ops() -> Vec<OwnerOp> {
             name: "Another".into(),
         },
         OwnerOp::AddCrew(crew),
+        OwnerOp::SaveField(number_field("Cost")),
+        OwnerOp::SaveView(nonlinear_wire::SavedView {
+            id: 0,
+            revision: 0,
+            name: "By size".into(),
+            icon: "list".into(),
+            team: None,
+            project: None,
+            view: json!({"v":2,"filter":[]}),
+            table: json!({}),
+        }),
+        OwnerOp::SetFavorites(nonlinear_wire::SetFavorites {
+            from: vec![],
+            to: vec![],
+        }),
+        OwnerOp::Snooze(nonlinear_wire::Snooze {
+            id: "TST-2".into(),
+            until: None,
+            wake: false,
+            end_claim: None,
+        }),
+        OwnerOp::ChangePage {
+            page: 1,
+            change: nonlinear_wire::PageAction::Owner(None),
+        },
         OwnerOp::RenameCrew {
             id: 1,
             name: "agent-y".into(),
@@ -838,6 +876,24 @@ fn agent_ops() -> Vec<(Op, bool)> {
             false,
         ),
         (Op::Told { notice }, false),
+        (Op::Fields { team: None }, true),
+        (
+            Op::SetField {
+                id: id(),
+                field: "Size".into(),
+                value: Some("4".into()),
+            },
+            false,
+        ),
+        (
+            Op::React(nonlinear_wire::React {
+                id: id(),
+                comment: None,
+                emoji: "👍".into(),
+                add: None,
+            }),
+            false,
+        ),
         (
             Op::CanvasNew(nonlinear_wire::NewCanvas {
                 of: nonlinear_wire::CanvasOf::Issue(id()),
@@ -1046,6 +1102,51 @@ fn agent_ops() -> Vec<(Op, bool)> {
         ),
         (Op::Projects, true),
         (
+            Op::Pages {
+                project: None,
+                words: String::new(),
+            },
+            true,
+        ),
+        (
+            Op::Page {
+                page: 1,
+                version: None,
+                section: None,
+            },
+            true,
+        ),
+        (Op::PageVersions { page: 1 }, true),
+        (
+            Op::NewPage(nonlinear_wire::NewPage {
+                name: "Notes".into(),
+                ..Default::default()
+            }),
+            false,
+        ),
+        (
+            Op::WritePage(nonlinear_wire::WritePage {
+                page: 1,
+                ..Default::default()
+            }),
+            false,
+        ),
+        (
+            Op::CheckPage {
+                page: 2,
+                until: None,
+                how: text(),
+            },
+            false,
+        ),
+        (
+            Op::PageWrong {
+                page: 2,
+                words: text(),
+            },
+            false,
+        ),
+        (
             Op::LeftOut {
                 name: "agent-z".into(),
             },
@@ -1094,6 +1195,18 @@ fn agent_ops() -> Vec<(Op, bool)> {
 
 /// Makes the issue that these calls are about, with a file on it.
 async fn with_a_file(s: &Server) {
+    s.store
+        .save_field(&owner_ctx(), number_field("Size"))
+        .unwrap();
+    s.store
+        .new_page(
+            &owner_ctx(),
+            &nonlinear_wire::NewPage {
+                name: "Notes".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
     let id = s.issue("one").await;
     let (sha, _) = s.store.save_blob(&owner_ctx(), &b"a file"[..]).unwrap();
     s.store.attach(&owner_ctx(), &id, "b.txt", &sha).unwrap();
@@ -3596,6 +3709,11 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::Snoozed
         | WindowOp::WaitingOnYou
         | WindowOp::NamedIn { .. }
+        | WindowOp::PageCompare { .. }
+        | WindowOp::PageNamedIn { .. }
+        | WindowOp::IssuePageLinks { .. }
+        | WindowOp::TextPageLinks { .. }
+        | WindowOp::ProjectFiles { .. }
         | WindowOp::History { .. }
         | WindowOp::CanGoBack { .. }
         | WindowOp::HistoryTexts { .. }
@@ -3616,6 +3734,7 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::CompanyKeys
         | WindowOp::KeyModels { refresh: false, .. }
         | WindowOp::LinearKey
+        | WindowOp::ExportPages { .. }
         | WindowOp::PickFolder { .. }
         | WindowOp::SaveAs { .. }
         | WindowOp::OpenLink { .. }

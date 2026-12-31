@@ -5,6 +5,7 @@ import { LiveCommandMenu } from './command/live.tsx'
 import { LiveRooms, useUnreadRooms } from './rooms/live.tsx'
 import { CrewAndAccounts } from './crew/live.tsx'
 import { crewPages } from './crew/settings-search.ts'
+import { LiveDocs } from './docs/live.tsx'
 import { FileScreen } from './files/live-file.tsx'
 import { LiveSearch } from './find/live.tsx'
 import { AllHistory, IssueHistory } from './history/live.tsx'
@@ -46,6 +47,8 @@ export const screens: readonly Line[] = [
   { address: '/mine', name: 'My issues', place: 'news', icon: 'person', key: 'mine', screen: Mine },
   { address: '/chats', name: 'Chats', place: 'news', icon: 'comment', key: 'chats', screen: ChatsScreen },
 
+  { address: '/docs', name: 'Docs', place: 'news', icon: 'docs', screen: LiveDocs },
+
   { address: '/triage', name: 'Triage', place: 'news', icon: 'triage', useCount: useTriageCount, screen: LiveTriage },
   // The team that the window shows, and its projects.
   { address: '/view/:view', name: 'Saved view', screen: SavedIssues },
@@ -62,7 +65,7 @@ export const screens: readonly Line[] = [
     address: '/project/:project/:page?',
     name: ({ project }) => project?.name ?? 'A project',
     place: 'project',
-    pages: { issues: 'Issues', room: 'Room', brain: 'Shared brain', canvases: 'Canvases' },
+    pages: { issues: 'Issues', room: 'Room', brain: 'Shared brain', pages: 'Pages', canvases: 'Canvases' },
     screen: Project,
   },
   { address: '/project/:project/settings', name: ({ project }) => `${project?.name ?? 'Project'} settings`, screen: SettingsOfProject },

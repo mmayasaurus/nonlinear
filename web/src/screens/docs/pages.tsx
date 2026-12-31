@@ -2,25 +2,30 @@ import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, 
 import { Button } from '../../parts/button.tsx'
 import { Empty } from '../../parts/empty.tsx'
 import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
-import { toast } from '../../parts/toast.tsx'
 import { useThrowAway } from '../../parts/thrown-away.ts'
 import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import { Panes, Quiet, useStaysOpen } from '../panes/panes.tsx'
 import { useSending } from '../panes/sending.tsx'
 import { Refused } from '../said/refused.tsx'
 import { Article } from './article.tsx'
+import { WikiHome, type WikiHomeProps } from './home.tsx'
 import type { OldVersions, OpenPage, PageChanges, PageLine } from './made-of.ts'
-import { PageTree, type PageTreeRef } from './page-tree.tsx'
+import { PageTree, type PageTreeProps, type PageTreeRef } from './page-tree.tsx'
 import { fromTop, insideOf, inGroups, inTree, nextTo } from './tree.ts'
 import { Versions } from './versions.tsx'
 import './docs.css'
 
-export interface PagesProps extends PageChanges {
+export interface PagesProps extends PageChanges, Pick<PageTreeProps, 'homeName' | 'isHome' | 'onHome' | 'files' | 'onFile' | 'folded' | 'onFold'> {
+  /** "Wiki home", which stands in the place of the page. `null`: it is another screen, and `onHome` leads there. */
+  home: Omit<WikiHomeProps, 'onList'> | null
+  /** What the project is called. */
+  project?: string | undefined
   /** The pages of this project, each list of siblings in its order. */
   pages: readonly PageLine[]
   /** The page that the address names. `null`: none. Then a wide window shows the first one, and a
       narrow one the list. */
   open: number | null
+  newFromHome?: { id: number; seen: () => void } | undefined
   onOpen: (page: number) => void
   /** What there is of a page, and what is being written in it. It is a hook of the store, and is
       called for one page at a time. `needsAbout`: what stands behind "About this page", too. */
@@ -30,7 +35,7 @@ export interface PagesProps extends PageChanges {
   onAbout: (isOpen: boolean) => void
   /** Makes a page at the top of the list with this name, and gives back which one it is. As the
       others that change something, it ends in the sentence of the server if that says no. */
-  onNew: (name: string) => Promise<number>
+  onNew: (name: string, parent?: number) => Promise<number>
   /** Whether all versions of the open page show, in the place of the list and the page. The head of
       the project is quiet then (`isQuiet`): "Put this one back" is what to press. */
   isVersionsOpen: boolean
@@ -71,19 +76,27 @@ export function Pages(props: PagesProps) {
   /** The page that was open last. Without one in the address it stays, as long as it is there. */
   const [last, setLast] = useState(open)
   if (open !== null && open !== last) setLast(open)
+  /** The wiki home shows. It has the place of a page, and none is marked in the list. */
+  const isHome = props.isHome && open === null
   const kept = last !== null && pages.some(({ id }) => id === last) ? last : null
   const shown = useStaysOpen(open === null ? (kept === null ? null : String(kept)) : String(open), pages.length === 0 ? undefined : String(listed[0]?.id))
   /** With little room: somebody looks at the list, and the page waits behind it. */
   const [isAtList, setAtList] = useState(false)
-  const [wasOpen, setWasOpen] = useState(open)
-  if (open !== wasOpen) {
-    setWasOpen(open)
+  /** What the address names. */
+  const named = isHome ? 'home' : open
+  const [wasNamed, setWasNamed] = useState(named)
+  if (named !== wasNamed) {
+    setWasNamed(named)
     if (isAtList) setAtList(false)
   }
   if (props.isVersionsOpen && isAtList) setAtList(false)
   const openPage = (page: number) => {
     setAtList(false)
     onOpen(page)
+  }
+  const openHome = () => {
+    setAtList(false)
+    props.onHome()
   }
   const list = useRef<PageTreeRef>(null)
   const left = useRef<HTMLElement>(null)
@@ -95,7 +108,12 @@ export function Pages(props: PagesProps) {
   const [goneHere, setGoneHere] = useState<number | null>(null)
   /** The line of the list that has the focus once the list is there. */
   const wantsLine = useRef<number | null>(null)
+  const wantsHome = useRef(false)
   useLayoutEffect(() => {
+    if (wantsHome.current) {
+      list.current?.focusOn('home')
+      wantsHome.current = false
+    }
     if (wantsLine.current !== null) {
       list.current?.focusOn(wantsLine.current)
       wantsLine.current = null
@@ -108,10 +126,10 @@ export function Pages(props: PagesProps) {
   })
   const { send, stateOf } = useSending()
   const { isSending, problem } = stateOf('new')
-  const make = () => {
+  const make = (parent?: number) => {
     const from = at
     send('new', async () => {
-      const made = await onNew(NEW)
+      const made = await onNew(NEW, parent)
       // Whoever went to another page meanwhile stays there.
       if (now.current.at !== from) return
       setFresh(made)
@@ -123,9 +141,9 @@ export function Pages(props: PagesProps) {
   const isNothing = pages.length === 0 && (open === null || open === goneHere)
   // In a narrow window the list goes when a page is opened in it, and the focus with it. The page
   // has it then: a new one has it already, at its name.
-  const before = useRef(open)
+  const before = useRef(named)
   useLayoutEffect(() => {
-    const now = open === null || isAtList ? null : open
+    const now = isAtList ? null : named
     const isOpened = before.current === null && now !== null
     before.current = now
     const [has, its] = [document.activeElement, left.current]
@@ -133,9 +151,9 @@ export function Pages(props: PagesProps) {
     // If the page isn't here yet, its place has the focus until then, and hands it on.
     const place = its.parentElement?.querySelector<HTMLElement>('.docs-open')
     ;(place?.querySelector<HTMLElement>('.docs-name-words') ?? place)?.focus()
-  }, [open, isAtList])
+  }, [named, isAtList])
 
-  const id = shown === null ? null : Number(shown)
+  const id = shown === null || isHome ? null : Number(shown)
   const name = pages.find((page) => page.id === id)?.name
   const isLost = props.isVersionsOpen && name === undefined
   const closeVersions = useEffectEvent(() => {
@@ -149,8 +167,8 @@ export function Pages(props: PagesProps) {
     return <None onMake={make} {...{ isSending, off, refused }} />
   }
   const linked = (to: string) => {
-    const page = pages.find((one) => one.name === to)
-    return page && props.hrefOf(page)
+    const matches = pages.filter((one) => one.name === to)
+    return matches.length === 1 && matches[0] ? props.hrefOf(matches[0]) : undefined
   }
   if (props.isVersionsOpen && id !== null && name !== undefined) {
     return (
@@ -171,7 +189,7 @@ export function Pages(props: PagesProps) {
       />
     )
   }
-  const isAtPage = open !== null && !isAtList
+  const isAtPage = named !== null && !isAtList
   const inside = id === null ? [] : insideOf(whole, id)
   return (
     <Panes>
@@ -182,16 +200,29 @@ export function Pages(props: PagesProps) {
           own={ownPages}
           open={id}
           onOpen={openPage}
+          {...{ homeName: props.homeName, files: props.files, onFile: props.onFile, folded: props.folded, onFold: props.onFold }}
+          isHome={isHome}
+          onHome={openHome}
           isOwn={(page) => own.current.has(page)}
         />
         <div className="docs-list-foot">
           {refused}
-          <Button icon="plus" off={off} isPending={isSending} onPress={make}>
+          <Button icon="plus" off={off} isPending={isSending} onPress={() => { make() }}>
             New page
           </Button>
         </div>
       </section>
       <div className="docs-open" tabIndex={-1} data-behind={!isAtPage || undefined}>
+        {isHome && props.home && (
+          <WikiHome
+            {...props.home}
+            onList={() => {
+              setAtList(true)
+              // Its line has the focus there, as that of a page has.
+              wantsHome.current = true
+            }}
+          />
+        )}
         {id !== null && (
           <Opened
             key={id}
@@ -204,9 +235,11 @@ export function Pages(props: PagesProps) {
               // The list comes, and the button goes with the page.
               wantsLine.current = id
             }}
-            isNew={fresh === id}
+            onInside={() => { make(id) }}
+            isNew={fresh === id || props.newFromHome?.id === id}
             onSeen={() => {
               if (fresh === id) setFresh(null)
+              if (props.newFromHome?.id === id) props.newFromHome.seen()
             }}
             returnTo={() => {
               // In a narrow window the list isn't there. The name of the next page has the focus,
@@ -222,11 +255,10 @@ export function Pages(props: PagesProps) {
               const has = document.activeElement
               return has instanceof HTMLElement && has.dataset['key'] === String(next.id) ? has : null
             }}
-            onGo={(name) => {
+            onGo={() => {
               own.current.add(id)
               setGoneHere(id)
               for (const page of inside) own.current.add(page.id)
-              toast({ text: `“${name}” is in Trash`, icon: 'trash' })
               // Whoever went to another page meanwhile stays there.
               if (now.current.open !== open) return
               const here = new Set(now.current.listed.map((page) => page.id))
@@ -241,6 +273,7 @@ export function Pages(props: PagesProps) {
 }
 
 interface OpenedProps extends PagesProps {
+  onInside: () => void
   id: number
   linked: (name: string) => string | undefined
   onList: () => void
@@ -250,7 +283,7 @@ interface OpenedProps extends PagesProps {
   /** Where the focus goes if the page goes while somebody is in it: to the next one in the list. */
   returnTo: ReturnTo
   /** Somebody here put it in the trash, and the server has done it. */
-  onGo: (name: string) => void
+  onGo: () => void
 }
 
 function Opened({ id, linked, onGo, usePage, onVersions, ...props }: OpenedProps) {
@@ -280,6 +313,7 @@ function Opened({ id, linked, onGo, usePage, onVersions, ...props }: OpenedProps
       <div className="docs-gone">
         <YouWereWriting
           drafts={written}
+          canDrop={(where) => !where.startsWith('text-')}
           gone={(where) => (where === 'name' ? 'the name of a page that isn’t there any more' : where === 'text' ? 'in a page that isn’t there any more' : 'about a page that isn’t there any more')}
           write={write}
           throwAway={throwAway}
@@ -298,14 +332,14 @@ function Opened({ id, linked, onGo, usePage, onVersions, ...props }: OpenedProps
       {...props}
       {...opened}
       page={page}
-      pages={linked}
+      pages={opened.linked ?? linked}
       drop={drop}
       onVersions={() => {
         onVersions(true)
       }}
       onTrash={async () => {
         await props.onTrash(id)
-        onGo(page.name)
+        onGo()
       }}
     />
   )

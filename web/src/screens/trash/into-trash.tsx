@@ -63,11 +63,12 @@ export function IntoTrash(props: IntoTrashProps) {
 
 /** Each thing that goes along: its icon, how many, and what they are. */
 function goesAlong({ kind, holds }: BeforeTrash): [IconName, number, string][] {
-  const { open_issues: open, finished_issues: finished, projects, files, facts, labels } = holds
+  const { open_issues: open, finished_issues: finished, projects, pages, files, facts, labels } = holds
   const issues = open + finished
   const some = (count: number, one: string, several = `${one}s`) => (count === 1 ? one : several)
   const howFar = open === 0 ? 'finished' : finished === 0 ? 'open' : `${String(open)} open, ${String(finished)} finished`
   const all: [IconName, number, string][] = [
+    ['text', pages, some(pages, kind === 'page' ? 'subpage' : 'page')],
     ['folder', projects, some(projects, 'project')],
     ['mine', issues, `${some(issues, 'issue')}: ${howFar}`],
     ['comment', holds.messages, some(holds.messages, 'room message')],

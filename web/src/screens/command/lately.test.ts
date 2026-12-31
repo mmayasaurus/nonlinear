@@ -139,6 +139,13 @@ test('resolves up to 8 live places with current names, excluding current page an
   ])
   expect(places.at(-1)?.replaces).toBe('go to /waiting')
   expect(places[2]?.replaces).toBeUndefined()
+  const named = new Map([
+    ['/docs?doc=5', { words: 'New name', icon: 'docs' as const }],
+    ['/view/7', { words: 'Review', icon: 'list' as const }],
+  ])
+  expect(resolveLately(['/docs?doc=5', '/view/7', '/docs?doc=6', '/view/8'], '/inbox', {
+    built, basics, rowOf: () => undefined, calledNow: (id) => id, icons, named,
+  }).map(({ words }) => words)).toEqual(['New name', 'Review'])
 })
 
 test('deduplicates Inbox/Waiting entries keeping the last opened, distinguishes files by name, and tells like-named projects apart', () => {

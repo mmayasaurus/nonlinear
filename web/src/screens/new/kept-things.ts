@@ -27,6 +27,8 @@ export interface KeptThing {
 
 /** The form that a draft is a part of. Nothing if it stands for itself. */
 function formOf({ about, name }: Kept): string | undefined {
+  if (/^canvas-\d+$/.test(about) && ['note', 'note for', 'note place'].includes(name)) return 'note'
+  if ((about.startsWith('room-') || isIssue(about)) && ['comment', 'comment names', 'room reply', 'room file'].includes(name)) return 'comment'
   if (isIssue(about)) return undefined
   if (about === 'welcome' && name === 'prefix') return 'team'
   if (about === 'add-team') return 'team'
@@ -192,6 +194,26 @@ export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begin
       title: isIssue(about) ? `Quoted code for ${about}` : 'Quoted code in a room',
       words: quotesIn(words).map(quoteLabel).join('\n'),
       at: { screen: '/rooms', choices: { room: about } },
+    }
+  }
+  if (/^page-\d+$/.test(about)) {
+    const place = name === 'name' ? 'Page name' : name === 'how' || name === 'wrong' ? 'Page review' : 'Page text'
+    return { title: `${place} for page ${about.slice(5)}`, words: first?.text ?? '' }
+  }
+  if (/^canvas-\d+$/.test(about)) {
+    const canvas = about.slice(7)
+    return { title: 'Note on canvas ' + canvas, words: textOf('note'), at: { screen: '/canvas/:canvas', parts: { canvas } } }
+  }
+  if (/^note-\d+$/.test(about)) return { title: 'Reply to note ' + about.slice(5), words }
+  if (/^template-(all|\d+)-(new|\d+)$/.test(about)) return { title: 'Issue template · ' + name, words }
+  if (/^rules-\d+$/.test(about)) return { title: 'Triage rule', words }
+  if (/^room-(everyone|project-\d+|one-\d+|pair-\d+-\d+)$/.test(about) || (isIssue(about) && (name.startsWith('become ') || drafts.some((one) => ['comment names', 'room reply', 'room file'].includes(one.name))))) {
+    const project = about.startsWith('room-project-') ? Number(about.slice(13)) : undefined
+    return {
+      title: name.startsWith('become ') ? 'Draft from a message' : 'Room message',
+      words: textOf('comment') || words,
+      at: { screen: '/rooms', choices: { room: about } },
+      ...(project !== undefined && !known.projects.some(({ id }) => id === project) && { isGone: true }),
     }
   }
   const what = whatOf(about)

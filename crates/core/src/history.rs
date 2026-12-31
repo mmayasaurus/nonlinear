@@ -485,6 +485,19 @@ fn lines(
         let named = outside_name(conn, &what, &before)? || outside_name(conn, &what, &after)?;
         let [(before, was_outside), (after, is_outside)] = match of_the_trash {
             Some(sides) => sides,
+            None if what == "page.change" && after["change"]["rename"].is_object() => [
+                (before["name"].as_str().map(str::to_owned), false),
+                (
+                    after["change"]["rename"]["name"]
+                        .as_str()
+                        .map(str::to_owned),
+                    false,
+                ),
+            ],
+            None if matches!(what.as_str(), "page.new" | "page.version" | "page.change") => [
+                (None, false),
+                words(conn, event, &what, &after, issue_is_outside)?,
+            ],
             None => [
                 words(conn, event, &what, &before, issue_is_outside)?,
                 words(conn, event, &what, &after, issue_is_outside)?,
@@ -598,6 +611,10 @@ fn trashed_words(
         ),
         "own_field" => (
             named("SELECT name FROM own_fields WHERE id = ?1 AND emptied_at IS NULL")?,
+            false,
+        ),
+        "page" => (
+            named("SELECT name FROM pages WHERE id = ?1 AND emptied_at IS NULL")?,
             false,
         ),
         "project" => (named("SELECT name FROM projects WHERE id = ?1")?, false),
@@ -813,6 +830,17 @@ fn words(
             .map(|n| nonlinear_wire::counted(n, "message"))
             .or_else(|| text("upto").map(|id| format!("Through {id}"))),
         "brain.add" => fact(conn, event, number("brain"))?,
+        "page.new" | "page.version" | "page.check" | "page.wrong" | "page.change"
+        | "page.settle" => number("page")
+            .map(|id| {
+                one(
+                    conn,
+                    "SELECT name FROM pages WHERE id=?1 AND emptied_at IS NULL",
+                    id,
+                )
+            })
+            .transpose()?
+            .flatten(),
         "session.continue" | "session.start" => text("program")
             .zip(text("folder"))
             .map(|(program, folder)| format!("{program} in {folder}")),

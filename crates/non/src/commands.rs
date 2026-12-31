@@ -53,6 +53,14 @@ pub(crate) fn run(given: &[OsString], json: bool) -> u8 {
     let agent = read.cli.agent.as_deref();
     let practice = read.cli.practice;
     ending.practice = practice;
+    ending.markdown = matches!(
+        command,
+        Command::Page {
+            what: None,
+            raw: true,
+            ..
+        }
+    );
     if practice
         && matches!(
             command,
@@ -146,6 +154,11 @@ pub(crate) fn changes(command: &Command) -> bool {
         | Command::Triage { what: None, .. }
         | Command::List { .. }
         | Command::Areas { .. }
+        | Command::Pages { .. }
+        | Command::Page {
+            what: None | Some(crate::args::PageCommand::Versions { .. }),
+            ..
+        }
         | Command::Projects
         | Command::Mine
         | Command::View { .. }
@@ -158,7 +171,8 @@ pub(crate) fn changes(command: &Command) -> bool {
             what: Some(Asks::List),
             ..
         } => false,
-        Command::Canvas { .. }
+        Command::Page { .. }
+        | Command::Canvas { .. }
         | Command::Note { .. }
         | Command::SignOn { .. }
         | Command::SignOff
@@ -860,6 +874,7 @@ impl Ready {
                     )
                 })
             }
+            Command::Pages { .. } | Command::Page { .. } => self.pages(command),
             Command::Projects => {
                 self.look(command, Op::Projects, |show, projects: Vec<ProjectLine>| {
                     if projects.is_empty() {

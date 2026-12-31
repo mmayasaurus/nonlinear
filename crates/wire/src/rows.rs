@@ -177,6 +177,7 @@ pub enum Part {
     /// nothing else of the crew.
     Names,
     Brain,
+    Pages,
     Asks,
     Inbox,
     Backups,
@@ -206,7 +207,7 @@ pub enum Part {
 }
 
 impl Part {
-    pub const ALL: [Part; 23] = [
+    pub const ALL: [Part; 24] = [
         Part::Canvases,
         Part::Notes,
         Part::Teams,
@@ -215,6 +216,7 @@ impl Part {
         Part::Crew,
         Part::Names,
         Part::Brain,
+        Part::Pages,
         Part::Asks,
         Part::Inbox,
         Part::Backups,

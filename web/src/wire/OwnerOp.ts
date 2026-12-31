@@ -8,6 +8,7 @@ import type { NewIssue } from "./NewIssue.ts";
 import type { NewLabel } from "./NewLabel.ts";
 import type { NewProject } from "./NewProject.ts";
 import type { OwnField } from "./OwnField.ts";
+import type { PageAction } from "./PageAction.ts";
 import type { ReadLines } from "./ReadLines.ts";
 import type { SavedView } from "./SavedView.ts";
 import type { SetFavorites } from "./SetFavorites.ts";
@@ -27,4 +28,4 @@ team: string, name: string, kind: string, } } | { "add_label_to_team": NewLabel 
 /**
  * As in `Op::Create`.
  */
-blocked_by?: Array<string>, } } | { "add_team_like": { prefix: string, name: string, like: string, } } | { "call_owner": { name: string | null, from?: string | null, } } | { "set_waits_for_me": { limit: number | null, } } | { "set_second_backup_folder": { folder: string | null, from: string | null, } } | "back_up_now" | { "not_related": { from: string, to: string, } } | { "set_look": Look } | { "save_look": { name: string, look: Look, } } | { "rename_look": { id: number, name: string, } } | { "add_font": { sha: string, file_name: string, } } | { "rename_font": { id: number, name: string, } };
+blocked_by?: Array<string>, } } | { "add_team_like": { prefix: string, name: string, like: string, } } | { "call_owner": { name: string | null, from?: string | null, } } | { "set_waits_for_me": { limit: number | null, } } | { "set_second_backup_folder": { folder: string | null, from: string | null, } } | "back_up_now" | { "not_related": { from: string, to: string, } } | { "change_page": { page: number, change: PageAction, } } | { "set_look": Look } | { "save_look": { name: string, look: Look, } } | { "rename_look": { id: number, name: string, } } | { "add_font": { sha: string, file_name: string, } } | { "rename_font": { id: number, name: string, } };

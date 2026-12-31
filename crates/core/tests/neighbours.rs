@@ -33,6 +33,7 @@ struct Twin {
     /// A chat with a model, in which the same was asked and answered.
     template: i64,
     chat: i64,
+    page: i64,
 }
 
 /// Two teams with the same in each, made side by side.
@@ -84,6 +85,17 @@ fn twins() -> (Bench, [Twin; 2]) {
             ..Default::default()
         };
         Twin {
+            page: b
+                .store
+                .new_page(
+                    &owner(),
+                    &nonlinear_wire::NewPage {
+                        name: SAID.into(),
+                        text: SAID.into(),
+                        ..Default::default()
+                    },
+                )
+                .unwrap(),
             template: b.store.save_template(&owner(), None, &template).unwrap().id,
             chat,
             team,
@@ -405,6 +417,7 @@ fn only_what_was_chosen_goes() {
                 common::bin::room_message(&b, SAID);
                 id
             }
+            TrashKind::Page => one.page.to_string(),
             TrashKind::Look => {
                 let plain = common::plain_look();
                 let look = b.store.save_look(&owner_ctx(), "Mine", &plain).unwrap();
@@ -615,6 +628,13 @@ const GOES: &[(TrashKind, &[&str])] = &[
     (
         TrashKind::Message,
         &["messages 1: body emptied_at trashed_at"],
+    ),
+    (
+        TrashKind::Page,
+        &[
+            "page_versions 1 1: gone",
+            "pages 1: emptied_at name trashed_at",
+        ],
     ),
     (
         TrashKind::Look,
