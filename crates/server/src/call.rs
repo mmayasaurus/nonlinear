@@ -10,7 +10,7 @@ use std::time::Duration;
 use axum::http::StatusCode;
 use nonlinear_core::{CoreError, Ctx, ListFilter, Sign, SignOn, Spot, Store, ToldBy};
 use nonlinear_wire::{
-    BackedUp, Call, HeldForOwner, NameCounts, Newest, Op, OwnerOp, Place, Process, Report,
+    BackedUp, Call, HeldForOwner, NameCounts, Newest, NotesOf, Op, OwnerOp, Place, Process, Report,
     RunsWith, SettingsOf, WindowOp, is_readable_line,
 };
 use serde::{Deserialize, Serialize};
@@ -90,6 +90,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::AddNote(_) => ("add note", Works),
         Op::AnswerNote { .. } => ("answer note", Works),
         Op::Owner(OwnerOp::SettleNote { .. }) => ("settle note", Owner),
+        Op::Owner(OwnerOp::PlaceNote { .. }) => ("place note", Owner),
         Op::Owner(OwnerOp::NoteToIssue { .. }) => ("note to issue", Owner),
         Op::Owner(OwnerOp::PickToIssue { .. }) => ("pick to issue", Owner),
         Op::Window(WindowOp::CanvasSince { .. }) => ("canvas since", Shows),
@@ -521,6 +522,7 @@ pub(crate) async fn answer(
                 | Op::AnswerNote { .. }
                 | Op::Owner(
                     OwnerOp::SettleNote { .. }
+                        | OwnerOp::PlaceNote { .. }
                         | OwnerOp::NoteToIssue { .. }
                         | OwnerOp::PickToIssue { .. }
                 )
@@ -674,6 +676,11 @@ pub(crate) async fn answer(
         answer
     })
     .await?
+}
+
+/// What the disk refused, for the store to say if it hasn't answered the same request before.
+fn as_error(refusal: Refusal) -> CoreError {
+    CoreError::Invalid(refusal.message)
 }
 
 /// Does what a call asks for, once it is its turn.
@@ -1141,10 +1148,22 @@ impl Asked<'_> {
                 value(store.put_picture(ctx, new))
             }
             Op::CanvasLook(canvas) => value(store.canvas_look(ctx.actor, canvas)),
-            Op::Notes(of) => value(store.notes(ctx.actor, of)),
+            Op::Notes(of) => {
+                // The window only counts all of them. It asks for those of an issue to show them.
+                let counts = self.caller == Caller::Window && matches!(of, NotesOf::All);
+                let mut notes = store.notes(ctx.actor, of)?;
+                if !counts {
+                    crate::code::find_all(self.app, &mut notes);
+                }
+                value(Ok(notes))
+            }
             Op::AddNote(new) => {
                 if self.caller != Caller::Window && (new.picture.is_some() || new.plain.is_some()) {
                     return Err(only_the_window());
+                }
+                if let nonlinear_wire::PinnedTo::Lines(spot) = &new.pin {
+                    let spot = crate::code::lines_of(self.app, ctx, spot);
+                    return value(store.add_note_on_lines(ctx, &new, spot.map_err(as_error)));
                 }
                 value(store.add_note(ctx, new))
             }
@@ -1502,6 +1521,10 @@ impl Asked<'_> {
                 value(store.add_team_like(ctx, &prefix, &name, &like))
             }
             OwnerOp::SettleNote { note, settled } => value(store.settle_note(ctx, note, settled)),
+            OwnerOp::PlaceNote { note, at } => {
+                let spot = crate::code::lines_of(self.app, ctx, &at);
+                value(store.place_note(ctx, note, &at, spot.map_err(as_error)))
+            }
             OwnerOp::ChangePart(change) => value(store.change_part(ctx, change)),
             OwnerOp::ScreenBack {
                 canvas,

@@ -9,14 +9,14 @@ import { TextLink } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Tick } from '../../parts/tick.tsx'
 import type { CanvasPick } from '../../wire/CanvasPick.ts'
-import type { NoteView } from '../../wire/NoteView.ts'
+import type { CanvasNote } from '../../parts/notes/said.ts'
 import { Problem, useSending } from '../panes/sending.tsx'
 import { counted } from '../said/said.ts'
 import { usePicture } from './sketch.tsx'
 
 /** One issue that somebody asks for here. `note`: `null` is the design that was picked. */
 export interface Wanted {
-  note: NoteView | null
+  note: CanvasNote | null
   title: string
   description: string
   /** Although there may be one like it already. */
@@ -28,7 +28,7 @@ export class LooksFiled extends Error {}
 
 interface Row {
   key: string
-  note: NoteView | null
+  note: CanvasNote | null
   title: string
   from: string
 }
@@ -43,7 +43,7 @@ export function titleOf(body: string): string {
 }
 
 /** What was said goes along word for word, with who said it, and where it is from. */
-export function describe(note: NoteView, canvas: { id: number; title: string }): string {
+export function describe(note: CanvasNote, canvas: { id: number; title: string }): string {
   const said = [{ author: note.author, body: note.body }, ...note.replies].map(({ author, body }) => `**${author === 'owner' ? 'Owner' : author}:** ${body}`)
   return [...said, `From note ${String(note.id)} on canvas ${String(canvas.id)}, “${canvas.title}”.`].join('\n\n')
 }
@@ -56,7 +56,7 @@ export function IntoIssues({ canvas, picked, pickedIssue, issueHref, notes, note
   pickedIssue: string | null
   issueHref: (issue: string) => string
   /** `undefined`: they aren't there yet, or couldn't be loaded. */
-  notes: readonly NoteView[] | undefined
+  notes: readonly CanvasNote[] | undefined
   notesProblem: string | undefined
   drafting: Drafting
   getPicture: (sha: string) => Promise<Blob>

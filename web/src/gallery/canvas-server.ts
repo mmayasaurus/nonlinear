@@ -5,7 +5,7 @@ import type { CanvasView } from '../wire/CanvasView.ts'
 import type { Draw } from '../wire/Draw.ts'
 import type { Drawn } from '../wire/Drawn.ts'
 import type { NewNote } from '../wire/NewNote.ts'
-import type { NoteView } from '../wire/NoteView.ts'
+import type { CanvasNote } from '../parts/notes/said.ts'
 import type { ChangePart } from '../wire/ChangePart.ts'
 import type { ScreenPart } from '../wire/ScreenPart.ts'
 import type { ScreenView } from '../wire/ScreenView.ts'
@@ -20,7 +20,7 @@ export class CanvasServer {
   readonly row: CanvasRow
   things = new Map<string, CanvasThing>()
   changes: CanvasChange[] = []
-  notes: NoteView[] = []
+  notes: CanvasNote[] = []
   readonly files = new Map<string, Blob>()
   /** Everything that the page sent, for the tests. */
   readonly draws: Draw[] = []
@@ -135,7 +135,7 @@ export class CanvasServer {
     const its = [...this.things.values()].find(({ n }) => n === thing)
     if (its && page) this.putScreen('owner', its.name, page.html, page.parts)
   }
-  async askOpinions(asks: readonly { who: string; text: string }[], { spot, picture }: { spot: NewNote['pin']['canvas']['spot']; picture: string | null }) {
+  async askOpinions(asks: readonly { who: string; text: string }[], { spot, picture }: { spot: CanvasNote['pin']['canvas']['spot']; picture: string | null }) {
     await this.#turn()
     for (const { who, text } of asks) {
       const id = (this.notes.at(-1)?.id ?? 0) + 1
@@ -204,11 +204,12 @@ export class CanvasServer {
   async note(note: NewNote, author = 'owner'): Promise<number> {
     if (author === 'owner') await this.#turn()
     const id = (this.notes.at(-1)?.id ?? 0) + 1
-    this.notes = [...this.notes, { id, ...note, for_who: note.for_who ?? 'agent-a', found: 'sure', state: 'open', author, at: Date.now(), replies: [], seen_by: [], issue: null }]
+    if (!('canvas' in note.pin)) throw new Error('This server has only a canvas.')
+    this.notes = [...this.notes, { id, ...note, pin: note.pin, for_who: note.for_who ?? 'agent-a', found: 'sure', state: 'open', author, at: Date.now(), replies: [], seen_by: [], issue: null }]
     this.#hear()
     return id
   }
-  changeNote(id: number, to: (note: NoteView) => Partial<NoteView> | null) {
+  changeNote(id: number, to: (note: CanvasNote) => Partial<CanvasNote> | null) {
     this.notes = this.notes.flatMap((note) => {
       if (note.id !== id) return [note]
       const now = to(note)
@@ -250,7 +251,7 @@ export function fill(server: CanvasServer) {
     { type: 'rectangle', id: 'keep', name: 'Keep them', x: 660, y: 240, width: 180, height: 70, label: 'Keep them' },
     { type: 'rectangle', id: 'drop', name: 'Remove them', x: 660, y: 330, width: 180, height: 70, label: 'Remove them' },
   ])
-  const pin = (n: number, mark: NoteView['pin']['canvas']['spot']['mark'], within = { x: 0.5, y: 0.5, w: 0, h: 0 }): NewNote['pin'] => ({ canvas: { canvas: 7, spot: { change: 3, mark, on: [{ thing: n, within }] } } })
+  const pin = (n: number, mark: CanvasNote['pin']['canvas']['spot']['mark'], within = { x: 0.5, y: 0.5, w: 0, h: 0 }): CanvasNote['pin'] => ({ canvas: { canvas: 7, spot: { change: 3, mark, on: [{ thing: n, within }] } } })
   const began = Date.now()
   server.notes = [
     { id: 1, pin: pin(6, { box: { x: 372, y: 82, w: 186, h: 86 } }, { x: 0, y: 0, w: 1, h: 1 }), found: 'sure', state: 'did', body: 'Say who asked first. Then I know if it’s urgent.', author: 'owner', at: began - 9 * 60_000, for_who: 'agent-a', replies: [{ id: 1, author: 'agent-a', body: 'The first line names them now.', change_ref: '3', at: began - 60_000 }], seen_by: [{ who: 'agent-a', reply: null, at: began }], picture: null, issue: null },

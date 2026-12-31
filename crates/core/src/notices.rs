@@ -330,16 +330,23 @@ fn notice(
     }
     let given = claims.iter().filter(|one| one.about.given);
     parts.extend(given.map(|one| one.says.clone()));
-    for (note, _, canvas) in &notes {
-        parts.push(format!("New note or reply on canvas {canvas}. Run `non notes --canvas {canvas}` to read note {note}."));
+    for one in &notes {
+        let note = one.note;
+        parts.push(match &one.on {
+            crate::notes::On::Canvas(canvas) => format!("New note or reply on canvas {canvas}. Run `non notes --canvas {canvas}` to read note {note}."),
+            // The name of a file is somebody's words too, so it has a line of its own.
+            crate::notes::On::Lines(spot) => format!(
+                "New note or reply on the code of {0}, {1}. Run `non notes --issue {0}` to read note {note}. It’s in this file:\n{2}",
+                spot.issue,
+                nonlinear_wire::lines_called(spot.from, spot.to),
+                nonlinear_wire::quoted("", &spot.path),
+            ),
+        });
     }
     parts.extend(words);
     Ok(Some(Notice {
         triage,
-        notes: notes
-            .into_iter()
-            .map(|(note, reply, _)| (note, reply))
-            .collect(),
+        notes: notes.into_iter().map(|one| (one.note, one.reply)).collect(),
         rooms,
         from_owner,
         line: parts.join("\n"),

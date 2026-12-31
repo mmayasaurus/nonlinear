@@ -261,7 +261,9 @@ fn pins_follow_the_drawing_and_an_old_receipt_cannot_hide_a_reply() {
         drawing(id, 1, json!([{"change":{"thing":"#1","to":turned}}])),
     )
     .unwrap();
-    let PinnedTo::Canvas { spot, .. } = thread().pin;
+    let PinnedTo::Canvas { spot, .. } = thread().pin else {
+        panic!("not on a canvas")
+    };
     assert_eq!(spot.mark, CanvasMark::Point { x: 45., y: 10. });
     s.answer_note(&a.ctx(), note, "Done.", true, Some("2"))
         .unwrap();
@@ -270,10 +272,14 @@ fn pins_follow_the_drawing_and_an_old_receipt_cannot_hide_a_reply() {
     s.draw(&a.ctx(), drawing(id, 2, json!([{"remove":{"thing":"#1"}}])))
         .unwrap();
     assert_eq!(thread().found, Found::Lost);
-    let PinnedTo::Canvas { spot, .. } = thread().pin;
+    let PinnedTo::Canvas { spot, .. } = thread().pin else {
+        panic!("not on a canvas")
+    };
     assert_eq!(spot.mark, CanvasMark::Point { x: 45., y: 10. });
     let notes = s.notes(Actor::Owner, NotesOf::Canvas(id)).unwrap();
-    let PinnedTo::Canvas { spot, .. } = &notes[1].pin;
+    let PinnedTo::Canvas { spot, .. } = &notes[1].pin else {
+        panic!("not on a canvas")
+    };
     assert_eq!(
         spot.mark,
         CanvasMark::Strokes(vec![vec![(45., 10.), (50., 5.)]])
@@ -603,7 +609,9 @@ fn a_new_version_keeps_the_place_the_number_and_the_notes() {
     );
     assert!(html("#1").contains("Yes"));
     let notes = s.notes(Actor::Owner, NotesOf::Canvas(id)).unwrap();
-    let PinnedTo::Canvas { spot, .. } = &notes[0].pin;
+    let PinnedTo::Canvas { spot, .. } = &notes[0].pin else {
+        panic!("not on a canvas")
+    };
     let part = spot.on[0].part.as_ref().unwrap();
     assert_eq!(
         (&*part.path, &*part.called(), notes[0].for_who.as_deref()),

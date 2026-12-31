@@ -243,6 +243,7 @@ const deeds: Record<string, string> = {
   'note.add': 'added a note',
   'note.answer': 'replied to a note',
   'note.settle': 'changed the status of a note',
+  'note.place': 'confirmed where a note belongs',
   'note.seen': 'received a note or reply',
   'chat.new': 'began a chat',
   'room.say': 'sent a message in Rooms',

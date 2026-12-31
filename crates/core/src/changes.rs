@@ -299,7 +299,7 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         }
         "canvas.new" | "canvas.change" | "canvas.issue" | "canvas.link" | "canvas.pick"
         | "canvas.title" => (&[Part::Canvases], Others::None),
-        "note.add" | "note.answer" | "note.issue" | "note.settle" | "note.seen" => {
+        "note.add" | "note.answer" | "note.issue" | "note.place" | "note.settle" | "note.seen" => {
             (&[Part::Notes], Others::None)
         }
         "canvas.trash" | "canvas.put_back" | "note.trash" | "note.put_back" => {

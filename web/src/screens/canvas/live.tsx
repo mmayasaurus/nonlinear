@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } f
 import { Button } from '../../parts/button.tsx'
 import { Empty } from '../../parts/empty.tsx'
 import type { People } from '../../parts/notes/notes.tsx'
+import { isOnCanvas } from '../../parts/notes/said.ts'
 import { toast } from '../../parts/toast.tsx'
 import { useAnswer, useBasics, useDrafts, useNotNow, useRows, useStanding, useStore, useWhichData } from '../../store/hooks.tsx'
 import { Refused } from '../../store/carrier.ts'
@@ -163,7 +164,8 @@ function There({ id, data, first }: { id: number; data: number; first: CanvasVie
   const { answer: news, problem: drawingProblem, isGone: drawingGone } = useAnswer(through
     ? { window: { canvas_since: { canvas: id, since: through.change } } }
     : { canvas: { id, at: null } }, { parts: drawingBy })
-  const { answer: notes, problem: notesProblem, isGone: notesGone } = useAnswer({ notes: { canvas: id } }, { parts: notesBy })
+  const { answer: here, problem: notesProblem, isGone: notesGone } = useAnswer({ notes: { canvas: id } }, { parts: notesBy })
+  const notes = useMemo(() => here?.filter(isOnCanvas), [here])
   const isGone = drawingGone || notesGone || (through === null && !news)
   if (isGone && through) setThrough(null)
   const canvas = news?.canvas ?? through ?? first.canvas
@@ -282,7 +284,7 @@ function useOpenNotes(): ReadonlyMap<number, number> {
   const { answer } = useAnswer({ notes: 'all' }, { parts: notesBy })
   return useMemo(() => {
     const open = new Map<number, number>()
-    for (const { pin: { canvas: { canvas } }, state } of answer ?? []) if (state !== 'settled') open.set(canvas, (open.get(canvas) ?? 0) + 1)
+    for (const { pin: { canvas: { canvas } }, state } of (answer ?? []).filter(isOnCanvas)) if (state !== 'settled') open.set(canvas, (open.get(canvas) ?? 0) + 1)
     return open
   }, [answer])
 }

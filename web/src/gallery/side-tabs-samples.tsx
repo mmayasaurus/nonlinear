@@ -129,6 +129,7 @@ const textFile = (before: string | null, now: string | null): CodeFile => ({
   before,
   now,
   cut: false,
+  notes: [],
 })
 
 export const sampleCodeData: GalleryCodeData = {
@@ -153,7 +154,7 @@ export const sampleCodeData: GalleryCodeData = {
     'crates/core/src/store.rs': textFile(storeBefore, storeAfter),
     'crates/core/tests/two_at_once.rs': textFile(null, testAfter),
     'web/src/parts/refused.tsx': textFile('export function Refused() { return null }\n', refusedAfter),
-    '.env': { kind: 'hidden', before: null, now: null, cut: false },
+    '.env': { kind: 'hidden', before: null, now: null, cut: false, notes: [] },
   },
 }
 

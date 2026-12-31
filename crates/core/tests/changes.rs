@@ -1134,6 +1134,39 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
             ("owner", "canvas.issue", "", "Canvas 1"),
         ],
     );
+    says(
+        &|| {
+            common::bin::code_note(b, two, "here");
+        },
+        &[("owner", "note.add", "", "Note 2")],
+    );
+    let spot = nonlinear_wire::CodeSpot {
+        issue: two.into(),
+        folder: "f".into(),
+        path: "src/a.rs".into(),
+        side: nonlinear_wire::CodeSide::Now,
+        from: 9,
+        to: 9,
+        quote: Default::default(),
+        seen: None,
+    };
+    says(
+        &|| {
+            b.store
+                .place_note(&owner(), 2, &spot, Ok(spot.clone()))
+                .unwrap();
+        },
+        &[("owner", "note.place", "Note 2", "Note 2")],
+    );
+    // Whoever has the issue hears of it.
+    says(
+        &|| {
+            b.store
+                .told(id(0), &b.store.notice_for(id(0)).unwrap().unwrap())
+                .unwrap();
+        },
+        &[("system", "note.seen", "", "Note 2")],
+    );
     for (kind, name, title) in [
         (TrashKind::Note, "note", "Note 1"),
         (TrashKind::Canvas, "canvas", "Canvas 1"),

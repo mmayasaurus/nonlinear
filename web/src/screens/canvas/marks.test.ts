@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { CanvasThing } from '../../wire/CanvasThing.ts'
-import type { NoteView } from '../../wire/NoteView.ts'
+import type { CanvasNote } from '../../parts/notes/said.ts'
 import { liesOn, markNow, pathOf, strokesOver } from './marks.ts'
 import type { Shape } from './sync.ts'
 
@@ -13,7 +13,7 @@ test('a note on a turned shape lies on what is seen, and turns with it', () => {
   const on = liesOn(mark, [up], things)
   expect(on).toHaveLength(1)
   expect(liesOn({ point: { x: 95, y: 10 } }, [up], things)).toEqual([])
-  const note = { pin: { canvas: { spot: { mark, on } } } } as unknown as NoteView
+  const note = { pin: { canvas: { spot: { mark, on } } } } as unknown as CanvasNote
   const at = (now: Shape) => {
     const place = markNow(note, new Map([[1, now]]))
     return typeof place === 'object' && 'point' in place ? [place.point.x, place.point.y].map((one) => Math.round(one * 1000) / 1000) : place
@@ -24,7 +24,7 @@ test('a note on a turned shape lies on what is seen, and turns with it', () => {
   const path: [number, number][][] = [[[50, 55], [50, 10]]]
   expect(liesOn({ strokes: path }, [up], things)).toHaveLength(1)
   const strokes = strokesOver(path, { x: 0, y: 0, w: 100, h: 20 }, up)
-  const drawn = { pin: { canvas: { spot: { mark: { strokes }, on } } } } as unknown as NoteView
+  const drawn = { pin: { canvas: { spot: { mark: { strokes }, on } } } } as unknown as CanvasNote
   const strokeAt = (now: Shape) => pathOf(markNow(drawn, new Map([[1, now]])))
   expect(strokeAt(up)).toEqual(pathOf({ strokes: path }))
   expect(strokeAt(flat)).toEqual(pathOf({ strokes: [[[95, 10], [50, 10]]] }))

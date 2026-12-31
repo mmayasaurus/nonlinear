@@ -579,6 +579,11 @@ pub enum OwnerOp {
         note: i64,
         settled: bool,
     },
+    /// Says where the lines of a note are now, when they were only guessed or are gone.
+    PlaceNote {
+        note: i64,
+        at: crate::CodeSpot,
+    },
     /// Answers `ScreenSaved`.
     ChangePart(crate::ChangePart),
     /// Makes an older version the newest one. Answers `ScreenSaved`.

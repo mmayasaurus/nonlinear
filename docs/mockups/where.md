@@ -499,8 +499,8 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `Code`, `CodeDark`, `CodeSmall` | Live issue Code tab watching an agent write | `begun` | `/issue/:issue?view=code`, code.tsx, changes.tsx | "What this does" summary; syntax colors; live agent cursor badge; per-file author portraits; inline `.env` "Show it anyway" in list; search icon; small-window `1 of N` count & `Follow along`; top buttons for Chat/App/Tests/Terminal/Show me/Edit |
 | `CodeBeside` | Side-by-side Before and Now file diff | `begun` | `/issue/:issue?view=code`, changes.tsx | "Before" / "Now" column subheaders, "What this does" summary, syntax colors, and file-list author portraits |
 | `CodeBelow` | Unified diff of one changed file | `begun` | `/issue/:issue?view=code`, changes.tsx | "What this does" summary, syntax colors, and file-list author portraits |
-| `CodeNote` | Marking code lines and writing an inline note | `not built` | | Line selection and inline note composer |
-| `CodeNotes` | Answered line note thread and right-hand notes list | `not built` | | Inline note threads, "Show the change", and notes sidebar (Moved/Lines are gone) |
+| `CodeNote` | Marking code lines and writing an inline note | `built` | `/issue/:issue?view=code`, changes.tsx, notes.tsx | |
+| `CodeNotes` | Answered line note thread and right-hand notes list | `begun` | `/issue/:issue?view=code`, notes.tsx, use-notes.tsx | The thread is the one of the canvas, with its own head and buttons |
 | `CodeAgents` | At-work view showing several agents' live diffs | `not built` | | Multi-agent side-by-side live workbench screen |
 | `CodeChat` | Agent chat and work strip beside issue code | `not built` | | Three-pane code + chat + work-strip layout |
 | `CodeEdit` | Editing a file while an agent edits elsewhere | `not built` | | In-app code editor, Save `⌘S`, live join banner, and author line badges |

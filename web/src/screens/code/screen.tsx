@@ -11,6 +11,7 @@ import { useKept } from '../shell/around.ts'
 import type { Side } from './changes.tsx'
 import { CodeTab, NoFolder, OpenFile, type OpenFileProps } from './code.tsx'
 import { first, inOrder } from './files.ts'
+import { useCodeNotes, type CodeNotes } from './use-notes.tsx'
 
 // The Code tab of an issue, with what the store has.
 
@@ -53,8 +54,25 @@ function Work({ id, folder, against, ...rest }: WorkProps) {
     const opened = path === undefined && look ? first(inOrder(look.files)) : undefined
     if (opened) open(opened.path)
   }, [path, look, open])
+  const [there, openThere] = useState<{ n: string; path: string }>()
+  if (there?.n === folder.n) {
+    openThere(undefined)
+    open(there.path)
+  }
+  const notes = useCodeNotes({
+    id, issue, folder, look,
+    goTo: (to, n) => {
+      follow(false)
+      // Each folder remembers its own open file.
+      if (n === folder.n || !rest.folders.some((one) => one.n === n)) open(to)
+      else {
+        openThere({ n, path: to })
+        rest.onFolder(n)
+      }
+    },
+  })
   return (
-    <CodeTab {...{ crew, issue, folder, against, look, problem, path, follows, ...rest }}
+    <CodeTab {...{ crew, issue, folder, against, look, problem, path, follows, notes, ...rest }}
       onOpen={(to) => {
         // Whoever chooses a file wants to stay there.
         follow(false)
@@ -63,7 +81,7 @@ function Work({ id, folder, against, ...rest }: WorkProps) {
       onFollow={follow}
       openIn={<OpenIn id={id} folder={folder.n} />}
       open={(change, details) => look && (
-        <ReadFile folder={folder.n} {...{ id, against, change, look, side, ...details }} onSide={setSide} />
+        <ReadFile folder={folder.n} {...{ id, against, change, look, side, ...details }} onSide={setSide} notesOf={notes.forFile} />
       )} />
   )
 }
@@ -184,21 +202,24 @@ export function useLooks(id: string, n: string, against: Against) {
   return found
 }
 
-interface ReadProps extends Omit<OpenFileProps, 'file' | 'problem' | 'isShowing'> {
+interface ReadProps extends Omit<OpenFileProps, 'file' | 'problem' | 'isShowing' | 'notes'> {
+  notesOf?: CodeNotes['forFile']
   id: string
   folder: string
   against: Against
   look: CodeLook
 }
 
-const isAsBefore = (was: CodeFile, now: CodeFile) => was.now === now.now && was.before === now.before && was.kind === now.kind && was.cut === now.cut
+const isAsBefore = (was: CodeFile, now: CodeFile) => was.now === now.now && was.before === now.before && was.kind === now.kind && was.cut === now.cut && JSON.stringify(was.notes) === JSON.stringify(now.notes)
 
 /** It lives for exactly one file and comparison. */
-export function ReadFile({ id, folder, against, change, look, side, onSide, tries, ...details }: ReadProps) {
+export function ReadFile({ id, folder, against, change, look, side, onSide, tries, notesOf, ...details }: ReadProps) {
   const { path, was } = change
   const store = useStore()
   const [{ file, error }, set] = useState<{ file?: CodeFile; error?: { tries: number; message: string } }>({})
   const problem = error?.tries === tries ? error.message : undefined
+  // A note that somebody adds has no place until the file is read again.
+  const { answer: noted } = useAnswer(notesOf && { notes: { issue: id } }, { parts: ['notes', 'names', 'trash'] })
   useEffect(() => {
     let here = true
     store.call({ window: { code_file: { id, folder, against, path, was, anyway: tries > 0 } } }).then(
@@ -206,6 +227,6 @@ export function ReadFile({ id, folder, against, change, look, side, onSide, trie
       (why: unknown) => { if (here) set((last) => ({ ...last, error: { tries, message: say(why) } })) },
     )
     return () => { here = false }
-  }, [store, id, folder, against, path, was, tries, look])
-  return <OpenFile {...{ change, file, problem, side, onSide, tries, ...details }} isShowing={tries > 0 && problem === undefined} />
+  }, [store, id, folder, against, path, was, tries, look, noted])
+  return <OpenFile {...{ change, file, problem, side, onSide, tries, notes: notesOf?.(change, file), ...details }} isShowing={tries > 0 && problem === undefined} />
 }

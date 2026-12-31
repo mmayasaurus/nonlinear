@@ -2,10 +2,10 @@
 use std::path::Path;
 
 use nonlinear_wire::{
-    Area, CanvasMark, CanvasOf, CanvasRow, CanvasStep, CanvasView, Draw, Drawn, Found, NewCanvas,
-    NewNote, NoteState, NoteView, NotesOf, On, Op, PinnedTo, ProjectLook, PutPicture, PutScreen,
-    Saved, ScreenPart, ScreenSaved, ScreenView, Show, Spot, counted, hex, quoted, quoted_by,
-    quoted_from,
+    Area, CanvasMark, CanvasOf, CanvasRow, CanvasStep, CanvasView, CodeSide, CodeSpot, Draw, Drawn,
+    Found, NewCanvas, NewNote, NoteState, NoteView, NotesOf, On, Op, PinnedTo, ProjectLook,
+    PutPicture, PutScreen, QuotedCode, Saved, ScreenPart, ScreenSaved, ScreenView, Show, Spot,
+    counted, hex, lines_called, quoted, quoted_by, quoted_code, quoted_from,
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -56,13 +56,39 @@ fn row(show: &Show, c: &CanvasRow) -> String {
     text
 }
 
+/// So many lines of a file are printed with a note.
+const CODE_LINES: usize = 40;
+
+fn on_code(note: &NoteView, spot: &CodeSpot, state: &str) -> String {
+    let lines = lines_called(spot.from, spot.to);
+    let begin = format!("Note {} on the code of {}, {state}", note.id, spot.issue);
+    let place = match (spot.side, note.found) {
+        (CodeSide::Before, _) => format!("{lines} of the version before the work"),
+        (_, Found::Sure) => lines,
+        (_, Found::Guess) => format!("probably {lines} now. These lines changed"),
+        (_, Found::Lost) => format!("the lines are gone. They were {lines}"),
+    };
+    format!(
+        "{begin}: {place}\n{}\nThe lines as they were when the note was written\n{}",
+        quoted("File: ", &spot.path),
+        quoted_code(&spot.quote.lines, CODE_LINES)
+    )
+}
+
 fn thread(show: &Show, note: &NoteView) -> String {
-    let PinnedTo::Canvas { canvas, spot } = &note.pin;
     let state = match note.state {
         NoteState::Open => "open",
         NoteState::Did => "marked done",
         NoteState::Settled => "resolved",
     };
+    let text = match &note.pin {
+        PinnedTo::Canvas { canvas, spot } => on_canvas(show, note, *canvas, spot, state),
+        PinnedTo::Lines(spot) => on_code(note, spot, state),
+    };
+    said(show, note, text)
+}
+
+fn on_canvas(show: &Show, note: &NoteView, canvas: i64, spot: &Spot, state: &str) -> String {
     let mut text = format!("Note {} on canvas {canvas}, {state}", note.id);
     for on in &spot.on {
         text.push_str(&format!(" on #{}", on.thing));
@@ -126,6 +152,11 @@ fn thread(show: &Show, note: &NoteView) -> String {
             text.push_str(". Add --plain to leave out the annotations.");
         }
     }
+    text
+}
+
+/// What was said comes after the place, whatever that is.
+fn said(show: &Show, note: &NoteView, mut text: String) -> String {
     text.push_str(&format!(
         "\n{}\n{}",
         quoted("By ", &note.author),
@@ -525,26 +556,18 @@ impl Ready {
         }
     }
 
-    pub(crate) fn threads(
-        &mut self,
-        command: &Command,
-        canvas: Option<i64>,
-    ) -> Result<Done, Failed> {
-        self.look(
-            command,
-            Op::Notes(canvas.map_or(NotesOf::All, NotesOf::Canvas)),
-            |show, notes: Vec<NoteView>| {
-                if notes.is_empty() {
-                    "No notes found.".into()
-                } else {
-                    notes
-                        .iter()
-                        .map(|note| thread(show, note))
-                        .collect::<Vec<_>>()
-                        .join("\n")
-                }
-            },
-        )
+    pub(crate) fn threads(&mut self, command: &Command, of: NotesOf) -> Result<Done, Failed> {
+        self.look(command, Op::Notes(of), |show, notes: Vec<NoteView>| {
+            if notes.is_empty() {
+                "No notes found.".into()
+            } else {
+                notes
+                    .iter()
+                    .map(|note| thread(show, note))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            }
+        })
     }
 
     pub(crate) fn new_note(
@@ -554,11 +577,23 @@ impl Ready {
     ) -> Result<Done, Failed> {
         let (canvas, thing, part, text) = match what {
             NoteCommand::New {
-                canvas,
+                file: Some(at),
+                issue: Some(issue),
+                text,
+                ..
+            } => return self.note_on_lines(command, at, issue, text),
+            NoteCommand::New {
+                canvas: Some(canvas),
                 thing,
                 part,
                 text,
+                ..
             } => (canvas, thing, part, text),
+            NoteCommand::New { .. } => {
+                return Err(Failed::new(
+                    "Add --canvas NUMBER, or --issue ID and --file FILE:LINES.",
+                ));
+            }
             NoteCommand::Picture { note, file, plain } => {
                 return self.note_picture(command, *note, file, *plain);
             }
@@ -609,6 +644,38 @@ impl Ready {
         };
         self.change(command, Op::AddNote(note), |_, id: i64| {
             format!("Added note {id} to canvas {canvas}.")
+        })
+    }
+
+    fn note_on_lines(
+        &mut self,
+        command: &Command,
+        at: &str,
+        issue: &str,
+        text: &str,
+    ) -> Result<Done, Failed> {
+        let which = || Failed::new("Name the file and its lines like src/a.rs:40-42.");
+        let (path, lines) = at.rsplit_once(':').ok_or_else(which)?;
+        let (from, to) = lines.split_once('-').unwrap_or((lines, lines));
+        let number = |text: &str| text.parse::<u32>().map_err(|_| which());
+        let note = NewNote {
+            pin: PinnedTo::Lines(CodeSpot {
+                issue: issue.into(),
+                folder: String::new(),
+                path: path.strip_prefix("./").unwrap_or(path).into(),
+                side: CodeSide::Now,
+                from: number(from)?,
+                to: number(to)?,
+                quote: QuotedCode::default(),
+                seen: None,
+            }),
+            body: text.into(),
+            for_who: None,
+            picture: None,
+            plain: None,
+        };
+        self.change(command, Op::AddNote(note), |_, id: i64| {
+            format!("Added note {id}.")
         })
     }
 

@@ -4,18 +4,23 @@ import { LinksProvider } from '../parts/link.tsx'
 import { Toasts } from '../parts/toast.tsx'
 import '../screens/issue/issue.css'
 import './code.css'
-import type { Side } from '../screens/code/changes.tsx'
+import { NoteThread } from '../parts/notes/notes.tsx'
+import type { CodeNote } from '../parts/notes/said.ts'
+import type { Marked, Side } from '../screens/code/changes.tsx'
 import { CodeTab, NoFolder, OpenFile } from '../screens/code/code.tsx'
+import { Became, LineSign, LostNotes, NotesAside, whereOf, Writing } from '../screens/code/notes.tsx'
 import { useLook } from '../theme/look.ts'
 import type { Against } from '../wire/Against.ts'
 import type { CodeChange } from '../wire/CodeChange.ts'
 import type { CodeFile } from '../wire/CodeFile.ts'
 import type { CodeFolder } from '../wire/CodeFolder.ts'
 import type { CodeLook } from '../wire/CodeLook.ts'
+import type { CodeSpot } from '../wire/CodeSpot.ts'
 import { asked } from './asked.ts'
 
 // The Code tab with all that it can show: `gallery.html?only=code&show=gone`.
 // - `show`: `none` (no folder), `empty`, `waits`, `unreadable`, `gone` (the folder went away), or a file: see `texts`.
+// - `show=writes`: a note is being written. `show=notes`: an answered one is open, and the list beside it.
 // - `many=1`: 2,000 files. `alone=1`: only one folder.
 
 const from = new URLSearchParams(window.location.search)
@@ -50,7 +55,7 @@ const claimed = claims
   .replace(/ {4}let owner[^]*AlreadyTaken\)\n/, '    // One step: the database says who was first.\n    match store.take(issue, agent)? {\n        Taken::Yes(claim) => Ok(claim),\n        Taken::No(owner) => Err(Refused::HasIt { who: owner.name, since: owner.since, free: store.next_free(agent)? }),\n    }\n')
 
 const picture = (color: string) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="220" height="150"><rect width="220" height="150" fill="${color}"/><circle cx="110" cy="75" r="46" fill="white"/></svg>`)}`
-const text = (before: string | null, after: string | null, more: Partial<CodeFile> = {}): CodeFile => ({ kind: 'text', before, now: after, cut: false, ...more })
+const text = (before: string | null, after: string | null, more: Partial<CodeFile> = {}): CodeFile => ({ kind: 'text', before, now: after, cut: false, notes: [], ...more })
 
 /** What is in each file, by the word for `show`. */
 const texts: Record<string, { path: string; file: CodeFile }> = {
@@ -65,6 +70,20 @@ const texts: Record<string, { path: string; file: CodeFile }> = {
   long: { path: 'web/src/parts/refused.tsx', file: text('', Array.from({ length: 1200 }, (_, i) => `line ${String(i + 1)}\n`).join('')) },
 }
 
+const quote = { lines: '        Taken::No(owner) => Err(Refused::HasIt { who: owner.name, since: owner.since }),', above: '', below: '' }
+const note = (id: number, body: string, more: Partial<CodeNote>, spot: Partial<CodeSpot> = {}): CodeNote => ({
+  id, body, author: 'owner', at: now - 4 * minute, for_who: 'agent-a', found: 'sure', state: 'open', picture: null, issue: null, replies: [], seen_by: [], ...more,
+  pin: { lines: { issue: 'TST-14', folder: '1', path: 'crates/core/src/claims.rs', side: 'now', from: 32, to: 32, quote, ...spot } },
+})
+const notes: readonly CodeNote[] = [
+  note(4, 'Why does it look for a free issue here? Could that make every “no” slow?', { state: 'did', replies: [{ id: 1, author: 'agent-a', at: now, change_ref: null, body: 'Yes, it could. The second agent gets its “no” at once now, and looks for a free issue afterwards.' }] }),
+  note(5, 'What if the Mac’s clock is wrong?', { found: 'guess' }, { path: 'crates/core/src/store.rs', from: 99, to: 99 }),
+  note(6, 'Two steps. Isn’t that the mistake?', { found: 'lost' }, { quote: { lines: '        store.set_owner(issue, agent)?;', above: '', below: '' } }),
+]
+const [first] = notes as readonly [CodeNote]
+const people = { owner: 'Owner', crew: [{ name: 'agent-a', portrait: null }, { name: 'agent-b', portrait: null }] }
+const nothing = () => undefined
+
 export function CodeScreens() {
   useLook(asked())
   const show = from.get('show') ?? 'text'
@@ -73,6 +92,10 @@ export function CodeScreens() {
   const [path, open] = useState<string | undefined>(show === 'reverted' ? 'README.md' : texts[show]?.path ?? texts['text']?.path)
   const [follows, follow] = useState(false)
   const [side, setSide] = useState<Side>('one')
+  const [isListed, list] = useState(show === 'notes')
+  const [opened, openNote] = useState<number | null>(show === 'notes' ? 4 : null)
+  const [spot, mark] = useState<Marked | null>(show === 'writes' ? { side: 'now', from: 32, to: 32, quote: { ...quote, lines: claimed.split('\n')[31] ?? '' } } : null)
+  const [words, write] = useState('Why does it look for a free issue here?')
   const all = from.has('many') ? Array.from({ length: 2000 }, (_, i) => change(`src/part-${String(i % 40)}/file-${String(i)}.ts`, 'changed', i)) : files
   const look: CodeLook = {
     branch: 'two-agents', compared_with: 'Compared with the main branch', files: show === 'empty' ? [] : all, more: from.has('many') ? 512 : 0, at: now, took_ms: 40,
@@ -91,11 +114,19 @@ export function CodeScreens() {
               body: 'What this does (crates/core/src/claims.rs): The first agent gets the issue. The next one sees who has it and which issues are still open.' }],
           }} folders={there} folder={one} onFolder={setFolder} against={against} onAgainst={compare}
             look={show === 'waits' || show === 'unreadable' ? undefined : look} problem={problem}
+            notes={{ count: notes.length, countIn: ({ path: its }) => notes.filter(({ pin }) => pin.lines.path === its).length, isListed, list, waits: null,
+              ...(isListed && { aside: <NotesAside {...{ notes }} open={opened} onOpen={({ id }) => { openNote(id) }} onRight={nothing} onPlace={nothing} onClose={() => { list(false) }} stateOf={() => ({ isSending: false })} off={undefined} /> }) }}
             path={path} onOpen={open} follows={follows} onFollow={follow} openIn={<Button size="snug">Open in…</Button>}
             open={(file, details) => {
               const its = Object.values(texts).find((entry) => entry.path === file.path)?.file
               const file_ = details.tries > 0 && its ? text('KEY=old\n', 'KEY=made-up\n') : its ?? text('a\n', 'b\n')
-              return <OpenFile key={file.path} change={file} {...details} file={file_} problem={undefined} isShowing={false} side={side} onSide={setSide} />
+              return <OpenFile key={file.path} change={file} {...details} file={file_} problem={undefined} isShowing={false} side={side} onSide={setSide} notes={{
+                places: file.path === texts['text']?.path ? [{ note: 4, side: 'now', from: 32, to: 32, found: 'sure' }] : [],
+                sign: (id) => <LineSign note={first} isOpen={id === opened} onOpen={() => { openNote(id === opened ? null : id) }} />,
+                open: opened === 4 && file.path === texts['text']?.path ? { note: 4, thread: <NoteThread {...{ people }} note={first} where={whereOf(first)} answer="" onWrite={nothing} onAnswer={nothing} onSettle={nothing} onTrash={nothing} onClose={() => { openNote(null) }} about={<Became note={first} now={claimed.split('\n')[31] ?? ''} />} isSending={false} off={undefined} /> } : null,
+                lost: isListed && <LostNotes notes={notes.filter(({ found }) => found === 'lost')} open={opened} onOpen={openNote} />, act: 'Add note', onMark: mark, off: undefined,
+                writing: spot && { spot, form: <Writing {...{ spot, people }} text={words} onWrite={write} to="agent-a" askable={[{ name: 'agent-a', says: 'On shift. Will read your note at the next step.' }]} onTo={nothing} onSend={() => { mark(null) }} onCancel={() => { mark(null) }} isSending={false} problem={undefined} off={undefined} /> },
+              }} />
             }} />
         )}
       </main>

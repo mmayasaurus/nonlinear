@@ -30,7 +30,7 @@ export interface KeptThing {
 function formOf({ about, name }: Kept): string | undefined {
   if (/^canvas-\d+$/.test(about) && ['note', 'note for', 'note place'].includes(name)) return 'note'
   if ((about.startsWith('room-') || isIssue(about)) && (name === WORDS || Object.hasOwn(roomExtras, name))) return WORDS
-  if (isIssue(about)) return undefined
+  if (isIssue(about)) return name.startsWith('code note') ? 'code note' : undefined
   if (about === 'welcome' && name === 'prefix') return 'team'
   if (about === 'add-team') return 'team'
   if (about.startsWith('team-') && name.startsWith('new project ')) return 'new project'
@@ -218,6 +218,7 @@ export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begin
   /** "The goal of Wool". */
   const ofField = isField ? nameOfChange({ edit: [{ what, changes: [{ field: name as Field, from: null, to: null }] }] }, known) : undefined
   if ('issue' in what) {
+    if (name.startsWith('code note')) return { title: `A note on the code of ${about}`, words: textOf('code note'), at: { screen: '/issue/:issue', parts: { issue: about }, choices: { view: 'code' } } }
     const matched = ofIssue.find(([one]) => one.test(name))
     const canGo = shownIssueFields.includes(name) || matched?.[2] === true
     return {

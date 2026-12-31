@@ -37,6 +37,7 @@ export const waysBack: Readonly<Record<ChangeName, 'goes back' | 'passed over' |
   add_note: isNew('Move it to Trash instead.'),
   answer_note: { ...isGone, instead: 'Add another reply to correct it.' },
   settle_note: 'passed over',
+  place_note: 'passed over',
   edit: 'goes back',
   edit_issue: 'goes back',
   relate: 'goes back',

@@ -744,7 +744,8 @@ impl Going {
             ),
             (
                 TrashKind::Note,
-                "SELECT id FROM notes WHERE pin_kind='canvas' AND pin_ref IN (SELECT value FROM json_each(:canvases))",
+                "SELECT id FROM notes WHERE (pin_kind='canvas' AND pin_ref IN (SELECT value FROM json_each(:canvases)))
+                     OR (pin_kind='lines' AND pin_ref IN (SELECT value FROM json_each(:issues)))",
             ),
             (
                 TrashKind::Fact,

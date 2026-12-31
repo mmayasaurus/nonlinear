@@ -10,7 +10,8 @@ import { useFocusBack, useGoesAway } from '../../parts/hanging.ts'
 import { TextLink } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Menu, MenuItem, MenuRule, MenuSection } from '../../parts/menu.tsx'
-import { NoteList, NoteSign, NoteThread, Face, type People } from '../../parts/notes/notes.tsx'
+import { NoteList, NoteSign, Face, type People } from '../../parts/notes/notes.tsx'
+import { OpenNote } from '../../parts/notes/open-note.tsx'
 import { PageHead } from '../../parts/page-head.tsx'
 import { Segments } from '../../parts/segments.tsx'
 import { toast } from '../../parts/toast.tsx'
@@ -28,7 +29,7 @@ import type { CanvasView } from '../../wire/CanvasView.ts'
 import type { ChangePart } from '../../wire/ChangePart.ts'
 import type { ProjectLook } from '../../wire/ProjectLook.ts'
 import type { NewNote } from '../../wire/NewNote.ts'
-import type { NoteView } from '../../wire/NoteView.ts'
+import type { CanvasNote } from '../../parts/notes/said.ts'
 import type { On } from '../../wire/On.ts'
 import type { Overtaken } from '../../wire/Overtaken.ts'
 import type { PartTo } from '../../wire/PartTo.ts'
@@ -75,7 +76,7 @@ export interface CanvasProps {
   isGone?: boolean
   drawingProblem?: string | undefined
   notesProblem?: string | undefined
-  notes: readonly NoteView[] | undefined
+  notes: readonly CanvasNote[] | undefined
   sync: Sync
   /** Where it belongs. */
   parent: { name: string; href: string } | undefined
@@ -166,7 +167,7 @@ const onTheme = (tell: () => void) => {
   sees.observe(document.documentElement, { attributeFilter: ['data-theme'] })
   return () => { sees.disconnect() }
 }
-const noNotes: readonly NoteView[] = []
+const noNotes: readonly CanvasNote[] = []
 /** All of something, as shares of it. */
 const ALL: Area = { x: 0, y: 0, w: 1, h: 1 }
 const together = (one: Area, other: Area): Area => {
@@ -619,8 +620,8 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
   }
   const shown = notes.map((note) => ({ note, mark: markNow(note, byN, partOn) }))
   const thread = shown.find(({ note }) => note.id === openNote)
-  const isOpenNote = ({ state }: NoteView) => state !== 'settled'
-  const whereOf = (note: NoteView) => whereIs(note.pin.canvas.spot.mark, note.pin.canvas.spot.on, things)
+  const isOpenNote = ({ state }: CanvasNote) => state !== 'settled'
+  const whereOf = (note: CanvasNote) => whereIs(note.pin.canvas.spot.mark, note.pin.canvas.spot.on, things)
   const goToNote = (id: number) => {
     setOpenNote(id)
     const one = shown.find(({ note }) => note.id === id)
@@ -644,7 +645,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
   }, [things, byN, view.selected, leftOut])
   const [firstSelected] = selected
   const about = chosenPart ? chosenPart.name : !firstSelected ? null : selected.length > 1 ? counted(selected.length, 'thing') : titled(firstSelected, inside.get(firstSelected.id))
-  const writeTo = (who: string, body: string, mark: CanvasMark = 'whole', on: NewNote['pin']['canvas']['spot']['on'] = []) => async () => {
+  const writeTo = (who: string, body: string, mark: CanvasMark = 'whole', on: CanvasNote['pin']['canvas']['spot']['on'] = []) => async () => {
     const picture = await pictureFor(mark).catch(() => null) // As with a note: the words count.
     await props.onNote({ pin: { canvas: { canvas: canvas.id, spot: { change: sync.seen(), mark, on } } }, body, for_who: who, picture })
   }
@@ -1249,7 +1250,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
           )}
           {thread && !place && (
             <Beside key={thread.note.id} spot={isWhole(thread.mark) ? AT_THE_EDGE : past(thread.mark, thread.note.pin.canvas.spot.on)} ground={ground}>
-              <Thread
+              <OpenNote
                 key={thread.note.id}
                 {...{ note: thread.note, people, useDrafts, send }}
                 where={whereOf(thread.note)}
@@ -1690,7 +1691,7 @@ const isDrawn = (mark: CanvasMark) => (!isWhole(mark) && 'strokes' in mark) || u
 /** The notes on the drawing. They are a layer of ours above it and no shapes, so they are in nobody's
     drawing, and VoiceOver can read them. */
 function Marks({ shown: all, view, place, openNote, part, picked, arrived, onArrivedEnd, onOpen, children }: {
-  shown: readonly { note: NoteView; mark: CanvasMark }[]
+  shown: readonly { note: CanvasNote; mark: CanvasMark }[]
   view: View
   place: CanvasMark | null
   openNote: number | null
@@ -1925,42 +1926,6 @@ function NewNoteForm({ where, asks, isDrawn: withDrawing, goesOn, text, onWrite,
         <Button size="small" look="primary" keys="⌘ Enter" isPending={isSending} isDisabled={isEmpty} off={off} onPress={onAdd}>Add note</Button>
       </footer>
     </section>
-  )
-}
-
-/** One note with its answers. Each has drafts of its own, so an answer never stands at another note. */
-function Thread({ note, where, people, useDrafts, send, stateOf, isSeen, onAnswer, onSettle, onTrash, onClose, filed, changed, off }: {
-  note: NoteView
-  where: string
-  people: People
-  useDrafts: CanvasProps['useDrafts']
-  send: ReturnType<typeof useSendingTold>['send']
-  stateOf: ReturnType<typeof useSendingTold>['stateOf']
-  isSeen: () => boolean
-  onAnswer: CanvasProps['onAnswer']
-  onSettle: CanvasProps['onSettle']
-  onTrash: CanvasProps['onTrashNote']
-  onClose: () => void
-  filed: ReactNode
-  changed: (ref: string) => ReactNode
-  off: string | undefined
-}) {
-  const { id } = note
-  const { drafts, write, putAway } = useDrafts(`note-${String(id)}`)
-  const answer = drafts['answer']?.text ?? ''
-  const key = `note ${String(id)}`
-  // "Not yet" is still on its way when a quick hand sends the answer after it.
-  const reply = `${key} reply`
-  return (
-    <NoteThread
-      {...{ note, where, people, answer, onClose, filed, changed, off }}
-      onWrite={(text) => { write('answer', text) }}
-      onAnswer={() => { send(reply, { no: 'Your reply wasn’t sent.', isSeen, isKept: true }, () => onAnswer(id, answer.trim()), () => { putAway('answer', answer) }) }}
-      onSettle={(settled) => { send(key, { no: `Note ${String(id)} wasn’t changed.`, isSeen, isKept: true }, () => onSettle(id, settled), () => { if (settled) onClose() }) }}
-      onTrash={() => { send(key, { no: `Note ${String(id)} wasn’t moved to Trash.`, isSeen, isKept: true }, () => onTrash(id), onClose) }}
-      isSending={stateOf(reply).isSending}
-      problem={<Problem>{stateOf(reply).problem ?? stateOf(key).problem}</Problem>}
-    />
   )
 }
 

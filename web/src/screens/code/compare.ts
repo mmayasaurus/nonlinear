@@ -39,7 +39,7 @@ const AROUND = 3
 /** Fewer than this are never folded: the fold would save nothing. */
 const FEWEST = 4
 
-const linesOf = (text: string) => text.match(/[^\n]*\n|[^\n]+$/g) ?? []
+export const linesOf = (text: string) => text.match(/[^\n]*\n|[^\n]+$/g) ?? []
 
 /** The lines of the file as it is now, each with a name that it keeps when others come or go around
     it. So whoever reads keeps their place, and what they have selected. */
