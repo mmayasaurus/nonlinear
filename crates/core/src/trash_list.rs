@@ -435,8 +435,13 @@ fn holds(
                 SELECT id FROM pages WHERE parent_id=?1
                 UNION SELECT p.id FROM pages p JOIN children c ON p.parent_id=c.id)
                 SELECT count(*) FROM children JOIN pages USING(id) WHERE emptied_at IS NULL";
+            let files = "WITH RECURSIVE those(id) AS (
+                SELECT ?1 UNION SELECT p.id FROM pages p JOIN those t ON p.parent_id=t.id)
+                SELECT count(DISTINCT a.id) FROM those JOIN page_files ON page_id=those.id
+                JOIN attachments a ON a.id=attachment_id WHERE a.trashed_at IS NULL";
             return Ok(Holds {
                 pages: conn.query_row(sql, [id], |r| r.get(0))?,
+                files: conn.query_row(files, [id], |r| r.get(0))?,
                 ..Holds::default()
             });
         }

@@ -609,6 +609,15 @@ fn links(conn: &Connection, issue: i64) -> Result<Vec<Link>, CoreError> {
 }
 
 fn attachments(conn: &Connection, issue: i64) -> Result<Vec<FileView>, CoreError> {
+    files_where(conn, "a.issue_id = ?1", issue)
+}
+
+/// The attached files that fit a condition with one number, apart from those in the trash.
+pub(crate) fn files_where(
+    conn: &Connection,
+    condition: &str,
+    number: i64,
+) -> Result<Vec<FileView>, CoreError> {
     // The authors' names come along, matched as `shown` does it, so that a
     // long history isn't a query for each version.
     let mut statement = conn.prepare(&format!(
@@ -617,11 +626,11 @@ fn attachments(conn: &Connection, issue: i64) -> Result<Vec<FileView>, CoreError
          JOIN attachment_versions v ON v.attachment_id = a.id
          LEFT JOIN people p ON substr(v.author,1,7)='person:' AND p.id=substr(v.author,8)
          LEFT JOIN crew c ON substr(v.author, 1, 5) = 'crew:' AND c.id = substr(v.author, 6)
-         WHERE a.issue_id = ?1 AND a.trashed_at IS NULL
+         WHERE {condition} AND a.trashed_at IS NULL
          ORDER BY a.id, v.version DESC",
         file_is_outside("a")
     ))?;
-    let mut rows = statement.query([issue])?;
+    let mut rows = statement.query([number])?;
     let mut files: Vec<FileView> = Vec::new();
     while let Some(row) = rows.next()? {
         let id = row.get(0)?;

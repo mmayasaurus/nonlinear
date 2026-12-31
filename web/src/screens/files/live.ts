@@ -4,7 +4,7 @@ import type { FileView } from '../../wire/FileView.ts'
 import type { Going } from '../usage-and-files.ts'
 import { addressOf } from '../shell/screen.ts'
 import { fileKey } from './kinds.ts'
-import { onTheirWay, type Goes } from './on-their-way.ts'
+import { onTheirWay, placeOfPage, type Goes } from './on-their-way.ts'
 
 // The parts for files, connected to what the window has: the same for every screen that takes
 // some. What is given back goes into `Files` and `DropFiles` as it is.
@@ -82,6 +82,17 @@ export const toIssue = (issue: string): Goes => ({
     ``` */
 export function useIssueFiles(issue: string, files: readonly FileView[]): Sending {
   return useSending(toIssue(issue), files)
+}
+
+/** The same for one file of a page. */
+export function usePageFileVersions(page: number, file: FileView): Sending {
+  const files = useMemo(() => [file], [file])
+  return useSending({
+    place: placeOfPage(page),
+    address: addressOf('/file/:file', { file: String(file.id) }),
+    file: file.id,
+    takes: ({ name, sha }) => ({ attach_to_page: { page, name, sha, file: file.id } }),
+  }, files, useCallback((one: Going) => one.file === file.id, [file.id]))
 }
 
 /** The next versions of one file of an issue, by its number: another one there can have the same

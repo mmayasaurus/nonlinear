@@ -494,10 +494,16 @@ fn lines(
                     false,
                 ),
             ],
-            None if matches!(what.as_str(), "page.new" | "page.version" | "page.change") => [
-                (None, false),
-                words(conn, event, &what, &after, issue_is_outside)?,
-            ],
+            None if matches!(
+                what.as_str(),
+                "page.new" | "page.version" | "page.change" | "page.move"
+            ) =>
+            {
+                [
+                    (None, false),
+                    words(conn, event, &what, &after, issue_is_outside)?,
+                ]
+            }
             None => [
                 words(conn, event, &what, &before, issue_is_outside)?,
                 words(conn, event, &what, &after, issue_is_outside)?,
@@ -830,7 +836,7 @@ fn words(
             .map(|n| nonlinear_wire::counted(n, "message"))
             .or_else(|| text("upto").map(|id| format!("Through {id}"))),
         "brain.add" => fact(conn, event, number("brain"))?,
-        "page.new" | "page.version" | "page.check" | "page.wrong" | "page.change"
+        "page.new" | "page.version" | "page.check" | "page.wrong" | "page.change" | "page.move"
         | "page.settle" => number("page")
             .map(|id| {
                 one(

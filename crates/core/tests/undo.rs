@@ -260,6 +260,25 @@ fn every_kind_of_edit_goes_back_and_there_again() {
         &[],
     );
 
+    let page = |name: &str| {
+        let new = nonlinear_wire::NewPage {
+            name: name.into(),
+            ..Default::default()
+        };
+        b.store.new_page(&owner_ctx(), &new).unwrap()
+    };
+    let (upper, lower) = (page("Upper"), page("Lower"));
+    says(
+        &|| {
+            drop(
+                b.store
+                    .move_page(&owner_ctx(), lower, None, Some(upper))
+                    .unwrap(),
+            )
+        },
+        &[],
+    );
+
     let missed: Vec<String> = all_kinds()
         .into_iter()
         .filter(|kind| can_go_back(kind) && !OF_THE_TRASH.contains(&**kind))
@@ -278,7 +297,7 @@ const GO_BACK: &str = "canvas.change account.rename brain.check_again_on brain.c
     issue.label issue.not_related issue.order issue.outside issue.owners issue.parent issue.priority issue.project
     issue.proof_level issue.relate issue.snooze issue.starts_on issue.status issue.stuck issue.team issue.title
     issue.touches issue.type issue.unrelate label.color label.group label.join label.name
-    label.pick_one label.unjoin owner.name owner.waits_for_me look.wear look.name font.name project.agreement project.color project.due_on project.goal project.health project.labels
+    label.pick_one label.unjoin owner.name owner.waits_for_me look.wear look.name font.name page.move project.agreement project.color project.due_on project.goal project.health project.labels
     project.lead project.name project.orchestrator project.priority project.shown_name
     project.starts_on project.state status.hidden status.position status.rename
     team.name team.proof_rules team.related_by_name team.repos template.save team.triage team.who_checks";

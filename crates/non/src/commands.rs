@@ -1434,18 +1434,19 @@ impl Ready {
         Ok((worktree.unwrap_or(folder), on_shift))
     }
 
-    /// Sends the file first, and then puts it on the issue.
-    fn attach(
+    /// Sends a file, and gives back what it is called, its hash, and where it was if that has to
+    /// go into the history. `line` is the same command with more options.
+    pub(crate) fn send_file(
         &mut self,
         command: &Command,
-        id: &str,
         (path, anyway): (&Path, bool),
         name: Option<&str>,
-    ) -> Result<Done, Failed> {
+        line: impl Fn(&str) -> String,
+    ) -> Result<(String, String, Option<String>), Failed> {
         let all_the_same = || {
             let mut options = String::new();
             with_option(&mut options, "--name", name);
-            crate::words::attach_line(id, path, &(options + " --anyway"))
+            line(&(options + " --anyway"))
         };
         let (works, on_shift) = self.works_in()?;
         let mut file = from_where::look(path, &works, &home()?, anyway, all_the_same)?;
@@ -1463,12 +1464,25 @@ impl Ready {
         let sent = self.client.send_file(&self.place, &file, WAIT);
         let sent = sent.map_err(|error| failed(error, command))?;
         let Saved { sha, .. } = found(&sent.ok, None)?;
+        Ok((name, sha, file.from))
+    }
+
+    /// Sends the file first, and then puts it on the issue.
+    fn attach(
+        &mut self,
+        command: &Command,
+        id: &str,
+        path: (&Path, bool),
+        name: Option<&str>,
+    ) -> Result<Done, Failed> {
+        let line = |options: &str| crate::words::attach_line(id, path.0, options);
+        let (name, sha, from) = self.send_file(command, path, name, line)?;
         let op = Op::Attach {
             issue: id.into(),
             name,
             sha,
             file: None,
-            from: file.from,
+            from,
         };
         self.change(command, op, |_, attached: Attached| {
             let Attached { id: number, .. } = attached;
@@ -1507,11 +1521,13 @@ impl Ready {
             String::new()
         };
         let path = to.to_string_lossy();
+        let on = file
+            .page
+            .map_or_else(|| file.issue.clone(), |page| format!("page {page}"));
         let text = format!(
-            "File number {id} of {}, version {}, {}, is saved here:\n{}\nIt was only copied, \
+            "File number {id} of {on}, version {}, {}, is saved here:\n{}\nIt was only copied, \
              never opened. Somebody else may have made it, so look before you run anything in it.\
              {newer}",
-            file.issue,
             file.version,
             size(file.size),
             quoted("", &path)

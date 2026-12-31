@@ -4,10 +4,10 @@ import { lift, setBlockType, toggleMark, wrapIn } from '@milkdown/kit/prose/comm
 import type { Node, ResolvedPos } from '@milkdown/kit/prose/model'
 import { liftListItem, sinkListItem, wrapInList } from '@milkdown/kit/prose/schema-list'
 import { NodeSelection, Selection, TextSelection, type Command, type EditorState, type Transaction } from '@milkdown/kit/prose/state'
-import { signOf } from './markdown.ts'
+import { FOLD, signOf } from './markdown.ts'
 
 /** What a block can be. */
-export type Kind = 'text' | 'title-1' | 'title-2' | 'title-3' | 'list' | 'numbers' | 'boxes' | 'quote' | 'callout' | 'code'
+export type Kind = 'text' | 'title-1' | 'title-2' | 'title-3' | 'list' | 'numbers' | 'boxes' | 'quote' | 'callout' | 'toggle' | 'code'
 
 /** The nearest block of these kinds around a place, and where it begins. */
 function around($at: ResolvedPos, ...names: readonly string[]): { node: Node; pos: number } | undefined {
@@ -26,7 +26,10 @@ export function kindOf({ selection: { $from } }: EditorState): Kind | undefined 
   if (parent.type.name === 'code_block') return 'code'
   if (parent.type.name !== 'paragraph' || around($from, 'table')) return undefined
   const holder = around($from, 'list_item', 'blockquote')
-  if (holder?.node.type.name === 'blockquote') return signOf(holder.node) ? 'callout' : 'quote'
+  if (holder?.node.type.name === 'blockquote') {
+    const sign = signOf(holder.node)
+    return sign ? (sign.kind === FOLD ? 'toggle' : 'callout') : 'quote'
+  }
   if (!holder) return 'text'
   if (holder.node.attrs['checked'] !== null) return 'boxes'
   return around($from, 'bullet_list', 'ordered_list')?.node.type.name === 'ordered_list' ? 'numbers' : 'list'
@@ -95,18 +98,21 @@ export const turnInto = (kind: Kind): Command => (state, dispatch) => {
     'title-2': () => setBlockType(need('heading'), { level: 2 }),
     'title-3': () => setBlockType(need('heading'), { level: 3 }),
   }
+  /** A quote whose first line says what it is. */
+  const signed = (sign: string): (() => Command)[] => [
+    () => ({ tr, selection: { $from } }, apply) => {
+      apply?.(tr.insertText(sign, $from.start()))
+      return true
+    },
+    () => wrapIn(need('blockquote')),
+  ]
   const inside: Partial<Record<Kind, (() => Command)[]>> = {
     list: [() => wrapInList(need('bullet_list')), () => tidy(null)],
     numbers: [() => wrapInList(need('ordered_list')), () => tidy(null)],
     boxes: [() => wrapInList(need('bullet_list')), () => tidy(false)],
     quote: [() => wrapIn(need('blockquote'))],
-    callout: [
-      () => ({ tr, selection: { $from } }, apply) => {
-        apply?.(tr.insertText('[!note] ', $from.start()))
-        return true
-      },
-      () => wrapIn(need('blockquote')),
-    ],
+    callout: signed('[!note] '),
+    toggle: signed(`[!${FOLD}]- `),
   }
   const plain = () => setBlockType(need('paragraph'))
   const steps = [() => withoutSign, () => out, plain, ...(kind in block ? [block[kind as keyof typeof block]] : (inside[kind] ?? []))]

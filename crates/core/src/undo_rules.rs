@@ -50,6 +50,8 @@ pub(crate) enum Way {
     Wear,
     /// A saved look or a font has its name from before.
     Renamed,
+    /// A page lies where it lay before.
+    MovedPage,
     Template,
     Triage,
     // Removing a reason must also undo the decision that came with it.
@@ -123,6 +125,7 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("unrelate", Ok(())),
     ("rename_font", Ok(())),
     ("rename_look", Ok(())),
+    ("move_page", Ok(())),
     ("set_look", Ok(())),
     ("not_related", Ok(())),
     // ---- An agent went on from there ----
@@ -215,6 +218,10 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("add_font", Err(NEW)),
     ("save_look", Err(NEW)),
     ("attach", Err(NEW)),
+    (
+        "attach_to_page",
+        Err("Take the file out of the text of the page instead."),
+    ),
     ("react", Err("Select the same reaction again to remove it.")),
     ("set_field", Ok(())),
     ("comment", Err(NEW)),
@@ -229,6 +236,7 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("learn", Err(NEW)),
     ("decide_from", Err(NEW)),
     ("new_page", Err(NEW)),
+    ("duplicate_page", Err(NEW)),
     (
         "write_page",
         Err("Open Versions to restore an earlier version of this page."),
@@ -381,6 +389,7 @@ pub(crate) fn way(kind: &str) -> Way {
         "owner.waits_for_me" => Way::WaitsForMe,
         "look.wear" => Way::Wear,
         "font.name" | "look.name" => Way::Renamed,
+        "page.move" => Way::MovedPage,
         "label.join" | "label.unjoin" => Way::Joined,
         // Taking back that an issue was filed puts it into the trash, as long as nothing has
         // happened to it.

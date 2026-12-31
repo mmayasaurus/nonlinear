@@ -1,10 +1,12 @@
 import { findAndReplace } from 'mdast-util-find-and-replace'
-import { createContext, Fragment, startTransition, use, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { Children, createContext, Fragment, startTransition, use, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-aria-components/Link'
 import ReactMarkdown, { type Components, type Options } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { Icon } from '../icons/icon.tsx'
-import { Button } from './button.tsx'
+import { Button, IconButton } from './button.tsx'
+import { BlocksAround, ISSUES } from './page/blocks.ts'
+import { fileIn, FilesAround, PagePicture } from './page/files.tsx'
 import { markChanges, type ChangedPlace } from './changed.ts'
 import { costOf, endOfPart } from './in-parts.ts'
 import { useLinks, useOpenLink, webAddress, type LinksAround } from './link.tsx'
@@ -564,8 +566,9 @@ function withLetters(address: string): string {
 /** Whether this stands in a link already. */
 const InLink = createContext(false)
 
-/** Only an issue and its file viewer can open inside the window from a written link. */
+/** Only an issue, its files and those of a page can open inside the window from a written link. */
 export function localLink(to: string, picture: boolean) {
+  if (fileIn(to)) return true
   const match = /^\/issue\/([^/]+)(?:\/file\/([1-9]\d{0,15}))?$/.exec(to)
   return match && anId.test(match[1] ?? '') && (!picture || match[2] !== undefined)
 }
@@ -704,6 +707,41 @@ function findPages(pages: ReadonlyMap<string, string>) {
       { ignore: ['link', 'linkReference'] },
     )
   }
+}
+
+/** Marks each part that folds, `> [!fold]- Title`, and takes the sign out of what shows. What was
+    changed in one has to be seen, so all of them are open then. */
+function foldParts(isOpen: boolean) {
+  type Piece = { type: string; value?: string; children?: Piece[]; data?: object }
+  const look = (piece: Piece) => {
+    const [first, ...rest] = piece.children ?? []
+    const [words, ...more] = first?.children ?? []
+    const [sign = '', way] = /^\[![^\]\s[]+\]([+-])[ \t]*/u.exec(words?.value ?? '') ?? []
+    if (piece.type === 'blockquote' && first?.type === 'paragraph' && words?.type === 'text' && way !== undefined) {
+      const [title = '', ...below] = (words.value ?? '').slice(sign.length).split('\n')
+      const at = below.length > 0 ? 0 : more.findIndex(({ type }) => type === 'break')
+      const inTitle = below.length > 0 ? [] : at < 0 ? more : more.slice(0, at)
+      const behind = below.length > 0 ? [{ type: 'text', value: below.join('\n') }, ...more] : at < 0 ? [] : more.slice(at + 1)
+      piece.children = [{ ...first, children: [{ ...words, value: title }, ...inTitle] }, ...(behind.length > 0 ? [{ type: 'paragraph', children: behind }] : []), ...rest]
+      piece.data = { hProperties: { dataFold: isOpen || way === '+' ? 'open' : 'closed' } }
+    }
+    for (const one of piece.children ?? []) look(one)
+  }
+  return (tree: object) => { look(tree as Piece) }
+}
+
+function Fold({ startsOpen, children }: { startsOpen: boolean; children: ReactNode }) {
+  const [isOpen, setOpen] = useState(startsOpen)
+  const [head, ...rest] = Children.toArray(children).filter((one) => one !== '\n')
+  return (
+    <div className="page-fold" data-open={isOpen}>
+      <span className="page-fold-sign">
+        <IconButton icon="chevron" iconSize={14} size={26} again aria-expanded={isOpen} label={isOpen ? 'Hide this part' : 'Show this part'} onPress={() => { setOpen(!isOpen) }} />
+      </span>
+      {head}
+      {isOpen && rest}
+    </div>
+  )
 }
 
 /** Makes room between the pieces of a text for what the page puts there. */
@@ -1053,14 +1091,28 @@ const components: Components = {
   },
   img: ({ src, alt = '', title }) => {
     const words = alt === '' ? 'Picture' : `Picture: ${alt}`
+    const to = typeof src === 'string' ? src : ''
     return (
-      <OutLink picture to={typeof src === 'string' ? src : ''} title={title} words={words}>
-        <span className="markdown-picture">
-          <Icon name="proof" size={15} />
-          <Words>{words}</Words>
-        </span>
-      </OutLink>
+      <PagePicture to={to} caption={alt}>
+        <OutLink picture to={to} title={title} words={words}>
+          <span className="markdown-picture">
+            <Icon name="proof" size={15} />
+            <Words>{words}</Words>
+          </span>
+        </OutLink>
+      </PagePicture>
     )
+  },
+  pre: function Code({ node, children }) {
+    const Issues = use(BlocksAround)?.issues
+    const [code] = node?.children ?? []
+    const names = code?.type === 'element' ? code.properties['className'] : undefined
+    if (!Issues || !Array.isArray(names) || !names.includes(`language-${ISSUES}`)) return <pre>{children}</pre>
+    return <Issues text={wordsOf(code).replace(/\n$/, '')} />
+  },
+  blockquote: ({ node, children }) => {
+    const fold = node?.properties['dataFold']
+    return fold === undefined ? <blockquote>{children}</blockquote> : <Fold startsOpen={fold === 'open'}>{children}</Fold>
   },
   // Made by `findIssues` and `findPages`. No text can bring one along.
   data: ({ node, value = '', title }) => (
@@ -1093,7 +1145,20 @@ const components: Components = {
       {children}
     </td>
   ),
-  p: ({ node, children }) => <p dir={runs(node)} {...changedIn(node)}>{children}</p>,
+  p: function Paragraph({ node, children }) {
+    const files = use(FilesAround)
+    const [only, ...more] = node?.children ?? []
+    const at = more.length === 0 && only?.type === 'element' && only.tagName === 'a' ? fileIn(String(only.properties['href'])) : undefined
+    const file = at && files?.one(at.id)
+    if (!file) return <p dir={runs(node)} {...changedIn(node)}>{children}</p>
+    return (
+      <p dir={runs(node)} className="page-file" {...changedIn(node)}>
+        <span className="page-file-icon"><Icon name={file.icon} size={18} /></span>
+        {children}
+        <span className="page-file-size">{file.size}</span>
+      </p>
+    )
+  },
   table: ({ children }) => (
     <div className="markdown-table" role="group" aria-label="Table" tabIndex={0}>
       <table>{children}</table>
@@ -1123,7 +1188,7 @@ const optionsFor = (watch: Watch, known: string): Options => {
     // `readInTime` after `remarkGfm`: what comes later is asked first. `markChanges` before
     // `findIssues`: it goes by where each word stands in the text as it was written. `findPages`
     // before `findNames`, or a name would cut the name of a page in two.
-    remarkPlugins: [remarkGfm, [readInTime, watch], showNumbers, showAll, [stopBeforeItGrows, watch], [markChanges, places, deadline], [makeSlots, slots], [findPages, pages], [findNames, names], [findIssues, issues]],
+    remarkPlugins: [remarkGfm, [readInTime, watch], showNumbers, showAll, [stopBeforeItGrows, watch], [markChanges, places, deadline], [foldParts, places.length > 0], [makeSlots, slots], [findPages, pages], [findNames, names], [findIssues, issues]],
     // `countAll` after everything that puts words into the text. What follows only cuts them.
     rehypePlugins: [[countAll, watch], breakLongWords],
     // `a` and `img` look at each address themselves. Nothing else that is allowed has one.

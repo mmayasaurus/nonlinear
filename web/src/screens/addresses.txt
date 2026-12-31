@@ -10,6 +10,8 @@
 /crew/hooks
 /docs
 /drafts
+/file/A-b_9
+/file/a
 /history
 /inbox
 /issue/A1B2C3D-9007199254740991

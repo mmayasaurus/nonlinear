@@ -234,6 +234,9 @@ pub(crate) enum Command {
         /// Print just the Markdown
         #[arg(long)]
         raw: bool,
+        /// Below each block named issues, print the issues it lists now
+        #[arg(long, conflicts_with = "raw")]
+        live: bool,
     },
     /// Show issues you own or have claimed, in any team
     #[command(after_help = "Example:\n  non mine")]
@@ -916,6 +919,24 @@ pub(crate) enum PageCommand {
         /// How you checked the page
         #[arg(long)]
         how: String,
+    },
+    /// Attach a picture or file to a page you can edit
+    #[command(
+        after_help = "Attaching doesn’t change the text. Add the line it prints with non page add, \
+                            or write it where the file belongs."
+    )]
+    Attach {
+        /// Page title or number
+        page: String,
+        /// File to copy. Later changes or removal won’t affect the attachment
+        #[arg(value_name = "PATH")]
+        path: PathBuf,
+        /// Alternative filename for the attachment
+        #[arg(long, value_name = "NAME")]
+        name: Option<String>,
+        /// Allow a file outside your working folder. History records its original path
+        #[arg(long)]
+        anyway: bool,
     },
     /// List earlier versions of the page
     Versions {

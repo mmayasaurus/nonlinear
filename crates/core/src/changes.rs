@@ -128,11 +128,13 @@ enum Others {
 /// one, always counts as changed. Nothing if the kind isn't known.
 fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
     Some(match kind {
-        "link.add" | "import.page" | "attachment.add" | "claim.override" | "comment.add"
-        | "handoff.add" | "issue.area" | "issue.description" | "issue.done_means"
-        | "issue.starts_on" | "issue.due_on" | "issue.estimate" | "issue.flag" | "issue.order"
-        | "issue.owners" | "issue.priority" | "issue.not_related" | "issue.relate"
-        | "issue.title" | "issue.unrelate" | "proof.add" => (&[], Others::None),
+        // Pages have files too, and list those of their project.
+        "attachment.add" => (&[Part::Pages], Others::None),
+        "link.add" | "import.page" | "claim.override" | "comment.add" | "handoff.add"
+        | "issue.area" | "issue.description" | "issue.done_means" | "issue.starts_on"
+        | "issue.due_on" | "issue.estimate" | "issue.flag" | "issue.order" | "issue.owners"
+        | "issue.priority" | "issue.not_related" | "issue.relate" | "issue.title"
+        | "issue.unrelate" | "proof.add" => (&[], Others::None),
         "check.fail" | "check.pass" | "check.wait" | "pull.change" | "pull.new" => {
             (&[Part::Inbox], Others::None)
         }
@@ -224,7 +226,7 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         "backup.not_copied" | "backup.second_folder" => (&[Part::Backups], Others::None),
         "folders.ask" | "pref.set" => (&[Part::Prefs], Others::None),
         "tokens.count" => (&[Part::Usage], Others::None),
-        "page.new" | "page.version" | "page.change" | "page.check" | "page.wrong"
+        "page.new" | "page.version" | "page.change" | "page.move" | "page.check" | "page.wrong"
         | "page.settle" => (&[Part::Pages], Others::None),
         "page.trash" | "page.put_back" => (&[Part::Pages, Part::Trash], Others::None),
         "draft.set" => (&[Part::Drafts], Others::None),
@@ -241,11 +243,8 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         }
         // What a comment says isn't told while it is in the trash.
         "comment.put_back" | "comment.trash" => (&[Part::Trash, Part::Inbox], Others::None),
-        "link.put_back"
-        | "link.trash"
-        | "attachment.put_back"
-        | "attachment.trash"
-        | "trash.finished" => (&[Part::Trash], Others::None),
+        "link.put_back" | "link.trash" | "trash.finished" => (&[Part::Trash], Others::None),
+        "attachment.put_back" | "attachment.trash" => (&[Part::Trash, Part::Pages], Others::None),
         "import.batch" | "trash.empty" => (&Part::ALL, Others::Unknown),
         "label.put_back" | "label.trash" => (
             &[Part::Trash, Part::Labels, Part::Projects],

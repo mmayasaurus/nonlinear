@@ -573,7 +573,7 @@ fn only_these_files_start_programs() {
 /// under "Every change".
 #[test]
 fn only_what_nobody_decides_is_saved_without_history() {
-    const MAY: [(&str, &str); 30] = [
+    const MAY: [(&str, &str); 31] = [
         // When somebody was last heard from.
         ("claims.rs", "asked_from heard looked_at note_change_in"),
         ("crew.rs", "asked_elsewhere session_for"),
@@ -611,6 +611,7 @@ fn only_what_nobody_decides_is_saved_without_history() {
             "clear_chat_folders finish_with forget_folders note",
         ),
         ("files.rs", "attach_as"),
+        ("pages/files.rs", "attach_to_page"),
         ("fonts.rs", "add_font"),
         ("go_back.rs", "end_claims_in"),
         ("inbox.rs", "note_told_on_the_mac"),

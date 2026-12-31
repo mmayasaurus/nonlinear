@@ -75,6 +75,9 @@ import type { PracticeLook } from '../wire/PracticeLook.ts'
 import type { PracticeProgress } from '../wire/PracticeProgress.ts'
 import type { PracticeReport } from '../wire/PracticeReport.ts'
 import type { PracticeTeam } from '../wire/PracticeTeam.ts'
+import type { IssuesBlock } from '../wire/IssuesBlock.ts'
+import type { PageOnMap } from '../wire/PageOnMap.ts'
+import type { PageFile } from '../wire/PageFile.ts'
 import type { PageLine } from '../wire/PageLine.ts'
 import type { PageView } from '../wire/PageView.ts'
 import type { PageVersion } from '../wire/PageVersion.ts'
@@ -149,6 +152,7 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
   pages: PageLine[]
   page: PageView
   page_versions: PageVersion[]
+  issues_block: IssuesBlock
   new_page: number
   write_page: Wrote
   check_page: null
@@ -172,6 +176,7 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
   comment: number
   handoff: null
   attach: Attached
+  attach_to_page: Attached
   prove: null
   check: Outcome
   ask: number
@@ -198,6 +203,8 @@ interface OwnerAnswers extends Record<Name<OwnerOp>, unknown> {
   add_team: number
   add_team_like: MadeLike
   change_page: null
+  duplicate_page: number
+  move_page: number[]
   add_project: number
   add_status: number
   save_view: [number, number[]]
@@ -329,6 +336,10 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   export_pages: string | null
   page_compare: PageCompare
   page_named_in: PageNamedIn[]
+  page_file: PageFile
+  pages_map: PageOnMap[]
+  issues_lines: string
+  far_picture: string
   text_page_links: [string, number][]
   issue_page_links: [number | null, string, number][]
   project_files: ProjectFile[]
@@ -440,6 +451,7 @@ const kinds = {
   pages: 'looks',
   page: 'looks',
   page_versions: 'looks',
+  issues_block: 'looks',
   new_page: 'changes',
   write_page: 'changes',
   check_page: 'changes',
@@ -463,6 +475,7 @@ const kinds = {
   comment: 'changes',
   handoff: 'changes',
   attach: 'changes',
+  attach_to_page: 'changes',
   prove: 'changes',
   check: 'changes',
   ask: 'changes',
@@ -488,6 +501,8 @@ const ownerKinds = {
   add_team: 'changes',
   add_team_like: 'changes',
   change_page: 'changes',
+  duplicate_page: 'changes',
+  move_page: 'changes',
   add_project: 'changes',
   add_status: 'changes',
   save_view: 'changes',
@@ -620,6 +635,10 @@ const windowKinds = {
   export_pages: 'once',
   page_compare: 'looks',
   page_named_in: 'looks',
+  page_file: 'looks',
+  pages_map: 'looks',
+  issues_lines: 'looks',
+  far_picture: 'once',
   text_page_links: 'looks',
   issue_page_links: 'looks',
   project_files: 'looks',

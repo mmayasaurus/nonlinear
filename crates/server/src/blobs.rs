@@ -176,11 +176,16 @@ pub(crate) async fn fetch(
     };
     seen_at(app, caller, Needs::Looks, headers).await?;
     let (store, sha) = (Arc::clone(&app.store), sha.to_owned());
+    let ctx = Ctx {
+        actor: caller.actor(),
+        session: None,
+        request_id: None,
+    };
     let find = move || {
         // It may have waited since its key was looked at.
         store.still_here(caller.actor())?;
         if caller != Caller::Window {
-            store.outside_chats(&sha, None)?;
+            store.outside_chats(&ctx, &sha, false)?;
         }
         open(&store.blob_for(caller.actor(), &sha, as_it_is)?.path)
     };

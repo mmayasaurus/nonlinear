@@ -1,12 +1,47 @@
 //! A page name is resolved only among the pages this caller can see.
 use nonlinear_wire::{
-    Checked, NewPage, Op, PageLine, PageVersion, PageView, WritePage, Wrote, by_an_agent, name_key,
-    quoted, quoted_by,
+    Attached, Checked, IssuesBlock, NewPage, Op, PageLine, PageVersion, PageView, WritePage, Wrote,
+    by_an_agent, for_a_shell, issues_blocks, name_key, quoted, quoted_by, quoted_from,
 };
 
 use crate::args::{Command, PageCommand, PageText};
 use crate::commands::Ready;
 use crate::ending::{Done, Failed};
+
+/// Whether the window shows a file of this name in the page. Any other one is a row there.
+fn is_picture(name: &str) -> bool {
+    let ending = name.rsplit_once('.').map_or("", |(_, ending)| ending);
+    [
+        "png", "jpg", "jpeg", "gif", "webp", "avif", "heic", "heif", "bmp", "tif", "tiff",
+    ]
+    .iter()
+    .any(|one| ending.eq_ignore_ascii_case(one))
+}
+
+/// The issues that a block lists now, below it.
+fn rows_of(block: &IssuesBlock) -> String {
+    let mut lines: Vec<String> = block
+        .rows
+        .iter()
+        .map(|row| {
+            let who = row
+                .claim
+                .as_ref()
+                .map(|claim| format!(", {} has it", claim.crew));
+            let title = row.title.replace('\n', " ");
+            format!("- {}  {title}{}", row.id, who.unwrap_or_default())
+        })
+        .collect();
+    match (lines.is_empty(), block.more) {
+        (true, _) => lines.push("No open issues fit now.".into()),
+        (_, 0) => {}
+        (_, more) => lines.push(format!("{more} more fit. Use non list to see them.")),
+    }
+    for line in &block.unknown {
+        lines.push(format!("This line isn’t understood: {line}"));
+    }
+    format!("\n{}\n", lines.join("\n"))
+}
 
 fn markdown(words: &PageText) -> Result<String, Failed> {
     words.text.clone().ok_or_else(|| {
@@ -46,6 +81,7 @@ impl Ready {
             section,
             version,
             raw,
+            live,
         } = cmd
         else {
             let Command::Pages { words, project } = cmd else {
@@ -76,53 +112,75 @@ impl Ready {
                     page.as_deref()
                         .ok_or_else(|| Failed::new("Give a page title or number."))?,
                 )?;
-                self.look(
-                    cmd,
-                    Op::Page {
-                        page,
-                        version: *version,
-                        section: section.clone(),
-                    },
-                    |show, p: PageView| {
-                        if *raw {
-                            return p.text;
+                let op = Op::Page {
+                    page,
+                    version: *version,
+                    section: section.clone(),
+                };
+                let mut lists = Vec::new();
+                if *live {
+                    let view: PageView = self.before(cmd, op.clone())?;
+                    for (text, _) in issues_blocks(&view.text) {
+                        let block: IssuesBlock = self.before(cmd, Op::IssuesBlock { text })?;
+                        lists.push(block);
+                    }
+                }
+                self.look(cmd, op, |show, mut p: PageView| {
+                    // From below, so that the places above stay right.
+                    let ends = issues_blocks(&p.text);
+                    for ((_, end), block) in ends.into_iter().zip(&lists).rev() {
+                        p.text.insert_str(end, &rows_of(block));
+                    }
+                    if *raw {
+                        return p.text;
+                    }
+                    let mut lines = vec![
+                        format!("Page {page}, version {}.", p.version),
+                        quoted("", &p.line.name),
+                        format!("Saved by {}.", show.who(&p.line.writer)),
+                    ];
+                    if version.is_none() {
+                        if let Some(owner) = &p.line.owner {
+                            lines.push(format!("Maintained by {}.", show.who(owner)));
                         }
-                        let mut lines = vec![
-                            format!("Page {page}, version {}.", p.version),
-                            quoted("", &p.line.name),
-                            format!("Saved by {}.", show.who(&p.line.writer)),
-                        ];
-                        if version.is_none() {
-                            if let Some(owner) = &p.line.owner {
-                                lines.push(format!("Maintained by {}.", show.who(owner)));
+                        lines.push(match p.line.checked {
+                            Checked::No => "Not checked yet.".into(),
+                            Checked::Until(None) => "Checked.".into(),
+                            Checked::Until(Some(day)) => format!("Checked until {day}."),
+                            Checked::Due(day) => format!("Due for review since {day}."),
+                            Checked::ChangedSince { by } => {
+                                format!("Changed since the last check by {}.", show.who(&by))
                             }
-                            lines.push(match p.line.checked {
-                                Checked::No => "Not checked yet.".into(),
-                                Checked::Until(None) => "Checked.".into(),
-                                Checked::Until(Some(day)) => format!("Checked until {day}."),
-                                Checked::Due(day) => format!("Due for review since {day}."),
-                                Checked::ChangedSince { by } => {
-                                    format!("Changed since the last check by {}.", show.who(&by))
-                                }
-                                Checked::Wrong { words, by, .. } => format!(
-                                    "Needs review, reported by {}.\n{}",
-                                    show.who(&by),
-                                    quoted_by(&words, false, show.another(&by)),
-                                ),
-                            });
-                        }
-                        lines.push("--- Markdown ---".into());
-                        let mut authors = p
-                            .writers
-                            .iter()
-                            .chain((!p.writers.contains(&p.line.writer)).then_some(&p.line.writer))
-                            .filter_map(|a| show.another(a));
-                        let first = authors.next();
-                        lines.extend(authors.map(by_an_agent));
-                        lines.push(quoted_by(&p.text, false, first));
-                        lines.join("\n")
-                    },
-                )
+                            Checked::Wrong { words, by, .. } => format!(
+                                "Needs review, reported by {}.\n{}",
+                                show.who(&by),
+                                quoted_by(&words, false, show.another(&by)),
+                            ),
+                        });
+                    }
+                    lines.push("--- Markdown ---".into());
+                    let mut authors = p
+                        .writers
+                        .iter()
+                        .chain((!p.writers.contains(&p.line.writer)).then_some(&p.line.writer))
+                        .filter_map(|a| show.another(a));
+                    let first = authors.next();
+                    lines.extend(authors.map(by_an_agent));
+                    lines.push(quoted_by(&p.text, false, first));
+                    let shown = |id: i64| {
+                        let address = format!("/file/{id}");
+                        let mut after = p.text.split(address.as_str()).skip(1);
+                        after.any(|rest| !rest.starts_with(|c: char| c.is_ascii_digit()))
+                    };
+                    let mut files = p.files.iter().filter(|file| shown(file.id)).peekable();
+                    if files.peek().is_some() {
+                        lines.push("--- Files, copy one with non save NUMBER --to PATH ---".into());
+                        lines.extend(files.map(|file| {
+                            format!("{}  {}", file.id, quoted_from(&file.name, file.outside))
+                        }));
+                    }
+                    lines.join("\n")
+                })
             }
             Some(PageCommand::New {
                 words,
@@ -142,6 +200,37 @@ impl Ready {
                 };
                 self.change(cmd, Op::NewPage(new), |_, id: i64| {
                     format!("Created page {id}. Read it with non page {id}.")
+                })
+            }
+            Some(PageCommand::Attach {
+                page: title,
+                path,
+                name,
+                anyway,
+            }) => {
+                let page = self.page_id(cmd, title)?;
+                let line = |options: &str| {
+                    let path = for_a_shell(&path.to_string_lossy());
+                    format!("non page attach {page} {path}{options}")
+                };
+                let (name, sha, from) =
+                    self.send_file(cmd, (path, *anyway), name.as_deref(), line)?;
+                let op = Op::AttachToPage {
+                    page,
+                    name,
+                    sha,
+                    file: None,
+                    from,
+                };
+                self.change(cmd, op, |_, file: Attached| {
+                    let name = file.name.replace(['\\', '[', ']'], "");
+                    let sign = if is_picture(&name) { "!" } else { "" };
+                    format!(
+                        "Attached file number {0} to page {page}. The page doesn’t show it yet. Add \
+                         this line where it belongs:\n{1}",
+                        file.id,
+                        quoted("", &format!("{sign}[{name}](/file/{})", file.id)),
+                    )
                 })
             }
             Some(PageCommand::Versions { page }) => {

@@ -15,12 +15,16 @@ import type { EditorView } from '@milkdown/kit/prose/view'
 import { $prose } from '@milkdown/kit/utils'
 import { webAddress } from '../link.tsx'
 import { localLink } from '../markdown.tsx'
-import { toast } from '../toast.tsx'
 import { carry } from './carry.ts'
+import { liveBlocks, type LiveBlock } from './live-blocks.ts'
 import { indent, isInTable, moveBy, outdent, toggleBox, toggleLook } from './commands.ts'
+import type { FilesHere, Landed } from './files.tsx'
+import { folds, toggleFold } from './folds.ts'
 import { keptText } from './keep.ts'
 import { ourMarkdown, without, writeOurWay } from './markdown.ts'
+import { pictureViews, type Shown } from './pictures.ts'
 import { atCursor, headings, LOOK_AGAIN, placeSlots, signs, slots, type Known, type Placed } from './signs.ts'
+import { besides, placeOf, placeUploads, putFile, uploads } from './uploads.ts'
 
 /** Words that are chosen from above into a table, or through it. The package takes a choice that ends at
     the start of a cell for a slip, and puts it back to the first paragraph (prosemirror-tables 1.8.5,
@@ -56,7 +60,7 @@ export function made(text: string): Editor {
   return editor
 }
 
-/** A picture is a link, as in a comment: what comes from elsewhere is never loaded by itself. */
+/** Copied and pasted, a picture is a link: what comes from elsewhere is never loaded by itself. */
 const pictures = imageSchema.extendSchema((before) => (ctx) => {
   const usual = before(ctx)
   return {
@@ -109,6 +113,13 @@ export interface OpenedPage {
   /** `text`: the one in which their lines count. `null`: another one than is shown. */
   place: (all: readonly Placed[], text: string | null) => void
   run: (command: Command) => void
+  /** The files on their way to the page, and what shows for each. A new one waits at this place, or at
+      the end. */
+  wait: (all: readonly { key: string; dom: HTMLElement }[], at: number | undefined) => void
+  /** One of them is there, and goes into the text where it waited. */
+  land: (key: string, file: Landed) => boolean
+  /** The pictures from the internet that show, by their addresses. */
+  far: Shown
   blockAt: (y: number) => Block | undefined
   blockWithCursor: () => Block | undefined
   /** The block that is drawn there, with where it is now. */
@@ -134,6 +145,12 @@ interface Ways {
   onFree: () => void
   /** A key that a menu may take first. */
   onKey: (event: KeyboardEvent) => boolean
+  /** The files of the page, as they are now. */
+  files: () => FilesHere | undefined
+  /** Files came with a paste or a drop, for this place in the text. Says whether it took them. */
+  onFiles: (data: DataTransfer, at: number, isPasted: boolean) => boolean
+  /** The blocks that show something of the window, each time that one changed. */
+  onBlocks: (all: readonly LiveBlock[]) => void
   /** Opens a link: `ours` leads to a page of the window, and the others were written by somebody. */
   onLink: (to: string, isOurs: boolean) => void
 }
@@ -173,7 +190,7 @@ export async function openPage(root: HTMLElement, text: string, ways: Ways): Pro
     'Mod-]': (state, dispatch) => indent(state, dispatch) || true,
     'Mod-[': (state, dispatch) => outdent(state, dispatch) || true,
     'Shift-Mod-x': toggleLook('strike_through'),
-    'Mod-Enter': (state, dispatch, view) => (view !== undefined && openLink(view)) || toggleBox()(state, dispatch),
+    'Mod-Enter': (state, dispatch, view) => (view !== undefined && openLink(view)) || toggleBox()(state, dispatch) || toggleFold()(state, dispatch),
   })
   const attributes = { 'aria-label': ways.label, 'aria-multiline': 'true', role: 'textbox', spellcheck: 'true', class: 'markdown page-write' }
   const editor = made(text)
@@ -187,12 +204,16 @@ export async function openPage(root: HTMLElement, text: string, ways: Ways): Pro
         // them would already make the page's policy complain.
         transformPastedHTML: unstyled,
         // The browser would open the file in the place of the window.
-        handleDrop: (_view, event) => {
-          if (!event.dataTransfer?.files.length) return false
+        handleDrop: (view, event) => {
+          if (!event.dataTransfer?.types.includes('Files')) return false
           event.preventDefault()
-          toast({ text: 'Files can’t be added to a page yet.', note: 'Attach the file to an issue, then link to the issue here.', wrong: true })
+          const at = view.posAtCoords({ left: event.clientX, top: event.clientY })?.pos ?? view.state.doc.content.size
+          ways.onFiles(event.dataTransfer, besides(view.state.doc.resolve(at)), false)
           return true
         },
+        // A text that is copied together with its picture, as from a spreadsheet, is the text.
+        handlePaste: (view, { clipboardData: data }) =>
+          data !== null && data.files.length > 0 && !data.types.includes('text/plain') && ways.onFiles(data, besides(view.state.selection.$from), true),
         // Whoever chooses words with the pointer ends on a link sometimes, and wants to stay.
         handleClick: (view, _pos, event) => {
           const leads = event.button === 0 && !event.shiftKey && !event.altKey && view.state.selection.empty ? leadsFrom(event.target) : undefined
@@ -239,7 +260,9 @@ export async function openPage(root: HTMLElement, text: string, ways: Ways): Pro
         }),
       }),
   )
-  const parts: MilkdownPlugin[] = [pictures, written, clipboard, cursor, $prose(() => signs(ways.known)), $prose(() => atCursor(ways.hint)), $prose(headings), $prose(slots), tells].flat()
+  const far: Shown = new Map()
+  const draws = new Set<() => void>()
+  const parts: MilkdownPlugin[] = [pictures, written, $prose(() => pictureViews(ways.files, far, draws)), $prose(uploads), $prose(() => liveBlocks(ways.onBlocks)), clipboard, cursor, $prose(() => signs(ways.known)), $prose(() => folds(() => ways.known.icon('chevron'))), $prose(() => atCursor(ways.hint)), $prose(headings), $prose(slots), tells].flat()
   for (const one of parts) editor.use(one)
   await editor.create()
   const view = editor.ctx.get(editorViewCtx)
@@ -277,7 +300,9 @@ export async function openPage(root: HTMLElement, text: string, ways: Ways): Pro
       last = keptText(editor.ctx, view.state)
       return last
     },
+    far,
     lookAgain() {
+      for (const draw of draws) draw()
       view.dispatch(view.state.tr.setMeta(LOOK_AGAIN, true).setMeta('addToHistory', false))
     },
     place(all, counted) {
@@ -298,6 +323,12 @@ export async function openPage(root: HTMLElement, text: string, ways: Ways): Pro
     },
     run(command) {
       command(view.state, view.dispatch, view)
+    },
+    wait(all, at) {
+      view.dispatch(placeUploads(view.state, all, Math.min(at ?? view.state.doc.content.size, view.state.doc.content.size)))
+    },
+    land(key, file) {
+      return putFile(placeOf(view.state, key) ?? view.state.doc.content.size, file)(view.state, view.dispatch)
     },
     blockAt(y) {
       const { left, width } = view.dom.getBoundingClientRect()

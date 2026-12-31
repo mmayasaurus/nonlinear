@@ -57,6 +57,8 @@ export const waysBack: Readonly<Record<ChangeName, 'goes back' | 'passed over' |
   set_waits_for_me: 'goes back',
   set_look: 'goes back',
   rename_look: 'goes back',
+  move_page: 'goes back',
+  duplicate_page: isNew('Move it to Trash instead.'),
   rename_font: 'goes back',
   rename_crew: 'goes back',
   rename_account: 'goes back',
@@ -84,6 +86,8 @@ export const waysBack: Readonly<Record<ChangeName, 'goes back' | 'passed over' |
   add_label_to_team: isNew('Move it to Trash instead.'),
   add_status: isNew('Hide it instead.'),
   attach: isNew('Move it to Trash instead.'),
+  // It stands in the text of the page, and ⌘Z there takes it out.
+  attach_to_page: 'passed over',
   save_look: isNew('Move it to Trash instead.'),
   add_font: isNew('Move it to Trash instead.'),
   // No page of this window shows the links of an issue yet.

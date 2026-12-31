@@ -295,8 +295,12 @@ pub struct AttachmentView {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct AttachedFile {
-    /// The ID of the issue that it is on.
+    /// The ID of the issue that it is on. Empty if it is on a page.
     pub issue: String,
+    /// The number of a page that it is on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub page: Option<i64>,
     pub name: String,
     pub version: u32,
     /// The attachment's newest version by now.
