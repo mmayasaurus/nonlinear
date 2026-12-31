@@ -306,7 +306,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
 
   const chooseSetting = (hit: SettingHit, fromLink: boolean) => {
     const frame = main.current
-    if (hit.href === below.path) {
+    if (hit.href === below.path && (hit.choices !== undefined || below.choices === '')) {
       // It can be on another part of the page that is open. The search is empty again by now, and
       // its link gone before the click, so the link doesn't lead there.
       if (hit.choices !== undefined && hit.settingId !== undefined) {
@@ -336,7 +336,8 @@ function Window({ lines, copy: madeUp }: ShellProps) {
       hit.settingId !== undefined
         ? { href: hit.href, id: hit.settingId, name: hit.name, focusLabel: hit.focusLabel, ifMissing: hit.ifMissing }
         : undefined
-    if (!fromLink) go.to(hit.href + (hit.choices ?? ''))
+    // A hit for this path leaves with the search results before its link can navigate.
+    if (!fromLink || hit.href === below.path) go.to(hit.href + (hit.choices ?? ''))
   }
 
   // ---- The sidebar ----

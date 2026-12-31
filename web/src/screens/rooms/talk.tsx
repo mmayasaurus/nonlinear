@@ -531,7 +531,10 @@ function Message({ said, isAnswer = false, settle, returnTo, ...props }: OneProp
   )
   const made = became.map((one) => madeHref
     ? <Made key={JSON.stringify(one)} made={one} isOwn={own} issue={issue} href={madeHref(one)} />
-    : 'decision' in one && <Note key={one.decision} icon="seal">Saved as a decision in Shared brain.</Note>)
+    : 'decision' in one && <Note key={one.decision} icon="seal">
+      Saved as a decision in Shared brain.{' '}
+      {props.onOpenDecision && <Button look="text" label="Open decision" onPress={() => { props.onOpenDecision?.(one.decision) }}>Open</Button>}
+    </Note>)
   const marks = 'comment' in said.id && props.underComment?.(said.id.comment)
   const more = <More said={said} settle={settle} returnTo={returnTo} {...props} />
   if (own) {

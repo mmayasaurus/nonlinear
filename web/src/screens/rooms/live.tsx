@@ -24,6 +24,7 @@ import { useMedia } from '../appearance/wear.ts'
 import { copyLater } from '../copying.ts'
 import { Beside, useMembers } from '../crew/live-crew.tsx'
 import { doingNow } from '../crew/words.ts'
+import { FactInFull } from '../find/fact.tsx'
 import { toIssue } from '../files/live.ts'
 import { onTheirWay } from '../files/on-their-way.ts'
 import { useOlder, useOlderRows } from '../history/titles.ts'
@@ -142,6 +143,10 @@ function CommentReactions({ issue, comment }: { issue: IssueView; comment: numbe
     all={allEmoji} onReact={react(true)} onTakeBack={react(false)} refused={sending.refused} />
 }
 
+export function useRoomSidebar(room: RoomId, open: boolean, tasks: boolean) {
+  return useSidebarState(`room-${roomKey(room)}`, { open, width: 340 }, tasks)
+}
+
 function useRoom({ room, name }: Pick<RoomView, 'room' | 'name'>) {
   const store = useStore()
   const { crew, owner_name, projects } = useBasics()
@@ -155,12 +160,8 @@ function useRoom({ room, name }: Pick<RoomView, 'room' | 'name'>) {
   const oneAgentId = typeof room === 'object' && 'one' in room ? room.one : undefined
   const oneMember = oneAgentId !== undefined ? members.find((m) => m.crew.id === oneAgentId) : undefined
   const who = oneAgentId !== undefined ? { agent: oneAgentId } : id ? { issue: id } : undefined
-  const sidebarController = useSidebarState(
-    `room-${key}`,
-    { open: !isSmall, width: 340 },
-    who !== undefined,
-  )
-  const running = useRunningNow(who, sidebarController.state)
+  const sidebarController = useRoomSidebar(room, !isSmall, who !== undefined)
+  const running = useRunningNow(who)
   const { answer: detail } = useAnswer(id ? { view: { id } } : undefined, { issues: id ? [id] : [] })
   const availableFiles = useMemo<AvailableFile[]>(() => detail?.attachments.map((file) => ({
     issue: detail.id, fileId: file.id, name: file.name, version: file.versions[0]?.version,
@@ -321,7 +322,8 @@ function useRoom({ room, name }: Pick<RoomView, 'room' | 'name'>) {
   }, [post])
   const [making, decide] = useState<SaidView>()
   const saving = useSend()
-  const dialog = making && (
+  const [decision, showDecision] = useState<number>()
+  const dialog = decision !== undefined ? <FactInFull hit={{ id: String(decision) }} onClose={() => { showDecision(undefined) }} /> : making && (
     <Become kind="decision" said={making} face={all.find((agent) => agent.name === making.by)?.portrait}
       owner={owner_name ?? 'You'} project={project?.id ?? row?.project ?? null}
       projects={projects} decisions={[]} writing={writing} saving={saving} off={off}
@@ -342,7 +344,7 @@ function useRoom({ room, name }: Pick<RoomView, 'room' | 'name'>) {
   const newest = useMemo(() => page?.lines.reduce<SaidView | undefined>((last, line) =>
     'said' in line && (!last || numberOf(line.said) > numberOf(last)) ? line.said : last, undefined), [page])
   const props: RoomProps = {
-    jump: search?.post === post ? search.hit : linked, markedAll: markedThrough > 0, onDecide: decide, hidesSettled,
+    jump: search?.post === post ? search.hit : linked, markedAll: markedThrough > 0, onDecide: decide, onOpenDecision: showDecision, hidesSettled,
     tools: <RoomTools key={post} room={room} href={roomHref} off={off} onJump={setMatch}
       hidesSettled={hidesSettled} onSettled={anySettled ? () => { hideSettled(!hidesSettled) } : undefined}
       onMark={newest && page?.unread ? () => {
