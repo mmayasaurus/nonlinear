@@ -83,6 +83,9 @@ A task is written `9e/10b`: the plan, then the number. The names of the plans st
 | 4/12 | See issues and projects on a timeline | 4/3, 1b/9 |
 | 4/13 | See on a map what waits for what | 4/3, 1b/9 |
 | 4/14 | Several tabs in one window | 4/1, 4/2 |
+| 4/14b | Anything can be a tab or pinned to the sidebar | 4/14 |
+| 4/14c | Arrange the sidebar, with sections of your own | 4/14b |
+| 4/14d | A menu with a right-click on everything | 4/14b |
 | 4/15 | | 4/14 |
 | 4/16 | A small window for a new issue, from any app | 4/15 |
 | 4/17 | Prove that own looks and the new views hold | 4/8c, 4/9 to 13, 4/16 |
@@ -396,6 +399,7 @@ A task is written `9e/10b`: the plan, then the number. The names of the plans st
 | 12/12 | | 12/11 |
 | 12/13 | Let Codex, Antigravity and other programs work in a project | 12/12 |
 | 12/13b | Let an agent program work that Nonlinear doesn't know | 12/13, openrouter/6 |
+| 12/13c | A project knows its folder and its repository at GitHub | 12/13 |
 | 12/14 | A chat shows its issues and pull requests beside it | 12/13 |
 | 12/15 | "May I?": answer in the pane what an agent asks for | 12/14 |
 | 12/15b | An agent hands a small task to a model of your own | |
@@ -1315,6 +1319,27 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: Tabs can be moved, also by keyboard.
 - Done: The tabs are there again after quitting and after a crash.
 - Done: All other tests that the plan names for this task pass, too.
+
+### 4/14b
+
+- For: The owner goes back and forth between a chat and a page of the wiki, or sees both.
+- Done: Every page, conversation, room, canvas, issue, project, view and settings page opens in a tab, and the window has one row of tabs, also for conversations.
+- Done: Two tabs of any kind stand beside each other, and what is being written in both is kept.
+- Done: "Pin to sidebar" stands at the head of each screen and in the menus with "Open in new tab", "Open beside" and "Copy link". Favorites from before are pinned.
+
+### 4/14c
+
+- For: The owner has at the left what they need every day, under their own names.
+- Done: Sections with names of your own hold anything that has an address, and folders of favorites are such sections with the same things in them.
+- Done: Places can be moved, hidden and brought back, each by a drag, a visible button and the keys. "Waiting on you" can't be hidden.
+- Done: Removing a section puts the places in it back under Places and only unpins the rest. "Reset sidebar" keeps the sections.
+
+### 4/14d
+
+- For: Whoever clicks something with the right button finds there what can be done with it.
+- Done: Each kind of thing has one list of actions, and the right-click, the "…" button, the keys and ⌘K show the same one.
+- Done: Tabs, the sidebar, pages, conversations, messages, agents, files, things on the canvas, lines of code and marked text have their menu.
+- Done: In text that somebody is writing the Mac's own menu stays, and an empty place with nothing to do opens nothing.
 
 ### 4/15
 
@@ -5931,6 +5956,13 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: It is the same work as adding such a program by its command in the project "OpenRouter and other services", and closes with it.
 - Done: The page on which a program is added is drawn, and the owner has said yes to it.
 - Done: A program that nobody tried says so, and can be used.
+
+### 12/13c
+
+- For: The owner says once where a project's code is, and every chat knows it.
+- Done: A project has a folder on this Mac and a repository at GitHub, either of them alone or both, and a folder's own repository is offered and never linked by itself.
+- Done: A new chat, an orchestrator and its agents begin with the project's folder and branch, say so in one line, and can be told otherwise.
+- Done: A folder that is gone is said before anything starts.
 
 ### 12/14
 

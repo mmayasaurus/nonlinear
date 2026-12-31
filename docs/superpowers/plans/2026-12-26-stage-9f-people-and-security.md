@@ -672,13 +672,13 @@ the_days_measure_stops_one_person_and_nobody_else()     // 200 changes, 20 files
 - [ ] **Step 2: Run, implement, run.** **Commit:** `git commit -m "core: look through everything before it leaves, also later"`
 
 ### Task 7d: Core: how much each person gets *(first half)*
-**Files:** Create: `crates/core/src/gets.rs`, `NNNN_gets.sql`. Modify: `shares.rs`, `reach.rs`, `logs.rs`, `pages/tree.rs` (what a line of the tree says about who sees it). Test: `crates/core/tests/gets.rs`. **Interfaces, produces:** tables `share_rules(id, tag, person_id, team_id, everybody, kind, scope, project_id, may, ends_at, made_at, ended_at)`, `only_me(what, what_id, but_picked, no_agent, at, PRIMARY KEY(what, what_id))`, `Right::LooksAfter`, for a project;
+**Files:** Create: `crates/core/src/gets.rs`, `NNNN_gets.sql`. Modify: `shares.rs`, `reach.rs`, `logs.rs`, `pages/tree.rs` (what a line of the tree says about who sees it). Test: `crates/core/tests/gets.rs`. **Interfaces, produces:** tables `share_rules(id, tag, person_id, team_id, everybody_in, kind, scope, project_id, may, ends_at, made_at, ended_at)`, where exactly one of `person_id`, `team_id` and `everybody_in` (`workspace` or `organization`) is set, `only_me(what, what_id, but_picked, no_agent, at, PRIMARY KEY(what, what_id))`, `Right::LooksAfter`, for a project;
 ```rust
 pub struct InProject { pub project: i64, pub may: Option<Right>, pub conversations: bool }      // None: "Not this one". `conversations`: chats. The project's room comes along unless a rule for `Rooms` says "Nothing"
 pub enum Amount { OnlyWhatIPick, Projects(Vec<InProject>), Everything { may: Right, conversations: bool, but: Vec<InProject> } }      // what a page shows. It is never saved as a whole
 pub enum GetKind { Issues, Pages, Files, Canvases, Chats, Rooms, WhenImHere, Repositories, Agents }
 pub enum Where { Nothing, Picked, InProjects(Vec<i64>), All }
-pub enum Because { OnlyMe, Paused, Suspended, Ended, Share(i64), InProject(i64), OfTheWhole, Group(i64) }
+pub enum Because { OnlyMe, Paused, Suspended, Ended, Share(i64), InProject(i64), OfTheWhole, Team(i64), EverybodyIn(Everybody) }        // `Everybody`: Workspace, Organization
 pub(crate) fn gets(conn: &Connection, person: i64, what: &Thing) -> Result<(Option<Right>, Because), CoreError>;      // the table of five lines, once, in SQL for lists
 pub enum GetsLine { Whole, Project(i64), Rule(i64), OnlyMe(Thing) }      pub struct GetsChange { pub line: GetsLine, pub from: Value, pub to: Value }      // one line, with what stood there when the page was opened, as every edit has it
 pub fn kind_of(what: &Thing) -> Option<GetKind>;                         // a match without an "else". A view, a dashboard and a goal go by the issues of their project. A guide, a report and a part of a profile have none: no rule gives them, only a single share (line 3) or "Who can see this"
