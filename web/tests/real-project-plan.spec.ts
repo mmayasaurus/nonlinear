@@ -25,10 +25,17 @@ test('a project opens on its plan, where a milestone is added, filled and follow
   await nonlinear.call({ edit: [{ what: { issue: dye }, changes: [{ field: 'milestone', from: null, to: one?.id ?? null }] }] })
 
   // The count follows, and leads to the one issue of the two that is in it.
+  const issuesTab = page.getByRole('link', { name: 'Issues', exact: true })
+  await issuesTab.press('Enter')
+  await page.getByRole('button', { name: 'Fold To do' }).press('Enter')
+  await page.getByRole('link', { name: 'Plan' }).press('Enter')
   await milestones.getByRole('button', { name: '0 of 1 done in First pair: show the issues' }).click()
   await expect(page).toHaveURL(new RegExp(`/project/${String(project)}/issues`))
   await expect(page.getByText('Dye the wool')).toBeVisible()
   await expect(page.getByText('Knit the socks')).toHaveCount(0)
+  await page.getByRole('link', { name: 'Plan' }).press('Enter')
+  await issuesTab.press('Enter')
+  await expect(page.getByRole('button', { name: 'Open To do' })).toBeVisible()
 
   // An agent’s draft comes up by itself, and is published where it stands.
   await page.getByRole('link', { name: 'Plan' }).click()

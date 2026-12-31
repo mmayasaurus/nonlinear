@@ -27,7 +27,7 @@ export function useNewIssues(): NewIssues {
   return newIssuesOf(useStore())
 }
 
-export function useNewAt(teams: readonly TeamView[], team?: string, project: number | null = null) {
+export function useNewAt(teams: readonly TeamView[], team?: string, project: number | null = null, cycle?: number) {
   const drafts = useNewIssues()
   const go = useGo()
   if (!useIsBuilt()('/new')) return {}
@@ -40,8 +40,8 @@ export function useNewAt(teams: readonly TeamView[], team?: string, project: num
       const status = group && own(group)
       if (!group || !status) return undefined
       return () => {
-        drafts.beginAt({ team: group.prefix, project, status: status.id })
-        go.to('/new')
+        drafts.beginAt({ team: group.prefix, project, status: status.id, cycle })
+        go.to(cycle ? `/new?cycle=${String(cycle)}` : '/new')
       }
     },
     onNewDay: (dueOn: string) => {

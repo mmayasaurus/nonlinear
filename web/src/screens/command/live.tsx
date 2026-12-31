@@ -16,7 +16,7 @@ import { toFlagged } from '../issues/edits.ts'
 import { lookNow } from '../issues/look.tsx'
 import { quoteNow, type ActiveQuote } from '../issue/quote.ts'
 import { useNewIssues } from '../new/live.tsx'
-import { useIsBuilt } from '../shell/around.ts'
+import { useIsBuilt, useTeamShown } from '../shell/around.ts'
 import { useSaidEdit } from '../shell/noted.ts'
 import { find, useAddress, useGo } from '../shell/router.tsx'
 import { addressOf, lookUp, type AlwaysProps } from '../shell/screen.ts'
@@ -42,7 +42,7 @@ function latelyIcon(icon: LatelyIcon): Command['icon'] {
 }
 
 /** The command menu, with what the screen that is open is about, and all that can be reached. */
-export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately, openGuide, chooseSetting, sidebarAction }: AlwaysProps) {
+export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately, openGuide, chooseSetting, sidebarAction, onTeam }: AlwaysProps) {
   const store = useStore()
   const basics = useBasics()
   const { crew } = basics
@@ -50,6 +50,7 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
   const go = useGo()
   const { path } = useAddress()
   const isBuilt = useIsBuilt()
+  const team = useTeamShown()
   const undoing = useUndoing()
   const newIssues = useNewIssues()
 
@@ -173,6 +174,17 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
     name, address, icon: line.icon ?? icons[line.address] ?? 'point', key: line.key, makes: line.makes === true, isSearch: line.key === 'search',
   }))
   // From a screen that stands alone, such as a chat in its own window, only the screen leads on.
+  const teams: Command[] = []
+  if (isOpen && !isSettingUp && reach.length > 0 && team) {
+    const settings = offered?.find(({ is }) => is === 'team-settings')
+    if (settings) teams.push({
+      id: `team settings ${team}`, words: 'Team settings', icon: 'display',
+      onDo: () => { go.to(addressOf(settings.address, { team })) },
+    })
+    for (const { prefix, name } of basics.teams) {
+      if (prefix !== team) teams.push({ id: `switch team ${prefix}`, words: `Switch to ${name}`, icon: 'crew', note: prefix, onDo: () => { onTeam(prefix) } })
+    }
+  }
   if (isOpen && !isSettingUp && reach.length > 0 && isBuilt('/project/:project/:page?')) {
     for (const { id, name, color, team } of basics.projects) {
       places.push({
@@ -271,7 +283,7 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
           }] : []),
           ...(chat ? [chat] : []),
           ...anywhereAmong({
-            makes: places.filter(({ makes }) => makes), search, places: places.filter((one) => !one.makes && !one.isSearch),
+            makes: places.filter(({ makes }) => makes), search, places: places.filter((one) => !one.makes && !one.isSearch), teams,
             sidebar: sidebarAction === undefined ? undefined : {
               id: sidebarAction, words: sidebarAction, icon: 'sidepanel', caps: capsFor('main-sidebar'), onDo: () => { press('main-sidebar') },
             },

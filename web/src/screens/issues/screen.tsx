@@ -88,6 +88,7 @@ interface PlaceProps {
   kept: string
   team?: TeamView | undefined
   project?: ProjectView | undefined
+  cycle?: number
   include?: ReadonlySet<string>
   renderIssues?: (props: IssuesProps) => import('react').ReactNode
   saved?: SavedView
@@ -125,7 +126,7 @@ export function SavedIssues({ words }: ScreenProps) {
   )
 }
 
-export function Place({ place, label, kept, team, project, saved, include, renderIssues }: PlaceProps) {
+export function Place({ place, label, kept, team, project, cycle, saved, include, renderIssues }: PlaceProps) {
   const store = useStore()
   const basics = useBasics()
   const off = useNotNow()
@@ -156,7 +157,7 @@ export function Place({ place, label, kept, team, project, saved, include, rende
     }
   }, [fields, team, project, teams, projects, labels, crew])
   const folds = useViewPref<string[]>(`list.folded.${place}`, (value) => Array.isArray(value) ? value.filter((id) => typeof id === 'string') : [])
-  const adding = useNewAt(known.teams, project?.team ?? team?.prefix, project?.id)
+  const adding = useNewAt(known.teams, project?.team ?? team?.prefix, project?.id, cycle)
   // Those of a shared project aren’t held back by its own team: Plan counts them all, too.
   const [prefix, of] = [project?.partner_teams?.length ? undefined : team?.prefix, project?.id]
   const isHere = useCallback((row: IssueRow) => (prefix === undefined || row.team === prefix) && (of === undefined || row.project === of) && (!include || include.has(row.id)), [prefix, of, include])

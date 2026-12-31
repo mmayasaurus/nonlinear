@@ -97,6 +97,7 @@ export interface AlwaysProps {
   press: (does: Does) => boolean
   /** Absent when the main sidebar isn't available, including in Settings. */
   sidebarAction?: string | undefined
+  onTeam: (prefix: string) => void
   /** The screens that somebody can go to from anywhere now, in the order of the list: those that
       are built, and need nothing in their address but a team. */
   reach: readonly Reach[]

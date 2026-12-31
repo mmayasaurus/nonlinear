@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useLayoutEffect, useMemo, useState } from 'react'
 import { issueViews } from '../../keys.ts'
 import { useNotNow, usePref, useWhichData } from '../../store/hooks.tsx'
 import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
@@ -65,11 +65,12 @@ export function viewFrom(kept: JsonValue, usual: View = usualView): View {
 const isAnything = (value: JsonValue): value is JsonValue => value !== null
 
 /** The views of this window, by their place. `data`: as `whichData()` has it. A restored backup has views of its own. */
-const mine = { data: 0, loaded: 0, views: new Map<string, unknown>() }
+const mine = { data: 0, loaded: 0, views: new Map<string, unknown>(), unfold: '' }
 
 function viewsFor(data: number) {
   if (mine.data !== data) {
     mine.views.clear()
+    mine.unfold = ''
     mine.data = data
   }
   return mine.views
@@ -82,7 +83,13 @@ export function useViewPref<T>(key: string, read: (value: JsonValue) => T, snaps
   // After a backup was restored its settings come a little later, and the window is away until then.
   const isLoaded = mine.loaded === data || notNow === undefined
   const chosen = mine.data === data && mine.views.has(key)
+  // Open the groups for this visit alone. Keep the window's folds for the next ordinary visit.
+  const unfold = mine.data === data && mine.unfold === key
+  useLayoutEffect(() => {
+    if (unfold) mine.unfold = ''
+  }, [unfold])
   const begin = (): { data: number | undefined; value: T } => {
+    if (unfold) return { data, value: read([]) }
     if (snapshot !== undefined) return { data, value: read(snapshot) }
     if (chosen) return { data, value: mine.views.get(key) as T }
     if (!isLoaded) return { data: undefined, value: read(kept) }
@@ -107,6 +114,7 @@ export function useViewPref<T>(key: string, read: (value: JsonValue) => T, snaps
     kept for the next window stays as it is, until somebody changes the view themselves. */
 export function showThere(place: string, view: View, data: number) {
   viewsFor(data).set(`view.${place}`, view)
+  mine.unfold = `${view.layout}.folded.${place}`
 }
 
 /** `place` is a name that stays, such as `team-3`. */

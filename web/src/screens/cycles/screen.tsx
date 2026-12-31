@@ -162,7 +162,7 @@ function Calendar({ team }: { team: TeamView }) {
   )
   return <>
     {problem && <Problem>{problem}</Problem>}
-    <Place key={cycle.id} team={cycle.state === 'over' ? undefined : team} place={`cycle-${String(cycle.id)}`} label={title} kept="Kept for this cycle" include={ids} renderIssues={(issues) => {
+    <Place key={cycle.id} cycle={cycle.id} team={cycle.state === 'over' ? undefined : team} place={`cycle-${String(cycle.id)}`} label={title} kept="Kept for this cycle" include={ids} renderIssues={(issues) => {
       if (cycle.state === 'running') return <CycleNow {...common} cycle={show(cycle)} issues={{ ...issues, movedOn, onNew: newIssue }} flow={flow(cycle)}
         came={{ ...cycle, in_the_break: [] }} usual={usual} carry={team.cycles?.carry}
         next={next && { cycle: next, planned: next.total }}
@@ -180,7 +180,7 @@ function Calendar({ team }: { team: TeamView }) {
         onDays={(to, from) => { forget(); setDates({ id: cycle.id, from, to }); return Promise.resolve() }}
         onBegin={() => { forget(); setDates({ id: cycle.id, from: cycle, to: { starts_on: today, ends_on: cycle.ends_on } }) }} />
       return <CycleOver {...common} cycle={show(cycle)} running={running} next={next} flow={flow(cycle)}
-        issues={{ ...issues, movedOn, onNew: undefined, empty: <Empty icon="cycle" title="No issues left in this cycle" /> }}
+        issues={{ ...issues, movedOn, onNew: undefined, newInStatus: undefined, empty: <Empty icon="cycle" title="No issues left in this cycle" /> }}
         past={past.map((one) => ({ cycle: show(one), all: one.total, done: one.completed }))}
         cycleHref={cycleHref} issueHref={issueHref} canceled={cycle.canceled}
         reopened={rows.flatMap((row) => done.has(row.id) && row.finished_at === null ? [{ issue: row.id, on: dayAt(row.status_since) }] : [])}

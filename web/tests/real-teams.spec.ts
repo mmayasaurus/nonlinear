@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { tone } from '../src/gallery/samples.ts'
 import type { PullView } from '../src/wire/PullView.ts'
 import type { NewIssue } from '../src/wire/NewIssue.ts'
-import { attach, hold } from './real-parts.ts'
+import { attach, column, hold } from './real-parts.ts'
 import { expect, expectBigEnough, expectNoBarriers, expectNothingCutOff, expectRefusalIsSaid, expectWellMade, looks, test, type Asks, type Nonlinear } from './nonlinear.ts'
 import { selectAll, toEndOfLine } from './keys.ts'
 
@@ -68,6 +68,11 @@ test('a cycle assignment and the projects in an initiative survive a reload', as
   await page.getByRole('option', { name: new RegExp(`Cycle ${String(later.number)}\\b`) }).press('Enter')
   await expect(page.getByRole('main')).toContainText('Later work')
   await expect(page.getByRole('button', { name: 'Start now…' })).toHaveCount(0)
+  await page.getByRole('radio', { name: 'Board' }).press('Space')
+  await page.getByRole('button', { name: 'New issue with status In progress' }).press('Enter')
+  await page.getByRole('dialog', { name: 'New issue' }).getByRole('textbox', { name: 'Title' }).fill('Check the outline')
+  await page.keyboard.press('Meta+Enter')
+  await expect(column(page, 'In progress').getByText('Check the outline')).toBeVisible()
   await page.getByRole('link', { name: 'Finished', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'No finished cycles yet' })).toBeVisible()
   await page.getByRole('link', { name: /Cycle \d+, now/ }).click()

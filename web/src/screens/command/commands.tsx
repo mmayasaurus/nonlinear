@@ -208,7 +208,7 @@ const changeInWords = ({ words, values }: LastChange) => (values ? `${words}: ${
 
 /** The same, where only some screens are there: `anywhere` with those that the window can go to,
     in the order in which it lists them. What makes something new stands with "New issue". */
-export function anywhereAmong({ makes, search, places, sidebar }: { makes: readonly Reached[]; search?: Reached | undefined; places: readonly Reached[]; sidebar?: Command | undefined }, act: (does: OnAnywhere) => void, last: LastChange | null, off?: string, none?: string): CommandGroup[] {
+export function anywhereAmong({ makes, search, places, sidebar, teams = [] }: { makes: readonly Reached[]; search?: Reached | undefined; places: readonly Reached[]; sidebar?: Command | undefined; teams?: readonly Command[] }, act: (does: OnAnywhere) => void, last: LastChange | null, off?: string, none?: string): CommandGroup[] {
   const to = ({ name, address, icon, key, note, onlyTyped }: Reached, words = name): Command => ({
     id: `go to ${address}`, words, icon, note, ...(onlyTyped && { onlyTyped }), ...(key && { caps: capsFor(key) }),
     onDo: () => {
@@ -219,7 +219,7 @@ export function anywhereAmong({ makes, search, places, sidebar }: { makes: reado
   const always = first?.commands.filter(({ id, words }) => id === 'guide' || id === 'pause' || words === UNDO) ?? []
   return [
     { title: 'Anywhere', commands: [...makes.map((one) => to(one)), ...(search ? [to(search, 'Search everything')] : []), ...always, ...(sidebar ? [sidebar] : [])] },
-    { title: 'Go to', commands: places.map((one) => to(one)) },
+    { title: 'Go to', commands: [...places.map((one) => to(one)), ...teams] },
   ].filter(({ commands }) => commands.length > 0)
 }
 
