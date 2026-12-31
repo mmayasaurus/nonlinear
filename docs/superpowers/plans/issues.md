@@ -5979,7 +5979,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 12/13d
 
 - For: An agent that works in Nonlinear can do what it can in its own app.
-- Done: Memory, rule files, skills, MCP servers, hooks, helpers and web each have a setting at the agent and at the chat, and begin with "As in its own app" where the chat works in a project.
+- Done: Memory, rule files, skills, MCP servers, hooks, helpers and web each have a setting for all agents, for a project, for an agent and for a chat, and begin with "As in its own app" where the chat works in a project.
 - Done: What isn't open in Nonlinear yet says so.
 - Done: A program saves a memory in its own folder without a question, and nothing beside that folder.
 - Done: An attack on each of them has been tried before it is opened.
@@ -5990,6 +5990,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: "About you" is written at Rules, says who gets it, and never leaves with something that is shared.
 - Done: A project's settings lead to what agents should know about it, and it is the same text as in its shared brain.
 - Done: A working chat begins with it, with the rules and with its issue.
+- Done: A page marked "Always give to agents of this project" is in every brief of that project, and the pages that fit an issue stand in its brief.
 - Done: The shared brain can be looked through for doubles, contradictions and what is out of date, and nothing changes without a yes.
 
 ### 12/14
@@ -5999,6 +6000,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: The issue that it works on stands first.
 - Done: An agent without work says so.
 - Done: Chats that wait for the owner stand out in the tabs and in "Waiting on you".
+- Done: The line under each conversation says project, folder, branch, whether it is an own copy, what it may do and how full it is.
 - Done: Commands and changed files are short lines that open.
 - Done: Each chat says which account it uses and what is left of it.
 - Done: Closing a chat doesn't stop the agent, and the window says so.
