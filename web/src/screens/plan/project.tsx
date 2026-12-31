@@ -1,6 +1,7 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { use, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Button } from '../../parts/button.tsx'
 import { useGoesAway, useSentIt, type ReturnTo } from '../../parts/hanging.ts'
+import { useVeilIsGone } from '../../parts/veil-is-gone.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import { Refused } from '../../parts/refused.tsx'
@@ -18,6 +19,7 @@ import { ImportNotes } from './import-notes.tsx'
 import { activeLead, NobodyLeads } from './lead-set.tsx'
 import { Live } from './live.tsx'
 import { Notes } from './notes.tsx'
+import { LeadPanel } from './panel.tsx'
 import { askAbout, goToLine, Talk } from './talk.tsx'
 import { goneFrom, leadName } from './words.ts'
 
@@ -133,13 +135,17 @@ function Inside({ project, panel, controls, props }: Place & { props: ChatProps 
     setTalkOn(null)
     requestAnimationFrame(() => { toTalk()?.focus() })
   }
+  const leadPanel = use(LeadPanel)
+  const free = useVeilIsGone(0, panel ? null : 0)
   const ask = useEffectEvent(() => {
-    if (panel?.issue) askAbout(chat.writing, panel.issue)
-    goToLine()
+    if (project.id !== chat.page.chat.lead_project) return
+    const issue = panel ? panel.issue : leadPanel?.takeIssue(project.id)
+    if (issue) askAbout(chat.writing, issue)
+    if (panel || issue) goToLine(panel ? undefined : onTalk)
   })
   useEffect(() => {
-    if (panel?.turn !== undefined && active) ask()
-  }, [panel?.turn, active])
+    if (active && (panel?.turn !== undefined || free)) ask()
+  }, [panel?.turn, active, free])
   const lists = offers?.filter(({ notes, offer }) => notes && offer.state === 'open') ?? []
   const item = lists.find(({ offer }) => String(offer.id) === choice)
   const off = chat.off
