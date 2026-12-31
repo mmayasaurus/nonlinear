@@ -9,6 +9,7 @@ import { CODE_QUOTES_DRAFT, quoteLabel, quotesIn } from '../../parts/side-tabs/c
 import { parseChatFiles } from '../chats/live.tsx'
 import { KEY_FORM, keptIn } from '../keys/kept-form.ts'
 import { roomExtras, WORDS } from '../rooms/write.tsx'
+import { initiativeWords } from '../initiatives/words.ts'
 import { scheduleDraftWords } from '../repeats/words.ts'
 import { readField } from '../table/field-draft.ts'
 import type { HowFar } from '../welcome/how-far.ts'
@@ -89,7 +90,10 @@ export interface Said {
   isGone?: true
 }
 
-type Known = Pick<SharedBasics, 'teams' | 'projects' | 'labels' | 'crew' | 'retired'>
+type Known = Pick<SharedBasics, 'teams' | 'projects' | 'labels' | 'crew' | 'retired'> & {
+  initiatives?: readonly { id: number; name: string }[] | undefined
+  templates?: readonly { id: number; name: string }[] | undefined
+}
 
 /** Names of drafts that are no fields, and what stands before "TST-14". The third part says
     whether the issue page has a place to show the words (its own field, or "You were writing"
@@ -145,12 +149,7 @@ export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begin
   }
   if (/^initiative-\d+$/.test(about)) return {
     title: about === 'initiative-0' ? 'New initiative' : 'Edit initiative',
-    words: [all(['name', 'goal']), ...drafts.flatMap(({ name, text }) => {
-      if (name === 'parent') return [text === '0' ? 'No parent initiative' : `Parent initiative #${text}`]
-      if (name !== 'projects') return []
-      const names = text.split(' ').filter(Boolean).map((id) => known.projects.find((p) => String(p.id) === id)?.name ?? `#${id}`)
-      return [names.length ? `Projects: ${names.join(', ')}` : 'No projects']
-    })].filter(Boolean).join('\n'),
+    words: initiativeWords(Object.fromEntries(drafts.map((one) => [one.name, one])), known),
     at: { screen: '/roadmap', choices: { initiative: about.slice(11) } },
   }
   if (about === 'add-team') {
@@ -233,7 +232,7 @@ export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begin
   if (/^rules-\d+$/.test(about)) return { title: 'Triage rule', words }
   if (first && isSchedule(about)) {
     const team = known.teams.find(({ id }) => about === `rules-${String(id)}-schedule`)
-    const its = scheduleDraftWords(first)
+    const its = scheduleDraftWords(first, known.templates)
     return {
       title: `${name === 'new' ? 'New schedule' : its.name === undefined ? 'Schedule changes' : `Changes to schedule “${its.name}”`}${team ? ` · ${team.name}` : ''}`,
       words: its.words,

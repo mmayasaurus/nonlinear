@@ -12,6 +12,8 @@ import { toast } from './toast.tsx'
 import './you-were-writing.css'
 
 interface YouWereWritingProps extends Pick<Drafting, 'drafts' | 'throwAway'> {
+  /** Distinguishes two kinds of drafts on the same page. */
+  heading?: string | undefined
   /** Puts a draft back on Undo, with the `from` it kept. */
   write: (name: string, text: string, from: string) => void
   /** Says of each draft, by its name, where it was written, if that place isn't on the page
@@ -34,7 +36,7 @@ const FIRST = 5
 
     Give it all drafts of what the page is about, as `useDrafts` has them. It shows nothing
     while every draft still has its place. */
-export function YouWereWriting({ drafts, write, throwAway, gone, onCopy = copyHere, drop: given }: YouWereWritingProps) {
+export function YouWereWriting({ heading = 'Unsent draft', drafts, write, throwAway, gone, onCopy = copyHere, drop: given }: YouWereWritingProps) {
   const list = useNextLine()
   const own = useThrowAway({ drafts, write, throwAway })
   const drop = given ?? own
@@ -53,11 +55,11 @@ export function YouWereWriting({ drafts, write, throwAway, gone, onCopy = copyHe
     )
   }
   return (
-    <section ref={here} className="were-writing" aria-label="Unsent draft">
-      <h2>Unsent draft</h2>
+    <section ref={here} className="were-writing" aria-label={heading}>
+      <h2>{heading}</h2>
       <ul ref={list}>
         {shown.map(({ name, draft, where }) => (
-          <li key={name} data-key={name} tabIndex={-1} aria-label={`Unsent draft: ${where}`}>
+          <li key={name} data-key={name} tabIndex={-1} aria-label={`${heading}: ${where}`}>
             <p className="were-writing-where">
               <AnyWords>{where}</AnyWords>
             </p>

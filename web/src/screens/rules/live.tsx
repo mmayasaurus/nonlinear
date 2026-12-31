@@ -278,7 +278,7 @@ export function LiveAutomations({ team, tabs }: { team: TeamView; tabs: RulesPro
   const lost = Object.fromEntries(Object.entries(schedules.drafts).filter(([key]) => key !== 'new' && !all.some(({ id }) => String(id) === key))
     .map(([key, draft]) => [key, { ...draft, ...scheduleDraftWords(draft, forms) }]))
   const extra = <>
-    <YouWereWriting drafts={Object.fromEntries(Object.entries(lost).map(([key, { from, words }]) => [key, { from, text: words }]))}
+    <YouWereWriting heading="Unsent schedule draft" drafts={Object.fromEntries(Object.entries(lost).map(([key, { from, words }]) => [key, { from, text: words }]))}
       write={schedules.write} throwAway={schedules.throwAway} drop={discard}
       gone={(key) => (key in lost ? `${lost[key]?.name === undefined ? 'This schedule' : `Schedule “${lost[key].name}”`} is in Trash or was removed.` : null)} />
     {error}

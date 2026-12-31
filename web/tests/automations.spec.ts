@@ -70,7 +70,7 @@ test('the form of a schedule shows what is saved, and its words stay in sight af
   await nonlinear.call({ owner: { trash: [{ kind: 'automation', id: String(from.id) }] } })
   await expect(page.getByRole('alert')).toContainText('This schedule is in Trash or was removed.')
   await page.getByRole('button', { name: 'Back to automations' }).click()
-  const unsent = page.getByRole('region', { name: 'Unsent draft' })
+  const unsent = page.getByRole('region', { name: 'Unsent schedule draft' })
   await expect(unsent).toContainText('Schedule “Weekly check” is in Trash or was removed.')
   await expect(unsent).toContainText(/Every day at 9:30.AM · Starts January 7, 2030 · Due 5 days later/)
   await unsent.getByRole('button', { name: 'Discard my draft' }).click()

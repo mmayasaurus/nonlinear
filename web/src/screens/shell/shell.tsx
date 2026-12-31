@@ -18,6 +18,7 @@ import type { CopyKind } from '../../wire/CopyKind.ts'
 import { BackupActions } from '../backups/live-copy.tsx'
 import { PracticeActions } from '../practice/live.tsx'
 import { useLately } from '../command/lately.ts'
+import { isOfTeam } from '../issues/of-team.ts'
 import { searchFor } from '../find/leads.ts'
 import { Panel } from '../guide/panel.tsx'
 import { captureFocus, useGuide, type FocusBack } from '../guide/use-guide.ts'
@@ -127,6 +128,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   const [sendWith] = usePref<SendWith>(SEND_WITH_PREF, 'usual', isSendWith)
   const [chosenTeam, setTeam] = useState(keptTeam)
   const team = (basics.teams.find(({ prefix }) => prefix === chosenTeam) ?? basics.teams[0])?.prefix
+  const teamProjects = team === undefined ? [] : basics.projects.filter((one) => isOfTeam(one, team))
   const hasCycles = !!basics.teams.find((one) => one.prefix === team)?.cycles
   const lasting = useMemo(() => built.filter(({ makes, address }) => (!isStill || !makes) && (address !== '/triage' || hasTriage)), [built, isStill, hasTriage])
   const offered = useMemo(() => lasting.filter(({ address }) => address !== '/team/:team/cycles' || hasCycles), [lasting, hasCycles])
@@ -189,7 +191,8 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   const [followed, setFollowed] = useState<string>()
   if (followed !== addressNamed) {
     setFollowed(addressNamed)
-    if (named !== undefined) setTeam(named)
+    const alreadyListed = shown.to === 'screen' && shown.at.project && teamProjects.includes(shown.at.project)
+    if (named !== undefined && !alreadyListed) setTeam(named)
   }
 
   const onTeam = (prefix: string) => {
@@ -555,7 +558,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
                   teams={basics.teams}
                   team={team}
                   onTeam={onTeam}
-                  projects={basics.projects.filter((one) => one.team === team)}
+                  projects={teamProjects}
                   favorites={<>{favorites}<SavedLinks views={views} here={shownPath} /></>}
                   projectFold={projectFold}
                   rows={rows}

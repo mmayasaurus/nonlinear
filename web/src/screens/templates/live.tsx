@@ -14,7 +14,7 @@ import type { TemplateView } from './made-of.ts'
 import { Templates, type TemplatesProps } from './templates.tsx'
 import { emptyShape } from './words.ts'
 
-export function useTemplates(team: string) {
+export function useTemplates(team: string | null) {
   return useAnswer(team === '' ? undefined : { templates: { team } }, { parts: ['teams', 'trash'] })
 }
 

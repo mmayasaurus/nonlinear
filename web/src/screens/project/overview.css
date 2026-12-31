@@ -47,7 +47,16 @@
   /* ---------- Milestones ---------- */
 
   .step-add {
-    display: contents;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .overview .course-head:has(.step-add) {
+    flex-wrap: wrap;
+
+    .step-add {
+      margin-left: auto;
+    }
   }
   .overview .course-head .button-quiet {
     padding-right: 2px;

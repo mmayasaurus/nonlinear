@@ -36,12 +36,13 @@ import { PuttingInTrash } from '../trash/putting.tsx'
 import { LiveTimeline } from '../timeline/live.tsx'
 import { roadmap } from './arrange.ts'
 import { everyWay, Roadmap } from './roadmap.tsx'
+import { initiativeWords } from './words.ts'
 
 const projectHref = (project: number) => addressOf('/project/:project/:page?', { project })
 const empty: Initiative = { id: 0, parent: null, name: '', goal: '', projects: [] }
 
 export function LiveRoadmap() {
-  const { answer, problem } = useAnswer('roadmap', { anyIssue: true, parts: ['projects', 'teams', 'trash'] })
+  const { answer, problem } = useAnswer('roadmap', { anyIssue: true, parts: ['projects', 'teams', 'names', 'trash'] })
   const { projects: known } = useBasics()
   const today = useClock(dayAt)
   const [way, onWay] = useChoice('road', 'list', ['list', 'timeline'])
@@ -102,10 +103,12 @@ function OneGoal({ id, isOpen, data, close }: { id: string; isOpen: boolean; dat
   if (!isOpen) return null
   const from = id === '0' ? empty : data.initiatives.find((one) => String(one.id) === id)
   if (from) return <EditGoal writing={writing} drop={drop} from={from} data={data} close={close} />
-  if (!Object.values(writing.drafts).some(({ text }) => text.trim() !== '')) return null
+  const text = initiativeWords(writing.drafts, data)
+  if (!text.trim()) return null
   return <Dialog isOpen title="This initiative is in Trash or was removed" onClose={close}
     actions={<Button href="/drafts">Open Drafts</Button>}>
-    <YouWereWriting {...writing} drop={drop} gone={(name) => `Initiative ${name}`} />
+    <YouWereWriting {...writing} drafts={{ initiative: { from: '', text } }} gone={() => 'Changes to this initiative'}
+      drop={() => { drop(Object.keys(writing.drafts)) }} />
   </Dialog>
 }
 
@@ -144,7 +147,7 @@ function DatesAcross({ projects, today }: { projects: ProjectView[]; today: stri
     empty={<Empty title="No projects yet" icon="goal">Add a project to see it here.</Empty>} />
 }
 
-function EditGoal({ from, data, close, writing, drop }: { writing: ReturnType<typeof useDrafts>; drop: (field: string) => void; from: Initiative; data: Data; close: () => void }) {
+function EditGoal({ from, data, close, writing, drop }: { writing: ReturnType<typeof useDrafts>; drop: ReturnType<typeof useThrowAway>; from: Initiative; data: Data; close: () => void }) {
   const off = useNotNow()
   const undoing = useUndoing()
   const sending = useSend(undoing.sent)
@@ -192,7 +195,7 @@ function EditGoal({ from, data, close, writing, drop }: { writing: ReturnType<ty
     {conflict && <BothValues title="Review changes to this initiative" isOpen={compare} onClose={() => { setCompare(false) }}
       texts={[
         { title: 'Saved version', face: null, note: 'On the roadmap', text: describe(from), press: 'Keep current', onPress: () => {
-          for (const key of Object.keys(writing.drafts)) drop(key)
+          drop(Object.keys(writing.drafts))
           sending.forget()
           setCompare(false)
         } },

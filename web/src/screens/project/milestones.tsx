@@ -87,12 +87,6 @@ export function Milestones(props: MilestonesProps & { ref: RefObject<HTMLElement
       onMove(moved, before).catch(quietly)
     },
   })
-  const isBegun = hasDraft(writing, null)
-  const add = (
-    <Goes to={ref} className="step-add">
-      <Button {...(milestones.length > 0 && { look: 'quiet', size: 'small', icon: 'plus' } as const)} off={offToWrite(off)} onPress={() => { setOpen('new') }}>{isBegun ? 'Resume milestone draft' : 'Add a milestone'}</Button>
-    </Goes>
-  )
   const close = () => { setOpen(null) }
   const drop = useThrowAway({
     ...writing,
@@ -105,6 +99,14 @@ export function Milestones(props: MilestonesProps & { ref: RefObject<HTMLElement
       else if (!writing.drafts[`${day} due_on`] && !writing.drafts[`${day} due_by`]) writing.write(name, text, from, 'choice')
     },
   })
+  const discard = (id: number | null) => { drop(places.map((place) => placeOf(id, place)).filter((name) => writing.drafts[name])) }
+  const isBegun = hasDraft(writing, null)
+  const add = (
+    <Goes key={isBegun ? 'resume' : 'add'} to={ref} className="step-add">
+      <Button {...(milestones.length > 0 && { look: 'quiet', size: 'small', icon: 'plus' } as const)} off={offToWrite(off)} onPress={() => { setOpen('new') }}>{isBegun ? 'Resume milestone draft' : 'Add a milestone'}</Button>
+      {isBegun && <Button look="quiet" size="small" onPress={() => { discard(null) }}>Discard</Button>}
+    </Goes>
+  )
   const there = new Set(milestones.map(({ id }) => id))
   return (
     <>
@@ -134,21 +136,22 @@ export function Milestones(props: MilestonesProps & { ref: RefObject<HTMLElement
             {(one) => (
               <GridListItem key={one.id} id={one.id} textValue={one.name} className="step">
                 {open === one.id
-                  ? <MilestoneForms {...props} drop={drop} from={one} onClose={close} returnTo={() => box.current?.querySelector<HTMLElement>(`[data-key="${String(one.id)}"]`) ?? ref.current} />
-                  : <Row {...props} one={one} isHere={one.id === here} onEdit={() => { setOpen(one.id) }} />}
+                  ? <MilestoneForms {...props} onDiscard={() => { discard(one.id) }} from={one} onClose={close} returnTo={() => box.current?.querySelector<HTMLElement>(`[data-key="${String(one.id)}"]`) ?? ref.current} />
+                  : <Row {...props} one={one} onDiscard={() => { discard(one.id) }} isHere={one.id === here} onEdit={() => { setOpen(one.id) }} />}
               </GridListItem>
             )}
           </GridList>
         </div>
       )}
-      {open === 'new' && <div className="step-new"><MilestoneForms {...props} drop={drop} from={null} onClose={close} returnTo={() => ref.current} /></div>}
+      {open === 'new' && <div className="step-new"><MilestoneForms {...props} onDiscard={() => { discard(null) }} from={null} onClose={close} returnTo={() => ref.current} /></div>}
     </>
   )
 }
 
-function Row({ one, today, isHere, onShow, onTrash, onEdit, writing, off }: MilestonesProps & { one: Milestone; isHere: boolean; onEdit: () => void }) {
+function Row({ one, today, isHere, onShow, onTrash, onEdit, onDiscard, writing, off }: MilestonesProps & { one: Milestone; isHere: boolean; onEdit: () => void; onDiscard: () => void }) {
   const { id, name, note, all, done, begun } = one
   const isDone = isFinished(one)
+  const isBegun = hasDraft(writing, id)
   const of = { milestone: id }
   return (
     <>
@@ -168,7 +171,8 @@ function Row({ one, today, isHere, onShow, onTrash, onEdit, writing, off }: Mile
         )}
       </div>
       <Menu label={name} width={200} button={<IconButton icon="more" label={`More about ${name}`} size={28} iconSize={17} />}>
-        <MenuItem icon="write" off={offToWrite(off)} onAction={onEdit}>{hasDraft(writing, id) ? 'Continue editing' : 'Edit'}</MenuItem>
+        <MenuItem icon="write" off={offToWrite(off)} onAction={onEdit}>{isBegun ? 'Continue editing' : 'Edit'}</MenuItem>
+        {isBegun && <MenuItem onAction={onDiscard}>Discard draft</MenuItem>}
         <MenuRule />
         <MenuItem icon="trash" off={off} onAction={() => { onTrash(one) }}>Move to Trash</MenuItem>
       </Menu>
@@ -197,7 +201,7 @@ function endOf(day: string, by: DueBy): string {
 }
 
 /** What a new milestone is written in, or another one is changed in. It stands where the milestone does. */
-function MilestoneForms({ from, today, writing, drop, onSave, onClose, returnTo, off }: MilestonesProps & { from: Milestone | null; drop: (name: string) => void; onClose: () => void; returnTo: ReturnTo }) {
+function MilestoneForms({ from, today, writing, onDiscard, onSave, onClose, returnTo, off }: MilestonesProps & { from: Milestone | null; onDiscard: () => void; onClose: () => void; returnTo: ReturnTo }) {
   const [isSaving, setSaving] = useState(false)
   const sent = useSentIt(isSaving)
   /** Whoever closes it here does that themselves. The milestone can also go to Trash in another window. */
@@ -301,7 +305,7 @@ function MilestoneForms({ from, today, writing, drop, onSave, onClose, returnTo,
       {from && hasConflict && (
         <WhileHere className="step-form-conflict" returnTo={(form) => form.querySelector('input')}>
           <p role="alert">This milestone changed in another window. Saved changes: <Words>{savedWords(from, others, today)}</Words></p>
-          <Button size="small" onPressStart={begins} onPress={() => { if (isStill()) for (const place of places) drop(placeOf(id, place)) }}>Keep current</Button>
+          <Button size="small" onPressStart={begins} onPress={() => { if (isStill()) onDiscard() }}>Keep current</Button>
         </WhileHere>
       )}
       <Refused what="Not saved." isKept>{refused}</Refused>
