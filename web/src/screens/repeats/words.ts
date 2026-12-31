@@ -1,14 +1,18 @@
 import { later } from '../../parts/days.ts'
+import type { Draft } from '../../parts/drafts.ts'
 import { listed } from '../../parts/listed.ts'
 import { weekdayOf } from '../../parts/typed-day.ts'
 import { whoName } from '../issues/words.tsx'
 import type { Every, Repeat, RepeatDraft } from '../planning/made-of.ts'
 import { ordinal, shortOrdinal, weekdayName } from '../planning/words.ts'
+import type { Automation } from '../../wire/Automation.ts'
+import type { ScheduleDraft } from './come-back.tsx'
 
 // When something comes back, in words. Which days those are, only the server works out.
 
 const times = new Intl.DateTimeFormat('en-US', { timeStyle: 'short', timeZone: 'UTC' })
 const dates = new Intl.DateTimeFormat('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' })
+const wholeDates = new Intl.DateTimeFormat('en-US', { dateStyle: 'long', timeZone: 'UTC' })
 
 /** "8:00 AM" */
 export const timeWords = (at: string) => times.format(new Date(`1970-01-01T${at}Z`))
@@ -95,3 +99,29 @@ export function turnWords(turns: readonly string[]): string {
 }
 
 export const dueAfter = (days: number | null) => (days === null ? 'No date' : days === 0 ? 'The same day' : `${String(days)} ${days === 1 ? 'day' : 'days'} later`)
+
+/** All that a schedule says, in the words of its form. */
+export const scheduleWords = ({ repeat, first_on, due_after_days, turns }: Omit<RepeatDraft, 'template' | 'first_on'> & { first_on: string | null }, wait: boolean) => [
+  repeatWords(repeat),
+  ...(first_on === null ? [] : [`Starts ${wholeDates.format(new Date(`${first_on}T00:00Z`))}`]),
+  `Due date: ${dueAfter(due_after_days)}`,
+  `Assignment: ${turns.length > 0 ? listed(turns.map(whoName)) : 'Use template'}`,
+  `If still open: ${wait ? 'Wait until it closes' : 'File another issue'}`,
+].join(' · ')
+
+/** What a draft of a schedule says to a person. It is kept as the values of its form. `name`: what
+    the schedule was called, if it was there already. */
+export function scheduleDraftWords({ from, text }: Pick<Draft, 'from' | 'text'>, templates: readonly { id: number; name: string }[] = []): { name?: string; words: string } {
+  try {
+    const was = (from === '' ? null : JSON.parse(from)) as Automation | null
+    const { draft, who, wait } = JSON.parse(text) as ScheduleDraft
+    const turns = who === 'free' ? [] : who === 'same' ? draft.turns.slice(0, 1) : draft.turns
+    const before = was && typeof was.when === 'object' && 'clock' in was.when ? was.when.clock.template : null
+    const template = templates.find(({ id }) => id === draft.template)?.name
+    const its = draft.template === before ? '' : template !== undefined ? `Template: ${template} · ` : before === null ? '' : 'Another template · '
+    return { ...(was && { name: was.name }), words: its + scheduleWords({ ...draft, turns }, wait) }
+  } catch {
+    // Written by another version of Nonlinear. The draft itself stays as it is.
+    return { words: 'A schedule that can’t be shown here' }
+  }
+}

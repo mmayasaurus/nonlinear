@@ -266,15 +266,22 @@ test('a milestone is added, changed and moved right there, and a month means its
   await enter(page, 'Add a milestone')
   const name = page.getByRole('textbox', { name: 'Name' })
   await expect(name).toBeFocused()
+  // What was emptied again leaves nothing to go on with.
+  await name.fill('Bring')
+  await name.fill('')
+  await enter(page, 'Cancel')
+  await enter(page, 'Add a milestone')
   await name.fill('Bring old comments across')
   await enter(page, 'Set a due date')
   await page.getByRole('combobox', { name: 'Enter a date' }).or(page.getByRole('textbox', { name: 'Enter a date' })).fill('Feb 3')
   await page.keyboard.press('Enter')
   await page.getByRole('radio', { name: 'Month' }).click()
-  // Esc leaves it, and what was written is still there.
-  await name.press('Escape')
-  await enter(page, 'Continue the new milestone')
-  await expect(name).toHaveValue('Bring old comments across')
+  // Esc and Cancel leave it, and what was written is still there.
+  for (const leave of [() => name.press('Escape'), () => enter(page, 'Cancel')]) {
+    await leave()
+    await enter(page, 'Continue the new milestone')
+    await expect(name).toHaveValue('Bring old comments across')
+  }
   await name.press('Enter')
   await expect(steps(page).getByRole('row')).toHaveCount(5)
   await expect(steps(page).getByRole('row').last()).toContainText('In February')
@@ -315,7 +322,9 @@ test('a milestone that changes in another window while it is written here says s
   await enter(page, 'Use the saved version')
   await expect(name).toHaveValue('Theirs')
   await expect(name).toBeFocused()
-  await name.fill('Mine')
+  await enter(page, 'Undo')
+  await expect(name).toHaveValue('Mine')
+  await expect(steps(page).getByRole('alert')).toContainText('the name “Theirs”')
   await they('Theirs again')
   await expect(steps(page).getByRole('alert')).toBeVisible()
   await page.waitForTimeout(500)
