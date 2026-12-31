@@ -209,6 +209,7 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         // The name is also on what they lead, wrote and asked.
         "crew.rename" => (
             &[
+                Part::Teams,
                 Part::Projects,
                 Part::Crew,
                 Part::Names,

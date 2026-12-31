@@ -409,6 +409,7 @@ fn changes_name_each_issue_once() {
     });
     let (names, _) = only(&[&theirs, &nobodys]);
     let parts = vec![
+        Part::Teams,
         Part::Projects,
         Part::Crew,
         Part::Names,

@@ -597,6 +597,8 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
                 "draft.rules-1.7",
                 "draft.rules-1.other 7",
                 "draft.rules-1.hand on",
+                "draft.rules-1-schedule.new",
+                "draft.rules-1-schedule.7",
             ],
         ),
         (

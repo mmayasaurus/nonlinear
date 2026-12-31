@@ -897,6 +897,7 @@ fn empty(
         projects: going.list(TrashKind::Project),
         labels: going.list(TrashKind::Label),
         templates: going.list(TrashKind::Template),
+        automations: going.list(TrashKind::Automation),
         fields: going.list(TrashKind::OwnField),
         views: going.list(TrashKind::View),
     };

@@ -594,6 +594,8 @@ impl Verdict {
                 {
                     Way::Verdict
                 }
+                // Restoring a team can turn off access to Mac folders. Keep its notice.
+                (Some("put_back" | "undo" | "undo_since"), "ask.new") => Way::None,
                 (Some("judge" | "automation_run"), "comment.add") => Way::Reason,
                 (Some("undo" | "undo_since"), "comment.trash" | "comment.put_back")
                     if conn.query_row(

@@ -467,9 +467,14 @@ fn a_file_of_a_page_is_as_safe_and_as_private_as_the_page() {
     let id = pot.id.to_string();
     s.trash(&owner_ctx(), TrashKind::File, &id).unwrap();
     assert_eq!(s.trashed().unwrap().items.len(), 1);
+    trash(&b, TrashKind::Page, mine);
+    assert!(s.put_back(&owner_ctx(), TrashKind::File, &id).is_err());
+    s.put_back(&owner_ctx(), TrashKind::Page, &mine.to_string())
+        .unwrap();
     s.put_back(&owner_ctx(), TrashKind::File, &id).unwrap();
 
     trash(&b, TrashKind::Page, mine);
+    assert!(s.trash(&owner_ctx(), TrashKind::File, &id).is_err());
     assert_eq!(s.trashed().unwrap().items[0].holds.files, 2);
     assert!(s.attached_file(pot.id, None).is_err());
     assert!(s.attached_file(cup.id, None).is_ok());

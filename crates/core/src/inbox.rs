@@ -413,7 +413,7 @@ pub(crate) fn count_anew(tx: &Tx, step: i64, checks_before: &[i64]) -> Result<()
 fn can_undo_ending(conn: &Connection, step: i64) -> Result<bool, CoreError> {
     Ok(conn
         .query_row(
-            "SELECT op IN ('edit', 'move_to_team', 'place', 'set_status', 'undo')
+            "SELECT op IN ('edit', 'move_to_team', 'place', 'set_status', 'undo', 'undo_since')
              FROM events WHERE id = ?1",
             [step],
             |r| r.get(0),
