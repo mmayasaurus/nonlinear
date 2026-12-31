@@ -546,7 +546,8 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
           else changeTie(tie(id, kind, other, 'relate'))
         }}
         onDuplicate={(other, status) => {
-          changeTie({ edit_issue: { id, changes: [status], duplicate: [other], blocked_by: [], not_blocked_by: [] } })
+          const linked = issue.links.some((link) => link.issue === other && link.kind === 'duplicate_of')
+          changeTie({ edit_issue: { id, changes: [status], duplicate: linked ? [] : [other], blocked_by: [], not_blocked_by: [] } })
         }}
         onUntie={({ kind, issue: other }: Link) => {
           if (kind === 'parent') parentOf(id, other, null)

@@ -991,6 +991,20 @@ test.describe('Drafts', () => {
 })
 
 test.describe('the command menu', () => {
+  test('team commands work with the main sidebar hidden', async ({ nonlinear, openWindow }) => {
+    await nonlinear.call({ owner: { add_team: { prefix: 'TST2', name: 'Second' } } })
+    const page = await openWindow({ path: '/team/TST/issues' })
+    await expect(heading(page, 'All issues')).toBeVisible()
+    await page.keyboard.press('Control+Meta+s')
+    await expect(page.getByRole('navigation', { name: 'Main' })).toBeHidden()
+    await page.keyboard.press('Meta+k')
+    await pick(page, 'Switch to Second')
+    await expect(page).toHaveURL(/\/team\/TST2\/issues/)
+    await page.keyboard.press('Meta+k')
+    await pick(page, 'Team settings')
+    await expect(page).toHaveURL(/\/team\/TST2\/settings$/)
+  })
+
   test('a setting found by another name opens its tab and takes focus', async ({ openWindow }) => {
     const page = await openWindow(start)
     await isThere(page)
@@ -998,6 +1012,11 @@ test.describe('the command menu', () => {
     await menu(page).getByRole('searchbox').fill('density')
     await line(page, /Row height/).click()
     await expect(page.getByRole('radiogroup', { name: 'Row height' }).getByRole('radio', { checked: true })).toBeFocused()
+    await page.keyboard.press('Meta+k')
+    await menu(page).getByRole('searchbox').fill('Your saved looks')
+    await pick(page, /^Your saved looks/)
+    await expect(page.locator('[data-setting="saved-looks"]')).toBeFocused()
+    expect(at(page).search).toBe('?part=icons')
 
     await page.getByRole('link', { name: 'General', exact: true }).click()
     const sendWith = page.getByRole('radiogroup', { name: 'Send with' }).getByRole('radio', { checked: true })

@@ -392,7 +392,8 @@ function Tie({ issue, statuses, writing, found, onSearch, onTie, onDuplicate, ch
               key={one.id}
               text={`${one.id} ${one.title}`}
               icon={foundMark(one)}
-              isDisabled={isSame || !!alreadyUnder}
+              // Linked to its original already, it can still be closed as a duplicate.
+              isDisabled={(isSame && !isClosing) || !!alreadyUnder}
               right={
                 !alreadyUnder && words === null && !one.outside ? undefined : (
                   <>
