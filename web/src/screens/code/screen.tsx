@@ -8,15 +8,19 @@ import type { CodeFile } from '../../wire/CodeFile.ts'
 import type { CodeFolder } from '../../wire/CodeFolder.ts'
 import type { CodeLook } from '../../wire/CodeLook.ts'
 import { useKept } from '../shell/around.ts'
-import type { Side } from './changes.tsx'
-import { CodeTab, NoFolder, OpenFile } from './code.tsx'
+import type { LineRange, Side } from './changes.tsx'
+import { CodeTab, NoFolder, OpenFile, type FileQuoteRequest } from './code.tsx'
 import { first, inOrder } from './files.ts'
 
-// The Code tab of an issue, with what the store has.
+// The Code tab of an issue, and the shared live hooks reused by the chat/room sidebar.
+
+export function useCodeFolders(id: string) {
+  return useAnswer({ window: { code_folders: { id } } }, { issues: [id], parts: ['crew'] })
+}
 
 export default function Code({ id }: { id: string }) {
   const data = useWhichData()
-  const { answer, problem } = useAnswer({ window: { code_folders: { id } } }, { issues: [id], parts: ['crew'] })
+  const { answer, problem } = useCodeFolders(id)
   const [chosen, choose] = useKept<string | undefined>('code-folder', undefined)
   const [against, compare] = useKept<Against>('code-against', 'start')
   const folder = answer?.find(({ n }) => n === chosen) ?? answer?.[0]
@@ -62,7 +66,7 @@ function Work({ id, folder, against, ...rest }: WorkProps) {
   )
 }
 
-function OpenIn({ id, folder }: { id: string; folder: string }) {
+export function OpenIn({ id, folder }: { id: string; folder: string }) {
   const off = useNotNow()
   const { send, isSaving, refused } = useSend()
   return (
@@ -82,7 +86,7 @@ const AGAIN = 5000
 const REST = 3
 
 /** What changed in a folder, looked at again whenever something in it changes. */
-function useLooks(id: string, n: string, against: Against) {
+export function useLooks(id: string, n: string, against: Against) {
   const store = useStore()
   const [found, show] = useState<{ look?: CodeLook; problem?: string | undefined }>({})
   useEffect(() => {
@@ -153,7 +157,7 @@ function useLooks(id: string, n: string, against: Against) {
   return found
 }
 
-interface ReadProps {
+export interface ReadFileProps {
   id: string
   folder: string
   against: Against
@@ -162,13 +166,32 @@ interface ReadProps {
   look: CodeLook
   side: Side
   onSide: (side: Side) => void
+  onOpenOwnTab?: ((change: CodeChange) => void) | undefined
+  onQuote?: ((quote: FileQuoteRequest) => void) | undefined
+  highlightLines?: LineRange | undefined
+  quiet?: boolean | undefined
+  forceUnified?: boolean | undefined
 }
 
 const isAsBefore = (was: CodeFile, now: CodeFile) => was.now === now.now && was.before === now.before && was.kind === now.kind && was.cut === now.cut
 
 /** It lives for exactly one open file. That somebody wants to see a file which may hold passwords is
     known only here: it never goes into the store, the address, the history or the next file. */
-function ReadFile({ id, folder, against, change, heading, look, side, onSide }: ReadProps) {
+export function ReadFile({
+  id,
+  folder,
+  against,
+  change,
+  heading,
+  look,
+  side,
+  onSide,
+  onOpenOwnTab,
+  onQuote,
+  highlightLines,
+  quiet = false,
+  forceUnified = false,
+}: ReadFileProps) {
   const { path, was } = change
   const store = useStore()
   const [anyway, reveal] = useState(false)
@@ -182,5 +205,10 @@ function ReadFile({ id, folder, against, change, heading, look, side, onSide }: 
     return () => { here = false }
   }, [store, id, folder, against, path, was, anyway, look])
   const onShow = useCallback(() => { reveal(true) }, [])
-  return <OpenFile {...{ change, heading, file, problem, onShow, side, onSide }} isShowing={anyway && problem === undefined} />
+  return (
+    <OpenFile
+      {...{ change, heading, file, problem, onShow, side, onSide, onOpenOwnTab, onQuote, highlightLines, quiet, forceUnified }}
+      isShowing={anyway && problem === undefined}
+    />
+  )
 }

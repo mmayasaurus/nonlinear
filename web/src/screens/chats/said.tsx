@@ -5,6 +5,8 @@ import { copyHere } from '../../parts/copy.ts'
 import { useGoesAway } from '../../parts/hanging.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Markdown } from '../../parts/markdown.tsx'
+import { parseCodeQuotes, type ParsedCodeQuote } from '../../parts/side-tabs/code-quote.ts'
+import { MessageQuoteTags } from '../../parts/side-tabs/quote-tags.tsx'
 import { toast } from '../../parts/toast.tsx'
 import type { ChatFile } from '../../wire/ChatFile.ts'
 import type { ChatSaid } from '../../wire/ChatSaid.ts'
@@ -19,10 +21,11 @@ interface SaidProps {
   waitsFor: string
   isLast: boolean
   pictureOf?: ((file: ChatFile) => string | undefined) | undefined
+  onOpenQuote?: ((quote: ParsedCodeQuote) => void) | undefined
 }
 
 /** One message. The owner's stands at the right, on a ground of its own. */
-export const Said = memo(function Said({ one, model, waitsFor, isLast, pictureOf }: SaidProps) {
+export const Said = memo(function Said({ one, model, waitsFor, isLast, pictureOf, onOpenQuote }: SaidProps) {
   const { by, words, state } = one
   if (by === 'note') {
     return (
@@ -32,12 +35,14 @@ export const Said = memo(function Said({ one, model, waitsFor, isLast, pictureOf
     )
   }
   if (by === 'owner') {
+    const parsed = parseCodeQuotes(words)
     return (
       <li className="said-owner">
         <span className="unseen">You:</span>
         <div className="said-ground">
           {one.files.map((file) => <Along key={file.id} file={file} src={pictureOf?.(file)} />)}
-          <AsWritten text={words} />
+          <MessageQuoteTags quotes={parsed.quotes} onOpen={onOpenQuote} />
+          <AsWritten text={parsed.rest} />
         </div>
         {state === 'waits' && <p className="said-state">{waitsFor}</p>}
       </li>

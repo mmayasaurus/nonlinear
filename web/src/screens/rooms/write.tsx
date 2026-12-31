@@ -18,6 +18,8 @@ import type { Piece } from '../../parts/pieces.ts'
 import { Refused } from '../../parts/refused.tsx'
 import { useSendGuard, useSendWith } from '../../parts/send-with.ts'
 import { isUnseen, type Came, type Change } from '../../parts/seen.ts'
+import { composeWithQuotes, readQuotesDraft, removeQuoteFromDraft, removeSentQuotesFromDraft, type CodeQuote } from '../../parts/side-tabs/code-quote.ts'
+import { DraftQuoteTags } from '../../parts/side-tabs/quote-tags.tsx'
 import type { Name } from './made-of.ts'
 import { choicesFor, firstOf, givenAfter, placeOf, readGiven, resolveGiven, takenAfter, writeGiven, writtenOf, type CanBeNamed, type Closed, type Mention } from './naming.ts'
 import type { RoomHere } from './props.ts'
@@ -50,6 +52,7 @@ export interface WriteProps {
   onSay: (text: string, names: Name[], files: readonly string[], then: () => void) => unknown
   onAddFiles?: ((files: File[]) => void) | undefined
   onLeaveOut?: ((key: string) => void) | undefined
+  onOpenQuote?: ((quote: CodeQuote) => void) | undefined
 }
 
 /** What the field is called, by the kind of the room. */
@@ -64,10 +67,11 @@ function calledFor(room: RoomHere['room']): string {
 const shortFor = (room: RoomHere['room']) => (typeof room === 'object' && ('pair' in room || 'one' in room) ? calledFor(room) : 'Write to everybody')
 
 /** The line to write in, the list of names behind an @, and who hears it. */
-export function Write({ here, can, writing, saying, files, off, field, small, onSay, onAddFiles, onLeaveOut }: WriteProps) {
+export function Write({ here, can, writing, saying, files, off, field, small, onSay, onAddFiles, onLeaveOut, onOpenQuote }: WriteProps) {
   const around = use(AllOff)
   const sendWith = useSendWith('enter')
   const text = textOf(writing, WORDS)
+  const quotes = useMemo(() => readQuotesDraft(writing), [writing])
   const all = useMemo(() => [...can.special, ...can.here, ...can.others], [can])
   const keptNames = textOf(writing, NAMES)
   // Only what stands in the text. A part of it can have been sent and gone meanwhile, and a name can
@@ -100,7 +104,7 @@ export function Write({ here, can, writing, saying, files, off, field, small, on
   }
 
   const footId = useId()
-  const isEmpty = text.trim() === '' && files.length === 0
+  const isEmpty = text.trim() === '' && files.length === 0 && quotes.length === 0
   const held = files.some(({ state }) => state === 'sending') ? 'Not before the files are here' : files.some(({ state }) => state !== 'here') ? 'Leave out the file that didn’t get here' : undefined
   const why = off ?? held
   const guard = useSendGuard(saying.isSaving)
@@ -108,8 +112,11 @@ export function Write({ here, can, writing, saying, files, off, field, small, on
     // A key sends as little as the button does.
     if (isEmpty || saying.isSaving || why !== undefined || around !== undefined) return
     guard.run(() => {
-      const started = onSay(text.trim(), chosen.map(({ name }) => name), files.map(({ key }) => key), () => {
+      const sentText = composeWithQuotes(quotes, text.trim())
+      const sentQuoteKeys = quotes.map(({ key }) => key)
+      const started = onSay(sentText, chosen.map(({ name }) => name), files.map(({ key }) => key), () => {
         writing.putAway(WORDS, text)
+        removeSentQuotesFromDraft(writing, sentQuoteKeys)
         // Whoever has written on meanwhile keeps the names, also in another field for the same room.
         // Those that are left without their text count for nothing, and go with the next letter.
         if (latest.current === text) writing.throwAway(NAMES)
@@ -135,6 +142,7 @@ export function Write({ here, can, writing, saying, files, off, field, small, on
       }}
     >
       <p className="unseen" role="status">{names.said}</p>
+      <DraftQuoteTags quotes={quotes} onRemove={(key) => { removeQuoteFromDraft(writing, key) }} onOpen={onOpenQuote} />
       <Along files={files} onLeaveOut={onLeaveOut} />
       <Field
         label={calledFor(here.room)}

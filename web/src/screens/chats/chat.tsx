@@ -1,6 +1,6 @@
 import { use, useEffect, useEffectEvent, useId, useRef, useState } from 'react'
 import { Icon } from '../../icons/icon.tsx'
-import { IconButton } from '../../parts/button.tsx'
+import { Button, IconButton } from '../../parts/button.tsx'
 import { isComposing } from '../../parts/composing.ts'
 import { textOf } from '../../parts/drafts.ts'
 import { Field } from '../../parts/field.tsx'
@@ -9,6 +9,12 @@ import { Words } from '../../parts/long-words.tsx'
 import { Menu, MenuItem, MenuRule } from '../../parts/menu.tsx'
 import { AllOff } from '../../parts/off.tsx'
 import { Refused } from '../../parts/refused.tsx'
+import { addQuoteToDraft, mayHoldPasswords } from '../../parts/side-tabs/code-quote.ts'
+import type { SidebarQuotePayload } from '../../parts/side-tabs/code-tabs.tsx'
+import { companyOfChat } from '../../parts/side-tabs/live-chat-sidebar.tsx'
+import { SecretQuoteDialog } from '../../parts/side-tabs/quote-tags.tsx'
+import { SideLayout } from '../../parts/side-tabs/side-tabs.tsx'
+import { SidebarToggle } from '../../parts/side-tabs/toggle.tsx'
 import { useThrowAway } from '../../parts/thrown-away.ts'
 import { Title } from '../../parts/title.tsx'
 import { YouWereWriting } from '../../parts/you-were-writing.tsx'
@@ -48,13 +54,14 @@ export function Chat(props: ChatProps) {
   return <One key={props.page.chat.id} {...props} />
 }
 
-function One({ page, models, accounts, more = {}, moreOfChat, writing, files = [], saving = {}, does, off, pictureOf, panes, putAway, moves, isNow = false }: ChatProps) {
+function One({ page, models, accounts, more = {}, moreOfChat, writing, files = [], saving = {}, does, off, pictureOf, panes, putAway, moves, isNow = false, sidebar }: ChatProps) {
   const { chat, said } = page
   const model = modelOf(chat, models)
   const about = model && more[model.id]
   const name = chatName(chat)
   const [opens, setOpens] = useState<'tune' | 'fine' | 'goes_on' | 'too' | 'sees' | null>(null)
   const [isNaming, setNaming] = useState(false)
+  const [pendingSecret, setPendingSecret] = useState<SidebarQuotePayload | null>(null)
   /** Esc ended the naming, and with it this no of the server. */
   const [endedNo, setEndedNo] = useState<string>()
   const renameNo = saving.rename?.refused === endedNo ? undefined : saving.rename?.refused
@@ -98,29 +105,55 @@ function One({ page, models, accounts, more = {}, moreOfChat, writing, files = [
   const whyNotNow = opens === 'goes_on' ? undefined : saving.ask_too?.isSaving ? 'Not before the last one has begun' : opens === 'sees' ? whyHeld(files) : undefined
   /** Nothing has answered here yet, so it stands in the middle. */
   const isFirstStart = chat.state === 'starts' && !moreOfChat?.line && !said.some(({ by }) => by === 'model')
+  const company = sidebar?.company ?? companyOfChat(chat.place, about?.runs)
 
-  return (
-    <section
-      ref={section}
-      className="chat"
-      aria-label={`Chat: ${name}`}
-      data-chat={chat.id}
-      data-now={isNow || undefined}
-      onDragOver={(event) => {
-        if (!event.dataTransfer.types.includes('Files')) return
-        event.preventDefault()
-        event.dataTransfer.dropEffect = off === undefined && !inSmallWindow(event.target) ? 'copy' : 'none'
-      }}
-      onDrop={(event) => {
-        if (!event.dataTransfer.types.includes('Files')) return
-        // Or the web view would leave the page and open the file.
-        event.preventDefault()
-        // What hangs on this chat, as a small window does, isn't the chat.
-        if (inSmallWindow(event.target)) return
-        const { files: dropped, folders } = taken(event.dataTransfer)
-        if (mayAttach(dropped, folders, off)) does.onAddFiles(dropped)
-      }}
-    >
+  const handleQuote = (payload: SidebarQuotePayload) => {
+    if (mayHoldPasswords(payload.path, payload.code, payload.serverFlagged)) {
+      setPendingSecret(payload)
+    } else {
+      addQuoteToDraft(writing, payload)
+    }
+  }
+
+  const handleOpenQuote = sidebar
+    ? (quote: { path: string; from: number; to: number; issue?: string | undefined; folder?: string | undefined }) => {
+        const issue = quote.issue ?? sidebar.quoteIssue
+        if (!issue) return
+        sidebar.controller.open({
+          kind: 'diff',
+          issue,
+          folder: quote.folder,
+          path: quote.path,
+          lines: quote.from > 0 ? { from: quote.from, to: quote.to } : undefined,
+        })
+      }
+    : undefined
+
+  const defaultOverview = sidebar && (
+    <div className="stabs-overview">
+      <div className="stabs-chat-overview">
+        <div className="stabs-chat-meta">
+          <Icon {...placeIcon(chat.place, about?.runs)} size={20} />
+          <span>
+            <strong><Words>{chat.model}</Words></strong>
+            <small><Words>{placeName(chat.place, accounts, about?.runs)}</Words></small>
+          </span>
+        </div>
+        <div>
+          <h3>Follow code beside this chat</h3>
+          <p>Open a Changes tab to inspect an issue’s work folder and quote lines into your messages.</p>
+        </div>
+        <div>
+          <Button size="snug" icon="code" onPress={() => { sidebar.controller.open({ kind: 'changes' }) }}>
+            Open Changes tab
+          </Button>
+        </div>
+      </div>
+    </div>
+  )
+
+  const talkColumn = (
+    <div className="chat-main">
       <header className="chat-head">
         <Icon {...placeIcon(chat.place, about?.runs)} size={17} />
         {isNaming ? (
@@ -147,6 +180,13 @@ function One({ page, models, accounts, more = {}, moreOfChat, writing, files = [
           </>
         )}
         <span className="chat-panes">
+          {sidebar && (
+            <SidebarToggle
+              isOpen={sidebar.controller.state.open}
+              runningCount={sidebar.runningCount}
+              onToggle={() => { sidebar.controller.toggle() }}
+            />
+          )}
           {panes}
           <Menu
             label={`More about ${name}`}
@@ -197,6 +237,7 @@ function One({ page, models, accounts, more = {}, moreOfChat, writing, files = [
                 waitsFor={waitsFor(page, moreOfChat, isAway ? place : undefined)}
                 isLast={one === last}
                 pictureOf={pictureOf}
+                onOpenQuote={handleOpenQuote}
               />
             ))}
           </ol>
@@ -231,6 +272,7 @@ function One({ page, models, accounts, more = {}, moreOfChat, writing, files = [
           notNow={whyNoSending(page, about)}
           noPictures={about?.pictures === false}
           onAskOther={() => { setOpens('sees') }}
+          onOpenQuote={handleOpenQuote}
           tune={
             <Tune
               {...{ page, tuner, model, accounts, writing, saving, does }}
@@ -249,6 +291,61 @@ function One({ page, models, accounts, more = {}, moreOfChat, writing, files = [
           }
         />
       </AllOff>
+    </div>
+  )
+
+  return (
+    <section
+      ref={section}
+      className="chat"
+      aria-label={`Chat: ${name}`}
+      data-chat={chat.id}
+      data-now={isNow || undefined}
+      onDragOver={(event) => {
+        if (!event.dataTransfer.types.includes('Files')) return
+        event.preventDefault()
+        event.dataTransfer.dropEffect = off === undefined && !inSmallWindow(event.target) ? 'copy' : 'none'
+      }}
+      onDrop={(event) => {
+        if (!event.dataTransfer.types.includes('Files')) return
+        // Or the web view would leave the page and open the file.
+        event.preventDefault()
+        // What hangs on this chat, as a small window does, isn't the chat.
+        if (inSmallWindow(event.target)) return
+        const { files: dropped, folders } = taken(event.dataTransfer)
+        if (mayAttach(dropped, folders, off)) does.onAddFiles(dropped)
+      }}
+    >
+      {sidebar ? (
+        <SideLayout
+          controller={sidebar.controller}
+          defaultWidth={sidebar.defaultWidth}
+          isActiveSurface={sidebar.isActiveSurface ?? isNow}
+          supportsTasks={sidebar.supportsTasks}
+          availableFiles={sidebar.availableFiles}
+          renderTab={(tab) => sidebar.renderTab(tab, {
+            onQuote: handleQuote,
+            onOpenOwnTab: (issue, folder, change) => {
+              sidebar.controller.open({ kind: 'diff', issue, folder, path: change.path, was: change.was })
+            },
+            defaultOverview,
+          })}
+        >
+          {talkColumn}
+        </SideLayout>
+      ) : (
+        talkColumn
+      )}
+
+      <SecretQuoteDialog
+        filePath={pendingSecret?.path ?? null}
+        company={company}
+        onCancel={() => { setPendingSecret(null) }}
+        onConfirm={() => {
+          if (pendingSecret) addQuoteToDraft(writing, pendingSecret)
+          setPendingSecret(null)
+        }}
+      />
 
       {opens === 'fine' && model && (
         <Fine

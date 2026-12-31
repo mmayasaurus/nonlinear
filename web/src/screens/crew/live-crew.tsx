@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Empty } from '../../parts/empty.tsx'
 import type { Drafting } from '../../parts/drafts.ts'
 import type { ReturnTo } from '../../parts/hanging.ts'
@@ -177,7 +177,7 @@ export function LiveCrew() {
 
 /** The work of one agent, all of it: the list has only what each of them does now. Who that is,
     and when they were last heard from, is as the list has it, so the two never disagree. */
-export function Beside({ member, onClose }: { member: CrewMember; onClose: () => void }) {
+export function Beside({ member, onClose, extra }: { member: CrewMember; onClose?: (() => void) | undefined; extra?: ReactNode }) {
   const { teams } = useBasics()
   const { answer, problem } = useAnswer({ window: { work_of: { crew: member.crew.id } } }, byWork)
   // An answer from before stays while the next one is on its way, also if that one fails.
@@ -187,7 +187,7 @@ export function Beside({ member, onClose }: { member: CrewMember; onClose: () =>
     ? { ...answer, crew: { ...member.crew, on_shift: answer.crew.on_shift } }
     : { ...member, work: answer?.work ?? member.work }
   const names = useMemo(() => new Map(teams.flatMap(({ statuses }) => statuses).map(({ id, name }) => [id, name])), [teams])
-  return <WorkStrip member={shown} isKnown={shown.work !== noWork} missing={missing} links={useCrewLinks()} statusName={({ status }) => names.get(status)} onClose={onClose} place="crew-work" />
+  return <WorkStrip member={shown} isKnown={shown.work !== noWork} missing={missing} links={useCrewLinks()} statusName={({ status }) => names.get(status)} onClose={onClose} extra={extra} place="crew-work" />
 }
 
 interface FormProps {

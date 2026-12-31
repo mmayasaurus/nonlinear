@@ -1,13 +1,22 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { anId } from '../../parts/pieces.ts'
 import { toast } from '../../parts/toast.tsx'
 import { askKey } from '../../parts/question.tsx'
+import type { ChangesContext } from '../../parts/side-tabs/code-tabs.tsx'
+import { activeRunningCount, serverRunningNow } from '../../parts/side-tabs/running.ts'
+import { useSidebarState } from '../../parts/side-tabs/state.ts'
+import type { AvailableFile } from '../../parts/side-tabs/tabs.tsx'
+import type { TalkSidebar } from '../../parts/side-tabs/talk-sidebar.ts'
+import { TasksView } from '../../parts/side-tabs/tasks.tsx'
+import { SidebarToggle } from '../../parts/side-tabs/toggle.tsx'
 import { useAllDrafts, useAnswer, useBasics, useCalledNow, useDrafts, useNotNow, useRow, useRows, useSameIssue, useSend, useStore, useUnsaved, useWhichData } from '../../store/hooks.tsx'
 import { inParts } from '../../store/in-parts.ts'
 import type { Answered, GoesBy } from '../../store/store.ts'
+import type { IssueView } from '../../wire/IssueView.ts'
 import type { ProjectView } from '../../wire/ProjectView.ts'
 import type { RoomPage as Page } from '../../wire/RoomPage.ts'
 import type { SaidView as Message } from '../../wire/SaidView.ts'
+import { useMedia } from '../appearance/wear.ts'
 import { copyLater } from '../copying.ts'
 import { Beside, useMembers } from '../crew/live-crew.tsx'
 import { toIssue } from '../files/live.ts'
@@ -15,12 +24,17 @@ import { onTheirWay } from '../files/on-their-way.ts'
 import { useOlder, useOlderRows } from '../history/titles.ts'
 import { Screen } from '../panes/panes.tsx'
 import { Problem } from '../panes/sending.tsx'
+import { ProjectPlace } from '../project/place.tsx'
 import { useGo, useWords } from '../shell/router.tsx'
 import { addressOf } from '../shell/screen.ts'
 import { Asking } from '../waiting/waiting.tsx'
 import type { AgentNow, Line, RoomId, RoomPage, RoomView, SaidId } from './made-of.ts'
 import { Room, Rooms, type RoomProps } from './rooms.tsx'
 import { lineAt, roomKey } from './words.ts'
+
+const LiveChangesTab = lazy(() => import('../../parts/side-tabs/code-tabs.tsx').then(({ LiveChangesTab }) => ({ default: LiveChangesTab })))
+const LiveDiffTab = lazy(() => import('../../parts/side-tabs/code-tabs.tsx').then(({ LiveDiffTab }) => ({ default: LiveDiffTab })))
+const LiveFileTab = lazy(() => import('../../parts/side-tabs/file-tab.tsx').then(({ LiveFileTab }) => ({ default: LiveFileTab })))
 
 const byRoom: GoesBy = { parts: ['rooms', 'names', 'teams', 'projects', 'trash'] }
 export const roomHref = (room: RoomId) => `${addressOf('/rooms')}?room=${encodeURIComponent(roomKey(room))}`
@@ -80,6 +94,29 @@ function usePage(room: RoomId, sameRoom: string) {
   return { page, isLoading: now.isLoading, problem: now.problem, onEarlier: () => { show(count + STEP) } }
 }
 
+/** Watches an issue's attachments only when in an issue room so other rooms make no extra calls. */
+function useIssueFiles(issueId: string | undefined): readonly AvailableFile[] {
+  const store = useStore()
+  useEffect(() => {
+    if (issueId === undefined) return
+    return store.watch({ view: { id: issueId } }, { issues: [issueId] })
+  }, [store, issueId])
+  const answered = useSyncExternalStore(
+    store.subscribe,
+    () => (issueId === undefined ? undefined : (store.answered({ view: { id: issueId } }) as Answered<IssueView>).answer),
+  )
+  return useMemo(
+    () =>
+      (answered?.attachments ?? []).map((file) => ({
+        issue: answered?.id ?? issueId ?? '',
+        fileId: file.id,
+        name: file.name,
+        version: file.versions[0]?.version,
+      })),
+    [answered, issueId],
+  )
+}
+
 function useRoom({ room, name }: Pick<RoomView, 'room' | 'name'>) {
   const store = useStore()
   const { crew, owner_name, projects } = useBasics()
@@ -89,7 +126,89 @@ function useRoom({ room, name }: Pick<RoomView, 'room' | 'name'>) {
   const { page, isLoading, problem, onEarlier } = usePage(room, sameRoom)
   const off = useNotNow()
   const rows = useRows()
+  const isSmall = useMedia('(max-width: 1000px), (max-height: 680px)')
   const id = typeof room === 'object' && 'issue' in room ? room.issue : undefined
+  const oneAgentId = typeof room === 'object' && 'one' in room ? room.one : undefined
+  const oneMember = oneAgentId !== undefined ? members.find((m) => m.crew.id === oneAgentId) : undefined
+  const running = serverRunningNow(oneAgentId)
+  const sidebarController = useSidebarState(
+    `room-${key}`,
+    { open: !isSmall, width: 340 },
+    running.supported,
+  )
+  const availableFiles = useIssueFiles(id)
+  const changesContext: ChangesContext = useMemo(() => {
+    if (id !== undefined) return { mode: 'issue', issueId: id }
+    if (oneMember) return { mode: 'agent', agentName: oneMember.crew.name, currentIssueId: oneMember.work.has[0]?.id }
+    if (typeof room === 'object' && 'project' in room) return { mode: 'pick', projectId: room.project }
+    return { mode: 'pick' }
+  }, [id, oneMember, room])
+  const quoteIssue = useMemo(() => {
+    const active = sidebarController.state.tabs.find((tab) => tab.id === sidebarController.state.active)
+    if (active?.kind === 'diff') return active.issue
+    if (active?.kind === 'changes' && active.issue) return active.issue
+    if (id !== undefined) return id
+    if (oneMember?.work.has[0]?.id) return oneMember.work.has[0].id
+    const anyChanges = sidebarController.state.tabs.find((tab) => tab.kind === 'changes' && tab.issue)
+    if (anyChanges?.kind === 'changes') return anyChanges.issue
+    const anyDiff = sidebarController.state.tabs.find((tab) => tab.kind === 'diff')
+    return anyDiff?.kind === 'diff' ? anyDiff.issue : undefined
+  }, [sidebarController.state.tabs, sidebarController.state.active, id, oneMember])
+  const sidebar: TalkSidebar = {
+    controller: sidebarController,
+    defaultWidth: 340,
+    isActiveSurface: true,
+    supportsTasks: running.supported,
+    runningCount: activeRunningCount(running.data),
+    availableFiles,
+    quoteIssue,
+    renderTab: (tab, { onQuote, onOpenOwnTab, defaultOverview }) => {
+      switch (tab.kind) {
+        case 'overview':
+          return defaultOverview
+        case 'changes':
+          return (
+            <Suspense fallback={<p className="sfile-loading">Loading changes…</p>}>
+              <LiveChangesTab
+                tab={tab}
+                context={changesContext}
+                onUpdateTab={(patch) => { sidebarController.update(tab.id, patch) }}
+                onOpenOwnTab={onOpenOwnTab}
+                onQuote={onQuote}
+              />
+            </Suspense>
+          )
+        case 'diff':
+          return (
+            <Suspense fallback={<p className="sfile-loading">Loading changes…</p>}>
+              <LiveDiffTab tab={tab} onQuote={onQuote} />
+            </Suspense>
+          )
+        case 'file':
+          return (
+            <Suspense fallback={<p className="sfile-loading">Loading file…</p>}>
+              <LiveFileTab
+                issueId={tab.issue}
+                fileId={tab.fileId}
+                fileName={tab.name}
+                version={tab.version}
+              />
+            </Suspense>
+          )
+        case 'tasks':
+          return (
+            <TasksView
+              source={running}
+              agentName={oneMember?.crew.name ?? 'the agent'}
+              selectedId={tab.selected}
+              onSelectId={(selected) => {
+                sidebarController.update(tab.id, (current) => (current.kind === 'tasks' ? { ...current, selected } : current))
+              }}
+            />
+          )
+      }
+    },
+  }
   const older = useOlderRows(id ? [id] : [])
   const rowOf = (id: string) => store.row(id) ?? older.get(id)
   const row = id ? rowOf(id) : undefined
@@ -168,13 +287,26 @@ function useRoom({ room, name }: Pick<RoomView, 'room' | 'name'>) {
       const member = members.find(({ crew }) => crew.id === id)
       return member && <Beside member={member} onClose={onClose} />
     },
+    sidebar,
   }
   return { props, problem, rows }
 }
 
 export function ProjectRoom({ project }: { project: ProjectView }) {
   const { props, problem } = useRoom({ room: { project: project.id }, name: project.name })
-  return <><Problem>{problem}</Problem><Room {...props} /></>
+  const toggle = props.sidebar && (
+    <SidebarToggle
+      isOpen={props.sidebar.controller.state.open}
+      runningCount={props.sidebar.runningCount}
+      onToggle={() => { props.sidebar?.controller.toggle() }}
+    />
+  )
+  return (
+    <ProjectPlace project={project} page="room" extra={toggle}>
+      <Problem>{problem}</Problem>
+      <Room {...props} />
+    </ProjectPlace>
+  )
 }
 
 export function LiveRooms() {

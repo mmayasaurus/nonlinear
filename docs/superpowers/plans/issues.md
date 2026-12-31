@@ -356,6 +356,7 @@ A task is written `9e/10b`: the plan, then the number. The names of the plans st
 | 11/4 | Show what changes in a worktree while it happens | 11/3 |
 | 11/5 | Agents read notes on lines and answer them | 11/3 |
 | 11/6 | The Code screen: an issue's files and changes, live | 11/4, 11/5 |
+| 11/6b | A sidebar with tabs beside each chat | 11/6 |
 | 11/7 | Prove that the owner can follow agents at work | 11/6 |
 | 11/8 | Changes in the code on the phone | 11/7, 2/15 |
 | 11/9 | | 11/2, 11/3 |
@@ -5486,6 +5487,12 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: A note moves with its lines, and one whose lines are gone stands at the top with the old ones.
 - Done: Letters that nobody can see are shown.
 - Done: All other tests that the plan names for this task pass, too.
+
+### 11/6b
+
+- For: The owner follows diffs, attached files, and background tasks in a tabbed sidebar while talking in a chat or room.
+- Done: Background tasks connect to the live server through `serverRunningNow` once the watching-agents engine lands.
+- Done: `web/tests/chat-sidebar.spec.ts` passes in WebKit across light, dark, and small windows.
 
 ### 11/7
 

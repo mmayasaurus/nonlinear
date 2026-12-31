@@ -791,6 +791,13 @@
       display: none;
     }
   }
+  .stabs-overview > .room-beside,
+  .stabs-overview > .room-work {
+    flex: 1;
+    width: auto;
+    border-left: 0;
+    display: flex;
+  }
   .room-person-now {
     display: block;
 

@@ -15,6 +15,8 @@ import { Markdown } from '../../parts/markdown.tsx'
 import { Menu, MenuItem, MenuRule, MenuSection } from '../../parts/menu.tsx'
 import { askOfDraft } from '../../parts/question.tsx'
 import { Refused } from '../../parts/refused.tsx'
+import { parseCodeQuotes } from '../../parts/side-tabs/code-quote.ts'
+import { MessageQuoteTags } from '../../parts/side-tabs/quote-tags.tsx'
 import { Title } from '../../parts/title.tsx'
 import { Asked, askTitle, Left, OneFile } from '../issue/activity.tsx'
 import { called } from '../issue/happened.ts'
@@ -65,6 +67,7 @@ function RoomTalkOf(props: TalkProps & { small?: boolean }) {
         small={small}
         onAddFiles={props.onAddFiles}
         onLeaveOut={props.onLeaveOut}
+        onOpenQuote={props.onOpenQuote}
         onSay={(text, names, going, then) => {
           // Both of the two hear what is written in their talk.
           const all: Name[] = both ? both.map((crew) => ({ crew })) : names
@@ -437,21 +440,33 @@ function Message({ said, isAnswer = false, settle, returnTo, ...props }: OneProp
   const nameOf = (one: NamedView) => all.find(({ id }) => id === one.to)?.name
   // What the core says about who is named. The words in the text can be anything.
   const names = said.names.map((one) => ('object' === typeof one.who ? nameOf(one) : nameSaid(one.who, undefined, issueOf({ here })))).filter((name) => name !== undefined)
-  const hasWords = text !== '' || files.length === 0
-  const words = hasWords ? <Markdown text={text} outside={outside} names={names} /> : null
+  const own = isOwn(said)
+  const parsed = own ? parseCodeQuotes(text) : { quotes: [], rest: text }
+  const bodyText = parsed.rest
+  const hasWords = bodyText !== '' || (parsed.quotes.length === 0 && files.length === 0)
+  const words = hasWords ? <Markdown text={bodyText} outside={outside} names={names} /> : null
   const attached = files.length > 0 && (
     <div className="room-files">
       {files.map((file) => <OneFile key={`${String(file.id)} ${String(file.version)}`} file={file} note="Open it here" href={fileHref(file)} />)}
     </div>
   )
-  const made = madeHref && became.map((one) => <Made key={JSON.stringify(one)} made={one} isOwn={isOwn(said)} issue={issue} href={madeHref(one)} />)
+  const made = madeHref && became.map((one) => <Made key={JSON.stringify(one)} made={one} isOwn={own} issue={issue} href={madeHref(one)} />)
   const more = <More said={said} settle={settle} returnTo={returnTo} {...props} />
-  if (isOwn(said)) {
+  if (own) {
+    const hasBubble = words !== null || parsed.quotes.length > 0
     return (
       <div className="room-own" data-message>
         <p className="room-own-when">You, <When at={at} form="time" /></p>
-        <div className="room-own-line">{more}{words ? <div className="room-own-ground">{words}</div> : attached}</div>
-        {words && attached}
+        <div className="room-own-line">
+          {more}
+          {hasBubble ? (
+            <div className="room-own-ground">
+              <MessageQuoteTags quotes={parsed.quotes} onOpen={props.onOpenQuote} />
+              {words}
+            </div>
+          ) : attached}
+        </div>
+        {hasBubble && attached}
         {made}
         <HowFar names={said.names} crew={all} issue={issueOf({ here })} onCopyLine={props.onCopyLine} />
       </div>

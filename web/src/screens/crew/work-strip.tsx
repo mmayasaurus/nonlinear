@@ -38,7 +38,9 @@ interface WorkStripProps {
   /** It was asked to stop and hasn't stopped yet. */
   isAskedToStop?: boolean
   /** Puts a button to close it at its top. Beside a chat it has none. */
-  onClose?: () => void
+  onClose?: (() => void) | undefined
+  /** Extra sections rendered below the agent's issues (e.g. Helpers and In the background). */
+  extra?: ReactNode
   /** The name by which the window keeps how far it was scrolled. */
   place?: string
 }
@@ -51,7 +53,7 @@ export function WorkStrip(props: WorkStripProps) {
   return <Strip key={props.member.crew.id} {...props} />
 }
 
-function Strip({ member, isKnown = true, missing, links, saidOf, statusName, isAskedToStop, onClose, place }: WorkStripProps) {
+function Strip({ member, isKnown = true, missing, links, saidOf, statusName, isAskedToStop, onClose, extra, place }: WorkStripProps) {
   const { crew, last_heard, work } = member
   const now = doingNow(work, crew.on_shift, isAskedToStop)
   const line = (row: IssueRow, note: ReactNode, some: Partial<LineProps> = {}) => (
@@ -106,6 +108,7 @@ function Strip({ member, isKnown = true, missing, links, saidOf, statusName, isA
             <Fragment key={`${row.id} ${what} ${String(at)}`}>{line(row, <Became what={what} at={at} />, { isOver: true })}</Fragment>
           ))}
         </Part>
+        {extra}
         {/* It is there before it says something, or VoiceOver wouldn't read it. */}
         <div role="status">
           {missing === 'loading' && <p className="work-rest work-soon">Looking up what else it owns and did…</p>}

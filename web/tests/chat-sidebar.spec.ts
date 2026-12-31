@@ -1,0 +1,103 @@
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { expectNoBarriers, openGallery } from './gallery.ts'
+import { expect, expectBigEnough, expectNothingCutOff, looks, test } from './nonlinear.ts'
+import { file, statusNamed } from './real-parts.ts'
+
+test('agent talk sidebar follows live changes, opens a file tab, quotes two lines, and restores tabs after reload', async ({ nonlinear, openWindow }) => {
+  const id = await file(nonlinear.call, 'Follow changes beside talk', { status: await statusNamed(nonlinear, 'To do') })
+  const agent = await nonlinear.asAgent('agent-a')
+  await agent.call({ claim: { id, anyway: false, with: [] } })
+
+  const basics = await nonlinear.call({ window: 'basics' })
+  const agentId = basics.crew.find((member) => member.name === 'agent-a')?.id
+  if (agentId === undefined) throw new Error('Expected agent-a in crew')
+
+  const [place] = await nonlinear.call({ window: { code_folders: { id } } })
+  if (!place?.path.startsWith(join(nonlinear.folder, 'crew-'))) throw new Error('Expected the test work folder')
+  const cwd = place.path
+  const main = join(nonlinear.folder, 'repository')
+  mkdirSync(main)
+  const git = (at: string, ...args: string[]) => execFileSync(
+    'git',
+    ['-c', 'user.name=agent-a', '-c', 'user.email=agent-a@example.com', ...args],
+    { cwd: at, env: { PATH: process.env['PATH'], GIT_CONFIG_SYSTEM: '/dev/null', GIT_CONFIG_GLOBAL: '/dev/null' } },
+  )
+  const save = (name: string, text: string) => { writeFileSync(join(cwd, name), text) }
+  git(main, 'init', '-q', '-b', 'main')
+  git(main, 'commit', '--allow-empty', '-qm', 'Start')
+  git(main, 'worktree', 'add', '-qb', 'work', cwd)
+  save('claims.rs', 'fn one() {}\nfn two() {}\nfn three() {}\n')
+
+  const page = await openWindow({ path: `/rooms?room=room-one-${String(agentId)}` })
+  await expect(page.getByRole('heading', { level: 1, name: 'agent-a' })).toBeVisible()
+
+  // Make sure the sidebar is open, then add Changes from the "+" menu.
+  const toggle = page.getByRole('button', { name: /sidebar/i })
+  if ((await toggle.getAttribute('aria-pressed')) !== 'true') await toggle.click()
+  await page.getByRole('button', { name: 'Open a tab' }).click()
+  await page.getByRole('menuitem', { name: /Changes/ }).click()
+
+  // Live file change appears in the Changes tab without reload.
+  await expect(page.getByText('fn one() {}')).toBeVisible({ timeout: 3_000 })
+  save('claims.rs', 'fn one() {}\nfn updated_two() {}\nfn three() {}\n')
+  await expect(page.getByText('fn updated_two() {}')).toBeVisible({ timeout: 3_000 })
+
+  // Open claims.rs in its own tab.
+  await page.getByRole('button', { name: 'Open in its own tab' }).click()
+  await expect(page.getByRole('tab', { name: 'claims.rs' })).toHaveAttribute('aria-selected', 'true')
+
+  // Mark two lines via gutter click + Shift+click, quote into chat, type words, and send.
+  const gutters = page.locator('.code-reading .code-gutter')
+  await gutters.nth(0).click()
+  await gutters.nth(1).click({ modifiers: ['Shift'] })
+  await expect(page.locator('.scode-mark-bar')).toContainText('Lines 1 to 2')
+  await page.locator('.scode-mark-bar').getByRole('button', { name: 'Quote in chat' }).click()
+
+  // Tag sits above the message box while typed text stays intact.
+  await expect(page.locator('.squote-drafts')).toContainText('claims.rs, lines 1 to 2')
+  const composer = page.locator('.room-write textarea')
+  await composer.fill('Does this handle two calls at once?')
+  await page.getByRole('button', { name: 'Send', exact: true }).click()
+
+  // Sent owner message shows the clickable quote tag above the words.
+  const sentTag = page.locator('.room-own .squote-sent').getByRole('button', { name: /claims\.rs, lines 1 to 2/ })
+  await expect(sentTag).toBeVisible()
+  await expect(page.locator('.room-own')).toContainText('Does this handle two calls at once?')
+
+  // Reloading restores the sidebar tabs and active state.
+  await page.reload()
+  await expect(page.getByRole('tab', { name: 'claims.rs' })).toBeVisible()
+  await expect(page.getByRole('tab', { name: /Changes/ })).toBeVisible()
+})
+
+const sidebarStates = ['overview', 'changes', 'file', 'tasks', 'many', 'empty'] as const
+
+for (const { name, theme, colorScheme, size, ...look } of looks) {
+  test(`sidebar gallery states for rooms and chats: ${name}`, async ({ page }) => {
+    test.slow()
+    await page.setViewportSize(size === 'least' ? { width: 960, height: 640 } : { width: 1440, height: 900 })
+    for (const only of ['rooms', 'chats'] as const) {
+      for (const show of sidebarStates) {
+        const said = await openGallery(page, { only, show, theme, mode: colorScheme, ...look })
+        await expectNoBarriers(page)
+        await expectNothingCutOff(page)
+        await expectBigEnough(page)
+        expect(said, `${only}:${show}`).toEqual([])
+      }
+    }
+  })
+}
+
+test('small window (960x640) replaces the talk with the sidebar and preserves typed words on Back to chat', async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 640 })
+  await openGallery(page, { only: 'chats', show: 'overview' })
+  await page.getByRole('button', { name: 'Back to chat' }).click()
+  const field = page.locator('.chat-write textarea')
+  await field.fill('Keep my draft safe')
+  await page.getByRole('button', { name: /Show sidebar/ }).click()
+  await expect(page.getByRole('button', { name: 'Back to chat' })).toBeVisible()
+  await page.getByRole('button', { name: 'Back to chat' }).click()
+  await expect(field).toHaveValue('Keep my draft safe')
+})

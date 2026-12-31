@@ -3,6 +3,7 @@ import { Icon } from '../../icons/icon.tsx'
 import { Button } from '../../parts/button.tsx'
 import { restKeys, type ReturnTo } from '../../parts/hanging.ts'
 import { Menu, MenuItem } from '../../parts/menu.tsx'
+import { nextTabId, splitTabs } from '../../parts/side-tabs/tab-row.ts'
 import { Title } from '../../parts/title.tsx'
 import type { ChatRow } from '../../wire/ChatRow.ts'
 import type { RunsAt } from './not-in-wire.ts'
@@ -272,27 +273,19 @@ export function nextTab(
   here: readonly TabHere[],
   wasAt: number,
 ): number | undefined {
-  const inRow = new Set(here.map(({ chat }) => chat.id))
-  const i = was.findIndex(({ chat }) => chat.id === gone)
-  if (i !== -1) {
-    const order = [...was.slice(i + 1), ...was.slice(0, i).reverse()]
-    const found = order.find(({ chat }) => inRow.has(chat.id))
-    if (found) return found.chat.id
-  }
-  return (here[wasAt] ?? here.at(-1))?.chat.id
+  return nextTabId(was, gone, here, wasAt, ({ chat }) => chat.id)
 }
 
 /** Those that have room, in their order. A tab with the focus stays as long as it has it; then
     the ones on the page, then what needs somebody, then what is new or on its way. */
 export function split(tabs: readonly TabHere[], now: number | null, width: number, focused: number | null = null): { here: readonly TabHere[]; more: readonly TabHere[] } {
-  if (width === 0) return { here: [], more: [] }
-  const all = Math.floor((width + 6) / TAB)
-  if (tabs.length <= all) return { here: tabs, more: [] }
-  const most = Math.max(Math.floor((width - MORE) / TAB), 1)
-  const rank = ({ chat, says: what, isShown }: TabHere) =>
-    chat.id === focused ? 0 : chat.id === now ? 1 : isShown ? 2 : what === 'asks' || what === 'waits' ? 3 : what === undefined ? 5 : 4
-  const first = new Set([...tabs].sort((a, b) => rank(a) - rank(b)).slice(0, most))
-  return { here: tabs.filter((tab) => first.has(tab)), more: tabs.filter((tab) => !first.has(tab)) }
+  return splitTabs(tabs, width, {
+    tabWidth: TAB,
+    moreWidth: MORE,
+    gap: 6,
+    rank: ({ chat, says: what, isShown }) =>
+      chat.id === focused ? 0 : chat.id === now ? 1 : isShown ? 2 : what === 'asks' || what === 'waits' ? 3 : what === undefined ? 5 : 4,
+  })
 }
 
 /** Never by its color alone: a tab says it too, and so does the pointer that rests on it. */

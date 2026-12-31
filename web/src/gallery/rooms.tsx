@@ -5,7 +5,9 @@ import type { Sending } from '../parts/drafts.ts'
 import { LinksProvider, TextLink } from '../parts/link.tsx'
 import { answerOnItsWay } from '../parts/on-its-way.ts'
 import { Question, askKey } from '../parts/question.tsx'
+import { useLocalSidebarState } from '../parts/side-tabs/state.ts'
 import { toast, Toasts } from '../parts/toast.tsx'
+import { useMedia } from '../screens/appearance/wear.ts'
 import { Become, type Becomes } from '../screens/rooms/become.tsx'
 import { WorkStrip } from '../screens/crew/work-strip.tsx'
 import type { AgentNow, Line, Ms, RoomId, SaidId, SaidView } from '../screens/rooms/made-of.ts'
@@ -20,6 +22,7 @@ import { asked as askedLook, howMany } from './asked.ts'
 import { known, madeUp as issues } from './made-up.ts'
 import { madeUp, type MadeUp } from './made-up-store.ts'
 import { alike, circle as theCircle, crew, everybody as wholeCrew, manyLines, manyQuestions, pages, rooms as allRooms, strangers, titles, twins } from './rooms-samples.ts'
+import { buildGallerySidebar, GalleryTasksInOverview, initialGallerySidebarState, isSidebarShow, sampleAgentTalk } from './side-tabs-samples.tsx'
 import { members } from './there-samples.ts'
 import './rooms.css'
 import './screens-waiting.css'
@@ -44,6 +47,7 @@ const inRoom: Record<string, readonly AgentNow[]> = {
   'TST-21': [crew.c, { ...crew.g, shift: { working: ['TST-34'] } }, crew.f, crew.a],
   'TST-34': [{ ...crew.g, shift: { working: ['TST-34'] } }, { ...crew.f, shift: { working: ['TST-33'] } }],
   'TST-14': [crew.a],
+  'room-one-1': [crew.a],
   'room-pair-1-5': [crew.a, { ...crew.e, finished_at: null, checks: 'TST-28' }],
   'room-pair-2-3': [crew.c, crew.b],
 }
@@ -107,13 +111,26 @@ export function useSendings(store: MadeUp) {
 }
 
 function Now({ store, place }: { store: MadeUp; place: string }) {
+  const showParam = asked.get('show')
+  const sidebarShow = isSidebarShow(showParam) ? showParam : null
+  const taskParam = asked.get('task') ?? undefined
+  const isSmallWindow = useMedia('(max-width: 1000px), (max-height: 680px)')
+  const sidebarController = useLocalSidebarState(
+    initialGallerySidebarState(sidebarShow, !isSmallWindow, 300, taskParam),
+  )
   const [all, setAll] = useState<Readonly<Record<string, readonly Line[]>>>(() => ({
     ...pages,
+    'room-one-1': sampleAgentTalk,
     ...(howMany(asked.get('many')) > 0 && { 'room-everyone': manyLines(howMany(asked.get('many')), asked.has('chain')) }),
     ...(howMany(asked.get('questions')) > 0 && { 'room-everyone': manyQuestions(howMany(asked.get('questions'))) }),
     ...(asked.has('strangers') && { 'TST-14': strangers }),
   }))
-  const [rooms, setRooms] = useState(() => (asked.has('long') ? allRooms.map((one) => ({ ...one, name: `${one.name}, ${'and everything that belongs to it '.repeat(4)}told` })) : allRooms))
+  const [rooms, setRooms] = useState(() => {
+    const base = sidebarShow !== null
+      ? [{ room: { one: 1 } as const, name: 'agent-a', new: 0, last_at: null, open_names: 0 }, ...allRooms]
+      : allRooms
+    return asked.has('long') ? base.map((one) => ({ ...one, name: `${one.name}, ${'and everything that belongs to it '.repeat(4)}told` })) : base
+  })
   const [circle, setCircle] = useState<typeof theCircle | null>(theCircle)
   const [off, setOff] = useState(asked.has('away') ? AWAY : undefined)
   const [hides, setHides] = useState<Readonly<Record<string, boolean>>>({})
@@ -134,7 +151,7 @@ function Now({ store, place }: { store: MadeUp; place: string }) {
     return () => ++last
   }, [])
 
-  const open = rooms.find(({ room }) => roomKey(room) === place)
+  const open = rooms.find(({ room }) => roomKey(room) === place) ?? (sidebarShow !== null && place === '' ? rooms[0] : undefined)
   // A large window shows the first one if none was chosen.
   const shown = open ?? rooms[0]
   const key = shown ? roomKey(shown.room) : ''
@@ -278,8 +295,27 @@ function Now({ store, place }: { store: MadeUp; place: string }) {
     onHideSettled: (to) => { setHides((now) => ({ ...now, [key]: to })) },
     agentWork: (agent, onClose) => {
       const one = members.find(({ crew }) => crew.id === agent)
-      return one && <WorkStrip member={one} links={{ issue: (issue) => `#issue-${issue}`, pull: (pull) => `#pull-${String(pull.number)}`, questions: () => '#waiting' }} onClose={onClose} />
+      const showTasks = sidebarShow !== null && sidebarShow !== 'empty' && onClose === undefined
+      return one && (
+        <WorkStrip
+          member={one}
+          links={{ issue: (issue) => `#issue-${issue}`, pull: (pull) => `#pull-${String(pull.number)}`, questions: () => '#waiting' }}
+          onClose={onClose}
+          extra={showTasks ? (
+            <GalleryTasksInOverview
+              onOpenTask={(selected) => { sidebarController.open({ kind: 'tasks', selected }) }}
+            />
+          ) : undefined}
+        />
+      )
     },
+    sidebar: buildGallerySidebar({
+      controller: sidebarController,
+      isEmpty: sidebarShow === 'empty',
+      agentName: 'agent-a',
+      defaultWidth: 300,
+      highlightInChanges: sidebarShow === 'changes' ? { from: 41, to: 46 } : undefined,
+    }),
   }
   const become = making && (
     <Become

@@ -9,6 +9,12 @@
     --ko: var(--panel);
   }
 
+  .stabs-overview > .work-strip {
+    flex: 1;
+    width: auto;
+    min-width: 0;
+  }
+
   .work-all {
     flex: 1;
     min-width: 0;

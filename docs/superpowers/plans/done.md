@@ -148,6 +148,7 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | 11/1 | begun | #39 | The drawings are there and approved. The trial isn't done. |
 | 11/4 | begun | #0 | What changed in a work folder is read and followed live: `WindowOp::{CodeFolders, CodeLook, CodeFile, CodeTree}` and `GET /v1/folders/<n>/live`. Missing: only folders of repositories that the owner added, the owner's own list of secret files, new and removed lines for each file in the list, and notes. |
 | 11/6 | begun | #0 | The Code tab of an issue shows the changed files and one of them, below one another or side by side, with "Follow along" and "Open in…". Missing: notes on lines, the sentence "What this does", colors for code, marking lines, and the browser tests in WebKit. |
+| 11/6b | begun | #0 | Tabbed sidebar (`web/src/parts/side-tabs/`) beside rooms and chats with Overview, live Changes, single-file Diff tabs, attached Files, Background tasks UI behind `serverRunningNow`, line marking and "Quote in chat" tags with password-file confirmation, gallery states, guide sections, and `web/tests/chat-sidebar.spec.ts`. Missing: live background-task server wiring (`serverRunningNow`) and running Playwright WebKit tests outside the sandbox. |
 | 12/1 | begun | #32, #34, #93 | The drawings are there. The results of the trial with real accounts aren't written down. |
 | 12/2 | finished | #78 | |
 | 12/3 | finished | #109 | |

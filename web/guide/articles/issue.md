@@ -22,5 +22,6 @@ This screen holds everything about one piece of work: its title, description, **
 - Press `key:status`, `key:priority`, `key:label`, or `key:owner` outside a text field to open those menus directly. `key:back` leads back to where you came from.
 - Beside **Status**, the time shows how long the issue has been there. Press that time to open a breakdown of how long it spent in each status from its history.
 - Press `button:Show the history` in **Activity** or in the three-dots menu at the top right to open `screen:/issue/:issue/history` and take changes back.
+- Open the **Code** tab to watch live changes in the issue’s Git work folder; you can also open the same changes beside a chat or room in the [Code tab](guide:code-tab) sidebar.
 - An issue that moves to another team gets a new number, and the old link leads straight to it.
 - Text marked **From outside** came from outside Nonlinear, such as GitHub; read it carefully before acting on it.

@@ -80,6 +80,8 @@ const all = [
     waits: true,
     lines: [
       { words: 'Fill the page with a chat, or go back', does: [{ id: 'fill-page', area: 'chat', keys: ['⇧⌘Enter'], typing: true }] },
+      { words: 'Show or hide the sidebar', does: [{ id: 'sidebar', area: 'chat', keys: ['⌥⌘B'], typing: true }] },
+      { words: 'Reopen the last closed sidebar tab', does: [{ id: 'reopen-side-tab', area: 'chat', keys: ['⇧⌘T'], typing: true }] },
     ],
   },
   {

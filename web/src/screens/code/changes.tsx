@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from 'react'
 import { Button } from '../../parts/button.tsx'
 import { Empty } from '../../parts/empty.tsx'
 import { Words } from '../../parts/long-words.tsx'
@@ -6,11 +6,22 @@ import { Segments } from '../../parts/segments.tsx'
 import type { CodeFile } from '../../wire/CodeFile.ts'
 import { useMedia } from '../appearance/wear.ts'
 import { asOneLine } from '../said/folders.ts'
-import { compare, folded, named, type Line } from './compare.ts'
+import { compare, folded, named, type Line, type Row } from './compare.ts'
 import { useStays } from './stays.ts'
 
 /** Old and new below one another, or side by side. */
 export type Side = 'one' | 'two'
+
+export interface LineRange {
+  from: number
+  to: number
+}
+
+export interface QuotedLines {
+  from: number
+  to: number
+  code: string
+}
 
 interface ChangesProps {
   file: CodeFile
@@ -20,15 +31,23 @@ interface ChangesProps {
   onSide: (side: Side) => void
   /** Keeps the focus here when the button that was pressed goes. */
   stay: () => void
+  /** When set, shows "Quote in chat" and enables clicking/dragging lines to mark them. */
+  onQuote?: ((quoted: QuotedLines) => void) | undefined
+  /** Lines to unfold, highlight, and scroll to (e.g. after pressing a quote tag in chat). */
+  highlightLines?: LineRange | undefined
+  /** Forces unified view (used in narrow sidebars). */
+  forceUnified?: boolean | undefined
 }
 
 /** So many rows are drawn at first, and with each "Show more lines". */
 const ROWS = 400
 /** So many letters of one line are shown. */
 const LETTERS = 4096
+/** Maximum lines included when quoting a file without marking specific lines. */
+const MAX_WHOLE_QUOTE_LINES = 120
 const many = (count: number) => count.toLocaleString('en-US')
 
-export function Changes({ file, head, side, onSide, stay }: ChangesProps) {
+export function Changes({ file, head, side, onSide, stay, onQuote, highlightLines, forceUnified = false }: ChangesProps) {
   const [shown, show] = useState(false)
   if (file.kind === 'other') {
     return <>{head(null)}<Empty icon="file" title="No preview available">Open the folder in another app to see this file.</Empty></>
@@ -44,7 +63,7 @@ export function Changes({ file, head, side, onSide, stay }: ChangesProps) {
       </>
     )
   }
-  return <Text {...{ file, head, side, onSide, stay }} />
+  return <Text {...{ file, head, side, onSide, stay, onQuote, highlightLines, forceUnified }} />
 }
 
 function Pictures({ file: { before, now } }: { file: CodeFile }) {
@@ -56,8 +75,39 @@ function Pictures({ file: { before, now } }: { file: CodeFile }) {
   )
 }
 
-function Text({ file: { before, now, cut }, head, side, onSide, stay }: ChangesProps) {
-  const wide = useMedia('(min-width: 1201px)')
+function lineOfRow(row: Row, beside: boolean): Line | undefined {
+  return beside ? (row.right ?? row.left) : row.left
+}
+
+function lineNumberOf(row: Row, beside: boolean): number | undefined {
+  const line = lineOfRow(row, beside)
+  return line?.after ?? line?.before
+}
+
+function quoteFromRows(rows: readonly Row[], start: number, end: number, beside: boolean): QuotedLines | null {
+  const slice = rows.slice(Math.max(0, start), Math.min(rows.length, end + 1))
+  const lines = slice.map((row) => lineOfRow(row, beside)).filter((line): line is Line => line !== undefined)
+  if (lines.length === 0) return null
+  const numbers = lines.map((line) => line.after ?? line.before).filter((n): n is number => n !== undefined)
+  const from = numbers[0] ?? 1
+  const to = numbers.at(-1) ?? from
+  const code = lines.map((line) => line.text.replace(/\r?\n$/, '')).join('\n')
+  return { from, to, code }
+}
+
+function quoteWholeFile(rows: readonly Row[], beside: boolean): QuotedLines | null {
+  if (rows.length === 0) return null
+  // Prefer the first changed region when the file is long.
+  if (rows.length > MAX_WHOLE_QUOTE_LINES) {
+    const firstChanged = rows.findIndex((row) => !row.isSame)
+    const start = firstChanged >= 0 ? Math.max(0, firstChanged - 3) : 0
+    return quoteFromRows(rows, start, Math.min(rows.length - 1, start + MAX_WHOLE_QUOTE_LINES - 1), beside)
+  }
+  return quoteFromRows(rows, 0, rows.length - 1, beside)
+}
+
+function Text({ file: { before, now, cut }, head, side, onSide, stay, onQuote, highlightLines, forceUnified }: ChangesProps) {
+  const wide = useMedia('(min-width: 1201px)') && !forceUnified
   const beside = wide && side === 'two'
   const [lines, setLines] = useState(() => named(now ?? ''))
   const [opened, open] = useState<ReadonlySet<string>>(new Set())
@@ -65,46 +115,265 @@ function Text({ file: { before, now, cut }, head, side, onSide, stay }: ChangesP
   const next = lines.text === (now ?? '') ? lines : named(now ?? '', lines)
   if (next !== lines) setLines(next)
   const { rows, added, removed, isGuess } = useMemo(() => compare(before ?? '', next, beside), [before, next, beside])
-  const pieces = useMemo(() => folded(rows, opened), [rows, opened])
+
+  // Track user-marked range (row indices) and highlightLines from a clicked chat quote tag.
+  const highlightKey = highlightLines ? `${String(highlightLines.from)}-${String(highlightLines.to)}` : ''
+  const [marked, setMarked] = useState<{ start: number; end: number; anchor: number } | null>(null)
+  const [dismissedHighlight, setDismissedHighlight] = useState<string>('')
+  const [cursorRow, setCursorRow] = useState<number | null>(null)
+  const draggingAnchor = useRef<number | null>(null)
+
+  const highlightedRows = useMemo(() => {
+    if (!highlightLines || dismissedHighlight === highlightKey) return null
+    let first = -1
+    let last = -1
+    rows.forEach((row, index) => {
+      const n = lineNumberOf(row, beside)
+      if (n !== undefined && n >= highlightLines.from && n <= highlightLines.to) {
+        if (first === -1) first = index
+        last = index
+      }
+    })
+    return first >= 0 ? { start: first, end: last } : null
+  }, [highlightLines, highlightKey, dismissedHighlight, rows, beside])
+
+  const activeMark = marked ?? (highlightedRows ? { ...highlightedRows, anchor: highlightedRows.start } : null)
+
+  // Unfold any folded lines that cover a highlighted quote range.
+  const effectiveOpened = useMemo(() => {
+    if (!highlightedRows) return opened
+    const nextOpened = new Set(opened)
+    for (let i = highlightedRows.start; i <= highlightedRows.end; i += 1) {
+      const row = rows[i]
+      if (row) nextOpened.add(row.id)
+    }
+    return nextOpened
+  }, [opened, highlightedRows, rows])
+
+  const pieces = useMemo(() => folded(rows, effectiveOpened), [rows, effectiveOpened])
+  const rowIndexById = useMemo(() => new Map(rows.map((row, index) => [row.id, index])), [rows])
   const stays = useStays(pieces)
+
+  // Scroll to highlighted lines only when a quote tag is explicitly opened (never on live disk refreshes).
+  const scrolledHighlight = useRef('')
+  useEffect(() => {
+    if (!highlightKey || highlightKey === scrolledHighlight.current || !highlightedRows) return
+    scrolledHighlight.current = highlightKey
+    const target = stays.ref.current?.querySelector<HTMLElement>(`[data-row-index="${String(highlightedRows.start)}"]`)
+    target?.scrollIntoView({ block: 'center' })
+  }, [highlightKey, highlightedRows, stays.ref])
+
+  useEffect(() => {
+    const endDrag = () => { draggingAnchor.current = null }
+    window.addEventListener('pointerup', endDrag)
+    window.addEventListener('pointercancel', endDrag)
+    return () => {
+      window.removeEventListener('pointerup', endDrag)
+      window.removeEventListener('pointercancel', endDrag)
+    }
+  }, [])
+
+  const clearMark = () => {
+    setMarked(null)
+    if (highlightKey) setDismissedHighlight(highlightKey)
+  }
+
+  const selectRange = (index: number, extend: boolean) => {
+    if (!onQuote) return
+    setCursorRow(index)
+    setMarked((prev) => {
+      if (extend && prev) {
+        return { start: Math.min(prev.anchor, index), end: Math.max(prev.anchor, index), anchor: prev.anchor }
+      }
+      if (!extend && prev && prev.start === index && prev.end === index) {
+        if (highlightKey) setDismissedHighlight(highlightKey)
+        return null
+      }
+      return { start: index, end: index, anchor: index }
+    })
+  }
+
+  const onGutterPointerDown = (event: PointerEvent<HTMLSpanElement>, index: number) => {
+    if (!onQuote || event.button !== 0) return
+    event.preventDefault()
+    if (event.shiftKey && activeMark) {
+      draggingAnchor.current = activeMark.anchor
+      setMarked({ start: Math.min(activeMark.anchor, index), end: Math.max(activeMark.anchor, index), anchor: activeMark.anchor })
+    } else {
+      draggingAnchor.current = index
+      setMarked({ start: index, end: index, anchor: index })
+    }
+    setCursorRow(index)
+  }
+
+  const onRowPointerEnter = (index: number) => {
+    const anchor = draggingAnchor.current
+    if (anchor === null || !onQuote) return
+    setMarked({ start: Math.min(anchor, index), end: Math.max(anchor, index), anchor })
+    setCursorRow(index)
+  }
+
+  const onCellClick = (event: MouseEvent<HTMLDivElement>, index: number) => {
+    if (!onQuote) return
+    // Do not hijack dragging across characters to copy text.
+    const sel = window.getSelection()
+    if (sel && !sel.isCollapsed && !event.shiftKey) return
+    if (event.shiftKey) sel?.removeAllRanges()
+    selectRange(index, event.shiftKey)
+  }
+
+  const onReadingKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (!onQuote || rows.length === 0) return
+    if (event.key === 'Escape' && activeMark) {
+      event.preventDefault()
+      clearMark()
+      return
+    }
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      if (event.metaKey || event.ctrlKey || event.altKey) return
+      const delta = event.key === 'ArrowDown' ? 1 : -1
+      const current = cursorRow ?? activeMark?.end ?? (delta > 0 ? -1 : rows.length)
+      const nextIndex = Math.max(0, Math.min(rows.length - 1, current + delta))
+      if (event.shiftKey) {
+        event.preventDefault()
+        const anchor = activeMark?.anchor ?? Math.max(0, current)
+        setMarked({ start: Math.min(anchor, nextIndex), end: Math.max(anchor, nextIndex), anchor })
+        setCursorRow(nextIndex)
+      }
+    }
+  }
+
+  const activeQuoted = activeMark ? quoteFromRows(rows, activeMark.start, activeMark.end, beside) : null
+  const handleQuote = () => {
+    if (!onQuote) return
+    const payload = activeQuoted ?? quoteWholeFile(rows, beside)
+    if (!payload) return
+    onQuote(payload)
+    clearMark()
+  }
+
+  const markSummary = activeQuoted
+    ? activeQuoted.from === activeQuoted.to
+      ? `Line ${String(activeQuoted.from)}`
+      : `Lines ${String(activeQuoted.from)} to ${String(activeQuoted.to)}`
+    : null
+
   return (
     <>
       {head(
-        <>
-          <span className="code-counts"><span>{many(added)} added</span> <span>{many(removed)} removed</span></span>
-          {wide && <Segments label="How to compare" choices={[{ id: 'one', name: 'Unified' }, { id: 'two', name: 'Side by side' }]} value={side} onChange={onSide} />}
-        </>,
+        <span className="code-head-right">
+          <span className="code-counts">
+            {forceUnified ? (
+              <>
+                <span aria-label={`${many(added)} added`}>+{many(added)}</span>{' '}
+                <span aria-label={`${many(removed)} removed`}>−{many(removed)}</span>
+              </>
+            ) : (
+              <>
+                <span>{many(added)} added</span> <span>{many(removed)} removed</span>
+              </>
+            )}
+          </span>
+          {onQuote && rows.length > 0 && (
+            <Button size="snug" look="quiet" icon="comment" onPress={handleQuote}>
+              Quote in chat
+            </Button>
+          )}
+          {wide && (
+            <Segments
+              label="How to compare"
+              choices={[{ id: 'one', name: 'Unified' }, { id: 'two', name: 'Side by side' }]}
+              value={side}
+              onChange={onSide}
+            />
+          )}
+        </span>,
+      )}
+      {onQuote && markSummary !== null && (
+        <div className="scode-mark-bar">
+          <span>{markSummary}</span>
+          <Button size="snug" look="primary" icon="comment" onPress={handleQuote}>Quote in chat</Button>
+          <Button size="snug" look="quiet" onPress={clearMark}>Clear</Button>
+        </div>
       )}
       {cut && <p className="code-message">Only the beginning is shown. Open the folder in another app to see the whole file.</p>}
       {isGuess && <p className="code-message">Too much changed to match the lines, so the old and new versions are shown one after the other.</p>}
       {rows.length > 0 && added + removed === 0 && <p className="code-message">The text didn’t change. The file may have a new name or new permissions.</p>}
-      <div className="code-reading" role="region" aria-label="Code" tabIndex={0} data-beside={beside || undefined} {...stays}>
+      <div
+        className="code-reading"
+        role="region"
+        aria-label="Code"
+        tabIndex={0}
+        data-beside={beside || undefined}
+        data-markable={onQuote ? '' : undefined}
+        {...stays}
+        onKeyDown={onReadingKeyDown}
+      >
         {rows.length === 0 && <p className="code-message">This file is empty.</p>}
         {pieces.slice(0, most).map((piece) => 'folded' in piece ? (
           <div className="code-fold" key={piece.id} data-line>
             <span>{many(piece.folded.length)} unchanged lines</span>
             <Button size="snug" onPress={() => { stay(); open(new Set([...opened, ...piece.folded.map(({ id }) => id)])) }}>Show them</Button>
           </div>
-        ) : (
-          <div className="code-line" key={piece.id} data-line>
-            <Cell line={piece.left} side={beside ? 'before' : 'both'} />
-            {beside && <Cell line={piece.right} side="after" />}
-          </div>
-        ))}
+        ) : (() => {
+          const rowIndex = rowIndexById.get(piece.id) ?? -1
+          const isMarked = activeMark !== null && rowIndex >= activeMark.start && rowIndex <= activeMark.end
+          return (
+            <div
+              className="code-line"
+              key={piece.id}
+              data-line
+              data-row-index={rowIndex}
+              onPointerEnter={() => { if (rowIndex >= 0) onRowPointerEnter(rowIndex) }}
+            >
+              <Cell
+                line={piece.left}
+                side={beside ? 'before' : 'both'}
+                marked={!beside && isMarked}
+                onGutterDown={onQuote && !beside && rowIndex >= 0 ? (event) => { onGutterPointerDown(event, rowIndex) } : undefined}
+                onClick={onQuote && !beside && rowIndex >= 0 ? (event) => { onCellClick(event, rowIndex) } : undefined}
+              />
+              {beside && (
+                <Cell
+                  line={piece.right}
+                  side="after"
+                  marked={isMarked}
+                  onGutterDown={onQuote && rowIndex >= 0 ? (event) => { onGutterPointerDown(event, rowIndex) } : undefined}
+                  onClick={onQuote && rowIndex >= 0 ? (event) => { onCellClick(event, rowIndex) } : undefined}
+                />
+              )}
+            </div>
+          )
+        })())}
         {pieces.length > most && <div className="code-more"><Button again onPress={() => { more(most + ROWS) }}>Show more lines</Button></div>}
       </div>
     </>
   )
 }
 
-function Cell({ line, side }: { line: Line | undefined; side: 'before' | 'after' | 'both' }) {
+interface CellProps {
+  line: Line | undefined
+  side: 'before' | 'after' | 'both'
+  marked?: boolean
+  onGutterDown?: ((event: PointerEvent<HTMLSpanElement>) => void) | undefined
+  onClick?: ((event: MouseEvent<HTMLDivElement>) => void) | undefined
+}
+
+function Cell({ line, side, marked = false, onGutterDown, onClick }: CellProps) {
   if (!line) return <div className="code-nothing" />
   const { before, after, text } = line
   const change = before === undefined ? 'added' : after === undefined ? 'removed' : undefined
-  const body = text.replace(/\r?\n$/, '').replaceAll('\t', '    ').replace(/[\u200c\u200d]/g, '�')
+  const body = text.replace(/\r?\n$/, '').replaceAll('\t', '    ').replace(/[\u200c\u200d]/g, '')
   return (
-    <div className="code-cell" data-change={change} data-before={before} data-after={after}>
-      <span className="code-gutter">
+    <div
+      className="code-cell"
+      data-change={change}
+      data-marked={marked || undefined}
+      data-before={before}
+      data-after={after}
+      onClick={onClick}
+    >
+      <span className="code-gutter" onPointerDown={onGutterDown}>
         {side !== 'after' && <span>{before}</span>}
         {side !== 'before' && <span>{after}</span>}
         <b>{change === 'added' ? '+' : change === 'removed' ? '−' : ''}</b>

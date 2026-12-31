@@ -7,6 +7,12 @@ import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
 import { Leads, TextLink } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Menu, MenuItem } from '../../parts/menu.tsx'
+import { addQuoteToDraft, mayHoldPasswords } from '../../parts/side-tabs/code-quote.ts'
+import type { SidebarQuotePayload } from '../../parts/side-tabs/code-tabs.tsx'
+import { SecretQuoteDialog } from '../../parts/side-tabs/quote-tags.tsx'
+import { SideLayout } from '../../parts/side-tabs/side-tabs.tsx'
+import type { TalkSidebar } from '../../parts/side-tabs/talk-sidebar.ts'
+import { SidebarToggle } from '../../parts/side-tabs/toggle.tsx'
 import { Switch } from '../../parts/tick.tsx'
 import { Title } from '../../parts/title.tsx'
 import type { MadeOf, RoomId, RoomView } from './made-of.ts'
@@ -28,7 +34,9 @@ export interface RoomProps extends TalkProps {
   cameOut?: readonly CameOut[]
   /** What one who is in the room is working on, by the number of the agent: a `WorkStrip` with this
       `onClose`. Nothing if nobody knows it. Without it no name at the right can be pressed. */
-  agentWork?: (agent: number, onClose: () => void) => ReactNode
+  agentWork?: (agent: number, onClose?: () => void) => ReactNode
+  /** Tabbed sidebar beside the talk (Overview, Changes, Changed files, Files, Background tasks). */
+  sidebar?: TalkSidebar | undefined
 }
 
 /** "Rooms": the list, and the room that is open. In a small window there is room for one of the
@@ -77,6 +85,7 @@ export function Room(props: RoomProps) {
 
 function RoomOf(props: RoomProps) {
   const [agent, setAgent] = useState<number | null>(null)
+  const [pendingSecret, setPendingSecret] = useState<SidebarQuotePayload | null>(null)
   // It goes if nobody chose it and the window gets too narrow for it, also while somebody writes.
   const room = useGoesAway<HTMLDivElement>()
   // It may come back, and nobody has asked for its work then.
@@ -87,10 +96,73 @@ function RoomOf(props: RoomProps) {
     const names = [...(room.current?.querySelectorAll<HTMLElement>('[data-person]') ?? [])]
     return names.find((one) => one.dataset['person'] === String(agent)) ?? names[0]
   }
+  const { sidebar } = props
+  if (!sidebar) {
+    return (
+      <div ref={room} className="room">
+        <RoomTalk {...props} />
+        {work ? <AtWork returnTo={toName}>{work}</AtWork> : <Beside {...props} onAgent={setAgent} toWork={() => room.current?.querySelector('.room-work button')} />}
+      </div>
+    )
+  }
+
+  const handleQuote = (payload: SidebarQuotePayload) => {
+    if (mayHoldPasswords(payload.path, payload.code, payload.serverFlagged)) {
+      setPendingSecret(payload)
+    } else {
+      addQuoteToDraft(props.writing, payload)
+    }
+  }
+
+  const handleOpenQuote = (quote: { path: string; from: number; to: number; issue?: string | undefined; folder?: string | undefined }) => {
+    const issue = quote.issue ?? sidebar.quoteIssue ?? (typeof props.here.room === 'object' && 'issue' in props.here.room ? props.here.room.issue : undefined)
+    if (!issue) return
+    sidebar.controller.open({
+      kind: 'diff',
+      issue,
+      folder: quote.folder,
+      path: quote.path,
+      lines: quote.from > 0 ? { from: quote.from, to: quote.to } : undefined,
+    })
+  }
+
+  const oneAgent = typeof props.here.room === 'object' && 'one' in props.here.room ? props.here.room.one : null
+  const oneWork = oneAgent !== null ? props.agentWork?.(oneAgent, undefined) : null
+  const defaultOverview = (
+    <div className="stabs-overview">
+      {oneWork ?? (work
+        ? <AtWork returnTo={toName}>{work}</AtWork>
+        : <Beside {...props} onAgent={setAgent} toWork={() => room.current?.querySelector('.room-work button')} />)}
+    </div>
+  )
+
   return (
     <div ref={room} className="room">
-      <RoomTalk {...props} />
-      {work ? <AtWork returnTo={toName}>{work}</AtWork> : <Beside {...props} onAgent={setAgent} toWork={() => room.current?.querySelector('.room-work button')} />}
+      <SideLayout
+        controller={sidebar.controller}
+        defaultWidth={sidebar.defaultWidth}
+        isActiveSurface={sidebar.isActiveSurface}
+        supportsTasks={sidebar.supportsTasks}
+        availableFiles={sidebar.availableFiles}
+        renderTab={(tab) => sidebar.renderTab(tab, {
+          onQuote: handleQuote,
+          onOpenOwnTab: (issue, folder, change) => {
+            sidebar.controller.open({ kind: 'diff', issue, folder, path: change.path, was: change.was })
+          },
+          defaultOverview,
+        })}
+      >
+        <RoomTalk {...props} onOpenQuote={handleOpenQuote} />
+      </SideLayout>
+      <SecretQuoteDialog
+        filePath={pendingSecret?.path ?? null}
+        company={sidebar.company}
+        onCancel={() => { setPendingSecret(null) }}
+        onConfirm={() => {
+          if (pendingSecret) addQuoteToDraft(props.writing, pendingSecret)
+          setPendingSecret(null)
+        }}
+      />
     </div>
   )
 }
@@ -193,7 +265,7 @@ function RoomForIssue({ found, onSearch, onListRoom, off }: RoomsProps) {
 
 // ---------- The head and the right side ----------
 
-function RoomHead({ here, mark, page, hidesSettled = false, onHideSettled, issue }: RoomProps & { mark: ReactNode }) {
+function RoomHead({ here, mark, page, hidesSettled = false, onHideSettled, issue, sidebar }: RoomProps & { mark: ReactNode }) {
   const { many, makers } = whoIsIn(here.room, here.agents)
   const hasAny = useHasSettled(page)
   const id = typeof here.room === 'object' && 'issue' in here.room ? here.room.issue : undefined
@@ -206,6 +278,13 @@ function RoomHead({ here, mark, page, hidesSettled = false, onHideSettled, issue
       {hasAny && onHideSettled && <Switch label="Hide settled" isSelected={hidesSettled} onChange={onHideSettled} />}
       {id !== undefined && known && (
         <Button href={known.href} icon={<StatusMark kind={here.status ?? known.status} size={16} silent />}>{`Open ${id}`}</Button>
+      )}
+      {sidebar && (
+        <SidebarToggle
+          isOpen={sidebar.controller.state.open}
+          runningCount={sidebar.runningCount}
+          onToggle={() => { sidebar.controller.toggle() }}
+        />
       )}
     </header>
   )

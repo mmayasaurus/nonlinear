@@ -59,10 +59,37 @@
   }
   .code-name {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 6px 14px;
-    min-height: 48px;
+    gap: 6px 12px;
+    min-height: 46px;
     box-sizing: border-box;
+  }
+  .code-name-acts {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+  }
+  .code-head-right {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+  }
+  .code-picker-wrap {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+  .code-of {
+    flex: none;
+    color: var(--mut);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
   }
   .code-title {
     flex: 1;
@@ -215,6 +242,12 @@
       --ko: color-mix(in srgb, var(--stuck) 10%, var(--card));
       background: var(--ko);
     }
+    /* Marked lines get a blue accent edge and soft ground (CodeChat.png). */
+    &[data-marked] {
+      border-color: var(--acc);
+      --ko: var(--soft);
+      background: var(--soft);
+    }
     code {
       white-space: pre-wrap;
       overflow-wrap: anywhere;
@@ -224,6 +257,9 @@
     small {
       display: inline;
     }
+  }
+  .code-reading[data-markable] .code-gutter {
+    cursor: pointer;
   }
   .code-gutter {
     display: flex;

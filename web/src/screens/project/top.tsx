@@ -28,12 +28,14 @@ export interface ProjectScreenProps {
   /** Something else on the screen is what to press first. */
   isQuiet?: boolean
   off?: string | undefined
+  /** Extra control at the right end of the project header (e.g. Room sidebar toggle). */
+  extra?: ReactNode
   children: ReactNode
 }
 
 /** A project's page with its head: the name with its menu, the tabs, and who works in it. */
 export function ProjectScreen(props: ProjectScreenProps) {
-  const { project, tab, issuesHref, planHref, roomHref, brainHref, pagesHref, settingsHref, onTrash, crew, onNew, isQuiet = false, off, children } = props
+  const { project, tab, issuesHref, planHref, roomHref, brainHref, pagesHref, settingsHref, onTrash, crew, onNew, isQuiet = false, off, extra, children } = props
   const tabs = [
     { id: 'issues', name: 'Issues', href: issuesHref },
     ...(planHref === undefined ? [] : [{ id: 'plan', name: 'Plan', href: planHref } as const]),
@@ -72,6 +74,7 @@ export function ProjectScreen(props: ProjectScreenProps) {
             {crew.slice(0, 5).map(({ id, name, portrait }) => <Portrait key={id} name={name} face={portrait} size={24} />)}
           </span>
           {onNew && <Button look={isQuiet ? 'secondary' : 'primary'} icon="plus" off={off} onPress={onNew}>New issue</Button>}
+          {extra}
         </PageHead>
         {children}
       </div>
