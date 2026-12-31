@@ -40,8 +40,9 @@ function Rows({ issues, issueHref, finished }: Pick<IssuesBehindProps, 'issueHre
   const list = useRef<HTMLUListElement>(null)
   const data = String(useWhichData())
   // A new page boundary can leave a gap while the older issues load again.
-  const waiting = finished && (finished.problem !== undefined || finished.pages.length < finished.begins.length)
-  const ids = useLast(waiting ? undefined : issues, data)
+  const isWhole = !finished || finished.pages.length === finished.begins.length
+  // If the rest can't be loaded, what is there shows beside the reason.
+  const ids = useLast(isWhole ? issues : undefined, data) ?? (finished?.problem === undefined ? undefined : issues)
   const { pages, isLoading, problem: reading } = useTheseRows(ids?.slice(0, limit) ?? [])
   const problem = finished?.problem ?? reading
   // Keep the button and its focus until the new links are there.
