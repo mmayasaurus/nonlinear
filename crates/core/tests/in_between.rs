@@ -763,7 +763,7 @@ fn a_place_in_a_column_is_only_spoken_of_when_that_is_all() {
     );
     let undone = undo_anyway(&b, event).unwrap();
     assert!(
-        undone.message.ends_with("It was: below TST-3."),
+        undone.message.ends_with("The value was “below TST-3”."),
         "{}",
         undone.message
     );
@@ -3006,7 +3006,7 @@ fn an_issue_that_was_canceled_again_after_an_undo_is_asked_about() {
     let redone = undo_anyway(&b, undone).unwrap();
     assert_eq!(finished(&there), done);
     assert!(
-        redone.message.contains("It was: Canceled."),
+        redone.message.contains("The value was “Canceled”."),
         "{}",
         redone.message
     );
@@ -3974,7 +3974,7 @@ fn a_level_that_goes_with_a_later_part_of_the_step_isnt_said_to_stay() {
     let undone = undo_anyway(&b, undone.events[0]).unwrap();
     assert_eq!(pair(&b, "OTH-1"), (false, None));
     let says = undone.message;
-    assert!(says.contains("It was: owner."), "{says}");
+    assert!(says.contains("The value was “owner”."), "{says}");
     assert!(!says.contains("stays"), "{says}");
 }
 
