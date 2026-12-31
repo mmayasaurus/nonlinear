@@ -14,6 +14,7 @@ export interface ScreenKeys {
 
 export interface AroundAScreen {
   favorite?: ReactNode
+  favoriteFor?: ((address: string) => { isOn: boolean; isGoing: boolean; onChange: () => void }) | undefined
   /** Only the screen in front offers the guide, in its head or in its dialog. */
   guide?: { isOpen: boolean; toggle: () => void; dialog?: boolean } | undefined
   /** The name of the entry of the history that is shown. */

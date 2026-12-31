@@ -92,8 +92,11 @@ const ways: readonly Way[] = [
     usual: 'the line itself goes',
     // Tab leaves the list: for the next column of a board, or for nothing at all.
     begin: async (page, lists) => {
-      await from(0, 1)(page, lists)
-      await page.keyboard.press('Tab')
+      const line = row(page, second(lists))
+      await line.focus()
+      // On a card Tab visits its controls before it leaves the column.
+      for (let i = 0; i < 6 && await line.evaluate((item) => item.contains(document.activeElement)); i++) await page.keyboard.press('Tab')
+      await expect(line.locator(':focus')).toHaveCount(0)
     },
     key: 'Shift+Tab',
   },

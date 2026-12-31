@@ -5,12 +5,12 @@ import type { IconName } from '../../icons/icons.ts'
 import { Flag, FlagMark, FromOutside, LabelDot, PriorityMark, ProjectMark, StatusMark, type FlagKind } from '../../icons/marks.tsx'
 import { PullBadge } from '../issue/pulls.tsx'
 import { Day, Lasting, When } from '../../parts/ago.tsx'
-import { Button } from '../../parts/button.tsx'
+import { Button, IconButton } from '../../parts/button.tsx'
 import { Found } from '../../parts/found.tsx'
 import type { ReturnTo } from '../../parts/hanging.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Popup } from '../../parts/popup.tsx'
-import { TickBox } from '../../parts/tick.tsx'
+import { Tick, TickBox } from '../../parts/tick.tsx'
 import { Title } from '../../parts/title.tsx'
 import type { Edit } from '../../wire/Edit.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
@@ -55,6 +55,8 @@ export interface RowsLook {
   /** Where the focus goes after something that hung on a row, if the row is gone: from
       `useLines`. */
   returnTo?: ReturnTo | undefined
+  /** Opens the one menu beside the list or board. */
+  onMore?: ((button: Element) => void) | undefined
   /** What is put away, and what wakes it. */
   snoozing?: Snoozing | undefined
 }
@@ -68,15 +70,28 @@ interface InsideProps {
   isChosen: boolean
 }
 
+function Select({ row, isChosen }: InsideProps) {
+  const { isChoosing, onMore } = use(Look)
+  return onMore ? <Tick slot="selection" hideLabel label={`Select ${row.id}`} /> : isChoosing && <TickBox on={isChosen} />
+}
+
+function More({ id, onMore }: { id: string; onMore: (button: Element) => void }) {
+  return (
+    <span className="issue-more">
+      <IconButton icon="more" label={`Actions for ${id}`} size={26} aria-haspopup="menu" onPress={({ target }) => { onMore(target) }} />
+    </span>
+  )
+}
+
 /** One issue in a list. */
 export function RowInside({ row, isChosen }: InsideProps) {
-  const { show, isChoosing, known, showsProject, snoozing, estimates, off } = use(Look)
+  const { show, onMore, known, showsProject, snoozing, estimates, off } = use(Look)
   const size = estimates?.of.get(row.id)
   const project = known.projects.find(({ id }) => id === row.project)
   const snoozed = snoozing?.of.get(row.id)
   return (
     <>
-      {isChoosing && <TickBox on={isChosen} />}
+      <Select row={row} isChosen={isChosen} />
       {show.includes('priority') && <PriorityMark level={row.priority} />}
       {show.includes('number') && <span className="issue-number"><Key row={row} /></span>}
       <StatusMark kind={row.status_kind} name={statusOf(row, known)} />
@@ -104,6 +119,7 @@ export function RowInside({ row, isChosen }: InsideProps) {
           <When at={row.updated_at} form="day" />
         </span>
       )}
+      {onMore && <More id={row.id} onMore={onMore} />}
     </>
   )
 }
@@ -142,23 +158,26 @@ function movedWords(times = 0): string | null {
 
 /** One issue on a board. */
 export function CardInside({ row, isChosen }: InsideProps) {
-  const { show, isChoosing, known, showsProject } = use(Look)
+  const { show, isChoosing, onMore, known, showsProject } = use(Look)
   const project = showsProject ? known.projects.find(({ id }) => id === row.project) : undefined
+  const details = show.includes('number') || show.includes('priority') || show.includes('in_status')
+  const title = <span className="issue-card-title"><TitleOf row={row} lines={3} /></span>
   return (
     <>
-      {(isChoosing || show.includes('number') || show.includes('priority') || show.includes('in_status')) && (
+      {(onMore || isChoosing || details) && (
         <span className="issue-card-top">
-          {isChoosing && <TickBox on={isChosen} />}
-          <span className="issue-card-number">
-            {show.includes('number') && <Key row={row} />}
-            {show.includes('in_status') && <Waited row={row} />}
-          </span>
+          <Select row={row} isChosen={isChosen} />
+          {details ? (
+            <span className="issue-card-number">
+              {show.includes('number') && <Key row={row} />}
+              {show.includes('in_status') && <Waited row={row} />}
+            </span>
+          ) : title}
           {show.includes('priority') && <PriorityMark level={row.priority} />}
+          {onMore && <More id={row.id} onMore={onMore} />}
         </span>
       )}
-      <span className="issue-card-title">
-        <TitleOf row={row} lines={3} />
-      </span>
+      {(details || (!onMore && !isChoosing)) && title}
       {project && (
         <span className="issue-fact"><ProjectMark color={project.color} size={15} /><span><Words>{project.name}</Words></span></span>
       )}

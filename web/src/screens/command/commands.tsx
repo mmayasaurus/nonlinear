@@ -7,6 +7,7 @@ import { capsFor, type Does } from '../../keys.ts'
 import { hasWords, plain } from '../../parts/plain.ts'
 import type { CrewView } from '../../wire/CrewView.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
+import { issueCopies } from '../copying.ts'
 import { few } from '../issues/claim-question.tsx'
 import { toFlagged } from '../issues/edits.ts'
 import type { Changing } from '../issues/rows.ts'
@@ -102,6 +103,7 @@ export function onIssue(
       ...(canLook ? [one({ what: 'look', issue: id }, 'look', 'Preview issue', 'text', { off: undefined, caps: capsFor('look') })] : []),
       ...(hasHistory ? [one({ what: 'history', issue: id }, 'history', 'Show history', 'away', { off: undefined })] : []),
       ...(canMove ? [one({ what: 'move', issue: id }, 'move', 'Move to another team…', 'folder')] : []),
+      ...issueCopies([id]),
       one({ what: 'copy', issue: id }, 'copy', 'Copy as Markdown', 'docs', { off: undefined }),
       one({ what: 'branch', issue: id }, 'branch', 'Copy branch name', 'pr', { off: undefined }),
       one({ what: 'trash', issue: id }, 'trash', claim ? 'Move to Trash…' : 'Move to Trash', 'trash', { changes: true }),

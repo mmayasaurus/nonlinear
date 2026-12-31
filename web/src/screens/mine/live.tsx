@@ -5,10 +5,8 @@ import { Button } from '../../parts/button.tsx'
 import { dayAt } from '../../parts/days.ts'
 import { Empty } from '../../parts/empty.tsx'
 import { Segments } from '../../parts/segments.tsx'
-import { hadOf } from '../../store/ops.ts'
 import { useBasics, useNotNow, useRows, useStore } from '../../store/hooks.tsx'
 import { LiveCalendar } from '../calendar/live.tsx'
-import { copyLater } from '../copying.ts'
 import { useWorkBeside } from '../crew/live-crew.tsx'
 import { searchFor } from '../find/leads.ts'
 import { DisplayMenu } from '../issues/display.tsx'
@@ -21,7 +19,6 @@ import { usualView, type View } from '../issues/view.ts'
 import { useViewSearch, ViewSearch } from '../issues/view-search.tsx'
 import { OWNER } from '../issues/words.tsx'
 import { Screen } from '../panes/panes.tsx'
-import { counted } from '../said/said.ts'
 import { useIsBuilt, useKept, useScreenKeys } from '../shell/around.ts'
 import { useSaidEdit } from '../shell/noted.ts'
 import { useGo } from '../shell/router.tsx'
@@ -30,7 +27,7 @@ import { useSnoozing } from '../yours/live-snooze.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import { useFields } from '../yours/live-fields.tsx'
 import { LiveTable, useTableChoice } from '../table/live.tsx'
-import { MovingTeam } from '../team/moving.tsx'
+import { useIssueActions } from '../issues/live-actions.tsx'
 import { groupMine } from './group.ts'
 import { MyIssues } from './mine.tsx'
 
@@ -58,7 +55,6 @@ export function Mine() {
   const effectiveView = useMemo(() => ({ ...view, layout }), [view, layout])
   const [open, onOpenColumns] = useKept<Readonly<Record<string, boolean>>>('mine-columns', {})
   const work = useWorkBeside()
-  const [moving, setMoving] = useState<readonly string[]>([])
   const searchHere = useState<string | null>(null)
 
   const all = useMemo(() => {
@@ -105,19 +101,10 @@ export function Mine() {
 
   const said = (text: string, ids: readonly string[]) => (events: readonly number[] = []) => { undoing.changed(text, events, ids) }
   const onEdit = useSaidEdit()
-  const onTrash = (ids: string[]) => {
-    const has = new Map(all.map(({ id, claim }) => [id, hadOf(claim)]))
-    const then = said(ids.length === 1 ? `Moved ${ids[0] ?? ''} to Trash.` : `Moved ${counted(ids.length, 'issue')} to Trash.`, ids)
-    undoing.sent(store.send({ owner: { trash: ids.map((id) => ({ kind: 'issue', id, held_by: has.get(id) ?? null })) } }, then).answer)
-  }
-  const onCopy = (ids: string[]) => {
-    const text = Promise.all(ids.map((id) => store.call({ window: { as_text: { id } } }))).then((each) => each.join('\n\n---\n\n'))
-    copyLater(ids.length === 1 ? (ids[0] ?? '') : counted(ids.length, 'issue'), text)
-  }
+  const { actions, moving } = useIssueActions(all)
   const ways = <Segments label="How to look at your issues" size="medium" choices={mineViews} value={layout} onChange={changeView} />
   const filtering = { view: effectiveView, onView, rows: all, known, today, showsProject: true, canSnooze: true }
   const onNew = isBuilt('/new') ? () => { go.to('/new') } : undefined
-  const toMove = all.filter(({ id }) => moving.includes(id))
   const why: IssuesProps['why'] = (row, kind) => <LiveFlagWhy row={row} kind={kind} today={today} />
 
   const allSnoozed = all.length > 0 && all.every(({ id }) => snoozing.of.has(id))
@@ -135,7 +122,7 @@ export function Mine() {
     open,
     onOpenColumns,
     onEdit,
-    onTrash,
+    ...actions,
     off,
     ways,
     searchHere,
@@ -148,8 +135,6 @@ export function Mine() {
       undoing.sent(answer)
       return answer
     },
-    onMove: known.teams.length > 1 ? setMoving : undefined,
-    onCopy,
     onSearchEverything,
     empty: (
       <Empty icon="person" title="No issues yet">
@@ -165,12 +150,11 @@ export function Mine() {
         <MyIssues
           {...work}
           {...groups}
-          {...{ known, today, off, onEdit, onTrash, onCopy, why, snoozing }}
+          {...{ known, today, off, onEdit, ...actions, why, snoozing }}
           show={effectiveView.show}
           words={searched.word}
           looks={LiveLook}
           onOpen={hasPage ? (id) => { go.to(addressOf('/issue/:issue', { issue: id })) } : undefined}
-          onMove={known.teams.length > 1 ? setMoving : undefined}
           onNew={onNew}
           bar={all.length > 0 && (
             <>
@@ -206,7 +190,7 @@ export function Mine() {
               : <Issues {...shared} />}
         </Screen>
       )}
-      {toMove.length > 0 && <MovingTeam rows={toMove} onClose={() => { setMoving([]) }} />}
+      {moving}
     </>
   )
 }

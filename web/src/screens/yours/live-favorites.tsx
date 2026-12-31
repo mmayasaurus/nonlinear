@@ -103,7 +103,6 @@ export function useFavorites(built: readonly Built[], views: SavedView[] | undef
     return icon.kind === 'status' ? { ...page, kind: 'issue', status_kind: icon.status } : { ...page, kind: 'project', color: icon.color }
   })
   const here = normalizeAddress(address)
-  const selected = favorites.find(({ href }) => href === here)
   const change = (to: FavoriteItem[], message: string, then?: () => void) => {
     const form = then ? folderForm : sending
     form.send({ owner: { set_favorites: { from, to } } }, (events) => {
@@ -126,14 +125,19 @@ export function useFavorites(built: readonly Built[], views: SavedView[] | undef
       return now ? { ...one, position: now.position, folder: page?.folder ?? null } : one
     }), 'Moved a favorite.')
   }
-  const toggle = () => { if (selected) remove(selected.id); else add(here, '') }
+  const favoriteFor = (address: string) => {
+    const selected = favorites.find(({ href }) => href === address)
+    const toggle = () => { if (selected) remove(selected.id); else add(address, '') }
+    return { isOn: !!selected, isGoing: sending.isSaving, onChange: toggle }
+  }
+  const favorite = favoriteFor(here)
   const show = answer && name && canKeepAddress(here)
   useOwnKey({ place: 'KeyF' }, show && !off ? () => {
     if (document.querySelector('.favorite-star')) return false
-    toggle()
+    favorite.onChange()
     return true
   } : undefined)
-  const star = show && name ? <FavoriteStar isOn={!!selected} onChange={toggle} isGoing={sending.isSaving} off={off} /> : null
+  const star = show && name ? <FavoriteStar {...favorite} off={off} /> : null
   const hasFavorites = from.length > 0
   const list = hasFavorites && (
     <Favorites {...{ favorites, folders, closed, here, off }} onMove={move} onRemove={remove}
@@ -145,5 +149,5 @@ export function useFavorites(built: readonly Built[], views: SavedView[] | undef
       onNewFolder={(folder, then) => { add(null, folder, then) }}
       isAddingFolder={folderForm.isSaving} folderRefused={folderForm.refused} />
   )
-  return { star, list, hasFavorites }
+  return { star, list, hasFavorites, favoriteFor: answer ? favoriteFor : undefined }
 }

@@ -1841,9 +1841,10 @@ test('all flags of a card open beside it, one can be taken off, and what is type
   await open(page, { layout: 'board' })
   // Nor what is pressed on the button that opens them.
   await row(page, 'TST-21').focus()
-  await page.keyboard.press('Tab')
-  await page.keyboard.press('Tab')
-  await expect(page.getByRole('button', { name: '2 more, show all' })).toBeFocused()
+  const allFlags = page.getByRole('button', { name: '2 more, show all' })
+  // Tab through the card’s selection box, menu and owner.
+  for (let i = 0; i < 4 && !await allFlags.evaluate((button) => button === document.activeElement); i++) await page.keyboard.press('Tab')
+  await expect(allFlags).toBeFocused()
   for (const key of ['s', 'x']) await page.keyboard.press(key)
   await expect(page.getByRole('menu')).toHaveCount(0)
   await expect(bar(page)).toHaveCount(0)

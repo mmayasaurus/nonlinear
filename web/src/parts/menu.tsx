@@ -41,6 +41,8 @@ import './pop.css'
 interface Place {
   /** Where it opens, seen from what it belongs to. */
   side?: PopoverProps['placement']
+  /** Along a wide row, where the pointer opened it. */
+  crossOffset?: number
   /** In pixels. */
   width?: number
 }
@@ -93,6 +95,7 @@ type MenuProps = ListProps &
 /** A menu: things to do. Or things to choose, in a `MenuSection` with `value` or `several`. */
 export function Menu({
   side = 'bottom end',
+  crossOffset = 0,
   width = 220,
   isOpen,
   onOpenChange,
@@ -122,6 +125,7 @@ export function Menu({
       <Popover
         {...pop}
         placement={side}
+        crossOffset={crossOffset}
         offset={6}
         style={{ width }}
         {...(anchor && { triggerRef: anchor })}

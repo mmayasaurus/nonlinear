@@ -157,6 +157,7 @@ function OneIssue(props: IssuePageProps) {
                     isFlagged={isFlagged}
                     onFlag={flag}
                     onSnooze={snooze.open}
+                    onWake={snooze.wake}
                     off={off}
                     onMoveTeam={props.onMoveTeam}
                     onSaveTemplate={props.onSaveTemplate}

@@ -94,6 +94,35 @@
     }
   }
 
+  /* The targets stay put as the pointer moves, also on a card being dragged. */
+  .issue-more {
+    display: flex;
+    flex: none;
+  }
+  .issue-row > .tick-field {
+    margin: 0 -6px 0 -10px;
+  }
+  .issue-row > .issue-more {
+    margin: 0 -10px 0 -6px;
+  }
+  .issue-card-top > .tick-field {
+    margin: -3px -3px -3px -5px;
+  }
+  .issue-card-top > .issue-card-title {
+    flex: 1;
+    min-width: 0;
+    color: var(--ink);
+  }
+  .issue-card-top > .issue-more {
+    margin: -4px -6px -4px -4px;
+  }
+  @media (hover: hover) {
+    :is(.issue-row, .issue-card):not(:hover, :focus-within) .issue-more,
+    :is(.issue-list, .issue-cards, .mine):not([data-choosing]) :is(.issue-row, .issue-card):not(:hover, :focus-within) .tick-field {
+      opacity: 0;
+    }
+  }
+
   .issue-number {
     flex: none;
     min-width: 58px;
