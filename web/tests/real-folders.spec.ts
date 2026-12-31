@@ -112,6 +112,8 @@ test('a folder edit keeps a draft across navigation, joins an outside save and r
   await expect(text).toBeVisible()
   const originalLocation = new URL(page.url())
   await text.fill('ONE\ntwo\nthree\n')
+  // What comes up under a pointer that rests takes no press at first.
+  await page.mouse.move(3, 3)
   await page.goBack()
   await expect(text).toHaveCount(0)
   writeFileSync(file, 'one\r\ntwo\r\nTHREE\r\n')
