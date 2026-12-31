@@ -29,9 +29,9 @@ const none: readonly CodeNote[] = []
 const [TEXT, PLACE, TO] = ['code note', 'code note place', 'code note for']
 
 /** A draft must stay with its work folder, even if only another folder is left. */
-export function UnplacedNote({ id, isGone = true }: { id: string; isGone?: boolean }) {
+export function UnplacedNote({ id, drop, isGone = true }: { id: string; drop: (name: string) => void; isGone?: boolean }) {
   const drafting = useDrafts(id)
-  return <YouWereWriting {...drafting} gone={(name) => (isGone && name === TEXT ? 'on lines of code that are no longer here' : null)} />
+  return <YouWereWriting {...drafting} drop={drop} gone={(name) => (isGone && name === TEXT ? 'on lines of code that are no longer here' : null)} />
 }
 
 type Draft = Pick<CodeSpot, 'folder' | 'path'> & Marked
@@ -78,7 +78,7 @@ function useNotesOf(id: string, look: CodeLook | undefined) {
   return { notes, problem, isLoading: answer === undefined && problem === undefined }
 }
 
-export function useCodeNotes({ id, issue, folder, folders, look, path, goTo }: {
+export function useCodeNotes({ id, issue, folder, folders, look, path, goTo, drop }: {
   id: string
   issue: Pick<IssueView, 'claim' | 'team'> | undefined
   folder: CodeFolder
@@ -87,6 +87,8 @@ export function useCodeNotes({ id, issue, folder, folders, look, path, goTo }: {
   look: CodeLook | undefined
   /** Opens a file, in another work folder too. */
   goTo: (path: string, folder: string) => void
+  /** Discards a draft. The page above holds its Undo. */
+  drop: (name: string) => void
 }) {
   const store = useStore()
   const { crew, owner_name: owner } = useBasics()
@@ -252,8 +254,7 @@ export function useCodeNotes({ id, issue, folder, folders, look, path, goTo }: {
     isListed,
     list,
     lost: <>
-      {/* Always there: the Undo of a discarded draft goes when this goes. */}
-      <UnplacedNote id={id} isGone={!hasPlace} />
+      <UnplacedNote id={id} drop={drop} isGone={!hasPlace} />
       <LostAmongAll useAllDrafts={useAllDrafts} write={store.write} gone={(about, name) => {
         if (isLoading || problem !== undefined || name !== 'answer' || !about.startsWith('note-')) return null
         const note = Number(about.slice(5))
