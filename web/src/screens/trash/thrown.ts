@@ -116,19 +116,24 @@ export function heldInWords({ kind, holds, on, author, fact, project, shared_pro
     chosen. Only what the list tells is in here: what is on an issue, and the issues of a team.
     That a project, a label or an entry of the shared brain belongs to a team or a project that
     goes, the list doesn't say. Then only the server's own no names it. */
-export function goesOnlyWith(items: readonly TrashItem[], chosen: readonly TrashItem[]): string[] {
-  const isLeft = (item: TrashItem) => !chosen.includes(item)
+export function goesOnlyWith(items: readonly TrashItem[], chosen: readonly TrashItem[], onNames?: (names: string[]) => void): string[] {
+  const selected = new Set(chosen)
+  const left = items.filter((item) => !selected.has(item))
+  if (left.length === 0) return []
+  const issues = new Set(chosen.filter(({ kind }) => kind === 'issue').map(({ id }) => id))
   return chosen.flatMap((one) => {
     const isOfIt = (id: string | null) => id !== null && (one.kind === 'issue' ? id === one.id : id.startsWith(`${one.id}-`))
     const its = one.kind === 'issue' || one.kind === 'team'
-      ? items.filter((item) => isLeft(item) && isOfIt(item.kind === 'issue' ? item.id : item.on))
+      ? left.filter((item) => isOfIt(item.kind === 'issue' ? item.id : item.on))
       : []
     // An issue that is chosen with its team says itself what is on it.
-    const own = one.kind === 'team' ? its.filter(({ on }) => !chosen.some(({ kind, id }) => kind === 'issue' && id === on)) : its
+    const own = one.kind === 'team' ? its.filter(({ on }) => on === null || !issues.has(on)) : its
     if (own.length === 0) return []
     const [is, goes, them] = own.length === 1 ? ['is', 'goes', 'it'] : ['are', 'go', 'them']
     const where = one.kind === 'issue' ? `on ${one.id}` : `in the team ${one.title}`
-    return `${few(own.map(calledInTrash))} ${is} ${where} and ${goes} only together with it. Tick ${them} too, or put ${them} back first.`
+    const names = own.map(calledInTrash)
+    onNames?.(names)
+    return `${few(names)} ${is} ${where} and ${goes} only together with it. Tick ${them} too, or put ${them} back first.`
   })
 }
 

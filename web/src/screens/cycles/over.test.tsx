@@ -49,5 +49,5 @@ test('an older finished cycle stays in the list, while cycles below it still fol
   )
   expect(html).toContain('Cycle 3')
   expect(html).not.toContain('Cycle 2')
-  expect(html).toContain('Show 2 more')
+  expect(html).toContain('Show 3 more')
 })

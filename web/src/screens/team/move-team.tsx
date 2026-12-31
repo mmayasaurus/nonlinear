@@ -3,7 +3,9 @@ import { Icon } from '../../icons/icon.tsx'
 import type { IconName } from '../../icons/icons.ts'
 import { Button } from '../../parts/button.tsx'
 import { Choices } from '../../parts/choices.tsx'
+import { Picker } from '../../parts/picker.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
+import { RestOf } from '../../parts/long-list.tsx'
 import { few, listed } from '../../parts/listed.ts'
 import { Words } from '../../parts/long-words.tsx'
 import type { IssueRow } from '../../wire/IssueRow.ts'
@@ -37,11 +39,12 @@ export function MoveTeam({ rows, known, openIn, onClose, onMove, isSaving, refus
   const team = others.find(({ prefix }) => prefix === chosen)
   const [first] = rows
   const isOne = rows.length === 1
+  const ids = rows.map(({ id }) => id)
   const what = isOne ? (first?.id ?? '') : counted(rows.length, 'issue')
   return (
     <Dialog
       title={`Move ${what} to another team`}
-      sub={isOne ? <Words>{first?.title ?? ''}</Words> : few(rows.map(({ id }) => id))}
+      sub={isOne ? <Words>{first?.title ?? ''}</Words> : few(ids)}
       width={500}
       isOpen={rows.length > 0}
       onClose={onClose}
@@ -62,8 +65,12 @@ export function MoveTeam({ rows, known, openIn, onClose, onMove, isSaving, refus
         </>
       }
     >
+      <RestOf names={ids} />
       {others.length === 0 ? (
         <p>There is no other team yet.</p>
+      ) : others.length > 12 ? (
+        <Picker label="Team" none="Choose a team" look="field" value={chosen} onChange={setChosen}
+          choices={others.map(({ prefix, name }) => ({ id: prefix, name, note: `${prefix} · ${String(openIn(prefix))} open` }))} />
       ) : (
         <Choices
           label="Team"

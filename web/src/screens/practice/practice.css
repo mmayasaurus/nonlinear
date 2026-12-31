@@ -475,6 +475,13 @@
     font-weight: 700;
     white-space: nowrap;
   }
+  .practice-lines {
+    height: 36vh;
+
+    [role=row] {
+      padding: 6px 0;
+    }
+  }
   .practice-missing-row {
     display: flex;
     flex-wrap: wrap;

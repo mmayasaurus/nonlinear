@@ -1,5 +1,7 @@
 import {
+  Children,
   createContext,
+  isValidElement,
   use,
   useEffect,
   useEffectEvent,
@@ -166,8 +168,46 @@ interface LinesProps extends ListProps {
   onClose?: () => void
 }
 
+// null keeps typeahead in a short menu exactly as it was.
+const GroupName = createContext<string | null>(null)
+
+export const findInLongList = (count: number) => count > 12 ? 'Find' : undefined
+export const noHit = 'Nothing found. Clear the search to see all choices.'
+
+// Count the entries in this menu. A submenu is one entry until it opens.
+function entries(children: ReactNode): number {
+  let count = 0
+  Children.forEach(children, (child) => {
+    if (!isValidElement<{ children?: ReactNode }>(child)) return
+    if (child.type === MenuItem || child.type === SubMenu) count++
+    else count += entries(child.props.children)
+  })
+  return count
+}
+
+function wordsOf(node: ReactNode): string {
+  if (typeof node === 'string' || typeof node === 'number') return String(node)
+  if (isValidElement<{ children?: ReactNode }>(node)) return wordsOf(node.props.children)
+  return Array.isArray(node) ? node.map(wordsOf).join('') : ''
+}
+
 function List({ label, children, head, startsAtFirst = false, lines, onClose, ...searching }: LinesProps) {
   const its = useRef<HTMLDivElement>(null)
+  // Some screens make their entries in a component of their own. Count those once
+  // React Aria has collected them. Filtering must never take the field away.
+  const [many, setMany] = useState(() => findInLongList(entries(children)) !== undefined)
+  const search = searching.search ?? (many ? 'Find' : undefined)
+  useLayoutEffect(() => {
+    const menu = its.current
+    if (search || !menu) return
+    const count = () => {
+      if (findInLongList(menu.querySelectorAll('.pop-line').length)) setMany(true)
+    }
+    const changes = new MutationObserver(count)
+    changes.observe(menu, { childList: true, subtree: true })
+    count()
+    return () => { changes.disconnect() }
+  }, [search, lines])
   const opened = useEffectEvent(() => searching.onSearch?.(''))
   useEffect(() => {
     opened()
@@ -175,7 +215,7 @@ function List({ label, children, head, startsAtFirst = false, lines, onClose, ..
   return (
     <>
       {head && <div className="pop-head"><AnyWords inRow>{head}</AnyWords></div>}
-      <Searched {...searching}>
+      <Searched {...searching} search={search}>
         <MenuAround value={its}>
           <Lines
             // New lines are a new list. React Aria has no other way to take a mark away, and
@@ -184,11 +224,11 @@ function List({ label, children, head, startsAtFirst = false, lines, onClose, ..
             ref={its}
             aria-label={label}
             className="pop-lines"
-            renderEmptyState={() => <Nothing>{searching.nothing}</Nothing>}
-            {...(startsAtFirst && (!searching.search || lines !== undefined) && { autoFocus: 'first' as const })}
+            renderEmptyState={() => <Nothing>{searching.nothing ?? (many ? noHit : undefined)}</Nothing>}
+            {...(startsAtFirst && (!search || lines !== undefined) && { autoFocus: 'first' as const })}
             {...(onClose && { onClose })}
           >
-            {children}
+            <GroupName value={many ? '' : null}>{children}</GroupName>
           </Lines>
         </MenuAround>
       </Searched>
@@ -271,6 +311,7 @@ export function Nothing({ children }: { children: ReactNode }) {
 
 /** The line to search with, at the top of a menu or a picker. */
 function SearchLine({ words, note }: { words: string; note: ReactNode }) {
+  const moved = useRef(false)
   return (
     <SearchField className="pop-search" aria-label={words} autoFocus>
       <Icon name="search" size={16} />
@@ -280,6 +321,17 @@ function SearchLine({ words, note }: { words: string; note: ReactNode }) {
           // React Aria sends every key on to the list. There, outside of any field, Backspace
           // means "one page back" to WebKit. The list has no use for it.
           if (event.key === 'Backspace') event.stopPropagation()
+          // After an arrow, Space ticks the marked choice. While typing, it separates words.
+          if (event.key === ' ' && moved.current) {
+            const line = event.currentTarget.closest('.pop, .pop-alone')?.querySelector<HTMLElement>('.pop-line[data-focused]')
+            if (line?.matches('[role=menuitemcheckbox], [aria-multiselectable=true] [role=option]')) {
+              event.preventDefault()
+              event.stopPropagation()
+              if (!event.repeat) line.click()
+              return
+            }
+          }
+          moved.current = event.key === 'ArrowDown' || event.key === 'ArrowUp'
         }}
       />
       <AnyWords inRow>{note}</AnyWords>
@@ -309,7 +361,10 @@ export function MenuItem({ children, text, icon, note, right, some = false, off,
   // A page of the internet opens outside. Nothing can make the window itself go there.
   const { page, outside } = whereTo(href ?? '')
   const below = off ?? note
-  const said = text ?? (typeof children === 'string' ? children : undefined)
+  const group = use(GroupName)
+  const said = group === null
+    ? text ?? (typeof children === 'string' ? children : undefined)
+    : [text ?? wordsOf(children), wordsOf(note), off, group].filter(Boolean).join(' ')
   return (
     <Line
       {...rest}
@@ -391,6 +446,7 @@ export function MenuSection({
   label,
   ...chosen
 }: SomeOf<Id> | OneOf<Id> | (SectionBase & { value?: undefined })) {
+  const group = use(GroupName)
   let chooses: Partial<SectionProps<object>> = {}
   if (chosen.value !== undefined) {
     const { value } = chosen
@@ -415,7 +471,7 @@ export function MenuSection({
           <span><Words>{title}</Words></span>
         </Header>
       )}
-      {children}
+      <GroupName value={group === null ? null : title ?? label ?? ''}>{children}</GroupName>
     </Section>
   )
 }

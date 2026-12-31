@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useState } from 'react'
 import { Button } from '../../parts/button.tsx'
 import type { Anchor, ReturnTo } from '../../parts/hanging.ts'
-import { few } from '../../parts/listed.ts'
+import { listed } from '../../parts/listed.ts'
 import { Ask } from '../../parts/popup.tsx'
 import { toast } from '../../parts/toast.tsx'
 import { hadOf } from '../../store/ops.ts'
@@ -54,7 +54,7 @@ export function TrashQuestion({ rows, known, onYes, onClose, off, isOpen, ...whe
     <Ask
       {...where}
       title={`Put ${isOne ? (first?.id ?? 'it') : issues(rows.length)} in the trash?`}
-      about={isOne ? (first?.title ?? '') : few(rows.map(({ id }) => id))}
+      about={isOne ? (first?.title ?? '') : rows.map(({ id, claim }) => rows.length > 3 && claim ? `${id} (${whoName(claim.crew)})` : id)}
       width={348}
       isOpen={isOpen}
       onClose={onClose}
@@ -74,11 +74,12 @@ export function TrashQuestion({ rows, known, onYes, onClose, off, isOpen, ...whe
         </>
       }
     >
-      {claimsOf(rows).map(({ crew, ids }) => (
+      {rows.length > 3 && rows.some(({ claim }) => claim) && <span>All claims on these issues end. Each agent is told at its next step.</span>}
+      {rows.length <= 3 && claimsOf(rows).map(({ crew, ids }) => (
         <span key={crew} className="issue-several-claim">
           <Face name={crew} known={known} size={22} />
           <span>
-            <strong>{whoName(crew)} has {few(ids)}.</strong> {ids.length > 1 ? 'Its claims end' : 'Its claim ends'}, and {whoName(crew)} is told at its next step.
+            <strong>{whoName(crew)} has {listed(ids)}.</strong> {ids.length > 1 ? 'Its claims end' : 'Its claim ends'}, and {whoName(crew)} is told at its next step.
           </span>
         </span>
       ))}

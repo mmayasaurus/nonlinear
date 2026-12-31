@@ -1,3 +1,4 @@
+import { RestOf } from '../../parts/long-list.tsx'
 import { createContext, use, useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type Dispatch, type ReactNode, type SetStateAction } from 'react'
 import { Button } from '../../parts/button.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
@@ -377,7 +378,7 @@ export function UndoingProvider({ children }: { children: ReactNode }) {
   const store = useStore()
   const { crew, retired, owner_name: owner } = useBasics()
   const off = useNotNow()
-  const [asking, setAsking] = useState<Omit<Goes, 'one'> & { title: string; sub: string; yes: string; isOpen: boolean }>()
+  const [asking, setAsking] = useState<Omit<Goes, 'one'> & { title: string; sub: string; issues?: readonly string[]; yes: string; isOpen: boolean }>()
   const [[since], setSince] = useState<Asked[]>([])
   const isLettingGo = useRef(false)
 
@@ -517,10 +518,10 @@ export function UndoingProvider({ children }: { children: ReactNode }) {
       const sub = isMine ? `The last change of this window was ${about}` : `Your last change was “${last.words}”.`
       if (!isNow) undo(event)
       // Nobody sees it go: it was made somewhere else.
-      else if (here !== undefined && !issues.includes(here)) setAsking({ event, data, title: 'Undo a change that isn’t on this page?', sub, yes: 'Undo', isOpen: true })
+      else if (here !== undefined && !issues.includes(here)) setAsking({ event, data, title: 'Undo a change that isn’t on this page?', sub, issues, yes: 'Undo', isOpen: true })
       // On a list, whoever changed several of its issues in this window did it there.
       else if (isMine) undo(event, here === undefined ? 0 : last.others, undefined, data)
-      else if (here === undefined && last.others > 0) setAsking({ event, data, title: ALL, sub, yes: 'Undo all', isOpen: true })
+      else if (here === undefined && last.others > 0) setAsking({ event, data, title: ALL, sub, issues, yes: 'Undo all', isOpen: true })
       else undo(event, last.others, undefined, data)
       return true
     }
@@ -572,6 +573,7 @@ export function UndoingProvider({ children }: { children: ReactNode }) {
             </>
           }
         >
+          {asking.issues && <RestOf names={asking.issues} />}
           <p>All changes stay in History.</p>
         </Dialog>
       )}

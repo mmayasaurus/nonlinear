@@ -15,7 +15,7 @@ import { Lead } from './button.tsx'
 import { isComposing } from './composing.ts'
 import { useHanging, type ReturnTo } from './hanging.ts'
 import { Words } from './long-words.tsx'
-import { Chosen, Nothing, Searched, type Searching } from './menu.tsx'
+import { Chosen, findInLongList, noHit, Nothing, Searched, type Searching } from './menu.tsx'
 import { useOff, type CanBeOff } from './off.tsx'
 import { TickBox } from './tick.tsx'
 import './press.ts'
@@ -131,14 +131,15 @@ export function Picker<K extends string | number>(props: PickerProps<K>) {
     if (props.several) props.onChange([...unlisted, ...now])
     else if (now[0] !== undefined) props.onChange(now[0])
   }
+  const automatic = findInLongList(choices.length)
   const list = (
     <ListBox
       className="pop-lines"
-      renderEmptyState={() => <Nothing>{props.nothing}</Nothing>}
+      renderEmptyState={() => <Nothing>{props.nothing ?? (automatic ? noHit : undefined)}</Nothing>}
     >
       {groups(choices).map(({ title, members }) => {
         const lines = members.map((choice) => (
-          <Line key={choice.id} choice={choice} several={props.several ?? false} />
+          <Line key={choice.id} choice={choice} several={props.several ?? false} many={!!automatic} />
         ))
         if (title === undefined) return lines
         return (
@@ -221,7 +222,7 @@ export function Picker<K extends string | number>(props: PickerProps<K>) {
           style={look === 'field' ? { minWidth: 'var(--trigger-width, 0px)', width: props.width } : { width }}
         >
           <Searched
-            search={props.search}
+            search={props.search ?? automatic}
             searchNote={props.searchNote}
             foot={props.foot}
           >
@@ -267,14 +268,16 @@ function TypesOn({ typed }: { typed: RefObject<string> }) {
 }
 
 function Line<K extends string | number>({
-  choice: { id, name, icon, note, right, isDisabled },
+  choice: { id, name, icon, note, group, right, isDisabled },
   several,
+  many,
 }: {
+  many: boolean
   choice: PickerChoice<K>
   several: boolean
 }) {
   return (
-    <ListBoxItem id={id} className="pop-line" textValue={name} isDisabled={isDisabled}>
+    <ListBoxItem id={id} className="pop-line" textValue={many ? [name, note, group].filter(Boolean).join(' ') : name} isDisabled={isDisabled}>
       {({ isSelected }) => (
         <>
           {several && <TickBox on={isSelected} />}

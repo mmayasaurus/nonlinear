@@ -15,6 +15,13 @@
       list-style: none;
     }
   }
+  .team-labels {
+    height: 55vh;
+
+    .team-line {
+      border-bottom: 1px solid var(--line);
+    }
+  }
   .team-line {
     position: relative;
     display: flex;

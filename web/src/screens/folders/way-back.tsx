@@ -12,14 +12,12 @@ import { toast } from '../../parts/toast.tsx'
 import { Quiet } from '../panes/panes.tsx'
 import { useSending } from '../panes/sending.tsx'
 import { Refused } from '../said/refused.tsx'
-import { More } from './listing.tsx'
+import { LongList } from '../../parts/long-list.tsx'
 import type { OutsideChange } from './made-of.ts'
 import { toOpen, useTurnsOff } from './places.ts'
 import { changeInWords, iconOf, plainEntry } from './words.ts'
 
 export const CHANGED = 'Changes by Nonlinear'
-/** So many show at first, and so many more each time. */
-const FIRST = 100
 
 interface WayBackProps {
   /** The newest first. `undefined` while they are looked for. */
@@ -34,25 +32,11 @@ interface WayBackProps {
 /** All that Nonlinear changed in a folder outside, and the way back for each of it. */
 export function WayBack({ changes, onPutBack, onLookAt, off }: WayBackProps) {
   const [ticked, setTicked] = useState<ReadonlySet<number>>(new Set())
-  const [most, setMost] = useState(FIRST)
-  const list = useNextLine()
   const all = useRef<HTMLDivElement>(null)
   // Once they are back, none is ticked, and the button waits for the next one. The list has it then.
   const go = useTurnsOff<HTMLDivElement>(() => all.current?.querySelector<HTMLElement>('li input') ?? toOpen())
   const { send, stateOf } = useSending()
   const { isSending, problem } = stateOf('back')
-  const said = useClock((now) => JSON.stringify((changes ?? []).slice(0, most).map(({ at }) => when(at, now, 'day'))))
-  const days = useMemo(() => {
-    const names = JSON.parse(said) as string[]
-    const found: { day: string; its: OutsideChange[] }[] = []
-    for (const [i, change] of (changes ?? []).slice(0, most).entries()) {
-      const day = names[i] ?? ''
-      const last = found.at(-1)
-      if (last?.day === day) last.its.push(change)
-      else found.push({ day, its: [change] })
-    }
-    return found
-  }, [changes, most, said])
   if (changes === undefined) return <p className="docs-waits" aria-busy="true">Loading changes…</p>
   if (changes.length === 0) {
     return (
@@ -66,58 +50,14 @@ export function WayBack({ changes, onPutBack, onLookAt, off }: WayBackProps) {
   // Only those that are still in the list: nobody puts back what they can't see.
   const chosen = changes.filter(({ id }) => ticked.has(id))
   const count = chosen.length
-  const rest = changes.length - most
   return (
     <Scroller label={CHANGED} className="folder-scroll">
       <div ref={all} className="folder-column" data-narrow>
         <h2>{CHANGED}</h2>
         <p className="way-back-intro">Nonlinear saved a copy before each change.</p>
-        <div ref={list}>
-          {days.map(({ day, its }) => (
-            <section key={day} className="way-back-day" aria-label={day}>
-              <h3>{day}</h3>
-              <ul className="folder-card">
-                {its.map(plainEntry).map((change) => {
-                  const { id, name, kind, at } = change
-                  const says = changeInWords(change)
-                  const isOn = ticked.has(id)
-                  return (
-                    <li key={id} data-key={id} data-on={isOn || undefined}>
-                      <Tick
-                        label={`${name}. ${says}`}
-                        hideLabel
-                        isSelected={isOn}
-                        isDisabled={isSending}
-                        onChange={(now) => {
-                          const next = new Set(ticked)
-                          if (now) next.add(id)
-                          else next.delete(id)
-                          setTicked(next)
-                        }}
-                      />
-                      <Icon name={iconOf[kind]} size={20} />
-                      <span className="way-back-what">
-                        <strong><Title>{name}</Title></strong>
-                        <small><Words>{says}</Words></small>
-                      </span>
-                      <small className="way-back-when"><When at={at} form="time" /></small>
-                      <Button look="text" label={`Preview the previous version of ${name}`} onPress={() => { onLookAt(id) }}>Preview</Button>
-                    </li>
-                  )
-                })}
-              </ul>
-            </section>
-          ))}
-        </div>
-        {rest > 0 && (
-          <More
-            count={Math.min(rest, FIRST)}
-            onPress={() => {
-              setMost(most + FIRST)
-            }}
-            returnTo={() => all.current?.querySelectorAll<HTMLElement>('li input')[most]}
-          />
-        )}
+        <LongList label={CHANGED} rows={changes} first={10} keep={({ id }) => ticked.has(id)}>
+          {(shown) => <Days changes={shown} {...{ ticked, setTicked, isSending, onLookAt }} />}
+        </LongList>
         <div ref={go} className="folder-go">
           <Button
             look="primary"
@@ -142,5 +82,66 @@ export function WayBack({ changes, onPutBack, onLookAt, off }: WayBackProps) {
         {problem !== undefined && <Refused what="No version was restored.">{problem}</Refused>}
       </div>
     </Scroller>
+  )
+}
+
+function Days({ changes, ticked, setTicked, isSending, onLookAt }: {
+  changes: readonly OutsideChange[]
+  ticked: ReadonlySet<number>
+  setTicked: (now: ReadonlySet<number>) => void
+  isSending: boolean
+  onLookAt: WayBackProps['onLookAt']
+}) {
+  const said = useClock((now) => JSON.stringify(changes.map(({ at }) => when(at, now, 'day'))))
+  const days = useMemo(() => {
+    const names = JSON.parse(said) as string[]
+    // A ticked change can come first even when others from that day come later.
+    const found = new Map<string, OutsideChange[]>()
+    for (const [i, change] of changes.entries()) {
+      const day = names[i] ?? ''
+      const its = found.get(day) ?? []
+      its.push(change)
+      found.set(day, its)
+    }
+    return [...found].map(([day, its]) => ({ day, its }))
+  }, [changes, said])
+  return (
+    <div ref={useNextLine()}>
+      {days.map(({ day, its }) => (
+        <section key={day} className="way-back-day" aria-label={day}>
+          <h3>{day}</h3>
+          <ul className="folder-card">
+            {its.map(plainEntry).map((change) => {
+              const { id, name, kind, at } = change
+              const says = changeInWords(change)
+              const isOn = ticked.has(id)
+              return (
+                <li key={id} data-key={id} data-on={isOn || undefined}>
+                  <Tick
+                    label={`${name}. ${says}`}
+                    hideLabel
+                    isSelected={isOn}
+                    isDisabled={isSending}
+                    onChange={(now) => {
+                      const next = new Set(ticked)
+                      if (now) next.add(id)
+                      else next.delete(id)
+                      setTicked(next)
+                    }}
+                  />
+                  <Icon name={iconOf[kind]} size={20} />
+                  <span className="way-back-what">
+                    <strong><Title>{name}</Title></strong>
+                    <small><Words>{says}</Words></small>
+                  </span>
+                  <small className="way-back-when"><When at={at} form="time" /></small>
+                  <Button look="text" label={`Preview the previous version of ${name}`} onPress={() => { onLookAt(id) }}>Preview</Button>
+                </li>
+              )
+            })}
+          </ul>
+        </section>
+      ))}
+    </div>
   )
 }

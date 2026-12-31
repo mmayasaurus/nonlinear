@@ -7,6 +7,7 @@ import { Dialog } from '../../parts/dialog.tsx'
 import { letGoOfNo, textOf } from '../../parts/drafts.ts'
 import { Field } from '../../parts/field.tsx'
 import { restKeys, type ReturnTo } from '../../parts/hanging.ts'
+import { Windowed } from '../../parts/windowed.tsx'
 import { useNextLine } from '../../parts/lines.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Menu, MenuItem, MenuRule, MenuSection, SubMenu } from '../../parts/menu.tsx'
@@ -58,6 +59,10 @@ export function Labels(props: LabelsProps) {
   const [adding, setAdding] = useState<'label' | 'group' | null>(null)
   const list = useNextLine()
   const groups = groupsOf(labels)
+  const lines = groups.flatMap((group): (LabelGroup | LabelView)[] => [group, ...group.labels])
+  const draw = (line: LabelGroup | LabelView, Tag: 'div' | 'li') => 'labels' in line
+    ? <Group key={keyOf(line)} {...props} group={line} Tag={Tag} />
+    : <Row key={line.id} {...props} groups={groups} label={line} Tag={Tag} />
   const begun = props.useDrafts(aboutOf({ team: team.prefix }))
   const isGroupBegun = isNewGroup(textOf(begun, GROUP), groups)
   const isLabelBegun = !isGroupBegun && textOf(begun, NAME).trim() !== ''
@@ -78,14 +83,16 @@ export function Labels(props: LabelsProps) {
   return (
     <div className="settings" data-place="team-labels">
       <div>
-        <p className="settings-intro">Labels sort your issues any way you like. In a group you can allow only one label on each issue.</p>
+        <p className="settings-intro">{labels.length > 10 && `${counted(labels.length, 'label')}. `}Labels sort your issues any way you like. In a group you can allow only one label on each issue.</p>
         <div className="team-list">
-          <ul ref={list} aria-label={`Labels of ${team.name}`}>
-            {groups.flatMap((group) => [
-              <Group key={keyOf(group)} {...props} group={group} />,
-              ...group.labels.map((label) => <Row key={label.id} {...props} groups={groups} label={label} />),
-            ])}
-          </ul>
+          {lines.length > 50 ? (
+            <Windowed label={`Labels of ${team.name}`} place="labels" className="team-labels" rows={lines} height={47}
+              keyOf={(line) => 'labels' in line ? keyOf(line) : String(line.id)} textOf={(line) => line.name ?? 'Ungrouped'}>
+              {(line) => draw(line, 'div')}
+            </Windowed>
+          ) : (
+            <ul ref={list} aria-label={`Labels of ${team.name}`}>{lines.map((line) => draw(line, 'li'))}</ul>
+          )}
           {labels.length === 0 && <p className="team-list-none">No labels yet.</p>}
           <div className="team-list-more">
             {adds('label', isLabelBegun)}
@@ -105,14 +112,14 @@ const isNewGroup = (name: string, groups: readonly LabelGroup[]) => name.trim() 
 /** What the head of a group is called among the lines of the list. */
 const headOf = (name: string | null) => `group ${name ?? ''}`
 /** The button of a group that is called so, wherever it stands by now. */
-const buttonOf = (name: string) => document.querySelector<HTMLElement>(`[data-place="team-labels"] [data-key="${CSS.escape(headOf(name))}"] .icon-button`)
+const buttonOf = (name: string) => document.querySelector<HTMLElement>(`[data-place="team-labels"] [data-group="${CSS.escape(headOf(name))}"] .icon-button`)
 
 /** By its first label and not by its name: with another name it stays the same line, and whoever
     is in it stays there. */
 const keyOf = ({ name, labels }: LabelGroup) => `group ${name === null ? 'none' : String(Math.min(...labels.map(({ id }) => id)))}`
 
 /** The head of a group, with what holds for all of it. Its name is kept at each of its labels. */
-function Group({ team, group, off, edit, useDrafts }: LabelsProps & { group: LabelGroup }) {
+function Group({ Tag, team, group, off, edit, useDrafts }: LabelsProps & { Tag: 'div' | 'li'; group: LabelGroup }) {
   const { name, labels, pickOne } = group
   // The window belongs to the name for which it was opened. In another window its first label can go
   // to another group, or the group gets another name. The words stay a draft of the old one then.
@@ -131,7 +138,7 @@ function Group({ team, group, off, edit, useDrafts }: LabelsProps & { group: Lab
   const at = labels.find((label) => label.team === null && label.pick_one) ?? labels.find((label) => label.team === team.prefix) ?? labels[0]
   const scope = at?.team === null ? ' · For every team' : ''
   return (
-    <li className="team-line team-group" data-key={headOf(name)} tabIndex={-1}>
+    <Tag className="team-line team-group" data-group={headOf(name)} data-key={Tag === 'li' ? headOf(name) : undefined} tabIndex={-1}>
       <h2><Words>{name ?? 'Ungrouped'}</Words></h2>
       {name !== null && at && (
         <>
@@ -163,7 +170,7 @@ function Group({ team, group, off, edit, useDrafts }: LabelsProps & { group: Lab
           )}
         </>
       )}
-    </li>
+    </Tag>
   )
 }
 
@@ -227,7 +234,7 @@ function GroupName({ name, team, off, useDrafts, onClose, onSave, returnTo }: Gr
 /** What stands for "in no group" where one can be chosen. No group has an empty name. */
 const NONE = ''
 
-function Row({ onIssues, label, groups, counts, off, edit, useField, useUnsaved, onJoin, onTrash }: LabelsProps & { label: LabelView; groups: readonly LabelGroup[] }) {
+function Row({ Tag, onIssues, label, groups, counts, off, edit, useField, useUnsaved, onJoin, onTrash }: LabelsProps & { Tag: 'div' | 'li'; label: LabelView; groups: readonly LabelGroup[] }) {
   const { id, name, color, group } = label
   const writing = useField({ label: id }, 'name', name)
   const isSaving = isBeingSaved(useUnsaved({ label: id }))
@@ -239,7 +246,7 @@ function Row({ onIssues, label, groups, counts, off, edit, useField, useUnsaved,
     if (off === undefined) edit([{ what: { label: id }, changes }]).catch(quietly)
   }
   return (
-    <li className="team-line" data-key={id} tabIndex={-1}>
+    <Tag className="team-line" data-key={Tag === 'li' ? id : undefined} tabIndex={-1}>
       <LabelDot color={color} />
       <span className="team-label-name">
         <NameInPlace label={`Name of ${name}`} {...{ name, writing, isOpen, isSaving, off }} isFixed={isOwnLook} onOpen={setOpen} />
@@ -275,7 +282,7 @@ function Row({ onIssues, label, groups, counts, off, edit, useField, useUnsaved,
         <MenuRule />
         <MenuItem icon="trash" off={off} onAction={() => { onTrash(label) }}>Move to Trash…</MenuItem>
       </Menu>
-    </li>
+    </Tag>
   )
 }
 

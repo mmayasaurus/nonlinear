@@ -975,6 +975,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
     const shapeOf = (id: string) => (api.getSceneElements() as unknown as readonly Shape[]).find((one) => one.id === id)
     return (
       <Things
+        onOpenNote={setOpenNote}
         things={things}
         notes={notes}
         people={people}

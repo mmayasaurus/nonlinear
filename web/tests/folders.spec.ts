@@ -1640,14 +1640,14 @@ test.describe('the focus is somewhere when what had it goes', () => {
 })
 
 for (const [what, look, first] of [
-  ['changes', { changes: '150' }, (page: Page) => page.getByRole('checkbox', { name: /^Note 101\./ })],
-  ['things in a folder', { open: 'Work', entries: '150' }, (page: Page) => page.getByRole('main').getByRole('table').getByRole('row', { name: /^Note 101 / })],
+  ['changes', { changes: '150' }, (page: Page) => page.getByRole('checkbox', { name: /^Note 11\./ })],
+  ['things in a folder', { open: 'Work', entries: '150' }, (page: Page) => page.getByRole('main').getByRole('table').getByRole('row', { name: /^Note 11 / })],
 ] as const) {
   test(`many ${what} come in parts, and the first new one has the focus when the button goes`, async ({ page }) => {
     await open(page, look)
     await expect(first(page)).toHaveCount(0)
-    await button(page, 'Show 50 more').press('Enter')
-    await expect(button(page, 'Show 50 more')).toHaveCount(0)
+    await button(page, 'Show 100 more').press('Enter')
+    await expect(button(page, 'Show 100 more')).toHaveCount(0)
     await expect(first(page)).toBeFocused()
   })
 }

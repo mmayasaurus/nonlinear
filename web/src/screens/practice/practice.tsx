@@ -230,7 +230,7 @@ export function Practice(props: PracticeProps & {
                 </div>
               </div>
               <p>Copied <When at={look.since} form="at" />. Linear and your real board weren’t changed. Agents in Practice: {look.agents ? 'On' : 'Off'}.</p>
-              {report && <Report report={report} missingUrls={props.missingUrls} />}
+              {report && <Report report={report} useMissingUrl={props.useMissingUrl} />}
               <Foot note="Open Practice, then choose Compare 20 in Preferences, General.">
                 {report && <Button off={off} isPending={pending} onPress={() => {
                   send({ practice_save_report: { since: look.since } })
