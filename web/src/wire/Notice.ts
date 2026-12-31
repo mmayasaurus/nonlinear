@@ -2,6 +2,7 @@
 import type { NoticeAsk } from "./NoticeAsk.ts";
 import type { NoticeMove } from "./NoticeMove.ts";
 import type { NoticeNews } from "./NoticeNews.ts";
+import type { PullVerdict } from "./PullVerdict.ts";
 
 /**
  * What an agent hasn't heard: what became of its questions, which of its issues have
@@ -11,7 +12,7 @@ export type Notice = {
 /**
  * Claim, repository, pull request and the observation that was delivered.
  */
-pulls?: Array<[number, number, number, number]>, 
+pulls?: Array<[number, number, number, number, PullVerdict]>, 
 /**
  * A note and the last reply heard, or zero for the original note.
  */

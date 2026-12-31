@@ -84,7 +84,7 @@ export function RowInside({ row, isChosen }: InsideProps) {
         <TitleOf row={row} />
       </span>
       <span className="issue-row-facts">
-        <Facts row={row} />
+        <Facts row={row} tinted={isChosen} />
         <Flags row={row} isTinted={isChosen} isRow />
         {estimates && size !== undefined && <Size value={size} estimates={estimates.as} />}
       </span>
@@ -169,7 +169,7 @@ export function CardInside({ row, isChosen }: InsideProps) {
           <span className="issue-card-does"><Does row={row} /></span>
         </span>
       )}
-      <Facts row={row} isCard />
+      <Facts row={row} tinted={isChosen} isCard />
       <Flags row={row} isTinted={isChosen} />
     </>
   )
@@ -231,7 +231,7 @@ const LABELS = 2
 const labelsOf = (row: IssueRow, known: Known) => row.labels.flatMap((id) => known.labels.find((one) => one.id === id) ?? [])
 
 /** What the Display menu can add. */
-function Facts({ row, isCard = false }: { row: IssueRow; isCard?: boolean }) {
+function Facts({ row, tinted, isCard = false }: { row: IssueRow; tinted: boolean; isCard?: boolean }) {
   const { show, known, movedOn } = use(Look)
   const moved = movedWords(movedOn?.get(row.id))
   const count = (icon: IconName, much: string, said: string) => (
@@ -272,7 +272,7 @@ function Facts({ row, isCard = false }: { row: IssueRow; isCard?: boolean }) {
           Pull request {firstPull.number}
           {extraPulls > 0 && ` +${String(extraPulls)}`}
         </span>
-        <PullBadge pull={firstPull} />
+        <PullBadge pull={firstPull} tinted={tinted} />
       </span>
     ),
     moved !== null && <span key="moved" className="issue-fact"><Icon name="cycle" size={15} /><span>{moved}</span></span>,

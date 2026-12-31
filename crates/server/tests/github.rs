@@ -1,5 +1,5 @@
 //! A real server with a stand-in for gh. GraphQL fixtures follow the public schema in
-//! the plan. Their shape and cost still need checking against a public repository.
+//! the plan. The query was also accepted on a public repository for two points.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod common;
@@ -818,10 +818,13 @@ fn a_second_look_checks_the_same_head_and_uses_the_names_from_github() {
         now(&s)["repos"][0]["trouble"].is_string()
     });
     s.clock.advance(301_000);
+    assert!(says().contains("Clean, ready to merge"));
+    s.clock.advance(300_000);
     assert!(says().contains("Not known now"));
     assert!(!s.lines.all().join(" ").contains("private words"));
     one["isDraft"] = json!(true);
     one["mergeable"] = json!("CONFLICTING");
+    one["mergeStateStatus"] = json!("UNSTABLE");
     one["latestOpinionatedReviews"] =
         json!({"totalCount":1,"nodes":[{"state":"CHANGES_REQUESTED"}]});
     one["reviewThreads"] = json!({"totalCount":2,"nodes":[{"isResolved":false,"isOutdated":true}]});
@@ -838,6 +841,7 @@ fn a_second_look_checks_the_same_head_and_uses_the_names_from_github() {
         "> Build",
         "1 check still running",
         "Merge conflict",
+        "An optional check",
         "requested changes",
         "1 open review thread",
         "couldn’t be checked",
@@ -931,6 +935,54 @@ fn three_hundred_across_rounds_and_one_that_comes_twice() {
 }
 
 #[test]
+fn later_pages_cannot_date_a_draft_or_skip_a_merge() {
+    let gh = Gh::new();
+    let s = open(&gh);
+    let id = s.issue("One");
+    let mut draft = pull(1, &id, BEFORE);
+    draft["isDraft"] = json!(true);
+    let mut first = page(REPO, &[draft, merged(pull(2, "old", BEFORE), BEFORE)]);
+    first["data"]["repository"]["open"]["pageInfo"] =
+        json!({"hasNextPage":true,"endCursor":"next"});
+    // Hold the second page until the owner has moved the issue.
+    first["data"]["rateLimit"]["remaining"] = json!(1);
+    gh.prints(&all_of(REPO), 0, &answer(200, &[], &first.to_string()));
+    gh.prints(
+        &(all_of(REPO) + "next"),
+        0,
+        &answer(200, &[], &page(REPO, &[]).to_string()),
+    );
+    link(&s, &[], &[REPO]);
+    let pause = waits(&s);
+    until("the draft", || {
+        !s.store.view_issue(&id).unwrap().pulls.is_empty()
+    });
+    s.clock.advance(1000);
+    s.store.set_status(&owner_ctx(), &id, "progress").unwrap();
+    // This close predates the HTTP Date but follows the newest close on the first pass.
+    let closed = merged(pull(3, "other", BEFORE), "2026-12-27T00:59:59Z");
+    let mut next = page(REPO, &[pull(1, &id, BEFORE), closed]);
+    next["data"]["repository"]["closed"]["pageInfo"] =
+        json!({"hasNextPage":true,"endCursor":"older"});
+    // GitHub's clock advances with the Mac's while we wait for the reset.
+    let date = [("Date", "Sun, 27 Dec 2026 01:30:02 GMT")];
+    gh.prints(&all_of(REPO), 0, &answer(200, &date, &next.to_string()));
+    gh.prints(
+        &(all_of(REPO) + "older"),
+        0,
+        &answer(200, &[], &page(REPO, &[]).to_string()),
+    );
+    s.clock.advance(pause);
+    until("the draft to open", || {
+        s.store.view_issue(&id).unwrap().pulls[0].state == PullState::Open
+    });
+    assert_eq!(status(&s, &id), "progress");
+    until("the older merges", || {
+        gh.asked(&(all_of(REPO) + "older")) > 0
+    });
+}
+
+#[test]
 fn half_a_look_is_none() {
     let gh = Gh::new();
     let s = open(&gh);
@@ -938,9 +990,18 @@ fn half_a_look_is_none() {
     let one = pull(1, &id, BEFORE);
     let mut half = page(REPO, slice::from_ref(&one));
     half["errors"] = json!([{"type":"OTHER"}]);
-    gh.prints(&all_of(REPO), 0, &answer(200, &[], &half.to_string()));
+    let mut first = page(REPO, &[]);
+    first["data"]["repository"]["open"]["pageInfo"] = json!({"hasNextPage":true,"endCursor":"bad"});
+    gh.prints(&all_of(REPO), 0, &answer(200, &[], &first.to_string()));
+    gh.prints(
+        &(all_of(REPO) + "bad"),
+        0,
+        &answer(200, &[], &half.to_string()),
+    );
     link(&s, &[], &[REPO]);
-    until("tries", || gh.asked("repos/") >= 2);
+    until("the cursor to fail", || {
+        now(&s)["repos"][0]["trouble"].is_string()
+    });
     assert_eq!(status(&s, &id), "todo");
     gh.has(REPO, &[one]);
     until("the whole answer", || status(&s, &id) == "review");
@@ -1347,7 +1408,8 @@ fn a_404_is_asked_once_an_hour() {
     let not_found = "{\"message\":\"Not Found\",\"status\":\"404\"}";
     let no_right = "{\"message\":\"Resource not accessible by personal access token\"}";
     let left = ("X-Ratelimit-Remaining", "4000");
-    for (status, body) in [(404, not_found), (403, no_right)] {
+    let forbidden = r#"{"data":{"repository":null},"errors":[{"type":"FORBIDDEN"}]}"#;
+    for (status, body) in [(404, not_found), (403, no_right), (200, forbidden)] {
         let gh = Gh::new();
         let s = open(&gh);
         gh.has(REPO, &[pull(1, "no-id", BEFORE)]);
@@ -1368,7 +1430,9 @@ fn a_404_is_asked_once_an_hour() {
     gh.prints(&all_of(REPO), 1, &answer(404, &[left], not_found));
     link(&s, &[], &[REPO]);
     until("it to be gone", || now(&s)["repos"][0]["gone"] == true);
-    gh.has(REPO, &[]);
+    let mut empty = page(REPO, &[]);
+    empty["data"]["repository"]["defaultBranchRef"] = Value::Null;
+    gh.prints(&all_of(REPO), 0, &answer(200, &[], &empty.to_string()));
     until("it to be back", || now(&s)["repos"][0]["gone"] == false);
 }
 

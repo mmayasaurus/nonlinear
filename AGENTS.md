@@ -163,8 +163,8 @@ Read these before you change anything. The project owner is "the owner".
   A server asks GitHub only if `Settings::github` says where the program is, and
   usually it says nowhere. Tests give the path of a script, as
   `crates/server/tests/github.rs` does. With `nonlinear-server --window-for-tests`
-  that is `NONLINEAR_GH`. What may be asked at all is in `is_known` in
-  `crates/server/src/gh.rs`: three addresses, only for looking.
+  that is `NONLINEAR_GH`. In `crates/server/src/gh.rs`, `is_known` allows only the rate
+  limit and the repository list. `Question::look` sends the fixed read-only GraphQL query.
 - Every message a person might read is plain English. All errors are handled.
   No debug printing.
 - For screen text, command help and the guide, follow [How Nonlinear talks](docs/how-the-app-talks.md).

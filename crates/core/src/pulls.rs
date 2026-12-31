@@ -1282,17 +1282,30 @@ pub(crate) fn forget_unlinked(
 
 // ---- What is shown ----
 
+/// A link on the issue survives a move or unlink. Live results follow repository access.
+/// Start with teams so SQLite uses the team-first index and builds the list just once.
+pub(crate) const LIVE_REPO: &str = "repos.id IN (
+    SELECT rt.repo_id FROM teams CROSS JOIN repo_teams rt ON rt.team_id = teams.id
+    WHERE rt.linked_at IS NOT NULL AND teams.trashed_at IS NULL
+      AND (NOT EXISTS(SELECT 1 FROM crew_teams WHERE crew_id = ?1)
+           OR EXISTS(SELECT 1 FROM crew_teams WHERE crew_id = ?1 AND team_id = teams.id)))";
+
 /// The pull requests of an issue, apart from those of which somebody said that they aren't
 /// about it. `these` is a list of the numbers of issues. Anybody can open as many as they
 /// like, so those of the repository itself come first.
-const SHOWN: &str = "
+fn shown() -> String {
+    format!(
+        "
     SELECT issue_pulls.issue_id, repos.name, pull_requests.number, pull_requests.state,
-        pull_requests.from_outside, repos.github_id, pull_requests.commit_id, pull_requests.title, pull_requests.branch
-    FROM json_each(?1) these
+        pull_requests.from_outside, CASE WHEN ?1 IS NULL OR {LIVE_REPO} THEN repos.github_id END,
+        pull_requests.commit_id, pull_requests.title, pull_requests.branch
+    FROM json_each(?2) these
     CROSS JOIN issue_pulls ON issue_pulls.issue_id = these.value AND issue_pulls.kind <> 'not'
     CROSS JOIN pull_requests ON pull_requests.id = issue_pulls.pull_id AND commit_id <> ''
     CROSS JOIN repos ON repos.id = pull_requests.repo_id
-    ORDER BY pull_requests.from_outside, pull_requests.number DESC, repos.name";
+    ORDER BY pull_requests.from_outside, pull_requests.number DESC, repos.name"
+    )
+}
 
 /// The first few marks of each, and how many there are.
 type Marks = HashMap<i64, (Vec<PullMark>, u32)>;
@@ -1302,8 +1315,12 @@ pub(crate) fn pulls_of(
     store: Option<&Store>,
     conn: &Connection,
     these: &str,
+    crew: Option<i64>,
 ) -> Result<Marks, CoreError> {
-    marks(store, conn.prepare(SHOWN)?.query([these])?)
+    marks(
+        store,
+        conn.prepare_cached(&shown())?.query(params![crew, these])?,
+    )
 }
 
 /// The same for each of the crew, or for only one: those of the issues that it works on, or was
@@ -1331,6 +1348,7 @@ pub(crate) fn pulls_by_crew(
 /// Each row begins with whose it is. Then comes what the mark says.
 fn marks(store: Option<&Store>, mut rows: Rows) -> Result<Marks, CoreError> {
     let mut found = Marks::new();
+    let snapshot = store.map(|store| (store.pull_looks(), store.now(), store.elapsed().1));
     while let Some(row) = rows.next()? {
         let (marks, in_all) = found.entry(row.get(0)?).or_default();
         *in_all += 1;
@@ -1344,12 +1362,11 @@ fn marks(store: Option<&Store>, mut rows: Rows) -> Result<Marks, CoreError> {
             state: state_of(&row.get::<_, String>(3)?)?,
             from_outside: row.get(4)?,
         };
-        if let (Some(store), Some(repo)) = (store, row.get(5)?) {
+        if let (Some((looks, now, elapsed)), Some(repo)) = (&snapshot, row.get(5)?) {
             let commit: String = row.get(6)?;
-            mark.status = store
-                .pull_looks()
+            mark.status = looks
                 .get(repo, mark.number, &commit, mark.state)
-                .map(|one| one.current(store));
+                .map(|one| one.current(*now, *elapsed));
         }
         marks.push(mark);
     }
@@ -1361,20 +1378,22 @@ pub(crate) fn pulls_on(
     store: &Store,
     conn: &Connection,
     issue: i64,
+    crew: Option<i64>,
 ) -> Result<Vec<PullView>, CoreError> {
-    let mut statement = conn.prepare(SHOWN)?;
-    let mut rows = statement.query([json!([issue]).to_string()])?;
+    let mut statement = conn.prepare_cached(&shown())?;
+    let mut rows = statement.query(params![crew, json!([issue]).to_string()])?;
+    let looks = store.pull_looks();
+    let (now, elapsed) = (store.now(), store.elapsed().1);
     let mut found = Vec::new();
     while let Some(row) = rows.next()? {
         let (repo, number): (String, u32) = (row.get(1)?, row.get(2)?);
         let state = state_of(&row.get::<_, String>(3)?)?;
         let commit: String = row.get(6)?;
-        let looks = store.pull_looks();
         let seen = row
             .get::<_, Option<i64>>(5)?
             .and_then(|id| looks.get(id, number, &commit, state));
         found.push(PullView {
-            status: seen.map(|one| one.current(store)),
+            status: seen.map(|one| one.current(now, elapsed)),
             details: seen.map(|one| one.details.clone()),
             url: format!("https://github.com/{repo}/pull/{number}"),
             repo,

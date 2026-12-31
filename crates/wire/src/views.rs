@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{GoneFile, Ms, NameFolder, PullView, SetFor, WhoChecks};
+use crate::{GoneFile, Ms, NameFolder, PullVerdict, PullView, SetFor, WhoChecks};
 
 /// Who checks an agent's work on one issue. It counts at the level "Another agent", and for
 /// work that waits for a check at the level "Checks". At the level "You" it is the owner.
@@ -378,7 +378,7 @@ pub struct AskView {
 pub struct Notice {
     /// Claim, repository, pull request and the observation that was delivered.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub pulls: Vec<(i64, i64, u32, Ms)>,
+    pub pulls: Vec<(i64, i64, u32, Ms, PullVerdict)>,
     /// A note and the last reply heard, or zero for the original note.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<(i64, i64)>,
