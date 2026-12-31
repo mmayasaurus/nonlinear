@@ -835,13 +835,17 @@ pub(crate) async fn answer(
         WindowOp::AddDocsFolder {
             project,
             agents,
+            agent_write,
             hidden,
+            write,
             ..
         }
         | WindowOp::ChangeDocsFolder {
             project,
             agents,
+            agent_write,
             hidden,
+            write,
             ..
         } => {
             let by = ctx.clone();
@@ -873,7 +877,20 @@ pub(crate) async fn answer(
             })
             .await?;
             let replacing = matches!(&op, WindowOp::ChangeDocsFolder { pick: Some(_), .. });
-            if (replacing && agents) || folder.increases_access(project, agents, hidden) {
+            if agent_write && !(write && agents) {
+                return Err(Refusal::invalid("Allow Nonlinear to edit this folder first."));
+            }
+            if write && (replacing || !folder.write || (hidden && !folder.hidden)) {
+                takes_its_time(link);
+                let turn = app.busy.with_dialog("write docs folder")?;
+                let words = format!("Allow Nonlinear to create, edit, rename and move text files here to the Mac’s Trash? It will keep earlier text in your workspace and a hidden copy beside each changed file.\n\n{}", folder.path);
+                if ask(&app, window, turn, nothing_first, move |desk, ()| {
+                    Ok(json!(desk.yes(&words, "Allow editing")))
+                }).await? != json!(true) {
+                    return Err(Refusal::invalid("Editing wasn’t allowed. Choose Only look or confirm editing on your Mac."));
+                }
+            }
+            if (replacing && agents) || (agent_write && !folder.agent_write) || folder.increases_access(project, agents, hidden) {
                 takes_its_time(link);
                 let turn = app.busy.with_dialog("share docs folder")?;
                 let scope = if let Some(id) = project {
@@ -896,8 +913,9 @@ pub(crate) async fn answer(
                 } else {
                     ""
                 };
+                let access = if agent_write { "read it and edit existing text files" } else { "read it" };
                 let words = format!(
-                    "Allow access to this folder? {scope} will be able to read it.{extra} They may send what they read to their AI providers. Files that may contain passwords stay private.\n\n{}",
+                    "Allow access to this folder? {scope} will be able to {access}.{extra} They may send what they read to their AI providers. Files that may contain passwords stay private.\n\n{}",
                     folder.path
                 );
                 if ask(&app, window, turn, nothing_first, move |desk, ()| {
@@ -916,7 +934,7 @@ pub(crate) async fn answer(
                 let id = app.store.save_docs_folder(
                     &ctx,
                     &folder,
-                    (project, agents, hidden),
+                    nonlinear_core::docs_folders::DocsSettings { project, agents, agent_write, hidden, write },
                     replacing,
                     &op,
                 )?;
@@ -937,6 +955,24 @@ pub(crate) async fn answer(
                     }
                 }
                 Ok(json!(id))
+            })
+            .await?
+        }
+        WindowOp::WriteDocsText { id, revision, edit } => {
+            let desk = window.desk.clone();
+            blocking(move || {
+                app.in_place()?;
+                crate::docs_folders::edit_file(&app, &ctx, id, revision, edit, desk)
+            }).await?
+        }
+        WindowOp::DocsChanges { id, change } => {
+            // A preview may also ask the disk for a late edit through an old handle.
+            blocking(move || {
+                app.in_place()?;
+                if app.is_only_looked_at() || app.is_practice() {
+                    return Err(crate::docs_folders::missing());
+                }
+                Ok(json!(app.store.docs_changes(&ctx, id, change)?))
             })
             .await?
         }

@@ -732,8 +732,16 @@ fn crates_linear_knows_no_keychain() {
 }
 
 #[test]
-fn docs_folders_only_read_the_disk() {
+fn only_the_docs_folder_writer_changes_the_disk() {
     let all = code();
+    // A new module for reading or navigating a folder cannot introduce
+    // a second writer that skips keeping the original and checking the grant.
+    let writer = "crates/core/src/docs_folders/writing.rs";
+    assert!(has(&all[writer], "renameat_with"));
+    let other_parts = all
+        .keys()
+        .filter(|name| name.contains("/src/docs_folders/") && *name != writer)
+        .map(|name| (name.as_str(), "", ""));
     // The Mac also handles unrelated commands that do write, such as Save As.
     for (name, start, end) in [
         ("crates/core/src/code.rs", "", ""),
@@ -755,7 +763,10 @@ fn docs_folders_only_read_the_disk() {
             "impl Outside for TheMac {",
             "fn show_in_finder(",
         ),
-    ] {
+    ]
+    .into_iter()
+    .chain(other_parts)
+    {
         let mut source = all[name].as_str();
         if !start.is_empty() {
             source = source

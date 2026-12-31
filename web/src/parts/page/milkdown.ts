@@ -107,7 +107,7 @@ export interface OpenedPage {
   /** Shows what the page says now. The piece with the cursor waits. Gives back what the editor has
       then: from there on that is what somebody goes on writing from. `isBusy`: a menu or a field of ours
       is open for what is chosen, so that waits, too, although the focus is there. */
-  show: (text: string, isBusy: boolean) => string
+  show: (text: string, isBusy: boolean, isField?: boolean) => string
   /** Looks again at what the text names. */
   lookAgain: () => void
   /** `text`: the one in which their lines count. `null`: another one than is shown. */
@@ -282,13 +282,15 @@ export async function openPage(root: HTMLElement, text: string, ways: Ways): Pro
   return {
     view,
     ctx: editor.ctx,
-    show(next, isBusy) {
+    show(next, isBusy, isField) {
       if (next === last) return last
       const { state } = view
       const { $from, $to, from, to } = state.selection
       const isHere = isBusy || view.hasFocus() || view.composing || view.dragging !== null
       // What is chosen as a whole, such as a block that is dragged, has no block around it.
-      const own = isHere ? ([$from.depth > 0 ? $from.before() : from, $to.depth > 0 ? $to.after() : to] as const) : undefined
+      // In a short field a changed draft is an acknowledgement (for example a
+      // sent comment), or the user's own Undo. Don't keep the old words at the cursor.
+      const own = isHere && !isField ? ([$from.depth > 0 ? $from.before() : from, $to.depth > 0 ? $to.after() : to] as const) : undefined
       const { tr, waits } = carry(editor.ctx, state, next, own)
       isShowing = true
       try {

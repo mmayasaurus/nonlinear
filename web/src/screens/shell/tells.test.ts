@@ -65,6 +65,7 @@ const inTheCore: Partial<Record<string, string>> = {
   'chat new': 'chat_new', 'chat say': 'chat_say', 'chat go_on': 'chat_again', 'chat ask_again': 'chat_again',
   'chat tune': 'chat_tune', 'chat model': 'chat_set_model', 'chat rename': 'chat_rename', 'chat usual': 'set_tuning_usual',
   'chat mac_add': 'mac_model_add', 'chat mac_change': 'mac_model_change',
+  edit_folder: 'write_docs_text',
 }
 
 test('⌘Z knows of each call whether the core takes it back, and says no more than the core does', () => {

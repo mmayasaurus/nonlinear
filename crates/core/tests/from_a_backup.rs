@@ -163,8 +163,35 @@ fn a_backup_that_was_put_back_by_hand_says_so_and_gives_nobody_a_claim_back() {
             .tempdir_in("/tmp")
             .unwrap();
         let picked = p.store.pick_docs_folder(dir.path(), None).unwrap();
-        p.store
-            .add_docs_folder(&owner_ctx(), &picked, None, true, false)
+        let folder = p
+            .store
+            .save_docs_folder(
+                &owner_ctx(),
+                &picked,
+                nonlinear_core::docs_folders::DocsSettings {
+                    agents: true,
+                    write: true,
+                    ..Default::default()
+                },
+                false,
+                &(),
+            )
+            .unwrap();
+        let file = dir.path().join("note.md");
+        fs::write(&file, "original").unwrap();
+        let change = p
+            .store
+            .write_docs_text(
+                &owner_ctx(),
+                folder,
+                0,
+                &nonlinear_wire::DocsEdit::Text {
+                    path: "note.md".into(),
+                    base: "original".into(),
+                    text: "new".into(),
+                },
+                |_| unreachable!(),
+            )
             .unwrap();
         let (snapshot, a, key) = worked(&p);
         p.clock.advance(40 * DAY);
@@ -179,7 +206,16 @@ fn a_backup_that_was_put_back_by_hand_says_so_and_gives_nobody_a_claim_back() {
         let store = Arc::new(Store::open(Home::open(&new).unwrap(), p.clock.clone()).unwrap());
         store.start_worked().unwrap();
         let restored = store.docs_folders(&owner_ctx()).unwrap().remove(0);
-        assert!(!restored.agents);
+        assert!(!restored.agents && !restored.write);
+        assert_eq!(
+            store
+                .docs_changes(&owner_ctx(), folder, Some(change))
+                .unwrap()[0]
+                .before
+                .as_deref(),
+            Some("original")
+        );
+        assert_eq!(fs::read_to_string(&file).unwrap(), "new");
         store
             .add_docs_folder(&owner_ctx(), &restored, None, true, false)
             .unwrap();

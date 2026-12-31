@@ -21,14 +21,16 @@ import { entryNow, useAddress, useGo, useWords } from '../shell/router.tsx'
 import { useUndoing } from '../shell/undoing.tsx'
 import { AddFolder } from './add-folder.tsx'
 import { Folders } from './folders.tsx'
+import { FileActions } from './file-actions.tsx'
 import { Listing } from './listing.tsx'
 import type { Folder, NewFolder } from './made-of.ts'
+import { FolderChanges, MissingText, WriteFile, type LastText } from './write-file.tsx'
 import { Preview } from './preview.tsx'
 import type { Seen } from './tree.tsx'
 import { agentsInWords, folderOf, waysTo } from './words.ts'
 
 const docsHref = '/docs'
-const access = (folder: DocsPlace) => folder.agents ? 'read' : 'no'
+const access = (folder: DocsPlace) => folder.agent_write ? 'write' : folder.agents ? 'read' : 'no'
 
 export function DocsFolders({ children }: { children: (folders: ReactNode, empty: boolean) => ReactNode }) {
   const { projects, copy } = useBasics()
@@ -58,8 +60,8 @@ export function DocsFolders({ children }: { children: (folders: ReactNode, empty
     if (chosen) choose(null)
     else if (place) go.to(folderHref(place.id, path))
   }
-  const onAdd = ({ agents, hidden, project }: NewFolder) => {
-    const share = { agents: agents === 'read', hidden, project }
+  const onAdd = ({ agents, hidden, project, write }: NewFolder) => {
+    const share = { agents: agents !== 'no', agent_write: agents === 'write', hidden, project, write }
     const saved = chosen ? tell({ window: { add_docs_folder: { ...share, pick: chosen.pick } } })
       : tell({ window: { change_docs_folder: { ...share, id: Number(id), from: editing?.revision ?? -1, pick: null } } })
     return saved.then((number) => {
@@ -89,7 +91,7 @@ export function DocsFolders({ children }: { children: (folders: ReactNode, empty
     const onReplace = () => store.call({ window: { pick_docs_folder: { replace: place.id } } }).then((picked) => {
       if (!picked) return
       const { id, agents, hidden, project, revision: from } = place
-      return tell({ window: { change_docs_folder: { id, agents, hidden, project, from, pick: picked.pick } } })
+      return tell({ window: { change_docs_folder: { id, agents, hidden, project, from, write: false, agent_write: false, pick: picked.pick } } })
         .then(() => { go.to(folderHref(id)) })
     })
     return <Browse key={JSON.stringify([data, id])} {...{ place, path, onChoose, onReplace }} />
@@ -161,7 +163,9 @@ function useMatches({ id, revision }: DocsPlace, words: string) {
   return online ? undefined : 'Search will resume when Nonlinear reconnects.'
 }
 
-type Open = { path: string; answer?: DocsRead; problem?: string }
+const editableKind = (kind: DocsEntry['kind']) => ['note', 'text', 'table'].includes(kind)
+
+type Open = { path: string; answer?: DocsRead; problem?: string; last?: LastText | undefined }
 
 function Browse({ place, path, onChoose, onReplace }: { place: DocsPlace; path: string; onChoose: () => Promise<void>; onReplace: () => Promise<void> }) {
   const { id } = place
@@ -181,8 +185,11 @@ function Browse({ place, path, onChoose, onReplace }: { place: DocsPlace; path: 
   const answer = here?.answer
   const file = typeof answer === 'object' && 'file' in answer ? answer.file : undefined
   const listing = typeof answer === 'object' && 'listing' in answer ? answer.listing : undefined
-  const folder: Folder = { ...place, path: place.path ?? '', away, write: false, agents: access(place), agents_see_keys: false }
+  const folder: Folder = { ...place, path: place.path ?? '', away, agents: access(place), agents_see_keys: false }
   const hrefOf = (to: string) => folderHref(id, to)
+  const [changes] = useWords('changes')
+  const changesHref = hrefOf('') + '&changes=1'
+  const isAtChanges = changes === '1'
   const settingsHref = hrefOf(path) + '&settings=1'
   const onOpen = (to: string) => { go.to(hrefOf(to)) }
   const stamps = useRef(new Map<string, string>())
@@ -279,7 +286,9 @@ function Browse({ place, path, onChoose, onReplace }: { place: DocsPlace; path: 
     }
     if (current) {
       if (typeof result === 'object' && 'file' in result) waiting.current.set(path, result.file.stamp)
-      setOpened({ path, answer: result })
+      const last = place.write && typeof result === 'object' && 'file' in result && result.file.text !== null && editableKind(result.file.kind)
+        ? { raw: result.file.text, revision: place.revision } : undefined
+      setOpened({ path, answer: result, last })
     }
     return undefined
   }
@@ -289,7 +298,8 @@ function Browse({ place, path, onChoose, onReplace }: { place: DocsPlace; path: 
       const message = why instanceof Error ? why.message : 'Try again in a moment.'
       if (active() && !(why instanceof Lost) && store.standing().is === 'here') {
         setAway(null)
-        setOpened({ path, problem: message })
+        const last = here?.last
+        setOpened({ path, problem: message, last: last && { ...last, since: last.since ?? Date.now() } })
       }
       return message
     })
@@ -349,7 +359,8 @@ function Browse({ place, path, onChoose, onReplace }: { place: DocsPlace; path: 
   const different = answer === 'different'
   const folderLoading = !here && (!path || entry?.kind === 'folder')
   const canOpen = file && file.kind !== 'keys'
-  const contents = different ? (
+  const editable = place.write && file?.text != null && editableKind(file.kind)
+  const contents = isAtChanges ? <FolderChanges {...{ place, hrefOf }} readFile={(item) => store.call(read(id, item))} /> : different ? (
     <div className="folder-column">
       <p role="alert">This looks like a different folder than the one you added.</p>
       <Button off={off} isPending={replacing.isSending} onPress={() => { send('replace', onReplace) }}>Choose the folder again…</Button>
@@ -363,17 +374,25 @@ function Browse({ place, path, onChoose, onReplace }: { place: DocsPlace; path: 
     <div className="folder-column">
       <Refused what="Couldn’t open this item.">{here.problem}</Refused>
       <Button off={off} onPress={() => { check((n) => n + 1) }}>Check again</Button>
+      {place.write && path && (place.hidden || !path.split('/').some((part) => part.startsWith('.'))) && (
+        <MissingText key={path} {...{ place, path, name }} last={here.last} onSaved={() => { check((n) => n + 1) }} />
+      )}
     </div>
   )
+    : editable && file.text !== null ? <WriteFile key={JSON.stringify([path, place.revision])} {...{ name, path, place, hrefOf }} file={file.text} links={file.links} recovery={file.recovery} changesHref={changesHref} onOpenIn={openIn}
+        onSaved={() => { check((n) => n + 1) }} />
     : <Preview key={answer === 'protected' ? JSON.stringify([path, entry?.at]) : path} {...{ name, answer, reveal, hrefOf }} onClose={() => { onOpen(folderOf(path)) }} />
   return (
     <Folders
       {...{ folder, entry, onOpen, seen, onLook, docsHref, settingsHref, hrefOf, onLookAgain, onUnfold, onMore, off, different }}
       open={path}
       read={contents}
+      newFile={place.write && !away && !different && !isAtChanges
+        ? (parent) => <FileActions key={parent} place={place} path={parent} off={off} /> : undefined}
+      {...{ changesHref, isAtChanges }}
       onAddFolder={onChoose}
       {...(!different && { onShowInFinder: (target: string) => show(target, false) })}
-      onOpenIn={canOpen ? openIn : undefined}
+      onOpenIn={canOpen && !editable ? openIn : undefined}
       useFound={function useFound(words) { return useMatches(place, words) }}
     />
   )

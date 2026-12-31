@@ -434,18 +434,18 @@ impl Binned {
                 return Binned::numbered(conn, TrashKind::Page, id).map(Some);
             }
         }
-        let canvas = if self.kind == TrashKind::Note {
+        let (canvas, page) = if self.kind == TrashKind::Note {
             conn.query_row(
-                "SELECT pin_ref FROM notes WHERE id=?1 AND pin_kind='canvas'",
+                "SELECT CASE WHEN pin_kind='canvas' THEN pin_ref END, CASE WHEN pin_kind='page' THEN pin_ref END FROM notes WHERE id=?1",
                 [self.id],
-                |r| r.get(0),
-            )
-            .optional()?
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?
         } else {
-            None
+            (None, None)
         };
         for (kind, id) in [
             (TrashKind::Canvas, canvas),
+            (TrashKind::Page, page),
             (TrashKind::Issue, self.issue),
             (TrashKind::Project, self.project),
             (TrashKind::Team, self.team),
@@ -697,7 +697,7 @@ pub(crate) fn put_in(tx: &Tx, one: &Binned, again: Option<&Event>) -> Result<(),
         TrashKind::Project => {
             one.mark(tx, Some(tx.now))?;
             tx.conn.execute(
-                "UPDATE docs_folders SET agents=0 WHERE project_id=?1 AND agents",
+                "UPDATE docs_folders SET agents=0,write_allowed=0,revision=revision+1 WHERE project_id=?1 AND (agents OR write_allowed)",
                 [one.id],
             )?;
             one.said().save(tx, "project.trash")?;
@@ -713,7 +713,7 @@ pub(crate) fn put_in(tx: &Tx, one: &Binned, again: Option<&Event>) -> Result<(),
         TrashKind::Team => {
             pass_projects(tx.conn, one.id, Lead::Trash)?;
             // Only projects with no other live team still have this lead.
-            tx.conn.execute("UPDATE docs_folders SET agents=0 WHERE agents AND project_id IN (SELECT id FROM projects WHERE team_id=?1)", [one.id])?;
+            tx.conn.execute("UPDATE docs_folders SET agents=0,write_allowed=0,revision=revision+1 WHERE (agents OR write_allowed) AND project_id IN (SELECT id FROM projects WHERE team_id=?1)", [one.id])?;
         }
         TrashKind::Issue
         | TrashKind::Comment
@@ -759,8 +759,10 @@ pub(crate) fn put_in(tx: &Tx, one: &Binned, again: Option<&Event>) -> Result<(),
         TrashKind::Message => "message.trash",
         TrashKind::DocsFolder => {
             // Restoring the connection must never restore an old grant to agents.
-            tx.conn
-                .execute("UPDATE docs_folders SET agents=0 WHERE id=?1", [one.id])?;
+            tx.conn.execute(
+                "UPDATE docs_folders SET agents=0,write_allowed=0,revision=revision+1 WHERE id=?1",
+                [one.id],
+            )?;
             "docs_folder.trash"
         }
         TrashKind::Page => "page.trash",

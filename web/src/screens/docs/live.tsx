@@ -15,6 +15,7 @@ import { pageHref as hrefOf, projectPagesHref as projectHref } from '../find/lea
 import { useKept } from '../shell/around.ts'
 import { addressOf } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
+import { PageNotes } from './page-notes.tsx'
 import { IssuesBlock } from './issues-block.tsx'
 import { PagesMap } from './map.tsx'
 import { usePageFiles } from './page-files.tsx'
@@ -51,6 +52,7 @@ function usePage(page: number, needsAbout: boolean): OpenPage {
     ...fields,
     text: { ...fields.text, onGo: go.to, pageNames: names, issues: rows },
     pageFiles: files,
+    ...(answer && { notes: { version: answer.version, panel: PageNotes } }),
     blocks,
     linked: all && ((name) => href(name, targets.get(name))),
     problem: answer ? noVersions : problem,
@@ -125,7 +127,8 @@ export function ProjectPages({ project, newFromHome }: { project: number | null 
   const data = useWhichData()
   const { entry } = useAddress()
   const [chosen, select] = useWords('doc')
-  const [isAboutOpen, onAbout] = useState(false)
+  const [note] = useWords('note')
+  const [isAboutOpen, onAbout] = useState(pageNumber.test(note))
   const [isVersionsOpen, onVersions] = useState(false)
   const undoing = useUndoing()
   const send = useSaidHere(true)

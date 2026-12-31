@@ -28,11 +28,12 @@ interface WayBackProps {
   onPutBack: (changes: readonly number[]) => Promise<void>
   /** Shows a file as it was before a change, beside what it is now. */
   onLookAt: (change: number) => void
+  single?: boolean
   off?: string | undefined
 }
 
 /** All that Nonlinear changed in a folder outside, and the way back for each of it. */
-export function WayBack({ changes, onPutBack, onLookAt, off }: WayBackProps) {
+export function WayBack({ changes, onPutBack, onLookAt, single, off }: WayBackProps) {
   const [ticked, setTicked] = useState<ReadonlySet<number>>(new Set())
   const [most, setMost] = useState(FIRST)
   const list = useNextLine()
@@ -66,6 +67,7 @@ export function WayBack({ changes, onPutBack, onLookAt, off }: WayBackProps) {
   // Only those that are still in the list: nobody puts back what they can't see.
   const chosen = changes.filter(({ id }) => ticked.has(id))
   const count = chosen.length
+  const removes = single && chosen[0]?.did === 'made'
   const rest = changes.length - most
   return (
     <Scroller label={CHANGED} className="folder-scroll">
@@ -89,7 +91,7 @@ export function WayBack({ changes, onPutBack, onLookAt, off }: WayBackProps) {
                         isSelected={isOn}
                         isDisabled={isSending}
                         onChange={(now) => {
-                          const next = new Set(ticked)
+                          const next = new Set(single ? [] : ticked)
                           if (now) next.add(id)
                           else next.delete(id)
                           setTicked(next)
@@ -131,15 +133,15 @@ export function WayBack({ changes, onPutBack, onLookAt, off }: WayBackProps) {
               const its = chosen.map(({ id }) => id)
               send('back', () => onPutBack(its), () => {
                 setTicked(new Set())
-                toast({ text: its.length === 1 ? '1 file restored' : `${String(its.length)} files restored`, note: 'You can undo this restore from the list.', icon: 'undo' })
+                toast({ text: removes ? 'File moved to Trash' : its.length === 1 ? '1 file restored' : `${String(its.length)} files restored`, note: 'You can undo this restore from the list.', icon: 'undo' })
               })
             }}
           >
-            {count === 0 ? 'Restore selected' : count === 1 ? 'Restore 1 file' : `Restore ${String(count)} files`}
+            {removes ? 'Move to Trash' : count === 0 ? 'Restore selected' : count === 1 ? 'Restore 1 file' : `Restore ${String(count)} files`}
           </Button>
-          <span>Restores appear here too, so you can undo them.</span>
+          <span>{removes ? 'Undoing creation moves this file to the Mac’s Trash.' : 'Restores appear here too, so you can undo them.'}</span>
         </div>
-        {problem !== undefined && <Refused what="No version was restored.">{problem}</Refused>}
+        {problem !== undefined && <Refused what="Check the file before trying again.">{problem}</Refused>}
       </div>
     </Scroller>
   )

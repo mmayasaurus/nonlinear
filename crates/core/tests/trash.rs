@@ -2276,10 +2276,33 @@ fn every_column_with_a_text_is_thought_of() {
         .save_automation(&owner_ctx(), None, &common::edited::automation(WORD), None)
         .unwrap();
     let rule = common::edited::house_rule(&b, WORD).id;
-    let (_dir, folder) = common::bin::pick_docs_folder(&b);
+    let (dir, folder) = common::bin::pick_docs_folder(&b);
     let folder = b
         .store
-        .add_docs_folder(&owner_ctx(), &folder, None, false, false)
+        .save_docs_folder(
+            &owner_ctx(),
+            &folder,
+            nonlinear_core::docs_folders::DocsSettings {
+                write: true,
+                ..Default::default()
+            },
+            false,
+            &(),
+        )
+        .unwrap();
+    fs::write(dir.path().join("one.txt"), "before").unwrap();
+    b.store
+        .write_docs_text(
+            &owner_ctx(),
+            folder,
+            0,
+            &nonlinear_wire::DocsEdit::Text {
+                path: "one.txt".into(),
+                base: "before".into(),
+                text: "after".into(),
+            },
+            |_| unreachable!(),
+        )
         .unwrap();
     let mut new = new_issue(WORD);
     new.labels = vec!["Red".into()];

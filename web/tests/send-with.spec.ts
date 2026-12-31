@@ -228,6 +228,23 @@ test('Quote in a comment works by keyboard and button, never covers the selectio
   await expect(menu.getByRole('menuitem', { name: 'Quote in a comment' })).toHaveCount(0)
   await page.keyboard.press('Escape')
 
+  // In the formatted field the answer goes in a new paragraph outside the quote.
+  await page.locator('.issue-say').getByRole('button', { name: 'Format text' }).click()
+  const rich = page.locator('.issue-say .page-write')
+  await expect(rich).toBeFocused()
+  await commentText.first().evaluate((el) => {
+    const range = document.createRange()
+    range.selectNodeContents(el)
+    const selection = window.getSelection()
+    selection?.removeAllRanges()
+    selection?.addRange(range)
+  })
+  await quoteBtn.click()
+  await expect(rich).toBeFocused()
+  await page.keyboard.type('Another answer.')
+  await expect(rich.locator('blockquote')).toContainText('Check the seam twice.')
+  await expect(rich.locator(':scope > p').last()).toHaveText('Another answer.')
+
   // In a read-only backup copy where nothing can be written, the button and ⌘K item are absent.
   // Shift earlier backup folders back so a fresh backup includes this issue.
   const backupDir = join(nonlinear.folder, 'backups')

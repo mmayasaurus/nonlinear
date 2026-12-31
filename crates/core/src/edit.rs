@@ -98,7 +98,16 @@ pub(crate) fn edit_new(tx: &Tx, edit: Edit) -> Result<(), CoreError> {
 }
 
 fn edit_these(tx: &Tx, edits: &[Edit], is_new: bool, purpose: Purpose) -> Result<(), CoreError> {
-    let planned = plan(tx, edits, is_new)?;
+    let mut planned = plan(tx, edits, is_new)?;
+    if !is_new && matches!(purpose, Purpose::Change) {
+        for one in &mut planned {
+            for (_, change) in &mut one.changes {
+                if one.thing.kind == Kind::Issue && change.field == Field::Description {
+                    edit_issue::join_description(tx, &one.thing, change)?;
+                }
+            }
+        }
+    }
     // One for each edit, in their order: so a refusal can say which of them it was about.
     let each = || planned.iter().zip(edits);
     for (one, edit) in each() {

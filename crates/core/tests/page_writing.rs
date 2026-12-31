@@ -720,3 +720,108 @@ fn a_section_is_found_by_what_its_heading_says() {
         assert_eq!(part.text.trim(), says, "{name}");
     }
 }
+
+#[test]
+fn a_page_note_moves_with_the_lines_and_never_outlives_access() {
+    use nonlinear_wire::{Found, NewNote, NotesOf, PinnedTo};
+    let b = Bench::quick();
+    let agent = b.agent("agent-a", "one");
+    let s = &b.store;
+    let base = "Beginning.\n\nHere are the words.\n";
+    let page = s
+        .new_page(
+            &owner_ctx(),
+            &NewPage {
+                name: "Instructions".into(),
+                text: base.into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let pin = PinnedTo::Page {
+        page,
+        version: 1,
+        from: 3,
+        to: 3,
+        quote: Default::default(),
+        seen: None,
+    };
+    let id = s
+        .add_note(
+            &owner_ctx(),
+            NewNote {
+                pin,
+                body: "Is this clear?".into(),
+                for_who: Some("agent-a".into()),
+                picture: None,
+                plain: None,
+            },
+        )
+        .unwrap();
+    let actor = agent.ctx().actor;
+    assert_eq!(s.canvas_news(actor, None, None).unwrap().page, Some(page));
+    let text = format!("Added above.\n\n{base}");
+    s.write_page(
+        &owner_ctx(),
+        &WritePage {
+            page,
+            start: Some(base.into()),
+            text: text.clone(),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(s.page(&owner_ctx(), page, None).unwrap().text, text);
+    let notes = s.notes(actor, NotesOf::Page(page)).unwrap();
+    assert_eq!(notes[0].found, Found::Sure);
+    assert!(
+        matches!(&notes[0].pin, PinnedTo::Page { from: 5, quote, .. } if quote.lines == "Here are the words.")
+    );
+    assert!(
+        s.answer_note(&agent.ctx(), id, "Yes.", true, Some("3"))
+            .is_err()
+    );
+    let messages = || {
+        s.inbox(nonlinear_wire::InboxFilter::Happened, None, 50)
+            .unwrap()
+    };
+    assert_eq!(messages().numbers.unread, 0);
+    s.answer_note(&agent.ctx(), id, "Yes.", true, Some("2"))
+        .unwrap();
+    let sent = messages();
+    assert_eq!(sent.numbers.unread, 1);
+    let line = &sent.lines[0];
+    let link = line.page_note.as_ref().unwrap();
+    assert_eq!((link.id, link.note), (page, id));
+    assert_eq!(line.text.as_deref(), Some("Yes."));
+    assert!(line.outside);
+    for (kind, what) in [
+        (nonlinear_core::TrashKind::Page, page),
+        (nonlinear_core::TrashKind::Note, id),
+    ] {
+        common::bin::trash(&b, kind, what);
+        assert!(messages().lines.is_empty());
+        assert_eq!(messages().numbers.unread, 0);
+        common::bin::put_back(&b, kind, what);
+        assert_eq!(messages().lines, sent.lines);
+    }
+    s.change_page(
+        &owner_ctx(),
+        page,
+        &PageAction::Access {
+            private: true,
+            only_owner_writes: true,
+        },
+    )
+    .unwrap();
+    assert!(s.notes(actor, NotesOf::Page(page)).is_err());
+    assert!(s.notes(actor, NotesOf::All).unwrap().is_empty());
+    assert!(s.canvas_news(actor, None, None).unwrap().note.is_none());
+    assert!(
+        s.answer_note(&agent.ctx(), id, "Again.", false, None)
+            .is_err()
+    );
+    common::bin::trash(&b, nonlinear_core::TrashKind::Note, id);
+    common::bin::empty(&b, &[(nonlinear_core::TrashKind::Note, &id)]);
+    assert!(messages().lines.is_empty());
+}

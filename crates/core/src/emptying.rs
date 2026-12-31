@@ -749,7 +749,8 @@ impl Going {
             (
                 TrashKind::Note,
                 "SELECT id FROM notes WHERE (pin_kind='canvas' AND pin_ref IN (SELECT value FROM json_each(:canvases)))
-                     OR (pin_kind='lines' AND pin_ref IN (SELECT value FROM json_each(:issues)))",
+                     OR (pin_kind='lines' AND pin_ref IN (SELECT value FROM json_each(:issues)))
+                     OR (pin_kind='page' AND pin_ref IN (SELECT value FROM json_each(:pages)))",
             ),
             (
                 TrashKind::Fact,
@@ -1280,6 +1281,8 @@ const BLANK: &[(TrashKind, &str)] = &[
         "UPDATE statuses SET name = ' ' || id
          WHERE team_id IN (SELECT value FROM json_each(:these))",
     ),
+    (TrashKind::Note, "DELETE FROM inbox WHERE kind='page_note' AND event_id IN
+        (SELECT id FROM events WHERE kind IN ('note.add','note.answer') AND after ->> 'note' IN (SELECT value FROM json_each(:these)))"),
     (TrashKind::Note, "UPDATE notes SET pin='{}',picture=NULL,plain=NULL,made_issue=NULL,body='',trashed_at=coalesce(trashed_at,:now),emptied_at=:now WHERE id IN (SELECT value FROM json_each(:these))"),
     (TrashKind::Note, "DELETE FROM note_seen WHERE note_id IN (SELECT value FROM json_each(:these))"),
     (TrashKind::Message, "DELETE FROM text_page_links WHERE message_id IN (SELECT value FROM json_each(:these))"),
@@ -1297,7 +1300,11 @@ const BLANK: &[(TrashKind, &str)] = &[
     (TrashKind::Chat, "DELETE FROM canvas_links WHERE to_kind='chat' AND to_ref IN (SELECT value FROM json_each(:these))"),
     (
         TrashKind::DocsFolder,
-        "UPDATE docs_folders SET path='',name='',device=0,inode=0,volume=NULL,agents=0,emptied_at=:now,trashed_at=coalesce(trashed_at,:now)
+        "DELETE FROM docs_changes WHERE folder_id IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        TrashKind::DocsFolder,
+        "UPDATE docs_folders SET write_allowed=0,path='',name='',device=0,inode=0,volume=NULL,agents=0,emptied_at=:now,trashed_at=coalesce(trashed_at,:now)
          WHERE id IN (SELECT value FROM json_each(:these))",
     ),
     (

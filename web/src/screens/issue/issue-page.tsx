@@ -6,6 +6,7 @@ import { When } from '../../parts/ago.tsx'
 import { offToWrite } from '../../parts/away.ts'
 import { useGoesAway } from '../../parts/hanging.ts'
 import { Leads } from '../../parts/link.tsx'
+import type { FocusEditor } from '../../parts/page/page-text.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Markdown } from '../../parts/markdown.tsx'
 import { AllOff } from '../../parts/off.tsx'
@@ -70,6 +71,7 @@ function OneIssue(props: IssuePageProps) {
   const aside = useRef<HTMLElement>(null)
   const more = useRef<HTMLSpanElement>(null)
   const commentField = useRef<HTMLTextAreaElement>(null)
+  const commentEditor = useRef<FocusEditor>(null)
   const pendingCaret = useRef<{ text: string; caret: number } | null>(null)
   const commentDraft = writing.drafts.comment?.text ?? ''
   const [isTrashAsked, setTrashAsked] = useState(false)
@@ -78,6 +80,10 @@ function OneIssue(props: IssuePageProps) {
     const pending = pendingCaret.current
     if (!pending || pending.text !== commentDraft) return
     pendingCaret.current = null
+    if (commentEditor.current) {
+      commentEditor.current('after quote')
+      return
+    }
     const box = commentField.current
     if (!box) return
     box.scrollIntoView({ block: 'nearest' })
@@ -98,6 +104,10 @@ function OneIssue(props: IssuePageProps) {
     requestAnimationFrame(() => {
       const current = commentField.current
       if (!current || current.value !== next.text || document.activeElement === current) return
+      if (commentEditor.current) {
+        commentEditor.current()
+        return
+      }
       current.scrollIntoView({ block: 'nearest' })
       current.focus()
       current.setSelectionRange(next.caret, next.caret)
@@ -265,6 +275,7 @@ function OneIssue(props: IssuePageProps) {
                       to={to}
                       writing={writing}
                       commentField={commentField}
+                      commentEditor={commentEditor}
                       talkHref={props.talkHref}
                       underComment={props.underComment}
                       onOlder={props.onOlder}

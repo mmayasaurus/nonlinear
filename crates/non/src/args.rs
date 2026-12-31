@@ -164,7 +164,7 @@ pub(crate) enum Command {
         #[arg(required = true, value_name = "NUMBER")]
         id: Option<i64>,
     },
-    /// Read notes on canvases and code, with replies
+    /// Read notes on pages, canvases and code, with replies
     #[command(after_help = "Example:\n  non notes --issue ABC-12")]
     Notes {
         /// Canvas number
@@ -173,6 +173,9 @@ pub(crate) enum Command {
         /// Notes on this issue's code and canvases
         #[arg(long, conflicts_with = "canvas")]
         issue: Option<String>,
+        /// Page number
+        #[arg(long, conflicts_with_all = ["canvas", "issue"])]
+        page: Option<i64>,
     },
     /// Reply to a note
     ///
@@ -194,7 +197,7 @@ pub(crate) enum Command {
         /// Mark the work done
         #[arg(long)]
         did: bool,
-        /// Drawing change number
+        /// Drawing change or page version number
         #[arg(long)]
         change: Option<i64>,
     },
@@ -333,6 +336,20 @@ pub(crate) enum Command {
         /// Continue a listing at this position
         #[arg(long)]
         offset: Option<u32>,
+    },
+    /// Edit a file read with non folder
+    #[command(after_help = "Example:\n  non edit-folder Notes ideas.md --from STAMP --text -")]
+    EditFolder {
+        /// Name from non folders
+        name: String,
+        /// Path relative to the folder
+        path: String,
+        /// Version printed by non folder
+        #[arg(long)]
+        from: String,
+        /// Complete new text, or - to read it from standard input
+        #[arg(long)]
+        text: String,
     },
     /// Find pages by title or text
     #[command(after_help = "Example:\n  non pages deadline")]

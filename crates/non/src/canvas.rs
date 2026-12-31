@@ -84,6 +84,25 @@ fn thread(show: &Show, note: &NoteView) -> String {
     let text = match &note.pin {
         PinnedTo::Canvas { canvas, spot } => on_canvas(show, note, *canvas, spot, state),
         PinnedTo::Lines(spot) => on_code(note, spot, state),
+        PinnedTo::Page {
+            page,
+            version,
+            from,
+            to,
+            quote,
+            ..
+        } => {
+            let place = match note.found {
+                Found::Sure => nonlinear_wire::lines_called(*from, *to),
+                Found::Guess => format!("{}?", nonlinear_wire::lines_called(*from, *to)),
+                Found::Lost => "original words no longer found".into(),
+            };
+            format!(
+                "Note {} on page {page}, from version {version}, {place}, {state}\n{}",
+                note.id,
+                quoted("Original passage: ", &quote.lines)
+            )
+        }
     };
     said(show, note, text)
 }

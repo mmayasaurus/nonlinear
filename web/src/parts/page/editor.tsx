@@ -1,6 +1,7 @@
-import { use, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useReducer, useRef, useState, type FocusEvent, type PointerEvent, type ReactNode } from 'react'
+import { use, useEffect, useEffectEvent, useId, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, useState, type FocusEvent, type PointerEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { FileTrigger } from 'react-aria-components/FileTrigger'
+import { markdownSourceKey } from '@milkdown/kit/core'
 import { NodeSelection, TextSelection } from '@milkdown/kit/prose/state'
 import { Icon } from '../../icons/icon.tsx'
 import { Grip, statusKinds, StatusMark } from '../../icons/marks.tsx'
@@ -15,7 +16,8 @@ import { fileIn, FilesAround } from './files.tsx'
 import { FormatBar } from './format-bar.tsx'
 import { fitting, InsertMenu, insertLines, moreLines, type InsertLine } from './insert-menu.tsx'
 import { BlocksAround } from './blocks.ts'
-import { insertIssues, type LiveBlock } from './live-blocks.ts'
+import { Diagram } from './diagram.tsx'
+import { insertDiagram, insertIssues, type LiveBlock } from './live-blocks.ts'
 import { openPage, type Block, type OpenedPage } from './milkdown.ts'
 import { PictureBar } from './picture-bar.tsx'
 import type { PictureAttrs } from './pictures.ts'
@@ -59,6 +61,8 @@ export default function PageEditor(props: PageEditorProps) {
   const links = useLinks()
   const files = use(FilesAround)
   const Issues = use(BlocksAround)?.issues
+  const field = props.field
+  const short = field !== undefined
   const [blocks, setBlocks] = useState<readonly LiveBlock[]>([])
   const [waiting] = useState(() => new Map<string, HTMLElement>())
   /** Where the files go that have just been given. */
@@ -102,7 +106,7 @@ export default function PageEditor(props: PageEditorProps) {
   const isHere = page !== undefined && (page.view.hasFocus() || [...(box?.querySelectorAll('.page-format, .page-tools, .page-table-grip') ?? [])].some((one) => one.contains(document.activeElement)))
   const isBusy = isHere || isTurning || isAtGrip || changing !== undefined
   const asking = page && isHere ? askingIn(page, issueFrom) : undefined
-  const lines = asking === undefined ? [] : linesFor(asking, { isMore, pageNames, issues, inTable: page !== undefined && isInTable(page.view.state) })
+  const lines = asking === undefined ? [] : linesFor(asking, { isMore, pageNames, issues, inTable: page !== undefined && isInTable(page.view.state), short: !!field })
   const isAsking = asking !== undefined && asking.from !== shut && lines.length > 0
   const at = Math.min(marked, lines.length - 1)
   const chosen = page?.view.state.selection
@@ -135,6 +139,7 @@ export default function PageEditor(props: PageEditorProps) {
       if (line.id === 'issue') askIssue(asking.from)
       else if (line.id === 'picture' || line.id === 'file') choose(line.id === 'picture')
       else if (line.id === 'table') page.run(insertTable)
+      else if (line.id === 'diagram') page.run(insertDiagram)
       else if (line.id === 'issues') page.run(insertIssues)
       else if (line.id === 'line') page.run(insertLine)
       else if (line.id !== 'page') page.run(turnInto(line.id as Kind))
@@ -178,7 +183,25 @@ export default function PageEditor(props: PageEditorProps) {
     redraw()
   })
   const onKey = useEffectEvent((event: KeyboardEvent): boolean => {
+    // The enclosing form sends the draft with ⌘Enter, even in a checklist.
+    if (field && event.metaKey && event.key === 'Enter') return true
     if (event.metaKey || event.ctrlKey || event.altKey) return false
+    if (event.key.toLowerCase() === 'n' && !event.isComposing && props.onNote && page) {
+      const { state } = page.view
+      const { selection } = state
+      if (selection instanceof TextSelection && !selection.empty) {
+        const quote = state.doc.textBetween(selection.from, selection.to, '\n').trim()
+        if (!quote) return false
+        const source = markdownSourceKey.getState(state)?.current
+        const blocks = source?.source === text && source.doc.childCount === state.doc.childCount ? source.blocks : undefined
+        const first = blocks?.[selection.$from.index(0)]
+        const last = blocks?.[selection.$to.index(0)]
+        props.onNote(quote, first && last ? { from: first.from, to: last.to } : undefined)
+        event.preventDefault()
+        event.stopPropagation()
+        return true
+      }
+    }
     if (event.key === 'Escape' && (withBar || picture)) {
       // Only the bar goes, and not the page.
       shutBar(true)
@@ -203,7 +226,7 @@ export default function PageEditor(props: PageEditorProps) {
     return true
   })
 
-  const first = useRef({ text, name })
+  const first = useRef({ text, name, field })
   useEffect(() => {
     const { current: into } = root
     if (!into) return
@@ -215,8 +238,8 @@ export default function PageEditor(props: PageEditorProps) {
       })
     }
     openPage(into, first.current.text, {
-      label: `${first.current.name}, the text`,
-      hint: 'Start writing or press / for headings, lists, or pictures',
+      label: first.current.field ? first.current.name : `${first.current.name}, the text`,
+      hint: first.current.field?.hint ?? 'Start writing or press / for headings, lists, or pictures',
       known: {
         issue: (id) => onIssue(id),
         page: (one) => onPage(one),
@@ -249,11 +272,22 @@ export default function PageEditor(props: PageEditorProps) {
 
   useLayoutEffect(() => {
     if (!page) return
-    const has = page.show(text, isBusy)
+    const has = page.show(text, isBusy, !!first.current.field)
     // The piece at the cursor waits. So what is written next goes on from what is shown. Once the
     // cursor has left it, or a menu for it is closed, this is asked again.
     onHold(has === text ? undefined : has)
   }, [page, text, isBusy, freed])
+  useLayoutEffect(() => {
+    if (!page || !first.current.field) return
+    const { view } = page
+    view.dispatch(view.state.tr.setSelection(TextSelection.atEnd(view.state.doc)))
+    first.current.field.opened(view.dom)
+  }, [page])
+  useImperativeHandle(page && field?.focusRef, () => (where?: 'after quote') => {
+    if (!page) return
+    if (where === 'after quote') goToEnd(page)
+    else page.view.focus()
+  }, [page])
   useEffect(() => {
     page?.lookAgain()
   }, [page, known])
@@ -286,10 +320,10 @@ export default function PageEditor(props: PageEditorProps) {
   const markedId = isAsking ? `${listId}-${String(at)}` : undefined
   useEffect(() => {
     page?.says({
-      'aria-label': `${name}, the text`,
+      'aria-label': short ? name : `${name}, the text`,
       ...(markedId !== undefined && { 'aria-autocomplete': 'list', 'aria-controls': listId, 'aria-activedescendant': markedId }),
     })
-  }, [page, name, listId, markedId])
+  }, [page, name, listId, markedId, short])
 
   // ---- Who writes ----
 
@@ -367,7 +401,7 @@ export default function PageEditor(props: PageEditorProps) {
             }}
           />
         )}
-        {page && block && (
+        {page && !field && block && (
           <div
             className="page-tools"
             style={{ top: topOf(block, box) }}
@@ -448,7 +482,7 @@ export default function PageEditor(props: PageEditorProps) {
         {icons.map((one) => <span key={one} data-icon={one}><Icon name={one} size={one === 'check' || one === 'chevron' ? 14 : 18} /></span>)}
         {statusKinds.map((kind) => <span key={kind} data-icon={`status-${kind}`}><StatusMark kind={kind} size={16} silent /></span>)}
       </div>
-      {page && blocks.map(({ key, dom, text: lines, onText: set }) => createPortal(Issues ? <Issues text={lines} onText={set} /> : <pre><code>{lines}</code></pre>, dom, key))}
+      {page && blocks.map(({ key, diagram, dom, text: lines, onText: set }) => createPortal(diagram ? <Diagram text={lines} onText={set} /> : Issues ? <Issues text={lines} onText={set} /> : <pre><code>{lines}</code></pre>, dom, key))}
       {page && files?.going?.map((key) => <Hosted key={key} name={key} hosts={waiting}>{files.show?.(key)}</Hosted>)}
       {page && slots.map(({ key, show }) => <Hosted key={key} name={key} hosts={hosts}>{show}</Hosted>)}
     </>
@@ -482,10 +516,11 @@ function askingIn({ view }: OpenedPage, issueFrom: number | undefined): Asking |
   return page === undefined ? undefined : { for: 'page', from: $from.pos - page.length - 2, typed: page }
 }
 
-function linesFor({ for: what, typed }: Asking, { isMore, pageNames, issues, inTable }: { isMore: boolean; pageNames: readonly string[]; issues: readonly { id: string; title: string }[]; inTable: boolean }): readonly InsertLine[] {
+function linesFor({ for: what, typed }: Asking, { isMore, pageNames, issues, inTable, short }: { short: boolean; isMore: boolean; pageNames: readonly string[]; issues: readonly { id: string; title: string }[]; inTable: boolean }): readonly InsertLine[] {
   if (what === 'block') {
     // In a cell there is only room for words.
-    const all = inTable ? insertLines.filter(({ id, group }) => group === 'Insert' && id !== 'issues') : insertLines
+    const offered = short ? insertLines.filter(({ group, id }) => group !== 'Insert' && id !== 'diagram') : insertLines
+    const all = inTable ? offered.filter(({ id, group }) => group === 'Insert' && id !== 'issues') : offered
     if (typed !== '' || isMore || inTable) return fitting(typed, all)
     return [...all.filter(({ group }) => group !== 'More'), moreLines]
   }

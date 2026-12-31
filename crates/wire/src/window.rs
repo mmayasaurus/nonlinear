@@ -624,7 +624,11 @@ pub enum WindowOp {
         pick: String,
         project: Option<i64>,
         agents: bool,
+        #[serde(default)]
+        agent_write: bool,
         hidden: bool,
+        #[serde(default)]
+        write: bool,
     },
     ChangeDocsFolder {
         id: i64,
@@ -632,7 +636,11 @@ pub enum WindowOp {
         pick: Option<String>,
         project: Option<i64>,
         agents: bool,
+        #[serde(default)]
+        agent_write: bool,
         hidden: bool,
+        #[serde(default)]
+        write: bool,
     },
     /// Paths are always relative to the chosen folder. A reveal is one read only.
     ReadDocsFolder {
@@ -763,6 +771,15 @@ pub enum WindowOp {
         crew: i64,
         since: crate::Ms,
         before: Option<i64>,
+    },
+    WriteDocsText {
+        id: i64,
+        revision: i64,
+        edit: crate::DocsEdit,
+    },
+    DocsChanges {
+        id: i64,
+        change: Option<i64>,
     },
 }
 

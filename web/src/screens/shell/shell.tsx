@@ -523,7 +523,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
 
   return (
     <SendWithContext value={sendWith === 'usual' ? undefined : sendWith}>
-    <LinksProvider openLink={openLink} issue={issue} agent={agent}>
+    <LinksProvider openLink={openLink} issue={issue} agent={agent} onGo={go.to}>
       <Around value={around}>
         <div className="window">
           <div className="unseen skip">

@@ -32,6 +32,7 @@ export interface KeptThing {
 
 /** The form that a draft is a part of. Nothing if it stands for itself. */
 function formOf({ about, name }: Kept): string | undefined {
+  if (/^page-\d+$/.test(about) && name.startsWith('page note ')) return name.replace(/ for$/, '')
   if (/^canvas-\d+$/.test(about) && ['note', 'note for', 'note place'].includes(name)) return 'note'
   if ((about.startsWith('room-') || isIssue(about)) && (name === WORDS || Object.hasOwn(roomExtras, name))) return WORDS
   if (isIssue(about)) return name.startsWith('code note') ? 'code note' : undefined
@@ -217,7 +218,16 @@ export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begin
     if (name.startsWith('line ')) return { title: `A setting in a chat (${name.slice(5)})`, words, at }
     return { title: 'Something in a chat', words, at }
   }
+  if (/^folder-\d+$/.test(about)) {
+    const path = name.replace(/^(file|create|rename) /, '')
+    const title = name.startsWith('create ') ? 'New file' : name.startsWith('rename ') ? `Rename ${path}` : path
+    return { title, words: first?.text ?? '', at: { screen: '/docs', choices: { folder: about.slice(7), path } } }
+  }
   if (/^page-\d+$/.test(about)) {
+    if (name.startsWith('page note ')) {
+      const body = drafts.find(({ name }) => !name.endsWith(' for'))
+      return { title: `Note on page ${about.slice(5)}`, words: body?.text ?? '' }
+    }
     const place = name === 'name' ? 'Page name' : name === 'how' || name === 'wrong' ? 'Page review' : 'Page text'
     return { title: `${place} for page ${about.slice(5)}`, words: first?.text ?? '' }
   }
@@ -261,6 +271,11 @@ export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begin
   /** "The goal of Wool". */
   const ofField = isField ? nameOfChange({ edit: [{ what, changes: [{ field: name as Field, from: null, to: null }] }] }, known) : undefined
   if ('issue' in what) {
+    const attached = /^file (\d+) version (\d+)$/.exec(name)
+    if (attached?.[1] && attached[2]) return {
+      title: `File on ${about}`, words,
+      at: { screen: '/issue/:issue/file/:file', parts: { issue: about, file: attached[1] }, choices: { version: attached[2] } },
+    }
     if (name.startsWith('code note')) return { title: `Code note on ${about}`, words: textOf('code note'), at: { screen: '/issue/:issue', parts: { issue: about }, choices: { view: 'code' } } }
     const matched = ofIssue.find(([one]) => one.test(name))
     const canGo = shownIssueFields.includes(name) || matched?.[2] === true

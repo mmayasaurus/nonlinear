@@ -26,6 +26,8 @@ export interface FilePageProps {
   versionHref: (version: number) => string
   /** What was fetched of this version. */
   content: FileContent
+  edit?: ReactNode
+  editor?: ReactNode
   /** The lines of "done means" that a version of this file is the proof for. */
   proves: readonly Proves[]
   /** What the owner is called. */
@@ -76,7 +78,7 @@ export function FilePage(props: FilePageProps) {
   )
 }
 
-function Version({ file, version, versionHref, content, onSave, onOpen, onShowInFinder, off }: FilePageProps) {
+function Version({ file, version, versionHref, content, edit, editor, onSave, onOpen, onShowInFinder, off }: FilePageProps) {
   const { name, versions } = file
   const [known, setKnown] = useState('')
   const [failure, setFailure] = useState<Why>()
@@ -119,7 +121,7 @@ function Version({ file, version, versionHref, content, onSave, onOpen, onShowIn
           If you trust it, save it and open it in your browser.
         </Note>
       )}
-      {isText && !content.whole && (
+      {isText && !content.whole && !editor && (
         <Note icon="text">
           <strong>This is only the first part.</strong> The whole file has {inWords}. To read all of it, {opensOnMac(name) ? 'open it or save it' : 'save it'}.
         </Note>
@@ -132,11 +134,12 @@ function Version({ file, version, versionHref, content, onSave, onOpen, onShowIn
         <>
           <div className="file-about">
             <span role="status">{about}</span>
+            {edit}
             {kind === 'picture' && known !== '' && !failure && (
               <Segments label="Zoom" choices={[{ id: 'fit', name: 'Fit' }, { id: 'real', name: 'Actual size' }]} value={size} onChange={setSize} />
             )}
           </div>
-          <div className="file-view">{view()}</div>
+          <div className="file-view">{editor ?? view()}</div>
         </>
       )}
     </div>

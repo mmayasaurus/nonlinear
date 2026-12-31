@@ -41,6 +41,8 @@ pub enum InboxKind {
     Automation,
     /// An agent wrote an update for a project. It waits as a draft.
     UpdateDrafted,
+    /// An agent wrote to the owner in a thread on a page.
+    PageNote,
     /// Something that this version doesn't know, because a later one wrote it. Who did it,
     /// where and when is known all the same, and it stands in the Inbox like the rest.
     Other,
@@ -48,7 +50,7 @@ pub enum InboxKind {
 
 impl InboxKind {
     /// All that this version knows.
-    pub const ALL: [InboxKind; 17] = [
+    pub const ALL: [InboxKind; 18] = [
         InboxKind::Asked,
         InboxKind::Reported,
         InboxKind::Stuck,
@@ -66,6 +68,7 @@ impl InboxKind {
         InboxKind::Triage,
         InboxKind::Automation,
         InboxKind::UpdateDrafted,
+        InboxKind::PageNote,
     ];
 
     /// As it is stored, and as it is written here. `Other` is never stored: the line keeps
@@ -88,6 +91,7 @@ impl InboxKind {
             InboxKind::Triage => "triage",
             InboxKind::Automation => "automation",
             InboxKind::UpdateDrafted => "update_drafted",
+            InboxKind::PageNote => "page_note",
             InboxKind::PullMerged => "pull_merged",
             InboxKind::Other => "other",
         }
@@ -117,6 +121,7 @@ impl InboxKind {
             | InboxKind::Reaction
             | InboxKind::Automation
             | InboxKind::UpdateDrafted
+            | InboxKind::PageNote
             | InboxKind::Triage
             | InboxKind::PullMerged
             | InboxKind::NamedYou
@@ -142,6 +147,7 @@ impl InboxKind {
             | InboxKind::Reaction
             | InboxKind::Automation
             | InboxKind::UpdateDrafted
+            | InboxKind::PageNote
             | InboxKind::Triage
             | InboxKind::PullMerged
             | InboxKind::NamedYou
@@ -149,6 +155,16 @@ impl InboxKind {
             | InboxKind::Other => false,
         }
     }
+}
+
+/// The current name and location of a thread, even after moving the page.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct PageNoteLink {
+    pub id: i64,
+    pub project: Option<i64>,
+    pub name: String,
+    pub note: i64,
 }
 
 /// One thing that happened. It has no words of its own: `by` and `text` are read from what
@@ -193,6 +209,9 @@ pub struct InboxLine {
     pub read_at: Option<Ms>,
     /// Since when it doesn't wait any more. Only for what waits for the owner.
     pub done_at: Option<Ms>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub page_note: Option<PageNoteLink>,
 }
 
 /// Which lines to give.

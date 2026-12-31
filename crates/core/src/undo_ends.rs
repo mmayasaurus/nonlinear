@@ -323,6 +323,7 @@ pub(crate) fn came_in_since(
             "note.add",
             &format!(
                 "(pin_kind='canvas' AND pin_ref IN (SELECT id FROM canvases WHERE trashed_at IS NULL AND ({on_canvas})))
+                 OR (pin_kind='page' AND pin_ref IN (SELECT id FROM pages WHERE trashed_at IS NULL AND project_id IN ({projects})))
                  OR (pin_kind='lines' AND {on_issue})"
             ),
         ),

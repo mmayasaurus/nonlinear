@@ -1080,6 +1080,29 @@ fn a_file_goes_there_and_back() {
 }
 
 #[test]
+fn an_attachment_joins_only_against_the_version_that_shift_read() {
+    let team = Team::new();
+    let (a, b) = (team.agent("agent-a"), team.agent("agent-b"));
+    let id = team.issue("Two edits");
+    a.does(&["claim", &id]);
+    b.does(&["sign-on"]);
+    let path = a.folder.join("one.txt");
+    fs::write(&path, "one\ntwo\nthree\n").unwrap();
+    let number = a.ok(&["attach", &id, "one.txt"])["id"].to_string();
+    a.does(&["save", &number, "--to", "copy.txt"]);
+    fs::write(b.folder.join("one.txt"), "one\ntwo\nTHREE\n").unwrap();
+    b.does(&["attach", &id, "one.txt", "--anyway"]);
+    fs::write(&path, "ONE\ntwo\nthree\n").unwrap();
+    let said = a.does(&["attach", &id, "one.txt"]);
+    assert!(said.contains("joined with version 2"), "{said}");
+    a.does(&["save", &number, "--to", "joined.txt"]);
+    assert_eq!(
+        fs::read_to_string(a.folder.join("joined.txt")).unwrap(),
+        "ONE\ntwo\nTHREE\n"
+    );
+}
+
+#[test]
 fn text_comes_from_standard_input_or_not_at_all() {
     let team = Team::new();
     let a = team.agent("agent-a");

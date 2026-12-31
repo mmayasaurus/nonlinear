@@ -483,7 +483,7 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `DocsFileBoth`, `DocsFileBothDark` | Text file conflict picker and Open-in apps menu | `not built` | text-file.tsx, file-frame.tsx | Inline side-by-side file conflict picker, joined-lines notice, Versions button, and Open-in app dropdown menu |
 | `DocsFileVersions` | Side-by-side version history of a folder file | `not built` | text-file.tsx | Per-file versions view and diff comparison |
 | `DocsPasswords` | Choice before editing a file holding passwords | `page ready` | keys-file.tsx | |
-| `DocsFolderStates` | Folder file actions, password notices, Docs filter, table | `begun` | keys-file.tsx, add-folder.tsx, home.tsx, grid.tsx | New/rename/trash file dialogs, trashed-file preview, Docs home Folders & Filter cards, and table column sort/add/remove & multi-cell copy |
+| `DocsFolderStates` | Folder file actions, password notices, Docs filter, table | `begun` | keys-file.tsx, add-folder.tsx, home.tsx, grid.tsx, file-actions.tsx, write-file.tsx | Mac Trash window trial, Docs home Folders & Filter cards, and table column sort/add/remove & multi-cell copy |
 | `DocsListSmall` | Small-window Pages dropdown button and tree drawer | `begun` | article.tsx, pages.tsx | Labeled "Pages" dropdown drawer (currently unlabeled icon swapping full screen) and "Agents can write" / "Share…" controls |
 | `WatchBrowser`, `WatchBrowserDark` | Built-in agent browser beside chat with activity log | `not built` | | Entire agent browser pane, tabs, press marker, Take over, and activity strip |
 | `WatchAsks` | Native pane asking before opening a new website | `not built` | | Website permission prompt pane |
@@ -552,7 +552,7 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `CanvasNoAnswer`, `CanvasNoAnswerDark` | Offline canvas editing and unsaved state | `begun` | `/canvas/:canvas`, canvas.tsx, changes.tsx | New note field and "Add note" are disabled offline instead of queueing locally; missing on-canvas "Not saved yet" pill, header "Nothing new since…", and Changes-tab "This still works / This waits" block plus local unsaved rows. |
 | `CanvasNoAnswerClose` | Window close warning listing unsaved canvas work | `begun` | leaving.rs, quit.rs, live.tsx | Generic app quit/close check instead of in-window sheet listing the specific unsaved strokes and notes with "Close it anyway" / "Keep it open". |
 | `PageWrite`, `PageWriteDark`, `PageWriteSmall` | Project page tree and rich block editor | `built` | `/project/:project/pages`, pages.tsx, article.tsx, page-text.tsx | Body is read-only Markdown requiring an extra "Edit page" button to edit raw text; missing `+`/`⋮⋮` block handles, interactive checkboxes, callouts, inline issue embeds, tree "Wiki home", collapsible sections, Mockups/Files in tree, and "New mockup". |
-| `PageSlash`, `PageSlashDark`, `PageSlashSmall` | Slash `/` block insertion menu on page | `begun` | `/docs`, insert-menu.tsx | Diagrams and mockups are missing. |
+| `PageSlash`, `PageSlashDark`, `PageSlashSmall` | Slash `/` block insertion menu on page | `begun` | `/docs`, insert-menu.tsx | Diagram is under More. Mockups are missing. |
 | `PageChosen` | Floating formatting bar over selected page text | `built` | `/docs`, format-bar.tsx | |
 | `PagesEmpty` | Empty project Pages state with New page | `built` | `/project/:project/pages`, pages.tsx | |
 | `PageChanged`, `PageChangedDark` | Strip and inline marks of agent edits | `page ready` | change-strip.tsx, changed-text.tsx, docs.tsx | Hardcoded `changed: null` in live live.tsx; only shown with gallery data. |
@@ -564,14 +564,14 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `PageCheck` | "Is this page still right?" review card | `built` | `/project/:project/pages`, check.tsx, live.tsx | |
 | `PageWrong` | "What is wrong with it?" feedback card | `built` | `/project/:project/pages`, check.tsx, live.tsx | "Make an issue of it…" opens `/new` but always resolves `false`, leaving the draft open instead of clearing it after filing. |
 | `PagePrivate` | Private page banner with Share access bar | `built` | `/project/:project/pages`, only-me.tsx, article.tsx | Uses "Change…" with binary "Let them see it / Keep it for me" instead of "Share…", the 4-choice "Your agents" bar (`Can't see it` / `Can read it` / `Can suggest` / `Can write`), and "Other people · Turn on…". |
-| `DocsFolderAdd`, `DocsFolderAddDark`, `DocsFolderAddSmall` | Add Mac folder with two permission questions | `page ready` | add-folder.tsx, folders.tsx | Not connected to live app/server. |
+| `DocsFolderAdd`, `DocsFolderAddDark`, `DocsFolderAddSmall` | Add Mac folder with two permission questions | `page ready` | add-folder.tsx, folders.tsx | Folder settings and Mac confirmation use live data. Editing by agents needs its own grant. |
 | `DocsFolder`, `DocsFolderSmall` | Folder tree and file listing table | `page ready` | folders.tsx, listing.tsx, folders.tsx | Not connected to live app/server. |
 | `DocsFolderKeys` | Password-file warning sheet before opening | `page ready` | keys-file.tsx, folders.tsx | Not connected to live app/server. |
-| `DocsFolderNote` | Markdown note in folder with properties | `page ready` | note.tsx, folders.tsx | Not connected to live app/server; body uses read-only `PageText` instead of inline rich editor. |
-| `DocsFolderText`, `DocsFolderTextDark` | Plain-text code file editor with Save | `page ready` | text-file.tsx, file-frame.tsx, folders.tsx | Not connected to live app/server; "Open in…" is a plain button without the Apps for files / AI apps dropdown menu. |
-| `DocsFolderBack` | Nonlinear's folder changes with Put back | `page ready` | way-back.tsx, folders.tsx | Not connected to live app/server. |
-| `DocsFolderGrid` | Table/CSV file grid editor with Save | `page ready` | table-file.tsx, grid.tsx, folders.tsx | Not connected to live app/server; "Open in…" lacks the Apps for files / AI apps dropdown menu. |
-| `DocsFolderOutside` | Note edited outside showing removed lines | `page ready` | note.tsx, left-out.tsx, folders.tsx | Not connected to live app/server. |
+| `DocsFolderNote` | Markdown note in folder with properties | `page ready` | note.tsx, folders.tsx | The live view uses PageText with Save. The full page sidebar remains in the gallery. |
+| `DocsFolderText`, `DocsFolderTextDark` | Plain-text code file editor with Save | `page ready` | text-file.tsx, file-frame.tsx, folders.tsx | Editing and Save use real files. Open in uses the Mac handoff. |
+| `DocsFolderBack` | Nonlinear's folder changes with Put back | `page ready` | way-back.tsx, folders.tsx | The window previews and restores one version at a time. |
+| `DocsFolderGrid` | Table/CSV file grid editor with Save | `page ready` | table-file.tsx, grid.tsx, folders.tsx | Rectangular CSV and TSV files use the grid and Save. Other tables open as text. |
+| `DocsFolderOutside` | Note edited outside showing removed lines | `begun` | note.tsx, left-out.tsx, write-file.tsx | Latest save only. Separate changes can be recovered into a draft. |
 | `DocsFolderAway` | Unmounted disk banner over cached listing | `page ready` | listing.tsx, folders.tsx | Not connected to live app/server. |
 | `FindHits`, `FindHitsDark`, `FindHitsSmall` | Split-pane search by words and meaning | `not built` | — | Missing split preview pane with highlighted passage, "Means nearly the same" / "Same words" tags, "By words and by meaning" indicator, and collapsed author hits ("Show them"). |
 | `FindNothing`, `FindNothingDark` | No meaning hit, showing closest word match | `not built` | — | Missing "Nothing fits" view with "Closest by words" card ("Only 1 word matched"). |

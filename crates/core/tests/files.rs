@@ -57,6 +57,72 @@ fn attach_as(b: &Bench, ctx: &Ctx, id: &str, name: &str, content: &str) -> Attac
     b.store.attach(ctx, id, name, &sha).unwrap()
 }
 
+#[test]
+fn an_edit_keeps_the_original_and_joins_only_separate_changes() {
+    let b = Bench::quick();
+    let id = b.issue("Write");
+    let agent = b.agent("agent-a", "one");
+    for (name, middle) in [("words.md", "\r\n\r\n"), ("words.txt", "\r\n")] {
+        let original = format!("\u{feff}first{middle}last\r\n");
+        let file = attach(&b, &id, name, &original);
+        let new = original.replace("first", "earlier");
+        attach_as(&b, &agent.ctx(), &id, name, &new);
+        let edit = |text: &str| b.store.attach_text(&owner_ctx(), file, 1, text);
+        let sent = format!("first{middle}later\r\n").replace("\r\n", "\n");
+        let once = owner_ctx();
+        let saved = b.store.attach_text(&once, file, 1, &sent).unwrap();
+        assert_eq!(saved.version, 3);
+        let at = |n| content(&b, &b.store.attached_file(file, Some(n)).unwrap().sha);
+        assert_eq!(at(1), original);
+        assert_eq!(at(2), new);
+        assert_eq!(at(3), new.replace("last", "later"));
+        assert!(edit("other").is_err());
+        assert_eq!(b.store.attached_file(file, None).unwrap().version, 3);
+        attach_as(&b, &agent.ctx(), &id, name, "Changed again.");
+        assert_eq!(b.store.attach_text(&once, file, 1, &sent).unwrap(), saved);
+        assert_eq!(b.store.attached_file(file, None).unwrap().version, 4);
+    }
+    // Two physical lines can belong to one quoted cell. Only a change
+    // to a different record may join that edit automatically.
+    let table = "id,text\n1,\"a \"\"word\"\"\nb\"\n2,c\n";
+    let file = attach(&b, &id, "rows.csv", table);
+    let other = table.replace("word", "phrase");
+    attach_as(&b, &agent.ctx(), &id, "rows.csv", &other);
+    let edit = |text: &str| b.store.attach_text(&owner_ctx(), file, 1, text);
+    assert!(edit(&table.replace("b\"", "B\"")).is_err());
+    assert!(edit(&table.replace("id,text", "text,id")).is_err());
+    let joined = edit(&table.replace("2,c", "2,\"c,d\"")).unwrap();
+    assert_eq!(
+        content(
+            &b,
+            &b.store
+                .attached_file(file, Some(joined.version))
+                .unwrap()
+                .sha
+        ),
+        other.replace("2,c", "2,\"c,d\"")
+    );
+
+    // Removing the final newline cannot run the other writer's new
+    // line into this one.
+    let file = attach(&b, &id, "end.txt", "one\ntwo\n");
+    attach_as(&b, &agent.ctx(), &id, "end.txt", "one\ntwo");
+    assert!(
+        b.store
+            .attach_text(&owner_ctx(), file, 1, "one\ntwo\nthree\n")
+            .is_err()
+    );
+    // Same meaning, deliberately different Markdown.
+    let file = attach(&b, &id, "source.md", "_one_\n");
+    let spelling = b
+        .store
+        .attach_text(&owner_ctx(), file, 1, "*one*\n")
+        .unwrap();
+    assert_eq!(spelling.version, 2);
+    let file = attach(&b, &id, "binary.txt", "a\0b");
+    assert!(b.store.attach_text(&owner_ctx(), file, 1, "abc").is_err());
+}
+
 /// A file as proof, at a version or at the caller's own newest.
 fn file(id: i64, version: Option<u32>) -> Option<ProofFile> {
     Some(ProofFile { id, version })
@@ -1231,6 +1297,7 @@ fn attaching_says_the_number_the_version_and_the_stored_name() {
     let (b, id) = bench();
     let first = attach_as(&b, &owner_ctx(), &id, "maße.txt", "one");
     let wanted = |version| Attached {
+        joined_with: None,
         outside: false,
         id: first.id,
         version,
@@ -2024,4 +2091,298 @@ fn a_letter_further_on_or_one_that_shows_nothing_excuses_no_joiner() {
     seed(&b, "UPDATE issues SET description = 'a\u{200d}\u{3164}'");
     let text = brief(&b, &id);
     assert!(text.contains("> a\u{fffd}\u{fffd}"), "{text}");
+}
+
+#[test]
+fn a_folder_save_keeps_both_writers_and_only_restores_over_its_own_version() {
+    use nonlinear_wire::{DocsEdit, DocsVersion};
+    use std::io::Write;
+    let b = Bench::quick();
+    let (dir, picked) = common::bin::pick_docs_folder(&b);
+    let id = b
+        .store
+        .save_docs_folder(
+            &owner_ctx(),
+            &picked,
+            nonlinear_core::docs_folders::DocsSettings {
+                agents: true,
+                write: true,
+                ..Default::default()
+            },
+            false,
+            &(),
+        )
+        .unwrap();
+    let file = dir.path().join("one.txt");
+    fs::write(&file, "\u{feff}one\r\ntwo\r\nTHREE\r\n").unwrap();
+    fs::set_permissions(&file, Permissions::from_mode(0o640)).unwrap();
+    let mut open = fs::OpenOptions::new().append(true).open(&file).unwrap();
+    let edit = DocsEdit::Text {
+        path: "one.txt".into(),
+        base: "one\ntwo\nthree\n".into(),
+        text: "ONE\ntwo\nthree\n".into(),
+    };
+    assert!(
+        b.store
+            .write_docs_text(
+                &b.agent("agent-a", "test").ctx(),
+                id,
+                0,
+                &edit,
+                |_| unreachable!()
+            )
+            .is_err()
+    );
+    let ask = owner_ctx();
+    let save = b
+        .store
+        .write_docs_text(&ask, id, 0, &edit, |_| unreachable!())
+        .unwrap();
+    let saved = "\u{feff}ONE\r\ntwo\r\nTHREE\r\n";
+    assert_eq!(fs::read_to_string(&file).unwrap(), saved);
+    assert_eq!(file.metadata().unwrap().mode() & 0o777, 0o640);
+    assert_eq!(open.metadata().unwrap().nlink(), 1);
+    // Another editor still has the old file open. Its later work
+    // belongs to that copy, even after more edits to the current file.
+    open.write_all(b"more\r\n").unwrap();
+    let folder = &b.store.docs_folders(&owner_ctx()).unwrap()[0];
+    let late = b
+        .store
+        .docs_recovery(&owner_ctx(), folder, "one.txt", saved)
+        .unwrap()
+        .unwrap();
+    assert!(late.through_old_file);
+    assert_eq!(late.draft, Some(format!("{saved}more\r\n")));
+    let outside = || {
+        let version = b.store.docs_changes(&owner_ctx(), id, Some(save)).unwrap();
+        version[0].outside.clone().unwrap()
+    };
+    let reviewed = |text| DocsEdit::RestoreOver {
+        change: save,
+        current: Some(saved.into()),
+        version: DocsVersion::Outside(text),
+    };
+    let first = outside();
+    open.write_all(b"again\r\n").unwrap();
+    assert!(
+        b.store
+            .write_docs_text(&owner_ctx(), id, 0, &reviewed(first), |_| unreachable!())
+            .is_err()
+    );
+    assert_eq!(fs::read_to_string(&file).unwrap(), saved);
+    let their_words = outside();
+    assert!(their_words.ends_with("more\r\nagain\r\n"));
+    let restored = b
+        .store
+        .write_docs_text(
+            &owner_ctx(),
+            id,
+            0,
+            &reviewed(their_words.clone()),
+            |_| unreachable!(),
+        )
+        .unwrap();
+    assert_eq!(fs::read_to_string(&file).unwrap(), their_words);
+    b.store
+        .write_docs_text(
+            &owner_ctx(),
+            id,
+            0,
+            &DocsEdit::Restore { change: restored },
+            |_| unreachable!(),
+        )
+        .unwrap();
+    assert_eq!(fs::read_to_string(&file).unwrap(), saved);
+    let restore = DocsEdit::Restore { change: save };
+    fs::write(&file, "new work").unwrap();
+    assert_eq!(
+        b.store
+            .write_docs_text(&ask, id, 0, &edit, |_| unreachable!())
+            .unwrap(),
+        save
+    );
+    assert!(
+        b.store
+            .write_docs_text(&owner_ctx(), id, 0, &restore, |_| unreachable!())
+            .is_err()
+    );
+    assert_eq!(fs::read_to_string(&file).unwrap(), "new work");
+    let reviewed = DocsEdit::RestoreOver {
+        change: save,
+        version: DocsVersion::Before,
+        current: Some("new work".into()),
+    };
+    fs::write(&file, "even newer").unwrap();
+    assert!(
+        b.store
+            .write_docs_text(&owner_ctx(), id, 0, &reviewed, |_| unreachable!())
+            .is_err()
+    );
+    assert_eq!(fs::read_to_string(&file).unwrap(), "even newer");
+    fs::write(&file, "new work").unwrap();
+    let changed = b
+        .store
+        .write_docs_text(&owner_ctx(), id, 0, &reviewed, |_| unreachable!())
+        .unwrap();
+    assert_eq!(
+        fs::read_to_string(&file).unwrap(),
+        "\u{feff}one\r\ntwo\r\nTHREE\r\n"
+    );
+    b.store
+        .write_docs_text(
+            &owner_ctx(),
+            id,
+            0,
+            &DocsEdit::Restore { change: changed },
+            |_| unreachable!(),
+        )
+        .unwrap();
+    assert_eq!(fs::read_to_string(&file).unwrap(), "new work");
+    let missing = DocsEdit::RestoreOver {
+        change: save,
+        current: None,
+        version: DocsVersion::After,
+    };
+    assert!(
+        b.store
+            .write_docs_text(&owner_ctx(), id, 0, &missing, |_| unreachable!())
+            .is_err()
+    );
+    let other = dir.path().join("other.txt");
+    fs::rename(&file, &other).unwrap();
+    b.store
+        .write_docs_text(&owner_ctx(), id, 0, &missing, |_| unreachable!())
+        .unwrap();
+    assert_eq!(fs::read_to_string(&other).unwrap(), "new work");
+    assert_eq!(fs::read_to_string(&file).unwrap(), saved);
+    let reversed = b
+        .store
+        .write_docs_text(&owner_ctx(), id, 0, &restore, |_| unreachable!())
+        .unwrap();
+    assert_eq!(
+        fs::read_to_string(&file).unwrap(),
+        "\u{feff}one\r\ntwo\r\nTHREE\r\n"
+    );
+    b.store
+        .write_docs_text(
+            &owner_ctx(),
+            id,
+            0,
+            &DocsEdit::Restore { change: reversed },
+            |_| unreachable!(),
+        )
+        .unwrap();
+    // An open file went away before the first save. Recovering the
+    // draft is a creation, even if a similar looking name is taken.
+    let new = DocsEdit::Recreate {
+        path: "other.TXT".into(),
+        base: "\u{feff}old\r\n".into(),
+        text: "latest draft\n".into(),
+    };
+    assert!(
+        b.store
+            .write_docs_text(&owner_ctx(), id, 0, &new, |_| unreachable!())
+            .is_err()
+    );
+    assert_eq!(fs::read_to_string(&other).unwrap(), "new work");
+    fs::rename(&other, dir.path().join("moved.txt")).unwrap();
+    b.store
+        .write_docs_text(&owner_ctx(), id, 0, &new, |_| unreachable!())
+        .unwrap();
+    assert_eq!(
+        fs::read_to_string(dir.path().join("other.TXT")).unwrap(),
+        "\u{feff}latest draft\r\n"
+    );
+    let kept = b.store.docs_changes(&owner_ctx(), id, None).unwrap();
+    assert_eq!(kept.last().map(|change| change.id), Some(save));
+    trash(&b, TrashKind::DocsFolder, id);
+    put_back(&b, TrashKind::DocsFolder, id);
+    assert!(!b.store.docs_folders(&owner_ctx()).unwrap()[0].write);
+    assert!(
+        b.store
+            .write_docs_text(&owner_ctx(), id, 0, &restore, |_| unreachable!())
+            .is_err()
+    );
+    assert_eq!(b.store.docs_changes(&owner_ctx(), id, None).unwrap(), kept);
+    trash(&b, TrashKind::DocsFolder, id);
+    empty(&b, &[(TrashKind::DocsFolder, &id)]);
+    assert_eq!(fs::read_to_string(&file).unwrap(), saved);
+    b.store
+        .read(|db| {
+            assert_eq!(
+                db.query_row("SELECT count(*) FROM docs_changes", [], |r| r
+                    .get::<_, i64>(0))?,
+                0
+            );
+            Ok(())
+        })
+        .unwrap();
+}
+
+#[test]
+fn a_folder_save_needs_its_copy_and_never_repeats_an_unconfirmed_swap() {
+    use nonlinear_wire::DocsEdit;
+    let b = Bench::quick();
+    let (dir, picked) = common::bin::pick_docs_folder(&b);
+    let id = b
+        .store
+        .save_docs_folder(
+            &owner_ctx(),
+            &picked,
+            nonlinear_core::docs_folders::DocsSettings {
+                write: true,
+                ..Default::default()
+            },
+            false,
+            &(),
+        )
+        .unwrap();
+    let file = dir.path().join("draft.md");
+    fs::write(&file, "before").unwrap();
+    let edit = DocsEdit::Text {
+        path: "draft.md".into(),
+        base: "before".into(),
+        text: "after".into(),
+    };
+    seed(
+        &b,
+        "CREATE TEMP TRIGGER refuse BEFORE INSERT ON docs_changes BEGIN SELECT RAISE(ABORT,'no space'); END;",
+    );
+    assert!(
+        b.store
+            .write_docs_text(&owner_ctx(), id, 0, &edit, |_| unreachable!())
+            .is_err()
+    );
+    assert_eq!(fs::read_to_string(&file).unwrap(), "before");
+    assert_eq!(dir.path().read_dir().unwrap().count(), 1);
+    seed(&b, "DROP TRIGGER refuse;
+        CREATE TEMP TRIGGER refuse BEFORE UPDATE ON docs_changes BEGIN SELECT RAISE(ABORT,'no space'); END;");
+    let ask = owner_ctx();
+    assert!(
+        b.store
+            .write_docs_text(&ask, id, 0, &edit, |_| unreachable!())
+            .is_err()
+    );
+    assert_eq!(fs::read_to_string(&file).unwrap(), "after");
+    let changes = b.store.docs_changes(&owner_ctx(), id, None).unwrap();
+    assert_eq!(changes.len(), 1);
+    assert!(!changes[0].confirmed);
+    let copy = b
+        .store
+        .docs_changes(&owner_ctx(), id, Some(changes[0].id))
+        .unwrap();
+    assert_eq!(copy[0].before.as_deref(), Some("before"));
+    assert_eq!(copy[0].after.as_deref(), Some("after"));
+    seed(&b, "DROP TRIGGER refuse;");
+    fs::write(&file, "later").unwrap();
+    assert!(
+        b.store
+            .write_docs_text(&ask, id, 0, &edit, |_| unreachable!())
+            .is_err()
+    );
+    assert_eq!(fs::read_to_string(&file).unwrap(), "later");
+    assert_eq!(
+        b.store.docs_changes(&owner_ctx(), id, None).unwrap().len(),
+        1
+    );
 }

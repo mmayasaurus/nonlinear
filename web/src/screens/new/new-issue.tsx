@@ -16,6 +16,7 @@ import { DayPick } from '../../parts/day-pick.tsx'
 import type { DraftState } from '../../parts/drafts.ts'
 import { Dialog } from '../../parts/dialog.tsx'
 import { Field } from '../../parts/field.tsx'
+import { PageField } from '../../parts/page/page-field.tsx'
 import { useGoesAway } from '../../parts/hanging.ts'
 import { useLines, useNextLine } from '../../parts/lines.ts'
 import { ListLayout } from '../../parts/list-layout.ts'
@@ -163,10 +164,11 @@ function goTo(field: HTMLTextAreaElement | null | undefined) {
 
 /** A field that rests while the draft is being filed. It keeps the focus and takes nothing. The
     line at the top says why, so no note of its own lies over what stands below it. */
-function Writes({ rests, onKeyDown, ...field }: ComponentProps<typeof Field> & { rests: boolean }) {
+function Writes({ rests, onKeyDown, formatted, ...field }: ComponentProps<typeof Field> & { rests: boolean; formatted?: boolean }) {
+  const Input = formatted ? PageField : Field
   return (
     <AllOff value={undefined}>
-      <Field
+      <Input
         {...field}
         isReadOnly={rests}
         onKeyDown={(event) => {
@@ -857,6 +859,8 @@ function Writing({
             <Markdown text={draft.description || 'Nothing is written here yet.'} />
           ) : (
             <Writes
+              key={draft.id}
+              formatted
               rests={rests !== undefined}
               label="Description"
               hideLabel

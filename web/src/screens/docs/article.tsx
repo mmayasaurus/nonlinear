@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
+import { Properties } from './properties.tsx'
 import { useClock } from '../../parts/ago.tsx'
 import { offToWrite } from '../../parts/away.ts'
 import { Button, IconButton } from '../../parts/button.tsx'
@@ -30,7 +31,8 @@ import { Both } from './both.tsx'
 import { ChangeStrip } from './change-strip.tsx'
 import { Check } from './check.tsx'
 import { LeftOutStrip, leftOutSlots } from './left-out.tsx'
-import type { Access, OpenPage, PageBeside, PageChanges, PageLine, PageView } from './made-of.ts'
+import { toast } from '../../parts/toast.tsx'
+import type { Access, OpenPage, Passage, PageBeside, PageChanges, PageLine, PageView } from './made-of.ts'
 import { NameInPlace } from './name-in-place.tsx'
 import { OnlyMe } from './only-me.tsx'
 import { patterns } from './patterns.ts'
@@ -107,6 +109,8 @@ export function Article(props: ArticleProps) {
   /** "Not now", until somebody comes back to the page. */
   const [isLater, setLater] = useState(false)
   const [isSharing, setSharing] = useState(false)
+  const [passage, setPassage] = useState<Passage | null>(null)
+  const Panel = props.notes?.panel
   const box = useGoesAway<HTMLElement>(returnTo)
   const nameWords = useRef<HTMLButtonElement>(null)
   const toName = () => nameWords.current
@@ -168,7 +172,24 @@ export function Article(props: ArticleProps) {
   /** What is written goes on while Nonlinear is away. Only where nothing may be written is the text
       just there to be read. */
   const { enter, onGo } = text
+  const leaveNote = (quote: string, block?: { from: number; to: number }) => {
+    if (!props.notes) return
+    const within = block ? page.text.slice(block.from, block.to) : page.text
+    const index = within.indexOf(quote)
+    const exact = index >= 0 && within.lastIndexOf(quote) === index
+    // Formatting can split the chosen words in Markdown. A selection within
+    // one known line still identifies that line without matching its spelling.
+    if (value !== page.text || (!exact && (!block || within.trimEnd().includes('\n')))) {
+      toast({ text: 'Couldn’t find that passage in the saved page.', note: 'Wait for the page to save or choose the lines in Show as text.' })
+      return
+    }
+    const start = (block?.from ?? 0) + (exact ? index : 0)
+    const from = page.text.slice(0, start).split('\n').length
+    setPassage({ version: props.notes.version, from, to: from + quote.trimEnd().split('\n').length - 1 })
+    onAbout(true)
+  }
   const writes: Writes | undefined = enter && onGo && !isAsText && offToWrite(textOff) === undefined ? {
+    ...(props.notes && { onNote: leaveNote }),
     onCome: () => { setIn('text') },
     onLeave: () => {
       setIn(null)
@@ -316,19 +337,26 @@ export function Article(props: ArticleProps) {
                 off={textOff}
               />
             )}
-            {note && note.properties.length > 0 && !isAsText && (
-              <dl className="docs-properties" aria-label="Properties">
-                {note.properties.map((one, i) => (
-                  <div key={`${String(i)} ${one.name}`}>
-                    <dt className={one.name === '' ? 'unseen' : undefined}>{one.name === '' ? 'Line' : <Words>{one.name}</Words>}</dt>
-                    <dd><Words>{one.value}</Words></dd>
-                  </div>
-                ))}
-              </dl>
-            )}
+            {note && !isAsText && <Properties properties={note.properties} />}
             <FilesAround value={props.pageFiles}>
             <BlocksAround value={props.blocks}>
-            <div ref={around}>
+            <div ref={around} onKeyDownCapture={(event) => {
+              if (!props.notes || event.key.toLowerCase() !== 'n' || event.ctrlKey || event.metaKey || event.altKey || event.nativeEvent.isComposing) return
+              if (!isAsText || !(event.target instanceof HTMLTextAreaElement)) return
+              const { value: plain, selectionStart, selectionEnd } = event.target
+              const quote = plain.slice(selectionStart, selectionEnd)
+              if (!quote.trim()) return
+              event.preventDefault()
+              event.stopPropagation()
+              // A textarea counts CRLF as one character.
+              const from = plain.slice(0, selectionStart).split('\n').length
+              if (value !== page.text || plain !== value.replace(/\r\n?/g, '\n')) {
+                toast({ text: 'This page is still saving.', note: 'Wait for it to save, then select the passage again.' })
+                return
+              }
+              setPassage({ version: props.notes.version, from, to: from + quote.trimEnd().split('\n').length - 1 })
+              onAbout(true)
+            }}>
               {/* In words that the server doesn't have, nobody knows where a question belongs. */}
               {!canMark && !writes && inText.map((one) => <div key={one.key} className="markdown-slot">{one.show}</div>)}
               {isAsText ? (
@@ -400,6 +428,7 @@ export function Article(props: ArticleProps) {
       {isAboutOpen && (
         <About
           {...{ page, about, notLoaded, crew, ownerName, faceOf, what, onVersions, off }}
+          notes={Panel && <Panel page={page} at={passage} close={() => { setPassage(null) }} />}
           onShare={() => {
             setSharing(true)
           }}

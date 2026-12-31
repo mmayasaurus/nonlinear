@@ -5,7 +5,8 @@ import { Portrait } from '../../icons/portraits.tsx'
 import { sendKeyCaps, sendKeyHint, sendsHere } from '../../keys.ts'
 import { When } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
-import { Field } from '../../parts/field.tsx'
+import type { FocusEditor } from '../../parts/page/page-text.tsx'
+import { PageField } from '../../parts/page/page-field.tsx'
 import { useNextLine } from '../../parts/lines.ts'
 import { Leads, TextLink } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
@@ -38,11 +39,12 @@ interface ActivityProps extends Pick<IssuePageProps, 'talkHref' | 'underComment'
   to: To
   writing: Writing
   commentField?: RefObject<HTMLTextAreaElement | null>
+  commentEditor?: RefObject<FocusEditor | null> | undefined
   reactions?: NonNullable<IssuePageProps['yours']>['reactions']
 }
 
 /** What happened, the newest at the end, and what you have to say about it. */
-export function Activity({ days, isMore, people, to, writing, commentField, ...does }: ActivityProps) {
+export function Activity({ days, isMore, people, to, writing, commentField, commentEditor, ...does }: ActivityProps) {
   // A comment can go while somebody changes it: the next entry gets the focus, and the keys rest.
   /** Whether a comment was put in the trash from here. */
   const { did, isMine } = useOwnDoing(writing)
@@ -83,7 +85,7 @@ export function Activity({ days, isMore, people, to, writing, commentField, ...d
           </li>
         ))}
       </ol>
-      <Say room={to.room} writing={writing} commentIsGoing={does.commentIsGoing} onComment={does.onComment} onAttach={does.onAttach} {...(commentField && { commentField })} />
+      <Say commentEditor={commentEditor} room={to.room} writing={writing} commentIsGoing={does.commentIsGoing} onComment={does.onComment} onAttach={does.onAttach} {...(commentField && { commentField })} />
     </Part>
   )
 }
@@ -295,9 +297,11 @@ export function OneFile({ file: { name, outside }, note, href }: { file: Pick<At
 }
 
 /** The line to write a comment in. What is written stays until it is sent. */
-function Say({ room, writing, commentIsGoing, onComment, onAttach, commentField }: Pick<ActivityProps, 'writing' | 'commentIsGoing' | 'onComment' | 'onAttach' | 'commentField'> & { room: string | undefined }) {
+function Say({ room, writing, commentIsGoing, onComment, onAttach, commentField, commentEditor }: Pick<ActivityProps, 'writing' | 'commentIsGoing' | 'onComment' | 'onAttach' | 'commentField' | 'commentEditor'> & { room: string | undefined }) {
   const ownField = useRef<HTMLTextAreaElement>(null)
   const field = commentField ?? ownField
+  const ownEditor = useRef<FocusEditor>(null)
+  const editor = commentEditor ?? ownEditor
   const draft = writing.drafts.comment?.text ?? ''
   const isSaving = commentIsGoing || isOnItsWay(writing, 'comment')
   const off = use(AllOff)
@@ -322,20 +326,25 @@ function Say({ room, writing, commentIsGoing, onComment, onAttach, commentField 
               writing.takeOut('comment', draft)
             })
       // The button turns itself off when the field is empty again.
-      if (started !== false) field.current?.focus()
+      if (started !== false) {
+        if (editor.current) editor.current()
+        else field.current?.focus()
+      }
       return started
     })
   }
   return (
     <div
       className="issue-say"
-      onKeyDown={(event) => {
+      onKeyDownCapture={(event) => {
         if (!sendsHere(event, sendWith)) return
         event.preventDefault()
+        event.stopPropagation()
         if (!event.repeat) send()
       }}
     >
-      <Field
+      <PageField
+        focusRef={editor}
         label="Comment"
         hideLabel
         placeholder="Add comment"

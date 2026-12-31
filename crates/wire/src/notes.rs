@@ -6,8 +6,23 @@ use serde::{Deserialize, Serialize};
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum PinnedTo {
-    Canvas { canvas: i64, spot: Spot },
+    Canvas {
+        canvas: i64,
+        spot: Spot,
+    },
     Lines(CodeSpot),
+    Page {
+        page: i64,
+        version: u32,
+        from: u32,
+        to: u32,
+        // Taken from the named version by the server, never trusted from a caller.
+        #[serde(default)]
+        quote: QuotedCode,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "types", ts(optional))]
+        seen: Option<QuotedCode>,
+    },
 }
 
 /// Lines of a file in a work folder of an issue.
@@ -175,6 +190,7 @@ pub enum NotesOf {
     Canvas(i64),
     Issue(String),
     For(String),
+    Page(i64),
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

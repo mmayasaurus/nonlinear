@@ -310,6 +310,37 @@ test('a picture fits its place, or has its real size', async ({ page }) => {
   expect(await view.evaluate((box) => box.scrollWidth)).toBeGreaterThanOrEqual(1122)
 })
 
+test('editing an issue file keeps its draft and joins separate lines in a new version', async ({ nonlinear, openWindow }) => {
+  const id = await file(nonlinear.call, 'Write a list')
+  await attach(nonlinear, id, 'list.txt', 'one\ntwo\n')
+  const page = await openWindow({ path: `/issue/${id}` })
+  await page.locator('.file-chip').filter({ hasText: 'list.txt' }).click()
+  await page.getByRole('button', { name: 'Edit file' }).click()
+  const field = page.getByRole('textbox', { name: 'list.txt, as text' })
+  await field.fill('one\nlast\n')
+  await expect.poll(async () => JSON.stringify(await nonlinear.call({ window: 'drafts' }))).toContain('last')
+  await page.reload()
+  await expect(field).toHaveValue('one\nlast\n')
+  await attach(nonlinear, id, 'list.txt', 'first\ntwo\n')
+  await page.getByRole('button', { name: 'Save version' }).click()
+  await expect(page).toHaveURL(/version=3/)
+  await expect(page.locator('.file-view')).toContainText('first')
+  await expect(page.locator('.file-view')).toContainText('last')
+
+  // Choosing the draft only approves replacing the version on the right.
+  await page.getByRole('button', { name: 'Edit file' }).click()
+  await field.fill('first\nmine\n')
+  await attach(nonlinear, id, 'list.txt', 'first\ntheirs\n')
+  await page.getByRole('button', { name: 'Compare versions' }).click()
+  const compare = page.getByRole('dialog', { name: 'Compare versions' })
+  await expect(compare).toContainText('theirs')
+  await attach(nonlinear, id, 'list.txt', 'first\nanother change\n')
+  await compare.getByRole('button', { name: 'Save my draft instead' }).click()
+  await expect(compare).toContainText('changed the same lines')
+  await compare.getByRole('button', { name: 'Keep editing' }).click()
+  await expect(field).toHaveValue('first\nmine\n')
+})
+
 test('a PDF has pages, words to copy and a link that only opens by asking the Mac', async ({ nonlinear, openWindow }) => {
   const id = await file(nonlinear.call, 'Dye the wool')
   const url = 'https://example.com/notes'

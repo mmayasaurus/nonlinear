@@ -539,7 +539,14 @@ fn lines(
             ],
             None if matches!(
                 what.as_str(),
-                "docs_folder.change" | "page.new" | "page.version" | "page.change" | "page.move"
+                "docs_folder.change"
+                    | "docs_folder.permission"
+                    | "docs_folder.kept"
+                    | "docs_folder.written"
+                    | "page.new"
+                    | "page.version"
+                    | "page.change"
+                    | "page.move"
             ) =>
             {
                 [
@@ -919,7 +926,11 @@ fn words(
             .map(|n| nonlinear_wire::counted(n, "message"))
             .or_else(|| text("upto").map(|id| format!("Through {id}"))),
         "brain.add" => fact(conn, event, number("brain"))?,
-        "docs_folder.add" | "docs_folder.change" => number("docs_folder")
+        "docs_folder.add"
+        | "docs_folder.change"
+        | "docs_folder.permission"
+        | "docs_folder.kept"
+        | "docs_folder.written" => number("docs_folder")
             .map(|id| {
                 one(
                     conn,

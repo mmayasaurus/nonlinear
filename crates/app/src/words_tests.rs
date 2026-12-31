@@ -55,6 +55,7 @@ fn a_notice_says_what_happened_and_the_issue() {
             "New in Triage",
             "Automation",
             "agent-a drafted a project update",
+            "agent-a left a note on a page",
         ]
     );
 }

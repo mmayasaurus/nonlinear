@@ -1,6 +1,9 @@
 //! Attachments. What is in a file is kept once, under the hash of it, and an
 //! issue's attachments are names for such files, with their versions.
 
+mod text;
+pub(crate) use text::edited_text;
+
 use std::collections::{BTreeSet, HashMap};
 use std::fs::{self, DirBuilder, File, Metadata, Permissions};
 use std::io::{self, ErrorKind, Read, Seek, Write};
@@ -176,10 +179,19 @@ impl Store {
         from: Option<&str>,
     ) -> Result<Attached, CoreError> {
         let named = file_name(name);
+        if let Ok(name_on_disk) = &named
+            && matches!(ctx.actor, Actor::Crew(_))
+            && !self.has_answered(ctx)?
+            && let Some((file, version)) = self.last_file_read(ctx, issue, name_on_disk)?
+        {
+            return self.attach_after_read(ctx, (issue, name, sha, from), file, version);
+        }
         self.attach_as(
             ctx,
+            "attach",
             &(issue, name, sha, from),
             (issue, sha, from),
+            None,
             |tx, on| under_name(tx, on.id, named?),
         )
     }
@@ -197,8 +209,10 @@ impl Store {
     ) -> Result<Attached, CoreError> {
         self.attach_as(
             ctx,
+            "attach",
             &(issue, file, sha, from),
             (issue, sha, from),
+            None,
             |tx, on| by_number(tx, on, file),
         )
     }
@@ -208,20 +222,24 @@ impl Store {
     fn attach_as(
         &self,
         ctx: &Ctx,
+        call: &str,
         asked: &impl Serialize,
         (issue, sha, from): (&str, &str, Option<&str>),
+        joined_with: Option<u32>,
         under: impl FnOnce(&Tx, &Found) -> Result<Under, CoreError>,
     ) -> Result<Attached, CoreError> {
         may_attach(ctx)?;
         let fits = at_most_if_any(PATH, from, "The path of a file", "Move it somewhere else.");
         // Before the change, which makes everyone else wait.
         let checked = self.checked(sha);
-        let attached = self.write_naming(ctx, "attach", asked, &[sha], |tx| {
+        let attached = self.write_naming(ctx, call, asked, &[sha], |tx| {
             fits?;
             let issue = find_to_change(tx, issue)?;
             let under = under(tx, &issue)?;
             let saved = whole(tx.conn, self.dir(), sha, checked)?;
-            add_version(tx, self.dir(), On::Issue(issue.id), under, &saved, from)
+            let mut added = add_version(tx, self.dir(), On::Issue(issue.id), under, &saved, from)?;
+            added.joined_with = joined_with;
+            Ok(added)
         })?;
         // Whoever attaches the newest version once more changes nothing, but has sent it again. It
         // is attached whatever comes of this. A note that stays goes a day later.
@@ -1854,7 +1872,7 @@ pub(crate) enum Under {
 }
 
 fn under_name(tx: &Tx, issue: i64, name: String) -> Result<Under, CoreError> {
-    let there = attachment_named(tx, issue, &name)?;
+    let there = attachment_named(tx.conn, issue, &name)?;
     Ok(there.map_or(Under::New(name), |(id, first)| Under::File(id, first)))
 }
 
@@ -1882,9 +1900,13 @@ fn by_number(tx: &Tx, issue: &Found, file: i64) -> Result<Under, CoreError> {
 
 /// The issue's attachment of this name, leaving out the trash: its number and
 /// how it was first spelled.
-fn attachment_named(tx: &Tx, issue: i64, name: &str) -> Result<Option<(i64, String)>, CoreError> {
+fn attachment_named(
+    conn: &Connection,
+    issue: i64,
+    name: &str,
+) -> Result<Option<(i64, String)>, CoreError> {
     let wanted = name_key(name);
-    let mut statement = tx.conn.prepare(
+    let mut statement = conn.prepare(
         "SELECT id, name FROM attachments
          WHERE issue_id = ?1 AND trashed_at IS NULL ORDER BY id",
     )?;
@@ -1936,6 +1958,7 @@ pub(crate) fn add_version(
             {
                 let (version, name) = (*version, first);
                 return Ok(Attached {
+                    joined_with: None,
                     id,
                     version,
                     name,
@@ -1986,6 +2009,7 @@ pub(crate) fn add_version(
     };
     tx.event("attachment.add", issue, Value::Null, after)?;
     Ok(Attached {
+        joined_with: None,
         id,
         version,
         name,
@@ -2077,7 +2101,7 @@ pub(crate) fn import_file(
             "The saved file has changed. Save it again.".into(),
         ));
     }
-    if attachment_named(tx, issue, &name)?.is_some_and(|(id, _)| Some(id) != old) {
+    if attachment_named(tx.conn, issue, &name)?.is_some_and(|(id, _)| Some(id) != old) {
         return Err(CoreError::Invalid(
             "This issue has a file with that name. Choose another name.".into(),
         ));

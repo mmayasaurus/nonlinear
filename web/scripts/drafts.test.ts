@@ -35,6 +35,9 @@ const roomDrafts = {
 
 /** Where the drafts are kept under a name that is put together there. */
 const byItsPlace: Partial<Record<string, { abouts: string[]; fields: string[] }>> = {
+  'screens/folders/file-actions.tsx': { abouts: ['folder-5'], fields: ['create path', 'rename path/one.md'] },
+  'screens/folders/write-file.tsx': { abouts: ['folder-5'], fields: ['file path/one.md'] },
+  'screens/docs/page-notes.tsx': { abouts: ['page-100'], fields: ['page note 2 3 4', 'page note 2 3 4 for'] },
   'screens/chats/live.tsx': { abouts: ['chat-5'], fields: [WORDS, 'picks', CODE_QUOTES_DRAFT, CHAT_NAME, INSTRUCTIONS, lineDraft('stop')] },
   'screens/project/plan.tsx': {
     abouts: ['project-2'],

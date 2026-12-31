@@ -5,7 +5,8 @@ import ReactMarkdown, { type Components, type Options } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { Icon } from '../icons/icon.tsx'
 import { Button, IconButton } from './button.tsx'
-import { BlocksAround, ISSUES } from './page/blocks.ts'
+import { Diagram } from './page/diagram.tsx'
+import { BlocksAround, DIAGRAM, ISSUES } from './page/blocks.ts'
 import { fileIn, FilesAround, PagePicture } from './page/files.tsx'
 import { markChanges, type ChangedPlace } from './changed.ts'
 import { costOf, endOfPart } from './in-parts.ts'
@@ -1115,6 +1116,7 @@ const components: Components = {
     const Issues = use(BlocksAround)?.issues
     const [code] = node?.children ?? []
     const names = code?.type === 'element' ? code.properties['className'] : undefined
+    if (Issues && Array.isArray(names) && names.includes('language-' + DIAGRAM)) return <Diagram text={wordsOf(code).replace(/\n$/, '')} />
     if (!Issues || !Array.isArray(names) || !names.includes(`language-${ISSUES}`)) return <pre>{children}</pre>
     return <Issues text={wordsOf(code).replace(/\n$/, '')} />
   },

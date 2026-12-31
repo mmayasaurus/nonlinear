@@ -116,6 +116,19 @@ impl Store {
                             .into(),
                     ));
                 }
+                if let Some((_, path)) = key
+                    .strip_prefix("draft.folder-")
+                    .and_then(|s| s.split_once('.'))
+                    && let Some(path) = path.strip_prefix("file ")
+                    && let Some(draft) = as_draft(&value)
+                    && (crate::code::holds_passwords(path, draft.text.as_bytes())
+                        || crate::code::holds_passwords(path, draft.from.as_bytes()))
+                {
+                    return Err(CoreError::Invalid(
+                        "This draft may contain passwords. Copy it somewhere safe before closing."
+                            .into(),
+                    ));
+                }
                 // As a window is shown it.
                 let now = stored.map(stored_draft);
                 let text_now = now.as_ref().and_then(as_draft).map(|draft| draft.text);
@@ -479,6 +492,7 @@ fn draft_of(conn: &Connection, key: &str) -> Result<Subject, CoreError> {
             };
             return issue_draft(conn, without_copy_number(on), "comment");
         }
+        "folder" => TrashKind::DocsFolder,
         "page" => TrashKind::Page,
         "chat" => TrashKind::Chat,
         "canvas" => TrashKind::Canvas,
@@ -539,6 +553,23 @@ fn issue_draft(conn: &Connection, name: &str, field: &str) -> Result<Subject, Co
         } else {
             Subject::Absent
         });
+    }
+    if let Some(file) = field
+        .strip_prefix("file ")
+        .and_then(|tail| tail.split_once(' '))
+        .and_then(|(n, _)| n.parse::<i64>().ok())
+    {
+        return Ok(
+            if conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM attachments WHERE id = ?1 AND issue_id = ?2)",
+                [file, issue],
+                |row| row.get(0),
+            )? {
+                Subject::Item(TrashKind::File, file)
+            } else {
+                Subject::Absent
+            },
+        );
     }
     Ok(Subject::Item(TrashKind::Issue, issue))
 }
@@ -730,6 +761,16 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
                 "draft.page-100.text-7",
                 "draft.page-100.how",
                 "draft.page-100.wrong",
+                "draft.page-100.page note 2 3 4",
+                "draft.page-100.page note 2 3 4 for",
+            ],
+        ),
+        (
+            Item(DocsFolder, 5),
+            &[
+                "draft.folder-5.file path/one.md",
+                "draft.folder-5.create path",
+                "draft.folder-5.rename path/one.md",
             ],
         ),
         // New items and draftsOf's fallback for a new call.

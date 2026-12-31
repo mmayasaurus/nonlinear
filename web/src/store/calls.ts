@@ -201,6 +201,8 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
   handoff: null
   attach: Attached
   attach_to_page: Attached
+  attach_text: Attached
+  edit_folder: number
   prove: null
   check: Outcome
   ask: number
@@ -390,6 +392,8 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   pick_docs_folder: DocsChoice | null
   add_docs_folder: number
   change_docs_folder: number
+  write_docs_text: number
+  docs_changes: import('../wire/DocsChange.ts').DocsChange[]
   read_docs_folder: DocsRead
   export_pages: string | null
   page_compare: PageCompare
@@ -552,6 +556,8 @@ const kinds = {
   handoff: 'changes',
   attach: 'changes',
   attach_to_page: 'changes',
+  attach_text: 'changes',
+  edit_folder: 'changes',
   prove: 'changes',
   check: 'changes',
   ask: 'changes',
@@ -741,6 +747,8 @@ const windowKinds = {
   pick_docs_folder: 'once',
   add_docs_folder: 'changes',
   change_docs_folder: 'changes',
+  write_docs_text: 'changes',
+  docs_changes: 'looks',
   read_docs_folder: 'once',
   export_pages: 'once',
   page_compare: 'looks',
@@ -846,7 +854,7 @@ const askOthers: ReadonlySet<string> = new Set<Name<WindowOp> | Name<ChatOp>>([
   'practice_save_report', 'practice_discard', 'practice_issue_url',
   'practice_look', 'practice_open', 'practice_agents', 'practice_throw_away',
   'models', 'mac_models', 'mac_engines', 'mac_before', 'non_link', 'link_non', 'show_kept_copies',
-  'show_docs_item', 'pick_docs_folder', 'add_docs_folder', 'change_docs_folder', 'read_docs_folder',
+  'show_docs_item', 'pick_docs_folder', 'add_docs_folder', 'change_docs_folder', 'read_docs_folder', 'write_docs_text',
   'code_look', 'code_file', 'code_tree', 'open_tool',
   'quick', 'running_text', 'stop_running',
   'accounts', 'github', 'repos_to_choose', 'fit', 'mac_shows', 'backups', 'look_at_folder', 'before_going_back', 'kept_in_copies',

@@ -34,7 +34,7 @@ fn who_has(team: &Team, id: &str) -> Value {
 
 /// Exactly these. A new command shows up here by itself, and somebody has to decide
 /// whether agents need it as a tool.
-const TOOLS: [&str; 56] = [
+const TOOLS: [&str; 57] = [
     "areas",
     "ask",
     "ask_answered",
@@ -57,6 +57,7 @@ const TOOLS: [&str; 56] = [
     "cycles",
     "done",
     "edit",
+    "edit_folder",
     "fields",
     "folder",
     "folders",

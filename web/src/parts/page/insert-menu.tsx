@@ -37,6 +37,7 @@ export const insertLines: readonly InsertLine[] = [
   { id: 'table', words: 'Table', also: 'grid rows columns', icon: 'table', group: 'Write' },
   { id: 'picture', words: 'Picture…', also: 'image photo screenshot', icon: 'proof', group: 'Insert' },
   { id: 'file', words: 'File…', also: 'attachment pdf upload', icon: 'clip', group: 'Insert' },
+  { id: 'diagram', words: 'Diagram', also: 'mermaid flowchart', icon: 'map', group: 'More' },
   { id: 'issues', words: 'Issues', also: 'list tasks tickets live board', note: 'A live list', icon: 'todo', group: 'Insert' },
   { id: 'page', words: 'Link to a page…', also: 'wiki doc', icon: 'docs', group: 'Insert' },
   { id: 'issue', words: 'Link to an issue…', also: 'task ticket', icon: 'link', group: 'Insert' },

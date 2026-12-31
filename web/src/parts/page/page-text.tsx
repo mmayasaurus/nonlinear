@@ -1,10 +1,16 @@
-import { use, useEffect, useState, type ComponentType } from 'react'
+import { use, useEffect, useState, type ComponentType, type RefObject } from 'react'
 import { isTooMuchToEdit, Markdown, PagesAround, type PageHref, type Slot } from '../markdown.tsx'
 import type EditorType from './editor.tsx'
 import './page.css'
 
+export type FocusEditor = (where?: 'after quote') => void
+
 /** For a page that is written where it is read. */
 export interface Writes {
+  /** A short field shares its draft with the plain input. */
+  field?: { focusRef?: RefObject<FocusEditor | null> | undefined; opened: (element: HTMLElement) => void; failed: () => void; hint?: string | undefined }
+  /** The selected words and their range in the saved Markdown, if known. */
+  onNote?: (quote: string, block?: { from: number; to: number }) => void
   /** Somebody begins to write. */
   onCome: () => void
   /** The text was left: what was typed can be saved. */
@@ -48,15 +54,16 @@ export function PageText({ text, onText, writes, name, slots = noSlots, areLines
   const [Editor, setEditor] = useState<ComponentType<Parameters<typeof EditorType>[0]>>()
   const [hasFailed, setFailed] = useState(false)
   const needsIt = writes !== undefined && !Editor && !hasFailed
+  const onFailure = writes?.field?.failed
   useEffect(() => {
     if (!needsIt) return
     let isGone = false
     import('./editor.tsx').then(
       ({ default: found }) => { if (!isGone) setEditor(() => found) },
-      () => { if (!isGone) setFailed(true) },
+      () => { if (!isGone) { setFailed(true); onFailure?.() } },
     )
     return () => { isGone = true }
-  }, [needsIt])
+  }, [needsIt, onFailure])
   const toRead = (
     <>
       {!areLinesOurs && slots.map(({ key, show }) => <div key={key} className="markdown-slot">{show}</div>)}
@@ -67,7 +74,7 @@ export function PageText({ text, onText, writes, name, slots = noSlots, areLines
     <div className="page-text" role="group" aria-label={`${name}, the text`}>
       {hasFailed && writes && <p role="alert" className="page-only-read">This page can’t be edited here. Open the More menu, then choose Show as text.</p>}
       {writes && Editor && !hasFailed ? (
-        <Editor {...writes} {...{ text, onText, name, slots, areLinesOurs, pages }} onFail={() => { setFailed(true) }}>{toRead}</Editor>
+        <Editor {...writes} {...{ text, onText, name, slots, areLinesOurs, pages }} onFail={() => { setFailed(true); writes.field?.failed() }}>{toRead}</Editor>
       ) : toRead}
     </div>
   )

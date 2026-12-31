@@ -53,7 +53,7 @@ function Written({ writing, isSaving, isOpen, off, onClose, returnTo }: Omit<Goa
         if (!currentTarget.contains(relatedTarget) && !currentTarget.contains(document.activeElement)) onClose()
       }}
     >
-      <SavedText label="Project goal" lines={2} placeholder="What should this project achieve? How will you know it’s done?" autoFocus={isOpen} writing={writing} off={off} isSaving={isSaving} />
+      <SavedText formatted label="Project goal" lines={2} placeholder="What should this project achieve? How will you know it’s done?" autoFocus={isOpen} writing={writing} off={off} isSaving={isSaving} />
     </div>
   )
 }

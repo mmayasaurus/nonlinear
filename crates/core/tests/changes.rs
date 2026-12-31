@@ -1876,7 +1876,7 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         &[("owner", "mac_engine.change", "", "Splash")],
     );
 
-    let (_dir, picked) = common::bin::pick_docs_folder(b);
+    let (dir, picked) = common::bin::pick_docs_folder(b);
     let name = picked.name.as_str();
     says(
         &|| {
@@ -1898,6 +1898,54 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
             )
         },
         &[("owner", "docs_folder.change", "", name)],
+    );
+    let folder = b.store.docs_folders(&owner()).unwrap().remove(0);
+    says(
+        &|| {
+            done(
+                b.store
+                    .save_docs_folder(
+                        &owner(),
+                        &folder,
+                        nonlinear_core::docs_folders::DocsSettings {
+                            hidden: true,
+                            write: true,
+                            ..Default::default()
+                        },
+                        false,
+                        &folder.id,
+                    )
+                    .unwrap(),
+            )
+        },
+        &[
+            ("owner", "docs_folder.change", "", name),
+            ("owner", "docs_folder.permission", "", name),
+        ],
+    );
+    fs::write(dir.path().join("one.txt"), "before").unwrap();
+    says(
+        &|| {
+            done(
+                b.store
+                    .write_docs_text(
+                        &owner(),
+                        folder.id,
+                        folder.revision + 1,
+                        &nonlinear_wire::DocsEdit::Text {
+                            path: "one.txt".into(),
+                            base: "before".into(),
+                            text: "after".into(),
+                        },
+                        |_| unreachable!(),
+                    )
+                    .unwrap(),
+            )
+        },
+        &[
+            ("owner", "docs_folder.kept", "", name),
+            ("owner", "docs_folder.written", "", name),
+        ],
     );
     for (kind, name, called) in [
         (

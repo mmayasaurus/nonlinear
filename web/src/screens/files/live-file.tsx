@@ -20,6 +20,7 @@ import { useChoice } from '../shell/router.tsx'
 import { addressOf, type ScreenProps } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import type { Proves } from '../usage-and-files.ts'
+import { fileKind } from './kinds.ts'
 import { useContent } from './content.ts'
 import type { FilePageProps } from './file-page.tsx'
 import { GoingFiles } from './files.tsx'
@@ -30,6 +31,8 @@ import { Since } from './said.tsx'
 
 // Opening the window needn't load any of the file viewers.
 const FilePage = lazy(() => import('./file-page.tsx').then(({ FilePage }) => ({ default: FilePage })))
+
+const EditFile = lazy(() => import('./edit-file.tsx'))
 
 const ADDRESS = '/issue/:issue/file/:file'
 
@@ -188,15 +191,21 @@ function OneFile({ file, on, project, here, proves, sending, changes, to }: OneF
   } satisfies Omit<FilePageProps, 'content'>
   return (
     <div className="file-screen" ref={goes}>
-      <WithContent key={`${shown.sha} ${String(version)}`} name={name} shown={shown} page={page} />
+      <WithContent key={`${shown.sha} ${String(version)}`} name={name} shown={shown} page={page} onIssue={changes.length > 0} />
     </div>
   )
 }
 
 /** By itself, because what was fetched goes with the version that it is of. */
-function WithContent({ name, shown, page }: { name: string; shown: VersionView; page: Omit<FilePageProps, 'content'> }) {
+function WithContent({ name, shown, page, onIssue }: { onIssue: boolean; name: string; shown: VersionView; page: Omit<FilePageProps, 'content'> }) {
   const content = useContent(name, shown)
-  return <Suspense fallback={<p role="status">Opening the file…</p>}><FilePage {...page} content={content} /></Suspense>
+  return (
+    <Suspense fallback={<p role="status">Opening the file…</p>}>
+      {onIssue && fileKind(name) === 'text' && content.state === 'text'
+        ? <EditFile {...page} content={content} shown={shown} />
+        : <FilePage {...page} content={content} />}
+    </Suspense>
+  )
 }
 
 /** There is no such file on the issue: it is in the trash, was removed for good, or never was. It

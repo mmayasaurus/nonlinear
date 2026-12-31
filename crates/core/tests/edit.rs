@@ -70,6 +70,40 @@ fn a_date_range_moves_and_goes_back_as_one_step() {
 // ---- What it finds and what it does ----
 
 #[test]
+fn a_description_joins_separate_edits_and_undo_keeps_the_other_one() {
+    let b = Bench::quick();
+    let mut new = new_issue("Two paragraphs");
+    let start = "First.\n\nLast.";
+    new.description = start.into();
+    let id = create(&b, new);
+    let a = b.agent("agent-a", "one");
+    claim(&b, &a, &id).unwrap();
+    let theirs = "Earlier.\n\nLast.";
+    let field = Field::Description;
+    b.store
+        .edit(
+            &a.ctx(),
+            &[edit(
+                What::Issue(id.clone()),
+                field,
+                json!(start),
+                json!(theirs),
+            )],
+        )
+        .unwrap();
+    let write = |text: &str| set(&b, &id, field, json!(start), json!(text));
+    let (_, events) = left(&b, || write("First.\n\nLater.").unwrap());
+    assert_eq!(view(&b, &id).description, "Earlier.\n\nLater.");
+    take_back(&b, &events).unwrap();
+    assert_eq!(view(&b, &id).description, theirs);
+    assert!(matches!(
+        write("Other.\n\nLast."),
+        Err(CoreError::Changed { .. })
+    ));
+    assert_eq!(view(&b, &id).description, theirs);
+}
+
+#[test]
 fn an_edit_that_finds_something_else_changes_nothing() {
     let b = Bench::quick();
     let id = b.issue("As it was");

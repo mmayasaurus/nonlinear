@@ -240,6 +240,21 @@ test.describe('its texts', () => {
     await lastCall(page, ['edit', { field: 'title', from: `${old} twice`, to: 'One two!' }])
   })
 
+  test('the page editor writes into the comment draft and sends the Markdown once', async ({ page }) => {
+    await open(page)
+    await field(page, 'Comment').press('/')
+    const editor = page.locator('.issue-say .page-write')
+    await expect(editor).toBeFocused()
+    await page.getByRole('option', { name: 'Heading', exact: true }).click()
+    await page.keyboard.type('Review')
+    await page.keyboard.press('Shift+Home')
+    await expect(page.getByRole('toolbar', { name: 'Format' })).toBeVisible()
+    await page.keyboard.press('ArrowRight')
+    await editor.press('Meta+Enter')
+    await expect.poll(async () => (await calls(page)).filter(([what]) => what === 'comment')).toEqual([['comment', '## Review']])
+    await expect(editor).toHaveText('')
+  })
+
   test('the description is saved when its field is left, with what stood there before', async ({ page }) => {
     await open(page)
     // Leaving a field in which nothing changed saves nothing.

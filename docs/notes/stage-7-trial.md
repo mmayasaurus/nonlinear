@@ -190,3 +190,30 @@ If one of these is wrong, say which. The plan has a way for each: "Show as text"
 - Long pages could open in parts, the first screen first. Not tried.
 - Real pictures, dropping a file, a phone.
 - The menus are rough: no look, no words agreed. Task 2 draws them.
+
+## Saving an existing file in a Mac folder, 2026-12-31
+
+In a temporary directory on the Mac, the core test in `tests/files.rs` changed one line
+while another writer changed a different line. Both edits survived. The original stayed
+on disk with a link while an open file descriptor still referred to it. The replacement
+kept its byte order mark, CRLF and mode 0640. Restoring over a later outside edit was
+refused until that text was explicitly reviewed. A further change invalidated the review.
+Restoring over the expected version and reversing the restore brought back
+the exact bytes. Removing the folder and emptying Trash left the file on disk alone.
+
+The server test used a stand-in for the Mac confirmation. A refused grant allowed no
+write. When another program put the earlier words back, the owner could read a proposed
+draft without changing the file. An agent could not read the saved versions. With
+a separate grant the agent could edit an existing shared text. Revoking access or
+changing the file after a read stopped the save. The owner saw who wrote it and
+restored the earlier text. A stand-in for the Mac’s Trash kept the file under its
+own name. An undo did not remove a different file that took the same name.
+
+Still to try on a spare copy with a person at the Mac are Files & Folders prompts,
+login without a window, Finder tags, access control lists, creation dates, iCloud
+sync between devices and an open editor such as Obsidian. The swap keeps a hidden
+file beside each edited file. A test wrote twice through a handle left open over
+the swap. Preview found its later text. The first comparison expired after the
+second write. Restoring the new text and undoing the restore kept both versions.
+No process checks when the last writer has let go.
+There has been no trial of hard stops during the swap or a full disk.

@@ -429,6 +429,7 @@ pub fn all_there_is(b: &Bench) -> Value {
         ("brain", &["last_used_at", "last_used_by"], "id"),
         ("pages", &[], "id"),
         ("docs_folders", &["revision"], "id"),
+        ("docs_changes", &[], "id"),
         ("page_links", &[], "page_id, name"),
         (
             "text_page_links",

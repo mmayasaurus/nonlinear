@@ -84,8 +84,9 @@ export interface FoldersProps extends FileHooks, PageChanges {
 const NEW = 'New note'
 
 /** A folder of the Mac in Docs: what lies in it at the left, and at the right what is open. */
-type ReadProps = Pick<FoldersProps, 'folder' | 'open' | 'entry' | 'onOpen' | 'seen' | 'onLook' | 'docsHref' | 'settingsHref' | 'hrefOf' | 'onAddFolder' | 'onLookAgain' | 'off' | 'useFound'> & {
+type ReadProps = Pick<FoldersProps, 'changesHref' | 'isAtChanges' | 'folder' | 'open' | 'entry' | 'onOpen' | 'seen' | 'onLook' | 'docsHref' | 'settingsHref' | 'hrefOf' | 'onAddFolder' | 'onLookAgain' | 'off' | 'useFound'> & {
   read: ReactNode
+  newFile?: ((parent: string) => ReactNode) | undefined
   different?: boolean
   onMore?: (() => void) | undefined
   onUnfold: (paths: ReadonlySet<string>) => void
@@ -95,7 +96,7 @@ type ReadProps = Pick<FoldersProps, 'folder' | 'open' | 'entry' | 'onOpen' | 'se
 
 export function Folders(props: FoldersProps | ReadProps) {
   const live = 'read' in props
-  const isAtChanges = !live && props.isAtChanges
+  const { isAtChanges } = props
   const { folder: given, open, entry: its, onOpen, seen: all, docsHref, settingsHref, hrefOf, onAddFolder, onShowInFinder, useFound, off } = props
   const folder = useMemo(() => plainEntry(given), [given])
   const seen = useMemo(() => Object.fromEntries(Object.entries(all).map(([path, some]) => [path, some.map(plainEntry)])), [all])
@@ -191,7 +192,7 @@ export function Folders(props: FoldersProps | ReadProps) {
     <div ref={box} className="screen">
       <div className="screen-inside">
         <FolderHead steps={steps}>
-          {!live && isFolder && !isAtChanges && <Button size="snug" href={props.changesHref}>{CHANGED}</Button>}
+          {isFolder && !isAtChanges && <Button size="snug" href={props.changesHref}>{CHANGED}</Button>}
           {live && props.onOpenIn && <Button size="snug" off={off} onPress={props.onOpenIn}>Open in…</Button>}
           {!folder.away && onShowInFinder && <ShowInFinder off={off} onPress={showInFinder} />}
           <Menu label="More about this folder" width={230} button={<IconButton icon="more" iconSize={18} label="More about this folder" />}>
@@ -228,7 +229,7 @@ export function Folders(props: FoldersProps | ReadProps) {
               )}
               {notUnfolded !== undefined && <Refused what={`Couldn’t load “${plainName(unfolded?.split('/').at(-1) ?? '')}”.`}>{notUnfolded}</Refused>}
               {making.problem !== undefined && <Refused what="Couldn’t create the note.">{making.problem}</Refused>}
-              {!live && <Button
+              {live ? props.newFile?.(isFolder ? open : folderOf(open)) : <Button
                 icon="plus"
                 off={textOff}
                 isPending={making.isSending}

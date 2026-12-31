@@ -193,6 +193,7 @@ pub(crate) fn dashes(command: &mut Command, dash_is_text: bool) -> Vec<&mut Stri
             what: Some(NoteCommand::New { text, .. }),
             ..
         } => (None, vec![text]),
+        Command::EditFolder { text, .. } => (None, vec![text]),
         Command::Note { text, .. } => (None, text.iter_mut().collect()),
         Command::Wait { .. } | Command::Notes { .. } | Command::Canvas { .. } => (None, vec![]),
         Command::Say { text, .. }

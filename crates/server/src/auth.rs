@@ -103,7 +103,7 @@ impl<'a> Address<'a> {
                 _ => Address::NoCall,
             };
         }
-        if path == pages::FRAME {
+        if pages::FRAMES.contains(&path) {
             return Address::Frame;
         }
         match path.strip_prefix("/assets/") {
