@@ -108,10 +108,11 @@ function useSaving(): SavesRule {
   const save: SavesRule['save'] = (from, to, notAKey, then) => {
     sending.send({ owner: { save_house_rule: { from, to, not_a_key: notAKey } } }, (saved) => {
       // Nothing if the answer has gone by now. It was saved then.
-      setLooksLike(saved?.looks_like)
+      // A warning is permission to retry these words only. The owner may have typed on.
+      const draft = store.drafts(draftOf(to.id)).drafts[WORDS]
+      setLooksLike(draft?.text === to.words ? saved?.looks_like : undefined)
       if (saved?.looks_like !== undefined) return
       if (saved) undoing.changed(from ? 'Rule saved.' : 'Rule added.', saved.events, [])
-      const draft = store.drafts(draftOf(to.id)).drafts[WORDS]
       then(draft !== undefined && draft.text !== to.words)
     })
   }

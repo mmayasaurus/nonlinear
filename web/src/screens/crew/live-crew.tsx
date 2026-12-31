@@ -7,7 +7,7 @@ import { isOnItsWay } from '../../parts/on-its-way.ts'
 import { taskCounts } from '../../parts/side-tabs/running.ts'
 import { toast } from '../../parts/toast.tsx'
 import { useAnswer, useBasics, useDrafts, useNotNow, useSend, useStore, useUnsaved } from '../../store/hooks.tsx'
-import { changesOf } from '../../store/ops.ts'
+import { changesOf, roomKey } from '../../store/ops.ts'
 import type { AccountView } from '../../wire/AccountView.ts'
 import type { AgentWork } from '../../wire/AgentWork.ts'
 import type { CrewMember } from '../../wire/CrewMember.ts'
@@ -15,9 +15,11 @@ import type { CrewView } from '../../wire/CrewView.ts'
 import type { Had } from '../../wire/Had.ts'
 import type { NewCrew } from '../../wire/NewCrew.ts'
 import type { Op } from '../../wire/Op.ts'
-import { useKept } from '../shell/around.ts'
+import { rulesPageOf } from '../house-rules/live.tsx'
+import { roomHref } from '../rooms/live.tsx'
+import { useIsBuilt, useKept } from '../shell/around.ts'
 import { useNonLink } from '../preferences/non-link.ts'
-import { useChoice } from '../shell/router.tsx'
+import { useChoice, useWords } from '../shell/router.tsx'
 import { useUndoing } from '../shell/undoing.tsx'
 import { isWritingAbout } from './agent-draft.ts'
 import { AgentForm, type ChangedMeanwhile } from './agent-form.tsx'
@@ -27,7 +29,7 @@ import { useBringingBack, useRetiredOnce } from './bringing-back.ts'
 import { agentLine, CrewPage, lineOrNext } from './crew-page.tsx'
 import { CrewScreen } from './head.tsx'
 import { ACCOUNTS, askAgain, byCrew, byWork, CREW, useAfterYes, useClosesWithItsData, useClosesWithYes, useCrewLinks, useForgets } from './live-asks.ts'
-import { useFoldersCard } from './live-folders.tsx'
+import { byAsks, useFoldersCard } from './live-folders.tsx'
 import { LivePause, LivePaused, LiveTakeBack } from './live-pause.tsx'
 import { WorkStrip } from './work-strip.tsx'
 
@@ -128,7 +130,10 @@ export function LiveCrew() {
   const closeChange = ({ id, before }: { id: number; before?: SignOn }) => {
     setOpen((now) => (now === open ? (crew.some((one) => one.id === id) && before) || null : now))
   }
-  useClosesWithItsData(open?.what === 'retire', close)
+  // While the replacement data loads, the forms below disappear but this page stays.
+  useClosesWithItsData(open !== null, close)
+  // A newly added agent can be missing from the list for a moment. A retired one can't sign on.
+  if (open?.what === 'sign-on' && retired.some(({ id }) => id === open.crew.id)) setOpen(null)
 
   if (!answer) {
     return (
@@ -221,7 +226,18 @@ export function Beside({ member, onClose, extra, running }: { member: CrewMember
     ? { ...answer, crew: { ...member.crew, on_shift: answer.crew.on_shift } }
     : { ...member, work: answer?.work ?? member.work }
   const names = useMemo(() => new Map(teams.flatMap(({ statuses }) => statuses).map(({ id, name }) => [id, name])), [teams])
-  return <WorkStrip member={shown} running={running} isKnown={shown.work !== noWork} missing={missing} links={useCrewLinks()} statusName={({ status }) => names.get(status)} onClose={onClose} extra={extra} place="crew-work" />
+  const isBuilt = useIsBuilt()
+  const { answer: asks } = useAnswer(shown.work.waiting_on_you > 0 ? 'ask_list' : undefined, byAsks)
+  const [room] = useWords('room')
+  const direct = { one: shown.crew.id }
+  return (
+    <WorkStrip
+      member={shown} running={running} isKnown={shown.work !== noWork} missing={missing} links={useCrewLinks(asks)}
+      messageHref={isBuilt('/rooms') && room !== roomKey(direct) ? roomHref(direct) : undefined}
+      rulesHref={isBuilt('/crew/:page?', 'rules') ? rulesPageOf('gets', String(shown.crew.id)) : undefined}
+      statusName={({ status }) => names.get(status)} onClose={onClose} extra={extra} place="crew-work"
+    />
+  )
 }
 
 interface FormProps {

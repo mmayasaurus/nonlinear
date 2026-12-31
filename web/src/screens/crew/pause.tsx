@@ -272,7 +272,7 @@ export function PausedBar({ pause, goingOn: { isSaving, refused }, onAnother, on
         {isOn && refused !== undefined && !isSaving && <Refused what="New claims are still paused.">{refused}</Refused>}
       </div>
       {isOn && (
-        <BarDoes>
+        <BarDoes key={JSON.stringify(pause.what)}>
           <Button off={off} onPress={onAnother}>Change duration…</Button>
           <Button look="primary" off={off} isPending={isSaving} onPress={onGoOn}>Resume</Button>
         </BarDoes>
