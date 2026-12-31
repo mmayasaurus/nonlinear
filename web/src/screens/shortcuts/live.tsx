@@ -18,7 +18,7 @@ const needs: Partial<Record<Does, readonly string[]>> = {
   'fill-page': ['/chats'],
 }
 /** These count everywhere. */
-const always: readonly Does[] = ['command', 'shortcuts', 'guide', 'undo', 'back']
+const always: readonly Does[] = ['command', 'shortcuts', 'main-sidebar', 'guide', 'undo', 'back']
 
 /** The list of shortcuts, with the keys of the screens that are there. */
 export function LiveShortcuts({ isOpen, onClose, reach, openGuide }: AlwaysProps) {

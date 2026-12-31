@@ -78,6 +78,7 @@ for (const { name, ...look } of looks) {
       - navigation "Main":
         - button "Back" [disabled]
         - button "Forward" [disabled]
+        - button "Hide main sidebar" [expanded]
         - button "Shortcuts"
         - button "Test, go to another team": Test
         - link "New issue"
@@ -1070,13 +1071,14 @@ test('Tab begins with a way past the sidebar, and reaches everything in it', asy
   await page.getByRole('list', { name: 'Agents on shift' }).waitFor()
   await skip.focus()
   const reached: string[] = []
-  for (let at = 0; at < 20; at++) {
+  for (let at = 0; at < 21; at++) {
     await keys(page, 'Tab')
     reached.push((await focused(page)).replace(/\d+$/, ''))
   }
   expect(reached).toEqual([
     'Back',
     'Forward',
+    'Hide main sidebar',
     'Shortcuts',
     'Test, go to another team',
     'New issue',
@@ -1120,6 +1122,22 @@ test('Tab begins with a way past the sidebar, and reaches everything in it', asy
   const other = await openWindow({ ...shell, path: '/waiting' })
   await expect(other.getByRole('button', { name: 'Projects', exact: true })).toHaveAttribute('aria-expanded', 'false')
   await expect(other.getByRole('button', { name: 'On shift now' })).toHaveAttribute('aria-expanded', 'false')
+
+  // Hiding the focused link leaves a way back. A new window starts with the same choice.
+  await entry(other, 'Inbox').focus()
+  await keys(other, 'Control+Meta+s')
+  await expect(other.getByRole('navigation', { name: 'Main' })).toBeHidden()
+  await expect(other.getByRole('button', { name: 'Show main sidebar' })).toBeFocused()
+  await expect(other.getByRole('status').filter({ hasText: 'Main sidebar hidden.' })).toHaveCount(1)
+  await expect.poll(async () => (await nonlinear.call({ window: 'basics' })).prefs['shell.sidebar.hidden']).toBe(true)
+  const next = await openWindow({ ...shell, path: '/waiting', size: 'least' })
+  const show = next.getByRole('button', { name: 'Show main sidebar' })
+  await expect(show).toHaveAttribute('aria-expanded', 'false')
+  await expect(next.getByRole('button', { name: 'Shortcuts' })).toBeInViewport()
+  await show.press('Enter')
+  await expect(next.getByRole('button', { name: 'Hide main sidebar' })).toBeFocused()
+  await expect(entry(next, 'Inbox')).toBeVisible()
+  await expect(other.getByRole('navigation', { name: 'Main' })).toBeHidden()
 })
 
 test('settings pages show the settings list in place of the sidebar, and Back to app or Esc returns', async ({ openWindow }) => {

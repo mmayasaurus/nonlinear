@@ -12,6 +12,19 @@
     display: flex;
     flex: 1;
     min-height: 0;
+
+    &[data-sidebar-hidden] {
+      flex-direction: column;
+
+      /* Keep the settings search and each list's place while the sidebar is out of sight. */
+      .side-frame {
+        display: none;
+      }
+      .screen-frame {
+        min-height: 0;
+        margin-left: 8px;
+      }
+    }
   }
 
   /* The first thing that Tab reaches, and in sight only then. Until then it is `unseen`. */
@@ -85,6 +98,9 @@
 
     .icon-button:first-child svg {
       transform: rotate(180deg);
+    }
+    [aria-controls='sidebar'] svg {
+      transform: scaleX(-1);
     }
     .icon-button[data-off] {
       opacity: 0.45;

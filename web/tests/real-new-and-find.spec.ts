@@ -1400,6 +1400,13 @@ test('the list of shortcuts names only keys that do something here, and each doe
       await page.keyboard.press('Escape')
       await expect(list).toHaveCount(0)
     },
+    'Show or hide the main sidebar': async () => {
+      const side = page.getByRole('navigation', { name: 'Main' })
+      await page.keyboard.press('Control+Meta+s')
+      await expect(side).toBeHidden()
+      await page.getByRole('button', { name: 'Show main sidebar' }).click()
+      await expect(side).toBeVisible()
+    },
     'Open guide for this screen': async () => {
       const pressGuide = () => page.evaluate(() => (document.activeElement ?? window).dispatchEvent(new KeyboardEvent('keydown', { key: '/', code: 'Slash', metaKey: true, shiftKey: true, bubbles: true, cancelable: true })))
       await pressGuide()

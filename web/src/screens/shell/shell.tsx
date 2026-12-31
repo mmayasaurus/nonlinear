@@ -14,7 +14,7 @@ import { ScreenFrame } from '../../parts/screen-frame.tsx'
 import { toast, Toasts } from '../../parts/toast.tsx'
 import { useAnswer, useBasics, useCalledNow, useIssue, useNotNow, usePref, useRow, useRows, useSameIssue, useStanding, useStore } from '../../store/hooks.tsx'
 import { ChosenLook } from '../appearance/chosen.tsx'
-import { isKeyFor, isSendWith, SEND_WITH_PREF, type Does, type SendWith } from '../../keys.ts'
+import { capsFor, isKeyFor, isSendWith, SEND_WITH_PREF, type Does, type SendWith } from '../../keys.ts'
 import { isComposing } from '../../parts/composing.ts'
 import { SendWithContext } from '../../parts/send-with.ts'
 import type { CopyKind } from '../../wire/CopyKind.ts'
@@ -79,7 +79,7 @@ export function Shell(props: ShellProps) {
 }
 
 /** Under these names the window keeps what the owner chose about itself. */
-const prefs = { width: 'shell.sidebar', team: 'shell.team', projects: 'shell.projects.folded', shift: 'shell.shift.folded' } as const
+const prefs = { width: 'shell.sidebar', hidden: 'shell.sidebar.hidden', team: 'shell.team', projects: 'shell.projects.folded', shift: 'shell.shift.folded' } as const
 
 function useSideFold(key: string, notNow: string | undefined): SideFold {
   const [kept, keep] = usePref<boolean>(key, false)
@@ -342,6 +342,15 @@ function Window({ lines, copy: madeUp }: ShellProps) {
 
   const projectFold = useSideFold(prefs.projects, notNow)
   const shiftFold = useSideFold(prefs.shift, notNow)
+  const [hidden, setHidden] = useSideFold(prefs.hidden, notNow)
+  const sideButton = useRef<HTMLButtonElement>(null)
+  const sideAction = hidden ? 'Show main sidebar' : 'Hide main sidebar'
+  const toggleSidebar = () => {
+    // The tools move with the button. Leave the caret alone if the key came from the page.
+    const moveFocus = document.activeElement?.closest('#sidebar, .window-tools')
+    flushSync(() => { setHidden(!hidden) })
+    if (moveFocus) sideButton.current?.focus()
+  }
   const isSmall = useSmallWindow()
   const usual = isSmall ? 224 : 236
   const [keptWidth, keepWidth] = usePref<number>(prefs.width, 0)
@@ -464,6 +473,10 @@ function Window({ lines, copy: madeUp }: ShellProps) {
     }
     // From a screen that stands alone, such as the first start, only the screen leads on.
     if (isAlone) return false
+    if (does === 'main-sidebar') {
+      toggleSidebar()
+      return true
+    }
     const line = offered.find(({ key }) => key === (does === 'new-template' ? 'new' : does))
     const leads = line && entryOf(line, team)
     if (leads === undefined) return false
@@ -474,6 +487,11 @@ function Window({ lines, copy: madeUp }: ShellProps) {
     <div className="window-tools">
       <Arrow back available={(address.step ?? 0) > 0} onPress={go.back} />
       <Arrow available={canForward} onPress={go.forward} />
+      <TooltipTrigger delay={250} closeDelay={0}>
+        <IconButton ref={sideButton} icon="sidepanel" size={26} label={sideAction} again
+          aria-controls="sidebar" aria-expanded={!hidden} aria-keyshortcuts="Control+Meta+S" onPress={toggleSidebar} />
+        <Tooltip className="off-why" placement="bottom" offset={7}>{sideAction} ({capsFor('main-sidebar').join('')})</Tooltip>
+      </TooltipTrigger>
       {always.some(({ key }) => key === 'command') && (
         <Button look="quiet" size="small" onPress={() => { press('command') }}>Command menu</Button>
       )}
@@ -556,11 +574,13 @@ function Window({ lines, copy: madeUp }: ShellProps) {
           {linkedTeam && standing.is === 'here' && !shownPath.endsWith('/settings/github') && (
             <GitHubBar href={addressOf('/team/:team/settings/:page?', { team: linkedTeam.prefix, page: 'github' })} />
           )}
-          <div className="window-body">
+          <div className="window-body" data-sidebar-hidden={(!isAlone && hidden) || undefined}>
+            {!isAlone && <span className="unseen" role="status">{hidden ? 'Main sidebar hidden.' : 'Main sidebar shown.'}</span>}
+            {!isAlone && hidden && tools}
             {!isAlone &&
               (isSettings ? (
                 <LiveSettingsSide
-                  tools={tools}
+                  tools={!hidden && tools}
                   shiftFold={shiftFold}
                   offered={offered}
                   team={team}
@@ -573,7 +593,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
                 />
               ) : (
                 <Sidebar
-                  tools={tools}
+                  tools={!hidden && tools}
                   built={offered}
                   teams={basics.teams}
                   team={team}

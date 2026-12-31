@@ -65,13 +65,14 @@ test('behind an open dialog or menu no key does anything', () => {
   expect(readKey(macGuide, at('dialog'))).toEqual({})
 })
 
-test('while somebody types, only ⌘K, ⌘?, ⌘Enter and Esc are ours', () => {
+test('while somebody types, only ⌘K, ⌃⌘S, ⌘?, ⌘Enter and Esc are ours', () => {
   const typing = at('issue', { isTyping: true })
   const everyKey = ['a', 'c', 'g', 'i', 'j', 'k', 'l', 'm', 'p', 's', 'w', 'x', '/', '?', ' ', 'Enter', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', '⌘z', '⌘a']
   for (const where of ['page', 'list', 'issue'] as const) {
     for (const key of everyKey) expect(readKey(press(key), { ...typing, where }), `${where} ${key}`).toEqual({})
   }
   expect(does('⌘k', typing)).toBe('command')
+  expect(does('⌃⌘s', typing)).toBe('main-sidebar')
   expect(readKey(macGuide, typing).does).toBe('guide')
   expect(does('⌘?', typing)).toBe('guide')
   expect(does('⇧⌘?', typing)).toBe('guide')
