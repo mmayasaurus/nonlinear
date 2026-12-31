@@ -12,6 +12,7 @@ import { Picker } from '../../parts/picker.tsx'
 import { Title } from '../../parts/title.tsx'
 import type { Basics } from '../../wire/Basics.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
+import { cycleChoices } from '../issues/choices.tsx'
 import { pickedLabels } from '../issues/edits.ts'
 import { labelChoices, NO_PROJECT, ownerChoices, priorityChoices, projectChoices } from '../new/choices.tsx'
 import { intoTeam, oneLine, type IssueDraft } from '../new/draft.ts'
@@ -307,6 +308,9 @@ interface PicksProps {
 function Picks({ draft, set, onInto, basics, back, off }: PicksProps) {
   const { team } = draft
   const { teams } = basics
+  const of = teams.find(({ prefix }) => prefix === team)
+  const cycle = of?.cycles && cycleChoices(of).find(({ id }) => id === draft.cycle)
+  const milestone = basics.projects.find(({ id }) => id === draft.project)?.milestones?.find(({ id }) => id === draft.milestone)
   return (
     <>
       {(teams.length > 1 || !teams.some(({ prefix }) => prefix === team)) && (
@@ -333,9 +337,16 @@ function Picks({ draft, set, onInto, basics, back, off }: PicksProps) {
         value={draft.project}
         onChange={(project) => {
           const to = basics.projects.find(({ id }) => id === project)
-          onInto(to ? { ...intoTeam(draft, to.team, basics), project } : { ...draft, project: null })
+          onInto({ ...(to ? intoTeam(draft, to.team, basics) : draft), project: to?.id ?? null, milestone: undefined })
         }}
       />
+      {/* New Issue can add these to a shared draft. Keep a way to clear them here. */}
+      {draft.cycle != null && <Button icon="close" off={off} onPress={() => { set({ cycle: null }) }}>
+        {cycle ? `Remove ${cycle.name}` : 'Remove unavailable cycle'}
+      </Button>}
+      {draft.milestone !== undefined && <Button icon="close" off={off} onPress={() => { set({ milestone: undefined }) }}>
+        {milestone ? <>Remove milestone <Words>{milestone.name}</Words></> : 'Remove unavailable milestone'}
+      </Button>}
       <Picker
         {...back}
         off={off}

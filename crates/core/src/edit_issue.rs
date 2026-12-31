@@ -225,10 +225,10 @@ pub(crate) fn set(
                 // Undo can put an issue back where it waited for a decision.
                 // The event that closed the cycle still fixes its results.
                 crate::cycles::check(
-                    tx.conn,
+                    tx,
                     issue.team,
                     id,
-                    matches!(purpose, Purpose::TakeBack { .. }),
+                    matches!(purpose, Purpose::TakeBack { .. }).then_some(issue.id),
                 )?;
             }
             return crate::cycles::assign(tx, issue.id, to.as_i64(), None);

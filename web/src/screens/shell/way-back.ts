@@ -1,3 +1,4 @@
+import { dayAt } from '../../parts/days.ts'
 import { changeName, type ChangeName } from '../../store/calls.ts'
 import { nameOfChange } from '../../store/named.ts'
 import { insideOf } from '../../store/ops.ts'
@@ -159,6 +160,9 @@ export const waysBack: Readonly<Record<ChangeName, 'goes back' | 'passed over' |
 }
 
 const noWay = (op: Op): NoWay | undefined => {
+  if (changeName(op) === 'cycle_dates' && insideOf(op)['starts_on'] === dayAt(Date.now())) {
+    return { last: 'changed last.', why: 'You can’t undo starting a cycle early.' }
+  }
   const way = (waysBack as Readonly<Record<string, (typeof waysBack)[ChangeName] | undefined>>)[changeName(op)]
   return typeof way === 'object' ? way : undefined
 }

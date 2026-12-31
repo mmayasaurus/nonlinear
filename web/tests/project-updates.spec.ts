@@ -399,10 +399,10 @@ test('a project that would begin too early says so, with both ways out', async (
   await expect(page.getByText('Phone app waits for Claims and status. It is to begin on January 18, but the other one ends on January 29.')).toBeVisible()
   await expect(page.getByRole('img', { name: 'Claims and status ends on January 29, Phone app begins on January 18: 11 days at the same time.' })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Open the timeline' })).toHaveAttribute('href', '#timeline')
-  // It hasn't begun: no milestone is the present one, and nobody asks for an update.
-  await expect(page.getByText('Now', { exact: true })).toHaveCount(0)
+  // The first unfinished milestone is current even before the first update.
+  await expect(page.getByText('Now', { exact: true })).toBeVisible()
   await expect(page.getByRole('region', { name: 'Latest update' })).toHaveText('No updates yetUpdates are asked for once the project runs.')
-  await expect(page.getByRole('region', { name: 'Milestones' })).toContainText('Until Claims and status is finished, your agents get these issues last, and each of them says: “Waits for the project Claims and status.”')
+  await expect(page.getByRole('region', { name: 'Milestones' })).toContainText('Until Claims and status is finished, agents see this project’s issues last among urgent issues and again among the rest.')
   await expect(page.getByRole('slider')).toHaveCount(0)
 
   await button(page, 'Move it by 11 days').focus()
@@ -419,14 +419,14 @@ test('it doesn’t have to wait, and one that ends earlier isn’t in its way', 
   await enter(page, 'Remove dependency')
   await expect(page.getByRole('heading', { name: /^It begins/ })).toHaveCount(0)
   expect(await called(page)).toEqual(['onWaitsFor 1 off'])
-  await expect(page.getByRole('region', { name: 'Milestones' })).not.toContainText('your agents get these issues last')
+  await expect(page.getByRole('region', { name: 'Milestones' })).not.toContainText('agents see this project’s issues last among urgent issues and again among the rest')
 
   await open(page, 'ProjectWaits')
   const other = await shown(page)
   await others(page, { others: [{ ...other, waits_for: [], project: { ...other.project, id: 1, name: 'Claims and status', state: 'started', due_on: '2027-01-10' } }] })
   await expect(page.getByRole('heading', { name: /^It begins/ })).toHaveCount(0)
   // It still waits, and says so.
-  await expect(page.getByRole('region', { name: 'Milestones' })).toContainText('your agents get these issues last')
+  await expect(page.getByRole('region', { name: 'Milestones' })).toContainText('agents see this project’s issues last among urgent issues and again among the rest')
 })
 
 test('the timeline link gives the focus to Milestones when the projects no longer overlap', async ({ page }) => {

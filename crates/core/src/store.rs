@@ -1212,6 +1212,22 @@ fn earlier_reply(
     }
 }
 
+pub(crate) fn follow(tx: &Tx, history: i64) -> Result<(), CoreError> {
+    // A broken rule must never take the caller's work or reply with it.
+    let kept = tx.shifts.borrow().len();
+    if let Err(error) = tx.try_record(|| crate::automations::follow(tx, history)) {
+        tx.shifts.borrow_mut().truncate(kept);
+        if tx.conn.is_autocommit() {
+            return Err(error);
+        }
+        crate::asks::add_notice(
+            tx,
+            "Automations couldn’t run. Your change was saved. Check your team’s automations.",
+        )?;
+    }
+    Ok(())
+}
+
 /// Runs the change, checks it left history, and remembers the reply.
 fn change<T: Serialize>(
     tx: &Tx,
@@ -1253,18 +1269,7 @@ fn change<T: Serialize>(
         ));
     }
     if newest_event(tx.conn)? > history {
-        // A broken rule must never take the caller's work or reply with it.
-        let kept = tx.shifts.borrow().len();
-        if let Err(error) = tx.try_record(|| crate::automations::follow(tx, history)) {
-            tx.shifts.borrow_mut().truncate(kept);
-            if tx.conn.is_autocommit() {
-                return Err(error);
-            }
-            crate::asks::add_notice(
-                tx,
-                "Automations couldn’t run. Your change was saved. Check your team’s automations.",
-            )?;
-        }
+        follow(tx, history)?;
     }
     if let Some(id) = tx.ctx.request_id {
         tx.conn.execute(

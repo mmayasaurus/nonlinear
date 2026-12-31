@@ -557,7 +557,8 @@ impl Verdict {
         // They were all made in one change, so they stand one after the other.
         let mut statement = conn.prepare_cached(
             "SELECT id, kind, op, step IS ?1, before = ?2,
-                 iif(json_valid(before), before -> 'with' IS NOT NULL, 0), issue_id,
+                 iif(json_valid(before), before -> 'with' IS NOT NULL, 0)
+                 OR iif(kind='issue.cycle' AND json_valid(after), after ->> 'carried' IS NOT NULL, 0), issue_id,
                  actor = 'owner',
                  iif(kind = 'ask.answer' AND json_valid(after),
                      ifnull((SELECT crew_id IS NULL FROM asks WHERE id = events.after ->> 'ask'),

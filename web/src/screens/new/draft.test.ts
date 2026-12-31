@@ -65,6 +65,10 @@ test('switching templates replaces only untouched defaults and keeps the authorâ
   // Another team can share the project.
   const theirs = { ...known, projects: [{ id: 9, team: 'WEB', partner_teams: ['TST'] }] }
   expect(withTemplate({ ...full, project: null }, { ...one, shape: { ...one.shape, project: 9 } }, theirs as unknown as typeof known).after.project).toBe(9)
+  // A milestone picked after the first template belongs to its project.
+  const other = withTemplate({ ...edited, milestone: 8 }, one, known, { ...first, before: { ...first.before, project: null } })
+  expect(other.after.project).toBeNull()
+  expect(other.after.milestone).toBeUndefined()
 })
 
 test('a draft with two labels of a pick-one group sends the last choice, in either order', () => {

@@ -23,6 +23,10 @@ non --agent NAME claim ABC-12 # before you change anything
 non --agent NAME brief ABC-12 # all you need, with the last handoff
 ```
 
+- `non next` offers answered questions first (yours before others), then checks, then new work.
+  In each group, urgent issues come first. Within each urgency group, projects waiting on
+  others come last. Ties go to issues in the current cycle, then to higher priority, then to
+  the first unfinished milestone, then to older issues.
 - NAME is the name that the owner gave you. Without one you can only read, so ask for one.
 - If `non whoami` says your name, it is known here, and you can leave `--agent NAME` out. The
   examples below do. If it says a name that isn't yours, a file `.fleet-agent` may have come with

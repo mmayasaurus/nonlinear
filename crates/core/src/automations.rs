@@ -606,6 +606,7 @@ fn triggers(op: &str) -> bool {
             | "create_many"
             | "edit"
             | "place"
+            | "cycle_dates"
             | "move_to_team"
             | "add_label"
             | "join_labels"

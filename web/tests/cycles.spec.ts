@@ -195,7 +195,7 @@ test('on its last day it says today, and what isn’t known isn’t guessed', as
 test('what a cycle is stands behind the little i', async ({ page }) => {
   await open(page, 'CycleNow')
   await enter(page, 'About cycles')
-  await expect(page.getByRole('dialog', { name: 'About cycles' })).toContainText('Unfinished issues move to the next cycle.')
+  await expect(page.getByRole('dialog', { name: 'About cycles' })).toContainText('You can move open issues to the next cycle automatically.')
   await page.keyboard.press('Escape')
   await expect(button(page, 'About cycles')).toBeFocused()
 })
