@@ -145,14 +145,16 @@ fn reactions_never_replace_another_authors_mark_or_touch_the_issue() {
     let id = b.issue("Check the date");
     let a = b.agent("agent-a", "one");
     let comment = b.store.comment(&owner_ctx(), &id, "What day?").unwrap();
-    let before = b.store.view_issue(&id).unwrap().updated_at;
-    b.pass(1000);
     let mut op = nonlinear_wire::React {
         id: id.clone(),
         comment: Some(comment),
         emoji: "👍".into(),
         add: None,
     };
+    assert!(b.store.react(&a.ctx(), op.clone()).is_err());
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    let before = b.store.view_issue(&id).unwrap().updated_at;
+    b.pass(1000);
     assert!(b.store.react(&a.ctx(), op.clone()).unwrap());
     assert!(b.store.react(&owner_ctx(), op.clone()).unwrap());
     assert!(!b.store.react(&owner_ctx(), op.clone()).unwrap());
@@ -190,6 +192,12 @@ fn only_the_owner_can_replace_their_value_and_trashing_a_field_is_reversible() {
         agents_may_set: true,
     };
     let (key, _) = b.store.save_field(&owner_ctx(), field).unwrap();
+    assert!(
+        b.store
+            .set_field(&agent.ctx(), &id, "Size", Some("small"))
+            .is_err()
+    );
+    b.store.claim(&agent.ctx(), &id, false, &[]).unwrap();
     b.store
         .set_field(&agent.ctx(), &id, "Size", Some("small"))
         .unwrap();

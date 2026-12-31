@@ -68,6 +68,9 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
     ops.extend([
         WindowOp::Rows(Rows::These(vec![word.into()])),
         WindowOp::Basics,
+        WindowOp::Favorites,
+        WindowOp::SavedViews,
+        WindowOp::Snoozed,
         WindowOp::Running(nonlinear_wire::RunningFor::Agent(1)),
         WindowOp::RunningCounts,
         WindowOp::RunningText { id: word.into() },

@@ -69,6 +69,8 @@ pub enum CoreError {
     #[error("{0}")]
     Invalid(String),
     #[error("{message}")]
+    NotFolder { link: bool, message: String },
+    #[error("{message}")]
     InvalidField { field: Field, message: String },
     #[error("{0}")]
     SignOnRequired(String),
@@ -149,6 +151,9 @@ pub enum CoreError {
     UnknownKey,
     #[error("{0}")]
     Internal(String),
+    /// This startup error already says where to find the data from before the restore.
+    #[error("{0}")]
+    InternalAfterRestore(String),
     /// The data folder can't be used as it is.
     #[error("{message}")]
     CantUse { why: CantUse, message: String },

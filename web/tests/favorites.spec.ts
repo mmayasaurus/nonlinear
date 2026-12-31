@@ -208,6 +208,9 @@ test('and taken out of it with the keys', async ({ page }) => {
 for (const [what, key, name] of [['a folder', 'folder 1', 'Every morning'], ['a favorite', 'favorite 2', 'Bring issues over from the old tracker']] as const) {
   test(`below an open last folder there is an end, and ${what} is dragged there`, async ({ page }) => {
     await openYours(page, 'favorites', { open: '1' })
+    // The sidebar scrolls. Keep both the grip and the space below the last row in view.
+    await list(page).evaluate((grid) => { grid.scrollIntoView({ block: 'center' }) })
+    await expect(list(page)).toBeInViewport({ ratio: 1 })
     const [from, end] = [await line(page, key).boundingBox(), await line(page, 'favorite 7').boundingBox()]
     if (!from || !end) throw new Error('It is not on the page.')
     await page.mouse.move(from.x + 90, from.y + 15)

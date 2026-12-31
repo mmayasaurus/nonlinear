@@ -92,7 +92,9 @@ fn content(b: &Bench, sha: &str) -> String {
 
 fn invalid<T: std::fmt::Debug>(result: Result<T, CoreError>) -> String {
     match result.unwrap_err() {
-        CoreError::Invalid(message) => message,
+        CoreError::Invalid(message)
+        | CoreError::NotFolder { message, .. }
+        | CoreError::InvalidField { message, .. } => message,
         other => panic!("not invalid: {other:?}"),
     }
 }

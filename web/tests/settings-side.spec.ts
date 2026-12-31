@@ -210,7 +210,7 @@ test('with foot and edge: arrows walk list and agents, Tab takes five stops to t
             - link /agent-d/
           - listitem:
             - link /agent-b/
-      - separator "Width of the sidebar"
+      - separator "Sidebar width"
   `)
 
   const general = side.getByRole('link', { name: 'General', exact: true })

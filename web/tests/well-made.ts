@@ -160,7 +160,7 @@ export async function expectRefusalIsSaid(page: Page, change: () => Promise<unkn
     await change()
     await expect.poll(() => refused, { message: 'the window sent nothing that changes something', timeout }).toBe(1)
     const sentence = page.getByText(says).first()
-    const look = page.locator('.not-saved-bar').getByRole('button', { name: /^Look at/ })
+    const look = page.locator('.not-saved-bar').getByRole('button', { name: /^Review changes?$/ })
     await expect(sentence.or(look).first(), 'nothing in the window says that this wasn’t saved').toBeVisible({ timeout })
     if (!(await sentence.isVisible())) await look.click()
     await expect(sentence, 'the window says that something isn’t saved, but not why').toBeVisible({ timeout })

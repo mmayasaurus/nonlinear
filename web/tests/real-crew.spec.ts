@@ -351,7 +351,7 @@ test.describe('the crew', () => {
     await expect(page.getByRole('list', { name: 'Hooks' })).toBeVisible()
     await late.no('There is no room for another one.')
     // It has words in it, so it stays in the list until somebody has decided.
-    await button(page, /^Look at/).click()
+    await button(page, 'Review change').click()
     await expect(page.getByRole('dialog', { name: 'Not saved' })).toContainText('There is no room for another one.')
     await late.end()
     await page.getByRole('dialog', { name: 'Not saved' }).getByRole('button', { name: 'Discard change' }).click()
@@ -1434,7 +1434,7 @@ test.describe('hooks', () => {
     await rested(page)
     await page.mouse.move(5, 5)
     await button(page, 'Remove hooks Claude').click()
-    await page.getByRole('dialog').getByRole('button', { name: /^Take away the/ }).click()
+    await page.getByRole('dialog').getByRole('button', { name: /^Remove the / }).click()
     await expect(line(page, 'Claude')).toContainText('No hooks yet')
     expect(it.text()).toBe(mine)
   })
@@ -1525,7 +1525,7 @@ test.describe('hooks', () => {
     await expect(row(page, 'agent-a')).toBeVisible()
     await late.no('The settings can’t be written now.')
     await late.end()
-    await expect(page.locator('.toast')).toContainText('Adding hooks isn’t saved.')
+    await expect(page.locator('.toast')).toContainText('Not saved: Adding hooks.')
     await expect(page.locator('.toast')).toContainText('The settings can’t be written now.')
   })
 

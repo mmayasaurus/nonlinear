@@ -2112,7 +2112,7 @@ test('a field with choices is made with the keys alone, and it is a column at on
   await page.keyboard.insertText('Big')
   expect(await named(page)).toEqual(['Small', 'Big'])
   // The second one goes above the first with the keys of its grip.
-  await dialog(page).getByRole('button', { name: 'Move Big' }).focus()
+  await dialog(page).getByRole('button', { name: 'Move Big', exact: true }).focus()
   await page.keyboard.press('Enter')
   await expect(page.getByRole('button', { name: 'Insert between Small and Big' })).toBeFocused()
   await page.keyboard.press('ArrowUp')
@@ -2135,7 +2135,7 @@ for (const place of ['Move Small', 'Color of Small: Moss', 'Remove Small', 'its 
     await open(page, { field: '' })
     await dialog(page).getByRole('radio', { name: 'One choice' }).click()
     await choices(page).first().fill('Small')
-    const there = place === 'its name' ? choices(page).first() : dialog(page).getByRole('button', { name: place.startsWith('Color') ? /^Color of Small/ : place })
+    const there = place === 'its name' ? choices(page).first() : dialog(page).getByRole('button', { name: place.startsWith('Color') ? /^Color of Small/ : place, exact: true })
     await there.focus()
     if (place.startsWith('Color')) {
       // What is open in it closes first.

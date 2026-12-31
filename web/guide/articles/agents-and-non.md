@@ -11,7 +11,7 @@ tried: not yet
 
 ## Connecting your agents
 
-- When you add your first agent, a box offers to put a link to `non` at `~/.local/bin/non`, so that agents can find it. Later you can do that at any time from the Mac menu bar, under **Nonlinear → Let your agents find Nonlinear…**.
+- When you add your first agent, leave **Link non** checked if offered. It puts a link to the app’s `non` command at `~/.local/bin/non` so agents can find it. To add the link later, choose **Nonlinear → Link non…** in the Mac menu bar.
 - When you [add an agent](guide:add-an-agent) on `screen:/crew/crew`, **Sign-on instructions** gives you a short message to paste into a new `word:session`—or, when the program needs to start in Terminal, a `non:run` command to start that program in Terminal without paid keys (pay-per-request keys).
 - Adding [hooks](guide:let-programs-report) on `screen:/crew/hooks` lets supported programs report automatically whenever an agent starts, finishes a step, stops, or leaves.
 

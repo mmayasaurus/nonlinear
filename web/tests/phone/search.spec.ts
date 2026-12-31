@@ -21,7 +21,7 @@ test('it finds what the phone holds, marks the words, and has the newest first',
   await expect(field(page)).toBeFocused()
   await field(page).fill('undo')
   await expect(page.getByRole('heading', { name: '3 found' })).toBeVisible()
-  await expect(page.locator('.rows > li')).toHaveText([/Undo anything an agent did.*TST-6, needs your check/s, /agent-a, .*On TST-6: “40 changes, each undo tried.”/s, /Work without the internet.*undo brings it back/s])
+  await expect(page.locator('.rows > li')).toHaveText([/Undo anything an agent did.*TST-6, needs your review/s, /agent-a, .*On TST-6: “40 changes, each undo tried.”/s, /Work without the internet.*undo brings it back/s])
   await expect(page.locator('mark')).toHaveText(['Undo', 'undo', 'undo'])
   await expect(page.getByText(HOLDS)).toBeVisible()
 })

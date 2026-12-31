@@ -177,9 +177,9 @@ impl From<CoreError> for Refusal {
                 detail: json!({ "invalid_field": field }),
                 ..Refusal::invalid(message)
             },
-            CoreError::Invalid(message) | CoreError::CantUse { message, .. } => {
-                Refusal::invalid(message)
-            }
+            CoreError::Invalid(message)
+            | CoreError::NotFolder { message, .. }
+            | CoreError::CantUse { message, .. } => Refusal::invalid(message),
             CoreError::AccountFolderGone(message) => Refusal {
                 detail: json!({ "account_folder_gone": true }),
                 ..Refusal::invalid(message)
@@ -194,7 +194,7 @@ impl From<CoreError> for Refusal {
                 detail: json!({"crew_gone":true}),
                 ..unknown_key(Source::Program)
             },
-            CoreError::Internal(message) => {
+            CoreError::Internal(message) | CoreError::InternalAfterRestore(message) => {
                 Refusal::new(StatusCode::INTERNAL_SERVER_ERROR, message)
             }
             CoreError::Stopping | CoreError::GoingBack => {

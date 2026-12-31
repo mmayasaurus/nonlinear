@@ -1354,8 +1354,9 @@ test('the list of shortcuts names only keys that do something here, and each doe
   const isPlace = (name: string) => places.some((one) => one.startsWith(name))
   await page.keyboard.press('Escape')
   await expect(page.locator('.veil')).toHaveCount(0)
-  const leads = ['Waiting on you', 'Inbox', 'My issues', 'All issues', 'Crew and accounts']
+  const leads = ['Waiting on you', 'Inbox', 'My issues', 'All issues', 'Chats', 'Crew and accounts']
   expect(named.filter((name) => leads.includes(name)).sort()).toEqual(leads.filter(isPlace).sort())
+  expect(named.includes('Expand or restore a chat')).toBe(isPlace('Chats'))
   // And what is done to an issue in a list, if there is a list.
   if (!isPlace('All issues') && !isPlace('My issues')) expect(named).not.toContain('Up and down')
   /** Each line, what to press for it, and how one sees that it did something. */
@@ -1404,7 +1405,7 @@ test('the list of shortcuts names only keys that do something here, and each doe
     },
   }
   // Those of other screens come with them, and are tried there.
-  const others = [...leads, 'Up and down', 'Open the issue', 'Select the issue', 'Select all', 'Preview issue', 'Move a card', 'Save a view', 'Switch between views', 'Search in this view', 'Status', 'Priority', 'Label', 'Owner']
+  const others = [...leads, 'Expand or restore a chat', 'Up and down', 'Open the issue', 'Select the issue', 'Select all', 'Preview issue', 'Move a card', 'Save a view', 'Switch between views', 'Search in this view', 'Status', 'Priority', 'Label', 'Owner']
   expect(named.filter((name) => !others.includes(name)).sort()).toEqual(Object.keys(does).sort())
   for (const it of Object.values(does)) await it()
 })

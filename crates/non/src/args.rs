@@ -75,6 +75,8 @@ pub(crate) struct Cli {
     pub command: Command,
 }
 
+// A run parses one command. Keeping create's options together costs a few hundred bytes.
+#[expect(clippy::large_enum_variant)]
 #[derive(Debug, Subcommand)]
 pub(crate) enum Command {
     /// Ask the Mac to pause new claims. Only the owner can confirm.
@@ -191,12 +193,12 @@ pub(crate) enum Command {
         #[arg(long)]
         change: Option<i64>,
     },
-    /// Wait for a note, reply or drawing change
+    /// Wait for notes, replies or edits
     #[command(after_help = "Example:\n  non wait 7 --for 100s")]
     Wait {
         /// Canvas number
         canvas: Option<i64>,
-        /// Time limit in seconds or minutes, like 30s or 5m
+        /// Time limit like 30s or 5m
         #[arg(long = "for", value_name = "TIME")]
         duration: Option<String>,
     },
@@ -229,7 +231,7 @@ pub(crate) enum Command {
     /// List open issues, urgent first, then by priority, oldest first
     #[command(after_help = "Example:\n  non list --area \"voice input\" --limit 10")]
     List {
-        /// A custom field, such as Size=Large. Repeat for more fields.
+        /// Custom field like Size=Large
         #[arg(long, value_name = "NAME=VALUE")]
         field: Vec<String>,
         /// Open issues that match a saved view
@@ -267,7 +269,7 @@ pub(crate) enum Command {
         #[arg(long, value_parser = project)]
         project: Option<i64>,
     },
-    /// Read a page by title or number, or change it
+    /// Read a page by name or number
     #[command(
         args_conflicts_with_subcommands = true,
         subcommand_negates_reqs = true,
@@ -385,14 +387,14 @@ Example:
         #[arg(value_name = "REASON")]
         reason: Vec<String>,
     },
-    /// List custom fields and their choices
+    /// List custom fields and choices
     #[command(after_help = "Example:\n  non fields --team ABC")]
     Fields {
         /// The team prefix
         #[arg(long)]
         team: Option<String>,
     },
-    /// Set a custom field or clear its value
+    /// Set or clear a custom field
     #[command(after_help = "Example:\n  non set ABC-12 Size Small")]
     Set {
         /// The issue
@@ -406,7 +408,7 @@ Example:
         #[arg(long)]
         clear: bool,
     },
-    /// Add an emoji to an issue or comment. Repeat to remove it.
+    /// Add or remove an emoji on an issue or comment
     #[command(after_help = "Example:\n  non react ABC-12 👍")]
     React {
         /// The issue
@@ -421,7 +423,7 @@ Example:
     #[command(after_help = AFTER_ID.to_owned()
         + "Example:\n  non comment ABC-12 \"The crash only happens after a restart\"")]
     Comment {
-        /// Mark the text as coming from outside the crew
+        /// Flag text from outside the crew
         #[arg(long)]
         outside: bool,
         /// The issue
@@ -597,10 +599,10 @@ Example:
                             --type bug --priority 2"
     )]
     Create {
-        /// A custom field, such as Size=Large. Repeat for more fields.
+        /// Custom field like Size=Large
         #[arg(long, value_name = "NAME=VALUE")]
         field: Vec<String>,
-        /// Mark the text as coming from outside the crew
+        /// Flag text from outside the crew
         #[arg(long)]
         outside: bool,
         /// Issue template name
@@ -609,7 +611,8 @@ Example:
         /// One line
         #[arg(value_name = "TITLE", required_unless_present_any = ["from", "template"])]
         title: Vec<String>,
-        /// One issue per line. Indent bullets for parts. Ticked lines are skipped.
+        /// One issue per line. Indent bullets for parts. Checked lines are skipped.
+        /// Dates apply to every issue.
         ///
         /// Use - to read standard input
         #[arg(long, value_name = "TEXT", conflicts_with_all = ["title", "desc", "description_file", "blocked_by"])]
@@ -635,6 +638,12 @@ Example:
         /// 1 is urgent, 2 high, 3 medium and 4 low
         #[arg(long, value_name = "1-4", value_parser = priority)]
         priority: Option<u8>,
+        /// YYYY-MM-DD
+        #[arg(long, value_name = "DAY")]
+        start: Option<String>,
+        /// YYYY-MM-DD
+        #[arg(long, value_name = "DAY")]
+        due: Option<String>,
         /// A label
         ///
         /// Repeat this option for each value.
@@ -697,7 +706,7 @@ Example:
 /// What an issue is to be from now on. Whatever isn't said stays.
 #[derive(Debug, Args)]
 pub(crate) struct Edits {
-    /// Mark the text as coming from outside the crew. Marks the whole issue
+    /// Flag text from outside the crew on the whole issue
     #[arg(long)]
     pub outside: bool,
     /// One-line title. Requires --seen
@@ -725,10 +734,10 @@ pub(crate) struct Edits {
     /// Repeat this option for each value.
     #[arg(long = "no-label", value_name = "LABEL")]
     pub no_labels: Vec<String>,
-    /// The day it starts, such as 2027-01-10
+    /// YYYY-MM-DD
     #[arg(long, value_name = "DAY")]
     pub start: Option<String>,
-    /// The day it is due, such as 2027-01-15
+    /// YYYY-MM-DD
     #[arg(long, value_name = "DAY")]
     pub due: Option<String>,
     /// How big it is, from 0 up
@@ -985,7 +994,7 @@ pub(crate) enum CanvasCommand {
         /// Canvas title
         title: String,
     },
-    /// Draw shapes or edit them by ID, name or #number
+    /// Draw or edit by ID, name or #number
     #[command(
         after_help = r##"Use - to read a JSON array from standard input. Send one step per shape.
 Example:

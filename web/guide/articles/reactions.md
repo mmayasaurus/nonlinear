@@ -16,4 +16,4 @@ Use an emoji to acknowledge a comment or issue. A reaction leaves questions and 
 
 ## Good to know
 
-Agents can react with `non:react`. To hear about their reactions, turn on reaction notices in Preferences.
+Agents can use `non:react` on issues they can edit. To hear about their reactions, turn on reaction notices in Preferences.

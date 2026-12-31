@@ -195,7 +195,7 @@ function markOf(what: PauseWhat, name: string, { projects, crew }: CanPause): Re
 
 interface PausedListProps extends CanPause {
   pauses: readonly PauseView[]
-  /** How far "Go on" has come, for each pause by its number. */
+  /** How far "Continue" has come, for each pause by its number. */
   goingOn: Readonly<Record<number, Sending>>
   onGoOn: (pause: PauseView) => void
   off: string | undefined
@@ -228,7 +228,7 @@ export function PausedList({ pauses, goingOn, onGoOn, off, ...can }: PausedListP
                 {refused !== undefined && !isSaving && <No>{refused}</No>}
               </div>
               <strong>{`Until ${untilSaid(one.until, now)}`}</strong>
-              <Button off={off} isPending={isSaving} label={`Resume new work for ${name}`} onPress={() => { onGoOn(one) }}>Resume new work</Button>
+              <Button off={off} isPending={isSaving} label={`Continue for ${name}`} onPress={() => { onGoOn(one) }}>Continue</Button>
             </li>
           )
         })}
@@ -272,7 +272,7 @@ export function PausedBar({ pause, goingOn: { isSaving, refused }, onAnother, on
       {isOn && (
         <BarDoes>
           <Button off={off} onPress={onAnother}>Another time…</Button>
-          <Button look="primary" off={off} isPending={isSaving} onPress={onGoOn}>Resume new work</Button>
+          <Button look="primary" off={off} isPending={isSaving} onPress={onGoOn}>Continue</Button>
         </BarDoes>
       )}
     </div>

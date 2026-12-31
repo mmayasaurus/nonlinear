@@ -425,9 +425,9 @@ fn rows_and_what_they_come_with_look_like_this() {
     assert_eq!(
         to_value(Part::ALL).unwrap(),
         json!([
-            "canvases", "notes", "teams", "projects", "labels", "crew", "names", "brain", "asks",
-            "inbox", "backups", "prefs", "drafts", "trash", "usage", "chats", "rooms", "lately",
-            "running", "looks"
+            "canvases", "notes", "teams", "projects", "labels", "crew", "names", "brain", "pages",
+            "asks", "inbox", "backups", "prefs", "drafts", "trash", "usage", "chats", "views",
+            "fields", "snooze", "rooms", "lately", "running", "looks"
         ])
     );
 }
@@ -694,13 +694,30 @@ fn the_trash_and_an_undo_look_like_this() {
     assert_eq!(
         to_value(TrashKind::ALL).unwrap(),
         json!([
-            "canvas", "note", "issue", "comment", "file", "link", "project", "label", "template",
-            "fact", "crew", "team", "chat", "message", "look", "font"
+            "canvas",
+            "note",
+            "issue",
+            "comment",
+            "file",
+            "link",
+            "project",
+            "label",
+            "template",
+            "fact",
+            "crew",
+            "team",
+            "view",
+            "own_field",
+            "chat",
+            "message",
+            "page",
+            "look",
+            "font"
         ])
     );
     let holds = json!({
         "open_issues": 1, "finished_issues": 2, "projects": 3, "labels": 4, "files": 5,
-        "versions": 6, "comments": 7, "facts": 8, "messages": 9, "canvases": 10, "notes": 11,
+        "versions": 6, "comments": 7, "facts": 8, "messages": 9, "canvases": 10, "notes": 11, "pages": 12,
         "project_leads": [[1, "TST"]],
     });
     same::<Trash>(json!([

@@ -188,6 +188,16 @@ pub(crate) const TOUCHES: List = List {
 };
 
 impl List {
+    pub(crate) fn check_count(&self, count: usize) -> Result<(), CoreError> {
+        if count > self.most {
+            return Err(CoreError::Invalid(format!(
+                "An issue can have {} {} at most. {}",
+                self.most, self.many, self.instead
+            )));
+        }
+        Ok(())
+    }
+
     /// Each line trimmed, in the order given. `same` gives what makes two of them
     /// the same: then only the first is left, or both are refused. Only what is
     /// left counts.
@@ -209,12 +219,7 @@ impl List {
                 let refusal = format!("{twice}\n{}", quoted("", &given_back(line)));
                 return Err(CoreError::Invalid(refusal));
             }
-            if lines.len() == self.most {
-                return Err(CoreError::Invalid(format!(
-                    "An issue can have {} {} at most. {}",
-                    self.most, self.many, self.instead
-                )));
-            }
+            self.check_count(lines.len() + 1)?;
             lines.push(line);
         }
         Ok(lines)

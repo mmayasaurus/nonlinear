@@ -46,6 +46,10 @@ impl Failed {
         self.stand_down.as_deref() == Some("name_in_use")
     }
 
+    pub(crate) fn is_retired(&self) -> bool {
+        self.stand_down.as_deref() == Some(nonlinear_wire::RETIRED)
+    }
+
     pub(crate) fn code(&self) -> u8 {
         if self.stand_down.is_some() {
             STAND_DOWN

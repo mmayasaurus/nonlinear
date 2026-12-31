@@ -2911,27 +2911,6 @@ async fn what_the_owner_is_told() {
     .await;
     let fields: Vec<nonlinear_wire::OwnField> = ask(&s, &a, Op::Fields { team: None }).await;
     assert_eq!(fields[0].id, field);
-    let _: Vec<i64> = ask(
-        &s,
-        &a,
-        Op::SetField {
-            id: ids[0].clone(),
-            field: "Size".into(),
-            value: Some("4".into()),
-        },
-    )
-    .await;
-    let _: bool = ask(
-        &s,
-        &a,
-        Op::React(nonlinear_wire::React {
-            id: ids[0].clone(),
-            comment: None,
-            emoji: "👍".into(),
-            add: None,
-        }),
-    )
-    .await;
     let (view, _): (i64, Vec<i64>) = ask(
         &s,
         &window,
@@ -2986,6 +2965,27 @@ async fn what_the_owner_is_told() {
     )
     .await;
     let _: ClaimReply = ask(&s, &a, claim(&ids[0])).await;
+    let _: Vec<i64> = ask(
+        &s,
+        &a,
+        Op::SetField {
+            id: ids[0].clone(),
+            field: "Size".into(),
+            value: Some("4".into()),
+        },
+    )
+    .await;
+    let _: bool = ask(
+        &s,
+        &a,
+        Op::React(nonlinear_wire::React {
+            id: ids[0].clone(),
+            comment: None,
+            emoji: "👍".into(),
+            add: None,
+        }),
+    )
+    .await;
     for (id, why) in [(&ids[0], "The import stops."), (&ids[1], "No key.")] {
         let stuck = Op::Stuck {
             id: id.clone(),

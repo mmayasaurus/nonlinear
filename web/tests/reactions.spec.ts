@@ -5,7 +5,7 @@ import { expectKeysInIt, expectSent, openYours, others, sent, ZONE } from './you
 test.use({ timezoneId: ZONE })
 
 const COMMENT = 'the comment by agent-a'
-const under = (page: Page, about = COMMENT) => page.getByRole('list', { name: `Your reactions to ${about}` })
+const under = (page: Page, about = COMMENT) => page.getByRole('list', { name: `Reactions to ${about}` })
 const add = (page: Page) => page.getByRole('button', { name: `Add a reaction to ${COMMENT}` })
 const picks = (page: Page) => page.getByRole('dialog', { name: 'Add a reaction' })
 
@@ -106,10 +106,11 @@ test('a no of the server is said, and not while the server is away', async ({ pa
   await expectSent(page)
 })
 
-test('nothing of it is under what the owner wrote, and a handoff has it', async ({ page }) => {
+test('the owner’s comment and a handoff both allow reactions', async ({ page }) => {
   await openYours(page, 'issue')
   await expect(under(page, 'the handoff by agent-c').getByRole('button', { name: 'Remove Folded hands' })).toBeVisible()
-  await expect(page.locator('.reactions')).toHaveCount(2)
+  await expect(under(page, 'your comment').getByRole('button', { name: 'Add a reaction to your comment' })).toBeVisible()
+  await expect(page.locator('.reactions')).toHaveCount(3)
 })
 
 for (const mode of ['light', 'dark']) {

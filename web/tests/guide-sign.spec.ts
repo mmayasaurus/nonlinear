@@ -56,6 +56,8 @@ test('the sign stays in a broken screen and the guide leaves room for a screenâ€
   const sign = page.getByRole('button', { name: 'Open guide for this screen' })
   await page.getByRole('button', { name: 'Change something' }).focus()
   await page.keyboard.press('Tab')
+  await expect(page.getByRole('button', { name: 'Add to Favorites', exact: true })).toBeFocused()
+  await page.keyboard.press('Tab')
   await expect(sign).toBeFocused()
   await page.getByRole('button', { name: 'Break this screen' }).click()
   await expect(page.getByRole('alert')).toBeVisible()
