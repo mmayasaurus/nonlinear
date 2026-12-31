@@ -75,6 +75,25 @@ test.describe('the list and the board', () => {
     await expect.poll(async () => Math.round((await sizeHeading(other).boundingBox())?.width ?? 0)).toBe(180)
   })
 
+  test('search moves focus to the issue in Calendar, Timeline and Map without opening it', async ({ nonlinear, openWindow }) => {
+    const day = dayAt(Date.now())
+    const first = await file(nonlinear.call, 'Card the fleece', { due_on: day })
+    const wanted = await file(nonlinear.call, 'Spin the yarn', { due_on: later(day, { months: 2 }) })
+    await file(nonlinear.call, 'Weave the cloth')
+    await nonlinear.call({ relate: { from: first, kind: 'blocks', to: wanted } })
+    for (const [view, issue] of [['calendar', '.calendar-issue'], ['timeline', '.timeline-line'], ['map', '.map-box']] as const) {
+      const page = await openWindow({ path: `/team/TST/issues?view=${view}` })
+      await expect(page.locator(`${issue}[data-issue="${first}"]`)).toBeVisible()
+      const address = page.url()
+      await page.keyboard.press('Meta+f')
+      await page.getByRole('searchbox', { name: 'Search in this view' }).fill('yarn')
+      await seen(page)
+      await page.keyboard.press('ArrowDown')
+      await expect(page.locator(`${issue}[data-issue="${wanted}"]`)).toBeFocused()
+      expect(page.url()).toBe(address)
+    }
+  })
+
   test('table edits, calendar dates, timeline moves and map links reach the same issues', async ({ nonlinear, openWindow }) => {
     const day = dayAt(Date.now())
     const first = await file(nonlinear.call, 'Card the fleece', { starts_on: day, due_on: day })

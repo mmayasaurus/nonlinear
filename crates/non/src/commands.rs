@@ -268,6 +268,7 @@ pub(crate) struct Answer {
     pub notice: Option<Notice>,
     /// Another run has the name, so this one was kept out.
     pub kept_out: bool,
+    pub retired: bool,
 }
 
 /// What came of several claims.
@@ -276,6 +277,7 @@ struct Claims {
     code: u8,
     notice: Option<Notice>,
     kept_out: bool,
+    retired: bool,
 }
 
 /// Why a reading won't count, if there's no name to put it under.
@@ -448,6 +450,7 @@ impl Ready {
                 code: claims.code,
                 notice: claims.notice,
                 kept_out: claims.kept_out,
+                retired: claims.retired,
             };
         }
         match self.carry_out(command) {
@@ -456,11 +459,13 @@ impl Ready {
                 code: WORKED,
                 notice: done.notice,
                 kept_out: false,
+                retired: false,
             },
             Err(failed) => Answer {
                 text: failed.text(),
                 code: failed.code(),
                 kept_out: failed.is_kept_out(),
+                retired: failed.is_retired(),
                 notice: failed.notice.map(|notice| *notice),
             },
         }
@@ -1287,6 +1292,8 @@ impl Ready {
             area,
             platform,
             priority,
+            start,
+            due,
             labels,
             parent,
             project,
@@ -1318,8 +1325,8 @@ impl Ready {
             outside: *outside,
             status: None,
             owners: Vec::new(),
-            starts_on: None,
-            due_on: None,
+            starts_on: start.clone(),
+            due_on: due.clone(),
             files: Vec::new(),
         };
         if let Some(text) = from {
@@ -1533,6 +1540,7 @@ impl Ready {
         };
         let (mut results, mut notice) = (Vec::new(), None);
         let (mut stand_down, mut failures, mut kept_out) = (false, false, false);
+        let mut retired = false;
         let mut taken: Vec<&str> = Vec::new();
         // Those that it went out for, and nobody can tell what came of it.
         let mut unsure: Vec<&str> = Vec::new();
@@ -1580,6 +1588,7 @@ impl Ready {
                     results.push(json!({ "id": id, "error": failed.json() }));
                     stand_down |= failed.stand_down.is_some();
                     kept_out |= failed.is_kept_out();
+                    retired |= failed.is_retired();
                     failures = true;
                     // If there was no answer, the previous one is still the last.
                     if !gone {
@@ -1610,6 +1619,7 @@ impl Ready {
             code,
             notice,
             kept_out,
+            retired,
         }
     }
 }

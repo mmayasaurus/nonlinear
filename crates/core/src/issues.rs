@@ -86,8 +86,16 @@ impl Store {
     ) -> Result<Filed, CoreError> {
         // Repeated labels and paths can take a long time to check. Do that before
         // anyone waits for the writer. A template only supplies missing labels.
-        let labels = parse_labels(&new.labels);
-        let touches = clean_touches(&new.touches);
+        let checked = parse_labels(&new.labels).and_then(|labels| {
+            DONE_MEANS.check_count(new.done_means.len())?;
+            Ok((labels, clean_touches(&new.touches)?))
+        });
+        // An agent's request counts as a sign of life even when it's refused.
+        if ctx.actor == Actor::Owner
+            && let Err(why) = checked
+        {
+            return Err(why);
+        }
         let draft = new.clone();
         let files: Vec<&str> = new.files.iter().map(|file| file.sha.as_str()).collect();
         let brought = if files.len() <= FILES {
@@ -97,13 +105,13 @@ impl Store {
         };
         let input = (&new, anyway, blocked_by);
         let file = |tx: &Tx| {
+            let (mut labels, touches) = checked?;
             let mut new = draft;
             let (chosen, incomplete_template) = crate::templates::fill(tx, &mut new, template)?;
-            let mut labels = labels?;
             if labels.is_empty() && !new.labels.is_empty() {
                 labels = parse_labels(&new.labels)?;
             }
-            let given = Given::read(&new, labels, touches?)?.with(brought);
+            let given = Given::read(&new, labels, touches)?.with(brought);
             let place = Destination::of(tx, &new)?;
             // The window has already copied the template and the owner may have
             // edited every field since. Remember only where the draft started.

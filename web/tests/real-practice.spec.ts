@@ -21,10 +21,10 @@ test('Practice before the first copy, without a key', async ({ openWindow, nonli
     expect(await nonlinear.call({ window })).toBeNull()
   }
   await expect(nonlinear.call({ window: 'practice_teams' })).rejects.toThrow(/key first/)
-  await expect(nonlinear.call({ window: 'practice_open' })).rejects.toThrow(/no practice copy/)
-  await expect(nonlinear.call({ window: 'practice_discard' })).rejects.toThrow(/no unfinished copy/)
+  await expect(nonlinear.call({ window: 'practice_open' })).rejects.toThrow(/Create a practice copy in Preferences first\./)
+  await expect(nonlinear.call({ window: 'practice_discard' })).rejects.toThrow(/No unfinished copy found\. Check Practice again\./)
   for (const window of [{ practice_throw_away: { since: 1 } }, { practice_agents: { since: 1, on: true } }]) {
-    await expect(nonlinear.call({ window })).rejects.toThrow(/copy has changed/)
+    await expect(nonlinear.call({ window })).rejects.toThrow(/The practice copy changed\. Review it again before deciding\./)
   }
   await expect(nonlinear.call({ window: { practice_start: { teams: ['TST'], since: null } } })).rejects.toThrow(/key first/)
   const unfinished = nonlinear.folder + ' Practice, unfinished'

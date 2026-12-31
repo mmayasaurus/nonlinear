@@ -268,6 +268,7 @@ fn no_field_is_forgotten() {
     let mut known: Vec<(String, Field)> =
         cases.iter().map(|case| (kind(&case.0), case.1)).collect();
     let (_, _, of_issues) = every_field_of_an_issue();
+    known.push(("issue".into(), Field::Own));
     known.extend(of_issues.iter().map(|case| ("issue".into(), case.0)));
     let mut things: Vec<What> = vec![What::Issue("TST-1".into())];
     for (what, ..) in cases {
@@ -284,7 +285,10 @@ fn no_field_is_forgotten() {
         for thing in &things {
             let edit = [edit(thing.clone(), *field, json!(null), json!(null))];
             let refused = b.store.edit(&owner_ctx(), &edit).err();
-            let unknown = refused.is_some_and(|why| why.to_string().contains(" has no field "));
+            let unknown = refused.is_some_and(|why| {
+                why.to_string()
+                    .ends_with(&format!(" has no field {}.", json!(field)))
+            });
             let pair = (kind(thing), *field);
             assert_eq!(unknown, !known.contains(&pair), "{pair:?}");
         }

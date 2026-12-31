@@ -99,7 +99,8 @@ Read these before you change anything. The project owner is "the owner".
 - **Every change** happens in one `BEGIN IMMEDIATE` transaction that also adds
   an `events` row. Five exceptions, because they would bury the real history:
   "last heard from" times, with when a brief last held a line of the shared brain
-  and whose brief it was, readings of usage (how much of an AI plan is used,
+  and whose brief it was, and which full version of a page a shift last read
+  so its next edit can be merged, readings of usage (how much of an AI plan is used,
   and tokens by day, also those of the owner's own models), when the newest second copy of a backup was made,
   what the program notes for itself (which second copy is under way after
   going back, which process it is that `non run` started, how long each of the
@@ -425,6 +426,11 @@ nowhere else: in no file, database, log, answer or message.
   folder the account has.
 
 ## The owner's AI programs
+
+- `running.rs` and `running/processes.rs` report commands already running.
+  `RunningKind::Command` names a task. Only `crates/wire/src/process.rs` asks
+  the Mac's `/bin/ps` for the process tree and start times, so a reused process
+  number can't identify the wrong task.
 
 - Only the finished app looks at them. A server knows the places that `Settings::places`
   gives it, and none by itself. `Places::of_this_mac` is the only code that finds the real

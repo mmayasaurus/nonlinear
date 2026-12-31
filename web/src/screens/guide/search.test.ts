@@ -17,12 +17,12 @@ test('an article names a particular page, even at an address with a team in it',
 test('search goes by the words people see and says why a name from another app matched', () => {
   const other = { ...cycles, id: 'other', title: 'Planning', text: 'A sprint includes several cycles.\n\n## Milestones\n\nBody-only detail.' }
   expect(findArticles([other, cycles], 'SPRÍNT')).toEqual([
-    { article: cycles, otherName: true, why: 'Called “sprint” in other apps' },
+    { article: cycles, why: 'Called “sprint” in other apps', otherName: true },
     { article: other, why: 'In the first paragraph' },
   ])
   // Without body text (for ⌘K): title, other words and headings count, not body text.
   expect(findArticles([other, cycles], 'SPRÍNT', { inBody: false })).toEqual([
-    { article: cycles, otherName: true, why: 'Called “sprint” in other apps' },
+    { article: cycles, why: 'Called “sprint” in other apps', otherName: true },
   ])
   expect(findArticles([other, cycles], 'milestones', { inBody: false })).toEqual([
     { article: other, why: 'In “Milestones”' },

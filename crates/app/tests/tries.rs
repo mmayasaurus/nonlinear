@@ -3027,7 +3027,8 @@ fn beginning_anew_takes_a_second_yes() {
     for no in ["close_alert", "Cancel"] {
         app.click(&problem, BEGIN);
         let alert = app.alert();
-        assert_eq!(alert["buttons"], json!(["Cancel", "Start over"]));
+        // Side by side: the first of the two, Cancel, is at the right.
+        assert_eq!(alert["buttons"], json!(["Start over", "Cancel"]));
         let texts = alert["texts"].to_string();
         assert!(texts.contains("look there first"), "{texts}");
         // Return presses neither of them. The Mac gives a button of this name Escape instead.

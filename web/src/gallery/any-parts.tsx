@@ -84,7 +84,7 @@ const dialog = (more: { sub?: ReactNode; note?: ReactNode; children?: ReactNode;
     title={more.title ?? 'A dialog'}
     sub={more.sub}
     note={more.note}
-    actions={more.actions ?? <Button>Go on</Button>}
+    actions={more.actions ?? <Button>Continue</Button>}
     isOpen
     onClose={nothing}
   >

@@ -1018,7 +1018,7 @@ test('if the rule held by the keyboard goes away, the page unlocks at once, focu
   await answered(page)
   await expect(page.locator('[inert]')).toHaveCount(0)
   await expect(rule(page, website)).toBeFocused()
-  await expect(page.locator('.team-step-said')).toHaveText('The rule “Database work” isn’t there any more, so nothing was moved.')
+  await expect(page.locator('.team-step-said')).toHaveText('The rule “Database work” is gone. Nothing moved.')
   await expect(sent(page)).toHaveCount(0)
   await page.keyboard.press('ArrowDown')
   await expect(rule(page, texts)).toBeFocused()
@@ -1029,7 +1029,7 @@ test('if the rule held by the keyboard goes away, the page unlocks at once, focu
   await answered(page)
   await expect(page.locator('[inert]')).toHaveCount(0)
   await expect(rule(page, website)).toBeFocused()
-  await expect(page.locator('.team-step-said')).toHaveText('The rule “Texts can wait” isn’t there any more, so nothing was moved.')
+  await expect(page.locator('.team-step-said')).toHaveText('The rule “Texts can wait” is gone. Nothing moved.')
 
   // All remaining rules disappear -> focus falls back to "Add triage rule", and pressing Enter opens it.
   await hold(website)
@@ -1037,7 +1037,7 @@ test('if the rule held by the keyboard goes away, the page unlocks at once, focu
   await answered(page)
   await expect(page.locator('[inert]')).toHaveCount(0)
   await expect(button(page, 'Add triage rule')).toBeFocused()
-  await expect(page.locator('.team-step-said')).toHaveText('The rule “Website things” isn’t there any more, so nothing was moved.')
+  await expect(page.locator('.team-step-said')).toHaveText('The rule “Website things” is gone. Nothing moved.')
   await page.keyboard.press('Enter')
   await answered(page)
   await expect(dialog(page)).toBeVisible()

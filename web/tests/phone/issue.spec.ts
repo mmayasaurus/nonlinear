@@ -215,11 +215,11 @@ test('a comment and a change that the Mac didn’t take say why, and the words c
   const words = page.locator('[data-key="w1"]')
   for (const one of [change, words]) await expect(one).toContainText('Somebody has just put this issue in the trash.')
   await page.getByRole('textbox').fill('And tell me then')
-  await tap(page, button(page, 'Let it go: Try it with 500, too.'))
+  await tap(page, button(page, 'Discard: Try it with 500, too.'))
   await expect(words).toHaveCount(0)
   // What was written since stays, below it.
   await expect(page.getByRole('textbox')).toHaveValue('Try it with 500, too.\n\nAnd tell me then')
-  await tap(page, button(page, 'Let it go: Priority: High'))
+  await tap(page, button(page, 'Discard: Priority: High'))
   await expect(change).toHaveCount(0)
 })
 

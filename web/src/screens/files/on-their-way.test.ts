@@ -277,7 +277,7 @@ test('one whose file was removed for good can only be let go, and one whose issu
     await later()
     expect(all.of('TST-1')[0]).toMatchObject({ state: 'refused', why: 'No.', ...(isGone && { isGone }) })
     const [words] = told.mock.lastCall ?? []
-    expect(words?.action?.name).toBe(isGone ? 'Let it go' : 'Try again')
+    expect(words?.action?.name).toBe(isGone ? 'Dismiss' : 'Try again')
     words?.action?.onPress()
     expect(states(all)).toEqual(isGone ? [] : ['a going'])
     all.stopAll('TST-1')
@@ -359,7 +359,7 @@ test('a window that stays says why once, also if that turns out only while it is
   expect(leave('ask', 'done')).toBe('needs_you')
   expect(leave('ask', 'done')).toBe('needs_you')
   expect(told).toHaveBeenCalledOnce()
-  expect(told.mock.lastCall?.[0].text).toBe('This window stays, because 1 file wasn’t attached.')
+  expect(told.mock.lastCall?.[0].text).toBe('This window stays open because 1 file wasn’t attached.')
   // The next try says it anew, and takes the message of the one before away.
   const closes = vi.fn()
   told.mockImplementation(() => closes)

@@ -159,7 +159,7 @@ test('a chat streams an answer in pieces from a stand-in, stops mid-answer, and 
   await page.mouse.move(3, 3)
   await button(page, 'Stop').click()
   await expect(page.getByText('Stopped here')).toBeVisible()
-  await expect(button(page, 'Go on')).toBeVisible()
+  await expect(button(page, 'Continue')).toBeVisible()
   await expect(button(page, 'Ask again')).toBeVisible()
 
   // Reloading keeps the open chat, its messages, and its stopped state.
@@ -172,9 +172,9 @@ test('a chat streams an answer in pieces from a stand-in, stops mid-answer, and 
   await expect(page.getByText('Stopped here')).toBeVisible()
 
   // Continuing finishes the answer cleanly.
-  await button(page, 'Go on').click()
+  await button(page, 'Continue').click()
   await expect(said(page).getByText('second piece.')).toBeVisible()
-  await expect(button(page, 'Go on')).toHaveCount(0)
+  await expect(button(page, 'Continue')).toHaveCount(0)
 })
 
 test('an empty Chats page with no signed-in AI account explains what is missing and links to AI accounts', async ({ nonlinear, openWindow }) => {

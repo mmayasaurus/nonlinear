@@ -56,7 +56,7 @@ export function Sheet(props: WalkProps) {
             >Check all</Button>
             {isAll && (
               <Goes returnTo={headHere}>
-                <Button look="primary" size="tall" onPress={() => { onPage({ on: 'done' }) }}>Go on</Button>
+                <Button look="primary" size="tall" onPress={() => { onPage({ on: 'done' }) }}>Continue</Button>
               </Goes>
             )}
             {does.length > 0 && (

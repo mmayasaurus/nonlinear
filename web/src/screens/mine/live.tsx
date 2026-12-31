@@ -18,7 +18,7 @@ import { useKeptView } from '../issues/kept-view.ts'
 import { LiveFlagWhy } from '../issues/live-why.tsx'
 import { LiveLook } from '../issues/look-inside.tsx'
 import { usualView, type View } from '../issues/view.ts'
-import { useViewSearch } from '../issues/view-search.tsx'
+import { useViewSearch, ViewSearch } from '../issues/view-search.tsx'
 import { OWNER } from '../issues/words.tsx'
 import { Screen } from '../panes/panes.tsx'
 import { counted } from '../said/said.ts'
@@ -73,7 +73,7 @@ export function Mine() {
   const hasPage = isBuilt('/issue/:issue')
   const openIssue = (id: string) => { if (hasPage) go.to(addressOf('/issue/:issue', { issue: id })) }
   const listView = useMemo(() => ({ ...effectiveView, groupBy: 'nothing' as const, layout: 'list' as const }), [effectiveView])
-  const searched = useViewSearch({ rows: all, view: listView, known, today, searchHere, onOpen: openIssue, onSearchEverything })
+  const searched = useViewSearch({ rows: all, view: listView, known, today, searchHere, onSearchEverything })
   const groups = useMemo(() => {
     const byId = new Map(all.map((row) => [row.id, row]))
     const ordered = searched.matches.flatMap((row) => (byId.has(row.id) ? [row] : []))
@@ -177,7 +177,10 @@ export function Mine() {
               <div className="issues-bar">
                 {ways}
                 <span className="issues-bar-end">
-                  {searched.control}
+                  {searched.control && <ViewSearch {...searched.control} onFirst={() => {
+                    const first = searched.matches[0]
+                    if (first) openIssue(first.id)
+                  }} />}
                   <FilterMenu {...filtering} />
                   <DisplayMenu view={effectiveView} onView={onView} usual={usualMine} kept="Kept for My issues" known={known} showsProject without={['groups']} />
                 </span>

@@ -547,19 +547,24 @@ pub fn why(error: &CoreError, at: &Place, when: When) -> Problem {
 pub fn after_a_refusal(error: &CoreError, at: &Place, had_one: bool, anew: bool) -> Problem {
     let mut problem = match look(at.folder, had_one, anew) {
         Start::Gone(what) => gone(&what, at, When::AtTheStart),
+        // Only this page keeps the core's restore notice. Gone and CantUse supply their own words.
+        _ if matches!(error, CoreError::InternalAfterRestore(_)) => {
+            return why(error, at, When::AtTheStart);
+        }
         _ => why(error, at, When::AtTheStart),
     };
-    if !problem.words.contains("just restored a backup") {
-        let place = match nonlinear_core::folder_before_restore(at.folder) {
-            Ok(None) => return problem,
-            Ok(Some(name)) => format!("The folder “{name}” next to the data folder contains all \
-                                       your data from before the restore."),
-            Err(_) => "The folder with everything from before isn’t where it was. Look for it in the Finder. Keep both folders if another one has taken its place.".into(),
-        };
-        problem
-            .words
-            .push_str(&format!(" Nonlinear just restored a backup. {place}"));
-    }
+    let place = match nonlinear_core::folder_before_restore(at.folder) {
+        Ok(None) => return problem,
+        Ok(Some(name)) => format!(
+            "The folder “{name}” next to the data folder contains all your data from before the restore."
+        ),
+        Err(_) => "The folder with everything from before isn’t where it was. Look for it in the \
+                   Finder. Keep both folders if another one has taken its place."
+            .into(),
+    };
+    problem
+        .words
+        .push_str(&format!(" Nonlinear just restored a backup. {place}"));
     problem
 }
 

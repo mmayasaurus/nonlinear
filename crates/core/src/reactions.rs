@@ -11,18 +11,7 @@ impl Store {
     pub fn react(&self, ctx: &Ctx, change: React) -> Result<bool, CoreError> {
         self.write(ctx, "react", &change, |tx| {
             let issue = crate::access::find_to_change(tx, &change.id)?;
-            match ctx.actor {
-                Actor::Owner => {}
-                Actor::Crew(id) if crate::claims::may_work_in(tx.conn, id, issue.team)? => {}
-                Actor::Crew(_) => {
-                    return Err(crate::claims::wrong_team(tx.conn, &issue, "react to")?);
-                }
-                _ => {
-                    return Err(CoreError::Forbidden(
-                        "Only the owner and agents can react.".into(),
-                    ));
-                }
-            }
+            crate::access::may_change(tx, &issue)?;
             let emoji = change.emoji.as_str();
             if emoji.len() > 40
                 || emoji.graphemes(true).count() != 1
