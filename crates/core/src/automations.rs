@@ -672,6 +672,7 @@ pub(crate) fn follow(tx: &Tx, since: i64) -> Result<(), CoreError> {
         // of them, and from outside if any of them came from there.
         let mut parents: Vec<Option<(i64, bool)>> = Vec::new();
         let mut closing = HashMap::new();
+        let mut arrived = HashSet::new();
         let mut ids = HashSet::new();
         let mut ranges = std::mem::take(&mut batches);
         let Some((first, _, _, _)) = ranges.front() else {
@@ -755,6 +756,8 @@ pub(crate) fn follow(tx: &Tx, since: i64) -> Result<(), CoreError> {
                             && row.children.1 > 0
                     } else {
                         listens(tx.conn, &rule.when, &event, Some(&row))?
+                            // One that is filed right into Triage leaves two events, and arrives once.
+                            && (rule.when != When::EntersTriage || arrived.insert((rule.id, issue)))
                     };
                     if !matches || !fits(&row, &rule.only_if) {
                         continue;
@@ -1249,10 +1252,12 @@ impl Store {
             // all those choices together, before the follow-up actions of the same step.
             let mut phase = None;
             let mut post = HashMap::new();
+            let mut arrived = HashSet::new();
             for (event, issue, op, parent, step, run) in events {
                 let group = Some((step, run));
                 if phase != group {
                     post.clear();
+                    arrived.clear();
                     phase = group;
                 }
                 if event.after["removed"] == true {
@@ -1313,7 +1318,10 @@ impl Store {
                     continue;
                 };
                 let seen = post.entry(issue).or_insert_with(|| row.clone());
-                if listens_here && seen.team == rule.team && listens(conn, &rule.when, &event, Some(seen))?
+                if listens_here
+                    && seen.team == rule.team
+                    && listens(conn, &rule.when, &event, Some(seen))?
+                    && (rule.when != When::EntersTriage || arrived.insert(issue))
                 {
                     count_match(&mut trial, rule, seen, seen.outside || external, &protected);
                 }

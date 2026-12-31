@@ -634,12 +634,21 @@ fn a_live_list_shows_an_agent_only_its_issues_and_keeps_every_line() {
     .unwrap();
     assert_eq!(ids(&agent.ctx(), "").0, [ours]);
 
-    let text = "mood: good\npriority:  urgent,high\nstatus not: To do";
+    let text = "mood: good\npriority:  urgent,high\nlabel: gone\nstatus not: To do";
     let block = s.issues_block(&owner_ctx(), text).unwrap();
     let write = |filter: &[serde_json::Value]| s.issues_lines(text, None, None, filter).unwrap();
     assert_eq!(write(&block.filter), text);
     let low = serde_json::json!({"by":"priority","is":true,"any":[4]});
-    assert_eq!(write(&[low]), "mood: good\npriority: low");
+    assert_eq!(
+        write(std::slice::from_ref(&low)),
+        "mood: good\npriority: low"
+    );
+    // A label with another name by now lists nothing. A change beside it doesn't widen the list.
+    let gone = block.filter.iter().find(|one| one["by"] == "label");
+    assert_eq!(
+        write(&[low, gone.unwrap().clone()]),
+        "mood: good\npriority: low\nlabel: gone"
+    );
 }
 
 #[test]

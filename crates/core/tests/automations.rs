@@ -6,7 +6,7 @@ use common::{
     new_issue,
 };
 use nonlinear_core::{
-    Field,
+    Field, NewIssue,
     testing::{Bench, owner_ctx},
 };
 use nonlinear_wire::{Automation, Change, Edit, What};
@@ -100,6 +100,28 @@ fn several_sub_issues_that_close_together_close_their_parent_once() {
     });
     b.store.edit(&owner_ctx(), &edits).unwrap();
     assert_eq!(row(&b, &above).comments, 1);
+}
+
+#[test]
+fn an_issue_that_is_filed_into_triage_arrives_there_once() {
+    let b = Bench::quick();
+    common::seed(
+        &b,
+        "test.triage",
+        "UPDATE statuses SET hidden=0 WHERE kind='triage'",
+    );
+    rule(
+        &b,
+        "New",
+        json!("enters_triage"),
+        json!([{"comment":"Hello"}]),
+    );
+    let new = NewIssue {
+        status: Some(status(&b, "TST", "triage")),
+        ..new_issue("Late")
+    };
+    let id = common::create(&b, new);
+    assert_eq!(row(&b, &id).comments, 1);
 }
 
 #[test]
