@@ -321,6 +321,10 @@
       outline-offset: -2px;
     }
   }
+  .code-reading:focus-visible .code-line[data-cursor] {
+    outline: 2px solid var(--acc);
+    outline-offset: -2px;
+  }
   .code-line {
     display: grid;
     grid-template-columns: minmax(0, 1fr);

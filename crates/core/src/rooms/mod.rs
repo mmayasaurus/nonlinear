@@ -560,7 +560,7 @@ impl Store {
                     .prepare_cached(
                         "SELECT count(*) FROM room_names n LEFT JOIN comments c ON c.id=n.comment_id
                     LEFT JOIN messages m ON m.id=n.message_id
-                    WHERE m.trashed_at IS NULL AND n.room_id IS ?1 AND n.issue_id IS ?2 AND n.read_at IS NULL AND c.trashed_at IS NULL",
+                    WHERE n.who<>'comment' AND m.trashed_at IS NULL AND n.room_id IS ?1 AND n.issue_id IS ?2 AND n.read_at IS NULL AND c.trashed_at IS NULL",
                     )?
                     .query_row((place.room(), place.issue()), |r| r.get(0))?;
                 rooms.push(RoomView {
@@ -586,7 +586,7 @@ impl Store {
                         SELECT 1 FROM room_seen WHERE who=?1 AND issue_id=i.id AND listed=-1)
                         AND (EXISTS(SELECT 1 FROM comments WHERE issue_id=i.id AND trashed_at IS NULL AND at>=?2)
                     OR EXISTS(SELECT 1 FROM room_names n JOIN comments c ON c.id=n.comment_id
-                        WHERE n.room_id IS NULL AND n.issue_id=i.id AND n.read_at IS NULL AND c.trashed_at IS NULL))))
+                        WHERE n.who<>'comment' AND n.room_id IS NULL AND n.issue_id=i.id AND n.read_at IS NULL AND c.trashed_at IS NULL))))
                 ORDER BY i.updated_at DESC,i.id DESC",
             )?;
             for item in issues.query_map((&who, self.now() - 7 * 86_400_000), |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))? {

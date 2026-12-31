@@ -932,12 +932,7 @@ pub(crate) fn helper_text(
         let mut bytes = vec![0; usize::try_from(length - from).ok()?];
         file.read_exact_at(&mut bytes, from).ok()?;
         let answer = super::claude::helper_words(&bytes, from > 0);
-        if from == 0
-            || most == LINE
-            || answer
-                .as_ref()
-                .is_some_and(|(words, _)| words.len() >= limit)
-        {
+        if from == 0 || most == LINE || answer.is_some() {
             return answer;
         }
         most = (most * 4).min(LINE);

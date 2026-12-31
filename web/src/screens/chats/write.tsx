@@ -70,10 +70,9 @@ export function Write({ to, writing, files, saving, isBusy, notNow, noPictures, 
     if (isEmpty || isSaving || why !== undefined || around !== undefined) return
     guard.run(() => {
       const sentText = composeWithQuotes(quotes, text)
-      const sentQuoteKeys = quotes.map(({ key }) => key)
       const started = does.onSay(sentText, () => {
         writing.takeOut(WORDS, text)
-        removeSentQuotesFromDraft(writing, sentQuoteKeys)
+        removeSentQuotesFromDraft(writing, quotes)
       })
       // The button turns itself off when the field is empty again.
       if (started !== false) field.current?.focus()

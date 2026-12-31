@@ -56,6 +56,7 @@ pub(super) fn look(app: &App) -> Result<(), CoreError> {
     let Some(tree) = still_runs::in_time(Process::tree).flatten() else {
         return Ok(());
     };
+    let hidden = protected(&tree);
     let mut all = app.running.lock();
     let mut seen = false;
     // A second launcher can itself be a child. Its branch belongs to its own run.
@@ -64,7 +65,7 @@ pub(super) fn look(app: &App) -> Result<(), CoreError> {
         if !run.confirmed {
             return true;
         }
-        seen |= run.left_by(&tree, &roots, app.store.now());
+        seen |= run.left_by(&tree, &roots, &hidden, app.store.now());
         !run.lines.is_empty() || tree.iter().any(|p| Some(&p.process) == run.root.as_ref())
     });
     if seen {
@@ -73,9 +74,42 @@ pub(super) fn look(app: &App) -> Result<(), CoreError> {
     Ok(())
 }
 
+// A shell can be keeping a hook or the MCP connection alive. Protect its
+// parents too, even if the shell was already on the list before it started non.
+pub(super) fn protected(tree: &[ChildProcess]) -> HashSet<u32> {
+    let parents: BTreeMap<_, _> = tree.iter().map(|p| (p.process.pid, p.parent)).collect();
+    let mut protected = HashSet::new();
+    for child in tree
+        .iter()
+        .filter(|p| p.name == "non" || p.process.pid == std::process::id())
+    {
+        let mut pid = child.process.pid;
+        while protected.insert(pid) {
+            let Some(parent) = parents.get(&pid) else {
+                break;
+            };
+            pid = *parent;
+        }
+    }
+    protected
+}
+
 impl Run {
-    pub(super) fn left_by(&mut self, tree: &[ChildProcess], roots: &[Process], now: Ms) -> bool {
-        let mut changed = false;
+    pub(super) fn left_by(
+        &mut self,
+        tree: &[ChildProcess],
+        roots: &[Process],
+        hidden: &HashSet<u32>,
+        now: Ms,
+    ) -> bool {
+        let before = self.lines.len();
+        self.lines.retain(|_, line| {
+            !line
+                .process
+                .as_ref()
+                .is_some_and(|p| hidden.contains(&p.pid))
+        });
+        let mut changed = before != self.lines.len();
         let mut family = HashSet::new();
         let present = |p: &Process| tree.iter().any(|row| &row.process == p);
         if let Some(root) = &self.root
@@ -100,16 +134,26 @@ impl Run {
                 changed = true;
             }
         }
+        let mut waiting = BTreeMap::new();
         loop {
             let before = family.len();
             for child in tree {
                 let pid = child.process.pid;
                 if pid <= 1
-                    || pid == std::process::id()
+                    || hidden.contains(&pid)
                     || !family.contains(&child.parent)
                     || roots.contains(&child.process)
                     || !family.insert(pid)
                 {
+                    continue;
+                }
+                let since = self
+                    .waiting
+                    .get(&pid)
+                    .filter(|(process, _)| process == &child.process)
+                    .map_or(now, |(_, since)| *since);
+                if now.saturating_sub(since) < 5_000 {
+                    waiting.insert(pid, (child.process.clone(), since));
                     continue;
                 }
                 let id = uuid::Uuid::new_v4().to_string();
@@ -118,7 +162,7 @@ impl Run {
                     RunningKind::Command,
                     short(&child.name),
                     RunningBy::Process,
-                    now,
+                    since,
                 );
                 line.process = Some(child.process.clone());
                 line.shown.stops = Stops::Here;
@@ -129,6 +173,7 @@ impl Run {
                 break;
             }
         }
+        self.waiting = waiting;
         changed
     }
 }
@@ -138,8 +183,11 @@ pub(super) fn stop(app: &App, process: &Process) -> Result<(), Refusal> {
         .ok()
         .and_then(Pid::from_raw)
         .ok_or_else(gone)?;
+    let tree = still_runs::in_time(Process::tree)
+        .flatten()
+        .ok_or_else(gone)?;
     if process.pid <= 1
-        || process.pid == std::process::id()
+        || protected(&tree).contains(&process.pid)
         || !still_runs::is_there(app.settings.what_runs, process.clone())
     {
         return Err(gone());

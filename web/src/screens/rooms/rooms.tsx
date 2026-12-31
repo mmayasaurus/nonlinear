@@ -311,7 +311,7 @@ function RoomHead({ here, mark, page, hidesSettled = false, onHideSettled, issue
 const useHasSettled = (page: RoomProps['page']) => useMemo(() => hasSettled(page?.lines ?? []), [page])
 
 /** Who is in the room, and what the room is for. */
-function Beside({ here, page, others, writing, saying, cameOut = [], issue, madeHref, agentWork, onAgent, toWork }: RoomProps & { onAgent: (agent: number) => void; toWork: ReturnTo }) {
+function Beside({ here, page, others, writing, saying, sidebar, cameOut = [], issue, madeHref, agentWork, onAgent, toWork }: RoomProps & { onAgent: (agent: number) => void; toWork: ReturnTo }) {
   const now = useNow()
   const hasAny = useHasSettled(page)
   const box = useGoesAway<HTMLElement>(toWork)
@@ -359,6 +359,7 @@ function Beside({ here, page, others, writing, saying, cameOut = [], issue, made
                   const given = resolveGiven(text, readGiven(textOf(writing, NAMES)), all)
                   const next = takenAfter({ text, given }, 0, 0, one, all)
                   keepMessage(writing, saying, next.text, next.given)
+                  if (box.current?.closest('.stabs-layout[data-stacked]')) sidebar?.controller.toggle(false)
                   const field = box.current?.closest('.room')?.querySelector<HTMLTextAreaElement>('.room-write textarea')
                   requestAnimationFrame(() => { field?.focus(); field?.setSelectionRange(field.value.length, field.value.length) })
                 }}>

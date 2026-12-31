@@ -74,9 +74,14 @@ impl Event {
                     all.push(HookTask {
                         id: word(&task["id"])?,
                         command,
-                        what: word(&task["command"])
-                            .or_else(|| word(&task["description"]))
-                            .or_else(|| word(&task["agent_type"])),
+                        // A shell command can contain a password. Only share its description.
+                        what: word(&task["description"]).or_else(|| {
+                            if command {
+                                Some("a command".into())
+                            } else {
+                                word(&task["agent_type"])
+                            }
+                        }),
                         state: state(&task["status"]),
                         ..Default::default()
                     });

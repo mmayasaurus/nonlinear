@@ -113,10 +113,9 @@ export function Write({ here, can, writing, saying, files, off, field, small, on
     if (isEmpty || saying.isSaving || why !== undefined || around !== undefined) return
     guard.run(() => {
       const sentText = composeWithQuotes(quotes, text.trim())
-      const sentQuoteKeys = quotes.map(({ key }) => key)
       const started = onSay(sentText, chosen.map(({ name }) => name), files.map(({ key }) => key), () => {
         writing.putAway(WORDS, text)
-        removeSentQuotesFromDraft(writing, sentQuoteKeys)
+        removeSentQuotesFromDraft(writing, quotes)
         // Whoever has written on meanwhile keeps the names, also in another field for the same room.
         // Those that are left without their text count for nothing, and go with the next letter.
         if (latest.current === text) writing.throwAway(NAMES)

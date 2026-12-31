@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { StatusMark } from '../../icons/marks.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
@@ -7,6 +7,7 @@ import { useSentOnce } from '../../screens/rooms/taken.ts'
 import { toast } from '../toast.tsx'
 import { Ago, useClock, When } from '../ago.tsx'
 import { Button, MayBeOff } from '../button.tsx'
+import { useGoesAway, type ReturnTo } from '../hanging.ts'
 import { Empty } from '../empty.tsx'
 import { Words } from '../long-words.tsx'
 import { StopMark } from '../../screens/crew/stop-mark.tsx'
@@ -16,6 +17,7 @@ import {
   partitionRunning,
   stripControlChars,
   taskCounts,
+  taskName,
   type Running,
   type RunningDetail,
   type RunningNow,
@@ -85,7 +87,7 @@ export function TasksSummary({ data, details, openedIds, onSelect }: TasksListPr
         <section className="stasks-section" aria-label="Helpers">
           <h3 className="stasks-heading">
             <span>Helpers</span>
-            <span className="stasks-count">{helpers.length}</span>
+            <span className="stasks-count">{helpers.filter(isRunningActive).length}</span>
           </h3>
           <ul className="stasks-card">
             {helpers.map((item) => (
@@ -98,7 +100,7 @@ export function TasksSummary({ data, details, openedIds, onSelect }: TasksListPr
         <section className="stasks-section" aria-label="In the background">
           <h3 className="stasks-heading">
             <span>In the background</span>
-            <span className="stasks-count">{commands.length}</span>
+            <span className="stasks-count">{commands.filter(isRunningActive).length}</span>
           </h3>
           <ul className="stasks-card">
             {commands.map((item) => (
@@ -139,11 +141,11 @@ function HelperRow({ item, now, onSelect }: { item: Running; now: number; onSele
   const elapsed = formatDuration(now - item.since)
   const lastLine = item.last ? stripControlChars(item.last) : null
   return (
-    <li className="stasks-item" data-waiting={isWaiting || undefined}>
+    <li className="stasks-item" data-task={item.id} data-waiting={isWaiting || undefined}>
       <MayBeOff className="stasks-row" onPress={() => { onSelect(item.id) }}>
         <span className="stasks-lead"><HelperMark state={item.state} /></span>
         <span className="stasks-main">
-          <span className="stasks-what"><Words>{item.what}</Words></span>
+          <span className="stasks-what"><Words>{taskName(item)}</Words></span>
           <span className="stasks-meta">
             {item.model && <><span><Words>{item.model}</Words></span><span>·</span></>}
             <span data-loud={isWaiting || undefined}>{STATE_LABEL[item.state]}</span>
@@ -162,7 +164,7 @@ function CommandRow({ item, now, onSelect }: { item: Running; now: number; onSel
   const isServer = item.port !== null && isRunningActive(item)
   const lastLine = item.last ? stripControlChars(item.last) : null
   return (
-    <li className="stasks-item">
+    <li className="stasks-item" data-task={item.id}>
       <MayBeOff className="stasks-row" onPress={() => { onSelect(item.id) }}>
         <span className="stasks-lead">
           {isServer
@@ -171,7 +173,7 @@ function CommandRow({ item, now, onSelect }: { item: Running; now: number; onSel
         </span>
         <span className="stasks-main">
           <span className="stasks-cmd-head">
-            <code className="stasks-cmd"><Words>{item.what}</Words></code>
+            <code className="stasks-cmd"><Words>{taskName(item)}</Words></code>
             <span className="stasks-num">{isRunningActive(item) ? elapsed : STATE_LABEL[item.state]}</span>
           </span>
           {lastLine && <code className="stasks-last-cmd"><Words>{lastLine}</Words></code>}
@@ -193,6 +195,7 @@ export interface TasksViewProps {
 /** Full "Background tasks" sidebar tab: list view + read-only detail view for helpers and commands
     (WatchHelper & WatchCommand.png). Output stays quiet so it never interrupts the talk. */
 export function TasksView({ source, agentName, selectedId, onSelectId }: TasksViewProps) {
+  const list = useRef<HTMLDivElement>(null)
   const [localSelected, setLocalSelected] = useState<string | undefined>(selectedId)
   const [openedIds, setOpenedIds] = useState<ReadonlySet<string>>(() => new Set())
   const currentId = onSelectId ? selectedId : localSelected
@@ -215,12 +218,15 @@ export function TasksView({ source, agentName, selectedId, onSelectId }: TasksVi
 
   const chosen = currentId ? source.data.lines.find((line) => line.id === currentId) : undefined
   if (chosen) {
+    const parent = source.data.lines.find((line) => line.id === chosen.under)
     const Detail = source.live ? LiveTaskDetail : TaskDetail
     return (
       <Detail
         key={chosen.id}
+        returnTo={() => list.current?.querySelector<HTMLElement>(`[data-task="${CSS.escape(chosen.id)}"] button`)
+          ?? list.current?.querySelector<HTMLElement>('button') ?? list.current}
         item={chosen}
-        parent={source.data.lines.find((line) => line.id === chosen.under)?.what}
+        parent={parent && taskName(parent)}
         problem={source.problem}
         detail={source.details?.[chosen.id]}
         agentName={agentName}
@@ -232,7 +238,7 @@ export function TasksView({ source, agentName, selectedId, onSelectId }: TasksVi
   }
 
   return (
-    <div className="stasks-pane">
+    <div className="stasks-pane" ref={list} tabIndex={-1}>
       <h2 className="unseen">Background tasks</h2>
       {source.problem && <p role="alert">{source.problem}</p>}
       <p className="stasks-quiet">Since <When at={source.data.since} form="at" /></p>
@@ -247,6 +253,7 @@ export function TasksView({ source, agentName, selectedId, onSelectId }: TasksVi
 }
 
 interface TaskDetailProps {
+  returnTo: ReturnTo
   parent?: string | undefined
   off?: string | undefined
   stopping?: boolean
@@ -263,7 +270,13 @@ interface TaskDetailProps {
 // Mount only for the selected line. Closing it ends both the watch and the file reads.
 function LiveTaskDetail(props: TaskDetailProps) {
   const { id, by } = props.item
-  const readsFile = by !== 'process'
+  const [visible, setVisible] = useState(() => !document.hidden)
+  useEffect(() => {
+    const changed = () => { setVisible(!document.hidden) }
+    document.addEventListener('visibilitychange', changed)
+    return () => { document.removeEventListener('visibilitychange', changed) }
+  }, [])
+  const readsFile = by !== 'process' && visible
   const store = useStore()
   const off = useNotNow()
   // The list can drop a task before its refusal arrives.
@@ -273,19 +286,21 @@ function LiveTaskDetail(props: TaskDetailProps) {
     })
   })
   const stop = useSentOnce(sending)
-  const { answer, problem } = useAnswer({ window: { running_text: { id } } }, { parts: ['running', 'crew'] })
+  const { answer, problem } = useAnswer(readsFile ? { window: { running_text: { id } } } : undefined, { parts: [] })
   useEffect(() => {
     if (!readsFile || !answer?.live || problem || off) return
-    // File output can grow without a change notice. Leave a second between reads.
+    // File output can grow without a change notice.
+    const interval = 4000
     let closed = false
     const read = () => {
+      if (document.hidden) return
       store.askAgain({ window: { running_text: { id } } }).then(() => {
-        if (!closed) next = setTimeout(read, 1000)
+        if (!closed) next = setTimeout(read, interval)
       }).catch(() => {
         // The store retries and reports the problem beside the output.
       })
     }
-    let next = setTimeout(read, 1000)
+    let next = setTimeout(read, interval)
     return () => { closed = true; clearTimeout(next) }
   }, [store, id, readsFile, answer?.live, problem, off])
 
@@ -305,8 +320,12 @@ function LiveTaskDetail(props: TaskDetailProps) {
   )
 }
 
-function TaskDetail({ item, detail, agentName, onBack, onStop, onAskAgentToStop, parent, problem, off, stopping, cut }: TaskDetailProps) {
+function TaskDetail({ item, returnTo, detail, agentName, onBack, onStop, onAskAgentToStop, parent, problem, off, stopping, cut }: TaskDetailProps) {
   const now = useClock((ms) => ms)
+  const box = useGoesAway<HTMLDivElement>(returnTo)
+  useLayoutEffect(() => {
+    if (document.activeElement === document.body) box.current?.querySelector('button')?.focus()
+  }, [box])
   const [confirmServer, setConfirmServer] = useState(item.port !== null && detail?.usedBy !== undefined)
   const isCommand = item.kind === 'command'
   const active = isRunningActive(item)
@@ -350,7 +369,7 @@ function TaskDetail({ item, detail, agentName, onBack, onStop, onAskAgentToStop,
   }
 
   return (
-    <div className="stasks-detail">
+    <div ref={box} className="stasks-detail">
       <div className="stasks-detail-bar">
         <Button look="plain" size="snug" onPress={onBack}>
           <span className="stasks-back-arrow"><Icon name="chevron" size={13} /></span>
@@ -370,7 +389,7 @@ function TaskDetail({ item, detail, agentName, onBack, onStop, onAskAgentToStop,
           ) : (
             <HelperMark state={item.state} />
           )}
-          <h2 className={isCommand ? 'stasks-ident-cmd' : undefined}><Words>{item.what}</Words></h2>
+          <h2 className={isCommand ? 'stasks-ident-cmd' : undefined}><Words>{taskName(item)}</Words></h2>
         </div>
         <p className="stasks-ident-meta">
           {STATE_LABEL[item.state]}{active && ` · ${elapsed}`}

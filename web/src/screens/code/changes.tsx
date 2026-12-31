@@ -233,7 +233,12 @@ function Text({ file: { before, now, cut }, head, side, onSide, stay, path, summ
   }
 
   const onReadingKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (!onQuote || rows.length === 0) return
+    if (!onQuote || !rows.length || event.target !== event.currentTarget) return
+    if (event.key === ' ' && cursorRow !== null && rows[cursorRow]) {
+      event.preventDefault()
+      selectRange(cursorRow, false)
+      return
+    }
     if (event.key === 'Escape' && activeMark) {
       event.preventDefault()
       clearMark()
@@ -244,12 +249,20 @@ function Text({ file: { before, now, cut }, head, side, onSide, stay, path, summ
       const delta = event.key === 'ArrowDown' ? 1 : -1
       const current = cursorRow ?? activeMark?.end ?? (delta > 0 ? -1 : rows.length)
       const nextIndex = Math.max(0, Math.min(rows.length - 1, current + delta))
+      event.preventDefault()
       if (event.shiftKey) {
-        event.preventDefault()
-        const anchor = activeMark?.anchor ?? Math.max(0, current)
+        const anchor = activeMark?.anchor ?? (rows[current] ? current : nextIndex)
         setMarked({ start: Math.min(anchor, nextIndex), end: Math.max(anchor, nextIndex), anchor })
-        setCursorRow(nextIndex)
+      } else clearMark()
+      setCursorRow(nextIndex)
+      const row = rows[nextIndex]
+      if (row && !stays.ref.current?.querySelector(`[data-row-index="${String(nextIndex)}"]`)) {
+        open(new Set([...opened, row.id]))
+        if (nextIndex >= most) more(nextIndex + ROWS)
       }
+      requestAnimationFrame(() => {
+        stays.ref.current?.querySelector('[data-cursor]')?.scrollIntoView({ block: 'nearest' })
+      })
     }
   }
 
@@ -342,6 +355,7 @@ function Text({ file: { before, now, cut }, head, side, onSide, stay, path, summ
               key={piece.id}
               data-line
               data-row-index={rowIndex}
+              data-cursor={cursorRow === rowIndex || undefined}
               onPointerEnter={() => { if (rowIndex >= 0) onRowPointerEnter(rowIndex) }}
             >
               <Cell

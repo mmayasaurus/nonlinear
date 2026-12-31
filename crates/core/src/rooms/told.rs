@@ -302,9 +302,9 @@ pub(super) fn pending(
         t.prefix || '-' || i.number,r.project_id,r.crew_a,r.crew_b,n.told_at
         FROM room_names n LEFT JOIN comments c ON c.id=n.comment_id LEFT JOIN messages m ON m.id=n.message_id
         LEFT JOIN issues i ON i.id=n.issue_id LEFT JOIN teams t ON t.id=i.team_id LEFT JOIN rooms r ON r.id=n.room_id
-        WHERE {FOR_ME} AND n.by_crew IS NOT ?1 AND c.trashed_at IS NULL AND m.trashed_at IS NULL
+        WHERE {FOR_ME} AND n.who<>'comment' AND n.by_crew IS NOT ?1 AND c.trashed_at IS NULL AND m.trashed_at IS NULL
         AND i.trashed_at IS NULL AND t.trashed_at IS NULL AND (?2 OR
-          (n.no_more IS NULL AND n.who<>'comment' AND (n.told_at IS NULL OR
+          (n.no_more IS NULL AND (n.told_at IS NULL OR
            (n.by_crew IS NULL AND n.again_at IS NULL AND n.told_at<=?3)))) ORDER BY (NOT ?2 AND n.by_crew IS NOT NULL), n.id"
     ))?;
     let mut rows = q.query((crew, reading, now - 600_000))?;

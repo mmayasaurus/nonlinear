@@ -627,7 +627,7 @@ fn numbers(conn: &Connection, now: Ms) -> Result<Numbers, CoreError> {
                       WHERE t.trashed_at IS NOT NULL) gone
                   CROSS JOIN inbox l ON l.issue_id = gone.id
                   WHERE l.whose = 'owner' AND l.read_at IS NULL AND l.count > 0
-                    AND l.kind {happened})"
+                    AND l.kind {happened} AND l.event_id NOT IN ({HIDDEN_ROOMS}))"
         ),
         [],
         |r| r.get(0),
@@ -719,6 +719,14 @@ impl Store {
                 "UPDATE inbox SET read_at = ?1
                  WHERE whose = 'owner' AND read_at IS NULL AND count > 0
                    AND event_id <= ?2 AND {selected} AND event_id NOT IN ({HIDDEN_ROOMS})
+                   AND event_id NOT IN (
+                       SELECT n.event_id FROM room_names n JOIN rooms r ON r.id=n.room_id
+                       LEFT JOIN projects p ON p.id=r.project_id
+                       WHERE n.message_id IN (SELECT after ->> 'message' FROM events WHERE id>?2 AND kind='message.put_back')
+                          OR r.project_id IN (SELECT after ->> 'project' FROM events WHERE id>?2 AND kind='project.put_back')
+                          OR p.team_id IN (SELECT after ->> 'team' FROM events WHERE id>?2 AND kind='team.put_back')
+                          OR r.crew_a IN (SELECT after ->> 'crew' FROM events WHERE id>?2 AND kind='crew.bring_back')
+                          OR r.crew_b IN (SELECT after ->> 'crew' FROM events WHERE id>?2 AND kind='crew.bring_back'))
                    AND NOT EXISTS(
                        SELECT 1 FROM issues i JOIN teams t ON t.id = i.team_id
                        WHERE i.id = inbox.issue_id

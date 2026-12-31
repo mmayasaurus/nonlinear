@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { MenuItem } from '../parts/menu.tsx'
 import { IconButton } from '../parts/button.tsx'
-import { draftAfter, restAfter, type Draft, type Sending } from '../parts/drafts.ts'
+import { leftOf, restAfter, type Draft, type Sending } from '../parts/drafts.ts'
 import { LinksProvider } from '../parts/link.tsx'
 import { useLocalSidebarState } from '../parts/side-tabs/state.ts'
 import { toast, Toasts } from '../parts/toast.tsx'
@@ -495,7 +495,7 @@ function draftsOf(drafts: Record<string, Draft>, change: (to: (now: Record<strin
   return {
     drafts,
     write: (name, text) => { set(name, (now) => ({ from: now?.from ?? '', text })) },
-    putAway: (name, sent) => { set(name, (now) => draftAfter(now, sent)) },
+    putAway: (name, sent) => { set(name, (now) => leftOf(name, now, sent)) },
     takeOut: (name, sent) => { set(name, (now) => restAfter(now, sent)) },
     throwAway: (name) => { set(name, () => null) },
   }

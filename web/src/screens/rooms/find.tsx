@@ -31,7 +31,7 @@ export function RoomTools({ room, href, onJump, onMark, onHide, hidesSettled, on
     return () => { clearTimeout(timer) }
   }, [typed])
   const query = word === typed?.trim() ? word : ''
-  const { answer, problem } = useAnswer({ window: { find_in_rooms: { room, text: query } } }, { parts: ['rooms', 'trash'] })
+  const { answer, problem } = useAnswer(query ? { window: { find_in_rooms: { room, text: query } } } : undefined, { parts: ['rooms', 'trash'] })
   const count = answer?.length ?? 0
   const index = count ? at % count : 0
   const hit = query && answer?.[index]
@@ -71,7 +71,7 @@ function AllRooms({ text, href }: Pick<Tools, 'href'> & { text: string }) {
   const [open, setOpen] = useState(false)
   const by = { parts: ['rooms', 'names', 'trash'] } as const
   const rooms = useAnswer('rooms', by)
-  const { answer, problem } = useAnswer({ window: { find_in_rooms: { room: null, text: open ? text : '' } } }, by)
+  const { answer, problem } = useAnswer(open && text ? { window: { find_in_rooms: { room: null, text } } } : undefined, by)
   const matches = new Map<string, { first: SaidId; count: number }>()
   for (const [room, post] of answer ?? []) {
     const id = roomKey(room)

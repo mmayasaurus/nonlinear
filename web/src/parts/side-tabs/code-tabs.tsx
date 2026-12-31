@@ -146,7 +146,7 @@ export function LiveChangesTab({ tab, context, onUpdateTab, onOpenOwnTab, onQuot
   return (
     <div className="sfile-pane">
       {pinBar}
-      <IssueChangesBody followIn={followIn} issueId={effectiveIssue} onOpenOwnTab={onOpenOwnTab} onQuote={onQuote} />
+      <IssueChangesBody followIn={followIn} issueId={effectiveIssue} agentName={context.mode === 'agent' ? context.agentName : undefined} onOpenOwnTab={onOpenOwnTab} onQuote={onQuote} />
     </div>
   )
 }
@@ -175,25 +175,21 @@ function PickedChangesTab({
       .slice(0, 30)
   }, [rows, projectId])
 
-  const candidateKey = candidates.map((row) => row.id).join(',')
-  const [withFolders, setWithFolders] = useState<{ key: string; ids: readonly string[] }>({ key: '', ids: [] })
+  const candidateKey = candidates.map((row) => row.id).sort().join(',')
+  const [withFolders, setWithFolders] = useState<{ key: string; ids: readonly string[]; problem?: string }>({ key: '', ids: [] })
 
   useEffect(() => {
-    if (candidates.length === 0) return
+    if (!candidateKey) return
     let active = true
-    Promise.all(
-      candidates.map((row) =>
-        store.call({ window: { code_folders: { id: row.id } } }).then(
-          (folders) => (folders.length > 0 ? row.id : null),
-          () => null,
-        ),
-      ),
-    ).then((results) => {
-      if (!active) return
-      setWithFolders({ key: candidateKey, ids: results.filter((id): id is string => id !== null) })
-    }, () => undefined)
+    Promise.all(candidateKey.split(',').map((id) =>
+      store.call({ window: { code_folders: { id } } }).then((folders) => folders.length > 0 ? id : null),
+    )).then((results) => {
+      if (active) setWithFolders({ key: candidateKey, ids: results.filter((id) => id !== null) })
+    }, (error: unknown) => {
+      if (active) setWithFolders({ key: candidateKey, ids: [], problem: error instanceof Error ? error.message : 'Reopen this tab to try again.' })
+    })
     return () => { active = false }
-  }, [store, candidateKey, candidates])
+  }, [store, candidateKey])
 
   const isChecking = candidates.length > 0 && withFolders.key !== candidateKey
   const availableRows = useMemo(() => {
@@ -214,6 +210,9 @@ function PickedChangesTab({
     )
   }
 
+  if (candidateKey === withFolders.key && withFolders.problem) {
+    return <Empty icon="folder" title="Couldn’t check work folders">{withFolders.problem}</Empty>
+  }
   if (availableRows.length === 0) {
     return (
       <div className="sfile-pane">
@@ -252,6 +251,7 @@ function PickedChangesTab({
 }
 
 function IssueChangesBody({
+  agentName,
   followIn,
   issueId,
   tab,
@@ -260,6 +260,7 @@ function IssueChangesBody({
 }: {
   issueId: string
   followIn?: HTMLDivElement | null | undefined
+  agentName?: string | undefined
   tab?: LiveDiffTabProps['tab'] | undefined
   onOpenOwnTab?: ((issue: string, folder: string, change: CodeChange) => void) | undefined
   onQuote?: ((payload: SidebarQuotePayload) => void) | undefined
@@ -268,14 +269,18 @@ function IssueChangesBody({
   const { answer, problem } = useCodeFolders(issueId)
   const [chosenFolder, setChosenFolder] = useState<string | undefined>(undefined)
   const [against, setAgainst] = useState<Against>('start')
+  const folders = agentName === undefined ? answer : answer?.filter(({ crew }) => crew.includes(agentName))
   const folder = tab?.folder !== undefined
-    ? answer?.find(({ n }) => n === tab.folder)
-    : answer?.find(({ n }) => n === chosenFolder) ?? answer?.[0]
+    ? folders?.find(({ n }) => n === tab.folder)
+    : folders?.find(({ n }) => n === chosenFolder) ?? folders?.[0]
 
-  if (!answer) {
+  if (!folders) {
     return problem === undefined
       ? <p className="sfile-loading">Checking work folder…</p>
       : <Empty icon="folder" title="Can’t show the work folder">{problem}</Empty>
+  }
+  if (!folders.length && agentName !== undefined) {
+    return <Empty icon="folder" title="No changes yet"><Words>{`${agentName} has no work folder for ${issueId}.`}</Words></Empty>
   }
   if (!folder && tab) return <Empty icon="folder" title="Work folder unavailable">Open Changes to choose another file.</Empty>
   if (!folder) return <NoFolder issue={issueId} />
@@ -286,7 +291,7 @@ function IssueChangesBody({
       issueId={issueId}
       followIn={followIn}
       tab={tab}
-      folders={answer}
+      folders={folders}
       folder={folder}
       against={against}
       onFolder={setChosenFolder}
@@ -385,13 +390,14 @@ function SidebarCodeWork({
 }
 
 export interface LiveDiffTabProps {
+  agentName?: string | undefined
   tab: Extract<SideTab, { kind: 'diff' }>
   onQuote?: ((payload: SidebarQuotePayload) => void) | undefined
 }
 
 /** Live single-file diff tab ("Open in its own tab" or clicked quote tag). Never shows changes
     for an issue that isn't visible to the current user. */
-export function LiveDiffTab({ tab, onQuote }: LiveDiffTabProps) {
+export function LiveDiffTab({ tab, agentName, onQuote }: LiveDiffTabProps) {
   const calledId = useCalledNow(tab.issue)
   const row = useRow(calledId)
   if (!row) {
@@ -403,7 +409,7 @@ export function LiveDiffTab({ tab, onQuote }: LiveDiffTabProps) {
       </div>
     )
   }
-  return <IssueChangesBody key={tab.id} issueId={row.id} tab={tab} onQuote={onQuote} />
+  return <IssueChangesBody key={tab.id} issueId={row.id} tab={tab} agentName={agentName} onQuote={onQuote} />
 }
 
 // ---------- Gallery / pure wrappers (no store) ----------

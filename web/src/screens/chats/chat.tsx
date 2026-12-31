@@ -9,7 +9,7 @@ import { Words } from '../../parts/long-words.tsx'
 import { Menu, MenuItem, MenuRule } from '../../parts/menu.tsx'
 import { AllOff } from '../../parts/off.tsx'
 import { Refused } from '../../parts/refused.tsx'
-import { addQuoteToDraft, mayHoldPasswords } from '../../parts/side-tabs/code-quote.ts'
+import { addQuoteToDraft, composeWithQuotes, mayHoldPasswords, readQuotesDraft, removeSentQuotesFromDraft } from '../../parts/side-tabs/code-quote.ts'
 import type { SidebarQuotePayload } from '../../parts/side-tabs/code-tabs.tsx'
 import { companyOfChat } from '../../parts/side-tabs/live-chat-sidebar.tsx'
 import { SecretQuoteDialog } from '../../parts/side-tabs/quote-tags.tsx'
@@ -77,6 +77,8 @@ function One({ page, models, accounts, more = {}, moreOfChat, writing, files = [
   const place = 'mac' in chat.place || about?.runs ? placeName(chat.place, accounts, about?.runs) : undefined
   const isAway = about?.runs?.is === 'on_computer' && about.runs.away !== undefined
   const words = textOf(writing, WORDS)
+  const quotes = opens === 'sees' ? readQuotesDraft(writing) : []
+  const along = composeWithQuotes(quotes, words)
   const field = () => section.current?.querySelector<HTMLElement>('.chat-write textarea')
   const other = useWish(aModel, model, String(chat.id), saving.model, does.onOtherModel)
   /** Another model that the server doesn't have yet. */
@@ -365,14 +367,17 @@ function One({ page, models, accounts, more = {}, moreOfChat, writing, files = [
           what={opens}
           {...{ models, accounts, more }}
           off={off ?? whyNotNow}
-          {...(opens === 'sees' && { along: goAlong(words, files) })}
+          {...(opens === 'sees' && { along: goAlong(along, files) })}
           last={opens === 'goes_on' && chosen ? { place: chosen.place, model: chosen.name } : chat}
           isChosen={chosen !== undefined}
           onSignIn={does.onSignIn}
           onPick={(one) => {
             if (opens === 'goes_on') other.want(one)
             else if (opens === 'too') does.onAskToo(one, null, () => undefined)
-            else does.onAskToo(one, { words, files: files.map(({ key }) => key) }, () => { writing.takeOut(WORDS, words) })
+            else does.onAskToo(one, { words: along, files: files.map(({ key }) => key) }, () => {
+              writing.takeOut(WORDS, words)
+              removeSentQuotesFromDraft(writing, quotes)
+            })
             setOpens(null)
           }}
           onClose={() => { setOpens(null) }}

@@ -4,7 +4,7 @@ import { anId } from '../../parts/pieces.ts'
 import { toast } from '../../parts/toast.tsx'
 import { askKey } from '../../parts/question.tsx'
 import type { ChangesContext } from '../../parts/side-tabs/code-tabs.tsx'
-import { activeRunningCount, useRunningNow } from '../../parts/side-tabs/running.ts'
+import { activeRunningCount, taskName, useRunningNow } from '../../parts/side-tabs/running.ts'
 import { useSidebarState } from '../../parts/side-tabs/state.ts'
 import type { AvailableFile } from '../../parts/side-tabs/tabs.tsx'
 import type { TalkSidebar } from '../../parts/side-tabs/talk-sidebar.ts'
@@ -35,7 +35,8 @@ import { RoomTools } from './find.tsx'
 import type { AgentNow, Line, RoomId, RoomPage, RoomView, SaidId, SaidView } from './made-of.ts'
 import { Room, Rooms, type RoomProps } from './rooms.tsx'
 import { hasSettled, lineAt, roomKey, saidKey } from './words.ts'
-import { WORDS } from './write.tsx'
+import { readGiven } from './naming.ts'
+import { keepMessage, NAMES, WORDS } from './write.tsx'
 
 const LiveChangesTab = lazy(() => import('../../parts/side-tabs/code-tabs.tsx').then(({ LiveChangesTab }) => ({ default: LiveChangesTab })))
 const LiveDiffTab = lazy(() => import('../../parts/side-tabs/code-tabs.tsx').then(({ LiveDiffTab }) => ({ default: LiveDiffTab })))
@@ -161,23 +162,24 @@ function useRoom({ room, name }: Pick<RoomView, 'room' | 'name'>) {
   )
   const running = useRunningNow(who, sidebarController.state)
   const availableFiles = useIssueFiles(id)
+  const currentIssueId = oneMember?.work.has[0]?.id ?? oneMember?.work.checks[0]?.id
   const changesContext: ChangesContext = useMemo(() => {
     if (id !== undefined) return { mode: 'issue', issueId: id }
-    if (oneMember) return { mode: 'agent', agentName: oneMember.crew.name, currentIssueId: oneMember.work.has[0]?.id }
+    if (oneAgentId !== undefined) return { mode: 'agent', agentName: oneMember?.crew.name ?? name, currentIssueId }
     if (typeof room === 'object' && 'project' in room) return { mode: 'pick', projectId: room.project }
     return { mode: 'pick' }
-  }, [id, oneMember, room])
+  }, [id, oneMember, room, oneAgentId, name, currentIssueId])
   const quoteIssue = useMemo(() => {
     const active = sidebarController.state.tabs.find((tab) => tab.id === sidebarController.state.active)
     if (active?.kind === 'diff') return active.issue
     if (active?.kind === 'changes' && active.issue) return active.issue
     if (id !== undefined) return id
-    if (oneMember?.work.has[0]?.id) return oneMember.work.has[0].id
+    if (currentIssueId) return currentIssueId
     const anyChanges = sidebarController.state.tabs.find((tab) => tab.kind === 'changes' && tab.issue)
     if (anyChanges?.kind === 'changes') return anyChanges.issue
     const anyDiff = sidebarController.state.tabs.find((tab) => tab.kind === 'diff')
     return anyDiff?.kind === 'diff' ? anyDiff.issue : undefined
-  }, [sidebarController.state.tabs, sidebarController.state.active, id, oneMember])
+  }, [sidebarController.state.tabs, sidebarController.state.active, id, currentIssueId])
   const sidebar: TalkSidebar = {
     controller: sidebarController,
     defaultWidth: 340,
@@ -205,7 +207,7 @@ function useRoom({ room, name }: Pick<RoomView, 'room' | 'name'>) {
         case 'diff':
           return (
             <Suspense fallback={<p className="sfile-loading">Loading changes…</p>}>
-              <LiveDiffTab tab={tab} onQuote={onQuote} />
+              <LiveDiffTab tab={tab} agentName={changesContext.mode === 'agent' ? changesContext.agentName : undefined} onQuote={onQuote} />
             </Suspense>
           )
         case 'file':
@@ -224,8 +226,8 @@ function useRoom({ room, name }: Pick<RoomView, 'room' | 'name'>) {
             <TasksView
               source={{ ...running, onAskAgentToStop: (item) => {
                 const draft = textOf(writing, WORDS)
-                saying.changed()
-                writing.write(WORDS, (draft ? draft + '\n' : '') + `Please stop “${item.what}”.`)
+                const names = readGiven(textOf(writing, NAMES)).map(({ tail, key }) => ({ at: draft.length - tail, key }))
+                keepMessage(writing, saying, (draft ? draft + '\n' : '') + `Please stop “${taskName(item)}”.`, names)
                 if (isSmall) sidebarController.toggle(false)
               } }}
               agentName="the agent"
@@ -292,7 +294,15 @@ function useRoom({ room, name }: Pick<RoomView, 'room' | 'name'>) {
   const go = useGo()
   const listing = useSend()
   const [post] = useWords('post')
-  const linked = useMemo(() => /^[cm][1-9][0-9]*$/.test(post) ? { key: post } : undefined, [post])
+  // Check an old link with one row before loading the pages leading up to it.
+  const before = Number(post.slice(1)) + 1
+  const valid = /^[cm][1-9][0-9]*$/.test(post) && Number.isSafeInteger(before) && post[0] === (id ? 'c' : 'm')
+  const loaded = valid && page?.lines.some((line) => 'said' in line && saidKey(line.said.id) === post)
+  const probe = useAnswer(valid && !loaded && page?.more ? { window: { room_page: {
+    room, before: id ? { comment: before } : { message: before }, limit: 1,
+  } } } : undefined, byRoom)
+  const found = loaded || probe.answer?.lines.some((line) => 'said' in line && saidKey(line.said.id) === post)
+  const linked = useMemo(() => found ? { key: post } : undefined, [post, found])
   const [result, setMatch] = useState<{ key: string }>()
   const [making, decide] = useState<SaidView>()
   const saving = useSend()
@@ -312,15 +322,16 @@ function useRoom({ room, name }: Pick<RoomView, 'room' | 'name'>) {
   )
   const [hidesSettled, hideSettled] = useState(false)
   const anySettled = useMemo(() => hasSettled(page?.lines ?? []), [page])
-  const [markedAll, mark] = useState(false)
+  const [markedThrough, mark] = useState(0)
+  if (markedThrough && page?.unread && numberOf({ id: page.unread[0] }) > markedThrough) mark(0)
   const newest = useMemo(() => page?.lines.reduce<SaidView | undefined>((last, line) =>
     'said' in line && (!last || numberOf(line.said) > numberOf(last)) ? line.said : last, undefined), [page])
   const props: RoomProps = {
-    jump: result ?? linked, markedAll, onDecide: decide, hidesSettled,
+    jump: result ?? linked, markedAll: markedThrough > 0, onDecide: decide, hidesSettled,
     tools: <RoomTools room={room} href={roomHref} off={off} onJump={setMatch}
       hidesSettled={hidesSettled} onSettled={anySettled ? () => { hideSettled(!hidesSettled) } : undefined}
       onMark={newest && page?.unread ? () => {
-        listing.send({ window: { seen_room: { room, upto: newest.id } } }, () => { mark(true) })
+        listing.send({ window: { seen_room: { room, upto: newest.id } } }, () => { mark(numberOf(newest)) })
       } : undefined}
       onHide={id ? () => {
         listing.send({ window: { list_room: { issue: id, hide: true } } }, () => { go.to(addressOf('/rooms')) })

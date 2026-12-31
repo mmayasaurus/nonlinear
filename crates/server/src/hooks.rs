@@ -54,8 +54,16 @@ pub(crate) fn list(
     let hooks = Hooks { places, data, stop };
     let all = all(places, &with_settings(store)?);
     let (signs, since) = (store.hook_signs()?, store.hooks_added()?);
+    // Accounts share a program. Checking its version starts a process.
+    let mut groups = std::collections::BTreeMap::new();
     let shown = all.iter().map(|place| {
-        let (there, trouble) = match hooks.look(place) {
+        let status = groups
+            .entry(place.program.word())
+            .or_insert_with(|| hooks.groups(place.program))
+            .as_ref()
+            .map_err(|why| Odd(why.0.clone()))
+            .and_then(|groups| Hooks::look(place, groups));
+        let (there, trouble) = match status {
             Ok(there) => (Some(there), None),
             Err(Odd(why)) => (None, Some(why)),
         };
@@ -349,10 +357,9 @@ impl Hooks<'_> {
         Ok(groups)
     }
 
-    fn look(&self, place: &Place) -> Result<splice::There, Odd> {
-        let groups = self.groups(place.program)?;
+    fn look(place: &Place, groups: &[(&'static str, Value)]) -> Result<splice::There, Odd> {
         match read(place)?.text {
-            Some(text) => splice::look(&text, place.program, &groups),
+            Some(text) => splice::look(&text, place.program, groups),
             None => Ok(splice::There {
                 missing: groups.len(),
                 ..splice::There::default()
@@ -364,7 +371,10 @@ impl Hooks<'_> {
     /// what has none, and what is in the settings now. Also whether all of ours are in there, or none.
     fn both_wrote(&self, place: &Place, kept: &Kept) -> (Refusal, Option<bool>) {
         let reason;
-        let (now, are_in) = match self.look(place) {
+        let (now, are_in) = match self
+            .groups(place.program)
+            .and_then(|groups| Self::look(place, &groups))
+        {
             Ok(there) if there.missing == 0 && there.outdated == 0 => {
                 ("Nonlinear's hooks are now installed.", Some(true))
             }

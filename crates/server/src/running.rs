@@ -122,6 +122,8 @@ struct Run {
     confirmed: bool,
     prefix: String,
     lines: BTreeMap<String, Line>,
+    // Wait until a child has lasted five seconds before showing it.
+    waiting: BTreeMap<u32, (Process, Ms)>,
     // An end can arrive before the start. Remember the number, without inventing a start.
     ended: HashSet<String>,
 }
@@ -199,6 +201,7 @@ impl Run {
             confirmed: false,
             prefix: uuid::Uuid::new_v4().to_string(),
             lines: BTreeMap::new(),
+            waiting: BTreeMap::new(),
             ended: HashSet::new(),
         }
     }
@@ -445,13 +448,13 @@ pub(crate) fn counts(app: &App) -> Result<Vec<RunningCount>, CoreError> {
                 ..Default::default()
             };
             for run in all.iter().filter(|r| r.shift.agent == agent) {
-                for line in run.lines.values() {
+                for line in run.lines.values().filter(|line| line.shown.state.live()) {
                     if line.shown.kind == RunningKind::Command {
                         count.commands += 1;
                     } else {
                         count.helpers += 1;
                     }
-                    count.live += u32::from(line.shown.state.live());
+                    count.live += 1;
                 }
             }
             count

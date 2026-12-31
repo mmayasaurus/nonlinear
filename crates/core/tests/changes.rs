@@ -372,7 +372,7 @@ fn changes_name_each_issue_once() {
     assert_eq!(made, with_inbox(&[&one, &child]));
     assert_eq!(
         after(&b, || set(&child, "done")),
-        with_inbox(&[&one, &child])
+        with_rooms(&[&one, &child])
     );
     assert_eq!(after(&b, || say(&child)), with_rooms(&[&child]));
     // Once this one is finished, that one is free.
@@ -382,9 +382,9 @@ fn changes_name_each_issue_once() {
     );
     assert_eq!(
         after(&b, || set(&two, "canceled")),
-        with_inbox(&[&one, &two])
+        with_rooms(&[&one, &two])
     );
-    assert_eq!(after(&b, || set(&one, "review")), with_inbox(&[&one]));
+    assert_eq!(after(&b, || set(&one, "review")), with_rooms(&[&one]));
 
     // Whoever works on the same files is warned, and no longer once that is over.
     let [mine, theirs, nobodys] = ["src/a.rs", "src", "src/a.rs"].map(|path| touching(&b, path));

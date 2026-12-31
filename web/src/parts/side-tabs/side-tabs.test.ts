@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import type { Draft, Drafting } from '../drafts.ts'
+import { leftOf, type Draft, type Drafting } from '../drafts.ts'
 import {
   addQuoteToDraft,
   composeWithQuotes,
@@ -30,28 +30,33 @@ import {
   toggleSidebar,
 } from './state.ts'
 
-function makeDrafts(initial: Record<string, string> = {}): Drafting {
+function makeDrafts(initial: Record<string, string> = {}): () => Drafting {
   let drafts: Record<string, Draft> = Object.fromEntries(
     Object.entries(initial).map(([key, text]) => [key, { from: '', text }]),
   )
-  return {
-    get drafts() { return drafts },
+  return () => ({
+    drafts,
     write(name, text) { drafts = { ...drafts, [name]: { from: drafts[name]?.from ?? '', text } } },
-    putAway(name) { drafts = Object.fromEntries(Object.entries(drafts).filter(([key]) => key !== name)) },
+    putAway(name, sent) {
+      const left = leftOf(name, drafts[name], sent)
+      if (left) drafts = { ...drafts, [name]: left }
+      else this.throwAway(name)
+    },
     throwAway(name) { drafts = Object.fromEntries(Object.entries(drafts).filter(([key]) => key !== name)) },
-  }
+  })
 }
 
 test('code quotes use fences longer than embedded backticks, round-trip cleanly, and keep typed words + newer quotes intact', () => {
-  const writing = makeDrafts({ comment: 'Please check this lock.' })
+  const draft = makeDrafts({ comment: 'Please check this lock.' })
   const codeWithTicks = '```rust\nlet x = "`tick`";\n```'
-  const first = addQuoteToDraft(writing, {
+  const first = addQuoteToDraft(draft(), {
     issue: 'TST-14',
     path: 'crates/core/src/claims.rs',
     from: 41,
     to: 46,
     code: codeWithTicks,
   })
+  const writing = draft()
   // Typed message draft is completely untouched.
   expect(writing.drafts['comment']?.text).toBe('Please check this lock.')
   expect(quoteLabel(first)).toBe('claims.rs, lines 41 to 46')
@@ -77,8 +82,8 @@ test('code quotes use fences longer than embedded backticks, round-trip cleanly,
     code: 'let rows = 1;',
   })
   expect(quoteLabel(second)).toBe('store.rs, line 10')
-  removeSentQuotesFromDraft(writing, [first.key])
-  expect(readQuotesDraft(writing).map((item) => item.key)).toEqual([second.key])
+  removeSentQuotesFromDraft(writing, [first])
+  expect(readQuotesDraft(draft()).map((item) => item.key)).toEqual([second.key])
 })
 
 test('password/secret file guard flags sensitive files and snippets, and identifies company model destinations', () => {

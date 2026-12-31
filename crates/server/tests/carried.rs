@@ -3551,6 +3551,9 @@ async fn a_task_is_private_and_a_late_start_cant_bring_it_back() {
     assert_eq!(s.call(&window, show).await.ok()["words"], "");
     say(&a, json!({"runs":{"all":[]}})).await;
     assert_eq!(lines().await[0]["state"], "done");
+    let counts: Vec<nonlinear_wire::RunningCount> =
+        ask(&s, &window, Op::Window(WindowOp::RunningCounts)).await;
+    assert_eq!(counts[0].helpers + counts[0].commands, 0);
     s.clock.advance(5 * 60_000);
     assert_eq!(lines().await, json!([]));
     say(&a, began).await;

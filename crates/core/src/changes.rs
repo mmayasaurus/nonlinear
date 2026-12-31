@@ -293,7 +293,7 @@ fn also_changed_by(kind: &str) -> &'static [Part] {
     match kind {
         // Whoever came on shift by itself counts as being there only while it has something.
         "claim.end" | "claim.start" => &[Part::Crew, Part::Rooms],
-        "claim.told" => &[Part::Rooms],
+        "claim.told" | "issue.status" | "issue.title" => &[Part::Rooms],
         "comment.add" => &[Part::Rooms, Part::Inbox],
         "comment.body" | "comment.trash" | "comment.put_back" | "handoff.add" => &[Part::Rooms],
         // A decision says on which issue its question was asked, by the ID of today, and not

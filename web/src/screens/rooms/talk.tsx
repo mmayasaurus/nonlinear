@@ -141,7 +141,10 @@ const AllThatWasSaid = memo(function AllThatWasSaid(props: TalkProps & { toField
         leave()
         goTo(Math.max(0, index - 20))
       } else if (index < 0 && page.more) props.onEarlier()
-      else if (jump) setJump(undefined)
+      else {
+        reached.current = target
+        if (jump) setJump(undefined)
+      }
     })
     return () => { cancelAnimationFrame(frame) }
   })

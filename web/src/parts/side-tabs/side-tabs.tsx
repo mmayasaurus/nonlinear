@@ -4,6 +4,7 @@ import { isKeyFor } from '../../keys.ts'
 import { useMedia } from '../../screens/appearance/wear.ts'
 import { Button } from '../button.tsx'
 import { isComposing } from '../composing.ts'
+import { useGoesAway, type ReturnTo } from '../hanging.ts'
 import { SideEdge } from './edge.tsx'
 import type { SideTab, SideTabInput } from './kinds.ts'
 import { SIDEBAR_MIN_WIDTH, type SidebarController } from './state.ts'
@@ -154,10 +155,10 @@ export function SideLayout({
               onWidth={setWidth}
             />
           )}
-          <div
-            className="stabs-pane"
-            style={isStacked ? undefined : { width: renderedWidth }}
-          >
+          <Pane width={isStacked ? undefined : renderedWidth} returnTo={() =>
+            rootRef.current?.querySelector<HTMLElement>('.stabs-talk textarea:not([disabled])')
+              ?? rootRef.current?.querySelector<HTMLElement>('.stabs-talk .stabs-toggle')
+          }>
             {isStacked && (
               <div className="stabs-back">
                 <Button look="plain" size="snug" onPress={() => { toggle(false) }}>
@@ -183,14 +184,19 @@ export function SideLayout({
             <div
               id={panelId}
               role="tabpanel"
-              aria-labelledby={`side-tab-${activeTab.id}`}
+              aria-labelledby={`${panelId}-${activeTab.id}`}
               className="stabs-body"
             >
               {renderTab(activeTab)}
             </div>
-          </div>
+          </Pane>
         </>
       )}
     </div>
   )
+}
+
+function Pane({ width, returnTo, children }: { width: number | undefined; returnTo: ReturnTo; children: ReactNode }) {
+  const pane = useGoesAway<HTMLDivElement>(returnTo)
+  return <div ref={pane} className="stabs-pane" style={{ width }}>{children}</div>
 }

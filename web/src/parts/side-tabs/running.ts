@@ -2,6 +2,7 @@ import { useAnswer } from '../../store/hooks.tsx'
 import type { Running } from '../../wire/Running.ts'
 import type { RunningFor } from '../../wire/RunningFor.ts'
 import type { RunningNow } from '../../wire/RunningNow.ts'
+import { mayHoldPasswords } from './code-quote.ts'
 import type { SidebarState } from './state.ts'
 
 export type { Running, RunningNow }
@@ -35,6 +36,13 @@ export function useRunningNow(who: RunningFor | undefined, state: SidebarState):
     issues: who && 'issue' in who ? [who.issue] : [],
   })
   return { live: true, data: answer ?? null, problem }
+}
+
+export function taskName(item: Running): string {
+  if (mayHoldPasswords('', item.what) || /(?:--?|\b)(?:passw(?:or)?d|token|secret|api[-_]?key|authorization)\s*(?:[=:]|\s)/i.test(item.what)) {
+    return item.kind === 'command' ? 'a command' : 'a helper'
+  }
+  return item.what
 }
 
 export const FINISHED_FOLD_AFTER = 5 * 60_000

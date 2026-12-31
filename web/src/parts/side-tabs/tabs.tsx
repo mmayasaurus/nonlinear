@@ -58,6 +58,9 @@ export function SideTabsBar({
   const [focusedId, setFocusedId] = useState<string | null>(null)
   const [dragState, setDragState] = useState<{ id: string; overId: string | null } | null>(null)
   const draggedRef = useRef(false)
+  const drag = useRef<AbortController | null>(null)
+  useEffect(() => () => { drag.current?.abort() }, [])
+  const afterClose = useRef<string | null>(null)
   const prevRef = useRef<{ tabs: readonly SideTab[]; here: readonly SideTab[] }>({ tabs: [], here: [] })
 
   useEffect(() => {
@@ -83,6 +86,14 @@ export function SideTabsBar({
   const stopId = here.find((tab) => tab.id === liveFocused)?.id ?? here.find((tab) => tab.id === active)?.id ?? here[0]?.id
 
   useLayoutEffect(() => {
+    const gone = afterClose.current
+    const previous = prevRef.current
+    if (gone !== null && !tabs.some((tab) => tab.id === gone)) {
+      afterClose.current = null
+      const at = previous.here.findIndex((tab) => tab.id === gone)
+      const next = nextTabId(previous.tabs, gone, here, Math.max(0, at), (tab) => tab.id)
+      if (next) rowRef.current?.querySelector<HTMLElement>(`[data-side-tab="${CSS.escape(next)}"]`)?.focus()
+    }
     prevRef.current = { tabs, here }
   })
 
@@ -93,13 +104,8 @@ export function SideTabsBar({
   }
 
   const handleClose = (id: string) => {
-    const wasAt = here.findIndex((tab) => tab.id === id)
-    const remaining = here.filter((tab) => tab.id !== id)
-    const next = nextTabId(prevRef.current.tabs, id, remaining, Math.max(0, wasAt), (tab) => tab.id)
+    afterClose.current = id
     onClose(id)
-    if (next !== undefined) {
-      queueMicrotask(() => { focusTab(next) })
-    }
   }
 
   const onTabKeyDown = (event: KeyboardEvent<HTMLDivElement>, tab: SideTab) => {
@@ -152,6 +158,10 @@ export function SideTabsBar({
       return
     }
     if (event.button !== 0 || tabs.length < 2) return
+    drag.current?.abort()
+    const controller = new AbortController()
+    drag.current = controller
+    const { signal } = controller
     const startX = event.clientX
     let started = false
     let currentOver: string | null = null
@@ -172,11 +182,9 @@ export function SideTabsBar({
       }
     }
 
-    const onEnd = () => {
-      window.removeEventListener('pointermove', onMove)
-      window.removeEventListener('pointerup', onEnd)
-      window.removeEventListener('pointercancel', onEnd)
-      if (started && currentOver !== null) {
+    const onEnd = (end: globalThis.PointerEvent) => {
+      controller.abort()
+      if (end.type === 'pointerup' && started && currentOver !== null) {
         const from = tabs.findIndex((one) => one.id === tab.id)
         const to = tabs.findIndex((one) => one.id === currentOver)
         if (from >= 0 && to >= 0 && from !== to) onReorder(from, to)
@@ -187,9 +195,9 @@ export function SideTabsBar({
       }
     }
 
-    window.addEventListener('pointermove', onMove)
-    window.addEventListener('pointerup', onEnd)
-    window.addEventListener('pointercancel', onEnd)
+    window.addEventListener('pointermove', onMove, { signal })
+    window.addEventListener('pointerup', onEnd, { signal })
+    window.addEventListener('pointercancel', onEnd, { signal })
   }
 
   const addable = sideTabKinds.filter((def) => def.addable && (def.kind !== 'tasks' || supportsTasks))
@@ -210,7 +218,7 @@ export function SideTabsBar({
               <div
                 key={tab.id}
                 role="tab"
-                id={`side-tab-${tab.id}`}
+                id={`${panelId}-${tab.id}`}
                 aria-selected={isActive}
                 aria-controls={isActive ? panelId : undefined}
                 aria-keyshortcuts="Delete"

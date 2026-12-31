@@ -1,4 +1,4 @@
-import type { Drafting } from '../drafts.ts'
+import type { Draft, Drafting } from '../drafts.ts'
 import { codeBlock, inlineCode } from '../../screens/issue/quote.ts'
 
 // Code quotes that travel with a chat or room message as compact tags above the text box,
@@ -197,7 +197,10 @@ function isCodeQuote(value: unknown): value is CodeQuote {
 
 /** Reads unsent code quotes from a chat or room's drafts. */
 export function readQuotesDraft(writing: Pick<Drafting, 'drafts'>): CodeQuote[] {
-  const raw = writing.drafts[CODE_QUOTES_DRAFT]?.text
+  return quotesIn(writing.drafts[CODE_QUOTES_DRAFT]?.text)
+}
+
+function quotesIn(raw: string | undefined): CodeQuote[] {
   if (!raw) return []
   try {
     const parsed: unknown = JSON.parse(raw)
@@ -232,11 +235,16 @@ export function removeQuoteFromDraft(writing: Drafting, key: string): void {
   writeQuotesDraft(writing, current.filter((item) => item.key !== key))
 }
 
-/** Removes only the quote keys that were included in a sent message, keeping any added meanwhile. */
-export function removeSentQuotesFromDraft(writing: Drafting, sentKeys: readonly string[]): void {
-  if (sentKeys.length === 0) return
-  const sent = new Set(sentKeys)
-  const current = readQuotesDraft(writing)
-  const remaining = current.filter((item) => !sent.has(item.key))
-  if (remaining.length !== current.length) writeQuotesDraft(writing, remaining)
+/** The store calls this with the current draft, even if the sender has since closed. */
+export function quotesAfter(now: Draft, sent: string): Draft | null {
+  if (now.text === sent) return null
+  const keys = new Set(quotesIn(sent).map((item) => item.key))
+  const current = quotesIn(now.text)
+  const remaining = current.filter((item) => !keys.has(item.key))
+  if (remaining.length === current.length) return now
+  return remaining.length ? { ...now, text: JSON.stringify(remaining) } : null
+}
+
+export function removeSentQuotesFromDraft(writing: Drafting, quotes: readonly CodeQuote[]): void {
+  if (quotes.length) writing.putAway(CODE_QUOTES_DRAFT, JSON.stringify(quotes))
 }
