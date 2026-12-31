@@ -177,6 +177,14 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
     name, address, icon: line.icon ?? icons[line.address] ?? 'point', key: line.key, makes: line.makes === true, isSearch: line.key === 'search',
   }))
   // From a screen that stands alone, such as a chat in its own window, only the screen leads on.
+  if (isOpen && !isSettingUp && reach.length > 0 && isBuilt('/project/:project/:page?')) {
+    for (const { id, name, color, team } of basics.projects) {
+      places.push({
+        name, address: addressOf('/project/:project/:page?', { project: id }), icon: <ProjectMark color={color} />,
+        note: basics.teams.find(({ prefix }) => prefix === team)?.name ?? team, onlyTyped: true, makes: false, isSearch: false,
+      })
+    }
+  }
   if (reach.length > 0 && isBuilt('/preferences/:page?', 'practice') && (typeof basics.copy !== 'object' || 'practice' in basics.copy)) {
     places.push({
       name: typeof basics.copy === 'object' ? 'Compare 20 in Practice' : 'Practice from Linear',

@@ -7288,6 +7288,14 @@ test('valueNow ignores names inherited from Object.prototype', async () => {
   expect(store.valueNow({ issue: 'TST-1' }, 'title')).toBe('The issue TST-1')
 })
 
+test('removing a label shows at once even when another team uses the same name', () => {
+  const label = { id: 1, team: 'OTH', name: 'Small', color: null, group: 'Size', pick_one: true }
+  const known = { ...fewBasics, labels: [label, { ...label, id: 2, team: 'TST' }] }
+  const view = { id: 'TST-1', team: 'TST', labels: ['Size › Small'], comments: [] } as unknown as IssueView
+  const remove = edit('TST-1', 'labels', { add: [2], remove: [] }, { add: [], remove: [2] })
+  expect(viewWith(view, { edit: remove }, known, 0).labels).toEqual([])
+})
+
 test('rowWith, basicsWith, and viewWith ignore names inherited from Object.prototype', () => {
   const inherited = [
     { field: 'toString' as Field, from: null, to: 'leaked' },

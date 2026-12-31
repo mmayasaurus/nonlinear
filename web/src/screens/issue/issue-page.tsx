@@ -4,6 +4,7 @@ import { Icon } from '../../icons/icon.tsx'
 import { FromOutside } from '../../icons/marks.tsx'
 import { When } from '../../parts/ago.tsx'
 import { offToWrite } from '../../parts/away.ts'
+import { Button } from '../../parts/button.tsx'
 import { useGoesAway } from '../../parts/hanging.ts'
 import { Leads } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
@@ -130,6 +131,7 @@ function OneIssue(props: IssuePageProps) {
         <DropFiles issue={issue.id} onAttach={uploads.onAttach} off={off}>
           <div ref={all} className="issue">
             <header className="issue-head">
+              {props.onBack && <AllOff value={undefined}><Button look="quiet" size="small" onPress={props.onBack}>Back</Button></AllOff>}
               {project && to.project !== null && (
                 <>
                   <Leads href={to.project} className="issue-crumb">

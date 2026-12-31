@@ -86,7 +86,7 @@ interface SavingProps {
 }
 
 /** What something hangs on that is asked for anew each time. */
-export function anchorOf(find: () => HTMLElement | null): RefObject<Element | null> {
+export function anchorOf(find: () => HTMLElement | null): RefObject<HTMLElement | null> {
   return {
     get current() {
       return find()

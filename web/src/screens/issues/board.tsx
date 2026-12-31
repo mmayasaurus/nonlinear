@@ -16,7 +16,7 @@ import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { Group } from './arrange.ts'
 import { orderWhy, pickUp, putDown, statusIn, step, wayOf, type Carried, type Way } from './carry.ts'
 import { useAsked } from './claim-question.tsx'
-import { toStatus } from './edits.ts'
+import { fromSeen, toStatus } from './edits.ts'
 import { endings } from './ends.ts'
 import { finishes } from './flags.ts'
 import { GroupHead } from './list.tsx'
@@ -286,7 +286,7 @@ interface CardsProps extends Pick<ColumnProps, 'group' | 'props' | 'lit' | 'list
 }
 
 /** The cards of a column. */
-function Cards({ group, props: { known, today, chosen, show }, lit, list, carrying, name, scrolled }: CardsProps) {
+function Cards({ group, props: { known, today, chosen, show, snoozing }, lit, list, carrying, name, scrolled }: CardsProps) {
   const waits = show.includes('in_status')
   const { dragAndDropHooks } = useDragAndDrop(carrying.column(group))
   const cards = useRef<HTMLDivElement>(null)
@@ -321,7 +321,7 @@ function Cards({ group, props: { known, today, chosen, show }, lit, list, carryi
         data-choosing={chosen.size > 0 || undefined}
         items={group.rows}
         // A card that was picked up looks so at once, and not only once it has moved.
-        dependencies={[known, today, waits, lit.join(' '), group.rows.some(({ id }) => carrying.isHeld(id))]}
+        dependencies={[known, today, waits, snoozing?.of, lit.join(' '), group.rows.some(({ id }) => carrying.isHeld(id))]}
         // So that the arrow keys to the left and right are free for the next column.
         keyboardNavigationBehavior="tab"
         {...list}
@@ -330,8 +330,9 @@ function Cards({ group, props: { known, today, chosen, show }, lit, list, carryi
         {(row) => (
           <GridListItem
             id={row.id}
-            textValue={rowSaid(row, known, today, undefined, waits)}
+            textValue={rowSaid(row, known, today, snoozing?.of.get(row.id), waits)}
             className="issue-card"
+            data-snoozed={snoozing?.of.has(row.id) || undefined}
             data-issue={row.id}
             data-carried={carrying.isHeld(row.id) || undefined}
             data-lit={lit.includes(row.id) || undefined}
@@ -463,8 +464,8 @@ function useCarrying({ hand, whyNoMove, props, focusOn, isInSight }: CarryingPro
       else setAsking({ id: row.id, home: hand.groups.find(({ rows }) => rows.some(({ id }) => id === row.id))?.id, now })
     }
     // Several that are chosen go together, and then each gets only the status.
-    if (chosen.has(row.id) && chosen.size > 1) {
-      const edits = column?.of.by === 'status' ? toStatus(all.filter(({ id }) => chosen.has(id)), column.of.statuses, known) : []
+    if (card.together) {
+      const edits = column?.of.by === 'status' ? fromSeen(toStatus(all.filter(({ id }) => chosen.has(id)), column.of.statuses, known), card.together) : []
       if (edits.length === 0) then(false)
       else change(edits, { send: (confirmed) => { onEdit(confirmed); send() }, then: over })
       return
@@ -640,7 +641,7 @@ function useCarrying({ hand, whyNoMove, props, focusOn, isInSight }: CarryingPro
       event.stopPropagation()
       // The question about the last move is on its way, and has the keys once it is there.
       if (asking) return true
-      const card = isOn ? pickUp(hand.groups, id, 'keys') : null
+      const card = isOn ? pickUp(hand.groups, id, 'keys', chosen) : null
       if (card) move(card, way, true, event.repeat)
       else if (!isOn && !event.repeat) sayWhy(whyNoMove ?? (hand && orderWhy(hand.sortBy)))
       return true
@@ -653,7 +654,7 @@ function useCarrying({ hand, whyNoMove, props, focusOn, isInSight }: CarryingPro
       getDropOperation: () => (canDrop(group) ? ('move' as const) : ('cancel' as const)),
       onDragStart: ({ keys }: { keys: Set<string | number> }) => {
         const [first] = keys
-        if (first !== undefined) hand?.onCarry(pickUp(hand.groups, String(first), 'pointer'))
+        if (first !== undefined) hand?.onCarry(pickUp(hand.groups, String(first), 'pointer', chosen))
       },
       onDragEnd: () => {
         hand?.onCarry(null)

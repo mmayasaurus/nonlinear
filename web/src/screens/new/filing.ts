@@ -556,8 +556,10 @@ export class NewIssues {
     this.#mayBeFiled.delete(id)
     if (earlier) this.#notes.drop(id)
     this.#store.unsaved().find(({ key }) => key === earlier?.key)?.drop()
-    // Pressing Add again right after a likely-duplicate refusal adds them anyway.
-    const op = { create_many: { issues, under, anyway: anyway || this.#no.get(id)?.likely !== undefined } }
+    // A second Add confirms only the list that the visible warning was about.
+    const no = this.#no.get(id)
+    const op = { create_many: { issues, under, anyway } }
+    if (no?.likely !== undefined && id in this.#now.refused && same(no.op, op)) op.create_many.anyway = true
     this.#no.delete(id)
     // What the owner has read about already doesn't hold up the second button.
     const known = anew ? (this.#now.added[id]?.round ?? -1) : -1

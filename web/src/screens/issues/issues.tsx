@@ -208,9 +208,9 @@ export function Issues(props: IssuesProps) {
   const lines = useMemo(
     () =>
       isBoard
-        ? seen.map((group) => ({ id: group.id, keys: group.rows.map(({ id }) => id), looks: group.rows.map((row) => cardLook(row, { show: view.show, known, showsProject, movedOn })) }))
+        ? seen.map((group) => ({ id: group.id, keys: group.rows.map(({ id }) => id), looks: group.rows.map((row) => cardLook(row, { show: view.show, known, showsProject, movedOn }, snoozing?.of)) }))
         : [{ id: 'list', keys: shown.map(({ id }) => id) }],
-    [isBoard, seen, shown, view.show, known, showsProject, movedOn],
+    [isBoard, seen, shown, view.show, known, showsProject, movedOn, snoozing?.of],
   )
   /** Whether all that changed since the last picture was changed here: the view, the columns
       or what is searched for, and nothing else. An agent's change always brings new rows. */
@@ -466,7 +466,7 @@ export function Issues(props: IssuesProps) {
           {beside && <IssuesStrip returnTo={returnTo}>{beside}</IssuesStrip>}
         </div>
         {looks && <LookSaid>{looking.said}</LookSaid>}
-        {looks && looking.row && <LookPanel {...{ looks, known, today, line, returnTo }} {...looking.panel} row={looking.row} around={place} isCard={isBoard} />}
+        {looks && looking.row && <LookPanel {...{ looks, known, today, line, returnTo }} {...looking.panel} onOpen={props.onOpen} row={looking.row} around={place} isCard={isBoard} />}
         {open?.what === 'snooze' && single && snoozing && (
           <SnoozeRow
             row={single}

@@ -173,7 +173,7 @@ export function withTemplate(draft: IssueDraft, one: IssueTemplate, known: Pick<
 
 /** As the server takes it. All of it goes with this one call: nothing has to follow. */
 export function toNewIssue(draft: IssueDraft, labels: readonly LabelView[], projects: readonly Pick<ProjectView, 'id' | 'milestones'>[]): NewIssue {
-  const picked = pickedLabels(labels, draft.labels)
+  const picked = pickedLabels(labels, draft.labels, [], draft.team)
   return {
     team: draft.team,
     ...(draft.fields?.length && { fields: [...draft.fields] }),

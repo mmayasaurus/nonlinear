@@ -8,10 +8,9 @@ import type { IconName } from '../../icons/icons.ts'
 import { Flag, FromOutside, StatusMark } from '../../icons/marks.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { When } from '../../parts/ago.tsx'
-import { Button } from '../../parts/button.tsx'
+import { Button, IconButton } from '../../parts/button.tsx'
 import { Empty } from '../../parts/empty.tsx'
 import { Found } from '../../parts/found.tsx'
-import { Keys } from '../../parts/keys.tsx'
 import { useVirtualLines } from '../../parts/lines.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Segments } from '../../parts/segments.tsx'
@@ -62,6 +61,7 @@ export function Search({ words, onWords, found, problem, marked, onMark, crew, o
   // the mark is theirs, and nothing moves it.
   const [comesBack] = useState(marked)
   const isBack = useRef(false)
+  const field = useRef<HTMLInputElement>(null)
   const lines = useVirtualLines(`${choice}\n${words}`, groups.flatMap((group) => group.hits.map(({ key }) => key)), !isSearching)
   return (
     <div
@@ -82,23 +82,31 @@ export function Search({ words, onWords, found, problem, marked, onMark, crew, o
           onWords(now)
         }}
       >
-        <SearchField className="search-line" aria-label="Search everything" autoFocus>
+        <div className="search-line">
           <Icon name="search" size={19} />
-          <Input
-            placeholder="Search everything"
-            onKeyDownCapture={(event) => {
-              // React Aria sends every key on to the list. There Backspace means "one page
-              // back" to WebKit.
-              if (event.key === 'Backspace') event.stopPropagation()
-              // By itself the first Esc would only empty the line.
-              if (event.key !== 'Escape') return
-              event.preventDefault()
-              event.stopPropagation()
-              onLeave()
-            }}
-          />
-          <Keys press={['Esc']} />
-        </SearchField>
+          <SearchField aria-label="Search everything" autoFocus className="search-input">
+            <Input
+              ref={field}
+              placeholder="Search everything"
+              onKeyDownCapture={(event) => {
+                // React Aria sends every key on to the list. There Backspace means "one page
+                // back" to WebKit.
+                if (event.key === 'Backspace') event.stopPropagation()
+                // By itself the first Esc would only empty the line.
+                if (event.key !== 'Escape') return
+                event.preventDefault()
+                event.stopPropagation()
+                onLeave()
+              }}
+            />
+          </SearchField>
+          {words !== '' && <IconButton label="Clear search" icon="close" size={26} iconSize={13} onPress={() => {
+            isBack.current = true
+            onWords('')
+            field.current?.focus()
+          }} />}
+          <Button look="quiet" size="small" keys="Esc" onPress={onLeave}>Back</Button>
+        </div>
         {typed !== '' && !isNothing && (
           <div className="search-kinds">
             <Segments
