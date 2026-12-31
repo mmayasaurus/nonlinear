@@ -94,4 +94,6 @@ pub struct Roadmap {
     pub projects: Vec<RoadmapProject>,
     /// Project number, total, begun and done.
     pub counts: Vec<(i64, u32, u32, u32)>,
+    /// Each project with its milestones, its last update and what it waits for. Only the owner gets these.
+    pub planned: Vec<crate::PlannedProject>,
 }

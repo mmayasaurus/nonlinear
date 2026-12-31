@@ -295,7 +295,7 @@ fn find<'a>(all: &'a [ProjectView], named: &str) -> Result<&'a ProjectView, Core
 }
 
 /// Some projects with what is counted of them. `all`: those that whoever asks may see.
-fn planned_projects(
+pub(crate) fn planned_projects(
     conn: &Connection,
     all: &[ProjectView],
     these: Vec<ProjectView>,

@@ -89,7 +89,13 @@ impl Store {
                     counts.push(row);
                 }
             }
-            Ok(Roadmap { initiatives, projects, counts })
+            let planned = if actor == Actor::Owner {
+                let all = crate::access::visible_projects(conn, actor)?;
+                crate::updates::planned_projects(conn, &all, all.clone())?
+            } else {
+                vec![]
+            };
+            Ok(Roadmap { initiatives, projects, counts, planned })
         })
     }
 

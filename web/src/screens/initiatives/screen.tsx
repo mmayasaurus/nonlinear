@@ -26,6 +26,7 @@ import { Screen } from '../panes/panes.tsx'
 import { Problem } from '../panes/sending.tsx'
 import type { Initiative as Goal, PlannedProject } from '../planning/made-of.ts'
 import { Ways } from '../planning/pieces.tsx'
+import { plannedOf } from '../project/from-server.ts'
 import { useKept } from '../shell/around.ts'
 import { useNotedEdit, useSaidEdit } from '../shell/noted.ts'
 import { useChoice, useGo, useWords } from '../shell/router.tsx'
@@ -52,12 +53,13 @@ export function LiveRoadmap() {
   const go = useGo()
   const off = useNotNow()
   if (!answer) return <Screen title="Roadmap">{problem ? <Problem>{problem}</Problem> : <p role="status">Loading projects…</p>}</Screen>
-  const counts = new Map(answer.counts.map(([id, all, begun, done]) => [id, { all, begun, done }]))
+  const planned = new Map(answer.planned.map((one) => [one.project.id, plannedOf(one)]))
   const listed = new Set(answer.projects.map(({ id }) => id))
   const visible = known.filter(({ id }) => listed.has(id))
-  const projects: PlannedProject[] = visible.map((project) => ({
-    project, due_by: 'day', steps: [], waits_for: [], said: null, ...(counts.get(project.id) ?? { all: 0, begun: 0, done: 0 }),
-  }))
+  const projects: PlannedProject[] = visible.flatMap((project) => {
+    const its = planned.get(project.id)
+    return its ? [{ ...its, project }] : []
+  })
   const assigned = new Set(answer.initiatives.flatMap((one) => one.projects))
   const others = visible.filter(({ id }) => !assigned.has(id)).map(({ id }) => id)
   const goals: Goal[] = [...answer.initiatives, ...(others.length ? [{ ...empty, name: 'Projects without an initiative', projects: others }] : [])]
