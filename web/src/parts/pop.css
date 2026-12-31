@@ -129,6 +129,17 @@
     display: flex;
     align-items: center;
     gap: 7px;
+
+    > span:first-of-type {
+      min-width: 0;
+    }
+  }
+  .pop-title-right {
+    margin-left: auto;
+    min-width: 0;
+    text-align: right;
+    font-weight: 400;
+    overflow-wrap: anywhere;
   }
   .pop-title {
     padding: 8px 9px 5px;

@@ -11,6 +11,7 @@ import { Found } from '../../parts/found.tsx'
 import { MOVES } from '../../parts/hanging.ts'
 import { Keys } from '../../parts/keys.tsx'
 import { useVirtualLines } from '../../parts/lines.ts'
+import { Words } from '../../parts/long-words.tsx'
 import { MenuItem, MenuLines, MenuRule, MenuSection } from '../../parts/menu.tsx'
 import { hasWords } from '../../parts/plain.ts'
 import { isByWheel, MOVED, WHEELED } from '../../parts/press.ts'
@@ -182,7 +183,7 @@ function Open({ onClose, groups, isWaiting = false, onSearch, found, crew, onOpe
   if (!went && lines !== fresh) setLines(fresh)
 
   // All that says where the lines stand and how high they are.
-  const stand = JSON.stringify(sections.map(({ title, lines }) => [title, lines.map(({ id, command, issue }) => [id, command?.off ?? command?.note, issue?.title])]))
+  const stand = JSON.stringify(sections.map(({ title, lines }) => [title, lines.map(({ id, command, issue }) => [id, command?.off ?? command?.note, command?.right, issue?.title])]))
   useLayoutEffect(() => {
     slidAt.current = pointer.current
     isOther.current = true
@@ -306,7 +307,12 @@ function Open({ onClose, groups, isWaiting = false, onSearch, found, crew, onOpe
       >
         {sections.flatMap(({ title, icon, isQuiet, lines }, index) => {
           const section = (
-            <MenuSection key={title} {...(isQuiet ? { label: title } : { title, ...(icon && { icon }) })}>
+            <MenuSection
+              key={title}
+              {...(isQuiet
+                ? { label: title }
+                : { title, ...(icon && { icon }), ...(title === 'From the guide' && { right: 'Opens in guide' }) })}
+            >
               {lines.map(({ id, command: one, issue }) =>
                 issue ? (
                   <MenuItem
@@ -336,7 +342,13 @@ function Open({ onClose, groups, isWaiting = false, onSearch, found, crew, onOpe
                     icon={<LineLead listRef={list}><Lead icon={one.icon} size={17} /></LineLead>}
                     off={one.off}
                     note={one.note}
-                    right={one.id === 'search-everything' ? 'Comments, files, shared brain' : one.caps && <Keys press={one.caps} />}
+                    right={
+                      one.id === 'search-everything'
+                        ? 'Comments, files, shared brain'
+                        : one.right !== undefined
+                          ? <span className="command-guide-right"><Words>{one.right}</Words></span>
+                          : one.caps && <Keys press={one.caps} />
+                    }
                     onAction={choose(id)}
                   >
                     {title === 'Not there?' ? one.words : <Found words={words}>{one.words}</Found>}

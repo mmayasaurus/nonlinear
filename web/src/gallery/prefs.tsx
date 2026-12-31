@@ -974,7 +974,15 @@ function Copy({ copy }: { copy: CopyKind }) {
   const off = useAway()
   return (
     <div className="around-copy">
-      <CopyBar copy={copy} onGoBack={say('It would ask first.')} onClose={say('This window would close.')} off={off} />
+      <CopyBar
+        copy={copy}
+        teams={['Team 1']}
+        agents={false}
+        onGoBack={say('It would ask first.')}
+        onDiscard={say('It would ask before discarding Practice.')}
+        onClose={say('This window would close.')}
+        off={off}
+      />
       <Around />
     </div>
   )

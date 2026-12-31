@@ -258,6 +258,7 @@ export const places: Record<string, Words> = {
   'MenuItem, right': (text) => menu(() => <MenuItem right={text}>One</MenuItem>),
   'MenuItem, why it is off': (text) => menu(() => <MenuItem off={text}>One</MenuItem>),
   'MenuSection, title': (text) => menu(() => <MenuSection title={text}><MenuItem>One</MenuItem></MenuSection>),
+  'MenuSection, right': (text) => menu(() => <MenuSection title="Group" right={text}><MenuItem>One</MenuItem></MenuSection>),
   'SubMenu': (text) => menu(() => <SubMenu label={text}><MenuItem>One</MenuItem></SubMenu>),
   'SubMenu, note': (text) => menu(() => <SubMenu label="More" note={text}><MenuItem>One</MenuItem></SubMenu>),
   'Menu, head': (text) => menu(() => <MenuItem>One</MenuItem>, { head: text }),

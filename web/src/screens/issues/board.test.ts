@@ -104,3 +104,29 @@ test('in the least room, IssueBoard determines the default open column once per 
   // quadratic per-column scans read thousands of entries.
   expect(reads).toBeLessThan(count * 10)
 })
+
+test('an empty board keeps its status columns, puts the prompt card in To do, and explains the others', () => {
+  const groups = [
+    status('todo', 'To do', 0),
+    status('progress', 'In progress', 0),
+    status('review', 'In review', 0),
+    status('needs_check', 'Needs a check', 0),
+    status('done', 'Done', 0),
+  ]
+  const nothing = () => undefined
+  const html = renderToStaticMarkup(createElement(ClaimQuestion, {
+    rows: [], shown: [], known: nothingKnown, onEdit: nothing, returnTo: nothing,
+    children: createElement(IssueBoard, {
+      groups, lit: [], room: 'enough', open: {}, onOpenColumns: nothing, focusOn: nothing, hidden: [],
+      emptyBoard: { onNew: nothing }, chosen: new Set<string>(), onChoose: nothing, onOpen: nothing,
+      known: nothingKnown, today: '2026-12-29', show: [], onEdit: nothing,
+    }),
+  }))
+  expect(html).toContain('Nothing here yet')
+  expect(html).toContain('New issue')
+  expect(html).toContain('<kbd>C</kbd>')
+  expect(html).toContain('Claimed by you or an agent')
+  expect(html).toContain('Its pull request is open.')
+  expect(html).toContain('Work is finished and waiting for review.')
+  expect(html).toContain('aria-expanded="false"')
+})

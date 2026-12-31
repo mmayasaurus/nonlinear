@@ -12,7 +12,9 @@ import { isComposing } from '../../parts/composing.ts'
 import { SendWithContext } from '../../parts/send-with.ts'
 import type { CopyKind } from '../../wire/CopyKind.ts'
 import { BackupActions } from '../backups/live-copy.tsx'
+import { PracticeActions } from '../practice/live.tsx'
 import { useLately } from '../command/lately.ts'
+import { searchFor } from '../find/leads.ts'
 import { Panel } from '../guide/panel.tsx'
 import { captureFocus, useGuide, type FocusBack } from '../guide/use-guide.ts'
 import { byWork, CREW } from '../crew/live-asks.ts'
@@ -188,11 +190,25 @@ function Window({ lines, copy: madeUp }: ShellProps) {
 
   // ---- Its name ----
 
+  const isThere = useCallback((of: string, page?: string) => built.some((line) => line.address === of && (page === undefined || page in (line.pages ?? {}))), [built])
   const titled = isOver ? here : shown
   const guide = useGuide(titled)
   const { isOpen, toggle, open: openGuide, close: closeGuide, turn: guideTurn } = guide
   const panel = isOpen && (
-    <Panel guide={guide} at={titled.to === 'screen' ? titled.at : {}} canOpen={(path) => !!find(offered, path)} />
+    <Panel
+      guide={guide}
+      at={titled.to === 'screen' ? titled.at : {}}
+      canOpen={(path) => !!find(offered, path)}
+      off={standing.is !== 'here' ? notNow : undefined}
+      onSearchEverything={
+        isThere('/search')
+          ? (words) => {
+              closeGuide()
+              go.to(searchFor(words))
+            }
+          : undefined
+      }
+    />
   )
   useLayoutEffect(() => {
     if (isOpen) document.querySelector<HTMLElement>('.guide h2')?.focus()
@@ -440,7 +456,6 @@ function Window({ lines, copy: madeUp }: ShellProps) {
       if (keys.current === mine) keys.current = undefined
     }
   }, [])
-  const isThere = useCallback((of: string, page?: string) => built.some((line) => line.address === of && (page === undefined || page in (line.pages ?? {}))), [built])
   const agent = useCallback((name: string) => {
     const one = basics.crew.find((member) => member.name === name)
     return one && isThere('/crew/:page?') ? agentPage(one.id) : undefined
@@ -474,7 +489,11 @@ function Window({ lines, copy: madeUp }: ShellProps) {
           <div className="unseen skip">
             <Button look="primary" onPress={() => main.current?.focus()}>Skip to the screen</Button>
           </div>
-          <CopyBar copy={copy} actions={<BackupActions />} />
+          <CopyBar
+            copy={copy}
+            teams={typeof copy === 'object' && 'practice' in copy ? basics.teams.map(({ name }) => name) : undefined}
+            actions={typeof copy === 'object' ? ('backup' in copy ? <BackupActions /> : <PracticeActions />) : undefined}
+          />
           <AwayBar standing={standing} onTryNow={store.tryNow} />
           <div className="window-body">
             {!isAlone &&

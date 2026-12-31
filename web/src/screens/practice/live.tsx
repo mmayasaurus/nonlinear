@@ -8,6 +8,7 @@ import { useAnswer, useBasics, useIssue, useNotNow, usePref, useRows, useStandin
 import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
 import { useFinished } from '../issues/finished.ts'
 import { Setting } from '../preferences/head.tsx'
+import { useWords } from '../shell/router.tsx'
 import { Compare, type Mark } from './compare.tsx'
 import { practice, Problem, type PracticeProps, type Snapshot } from './parts.tsx'
 import { Practice, PracticeSetting } from './practice.tsx'
@@ -26,6 +27,50 @@ export function LivePractice() {
   return <div className="prefs"><PageHead title="Practice" /><p>Open Practice in your everyday window.</p></div>
 }
 
+/** The two buttons in the bar of a Practice window: open the discard question in the everyday
+    window, or close Practice. */
+export function PracticeActions() {
+  const store = useStore()
+  const notNow = useNotNow()
+  const off = useStanding().is === 'here' ? undefined : notNow
+  const [doing, setDoing] = useState<'away' | 'closing'>()
+  const does = (what: 'away' | 'closing', call: () => Promise<unknown>, not: string) => {
+    if (doing !== undefined) return
+    setDoing(what)
+    call()
+      .catch((why: unknown) => {
+        toast({ text: not, note: failure(why).message, wrong: true })
+      })
+      .finally(() => {
+        setDoing(undefined)
+      })
+  }
+  return (
+    <>
+      <Button
+        size="small"
+        isPending={doing === 'away'}
+        onPress={() => {
+          does('away', () => store.call({ window: { new_window: { address: `${practice}?away=1` } } }), 'Practice settings didn’t open.')
+        }}
+        off={off}
+      >
+        Discard copy…
+      </Button>
+      <Button
+        size="small"
+        isPending={doing === 'closing'}
+        onPress={() => {
+          does('closing', () => store.call({ window: 'close_copy' }), 'This window wasn’t closed.')
+        }}
+        off={off}
+      >
+        Close
+      </Button>
+    </>
+  )
+}
+
 function failure(why: unknown) {
   if (!(why instanceof Refused)) return { message: why instanceof Error ? why.message : 'Nonlinear didn’t answer. Try again.' }
   const detail = why.detail
@@ -38,8 +83,9 @@ function Everyday({ general = false }: { general?: boolean }) {
   const { crew } = useBasics()
   const off = useNotNow()
   const here = useStanding().is === 'here'
+  const [askedAway, setAskedAway] = useWords('away')
   const [view, setView] = useState<Snapshot>()
-  const [report, setReport] = useState<{ since: number; answer: PracticeProps['report'] }>()
+  const [report, setReport] = useState<{ since: number; answer: PracticeProps['report']; urls: Record<string, string> }>()
   const [problem, setProblem] = useState<PracticeProps['error']>()
   const [error, setError] = useState<PracticeProps['error']>()
   const [pending, setPending] = useState(false)
@@ -71,7 +117,19 @@ function Everyday({ general = false }: { general?: boolean }) {
       setProblem(keyProblem)
       if (!general && look && report?.since !== look.since && (!progress || progress.phase === 'done')) {
         const answer = await store.call({ window: 'practice_report' })
-        if (mine === turn.current) setReport({ since: look.since, answer })
+        if (mine !== turn.current) return
+        const urls: Record<string, string> = {}
+        if (answer && 'missing' in answer && answer.missing.length > 0) {
+          const ids = [...new Set(answer.missing.map((item) => item.id).filter(Boolean))].slice(0, 20)
+          const found = await Promise.all(ids.map((id) =>
+            store.call({ window: { practice_issue_url: { id } } }).then((url) => [id, url] as const, () => [id, null] as const),
+          ))
+          if (mine !== turn.current) return
+          for (const [id, url] of found) {
+            if (url) urls[id] = url
+          }
+        }
+        setReport({ since: look.since, answer, urls })
       }
     } catch (why) {
       if (mine === turn.current) throw why
@@ -117,6 +175,7 @@ function Everyday({ general = false }: { general?: boolean }) {
   const props: PracticeProps = {
     ...view, crew: crew.map(({ name }) => name), off, pending, error: error ?? problem,
     report: report && report.since === view.look?.since ? report.answer : undefined,
+    missingUrls: report && report.since === view.look?.since ? report.urls : undefined,
     teams: (then) => { run(async () => { then(await store.call({ window: 'practice_teams' })) }) },
     send: (action, then) => {
       run(async () => {
@@ -152,7 +211,14 @@ function Everyday({ general = false }: { general?: boolean }) {
     },
   }
   // A question about the old copy must never turn into consent to replace the new one.
-  return general ? <PracticeSetting key={view.look?.since} {...props} /> : <Practice key={view.look?.since} {...props} />
+  return general ? <PracticeSetting key={view.look?.since} {...props} /> : (
+    <Practice
+      key={view.look?.since}
+      {...props}
+      question={askedAway === '1' && view.look ? 'away' : undefined}
+      onQuestionClose={() => { if (askedAway) setAskedAway('') }}
+    />
+  )
 }
 
 const isSample = (ids: JsonValue): ids is string[] =>

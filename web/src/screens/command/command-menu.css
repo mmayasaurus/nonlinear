@@ -41,18 +41,36 @@
   }
 
   /* A long title of an issue doesn't push the lines out of sight, and neither does the last
-     change, a guide article's first paragraph, or a place opened lately. Other notes have to be
-     read to their end. */
+     change or a place opened lately. Other notes have to be read to their end. */
   .command .pop-line[data-key^='undo of'] .pop-note,
-  .command .pop-line[data-key^='guide '] .pop-note,
   .command .pop-line[data-key^='lately '] .pop-words,
-  .command .pop-title > span {
+  .command .pop-title > span:first-of-type {
     display: -webkit-box;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
     line-clamp: 2;
     overflow: hidden;
     overflow-wrap: anywhere;
+  }
+
+  .command .pop-line[data-key^='guide '] {
+    .pop-words {
+      flex: 1 1 auto;
+      min-width: 140px;
+    }
+    .pop-right {
+      flex: 0 1 52%;
+      min-width: 0;
+      justify-content: flex-end;
+    }
+  }
+
+  .command-guide-right {
+    display: block;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .command-foot {

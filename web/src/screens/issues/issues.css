@@ -286,6 +286,43 @@
     }
   }
 
+  .issue-board-empty {
+    padding: 14px 14px 15px;
+    border: 1px dashed var(--mut);
+    border-radius: 8px;
+    --ko: var(--well);
+
+    h3 {
+      font-family: inherit;
+      font-size: 15px;
+      font-weight: 700;
+    }
+    p {
+      margin: 4px 0 13px;
+      line-height: 1.45;
+      text-wrap: pretty;
+    }
+  }
+  .issue-board-empty-acts {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 10px;
+  }
+  .issue-board-empty-hint {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--mut);
+    font-size: 13px;
+  }
+  .issue-column-empty {
+    padding: 4px 6px;
+    color: var(--mut);
+    line-height: 1.45;
+    text-wrap: pretty;
+  }
+
   .issue-board-hidden {
     flex: none;
     padding: 0 18px 14px;
