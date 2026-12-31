@@ -131,7 +131,9 @@ export function LiveCrew() {
   const closeChange = ({ id, before }: { id: number; before?: SignOn }) => {
     setOpen((now) => (now === open ? (crew.some((one) => one.id === id) && before) || null : now))
   }
-  useClosesWithItsData(open?.what === 'retire', close)
+  useClosesWithItsData(open?.what === 'retire' || open?.what === 'context', close)
+  const editing = open?.what === 'context' ? crew.find((one) => one.id === open.crew.id) : undefined
+  if (open?.what === 'context' && !editing) setOpen(null)
 
   if (!answer) {
     return (
@@ -168,7 +170,7 @@ export function LiveCrew() {
         retired={retired}
         accounts={accounts ?? []}
         links={links}
-        contextSettings={<section className="crew-context"><h2>Memory and rules for all agents</h2><ContextDefaults /></section>}
+        contextSettings={<section className="crew-context" data-setting="chat-context"><h2>Memory and rules for all agents</h2><ContextDefaults /></section>}
         onContext={(one) => { setOpen({ what: 'context', crew: one }) }}
         folders={folders}
         off={off}
@@ -183,9 +185,9 @@ export function LiveCrew() {
         onBringBack={({ id }) => { bringBack(id) }}
         bringingBack={bringingBack}
       />
-      {open?.what === 'context' && (
-        <Dialog isOpen title={`Memory and rules for ${open.crew.name}`} close="Close" onClose={close} returnTo={lineOrNext(open.crew.id)}>
-          <ContextDefaults agent={open.crew.id} />
+      {editing && (
+        <Dialog isOpen title={`Memory and rules for ${editing.name}`} close="Close" onClose={close} returnTo={lineOrNext(editing.id)}>
+          <ContextDefaults agent={editing.id} />
         </Dialog>
       )}
       {open?.what === 'add' && (

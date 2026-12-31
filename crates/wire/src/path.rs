@@ -43,7 +43,11 @@ pub fn branch_at(top: &Path) -> Option<String> {
     let (_, git) = git_dirs(top)?;
     let head = line_in(&git.join("HEAD"))?;
     if let Some(name) = head.strip_prefix("ref: refs/heads/") {
-        return (!name.is_empty() && !name.chars().any(char::is_control)).then(|| name.to_owned());
+        return (!name.is_empty()
+            && !name
+                .chars()
+                .any(|c| c.is_control() || c.is_whitespace() || c == '·'))
+        .then(|| name.to_owned());
     }
     (matches!(head.len(), 40 | 64) && head.bytes().all(|b| b.is_ascii_hexdigit()))
         .then(|| head[..8].to_owned())

@@ -12,7 +12,7 @@ interface Level {
   program?: 'claude' | 'codex' | undefined
 }
 
-const names = { above: 'As above', app: 'As in its own app', read: 'Read only', off: 'Off' }
+const names = { above: 'Default', app: 'As in its own app', read: 'Read only', off: 'Off' }
 type Choice = keyof typeof names
 
 function useChoice(key: string, fallback: Choice) {
@@ -22,9 +22,11 @@ function useChoice(key: string, fallback: Choice) {
 
 function useChange<T extends string | number>(key: string, current: T, choose: (next: T) => void) {
   const store = useStore()
+  const data = store.whichData()
   return (next: T) => {
     choose(next)
     toast({ text: 'Chat settings changed.', action: { name: 'Undo', icon: 'undo', onPress: () => {
+      if (store.whichData() !== data || store.notNow() !== undefined) return
       if (store.pref(key) === next) choose(current)
     } } })
   }
@@ -49,7 +51,7 @@ function Setting({ level: { project, agent, chat, program }, works, field }: {
   const base = `chat-context.${works ? 'work' : 'talk'}.${field}.`
   const projectKey = `${base}project.${String(project)}`
   const agentKey = `${base}agent.${String(agent)}`
-  const chatKey = `${base}chat.${program ?? ''}.${String(chat)}`
+  const chatKey = `${base}chat.${String(chat)}`
   const overall = useChoice(base + 'all', works ? 'app' : 'off')
   const inProject = useChoice(projectKey, 'above')
   const forAgent = useChoice(agentKey, 'above')
@@ -67,16 +69,17 @@ function Setting({ level: { project, agent, chat, program }, works, field }: {
   const choices: { id: Choice; name: string }[] = []
   if (inherited) {
     const effective = inherited === 'read' && !canRead ? 'off' : inherited
-    choices.push({ id: 'above', name: `As above: ${names[effective].toLowerCase()}` })
+    choices.push({ id: 'above', name: `Default: ${names[effective].toLowerCase()}` })
   }
   if (works || !memory) choices.push({ id: 'app', name: names.app })
   if (canRead) choices.push({ id: 'read', name: names.read })
   choices.push({ id: 'off', name: names.off })
-  const label = memory ? 'Its own memory' : 'Its rule files'
+  const label = memory ? 'Memory' : 'Rule files'
+  const mode = works ? 'Work in a project' : 'Just talk'
   return (
     <div className="context-setting">
       <span>{label}{memory && project === undefined && (program === undefined || program === 'codex') && <CodexMemory />}</span>
-      <Picker label={label} none="Choose" choices={choices} value={current} off={off} caret onChange={change} />
+      <Picker label={chat === undefined ? `${label}, ${mode}` : label} none="Choose" choices={choices} value={current === 'read' && !canRead ? 'off' : current} off={off} caret onChange={change} />
     </div>
   )
 }
@@ -113,8 +116,8 @@ export function ChatContext({ row }: { row: ChatRow }) {
   const off = useNotNow()
   const key = `chat-context.agent.${String(row.id)}`
   const [which, pick] = usePref<number>(key, 0)
-  const changeAgent = useChange(key, which, pick)
   const agent = crew.find(({ id }) => id === which)?.id
+  const changeAgent = useChange(key, agent ?? 0, pick)
   const program = 'account' in row.place ? row.place.account.program : undefined
   if (program !== 'claude' && program !== 'codex') return null
   return (
@@ -122,14 +125,16 @@ export function ChatContext({ row }: { row: ChatRow }) {
       {crew.length > 0 && (
         <div className="context-setting">
           <span>Use settings from</span>
-          <Picker label="Use settings from" off={off} caret none="No agent" value={agent ?? 0} onChange={changeAgent}
+          <Picker label="Use settings from" search={crew.length >= 12 ? 'Find an agent' : undefined} off={off} caret none="No agent" value={agent ?? 0} onChange={changeAgent}
             choices={[{ id: 0, name: 'No agent' }, ...crew.map(({ id, name }) => ({ id, name }))]} />
         </div>
       )}
       <Pair level={{ project: row.work?.project, agent, chat: row.id, program }} works={!!row.work} />
       {program === 'codex' && row.work && <p>Codex shares one memory across all projects. <CodexMemory /></p>}
       {program === 'codex' && <p>Memories stay off until you turn them on in Codex.</p>}
-      <p>Changes apply to your next message.</p>
+      <p>{row.work
+        ? 'To allow more, open the mode below the message box and choose Memory and rule files.'
+        : 'Changes apply to your next message. If the program loads rules outside an approved folder, the chat won’t start.'}</p>
       <h3>What it can do</h3>
       <p>Helpers, skills, MCP servers and hooks · Not in Nonlinear yet</p>
     </section>

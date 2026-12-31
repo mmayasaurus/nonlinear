@@ -115,14 +115,6 @@ fn plan(link: &Link, stop: &AtomicBool) -> Result<(), TalkError> {
     Ok(())
 }
 
-fn instructions(places: &Places, account: &Account) -> [std::path::PathBuf; 2] {
-    let home = places
-        .folder_of(account)
-        .or_else(|| places.usual_folder(account.program).map(Path::to_owned))
-        .unwrap_or_else(|| places.home.join(account.program.facts().home));
-    ["AGENTS.override.md", "AGENTS.md"].map(|name| home.join(name))
-}
-
 impl Servers {
     fn offers_length(&self, account: Option<i64>, model: &str) -> bool {
         !self
@@ -388,7 +380,6 @@ impl Servers {
         {
             return Err(version());
         }
-        let allowed = instructions(places, account);
         // An omitted list is not evidence that the workspace contributed
         // no instructions. Keep the read roots confined to the chosen tree.
         let sources = started["instructionSources"].as_array().ok_or_else(|| {
@@ -401,15 +392,8 @@ impl Servers {
             if !run.context.rules {
                 return Err(TalkError::Says("Codex loaded a rule file. Check your settings or allow rule files in this chat.".into()));
             }
-            if !allowed.iter().any(|p| p == path)
-                && !(works
-                    && path.is_absolute()
-                    && path.starts_with(folder)
-                    && !path
-                        .components()
-                        .any(|part| part == std::path::Component::ParentDir))
-            {
-                return Err(TalkError::Says("Codex found instructions outside its own folder. Check your Codex settings and try again.".into()));
+            if !work.as_ref().is_some_and(|w| w.rule_source(path)) {
+                return Err(TalkError::Says("Codex loaded rules outside the approved files. Turn off Rule files or check the project and try again.".into()));
             }
         }
         let mut turn = if works {
@@ -716,6 +700,17 @@ impl Workspace<'_> {
             let earlier = self.items.finish(id, at, outcome).ok_or_else(version)?;
             if !same_step(earlier, item) {
                 return Err(TalkError::Says("Codex reported a different step from the one it proposed. Check your files before trying again.".into()));
+            }
+            if outcome == Outcome::Completed
+                && item["type"] == "fileChange"
+                && let Some(changes) = item["changes"].as_array()
+            {
+                for edit in changes
+                    .iter()
+                    .filter_map(|c| self.work.rule_edit("fileChange", c))
+                {
+                    self.work.edited_rule(to, edit)?;
+                }
             }
             words
         };

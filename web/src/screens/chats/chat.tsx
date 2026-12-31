@@ -325,7 +325,7 @@ function One({ page, contextSettings, projectName, models, isLoading, textOnly =
                   <div className="work-foot">
                     <span className="work-project"><Words>{projectName ?? String(chat.work.project)}</Words></span>
                     <span className="work-folder" title={chat.work.path}><Words>{chat.work.folder}</Words></span>
-                    {chat.work.branch && <span><Words>{chat.work.branch}</Words></span>}
+                    {chat.work.branch && <span>Branch <bdi><Words>{chat.work.branch}</Words></bdi></span>}
                     {chat.work.own_copy && <span>Own copy</span>}
                     <Button look="quiet" size="small" onPress={review}>{chat.work.mode}…</Button>
                   </div>

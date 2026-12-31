@@ -71,7 +71,7 @@ async fn codex_shares_one_program_but_never_a_turn_or_a_paid_key() {
     s.store
         .set_pref(
             &owner_ctx(),
-            &format!("chat-context.talk.memory.chat.codex.{failed}"),
+            &format!("chat-context.talk.memory.chat.{failed}"),
             json!("read"),
         )
         .unwrap();
@@ -193,7 +193,7 @@ async fn claude_checks_each_init_before_any_words_and_resumes_after_a_restart() 
     s.store
         .set_pref(
             &owner_ctx(),
-            &format!("chat-context.talk.memory.chat.claude.{plain}"),
+            &format!("chat-context.talk.memory.chat.{plain}"),
             json!("read"),
         )
         .unwrap();
@@ -398,7 +398,8 @@ async fn only_the_mac_can_give_this_chat_this_folder_and_this_command() {
             .as_array()
             .unwrap()
             .iter()
-            .any(|row| row["words"] == "Saved a memory" && row["memory"] == "A note for later")
+            .any(|row| row["words"] == "Saved a memory"
+                && row["memory"] == "MEMORY.md\nA note for later")
     );
     assert!(
         !serde_json::to_string(&s.store.chat(chat, None).unwrap())
@@ -533,7 +534,28 @@ async fn only_the_mac_can_give_this_chat_this_folder_and_this_command() {
     });
     let review =
         |project: Option<i64>| chats(json!({"work_pane":{"chat":other,"project":project}}));
+    let key = format!("chat-context.work.memory.chat.{other}");
+    s.store.set_pref(&owner_ctx(), &key, json!("off")).unwrap();
     s.call(&page, review(Some(project))).await.ok();
+    s.store.set_pref(&owner_ctx(), &key, json!("app")).unwrap();
+    s.call(&page, say(other, "memory")).await.ok();
+    may_i(&s, &page, other).await;
+    next.lock().unwrap().push_back(Deny);
+    s.call(&page, review(None)).await.ok();
+    ended(&s, other).await;
+    let opened = page_of(&s, &page, other).await;
+    assert!(opened.to_string().contains("kept its approved access"));
+    assert!(!opened.to_string().contains("Saved a memory"));
+    next.lock().unwrap().extend([Settings, Confirm]);
+    s.call(&page, review(None)).await.ok();
+    s.call(&page, say(other, "memory")).await.ok();
+    ended(&s, other).await;
+    assert!(
+        page_of(&s, &page, other)
+            .await
+            .to_string()
+            .contains("Saved a memory")
+    );
     s.call(&page, say(other, "again")).await.ok();
     ended(&s, other).await;
     let latest = fs::read_to_string(tree.join("worked")).unwrap();
@@ -586,11 +608,23 @@ async fn only_the_mac_can_give_this_chat_this_folder_and_this_command() {
 #[tokio::test]
 async fn codex_needs_its_own_workspace_choice_and_answers_one_request_at_a_time() {
     use nonlinear_server::{WorkAnswer, WorkChoice::*};
-    let desk = Arc::new(StandIn::with_work_pane(|pane| {
+    let reviews = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let count = reviews.clone();
+    let desk = Arc::new(StandIn::with_work_pane(move |pane| {
         let choice = if pane.title == "Work in this folder?" {
             assert_eq!(pane.choices, [Risky]);
             assert!(pane.text.contains("Codex"));
             Risky
+        } else if pane.choices.contains(&UseRules) {
+            assert!(pane.text.contains("nested/AGENTS.md, 1 line"));
+            assert!(pane.text.contains("nested/shared.md"));
+            match count.fetch_add(1, std::sync::atomic::Ordering::SeqCst) {
+                0 => UseRules,
+                1 => LeaveRules,
+                2 => UseRules,
+                3 => AlwaysRules,
+                _ => panic!("Unexpected review"),
+            }
         } else {
             assert_eq!(pane.choices, [Decline, Once]);
             if pane.text.contains("echo test") {
@@ -613,6 +647,11 @@ async fn codex_needs_its_own_workspace_choice_and_answers_one_request_at_a_time(
     }));
     let (s, page, home) = with_desk("codex", include_str!("../stand-ins/codex"), desk.clone());
     let (project, tree) = project_folder(&s, &desk, &home);
+    let nested = tree.join("nested");
+    fs::create_dir(&nested).unwrap();
+    fs::write(nested.join("AGENTS.md"), "@shared.md").unwrap();
+    let shared = nested.join("shared.md");
+    fs::write(&shared, "first").unwrap();
     let models = s.call(&page, chats(json!("models"))).await.ok();
     let chat = s
         .call(
@@ -640,9 +679,18 @@ async fn codex_needs_its_own_workspace_choice_and_answers_one_request_at_a_time(
         ("paid-config", "another service tier"),
         ("paid-start", "another service tier"),
         ("missing-sources", "instructions"),
+        ("linked-rule", "approved files"),
         ("unknown-reviewer", "version"),
         ("length", "answer length"),
     ] {
+        if case == "unknown-reviewer" {
+            fs::rename(nested.join("AGENTS.md"), nested.join("link")).unwrap();
+            fs::rename(nested.join("original"), nested.join("AGENTS.md")).unwrap();
+            fs::write(&shared, "second").unwrap();
+        }
+        if case == "length" {
+            fs::write(&shared, "third\n").unwrap();
+        }
         fs::write(&trial, case).unwrap();
         let op = if case == "paid-config" {
             say(chat, "command")
@@ -661,16 +709,20 @@ async fn codex_needs_its_own_workspace_choice_and_answers_one_request_at_a_time(
     }
     s.call(&page, again()).await.ok();
     may_i(&s, &page, chat).await;
+    assert_eq!(reviews.load(std::sync::atomic::Ordering::SeqCst), 3);
     s.call(&page, pane(None)).await.ok();
     ended(&s, chat).await;
+    // An exact, completed local update carries the decision forward. The
+    // same file changed outside the chat must come back for review.
     for (message, expected) in [
+        ("edit rules", "inside"),
         ("command", "decline"),
         ("change", "accept"),
         ("network", "decline"),
         ("sandbox", "inside"),
     ] {
         s.call(&page, say(chat, message)).await.ok();
-        if !matches!(message, "network" | "sandbox") {
+        if !matches!(message, "network" | "sandbox" | "edit rules") {
             may_i(&s, &page, chat).await;
             s.call(&page, pane(None)).await.ok();
         }
@@ -684,6 +736,14 @@ async fn codex_needs_its_own_workspace_choice_and_answers_one_request_at_a_time(
             .unwrap();
         assert_eq!(last["words"], expected, "{opened}");
         assert!(!opened.to_string().contains("+example"));
+        if message == "command" {
+            assert_eq!(fs::read_to_string(&shared).unwrap(), "changed here\n");
+            assert_eq!(reviews.load(std::sync::atomic::Ordering::SeqCst), 3);
+            fs::write(&shared, "fourth").unwrap();
+        } else if message == "change" {
+            assert_eq!(reviews.load(std::sync::atomic::Ordering::SeqCst), 4);
+            fs::write(&shared, "fifth").unwrap();
+        }
     }
     for message in [
         "other turn",

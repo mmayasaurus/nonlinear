@@ -1753,14 +1753,17 @@ fn memory_and_rules_follow_the_nearest_choice_for_each_kind_of_chat() {
     set(&format!("agent.{chat}"), json!(agent));
     set(&format!("work.memory.agent.{agent}"), json!("app"));
     assert!(work(chat).memory && !work(chat).read_only);
-    set(&format!("work.memory.chat.codex.{chat}"), json!("off"));
-    set(&format!("talk.memory.chat.codex.{chat}"), json!("read"));
+    set(&format!("work.memory.chat.{chat}"), json!("off"));
+    set(&format!("talk.memory.chat.{chat}"), json!("read"));
     assert!(!work(chat).memory && talk(chat).read_only && !talk(chat).rules);
+    set(&format!("work.memory.chat.{chat}"), json!("app"));
+    set("work.memory.project.7", json!("off"));
     let next = new_chat(&b);
-    assert!(!work(next).memory && talk(next).read_only);
-    set(&format!("work.memory.chat.codex.{next}"), json!("above"));
-    assert!(work(next).read_only); // The agent wasn't copied.
-    assert!(!work(chat).memory);
+    assert!(!work(next).memory && !talk(next).memory);
+    set("work.memory.project.7", json!("app"));
+    set(&format!("work.memory.agent.{agent}"), json!("off"));
+    set(&format!("agent.{next}"), json!(agent));
+    assert!(!work(next).memory && work(chat).memory);
 }
 
 #[test]

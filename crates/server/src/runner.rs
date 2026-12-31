@@ -1,8 +1,11 @@
 //! A working chat is a grant from the Mac for one live chat and one held directory.
 //! A window can ask to see the pane. No window operation carries a decision.
-//! Nothing here is restored from a backup, a draft, tuning or a program’s transcript.
+//! No folder grant is restored from a backup, a draft, tuning or a program’s transcript.
+#[path = "rule_files.rs"]
+mod rule_files;
 use super::{App, Book, ChatPlace, Ctx, Part, Refusal, ReplyTo, TalkError, lock};
 use crate::{Desk, states};
+use nonlinear_core::ChatContext;
 use nonlinear_core::code::{CodeRoot, Fenced, holds_passwords};
 use nonlinear_wire::{AiProgram, ChatOp, ChatWork, hides_in, repository_at};
 use serde_json::Value;
@@ -45,6 +48,15 @@ pub enum WorkChoice {
     Copies,
     Larger,
     Usual,
+    Settings,
+    Confirm,
+    ReviewRules,
+    ShowRules,
+    UseRules,
+    LeaveRules,
+    AlwaysRules,
+    MoreRules(usize),
+    FewerRules,
 }
 
 impl WorkChoice {
@@ -69,6 +81,15 @@ impl WorkChoice {
             Self::Copies => "Folder copies…",
             Self::Larger => "Allow larger copies and wait",
             Self::Usual => "Use the usual checks",
+            Self::Settings => "Memory and rule files…",
+            Self::Confirm => "Use these settings",
+            Self::ReviewRules => "Review project rules…",
+            Self::ShowRules => "Show",
+            Self::UseRules => "Use them",
+            Self::LeaveRules => "Leave them out",
+            Self::AlwaysRules => "Always use them in this project",
+            Self::MoreRules(_) => "Show more",
+            Self::FewerRules => "Show fewer",
         }
     }
 }
@@ -103,6 +124,9 @@ pub(super) struct Rights {
 
 #[derive(Default)]
 struct Here {
+    approved: ChatContext,
+    warned: bool,
+    rules: rule_files::Active,
     larger_copies: bool,
     mode: Option<WorkChoice>,
     commands: BTreeSet<String>,
@@ -157,6 +181,10 @@ pub(super) fn available(app: &App, place: ChatPlace) -> bool {
 
 // Quote the same characters the rest of the app detects, preserving the difference
 // between a real newline and somebody typing a backslash followed by n.
+fn visible_lines(text: &str) -> String {
+    text.split('\n').map(visible).collect::<Vec<_>>().join("\n")
+}
+
 fn visible(text: &str) -> String {
     let mut out = String::new();
     for (c, odd) in hides_in(text) {
@@ -391,15 +419,46 @@ impl Work {
             return None;
         }
         let app = to.app.upgrade()?;
+        let requested = app
+            .store
+            .chat_to_run_in(self.chat, Some(self.project()))
+            .ok()?
+            .context;
+        let granted = self.limited(requested);
+        if !granted.memory || granted.read_only {
+            return None;
+        }
         self.check(&app).ok()?;
         if !self.live(&app.talks.book(), to.said) {
             return None;
         }
-        Some(text.to_owned())
+        // Bound the live preview, not the file. Keep both sides of a deletion visible.
+        let show = |s: &str| {
+            let end = s.floor_char_boundary(8192);
+            let mut shown = visible_lines(&s[..end]);
+            if end < s.len() {
+                shown.push_str(&format!("\nShowing {end} of {} bytes. Open the file in the memory folder for the full text.", s.len()));
+            }
+            shown
+        };
+        let name = visible(relative);
+        Some(if tool == "Edit" {
+            format!(
+                "{name}\nBefore\n{}\nAfter\n{}",
+                show(input["old_string"].as_str()?),
+                show(text)
+            )
+        } else {
+            format!("{name}\n{}", show(text))
+        })
     }
 
     pub(super) fn preview(&self, note: i64, text: String) {
-        lock(&self.here).memories.insert(note, text);
+        let mut here = lock(&self.here);
+        here.memories.insert(note, text);
+        while here.memories.values().map(String::len).sum::<usize>() > 256 * 1024 {
+            here.memories.pop_first();
+        }
     }
 
     pub(super) fn project(&self) -> i64 {
@@ -407,12 +466,21 @@ impl Work {
     }
 
     pub(super) fn fill(&self, page: &mut nonlinear_wire::ChatPage) {
-        if let Some(view) = page.chat.work.as_mut() {
+        if let Some(view) = page.chat.work.as_mut()
+            && self.root.check().is_ok()
+        {
             view.branch = nonlinear_wire::branch_at(self.path()).map(|name| visible(&name));
         }
         let here = lock(&self.here);
         for said in &mut page.said {
             said.memory = here.memories.get(&said.id).cloned();
+            if said.memory.is_none()
+                && said.by == nonlinear_wire::SaidBy::Note
+                && said.words == "Saved a memory"
+            {
+                said.words
+                    .push_str(". Open the memory folder to see older notes.");
+            }
         }
     }
 
@@ -638,6 +706,7 @@ pub(super) fn show(
             .open(app.settings.watching.user.as_deref())
             .map_err(invalid)?;
         let folder = Folder::read(&root, project).map_err(invalid)?;
+        let context = app.store.chat_to_run_in(chat, Some(project))?.context;
         let work = Arc::new(Work {
             chat,
             project: name,
@@ -645,7 +714,10 @@ pub(super) fn show(
             model: run.model.clone(),
             root,
             folder,
-            here: Mutex::default(),
+            here: Mutex::new(Here {
+                approved: context,
+                ..Here::default()
+            }),
         });
         let settings = work
             .folder
@@ -660,25 +732,11 @@ pub(super) fn show(
         } else {
             "Claude Code can read and change files and run commands. Commands can reach outside this folder and send data out. Nonlinear asks the program to turn off project settings, hooks and MCP servers."
         };
-        let context = app.store.chat_to_run_in(chat, Some(project))?.context;
-        let memory = if !context.memory {
-            "Off"
-        } else if context.read_only {
-            "Read only"
-        } else if work.codex() {
-            "As in its own app"
-        } else {
-            "As in its own app. It can save notes in this repository’s memory folder without asking."
-        };
-        let rules = if context.rules {
-            "As in its own app"
-        } else {
-            "Off"
-        };
+        let settings_text = work.settings_text(context);
         let pane = WorkPane {
             title: "Work in this folder?",
             text: format!(
-                "{}\n\nWithout asking · {}\nNonlinear can only check steps the program reports.\n{policy}\nIts own memory · {memory}\nIts rule files · {rules}\nSettings found here · {}\n\nFile copies can’t undo everything. Access ends when you choose Just talk or quit.",
+                "{}\n\nWithout asking · {}\nNonlinear can only check steps the program reports.\n{policy}\n{settings_text}\nSettings found here · {}\n\nFile copies can’t undo everything. Access ends when you choose Just talk or quit.",
                 work.description(),
                 mode.label(),
                 if settings.is_empty() {
@@ -694,6 +752,9 @@ pub(super) fn show(
             }],
         };
         if pane.show(desk)?.is_some() {
+            if context.rules {
+                work.review_rules(app, desk, None, false)?;
+            }
             work.check(app).map_err(|_| Refusal::invalid(CHANGED))?;
             let gate = app.talks.gate(chat);
             let _one = lock(&gate);
@@ -727,6 +788,26 @@ pub(super) fn show(
 }
 
 impl Work {
+    fn settings_text(&self, context: ChatContext) -> String {
+        let memory = if !context.memory {
+            "Off"
+        } else if context.read_only {
+            "Read only"
+        } else if self.codex() {
+            "As in its own app"
+        } else {
+            "As in its own app. It can save notes in this repository’s memory folder without asking."
+        };
+        let rules = if context.rules {
+            "As in its own app"
+        } else {
+            "Off"
+        };
+        format!(
+            "Memory · {memory}\nRule files · {rules}\nOnly rules you approve in this folder can be used. If the program loads other rules, the chat won’t start."
+        )
+    }
+
     fn review(self: &Arc<Self>, app: &App, desk: &dyn Desk) -> Result<(), Refusal> {
         use WorkChoice::*;
         let stale = || Refusal::invalid(MOVED);
@@ -753,17 +834,31 @@ impl Work {
         }
 
         let mode = self.mode(&app.talks.book().rights);
+        let wanted = app
+            .store
+            .chat_to_run_in(self.chat, Some(self.project()))?
+            .context;
+        let actual = self.limited(wanted);
         let pane = WorkPane {
             title: "Without asking",
             text: format!(
-                "{}\n\n{}\nChanges last until you quit. Choose Just talk to end access to this folder.",
+                "{}\n\n{}\n{}\n\nChat access ends when you choose Just talk or quit. The Mac remembers your project rule choices.",
                 self.description(),
-                mode.label()
+                mode.label(),
+                self.settings_text(actual)
             ),
             choices: if self.codex() {
-                vec![JustTalk, Copies]
+                vec![JustTalk, Copies, Settings]
             } else {
-                vec![JustTalk, ThisChat, ThisProject, Everywhere, Review, Copies]
+                vec![
+                    JustTalk,
+                    ThisChat,
+                    ThisProject,
+                    Everywhere,
+                    Review,
+                    Copies,
+                    Settings,
+                ]
             },
         };
         let Some(scope) = pane.show(desk)?.map(|answer| answer.choice) else {
@@ -778,6 +873,10 @@ impl Work {
             super::stop(app, self.chat, super::Stop::End)?;
             app.talks.book().work.remove(&self.chat);
             app.live.name(Part::Chats);
+            return Ok(());
+        }
+        if scope == Settings {
+            self.review_settings(app, desk)?;
             return Ok(());
         }
         if scope == Copies {

@@ -48,19 +48,25 @@ for line in sys.stdin:
             assert p["approvalPolicy"] == "on-request" and p["sandbox"] == "workspace-write"
             assert c["service_tier"] == "default"
             assert c["features.shell_tool"] and not c["features.hooks"] and not c["features.plugins"]
-            assert c["approvals_reviewer"] == "user" and "project_doc_max_bytes" not in c and "features.memories" not in c
+            assert c["approvals_reviewer"] == "user" and "features.memories" not in c
             assert "experimentalRawEvents" not in p and "dynamicTools" not in p
             if case == "length" and "model_verbosity" in c:
                 print(json.dumps(dict(id=request["id"],error=dict(param="verbosity",message="unsupported verbosity"))))
                 continue
             folder = p["cwd"]
+            rule = pathlib.Path(folder) / "nested" / "AGENTS.md"
+            if case == "linked-rule":
+                rule.rename(rule.with_name("original"))
+                rule.symlink_to(home / "stand-in-case")
+            if case == "unknown-reviewer": assert c["project_doc_max_bytes"] == 0
+            if case == "length": assert "project_doc_max_bytes" not in c
             assert pathlib.Path(folder).joinpath(".git").is_file()
             thread = p.get("threadId",str(uuid.uuid4()))
             reply(thread=dict(id=thread), model=p["model"], modelProvider="openai", cwd=folder,
                 sandbox=dict(type="workspaceWrite",networkAccess=False,writableRoots=[folder]),
                 approvalPolicy="on-request",approvalsReviewer={} if case == "unknown-reviewer" else "user",
                 serviceTier="ultrafast" if case == "paid-start" else "default",
-                **({} if case == "missing-sources" else dict(instructionSources=[])))
+                **({} if case == "missing-sources" else dict(instructionSources=[str(rule)] if rule.exists() and "project_doc_max_bytes" not in c else [])))
             continue
         if "memories.generate_memories" in c:
             assert c["memories.generate_memories"] is False and "features.memories" not in c
@@ -86,8 +92,10 @@ for line in sys.stdin:
         assert "runtimeWorkspaceRoots" not in p and "environments" not in p
         ids = dict(threadId=thread,turnId=str(request["id"]))
         reply(turn=dict(id=ids["turnId"],status="inProgress",items=[]))
-        text = p["input"][0]["text"]
-        if text in ("change", "missing file", "outside move"):
+        text = p["input"][0]["text"].rsplit("\n  ",1)[-1]
+        if text == "edit rules":
+            item = dict(type="fileChange",id="a",changes=[dict(path=folder+"/nested/shared.md",kind=dict(type="update"),diff="@@ -1 +1 @@\n-third\n+changed here\n")])
+        elif text in ("change", "missing file", "outside move"):
             item = dict(type="fileChange",id="a",changes=[dict(path=folder+"/example",kind=dict(type="add"),diff="+example")])
             if text == "missing file": del item["changes"][0]["path"]
             else: item["changes"].append(dict(path=folder+"/old",kind=dict(type="update",move_path=folder+"/new"),diff="+second"))
@@ -103,7 +111,8 @@ for line in sys.stdin:
             tell("turn/completed",threadId=thread,turn=dict(id=ids["turnId"],status="completed"))
             continue
         tell("item/started", item=dict(item,status="inProgress"), **ids)
-        if text in ("sandbox", "outside move"):
+        if text in ("sandbox", "outside move", "edit rules"):
+            if text == "edit rules": rule.with_name("shared.md").write_text("changed here\n")
             tell("item/"+item["type"]+"/outputDelta",itemId="a",delta="inside",**ids)
             tell("item/completed",item=dict(item,status="completed"),**ids)
             tell("item/completed",item=dict(id="m",type="agentMessage",text="inside"),**ids)

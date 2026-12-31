@@ -88,20 +88,6 @@ impl Store {
                  VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)",
                 params![chat, program, account, mac_model, model, tuning, tx.now],
             )?;
-            if let ChatPlace::Account { program: AiProgram::Claude | AiProgram::Codex, .. } = place {
-                // Copy choices, never the previous agent, folder or resolved permission.
-                for mode in ["work", "talk"] {
-                    for field in ["memory", "rules"] {
-                        let prefix = format!("chat-context.{mode}.{field}.chat.{}.", tuning_name(place));
-                        tx.conn.execute(
-                            "INSERT INTO prefs(key,value,updated_at)
-                             SELECT ?1,value,?2 FROM prefs WHERE key GLOB ?3
-                             ORDER BY updated_at DESC,rowid DESC LIMIT 1",
-                            params![format!("{prefix}{chat}"), tx.now, format!("{prefix}[0-9]*")],
-                        )?;
-                    }
-                }
-            }
             said_of(tx, "chat.new", chat)?;
             Ok(chat)
         })
@@ -352,7 +338,7 @@ impl ChatContext {
             _ => None,
         };
         let scopes = [
-            Some(format!("chat.{}.{chat}", tuning_name(&place))),
+            Some(format!("chat.{chat}")),
             agent.map(|id| format!("agent.{id}")),
             project.map(|id| format!("project.{id}")),
             Some("all".to_owned()),

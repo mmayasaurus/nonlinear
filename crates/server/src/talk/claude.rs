@@ -78,11 +78,17 @@ fn open(
         if context.memory {
             // DISABLE_CLAUDE_MDS also suppresses the auto-memory index.
             settings["pluginConfigs"] = json!({"cc-plugin-agents-md@builtin":{"options":{"instructionFiles":"managed-only"}}});
+            let profile = places
+                .folder_of(account)
+                .or_else(|| places.usual_folder(account.program).map(Path::to_owned))
+                .unwrap_or_else(|| places.home.join(account.program.facts().home));
             settings["claudeMdExcludes"] = json!([
                 "**/CLAUDE.md",
                 "**/CLAUDE.local.md",
                 "**/AGENTS.md",
-                "**/.claude/rules/**"
+                "**/AGENTS.override.md",
+                "**/.claude/rules/**",
+                profile.join("rules/**")
             ]);
         } else {
             cmd.env("CLAUDE_CODE_DISABLE_CLAUDE_MDS", "1");
@@ -213,15 +219,26 @@ fn start_in(
         json!({"subtype":"get_context_usage","detail":"summary"}),
         stop,
     )?;
+    let memory = work
+        .as_ref()
+        .filter(|_| run.context.memory && !run.context.read_only)
+        .and_then(|work| work.memory_folder(places, account));
     if context.get("mcpTools").is_some_and(|a| a != &json!([]))
         || context.get("memoryFiles").is_some_and(|a| {
             !a.as_array().is_some_and(|files| {
                 files.iter().all(|file| {
-                    let path = file.as_str().or_else(|| file["path"].as_str());
-                    if path.is_some_and(|s| Path::new(s).ends_with("MEMORY.md")) {
-                        run.context.memory
-                    } else {
-                        run.context.rules
+                    let Some(path) = file.as_str().or_else(|| file["path"].as_str()) else {
+                        return false;
+                    };
+                    let path = Path::new(path);
+                    match &work {
+                        Some(work) => {
+                            memory
+                                .as_ref()
+                                .is_some_and(|dir| path == dir.join("MEMORY.md"))
+                                || (run.context.rules && work.rule_source(path))
+                        }
+                        None => run.context.memory && path.ends_with("MEMORY.md"),
                     }
                 })
             })
@@ -232,10 +249,6 @@ fn start_in(
                 .into(),
         ));
     }
-    let memory = work
-        .as_ref()
-        .filter(|_| run.context.memory && !run.context.read_only)
-        .and_then(|work| work.memory_folder(places, account));
     Ok(Box::new(Chat {
         session: Arc::default(),
         memory,
@@ -566,6 +579,7 @@ fn receive(
     let mut requests = BTreeSet::new();
     let mut calls = Steps::<Proposal>::new();
     let mut saving = BTreeMap::new();
+    let mut edits = BTreeMap::new();
     let mut failed_batches = BTreeMap::new();
     let mut round = 0;
     let mut partial = BTreeMap::new();
@@ -672,6 +686,12 @@ fn receive(
                     }
                 };
                 calls.answer(use_id, yes).ok_or_else(invalid)?;
+                if yes
+                    && matches!(name, "Write" | "Edit")
+                    && let Some(edit) = work.rule_edit(name, input)
+                {
+                    edits.insert(use_id.to_owned(), edit);
+                }
                 link.send(json!({"type":"control_response","response":{
                     "subtype":"success","request_id":request_id,"response":response
                 }}))?;
@@ -705,6 +725,9 @@ fn receive(
                         ),
                     };
                     calls.finish(id, at, outcome).ok_or_else(invalid)?;
+                    if !failed && let Some(edit) = edits.remove(id) {
+                        work.ok_or_else(invalid)?.edited_rule(to, edit)?;
+                    }
                     if let Some(words) = saving.remove(id)
                         && !failed
                     {

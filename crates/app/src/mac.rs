@@ -593,7 +593,11 @@ pub fn work_pane(
     let cancel = alert.addButtonWithTitle(&NSString::from_str("Cancel"));
     let mut buttons = vec![cancel];
     for choice in &pane.choices {
-        buttons.push(alert.addButtonWithTitle(&NSString::from_str(choice.label())));
+        let label = match choice {
+            WorkChoice::MoreRules(n) => format!("Show {n} more"),
+            _ => choice.label().to_owned(),
+        };
+        buttons.push(alert.addButtonWithTitle(&NSString::from_str(&label)));
     }
     alert.layout();
     let window = alert.window();

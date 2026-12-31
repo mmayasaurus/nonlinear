@@ -21,7 +21,12 @@ settings = json.loads(next(a.split("=",1)[1] for a in args if a.startswith("--se
 assert settings["disableAllHooks"] and settings["crossSessionInbound"] == "refuse"
 assert "private words" not in str(args)
 if working:
-    assert os.getenv("CLAUDE_CODE_DISABLE_AUTO_MEMORY") is None and os.getenv("CLAUDE_CODE_DISABLE_CLAUDE_MDS") is None
+    import re
+    memory = home.resolve() / ".claude" / "projects" / re.sub("[^a-zA-Z0-9]", "-", str(home.resolve())) / "memory"
+    if os.getenv("CLAUDE_CODE_DISABLE_AUTO_MEMORY") == "1":
+        assert os.getenv("CLAUDE_CODE_DISABLE_CLAUDE_MDS") == "1"
+    else:
+        assert os.getenv("CLAUDE_CODE_DISABLE_CLAUDE_MDS") is None
     assert "--tools=Read,Glob,Grep,Write,Edit,Bash" in args
     assert args[args.index("--permission-mode")+1] == "default"
     assert args[args.index("--permission-prompt-tool")+1] == "stdio"
@@ -50,7 +55,8 @@ for line in sys.stdin:
             answer = dict(subscription_type="max",rate_limits_available=True,
                 rate_limits=dict(five_hour=dict(utilization=27,resets_at=None)))
         elif kind == "get_context_usage":
-            answer = dict(memoryFiles=["MEMORY.md"] if "claudeMdExcludes" in settings else [],mcpTools=[])
+            index = str(memory / "MEMORY.md") if working else "MEMORY.md"
+            answer = dict(memoryFiles=[index] if "claudeMdExcludes" in settings else [],mcpTools=[])
         else:
             sys.exit(2)
         send(type="control_response",response=dict(request_id=q["request_id"],subtype="success",response=answer))
@@ -58,6 +64,7 @@ for line in sys.stdin:
     assert q["type"] == "user"
     if (home / "key").exists(): (home / "sent").touch()
     text = q["message"]["content"][0]["text"]
+    if text.endswith("\n  memory"): text = "memory"
     if text == "another session": session = str(uuid.uuid4())
     send(type="keep_alive")
     if working:
@@ -77,9 +84,7 @@ for line in sys.stdin:
             if tool == "Write": args_in["content"] = "example" * 3000
             if tool == "Edit": args_in.update(old_string="example",new_string="changed")
         if text in ("memory", "memory link", "memory up"):
-            import re
             tool = "Write"
-            memory = home.resolve() / ".claude" / "projects" / re.sub("[^a-zA-Z0-9]", "-", str(home.resolve())) / "memory"
             memory.mkdir(parents=True,exist_ok=True)
             target = memory / "MEMORY.md"
             if text == "memory link":

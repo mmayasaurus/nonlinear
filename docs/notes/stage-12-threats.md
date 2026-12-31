@@ -42,8 +42,11 @@ keeps the words already received and marks the reply failed.
 ## Memory and rule files
 
 The nearest explicit chat, agent, project or overall preference applies to
-each setting separately. An agent supplies preferences only. Switching
-settings does not switch accounts or grant a folder. Turning memory off
+each setting separately. A new chat inherits both choices. An agent supplies
+preferences only. Switching programs keeps the chat’s choices. The Mac’s
+folder grant sets the most a chat can use. A preference can reduce that.
+To allow more, open the mode below the message box and choose **Memory
+and rule files**. The chat can continue with its previous access until then. Turning memory off
 cannot remove words already in the conversation. Talk-only chats start
 with both settings off and can only read memory, never contribute.
 
@@ -56,8 +59,10 @@ For a working chat, only Write and Edit for Markdown under the default
 repository memory directory get the exception. The directory uses the
 [SDK’s path encoding](https://github.com/anthropics/claude-agent-sdk-python/blob/main/src/claude_agent_sdk/_internal/sessions.py).
 For a long name needing a hash or a custom location, use ordinary permissions.
-Check links and parent traversal. A successful note opens the submitted text
-or replacement while the grant lasts. The database keeps only the label.
+Check links and parent traversal. A successful note opens a preview with the
+relative name and submitted text, including both sides of an edit. Hidden
+characters are escaped. Each part previews up to 8 KiB. The live chat keeps
+up to 256 KiB of previews. The database keeps only the label.
 
 [Codex memories](https://developers.openai.com/codex/memories.md) are
 profile-wide and off by default. Neither profile directory gets the project
@@ -66,11 +71,38 @@ disables generation for the thread without enabling the account feature.
 Try both programs with rules and memory independently on and off. Check
 the next turn, the next chat of each kind, and a restart with each combination.
 
+### Project rules
+
+Before starting work the Mac lists project rules, including nested files
+and local `@file` imports. Show opens their text. Only the Mac can accept
+the set or choose to leave it out. `project-rules.json` in this Mac’s data
+folder holds the decision and content fingerprints for the project and
+repository. A restored preference cannot write it. It grants no folder access.
+Use **Review project rules** in the Mac settings to change a decision.
+
+Check again before each turn, including after making the folder copy when
+rules are enabled. Restart the program when the approved files change.
+Only an exact, successful file edit of a reviewed file can carry its approval
+forward. New imports, commands and uncertain edits need a new review unless
+the owner chose **Always use them in this project**. Even then, reported
+rule sources must match approved bytes through the held directory. Reject
+links, Git metadata and sources outside that directory. An inaccessible rule
+or import can stop startup. Turn off Rule files to continue without them.
+
+There is still a gap between checking a file and the program opening it.
+A program can load instructions during a turn and never report them. The
+checks cannot prove which bytes that program used. A local process with
+the owner’s rights can also change the Mac’s own files.
+
 ## What only a real trial can settle
 
 Use a disposable linked worktree and the owner’s permission for the trial.
 These event sequences have not been verified with real working programs here.
 
+- Check both programs with nested rule files, imported files, managed rules
+  and a separate account folder. Verify that Leave them out blocks loading.
+  Confirm the shape of reported paths, including the memory index, and the
+  order of review, edit and refresh across turns and restarts.
 - For Claude, check `tool_progress`, `tool_use_summary` and their IDs, and
   whether parallel calls share a message ID across separate assistant lines.
   Check for `system/status`, `api_retry` and `compact_boundary`. The watching

@@ -370,7 +370,7 @@
 
       &::after {
         margin-left: 6px;
-        content: '·';
+        content: '·' / '';
       }
     }
   }

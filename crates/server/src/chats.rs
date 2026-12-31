@@ -1110,15 +1110,34 @@ fn begin(app: &Arc<App>, chat: i64, request: Request) {
         return;
     }
     let work = talks.book().work.get(&chat).cloned();
+    let stop = talks.book().starting[&chat].clone();
+    let reload = match work.as_ref().map(|w| w.prepare(app, &stop)).transpose() {
+        Ok(reload) => reload.unwrap_or(false),
+        Err(why) => {
+            let _one = lock(&gate);
+            if talks.book().current(app, chat) {
+                failed(app, chat, wait(why), SaidState::Stopped);
+            }
+            return;
+        }
+    };
     let read_run = || {
         app.store
             .chat_to_run_in(chat, work.as_ref().map(|w| w.project()))
+            .map(|mut run| {
+                if let Some(work) = &work {
+                    run.context = work.limited(run.context);
+                }
+                run
+            })
     };
     let initial = read_run();
     let gone = {
         let mut book = talks.book();
         if book.running.get(&chat).is_some_and(|r| {
-            r.program.has_ended() || initial.as_ref().is_ok_and(|now| now.context != r.context)
+            reload
+                || r.program.has_ended()
+                || initial.as_ref().is_ok_and(|now| now.context != r.context)
         }) {
             book.take_program(chat)
         } else {
@@ -1128,7 +1147,6 @@ fn begin(app: &Arc<App>, chat: i64, request: Request) {
     if let Some(run) = gone {
         end_program(app, run);
     }
-    let stop = talks.book().starting[&chat].clone();
     let (new, check_again, check_plan) = match talks.book().running.get(&chat) {
         Some(run) => (false, run.program.needs_sign_in(), run.program.check_plan()),
         None => (true, false, None),
@@ -1319,6 +1337,7 @@ fn begin(app: &Arc<App>, chat: i64, request: Request) {
             };
             work.keep(app, said, None, &stop)?;
             work.check(app)?;
+            work.verify_rules(app, &stop)?;
         }
         Ok(limit)
     });
