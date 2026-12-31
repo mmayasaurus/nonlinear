@@ -433,7 +433,7 @@ test('whoever closes a list with a press on the words gets to the pickers with T
   await expect(page.locator('.pop')).toHaveCount(0)
   await words(page).focus()
   await page.keyboard.press('Tab')
-  await expect(button(page, 'Claims and status Project')).toBeFocused()
+  await expect(button(page, 'Workshop Team')).toBeFocused()
 })
 
 test('nothing can be picked while it is being added', async ({ page }) => {
