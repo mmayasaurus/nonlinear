@@ -156,10 +156,17 @@ fn linked(
             .query_row(params![id, canvas.change], |r| r.get(0))
             .optional()?
     } else {
+        // The picture of a screen shows what is drawn on it too. That can have been added, changed
+        // or deleted (the first line), or been moved off it (the second).
         conn.prepare_cached(
-            "SELECT change_no FROM canvas_things WHERE canvas_id=?1 AND n=?2 AND NOT gone",
+            r#"SELECT max(one.change_no,
+                coalesce((SELECT max(t.change_no) FROM canvas_things t
+                    WHERE t.canvas_id=one.canvas_id AND t.thing->>'$.body.frameId'=one.id),0),
+                coalesce((SELECT max(c.n) FROM canvas_changes c WHERE c.canvas_id=one.canvas_id
+                    AND c.n>?3 AND instr(c.touched,'"frameId":'||json_quote(one.id))>0),0))
+             FROM canvas_things one WHERE one.canvas_id=?1 AND one.n=?2 AND NOT one.gone"#,
         )?
-        .query_row(params![id, on], |r| r.get(0))
+        .query_row(params![id, on, sent], |r| r.get(0))
         .optional()?
     };
     Ok(change.map(|change: i64| CanvasOfChat {
@@ -182,7 +189,9 @@ impl Tx<'_> {
         let Some(link) = linked(self.conn, drawing.canvas, on, sent)? else {
             return Ok(false);
         };
-        if drawing.change <= sent || link.pending.is_none_or(|latest| drawing.change > latest) {
+        // The picture is of the whole canvas at that change, also if it shows one thing of it.
+        let is_real = drawing.change > sent && drawing.change <= link.canvas.change;
+        if link.pending.is_none() || !is_real {
             return Ok(false);
         }
         self.note_drawing(chat, drawing.canvas, on, drawing.change)?;

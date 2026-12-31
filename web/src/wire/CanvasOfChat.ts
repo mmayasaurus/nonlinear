@@ -6,7 +6,7 @@ import type { CanvasRow } from "./CanvasRow.ts";
  */
 export type CanvasOfChat = { canvas: CanvasRow, thing: number | null, 
 /**
- * The change to send for this link, or none if the chat already has it.
+ * The last change of what the chat doesn't have yet, or none if it has everything.
  */
 pending: number | null, 
 /**

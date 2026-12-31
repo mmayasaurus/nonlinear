@@ -23,7 +23,8 @@ export async function pictureOfCanvas(store: Store, canvas: number, thing: numbe
     look: store.basics()?.projects.find(({ id }) => id === view.canvas.project)?.look ?? null,
     getScreen: (part) => store.call({ canvas_html: { canvas, thing: `#${String(part.n)}`, version: part.screen?.version ?? null, part: null } }),
   }, one ? [one.id] : null, async (sha) => dataOf(await asPicture((await store.fetchFile(sha)).blob)))
-  return { picture, words, change: one?.change ?? view.canvas.change }
+  // Also for one screen: what is drawn on it changes without the screen itself.
+  return { picture, words, change: view.canvas.change }
 }
 
 /** So many changes are told in words. The picture shows all of them. */

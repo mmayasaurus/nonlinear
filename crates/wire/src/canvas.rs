@@ -79,7 +79,7 @@ pub enum LinkedTo {
 pub struct CanvasOfChat {
     pub canvas: CanvasRow,
     pub thing: Option<u32>,
-    /// The change to send for this link, or none if the chat already has it.
+    /// The last change of what the chat doesn't have yet, or none if it has everything.
     pub pending: Option<i64>,
     /// Up to which change the chat has it. 0: it was never sent there.
     pub sent: i64,
