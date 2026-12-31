@@ -422,9 +422,12 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `ChatChanged`, `ChatChangedDark` | The files one answer changed | not built | `/chats` | Open a file in the panel, open all or go back to before the turn. |
 | `ChatAround`, `ChatAroundSmall` | Suggestions, commands and steps | not built | write.tsx | A suggestion’s menu can hide it here or everywhere. |
 | `ChatAroundSet` | Preferences, Chats, Around the text field | not built | Preferences | Move or switch off each part above and below the field. |
-| `ChatGoAhead`, `ChatGoAheadDark` | Go ahead for an hour in one conversation | not built | `/chats` | The choice opens in the app’s pane. The time left stays in sight. |
+| `ChatTools`, `ChatToolsDark` | Tools, skills and plug-ins in this conversation | not built | `/chats` | Six are on. Notion is off only here. Sentry needs a new sign-in. |
+| `ChatGoAhead`, `ChatGoAheadDark` | Go ahead for an hour in one conversation | not built | `/chats` | Opens only when the owner presses it, in the app’s pane. The time left stays in sight. |
 | `ChatGoAheadAll` | Go ahead always for all conversations | not built | `/chats` | This conversation keeps its own choice and still asks about risky steps. |
 | `ChatGoAheadTime` | Custom time in the smallest window | not built | `/chats` | Choose minutes, hours, days or a time to stop. |
+| `AgentsMay`, `AgentsMayDark`, `AgentsMaySmall` | Preferences, Permissions | not built | Preferences | What agents may do without asking: for all conversations, a project, a chat, a team or an agent. |
+| `AgentsMayAll` | Use one choice everywhere | not built | Preferences | Lists what it replaces before the press. |
 | `ChatMods`, `ChatModsDark` | Add to this chat | not built | `/chats` | Ten pieces for one chat, all chats or a project. |
 | `ChatModOwn` | A line of my own | not built | Add to this chat | A condition, words and a button that fills the field. |
 | `ChatModMake` | Describe it | not built | Add to this chat | Build with an agent beside a sample chat and choose what the piece may do. |
@@ -768,6 +771,10 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `SkillsMore` | Skills library with folded max-per-run option open | not built | | |
 | `IssueSkills` | Skills used and opened by an issue run | not built | | |
 | `ToolsUpdated`, `ToolsUpdatedSmall` | Updated Tools tab with same-tool check, app sign-ins | not built | | |
+| `ToolStore`, `ToolStoreDark`, `ToolStoreSmall` | Find more in Tools and skills | not built | | Suggestions and the Registry switch move here from `ToolsUpdated`. |
+| `ToolStoreOpen` | Setting up a database tool | not built | | One sign-in for three AIs, with a choice of where to use it. |
+| `ToolStoreSteps` | Setting up a Claude Code plug-in | not built | | The key goes in the app’s own pane. Two skills can go to Codex. |
+| `ToolsWhere` | Where a tool is on | not built | | All conversations, projects and chats. Team and agent choices are under More options. |
 | `ToolOpenTwoGroups`, `ToolOpenTwoGroupsDark`, `ToolOpenTwoGroupsSmall` | Tool detail with Only reads and Can change groups | not built | | |
 | `ToolAddChecked` | Pane confirmation for adding an unchecked tool | not built | | |
 | `ToolChanged` | Diff pane when a connected tool's description changed | not built | | |

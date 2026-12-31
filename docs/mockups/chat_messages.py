@@ -326,7 +326,7 @@ def ChatAroundSet():
                   opened=[(p.ic("display", 17), "Preferences", True)], side=side)
 
 
-def radios(label, chosen, names):
+def radios(label, chosen, names, heading=True):
     options = []
     for name in names:
         on = name == chosen
@@ -336,7 +336,7 @@ def radios(label, chosen, names):
             f'<button role="radio" aria-checked="{str(on).lower()}" tabindex="{0 if on else -1}" '
             f'style="display: flex; align-items: center; width: 100%; gap: 9px; height: 36px; padding: 0 11px; '
             f'border: 0; {border}; {look}">{chats.ring(on)}{name}</button>')
-    return (f'<h3 style="font-size: 14px; margin: 0 0 7px">{label}</h3>'
+    return ((f'<h3 style="font-size: 14px; margin: 0 0 7px">{label}</h3>' if heading else "") +
             f'<div role="radiogroup" aria-label="{label}" style="border: 1px solid var(--line); border-radius: 8px; '
             f'overflow: hidden">{"".join(options)}</div>')
 
@@ -359,14 +359,18 @@ def custom_time(p):
             + row("For", True, amount + units) + row("Until", False, _time_btn(p, "5:00 PM")) + '</div>')
 
 
+MAY = ["Ask me before anything", "Ask me for the risky things", "Go ahead"]
+
+
 def ChatGoAhead(mode="Light", duration="An hour"):
+    """The owner opened it from the line under the conversation. It never comes up by itself."""
     p = Page()
     all_chats = duration == "Always"
     small = duration == "Custom…"
     scopes = ("Only this conversation", "For all conversations")
     scope = rad(p, "Conversations", scopes[1] if all_chats else scopes[0], *scopes)
     label = "What your agents may do" if all_chats else "What Merino may do"
-    choices = radios(label, "Go ahead", ["Ask me before anything", "Ask me for the risky things", "Go ahead"])
+    choices = radios(label, "Go ahead", MAY, heading=False)
     how_long = rad(p, "For how long", duration, "An hour", "Custom…", "Always")
     extra = custom_time(p) if small else ""
     if all_chats:
@@ -378,9 +382,10 @@ def ChatGoAhead(mode="Light", duration="An hour"):
              f'<p style="margin: 6px 0 14px; {SMALL}; {MUT}">Also called Bypass permissions or Full Access</p>'
              f'<div style="display: flex; align-items: center; justify-content: space-between"><strong>For how long</strong>{how_long}</div>{extra}'
              f'<p style="line-height: 1.45; margin: 12px 0 5px; text-wrap: pretty">{who} can delete files and send things out without asking you first.</p>'
-             f'{tick_line(p, "Don’t say this again")}</div>')
+             f'<a href="AgentsMay.dc.html" style="{LINK}; {SMALL}">All projects and chats</a></div>')
     action = "Turn on" if small else "Done"
-    pane = pane_dialog(p, label, 432, inner + footer("", "", f'<button style="{PRIM}">{action}</button>'))
+    pane = swap(pane_dialog(p, label, 432, inner + footer("", "", f'<button style="{PRIM}">{action}</button>')),
+                "Nonlinear asks you", label)
     over = f'<div style="position: absolute; z-index: 3; right: 12%; bottom: 53px">{pane}</div>'
     box = field(p, work_line(compact=small, ahead=duration), running(p))
     caption = "Go ahead for a custom time" if small else "This conversation still asks" if all_chats else "Go ahead for an hour"

@@ -12254,6 +12254,123 @@
    "expand": "fill",
    "is_interactive": true
   },
+  "ToolStore.dc.html": {
+   "x": 0,
+   "y": 242300,
+   "w": 1440,
+   "h": 900,
+   "title": "Find more tools and skills",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ToolStoreDark.dc.html": {
+   "x": 1520,
+   "y": 242300,
+   "w": 1440,
+   "h": 900,
+   "title": "Find more tools and skills, dark",
+   "page": "later",
+   "expand": "fill"
+  },
+  "ToolStoreSmall.dc.html": {
+   "x": 3040,
+   "y": 242300,
+   "w": 960,
+   "h": 640,
+   "title": "Find more tools and skills, smallest window",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ToolStoreOpen.dc.html": {
+   "x": 0,
+   "y": 243430,
+   "w": 1440,
+   "h": 900,
+   "title": "Set up a database tool",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ToolStoreSteps.dc.html": {
+   "x": 1520,
+   "y": 243430,
+   "w": 1440,
+   "h": 900,
+   "title": "Set up a plug-in in three steps",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ChatTools.dc.html": {
+   "x": 0,
+   "y": 244560,
+   "w": 1440,
+   "h": 900,
+   "title": "Tools in this chat",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ChatToolsDark.dc.html": {
+   "x": 1520,
+   "y": 244560,
+   "w": 1440,
+   "h": 900,
+   "title": "Tools in this chat, dark",
+   "page": "later",
+   "expand": "fill"
+  },
+  "ToolsWhere.dc.html": {
+   "x": 0,
+   "y": 245690,
+   "w": 1440,
+   "h": 900,
+   "title": "Where a tool is on",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "AgentsMay.dc.html": {
+   "x": 0,
+   "y": 247050,
+   "w": 1440,
+   "h": 900,
+   "title": "Permissions for everything, a project or a chat",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "AgentsMayDark.dc.html": {
+   "x": 1520,
+   "y": 247050,
+   "w": 1440,
+   "h": 900,
+   "title": "Permissions, dark",
+   "page": "later",
+   "expand": "fill"
+  },
+  "AgentsMaySmall.dc.html": {
+   "x": 3040,
+   "y": 247050,
+   "w": 960,
+   "h": 640,
+   "title": "Permissions, smallest window",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "AgentsMayAll.dc.html": {
+   "x": 0,
+   "y": 248180,
+   "w": 1440,
+   "h": 900,
+   "title": "Use one choice everywhere",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
   "PhoneAdd.dc.html": {
    "x": 0,
    "y": 1074,
@@ -14306,6 +14423,18 @@
   "ChatModsDark.dc.html",
   "ChatModOwn.dc.html",
   "ChatModMake.dc.html",
+  "ToolStore.dc.html",
+  "ToolStoreDark.dc.html",
+  "ToolStoreSmall.dc.html",
+  "ToolStoreOpen.dc.html",
+  "ToolStoreSteps.dc.html",
+  "ChatTools.dc.html",
+  "ChatToolsDark.dc.html",
+  "ToolsWhere.dc.html",
+  "AgentsMay.dc.html",
+  "AgentsMayDark.dc.html",
+  "AgentsMaySmall.dc.html",
+  "AgentsMayAll.dc.html",
   "PhoneAdd.dc.html",
   "PhoneScan.dc.html",
   "PhoneDigits.dc.html",

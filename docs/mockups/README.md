@@ -71,6 +71,7 @@ The approved look, and the scripts that draw it.
 - `automations.py`: the unified page Automations, a team settings tab for all that happens by itself (set `one1`): `Automations` (+ Dark, + Small) with "For: this team" and "For: all teams", GitHub-to-Triage, a triage line setting label and priority, an issue that comes back every Monday, both saved-view bell lines, one owner line, when each last ran and switches; `AutomationNew` (+ Dark, + Small) with When (kinds to choose from), Only if, Then, 30-day preview and folded More options; `AutomationBack` (+ Small) for a recurring issue with next one, "Skip the next one", schedule and issue preview; `AutomationBell` on saved view "Needs me today" with its two bell switches and link to Automations; `AutomationDid` (+ Dark) showing what a line did lately with issue, time and Undo where possible; `AutomationsEmpty` with three suggestions, none switched on; `AutomationRefused` (+ Dark) for a line paused because its label is in the trash with ways to mend it; and `AutomationPhone` at 390 × 844 to read and switch off or on
 - `teams_and_agents.py` (set `teams31`, December 18, 2026) brings teams and people together, shows an orchestrator’s agents beside its chat, and gives every page the same window tabs, sidebar sections and menus. See the list below for the four plans.
 - `chat_messages.py` (set `chats31`, December 18, 2026) shows what you can do at a message, the work around the text field and the pieces you can add to a chat.
+- `tool_store.py` (set `store31`, December 18, 2026) shows where to find tools, skills and plug-ins and how to change which ones a chat can use.
 - `icon.py`: the app's icon, three proposals on one sheet (`AppIcon`, on the canvas page "Themes and icons"): at 512, 128, 32 and 16 pixels, in the Dock, and as the sign in the menu bar. **C, needle and thread, is the one**
 - What several of the new screens share is at the end of `kit.py`: every flag with its mark, color and word, menus, small windows, keys
 - `project/`: the finished screens, made to open in a Claude Design canvas
@@ -708,7 +709,18 @@ The folders in `FavoriteFolder` become named sections. In `SidebarOwn`, Docs is 
 | Stage 12, Task 15d, starting again and finding your place | `ChatForked`, `ChatChapters` |
 | Stage 12, Task 15d, what one answer changed | `ChatChanged`, `ChatChangedDark` |
 | Stage 12, Tasks 14, 15c and 15d, above and below the field | `ChatAround`, `ChatAroundSmall`, `ChatAroundSet` |
-| Stage 12, Tasks 15 and 15d, what an agent may do, in which conversations and for how long | `ChatGoAhead`, `ChatGoAheadDark`, `ChatGoAheadAll`, `ChatGoAheadTime` |
+| Stage 12, Tasks 15 and 15d, what an agent may do, in which conversations and for how long | `ChatGoAhead`, `ChatGoAheadDark`, `ChatGoAheadAll`, `ChatGoAheadTime`, `AgentsMay`, `AgentsMayDark`, `AgentsMaySmall`, `AgentsMayAll` |
 | Stage 14, Task 5b, pieces for a conversation | `ChatMods`, `ChatModsDark`, `ChatModOwn`, `ChatModMake` |
 
 These drawings use the window tabs of `TabsEverything`. The choices in `ChatGoAhead` take the place of the older ones under Edits. `ChatForked` follows “Only the conversation.” The seven files under the answer in `ChatChanged` belong to that turn. The Changed files switch in `ChatAroundSet` covers the whole chat.
+
+### Set `store31` · Find more and choose where a tool is on
+
+| Plan | Drawings |
+| --- | --- |
+| Tools and skills, Task 18b, suggestions and search across lists | `ToolStore`, `ToolStoreDark`, `ToolStoreSmall` |
+| Task 18b, one sign-in for a database and three steps for a plug-in | `ToolStoreOpen`, `ToolStoreSteps` |
+| Task 12b, what this conversation uses | `ChatTools`, `ChatToolsDark` |
+| Task 12b, the default and exceptions | `ToolsWhere` |
+
+Find more takes the place of the suggestions and Registry search in `ToolsUpdated`. The listings are examples. In the smallest window the list scrolls between the filters and the Registry switch. In `ToolsWhere`, Notion is on for Claims and status. Merino’s chat about NON-14 turns it off just there. That’s the one change in `ChatTools`.
