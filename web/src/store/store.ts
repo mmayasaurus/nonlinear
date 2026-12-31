@@ -1,5 +1,6 @@
 import { onClock } from '../parts/clock.ts'
 import { leftOf, type DraftKind } from '../parts/drafts.ts'
+import { CODE_QUOTES_DRAFT, quotesIn } from '../parts/side-tabs/code-quote.ts'
 import type { Basics } from '../wire/Basics.ts'
 import type { Change } from '../wire/Change.ts'
 import type { Changes } from '../wire/Changes.ts'
@@ -1409,7 +1410,7 @@ export class Store {
     else if (isDraftKept(there, draft, name)) return
     else if (there.chosen !== undefined || draft.chosen !== undefined) this.#setDraft(key, draft)
     else {
-      const text = bothTexts(there.text, draft.text, name)
+      const text = joinedDraftText(there.text, draft.text, name)
       this.#setDraft(key, { from: there.from, text })
       this.#joined.set(key, { text, mine: draft.text, theirs: there.text })
     }
@@ -1758,7 +1759,7 @@ export class Store {
       if (!here || !theirs || theirs.text.trim() === '' || isOwn) return here
       if (isDraftKept(theirs, here)) return undefined
       if (isDraftKept(here, theirs)) return here
-      return { from: theirs.from, text: bothTexts(theirs.text, here.text, draftPlace(key).name) }
+      return { from: theirs.from, text: joinedDraftText(theirs.text, here.text, draftPlace(key).name) }
     }
     const kept = both()
     clearTimeout(typing?.timer)
@@ -2185,6 +2186,14 @@ export class Store {
     for (const asked of this.#asked.values()) this.#makeSeen(asked, there)
     for (const tell of [...this.#listeners]) tell()
   }
+}
+
+/** Two lists of quotes have to stay one readable list. Both windows may have begun with the same quotes. */
+function joinedDraftText(there: string, mine: string, name: string) {
+  if (name !== CODE_QUOTES_DRAFT) return bothTexts(there, mine, name)
+  const saved = quotesIn(there)
+  const keys = new Set(saved.map(({ key }) => key))
+  return JSON.stringify([...saved, ...quotesIn(mine).filter(({ key }) => !keys.has(key))])
 }
 
 const isSameList = (some: readonly OnTop[], others: readonly OnTop[]) =>

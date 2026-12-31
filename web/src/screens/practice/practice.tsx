@@ -39,6 +39,7 @@ export function PracticeSetting(props: PracticeProps) {
         <p className="prefs-hint">Off by default. Agents have read-only access. Replacing the practice copy discards any changes agents made.</p>
       </>}
       {!away && <Problem error={props.error} />}
+      {progress?.phase === 'done' && progress.problem && <Problem error={{ message: progress.problem }} />}
       {away && look && <Loss {...props} look={look} again={false} close={() => { ask(false) }}
         act={(forget) => { send({ away: forget, since: look.since }, () => { ask(false) }) }} />}
     </div>
@@ -213,6 +214,7 @@ export function Practice(props: PracticeProps & {
             {step === 2 && choose && <Who {...props} choose={choose} />}
             {step === 3 && progress && <Running {...props} progress={progress} expectedIssues={expectedIssues} resume={resume} keyPage={() => { showKey(true) }} />}
             {step === 4 && look && <>
+              {progress?.problem && <Problem error={{ message: progress.problem }} />}
               <div className="practice-report-head">
                 <div>
                   <h2 tabIndex={-1}>Copied from Linear</h2>

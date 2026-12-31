@@ -92,7 +92,7 @@ export function OwnColors({ look, name, shown, side, onSide, onMove, onLook, onP
       return well.current?.querySelector(`[data-well=${at}]`) ?? null
     },
   }
-  const says = isSmall
+  const says = isSmall && side === shown
     ? 'Press a color to change it.'
     : side === shown
       ? `Editing ${name} in ${side} mode. ${capital(other(side))} mode has separate colors.`
@@ -196,7 +196,8 @@ function Picker({ name, value, says, onPick, off }: PickerProps) {
   const { isOff, whileOff, why } = useOff(off)
   /** What was typed as a number and not sent yet. If the page goes while the field has the focus, nobody hears of it. */
   const typed = useRef('')
-  useNotSaved(() => (typed.current.toLowerCase() === value ? null : { words: typed.current, why: off === undefined ? 'You left before pressing Enter.' : `${off}.` }))
+  useNotSaved(() => (typed.current.toLowerCase() === value ? null : { words: typed.current, why: off === undefined ? 'You left before pressing Enter.' : `${off}.` }),
+    'Press Enter in the hex color field or clear it.')
   const done = (to: Picked) => {
     // What was typed when the server went away comes when the field is left. Then it waits, as a color that is moved.
     onPick(asHex(to), !isOff)

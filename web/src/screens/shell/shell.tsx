@@ -1,3 +1,4 @@
+import { Tooltip, TooltipTrigger } from 'react-aria-components/Tooltip'
 import { createPortal, flushSync } from 'react-dom'
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { LiveQuick } from '../quick/live.tsx'
@@ -5,7 +6,7 @@ import { useFavorites } from '../yours/live-favorites.tsx'
 import { OnShiftLine } from '../yours/favorites-list.tsx'
 import { SavedLinks, useSavedViews, viewAddress, viewIcon } from '../yours/saved-views.tsx'
 import { NotSaved } from '../../not-saved.tsx'
-import { Button } from '../../parts/button.tsx'
+import { Button, IconButton } from '../../parts/button.tsx'
 import { LinksProvider } from '../../parts/link.tsx'
 import { ScreenFrame } from '../../parts/screen-frame.tsx'
 import { toast, Toasts } from '../../parts/toast.tsx'
@@ -37,7 +38,7 @@ import { GoneIssue } from './gone-issue.tsx'
 import { useListKeys } from './list-keys.ts'
 import { useOwnKeys } from './own-keys.ts'
 import { moveOn, nameOfFocus, placeOf, staysHere } from './places.ts'
-import { ChoicesBelow, entryNow, find, isAt, keepInEntry, readEntry, Router, useAddress, useGo } from './router.tsx'
+import { ChoicesBelow, entryNow, find, isAt, keepInEntry, readEntry, Router, useAddress, useCanGoForward, useGo } from './router.tsx'
 import { addressOf, agentPage, entryOf, homeOf, listOf, isAlways, isBuilt, lookUp, nameOf, reachOf, teamOf, type Built, type Known, type Leads, type Line } from './screen.ts'
 import { afterNavigation, bringSetting, buildSettingsGroups, isSettingsScreen, onShiftFrom, readReturnPlace, settingsTarget, type ReturnPlace, type SettingHit, type SettingTarget } from './settings-find.ts'
 import { SettingsSide } from './settings-side.tsx'
@@ -114,6 +115,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   const notNow = useNotNow()
   const rows = useRows()
   const address = useAddress()
+  const canForward = useCanGoForward(address)
   const go = useGo()
   const built = useMemo(() => lines.filter(isBuilt), [lines])
   const always = useMemo(() => lines.filter(isAlways), [lines])
@@ -464,6 +466,18 @@ function Window({ lines, copy: madeUp }: ShellProps) {
     go.to(does === 'new-template' ? `${leads}?template=choose` : leads)
     return true
   }
+  const tools = (
+    <div className="window-tools">
+      <Arrow back available={(address.step ?? 0) > 0} onPress={go.back} />
+      <Arrow available={canForward} onPress={go.forward} />
+      {always.some(({ key }) => key === 'command') && (
+        <Button look="quiet" size="small" onPress={() => { press('command') }}>Commands</Button>
+      )}
+      {always.some(({ key }) => key === 'shortcuts') && (
+        <Button look="quiet" size="small" onPress={() => { press('shortcuts') }}>Shortcuts</Button>
+      )}
+    </div>
+  )
   useShortcuts(() => isInGuide() ? 'page' : keys.current?.where() ?? 'page', press)
   const reach = useMemo(() => {
     if (isAlone) return []
@@ -542,6 +556,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
             {!isAlone &&
               (isSettings ? (
                 <LiveSettingsSide
+                  tools={tools}
                   shiftFold={shiftFold}
                   offered={offered}
                   team={team}
@@ -554,6 +569,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
                 />
               ) : (
                 <Sidebar
+                  tools={tools}
                   built={offered}
                   teams={basics.teams}
                   team={team}
@@ -730,7 +746,19 @@ function ForAnIssue({ id, now, gone, onGone, children }: ForAnIssueProps) {
   )
 }
 
+function Arrow({ back = false, available, onPress }: { back?: boolean; available: boolean; onPress: () => void }) {
+  const label = back ? 'Back' : 'Forward'
+  const hint = back ? 'Back (⌘[)' : 'Forward (⌘])'
+  return (
+    <TooltipTrigger delay={250} closeDelay={0} isDisabled={!available}>
+      <IconButton icon="chevron" label={label} size={26} again off={available ? undefined : hint} onPress={onPress} />
+      <Tooltip className="off-why" placement="bottom" offset={7}>{hint}</Tooltip>
+    </TooltipTrigger>
+  )
+}
+
 interface LiveSettingsSideProps {
+  tools: ReactNode
   shiftFold: SideFold
   offered: readonly Built[]
   team: string | undefined
@@ -760,13 +788,14 @@ function LiveOnShift({ compact, offered, team, shiftFold, isSmall, returnTo }: P
 }
 
 /** Connects SettingsSide to the store's live crew and "Waiting on you" count while in settings. */
-function LiveSettingsSide({ offered, team, shiftFold, current, onBack, onChoose, width, isUsual, onWidth }: LiveSettingsSideProps) {
+function LiveSettingsSide({ tools, offered, team, shiftFold, current, onBack, onChoose, width, isUsual, onWidth }: LiveSettingsSideProps) {
   const agents = useOnShift(offered, team)
   const groups = useMemo(() => buildSettingsGroups(offered), [offered])
   const waitingLine = offered.find(({ address }) => address === '/waiting')
   const waitingHref = waitingLine && entryOf(waitingLine, team)
   return (
     <SettingsSide
+      tools={tools}
       groups={groups}
       current={current}
       onBack={onBack}

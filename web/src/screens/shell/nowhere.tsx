@@ -2,6 +2,7 @@ import { Button } from '../../parts/button.tsx'
 import { Empty } from '../../parts/empty.tsx'
 import { roomKey } from '../../store/ops.ts'
 import { RoomDraft } from '../rooms/live.tsx'
+import { useIsBuilt } from './around.ts'
 import { Head } from './head.tsx'
 import { addressOf, nameOf, type Leads } from './screen.ts'
 
@@ -54,7 +55,9 @@ interface NowhereProps {
 }
 
 export function Nowhere({ nothing, path, home }: NowhereProps) {
+  const isBuilt = useIsBuilt()
   const { title, says } = wordsOf(nothing, path)
+  const canRestore = (nothing.why === 'project' || nothing.why === 'team') && isBuilt('/trash')
   return (
     <>
       <Head title={titleOf(nothing)} />
@@ -65,7 +68,14 @@ export function Nowhere({ nothing, path, home }: NowhereProps) {
         <Empty
           icon="search"
           title={title}
-          actions={nothing.why === 'no team' && nothing.screen ? <Button look="primary" href={addressOf(nothing.screen.address)}>Add a team</Button> : home && <Button look="primary" href={home.address}>{`Go to ${home.name}`}</Button>}
+          actions={nothing.why === 'no team' && nothing.screen ? (
+            <Button look="primary" href={addressOf(nothing.screen.address)}>Add a team</Button>
+          ) : (canRestore || home) && (
+            <>
+              {canRestore && <Button href="/trash">Open Trash</Button>}
+              {home && <Button look="primary" href={home.address}>{`Go to ${home.name}`}</Button>}
+            </>
+          )}
         >
           {says}
         </Empty>

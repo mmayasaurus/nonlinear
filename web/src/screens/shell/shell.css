@@ -75,11 +75,39 @@
 
   /* ---- The sidebar ---- */
 
+  .window-tools {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    align-items: center;
+    padding: 6px 9px 0;
+    color: var(--mut);
+
+    .icon-button:first-child svg {
+      transform: rotate(180deg);
+    }
+    .icon-button[data-off] {
+      opacity: 0.45;
+    }
+    .button {
+      padding: 0 3px;
+      font-size: 12px;
+    }
+    .button:not(.button ~ .button) {
+      margin-left: auto;
+    }
+  }
   .side-frame {
     position: relative;
     display: flex;
     flex: none;
+    flex-direction: column;
     min-width: 0;
+    min-height: 0;
+
+    .window-tools + :is(.side, .set-side) {
+      padding-top: 4px;
+    }
   }
   .side {
     display: flex;
@@ -87,6 +115,7 @@
     flex-direction: column;
     gap: 20px;
     min-width: 0;
+    min-height: 0;
     padding: 14px 0;
     font-family: var(--font-side);
     --ko: var(--side);
@@ -107,8 +136,8 @@
     display: flex;
     flex: none;
     align-items: center;
-    gap: 8px;
-    padding: 0 14px 0 20px;
+    gap: 4px;
+    padding: 0 14px 0 14px;
   }
   .side-team {
     display: flex;
@@ -121,7 +150,7 @@
       gap: 4px;
       min-width: 0;
       margin-left: -6px;
-      padding: 0 5px 0 6px;
+      padding: 0 1px 0 6px;
       font-size: 16px;
       font-weight: 700;
     }
@@ -461,7 +490,7 @@
       gap: 14px;
     }
     .side-head {
-      gap: 4px;
+      gap: 2px;
     }
     .side-entry {
       height: 26px;

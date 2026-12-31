@@ -7,6 +7,7 @@ import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
 import { useNextLine } from '../../parts/lines.ts'
 import { listed } from '../../parts/listed.ts'
 import { Words } from '../../parts/long-words.tsx'
+import type { FromBefore } from '../../wire/FromBefore.ts'
 import type { Snapshot } from '../../wire/Snapshot.ts'
 import { PreferencesColumn, PreferencesHead } from '../preferences/head.tsx'
 import { counted, sizeInWords } from '../said/said.ts'
@@ -18,6 +19,7 @@ export interface SecondPlace {
   kind: 'cloud' | 'disk' | 'folder'
   /** Such as "iCloud Drive", or the name of the disk or the folder. */
   name: string
+  folder?: string
   /** When the newest copy in it was made. */
   lastCopy: number | null
   /** `away`: the disk isn't there. `same_disk`: it works, but it is on the disk where
@@ -59,6 +61,9 @@ export interface BackupsProps {
   isRunning: boolean
   onBackUp: () => void
   onShowInFinder: () => void
+  before?: readonly FromBefore[]
+  onShowBefore?: (name: string) => void
+  previewOpen?: boolean
   /** Opens the Mac's window to choose a folder. */
   onChooseSecond: () => void
   /** That window is open. */
@@ -84,7 +89,7 @@ const DAY = 24 * 60 * 60_000
 /** Preferences, the page of the backups. */
 export function Backups({
   snapshots, bytes, failed, unread = null, second, leftover, found = [], foundHref, isRunning,
-  onBackUp, onShowInFinder, onChooseSecond, isChoosing = false, onStopSecond, isStoppingSecond = false, stoppedPlace = null,
+  onBackUp, onShowInFinder, before = [], onShowBefore, previewOpen = false, onChooseSecond, isChoosing = false, onStopSecond, isStoppingSecond = false, stoppedPlace = null,
   onTakeAway, isTakingAway = false, onLookInside, opening = null, off,
 }: BackupsProps) {
   const times = snapshots.map(({ at }) => at)
@@ -92,8 +97,12 @@ export function Backups({
   const oldest = times.length === 0 ? null : Math.min(...times)
   const groups = useGroups(snapshots)
   const places = useRef<HTMLUListElement>(null)
+  // An unplugged disk is no trouble until its newest copy is a day old.
+  const isOld = useClock((now) => now - (second?.lastCopy ?? 0) > DAY)
+  const overdue = second?.state === 'away' && isOld
+  const previewOff = previewOpen ? 'A backup preview is open. Close it to preview another backup.' : undefined
   // The backups are made, but something about the second place is wrong.
-  const warned = failed === null && unread === null && newest !== null && (second?.state === 'same_disk' || second?.state === 'failed')
+  const warned = failed === null && unread === null && newest !== null && (second?.state === 'same_disk' || second?.state === 'failed' || overdue)
   const state = failed !== null || unread !== null ? 'trouble' : newest === null ? 'none' : warned ? 'warned' : 'fine'
   return (
     <div className="prefs">
@@ -124,6 +133,8 @@ export function Backups({
               'Both folders are on the same disk.'
             ) : second?.state === 'failed' ? (
               'The last copy to the second folder failed.'
+            ) : overdue ? (
+              second.lastCopy === null ? 'The second folder is unavailable. No copy has been confirmed.' : 'The second folder is unavailable. Its last copy is over a day old.'
             ) : (
               <>
                 Latest backup <When at={newest} form="at" />.
@@ -169,6 +180,7 @@ export function Backups({
           </Place>
           <Second
             second={second}
+            isOld={isOld}
             onChoose={onChooseSecond}
             isChoosing={isChoosing}
             onStop={onStopSecond}
@@ -178,6 +190,25 @@ export function Backups({
             off={off}
           />
         </ul>
+
+        {onShowBefore && before.length > 0 && (
+          <ul className="backups-box backups-left" aria-label="Data folders kept before restoring">
+            {before.map(({ name, at, is_there }) => (
+              <Place
+                key={name}
+                mark={<Icon name="folder" size={17} color="mut" />}
+                name={name}
+                says={<>Data kept before the restore <When at={at} form="at" />.</>}
+                tone={is_there ? 'quiet' : 'soon'}
+                because={is_there ? undefined : 'This folder may have moved. Search for its name in Finder.'}
+              >
+                <Button look="quiet" label={`Show in Finder, ${name}`} onPress={() => { onShowBefore(name) }} off={is_there ? off : 'The folder isn’t here.'}>
+                  Show in Finder
+                </Button>
+              </Place>
+            ))}
+          </ul>
+        )}
 
         {found.length > 0 && (
           <ul className="backups-box backups-left" aria-label="Attached files">
@@ -212,10 +243,10 @@ export function Backups({
         {groups.length > 0 && (
           <section className="backups-times" data-setting="earlier-time" aria-label="Restore from a backup">
             <h2>Restore from a backup</h2>
-            <p>Preview a backup first. Nothing changes until you confirm.</p>
+            <p>{previewOff ?? 'Preview a backup first. Nothing changes until you confirm.'}</p>
             <div className="backups-box">
               {groups.map((group) => (
-                <Times key={group.often} {...group} opening={opening} onLookInside={onLookInside} off={off} />
+                <Times key={group.often} {...group} opening={opening} onLookInside={onLookInside} off={off ?? previewOff} />
               ))}
             </div>
           </section>
@@ -294,6 +325,7 @@ function Place({ rowRef, mark, name, says, tone, because, children }: PlaceProps
 }
 
 interface SecondProps {
+  isOld: boolean
   second: SecondPlace | null
   onChoose: () => void
   isChoosing: boolean
@@ -304,11 +336,9 @@ interface SecondProps {
   off: string | undefined
 }
 
-function Second({ second, onChoose, isChoosing, onStop, isStopping, stoppedPlace, returnTo, off }: SecondProps) {
+function Second({ second, isOld, onChoose, isChoosing, onStop, isStopping, stoppedPlace, returnTo, off }: SecondProps) {
   const row = useRef<HTMLLIElement>(null)
   const focusAfterStop = () => row.current?.querySelector<HTMLElement>('button') ?? returnTo()
-  // A disk that is unplugged every evening is no trouble before its newest copy is a day old.
-  const isOld = useClock((now) => now - (second?.lastCopy ?? 0) > DAY)
   if (second === null) {
     return (
       <Place
@@ -335,8 +365,9 @@ function Second({ second, onChoose, isChoosing, onStop, isStopping, stoppedPlace
     )
   }
   const { kind, name, lastCopy, state, why } = second
+  const location = second.folder && <Words>{second.folder}</Words>
   const where = { cloud: `In ${name}`, disk: `On the disk “${name}”`, folder: `In the folder “${name}”` }[kind]
-  const last = lastCopy === null ? 'No copies here yet.' : (
+  const last = lastCopy === null ? (state === 'away' ? 'No copy has been confirmed.' : 'No copies here yet.') : (
     <>
       The last copy is from <When at={lastCopy} form="at" />.
     </>
@@ -361,6 +392,7 @@ function Second({ second, onChoose, isChoosing, onStop, isStopping, stoppedPlace
           </>
         }
         tone="quiet"
+        because={location}
       >
         <span className="backups-actions">
           <Button look="quiet" onPress={onChoose} isPending={isChoosing} off={off}>
@@ -400,7 +432,7 @@ function Second({ second, onChoose, isChoosing, onStop, isStopping, stoppedPlace
       name={where}
       says={said.says}
       tone={state === 'failed' ? 'stuck' : 'soon'}
-      because={said.because}
+      because={<>{said.because}{location && <><br />{location}</>}</>}
     >
       <span className="backups-actions">
         <Button onPress={onChoose} isPending={isChoosing} off={off}>
@@ -455,7 +487,7 @@ function Times({ often, snapshots, opening, onLookInside, off }: TimesProps) {
             withTime={shared.has(snapshot.dir)}
             isOpening={opening?.dir === snapshot.dir}
             onLookInside={onLookInside}
-            off={off}
+            off={off ?? (opening && opening.dir !== snapshot.dir ? 'A backup preview is opening.' : undefined)}
           />
         ))}
       </ul>

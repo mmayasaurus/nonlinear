@@ -144,11 +144,15 @@ export function useFavorites(built: readonly Built[], views: SavedView[] | undef
   const hasFavorites = from.length > 0
   const list = hasFavorites && (
     <Favorites {...{ favorites, folders, closed, here, off }} onMove={move} onRemove={remove}
+      renameOff={sending.isSaving || folderForm.isSaving ? 'Saving Favorites…' : undefined}
       onOpen={(href) => {
         if (canKeepAddress(href)) go.to(href)
         else toast({ text: 'This page is unavailable.' })
       }}
       onFold={(id, close) => { const next = new Set(closed); if (close) next.add(id); else next.delete(id); fold(next) }}
+      onRename={(id, name) => {
+        change(from.map((one) => one.id === id ? { ...one, name } : one), 'Renamed the folder.')
+      }}
       onNewFolder={(folder, then) => { add(null, folder, then) }}
       isAddingFolder={folderForm.isSaving} folderRefused={folderForm.refused} />
   )

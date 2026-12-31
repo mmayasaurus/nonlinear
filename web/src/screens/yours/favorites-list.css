@@ -48,6 +48,10 @@
     cursor: default;
     outline: none;
 
+    &:has(.rename) {
+      height: auto;
+      padding: 3px;
+    }
     &[data-folder] {
       font-weight: 500;
     }

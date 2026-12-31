@@ -3,6 +3,7 @@ title: "Preferences: General"
 chapter: Preferences and backups
 screens: [/preferences/general]
 does: [set-name-and-notices]
+keys: [anywhere]
 related: [appearance, backups, first-start]
 words: [settings, owner name, login, startup, notifications, notices, mac, non, terminal, command not found, send with, enter]
 files: [web/src/screens/preferences/live.tsx, web/src/screens/preferences/general.tsx, web/src/screens/preferences/telling.ts, web/src/screens/preferences/mac-notices.tsx, web/src/screens/preferences/tell-me.tsx]

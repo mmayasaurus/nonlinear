@@ -77,7 +77,7 @@ export function LiveFields({ team, tabs }: { team: TeamView; tabs: readonly Page
         }} />
       {!open && <Refused what="Couldn’t update the field.">{sending.refused}</Refused>}
       <FieldNew team={team.name} chooseTeam isOpen={open} draft={draft}
-        onClose={() => { set(false) }} onDraft={(value) => { writing.write('new-field', JSON.stringify(value)) }}
+        onClose={() => { set(false) }} onDraft={(value) => { writing.write('new-field', JSON.stringify(value), undefined, 'choice') }}
         taken={fields.map(({ name }) => name)} off={off} refused={sending.refused} isSaving={sending.isSaving}
         onAdd={(field) => {
           save({ ...field, id: 0, revision: 0, team: draft.allTeams ? null : team.prefix,

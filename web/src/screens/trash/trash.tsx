@@ -242,7 +242,9 @@ function Emptying({ trash, onClose, onRemove, isRemoving, drafts: asked, error =
   // Something can be put back meanwhile, in another window. Then it isn't among them any more.
   const chosen = items.filter((item) => ticked.has(keyOf(item)))
   const drafts = draftsFor(chosen, asked)
-  const { begins, isStill } = useRestsForNewWords(drafts?.shown ?? '')
+  // A new line can turn “Deselect all” into “Select all” while the key is down.
+  // A restore in another window can also change what would be removed.
+  const { begins, isStill } = useRestsForNewWords(JSON.stringify([items.map(keyOf), drafts?.shown, until, copies, trash.backup_folder_unreadable]))
   // Only of what goes: a file that stays in the trash is no reason to speak of files.
   const hasFiles = chosen.some(({ kind, holds }) => kind === 'file' || holds.files > 0)
   const isAll = items.length > 0 && chosen.length === items.length
@@ -339,7 +341,9 @@ function Emptying({ trash, onClose, onRemove, isRemoving, drafts: asked, error =
         <span>Select the items to remove. The rest stay in Trash.</span>
         <Button
           look="text"
+          onPressStart={begins}
           onPress={() => {
+            if (!isStill()) return
             setTicked(new Set(isAll ? [] : items.map(keyOf)))
             onChange?.()
           }}
@@ -372,7 +376,7 @@ function Emptying({ trash, onClose, onRemove, isRemoving, drafts: asked, error =
                   <Title>{calledInTrash(item)}</Title>
                 </span>
                 <small>
-                  <Words>{heldInWords(item)}</Words>
+                  <Words>{ticked.has(key) ? heldInWords(item) : 'Stays in Trash'}</Words>
                 </small>
               </li>
             )

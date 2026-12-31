@@ -1,4 +1,4 @@
-import { useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Button as Pressed } from 'react-aria-components/Button'
 import { Link } from 'react-aria-components/Link'
 import { Input, SearchField } from 'react-aria-components/SearchField'
@@ -25,6 +25,7 @@ export interface WaitingFoot {
 }
 
 export interface SettingsSideProps {
+  tools?: ReactNode
   /** Optional area heading under "Back to app" (omitted for SettingsToday; set for split areas). */
   title?: string | undefined
   /** Accessible name for the navigation landmark. Defaults to `title` or "Settings". */
@@ -57,6 +58,7 @@ export interface SettingsSideProps {
     "Back to app", "Find a setting", grouped pages (with optional cross-area link), and at its
     foot "Waiting on you" and the agents on shift. */
 export function SettingsSide({
+  tools,
   title,
   label,
   groups,
@@ -221,6 +223,7 @@ export function SettingsSide({
       aria-label={landmark}
       style={width !== undefined ? { width } : undefined}
     >
+      {tools}
       <div className="set-side" onKeyDown={onSideKeyDown}>
         <div className="set-side-top">
           <Pressed className="set-side-back" onPress={onBack}>
