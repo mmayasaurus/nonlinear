@@ -66,6 +66,17 @@ function calledFor(room: RoomHere['room']): string {
 /** The same in the field itself where there is less space. VoiceOver hears all of it anyway. */
 const shortFor = (room: RoomHere['room']) => (typeof room === 'object' && ('pair' in room || 'one' in room) ? calledFor(room) : 'Write to everybody')
 
+export function keepMessage(writing: Drafting, saying: Sending, now: string, counts: readonly Mention[]) {
+  saying.changed?.()
+  if (now === '') writing.throwAway(WORDS)
+  else writing.write(WORDS, now)
+  const was = textOf(writing, NAMES)
+  const list = writeGiven(now, counts)
+  if (list === was) return
+  if (list === '') writing.throwAway(NAMES)
+  else writing.write(NAMES, list)
+}
+
 /** The line to write in, the list of names behind an @, and who hears it. */
 export function Write({ here, can, writing, saying, files, off, field, small, onSay, onAddFiles, onLeaveOut, onOpenQuote }: WriteProps) {
   const around = use(AllOff)
@@ -88,21 +99,10 @@ export function Write({ here, can, writing, saying, files, off, field, small, on
 
   const names = useNames({ text, all, active, tooLong, field, onTake: (one, at, caret) => {
     const next = takenAfter({ text, given }, at, caret, one, all)
-    keep(next.text, next.given)
+    keepMessage(writing, saying, next.text, next.given)
     return next
   } })
   const pasted = useRef(false)
-  const keep = (now: string, counts: readonly Mention[]) => {
-    saying.changed?.()
-    if (now === '') writing.throwAway(WORDS)
-    else writing.write(WORDS, now)
-    const was = textOf(writing, NAMES)
-    const list = writeGiven(now, counts)
-    if (list === was) return
-    if (list === '') writing.throwAway(NAMES)
-    else writing.write(NAMES, list)
-  }
-
   const footId = useId()
   const isEmpty = text.trim() === '' && files.length === 0 && quotes.length === 0
   const held = files.some(({ state }) => state === 'sending') ? 'Not before the files are here' : files.some(({ state }) => state !== 'here') ? 'Leave out the file that didn’t get here' : undefined
@@ -157,7 +157,7 @@ export function Write({ here, can, writing, saying, files, off, field, small, on
           const isTyped = !pasted.current
           pasted.current = false
           const caret = field.current?.selectionStart ?? undefined
-          keep(now, givenAfter({ text, given }, now, isTyped, all, caret))
+          keepMessage(writing, saying, now, givenAfter({ text, given }, now, isTyped, all, caret))
           names.look()
         }}
         icon={<Marked pieces={named} field={field} />}

@@ -741,8 +741,10 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | OwnerOp::BackUpNow => "nothing",
             },
             Op::Window(one) => match one {
-                WindowOp::RoomPage { .. }
+                WindowOp::FindInRooms { .. }
+                | WindowOp::RoomPage { .. }
                 | WindowOp::SeenRoom { .. }
+                | WindowOp::DecideFrom { .. }
                 | WindowOp::ListRoom { .. }
                 | WindowOp::AddLink { .. }
                 | WindowOp::Waiting

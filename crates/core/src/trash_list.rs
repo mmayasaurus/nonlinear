@@ -198,13 +198,16 @@ fn title(conn: &Connection, one: &Binned) -> Result<String, CoreError> {
         TrashKind::Fact => "SELECT NULL, text FROM brain WHERE id = ?1",
         TrashKind::Crew => "SELECT NULL, name FROM crew WHERE id = ?1",
         TrashKind::Team => "SELECT NULL, name FROM teams WHERE id = ?1",
+        TrashKind::Message => "SELECT NULL, body FROM messages WHERE id = ?1",
         TrashKind::Chat => "SELECT NULL, name FROM chats WHERE id = ?1",
     };
     let (group, name): (Option<String>, String) =
         conn.query_row(sql, [one.id], |r| Ok((r.get(0)?, r.get(1)?)))?;
     let whole = in_group(group.as_deref(), &name);
     Ok(match one.kind {
-        TrashKind::Comment | TrashKind::Fact => cut(&one_line(&whole), BEGINNING),
+        TrashKind::Comment | TrashKind::Message | TrashKind::Fact => {
+            cut(&one_line(&whole), BEGINNING)
+        }
         _ => whole,
     })
 }
@@ -218,7 +221,7 @@ pub(crate) fn who_put_it_there(conn: &Connection) -> Result<WentThere, CoreError
     let mut statement = conn.prepare(
         "SELECT kind, issue_id, before, actor, id FROM events
          WHERE kind IN ('attachment.trash', 'brain.trash', 'chat.trash', 'comment.trash',
-             'issue.trash', 'label.trash', 'link.trash', 'project.trash', 'team.trash')
+             'issue.trash', 'label.trash', 'link.trash', 'message.trash', 'project.trash', 'team.trash')
          ORDER BY id",
     )?;
     let mut rows = statement.query([])?;
@@ -308,6 +311,7 @@ fn of_kind(
             "NULL, it.created_by, NULL, NULL, it.outside",
             "AND trashed_with IS NULL",
         ),
+        TrashKind::Message => ("NULL, it.author, NULL, NULL, it.outside", ""),
         TrashKind::Link | TrashKind::Comment => (
             "it.issue_id, it.author, NULL, NULL, it.outside OR
                  (SELECT outside FROM issues WHERE issues.id = it.issue_id)",
@@ -321,7 +325,7 @@ fn of_kind(
         TrashKind::Fact => (
             "NULL, it.author, it.kind,
                  (SELECT name FROM projects WHERE projects.id = it.project_id),
-                 EXISTS(SELECT 1 FROM imported_ids WHERE kind='project' AND ours=it.project_id)",
+                 it.outside OR EXISTS(SELECT 1 FROM imported_ids WHERE kind='project' AND ours=it.project_id)",
             "",
         ),
         _ => ("NULL, NULL, NULL, NULL, 0", ""),
@@ -492,6 +496,21 @@ fn holds(
             folder: None,
         })
     })?;
+    if matches!(kind, TrashKind::Project | TrashKind::Team) {
+        let within = if kind == TrashKind::Project {
+            "p.id=?1"
+        } else {
+            "p.team_id=?1 AND p.trashed_at IS NULL"
+        };
+        holds.messages = conn.query_row(
+            &format!(
+                "SELECT count(*) FROM messages m JOIN rooms r ON r.id=m.room_id
+             JOIN projects p ON p.id=r.project_id WHERE {within} AND m.trashed_at IS NULL"
+            ),
+            [id],
+            |r| r.get(0),
+        )?;
+    }
     if kind == TrashKind::Issue {
         // It holds no other issue.
         (holds.open_issues, holds.finished_issues) = (0, 0);

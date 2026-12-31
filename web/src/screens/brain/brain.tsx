@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
+import { FromOutside } from '../../icons/marks.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { Ago, Day, When } from '../../parts/ago.tsx'
 import { Button, IconButton } from '../../parts/button.tsx'
@@ -425,7 +426,7 @@ function Line({ project, line, crew, today, off, hrefOf, useField, edit, onTrash
         <Portrait name={line.author} face={crew.find(({ name }) => name === line.author)?.portrait} size={28} silent />
       )}
       <div className="brain-line">
-        <div className={line.kind === 'learned' ? 'brain-text' : 'brain-text brain-text-ours'}><Markdown text={shortText(line)} /></div>
+        <div className={line.kind === 'learned' ? 'brain-text' : 'brain-text brain-text-ours'}>{line.outside && <FromOutside />}<Markdown text={shortText(line)} outside={line.outside ?? false} /></div>
         <div className="brain-by"><By line={line} hrefOf={hrefOf} /></div>
         <Checked line={line} today={today} />
         {writing.isWritten && <p className="brain-state">You wrote new words for it. They aren’t saved yet.</p>}

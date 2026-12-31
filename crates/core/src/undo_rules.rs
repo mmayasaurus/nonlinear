@@ -189,6 +189,7 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("seen_room", Err(OWN)),
     ("list_room", Err(SETTING)),
     ("learn", Err(NEW)),
+    ("decide_from", Err(NEW)),
     ("resolve", Err(NEW)),
     // ---- Chats with AI models ----
     ("chat_new", Err(NEW)),
@@ -318,13 +319,13 @@ pub(crate) fn way(kind: &str) -> Way {
         // Taking back that an issue was filed puts it into the trash, as long as nothing has
         // happened to it.
         "issue.create" => Way::Trash,
-        "link.trash" | "attachment.trash" | "brain.trash" | "chat.trash" | "comment.trash"
-        | "crew.retire" | "issue.trash" | "label.trash" | "project.trash" | "team.trash" => {
-            Way::PutBack
-        }
+        "message.trash" | "link.trash" | "attachment.trash" | "brain.trash" | "chat.trash"
+        | "comment.trash" | "crew.retire" | "issue.trash" | "label.trash" | "project.trash"
+        | "team.trash" => Way::PutBack,
         "link.put_back"
         | "attachment.put_back"
         | "brain.put_back"
+        | "message.put_back"
         | "chat.put_back"
         | "comment.put_back"
         | "crew.bring_back"

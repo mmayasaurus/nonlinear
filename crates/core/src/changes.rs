@@ -263,8 +263,11 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         | "mac_model.back" | "mac_model.change" | "mac_model.open" | "tuning.usual" => {
             (&[Part::Chats], Others::None)
         }
+        "message.put_back" | "message.trash" => {
+            (&[Part::Trash, Part::Rooms, Part::Inbox], Others::None)
+        }
         "room.say" => (&[Part::Rooms, Part::Inbox], Others::None),
-        "room.read" | "room.list" | "room.told" => (&[Part::Rooms], Others::None),
+        "room.read" | "room.list" | "room.hide" | "room.told" => (&[Part::Rooms], Others::None),
         "chat.put_back" | "chat.trash" => (&[Part::Trash, Part::Chats], Others::None),
         _ => return None,
     })

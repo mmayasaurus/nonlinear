@@ -94,12 +94,13 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | Task | State | Pull requests | What is missing |
 |---|---|---|---|
 | 5/1 | begun | #39, #125, #171 | The drawings are there, including the missing room states. The trial with real programs and the owner's yes to the new drawings aren't done. |
-| 5/2 | begun | #0 | Issue rooms share comments and their source labels. Emptying a project clears its room history and Inbox entries. File uploads and individual message trash outside issues are missing. |
+| 5/2 | begun | #0 | Issue rooms share comments, sources and attachments. Replies, receipts and individual message Trash work across rooms. Other rooms still lack attachments. |
 | 5/3 | begun | #0 | Holder delivery follows the round limit. Ordinary comments and restored notices skip repeat reminders. Defaults include 2,000 characters per agent message and 90% of a known allowance. The controls, account policies and full shift states are missing. |
-| 5/4 | begun | #0 | Briefs flag other agents’ messages. Room reads page forward and retries skip inaccessible messages. The full range of text and load cases is untested. |
-| 5/6 | begun | #0 | The live calls and changes for Rooms are in place. Running chats and the calls for turning messages into other work are separate. |
-| 5/7 | begun | #0 | The commands, tools and hooks share Rooms. Repeat a room read for the next unread messages. Only the typed command takes a file, on an issue. Creating work from a message is missing. |
-| 5/11 | begun | #172, #0 | Rooms use live data, including partner teams, shared drafts and read counts. Issue moves keep the same editor. Browser verification, files outside issues, message actions and the full circle controls remain. |
+| 5/4 | begun | #0 | Room reads keep the first read time and show reply IDs and available context. Retries recheck access. Large conversations still need a browser trial. |
+| 5/5 | begun | #0 | The owner can save a decision from a room. Its source and outside warning survive Trash. Creating issues and facts, replacing a decision and setting review dates are still open. |
+| 5/6 | begun | #0 | Rooms have window calls for search, decisions and hiding issue rooms. Other conversions and running chats are separate. |
+| 5/7 | begun | #0 | The command and MCP tool take a reply ID. Reads identify the parent. Only the typed command takes a file, on an issue. |
+| 5/11 | begun | #172, #0 | Live reply drafts, unread jump and divider, readers, Trash with undo, search, More, issue invitations, narrow room switcher and decisions. Browser checks, files outside issues, settling and full circle controls remain. |
 | 5/11b | begun | #172 | Settling and folding threads works in Rooms in the gallery with made-up data. Core storage, `non`, issue comments and real data are missing. |
 | 5/13 | begun | #172 | The crew states, pausing, take-back and stop-all screens are built in the gallery with made-up data. Core and server support and connecting them to the live Crew page are missing. |
 | 6/1 | begun | #39, #125, #171 | The drawings are there, including the missing orchestrator states. The trial with real accounts and the owner's yes to the new drawings aren't done. |

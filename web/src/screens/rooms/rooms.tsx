@@ -2,6 +2,8 @@ import { useCallback, useMemo, useState, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { FromOutside, ProjectMark, StatusMark } from '../../icons/marks.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
+import { textOf } from '../../parts/drafts.ts'
+import { Popup } from '../../parts/popup.tsx'
 import { Button, MayBeOff } from '../../parts/button.tsx'
 import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
 import { Leads, TextLink } from '../../parts/link.tsx'
@@ -17,6 +19,8 @@ import { Switch } from '../../parts/tick.tsx'
 import { Title } from '../../parts/title.tsx'
 import type { MadeOf, RoomId, RoomView } from './made-of.ts'
 import type { RoomHere, RoomsProps, TalkProps } from './props.ts'
+import { readGiven, resolveGiven, takenAfter, whoCanBeNamed } from './naming.ts'
+import { keepMessage, NAMES, WORDS } from './write.tsx'
 import { RoomTalk } from './talk.tsx'
 import { useNow } from './use-now.ts'
 import { groupsOf, hasSettled, nowSaid, roomKey, whoIsIn } from './words.ts'
@@ -29,6 +33,7 @@ export interface CameOut {
 }
 
 export interface RoomProps extends TalkProps {
+  tools?: ReactNode
   /** "Hide settled" is kept for each room. */
   onHideSettled?: (hides: boolean) => void
   cameOut?: readonly CameOut[]
@@ -50,7 +55,7 @@ export function Rooms({ list, room: given }: { list: RoomsProps; room: RoomProps
   return (
     <div ref={watch} className="rooms-screen">
       <div className="rooms-inside" data-chosen={list.open !== null || undefined}>
-        {room ? <RoomHead {...room} mark={<RoomMark room={room.here.room} {...list} size={20} />} /> : <header className="room-head"><h1>Rooms</h1></header>}
+        {room ? <RoomHead key={roomKey(room.here.room)} {...room} list={hasBoth ? undefined : list} mark={<RoomMark room={room.here.room} {...list} size={20} />} /> : <header className="room-head"><h1>Rooms</h1></header>}
         <div className="rooms-body">
           <RoomList {...list} open={open} />
           {room && <Room {...room} />}
@@ -207,7 +212,7 @@ function Lines({ some, ...props }: RoomsProps & { some: readonly RoomView[] }) {
       {some.map(({ room, name, new: fresh }) => {
         const key = roomKey(room)
         const isOpen = props.open !== null && roomKey(props.open) === key
-        const count = isOpen ? 0 : fresh
+        const count = fresh
         return (
           <li key={key} data-key={key}>
             <Leads href={props.hrefOf(room)} className="rooms-line" current={isOpen}>
@@ -265,20 +270,32 @@ function RoomForIssue({ found, onSearch, onListRoom, off }: RoomsProps) {
 
 // ---------- The head and the right side ----------
 
-function RoomHead({ here, mark, page, hidesSettled = false, onHideSettled, issue, sidebar }: RoomProps & { mark: ReactNode }) {
+function RoomHead({ here, mark, page, hidesSettled = false, onHideSettled, issue, sidebar, tools, list }: RoomProps & { mark: ReactNode; list: RoomsProps | undefined }) {
   const { many, makers } = whoIsIn(here.room, here.agents)
   const hasAny = useHasSettled(page)
   const id = typeof here.room === 'object' && 'issue' in here.room ? here.room.issue : undefined
   const known = id === undefined ? undefined : issue(id)
   return (
     <header className="room-head">
+      {list && <Popup label="Rooms" side="bottom start" width={300}
+        button={<Button icon="rooms">Rooms <span className="room-next"><Icon name="chevron" size={12} /></span></Button>}>
+        <div className="room-switch"><RoomList {...list} /></div>
+      </Popup>}
       <span className="room-head-mark">{mark}</span>
       <h1><Title lines={1}>{here.name}</Title></h1>
-      <p>{many}{makers !== '' && <span className="room-makers">{makers}</span>}{!many.includes('you') && ', and you'}</p>
+      {list && sidebar ? (
+        <div className="room-faces">
+          <Button size="small" label="Show who’s in this room" onPress={() => { sidebar.controller.open({ kind: 'overview' }) }}>
+            {here.agents.slice(0, 2).map((one) => <Portrait key={one.id} name={one.name} face={one.portrait} size={18} silent />)}
+            {here.agents.length}
+          </Button>
+        </div>
+      ) : <p>{many}{makers !== '' && <span className="room-makers">{makers}</span>}{!many.includes('you') && ', and you'}</p>}
       {hasAny && onHideSettled && <Switch label="Hide settled" isSelected={hidesSettled} onChange={onHideSettled} />}
       {id !== undefined && known && (
         <Button href={known.href} icon={<StatusMark kind={here.status ?? known.status} size={16} silent />}>{`Open ${id}`}</Button>
       )}
+      {tools}
       {sidebar && (
         <SidebarToggle
           isOpen={sidebar.controller.state.open}
@@ -294,12 +311,13 @@ function RoomHead({ here, mark, page, hidesSettled = false, onHideSettled, issue
 const useHasSettled = (page: RoomProps['page']) => useMemo(() => hasSettled(page?.lines ?? []), [page])
 
 /** Who is in the room, and what the room is for. */
-function Beside({ here, page, cameOut = [], issue, madeHref, agentWork, onAgent, toWork }: RoomProps & { onAgent: (agent: number) => void; toWork: ReturnTo }) {
+function Beside({ here, page, others, writing, saying, cameOut = [], issue, madeHref, agentWork, onAgent, toWork }: RoomProps & { onAgent: (agent: number) => void; toWork: ReturnTo }) {
   const now = useNow()
   const hasAny = useHasSettled(page)
   const box = useGoesAway<HTMLElement>(toWork)
   const isPair = typeof here.room === 'object' && 'pair' in here.room
   const about = here.about === undefined ? undefined : issue(here.about)
+  const can = whoCanBeNamed(here.room, here.agents, others)
   const isEmpty = page !== null && page.lines.length === 0
   return (
     <aside ref={box} className="room-beside" aria-label="In this room">
@@ -327,6 +345,29 @@ function Beside({ here, page, cameOut = [], issue, madeHref, agentWork, onAgent,
           </ul>
         </section>
       ))}
+      {typeof here.room === 'object' && 'issue' in here.room && (
+        <section className="room-invite">
+          <Menu label="Ask an agent to join" search="Find an agent" width={260}
+            nothing="No other agents are available."
+            foot="Choose an agent, then send your message to invite them."
+            button={<Button icon="plus" isDisabled={saying.isSaving}>Ask an agent…</Button>}>
+            {can.others.map((one) => (
+              <MenuItem key={one.key} text={one.label} icon={<Portrait name={one.label} face={one.agent?.portrait} size={20} silent />}
+                onAction={() => {
+                  const all = [...can.special, ...can.here, ...can.others]
+                  const text = textOf(writing, WORDS)
+                  const given = resolveGiven(text, readGiven(textOf(writing, NAMES)), all)
+                  const next = takenAfter({ text, given }, 0, 0, one, all)
+                  keepMessage(writing, saying, next.text, next.given)
+                  const field = box.current?.closest('.room')?.querySelector<HTMLTextAreaElement>('.room-write textarea')
+                  requestAnimationFrame(() => { field?.focus(); field?.setSelectionRange(field.value.length, field.value.length) })
+                }}>
+                <Words>{one.label}</Words>
+              </MenuItem>
+            ))}
+          </Menu>
+        </section>
+      )}
       {about && (
         <section className="room-about">
           <h2>They talk about</h2>
@@ -358,6 +399,7 @@ function Beside({ here, page, cameOut = [], issue, madeHref, agentWork, onAgent,
 
 function WhatBelongs({ here, isEmpty }: { here: RoomHere; isEmpty: boolean }) {
   if (here.room === 'everyone') return <About title="What belongs here">News that others need, and questions that anybody may answer. Talk about one issue goes into its own room.</About>
+  if ('issue' in here.room) return <About title="This room">{`Messages here are also comments on ${here.room.issue}. Hiding this room keeps every comment on the issue.`}</About>
   if (!isEmpty || !('project' in here.room)) return null
   return <About title="What belongs here">{`News and questions about ${here.name}. What has to be done becomes an issue.`}</About>
 }

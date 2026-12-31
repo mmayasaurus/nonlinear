@@ -30,7 +30,7 @@ export function useAtEnd({ hasNewest, last, watch, wrote, onVisible, onMoved }: 
   const checkSeen = () => {
     const at = box.current
     // In a place that isn't drawn everything is 0 pixels high, and nobody sees it.
-    if (hasNewest && document.visibilityState === 'visible' && at && at.clientHeight > 0) onVisible(at)
+    if (document.visibilityState === 'visible' && at && at.clientHeight > 0) onVisible(at)
   }
   const seen = useEffectEvent(checkSeen)
   const goes = (now: boolean) => {
@@ -84,7 +84,7 @@ export function useAtEnd({ hasNewest, last, watch, wrote, onVisible, onMoved }: 
   }, [wrote, last])
 
   useEffect(() => {
-    if (last !== undefined && hasNewest) seen()
+    if (last !== undefined) seen()
   }, [last, hasNewest, watch])
   return {
     box,

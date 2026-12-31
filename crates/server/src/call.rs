@@ -175,6 +175,8 @@ fn rule(op: &Op) -> (&'static str, Needs) {
             ChatOp::Tune { .. } => ("tune chat", Sets),
             ChatOp::Usual { .. } => ("usual tuning", Sets),
         },
+        Op::Window(WindowOp::DecideFrom { .. }) => ("decide from a message", Stores),
+        Op::Window(WindowOp::FindInRooms { .. }) => ("find in rooms", Shows),
         Op::Window(WindowOp::RoomPage { .. }) => ("room page", Shows),
         Op::Window(WindowOp::SeenRoom { .. }) => ("seen room", Stores),
         Op::Window(WindowOp::ListRoom { .. }) => ("list room", Stores),

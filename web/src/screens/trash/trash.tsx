@@ -33,6 +33,8 @@ import {
 } from './thrown.ts'
 import './trash.css'
 
+const restore = (kind: TrashKind) => kind === 'message' || kind === 'comment' ? 'Restore' : 'Put back'
+
 /** Something that wasn't put back. */
 export interface NotBack {
   key: number
@@ -132,14 +134,14 @@ export function Trash({ trash, onPutBack, puttingBack, onEmpty, refused = [], pr
                 <Button
                   size="snug"
                   icon="undo"
-                  label={`Put back ${calledInTrash(item)}`}
+                  label={`${restore(item.kind)} ${calledInTrash(item)}`}
                   isPending={busy.has(keyOf(item))}
                   onPress={() => {
                     onPutBack(item)
                   }}
                   off={off}
                 >
-                  Put back
+                  {restore(item.kind)}
                 </Button>
               </li>
             ))}
@@ -182,7 +184,7 @@ function Thrown({ at }: { at: number }) {
 }
 
 const icons: Record<Exclude<TrashKind, 'issue' | 'project'>, IconName> = {
-  comment: 'comment', file: 'file', link: 'link', label: 'tag', fact: 'brain', crew: 'person', team: 'crew', chat: 'comment',
+  comment: 'comment', file: 'file', link: 'link', label: 'tag', fact: 'brain', crew: 'person', team: 'crew', chat: 'comment', message: 'comment',
 }
 
 function Mark({ kind }: { kind: TrashKind }) {

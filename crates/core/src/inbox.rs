@@ -437,7 +437,11 @@ const HIDDEN_ROOMS: &str = "SELECT n.event_id FROM rooms r
     LEFT JOIN crew a ON a.id=r.crew_a LEFT JOIN crew b ON b.id=r.crew_b
     CROSS JOIN room_names n ON n.room_id=r.id
     WHERE p.trashed_at IS NOT NULL OR t.trashed_at IS NOT NULL
-       OR a.trashed_at IS NOT NULL OR b.trashed_at IS NOT NULL";
+       OR a.trashed_at IS NOT NULL OR b.trashed_at IS NOT NULL
+    UNION SELECT n.event_id FROM room_names n JOIN messages m ON m.id=n.message_id
+        WHERE m.trashed_at IS NOT NULL
+    UNION SELECT n.event_id FROM room_names n JOIN comments c ON c.id=n.comment_id
+        WHERE c.trashed_at IS NOT NULL";
 
 /// What one of the owner's lines needs of what it is about. Nothing of an issue or a team in
 /// the trash.

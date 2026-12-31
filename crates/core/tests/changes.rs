@@ -1092,8 +1092,20 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         &[("agent-a", "room.read", "", "1 message")],
     );
     says(
-        &|| b.store.list_room(&owner(), one).unwrap(),
+        &|| b.store.trash(&owner(), TrashKind::Message, "1").unwrap(),
+        &[("owner", "message.trash", "Message m1", "")],
+    );
+    says(
+        &|| b.store.put_back(&owner(), TrashKind::Message, "1").unwrap(),
+        &[("owner", "message.put_back", "", "Message m1")],
+    );
+    says(
+        &|| b.store.list_room(&owner(), one, false).unwrap(),
         &[("owner", "room.list", "", one)],
+    );
+    says(
+        &|| b.store.list_room(&owner(), one, true).unwrap(),
+        &[("owner", "room.hide", "", one)],
     );
     let file = |name: &str| {
         let (sha, _) = b.store.save_blob(&owner(), name.as_bytes()).unwrap();

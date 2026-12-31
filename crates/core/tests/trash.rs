@@ -289,6 +289,7 @@ fn putting_back_restores_every_link() {
     // A chat with a model is in no team, and goes and comes back like the rest.
     let chat = b.store.chat_new(&owner_ctx(), &a_chat()).unwrap();
     b.store.chat_say(&owner_ctx(), chat, "Hello?", &[]).unwrap();
+    let message = common::bin::room_message(&b, "Hello?");
     let there = |b: &Bench| {
         let mut all = all_there_is(b);
         // Which agents are where is in there too.
@@ -317,6 +318,7 @@ fn putting_back_restores_every_link() {
         (TrashKind::Team, "TST".into()),
         (TrashKind::Team, "oth".into()),
         (TrashKind::Chat, chat.to_string()),
+        (TrashKind::Message, message),
         (TrashKind::Crew, a.id.to_string()),
     ] {
         kinds.push(kind);

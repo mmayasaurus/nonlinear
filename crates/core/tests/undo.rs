@@ -203,7 +203,7 @@ const GO_BACK: &str = "account.rename brain.check_again_on brain.checked_by brai
 /// Those of the trash go back too. `trash.rs` holds how.
 const OF_THE_TRASH: &str = "attachment.put_back attachment.trash brain.put_back brain.trash
     chat.put_back chat.trash comment.put_back comment.trash crew.bring_back crew.retire issue.put_back
-    issue.trash link.put_back link.trash label.put_back label.trash project.put_back project.trash team.put_back
+    issue.trash message.put_back message.trash link.put_back link.trash label.put_back label.trash project.put_back project.trash team.put_back
     team.trash";
 
 /// That an issue was filed has no way back in the history. Whoever has just filed it can
@@ -215,7 +215,7 @@ const STAY: &str = "account.add account.remove ask.answer ask.new ask.over ask.r
     import.page import.batch link.add backup.not_copied backup.second_folder board.renumber brain.add check.fail
     check.pass check.wait claim.ask_handoff claim.end claim.override claim.start claim.told clock.gap comment.add crew.add
     crew.key draft.set folder.name folders.ask handoff.add hooks.add hooks.take_away inbox.read label.create pref.set project.add
-    proof.add pull.change pull.new repo.name room.list room.read room.say room.told
+    proof.add pull.change pull.new repo.name room.hide room.list room.read room.say room.told
     requests.forget session.clear session.continue session.end session.lapse session.run
     session.run_end session.start session.take_over session.watch status.add team.add tokens.count
     trash.empty trash.finished

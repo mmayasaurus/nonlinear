@@ -55,24 +55,51 @@ impl Store {
             ));
         }
         self.write(ctx, "learn", &(kind, text, source, project), |tx| {
-            fits_fact(text)?;
-            at_most_if_any(LINE, source, "A source", SHORTER)?;
-            let key = name_key(text);
-            let team = filed_under(tx, project)?;
-            if let Some(there) = same(tx, kind, &key, team, project)? {
-                return Ok(there);
-            }
-            let entry = Entry {
-                team,
-                project,
-                kind,
-                text,
-                source: optional(source),
-                author: &tx.ctx.actor.author()?,
-            };
-            add(tx, None, &entry)
+            keep(tx, kind, text, source, project, None)
         })
     }
+}
+
+pub(crate) fn keep(
+    tx: &Tx,
+    kind: &str,
+    text: &str,
+    source: Option<&str>,
+    project: Option<i64>,
+    from: Option<(crate::SaidId, bool)>,
+) -> Result<i64, CoreError> {
+    fits_fact(text)?;
+    at_most_if_any(LINE, source, "A source", SHORTER)?;
+    let team = filed_under(tx, project)?;
+    let outside = from.is_some_and(|(_, outside)| outside);
+    if let Some(there) = same(tx, kind, &name_key(text), team, project, outside)? {
+        if from.is_some() {
+            return Err(CoreError::Invalid(
+                "This decision already exists. Open the shared brain to review it.".into(),
+            ));
+        }
+        return Ok(there);
+    }
+    let entry = Entry {
+        team,
+        project,
+        kind,
+        text,
+        source: optional(source),
+        author: &tx.ctx.actor.author()?,
+    };
+    let id = add(tx, None, &entry)?;
+    if let Some((post, outside)) = from {
+        let (comment, message) = match post {
+            crate::SaidId::Comment(c) => (Some(c), None),
+            crate::SaidId::Message(m) => (None, Some(m)),
+        };
+        tx.conn.execute(
+            "UPDATE brain SET from_comment=?2,from_message=?3,outside=?4 WHERE id=?1",
+            params![id, comment, message, outside],
+        )?;
+    }
+    Ok(id)
 }
 
 /// The team a fact is filed under: its project's, or without a project the only
@@ -139,14 +166,15 @@ fn same(
     key: &str,
     team: Option<i64>,
     project: Option<i64>,
+    outside: bool,
 ) -> Result<Option<i64>, CoreError> {
     let mut statement = tx.conn.prepare(
         "SELECT id, text FROM brain
          WHERE kind = ?1 AND project_id IS ?2 AND (?2 IS NOT NULL OR team_id IS ?3)
-           AND trashed_at IS NULL
+           AND trashed_at IS NULL AND outside=?4
          ORDER BY id",
     )?;
-    let mut rows = statement.query(params![kind, project, team])?;
+    let mut rows = statement.query(params![kind, project, team, outside])?;
     while let Some(row) = rows.next()? {
         if name_key(&row.get::<_, String>(1)?) == key {
             return Ok(Some(row.get(0)?));

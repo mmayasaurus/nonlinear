@@ -251,6 +251,7 @@ function Now({ store, place }: { store: MadeUp; place: string }) {
       const sentKeys = new Set(going)
       send(`say ${key}`, JSON.stringify({ say: what, ...(along.length > 0 && { files: along.map(({ name }) => name) }) }), () => {
         add(key, 'owner', what.text, {
+          answers: what.answers,
           names: what.names.map((who) => {
             const agent = typeof who === 'object' && 'crew' in who ? everybody.find((one) => one.id === who.crew) : undefined
             return { who, to: agent?.id ?? null, state: { waits: agent ? whyOf(agent) : 'working' } }

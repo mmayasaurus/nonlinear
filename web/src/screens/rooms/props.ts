@@ -82,6 +82,10 @@ export interface TalkProps extends Pick<FromStore, 'useAllDrafts' | 'useUnsaved'
   onEarlier: () => void
   /** Everything up to this message was on the screen. */
   onSeen: (upto: SaidId) => void
+  onTrash?: (id: SaidId) => void
+  /** Bring a search result or a linked message into view. */
+  jump?: { key: string } | undefined
+  markedAll?: boolean
   onLeaveCircle?: (circle: CircleView, then: () => void) => void
   /** Puts a line into the clipboard with which somebody can tell this agent that a message waits. */
   onCopyLine: (crew: number) => void
@@ -89,6 +93,7 @@ export interface TalkProps extends Pick<FromStore, 'useAllDrafts' | 'useUnsaved'
   /** Opens a quoted code location in the sidebar (from a draft tag or a sent owner message). */
   onOpenQuote?: ((quote: { path: string; from: number; to: number; issue?: string | undefined; folder?: string | undefined }) => void) | undefined
   /** Opens what makes something of a message: "New issue" for an issue, `Become` for the others. */
+  onDecide?: (said: SaidView) => void
   onMake?: (kind: Kind, said: SaidView) => void
 }
 

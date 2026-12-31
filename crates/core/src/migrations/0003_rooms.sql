@@ -13,9 +13,24 @@ INSERT INTO rooms DEFAULT VALUES;
 CREATE TABLE messages(
   id INTEGER PRIMARY KEY AUTOINCREMENT, room_id INTEGER NOT NULL REFERENCES rooms,
   author TEXT NOT NULL, at INTEGER NOT NULL, body TEXT NOT NULL, outside INTEGER NOT NULL DEFAULT 0,
-  answers INTEGER REFERENCES messages, trashed_at INTEGER
+  answers INTEGER REFERENCES messages, trashed_at INTEGER, emptied_at INTEGER
 ) STRICT;
 CREATE INDEX messages_in_room ON messages(room_id,trashed_at,id,author);
+
+-- A decision keeps its source even when the original is emptied.
+ALTER TABLE brain ADD COLUMN outside INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE brain ADD COLUMN from_comment INTEGER REFERENCES comments;
+ALTER TABLE brain ADD COLUMN from_message INTEGER REFERENCES messages;
+CREATE INDEX decisions_from_comment ON brain(from_comment) WHERE from_comment IS NOT NULL;
+CREATE INDEX decisions_from_message ON brain(from_message) WHERE from_message IS NOT NULL;
+
+-- A read of an unaddressed message has no delivery notice to keep its time.
+CREATE TABLE room_reads(
+  comment_id INTEGER REFERENCES comments, message_id INTEGER REFERENCES messages,
+  crew_id INTEGER NOT NULL REFERENCES crew, read_at INTEGER NOT NULL,
+  CHECK((comment_id IS NULL) <> (message_id IS NULL)),
+  UNIQUE(comment_id,crew_id), UNIQUE(message_id,crew_id)
+) STRICT;
 
 CREATE TABLE room_seen(
   who TEXT NOT NULL, room_id INTEGER REFERENCES rooms, issue_id INTEGER REFERENCES issues,
@@ -42,3 +57,7 @@ CREATE INDEX room_recent ON room_names(crew_id,told_at) WHERE by_crew IS NOT NUL
 CREATE INDEX room_by_comment ON room_names(comment_id);
 CREATE INDEX room_by_message ON room_names(message_id);
 CREATE INDEX room_rounds ON room_names(room_id,issue_id,event_id);
+
+DROP INDEX trashings;
+CREATE INDEX trashings ON events(kind) WHERE kind IN ('attachment.trash', 'brain.trash', 'chat.trash',
+  'comment.trash', 'issue.trash', 'label.trash', 'link.trash', 'message.trash', 'project.trash', 'team.trash');

@@ -286,6 +286,7 @@ fn events_about(before: &All, changed: &BTreeMap<&Row, Vec<&str>>) -> Vec<String
             id.is_some_and(|id| gone.contains(&(name, id)))
         };
         its_issue && !(of == "brain" && ["add", "trash", "put_back"].contains(&what))
+            || of == "room" && names("message")
             || names(of)
             || of == "check" && names("comment")
     });
@@ -326,6 +327,11 @@ fn only_what_was_chosen_goes() {
             TrashKind::Team => one.team.into(),
             TrashKind::Crew => panic!("nobody of the crew is ever removed"),
             TrashKind::Chat => one.chat.to_string(),
+            TrashKind::Message => {
+                let id = common::bin::room_message(&b, SAID);
+                common::bin::room_message(&b, SAID);
+                id
+            }
         };
         let before = all(&b);
         trash(&b, *kind, &id);
@@ -499,5 +505,9 @@ const GOES: &[(TrashKind, &[&str])] = &[
             "chats 1: emptied_at model name trashed_at",
             "search_chats 2, 3, 4: gone",
         ],
+    ),
+    (
+        TrashKind::Message,
+        &["messages 1: body emptied_at trashed_at"],
     ),
 ];

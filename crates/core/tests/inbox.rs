@@ -1528,7 +1528,14 @@ fn a_project_in_the_trash_takes_the_lines_of_its_issues_along() {
         answers: None,
         files: vec![],
     };
-    b.store.say(&a.ctx(), &message).unwrap();
+    let sent = b.store.say(&a.ctx(), &message).unwrap();
+    assert_eq!(numbers(&b), (1, 2));
+    let nonlinear_core::SaidId::Message(post) = sent.id else {
+        unreachable!()
+    };
+    trash(&b, TrashKind::Message, post);
+    assert_eq!(numbers(&b), (1, 1));
+    put_back(&b, TrashKind::Message, post);
     assert_eq!(numbers(&b), (1, 2));
 
     let told = |change: &dyn Fn()| {

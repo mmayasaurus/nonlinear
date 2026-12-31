@@ -77,6 +77,7 @@ export function seenUpTo(
   shown: readonly Entry[],
   already: { key: string; at: Ms } | null,
   isVisible: (key: string, foldedParent?: string) => boolean,
+  firstUnread?: string,
 ): SaidView | null {
   const lastLine = lines.findLast((line) => 'said' in line)
   if (!lastLine || !('said' in lastLine)) return null
@@ -91,6 +92,23 @@ export function seenUpTo(
     for (const answer of entry.answers) rendered.set(saidKey(answer.id), folded)
   }
 
+  // A room cursor covers every earlier message. Don't skip an unseen page
+  // or a reply that was grouped under a much older message.
+  if (firstUnread) {
+    const number = (post: SaidView) => 'comment' in post.id ? post.id.comment : post.id.message
+    const unread = lines.flatMap((line) => 'said' in line && !isOwn(line.said) ? [line.said] : [])
+      .sort((a, b) => number(a) - number(b))
+    const first = unread.findIndex((one) => saidKey(one.id) === firstUnread)
+    if (first < 0) return null
+    let seen = null
+    for (const post of unread.slice(first)) {
+      const key = saidKey(post.id)
+      if (already && number(post) <= Number(already.key.slice(1))) continue
+      if (!rendered.has(key) || !isVisible(key, rendered.get(key))) break
+      seen = post
+    }
+    return seen
+  }
   for (let i = lines.length - 1; i > after; i--) {
     const line = lines[i]
     if (!line || !('said' in line)) continue
@@ -128,6 +146,7 @@ export function useInSight(all: readonly Line[] = none) {
   return {
     lines,
     newest,
+    goTo,
     wrote: now.wrote,
     hasEarlier: at > 0,
     hasLater,

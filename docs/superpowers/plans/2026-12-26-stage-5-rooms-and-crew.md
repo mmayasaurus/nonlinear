@@ -244,9 +244,9 @@ pub struct SaidView { pub id: SaidId, pub by: String, pub at: Ms, pub text: Stri
 pub enum RoomLine { Said(SaidView), Asks(AskView), Handoff(Handoff) }   // what a room shows, in order of time
 pub struct RoomView { pub room: RoomId, pub name: String, pub new: u32, pub last_at: Option<Ms>, pub open_names: u32 }
 Store::{say(&Ctx, &Say) -> Said, rooms(&Ctx) -> Vec<RoomView>, room(&Ctx, &RoomId, before: Option<SaidId>, limit) -> RoomPage,
-        seen_room(&Ctx, &RoomId, upto: SaidId), list_room(&Ctx, issue: &str)}   // `list_room`: "Room for an issue…"
+        seen_room(&Ctx, &RoomId, upto: SaidId), list_room(&Ctx, issue: &str, hide: bool)}
 ```
-The first table file makes `rooms`, `messages`, `room_seen` and `room_names`, and adds `comments.answers`. The project or crew numbers identify the kind of room. `room_seen.listed` keeps an issue in the list by its permanent number, even when the issue moves. A cursor is a comment or message number so two lines in the same millisecond stay distinct. The issue page, its room and the command line use the same issue attachments. A message on an issue can name one version. Attachments in other rooms remain open. **An issue's room has no row in `rooms` and none in `messages`:** `say` writes a comment, `room` reads the issue's comments, questions and handoffs as lines. `Said` says what was saved and who will be told (from Task 3 on).
+The Rooms migration creates `rooms`, `messages`, `room_seen`, `room_reads` and `room_names`, and adds `comments.answers`. A message keeps its parent ID through Trash. Emptying Trash clears the body and keeps the number. The project or crew numbers identify the kind of room. `room_seen.listed` follows the permanent issue number even when the issue moves. Zero follows activity, 1 keeps it visible and −1 hides it until you add it again. A cursor is a comment or message number so two lines in the same millisecond stay distinct. The issue page, its room and the command line use the same issue attachments. A message on an issue can name one version. Attachments in other rooms remain open. **An issue's room has no row in `rooms` and none in `messages`:** `say` writes a comment, `room` reads the issue's comments, questions and handoffs as lines. `Said` says what was saved and who will be told (from Task 3 on).
 
 - [ ] **Step 1: Write the failing tests:**
 ```rust
@@ -312,7 +312,7 @@ a_reply_finds_its_names_by_the_index()                        // 100,000 names; 
 **Files:** `crates/core/src/rooms/read.rs`, `brief_parts.rs` and `brief.rs`. Tests in `crates/core/tests/rooms.rs` and `find.rs`.
 **Waits for:** 3
 
-**Interfaces (produces):** `Store::read_new(&Ctx) -> RoomReading`, `Store::read_room(&Ctx, &RoomId, before: Option<SaidId>) -> RoomReading` with `RoomReading { text: String, said: Vec<SaidView>, more: u32 }`; the brief's tenth part `said`. Reading marks the names as read. Only a regular room read advances `room_seen`. A targeted receipt leaves earlier messages unread. Retrying a request rechecks access and uses current issue IDs.
+**Interfaces (produces):** `Store::read_new(&Ctx) -> RoomReading`, `Store::read_room(&Ctx, &RoomId, before: Option<SaidId>) -> RoomReading` with `RoomReading { text: String, said: Vec<SaidView>, more: u32 }`; the brief's tenth part `said`. Reading marks names as read. A read of an unaddressed owner message records the first read time in `room_reads`. An excerpt for context makes no receipt. Only a regular room read advances `room_seen`. A targeted receipt leaves earlier messages unread. Retrying a request rechecks access and uses current issue IDs.
 
 What an agent gets to see:
 ```
@@ -323,7 +323,7 @@ Room of TST-12. From "agent-b" (codex), 2:42 PM, c812:
 Room of TST-12. From the owner, 2:47 PM, c815:
 > Carry on. No need to hand it over.
 
-To answer one: non say --answer c812 "…". Nobody has to answer.
+Reply with non say TST-12 "…" --answer c812.
 ```
 - [ ] **Step 1: Write the failing tests:**
 ```rust
@@ -342,10 +342,12 @@ reading_is_marked_once()                             // the same reply asked for
 - [ ] **Step 2: Run, implement, run.** Expected: 11 passed. **Step 3: Commit.** `git commit -m "core: give an agent only what is for it or new to it"`
 
 ### Task 5: Core: what a message becomes
-**Files:** Create: `crates/core/src/rooms/became.rs`, `migrations/NNNN_became.sql`. Modify: `issues.rs`, `brain.rs`, `trash.rs`, `search.rs`, `undo.rs`. Test: `crates/core/tests/became.rs`
+**Files:** `crates/core/src/rooms/mod.rs`, `brain.rs`, `brief_facts.rs`, `trash.rs`, `search.rs`, the Rooms migration and `crates/core/tests/rooms.rs`.
 **Waits for:** 2
 
-**Interfaces (produces):** `NewIssue.from: Option<SaidId>`; `Store::learn` gets `from: Option<SaidId>`; `Store::decide(&Ctx, &Decide { text, from: Option<SaidId>, project, check_again_on, instead_of: Option<i64> })`, for the owner; `instead_of` puts the older decision into the trash; `enum Became { Issue(String), Fact(i64), Decision(i64) }`; `TrashKind::Message`; the search's kind `message`. Table `became(comment_id, message_id, issue_id, brain_id, by, at)`. `by` is who pressed. What it became keeps the author of the message, also if that is a person or an agent of somebody else (9f), and stays outside text then.
+**Implemented here.** `Store::decide_from(ctx, room, from, text, project)` checks the original in the same transaction as `brain.add`. The decision keeps `from_comment` or `from_message` and its own `outside` flag. The window uses `RoomPage.decisions` to show the result. `TrashKind::Message` covers messages outside issues. Issue rooms use `TrashKind::Comment`. Room search returns matching IDs after checking access.
+
+**Still open.** Creating an issue or fact from a message, choosing a decision to replace, scheduling another check and including messages in general search.
 
 - [ ] **Step 1: Write the failing tests:**
 ```rust
@@ -367,7 +369,7 @@ a_projects_room_goes_into_the_trash_with_it()        // and comes back with it, 
 **Files:** The room calls use the existing dispatchers in `crates/server/src/{call,window}.rs` and `crates/wire/src/{call,window}.rs`. The current change feed carries `Part::Rooms`. Tests are in `crates/server/tests/{carried,server}.rs`. Running chats are separate.
 **Waits for:** 4 for messages, 5 for making something of a message, and 12b for running chats.
 
-**Interfaces (produces):** `Op::{Say(Say), Rooms, ReadNew, ReadRoom { room, before }}` and `WindowOp::{RoomPage, SeenRoom, ListRoom}`. Live updates name `Part::Rooms`, with the issue ID for issue comments. They carry no message text. A direct message uses `Say` with `RoomId::One`. The chat choice (`SayTo`), `from` in `Op::Learn` and `OwnerOp::{SetTalk, Decide}` remain open.
+**Interfaces (produces):** `Op::{Say(Say), Rooms, ReadNew, ReadRoom { room, before }}` and `WindowOp::{RoomPage, SeenRoom, ListRoom, FindInRooms, DecideFrom}`. Live updates name `Part::Rooms`, with the issue ID for issue comments. They carry no message text. A direct message uses `Say` with `RoomId::One`. The chat choice (`SayTo`), `from` in `Op::Learn` and `OwnerOp::{SetTalk, Decide}` remain open.
 
 - [ ] **Step 1: Write the failing tests:** `every_door_for_rooms_asks_for_a_key` (window, crew, none, a paired phone); `an_agent_cant_use_the_windows_or_the_owners_ops`; `a_message_shows_in_two_windows_within_a_second`; `no_body_is_in_a_log_or_an_error` (a marker word, also in a refused call); `to_a_running_chat_it_goes_by_say_and_else_as_a_letter`; `while_the_program_starts_or_ends_it_arrives_once` (200 tries at each moment, with 12's stand-in); `when_a_chat_begins_the_letters_that_nobody_read_are_named_and_not_poured_in` ("3 letters from before: non read new"); `an_agents_message_never_reaches_say` (as it is at first, and by no shape of a message; the owner's tick is Task 15; the stand-in writes down all that it hears; every `Op` with every kind of room); `non_wait_ends_for_the_owner_and_not_for_an_agent` (stage 8's `Wait`; without it: this one falls away); `a_claude_of_ours_takes_no_messages_around_nonlinear` (decision 4: `crossSessionInbound` is `refuse` in what the runner hands over, for chats that only talk too).
 - [ ] **Step 2: Run, implement, run.** Expected: 10 passed. **Step 3: Commit.** `git commit -m "server: add the doors for rooms"`
@@ -378,7 +380,7 @@ a_projects_room_goes_into_the_trash_with_it()        // and comes back with it, 
 
 | Command | Tool | Does |
 |---|---|---|
-| `say WHERE "text" [--to NAME…] [--answer c812] [--file PATH]` | `say` | WHERE is `everyone`, an issue's ID, a project or an agent. `--to holder` is whoever has the issue. If two things have that name: exit 1, with `project:NUMBER` and `agent:NAME` |
+| `say WHERE "text" [--to NAME…] [--answer c812 or m41] [--file PATH]` | `say` | WHERE is `everyone`, an issue's ID, a project or an agent. `--to holder` is whoever has the issue. If two things have that name: exit 1, with `project:NUMBER` and `agent:NAME` |
 | `rooms` | `rooms` | The rooms and what is new in each |
 | `read new`, `read WHERE [--before m41]` | `read` | As in Task 4 |
 
@@ -438,7 +440,7 @@ the_hook_reports_it_and_says_nothing()               // StopFailure: no output, 
 - [ ] **Step 2: Run, implement, run.** Expected: 9 passed. **Step 3: Commit.** `git commit -m "core: take back what one agent did since a time"`
 
 ### Task 11: Web: Rooms
-**Files:** `web/src/screens/rooms/live.tsx` supplies the existing `rooms.tsx`, `talk.tsx` and `write.tsx`. The sidebar and command menu share the entry in `screens/all.ts`. `/rooms?room=…` uses `roomKey`, the same key as the drafts. The project tab at `/project/:project/room` uses the same room. Tests in `web/tests/{rooms,real-rooms}.spec.ts`.
+**Files:** `web/src/screens/rooms/live.tsx` supplies the existing `rooms.tsx`, `talk.tsx` and `write.tsx`. The sidebar and command menu share the entry in `screens/all.ts`. `/rooms?room=…` uses `roomKey`, the same key as the drafts. The project tab at `/project/:project/room` uses the same room. `&post=c812` or `&post=m41` opens the message. Search covers older pages, with up to 500 hits in the room or across listed rooms. An invitation inserts a mention into the current draft. Send the message to notify the agent. Tests in `web/tests/{rooms,real-rooms}.spec.ts`.
 **Waits for:** 6. Only the actions that make something of a message need 5. The drawings are approved.
 
 - [ ] **Step 1: Write the failing tests:** the list as drawn, with what is new; a project's room is the same behind its tab "Room"; a question in a room is answered there and gone from "Waiting on you"; answers stand below what they answer; under your own message, how many have read it; an issue's room and its comments are the same, and what is written in one shows in the other within a second; `@` opens the list of names by keyboard and with VoiceOver, with "Everybody here" and "Whoever has it"; each name says how far it got, in words and live, and "Finished" has "Copy a line for it"; what is written stays when the server doesn't answer, as in 1b; a message becomes an issue in 1b's "New issue", filled in and not saved by itself, and a decision or a fact with its words to change; what it became stands under it; a message to the trash and back; "went back and forth 3 times" shows the last six messages and has "Say something" and "Leave it"; who was here lately and what each has now, with `<AgentWork>` at a press; between two agents: to read, and writing there is allowed and says that both will hear; HTML, a link and a picture address in a message do nothing by themselves; 10,000 messages; "Room for an issue…" finds the issue; empty rooms say what they are for; 960 by 640, every theme; `<RoomTalk size="small">` at 320 pixels.

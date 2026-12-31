@@ -67,6 +67,8 @@ import type { PracticeTeam } from '../wire/PracticeTeam.ts'
 import type { ProjectLine } from '../wire/ProjectLine.ts'
 import type { RepoChoice } from '../wire/RepoChoice.ts'
 import type { Reported } from '../wire/Reported.ts'
+import type { RoomId } from '../wire/RoomId.ts'
+import type { SaidId } from '../wire/SaidId.ts'
 import type { RoomPage } from '../wire/RoomPage.ts'
 import type { RoomReading } from '../wire/RoomReading.ts'
 import type { RoomView } from '../wire/RoomView.ts'
@@ -202,6 +204,8 @@ interface ChatAnswers extends Record<Name<ChatOp>, unknown> {
 
 interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   chats: ChatAnswers
+  decide_from: number
+  find_in_rooms: [RoomId, SaidId][]
   room_page: RoomPage
   seen_room: null
   list_room: null
@@ -333,6 +337,7 @@ const kinds = {
   runs_on: 'looks',
   sign_on: 'changes',
   runs_as: 'once',
+  runs: 'once',
   sign_off: 'changes',
   next: 'looks',
   list: 'looks',
@@ -430,6 +435,8 @@ const windowKinds = {
     mac_before: 'looks',
     mac_key: 'looks',
   },
+  decide_from: 'changes',
+  find_in_rooms: 'looks',
   room_page: 'looks',
   seen_room: 'changes',
   list_room: 'changes',
@@ -533,6 +540,10 @@ const windowKinds = {
   go_back: 'once',
   keep_lately: 'once',
   lately: 'looks',
+  running: 'looks',
+  running_counts: 'looks',
+  running_text: 'looks',
+  stop_running: 'once',
 } as const satisfies {
   [K in Name<WindowOp>]: K extends 'chats' ? Record<Name<ChatOp>, Kind> : Kind
 }

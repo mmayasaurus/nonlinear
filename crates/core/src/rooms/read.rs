@@ -19,6 +19,9 @@ fn render(room: &RoomId, s: &SaidView, before: bool, now: Ms) -> String {
     let body = quoted_from(&shown_safely(&s.text), s.outside);
     let when = crate::clock::ago(now.saturating_sub(s.at), 0);
     let mut header = format!("{context}{where_}. From {}, {when}, {}", who(&s.by), s.id);
+    if let Some(parent) = s.answers {
+        header.push_str(&format!(" in reply to {parent}"));
+    }
     for file in &s.files {
         header.push_str(&format!(". File {}, version {}", file.id, file.version));
     }
@@ -109,7 +112,7 @@ impl Store {
             let mut changed = false;
             let mut more = u32::try_from(candidates.len()).unwrap_or(u32::MAX);
             for (room_id, id) in candidates {
-                if room.is_some() && picks.len() >= 20 {
+                if room.is_some() && picks.iter().filter(|(_, _, context)| !context).count() >= 20 {
                     break;
                 }
                 let place = Place::find(tx.conn, ctx.actor, &room_id, false)?;
@@ -125,16 +128,30 @@ impl Store {
                     break;
                 }
                 left = left.saturating_sub(cost);
-                if room.is_none() {
+                if room.is_none() || (before.is_none() && post.answers.is_some()) {
                     let mut context = Vec::new();
-                    for earlier in place.earlier(tx.conn, n, 2)? {
+                    let mut previous = if room.is_none() {
+                        place.earlier(tx.conn, n, 2)?
+                    } else {
+                        Vec::new()
+                    };
+                    // The parent may be much older than the last two messages.
+                    if let Some(parent) = post.answers {
+                        let parent = place.number(parent)?;
+                        previous.retain(|id| *id != parent);
+                        previous.insert(0, parent);
+                    }
+                    for earlier in previous {
                         if picks
                             .iter()
                             .any(|(_, other, _)| *other == place.said(earlier))
                         {
                             continue;
                         }
-                        let mut before = place.view(tx.conn, earlier, tx.now)?;
+                        let Some(mut before) = place.views(tx.conn, &[earlier], tx.now)?.pop()
+                        else {
+                            continue;
+                        };
                         fit(&mut before, 80);
                         let size = words(&render(&room_id, &before, true, tx.now));
                         if size > left {
@@ -142,11 +159,14 @@ impl Store {
                         }
                         left -= size;
                         context.push((room_id.clone(), before.id, true));
+                        if context.len() == 2 {
+                            break;
+                        }
                     }
                     picks.extend(context.into_iter().rev());
                 }
                 if room.is_some() && before.is_none() {
-                    changed |= place.seen(tx, n, false)?;
+                    changed |= place.seen(tx, n, 0)?;
                 }
                 changed |= told::mark_read(tx, &place, n, false)?;
                 picks.push((room_id, id, false));
@@ -156,7 +176,8 @@ impl Store {
                 picks.reverse();
             }
             if changed {
-                tx.event("room.read", None, Value::Null, json!({"count":picks.len()}))?;
+                let count = picks.iter().filter(|(_, _, context)| !context).count();
+                tx.event("room.read", None, Value::Null, json!({"count":count}))?;
             }
             Ok((picks, more))
         })?;

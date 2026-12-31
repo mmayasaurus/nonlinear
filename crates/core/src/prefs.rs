@@ -360,6 +360,17 @@ fn draft_of(conn: &Connection, key: &str) -> Result<Subject, CoreError> {
         return Ok(id.map_or(Absent, |id| Item(TrashKind::Team, id)));
     }
     if kind == "room" {
+        if let Some(id) = without_copy_number(field)
+            .strip_prefix("become m")
+            .and_then(|n| n.parse::<i64>().ok())
+            && conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM messages WHERE id=?1)",
+                [id],
+                |r| r.get::<_, bool>(0),
+            )?
+        {
+            return Ok(Item(TrashKind::Message, id));
+        }
         // `room-project-2` goes with its project. The room of everyone, `room-one-4` and
         // `room-pair-4-5` go with nothing that the trash can hold. The room of an issue has the
         // issue's own ID. Any other kind is one that nobody knows here yet.

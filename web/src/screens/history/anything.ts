@@ -20,6 +20,7 @@ const hasLines: Readonly<Record<Part, boolean>> = {
   // The history leaves out what somebody only begins to write, and which pages were opened lately.
   drafts: false,
   lately: false,
+  running: false,
 }
 
 /** Whatever happens has a line there, so everything makes the answer an old one. */

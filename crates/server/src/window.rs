@@ -78,6 +78,7 @@ pub(crate) async fn answer(
         && !matches!(
             &op,
             WindowOp::Rows(_)
+                | WindowOp::FindInRooms { .. }
                 | WindowOp::RoomPage { .. }
                 | WindowOp::SeenRoom { .. }
                 | WindowOp::ListRoom { .. }
@@ -215,6 +216,23 @@ pub(crate) async fn answer(
         WindowOp::Chats(op) => {
             at_the_store(app, move |app| crate::chats::answer(app, &ctx, op)).await
         }
+        WindowOp::DecideFrom {
+            room,
+            from,
+            text,
+            project,
+        } => {
+            at_the_store(app, move |app| {
+                value(app.store.decide_from(&ctx, &room, from, &text, project))
+            })
+            .await
+        }
+        WindowOp::FindInRooms { room, text } => {
+            at_the_store(app, move |app| {
+                value(app.store.find_in_rooms(&ctx, room.as_ref(), &text))
+            })
+            .await
+        }
         WindowOp::RoomPage {
             room,
             before,
@@ -231,8 +249,11 @@ pub(crate) async fn answer(
             })
             .await
         }
-        WindowOp::ListRoom { issue } => {
-            at_the_store(app, move |app| value(app.store.list_room(&ctx, &issue))).await
+        WindowOp::ListRoom { issue, hide } => {
+            at_the_store(app, move |app| {
+                value(app.store.list_room(&ctx, &issue, hide))
+            })
+            .await
         }
         WindowOp::Rows(which) => at_the_store(app, move |app| value(app.store.rows(which))).await,
         WindowOp::WaitingOnYou => {

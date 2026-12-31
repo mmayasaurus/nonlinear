@@ -29,6 +29,16 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
         WindowOp::RunningCounts,
         WindowOp::RunningText { id: word.into() },
         WindowOp::StopRunning { id: word.into() },
+        WindowOp::DecideFrom {
+            room: nonlinear_wire::RoomId::Everyone,
+            from: nonlinear_wire::SaidId::Message(1),
+            text: "A choice".into(),
+            project: None,
+        },
+        WindowOp::FindInRooms {
+            room: None,
+            text: "word".into(),
+        },
         WindowOp::RoomPage {
             room: nonlinear_wire::RoomId::Everyone,
             before: None,
@@ -39,6 +49,7 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             upto: nonlinear_wire::SaidId::Message(1),
         },
         WindowOp::ListRoom {
+            hide: false,
             issue: "TST-1".into(),
         },
         WindowOp::AskLinearKey,

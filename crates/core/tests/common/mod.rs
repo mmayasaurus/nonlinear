@@ -206,7 +206,8 @@ pub fn parts(b: &Bench) -> BTreeMap<Part, String> {
             // What was counted and what the plans say are readings, and no event tells of them.
             Part::Usage => format!("{}", b.store.counts_tokens().unwrap()),
             Part::Rooms => format!(
-                "{} {} {}",
+                "{} {} {} {}",
+                rows("SELECT * FROM room_reads ORDER BY rowid"),
                 rows("SELECT * FROM messages ORDER BY id"),
                 rows("SELECT * FROM room_names ORDER BY id"),
                 rows("SELECT * FROM room_seen ORDER BY rowid")
@@ -222,7 +223,7 @@ pub fn parts(b: &Bench) -> BTreeMap<Part, String> {
                 format!("{list:?} {pages:?} {usual} {mac}")
             }
             // Kept in `lately.json` by the server, not in the database.
-            Part::Lately => String::new(),
+            Part::Lately | Part::Running => String::new(),
         }
     };
     Part::ALL.map(|part| (part, shown(part))).into()

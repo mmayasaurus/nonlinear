@@ -3424,10 +3424,11 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::LookInside { .. }
         | WindowOp::TakeAwayLeftover
         | WindowOp::GoBack { .. }
+        | WindowOp::DecideFrom { .. }
         | WindowOp::ListRoom { .. }
         | WindowOp::SeenRoom { .. }
         | WindowOp::KeepLately { .. } => true,
-        WindowOp::RoomPage { .. } => false,
+        WindowOp::FindInRooms { .. } | WindowOp::RoomPage { .. } => false,
         WindowOp::Rows(_)
         | WindowOp::Waiting
         | WindowOp::Inbox { .. }

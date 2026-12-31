@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useRef, type RefObject } from 'react'
+import { useEffect, useEffectEvent, useRef, type ReactNode, type RefObject } from 'react'
 import { Button as Pressed } from 'react-aria-components/Button'
 import { Input, SearchField } from 'react-aria-components/SearchField'
 import { Icon } from '../../icons/icon.tsx'
@@ -12,7 +12,10 @@ const NAME = 'Search in this view'
 /** Searching inside a view, in its bar: a button, or the field once it is open. `null` is
     closed. ⌘F opens it from anywhere on the screen. Esc empties the field, and then it
     closes it. */
-export function ViewSearch({ typed, opener, onType, onClose, onFirst }: {
+export function ViewSearch({ typed, opener, onType, onClose, onFirst, onPrevious, label = NAME, children }: {
+  label?: string
+  children?: ReactNode
+  onPrevious?: () => void
   typed: string | null
   /** The button that opens it. */
   opener: RefObject<HTMLButtonElement | null>
@@ -43,7 +46,7 @@ export function ViewSearch({ typed, opener, onType, onClose, onFirst }: {
       <IconButton
         ref={opener}
         icon="search"
-        label={NAME}
+        label={label}
         onPress={() => {
           onType('')
         }}
@@ -57,16 +60,20 @@ export function ViewSearch({ typed, opener, onType, onClose, onFirst }: {
         // From the button. In the field, the one that empties it doesn't come here.
         if (event.key === 'Escape' && typed !== '') onType('')
         else if (event.key === 'Escape') onClose()
-        else if (event.key === 'ArrowDown' || (event.key === 'Enter' && event.target === field.current)) {
+        else if (onPrevious && (event.key === 'ArrowUp' || (event.key === 'Enter' && event.shiftKey && event.target === field.current))) {
+          event.preventDefault()
+          onPrevious()
+        } else if (event.key === 'ArrowDown' || (event.key === 'Enter' && event.target === field.current)) {
           event.preventDefault()
           onFirst()
         }
       }}
     >
-      <SearchField aria-label={NAME} className="issue-search-field" autoFocus value={typed} onChange={onType}>
+      <SearchField aria-label={label} className="issue-search-field" autoFocus value={typed} onChange={onType}>
         <Icon name="search" size={16} />
         <Input ref={field} />
       </SearchField>
+      {children}
       {/* Not in the field: there it would be the one that only empties it. */}
       <Pressed className="issue-search-close" aria-label="Close the search" onPress={onClose}>
         <Icon name="close" size={14} />

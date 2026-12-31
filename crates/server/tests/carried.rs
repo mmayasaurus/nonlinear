@@ -100,9 +100,11 @@ fn seen_by(op: &Op) -> fn() {
             OwnerOp::Trash(_) | OwnerOp::PutBack(_) | OwnerOp::EmptyTrash(_) => what_goes_away,
         },
         Op::Window(op) => match op {
-            WindowOp::RoomPage { .. } | WindowOp::SeenRoom { .. } | WindowOp::ListRoom { .. } => {
-                a_room_reaches_the_window_and_only_its_recipient
-            }
+            WindowOp::DecideFrom { .. }
+            | WindowOp::FindInRooms { .. }
+            | WindowOp::RoomPage { .. }
+            | WindowOp::SeenRoom { .. }
+            | WindowOp::ListRoom { .. } => a_room_reaches_the_window_and_only_its_recipient,
             WindowOp::NamedIn { .. } => how_issues_are_tied,
             WindowOp::Running(_)
             | WindowOp::RunningCounts
@@ -2216,6 +2218,24 @@ async fn a_room_reaches_the_window_and_only_its_recipient() {
     assert_eq!(refused(&s, &a, page.clone()).await, "403");
     let contents: RoomPage = ask(&s, &window, page).await;
     assert_eq!(contents.lines.len(), 1);
+    let found: Vec<(RoomId, nonlinear_wire::SaidId)> = ask(
+        &s,
+        &window,
+        Op::Window(WindowOp::FindInRooms {
+            room: None,
+            text: "private".into(),
+        }),
+    )
+    .await;
+    assert_eq!(found, [(room.clone(), sent.id)]);
+    let decision = Op::Window(WindowOp::DecideFrom {
+        room: room.clone(),
+        from: sent.id,
+        text: "A choice".into(),
+        project: None,
+    });
+    assert_eq!(refused(&s, &a, decision.clone()).await, "403");
+    let _: i64 = ask(&s, &window, decision).await;
     assert_eq!(
         refused(
             &s,
@@ -2239,7 +2259,15 @@ async fn a_room_reaches_the_window_and_only_its_recipient() {
         }),
     )
     .await;
-    let () = ask(&s, &window, Op::Window(WindowOp::ListRoom { issue: id })).await;
+    let () = ask(
+        &s,
+        &window,
+        Op::Window(WindowOp::ListRoom {
+            issue: id,
+            hide: false,
+        }),
+    )
+    .await;
 }
 
 #[tokio::test]

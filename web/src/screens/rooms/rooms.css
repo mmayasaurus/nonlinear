@@ -59,6 +59,69 @@
     display: flex;
   }
 
+  .room-tools,
+  .room-faces {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .room-tools {
+    min-width: 0;
+
+    .issue-search {
+      width: min(410px, 49vw);
+      min-width: 275px;
+      height: 34px;
+      border-color: var(--acc);
+    }
+    [role='status'] {
+      padding-inline: 5px;
+      color: var(--mut);
+      font-size: 12px;
+      white-space: nowrap;
+    }
+  }
+  .room-previous,
+  .room-next {
+    display: flex;
+    transform: rotate(90deg);
+  }
+  .room-previous {
+    transform: rotate(-90deg);
+  }
+  .room-faces {
+    margin-right: auto;
+
+    button {
+      gap: 3px;
+      border-radius: 16px;
+    }
+  }
+  .room-switch .rooms-list {
+    max-height: 65vh;
+    border-right: 0;
+    padding: 4px;
+  }
+  .room-switch [aria-current]::after {
+    content: '✓';
+    color: var(--acc);
+  }
+  [data-message][data-match] {
+    border-radius: 8px;
+    outline: 2px solid var(--acc);
+    outline-offset: 3px;
+    background: var(--well);
+  }
+  .room-head:has(.issue-search) {
+    p,
+    .room-faces {
+      display: none;
+    }
+    .room-tools {
+      margin-left: auto;
+    }
+  }
+
   /* ---------- The list ---------- */
 
   .rooms-list {
@@ -216,6 +279,48 @@
     }
   }
 
+  .room-unread {
+    margin-bottom: 14px;
+    color: var(--acc);
+    font-weight: 700;
+
+    &::before, &::after { border-color: currentColor; }
+    > span {
+      padding: 3px 10px;
+      border-radius: 16px;
+      background: var(--soft);
+      --ko: var(--soft);
+    }
+  }
+  .room-trash-quote {
+    background: var(--well);
+    --ko: var(--well);
+    border-radius: 6px;
+    padding: 8px;
+    margin-bottom: 8px;
+  }
+  .room-jump {
+    display: flex;
+    justify-content: center;
+    padding-block: 4px;
+    .button {
+      color: var(--acc);
+      background: var(--soft);
+      --ko: var(--soft);
+      border: 1px solid var(--acc);
+      border-radius: 18px;
+    }
+  }
+  .room-readers li {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    padding: 7px 0;
+    border-bottom: 1px solid var(--line);
+    color: var(--mut);
+    strong { flex: 1; min-width: 0; color: var(--ink); }
+  }
+
   .room-nothing {
     align-self: center;
     width: 450px;
@@ -299,7 +404,7 @@
     display: flex;
     justify-content: flex-end;
     max-width: 74%;
-    padding-left: 34px;
+    padding-left: 60px;
 
     > .room-files {
       margin-top: 0;
@@ -323,7 +428,29 @@
   }
 
   /* It is there all the time, so Tab gets to it. */
+  .room-reply {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 8px;
+    margin: 0 var(--side) 6px;
+    background: var(--well);
+    --ko: var(--well);
+    border: 1px solid var(--line);
+    border-left: 3px solid var(--acc);
+    border-radius: 7px;
+    font-size: 13px;
+
+    > span {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
   .room-more {
+    display: flex;
     position: absolute;
     top: -4px;
     right: 0;
@@ -848,6 +975,22 @@
   /* Space for one of the two: the list, or the room that somebody chose. The same width stands in
      rooms.tsx, which draws no room beside the list then. */
   @container rooms (max-width: 900px) {
+    .room-head {
+      gap: 6px;
+      padding-inline: 10px;
+    }
+    .room-head:has(.issue-search) {
+      .room-head-mark,
+      > a {
+        display: none;
+      }
+      .room-tools {
+        flex: 1;
+      }
+      .issue-search {
+        width: 100%;
+      }
+    }
     .room-makers {
       display: none;
     }
@@ -864,6 +1007,13 @@
 
 /* A message becomes a decision or a fact. */
 @layer screens {
+  .become-outside {
+    padding: 9px 11px;
+    border: 1px dashed var(--prog);
+    border-radius: 8px;
+    background: var(--well);
+    line-height: 1.45;
+  }
   .become {
     display: flex;
     flex-direction: column;
