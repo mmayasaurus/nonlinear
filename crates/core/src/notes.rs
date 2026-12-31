@@ -1,13 +1,16 @@
 //! One thread regardless of what it is pinned to. The pin decides who can see
 //! it, where it is now and what to do when its subject disappears.
 use nonlinear_wire::{
-    CanvasNews, NewNote, NoteReply, NoteSeen, NoteState, NoteView, NotesOf, PinnedTo,
+    AskOpinions, CanvasNews, NewNote, NoteReply, NoteSeen, NoteState, NoteView, NotesOf, PinnedTo,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
 use crate::sizes::{NEWS, WHOLE, at_most};
 use crate::{Actor, CoreError, Ctx, Store, Tx, canvas, claims, people, views::shown};
+
+/// So many can be asked for at once.
+const OPINIONS: usize = 10;
 
 fn words(body: &str) -> Result<(), CoreError> {
     if crate::chat_says::says_nothing(body) {
@@ -164,6 +167,49 @@ impl Store {
                 }
             }
             Ok(false)
+        })
+    }
+
+    /// Asks several agents about one screen, each in a note of its own. All of them or none: whoever asks
+    /// again after a no would else ask some of them twice.
+    pub fn ask_opinions(&self, ctx: &Ctx, ask: AskOpinions) -> Result<Vec<i64>, CoreError> {
+        let picture = ask.picture.as_deref();
+        let checked = picture.map(|sha| self.checked(sha));
+        let hashes: Vec<_> = picture.into_iter().collect();
+        self.write_naming(ctx, "ask_opinions", &ask, &hashes, |tx| {
+            if ctx.actor != Actor::Owner {
+                return Err(CoreError::Forbidden("Only the owner can do this.".into()));
+            }
+            if ask.asks.is_empty() || ask.asks.len() > OPINIONS {
+                return Err(CoreError::Invalid(format!(
+                    "Ask for 1 to {OPINIONS} opinions at a time."
+                )));
+            }
+            let place = canvas::get(tx.conn, ctx.actor, ask.canvas)?;
+            let mut spot = ask.spot.clone();
+            canvas::spots::check(tx.conn, &place, &mut spot)?;
+            let pin = PinnedTo::Canvas {
+                canvas: ask.canvas,
+                spot,
+            };
+            let mut notes = Vec::new();
+            for one in &ask.asks {
+                let who = member(tx.conn, &place, &one.who)?;
+                let who = who.crew.map_or(Actor::Owner, Actor::Crew).author()?;
+                let id = add_for(tx, &place, &pin, &one.text, Some(&who))?;
+                if let Some(sha) = picture {
+                    tx.conn
+                        .execute("UPDATE notes SET picture=?1 WHERE id=?2", params![sha, id])?;
+                }
+                notes.push(id);
+            }
+            if let (Some(sha), Some(checked)) = (picture, checked) {
+                let (_, size) = crate::files::whole_file(tx.conn, self.dir(), sha, checked)?;
+                for id in &notes {
+                    self.keep_canvas_file(tx, ask.canvas, *id, sha, Ok(Some(size)))?;
+                }
+            }
+            Ok(notes)
         })
     }
 

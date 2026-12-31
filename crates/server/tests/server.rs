@@ -558,6 +558,12 @@ fn owner_ops() -> Vec<OwnerOp> {
             )
             .unwrap(),
         ),
+        OwnerOp::AskOpinions(
+            serde_json::from_value(
+                json!({"canvas":1,"spot":{"change":1,"mark":"whole","on":[]},"asks":[{"who":"agent-a","text":"x"}]}),
+            )
+            .unwrap(),
+        ),
         OwnerOp::NoteToIssue {
             note: 1,
             issue: serde_json::from_value(json!({"title": "Made of a note"})).unwrap(),

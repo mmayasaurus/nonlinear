@@ -91,7 +91,9 @@ export function markNow({ pin, found }: NoteView, shapes: ReadonlyMap<number, Sh
   })
   if ('strokes' in mark) {
     const [first] = places
-    return first ? { strokes: strokesAt(mark.strokes, first.at) } : on.length === 0 ? mark : { point: { x: 0, y: 0 } }
+    if (first) return { strokes: strokesAt(mark.strokes, first.at) }
+    // Without its thing the server says where they were. Until it knows, they are nowhere.
+    return on.length === 0 || found === 'lost' ? mark : 'whole'
   }
   if (places.length === 0 || places.includes(null)) return mark
   const parts = places.filter((one) => one !== null).map(({ at, its }) => ({ x: at.x + at.w * its.x, y: at.y + at.h * its.y, w: at.w * its.w, h: at.h * its.h }))

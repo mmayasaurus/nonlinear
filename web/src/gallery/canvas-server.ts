@@ -32,7 +32,7 @@ export class CanvasServer {
   readonly #hear: () => void
 
   constructor(title: string, hear: () => void) {
-    this.row = { id: 7, of: { issue: 'TST-14' }, title, change: 0, at: Date.now(), who: [], things: 0, picked: null, picked_issue: null }
+    this.row = { id: 7, of: { issue: 'TST-14' }, title, change: 0, at: Date.now(), who: [], things: 0, picked: null, picked_issue: null, project: 1 }
     this.#hear = hear
   }
 
@@ -99,7 +99,7 @@ export class CanvasServer {
     for (const thing of next) this.things.set(thing.id, thing)
     this.row.change = change
     this.#before.set(change, before)
-    this.changes = [...this.changes, { n: change, event: 100 + change, at: Date.now(), by, say, note: null, undoes, things: next.map(({ n }) => n) }]
+    this.changes = [...this.changes, { n: change, event: 100 + change, at: Date.now(), by, say, note: null, undoes, things: next.map(({ n }) => n), stays: say.startsWith('Asked for') }]
     this.#hear()
     return { change, event: 100 + change, things: next.map(({ n }) => n), overtook }
   }
@@ -117,7 +117,8 @@ export class CanvasServer {
     if (!thing) return change
     const [number, version] = [this.#pages.size + 1, (old?.screen?.version ?? 0) + 1]
     this.#pages.set(number, { thing: thing.n, version, by, html, parts: parts.map((part) => ({ name: null, id: null, text: '', at: { x: 0, y: 0, w: 0, h: 0 }, hidden: false, ...part })) })
-    this.things.set(id, { ...thing, screen: { html: number, version, by, waits_for: null } })
+    // A small change by the owner leaves it the agent's design.
+    this.things.set(id, { ...thing, screen: { html: number, version, by: by === 'owner' ? old?.screen?.by ?? by : by, waits_for: null } })
     this.#hear()
     return change
   }
@@ -128,12 +129,35 @@ export class CanvasServer {
     const versions = [...this.#pages.values()].filter((one) => one.thing === thing).map(({ version, by }) => ({ version, by, at: Date.now() }))
     return Promise.resolve({ thing, name: its.name, change: this.row.change, version: page.version, html: page.html, parts: page.parts, versions })
   }
-  /** Only the words of a part: enough for the gallery. */
+  async screenBack(thing: number, version: number) {
+    await this.#turn()
+    const page = [...this.#pages.values()].find((one) => one.thing === thing && one.version === version)
+    const its = [...this.things.values()].find(({ n }) => n === thing)
+    if (its && page) this.putScreen('owner', its.name, page.html, page.parts)
+  }
+  async askOpinions(asks: readonly { who: string; text: string }[], { spot, picture }: { spot: NewNote['pin']['canvas']['spot']; picture: string | null }) {
+    await this.#turn()
+    for (const { who, text } of asks) {
+      const id = (this.notes.at(-1)?.id ?? 0) + 1
+      this.notes = [...this.notes, { id, pin: { canvas: { canvas: 7, spot } }, body: text, for_who: who, picture, found: 'sure', state: 'open', author: 'owner', at: Date.now(), replies: [], seen_by: [], issue: null }]
+    }
+    this.#hear()
+  }
+  /** Only the words of a part and whether it shows: enough for the gallery. */
   async changePart({ thing, part, to }: Omit<ChangePart, 'canvas'>) {
     await this.#turn()
     const its = [...this.things.values()].find(({ n }) => n === thing)
     const page = this.#pages.get(its?.screen?.html ?? 0)
-    if (!its || !page || !('text' in to)) return
+    if (!its || !page) return
+    if ('hidden' in to) {
+      const doc = new DOMParser().parseFromString(page.html, 'text/html')
+      let one: Element | undefined = doc.body
+      for (const step of part.split('/')) one = one?.children[Number(step)]
+      if (one instanceof HTMLElement) one.style.display = to.hidden ? 'none' : ''
+      this.putScreen('owner', its.name, doc.documentElement.outerHTML, page.parts.map((its1) => (its1.path === part ? { ...its1, hidden: to.hidden } : its1)))
+      return
+    }
+    if (!('text' in to)) return
     const old = page.parts.find(({ path }) => path === part)
     this.putScreen('owner', its.name, page.html.replace(old?.text ?? '', to.text), page.parts.map((one) => (one.path === part ? { ...one, text: to.text } : one)))
   }

@@ -104,6 +104,7 @@ fn seen_by(op: &Op) -> fn() {
             | OwnerOp::ChangePart(_)
             | OwnerOp::ScreenBack { .. }
             | OwnerOp::AskScreens(_)
+            | OwnerOp::AskOpinions(_)
             | OwnerOp::PickToIssue { .. } => a_drawing_in_two_places,
             OwnerOp::NotRelated { .. } => how_issues_are_tied,
             OwnerOp::AddTeamLike { .. } => a_team_like_another,

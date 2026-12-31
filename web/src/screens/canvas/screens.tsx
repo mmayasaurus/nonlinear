@@ -40,24 +40,32 @@ export const screensIn = (things: readonly CanvasThing[], shapes: ReadonlyMap<nu
 /** A copy can be dark while the first one is light, so that both stand side by side. */
 export const isDark = (shape: Shape) => (shape['customData'] as { dark?: unknown } | undefined)?.dark === true
 
-export function Screens({ places, view, look, getScreen, onShown }: {
+/** A screen that was pasted, and whose design went for good with the canvas that it came from. */
+const isGone = ({ body, screen }: CanvasThing) => !screen && (body as { customData?: { gone?: unknown } }).customData?.gone === true
+
+export function Screens({ places, view, look, turn, getScreen, onShown }: {
   places: readonly Place[]
   view: { x: number; y: number; zoom: number }
   look: ProjectLook | null
+  /** Another one of these: ask once more for what didn't load. */
+  turn: string
   getScreen: (thing: number) => Promise<ScreenView>
-  onShown: (id: string, shown: Shown | null) => void
+  /** `problem`: why it didn't load. */
+  onShown: (id: string, shown: Shown | null, problem?: string) => void
 }) {
   return (
-    <div className="canvas-screens" aria-hidden="true" style={{ transform: `scale(${String(view.zoom)}) translate(${String(view.x)}px, ${String(view.y)}px)`, '--zoom': view.zoom } as CSSProperties}>
+    // Nothing in them takes the focus or a press. What can be done with their parts is in "Things".
+    <div className="canvas-screens" inert style={{ transform: `scale(${String(view.zoom)}) translate(${String(view.x)}px, ${String(view.y)}px)`, '--zoom': view.zoom } as CSSProperties}>
       {places.map(({ thing, shape }) => {
         const { x, y, w, h } = placeOf(shape)
         const mark = thing.screen
         const is = !mark ? 'bare' : mark.html === null ? 'waits' : isDark(shape) ? 'dark' : 'light'
         return (
           <div key={thing.id} className="canvas-page" data-is={is} data-phone={isPhone(w, h) || undefined} style={{ left: x, top: y, width: w, height: h }}>
+            {isGone(thing) && <p>This design isn’t available anymore. The canvas it came from was deleted.</p>}
             {!mark ? null : mark.html === null
               ? <><i style={{ width: '34%' }} /><i style={{ width: '58%', height: 34 }} /><i style={{ height: 120 }} /><i style={{ height: 52 }} /></>
-              : <Page id={thing.id} n={thing.n} html={mark.html} look={look} isDark={isDark(shape)} getScreen={getScreen} onShown={onShown} />}
+              : <Page id={thing.id} n={thing.n} html={mark.html} look={look} isDark={isDark(shape)} turn={turn} getScreen={getScreen} onShown={onShown} />}
           </div>
         )
       })}
@@ -65,22 +73,28 @@ export function Screens({ places, view, look, getScreen, onShown }: {
   )
 }
 
-function Page({ id, n, html, look, isDark: dark, getScreen, onShown }: { id: string; n: number; html: number; look: ProjectLook | null; isDark: boolean } & Pick<Parameters<typeof Screens>[0], 'getScreen' | 'onShown'>) {
+function Page({ id, n, html, look, isDark: dark, turn, getScreen, onShown }: { id: string; n: number; html: number; look: ProjectLook | null; isDark: boolean } & Pick<Parameters<typeof Screens>[0], 'turn' | 'getScreen' | 'onShown'>) {
   const frame = useRef<HTMLIFrameElement>(null)
   /** How often the frame came with its empty page: a frame that is moved within the page begins anew. */
   const [loads, setLoads] = useState(0)
   const [its, setIts] = useState<{ html: number; view: ScreenView } | string>()
-  const ask = useEffectEvent(() => getScreen(n))
+  const tell = useEffectEvent(onShown)
+  const ask = useEffectEvent(() => (typeof its === 'object' && its.html === html ? undefined : getScreen(n)))
   useEffect(() => {
     let isOver = false
-    ask().then(
+    ask()?.then(
       (view) => { if (!isOver) setIts({ html, view }) },
-      (why: unknown) => { if (!isOver) setIts(why instanceof Error ? why.message : String(why)) },
+      (why: unknown) => {
+        if (isOver) return
+        const says = why instanceof Error ? why.message : String(why)
+        setIts(says)
+        // The version before is still in the frame, and nobody should point at that.
+        tell(id, null, says)
+      },
     )
     return () => { isOver = true }
-  }, [html])
+  }, [html, turn, id])
   const css = useMemo(() => cssOf(look, dark), [look, dark])
-  const tell = useEffectEvent(onShown)
   useEffect(() => {
     const doc = frame.current?.contentDocument
     if (loads === 0 || !doc || typeof its !== 'object') return
@@ -97,7 +111,7 @@ function Page({ id, n, html, look, isDark: dark, getScreen, onShown }: { id: str
 }
 
 /** What each screen is called and who made it, above it, with what can be done with all of it. */
-export function ScreenLabels({ places, notes, onScreen, people, picked, isMarking, versions, onSelect, onVersions, onOpinions, onBack, onDark, onPick, onNotes, off, readOnly }: {
+export function ScreenLabels({ places, notes, onScreen, people, picked, isMarking, versions, broken, onAgain, onSelect, onVersions, onOpinions, onBack, onDark, onPick, onNotes, off, readOnly }: {
   places: readonly Place[]
   notes: readonly NoteView[]
   onScreen: (area: Area) => Area
@@ -107,6 +121,9 @@ export function ScreenLabels({ places, notes, onScreen, people, picked, isMarkin
   /** Somebody says what a note is on. Nothing here can be pressed then, and another bar stands at the bottom. */
   isMarking: boolean
   versions: ReadonlyMap<string, Shown>
+  /** Why some didn't load. */
+  broken: ReadonlyMap<string, string>
+  onAgain: () => void
   onSelect: (id: string) => void
   onVersions: (thing: CanvasThing) => void
   onOpinions: (thing: CanvasThing) => void
@@ -140,6 +157,7 @@ export function ScreenLabels({ places, notes, onScreen, people, picked, isMarkin
             <span className="canvas-label-words">
               <strong><Words>{name}</Words></strong>
               {mark && <span><Words>{mark.waits_for === null ? `Version ${String(mark.version)}${isPicked && hasRoom ? ', picked' : ''}` : `Waiting for ${mark.waits_for}`}</Words></span>}
+              {isGone(thing) && <span>Design not available</span>}
             </span>
           </Button>
           {isPicked && <Icon name="check" size={18} color="done" />}
@@ -158,7 +176,8 @@ export function ScreenLabels({ places, notes, onScreen, people, picked, isMarkin
           )}
         </div>
         {!isMarking && <div className="canvas-below" style={{ left: x, top: y + h, width: Math.max(w, 150) }}>
-          {canChoose && !isPicked && mark?.waits_for === null && <Button size="small" label={`Pick ${name}…`} off={readOnly ?? off} onPress={() => { onPick(thing) }}>Pick this design…</Button>}
+          {broken.has(thing.id) && <Button size="small" icon="undo" label={`Load ${name} again`} off={off} onPress={onAgain}>Try again</Button>}
+          {canChoose && !isPicked && !broken.has(thing.id) && mark?.waits_for === null && <Button size="small" label={`Pick ${name}…`} off={readOnly ?? off} onPress={() => { onPick(thing) }}>Pick this design…</Button>}
           {said.length > 0 && <Button size="small" look="quiet" icon="comment" onPress={onNotes}>{`${counted(said.length, 'note')} from ${authors.length === 1 ? authors[0] ?? '' : counted(authors.length, 'agent')}`}</Button>}
         </div>}
       </div>

@@ -128,7 +128,7 @@ impl Store {
             get(tx.conn, ctx.actor, id)?;
             let sql = "SELECT c.event,c.n FROM canvas_changes c JOIN events e ON e.id=c.event
                 WHERE c.canvas_id=?1 AND ((?2 AND ?3 IS NOT NULL AND c.n=?3) OR
-                ((NOT ?2 OR ?3 IS NULL) AND e.actor=?4 AND c.undoes IS NULL
+                ((NOT ?2 OR ?3 IS NULL) AND e.actor=?4 AND c.undoes IS NULL AND e.op<>'ask_screens'
                 AND NOT EXISTS(SELECT 1 FROM canvas_changes u WHERE u.canvas_id=c.canvas_id AND u.undoes=c.n)))
                 ORDER BY c.n DESC LIMIT 1";
             let (event, n): (i64, i64) = tx
@@ -138,6 +138,10 @@ impl Store {
                 .ok_or_else(|| CoreError::Invalid("There’s no drawing change to undo.".into()))?;
             if change.is_some_and(|wanted| wanted != n) {
                 return Err(CoreError::Forbidden("You can only undo your own latest drawing change.".into()));
+            }
+            // What the history doesn't take back isn't taken back here either.
+            if let Err(why) = crate::undo_rules::verdict_on(tx.conn, event)? {
+                return Err(CoreError::Invalid(why.into()));
             }
             let tx = Tx {
                 call: tx.call.map(|mut call| {

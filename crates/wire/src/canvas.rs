@@ -40,6 +40,9 @@ pub struct CanvasRow {
     /// The issue that was made of the picked design.
     #[serde(default)]
     pub picked_issue: Option<String>,
+    /// Its project, or that of its issue: its screens look like the others there.
+    #[serde(default)]
+    pub project: Option<i64>,
 }
 
 /// What the owner decided on. The name and the reason are those of that day.
@@ -93,6 +96,9 @@ pub struct CanvasChange {
     pub note: Option<i64>,
     pub undoes: Option<i64>,
     pub things: Vec<u32>,
+    /// It can't be undone: agents were asked for something with it.
+    #[serde(default)]
+    pub stays: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -289,6 +295,27 @@ pub struct AskScreens {
     /// The screen, or a part of it, that these are versions of.
     #[serde(default)]
     pub of: Option<crate::On>,
+}
+
+/// What several agents are asked to say about one screen. All of them hear of it, or nobody does.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(deny_unknown_fields)]
+pub struct AskOpinions {
+    pub canvas: i64,
+    pub spot: crate::Spot,
+    /// The screen as it looked then. Every note has the same one.
+    #[serde(default)]
+    pub picture: Option<String>,
+    pub asks: Vec<AskOpinion>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(deny_unknown_fields)]
+pub struct AskOpinion {
+    pub who: String,
+    pub text: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

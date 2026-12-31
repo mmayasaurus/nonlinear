@@ -1,7 +1,7 @@
 import type { Area } from '../../wire/Area.ts'
 import type { ProjectLook } from '../../wire/ProjectLook.ts'
 import type { ScreenPart } from '../../wire/ScreenPart.ts'
-import { clean } from './clean.ts'
+import { inMode } from './mode.ts'
 
 // What is done with the page inside of a frame: writing a screen into it, finding the part below a spot, and
 // drawing it into a picture. The frame is ours and has no scripts, so this page may look into it.
@@ -21,20 +21,23 @@ export function cssOf(look: ProjectLook | null | undefined, isDark: boolean): st
   return `:root{${lines.join(';')}}`
 }
 
-/** Puts a screen into its frame. It is read inside of the frame, so the policy of the frame counts for it. */
+/** Puts a screen into its frame. The server has taken out of it whatever could run, load or lead somewhere, and
+    here it is shown as it is. It is read inside of the frame, which has no scripts and a policy of its own: that
+    is the second lock. */
 export function fill(doc: Document, html: string, css: string, isDark: boolean): void {
-  const { inside, own } = clean(html)
   const root = doc.documentElement
+  // Only its first tag is read out here, for what stands in it. The policy of the window would complain of each
+  // style in the rest.
+  const { attributes } = new DOMParser().parseFromString(html.slice(0, Math.max(0, html.indexOf('<head'))), 'text/html').documentElement
   for (const { name } of [...root.attributes]) root.removeAttribute(name)
-  for (const [name, value] of own) root.setAttribute(name, value)
-  root.innerHTML = inside
-  // A screen can ask for the mode in its own CSS, with `[data-mode=dark]`, or as every page does. Then it gets
-  // the mode that somebody chose for this screen, and not that of the Mac.
+  for (const { name, value } of attributes) root.setAttribute(name, value)
+  root.innerHTML = html
+  // A screen can ask for the mode in its own CSS, with `[data-mode=dark]`, or as every page does.
   const mode = isDark ? 'dark' : 'light'
   root.dataset['mode'] = mode
   for (const one of root.querySelectorAll('style')) {
-    const asks = /\(\s*prefers-color-scheme\s*:\s*(dark|light)\s*\)/gi
-    if (asks.test(one.textContent)) one.textContent = one.textContent.replace(asks, (_, which: string) => (which.toLowerCase() === mode ? '(min-width: 0px)' : '(max-width: 0px)'))
+    const its = inMode(one.textContent, mode)
+    if (its !== one.textContent) one.textContent = its
   }
   const sheet = doc.createElement('style')
   sheet.textContent = css
@@ -122,9 +125,11 @@ function addressOf(doc: Document, w: number, h: number): string {
 /** One frame at a time: a list of canvases can have many screens. */
 let before: Promise<unknown> = Promise.resolve()
 /** The same for a screen that nobody has opened, for the small pictures. It stands in a frame for a moment, out
-    of sight: only there it looks as it will. */
-export function pictureOfHtml(html: string, css: string, isDark: boolean, w: number, h: number): Promise<string> {
+    of sight: only there it looks as it will. `isOver`: nobody waits for it anymore, so it isn't drawn, and the
+    next one takes its turn. */
+export function pictureOfHtml(html: string, css: string, isDark: boolean, w: number, h: number, isOver: AbortSignal): Promise<string> {
   const next = before.then(() => new Promise<string>((done, fail) => {
+    isOver.throwIfAborted()
     const frame = document.createElement('iframe')
     frame.setAttribute('sandbox', 'allow-same-origin')
     frame.inert = true
@@ -132,10 +137,14 @@ export function pictureOfHtml(html: string, css: string, isDark: boolean, w: num
     Object.assign(frame.style, { position: 'fixed', left: '0', top: '0', width: `${String(w)}px`, height: `${String(h)}px`, border: '0', visibility: 'hidden', pointerEvents: 'none', colorScheme: isDark ? 'dark' : 'light' })
     const end = (then: () => void) => {
       clearTimeout(late)
+      isOver.removeEventListener('abort', no)
       frame.remove()
       then()
     }
-    const late = setTimeout(() => { end(() => { fail(new Error('The screen didn’t load.')) }) }, PATIENCE)
+    const no = () => { end(() => { fail(new Error('The screen didn’t load.')) }) }
+    const late = setTimeout(no, PATIENCE)
+    isOver.addEventListener('abort', no)
+    frame.onerror = no
     frame.onload = () => {
       try {
         const doc = frame.contentDocument
@@ -143,8 +152,8 @@ export function pictureOfHtml(html: string, css: string, isDark: boolean, w: num
         fill(doc, html, css, isDark)
         const address = addressOf(doc, w, h)
         end(() => { done(address) })
-      } catch (why) {
-        end(() => { fail(why instanceof Error ? why : new Error(String(why))) })
+      } catch {
+        no()
       }
     }
     frame.src = FRAME

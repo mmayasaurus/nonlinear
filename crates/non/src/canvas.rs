@@ -84,9 +84,10 @@ fn thread(note: &NoteView) -> String {
         }
     }
     if !note.to_fill.is_empty() {
+        let who = note.for_who.as_deref().unwrap_or("an agent");
         let all: Vec<_> = note.to_fill.iter().map(|n| format!("#{n}")).collect();
         text.push_str(&format!(
-            "\nEmpty screens that wait for you: {}. Fill each with non canvas screen {canvas} '{}' FILE.html",
+            "\nEmpty screens that wait for {who}: {}. {who} fills each with non canvas screen {canvas} '{}' FILE.html",
             all.join(", "),
             all[0]
         ));

@@ -1,5 +1,6 @@
 //! The parent decides which team can see a drawing. Read it and check it in the same
 //! transaction, since an issue can move while an agent is drawing.
+mod css;
 mod draw;
 mod find_again;
 mod html;
@@ -89,6 +90,7 @@ pub(crate) fn get(conn: &Connection, actor: Actor, id: i64) -> Result<Canvas, Co
             things: 0,
             picked: picked.map(|pick| serde_json::from_str(&pick)).transpose()?,
             picked_issue: visible_issue_id(conn, actor, filed)?,
+            project,
         },
         team,
         issue,
@@ -277,7 +279,7 @@ pub(crate) fn view(
         item.screen = screens::mark(conn, item)?;
     }
     let mut query = conn.prepare(
-        "SELECT c.n,c.event,e.at,e.actor,c.say,c.note_id,c.undoes,c.things
+        "SELECT c.n,c.event,e.at,e.actor,c.say,c.note_id,c.undoes,c.things,e.op
         FROM canvas_changes c JOIN events e ON e.id=c.event WHERE c.canvas_id=?1 AND c.n>?2 AND c.n<=?3 ORDER BY c.n",
     )?;
     let mut rows = query.query(params![id, start, end])?;
@@ -292,6 +294,9 @@ pub(crate) fn view(
             note: r.get(5)?,
             undoes: r.get(6)?,
             things: serde_json::from_str(&r.get::<_, String>(7)?)?,
+            stays: r
+                .get::<_, Option<String>>(8)?
+                .is_some_and(|op| !crate::undo_rules::goes_back(&op)),
         });
     }
     canvas.change = end;

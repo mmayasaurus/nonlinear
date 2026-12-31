@@ -38,8 +38,9 @@ fn waits_for(item: &CanvasThing) -> Option<&str> {
     item.body["customData"]["asked"].as_str()
 }
 
-/// The owner pastes a screen from another canvas: its HTML comes along as the first version here. Only
-/// for the owner, who sees every canvas. An agent could name a screen of a team that it can't see.
+/// The owner copies a screen, on this canvas or from another: its HTML comes along as the first version of a
+/// screen of its own, by whoever designed it. Only for the owner, who sees every canvas. An agent could name
+/// a screen of a team that it can't see.
 pub(super) fn bring(tx: &Tx, canvas: &Canvas, n: u32, body: &mut Value) -> Result<(), CoreError> {
     let Some(from) = body["customData"]["screen"]["id"].as_i64() else {
         return Ok(());
@@ -47,21 +48,24 @@ pub(super) fn bring(tx: &Tx, canvas: &Canvas, n: u32, body: &mut Value) -> Resul
     if tx.ctx.actor != Actor::Owner {
         return Ok(());
     }
-    // Of a canvas that was emptied for good only the line is left.
     let made = tx.conn.execute(
         "INSERT INTO canvas_screens(canvas_id,n,version,change_no,author,at,html,parts)
-         SELECT ?1,?2,1,?3,author,?4,html,parts FROM canvas_screens WHERE id=?5 AND canvas_id<>?1 AND html<>''",
+         SELECT ?1,?2,1,?3,coalesce((SELECT o.author FROM canvas_screens o WHERE o.canvas_id=s.canvas_id AND o.n=s.n
+             AND o.id<=s.id AND o.author<>'owner' ORDER BY o.id DESC LIMIT 1),s.author),?4,s.html,s.parts
+         FROM canvas_screens s WHERE s.id=?5",
         params![canvas.row.id, n, canvas.row.change + 1, tx.now, from],
     )?;
     if made > 0 {
         body["customData"]["screen"]["id"] = json!(tx.conn.last_insert_rowid());
+    } else {
+        // Its canvas was deleted for good. The window says why the frame is empty.
+        body["customData"]["gone"] = json!(true);
     }
     Ok(())
 }
 
 /// What stands in the body belongs to the server. Whatever a window sends there, the thing keeps its
-/// own. Only a copy brings a name along, and only of a screen on the same canvas: `bring` has made
-/// one there of what the owner pasted from another.
+/// own. Only a copy brings a name along, which `bring` has made for it on this canvas.
 pub(super) fn keep_mark(
     conn: &Connection,
     canvas: i64,
@@ -103,10 +107,13 @@ pub(super) fn keep_mark(
 
 pub(super) fn mark(conn: &Connection, item: &CanvasThing) -> Result<Option<ScreenMark>, CoreError> {
     if let Some((id, version)) = html_of(item) {
-        let by: Option<String> = conn
-            .prepare_cached("SELECT author FROM canvas_screens WHERE id=?1")?
-            .query_row([id], |r| r.get(0))
-            .optional()?;
+        let by = match made_by(conn, item)? {
+            Some(by) => Some(by),
+            None => conn
+                .prepare_cached("SELECT author FROM canvas_screens WHERE id=?1")?
+                .query_row([id], |r| r.get(0))
+                .optional()?,
+        };
         return Ok(Some(ScreenMark {
             html: Some(id),
             version,
@@ -158,21 +165,19 @@ pub(crate) fn to_fill(conn: &Connection, canvas: i64, spot: &Spot) -> Result<Vec
 struct Kept {
     id: i64,
     change: i64,
-    author: String,
     html: String,
     parts: Vec<ScreenPart>,
 }
 
 fn kept(conn: &Connection, id: i64) -> Result<Kept, CoreError> {
-    let sql = "SELECT change_no,author,html,parts FROM canvas_screens WHERE id=?1";
-    let (change, author, html, parts): (_, _, _, String) = conn
+    let sql = "SELECT change_no,html,parts FROM canvas_screens WHERE id=?1";
+    let (change, html, parts): (_, _, String) = conn
         .prepare_cached(sql)?
-        .query_row([id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
+        .query_row([id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
     let parts = serde_json::from_str(&parts)?;
     Ok(Kept {
         id,
         change,
-        author,
         html,
         parts,
     })
@@ -333,6 +338,7 @@ fn put(
     }
     if let Some(own) = item.body["customData"].as_object_mut() {
         own.remove("asked");
+        own.remove("gone");
         own.insert(
             "screen".into(),
             json!({"id":tx.conn.last_insert_rowid(),"version":version}),
@@ -446,7 +452,13 @@ impl Store {
                 }
                 if let Some((id, _)) = html_of(item) {
                     let there = kept(tx.conn, id)?;
-                    has_seen(tx, &canvas, item, (&there.author, there.change), new.seen)?;
+                    // A copy is the owner's, whoever designed it.
+                    let by: String = tx.conn.query_row(
+                        "SELECT e.actor FROM canvas_changes c JOIN events e ON e.id=c.event WHERE c.canvas_id=?1 AND c.n=?2",
+                        params![new.canvas, there.change],
+                        |r| r.get(0),
+                    )?;
+                    has_seen(tx, &canvas, item, (&by, there.change), new.seen)?;
                 }
             }
             let page;

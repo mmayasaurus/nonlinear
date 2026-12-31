@@ -743,6 +743,7 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | OwnerOp::ChangePart(_)
                 | OwnerOp::ScreenBack { .. }
                 | OwnerOp::AskScreens(_)
+                | OwnerOp::AskOpinions(_)
                 | OwnerOp::PickToIssue { .. }
                 | OwnerOp::AddTeam { .. }
                 | OwnerOp::SaveField(_)

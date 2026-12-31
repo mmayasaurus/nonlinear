@@ -3,7 +3,7 @@ import { Button } from '../../parts/button.tsx'
 import { Empty } from '../../parts/empty.tsx'
 import type { People } from '../../parts/notes/notes.tsx'
 import { toast } from '../../parts/toast.tsx'
-import { useAnswer, useBasics, useDrafts, useNotNow, useRow, useRows, useStanding, useStore, useWhichData } from '../../store/hooks.tsx'
+import { useAnswer, useBasics, useDrafts, useNotNow, useRows, useStanding, useStore, useWhichData } from '../../store/hooks.tsx'
 import { Refused } from '../../store/carrier.ts'
 import type { Beside, Store } from '../../store/store.ts'
 import type { CanvasOf } from '../../wire/CanvasOf.ts'
@@ -172,7 +172,7 @@ function There({ id, data, first }: { id: number; data: number; first: CanvasVie
   const { answer: waiting } = useAnswer({ window: { who_waits: { canvas: id } } }, { parts: ['notes', 'names'] })
   const rows = useRows(team === undefined ? undefined : { team })
   const ofIssue = rows.find((row) => row.id === issue)
-  const inProject = project?.id ?? ofIssue?.project ?? null
+  const inProject = canvas.project
   const ofProject = projects.find((one) => one.id === inProject)
   /** ⌘Z takes it back, as it does with what is drawn. */
   const changeScreen = (op: OwnerOp, words: string) => {
@@ -222,7 +222,8 @@ function There({ id, data, first }: { id: number; data: number; first: CanvasVie
       getScreen={(thing) => store.call({ canvas_html: { canvas: id, thing: `#${String(thing)}`, version: null, part: null } })}
       look={ofProject?.look ?? null}
       project={ofProject?.name}
-      onLook={(to) => (ofProject ? edit([{ what: { project: ofProject.id }, changes: [{ field: 'look', from: ofProject.look ?? null, to }] }]) : Promise.resolve())}
+      onLook={(to, from) => (ofProject ? edit([{ what: { project: ofProject.id }, changes: [{ field: 'look', from, to }] }]) : Promise.resolve())}
+      onAskOpinions={(ask) => say({ owner: { ask_opinions: { canvas: id, ...ask } } })}
       onAskScreens={({ text, who, size, of: what }) => {
         if (store.whichData() !== data) throw new Error('A backup was restored. Reopen the canvas and try again.')
         return say({ owner: { ask_screens: { canvas: id, text, who, size: [size[0], size[1]], of: what } } })
@@ -320,6 +321,6 @@ export function ProjectCanvases({ project }: { project: ProjectView }) {
 export function IssueCanvases({ issue }: { issue: string }) {
   const { answer, problem } = useAnswer({ canvas_list: { issue } }, { parts: drawingBy, issues: [issue] })
   const { projects } = useBasics()
-  const its = useRow(issue)?.project
+  const its = answer?.[0]?.project
   return <CanvasesOfIssue look={projects.find(({ id }) => id === its)?.look ?? null} canvases={answer} problem={problem} openNotes={useOpenNotes({ issue })} href={hrefOf} onAdd={useAdd({ issue })} off={useNotNow()} {...useCards()} />
 }

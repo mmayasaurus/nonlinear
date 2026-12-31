@@ -532,6 +532,8 @@ pub enum OwnerOp {
     },
     /// Answers `ScreensAsked`.
     AskScreens(crate::AskScreens),
+    /// Answers the numbers of the notes, one for each.
+    AskOpinions(crate::AskOpinions),
     /// Files an issue made of a note. Answers what `FileIssue` does.
     NoteToIssue {
         note: i64,

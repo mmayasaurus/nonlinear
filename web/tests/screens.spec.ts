@@ -21,7 +21,7 @@ const notes = (page: Page) => page.evaluate(() => window.canvased.server.notes)
 const inside = (page: Page, which: number) => page.locator('.canvas-page iframe').nth(which).contentFrame()
 
 test('a part is found, chosen and noted, and the note follows it into the next version', async ({ page }) => {
-  await open(page)
+  const said = await open(page)
   const keep = inside(page, 0).getByText('Keep them', { exact: true })
   const at = await keep.boundingBox()
   if (!at) throw new Error('The button has no place on the page')
@@ -75,25 +75,32 @@ test('a part is found, chosen and noted, and the note follows it into the next v
   })
   await expect(page.getByText('Version 2')).toBeVisible()
   await expect.poll(async () => (await sign.boundingBox())?.y).toBeGreaterThan((before?.y ?? 0) + 40)
+  // Playwright wants to run something in every frame, and in that of a screen nothing runs.
+  expect(said.filter((line) => !/Blocked script execution in '.*\/frame'/.test(line))).toEqual([])
 })
 
 test('nothing in a screen runs, asks for something or leads out of its frame', async ({ page }) => {
   await open(page)
   const asked: string[] = []
   page.on('request', (request) => { asked.push(request.url()) })
-  // The core would have taken all of this out. Here it comes to the page as an agent wrote it.
+  // The core takes all of this out. If it ever missed something, the frame still has to hold: no scripts, and a
+  // policy that lets nothing load. What leads the frame itself away is held by the policy of the window, which
+  // only the real server sends.
   await page.evaluate(() => {
     window.canvased.server.putScreen('agent-b', 'Bad', `<p>Here</p><script>top.ran = true</script><img src="https://no.example/a.png" onerror="top.ran = true">
-      <iframe src="https://no.example"></iframe><meta http-equiv="refresh" content="0;url=https://no.example"><svg onload="top.ran = true"></svg>
+      <iframe src="https://no.example"></iframe><svg onload="top.ran = true"></svg>
       <style>p{background:url(https://no.example/b.png)} @import "https://no.example/c.css";</style><form action="https://no.example"><button autofocus onfocus="top.ran = true">Go</button></form>`,
     [{ path: '0', role: 'text', text: 'Here' }], { x: 940, y: 60, w: 390, h: 700 })
   })
-  const bad = inside(page, 2)
-  await expect(bad.getByText('Here')).toBeVisible()
-  await expect(bad.locator('script, iframe, meta, [onerror], [onload], [onfocus], [action]')).toHaveCount(0)
+  await expect(inside(page, 2).getByText('Here')).toBeVisible()
   await page.waitForTimeout(500)
   expect(await page.evaluate(() => 'ran' in window)).toBe(false)
   expect(asked.filter((address) => address.includes('no.example'))).toEqual([])
+  // Nor can the keyboard go into one: everybody would type into a field that isn't there.
+  for (let i = 0; i < 30; i++) {
+    await page.keyboard.press('Tab')
+    expect(await page.evaluate(() => document.activeElement?.tagName)).not.toBe('IFRAME')
+  }
   expect(await page.locator('.canvas-page iframe').first().getAttribute('sandbox')).toBe('allow-same-origin')
 })
 
@@ -134,4 +141,21 @@ test('with the keyboard alone: change the words of a part, and ask two agents fo
   await page.getByRole('button', { name: 'Ask for 2 versions' }).press('Enter')
   await expect(page.getByText('Waiting for agent-a')).toBeVisible()
   await expect(page.getByText('Waiting for agent-b')).toBeVisible()
+})
+
+test('what another window saved of the styles isn’t replaced unseen', async ({ page }) => {
+  await open(page)
+  await page.getByRole('button', { name: 'More', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Colors and fonts…' }).click()
+  const [accent, card] = [page.getByRole('textbox', { name: 'accent in light mode' }), page.getByRole('textbox', { name: 'card in light mode' })]
+  await accent.fill('#aa0000')
+  await page.evaluate(() => { window.canvased.setLook({ colors: [{ name: 'card', light: '#00bb00', dark: '#00bb00' }], fonts: [], sizes: [], corners: [] }) })
+  await expect(page.getByText('These styles were changed in another window.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Save styles' })).toBeDisabled()
+  await page.getByRole('button', { name: 'Use those' }).click()
+  await expect(card).toHaveValue('#00bb00')
+  await expect(accent).toBeHidden()
+  // The one that is removed last leaves the focus in the dialog.
+  await page.getByRole('button', { name: 'Remove card' }).press('Enter')
+  await expect.poll(() => page.evaluate(() => document.activeElement?.closest('[role=dialog]') !== null)).toBe(true)
 })

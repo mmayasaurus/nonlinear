@@ -1175,7 +1175,7 @@ const BLANK: &[(TrashKind, &str)] = &[
     (TrashKind::Note, "DELETE FROM note_seen WHERE note_id IN (SELECT value FROM json_each(:these))"),
     (TrashKind::Note, "DELETE FROM note_replies WHERE note_id IN (SELECT value FROM json_each(:these))"),
     (TrashKind::Note, "DELETE FROM canvas_files WHERE note_id IN (SELECT value FROM json_each(:these))"),
-    (TrashKind::Canvas, "UPDATE canvas_screens SET html='',parts='[]' WHERE canvas_id IN (SELECT value FROM json_each(:these))"),
+    (TrashKind::Canvas, "DELETE FROM canvas_screens WHERE canvas_id IN (SELECT value FROM json_each(:these))"),
     (TrashKind::Canvas, "UPDATE canvases SET title='',picked=NULL,trashed_at=coalesce(trashed_at,:now),emptied_at=:now WHERE id IN (SELECT value FROM json_each(:these))"),
     (TrashKind::Canvas, "DELETE FROM canvas_things WHERE canvas_id IN (SELECT value FROM json_each(:these))"),
     (TrashKind::Canvas, "DELETE FROM canvas_changes WHERE canvas_id IN (SELECT value FROM json_each(:these))"),

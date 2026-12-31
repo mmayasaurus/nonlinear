@@ -82,7 +82,7 @@ pub(crate) fn check(
 
 pub(crate) fn locate(conn: &Connection, id: i64, spot: &mut Spot) -> Result<Found, CoreError> {
     let mut area: Option<Area> = None;
-    let mut found = Found::Sure;
+    let (mut found, mut is_gone) = (Found::Sure, false);
     for on in &mut spot.on {
         let Some(item) = thing(conn, id, &format!("#{}", on.thing))? else {
             return Ok(Found::Lost);
@@ -106,7 +106,7 @@ pub(crate) fn locate(conn: &Connection, id: i64, spot: &mut Spot) -> Result<Foun
         }
         // A removed shape still gives the last place the note was seen.
         if item.gone {
-            found = Found::Lost;
+            (found, is_gone) = (Found::Lost, true);
         }
         let next = match &on.part {
             // As it was when the note was written. Only the window knows where the part is by now.
@@ -152,7 +152,14 @@ pub(crate) fn locate(conn: &Connection, id: i64, spot: &mut Spot) -> Result<Foun
         CanvasMark::Box(rect) => *rect = a,
         // The strokes went around the part or across it, and not from edge to edge. So they move
         // with it, and only the window knows by how much.
-        CanvasMark::Strokes(_) => (),
+        CanvasMark::Strokes(_) if !is_gone => (),
+        // Without the thing they stay where they were last seen.
+        CanvasMark::Strokes(all) => {
+            for (x, y) in all.iter_mut().flatten() {
+                *x = a.x + *x * a.w;
+                *y = a.y + *y * a.h;
+            }
+        }
         CanvasMark::Loop(points) => {
             let range = |axis: fn(&(f64, f64)) -> f64| {
                 points

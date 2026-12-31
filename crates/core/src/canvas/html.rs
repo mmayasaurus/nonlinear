@@ -1,21 +1,26 @@
 //! The HTML of a screen. An agent wrote it, so nothing in it may run, ask another address for
 //! something or lead anywhere. The frame that shows it allows none of that either: this is the
-//! first of the locks, and `web/src/screens/canvas/clean.ts` does the same once more.
+//! first of the locks, and the only place where anything is taken out: the window shows what is
+//! kept here as it is.
 //!
 //! A real parser reads it, as a browser would. What it can't mean to a browser isn't kept.
-use std::borrow::Cow;
 use std::collections::BTreeMap;
-use std::sync::LazyLock;
 
 use dom_query::{Document, NodeRef};
 use nonlinear_wire::{PartTo, ScreenPart, counted, name_key};
-use regex::{Captures, Regex};
 
+use super::css::{self, is_inside};
 use crate::CoreError;
 use crate::search::cut;
+use crate::sizes::{WHOLE, at_most};
 
 /// More parts than this nobody points at, and each is a line in a list.
 const PARTS: usize = 400;
+/// So many elements a page can have, and so many inside one another. A big table has some thousands,
+/// and a page that somebody can read is never that deep. Without an end, a small file could take all
+/// of the memory.
+const ELEMENTS: usize = 10_000;
+const DEEP: usize = 200;
 
 /// What can run, load, send or lead somewhere, by what it is called in words.
 const NEVER: &[(&str, &str)] = &[
@@ -70,85 +75,23 @@ const STYLES: &[&str] = &[
     "style",
 ];
 
-/// A word in CSS, however it is written: every letter can also stand there by its number.
-fn word(word: &str) -> String {
-    let letter = |c: char| {
-        let (small, big) = (c as u32, c.to_ascii_uppercase() as u32);
-        format!(r"(?:\\?{c}|\\0{{0,4}}(?:{small:x}|{big:x})\s?)")
-    };
-    word.chars().map(letter).collect()
+/// What was taken out of a document.
+#[derive(Default)]
+struct Left {
+    /// In words, for whoever sent it.
+    out: Vec<String>,
+    /// Whether anything was, also what nobody needs to hear of.
+    is_any: bool,
 }
 
-static IMPORT: LazyLock<Regex> = LazyLock::new(|| made(&format!("@{}[^;]*;?", word("import"))));
-static URL: LazyLock<Regex> = LazyLock::new(|| {
-    made(&format!(
-        r#"{}\(\s*(?:"([^"]*)"|'([^']*)'|([^)]*))\s*\)?"#,
-        word("url")
-    ))
-});
-/// These take an address as a plain text.
-static OTHERS: LazyLock<Regex> = LazyLock::new(|| {
-    made(&format!(
-        r"(?:{}|\b{})\((?:[^()]|\([^()]*\))*\)?",
-        word("image-set"),
-        word("src")
-    ))
-});
-
-/// Each of these is written above, and a test runs them all.
-fn made(pattern: &str) -> Regex {
-    #[allow(clippy::unwrap_used)]
-    Regex::new(&format!("(?is){pattern}")).unwrap()
-}
-
-/// Whether an address is in the file itself.
-fn is_inside(address: &str) -> bool {
-    let address: String = address
-        .chars()
-        .filter(|c| !c.is_whitespace() && !c.is_control())
-        .collect::<String>()
-        .to_ascii_lowercase();
-    address.starts_with('#')
-        || address.starts_with("data:image/")
-        || address.starts_with("data:font/")
-        || address.starts_with("data:application/font")
-        || address.starts_with("data:application/x-font")
-}
-
-fn clean_css<'a>(css: &'a str, elsewhere: &mut usize) -> Cow<'a, str> {
-    let mut count = 0;
-    let css = IMPORT.replace_all(css, |_: &Captures| {
-        count += 1;
-        ""
-    });
-    let css = URL
-        .replace_all(&css, |found: &Captures| {
-            let address = (1..=3)
-                .find_map(|n| found.get(n))
-                .map_or("", |one| one.as_str());
-            if is_inside(address) {
-                found[0].to_owned()
-            } else {
-                count += 1;
-                "none".to_owned()
-            }
-        })
-        .into_owned();
-    let css = OTHERS.replace_all(&css, |_: &Captures| {
-        count += 1;
-        "none"
-    });
-    *elsewhere += count;
-    Cow::Owned(css.into_owned())
-}
-
-/// The document as it is kept, and in words what was left out.
-fn clean(doc: &Document) -> Vec<String> {
+/// Leaves in a document only what a screen may have.
+fn clean(doc: &Document) -> Result<Left, CoreError> {
     let mut out: BTreeMap<&str, usize> = BTreeMap::new();
-    let mut elsewhere = 0;
+    let (mut elsewhere, mut is_any) = (0, false);
     for node in doc.root().descendants() {
         if node.is_comment() {
             node.remove_from_parent();
+            is_any = true;
             continue;
         }
         let Some(tag) = node.node_name() else {
@@ -160,37 +103,43 @@ fn clean(doc: &Document) -> Vec<String> {
                 *out.entry(called).or_default() += 1;
             }
             node.remove_from_parent();
+            is_any = true;
             continue;
         }
         if tag == "style" {
-            let css = node.text();
-            let fine = clean_css(&css, &mut elsewhere);
-            if *fine != *css {
-                node.set_text(&*fine);
+            let (fine, left) = css::clean(&node.text())?;
+            if left > 0 {
+                elsewhere += left;
+                node.set_text(fine);
             }
         }
         for attr in node.attrs() {
             let name = attr.name.local.to_ascii_lowercase();
             if name.starts_with("on") || LEADS.contains(&&*name) {
                 node.remove_attr(&attr.name.local);
+                is_any = true;
             } else if LOADS.contains(&&*name) {
                 if !is_inside(&attr.value) {
                     // A link that leads nowhere still looks like one to the reader of the parts.
                     elsewhere += usize::from(tag != "a");
                     node.remove_attr(&attr.name.local);
+                    is_any = true;
                 }
             } else if STYLES.contains(&&*name) {
-                let fine = clean_css(&attr.value, &mut elsewhere);
-                if *fine != *attr.value {
+                let (fine, left) = css::clean(&attr.value)?;
+                if left > 0 {
+                    elsewhere += left;
                     node.set_attr(&attr.name.local, &fine);
                 }
             }
         }
     }
     if elsewhere > 0 {
+        is_any = true;
         *out.entry("address outside of the file").or_default() += elsewhere;
     }
-    out.into_iter()
+    let out = out
+        .into_iter()
         .map(|(what, count)| match what {
             "address outside of the file" if count != 1 => {
                 format!("{count} addresses outside of the file")
@@ -201,7 +150,84 @@ fn clean(doc: &Document) -> Vec<String> {
             }
             _ => counted(count, what),
         })
-        .collect()
+        .collect();
+    Ok(Left { out, is_any })
+}
+
+fn too_big() -> CoreError {
+    CoreError::Invalid(format!(
+        "This page is too large to show. Keep it to {ELEMENTS} elements, with no more than {DEEP} \
+         inside one another. Draw the part that matters, or make several screens."
+    ))
+}
+
+/// Elements that a browser opens again in each paragraph, for as long as nobody closes them.
+const AGAIN: &[&str] = &[
+    "a", "b", "big", "code", "em", "font", "i", "nobr", "s", "small", "strike", "strong", "tt", "u",
+];
+
+/// Whether a page can be read at all. Some thousand of these that are never closed can become millions, and
+/// that happens while it is read.
+fn may_be_read(html: &str) -> bool {
+    let (mut count, mut open) = (0, [0_usize; AGAIN.len()]);
+    for piece in html.split('<').skip(1) {
+        let (closes, rest) = match piece.strip_prefix('/') {
+            Some(rest) => (true, rest),
+            None => (false, piece),
+        };
+        let end = rest
+            .find(|c: char| !c.is_ascii_alphanumeric())
+            .unwrap_or(rest.len());
+        let name = &rest[..end];
+        count += usize::from(!closes && name.starts_with(|c: char| c.is_ascii_alphabetic()));
+        if let Some(at) = AGAIN.iter().position(|one| one.eq_ignore_ascii_case(name)) {
+            open[at] = if closes {
+                open[at].saturating_sub(1)
+            } else {
+                open[at] + 1
+            };
+        }
+        if count > ELEMENTS || open.iter().sum::<usize>() > DEEP {
+            return false;
+        }
+    }
+    true
+}
+
+fn parsed(html: &str, read: fn(&str) -> Document) -> Result<Document, CoreError> {
+    if !may_be_read(html) {
+        return Err(too_big());
+    }
+    let doc = read(html);
+    // What isn't closed right can become more, and deeper, than what was written.
+    let (mut node, mut deep, mut count) = (doc.root(), 0, 0);
+    loop {
+        count += usize::from(node.is_element());
+        if deep > DEEP || count > ELEMENTS {
+            return Err(too_big());
+        }
+        if let Some(child) = node.first_child() {
+            (node, deep) = (child, deep + 1);
+            continue;
+        }
+        loop {
+            if deep == 0 {
+                return Ok(doc);
+            }
+            if let Some(next) = node.next_sibling() {
+                node = next;
+                break;
+            }
+            let Some(parent) = node.parent() else {
+                return Ok(doc);
+            };
+            (node, deep) = (parent, deep - 1);
+        }
+    }
+}
+
+fn page(html: &str) -> Result<Document, CoreError> {
+    parsed(html, |html| Document::from(html))
 }
 
 pub(super) struct Page {
@@ -220,18 +246,20 @@ pub(super) fn read(html: &str) -> Result<Page, CoreError> {
     if html.trim().is_empty() {
         return Err(invalid("The file is empty. Give the HTML of a screen."));
     }
-    finished(&Document::from(html), Vec::new())
+    finished(&page(html)?, Vec::new())
 }
 
 fn finished(doc: &Document, mut left_out: Vec<String>) -> Result<Page, CoreError> {
     // What a browser reads can differ from what was taken apart here, so what is kept is read
     // once more. The second time there must be nothing left to take out.
-    left_out.extend(clean(doc));
+    left_out.extend(clean(doc)?.out);
     let html = doc
         .try_html()
         .ok_or_else(|| invalid("This HTML can’t be read. Check that it is one whole page."))?;
-    let again = Document::from(html.clone());
-    if !clean(&again).is_empty() {
+    // It can grow beyond what was sent: also by one part after the other.
+    at_most(WHOLE, &html, "A screen", "Make the pictures in it smaller.")?;
+    let again = page(&html)?;
+    if clean(&again)?.is_any {
         return Err(invalid(
             "This HTML isn’t put together right, so it can’t be made safe to show. Close every tag \
              and leave out scripts.",
@@ -260,6 +288,25 @@ fn finished(doc: &Document, mut left_out: Vec<String>) -> Result<Page, CoreError
 
 fn words(text: &str) -> String {
     cut(&text.split_whitespace().collect::<Vec<_>>().join(" "), 80)
+}
+
+/// The first words in a node. Parts lie in one another, and each would else read all of the same text.
+fn first_words(node: &NodeRef) -> String {
+    let (mut all, mut count) = (String::new(), 0);
+    'all: for one in node.descendants_it().filter(NodeRef::is_text) {
+        for c in one.text().chars() {
+            if !c.is_whitespace() {
+                all.push(c);
+            } else if !all.ends_with(' ') {
+                all.push(' ');
+            }
+            count += 1;
+            if count > 400 {
+                break 'all;
+            }
+        }
+    }
+    words(&all)
 }
 
 /// What a part is, in the words that the list beside the canvas uses.
@@ -345,7 +392,7 @@ fn part_of(node: &NodeRef, path: &str) -> Option<ScreenPart> {
             if holds_others {
                 String::new()
             } else {
-                words(&node.text())
+                first_words(node)
             }
         });
     let mut part = ScreenPart::named("");
@@ -439,15 +486,15 @@ fn at<'a>(doc: &'a Document, path: &str) -> Result<NodeRef<'a>, CoreError> {
 
 /// The HTML of one part.
 pub(super) fn of_part(html: &str, path: &str) -> Result<String, CoreError> {
-    let doc = Document::from(html);
+    let doc = page(html)?;
     Ok(at(&doc, path)?.html().to_string())
 }
 
 /// The screen with another piece of HTML in the place of one part.
 pub(super) fn with_part(html: &str, path: &str, new: &str) -> Result<Page, CoreError> {
-    let doc = Document::from(html);
-    let fresh = Document::fragment(new);
-    let left_out = clean(&fresh);
+    let doc = page(html)?;
+    let fresh = parsed(new, |html| Document::fragment(html))?;
+    let left_out = clean(&fresh)?.out;
     let inside = fresh.html_root().inner_html();
     if inside.trim().is_empty() {
         return Err(invalid(
@@ -458,8 +505,8 @@ pub(super) fn with_part(html: &str, path: &str, new: &str) -> Result<Page, CoreE
     finished(&doc, left_out)
 }
 
-/// Sets one line of an element's own CSS, or takes it out.
-fn style(node: &NodeRef, property: &str, value: Option<&str>) {
+/// Sets one line of an element's own CSS, or takes it out. Answers what stood there.
+fn style(node: &NodeRef, property: &str, value: Option<&str>) -> Option<String> {
     let now = node.attr("style").unwrap_or_default();
     // A picture in it has a semicolon of its own, in brackets or quotes.
     let (mut lines, mut line, mut deep, mut quote) = (vec![], String::new(), 0_i32, None);
@@ -482,6 +529,11 @@ fn style(node: &NodeRef, property: &str, value: Option<&str>) {
         line.split_once(':')
             .is_some_and(|(name, _)| name.trim().eq_ignore_ascii_case(property))
     };
+    let was = lines
+        .iter()
+        .rfind(|line| is_it(line))
+        .and_then(|line| line.split_once(':'))
+        .map(|(_, value)| value.trim().to_owned());
     let mut lines: Vec<String> = lines
         .into_iter()
         .filter(|line| !line.trim().is_empty() && !is_it(line))
@@ -495,6 +547,7 @@ fn style(node: &NodeRef, property: &str, value: Option<&str>) {
     } else {
         node.set_attr("style", &lines.join(";"));
     }
+    was
 }
 
 pub(super) fn is_a_color(color: &str) -> bool {
@@ -509,7 +562,7 @@ pub(super) fn is_a_color(color: &str) -> bool {
 
 /// A small change by hand.
 pub(super) fn changed(html: &str, path: &str, to: &PartTo) -> Result<Page, CoreError> {
-    let doc = Document::from(html);
+    let doc = page(html)?;
     let node = at(&doc, path)?;
     let color = |color: &Option<String>| match color.as_deref() {
         Some(color) if !is_a_color(color) => Err(invalid(
@@ -529,6 +582,15 @@ pub(super) fn changed(html: &str, path: &str, to: &PartTo) -> Result<Page, CoreE
                 [one] => one.set_text(&**text),
                 [] if node.has_attr("placeholder") => node.set_attr("placeholder", text),
                 [] if node.has_attr("value") => node.set_attr("value", text),
+                [] if node.has_name("input") => node.set_attr("placeholder", text),
+                [] if node.has_name("img") => node.set_attr("alt", text),
+                // A text can't stand in any of these. A browser would put it beside them.
+                [] if ["svg", "br", "hr", "picture", "video", "canvas"]
+                    .iter()
+                    .any(|name| node.has_name(name)) =>
+                {
+                    return Err(invalid("This part has no text to change."));
+                }
                 [] if node.element_children().is_empty() => node.set_text(&**text),
                 _ => {
                     return Err(invalid(
@@ -537,15 +599,26 @@ pub(super) fn changed(html: &str, path: &str, to: &PartTo) -> Result<Page, CoreE
                 }
             }
         }
-        PartTo::TextColor(to) => style(&node, "color", color(to)?.as_deref()),
-        PartTo::Background(to) => style(&node, "background", color(to)?.as_deref()),
+        PartTo::TextColor(to) => {
+            style(&node, "color", color(to)?.as_deref());
+        }
+        PartTo::Background(to) => {
+            style(&node, "background", color(to)?.as_deref());
+        }
+        PartTo::Hidden(true) if node.has_attr("data-hidden") => (),
         PartTo::Hidden(true) => {
-            node.set_attr("data-hidden", "");
-            style(&node, "display", Some("none !important"));
+            // How it was laid out stands there until it shows again.
+            let was = style(&node, "display", Some("none !important"));
+            node.set_attr("data-hidden", &was.unwrap_or_default());
         }
         PartTo::Hidden(false) => {
+            let was = node.attr("data-hidden").unwrap_or_default();
             node.remove_attr("data-hidden");
-            style(&node, "display", None);
+            style(
+                &node,
+                "display",
+                Some(&*was).filter(|was| !was.trim().is_empty()),
+            );
         }
     }
     finished(&doc, Vec::new())
@@ -596,28 +669,62 @@ mod tests {
             "<p style=\"background:url(//no.example)\">",
             "<svg><rect fill=\"url(https://no.example#a)\"/></svg>",
             "<!-- https://no.example -->",
-            "<math><mtext><table><mglyph><style><!--</style><img title=\"--&gt;&lt;img src=1 onerror=no()&gt;\">",
+            "<style>a{content:\"url('data:image/png\";background:url(https://no.example);content:\"')\"}</style>",
+            "<p style=\"background:\\75&#13;&#10;rl(https://no.example)\">",
+            "<style>a{background:u\\rl(https://no.example)}</style>",
+            "<style>@\\import \"https://no.example\";</style>",
+            "<style>a{background::\\73rc(\"https://no.example\")}</style>",
+            "<style>a{background:src(var(--a));--a:url(https://no.example)}</style>",
+            "<style>a{background:url(data:image/png,https://no.example b)}</style>",
         ] {
-            let page = read(&format!("<p>Here</p>{bad}")).unwrap();
+            let page = read(&format!("<p>Here</p>{bad}"));
+            let page = page.unwrap_or_else(|why| panic!("{bad}: {why}"));
             let html = page.html.to_ascii_lowercase();
-            for never in [
-                "//no.example",
-                "<script",
-                "onclick=",
-                "<iframe",
-                "javascript:",
-            ] {
+            for never in ["//no.example", "<script", "<iframe", "javascript:"] {
                 assert!(!html.contains(never), "{bad} became {html}");
             }
-            assert!(
-                !html.contains("<img src=1") && html.contains("here"),
-                "{html}"
-            );
+            for node in Document::from(&*page.html).root().descendants() {
+                for attr in node.attrs() {
+                    let name = attr.name.local.to_ascii_lowercase();
+                    assert!(
+                        !name.starts_with("on") && &*name != "src",
+                        "{bad} became {html}"
+                    );
+                }
+            }
+            assert!(html.contains("here"), "{html}");
         }
+        // This one is something else each time that it is read.
+        let math = "<math><mtext><table><mglyph><style><!--</style><img title=\"--&gt;&lt;img src=1 onerror=no()&gt;\">";
+        assert!(read(math).is_err());
+        // What stood on both sides of it doesn't become one word.
+        assert_eq!(css::clean("u@import 'x';rl(y)").unwrap().0, "u rl(y)");
         let fine = "<!DOCTYPE html><html class=\"a\"><head><style>:root{--a:#fff}p{background:url(\"data:image/png;base64,AA==\")}\
+            /* a:b */ a::before{content:\"\\201C url(x)\"}@media (width>9px){a{color:red}}\
             </style></head><body><p style=\"color:var(--a)\">Hi</p><svg><use href=\"#a\"></use></svg></body></html>";
         let page = read(fine).unwrap();
         assert_eq!((page.html.as_str(), page.left_out.len()), (fine, 0));
+    }
+
+    /// A small file can stand for a page that takes all of the memory.
+    #[test]
+    fn a_page_without_end_is_refused_at_once() {
+        let began = std::time::Instant::now();
+        let odd: String = (0..4_000).map(|n| format!("<b a={n}>")).collect();
+        for bomb in [
+            "<div>".repeat(400_000),
+            "<div>".repeat(DEEP + 1),
+            "<p>x".repeat(ELEMENTS + 1),
+            // Each new paragraph would open all of these again.
+            format!("<p>{odd}{}", "<p>x".repeat(4_000)),
+            format!("<style>{}</style>", "a{".repeat(100_000)),
+        ] {
+            assert!(read(&bomb).is_err(), "{}", &bomb[..40]);
+        }
+        let fine = format!("{}<p>x</p>", "<i>x</i>".repeat(5_000));
+        assert_eq!(read(&fine).unwrap().parts.len(), PARTS);
+        let took = began.elapsed();
+        assert!(took.as_secs() < 5, "it took {took:?}");
     }
 
     #[test]
@@ -653,6 +760,12 @@ mod tests {
                 .html,
             page.html
         );
+        let flex = read("<p style=\"display:flex\">Hi</p><hr>").unwrap().html;
+        let hidden = changed(&flex, "0", &PartTo::Hidden(true)).unwrap().html;
+        assert!(hidden.contains("display:none") && !hidden.contains("display:flex"));
+        let shown = changed(&hidden, "0", &PartTo::Hidden(false)).unwrap().html;
+        assert_eq!(shown, flex);
+        assert!(changed(&flex, "1", &PartTo::Text("x".into())).is_err());
         let new = with_part(
             &page.html,
             "0/1",

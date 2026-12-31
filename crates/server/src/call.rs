@@ -85,6 +85,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Owner(OwnerOp::ChangePart(_)) => ("change part", Owner),
         Op::Owner(OwnerOp::ScreenBack { .. }) => ("screen back", Owner),
         Op::Owner(OwnerOp::AskScreens(_)) => ("ask screens", Owner),
+        Op::Owner(OwnerOp::AskOpinions(_)) => ("ask opinions", Owner),
         Op::Notes(_) => ("notes", Looks),
         Op::AddNote(_) => ("add note", Works),
         Op::AnswerNote { .. } => ("answer note", Works),
@@ -459,7 +460,10 @@ pub(crate) async fn answer(
                 | Op::CanvasScreen(_)
                 | Op::CanvasPicture(_)
                 | Op::Owner(
-                    OwnerOp::ChangePart(_) | OwnerOp::ScreenBack { .. } | OwnerOp::AskScreens(_)
+                    OwnerOp::ChangePart(_)
+                        | OwnerOp::ScreenBack { .. }
+                        | OwnerOp::AskScreens(_)
+                        | OwnerOp::AskOpinions(_)
                 )
                 | Op::AddNote(_)
                 | Op::AnswerNote { .. }
@@ -1336,6 +1340,7 @@ impl Asked<'_> {
                 version,
             } => value(store.screen_back(ctx, canvas, thing, version)),
             OwnerOp::AskScreens(ask) => value(store.ask_screens(ctx, ask)),
+            OwnerOp::AskOpinions(ask) => value(store.ask_opinions(ctx, ask)),
             OwnerOp::AddProject(new) => value(store.add_project(ctx, new)),
             OwnerOp::NotRelated { from, to } => value(store.not_related(ctx, &from, &to)),
             OwnerOp::AddStatus { team, name, kind } => {

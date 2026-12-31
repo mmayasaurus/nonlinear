@@ -14,7 +14,7 @@ export function changeSaid({ say, undoes, things }: CanvasChange, all: readonly 
   return say.trim() === '' ? `Changed ${counted(things.length, 'thing')}` : say
 }
 
-/** Everything that was done on the canvas, the newest first. Each can be taken back. */
+/** Everything that was done on the canvas, the newest first. Each can be taken back, unless agents went on from it. */
 export function Changes({ changes, people, onTakeBack, onShow, off }: {
   changes: readonly CanvasChange[]
   people: People
@@ -36,7 +36,7 @@ export function Changes({ changes, people, onTakeBack, onShow, off }: {
               <p><Words>{said}</Words>{change.note !== null && `, for note ${String(change.note)}`}</p>
               {gone.has(change.n) ? <p className="canvas-change-gone">Undone</p> : (
                 <p className="canvas-change-does">
-                  <Button look="text" size="small" label={`Undo: ${said}`} off={off} onPress={() => { onTakeBack(change) }}>Undo</Button>
+                  {!change.stays && <Button look="text" size="small" label={`Undo: ${said}`} off={off} onPress={() => { onTakeBack(change) }}>Undo</Button>}
                   <Button look="text" size="small" label={`Show: ${said}`} onPress={() => { onShow(change) }}>Show</Button>
                 </p>
               )}

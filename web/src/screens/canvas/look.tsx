@@ -3,6 +3,7 @@ import { Button, IconButton } from '../../parts/button.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
 import type { Drafting } from '../../parts/drafts.ts'
 import { Field } from '../../parts/field.tsx'
+import { useNextLine } from '../../parts/lines.ts'
 import type { ProjectLook } from '../../wire/ProjectLook.ts'
 import { Problem } from '../panes/sending.tsx'
 import { beginning, EXAMPLE, EXAMPLE_DARK } from './palette.ts'
@@ -33,14 +34,19 @@ export function LookDialog({ look, project, drafting, onSave, onClose, returnTo,
   project: string
   /** What is being changed is the draft `look`, until the server has it. */
   drafting: Drafting
-  onSave: (to: ProjectLook | null) => void
+  onSave: (to: ProjectLook | null, from: ProjectLook | null) => void
   isSending: boolean
   problem: string | undefined
   off: string | undefined
 } & Pick<ComponentProps<typeof Dialog>, 'onClose' | 'returnTo'>) {
   const written = readLook(drafting.drafts['look']?.text)
   const now = written ?? look ?? beginning
-  const write = (to: ProjectLook) => { drafting.write('look', JSON.stringify(to), undefined, 'choice') }
+  const draft = drafting.drafts['look']
+  const saved = JSON.stringify(look)
+  const write = (to: ProjectLook) => { drafting.write('look', JSON.stringify(to), saved, 'choice') }
+  // Another window has saved since. Nobody replaces that without having seen it.
+  const isBehind = written !== null && !isSending && draft?.from !== saved && draft?.text !== saved
+  const list = useNextLine()
   const count = now.colors.length + now.fonts.length + now.sizes.length + now.corners.length
   return (
     <Dialog
@@ -55,18 +61,25 @@ export function LookDialog({ look, project, drafting, onSave, onClose, returnTo,
       actions={
         <>
           <Button isDisabled={isSending} onPress={onClose}>Cancel</Button>
-          <Button look="primary" isPending={isSending} isDisabled={look !== null && written === null} off={off} onPress={() => { onSave(count === 0 ? null : now) }}>Save styles</Button>
+          <Button look="primary" isPending={isSending} isDisabled={(look !== null && written === null) || isBehind} off={off} onPress={() => { onSave(count === 0 ? null : now, draft ? readLook(draft.from) : look) }}>Save styles</Button>
         </>
       }
     >
-      <div className="canvas-form canvas-look">
+      <div className="canvas-form canvas-look" ref={list}>
+        {isBehind && (
+          <div role="alert" className="canvas-look-behind">
+            <p>These styles were changed in another window.</p>
+            <Button size="small" onPress={() => { drafting.throwAway('look') }}>Use those</Button>
+            <Button size="small" onPress={() => { drafting.throwAway('look'); write(now) }}>Keep mine</Button>
+          </div>
+        )}
         <section aria-label="Colors">
           <h3>Colors</h3>
           {now.colors.length > 0 && <div className="canvas-look-line canvas-look-heads" aria-hidden="true"><span>Name</span><span>Light mode</span><span>Dark mode</span></div>}
           {now.colors.map((color, i) => {
             const to = (more: Partial<typeof color>) => { write({ ...now, colors: now.colors.map((one, at) => (at === i ? { ...one, ...more } : one)) }) }
             return (
-              <div key={i} className="canvas-look-line">
+              <div key={i} data-key={`color ${String(i)}`} className="canvas-look-line">
                 <Field label={`Name of color ${String(i + 1)}`} hideLabel look="medium" placeholder="accent" value={color.name} onChange={(name) => { to({ name }) }} off={off} />
                 <Swatch color={color.light} />
                 <Field label={`${color.name} in light mode`} hideLabel look="medium" placeholder={EXAMPLE} value={color.light} onChange={(light) => { to({ light }) }} off={off} />
@@ -84,7 +97,7 @@ export function LookDialog({ look, project, drafting, onSave, onClose, returnTo,
             {now[id].map((one, i) => {
               const to = (more: Partial<typeof one>) => { write({ ...now, [id]: now[id].map((its, at) => (at === i ? { ...its, ...more } : its)) }) }
               return (
-                <div key={i} className="canvas-look-line">
+                <div key={i} data-key={`${called} ${String(i)}`} className="canvas-look-line">
                   <Field label={`Name of ${called} ${String(i + 1)}`} hideLabel look="medium" placeholder="text" value={one.name} onChange={(to1) => { to({ name: to1 }) }} off={off} />
                   <Field label={`Value of ${called} ${one.name}`} hideLabel look="medium" placeholder={usual} value={one.value} onChange={(value) => { to({ value }) }} off={off} />
                   <code>{`--${by}-${one.name}`}</code>

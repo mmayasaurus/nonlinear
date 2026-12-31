@@ -135,6 +135,7 @@ const calls: Record<string, (id: string) => string> = {
   change_part: () => 'A change to a screen',
   screen_back: () => 'Going back to an older version',
   ask_screens: () => 'A request for versions',
+  ask_opinions: () => 'A request for opinions',
   add_note: () => 'A new note',
   answer_note: () => 'A reply to a note',
   settle_note: () => 'A note’s status',

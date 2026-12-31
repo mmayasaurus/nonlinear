@@ -2842,6 +2842,7 @@ dependencies = [
  "aho-corasick",
  "base64 0.22.1",
  "comrak",
+ "cssparser",
  "dom_query",
  "heck",
  "jiff",

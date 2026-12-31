@@ -55,10 +55,10 @@ fillScreens(designed)
 designed.save('owner', designed.row.change, 'Drew', [{ add: { type: 'rectangle', id: 'idea', x: 940, y: 60, width: 390, height: 700, roundness: { type: 3 }, label: 'my idea' } }])
 designed.askScreens({ who: ['agent-a'], size: [390, 700] }).catch(() => undefined) // Nothing holds it.
 const rows: readonly CanvasRow[] = [
-  { id: 7, of: { issue: 'TST-14' }, title: 'Answer from the lock screen', change: 41, at: NOW - 60_000, who: ['agent-a', 'owner'], things: 16, picked: { thing: 12, name: 'Two big buttons', why: 'It’s hard to get wrong, even half asleep.' }, picked_issue: null },
-  { id: 9, of: { project: 1 }, title: 'What the phone shows first', change: 4, at: NOW - 3 * 3_600_000, who: ['agent-a', 'agent-b'], things: 4, picked: null, picked_issue: null },
-  { id: 5, of: { project: 1 }, title: 'How an answer travels', change: 6, at: NOW - 30 * 3_600_000, who: ['owner'], things: 9, picked: null, picked_issue: null },
-  { id: 2, of: { project: 1 }, title: 'Icons for the watch', change: 0, at: NOW - 9 * 86_400_000, who: ['agent-b', 'owner'], things: 0, picked: null, picked_issue: null },
+  { id: 7, of: { issue: 'TST-14' }, title: 'Answer from the lock screen', change: 41, at: NOW - 60_000, who: ['agent-a', 'owner'], things: 16, picked: { thing: 12, name: 'Two big buttons', why: 'It’s hard to get wrong, even half asleep.' }, picked_issue: null, project: 1 },
+  { id: 9, of: { project: 1 }, title: 'What the phone shows first', change: 4, at: NOW - 3 * 3_600_000, who: ['agent-a', 'agent-b'], things: 4, picked: null, picked_issue: null, project: 1 },
+  { id: 5, of: { project: 1 }, title: 'How an answer travels', change: 6, at: NOW - 30 * 3_600_000, who: ['owner'], things: 9, picked: null, picked_issue: null, project: 1 },
+  { id: 2, of: { project: 1 }, title: 'Icons for the watch', change: 0, at: NOW - 9 * 86_400_000, who: ['agent-b', 'owner'], things: 0, picked: null, picked_issue: null, project: 1 },
 ]
 function Lists({ has }: { has: string }) {
   const [shows, onShows] = useState<Shows>('all')
@@ -96,13 +96,13 @@ function OneCanvas({ has, count, isOff }: { has: string | null; count: number; i
   const [news, setNews] = useState<{ heard: number; view: ReturnType<CanvasServer['view']> }>()
   if (heard > 0 && news?.heard !== heard) setNews({ heard, view: server.view(first.canvas.change) })
   const [off, setOff] = useState(isOff ? 'Not while Nonlinear doesn’t answer' : undefined)
+  const [look, setLook] = useState<ProjectLook | null>(beginning)
   useEffect(() => {
     server.hold(off !== undefined)
   }, [server, off])
   useEffect(() => {
-    Object.assign(window, { canvased: { server, sync, setOff } satisfies Tests & { setOff: unknown } })
+    Object.assign(window, { canvased: { server, sync, setOff, setLook } satisfies Tests & { setOff: unknown; setLook: unknown } })
   }, [server, sync])
-  const [look, setLook] = useState<ProjectLook | null>(beginning)
   const title = store.useField({ canvas: 7 }, 'title', server.row.title)
   return (
     <Canvas
@@ -128,10 +128,15 @@ function OneCanvas({ has, count, isOff }: { has: string | null; count: number; i
       getScreen={(thing) => server.screen(thing)}
       look={look}
       project="Phone app"
-      onLook={(to) => { setLook(to); return Promise.resolve() }}
+      onLook={(to, from) => {
+        if (JSON.stringify(from) !== JSON.stringify(look)) return Promise.reject(new Error('Someone changed these styles since.'))
+        setLook(to)
+        return Promise.resolve()
+      }}
+      onAskOpinions={({ asks, ...of }) => server.askOpinions(asks, of)}
       onAskScreens={(ask) => server.askScreens(ask)}
       onPart={(change) => server.changePart(change)}
-      onScreenBack={(_, version) => { toast({ text: `Version ${String(version)} is back.` }); return Promise.resolve() }}
+      onScreenBack={(thing, version) => server.screenBack(thing, version)}
       useDrafts={store.useDrafts}
       getPicture={(sha) => { const file = server.files.get(sha); return file ? Promise.resolve(file) : Promise.reject(new Error('It is not there.')) }}
       keepPicture={(file) => server.addFile(file)}

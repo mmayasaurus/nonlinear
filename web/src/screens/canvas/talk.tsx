@@ -104,7 +104,7 @@ export function Talk({ notes, isLoading, changes, people, askable, who, drafting
                 <li key={one.key} className="canvas-talk-drew">
                   <Icon name="shape" size={15} color="mut" />
                   <span><Words>{`${one.change.by}: ${changeSaid(one.change, changes)}`}</Words></span>
-                  {one.change.undoes === null && !gone.has(one.change.n) && <Button look="text" size="small" off={off} label={`Undo ${changeSaid(one.change, changes)}`} onPress={() => { onTakeBack(one.change) }}>Undo</Button>}
+                  {one.change.undoes === null && !one.change.stays && !gone.has(one.change.n) && <Button look="text" size="small" off={off} label={`Undo ${changeSaid(one.change, changes)}`} onPress={() => { onTakeBack(one.change) }}>Undo</Button>}
                 </li>
               )
               : (

@@ -102,9 +102,9 @@ function Screen({ thing, x, y, w, h, getScreen, look }: { thing: CanvasThing; x:
   const css = cssOf(look, isDark)
   useEffect(() => {
     if (!page) return
-    let isOver = false
-    pictureOfHtml(page.text, css, isDark, w, h).then((picture) => { if (!isOver) setDrawn({ html: page.html, picture }) }, () => undefined) // The same.
-    return () => { isOver = true }
+    const over = new AbortController()
+    pictureOfHtml(page.text, css, isDark, w, h, over.signal).then((picture) => { if (!over.signal.aborted) setDrawn({ html: page.html, picture }) }, () => undefined) // The same.
+    return () => { over.abort() }
   }, [page, css, isDark, w, h])
   const picture = drawn?.html === html ? drawn.picture : undefined
   const round = isPhone(w, h) ? 36 : 8

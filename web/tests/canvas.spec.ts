@@ -1,12 +1,13 @@
 import { expect, test, type Page } from '@playwright/test'
 import type { CanvasServer } from '../src/gallery/canvas-server.ts'
 import type { Sync } from '../src/screens/canvas/sync.ts'
+import type { ProjectLook } from '../src/wire/ProjectLook.ts'
 import { undo } from './keys.ts'
 import { expectNoBarriers } from './gallery.ts'
 
 /** What the gallery page of the canvas keeps for the tests, see `src/gallery/canvas.tsx`. */
 declare global {
-  var canvased: { server: CanvasServer; sync: Sync; setOff: (off: string | undefined) => void }
+  var canvased: { server: CanvasServer; sync: Sync; setOff: (off: string | undefined) => void; setLook: (look: ProjectLook | null) => void }
 }
 
 test.use({ viewport: { width: 1194, height: 826 } })

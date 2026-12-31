@@ -192,6 +192,9 @@ fn the_last_copy_of_a_picture_can_be_in_a_removed_shape_or_a_note() {
         drawing(id, 1, json!([{"remove":{"thing":"pic"}}])),
     )
     .unwrap();
+    let screen = json!({"canvas":id,"name":"Screen","html":"<p>Hi</p>"});
+    s.put_screen(&owner_ctx(), serde_json::from_value(screen).unwrap())
+        .unwrap();
     s.add_note(&owner_ctx(),serde_json::from_value(json!({"pin":{"canvas":{"canvas":id,"spot":{"change":2,"mark":{"point":{"x":1,"y":2}},"on":[]}}},"body":"A note","picture":picture})).unwrap()).unwrap();
     b.pass(2 * 86400000);
     s.forget_unattached().unwrap();
@@ -240,6 +243,7 @@ fn the_last_copy_of_a_picture_can_be_in_a_removed_shape_or_a_note() {
         for table in [
             "canvas_files",
             "canvas_changes",
+            "canvas_screens",
             "canvas_things",
             "note_replies",
         ] {
@@ -466,7 +470,8 @@ fn a_new_version_keeps_the_place_the_number_and_the_notes() {
         ("0/1", "button \"keep\"", Some("agent-a"))
     );
 
-    // A copy goes on by itself, and a small change of the owner's isn't lost to an agent that hasn't seen it.
+    // A copy is a screen of its own by the same designer, and a small change of the owner's isn't lost to an
+    // agent that hasn't seen it.
     let mut copy = view().things[0].body.clone();
     (copy["id"], copy["name"]) = (json!("copy"), json!("Copy"));
     s.draw(
@@ -474,11 +479,18 @@ fn a_new_version_keeps_the_place_the_number_and_the_notes() {
         drawing(id, two.change + 1, json!([{"whole":copy}])),
     )
     .unwrap();
-    let to = |to| json!({"canvas":id,"thing":3,"version":2,"part":"keep","to":to});
+    let mark = view().things[2].screen.clone().unwrap();
+    assert_eq!((mark.version, mark.by.as_deref()), (1, Some("agent-a")));
+    let to = |to| json!({"canvas":id,"thing":3,"version":1,"part":"keep","to":to});
     let change =
         |one: serde_json::Value| s.change_part(&owner_ctx(), serde_json::from_value(one).unwrap());
     let by_hand = change(to(json!(PartTo::Text("Sure".into())))).unwrap();
-    assert_eq!(by_hand.version, 3);
+    assert_eq!(by_hand.version, 2);
+    // It is still the agent's design.
+    assert_eq!(
+        view().things[2].screen.clone().unwrap().by.as_deref(),
+        Some("agent-a")
+    );
     assert!(html("Copy").contains("Sure") && html("#1").contains("Yes"));
     assert!(
         change(to(json!(PartTo::Hidden(true)))).is_err(),
@@ -493,8 +505,10 @@ fn a_new_version_keeps_the_place_the_number_and_the_notes() {
     assert!(html("Copy").contains("Sure"));
     let again = put(&a.ctx(), "Copy", "<p>Mine</p>", Some(by_hand.change)).unwrap();
     // The number of a version that was undone isn't given out again.
-    assert_eq!(again.version, 5);
-    s.screen_back(&owner_ctx(), id, 3, 3).unwrap();
+    assert_eq!(again.version, 4);
+    s.screen_back(&owner_ctx(), id, 3, 1).unwrap();
+    assert!(html("Copy").contains("Yes"));
+    s.screen_back(&owner_ctx(), id, 3, 2).unwrap();
     assert!(html("Copy").contains("Sure"));
 
     // Each version that is asked for waits for its own agent.
@@ -512,6 +526,25 @@ fn a_new_version_keeps_the_place_the_number_and_the_notes() {
             .clone()
     };
     assert_eq!((fills(1), fills(2)), (vec![4, 6], vec![5]));
+    // An agent goes on from there, so it stays, whichever way somebody tries.
+    let last = view().changes.last().unwrap().clone();
+    assert!(last.stays);
+    assert!(s.canvas_undo(&owner_ctx(), id, Some(last.n), None).is_err());
+    // Opinions are asked of all or of none.
+    let asks = |who: [&str; 2]| {
+        let asks = who.map(|who| json!({"who":who,"text":"What do you think?"}));
+        let spot = json!({"change":last.n,"mark":{"box":{"x":0,"y":0,"w":390,"h":844}},"on":[{"thing":1,"within":{"x":0,"y":0,"w":1,"h":1}}]});
+        serde_json::from_value(json!({"canvas":id,"spot":spot,"asks":asks})).unwrap()
+    };
+    let count = || s.notes(Actor::Owner, NotesOf::Canvas(id)).unwrap().len();
+    let before = count();
+    assert!(
+        s.ask_opinions(&owner_ctx(), asks(["agent-a", "nobody"]))
+            .is_err()
+    );
+    assert_eq!(count(), before);
+    let notes = s.ask_opinions(&owner_ctx(), asks(["agent-a", "agent-b"]));
+    assert_eq!((notes.unwrap().len(), count()), (2, before + 2));
     assert!(put(&other.ctx(), "#4", "<p>Mine</p>", None).is_err());
     let filled = put(&a.ctx(), "#4", "<p>Mine</p>", None).unwrap();
     assert_eq!((filled.thing, fills(1)), (4, vec![6]));
@@ -528,9 +561,20 @@ fn a_new_version_keeps_the_place_the_number_and_the_notes() {
         .screen_view(Actor::Owner, there, "#1", None, None)
         .unwrap();
     assert_eq!((copy.version, copy.html), (1, html("#1")));
+    // One whose canvas is gone for good says so.
+    let mut lost = pasted.clone();
+    (lost["id"], lost["name"]) = (json!("lost"), json!("Lost"));
+    lost["customData"]["screen"]["id"] = json!(9999);
+    s.draw(&owner_ctx(), drawing(there, 1, json!([{"whole":lost}])))
+        .unwrap();
+    let lost = &s.canvas(Actor::Owner, there, None).unwrap().things[1];
+    assert_eq!(
+        (&lost.screen, &lost.body["customData"]),
+        (&None, &json!({"gone":true}))
+    );
     let stolen = json!({"type":"frame","x":0,"y":0,"customData":pasted["customData"]});
     assert!(
-        s.draw(&a.ctx(), drawing(there, 1, json!([{"add":stolen}])))
+        s.draw(&a.ctx(), drawing(there, 2, json!([{"add":stolen}])))
             .is_err()
     );
 }

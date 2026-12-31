@@ -377,8 +377,8 @@
 
     > span {
       position: absolute;
-      /* It stays in sight, also beside a part as wide as the window. */
-      top: max(-2px, 6px - var(--y));
+      /* It stays in sight, also beside a part as wide as the window. The sign of a note stands above it. */
+      top: max(8px, 6px - var(--y));
       left: min(calc(100% + 4px), calc(100cqw - var(--x) - 200px));
       max-width: 190px;
       padding: 1px 7px 2px;
@@ -395,7 +395,7 @@
       background: none;
 
       > .canvas-ring-more {
-        top: max(24px, 32px - var(--y));
+        top: max(35px, 32px - var(--y));
         padding: 0;
         border: 1px solid var(--line);
         background: var(--card);
@@ -1052,6 +1052,19 @@
     h3 {
       margin: 0;
       font-size: 14px;
+    }
+  }
+  .canvas-look-behind {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: var(--soft);
+    --ko: var(--soft);
+
+    p {
+      flex: 1;
     }
   }
   .canvas-look-line {

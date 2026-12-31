@@ -171,7 +171,8 @@ export function basicsWith(basics: Basics, { what, changes }: Edit): Basics {
   const withChanges = <T extends object>(item: T) => {
     const next = { ...item }
     for (const { field, to } of changes) {
-      if (!Object.hasOwn(item, field)) continue
+      // A project without a look has no such field yet.
+      if (!Object.hasOwn(item, field) && field !== 'look') continue
       // One line of them, and the rest stay as they are.
       if (field === 'who_checks') {
         const line = asLine(to)
