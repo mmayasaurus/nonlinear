@@ -22,7 +22,8 @@
     .button {
       gap: 4px;
       height: 30px;
-      max-width: 100%;
+      /* As far as it goes out at the left, too. */
+      max-width: calc(100% + 7px);
       margin: 0 0 0 -7px;
       padding: 0 5px 0 7px;
       font-family: var(--font-head);
@@ -30,7 +31,7 @@
       font-weight: 700;
 
       @container screen (max-width: 860px) {
-        max-width: min(340px, 100%);
+        max-width: min(340px, calc(100% + 7px));
       }
       > span:first-child {
         overflow: hidden;
