@@ -190,7 +190,7 @@ test('1 takes it, the next one is open at once with the focus on its line, and t
   await title(page, second)
   await expect(line(page, 'TST-53')).toHaveCount(0)
   await expect(line(page, 'TST-52')).toBeFocused()
-  await expect(page.getByText('6 wait for your yes.')).toBeVisible()
+  await expect(page.getByText('6 issues need review.')).toBeVisible()
   await expect(heard(page)).toHaveText('TST-53 goes to To do. TST-52 is open now.')
   await expect(sent(page)).toHaveText([taken('TST-53')])
   await meanwhile(page, 'answers')
@@ -227,7 +227,7 @@ test('fifty are answered with the keyboard alone', async ({ page }) => {
   test.slow()
   await openStill(page, 'Triage', { many: '50' })
   await pause(page)
-  await expect(page.getByText('50 wait for your yes.')).toBeVisible()
+  await expect(page.getByText('50 issues need review.')).toBeVisible()
   for (let i = 0; i < 50; i++) {
     const id = `TST-${String(1000 - i)}`
     await expect(page.locator('.opened-who')).toContainText(id)
@@ -458,7 +458,7 @@ test('what comes in meanwhile takes nobody away from what is open, and a new tit
   await expect(page.locator('.pane-item').first()).toContainText('TST-60')
   await title(page, 'Pictures and films in old issues don’t come over')
   await expect(line(page, 'TST-53')).toBeFocused()
-  await expect(page.getByText('8 wait for your yes.')).toBeVisible()
+  await expect(page.getByText('8 issues need review.')).toBeVisible()
 })
 
 test('it can go to the backlog, where no agent begins on it yet, and that is said', async ({ page }) => {
@@ -1175,7 +1175,7 @@ test('an answer that waits for what was missing is known also after the page was
   await expect(line(page, 'TST-53')).toHaveCount(0)
   await awayAndBack(page)
   await expect(line(page, 'TST-53')).toHaveCount(0)
-  await expect(page.getByText('6 wait for your yes.')).toBeVisible()
+  await expect(page.getByText('6 issues need review.')).toBeVisible()
   await meanwhile(page, 'answers')
   await answered(page)
   await answered(page)
