@@ -444,7 +444,7 @@ fn every_kind_of_edit_goes_back_and_there_again() {
 const GO_BACK: &str = "canvas.change canvas.link canvas.pick canvas.title account.rename brain.check_again_on brain.checked_by brain.text comment.body
     crew.account crew.family crew.portrait crew.rename crew.strengths crew.teams
     initiative.save cycle.dates issue.cycle team.cycles
-    automation.save issue.own issue.snooze_time owner.favorites view.save own_field.save
+    automation.save issue.own issue.snooze_time owner.favorites owner.tools view.save own_field.save
     issue.area issue.description issue.done_means issue.due_on issue.estimate issue.flag
     issue.label issue.milestone issue.not_related issue.order issue.outside issue.owners issue.parent issue.priority issue.project
     issue.proof_level issue.relate issue.snooze issue.starts_on issue.status issue.stuck issue.team issue.title

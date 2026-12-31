@@ -502,6 +502,15 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             address: format!("/{word}"),
         },
         WindowOp::Lately,
+        WindowOp::Tools,
+        WindowOp::SameTool {
+            pair: nonlinear_wire::ToolPair {
+                one: "a".repeat(64),
+                other: "b".repeat(64),
+                same: None,
+            },
+            same: false,
+        },
     ]);
     ops
 }

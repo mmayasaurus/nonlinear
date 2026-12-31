@@ -203,6 +203,7 @@ const calls: Record<string, (id: string) => string> = {
   answer_name_folder: () => 'Your answer about a name in a folder',
   ask_about_folders: () => 'Whether you are asked about new folders',
   count_tokens: () => 'Whether tokens are counted',
+  same_tool: () => 'How your tools are grouped',
 }
 
 /** The parts of a new issue that isn't filed yet, by the names of their drafts. */

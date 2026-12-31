@@ -1,0 +1,315 @@
+//! Reduce a destination before it can leave a reader. The hash distinguishes
+//! projects and arguments without putting either into the answer.
+use std::path::Path;
+
+use axum::http::Uri;
+use nonlinear_core::look_through::keys_only;
+use nonlinear_wire::{SeenWhere, hex, is_readable_line};
+use serde::de::{IgnoredAny, SeqAccess, Visitor};
+use serde::{Deserialize, Deserializer};
+use sha2::{Digest, Sha256};
+use zeroize::Zeroizing;
+
+pub(super) fn mark(parts: &[&str]) -> String {
+    let mut hash = Sha256::new();
+    for part in parts {
+        hash.update(part.len().to_le_bytes());
+        hash.update(part);
+    }
+    hex(&hash.finalize())
+}
+
+// Keep the parts on either side of a recognized key. A rotation shouldn't
+// make an owner's answer disappear, nor leave a digest of the old key.
+fn without_keys(text: &str) -> Option<Zeroizing<String>> {
+    let hits = keys_only(text);
+    if hits.is_empty() {
+        return None;
+    }
+    let mut clean = Zeroizing::new(String::new());
+    let mut at = 0;
+    for hit in hits {
+        clean.push_str(&text[at..hit.from]);
+        clean.push('\0');
+        at = hit.to;
+    }
+    clean.push_str(&text[at..]);
+    Some(clean)
+}
+
+pub(super) fn displayable(name: &str) -> bool {
+    !name.trim().is_empty()
+        && is_readable_line(name)
+        && !name.contains(['/', '\\', '?', '#', '=', ':'])
+        && !name
+            .split_once('@')
+            .is_some_and(|(_, host)| host.contains('.'))
+        && keys_only(name).is_empty()
+}
+
+fn private(key: &str) -> bool {
+    let key = key
+        .trim_start_matches('-')
+        .to_ascii_lowercase()
+        .replace('-', "_");
+    matches!(
+        key.as_str(),
+        "key"
+            | "apikey"
+            | "api_key"
+            | "auth"
+            | "authorization"
+            | "signature"
+            | "sig"
+            | "secret"
+            | "password"
+            | "token"
+            | "bearer"
+            | "header"
+            | "headers"
+            | "cookie"
+            | "access_token"
+            | "accesstoken"
+            | "client_secret"
+            | "clientsecret"
+            | "refresh_token"
+            | "refreshtoken"
+    ) || key.ends_with("_token")
+        || key.ends_with("_key")
+        || key.ends_with("_password")
+}
+
+pub(super) struct Target {
+    pub at: SeenWhere,
+    pub mark: String,
+    pub package: Option<String>,
+    pub secret: bool,
+    pub version: Option<String>,
+}
+
+impl Target {
+    pub fn address(text: &str) -> Option<Self> {
+        let uri = text.parse::<Uri>().ok()?;
+        let original_host = uri.host()?;
+        let hidden_host = without_keys(original_host);
+        let host = hidden_host
+            .as_deref()
+            .map_or(original_host, String::as_str)
+            .to_ascii_lowercase();
+        let scheme = uri.scheme_str()?;
+        let usual = match scheme {
+            "https" => 443,
+            "http" => 80,
+            _ => return None,
+        };
+        let port = uri.port_u16().unwrap_or(usual);
+        let path = without_keys(uri.path());
+        let mut secret = uri.authority()?.as_str().contains('@') || path.is_some();
+        let mut hash = Sha256::new();
+        hash.update(mark(&[
+            "address",
+            scheme,
+            &host,
+            &port.to_string(),
+            path.as_deref().map_or(uri.path(), String::as_str),
+        ]));
+        for chunk in uri
+            .query()
+            .unwrap_or_default()
+            .split('&')
+            .filter(|s| !s.is_empty())
+        {
+            let key = chunk.split_once('=').map_or(chunk, |(key, _)| key);
+            if private(key) || !keys_only(chunk).is_empty() {
+                secret = true;
+            } else {
+                hash.update(mark(&[chunk]));
+            }
+        }
+        let at = if (hidden_host.is_none() && displayable(&host))
+            || host
+                .trim_matches(['[', ']'])
+                .parse::<std::net::IpAddr>()
+                .is_ok()
+        {
+            SeenWhere::Address { host, port }
+        } else {
+            secret = true;
+            SeenWhere::NotSaid
+        };
+        Some(Self {
+            at,
+            mark: hex(&hash.finalize()),
+            secret,
+            version: None,
+            package: None,
+        })
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Arguments {
+    hash: Sha256,
+    package_hash: Sha256,
+    secret: bool,
+    skip: bool,
+    package: Option<(String, Option<String>)>,
+}
+
+impl Arguments {
+    pub fn push(&mut self, part: &str) {
+        if self.skip {
+            self.skip = false;
+            return;
+        }
+        let key = part.split_once('=').map_or(part, |(key, _)| key);
+        if private(key) || key == "-H" || !keys_only(part).is_empty() {
+            self.secret = true;
+            self.skip = part.starts_with('-') && !part.contains('=');
+            return;
+        }
+        self.hash.update(mark(&[part]));
+        if self.package.is_none() && !part.starts_with('-') {
+            let (name, version) = part
+                .rsplit_once('@')
+                .filter(|(name, _)| !name.is_empty())
+                .map_or((part, None), |(name, v)| (name, Some(v)));
+            if !name.is_empty()
+                && !name.starts_with(['.', '/'])
+                && name
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"-_./@".contains(&b))
+                && (!name.contains('/') || name.starts_with('@'))
+            {
+                let version = version.filter(|v| {
+                    !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit() || b == b'.')
+                });
+                self.package = Some((mark(&["package", name]), version.map(str::to_owned)));
+                self.package_hash.update(mark(&["package", name]));
+                return;
+            }
+        }
+        self.package_hash.update(mark(&[part]));
+    }
+}
+
+impl<'de> Deserialize<'de> for Arguments {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct Read;
+        impl<'de> Visitor<'de> for Read {
+            type Value = Arguments;
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a list of arguments")
+            }
+            fn visit_seq<S: SeqAccess<'de>>(self, mut seq: S) -> Result<Arguments, S::Error> {
+                let mut args = Arguments::default();
+                while let Some(arg) = seq.next_element::<String>()? {
+                    args.push(&Zeroizing::new(arg));
+                }
+                Ok(args)
+            }
+        }
+        d.deserialize_seq(Read)
+    }
+}
+
+pub(super) struct Command {
+    file: Option<String>,
+    mark: String,
+}
+
+impl Command {
+    pub fn new(line: &str) -> Self {
+        let hidden = without_keys(line);
+        let file = Path::new(line)
+            .file_name()
+            .and_then(|s| s.to_str())
+            .filter(|name| {
+                hidden.is_none() && displayable(name) && !line.contains(char::is_whitespace)
+            })
+            .map(str::to_owned);
+        Self {
+            file,
+            mark: mark(&["command", hidden.as_deref().map_or(line, String::as_str)]),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for Command {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        Ok(Self::new(&Zeroizing::new(String::deserialize(d)?)))
+    }
+}
+
+impl<'de> Deserialize<'de> for Target {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        Self::address(&Zeroizing::new(String::deserialize(d)?))
+            .ok_or_else(|| serde::de::Error::custom("Unknown tool address."))
+    }
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+pub(super) struct Tool {
+    #[serde(alias = "serverUrl", alias = "httpUrl")]
+    pub url: Option<Target>,
+    pub command: Option<Command>,
+    pub args: Arguments,
+    pub enabled: Option<bool>,
+    pub disabled: bool,
+    #[serde(alias = "http_headers")]
+    headers: Option<IgnoredAny>,
+    env: Option<IgnoredAny>,
+    #[serde(alias = "bearer_token_env_var", alias = "bearerTokenEnvVar")]
+    token: Option<IgnoredAny>,
+    #[serde(alias = "apiKey")]
+    api_key: Option<IgnoredAny>,
+    #[serde(rename = "secret")]
+    other_secret: Option<IgnoredAny>,
+    variables: Option<IgnoredAny>,
+    oauth: Option<IgnoredAny>,
+    #[serde(skip)]
+    pub secret: bool,
+}
+
+impl Tool {
+    pub fn target(self) -> Option<Target> {
+        let mut target = match (self.url, self.command) {
+            (Some(url), None) => url,
+            (None, Some(command)) => {
+                let is_package = matches!(command.file.as_deref(), Some("npx" | "uvx" | "bunx"));
+                let package = self.args.package.filter(|_| is_package);
+                let hash = if package.is_some() {
+                    self.args.package_hash
+                } else {
+                    self.args.hash
+                };
+                let (package, version) = match package {
+                    Some((id, v)) => (Some(id), v),
+                    None => (None, None),
+                };
+                let at = match command.file {
+                    Some(file) => SeenWhere::Program { file },
+                    None => SeenWhere::NotSaid,
+                };
+                Target {
+                    mark: mark(&[&command.mark, &hex(&hash.finalize())]),
+                    package,
+                    secret: self.args.secret || matches!(at, SeenWhere::NotSaid),
+                    at,
+                    version,
+                }
+            }
+            _ => return None,
+        };
+        target.secret |= self.secret
+            || self.env.is_some()
+            || self.headers.is_some()
+            || self.token.is_some()
+            || self.api_key.is_some()
+            || self.variables.is_some()
+            || self.oauth.is_some()
+            || self.other_secret.is_some();
+        Some(target)
+    }
+}

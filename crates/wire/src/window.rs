@@ -764,6 +764,13 @@ pub enum WindowOp {
         since: crate::Ms,
         before: Option<i64>,
     },
+    /// Only the lists on disk. Answers ToolInventory.
+    Tools,
+    /// Change a previous answer only if it is still the one shown.
+    SameTool {
+        pair: crate::ToolPair,
+        same: bool,
+    },
 }
 
 /// All the page may see of a saved key. Both names are outside text.

@@ -1011,6 +1011,7 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | WindowOp::RunningText { .. }
                 | WindowOp::StopRunning { .. }
                 | WindowOp::Lately => "nothing",
+                WindowOp::Tools | WindowOp::SameTool { .. } => "nothing",
                 WindowOp::Chats(chat) => match chat {
                     ChatOp::New { .. }
                     | ChatOp::Say { .. }

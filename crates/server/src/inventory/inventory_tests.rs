@@ -1,0 +1,367 @@
+//! Local fixtures only. The addresses exercise parsing and are never contacted.
+#![allow(clippy::unwrap_used)]
+use crate::programs::Places;
+use nonlinear_core::testing::{Bench, stand_in};
+use nonlinear_wire::{AiProgram, SeenKind, SeenState};
+use std::{fs, os::unix::fs::symlink, path::Path};
+use tempfile::TempDir;
+
+fn put(home: &Path, file: &str, text: &str) {
+    let file = home.join(file);
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(file, text).unwrap();
+}
+
+#[test]
+fn only_names_leave_the_account_and_a_look_starts_and_changes_nothing() {
+    let home = TempDir::new().unwrap();
+    let root = home.path();
+    let places = Places::under(root);
+    let b = Bench::quick();
+    let sample = r#"{
+        "email":"xylophone",
+        "mcpServers":{
+            "one":{"url":"https://xylophone@localhost/xylophone?project=1&token=xylophone",
+                "headers":{"Authorization":"xylophone"}},
+            "local":{"command":"/xylophone/tool","args":["xylophone"],"env":{"A":"xylophone"}}
+        },
+        "projects":{"/xylophone":{"mcpServers":{"here":{"command":"local"}}}}
+    }"#;
+    put(root, ".claude.json", sample);
+    put(
+        root,
+        ".claude/settings.json",
+        r#"{"enabledPlugins":{"local-kit@store":true}}"#,
+    );
+    put(root, ".claude/skills/one-guide/SKILL.md", "xylophone");
+    put(root, ".agents/skills/shared-guide/SKILL.md", "xylophone");
+    put(
+        root,
+        ".claude/plugins/cache/store/local-kit/1/.claude-plugin/plugin.json",
+        r#"{"mcpServers":{"from-kit":{"command":"helper --key /xylophone"}},"skills":"xylophone"}"#,
+    );
+    put(
+        root,
+        ".claude/plugins/cache/store/local-kit/1/skills/kit-guide/SKILL.md",
+        "xylophone",
+    );
+    put(
+        root,
+        ".codex/config.toml",
+        r#"
+        [mcp_servers."two"]
+        url = 'https://localhost:443/xylophone?project=1&token=changed'
+        [mcp_servers.two.http_headers]
+        a = "xylophone"
+        [mcp_servers.three]
+        url = "https://localhost/xylophone?project=2"
+        enabled = false
+        [plugins."kit@store"]
+        enabled = true
+    "#,
+    );
+    put(
+        root,
+        ".gemini/config/mcp_config.json",
+        r#"{"mcpServers":{"four":{"serverUrl":"https://localhost/xylophone?project=1"}}}"#,
+    );
+    put(
+        root,
+        ".gemini/config/plugins/extra/.antigravity-plugin/plugin.json",
+        "{}",
+    );
+    put(
+        root,
+        ".gemini/config/plugins/extra/mcp_config.json",
+        r#"{"mcpServers":{"from-extra":{"command":"helper","variables":{"key":"xylophone"}}}}"#,
+    );
+    let config = root.join(".codex/config.toml");
+    let shared = root.join(".agents/skills/shared-guide/SKILL.md");
+    let mut text = fs::read_to_string(&config).unwrap();
+    text.push_str(&format!("\n[[skills.config]]\nname = 'shared-guide'\nenabled = true\n[[skills.config]]\npath = '{}'\nenabled = false\n", shared.display()));
+    fs::write(config, text).unwrap();
+    fs::create_dir_all(root.join(".local/bin")).unwrap();
+    for name in ["tool", "claude", "codex", "agy"] {
+        stand_in(
+            &root.join(".local/bin").join(name),
+            &format!("touch '{}/started'", root.display()),
+        );
+    }
+    let before = root
+        .join(".claude.json")
+        .metadata()
+        .unwrap()
+        .modified()
+        .unwrap();
+    let found = super::inventory(&b.store, Some(&places)).unwrap();
+    let shown = serde_json::to_string(&found).unwrap();
+    assert!(!shown.contains("xylophone"));
+    assert!(!root.join("started").exists());
+    assert_eq!(
+        fs::read_to_string(root.join(".claude.json")).unwrap(),
+        sample
+    );
+    assert_eq!(
+        root.join(".claude.json")
+            .metadata()
+            .unwrap()
+            .modified()
+            .unwrap(),
+        before
+    );
+    let row = |name: &str| found.rows.iter().find(|r| r.name == name).unwrap();
+    assert_eq!(row("one").on.len(), 3);
+    assert!(row("one").on[0].has_secret);
+    assert!(row("local").on[0].has_secret);
+    assert_eq!(row("three").on[0].state, SeenState::Off);
+    assert!(row("here").on[0].in_folder);
+    assert_eq!(row("one-guide").kind, SeenKind::Skill);
+    assert_eq!(row("from-extra").on[0].state, SeenState::NotKnown);
+    assert_eq!(row("from-extra").on[0].plugin.as_deref(), Some("extra"));
+    assert_eq!(row("shared-guide").on.len(), 2);
+    assert_eq!(row("shared-guide").on[0].state, SeenState::Off);
+    assert_eq!(row("shared-guide").on[1].state, SeenState::On);
+    assert!(!shown.contains(root.to_str().unwrap()));
+    assert_eq!(row("from-kit").on[0].at, nonlinear_wire::SeenWhere::NotSaid);
+    for name in ["from-kit", "kit-guide"] {
+        assert_eq!(row(name).on[0].plugin.as_deref(), Some("local-kit@store"));
+    }
+    assert_eq!(row("local-kit@store").kind, SeenKind::PlugIn);
+    assert_eq!(row("kit@store").kind, SeenKind::PlugIn);
+    assert!(!found.questions.is_empty());
+}
+
+#[test]
+fn a_link_or_unreadable_list_is_unknown_and_accounts_stay_separate() {
+    let home = TempDir::new().unwrap();
+    let root = home.path();
+    let places = Places::under(root);
+    let b = Bench::quick();
+    put(root, ".claude.json", "{");
+    put(
+        root,
+        ".codex/auth.json",
+        r#"{"mcpServers":{"never":{"command":"never"}}}"#,
+    );
+    symlink("auth.json", root.join(".codex/config.toml")).unwrap();
+    put(root, "elsewhere/SKILL.md", "private");
+    fs::create_dir_all(root.join(".codex/skills")).unwrap();
+    symlink("../../elsewhere", root.join(".codex/skills/linked")).unwrap();
+    put(root, ".codex/skills/visible/SKILL.md", "private");
+    put(
+        root,
+        ".gemini/config/mcp_config.json",
+        r#"{"mcpServers":{"one":{"command":"local"}}}"#,
+    );
+    let found = super::inventory(&b.store, Some(&places)).unwrap();
+    assert_eq!(found.rows.len(), 2);
+    let row = |name: &str| found.rows.iter().find(|r| r.name == name).unwrap();
+    assert!(row("one").missing.is_empty());
+    // A bad config hides the activation switch, not the folder itself.
+    assert_eq!(row("visible").on[0].state, SeenState::NotKnown);
+    for account in &found.accounts {
+        if matches!(account.program, AiProgram::Codex | AiProgram::Claude) {
+            assert!(account.unknown.contains(&SeenKind::Tool));
+            assert!(account.unknown.contains(&SeenKind::Skill));
+        }
+    }
+}
+
+#[test]
+fn versions_and_keys_do_not_change_a_destination_but_arguments_and_projects_do() {
+    use super::target::Tool;
+    let read = |text: &str| {
+        serde_json::from_str::<Tool>(text)
+            .unwrap()
+            .target()
+            .unwrap()
+    };
+    let a = read(r#"{"command":"npx","args":["-y","@tools/db@1.2","--token","first","one"]}"#);
+    let b = read(r#"{"command":"npx","args":["-y","@tools/db@2.0","--token","second","one"]}"#);
+    let c = read(r#"{"command":"npx","args":["-y","@tools/db@2.0","--token","second","two"]}"#);
+    assert_eq!(a.mark, b.mark);
+    assert_ne!(a.version, b.version);
+    assert_eq!(a.package, c.package);
+    assert_ne!(a.mark, c.mark);
+    let a = read(r#"{"url":"https://localhost/one?project=a&key=first"}"#);
+    let b = read(r#"{"url":"https://localhost:443/one?project=a&key=second"}"#);
+    assert_eq!(a.mark, b.mark);
+    for url in [
+        "http://localhost/one?project=a",
+        "https://localhost:4000/one?project=a",
+        "https://localhost/two?project=a",
+        "https://localhost/one?project=b",
+    ] {
+        let other = super::target::Target::address(url).unwrap();
+        assert_ne!(a.mark, other.mark);
+    }
+    let key = ('a'..='z').chain('0'..='9').collect::<String>();
+    let rotated = key.chars().rev().collect::<String>();
+    let with_key = |key: &str, project: &str| {
+        super::target::Target::address(&format!("https://localhost/ghp_{key}/{project}")).unwrap()
+    };
+    let a = with_key(&key, "one");
+    assert!(a.secret);
+    assert_eq!(a.mark, with_key(&rotated, "one").mark);
+    assert_ne!(a.mark, with_key(&key, "two").mark);
+}
+
+#[test]
+fn text_inside_other_settings_never_becomes_a_tool() {
+    let text = r#"instructions = """
+[mcp_servers.private]
+command = "example"
+"""
+"#;
+    assert!(super::tables::read(text).is_none());
+    let text = r#"
+[mcp_servers.example]
+command = 'local'
+args = [
+  "--folder",
+  "one,#two",
+]
+[mcp_servers.example.env]
+command = "private"
+"#;
+    let (list, _) = super::tables::read(text).unwrap();
+    let tool = list
+        .mcp_servers
+        .into_values()
+        .next()
+        .unwrap()
+        .target()
+        .unwrap();
+    assert!(tool.secret);
+    assert_eq!(
+        tool.at,
+        nonlinear_wire::SeenWhere::Program {
+            file: "local".into()
+        }
+    );
+}
+
+#[test]
+fn inherited_and_bundled_tools_name_the_source_and_respect_each_switch() {
+    use nonlinear_core::testing::owner_ctx;
+    use nonlinear_wire::{NewAccount, SeenFrom};
+
+    let home = TempDir::new().unwrap();
+    let root = home.path();
+    let places = Places::under(root);
+    let b = Bench::quick();
+    for program in [AiProgram::Grok, AiProgram::Kimi] {
+        b.store
+            .add_account(
+                &owner_ctx(),
+                &NewAccount {
+                    label: String::new(),
+                    program,
+                    own_key: false,
+                    usual: true,
+                },
+                "",
+            )
+            .unwrap();
+    }
+    put(
+        root,
+        ".kimi-code/plugins/installed.json",
+        r#"{
+        "version":1, "plugins":[{"id":"extra", "enabled":true, "root":"/private",
+          "capabilities":{"mcpServers":{"bundled":{"enabled":false}}}}]
+    }"#,
+    );
+    put(
+        root,
+        ".kimi-code/plugins/managed/extra/kimi.plugin.json",
+        r#"{"mcpServers":{"bundled":{"command":"notes","bearerTokenEnvVar":"xylophone"}}}"#,
+    );
+    put(
+        root,
+        ".claude.json",
+        r#"{"mcpServers":{"one":{"command":"local"}}}"#,
+    );
+    put(
+        root,
+        ".cursor/mcp.json",
+        r#"{"mcpServers":{"two":{"command":"local"}}}"#,
+    );
+    put(root, ".cursor/skills/here/SKILL.md", "private");
+    put(
+        root,
+        ".grok/config.toml",
+        "[compat.claude]\nmcps = false\n[skills]\ndisabled = ['here']",
+    );
+    let found = super::inventory(&b.store, Some(&places)).unwrap();
+    let tool = found.rows.iter().find(|row| row.name == "one").unwrap();
+    assert_eq!(tool.on.len(), 2);
+    assert_eq!(tool.on[1].from, Some(SeenFrom::Cursor));
+    assert_eq!(tool.on[1].name, "two");
+    let skill = found
+        .rows
+        .iter()
+        .find(|row| row.kind == SeenKind::Skill)
+        .unwrap();
+    assert_eq!(skill.on[0].state, SeenState::Off);
+    let bundled = found.rows.iter().find(|row| row.name == "bundled").unwrap();
+    assert_eq!(bundled.on[0].state, SeenState::Off);
+    assert!(bundled.on[0].has_secret);
+    assert_eq!(bundled.on[0].plugin.as_deref(), Some("extra"));
+    assert!(!serde_json::to_string(&found).unwrap().contains("xylophone"));
+}
+
+#[test]
+fn reviewing_a_guide_reports_risks_without_returning_words_or_following_links() {
+    use super::skills::{Concern, look_into};
+    let home = TempDir::new().unwrap();
+    let root = home.path().join("one-guide");
+    let marker = format!("ghp_{}", ('a'..='z').chain('0'..='9').collect::<String>());
+    assert_eq!(nonlinear_core::look_through::keys_only(&marker).len(), 1);
+    let guide = format!(
+        "---\nname: one-guide\ndescription: >\n  For a particular\n  kind of work.\nallowed-tools: Read\nhooks: {{Start: []}}\n---\n!\u{60}echo private\u{60}\n{marker}\n"
+    );
+    put(&root, "SKILL.md", &guide);
+    put(&root, "scripts/sample.sh", "echo private");
+    put(&root, "notes.md", &format!("one\n{marker}\n"));
+    put(&root, "nested/mcp_oauth_tokens.json", &marker);
+    put(home.path(), "outside", &marker);
+    symlink("../outside", root.join("linked")).unwrap();
+    let look = look_into(&root).unwrap();
+    assert!(!format!("{look:?}").contains(&marker));
+    assert!(!format!("{look:?}").contains("private"));
+    let file = |name: &str| {
+        look.files
+            .iter()
+            .find(|f| f.name.as_deref() == Some(name))
+            .unwrap()
+    };
+    assert_eq!(file("notes.md").key_lines, [2]);
+    assert_eq!(file("SKILL.md").key_lines, [10]);
+    assert!(look.files.iter().any(|f| f.name.is_none()
+        && f.bytes.is_none()
+        && f.concerns.contains(&Concern::PrivateFile)));
+    for why in [Concern::Hooks, Concern::Command, Concern::AllowedTools] {
+        assert!(file("SKILL.md").concerns.contains(&why));
+    }
+    assert!(
+        file("scripts/sample.sh")
+            .concerns
+            .contains(&Concern::Program)
+    );
+    assert!(file("linked").concerns.contains(&Concern::Link));
+    assert!(file("linked").key_lines.is_empty());
+    assert_eq!(fs::read_to_string(root.join("SKILL.md")).unwrap(), guide);
+    put(
+        &root,
+        "SKILL.md",
+        "---\nname: ../elsewhere\ndescription: bad\n---\ntext",
+    );
+    assert!(look_into(&root).is_err());
+    put(
+        &root,
+        "SKILL.md",
+        "---\nname: one-guide\nname: one-guide\ndescription: bad\n---\ntext",
+    );
+    assert!(look_into(&root).is_err());
+}

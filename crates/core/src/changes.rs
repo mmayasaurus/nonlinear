@@ -320,6 +320,7 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
             (&[Part::Inbox, Part::Asks, Part::Snooze], Others::None)
         }
         "owner.favorites" => (&[Part::Views], Others::None),
+        "owner.tools" => (&[Part::Prefs], Others::None),
         "view.save" | "view.trash" | "view.put_back" => (&[Part::Views, Part::Trash], Others::None),
         "message.put_back" | "message.trash" => {
             (&[Part::Trash, Part::Rooms, Part::Inbox], Others::None)
