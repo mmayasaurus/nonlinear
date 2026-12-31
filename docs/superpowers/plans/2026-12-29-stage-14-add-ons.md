@@ -426,7 +426,8 @@ In the form of [stage 2](2026-12-26-stage-2-the-phone.md)'s Task 10b, chapter `T
 **Interfaces. Produces:**
 ```ts
 export type SlotName = 'pages' | 'settings' | 'commands' | 'issue.badges' | 'issue.actions' | 'issue.panels' | 'issue.facts'
-  | 'agent.tabs' | 'file.viewers' | 'dashboard.tiles' | 'chat.composer' | 'chat.slash'
+  | 'agent.tabs' | 'file.viewers' | 'dashboard.tiles' | 'chat.slash'
+  | 'chat.above' | 'chat.line' | 'chat.beside' | 'chat.panel' | 'chat.message'
 export function useSlot<K extends SlotName>(slot: K, ctx: SlotContext[K]): readonly SlotItem[K][]
 export interface AddonBinding { id: string; area: 'anywhere' | 'issue'; keys: readonly string[] }
 ```
@@ -435,6 +436,16 @@ pub const API_VERSION: u32 = 1;
 pub const V1_EVENTS: &[(&str, &str)];     // ("v1/issue.create", "issue.create"): the name outside, and the kind in `events`
 ```
 It is the one list of what can happen, and its lines stand in [9e](2026-12-26-stage-9e-connections.md), Task 4. If that is built, this task only takes it. If not, it is made here, whole, as it stands there. At first the two names are the same but for `v1/`. If a kind gets another name, the left side stays.
+
+For the five places in Task 5b, each name has its own entry in `SlotContext` and `SlotItem`. A place grants no rights. Reading the chat still needs `chats.read`.
+
+| Place | Given (`SlotContext`) | Can return (`SlotItem`) |
+|---|---|---|
+| `chat.above` | Chat ID and maximum width | One line above the text field with text, a bar or a button |
+| `chat.line` | Chat ID and maximum width | A short status or button in the line below the text field |
+| `chat.beside` | Chat ID and available size | A small view beside the text field in a sealed frame |
+| `chat.panel` | Chat ID and available size | A named panel with a view in a sealed frame |
+| `chat.message` | Chat ID and message ID | One menu item with a label and an action |
 
 **A view keeps which marks of add-ons it shows:** `Show` in `view.ts` also takes one by the add-on's name and the badge's `id`, and the view's `v` goes up by one (9h, Task 5). If stage 4's Task 5 is there, `View` in `crates/wire` gets the same. A mark whose add-on is gone or switched off shows nothing, and stays in the view.
 
@@ -504,7 +515,7 @@ pub fn rights_grew(current: &GrantedRights, next: &[WantedRight], old_tools: &To
 | Timer | How long you have been at it, and a quiet word after a time you choose. Off at first, also here | In the line below |
 | A sheep that knits | It knits while the agent works, sleeps when it waits, and looks at you when it needs you. The scarf gets longer with the day. Still if the Mac is set to less motion | Beside the text field |
 
-**2. Without code.** "Make your own" › "Create an add-on": *When* (the conditions of the automations: files changed, a check fails, half full, an hour went by …) *show* (words, a number, a bar, a button that puts a command into the text field). It is data and runs nothing.
+**2. Without code.** "Make your own" › "Create a button": *When* (the conditions of the automations: files changed, a check fails, half full, an hour went by …) *show* (words, a number, a bar, a button that puts a command into the text field). Nonlinear draws this button itself. It is not an add-on and needs no permissions. Only the owner's click puts the command in that chat's text field. The button never sends or runs it.
 
 **3. With an agent.** "Make your own" › "Build with an agent": the page of part 6 above, with a made-up conversation at the right in which the piece already stands. "Show me how many tests are left" is enough. It becomes an add-on like any other, sealed, with its rights to untick.
 

@@ -6043,6 +6043,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: If four agents ask at once, they are a list, and a press never lands on the next one.
 - Done: Nothing is ever allowed because of words in a message, a room or a note.
 - Done: What agents may do without asking has three steps with the same names everywhere, and begins with "Ask me before anything".
+- Done: When "Go ahead" expires, the current step finishes and the guard refuses new steps under the old permission. Nonlinear restarts the program in the same chat with the stricter setting unless a trial proved it can apply the change while running. The next step asks either way.
 - Done: All other tests that the plan names for this task pass, too.
 
 ### 12/15b
@@ -6069,13 +6070,17 @@ Each task has a heading of its own. The first answer is the pick.
 
 - For: What one wants to do with a message, or needs next, is right there.
 - Done: A new chat begins at any message, and the old one stays whole.
+- Done: On the owner's messages, the time, Copy, New chat from here and More appear on hover or focus and stay hidden at rest. More includes "Edit and send again".
+- Done: "Quote" beside a selection quotes only those words. "Quote" below "Copy as Markdown" quotes the whole message. Both leave an unsent quote with the cursor below it.
 - Done: A message can be marked as a chapter, read aloud, quoted, and made into an issue, a page or a fact.
 - Done: Under an answer stands how many files it changed, with the lines, and each opens beside the chat.
 - Done: Above the text field stands what runs in the background and what fits next, and each of these can be switched off and moved.
 - Done: Suggestions come from rules on this Mac and ask no model.
 - Done: "Go ahead" is one press, for all conversations or one, for an hour, a time of one's own or always, says how long it holds, always shows, and is found as "Bypass permissions" and "Full Access".
+- Done: The active warning shows at every width even with Permissions hidden, including when inherited from All chats, an AI, a team, a project or an agent. The Permissions row says "Go ahead always shows".
+- Done: If "Go ahead" expires while the program runs, only the current step can finish without asking. The next step asks in the same chat.
 - Done: Each AI can have permissions, tools and memory settings of its own, and the owner chooses what counts when a project and an AI don't match.
-- Done: Preferences > Permissions shows all of it, and one choice can be applied to all.
+- Done: In Preferences > Permissions, "Apply to all…" lists every AI, team, project, agent and chat setting it replaces, including AI choices within teams and projects. Undo restores them all.
 
 ### 12/16
 
@@ -6332,6 +6337,7 @@ Each task has a heading of its own. The first answer is the pick.
 
 - For: Add-ons can put something into the window only where there is a place for them.
 - Done: Without an add-on nothing in the window looks different.
+- Done: chat.above, chat.line, chat.beside, chat.panel and chat.message each have types for what they receive and return. The old composer slot is gone. A slot alone grants no access to messages.
 - Done: The sidebar and Preferences can take entries from add-ons.
 - Done: A key of an add-on never takes the place of one of the Mac's or of Nonlinear's.
 - Done: Marks on issues by add-ons are off until they are turned on.
@@ -6381,7 +6387,7 @@ Each task has a heading of its own. The first answer is the pick.
 
 - For: Somebody makes their chats look and help the way they like.
 - Done: A small selection of ready pieces can be put into a chat with one press, and taken out again.
-- Done: A line of one's own is made without code, and it runs nothing.
+- Done: A button made without code belongs to the app and needs no add-on or permissions. Only the owner's click inserts its command in that chat. It never sends or runs the command.
 - Done: An agent builds a piece from a description, beside a made-up conversation in which it already stands.
 - Done: No piece moves the text field, answers "May I?", switches on "Go ahead" or changes what was said.
 
@@ -6725,6 +6731,8 @@ Each task has a heading of its own. The first answer is the pick.
 - For: One sees at a chat what its agent can use, and changes it there.
 - Done: Tools, skills and plug-ins go by one rule, for all, a team, a project, an agent or a chat, and the nearest counts.
 - Done: The line under a chat says how many there are, and a press opens them with switches.
+- Done: An expanded group includes every item and ends with "Show fewer". The list scrolls by keyboard, and the group stays open in this chat until collapsed.
+- Done: If tools load only at startup, the next message waits while the program restarts between messages and shows "Restarting with your new tools…". No message goes out with a tool shown as off.
 - Done: Nothing in the owner's own files changes, and what can't be switched for one chat says so.
 
 ### tools/13
@@ -6813,6 +6821,7 @@ Each task has a heading of its own. The first answer is the pick.
 - For: Somebody finds a tool, a skill or a plug-in and sets it up without looking through four places.
 - Done: One page shows what the companies' lists and our own have, and says who looked at each thing.
 - Done: Each entry says before the press for which AIs it works and what is left to do by hand.
+- Done: With gh signed in, GitHub says "Already set up" without asking for a key. A service that still needs a key says "Needs a key".
 - Done: A tool on the internet is signed in to once, for every AI.
 - Done: The open registry is asked only if the owner switched it on.
 

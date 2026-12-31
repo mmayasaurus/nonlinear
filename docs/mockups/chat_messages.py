@@ -39,13 +39,17 @@ def window(p, title_, body, small=False, mode="Light", over="", opened=None, sid
     return html
 
 
-def field(p, foot, above="", writing=False, focus=False, beside=""):
+def field(p, foot, above="", writing=False, focus=False, beside="", quote=""):
     """Keep the model, paper clip and Send outside the editable part."""
     hint = "Write to Merino"
     box = chats.write_(p, hint, foot, writing=writing, tune=model_btn(p, "Opus 5.6", "High"), above=above)
     box = swap(box, f'<div role="textbox" aria-label="{hint}"', '<div')
     inside = (f'<span role="textbox" tabindex="0" aria-label="{hint}" style="flex: 1; min-width: 0; {MUT}">'
               f'{CARET if focus else ""}{hint}</span>')
+    if quote:
+        inside = (f'<div role="textbox" tabindex="0" aria-label="{hint}" aria-multiline="true" style="flex: 1; padding: 5px 0">'
+                  f'<blockquote style="margin: 0 0 7px; padding-left: 10px; border-left: 3px solid var(--acc); {MUT}">'
+                  f'{quote}</blockquote>{CARET}</div>')
     box = swap(box, f'<span style="flex: 1; min-width: 0; {MUT}">{hint}</span>', inside)
     if focus:
         box = swap(box, 'padding: 5px 5px 5px 13px;', 'padding: 5px 5px 5px 13px; box-shadow: 0 0 0 1.5px var(--acc);')
@@ -119,23 +123,26 @@ def running(p, steps=False):
     return f'<div style="display: flex; align-items: center; gap: 8px; margin: 0 2px 6px; {MUT}">{line}</div>'
 
 
-def signs(p, opened):
+def signs(p, opened, own=False):
     copy = grid_("float", 17)
     fork = p.ic("pr", 17, "transform: rotate(180deg)")
     def sign(label, mark):
         return swap(tool(p, "more", label), p.ic("more", 16), mark)
-    more = tool(p, "more", "More actions for this reply", opened).replace(
+    more = tool(p, "more", "More actions for your message" if own else "More actions for this reply", opened).replace(
         "<button ", f'<button aria-haspopup="menu" aria-expanded="{str(opened).lower()}" ')
     menu = ""
     if opened:
         choices = [(fork, "New chat from here"), (p.ic("waiting", 17), "Ask a side question"), None,
-                   (copy, "Copy", kbd("⌘", "C")), (p.ic("text", 17), "Copy as Markdown"), (p.ic("link", 17), "Copy link"), None,
+                   (copy, "Copy", kbd("⌘", "C")), (p.ic("text", 17), "Copy as Markdown"),
+                   (p.ic("comment", 17), "Quote"), (p.ic("link", 17), "Copy link"), None,
                    (p.ic("flag", 17), "Start a chapter here"), (issue.sign("sound", 17), "Read aloud"), None,
                    (p.st("todo", 17), "Create issue"), (p.ic("docs", 17), "Create page"),
-                   (p.ic("brain", 17), "Add to the shared brain"), None, (code.sign("again", 17), "Regenerate reply")]
-        menu = tabs.popup(choices, "bottom: calc(100% + 4px); right: 0", 244)
+                   (p.ic("brain", 17), "Add to the shared brain"), None,
+                   (p.ic("write", 17), "Edit and send again") if own else (code.sign("again", 17), "Regenerate reply")]
+        menu = tabs.popup(choices, "bottom: calc(100% + 4px); right: 0", 244, selected=len(choices) - 1 if own else 0)
+    minute = "45" if own else "44"
     return (f'<span style="display: inline-flex; position: relative; align-items: center; gap: 1px; {SMALL}; {MUT}">'
-            f'<time datetime="2026-12-18T14:44" title="Friday, December 18, 2026, 2:44 PM" style="margin-right: 5px">2:44 PM</time>'
+            f'<time datetime="2026-12-18T14:{minute}" title="Friday, December 18, 2026, 2:{minute} PM" style="margin-right: 5px">2:{minute} PM</time>'
             f'{sign("Copy", copy)}{sign("New chat from here", fork)}{more}{menu}</span>')
 
 
@@ -178,7 +185,7 @@ def changes(p, opened=False):
     return (summary.removesuffix("</li>") + f'<ul style="{UL}; margin: 4px 0">{"".join(rows)}</ul>{end}</li>')
 
 
-def exchange(p, short=False, hover=False, more=False, expanded=False):
+def exchange(p, short=False, hover=False, more=False, expanded=False, quote=""):
     before = [] if short else [
         said(p, "you", "How did two agents get the same issue?"),
         step(p, "docs", "Read NON-14 and the notes on both claims"),
@@ -188,6 +195,12 @@ def exchange(p, short=False, hover=False, more=False, expanded=False):
     actions = signs(p, more) if hover else ""
     answer = ("The first agent gets the issue. The second sees who claimed it and when, "
               "along with another issue they can claim.")
+    if quote:
+        answer = swap(answer, quote,
+                      f'<span style="position: relative; display: inline-block">'
+                      f'<mark style="background: color-mix(in srgb, var(--acc) 24%, transparent); color: inherit">{quote}</mark>'
+                      f'<button style="{SEC}; {SMALL}; position: absolute; bottom: calc(100% + 4px); left: 50%; '
+                      f'transform: translateX(-50%); height: 28px; box-shadow: 0 2px 6px rgba(0,0,0,.1)">Quote</button></span>')
     return before + [
         said(p, "you", "Tell the second agent who got there first and offer another issue."),
         step(p, "write", "Changed how agents claim an issue", "1 min 20 sec"),
@@ -205,6 +218,26 @@ def ChatMessage(small=False, mode="Light", more=False):
 
 def ChatMessageMore():
     return ChatMessage(more=True)
+
+
+def ChatMessageOwn():
+    p = Page()
+    pointer = ('<svg width="20" height="22" viewBox="0 0 20 22" aria-hidden="true" '
+               'style="position: absolute; right: 5px; bottom: -10px; pointer-events: none">'
+               '<path d="M2 1.5l4.6 17.3 3.5-6.7 7.2-2.3z" stroke="var(--card)" stroke-width="1.6" '
+               'stroke-linejoin="round" fill="var(--ink)"></path></svg>')
+    actions = (f'<span style="position: absolute; right: calc(100% + 12px); top: 50%; transform: translateY(-50%); '
+               f'display: flex; white-space: nowrap; --ko: var(--panel)">{signs(p, True, own=True)}</span>')
+    own = said(p, "you", "Now try it with 200 agents." + pointer + actions)
+    items = exchange(p) + [swap(own, "align-self: flex-end;", "position: relative; align-self: flex-end;")]
+    return window(p, "Actions for your message", chat(p, items, field(p, work_line(), running(p))))
+
+
+def ChatQuote():
+    p = Page()
+    words = "who claimed it and when"
+    box = field(p, work_line(), running(p), focus=True, quote=words)
+    return window(p, "Quote a selection", chat(p, exchange(p, quote=words), box))
 
 
 def ChatForked():
@@ -304,11 +337,12 @@ def settings_group(heading, names):
     rows = []
     for name in names:
         border = "border-top: 1px solid var(--line)" if rows else ""
+        note = f'<span style="{SMALL}; {MUT}">Go ahead always shows</span>' if name == "Permissions" else ""
         rows.append(
             f'<li style="display: flex; align-items: center; gap: 10px; min-height: 42px; padding: 0 11px; {border}">'
             f'<button aria-label="Move {name} up or down" title="Move with the arrow keys" '
             f'style="{QUIET}; cursor: grab; padding: 0 6px">{GRIP}</button>'
-            f'<span style="flex: 1; font-weight: 500">{name}</span>{flip(name != "Changed files", name)}</li>')
+            f'<span style="flex: 1; font-weight: 500">{name}</span>{note}{flip(name != "Changed files", name)}</li>')
     return f'<h3 style="font-size: 14px; margin: 20px 0 8px">{heading}</h3>' + card(rows, heading)
 
 
@@ -507,13 +541,15 @@ def ChatModOwn():
             f'<span style="{MUT}">and</span>{pick("Button")}{value("Command to insert", "/fix")}</div>')
     example_ = preview(p, [said(p, "you", "How did the checks go?"),
                            said(p, "it", "Five passed. The test with two agents failed.")],
-                       f'{p.st("stuck", 16)}Something broke{suggestion("/fix")}',
+                       f'{p.st("stuck", 16)}Something broke'
+                       f'<button style="{SEC}; height: 30px; padding: 0 9px; {SMALL}; {MONO}; color: var(--acc)">/fix</button>',
                        work_line(True))
-    content = (title("Create an add-on") + f'<div style="padding: 20px">{form}'
+    note = "Clicking this built-in button inserts /fix here without sending it or asking for permissions."
+    content = (title("Create a button") + f'<div style="padding: 20px">{form}'
                f'<h3 style="margin: 24px 0 9px; font-size: 14px">Preview</h3>{example_}</div>'
-               + footer("", "Cancel", f'<button style="{PRIM}">Add to this chat</button>'))
-    over = veil(dialog("Create an add-on", 660, content), 160)
-    return window(p, "Create an add-on", chat(p, exchange(p), field(p, work_line())), over=over)
+               + footer(note, "Cancel", f'<button style="{PRIM}">Add to this chat</button>'))
+    over = veil(dialog("Create a button", 660, content), 160)
+    return window(p, "Create a button", chat(p, exchange(p), field(p, work_line())), over=over)
 
 
 def ChatModMake():
@@ -550,7 +586,9 @@ chats31 = [
      ("ChatMessageSmall", "Message actions, smallest window", lambda: ChatMessage(True), True)],
     [("ChatMessageMore", "Message menu", ChatMessageMore, False),
      ("ChatForked", "New chat from here", ChatForked, False),
-     ("ChatChapters", "Chat chapters", ChatChapters, False)],
+     ("ChatChapters", "Chat chapters", ChatChapters, False),
+     ("ChatMessageOwn", "Actions for your message", ChatMessageOwn, False),
+     ("ChatQuote", "Quote a selection", ChatQuote, False)],
     [("ChatChanged", "File changes in this reply", ChatChanged, False),
      ("ChatChangedDark", "File changes in this reply, dark", lambda: ChatChanged("Dark"), False)],
     [("ChatAround", "Suggestions and work in progress", ChatAround, False),
@@ -562,7 +600,7 @@ chats31 = [
      ("ChatGoAheadTime", "Go ahead for a custom duration, smallest window", ChatGoAheadTime, True)],
     [("ChatMods", "Add to this chat", ChatMods, False),
      ("ChatModsDark", "Add to this chat, dark", lambda: ChatMods("Dark"), False)],
-    [("ChatModOwn", "Create an add-on", ChatModOwn, False),
+    [("ChatModOwn", "Create a button", ChatModOwn, False),
      ("ChatModMake", "Build with an agent", ChatModMake, False)],
 ]
 chats31 = [[(name, caption, newest(draw), small) for name, caption, draw, small in row] for row in chats31]

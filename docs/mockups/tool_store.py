@@ -33,7 +33,7 @@ ALL = "Claude, Codex, Gemini"
 # Name, what it does, kind, maker, list, cost, programs, setup, why, drawing to open.
 FITS = [
     ("GitHub", "Reads issues, code and pull requests.", "Tool", "GitHub", OURS, "No extra cost",
-     ALL, "Needs a key", "Your project wool-shop is on GitHub.", "ToolKey"),
+     ALL, "Already set up", "Your project wool-shop is on GitHub.", ""),
     ("Supabase", "Reads and edits database tables.", "Tool", "Supabase", OURS, "Free plan available",
      ALL, "Sign in", "Phone app uses Supabase.", "ToolStoreOpen"),
     ("Playwright", "Opens pages, clicks links and fills out forms.", "Tool", "Microsoft", OURS, "Free",
@@ -42,6 +42,8 @@ FITS = [
 MORE = [
     ("Security review", "Reviews changes on GitHub for security risks.", "Plug-in", "oak-labs", ANTHROPIC,
      "Free", "Claude Code only", "3 steps", "", "ToolStoreSteps"),
+    ("Oak Reports", "Reads your project reports.", "Tool", "oak-labs", OURS,
+     "Free", ALL, "Needs a key", "", ""),
     ("Notion", "Reads, edits and shares your pages.", "Tool", "Notion", OURS,
      "Free plan available", ALL, "Sign in", "", ""),
     ("Spreadsheets", "Reads and edits spreadsheets.", "Plug-in", "OpenAI", OPENAI,
@@ -62,7 +64,9 @@ MORE = [
 def entry(p, item, first, small):
     name, what, kind, maker, source, price, works, left, why, to = item
     details = f"{kind} by {maker} · {source} · {price}"
-    if why:
+    if name == "GitHub":
+        details += " · Uses gh on this Mac"
+    elif why:
         details += " · Runs on this Mac" if name == "Playwright" else f" · Runs on {maker}"
     if to == "ToolStoreSteps":
         details += " · Two skills also work with Codex."
@@ -185,7 +189,10 @@ GROUPS = [
 # The same chat of somebody who has many. The first three of a group are those that need a hand, were changed or were used.
 MANY = [
     ("Tools", 18, [("Sentry", "2%", 1), (NOTION, "0%", 0), ("GitHub", "4%", 3), ("Playwright", "3%", 2),
-                   ("Calendar", "1%", 0), ("Figma", "3%", 0), ("Linear", "2%", 0), ("Mail", "1%", 0), ("Postgres", "2%", 0)]),
+                   ("Box", "1%", 0), ("Calendar", "1%", 0), ("Cloudflare", "1%", 0), ("Dropbox", "1%", 0),
+                   ("Figma", "3%", 0), ("GitLab", "1%", 0), ("Google Drive", "1%", 0), ("Jira", "1%", 0),
+                   ("Linear", "2%", 0), ("Mail", "1%", 0), ("OneDrive", "1%", 0), ("Postgres", "2%", 0),
+                   ("Slack", "1%", 0), ("Supabase", "1%", 0)]),
     ("Skills", 26, [("Write a test first", "1%", 1), ("Commit messages", "&lt;1%", 0),
                     ("Plan a change", "1%", 0), ("Review a pull request", "1%", 0)]),
     ("Plug-ins", 2, [("Security review", "2%", 0), ("Slides", "1%", 0)]),
@@ -225,13 +232,19 @@ def ChatTools(mode="Light", many=""):
         f'aria-label="{label}" aria-haspopup="dialog" aria-controls="chat-tools" aria-expanded="true"')
     full = chat.context_used()
     foot = swap(chat.work_line(dots=True), full, trigger + '<span aria-hidden="true">·</span>' + full)
-    box = chat.field(p, foot, chat.running(p))
+    above = (f'<div role="status" style="margin: 0 2px 6px; line-height: 1.5; {SMALL}">'
+             f'Now try it with 200 agents.<br><span style="{MUT}">Restarting with your new tools…</span></div>'
+             if many == "open" else chat.running(p))
+    box = chat.field(p, foot, above)
     groups = ""
     for heading, n, items in MANY if many else [(heading, len(items), items) for heading, items in GROUPS]:
         opened = many == "open" and heading == "Tools"
         shown = items if opened else items[:AT_FIRST]
-        more = "" if opened or n <= len(shown) else (
-            f'<button aria-expanded="false" style="{LINK}; {SMALL}; display: block; padding: 3px 13px 7px">Show {n - len(shown)} more</button>')
+        more = ""
+        if n > AT_FIRST:
+            label = "Show fewer" if opened else f"Show {n - len(shown)} more"
+            more = (f'<button aria-expanded="{str(opened).lower()}" style="{LINK}; {SMALL}; display: block; '
+                    f'padding: 3px 13px 7px">{label}</button>')
         context = (f'<span style="float: right; margin-right: 45px; font-weight: 500; {MUT}">Context used</span>'
                    if heading == "Tools" else "")
         groups += (
@@ -243,10 +256,8 @@ def ChatTools(mode="Light", many=""):
     if many:
         find = (f'<label style="display: flex; align-items: center; gap: 8px; height: 32px; margin: 0 13px 9px; padding: 0 10px; '
                 f'border: 1px solid var(--line); border-radius: 7px; {MUT}">{p.ic("search", 15)}Search tools, skills and plug-ins</label>')
-        bar = ('<span aria-hidden="true" style="position: absolute; top: 4px; right: 3px; width: 5px; height: 150px; '
-               'border-radius: 3px; background: var(--mut); opacity: .55"></span>') if many == "open" else ""
         groups = (f'<div tabindex="0" role="region" aria-label="All tools, skills and plug-ins" '
-                  f'style="position: relative; max-height: 520px; overflow: hidden">{groups}{bar}</div>')
+                  f'style="max-height: 520px; overflow: auto">{groups}</div>')
     panel = (
         f'<section role="dialog" id="chat-tools" aria-label="Tools in this chat" '
         f'style="{POP}; padding: 0; position: absolute; bottom: 53px; right: 10%; width: 438px; z-index: 3">'

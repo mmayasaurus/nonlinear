@@ -705,12 +705,12 @@ The folders in `FavoriteFolder` become named sections. In `SidebarOwn`, Docs is 
 
 | Plan | Drawings |
 | --- | --- |
-| Stage 12, Tasks 7b and 15d, message actions | `ChatMessage`, `ChatMessageDark`, `ChatMessageSmall`, `ChatMessageMore` |
+| Stage 12, Tasks 7b and 15d, message actions | `ChatMessage`, `ChatMessageDark`, `ChatMessageSmall`, `ChatMessageMore`, `ChatMessageOwn`, `ChatQuote` |
 | Stage 12, Task 15d, starting again and finding your place | `ChatForked`, `ChatChapters` |
 | Stage 12, Task 15d, file changes in a reply | `ChatChanged`, `ChatChangedDark` |
 | Stage 12, Tasks 14, 15c and 15d, above and below the field | `ChatAround`, `ChatAroundSmall`, `ChatAroundSet` |
 | Stage 12, Tasks 15 and 15d, agent permissions by chat and duration | `ChatGoAhead`, `ChatGoAheadDark`, `ChatGoAheadAll`, `ChatGoAheadTime`, `AgentsMay`, `AgentsMayDark`, `AgentsMaySmall`, `AgentsMayAll`, `AgentsMayMatch`, `AgentsMayProject` |
-| Stage 14, Task 5b, chat add-ons | `ChatMods`, `ChatModsDark`, `ChatModOwn`, `ChatModMake` |
+| Stage 14, Task 5b, chat add-ons and custom buttons | `ChatMods`, `ChatModsDark`, `ChatModOwn`, `ChatModMake` |
 
 These drawings use the window tabs of `TabsEverything`. The choices in `ChatGoAhead` take the place of the older ones under Edits. `ChatForked` shows “Chat only.” `ChatChanged` lists the seven files changed in one reply. The Changed files switch in `ChatAroundSet` covers the whole chat.
 

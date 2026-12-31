@@ -74,10 +74,11 @@ def AgentsMay(small=False, mode="Light", over="", match=MATCH[0]):
     own = {"Phone app": phone, "Gemini": ASK}
     ais = card([row(name, value(p, name, own.get(name, ABOVE)), i == 0) for i, name in enumerate(AIS)], "By AI")
     then = "go ahead" if match == MATCH[1] else "ask first"
+    example = ("Gemini and Phone app both ask before anything." if over == "all" else
+               f"Gemini asks first, but Phone app is set to “Go ahead”. Gemini will {then} there.")
     unlike = (f'<div style="display: flex; align-items: center; justify-content: space-between; margin-top: 8px; padding: 0 9px 0 16px">'
               f'<strong style="font-weight: 600">When a project and an AI don’t match</strong>{value(p, "When a project and an AI don’t match", match, over == "match")}</div>'
-              f'<p style="margin: 1px 0 0; padding: 0 16px; {SMALL}; {MUT}; line-height: 1.45">Example: Gemini asks first, but Phone app is set to “Go ahead”. '
-              f'Gemini will {then} there.</p>')
+              f'<p style="margin: 1px 0 0; padding: 0 16px; {SMALL}; {MUT}; line-height: 1.45">Example: {example}</p>')
     projects = card([row(name, value(p, name, own.get(name, ABOVE), over == "project" and name == "Phone app"), i == 0, wave(color, 18))
                      for i, (name, color) in enumerate(PROJ)], "Projects")
     merino = (f'<a href="ChatGoAhead.dc.html" style="display: flex; align-items: center; gap: 8px">Merino '
@@ -108,7 +109,11 @@ def everywhere(p):
                 f'{"" if first else "border-top: 1px solid var(--line)"}">{mark}<span style="flex: 1; font-weight: 600">{name}</span>'
                 f'<span style="{SMALL}; {MUT}">{before}</span></li>')
 
-    rows = "".join([was("", "Gemini", ASK, True), was(wave(dict(PROJ)["Phone app"], 18), "Phone app", ASK), was(p.av("Merino", 21), "Merino’s chat", RISKY)])
+    rows = "".join([was("", "Gemini", ASK, True),
+                    was(p.ic("crew", 18), "Docs team", RISKY),
+                    was(wave(dict(PROJ)["Phone app"], 18), "Phone app", ASK),
+                    was(p.av("Merino", 21), "Merino (agent)", ASK),
+                    was(p.av("Merino", 21), "Merino’s chat", RISKY)])
     inner = (f'<div style="padding: 18px 20px 14px">{title("Use “Go ahead” everywhere?")}'
              f'<p style="margin: 7px 0 13px; line-height: 1.45">“Go ahead” will replace the settings below and apply to all AIs, new projects and new chats.</p>'
              f'<ul aria-label="Settings to replace" style="{UL}; border: 1px solid var(--line); border-radius: 9px; overflow: hidden">{rows}</ul></div>')
