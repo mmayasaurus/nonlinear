@@ -31,6 +31,7 @@ export function LiveDrafts() {
 
   const things = keptThings(all).filter((thing) => !isLeftOut(thing, now.creating, now.unsure))
   const { answer: chats } = useAnswer(things.some(({ about }) => /^chat-\d+$/.test(about)) ? LIST_OP : undefined, BY_CHATS)
+  const { answer: rules } = useAnswer(things.some(({ about }) => /^rule-\d+$/.test(about)) ? { window: 'house_rules' } : undefined, { parts: ['rules', 'trash'] })
   // The chat list only includes the most recent chats. Check older ones individually.
   const gone = useGone(things.flatMap(({ about }) => {
     if (isIssue(about)) return [about]
@@ -41,14 +42,15 @@ export function LiveDrafts() {
     const said = saidOf(thing, basics, now.begins, welcome)
     const isPage = /^page-\d+$/.test(about)
     const page = isPage ? pages?.find(({ id }) => about === `page-${String(id)}`) : undefined
-    const isGone = said.isGone === true || gone.includes(about) || (isPage && pages !== undefined && !page)
+    const isRule = /^rule-\d+$/.test(about)
+    const isGone = said.isGone === true || (isRule && rules?.rules.some(({ id }) => about === `rule-${String(id)}`) === false) || gone.includes(about) || (isPage && pages !== undefined && !page)
     const isNew = idOfNew(about) !== undefined
     const to = isStill || isGone ? undefined : page && isBuilt('/docs') ? pageHref(page) : destinationOf(said.at, isBuilt)
     return {
       id, title: page ? `Draft for “${page.name}”` : said.title, words: said.words, savedAt: at,
       refused: now.refused[id],
       isUnclear: id in now.unclear,
-      gone: isGone ? (isPage ? 'This page is in Trash or was removed. Your draft is still here.' : about.startsWith('chat-') ? 'This chat is in Trash or was removed. Your draft is still here.' : isIssue(about) ? `${about} is in Trash or was removed. Your draft is still here.` : 'The original item is gone. Your draft is still here.') : undefined,
+      gone: isGone ? (isPage ? 'This page is in Trash or was removed. Your draft is still here.' : isRule ? 'This rule is in Trash or was removed. Your draft is still here.' : about.startsWith('chat-') ? 'This chat is in Trash or was removed. Your draft is still here.' : isIssue(about) ? `${about} is in Trash or was removed. Your draft is still here.` : 'The original item is gone. Your draft is still here.') : undefined,
       onOpen: to === undefined ? undefined : () => {
         if (isNew) its.openDraft(id)
         go.to(to)

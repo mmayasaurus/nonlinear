@@ -44,8 +44,17 @@ export function whomOf(key: string): RuleFor {
   }
 }
 
+/** Capitals make no other type of agent and no other model. The server says so too. */
+const asOne = (key: string) => {
+  const whom = whomOf(key)
+  if (whom === 'everybody') return key
+  if ('family' in whom) return `family-${whom.family.trim().toLowerCase()}`
+  return 'model' in whom ? `model-${whom.model.trim().toLowerCase()}` : key
+}
+export const isSameFor = (one: string, other: string) => asOne(one) === asOne(other)
+
 /** Those of the rules that are for exactly this. */
-export const rulesFor = (key: string, rules: readonly HouseRule[]) => rules.filter(({ is_for }) => is_for.some((one) => keyOf(one) === key))
+export const rulesFor = (key: string, rules: readonly HouseRule[]) => rules.filter(({ is_for }) => is_for.some((one) => isSameFor(keyOf(one), key)))
 
 export interface Named {
   name: string
@@ -63,9 +72,10 @@ export function namedOf(key: string, { crew, retired, projects, teams }: RulesKn
     const project = projects.find(({ id }) => id === whom.project)
     return { name: project?.name ?? 'A project in Trash', icon: <ProjectMark color={project?.color ?? null} /> }
   }
-  const agent = [...crew, ...retired].find(({ id }) => id === whom.crew)
+  const there = crew.find(({ id }) => id === whom.crew)
+  const agent = there ?? retired.find(({ id }) => id === whom.crew)
   const name = agent?.name ?? 'A former agent'
-  return { name: crew.some(({ id }) => id === whom.crew) ? name : `${name} (retired)`, icon: <Portrait name={name} face={agent?.portrait} size={18} silent /> }
+  return { name: agent && !there ? `${name} (retired)` : name, icon: <Portrait name={name} face={agent?.portrait} size={18} silent /> }
 }
 
 export const countOf = (count: number) => count === 1 ? '1 rule' : `${String(count)} rules`
@@ -82,9 +92,9 @@ export function choicesOf(known: RulesKnown, rules: readonly HouseRule[]): Picke
     ['Projects', known.projects.map(({ id }) => `project-${String(id)}`)],
     ['Teams', known.teams.map(({ id }) => `team-${String(id)}`)],
   ]
-  const there = new Set(groups.flatMap(([, keys]) => keys))
-  const others = new Set(rules.flatMap(({ is_for }) => is_for.map(keyOf)).filter((key) => key !== EVERY && !there.has(key)))
-  groups.push(['Not available anymore', [...others]])
+  const there = new Set(groups.flatMap(([, keys]) => keys.map(asOne)))
+  const others = new Map(rules.flatMap(({ is_for }) => is_for.map(keyOf)).filter((key) => key !== EVERY && !there.has(asOne(key))).map((key) => [asOne(key), key]))
+  groups.push(['Not available anymore', [...others.values()]])
   return groups.flatMap(([group, keys]) => keys.map((id) => {
     const has = rulesFor(id, rules).length
     return { id, ...namedOf(id, known), group, ...(has > 0 && { right: countOf(has) }) }

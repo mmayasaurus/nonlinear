@@ -5,7 +5,7 @@
 //! Looking and marking are two steps, because a reply can get lost on its way:
 //! a notice may be heard twice, and is never lost.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use rusqlite::{Connection, OptionalExtension, named_params, params};
 use serde_json::{Value, json};
@@ -198,7 +198,9 @@ impl Store {
             if !notice.rules.is_empty() {
                 let unheard =
                     crate::house_rules::unheard(conn, crew, recipient.session.as_deref())?;
-                if unheard.rules.iter().any(|one| notice.rules.contains(one)) {
+                // There is no limit to how many rules somebody writes.
+                let told: BTreeSet<_> = notice.rules.iter().collect();
+                if unheard.rules.iter().any(|one| told.contains(one)) {
                     return Ok(true);
                 }
             }

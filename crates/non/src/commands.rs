@@ -224,6 +224,7 @@ fn is_about_me(command: &Command) -> bool {
             | Command::Wait { .. }
             | Command::Next { .. }
             | Command::Mine
+            | Command::Rules
             | Command::List { mine: true, .. }
     )
 }

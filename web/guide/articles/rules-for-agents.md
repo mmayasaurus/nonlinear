@@ -18,8 +18,9 @@ Rules tell your agents how you want them to work, in your own words. A rule can 
 - A rule can be for several at once. It shows under each of them, so you write it only once.
 - Agents get their rules when they start and again in the brief of each issue. If you change a rule while an agent works, the agent hears about it with its next `non` command, once.
 - Agents mostly follow what they are told, but a rule is no guarantee.
+- A rule for a team counts for every agent in that team, and for any other agent that works on one of its issues.
 - If two rules contradict each other, the more specific one counts: a rule for one agent goes before a rule for its project, and that one before a rule for every agent.
-- Choose an agent under **For some agents** and press **What … really gets** to read its rules word for word. Rules for a model apply once the agent’s program has said which model it uses.
+- Choose an agent under **For some agents** and press **What … really gets** to read its rules word for word. Rules for a model apply once the agent’s program has said which model it uses. Before that, the page goes by the model of its last conversation and says so.
 - Turn a rule off with its switch, or open its menu for `button:Earlier versions…` and `button:Move to Trash`. You can undo each change with `key:undo`, and restore a rule from `screen:/trash`.
 - Don’t put a password or key into a rule. Its words go to the AI company of every agent it is for, and stay in your backups. Nonlinear asks you if something looks like one.
 - An agent can read its own rules with `non:rules`.

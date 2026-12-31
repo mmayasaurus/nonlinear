@@ -29,8 +29,29 @@ test('a rule is written, changed, switched off, thrown away and brought back, an
 
   await every.getByRole('button', { name: /^More about this rule/ }).click()
   await page.getByRole('menuitem', { name: 'Move to Trash' }).click()
-  await expect(page.getByText('Nothing written yet')).toBeVisible()
+  await expect(page.getByText('No rules yet')).toBeVisible()
   await page.getByRole('button', { name: 'Undo' }).last().click()
+  await expect(every.getByRole('listitem')).toHaveCount(1)
+
+  // Another window changes the rule meanwhile. Nothing of either is lost without a word.
+  const edit = page.getByRole('textbox', { name: 'Edit rule' })
+  await every.getByRole('button', { name: /^Edit rule/ }).click()
+  await edit.fill('Mine')
+  const was = { ...rule('Explain every new word'), id: 1 }
+  await nonlinear.call({ owner: { save_house_rule: { from: was, to: { ...was, words: 'Theirs' }, not_a_key: false } } })
+  await expect(page.getByText('This rule changed in another window.')).toBeVisible()
+  await edit.press('Meta+Enter')
+  await page.getByRole('button', { name: 'Replace saved rule' }).click()
+  await expect(every).toContainText('Mine')
+  expect(await told()).toContain('> Mine')
+  // And its words stay when the rule goes.
+  await every.getByRole('button', { name: /^Edit rule/ }).click()
+  await edit.fill('Mine too')
+  await edit.press('Escape')
+  await nonlinear.call({ owner: { trash: [{ kind: 'house_rule', id: '1' }] } })
+  await expect(page.getByRole('region', { name: 'Unsent draft' })).toContainText('Mine too')
+  await page.getByRole('button', { name: 'Discard my draft' }).click()
+  await nonlinear.call({ owner: { put_back: [{ kind: 'house_rule', id: '1' }] } })
   await expect(every.getByRole('listitem')).toHaveCount(1)
   await expectRefusalIsSaid(page, () => every.getByRole('switch').click())
 })

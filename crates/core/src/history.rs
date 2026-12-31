@@ -866,7 +866,8 @@ fn words(
             return Ok(asked(ask.transpose()?.flatten()));
         }
         "ask.answer" | "ask.reopen" | "ask.report" => text("answer"),
-        "triage.told" | "ask.told" | "claim.told" | "room.told" | "crew.key" => crew()?,
+        "triage.told" | "ask.told" | "claim.told" | "room.told" | "house_rule.told"
+        | "crew.key" => crew()?,
         "room.say" => match number("message") {
             Some(id) => Some(
                 match one(

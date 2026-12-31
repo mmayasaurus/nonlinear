@@ -13,4 +13,9 @@ text: string,
  * How many of them are too long to be sent when the agent starts. It hears that they are
  * there, and reads them with `non rules`.
  */
-not_at_start: number, };
+not_at_start: number, 
+/**
+ * The model that this goes by, if no program at work has said one: the one of the agent's
+ * last conversation.
+ */
+last_model?: string, };

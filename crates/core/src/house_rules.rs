@@ -21,8 +21,6 @@ use crate::{Actor, CoreError, Ctx, Store, TrashKind, Tx, is_a_models_name};
 /// How many characters of rules go along with one reply. The hooks of some programs take 10,000
 /// for all that is said at a start.
 const AT_ONCE: usize = 8000;
-/// How many models can be chosen from.
-const MODELS: i64 = 50;
 
 impl Store {
     pub fn house_rules(&self) -> Result<HouseRules, CoreError> {
@@ -30,14 +28,14 @@ impl Store {
             let rules: Vec<_> = live(conn)?.into_iter().map(|(rule, _)| rule).collect();
             let mut statement = conn.prepare(
                 "SELECT model FROM run_models WHERE model IS NOT NULL
-                 GROUP BY model ORDER BY max(id) DESC LIMIT ?1",
+                 GROUP BY model ORDER BY max(id) DESC",
             )?;
             let mut models: Vec<String> = statement
-                .query_map([MODELS], |r| r.get(0))?
+                .query_map([], |r| r.get(0))?
                 .collect::<Result<_, _>>()?;
             for named in rules.iter().flat_map(|rule| &rule.is_for) {
                 if let RuleFor::Model(name) = named
-                    && !models.contains(name)
+                    && !models.iter().any(|one| one.eq_ignore_ascii_case(name))
                 {
                     models.push(name.clone());
                 }
@@ -117,9 +115,8 @@ impl Store {
     /// what it has now.
     pub fn rules_of(&self, crew: i64, project: Option<i64>) -> Result<RulesTold, CoreError> {
         self.read(|conn| {
-            let mut who = WhoGets::at_work(conn, crew, None)?;
-            if let Some(project) = project {
-                let team = conn
+            let who = if let Some(project) = project {
+                let team: i64 = conn
                     .query_row(
                         "SELECT team_id FROM projects WHERE id = ?1 AND emptied_at IS NULL",
                         [project],
@@ -127,9 +124,13 @@ impl Store {
                     )
                     .optional()?
                     .ok_or_else(|| CoreError::NotFound("That project is gone.".into()))?;
-                who.projects = BTreeSet::from([project]);
-                who.teams = BTreeSet::from([team]);
-            }
+                let mut who = WhoGets::agent(conn, crew, None)?;
+                who.projects.insert(project);
+                who.teams.insert(team);
+                who
+            } else {
+                WhoGets::at_work(conn, crew, None)?
+            };
             all_of(conn, &who)
         })
     }
@@ -144,6 +145,9 @@ pub(crate) struct WhoGets {
     /// As `name_key` writes it.
     family: Option<String>,
     model: Option<String>,
+    /// No program at work has said the model. It is the one of the last conversation.
+    is_last_model: bool,
+    /// Those that the agent belongs to, and those of its issues.
     teams: BTreeSet<i64>,
     projects: BTreeSet<i64>,
 }
@@ -187,21 +191,43 @@ impl WhoGets {
             .query_row([crew], |r| r.get(0))
             .optional()?
             .ok_or_else(|| CoreError::NotFound("That agent isn’t in your crew.".into()))?;
-        let model = conn
-            .prepare_cached(
-                "SELECT (SELECT model FROM run_models
-                     WHERE run IN (s.external_id, s.program_run) AND model IS NOT NULL
-                     ORDER BY id DESC LIMIT 1)
-                 FROM sessions s WHERE s.crew_id = ?1 AND (?2 IS NULL OR s.id = ?2)
-                 ORDER BY s.started_at DESC, s.rowid DESC LIMIT 1",
+        let model = if session.is_some() {
+            // An agent at work may have another model than the last time.
+            conn.prepare_cached(
+                "SELECT m.model, 0 FROM sessions s
+                 JOIN run_models m ON m.run IN (s.external_id, s.program_run)
+                 WHERE s.id = ?2 AND s.crew_id = ?1 AND m.model IS NOT NULL
+                 ORDER BY m.id DESC LIMIT 1",
             )?
-            .query_row(params![crew, session], |r| r.get(0))
+            .query_row(params![crew, session], |r| Ok((r.get(0)?, r.get(1)?)))
             .optional()?
-            .flatten();
+        } else {
+            // A shift that is over forgets its run, but `session_runs` still has it.
+            conn.prepare_cached(
+                "SELECT m.model, s.ended_at IS NOT NULL
+                     OR m.run NOT IN (ifnull(s.external_id, ''), ifnull(s.program_run, '')) AS last
+                 FROM sessions s JOIN session_runs r ON r.session_id = s.id
+                 JOIN run_models m ON m.run = r.run
+                 WHERE s.crew_id = ?1 AND m.model IS NOT NULL
+                 ORDER BY last, m.id DESC LIMIT 1",
+            )?
+            .query_row([crew], |r| Ok((r.get(0)?, r.get(1)?)))
+            .optional()?
+        };
+        let (model, is_last_model) = model.map_or((None, false), |(name, last)| (Some(name), last));
+        let teams = conn
+            .prepare_cached(
+                "SELECT team_id FROM crew_teams JOIN teams ON teams.id = team_id
+                 WHERE crew_id = ?1 AND trashed_at IS NULL",
+            )?
+            .query_map([crew], |r| r.get(0))?
+            .collect::<Result<_, _>>()?;
         Ok(WhoGets {
             crew: Some(crew),
             family: Some(name_key(&family)),
             model,
+            is_last_model,
+            teams,
             ..WhoGets::default()
         })
     }
@@ -257,10 +283,7 @@ fn in_words(conn: &Connection, whom: &RuleFor) -> Result<String, CoreError> {
         RuleFor::Everybody => "for every agent".into(),
         RuleFor::Family(name) => format!("for every {name} agent"),
         RuleFor::Model(name) => format!("for agents that use {name}"),
-        RuleFor::Team(id) => format!(
-            "for work in the team {}",
-            crate::claims::team_prefix(conn, *id)?
-        ),
+        RuleFor::Team(id) => format!("for the team {}", crate::claims::team_prefix(conn, *id)?),
         RuleFor::Project(id) => format!("for work in project {id}"),
         RuleFor::Crew(_) => "for you alone".into(),
     })
@@ -293,6 +316,7 @@ fn all_of(conn: &Connection, who: &WhoGets) -> Result<RulesTold, CoreError> {
         rules,
         text,
         not_at_start,
+        last_model: who.model.clone().filter(|_| who.is_last_model),
     })
 }
 
@@ -422,6 +446,7 @@ pub(crate) fn heard(
     session: Option<&str>,
     told: &[(i64, i64)],
 ) -> Result<(), CoreError> {
+    let told: BTreeSet<_> = told.iter().collect();
     let mut rules = unheard(tx.conn, crew, session)?.rules;
     rules.retain(|one| told.contains(one));
     if rules.is_empty() {

@@ -8,8 +8,10 @@ use common::{
     new_issue,
 };
 use nonlinear_core::testing::{Agent, Bench, owner_ctx, shown};
-use nonlinear_core::{Actor, CoreError, Ctx, NewIssue, TrashId, TrashKind};
-use nonlinear_wire::{HouseRule, Report, RuleFor, Start};
+use nonlinear_core::{
+    Actor, CoreError, Ctx, NewCrew, NewIssue, SignOn, Spot, ToldBy, TrashId, TrashKind,
+};
+use nonlinear_wire::{HouseRule, Place, Report, RuleFor, RunsWith, Start};
 
 fn save(b: &Bench, from: &HouseRule, to: &HouseRule) -> Vec<i64> {
     let from = (from.id != 0).then_some(from);
@@ -127,6 +129,19 @@ fn whoever_a_rule_is_for_hears_it_once_and_nobody_else() {
     assert_eq!(b.store.rules_for(&a.ctx()).unwrap().text, start);
     assert_eq!(hears(&b, &a), None);
 
+    // The agent begins anew in the same place, with no hook to say so.
+    let on = SignOn {
+        program: "codex".into(),
+        folder: b.dir.path().join(format!("crew-{}", a.id)),
+        worktree: None,
+        external_id: None,
+        hooked: false,
+        wrapped: false,
+        take_over: false,
+    };
+    b.store.sign_on(&a.ctx(), on).unwrap();
+    assert_eq!(hears(&b, &a), Some(start));
+
     // The rule of a project comes with an issue of it, in the brief too.
     let mut new: NewIssue = new_issue("An issue");
     new.project = Some(project);
@@ -165,6 +180,72 @@ fn whoever_a_rule_is_for_hears_it_once_and_nobody_else() {
 /// Compares two texts, and shows both whole if they differ.
 fn are_the_same(said: &str, wanted: &str) {
     assert!(said == wanted, "said:\n{said}\n\nwanted:\n{wanted}");
+}
+
+#[test]
+fn the_team_of_an_agent_and_its_last_model_count_too() {
+    let b = Bench::quick();
+    let team = b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    let other = b.agent("agent-b", "one");
+    let new = NewCrew {
+        name: "agent-a".into(),
+        family: "one".into(),
+        portrait: None,
+        strengths: String::new(),
+        account_label: None,
+        teams: vec!["OTH".into()],
+    };
+    let (a, _) = b.store.add_crew(&owner_ctx(), new).unwrap();
+    for (words, whom) in [
+        ("Of the team", RuleFor::Team(team)),
+        ("Of the model", RuleFor::Model("Model-1".into())),
+    ] {
+        let mut rule = house_rule(&b, words);
+        rule.is_for = vec![whom];
+        let was = HouseRule {
+            is_for: vec![RuleFor::Everybody],
+            ..rule.clone()
+        };
+        save(&b, &was, &rule);
+    }
+    let gets = |crew: i64, project: Option<i64>| {
+        let told = b.store.rules_of(crew, project).unwrap();
+        let words: Vec<_> = told.rules.into_iter().map(|rule| rule.words).collect();
+        (words.join(", "), told.last_model)
+    };
+    // An agent without a team of its own only hears it with an issue of that team.
+    assert_eq!(gets(other.id, None), (String::new(), None));
+    assert_eq!(gets(a, None).0, "Of the team");
+    let project = b.store.add_project(&owner_ctx(), new_project("Win"));
+    assert_eq!(gets(a, project.ok()).0, "Of the team");
+
+    // Its program ends, and the next one hasn't said its model yet.
+    let run = |name: &str| {
+        let place = Place {
+            program: "codex".into(),
+            folder: b.dir.path().join(format!("crew-{}", other.id)),
+            worktree: None,
+            session: Some(name.into()),
+            program_run: None,
+            settings: None,
+        };
+        Spot::look_up(&place).unwrap()
+    };
+    let at = run("run-1");
+    let says = |at: &Spot, report| b.store.report(&other.ctx(), "codex", at, report).unwrap();
+    b.store.sign_off(&other.ctx()).unwrap();
+    says(&at, Report::Started(Start::New));
+    let with = RunsWith {
+        model: Some("model-1".into()),
+        effort: None,
+    };
+    b.store.runs_with(&at, &with, ToldBy::Hook).unwrap();
+    assert_eq!(gets(other.id, None), ("Of the model".into(), None));
+    says(&at, Report::Ended);
+    let last = ("Of the model".into(), Some("model-1".into()));
+    assert_eq!(gets(other.id, None), last);
+    says(&run("run-2"), Report::Started(Start::New));
+    assert_eq!(gets(other.id, None), last);
 }
 
 #[test]
