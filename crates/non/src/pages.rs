@@ -1,4 +1,6 @@
 //! A page name is resolved only among the pages this caller can see.
+use std::collections::HashMap;
+
 use nonlinear_wire::{
     Attached, Checked, IssuesBlock, NewPage, Op, PageLine, PageVersion, PageView, WritePage, Wrote,
     by_an_agent, for_a_shell, issues_blocks, name_key, quoted, quoted_by, quoted_from,
@@ -18,6 +20,8 @@ fn is_picture(name: &str) -> bool {
     .any(|one| ending.eq_ignore_ascii_case(one))
 }
 
+const CHANGED: &str = "\nThis list has just been changed. Read the page again to see it.\n";
+
 /// The issues that a block lists now, below it.
 fn rows_of(block: &IssuesBlock) -> String {
     let mut lines: Vec<String> = block
@@ -29,7 +33,8 @@ fn rows_of(block: &IssuesBlock) -> String {
                 .as_ref()
                 .map(|claim| format!(", {} has it", claim.crew));
             let title = row.title.replace('\n', " ");
-            format!("- {}  {title}{}", row.id, who.unwrap_or_default())
+            let outside = if row.outside { " (from outside)" } else { "" };
+            format!("- {}  {title}{outside}{}", row.id, who.unwrap_or_default())
         })
         .collect();
     match (lines.is_empty(), block.more) {
@@ -117,19 +122,24 @@ impl Ready {
                     version: *version,
                     section: section.clone(),
                 };
-                let mut lists = Vec::new();
+                let mut lists = HashMap::new();
                 if *live {
                     let view: PageView = self.before(cmd, op.clone())?;
                     for (text, _) in issues_blocks(&view.text) {
-                        let block: IssuesBlock = self.before(cmd, Op::IssuesBlock { text })?;
-                        lists.push(block);
+                        let list: IssuesBlock =
+                            self.before(cmd, Op::IssuesBlock { text: text.clone() })?;
+                        lists.insert(text, list);
                     }
                 }
                 self.look(cmd, op, |show, mut p: PageView| {
-                    // From below, so that the places above stay right.
-                    let ends = issues_blocks(&p.text);
-                    for ((_, end), block) in ends.into_iter().zip(&lists).rev() {
-                        p.text.insert_str(end, &rows_of(block));
+                    let mut has_outside = false;
+                    // From below, so that the places above stay right. Somebody can have written
+                    // on the page since it was read for its lists.
+                    for (text, end) in issues_blocks(&p.text).into_iter().rev().filter(|_| *live) {
+                        let rows = lists.get(&text).map(rows_of);
+                        p.text.insert_str(end, rows.as_deref().unwrap_or(CHANGED));
+                        let its = lists.get(&text).into_iter().flat_map(|list| &list.rows);
+                        has_outside |= its.into_iter().any(|row| row.outside);
                     }
                     if *raw {
                         return p.text;
@@ -166,7 +176,10 @@ impl Ready {
                         .filter_map(|a| show.another(a));
                     let first = authors.next();
                     lines.extend(authors.map(by_an_agent));
-                    lines.push(quoted_by(&p.text, false, first));
+                    if has_outside {
+                        lines.extend(first.map(by_an_agent));
+                    }
+                    lines.push(quoted_by(&p.text, has_outside, first));
                     let shown = |id: i64| {
                         let address = format!("/file/{id}");
                         let mut after = p.text.split(address.as_str()).skip(1);

@@ -49,6 +49,14 @@ const words = (html: string) => html.replace(/<[^>]*>/g, '')
 /** Every address that the page itself could go to or load from. */
 const addresses = (html: string) => [...html.matchAll(/ (?:href|src|srcset|action|data|poster|xlink:href)="([^"]*)"/g)].map(([, to]) => to)
 
+test('a part that folds hides all but its title, whatever format that has', () => {
+  for (const title of ['Plain', '**Bold** title', 'One *slanted*', '`code` and more']) {
+    const html = drawn(`> [!fold]- ${title}\n> Hidden *words*\n>\n> More`)
+    expect(words(html), title).toBe(title.replace(/[*`]/g, ''))
+    expect(words(drawn(`> [!fold]+ ${title}\n> Hidden *words*`)), title).toContain('Hidden words')
+  }
+})
+
 test('what people write every day looks like it', () => {
   const html = drawn(
     '# Plan\n\nSome **bold**, *slanted* and `code`.\n\n- one\n- two\n\n1. first\n\n> said\n\n```\nlet a = 1\n```\n\n~~gone~~\n\n| a | b |\n|---|--:|\n| 1 | 2 |',

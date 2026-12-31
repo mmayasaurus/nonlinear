@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest'
 import type { Checked, PageLine } from './made-of.ts'
+import { oneStep } from './moving.ts'
 import { fromTop, inGroups, insideOf, inTree, nextTo } from './tree.ts'
 import { untilOf } from './check.tsx'
 import { needsCheck, piecesInWords, stateInTable, stateOf, versionInWords, whosePage } from './words.ts'
@@ -66,4 +67,11 @@ test('whose page it is, and what made a version', () => {
   expect([versionInWords(version), versionInWords({ ...version, places: 1 })]).toEqual(['agent-a wrote in it', 'agent-a changed 1 place'])
   expect(versionInWords({ ...version, version: 1, author: 'owner' })).toBe('You created this page')
   expect(versionInWords({ ...version, places: 3, checked_by: 'owner' })).toBe('You checked it')
+})
+
+test('one step passes only what stands beside a page in the list, and not one of the owner’s own', () => {
+  const pages = [page(1), page(2, 1), { ...page(3, 1), private: true }, page(4, 1), page(5, 1)]
+  expect(oneStep(pages, 2, 1)).toEqual({ parent: 1, above: 5 })
+  expect(oneStep(pages, 4, -1)).toEqual({ parent: 1, above: 2 })
+  expect(oneStep(pages, 3, 1)).toBeUndefined()
 })

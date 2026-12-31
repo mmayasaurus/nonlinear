@@ -10,6 +10,8 @@ import { Words } from '../long-words.tsx'
 
 export interface PageFile {
   name: string
+  /** Of its newest version. */
+  sha: string
   /** "120 KB". */
   size: string
   icon: IconName
@@ -72,6 +74,7 @@ export function PagePicture({ to, caption, children }: { to: string; caption: st
   const [far, setFar] = useState<string>()
   const [src, setSrc] = useState<string>()
   const [problem, setProblem] = useState<string>()
+  const [isLoading, setLoading] = useState(false)
   const at = fileIn(to)
   const file = at && files?.one(at.id)
   const id = file?.isPicture ? at?.id : undefined
@@ -103,9 +106,14 @@ export function PagePicture({ to, caption, children }: { to: string; caption: st
           <Button
             size="small"
             look="quiet"
+            isPending={isLoading}
             onPress={() => {
+              setLoading(true)
               setProblem(undefined)
-              files.loadFar(address).then(setFar, (why: unknown) => { setProblem(why instanceof Error ? why.message : String(why)) })
+              files.loadFar(address).then(setFar, (why: unknown) => {
+                setLoading(false)
+                setProblem(why instanceof Error ? why.message : String(why))
+              })
             }}
           >
             Show it

@@ -120,7 +120,7 @@ export const turnInto = (kind: Kind): Command => (state, dispatch) => {
 }
 
 /** Puts blocks where the cursor is: in the place of an empty paragraph, or else below the block. */
-function put(state: EditorState, blocks: readonly Node[]): { tr: Transaction; at: number } | undefined {
+export function put(state: EditorState, blocks: readonly Node[]): { tr: Transaction; at: number } | undefined {
   const { $from } = state.selection
   if ($from.depth === 0 || isInTable(state)) return undefined
   const isEmpty = $from.parent.type.name === 'paragraph' && $from.parent.childCount === 0

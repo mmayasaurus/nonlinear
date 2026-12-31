@@ -22,7 +22,7 @@ export const pictureViews = (files: () => FilesHere | undefined, far: Shown, dra
           const img = document.createElement('img')
           const caption = document.createElement('span')
           caption.className = 'page-caption'
-          /** Which one is loaded or on its way. */
+          /** Which one is loaded or on its way, and which version of it. */
           let loaded: string | undefined
           const draw = () => {
             const { src, alt } = node.attrs as PictureAttrs
@@ -38,8 +38,8 @@ export const pictureViews = (files: () => FilesHere | undefined, far: Shown, dra
               caption.textContent = alt
               dom.replaceChildren(img, ...(alt === '' ? [] : [caption]))
               if (shown !== undefined) img.src = shown
-              else if (at && loaded !== src.split('#')[0]) {
-                const which = src.split('#')[0]
+              else if (at && loaded !== `${String(at.id)} ${file?.sha ?? ''}`) {
+                const which = `${String(at.id)} ${file?.sha ?? ''}`
                 loaded = which
                 files()?.load(at.id).then(
                   (address) => { if (loaded === which) img.src = address },

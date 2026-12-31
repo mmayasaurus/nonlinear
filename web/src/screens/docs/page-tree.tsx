@@ -163,10 +163,13 @@ export function PageTree({ homeName, isHome, onHome, tree, own, files, onFile, o
     acceptedDragTypes: [PAGE],
     getAllowedDropOperations: () => ['move'],
     onDragStart: ({ keys: [key] }) => { held.current = Number(key) },
+    onDragEnd: () => { held.current = undefined },
     getDropOperation: (target) =>
       target.type === 'item' && held.current !== undefined && landsAt(pages, whole, held.current, { key: Number(target.key), dropPosition: target.dropPosition }) ? 'move' : 'cancel',
-    onDrop: ({ target }) => {
-      if (target.type === 'item' && held.current !== undefined) move(held.current, landsAt(pages, whole, held.current, { key: Number(target.key), dropPosition: target.dropPosition }))
+    onDrop: ({ target, items: [item] }) => {
+      if (target.type !== 'item' || item?.kind !== 'text') return
+      const { key, dropPosition } = target
+      item.getText(PAGE).then((id) => { move(Number(id), landsAt(pages, whole, Number(id), { key: Number(key), dropPosition })) }, () => undefined)
     },
     renderDropIndicator: (target) => <DropIndicator target={target} className="docs-between" />,
     renderDragPreview: (items) => <span className="docs-held">{items[0]?.['text/plain']}</span>,

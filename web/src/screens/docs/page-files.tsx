@@ -13,6 +13,7 @@ import { onTheirWay, placeOfPage, type Goes } from '../files/on-their-way.ts'
 import { MOST_THUMB } from '../files/pictures.ts'
 import { fileIcon } from '../files/said.tsx'
 import { pageHref } from '../find/leads.ts'
+import type { Going } from '../usage-and-files.ts'
 
 /** Puts a file that has come into the text of its page. */
 type Tell = (key: string, file: Landed) => boolean
@@ -40,6 +41,9 @@ async function atTheEnd(store: Store, page: number, { id, name, isPicture }: Lan
   }
 }
 
+/** Not a new version of a file, which goes to the same page from the screen of that file. */
+const isNew = ({ file }: Going) => file === undefined
+
 /** The files of a page: what is there, and those on their way to it. */
 export function usePageFiles(line: Pick<PageLine, 'id' | 'project'>, files: readonly FileView[]): FilesHere {
   const store = useStore()
@@ -54,7 +58,7 @@ export function usePageFiles(line: Pick<PageLine, 'id' | 'project'>, files: read
       if (openIn(store).get(page)?.(key, file) !== true) atTheEnd(store, page, file).catch(() => undefined)
     },
   }), [store, page, project])
-  const sending = useSending(goes)
+  const sending = useSending(goes, undefined, isNew)
   const isAway = off !== undefined
   /** What was loaded stays as long as the page is open: a new picture makes no other one flicker. */
   const loaded = useRef(new Map<string, Promise<string>>())
@@ -71,7 +75,7 @@ export function usePageFiles(line: Pick<PageLine, 'id' | 'project'>, files: read
     one: (id) => {
       const file = known.get(id)
       const [newest] = file?.versions ?? []
-      return file && newest && { name: file.name, size: plainSize(newest.size), icon: fileIcon(file.name), isPicture: fileKind(file.name) === 'picture' && newest.size <= MOST_THUMB }
+      return file && newest && { name: file.name, sha: newest.sha, size: plainSize(newest.size), icon: fileIcon(file.name), isPicture: fileKind(file.name) === 'picture' && newest.size <= MOST_THUMB }
     },
     load: (id) => {
       const file = known.get(id)

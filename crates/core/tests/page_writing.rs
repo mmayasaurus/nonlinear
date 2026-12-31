@@ -428,6 +428,20 @@ fn a_file_of_a_page_is_as_safe_and_as_private_as_the_page() {
     write(&owner_ctx(), ours, "More.\n", &format!("More.\n\n{shown}"));
     assert_eq!(can_see(), [true; 2]);
 
+    // Everybody can read a notice, so it doesn't say what a file of a page is called.
+    let whole = s.blob_path(&other).unwrap();
+    std::fs::remove_file(&whole).unwrap();
+    s.back_up().unwrap();
+    let notices = s.open_asks().unwrap();
+    let says = notices.iter().find(|ask| ask.question.contains("Missing"));
+    let says = &says.unwrap().question;
+    let number = format!("a file of a page (file {})", pot.id);
+    assert!(
+        says.contains(&number) && !says.contains("image.png"),
+        "{says}"
+    );
+    s.save_blob(&owner_ctx(), &b"a pot"[..]).unwrap();
+
     // Nobody attached it to an issue, and it stays all the same, in backups too.
     b.clock.advance(3 * 24 * 60 * 60_000);
     s.forget_unattached().unwrap();
@@ -438,6 +452,17 @@ fn a_file_of_a_page_is_as_safe_and_as_private_as_the_page() {
     let again = open(&folder);
     let file = again.attached_file(pot.id, None).unwrap();
     assert!(again.blob_path(&file.sha).is_ok());
+    // What a backup lacks is said in a notice, too.
+    let kept = backup.dir.parent().unwrap().join("files");
+    std::fs::remove_file(kept.join(&other[..2]).join(&other)).unwrap();
+    let lacks = restore_into(&backup.dir, &new.path().join("other")).unwrap();
+    assert_eq!(lacks.missing, [number]);
+
+    // One of them alone.
+    let id = pot.id.to_string();
+    s.trash(&owner_ctx(), TrashKind::File, &id).unwrap();
+    assert_eq!(s.trashed().unwrap().items.len(), 1);
+    s.put_back(&owner_ctx(), TrashKind::File, &id).unwrap();
 
     trash(&b, TrashKind::Page, mine);
     assert_eq!(s.trashed().unwrap().items[0].holds.files, 2);
@@ -501,6 +526,43 @@ fn a_moved_page_shows_nobody_more_and_goes_back_to_its_place() {
     s.change_page(&owner_ctx(), secret, &open).unwrap();
     assert_eq!([reads(inside), reads(deep)], [true, true]);
     assert!(go(inside, None, None).unwrap().len() == 1 && reads(inside));
+
+    // Nor does the way back, whatever has become of the pages since.
+    let hidden = PageAction::Access {
+        private: true,
+        only_owner_writes: false,
+    };
+    let undone = |events: Vec<i64>| s.undo(&owner_ctx(), events[0], None).unwrap().message;
+    let out = go(deep, None, None).unwrap();
+    s.change_page(&owner_ctx(), deep, &hidden).unwrap();
+    let says = undone(out);
+    assert_eq!((order(Some(inside)), reads(deep)), (vec![deep], false));
+    assert!(says.contains("Who can see it stays as it is now"), "{says}");
+
+    s.change_page(&owner_ctx(), secret, &hidden).unwrap();
+    let child = new("Child", Some(secret), false);
+    let out = go(child, None, None).unwrap();
+    s.change_page(&owner_ctx(), secret, &open).unwrap();
+    undone(out);
+    assert!(order(Some(secret)).contains(&child) && !reads(child));
+
+    // Two that differ only in their capitals would be one for a link.
+    s.new_page(
+        &owner_ctx(),
+        &NewPage {
+            name: "ONE COPY".into(),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let named = |id| s.page(&owner_ctx(), id, None).unwrap().line.name;
+    assert_eq!(
+        named(s.duplicate_page(&owner_ctx(), one).unwrap()),
+        "One copy 2"
+    );
+    let long = new(&"é".repeat(500), None, false);
+    let copy = named(s.duplicate_page(&owner_ctx(), long).unwrap());
+    assert!(copy.ends_with("é copy") && copy.chars().count() == 500);
 }
 
 /// Somebody typed the lines, or an agent did. What nobody understands is said and stays, and what
@@ -529,6 +591,10 @@ fn a_live_list_shows_an_agent_only_its_issues_and_keeps_every_line() {
         ids(&owner_ctx(), "label: gone"),
         (vec![], vec!["label: gone".into()])
     );
+    for odd in ["none", "soon"] {
+        let line = format!("in status for more than: {odd}");
+        assert_eq!(ids(&owner_ctx(), &line), (vec![], vec![line]));
+    }
     let crew = nonlinear_core::What::Crew(agent.id);
     let one = serde_json::json!(["TST"]);
     common::edits::change_it(

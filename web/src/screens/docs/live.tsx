@@ -125,7 +125,7 @@ export function ProjectPages({ project, newFromHome }: { project: number | null 
   // In the address: a page that is opened from the map is left again with Back.
   const [shows, onShows] = useChoice('shows', 'pages', ['pages', 'map'])
   const isMap = project !== null && shows === 'map' && !isVersionsOpen
-  const { answer: more } = useAnswer(isMap ? { window: { pages_map: { project } } } : { pages: { project, words: '' } }, { ...follows, anyIssue: isMap })
+  const { answer: more, problem: unknown } = useAnswer(isMap ? { window: { pages_map: { project } } } : { pages: { project, words: '' } }, { ...follows, anyIssue: isMap })
   if (!docs.pages) return docs.problem ? <Problem>{docs.problem}</Problem> : null
   const its = docs.projects.find(({ id }) => id === project)
   const pages = docs.pages.filter((line) => line.project === project)
@@ -204,6 +204,7 @@ export function ProjectPages({ project, newFromHome }: { project: number | null 
           ways={ways}
           name={its?.name ?? 'the project'}
           pages={pages}
+          problem={unknown}
           more={more?.flatMap((one) => ('begins' in one ? [one] : []))}
           hrefOf={(page) => hrefOf(page)}
           {...{ folded, onFold }}

@@ -3,6 +3,7 @@
 import type { Node } from '@milkdown/kit/prose/model'
 import { NodeSelection, Plugin, TextSelection, type Command } from '@milkdown/kit/prose/state'
 import { ISSUES } from './blocks.ts'
+import { put } from './commands.ts'
 
 export interface LiveBlock {
   key: string
@@ -75,12 +76,10 @@ export function liveBlocks(tell: (all: readonly LiveBlock[]) => void) {
   })
 }
 
-export const insertIssues: Command = ({ schema, selection: { $from }, tr }, dispatch) => {
-  const { code_block: code, paragraph } = schema.nodes
-  if (!code || !paragraph || $from.depth === 0) return false
-  const isEmpty = $from.parent.type === paragraph && $from.parent.childCount === 0
-  const [from, to] = isEmpty ? [$from.before(), $from.after()] : [$from.after(), $from.after()]
-  tr.replaceWith(from, to, [code.create({ language: ISSUES }), paragraph.create()])
-  dispatch?.(tr.setSelection(NodeSelection.create(tr.doc, from)).scrollIntoView())
+export const insertIssues: Command = (state, dispatch) => {
+  const { code_block: code, paragraph } = state.schema.nodes
+  const done = code && paragraph && put(state, [code.create({ language: ISSUES }), paragraph.create()])
+  if (!done) return false
+  dispatch?.(done.tr.setSelection(NodeSelection.create(done.tr.doc, done.at)).scrollIntoView())
   return true
 }

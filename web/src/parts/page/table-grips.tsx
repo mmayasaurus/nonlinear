@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties, type DragEvent } from 'react'
+import { useEffect, useEffectEvent, useState, type CSSProperties, type DragEvent } from 'react'
 import { moveColCommand, moveRowCommand } from '@milkdown/kit/preset/gfm'
 import { TextSelection } from '@milkdown/kit/prose/state'
 import { cellAround, TableMap } from '@milkdown/kit/prose/tables'
@@ -37,6 +37,15 @@ export function cellWithCursor({ view }: OpenedPage): HTMLElement | undefined {
   return dom instanceof HTMLElement ? dom : undefined
 }
 
+/** What changes a table goes by where the cursor is. */
+function goInto(page: OpenedPage, cell: HTMLElement) {
+  if (cellWithCursor(page) === cell) return
+  page.run(({ doc, tr }, dispatch) => {
+    dispatch?.(tr.setSelection(TextSelection.near(doc.resolve(page.view.posAtDOM(cell, 0)))))
+    return true
+  })
+}
+
 interface TableGripsProps {
   page: OpenedPage
   /** The cell that the pointer or the cursor is in. */
@@ -55,15 +64,18 @@ interface OneGripProps {
   page: OpenedPage
   onOpen: (isOpen: boolean) => void
   onHeld: () => void
+  /** The table or its cell can go while a grip of it is in use. */
+  onGone: (isBusy: false) => void
   onDone: () => void
 }
 
-function OneGrip({ way, place, canDrag, page, onOpen, onHeld, onDone }: OneGripProps) {
+function OneGrip({ way, place, canDrag, page, onOpen, onHeld, onGone, onDone }: OneGripProps) {
   const [isOpen, setOpen] = useState(false)
   const { onOpenChange, onPointerDownCapture } = useGrip((opens) => {
     setOpen(opens)
     onOpen(opens)
   })
+  useEffect(() => () => { onGone(false) }, [onGone])
   const isRow = way === 'row'
   return (
     <span
@@ -102,6 +114,20 @@ export function TableGrips({ page, cell, box, onBusy, onDone }: TableGripsProps)
   const [over, setOver] = useState<At>()
   const at = placeOf(page, cell)
 
+  const end = useEffectEvent(() => {
+    setHeld(undefined)
+    setOver(undefined)
+    onBusy(false)
+    onDone()
+  })
+  // The grip can be gone by then, and its cell too. So the window hears of the end.
+  useEffect(() => {
+    if (!held) return
+    const till = new AbortController()
+    window.addEventListener('dragend', () => { end() }, { capture: true, signal: till.signal })
+    return () => { till.abort() }
+  }, [held])
+
   // The text would take what is let go over it for a piece of text, so this hears of it first.
   useEffect(() => {
     if (!held || !at) return
@@ -125,14 +151,11 @@ export function TableGrips({ page, cell, box, onBusy, onDone }: TableGripsProps)
       event.stopPropagation()
       const place = under(event)
       const [from, to] = [at[held], place?.[held]]
-      if (to !== undefined && to !== from) callCommand((held === 'row' ? moveRowCommand : moveColCommand).key, { from, to, pos: at.pos + 1 })(page.ctx)
-    }, options)
-    // The grip can be gone by then, so the window hears of the end.
-    window.addEventListener('dragend', () => {
-      setHeld(undefined)
-      setOver(undefined)
-      onBusy(false)
-      onDone()
+      if (to !== undefined && to !== from) {
+        goInto(page, cell)
+        callCommand((held === 'row' ? moveRowCommand : moveColCommand).key, { from, to, pos: at.pos + 1 })(page.ctx)
+      }
+      end()
     }, options)
     return () => { till.abort() }
   })
@@ -155,18 +178,13 @@ export function TableGrips({ page, cell, box, onBusy, onDone }: TableGripsProps)
         page={page}
         onOpen={(isOpen) => {
           onBusy(isOpen)
-          // What the menu does goes by where the cursor is.
-          if (isOpen && !cell.contains(document.getSelection()?.anchorNode ?? null)) {
-            page.run(({ doc, tr }, dispatch) => {
-              dispatch?.(tr.setSelection(TextSelection.near(doc.resolve(page.view.posAtDOM(cell, 0)))))
-              return true
-            })
-          }
+          if (isOpen) goInto(page, cell)
         }}
         onHeld={() => {
           onBusy(true)
           setHeld(way)
         }}
+        onGone={onBusy}
         onDone={onDone}
       />
     )

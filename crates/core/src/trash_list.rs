@@ -327,8 +327,9 @@ fn of_kind(
             "",
         ),
         TrashKind::File => (
+            // A file of a page has no issue, and nothing would be neither.
             "it.issue_id, (SELECT author FROM attachment_versions WHERE attachment_id=it.id AND version=1), NULL, NULL, it.outside OR
-                 (SELECT outside FROM issues WHERE issues.id = it.issue_id)",
+                 EXISTS(SELECT 1 FROM issues WHERE issues.id = it.issue_id AND outside)",
             "",
         ),
         TrashKind::Canvas | TrashKind::Note => (

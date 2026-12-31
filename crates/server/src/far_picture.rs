@@ -105,16 +105,11 @@ fn kind(bytes: &[u8]) -> Option<&'static str> {
     }
 }
 
-/// Gets the picture as a `data:` address. `Err` says why not.
-pub(crate) fn fetch(url: &str) -> Result<Value, String> {
-    if !url.starts_with("https://") {
-        return Err(
-            "Only pictures at an https address can be shown here. Open the link instead.".into(),
-        );
-    }
+/// `resolver`: gives the addresses that are connected to, and nothing else is.
+fn agent(resolver: impl Resolver, https_only: bool) -> Agent {
     let config = Agent::config_builder()
         .proxy(None)
-        .https_only(true)
+        .https_only(https_only)
         .max_redirects(3)
         .user_agent("Mozilla/5.0")
         .timeout_global(Some(Duration::from_secs(20)))
@@ -125,7 +120,17 @@ pub(crate) fn fetch(url: &str) -> Result<Value, String> {
                 .build(),
         )
         .build();
-    let agent = Agent::with_parts(config, DefaultConnector::new(), OnlyPublic);
+    Agent::with_parts(config, DefaultConnector::new(), resolver)
+}
+
+/// Gets the picture as a `data:` address. `Err` says why not.
+pub(crate) fn fetch(url: &str) -> Result<Value, String> {
+    if !url.starts_with("https://") {
+        return Err(
+            "Only pictures at an https address can be shown here. Open the link instead.".into(),
+        );
+    }
+    let agent = agent(OnlyPublic, true);
     let away = || "This picture couldn’t be loaded. Open the link instead.".to_owned();
     let mut response = agent
         .get(url)
@@ -155,7 +160,88 @@ pub(crate) fn fetch(url: &str) -> Result<Value, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{fetch, is_public};
+    use std::io::Write as _;
+    use std::net::{SocketAddr, TcpListener};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, Mutex};
+
+    use super::*;
+
+    /// Lets the first address through to this Mac, as if it were on the internet.
+    #[derive(Debug)]
+    struct Begins(Mutex<Option<SocketAddr>>);
+
+    impl Resolver for Begins {
+        fn resolve(
+            &self,
+            uri: &Uri,
+            config: &Config,
+            timeout: NextTimeout,
+        ) -> Result<ResolvedSocketAddrs, Error> {
+            let Some(first) = self.0.lock().unwrap().take() else {
+                return OnlyPublic.resolve(uri, config, timeout);
+            };
+            let mut found = self.empty();
+            found.push(first);
+            Ok(found)
+        }
+    }
+
+    /// Answers each connection with this, and counts them.
+    fn listen(answer: String) -> (SocketAddr, Arc<AtomicUsize>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let (at, count) = (
+            listener.local_addr().unwrap(),
+            Arc::new(AtomicUsize::new(0)),
+        );
+        let counts = count.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                counts.fetch_add(1, Ordering::SeqCst);
+                let mut stream = stream.unwrap();
+                let _ = stream.read(&mut [0; 4096]);
+                let _ = stream.write_all(answer.as_bytes());
+            }
+        });
+        (at, count)
+    }
+
+    #[test]
+    fn nothing_on_this_mac_is_even_connected_to() {
+        let (home, count) = listen("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n".into());
+        let port = home.port();
+        let at_home = [
+            "127.0.0.1",
+            "localhost",
+            "[::ffff:127.0.0.1]",
+            "2130706433",
+            "127.1",
+        ];
+        for host in at_home {
+            for scheme in ["https", "http"] {
+                let url = format!("{scheme}://{host}:{port}/a.png");
+                assert!(fetch(&url).is_err(), "{url}");
+                assert!(agent(OnlyPublic, false).get(&url).call().is_err(), "{url}");
+
+                // The same behind a redirect of somebody on the internet.
+                let moved = format!(
+                    "HTTP/1.1 302 Found\r\nLocation: {url}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                );
+                let (first, asked) = listen(moved);
+                let agent = agent(Begins(Mutex::new(Some(first))), false);
+                assert!(
+                    agent.get("http://pictures.example/a.png").call().is_err(),
+                    "{url}"
+                );
+                assert_eq!(asked.load(Ordering::SeqCst), 1, "{url}");
+            }
+        }
+        assert_eq!(count.load(Ordering::SeqCst), 0);
+        // And the listener does count.
+        let through = agent(Begins(Mutex::new(Some(home))), false);
+        assert!(through.get("http://pictures.example/a.png").call().is_ok());
+        assert_eq!(count.load(Ordering::SeqCst), 1);
+    }
 
     #[test]
     fn a_picture_on_a_page_reaches_nothing_at_home() {
@@ -181,12 +267,6 @@ mod tests {
         assert!(is_public(
             "2606:2800:21f:cb07:6820:80da:af6b:8b2c".parse().unwrap()
         ));
-        for url in [
-            "http://example.com/a.png",
-            "https://127.0.0.1/a.png",
-            "https://localhost/a.png",
-        ] {
-            assert!(fetch(url).is_err(), "{url}");
-        }
+        assert!(fetch("http://example.com/a.png").is_err());
     }
 }

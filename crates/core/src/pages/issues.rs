@@ -105,7 +105,7 @@ fn meant(c: &Connection, by: &str, word: &str) -> Result<Vec<Value>, CoreError> 
         let found = PRIORITIES.iter().position(|one| *one == plain);
         return Ok(found.map(|n| json!(n)).into_iter().collect());
     }
-    if plain == NONE {
+    if plain == NONE && by != "in_status" {
         return Ok(vec![Value::Null]);
     }
     let of = |known: &[&str]| {
@@ -271,14 +271,13 @@ impl Store {
                         if line.is_odd {
                             block.unknown.push(line.text.into());
                         }
-                        let mut asked = condition.clone();
                         // What isn't there fits no issue. Without a value it would fit all.
-                        if let Some(any) = asked["any"].as_array_mut()
-                            && any.is_empty()
-                        {
-                            any.push(json!({}));
-                        }
-                        filter.push(asked);
+                        let is_empty = condition["any"].as_array().is_some_and(Vec::is_empty);
+                        filter.push(if is_empty {
+                            json!({"by":"status","is":condition["is"],"any":[{}]})
+                        } else {
+                            condition.clone()
+                        });
                         block.filter.push(condition);
                     }
                     Says::Unknown => block.unknown.push(line.text.into()),

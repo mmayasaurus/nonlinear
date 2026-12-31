@@ -711,18 +711,20 @@ function findPages(pages: ReadonlyMap<string, string>) {
 
 /** Marks each part that folds, `> [!fold]- Title`, and takes the sign out of what shows. What was
     changed in one has to be seen, so all of them are open then. */
-function foldParts(isOpen: boolean) {
+function foldParts({ isOpen }: { isOpen: boolean }) {
   type Piece = { type: string; value?: string; children?: Piece[]; data?: object }
   const look = (piece: Piece) => {
     const [first, ...rest] = piece.children ?? []
     const [words, ...more] = first?.children ?? []
     const [sign = '', way] = /^\[![^\]\s[]+\]([+-])[ \t]*/u.exec(words?.value ?? '') ?? []
     if (piece.type === 'blockquote' && first?.type === 'paragraph' && words?.type === 'text' && way !== undefined) {
-      const [title = '', ...below] = (words.value ?? '').slice(sign.length).split('\n')
-      const at = below.length > 0 ? 0 : more.findIndex(({ type }) => type === 'break')
-      const inTitle = below.length > 0 ? [] : at < 0 ? more : more.slice(0, at)
-      const behind = below.length > 0 ? [{ type: 'text', value: below.join('\n') }, ...more] : at < 0 ? [] : more.slice(at + 1)
-      piece.children = [{ ...first, children: [{ ...words, value: title }, ...inTitle] }, ...(behind.length > 0 ? [{ type: 'paragraph', children: behind }] : []), ...rest]
+      const all: Piece[] = [{ ...words, value: (words.value ?? '').slice(sign.length) }, ...more]
+      const at = all.findIndex(({ type, value }) => type === 'break' || (type === 'text' && value?.includes('\n')))
+      const { type, value = '' } = all[at] ?? {}
+      const [end = '', ...below] = type === 'text' ? value.split('\n') : []
+      const title = at < 0 ? all : [...all.slice(0, at), ...(type === 'text' ? [{ type, value: end }] : [])]
+      const behind = at < 0 ? [] : [...(type === 'text' ? [{ type, value: below.join('\n') }] : []), ...all.slice(at + 1)]
+      piece.children = [{ ...first, children: title }, ...(behind.length > 0 ? [{ type: 'paragraph', children: behind }] : []), ...rest]
       piece.data = { hProperties: { dataFold: isOpen || way === '+' ? 'open' : 'closed' } }
     }
     for (const one of piece.children ?? []) look(one)
@@ -732,6 +734,11 @@ function foldParts(isOpen: boolean) {
 
 function Fold({ startsOpen, children }: { startsOpen: boolean; children: ReactNode }) {
   const [isOpen, setOpen] = useState(startsOpen)
+  const [was, setWas] = useState(startsOpen)
+  if (was !== startsOpen) {
+    setWas(startsOpen)
+    if (startsOpen) setOpen(true)
+  }
   const [head, ...rest] = Children.toArray(children).filter((one) => one !== '\n')
   return (
     <div className="page-fold" data-open={isOpen}>
@@ -1093,7 +1100,7 @@ const components: Components = {
     const words = alt === '' ? 'Picture' : `Picture: ${alt}`
     const to = typeof src === 'string' ? src : ''
     return (
-      <PagePicture to={to} caption={alt}>
+      <PagePicture key={to} to={to} caption={alt}>
         <OutLink picture to={to} title={title} words={words}>
           <span className="markdown-picture">
             <Icon name="proof" size={15} />
@@ -1188,7 +1195,7 @@ const optionsFor = (watch: Watch, known: string): Options => {
     // `readInTime` after `remarkGfm`: what comes later is asked first. `markChanges` before
     // `findIssues`: it goes by where each word stands in the text as it was written. `findPages`
     // before `findNames`, or a name would cut the name of a page in two.
-    remarkPlugins: [remarkGfm, [readInTime, watch], showNumbers, showAll, [stopBeforeItGrows, watch], [markChanges, places, deadline], [foldParts, places.length > 0], [makeSlots, slots], [findPages, pages], [findNames, names], [findIssues, issues]],
+    remarkPlugins: [remarkGfm, [readInTime, watch], showNumbers, showAll, [stopBeforeItGrows, watch], [markChanges, places, deadline], [foldParts, { isOpen: places.length > 0 }], [makeSlots, slots], [findPages, pages], [findNames, names], [findIssues, issues]],
     // `countAll` after everything that puts words into the text. What follows only cuts them.
     rehypePlugins: [[countAll, watch], breakLongWords],
     // `a` and `img` look at each address themselves. Nothing else that is allowed has one.

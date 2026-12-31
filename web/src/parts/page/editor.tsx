@@ -413,6 +413,8 @@ export default function PageEditor(props: PageEditorProps) {
         {withBar && <FormatBar page={page} at={aboveOf(page, box)} onTurning={setTurning} onDone={back} />}
         {picture && page && (
           <PictureBar
+            // Another size is the same picture.
+            key={picture.src.split('#')[0]}
             page={page}
             picture={picture}
             isShown={fileIn(picture.src) !== undefined || page.far.has(picture.src)}
@@ -482,7 +484,7 @@ function askingIn({ view }: OpenedPage, issueFrom: number | undefined): Asking |
 function linesFor({ for: what, typed }: Asking, { isMore, pageNames, issues, inTable }: { isMore: boolean; pageNames: readonly string[]; issues: readonly { id: string; title: string }[]; inTable: boolean }): readonly InsertLine[] {
   if (what === 'block') {
     // In a cell there is only room for words.
-    const all = inTable ? insertLines.filter(({ group }) => group === 'Insert') : insertLines
+    const all = inTable ? insertLines.filter(({ id, group }) => group === 'Insert' && id !== 'issues') : insertLines
     if (typed !== '' || isMore || inTable) return fitting(typed, all)
     return [...all.filter(({ group }) => group !== 'More'), moreLines]
   }

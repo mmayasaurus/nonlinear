@@ -295,7 +295,7 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
                 went_too.extend(more);
             }
             Way::MovedPage => {
-                let (so, more) = crate::pages::moved_back(tx, &event.before)?;
+                let (so, more) = crate::pages::moved_back(tx, &event.before, &event.after)?;
                 said.also.push((None, so));
                 went_too.extend(more);
             }

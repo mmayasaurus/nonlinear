@@ -29,13 +29,14 @@ impl Store {
     }
 }
 
-/// `was_at`: the position and the access that the page had before, for the way back.
+/// `was_at`: the position that the page had before, for the way back, and its access if the move
+/// changed that. Neither that nor a move lets anybody read or write more than now.
 pub(super) fn put(
     tx: &Tx,
     page: i64,
     parent: Option<i64>,
     above: Option<i64>,
-    was_at: Option<(i64, &str)>,
+    was_at: Option<(i64, Option<&str>)>,
 ) -> Result<(), CoreError> {
     let c = tx.conn;
     let was = find(c, tx.ctx, page, tx.now, true)?;
@@ -107,7 +108,7 @@ pub(super) fn put(
         "UPDATE pages SET parent_id=?2 WHERE id=?1",
         params![page, parent],
     )?;
-    if let Some((_, access)) = was_at {
+    if let Some((_, Some(access))) = was_at {
         c.execute(
             "UPDATE pages SET access=?2 WHERE id=?1",
             params![page, access],
@@ -120,7 +121,7 @@ pub(super) fn put(
         was.private && !now.private,
         was.only_owner_writes && !now.only_owner_writes,
     );
-    if was_at.is_none() && (private || only_owner_writes) {
+    if private || only_owner_writes {
         let kept = if was.private { "none" } else { "read" };
         c.execute(
             "UPDATE pages SET access=?2 WHERE id=?1",
@@ -155,11 +156,13 @@ pub(super) fn next_to(c: &Connection, page: i64) -> Result<Option<i64>, CoreErro
     .optional()?)
 }
 
-/// Puts a page back to where it was before a move, with what its readers could see then. A page
-/// beside it can have gone since, and then it goes below the others.
+/// Puts a page back to where it was before a move. What the move did to its access goes back too,
+/// unless somebody chose another one since, or more could see or change it than now. A page beside
+/// it can have gone since, and then it goes below the others.
 pub(crate) fn moved_back(
     tx: &Tx,
     before: &Value,
+    after: &Value,
 ) -> Result<(String, Option<ChangedSince>), CoreError> {
     let page = before["page"].as_i64().unwrap_or_default();
     let parent = before["parent"].as_i64();
@@ -169,8 +172,22 @@ pub(crate) fn moved_back(
             .query_row(still, params![id, parent], |r| r.get(0))
             .unwrap_or(false)
     });
-    let was_at = before["position"].as_i64().zip(before["access"].as_str());
-    put(tx, page, parent, above, was_at)?;
+    let (_, access) = here(tx.conn, page)?;
+    let was = before["access"].as_str();
+    let is_ours = before["access"] != after["access"] && after["access"] == access.as_str();
+    let position = before["position"].as_i64();
+    put(
+        tx,
+        page,
+        parent,
+        above,
+        position.map(|at| (at, was.filter(|_| is_ours))),
+    )?;
     let name = find(tx.conn, tx.ctx, page, tx.now, false)?.name;
-    Ok((format!("Moved the page \"{name}\" back."), None))
+    let kept = if was == Some(here(tx.conn, page)?.1.as_str()) {
+        ""
+    } else {
+        " Who can see it stays as it is now."
+    };
+    Ok((format!("Moved the page \"{name}\" back.{kept}"), None))
 }

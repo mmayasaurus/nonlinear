@@ -11,7 +11,7 @@ import type { PageOnMap } from '../../wire/PageOnMap.ts'
 import { counted } from '../said/said.ts'
 import type { PageLine } from './made-of.ts'
 import { fromTop, inTree, type Branch } from './tree.ts'
-import { needsCheck, stateInTable } from './words.ts'
+import { needsCheck, onlyMe, stateInTable } from './words.ts'
 
 interface PagesMapProps {
   /** The choice between this and the pages. */
@@ -21,6 +21,8 @@ interface PagesMapProps {
   pages: readonly PageLine[]
   /** How each begins, and how many link to it. Nothing until that is here. */
   more: readonly PageOnMap[] | undefined
+  /** Why that isn’t here. */
+  problem: string | undefined
   hrefOf: (page: PageLine) => string
   folded: readonly string[]
   onFold: (folded: string[]) => void
@@ -28,7 +30,7 @@ interface PagesMapProps {
 
 /** All pages as they lie in each other, with how each begins, whether it was checked and how many link
     to it: what one looks at to see which of them somebody should see to. */
-export function PagesMap({ ways, name, pages, more, hrefOf, folded, onFold }: PagesMapProps) {
+export function PagesMap({ ways, name, pages, more, problem, hrefOf, folded, onFold }: PagesMapProps) {
   const [words, setWords] = useState('')
   const today = useClock(dayAt)
   const tree = useMemo(() => inTree(pages), [pages])
@@ -51,13 +53,14 @@ export function PagesMap({ ways, name, pages, more, hrefOf, folded, onFold }: Pa
         <span role="status">{typed === '' ? `${counted(pages.length, 'page')}${due > 0 ? ` · ${String(due)} due for a check` : ''}` : `${String(shown.filter(({ branch }) => fits(branch)).length)} of ${counted(pages.length, 'page')}`}</span>
       </div>
       <Scroller label={`Map of ${name}`} className="docs-map-scroll">
+        {!more && problem !== undefined && <p role="status" className="docs-map-none">{problem}</p>}
         <table>
           <thead>
             <tr><th scope="col">Page and first sentence</th><th scope="col">Checked</th><th scope="col">Links</th></tr>
           </thead>
           <tbody>
             {shown.map(({ branch: { id, page, inside }, depth }) => {
-              const state = stateInTable(page.checked, today)
+              const state = page.private ? onlyMe : stateInTable(page.checked, today)
               const { begins = '', links = 0 } = known.get(id) ?? {}
               const isFolded = typed === '' && folded.includes(String(id))
               const all = fromTop(inside).length
@@ -86,7 +89,7 @@ export function PagesMap({ ways, name, pages, more, hrefOf, folded, onFold }: Pa
                       </span>
                     </div>
                   </td>
-                  <td style={{ color: `var(--${state.color})` }}><span className="docs-map-state">{state.icon && <Icon name={state.icon} size={15} />}{page.private ? 'Only me' : state.says}</span></td>
+                  <td style={{ color: `var(--${state.color})` }}><span className="docs-map-state">{state.icon && <Icon name={state.icon} size={15} />}{state.says}</span></td>
                   <td>{more && (links === 0 ? 'None' : links === 1 ? '1 points here' : `${String(links)} point here`)}</td>
                 </tr>
               )

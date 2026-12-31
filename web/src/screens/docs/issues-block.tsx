@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { useClock } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
 import { dayAt } from '../../parts/days.ts'
@@ -21,6 +22,11 @@ import '../issues/issues.css'
 
 type Choice = Pick<Block, 'team' | 'view'> & { filter: Filter }
 
+const withBegun = (written: Filter, begun: Filter): Filter => [
+  ...written.filter(({ by, any }) => any.length > 0 || !begun.some((one) => one.by === by)),
+  ...begun.filter(({ by }) => !written.some((one) => one.by === by && one.any.length > 0)),
+]
+
 /** A live list of issues in a page. The core reads its lines, so an agent gets the same list. */
 export function IssuesBlock({ text, onText }: IssuesBlockProps) {
   const store = useStore()
@@ -29,12 +35,15 @@ export function IssuesBlock({ text, onText }: IssuesBlockProps) {
   const { answer: views = [] } = useSavedViews()
   const all = useRows()
   const today = useClock(dayAt)
+  /** “Is not” was chosen, and nothing yet that it is about. The text has no line for that. */
+  const [begun, begin] = useState<Filter>([])
   if (!answer) return <div className="page-issues"><p role="status" className="page-issues-says">{problem ?? 'Looking for the issues…'}</p></div>
   const { rows, more, unknown } = answer
-  const now: Choice = { team: answer.team, view: answer.view, filter: answer.filter as unknown as Filter }
+  const now: Choice = { team: answer.team, view: answer.view, filter: withBegun(answer.filter as unknown as Filter, begun) }
   const known: Known = { teams, projects, labels, crew }
   const change = (to: Partial<Choice>) => {
     const { team, view, filter } = { ...now, ...to }
+    begin(filter.filter(({ any }) => any.length === 0))
     store.call({ window: { issues_lines: { text, team, view, filter: filter.map((one) => ({ ...one, any: [...one.any] })) } } }).then((lines) => { onText?.(lines) }, (why: unknown) => {
       toast({ text: 'The list wasn’t changed.', note: why instanceof Error ? why.message : String(why), wrong: true })
     })

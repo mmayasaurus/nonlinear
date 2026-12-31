@@ -1727,7 +1727,7 @@ pub(crate) fn files_in_use(conn: &Connection) -> rusqlite::Result<Vec<StoredFile
         let (table, _) = source.names();
         let sql = match source {
             FileTable::Versions => format!(
-                "SELECT a.id, v.sha, v.size, a.name
+                "SELECT a.id, v.sha, v.size, a.name, a.issue_id IS NULL
                  FROM {table} v JOIN attachments a ON a.id = v.attachment_id
                  WHERE a.emptied_at IS NULL ORDER BY a.id, v.version"
             ),
@@ -1747,6 +1747,7 @@ pub(crate) fn files_in_use(conn: &Connection) -> rusqlite::Result<Vec<StoredFile
         while let Some(row) = rows.next()? {
             let id = row.get(0)?;
             let (of, name) = match source {
+                FileTable::Versions if row.get(4)? => (Of::Attachment(id), file_of_page(id)),
                 FileTable::Versions => (Of::Attachment(id), row.get(3)?),
                 FileTable::Canvases => (Of::Canvas(id), file_of_canvas(id)),
                 FileTable::Chats => (Of::Chat(id), file_of_chat(id)),
@@ -1781,6 +1782,11 @@ pub(crate) fn file_of_canvas(id: i64) -> String {
 
 pub(crate) fn file_of_font(id: i64) -> String {
     format!("a file for font {id}")
+}
+
+/// What a file of a page is called where others than the owner may read. The page can be private.
+pub(crate) fn file_of_page(id: i64) -> String {
+    format!("a file of a page (file {id})")
 }
 
 /// What a file that went along in a chat is called where others than the owner may read.

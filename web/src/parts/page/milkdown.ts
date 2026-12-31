@@ -302,6 +302,8 @@ export async function openPage(root: HTMLElement, text: string, ways: Ways): Pro
     },
     far,
     lookAgain() {
+      // A picture from the internet can come after the page was left.
+      if (closed.signal.aborted) return
       for (const draw of draws) draw()
       view.dispatch(view.state.tr.setMeta(LOOK_AGAIN, true).setMeta('addToHistory', false))
     },

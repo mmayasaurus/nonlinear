@@ -1,4 +1,7 @@
 //! A second page like one that is there, with the pages inside it.
+use std::collections::HashSet;
+
+use nonlinear_wire::{name_key, pasted::TITLE_LIMIT};
 use rusqlite::params;
 
 use super::place::put;
@@ -55,16 +58,23 @@ fn below(tx: &Tx, page: i64) -> Result<Vec<(i64, i64)>, CoreError> {
 fn copy(tx: &Tx, page: i64, parent: Option<i64>) -> Result<i64, CoreError> {
     let c = tx.conn;
     let name: String = c.query_row("SELECT name FROM pages WHERE id=?1", [page], |r| r.get(0))?;
-    let mut called = format!("{name} copy");
-    let mut number = 1;
-    while c.query_row(
-        "SELECT EXISTS(SELECT 1 FROM pages WHERE name=?1 AND emptied_at IS NULL)",
-        [&called],
-        |r| r.get::<_, bool>(0),
-    )? {
-        number += 1;
-        called = format!("{name} copy {number}");
-    }
+    let mut names = c.prepare_cached("SELECT name FROM pages WHERE emptied_at IS NULL")?;
+    // As a link finds them, for which big and small letters are the same.
+    let taken: HashSet<String> = names
+        .query_map([], |r| Ok(name_key(&r.get::<_, String>(0)?)))?
+        .collect::<Result<_, _>>()?;
+    let called = (1..)
+        .map(|number| {
+            let end = match number {
+                1 => " copy".into(),
+                _ => format!(" copy {number}"),
+            };
+            let room = TITLE_LIMIT - end.chars().count();
+            let begin: String = name.chars().take(room).collect();
+            format!("{}{end}", begin.trim_end())
+        })
+        .find(|called| !taken.contains(&name_key(called)))
+        .unwrap_or_default();
     let text = version(c, page, None)?.text;
     c.execute(
         "INSERT INTO pages(project_id,parent_id,name,position,owner,access,created_by,created_at)

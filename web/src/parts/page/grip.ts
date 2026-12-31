@@ -11,7 +11,7 @@ export function useGrip(onOpenChange: (isOpen: boolean) => void) {
       if (isOpen && isPressed.current) waits.current = true
       else onOpenChange(isOpen)
     },
-    onPointerDownCapture: ({ currentTarget }: PointerEvent) => {
+    onPointerDownCapture: ({ currentTarget, target, pointerId }: PointerEvent) => {
       isPressed.current = true
       waits.current = false
       const till = new AbortController()
@@ -22,8 +22,12 @@ export function useGrip(onOpenChange: (isOpen: boolean) => void) {
       }
       window.addEventListener('pointerup', end, { signal: till.signal })
       window.addEventListener('pointercancel', end, { signal: till.signal })
-      // WebKit says nothing more of a press that became a drag. The grip itself can be gone by its end.
-      window.addEventListener('dragstart', end, { signal: till.signal })
+      // WebKit says nothing more of a press that became a drag, and the button would take the next one
+      // for the same.
+      window.addEventListener('dragstart', (event) => {
+        end(event)
+        target.dispatchEvent(new globalThis.PointerEvent('pointercancel', { bubbles: true, pointerId }))
+      }, { capture: true, signal: till.signal })
     },
   }
 }

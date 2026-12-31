@@ -519,7 +519,7 @@ export class OnTheirWay {
         const attachments = await this.#filesOf(first.place)
         return noted.filter(({ file, name, sha }) => {
           // On a page each file is one of its own, whatever its name.
-          if (pageOf(first.place) !== undefined) return !attachments.some(({ versions }) => versions.some((one) => one.sha === sha))
+          if (pageOf(first.place) !== undefined) return !attachments.some(({ id, versions }) => (file === undefined || id === file) && versions.some((one) => one.sha === sha))
           const to = fileKey(attachments, name, file)
           return !attachments.some(({ id, versions }) => id === to && versions.some((one) => one.sha === sha))
         })

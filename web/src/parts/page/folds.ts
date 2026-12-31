@@ -7,7 +7,6 @@ import { Plugin, PluginKey, TextSelection, type Command, type EditorState } from
 import { Decoration, DecorationSet } from '@milkdown/kit/prose/view'
 import { foldIn } from './markdown.ts'
 
-
 interface Folds {
   /** Where those begin that somebody opened or closed. */
   changed: readonly number[]
@@ -51,17 +50,32 @@ function draw(doc: Node, changed: readonly number[], icon: () => globalThis.Node
       dom.className = 'page-fold-sign'
       dom.contentEditable = 'false'
       dom.setAttribute('role', 'button')
+      // VoiceOver can go to it. Tab doesn't stop at each one: ⌘Enter in the title does the same.
+      dom.tabIndex = -1
       dom.setAttribute('aria-expanded', String(isOpen))
       dom.setAttribute('aria-label', isOpen ? 'Hide this part' : 'Show this part')
       dom.append(icon() ?? '')
       dom.addEventListener('mousedown', (event) => { event.preventDefault() })
-      dom.addEventListener('click', () => {
+      const toggle = () => {
         // Others may have written above it since it was drawn.
         const $at = view.state.doc.resolve(view.posAtDOM(dom, 0))
-        for (let depth = $at.depth; depth > 0; depth--) if (foldIn($at.node(depth)) !== undefined) return void toggleFold($at.before(depth))(view.state, view.dispatch)
+        let depth = $at.depth
+        while (depth > 0 && foldIn($at.node(depth)) === undefined) depth--
+        if (depth === 0) return
+        const [at, hadFocus] = [$at.before(depth), dom === document.activeElement]
+        toggleFold(at)(view.state, view.dispatch)
+        // Another one is drawn in its place.
+        const now = view.nodeDOM(at)
+        if (hadFocus && now instanceof HTMLElement) now.querySelector<HTMLElement>('.page-fold-sign')?.focus()
+      }
+      dom.addEventListener('click', toggle)
+      dom.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter' && event.key !== ' ') return
+        event.preventDefault()
+        toggle()
       })
       return dom
-    }, { key: `fold ${String(isOpen)}`, side: -2, ignoreSelection: true }))
+    }, { key: `fold ${String(isOpen)}`, side: -2, ignoreSelection: true, stopEvent: ({ type }) => type.startsWith('key') }))
     if (!isOpen) {
       const end = pos + titleEnd(node)
       node.forEach((child, offset, index) => {

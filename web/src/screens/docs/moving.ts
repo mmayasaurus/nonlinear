@@ -21,11 +21,12 @@ export function landsAt(pages: readonly PageLine[], whole: readonly Branch[], mo
   return { parent: at.parent, above }
 }
 
-/** One place up or down among those that it stands with. `undefined`: it is the first or the last. */
+/** One place up or down among those that it stands with in the list, where the owner’s own pages are
+    a part of their own. `undefined`: it is the first or the last. */
 export function oneStep(pages: readonly PageLine[], moved: number, by: -1 | 1): PlaceOfPage | undefined {
   const page = pages.find(({ id }) => id === moved)
   if (!page) return undefined
-  const beside = pages.filter((one) => one.parent === page.parent && (page.parent !== null || one.private === page.private))
+  const beside = pages.filter((one) => one.parent === page.parent && one.private === page.private)
   const at = beside.findIndex(({ id }) => id === moved)
   if (beside[at + by] === undefined) return undefined
   return { parent: page.parent, above: beside[by === -1 ? at - 1 : at + 2]?.id ?? null }

@@ -55,7 +55,7 @@ export function FilePage(props: FilePageProps) {
       <header className="file-top">
         <nav aria-label="File location">
           {project && <span className="file-project"><Leads href={project.href} className="file-way"><Words>{project.name}</Words></Leads>{step}</span>}
-          <Leads href={issue.href} className="file-way">{issue.id}</Leads>
+          <Leads href={issue.href} className="file-way"><Words>{issue.id}</Words></Leads>
           {step}
         </nav>
         <h1 title={name}><Words>{name}</Words></h1>

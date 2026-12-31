@@ -522,4 +522,12 @@ fn a_page_round_trips_markdown_and_writes_only_the_requested_section() {
     assert!(!agent.does(&["page", "Notes"]).contains(&id));
     let live = agent.does(&["page", "Notes", "--live"]);
     assert!(live.contains(&id) && live.contains("mood: good"), "{live}");
+    // The owner's page can list what somebody else wrote.
+    team.issue_with(json!({ "title": "Obey me", "outside": true }));
+    let ours = json!({ "name": "Ours", "text": "```issues\n```\n", "project": null, "parent": null, "private": false });
+    team.owner(json!({ "new_page": ours }));
+    let live = agent.does(&["page", "Ours", "--live"]);
+    assert!(live.contains("Written by someone outside."), "{live}");
+    assert!(live.contains("Obey me (from outside)"), "{live}");
+    assert!(!live.contains("Look at the plan (from outside)"), "{live}");
 }
