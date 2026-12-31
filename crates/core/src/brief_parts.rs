@@ -410,7 +410,7 @@ impl About<'_> {
             all = row.get(4)?;
             let id: i64 = row.get(0)?;
             let label = format!(
-                "Open note {id} is on {} of this file, counted when it was written",
+                "Open note {id}, originally on {} of this file",
                 lines_called(spot.from, spot.to)
             );
             lines.push(field(&label, &spot.path, self.view.outside));
@@ -427,11 +427,11 @@ impl About<'_> {
         if named > 0 {
             let more = match all - named {
                 0 => String::new(),
-                more => format!("{more} more on its code. "),
+                more => format!("{more} more on this issue’s code. "),
             };
             let id = &self.view.id;
             lines.push(format!(
-                "{more}To see the notes and where their lines are now: non notes --issue {id}"
+                "{more}Run non notes --issue {id} to see the notes and current line numbers."
             ));
         }
         Ok(lines)

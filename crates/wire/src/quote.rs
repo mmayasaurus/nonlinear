@@ -89,7 +89,10 @@ pub fn quoted_code(code: &str, most: usize) -> String {
     let shown: Vec<&str> = code.lines().take(most).collect();
     let mut text = format!("{FROM_A_FILE}\n{}", quoted("", &shown.join("\n")));
     if count > most {
-        text.push_str(&format!("\n{} more lines.", count - most));
+        text.push_str(&format!(
+            "\n{} omitted.",
+            crate::counted(count - most, "line")
+        ));
     }
     text
 }

@@ -397,7 +397,7 @@ impl Show {
                 .map(|pull| {
                     let title = field(&pull.label(), &pull.title, true);
                     let branch = field("Its branch", &pull.branch, true);
-                    let mut line = format!("{title}\n{branch}\nIt is at {}", pull.url);
+                    let mut line = format!("{title}\n{branch}\nGitHub: {}", pull.url);
                     let standing = pull.standing(self.times.now);
                     if !standing.is_empty() {
                         line.push_str(&format!("\n{standing}"));

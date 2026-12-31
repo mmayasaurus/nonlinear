@@ -36,7 +36,7 @@ export function LiveHouseRules() {
   if (!answer) {
     return (
       <CrewScreen page="rules" isLoading={problem === undefined}>
-        {problem !== undefined && <div className="crew-empty"><Empty icon="blocked" title="The rules can’t be shown now">{problem}</Empty></div>}
+        {problem !== undefined && <div className="crew-empty"><Empty icon="blocked" title="Can’t show rules right now">{problem}</Empty></div>}
       </CrewScreen>
     )
   }
@@ -147,7 +147,7 @@ function useRulesSaving(): ComponentProps<typeof WhatIsSaved> {
 /** What comes with the rules for a model, a project and all else that is no agent. */
 function forEvery(rules: readonly HouseRule[]): string | undefined {
   const count = rulesFor(EVERY, rules).filter(({ on }) => on).length
-  return count === 0 ? undefined : `Also gets ${countOf(count)} for every agent.`
+  return count === 0 ? undefined : `${countOf(count)} ${count === 1 ? 'applies' : 'apply'} to every agent.`
 }
 
 /** What an agent hears besides the rules for itself: "Also gets 4 rules for every agent and 1 rule

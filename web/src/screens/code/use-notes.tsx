@@ -104,7 +104,7 @@ export function useCodeNotes({ id, issue, folder, look, goTo }: {
   const people: People = { owner: owner ?? 'You', crew }
   const askable = crew
     .filter(({ name, teams, teams_in_trash: gone }) => teams.length + gone.length === 0 || (issue !== undefined && teams.includes(issue.team)) || name === issue?.claim?.crew)
-    .map(({ name, on_shift: isHere }) => ({ name, says: isHere ? 'On shift. Will read your note at the next step.' : 'Off shift. Will read your note on the next shift.' }))
+    .map(({ name, on_shift: isHere }) => ({ name, says: isHere ? 'On shift. Gets your note at the next step.' : 'Not on shift. Gets your note next shift.' }))
   const text = drafting.drafts[TEXT]?.text ?? ''
   const placeText = drafting.drafts[PLACE]?.text
   const place = useMemo(() => readPlace(placeText), [placeText])
@@ -224,7 +224,7 @@ export function useCodeNotes({ id, issue, folder, look, goTo }: {
     list,
     /** What stands above the file: a note that waits for its text, or for its place. */
     waits: placing !== null
-      ? { says: `Mark the lines that note ${String(placing)} belongs to, then press N.`, act: 'Cancel', does: () => { setPlacing(null) } }
+      ? { says: `Select the lines for note ${String(placing)}, then press N.`, act: 'Cancel', does: () => { setPlacing(null) } }
       : place !== null && isPaused && text !== ''
         ? { says: 'You have an unsent note.', act: 'Continue writing', does: () => { write(); goTo(place.path, place.folder) } }
         : null,

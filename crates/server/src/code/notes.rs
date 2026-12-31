@@ -67,7 +67,7 @@ fn read_lines(app: &App, ctx: &Ctx, spot: &CodeSpot) -> Result<CodeSpot, Refusal
             .find(|f| me.as_ref().is_some_and(|me| f.crew.contains(me)));
         let own = own.or(folders.first()).ok_or_else(|| {
             Refusal::invalid(
-                "Nobody has worked on this issue in a Git folder yet. Claim it and start there first.",
+                "This issue has no Git work folder yet. Claim the issue and start work in a Git folder.",
             )
         })?;
         spot.folder.clone_from(&own.n);
@@ -90,7 +90,7 @@ fn read_lines(app: &App, ctx: &Ctx, spot: &CodeSpot) -> Result<CodeSpot, Refusal
     }
     let text = text.ok_or_else(|| {
         Refusal::invalid(
-            "This file isn’t in the work folder. Give its path from the top of the repository.",
+            "This file isn’t in the work folder. Use a path relative to the repository root.",
         )
     })?;
     spot.quote = quote(&text, spot.from, spot.to)?;

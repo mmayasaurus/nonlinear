@@ -295,8 +295,8 @@ fn json_is_valid_for_every_command() {
     fs::write(file, "a new line\nwhat is in it").unwrap();
     let notes = a.does(&["notes", "--issue", "TST-1"]);
     let place = format!(
-        "Note {on_code} on the code of TST-1, marked done: line 2\n> File: a file.txt\n\
-         The lines as they were when the note was written\n{}\n> what is in it\n",
+        "Code note {on_code} on TST-1, marked done: line 2\n> File: a file.txt\n\
+         Code when the note was written\n{}\n> what is in it\n",
         nonlinear_wire::FROM_A_FILE
     );
     assert!(notes.contains(&place), "{notes}");

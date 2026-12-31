@@ -11,15 +11,15 @@ tried: not yet
 ---
 The **Code** tab on an issue and the **Changes** tab in a chat or room sidebar share the same live diff viewer for an agent’s Git work folder.
 
-## Write a note on lines
+## Add a note to code
 
 1. In the **Code** tab, click a line number, or drag across several.
 2. Press `button:Add note`, write your note, and press `button:Send`. The agent working on the issue reads it at its next step.
 3. The answer appears under the same lines. Press `button:Approve and resolve` when you’re happy, or `button:Not yet` to say what’s missing.
 
-A note stays with its lines when they move. If they changed so much that Nonlinear isn’t sure, the note has a question mark, and the list of notes asks whether it’s still in the right place. If the lines are gone, the note keeps them as they were until you resolve it.
+A note follows its lines when they move. A question mark means Nonlinear isn’t sure where the note belongs. Open **Notes** to check the location or choose other lines. If Nonlinear can’t find the lines, the note keeps the original code until you resolve it.
 
-Files that may hold passwords can’t have notes. A note can be about up to 200 lines.
+Select up to 200 lines per note. If a file may hold passwords, you can’t add notes to it. Comment on the issue instead.
 
 ## Follow changes in a conversation
 

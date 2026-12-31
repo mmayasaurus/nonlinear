@@ -433,7 +433,7 @@ function Text({ file: { before, now, cut }, head, side, onSide, stay, path, summ
       {canMark && markSummary !== null && (
         <WhileHere className="scode-mark-bar" returnTo={readingIn}>
           <span>{markSummary}</span>
-          {isTooLong && <small>A note can be about up to {MAX_NOTE_LINES} lines.</small>}
+          {isTooLong && <small>Select up to {MAX_NOTE_LINES} lines.</small>}
           {notes && <Button size="snug" look={onQuote ? 'secondary' : 'primary'} icon="comment" keys="N" isDisabled={isTooLong} off={notes.off} onPress={noteThem}>{notes.act}</Button>}
           {onQuote && <Button size="snug" look="primary" icon="comment" onPress={handleQuote}>Quote in chat</Button>}
           <Button size="snug" look="quiet" onPress={clearMark}>Clear</Button>

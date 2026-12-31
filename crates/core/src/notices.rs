@@ -406,7 +406,7 @@ fn notice(
             crate::notes::On::Canvas(canvas) => format!("New note or reply on canvas {canvas}. Run `non notes --canvas {canvas}` to read note {note}."),
             // The name of a file is somebody's words too, so it has a line of its own.
             crate::notes::On::Lines(spot) => format!(
-                "New note or reply on the code of {0}, {1}. Run `non notes --issue {0}` to read note {note}. It’s in this file:\n{2}",
+                "New code note or reply on {0}, originally on {1}. Run `non notes --issue {0}` to read note {note}. File:\n{2}",
                 spot.issue,
                 nonlinear_wire::lines_called(spot.from, spot.to),
                 nonlinear_wire::quoted("", &spot.path),

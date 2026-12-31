@@ -59,12 +59,12 @@ impl PullFacts {
         }
         match self.conflicts {
             Some(true) => reasons.push("Merge conflict".into()),
-            None => unknown.push("Conflicts not known yet".into()),
+            None => unknown.push("Merge conflicts unknown".into()),
             Some(false) => {}
         }
         match self.changes_asked {
             Some(true) => reasons.push("A reviewer requested changes".into()),
-            None => unknown.push("Review status not known yet".into()),
+            None => unknown.push("Review status unknown".into()),
             Some(false) => {}
         }
         let open = self.details.threads.len();
@@ -81,7 +81,7 @@ impl PullFacts {
             reasons.push(format!("{running} check{s} still running"));
         }
         if !complete {
-            unknown.push("Some check results aren’t known yet".into());
+            unknown.push("Some check results are still unknown".into());
         } else if total == 0 {
             unknown.push("No checks reported".into());
         }
@@ -89,7 +89,7 @@ impl PullFacts {
             unknown.push("Some review threads couldn’t be checked".into());
         }
         if !self.rules_known {
-            unknown.push("GitHub’s merge rules aren’t known yet".into());
+            unknown.push("GitHub’s merge rules are still unknown".into());
         }
         for hold in &self.held {
             reasons.push(
@@ -218,7 +218,7 @@ impl Store {
                     status.verdict = PullVerdict::Waiting;
                     status
                         .reasons
-                        .push("Passed so far. Waiting for a second look".into());
+                        .push("Passed so far. Waiting for confirmation".into());
                 }
                 Some(first)
             } else {
@@ -295,7 +295,7 @@ impl Look {
         let age = elapsed.saturating_sub(self.last);
         if !(0..=FRESH).contains(&age) || !(status.looked_at..=status.valid_until).contains(&now) {
             status.verdict = PullVerdict::Unknown;
-            status.reasons = vec!["Not known now".into()];
+            status.reasons = vec!["Current status unknown".into()];
             status.checks_complete = false;
             status.valid_until = status.looked_at.saturating_sub(1);
         }
