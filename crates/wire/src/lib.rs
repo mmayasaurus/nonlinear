@@ -69,7 +69,7 @@ pub use own_models::{
     RunsWhere, UNTIL_QUIT,
 };
 pub use paid::{NO_PROFILES, PAID, before_the_folder, paid, take_out_paid};
-pub use path::plain;
+pub use path::{plain, repository_at};
 pub use practice::*;
 pub use process::Process;
 pub use pulls::{GhState, GitHubNow, PullKind, PullMark, PullState, PullView, RepoChoice, RepoNow};

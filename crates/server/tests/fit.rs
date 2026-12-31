@@ -972,6 +972,17 @@ async fn code_opens_nothing_outside_of_the_work_folder_and_nothing_for_an_agent(
     let request = common::request(axum::http::Method::GET, &live, Some(&code.agent.key));
     let answer = code.s.raw(request.body(axum::body::Body::empty()).unwrap());
     assert_eq!(answer.await.status(), 403);
+
+    // A file pointing at another repository doesn't make this a worktree of it.
+    git(&outside, &["init", "-q", "-b", "main"]);
+    commit(&outside);
+    fs::rename(tree.join(".git"), tree.join("original")).unwrap();
+    fs::write(
+        tree.join(".git"),
+        format!("gitdir: {}/.git\n", outside.display()),
+    )
+    .unwrap();
+    assert!(code.file(id, "file", None, true).await.is_none());
 }
 
 #[tokio::test]
@@ -1038,9 +1049,12 @@ async fn a_file_that_may_hold_passwords_is_only_a_name_until_the_owner_wants_to_
     let key = "-----BEGIN PRIVATE KEY-----\nmarker\n";
     fs::write(tree.join("notes"), key).unwrap();
     fs::write(tree.join("server.key"), "marker").unwrap();
+    fs::write(tree.join("another.key"), "another marker").unwrap();
+    fs::write(tree.join("tracked"), "ordinary").unwrap();
     commit(&tree);
     // Another name doesn't open it.
     git(&tree, &["mv", "server.key", "plain"]);
+    git(&tree, &["mv", "-f", "another.key", "tracked"]);
     // What was in it before counts too.
     fs::write(tree.join("notes"), "ordinary").unwrap();
     fs::create_dir(tree.join("sub")).unwrap();
@@ -1074,6 +1088,10 @@ async fn a_file_that_may_hold_passwords_is_only_a_name_until_the_owner_wants_to_
     assert!(renamed["how"].is_null());
     let closed = code.file(&code.id, "plain", renamed["was"].as_str(), false);
     assert_eq!(closed.await.unwrap()["kind"], "hidden");
+    for name in ["plain", "tracked"] {
+        let closed = code.file(&code.id, name, None, false).await.unwrap();
+        assert_eq!(closed["kind"], "hidden");
+    }
     let example = code.file(&code.id, ".env.example", None, false).await;
     assert_eq!(example.unwrap()["now"], "KEY=");
     assert!(!code.s.lines.all().join("\n").contains("marker"));
@@ -1108,8 +1126,14 @@ async fn code_shows_what_this_work_changed_and_nothing_else() {
     let another = std::time::UNIX_EPOCH + Duration::from_secs(1000);
     touched.set_modified(another).unwrap();
     git(&tree, &["mv", "a", "b"]);
-    // The disk keeps the accent as a letter of its own, and git doesn't.
-    fs::write(tree.join("e\u{301}"), "accent").unwrap();
+    git(&tree, &["update-index", "--split-index"]);
+    // Only on the Mac does git combine the letter and accent.
+    let accent = if cfg!(target_os = "macos") {
+        "z\u{e9}"
+    } else {
+        "ze\u{301}"
+    };
+    fs::write(tree.join("ze\u{301}"), "accent").unwrap();
     let code = Code::at(s, window, &tree).await;
     let found = async || {
         let look = code.look().await;
@@ -1118,14 +1142,12 @@ async fn code_shows_what_this_work_changed_and_nothing_else() {
         words.collect::<Vec<_>>()
     };
 
-    assert_eq!(found().await, ["renamed b", "new saved", "new \u{e9}"]);
-    let accent = code.file(&code.id, "\u{e9}", None, false).await;
-    assert_eq!(accent.unwrap()["now"], "accent");
+    let new = format!("new {accent}");
+    assert_eq!(found().await, ["renamed b", "new saved", &new]);
+    let opened = code.file(&code.id, accent, None, false).await;
+    assert_eq!(opened.unwrap()["now"], "accent");
     let renamed = code.file(&code.id, "b", Some("a"), false).await.unwrap();
     assert_eq!(renamed["before"], "a\n");
     fs::rename(tree.join("b"), tree.join("c")).unwrap();
-    assert_eq!(
-        found().await,
-        ["gone a", "new c", "new saved", "new \u{e9}"]
-    );
+    assert_eq!(found().await, ["gone a", "new c", "new saved", &new]);
 }

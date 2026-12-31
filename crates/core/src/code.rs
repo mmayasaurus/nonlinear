@@ -18,12 +18,19 @@ impl Store {
     pub fn code_folders(&self, id: &str) -> Result<Vec<CodeFolder>, CoreError> {
         self.read(|conn| {
             let issue = find_issue(conn, id)?;
-            // A session can move to another project. Only use its worktree for the
-            // place where it was recorded, or for the claim it still holds.
+            // A session can move to another project. For a past claim, use the worktree
+            // recorded with that folder before the claim ended. Never guess a parent.
             let mut places = conn.prepare(
-                "SELECT CASE WHEN p.folder = s.folder
-                               OR (c.id IS NOT NULL AND c.ended_at IS NULL)
-                             THEN coalesce(s.worktree, s.folder) ELSE p.folder END, a.name
+                "SELECT CASE
+                   WHEN c.id IS NOT NULL AND c.ended_at IS NULL THEN coalesce(s.worktree, s.folder)
+                   WHEN p.folder IS NULL THEN NULL
+                   WHEN c.quiet_worktree IS NOT NULL THEN c.quiet_worktree
+                   WHEN p.folder = s.folder THEN coalesce(s.worktree, s.folder)
+                   ELSE coalesce((SELECT after ->> 'worktree' FROM events
+                                  WHERE id <= c.ended_event AND kind IN ('session.start', 'session.continue')
+                                    AND after ->> 'session' = s.id AND after ->> 'folder' = p.folder
+                                  ORDER BY id DESC LIMIT 1), p.folder)
+                 END, a.name
                  FROM work_places p JOIN sessions s ON s.id = p.session_id
                  JOIN crew a ON a.id = s.crew_id LEFT JOIN claims c ON c.id = p.claim_id
                  WHERE p.issue_id = ?1
@@ -83,6 +90,7 @@ const READ: OFlags = OFlags::RDONLY
 impl CodeRoot {
     pub fn open(self, user: Option<&Path>) -> io::Result<Fenced> {
         let path = self.0;
+        let user = user.map(|home| home.canonicalize().unwrap_or_else(|_| home.into()));
         if path.parent().is_none()
             || user.is_some_and(|home| home.starts_with(&path))
             || path.canonicalize()? != path
@@ -95,10 +103,6 @@ impl CodeRoot {
         let dir = File::from(open(&path, READ | OFlags::DIRECTORY, Mode::empty())?);
         let root = Fenced { path, dir };
         root.check()?;
-        let marker = root.path.join(".git").symlink_metadata()?;
-        if !(marker.is_dir() || marker.is_file()) {
-            return Err(io::ErrorKind::PermissionDenied.into());
-        }
         Ok(root)
     }
 }
@@ -114,6 +118,8 @@ impl Fenced {
         let now = self.path.symlink_metadata()?;
         if (then.dev(), then.ino()) != (now.dev(), now.ino())
             || self.path.canonicalize()? != self.path
+            // A linked worktree must also be named by the repository it points to.
+            || nonlinear_wire::repository_at(&self.path).is_none()
         {
             return Err(io::ErrorKind::PermissionDenied.into());
         }

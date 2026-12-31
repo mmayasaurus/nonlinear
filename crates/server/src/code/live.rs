@@ -1,9 +1,10 @@
 //! A watch belongs to one open tab. Send only a number, including after
 //! lost events. The next comparison asks Git for the whole list again.
 
+use std::collections::HashSet;
 use std::convert::Infallible;
-use std::path::Path;
-use std::sync::Arc;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use axum::response::{Response, sse::Event};
@@ -32,14 +33,45 @@ pub(crate) async fn follow(
         .to_owned();
     let n = n.to_owned();
     let place = live::place(&app.live, link)?;
-    // A build writes thousands of files that git ignores. A full queue means a fresh comparison, so
-    // there is room for those.
+    // Filter known build folders before they can fill the queue.
+    let ignored = Arc::new(Mutex::new((Instant::now(), HashSet::<PathBuf>::new())));
+    let known = Arc::clone(&ignored);
     let (send, receive) = mpsc::channel(8192);
     let asking = Arc::clone(app);
     let (watcher, root, apart) = blocking(move || {
         let root = super::folder(&asking, &id, &n)?;
+        let top = root.path().to_owned();
+        let remembered = asking.settings.watching.remembered;
+        let mut forget = Instant::now() + remembered;
         let mut watcher = RecommendedWatcher::new(
-            move |event: notify::Result<notify::Event>| {
+            move |mut event: notify::Result<notify::Event>| {
+                if let Ok(event) = &mut event {
+                    let mut cache = known.lock().unwrap_or_else(PoisonError::into_inner);
+                    let (cleared, known) = &mut *cache;
+                    if event.need_rescan()
+                        || Instant::now() >= forget
+                        || event.paths.iter().any(|path| {
+                            path.ends_with(".gitignore")
+                                || path.ends_with(".git/index")
+                                || (!path.starts_with(&top) && path.ends_with("index"))
+                                || path.ends_with(".git/info/exclude")
+                        })
+                    {
+                        known.clear();
+                        *cleared = Instant::now();
+                        forget = *cleared + remembered;
+                    }
+                    if !event.need_rescan() {
+                        event.paths.retain(|path| {
+                            !path.strip_prefix(&top).is_ok_and(|name| {
+                                name.ancestors().any(|folder| known.contains(folder))
+                            })
+                        });
+                        if event.paths.is_empty() {
+                            return;
+                        }
+                    }
+                }
                 // Never hold up the system: if there is no room, that says enough.
                 let _ = send.try_send(event);
             },
@@ -82,6 +114,7 @@ pub(crate) async fn follow(
         start,
         move |(app, watcher, root, mut receive, place, number)| {
             let apart = apart.clone();
+            let ignored = Arc::clone(&ignored);
             async move {
                 // The first message closes the gap between opening the page and starting the watch.
                 if number != 0 {
@@ -92,7 +125,7 @@ pub(crate) async fn follow(
                             first = receive.recv() => first?,
                         };
                         tokio::time::sleep(pause).await;
-                        let mut files = Vec::new();
+                        let mut files = HashSet::new();
                         let mut all = receive.capacity() == 0;
                         for event in std::iter::once(first)
                             .chain(std::iter::from_fn(|| receive.try_recv().ok()))
@@ -108,31 +141,43 @@ pub(crate) async fn follow(
                                 if name.as_os_str().is_empty() || name.starts_with(".git") {
                                     all = true;
                                 } else if work::can_count(name) {
-                                    files.push(name.to_owned());
+                                    files.insert(name.to_owned());
                                 }
                             }
                         }
-                        if all {
-                            break;
-                        }
                         if files.is_empty() {
+                            if all {
+                                break;
+                            }
                             continue;
                         }
                         let asked = Instant::now();
                         let how = app.settings.watching.clone();
                         let folder = Arc::clone(&root);
-                        let changed = blocking(move || {
+                        let found = blocking(move || {
                             let git = Git {
                                 program: &how.git,
                                 patience: how.patience,
                                 worktree: folder.path(),
                             };
-                            work::judge(folder.path(), &git, files, how.looks_up)
-                                .map_or(true, |found| found.real_work || found.unclear)
+                            work::judge(
+                                folder.path(),
+                                &git,
+                                files.into_iter().collect(),
+                                how.looks_up,
+                            )
                         })
                         .await
                         .ok()?;
-                        if changed {
+                        let Ok(found) = found else { break };
+                        {
+                            // The rules can change while git is answering.
+                            let mut cache = ignored.lock().unwrap_or_else(PoisonError::into_inner);
+                            if cache.0 <= asked {
+                                cache.1.extend(found.apart);
+                            }
+                        }
+                        if all || found.real_work || found.unclear {
                             break;
                         }
                         // A slow repository is asked less often.

@@ -32,7 +32,7 @@ test('a saved file shows at once, whoever reads keeps their place, and a file wi
   let followed = 0
   page.on('request', (request) => { if (request.url().includes('/v1/folders/')) followed++ })
   await page.getByRole('link', { name: 'Code', exact: true }).click()
-  const choose = (name: string) => page.getByRole('row').filter({ hasText: name }).click()
+  const choose = (name: string) => page.getByRole('row').getByText(name, { exact: true }).click()
   await choose('.env')
   const reveal = page.getByRole('button', { name: 'Show it anyway' })
   await expect(reveal).toBeVisible()
@@ -44,7 +44,7 @@ test('a saved file shows at once, whoever reads keeps their place, and a file wi
   await expect(page.getByText('<img src="missing">')).toBeVisible()
   await expect(page.locator('img[src="missing"]')).toHaveCount(0)
   save('one.txt', 'another line\n')
-  await expect(page.getByText('another line')).toBeVisible({ timeout: 2_500 })
+  await expect(page.getByText('another line')).toBeVisible()
 
   await choose('two.txt')
   const box = page.getByRole('region', { name: 'Code', exact: true })
@@ -53,12 +53,16 @@ test('a saved file shows at once, whoever reads keeps their place, and a file wi
   const before = await read.boundingBox()
   save('two.txt', `${lines.slice(0, 50).join('')}${'new above\n'.repeat(30)}${lines.slice(50).join('')}`)
   await expect(page.getByText('330 added')).toBeVisible()
-  expect(Math.abs(((await read.boundingBox())?.y ?? 0) - (before?.y ?? 0))).toBeLessThan(2)
+  const after = await read.boundingBox()
+  if (!before || !after) throw new Error('The line disappeared while reading.')
+  expect(Math.abs(after.y - before.y)).toBeLessThan(2)
 
   await choose('.env')
   await expect(reveal).toBeVisible()
   await expect(page.getByText('leave this closed')).toHaveCount(0)
-  // The page asks again every three seconds if it can't follow the folder. That isn't meant here.
+  await page.getByRole('button', { name: 'Show .env anyway' }).click()
+  await expect(page.getByText('leave this closed')).toBeVisible()
+  // A working watch needs only one connection.
   expect(followed).toBe(1)
 
   // A commit in a worktree changes nothing in its own folder.
@@ -67,7 +71,7 @@ test('a saved file shows at once, whoever reads keeps their place, and a file wi
   await expect(page.getByRole('row').filter({ hasText: 'one.txt' })).toBeVisible()
   git(cwd, 'add', '-A')
   git(cwd, 'commit', '-qm', 'Done')
-  await expect(page.getByRole('heading', { name: 'No changes yet' })).toBeVisible({ timeout: 2_500 })
+  await expect(page.getByRole('heading', { name: 'No changes yet' })).toBeVisible()
 })
 
 const states = ['none', 'empty', 'waits', 'unreadable', 'gone', 'reverted', 'text', 'same', 'new', 'deleted', 'generated', 'picture', 'other', 'hidden', 'long']
