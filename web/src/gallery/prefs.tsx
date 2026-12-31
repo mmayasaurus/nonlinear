@@ -675,10 +675,12 @@ function FirstAccounts({ found = accounts, signingIn, looking = false, onChange,
   )
 }
 
-function FirstAgent(props: Omit<StartAgentProps, 'name' | 'onName'>) {
+function FirstAgent(props: Omit<StartAgentProps, 'name' | 'onName' | 'face' | 'onFace' | 'picked' | 'onPicked'>) {
   const [name, setName] = useState('')
+  const [face, setFace] = useState('')
+  const [picked, setPicked] = useState('')
   const [linksNon, setLinksNon] = useState(true)
-  return <Alone><StartAgent {...props} name={name} onName={setName} linksNon={linksNon} onLinksNon={setLinksNon} /></Alone>
+  return <Alone><StartAgent {...props} face={face} onFace={setFace} picked={picked} onPicked={setPicked} name={name} onName={setName} linksNon={linksNon} onLinksNon={setLinksNon} /></Alone>
 }
 
 /** The last step, before it is known which AI programs are on this Mac. */

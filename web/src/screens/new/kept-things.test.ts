@@ -43,6 +43,8 @@ test('each says what it belongs to, and where it is written on', () => {
     { words: 'Page' }, { words: 'Note', at: { parts: { canvas: '8' } } }, { words: 'Keep this' }, { words: 'Reply' },
     { words: 'Message', at: { choices: { room: 'room-project-7' } } }, { words: 'Title' }, { words: 'Rule' },
   ])
+  // The fields of a form are one draft, and nobody reads them as they are kept.
+  expect(said(draft('crew', 'api key', '{"companyId":"other","customName":"My service","address":""}'))).toMatchObject([{ title: 'A new API key', words: 'My service' }])
   // Of what was picked there the name says enough.
   expect(said(draft('crew', 'agent 3 teams', 'only TST'), draft('crew', 'agent 3 name', 'agent-x'))).toMatchObject([{ title: 'A change to agent-a', words: 'agent-x' }])
 })

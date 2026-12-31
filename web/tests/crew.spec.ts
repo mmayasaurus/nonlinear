@@ -873,8 +873,8 @@ test('an account counts as signed in only once its program says so', async ({ pa
   await expect(codex).toContainText('UnknownCodex didn’t answer within 10 seconds.')
   await expect(codex).not.toContainText('open in Terminal')
   await expect(codex).not.toContainText('Signed in with a plan')
-  // Nothing but that and its menu.
-  await expect(codex.getByRole('button')).toHaveText(['Refresh', ''])
+  // Its sign-in can be the reason, so that is offered too.
+  await expect(codex.getByRole('button')).toHaveText(['Sign in…', 'Refresh', ''])
   await tell(page, 'gallery-signed-in', 'Codex')
   await expect(codex).toContainText('Signed in with a plan')
   await expect(button(page, 'More about Codex')).toBeFocused()

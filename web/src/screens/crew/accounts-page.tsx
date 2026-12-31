@@ -173,8 +173,9 @@ function AccountLine({ account, isSigningIn, off, onSignIn, onNeverMind, isAskin
   const { label, program, signed_in, guide } = account
   const { name, maker } = programs[program]
   const { is, words } = stateOf(account)
-  // Some programs can open a sign-in but never confirm a plan. Keep the way back
-  // to Terminal for those. A failed check on a known program still needs “Refresh”.
+  // Some programs can open a sign-in but never confirm a plan. Keep the way back to Terminal for
+  // those. A known program can give an unclear answer because its check failed, or because of how it
+  // is signed in. Nobody can tell which, so it has both: “Sign in…” and “Refresh”.
   const canSignIn = programs[program].sign_in !== null && !account.folder_problem
   const isOpen = isSigningIn && canSignIn && (is === 'paid' || is === 'out' || (is === 'unknown' && !programs[program].tried))
   useRestsWhenItChanges(`${is} ${String(isOpen)}`)
@@ -221,7 +222,8 @@ function AccountLine({ account, isSigningIn, off, onSignIn, onNeverMind, isAskin
     </Menu>
   )
   // The words before the name of the account are those of the button.
-  const again = act(<Button key="again" onPress={onAskAgain} isPending={isAsking} off={off} label={`Refresh ${label}`}>Refresh</Button>, manageMenu)
+  const refresh = <Button key="again" onPress={onAskAgain} isPending={isAsking} off={off} label={`Refresh ${label}`}>Refresh</Button>
+  const again = act(refresh, manageMenu)
   const signIn = (look: 'primary' | 'secondary', said: string) => (
     <Button key="sign-in" look={look} onPress={() => { onSignIn(account) }} off={off} label={`${said} ${label}`}>{said}</Button>
   )
@@ -309,7 +311,7 @@ function AccountLine({ account, isSigningIn, off, onSignIn, onNeverMind, isAskin
     case 'unknown':
       return (
         <SettingsLine {...line} mark={<Icon name="away" size={18} color="prog" />} state={programs[program].tried ? words : `${words} · ${untried}`} tone="prog"
-          action={!programs[program].tried && canSignIn ? act(signIn('secondary', 'Sign in…'), manageMenu) : again}>
+          action={canSignIn ? act(signIn('secondary', 'Sign in…'), programs[program].tried && refresh, manageMenu) : again}>
           {program !== 'other' && <p><Words>{typeof signed_in === 'object' ? signed_in.unknown : ''}</Words></p>}
           {manage && <AccountAllowances known={account.allowances} />}
         </SettingsLine>

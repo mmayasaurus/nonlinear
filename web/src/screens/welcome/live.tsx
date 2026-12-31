@@ -293,6 +293,8 @@ function Agent({ accounts, hasKey, problem, onNext, ...shared }: Shared & { acco
   const off = useNotNow()
   const { non, unchecked, make: link } = useNonLink('Couldn’t create the link. Check it in Preferences → General.')
   const [linksNon, onLinksNon] = usePref<boolean>('welcome.link_non', true)
+  const [face, onFace] = usePref<string>('welcome.face', '')
+  const [picked, onPicked] = usePref<string>('welcome.account', '')
   const text = textOf('agent')
   return (
     <StartAgent
@@ -302,6 +304,10 @@ function Agent({ accounts, hasKey, problem, onNext, ...shared }: Shared & { acco
       off={off}
       name={text ?? ''}
       onName={write('agent')}
+      face={face}
+      onFace={onFace}
+      picked={picked}
+      onPicked={onPicked}
       accounts={accounts}
       hasKey={hasKey}
       linksNon={linksNon}
@@ -345,6 +351,7 @@ function Accounts({ step, onNext, ...shared }: Shared & { step: 'accounts' | 'ag
   const [addingKey, setAddingKey] = useState(false)
   const accounts = answer?.accounts
   const hasKey = (companyKeys?.keys ?? []).some(({ state }) => state === 'saved')
+  const isKeyWaiting = (companyKeys?.keys ?? []).some(({ state }) => state === 'waiting')
   if (step === 'agent') {
     let left = shared.left
     if (accounts) {
@@ -368,6 +375,7 @@ function Accounts({ step, onNext, ...shared }: Shared & { step: 'accounts' | 'ag
         addOff={addOff}
         isWriting={isWritingAnAccount(writing.drafts)}
         hasKey={hasKey}
+        isKeyWaiting={isKeyWaiting}
         signingIn={signingIn}
         onAskAgain={askNow}
         isAsking={isAsking}
@@ -381,8 +389,8 @@ function Accounts({ step, onNext, ...shared }: Shared & { step: 'accounts' | 'ag
           onNext('accounts', 'agent')
         }}
       />
-      {adding && <Adding startWith={typeof adding === 'string' ? adding : undefined} found={answer?.found} accounts={accounts ?? []} usual={answer?.usual ?? []} writing={writing} off={off} onClose={() => { setAdding(false) }} onAdded={signIn} />}
-      {addingKey && <LiveAddKeyDialog data={companyKeys} onClose={() => { setAddingKey(false) }} />}
+      {adding && <Adding isSettingUp startWith={typeof adding === 'string' ? adding : undefined} found={answer?.found} accounts={accounts ?? []} usual={answer?.usual ?? []} writing={writing} off={off} onClose={() => { setAdding(false) }} onAdded={signIn} />}
+      {addingKey && <LiveAddKeyDialog resumes data={companyKeys} onClose={() => { setAddingKey(false) }} />}
     </>
   )
 }

@@ -64,6 +64,15 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+test('a form for a new API key shows again what was filled in before', () => {
+  const custom = pick(sampleCompanies.filter((one) => one.custom), 0)
+  const kept = JSON.stringify({ companyId: custom.id, address: 'https://example.com/v1', customName: 'My service', dayLimit: { mode: 'amount', text: '7' } })
+  const html = renderToStaticMarkup(
+    <KeyFormDialog mode="add" companies={sampleCompanies} existingKeys={sampleKeyRows} kept={kept} onSave={noop} onClose={noop} />,
+  )
+  for (const text of ['https://example.com/v1', 'My service', 'value="7"']) expect(html).toContain(text)
+})
+
 test('API key forms and lists never render a password input and always state real-money cost', () => {
   const addHtml = renderToStaticMarkup(
     <KeyFormDialog mode="add" companies={sampleCompanies} existingKeys={sampleKeyRows} onSave={noop} onClose={noop} />,

@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { Op } from '../wire/Op.ts'
-import { moreOf, putOnto, rebase, thingsOf } from './ops.ts'
+import { moreOf, putOnto, rebase, thingsOf, writtenIn } from './ops.ts'
 
 const from = { '*': 'agent', bug: 'agent', chore: 'checks' }
 
@@ -43,4 +43,10 @@ test('moving, answering, settling and trashing the same note wait for each other
   }
   expect(moreOf({ add_note: { pin: { lines: at }, body: 'Look here', for_who: null, picture: null } })).toBe('notes')
   expect(thingsOf({ owner: { settle_note: { note: 5, settled: true } } })).not.toEqual(trash)
+})
+
+test('an issue ID prefix counts as written only if it isn’t the one made from the name', () => {
+  const texts = (prefix: string) => writtenIn({ owner: { add_team: { name: 'Recipe book', prefix } } }).map(({ text }) => text)
+  expect(texts('REC')).toEqual(['Recipe book'])
+  expect(texts('COOK').sort()).toEqual(['COOK', 'Recipe book'])
 })

@@ -9,6 +9,7 @@ import type { RoomId } from '../wire/RoomId.ts'
 import type { What } from '../wire/What.ts'
 import type { WindowOp } from '../wire/WindowOp.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
+import { prefixFrom } from '../screens/welcome/prefix.ts'
 import { lookPref } from '../theme/look.ts'
 import { callName, kindOf } from './calls.ts'
 import type { Draft } from './store.ts'
@@ -502,6 +503,9 @@ export function writtenIn(op: Op): Written[] {
       // A name is already kept in the page draft. The other calls contain only choices.
       // The account was picked, and its family goes with it.
       if ('add_crew' in op.owner) return textsIn('', op.owner.add_crew, new Set([...picked, 'account_label', 'family']))
+      // As long as nobody writes another prefix, it was made from the name.
+      const team = 'add_team' in op.owner ? op.owner.add_team : 'add_team_like' in op.owner ? op.owner.add_team_like : undefined
+      if (team?.prefix === prefixFrom(team?.name ?? '')) return textsIn('', team, new Set([...picked, 'prefix']))
       if ('change_page' in op.owner || 'pause' in op.owner || 'go_on' in op.owner || 'undo_since' in op.owner) return []
     }
   }
