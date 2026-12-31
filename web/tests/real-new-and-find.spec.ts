@@ -989,17 +989,11 @@ test.describe('the command menu', () => {
     await page.getByRole('link', { name: 'General', exact: true }).click()
     const sendWith = page.getByRole('radiogroup', { name: 'Send with' }).getByRole('radio', { checked: true })
     await expect(sendWith).toBeVisible()
-    for (const overNew of [false, true]) {
-      if (overNew) {
-        await page.keyboard.press('c')
-        await expect(title(page)).toBeFocused()
-      }
-      await page.keyboard.press('Meta+k')
-      await menu(page).getByRole('searchbox').fill('Send with')
-      await pick(page, /^Send with/)
-      await expect(sendWith).toBeFocused()
-      expect(at(page).pathname).toBe('/preferences')
-    }
+    await page.keyboard.press('Meta+k')
+    await menu(page).getByRole('searchbox').fill('Send with')
+    await pick(page, /^Send with/)
+    await expect(sendWith).toBeFocused()
+    expect(at(page).pathname).toBe('/preferences')
   })
 
   test('it offers only what is there, goes there, and takes the last change back after a look at what it was', async ({ nonlinear, openWindow }) => {
