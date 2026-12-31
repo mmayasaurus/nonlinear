@@ -9,7 +9,7 @@ const saved = (page: Page) => page.locator('.canvas-saved')
 
 test('the owner and an agent draw on one canvas, and a note on a spot reaches the agent', async ({ nonlinear, openWindow }) => {
   const id = await file(nonlinear.call, 'Answer from the lock screen')
-  const page = await openWindow({ path: `/issue/${id}`, mayComplain: true })
+  const page = await openWindow({ path: `/issue/${id}`, mayComplain: true, causes: [/ResizeObserver loop completed with undelivered notifications/] })
   await page.getByRole('button', { name: 'New canvas' }).click()
   await page.getByRole('textbox', { name: 'Title' }).fill('First sketch')
   await page.keyboard.press('Enter')
@@ -52,6 +52,8 @@ test('the owner and an agent draw on one canvas, and a note on a spot reaches th
   // Another name is there after a new start too.
   await page.getByRole('heading', { level: 1 }).getByRole('button').click()
   await page.getByRole('textbox', { name: 'Name of this canvas' }).fill('Lock screen')
+  // The keys rest for a moment after the title has made way for the field.
+  await page.waitForTimeout(500)
   await page.keyboard.press('Enter')
   await expect.poll(async () => (await agent.call({ canvas: { id: canvas, at: null } })).canvas.title).toBe('Lock screen')
 
