@@ -1491,6 +1491,14 @@ impl Store {
     }
 
     pub fn run_schedules(&self) -> Result<(), CoreError> {
+        match self.file_what_is_due() {
+            // What is due is filed once Nonlinear has gone back, or hasn't.
+            Err(CoreError::GoingBack) => Ok(()),
+            done => done,
+        }
+    }
+
+    fn file_what_is_due(&self) -> Result<(), CoreError> {
         let check = self.before_pause();
         check()?;
         let scheduled = self.read(|conn| due(conn, self.now()))?;

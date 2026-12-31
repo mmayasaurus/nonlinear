@@ -242,7 +242,7 @@ impl Ready {
                     };
                     let mut files = p.files.iter().filter(|file| shown(file.id)).peekable();
                     if files.peek().is_some() {
-                        lines.push("--- Files, copy one with non save NUMBER --to PATH ---".into());
+                        lines.push("--- Files ---\nTo copy one: non save NUMBER --to PATH".into());
                         lines.extend(files.map(|file| {
                             format!("{}  {}", file.id, quoted_from(&file.name, file.outside))
                         }));

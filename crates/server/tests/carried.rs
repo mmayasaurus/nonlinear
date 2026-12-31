@@ -955,7 +955,7 @@ async fn what_is_read() {
     let map = WindowOp::PagesMap { project: None };
     let map: Vec<nonlinear_wire::PageOnMap> = ask(&s, &window, Op::Window(map)).await;
     assert_eq!(map[0].begins, "Second");
-    let sha = s.store.save_blob(&owner_ctx(), &b"one"[..]).unwrap().0;
+    let sha = send_file(&s, &s.owner(), "one").await.sha;
     let attach = Op::AttachToPage {
         page,
         name: "a.txt".into(),
