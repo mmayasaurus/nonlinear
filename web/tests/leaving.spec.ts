@@ -117,7 +117,7 @@ test('a no at the last moment is heard: the window says that it needs somebody, 
   expect(await asked(page, 'begin')).toBe('saving')
   await held[0]?.continue()
   await expect.poll(() => asked(page, 'ask')).toBe('needs_you')
-  await expect(page.locator('.toast')).toContainText('The priority of TST-3 isn’t saved.')
+  await expect(page.locator('.toast')).toContainText('Not saved: The priority of TST-3.')
   expect(await asked(page, 'ask')).toBe('needs_you')
   // Whoever closes it once more has seen it.
   expect(await asked(page, 'begin')).toBe('done')

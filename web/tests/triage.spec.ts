@@ -960,7 +960,7 @@ test('one is put away until a day, and asking back puts it away until somebody w
   await openStill(page)
   await pause(page)
   const away = button(page, /^Deferred \d/)
-  await expect(away).toHaveText('Put away2, the next comes back on Saturday')
+  await expect(away).toHaveText('Deferred2, the next comes back on Saturday')
   await expect(away).toHaveAttribute('aria-expanded', 'false')
   await page.keyboard.press('h')
   await expect(page.getByRole('menuitem')).toHaveText(['TomorrowDecember 17', 'On MondayDecember 21', 'In a monthJanuary 16', 'Pick a day…', 'No end'])

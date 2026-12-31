@@ -92,7 +92,7 @@ test.describe('My issues', () => {
       await page.keyboard.press('Meta+z')
       release?.()
       await expect(row).toBeVisible()
-      await expect(message(page, 'Took back')).toBeVisible()
+      await expect(message(page, `Undid the change to the flag of ${id}.`)).toBeVisible()
     })
   }
 
@@ -363,9 +363,9 @@ test.describe('projects', () => {
     expect(await projectNow(nonlinear, id)).toMatchObject({ state: 'planned', color: null })
     // The server is gone for a moment: nothing can be changed, and it goes on by itself.
     await nonlinear.kill()
-    await expect(page.getByText(/doesn’t answer/).first()).toBeVisible()
+    await expect(page.getByRole('status', { name: 'Nonlinear isn’t responding' })).toBeVisible()
     await nonlinear.startAgain()
-    await expect(page.getByText(/doesn’t answer/)).toHaveCount(0)
+    await expect(page.getByRole('status', { name: 'Nonlinear isn’t responding' })).toHaveCount(0)
     await page.getByRole('radio', { name: 'Paused' }).click()
     await expect.poll(async () => (await projectNow(nonlinear, id))?.state).toBe('paused')
   })
@@ -1029,11 +1029,11 @@ test.describe('Waiting on you', () => {
     await opened(page).getByRole('textbox').fill('Bl')
     await expect(page.locator('.screen-sub')).toContainText('1 item')
     await nonlinear.kill()
-    await expect(page.getByText(/doesn’t answer/).first()).toBeVisible()
+    await expect(page.getByRole('status', { name: 'Nonlinear isn’t responding' })).toBeVisible()
     await expect(page.locator('.screen-sub')).toContainText('1 item')
     await opened(page).getByRole('textbox').fill('Blue.')
     await nonlinear.startAgain()
-    await expect(page.getByText(/doesn’t answer/)).toHaveCount(0)
+    await expect(page.getByRole('status', { name: 'Nonlinear isn’t responding' })).toHaveCount(0)
     await expect(opened(page).getByRole('textbox')).toHaveValue('Blue.')
     await opened(page).getByRole('textbox').focus()
     await page.keyboard.press('Meta+Enter')
@@ -1056,7 +1056,7 @@ test.describe('Waiting on you', () => {
 
     const page = await openWindow({ path: '/waiting', mayComplain: true })
     await expect(opened(page).getByRole('link', { name: `${issue}, Dye the wool` })).toBeVisible()
-    await expect(opened(page)).toContainText('decisions of this team')
+    await expect(opened(page)).toContainText('It’s also saved in this team’s decisions, where every agent can find it.')
   })
 })
 
@@ -1086,7 +1086,7 @@ test.describe('teams', () => {
     await field(page, 'Team name').fill('Test garden')
     await expect(field(page, 'Issue ID prefix')).toHaveValue('TES')
     await field(page, 'Issue ID prefix').fill('tst')
-    await expect(page.getByText('Another team has TST already.')).toBeVisible()
+    await expect(page.getByText('Another team uses TST. Choose a different prefix.')).toBeVisible()
     await expect(button(page, 'Add Test garden')).toBeDisabled()
     await field(page, 'Issue ID prefix').fill('gar')
     await expect(page.getByText('Your first issue will be GAR-1.')).toBeVisible()
@@ -1381,7 +1381,7 @@ test.describe('teams', () => {
     await expect(elseList(page)).toContainText('No exceptions yet.')
 
     // A type that an issue of the team has is offered, and the page says what counts there now.
-    await button(page, /^Add: Something else/).click()
+    await button(page, `Add: ${ELSE}`).click()
     const dialog = page.getByRole('dialog', { name: ELSE })
     await pickIn(page, 'Project', 'Website')
     await expect(dialog.getByRole('status')).toHaveText('Now: Different model if available (set for all of Test).')
@@ -1393,7 +1393,7 @@ test.describe('teams', () => {
     expect(await reads()).toEqual({ who: 'owner', from: 'project', set_for: 'the project Website' })
 
     // The nearest counts: the type in this project, set in the second window.
-    await button(other, /^Add: Something else/).click()
+    await button(other, `Add: ${ELSE}`).click()
     await pickIn(other, 'Project', 'Website')
     await pickIn(other, 'Type of work', 'Docs')
     await expect(other.getByRole('dialog', { name: ELSE }).getByRole('status')).toHaveText('Now: Only me (set for the whole project).')
@@ -1444,7 +1444,7 @@ test.describe('teams', () => {
     await nonlinear.call({ edit: [{ what: { team: 'TST' }, changes: [{ field: 'who_checks', from: own('other_kind'), to: own('owner') }] }] })
     send()
     // Nothing is written over. The window asks, and shows what is there.
-    await expect(page.getByText('The choice of who checks is another one by now')).toBeVisible()
+    await expect(page.getByText('The choice of who checks has changed')).toBeVisible()
     expect(await now()).toBe('owner')
     await expect(whoChecks(page).getByRole('radio', { name: 'Only me' })).toBeChecked()
     await expect(button(page, 'Keep Only me')).toBeVisible()
@@ -1452,7 +1452,7 @@ test.describe('teams', () => {
     await button(page, 'Change it to No review').click()
     await expect.poll(now).toBe('nobody')
     await expect(whoChecks(page).getByRole('radio', { name: 'No review' })).toBeChecked()
-    await expect(page.getByText('The choice of who checks is another one by now')).toHaveCount(0)
+    await expect(page.getByText('The choice of who checks has changed')).toHaveCount(0)
   })
 })
 

@@ -100,8 +100,8 @@ export function Trash({ trash, onPutBack, puttingBack, onEmpty, refused = [], pr
           <Refused what={`Couldn’t restore ${what}.`}>{says}</Refused>
           {onDrop && (
             <Goes>
-              <Button look="text" onPress={onDrop}>
-                Let it go
+              <Button look="text" label={`Discard change for ${what}`} onPress={onDrop}>
+                Discard change
               </Button>
             </Goes>
           )}

@@ -422,7 +422,7 @@ test('“It looks different here” has the step in words, without the picture a
   await expect(page.locator('.walk-fold-note')).toHaveText('Not tested yet')
   // Without such words nothing is said twice: what to do stands above.
   await press(page, 'It looks different here')
-  await expect(page.locator('.walk-fold-inside')).toHaveText('These steps haven’t been verified yet. Labels on their page may differ.')
+  await expect(page.locator('.walk-fold-inside')).toHaveText('These steps haven’t been verified yet. Labels on their page may differ. Go by the words above.')
 })
 
 test('“Do this for me” says all that it would do, and does nothing before the press', async ({ page }) => {

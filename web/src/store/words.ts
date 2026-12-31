@@ -53,7 +53,7 @@ export const words = {
 
   // ---- What the window says about what isn't saved. `what` begins a sentence: "The title of TST-14". ----
 
-  isNotSaved: (what: string) => `${what} isn’t saved.`,
+  isNotSaved: (what: string) => `Not saved: ${what}.`,
   wasLetGo: (what: string) => `${what} was discarded.`,
   wontBeSaved: 'This change wasn’t saved and won’t be retried.',
   /** Of something that was sent and got no answer. */

@@ -102,7 +102,7 @@ for (const { name, ...look } of looks) {
             - link "Trash"
           - listitem:
             - link "Preferences"
-        - separator "Width of the sidebar"
+        - separator "Sidebar width"
       - main "Waiting on you":
         - heading "Waiting on you" [level=1]
         - button "Change something"
@@ -1798,8 +1798,8 @@ test('a window whose Nonlinear was started again says itself that it is over', a
   await nonlinear.startAgain({ key: `nlw_${'b'.repeat(43)}` })
   const bar = page.getByRole('status', { name: 'This window can no longer save changes' })
   await expect(bar).toBeVisible()
-  await expect(bar).toContainText('Nonlinear was started again since this window was opened')
-  await expect(bar).toContainText('close the window and open a new one.')
+  await expect(bar).toContainText('Nonlinear restarted. This window can no longer save changes.')
+  await expect(bar).toContainText('Copy your unsaved work, then close this window and open a new one.')
   await expect(bar).toContainText(/Showing data as of \d{1,2}:\d\d (AM|PM)\./)
   await expect(page.getByRole('button', { name: 'Change something' })).toHaveAccessibleDescription('Open a new window to make changes')
   // What is there can still be read, and the sidebar leads to it.

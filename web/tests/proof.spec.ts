@@ -182,8 +182,8 @@ test.describe('from start to end with the keyboard alone', () => {
 
     await tabTo(page, heading(page, 'Winter socks').getByRole('button'))
     await press(page, 'Enter')
-    await expect(page.getByRole('menuitem', { name: 'Settings' })).toBeVisible()
-    await page.keyboard.type('Sett')
+    await expect(page.getByRole('menuitem', { name: 'Project settings', exact: true })).toBeVisible()
+    await page.keyboard.type('Proj')
     await press(page, 'Enter')
     await expect(heading(page, 'Winter socks settings')).toBeVisible()
     await tabTo(page, page.getByRole('radio', { name: 'Planned' }))
@@ -192,7 +192,7 @@ test.describe('from start to end with the keyboard alone', () => {
 
     await tabTo(page, button(page, /go to another team$/))
     await press(page, 'Enter')
-    await page.keyboard.type('Sett')
+    await page.keyboard.type('Team')
     await press(page, 'Enter')
     await expect(heading(page, 'Test settings')).toBeVisible()
     await tabTo(page, field(page, 'Name'))
