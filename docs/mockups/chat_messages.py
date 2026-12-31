@@ -80,7 +80,7 @@ def checks():
             '<span style="width: 7px; height: 7px; box-sizing: border-box; border: 1.5px solid var(--prog); border-radius: 50%"></span></span>')
 
 
-def work_line(compact=False, ahead=False, dots=False, main=False):
+def work_line(compact=False, ahead="", dots=False, main=False):
     menu = 'aria-haspopup="menu"'
     parts = [] if compact else [quiet_button("Claims and status", attrs=menu)]
     if main:
@@ -92,9 +92,13 @@ def work_line(compact=False, ahead=False, dots=False, main=False):
                   quiet_button("7 files" if compact else "7 files, 2 not pushed")]
         pr = "PR 33" if compact or dots else "Pull request 33: checks running"
         parts.append(quiet_button(pr + (checks() if dots else "")))
-    permission = "Go ahead · 42 min" if ahead else "Asks" if compact else "Asks for risky things"
-    parts.append(quiet_button(permission, "color: var(--prog); font-weight: 700" if ahead else "",
-                              f'aria-haspopup="dialog" aria-expanded="{str(ahead).lower()}"'))
+    permission = "Asks" if compact else "Asks for risky things"
+    if ahead == "An hour":
+        permission = "Go ahead · 42 min"
+    elif ahead == "Always":
+        permission = "Asks, although all others go ahead"
+    parts.append(quiet_button(permission, "color: var(--prog); font-weight: 700" if ahead == "An hour" else "",
+                              f'aria-haspopup="dialog" aria-expanded="{str(bool(ahead)).lower()}"'))
     parts.append(quiet_button("76% full" if main else "62% full"))
     # Center the full work line under the field even when it reaches beyond the text measure.
     return (f'<span style="display: flex; align-items: center; justify-content: center; gap: {5 if compact else 7}px">'
@@ -341,18 +345,54 @@ def tick_line(p, name, on=False):
     return f'<label style="display: flex; align-items: center; gap: 9px; min-height: 28px">{realtick(p, on)}{name}</label>'
 
 
-def ChatGoAhead(mode="Light"):
+def custom_time(p):
+    from phone_more import _time_btn
+
+    amount = chats.number(2, 56).replace('role="textbox"', 'role="textbox" tabindex="0" aria-label="Amount of time"')
+    units = rad(p, "Unit of time", "hours", "minutes", "hours", "days")
+    def row(label, on, fields):
+        return (f'<div style="display: flex; align-items: center; gap: 8px">'
+                f'<button role="radio" aria-checked="{str(on).lower()}" tabindex="{0 if on else -1}" '
+                f'style="{QUIET}; padding: 0; gap: 8px; width: 66px; color: var(--ink)">{chats.ring(on)}{label}</button>'
+                f'{fields}</div>')
+    return (f'<div role="radiogroup" aria-label="Custom time" style="display: grid; gap: 6px; margin-top: 12px">'
+            + row("For", True, amount + units) + row("Until", False, _time_btn(p, "5:00 PM")) + '</div>')
+
+
+def ChatGoAhead(mode="Light", duration="An hour"):
     p = Page()
-    choices = radios("What Merino may do", "Go ahead", ["Ask me before anything", "Ask me for the risky things", "Go ahead"])
-    duration = radios("For how long", "An hour", ["This turn", "An hour", "Until I turn it off", "Always in this project", "Always"])
-    inner = (f'<div style="padding: 16px 18px 12px">{choices}'
-             f'<p style="margin: 6px 0 16px; {SMALL}; {MUT}">Also called Bypass permissions or Full Access</p>{duration}'
-             f'<p style="line-height: 1.45; margin: 15px 0 6px; text-wrap: pretty">Merino can delete files and send things out without asking you first.</p>'
+    all_chats = duration == "Always"
+    small = duration == "Custom…"
+    scopes = ("Only this conversation", "For all conversations")
+    scope = rad(p, "Conversations", scopes[1] if all_chats else scopes[0], *scopes)
+    label = "What your agents may do" if all_chats else "What Merino may do"
+    choices = radios(label, "Go ahead", ["Ask me before anything", "Ask me for the risky things", "Go ahead"])
+    how_long = rad(p, "For how long", duration, "An hour", "Custom…", "Always")
+    extra = custom_time(p) if small else ""
+    if all_chats:
+        extra = (f'<div style="display: flex; justify-content: space-between; margin-top: 15px; padding-top: 12px; '
+                 f'border-top: 1px solid var(--line); {SMALL}"><span style="{MUT}">This conversation</span>'
+                 f'<strong>Ask me for the risky things</strong></div>')
+    who = "Your agents" if all_chats else "Merino"
+    inner = (f'<div style="padding: 14px 18px 10px"><div style="display: flex; margin-bottom: 12px">{scope}</div>{choices}'
+             f'<p style="margin: 6px 0 14px; {SMALL}; {MUT}">Also called Bypass permissions or Full Access</p>'
+             f'<div style="display: flex; align-items: center; justify-content: space-between"><strong>For how long</strong>{how_long}</div>{extra}'
+             f'<p style="line-height: 1.45; margin: 12px 0 5px; text-wrap: pretty">{who} can delete files and send things out without asking you first.</p>'
              f'{tick_line(p, "Don’t say this again")}</div>')
-    pane = pane_dialog(p, "What Merino may do", 396, inner + footer("", "", f'<button style="{PRIM}">Done</button>'))
+    action = "Turn on" if small else "Done"
+    pane = pane_dialog(p, label, 432, inner + footer("", "", f'<button style="{PRIM}">{action}</button>'))
     over = f'<div style="position: absolute; z-index: 3; right: 12%; bottom: 53px">{pane}</div>'
-    box = field(p, work_line(ahead=True), running(p))
-    return window(p, "Go ahead for an hour", chat(p, exchange(p), box), mode=mode, over=over)
+    box = field(p, work_line(compact=small, ahead=duration), running(p))
+    caption = "Go ahead for a custom time" if small else "This conversation still asks" if all_chats else "Go ahead for an hour"
+    return window(p, caption, chat(p, exchange(p, short=small), box, compact=small), small, mode, over)
+
+
+def ChatGoAheadAll():
+    return ChatGoAhead(duration="Always")
+
+
+def ChatGoAheadTime():
+    return ChatGoAhead(duration="Custom…")
 
 
 # Pieces for a conversation
@@ -507,7 +547,9 @@ chats31 = [
      ("ChatAroundSmall", "Suggestions and work in progress, smallest window", lambda: ChatAround(True), True),
      ("ChatAroundSet", "Around the text field", ChatAroundSet, False)],
     [("ChatGoAhead", "Go ahead for an hour", ChatGoAhead, False),
-     ("ChatGoAheadDark", "Go ahead for an hour, dark", lambda: ChatGoAhead("Dark"), False)],
+     ("ChatGoAheadDark", "Go ahead for an hour, dark", lambda: ChatGoAhead("Dark"), False),
+     ("ChatGoAheadAll", "This conversation still asks", ChatGoAheadAll, False),
+     ("ChatGoAheadTime", "Go ahead for a custom time, smallest window", ChatGoAheadTime, True)],
     [("ChatMods", "Add to this chat", ChatMods, False),
      ("ChatModsDark", "Add to this chat, dark", lambda: ChatMods("Dark"), False)],
     [("ChatModOwn", "A line of my own", ChatModOwn, False),

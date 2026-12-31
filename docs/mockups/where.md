@@ -422,7 +422,9 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `ChatChanged`, `ChatChangedDark` | The files one answer changed | not built | `/chats` | Open a file in the panel, open all or go back to before the turn. |
 | `ChatAround`, `ChatAroundSmall` | Suggestions, commands and steps | not built | write.tsx | A suggestion’s menu can hide it here or everywhere. |
 | `ChatAroundSet` | Preferences, Chats, Around the text field | not built | Preferences | Move or switch off each part above and below the field. |
-| `ChatGoAhead`, `ChatGoAheadDark` | What the agent may do and for how long | not built | `/chats` | The choice opens in the app’s pane. The time left stays in sight. |
+| `ChatGoAhead`, `ChatGoAheadDark` | Go ahead for an hour in one conversation | not built | `/chats` | The choice opens in the app’s pane. The time left stays in sight. |
+| `ChatGoAheadAll` | Go ahead always for all conversations | not built | `/chats` | This conversation keeps its own choice and still asks about risky steps. |
+| `ChatGoAheadTime` | Custom time in the smallest window | not built | `/chats` | Choose minutes, hours, days or a time to stop. |
 | `ChatMods`, `ChatModsDark` | Add to this chat | not built | `/chats` | Ten pieces for one chat, all chats or a project. |
 | `ChatModOwn` | A line of my own | not built | Add to this chat | A condition, words and a button that fills the field. |
 | `ChatModMake` | Describe it | not built | Add to this chat | Build with an agent beside a sample chat and choose what the piece may do. |

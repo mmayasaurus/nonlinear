@@ -708,7 +708,7 @@ The folders in `FavoriteFolder` become named sections. In `SidebarOwn`, Docs is 
 | Stage 12, Task 15d, starting again and finding your place | `ChatForked`, `ChatChapters` |
 | Stage 12, Task 15d, what one answer changed | `ChatChanged`, `ChatChangedDark` |
 | Stage 12, Tasks 14, 15c and 15d, above and below the field | `ChatAround`, `ChatAroundSmall`, `ChatAroundSet` |
-| Stage 12, Tasks 15 and 15d, what an agent may do | `ChatGoAhead`, `ChatGoAheadDark` |
+| Stage 12, Tasks 15 and 15d, what an agent may do, in which conversations and for how long | `ChatGoAhead`, `ChatGoAheadDark`, `ChatGoAheadAll`, `ChatGoAheadTime` |
 | Stage 14, Task 5b, pieces for a conversation | `ChatMods`, `ChatModsDark`, `ChatModOwn`, `ChatModMake` |
 
 These drawings use the window tabs of `TabsEverything`. The choices in `ChatGoAhead` take the place of the older ones under Edits. `ChatForked` follows “Only the conversation.” The seven files under the answer in `ChatChanged` belong to that turn. The Changed files switch in `ChatAroundSet` covers the whole chat.
