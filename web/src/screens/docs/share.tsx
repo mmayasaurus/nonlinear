@@ -17,13 +17,13 @@ import { Answers } from './panel.tsx'
 const levels: readonly { id: Access; name: string; note: (agents: string, what: string) => string; done: string }[] = [
   { id: 'none', name: 'Can’t see it', note: (_agents, what) => `Only you can see this ${what}.`, done: 'Your agents can’t see this page now' },
   { id: 'read', name: 'Can read it', note: (agents) => `${agents} can read it. Only you can change it.`, done: 'Your agents can read this page now' },
-  { id: 'write', name: 'Can write', note: (agents) => `${agents} can read it and change it.`, done: 'Your agents can write in this page now' },
+  { id: 'write', name: 'Can write', note: (agents) => `${agents} can read it and change it.`, done: 'Your agents can now edit this page' },
 ]
 
 export const accessOf = (page: Pick<PageLine, 'private' | 'only_owner_writes'>): Access => (page.private ? 'none' : page.only_owner_writes ? 'read' : 'write')
 export const accessInWords = (access: Access) => levels.find(({ id }) => id === access)?.name ?? ''
 
-const COMPANY = 'What an agent reads goes to the company behind it.'
+const COMPANY = 'Agents send what they read to their AI provider.'
 
 /** What is asked before anything changes: what an agent has read once can't be taken back. */
 function askedAbout(from: Access, to: Access, agents: string, inside: number): { title: string; says: string } {
@@ -35,7 +35,7 @@ function askedAbout(from: Access, to: Access, agents: string, inside: number): {
     }
   }
   if (from === 'write') return { title: 'Stop agents from changing this page?', says: `They can still read it.${inside === 0 ? '' : ` This also applies to its ${pages}.`}` }
-  const opens = inside === 0 ? '' : ` This can also open its ${pages}. Those you hid stay hidden.`
+  const opens = inside === 0 ? '' : ` This can also give agents access to its ${pages}. Hidden subpages stay hidden.`
   return to === 'read'
     ? { title: 'Let your agents read this page?', says: `${agents} can find and read it. Only you can change it.${opens} ${COMPANY}` }
     : { title: 'Let your agents change this page?', says: `${agents} can read it and change it.${opens}${from === 'none' ? ` ${COMPANY}` : ''}` }

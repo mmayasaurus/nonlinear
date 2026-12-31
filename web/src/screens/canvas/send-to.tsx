@@ -122,7 +122,7 @@ export function SendTo({ startsLinked, parts, first, draw, keep, seen, places, o
           <span>To</span>
           <span ref={chooser}>
             <Menu
-              label="Who or what gets it"
+              label="Destination"
               side="bottom start"
               width={400}
               search="Find an issue, agent, chat, room, or page"
@@ -146,7 +146,7 @@ export function SendTo({ startsLinked, parts, first, draw, keep, seen, places, o
           <div className="canvas-form-line">
             <span>Send</span>
             <div>
-              <Segments label="What it shows" size="medium" choices={[{ id: 'now', name: 'As it is now' }, { id: 'linked', name: 'Linked' }]} value={way} onChange={setWay} />
+              <Segments label="Content" size="medium" choices={[{ id: 'now', name: 'Current drawing' }, { id: 'linked', name: 'Linked' }]} value={way} onChange={setWay} />
               <p>{isLinked ? to.linked : 'Send a copy of the drawing as it looks now.'}</p>
             </div>
           </div>

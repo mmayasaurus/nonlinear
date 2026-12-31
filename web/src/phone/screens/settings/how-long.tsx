@@ -34,8 +34,8 @@ export function HowLong({ label, value, usual, unit, never, risk, onPick }: HowL
         onPick={(id, isOn) => { if (isOn) onPick(id === NEVER ? null : Number(id)) }}
       />
       {value === null && <p className="risk" role="status">{risk}</p>}
-      <Field label={`Another number of ${unit[1]}`} inputRef={field} inputMode="numeric" value={typed} onChange={setTyped} />
-      {other > 0 && <ComesUp returnTo={() => field.current}><Big onPress={() => { onPick(other); setTyped('') }}>{`Take ${named(other)}`}</Big></ComesUp>}
+      <Field label={`Custom number of ${unit[1]}`} inputRef={field} inputMode="numeric" value={typed} onChange={setTyped} />
+      {other > 0 && <ComesUp returnTo={() => field.current}><Big onPress={() => { onPick(other); setTyped('') }}>{`Use ${named(other)}`}</Big></ComesUp>}
     </>
   )
 }

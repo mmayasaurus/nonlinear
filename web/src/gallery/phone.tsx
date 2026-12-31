@@ -87,7 +87,7 @@ interface Show {
 
 /** The names of the drawings, and a few states that have none. */
 const change: Waits = { id: 'w4', is: 'change', issue: 'TST-14', says: 'Priority: High', at: NOW - MIN }
-const NO = 'Somebody has just put this issue in the trash.'
+const NO = 'This issue was just moved to Trash.'
 const isRefused = (one: Waits): Waits => ({ ...one, refused: NO, again: () => { did('again', one.id) }, letGo: () => undefined })
 const takesBack = (one: Waits): Waits => ({ ...one, takeBack: () => undefined })
 export const shows: Record<string, Show> = {

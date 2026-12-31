@@ -35,7 +35,7 @@ test('words about one check never stand at the next, and not when nothing is che
 
 test('the place of a field that somebody added is gone once the issue has no such field', () => {
   expect(goneFrom(issue, 900, 'own 5', { fields: [{ id: 4 }, { id: 5 }] })).toBeNull()
-  expect(goneFrom(issue, 900, 'own 5', { fields: [{ id: 4 }] })).toBe('in a field that this issue doesn’t have any more')
+  expect(goneFrom(issue, 900, 'own 5', { fields: [{ id: 4 }] })).toBe('in a field no longer available on this issue')
   // Nobody knows yet which fields there are.
   expect(goneFrom(issue, 900, 'own 5')).toBeNull()
 })

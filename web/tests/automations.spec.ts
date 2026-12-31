@@ -8,7 +8,7 @@ test('an automation draft survives closing and its run can be undone without rem
   await page.setViewportSize({ width: 960, height: 640 })
   await page.getByRole('button', { name: 'New automation' }).click()
   await page.getByLabel('Automation name').fill('Welcome')
-  await page.getByRole('button', { name: 'Issue filed' }).click()
+  await page.getByRole('button', { name: 'Issue created' }).click()
   await page.getByRole('group', { name: 'Then' }).getByRole('button', { name: 'Add', exact: true }).click()
   await page.getByText('Add a comment', { exact: true }).click()
   await page.getByLabel('Comment text').fill('Check the details.')

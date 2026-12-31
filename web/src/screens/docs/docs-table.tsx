@@ -114,7 +114,7 @@ export function DocsTable({ pages, files, projects, hrefOf, fileHref, view, onVi
       {some.length === 0 ? (
         <Nothing {...{ which, isOneProject }} isLooking={files === undefined} isFiltered={filters > 0} />
       ) : (
-        <div ref={all} className="docs-table" data-one-project={isOneProject || undefined} role="group" aria-label="Pages and files, the table" tabIndex={0}>
+        <div ref={all} className="docs-table" data-one-project={isOneProject || undefined} role="group" aria-label="Pages and files table" tabIndex={0}>
           <table>
             <thead>
               <tr>
@@ -151,12 +151,12 @@ export function DocsTable({ pages, files, projects, hrefOf, fileHref, view, onVi
 
 function Nothing({ which, isFiltered, isLooking, isOneProject }: { which: DocsView['which']; isFiltered: boolean; isLooking: boolean; isOneProject: boolean }) {
   if (isFiltered) return <Empty title="Nothing matches these filters" icon="filter">Clear the filters to see the rest.</Empty>
-  if (which === 'files' && isLooking) return <p className="docs-about-note" aria-busy="true">Looking up the files…</p>
+  if (which === 'files' && isLooking) return <p className="docs-about-note" aria-busy="true">Loading files…</p>
   const { title, says } = {
     all: { title: 'Nothing here yet', says: 'Pages and files show up here.' },
-    pages: { title: 'No pages yet', says: 'Create one to write down what should last.' },
+    pages: { title: 'No pages yet', says: 'Create a page to record decisions or instructions.' },
     files: { title: 'No files yet', says: `Files attached to ${isOneProject ? 'this project’s issues' : 'the issues of a project'} show up here.` },
-    yours: { title: 'Nothing here is yours', says: 'Pages you create and files you attach show up here.' },
+    yours: { title: 'No pages or files of yours yet', says: 'Pages you create and files you attach show up here.' },
     check: { title: 'Nothing needs a check', says: 'A page shows up here when its review date has passed, or when someone changes it after it was checked.' },
   }[which]
   return <Empty title={title}>{says}</Empty>

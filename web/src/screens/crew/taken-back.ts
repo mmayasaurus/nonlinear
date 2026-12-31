@@ -35,25 +35,25 @@ export function goesBack(line: HistoryLine, today: string): GoesBack {
   const says = (about: string, now: string, then: string): GoesBack => ({ what: about, now: plain(now), then: plain(then) })
   const [kind = '', deed = ''] = what.split('.')
   const { field, thing } = aboutWhat(what)
-  if (what === 'issue.create') return says(after ?? 'A new issue', 'Filed', 'In the trash')
+  if (what === 'issue.create') return says(after ?? 'A new issue', 'Filed', 'In Trash')
   if (deed === 'trash' || deed === 'put_back') {
     const it = capital(thing ?? 'the issue')
-    return deed === 'trash' ? says(it, 'In the trash', 'Out again') : says(it, 'Out of the trash', 'In the trash again')
+    return deed === 'trash' ? says(it, 'In Trash', 'Restored') : says(it, 'Restored', 'In Trash')
   }
   if (what === 'issue.label' && (before === null) !== (after === null)) {
     const names = after ?? before ?? ''
     const labels = `The ${names.includes(', ') ? 'labels' : 'label'} “${names}”`
-    return after === null ? says(labels, 'Taken off', 'On again') : says(labels, 'Added', 'Off again')
+    return after === null ? says(labels, 'Removed', 'Restored') : says(labels, 'Added', 'Removed')
   }
   if (what === 'issue.flag' || what === 'issue.stuck') {
     const mark = what === 'issue.flag' ? 'The flag' : '“Stuck”'
-    return after === null ? says(mark, 'Taken off', 'On again') : says(mark, 'Set', 'Off again')
+    return after === null ? says(mark, 'Removed', 'Restored') : says(mark, 'Set', 'Removed')
   }
   if (field === undefined) return says(pastInWords(line), 'Done', 'Undone')
-  const about = what === 'issue.due_on' ? 'The day it is due' : `The ${field}${kind === 'issue' || thing === undefined ? '' : ` of ${thing}`}`
+  const about = what === 'issue.due_on' ? 'Due date' : `The ${field}${kind === 'issue' || thing === undefined ? '' : ` of ${thing}`}`
   if (isLong(line) || (before ?? '').length > 120) {
-    if (before === null || before === '') return says(about, 'Added', 'Out again')
-    return after === null || after === '' ? says(about, 'Taken out', 'Back again') : says(about, 'Changed', 'As it was')
+    if (before === null || before === '') return says(about, 'Added', 'Removed')
+    return after === null || after === '' ? says(about, 'Removed', 'Restored') : says(about, 'Changed', 'Previous version')
   }
   return { what: about, now: valueOf(deed, after, today), then: valueOf(deed, before, today) }
 }
@@ -73,7 +73,7 @@ export function movedOn({ set, changed }: UndoAll['moved_on'][number], by: strin
   const { called, now: there, back, by: who, at, also } = changed
   const first = isShort(set) ? `${by} set ${set}.` : `${by} changed it.`
   const when = at === null ? '' : ` ${atTime(at, now)}`
-  const then = who === null ? '' : ` ${whoDid(who)} ${there === null ? 'took it out' : isShort(there) ? `set ${there}` : 'changed it'}${when}.`
+  const then = who === null ? '' : ` ${whoDid(who)} ${there === null ? 'removed it' : isShort(there) ? `set ${there}` : 'changed it'}${when}.`
   return {
     what: `The ${called}`,
     said: `${first}${then}${also === null ? '' : ` ${also}`}`,
@@ -102,7 +102,7 @@ export function whatStays(cant: UndoAll['cant']): Stays[] {
     key,
     issue: line.issue,
     said: count === 1 ? pastInWords(line)
-      : line.what === 'proof.add' ? `${String(count)} lines of “Done means” were shown to work`
+      : line.what === 'proof.add' ? `Proof added for ${String(count)} requirements under “Done means”`
         : `${pastInWords(line)}, ${String(count)} times`,
     why,
   }))

@@ -14,7 +14,7 @@ export interface State {
 /** Under the name of a page. */
 export function stateOf(checked: Checked, today: string): State {
   if (checked === 'no') return { says: 'Not checked yet', color: 'mut' }
-  if ('until' in checked) return { says: checked.until === null ? 'Checked, for good' : `Checked, good until ${dayInWords(checked.until, today, 'plain')}`, icon: 'seal', color: 'done' }
+  if ('until' in checked) return { says: checked.until === null ? 'Checked, no expiration' : `Checked, valid until ${dayInWords(checked.until, today, 'plain')}`, icon: 'seal', color: 'done' }
   if ('due' in checked || 'wrong' in checked) return { says: 'Needs a fresh look', icon: 'away', color: 'prog' }
   return { says: 'Changed since it was checked', icon: 'away', color: 'prog' }
 }
@@ -28,7 +28,7 @@ export const unseen: State = { ...onlyMe, says: 'Agents can’t see it' }
 /** The same in a table whose column is called "Checked". */
 export function stateInTable(checked: Checked, today: string): State {
   if (checked === 'no') return { says: 'Not yet', color: 'mut' }
-  if ('until' in checked) return { says: checked.until === null ? 'For good' : `Until ${dayInWords(checked.until, today, 'plain')}`, icon: 'seal', color: 'done' }
+  if ('until' in checked) return { says: checked.until === null ? 'No expiration' : `Until ${dayInWords(checked.until, today, 'plain')}`, icon: 'seal', color: 'done' }
   return { says: 'due' in checked || 'wrong' in checked ? 'Needs a fresh look' : 'Changed since then', color: 'prog' }
 }
 
@@ -60,10 +60,10 @@ export function whosePage(owner: string | null, what: 'page' | 'note' = 'page'):
 export const placesInWords = (count: number) => `${String(count)} ${count === 1 ? 'place' : 'places'}`
 
 const deeds: Record<PageVersion['how'], (who: string) => string> = {
-  written: (who) => `${who} wrote in it`,
-  joined: (who) => `${who} wrote in it, beside somebody else`,
+  written: (who) => `${who} edited this page`,
+  joined: (who) => `${who} edited this page alongside someone else`,
   put_back: (who) => `${who} restored an earlier version`,
-  outside: () => 'It was changed outside of Nonlinear',
+  outside: () => 'Edited outside Nonlinear',
   not_taken: (who) => (who === 'You' ? 'Your changes weren’t applied' : `Changes by ${who} weren’t applied`),
 }
 /** What made a version, as one line in a list of them. */

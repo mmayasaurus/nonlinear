@@ -39,7 +39,7 @@ test('a line leads to its issue, and Search and New issue are at the bottom', as
 
 test('what waits to be sent stands at its issue', async ({ page }) => {
   await open(page, 'PhoneListWaits')
-  await expect(page.getByRole('link', { name: /TST-14/ })).toContainText('Your comment waits to be sent')
+  await expect(page.getByRole('link', { name: /TST-14/ })).toContainText('Your comment is queued to send')
 })
 
 test('the filter counts at once, says that it is on, and goes again', async ({ page }) => {
@@ -55,7 +55,7 @@ test('the filter counts at once, says that it is on, and goes again', async ({ p
   await tap(page, button(page, 'Done'))
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(page.locator('.phone-issues li[data-key]')).toHaveCount(2)
-  await expect(button(page, 'Filter, some issues don’t show')).toBeVisible()
+  await expect(button(page, 'Filter, some issues hidden')).toBeVisible()
   await tap(page, button(page, 'Show all'))
   await expect(page.locator('.phone-issues li[data-key]')).toHaveCount(all)
 })
@@ -69,7 +69,7 @@ test('a filter that nothing fits says so', async ({ page }) => {
   await tap(page, button(page, /^Priority/))
   await tap(page, page.getByRole('option', { name: /^Low/ }))
   await tap(page, button(page, 'Done'))
-  await expect(page.getByRole('heading', { name: 'No issue is like that' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'No matching issues' })).toBeVisible()
 })
 
 test('a title from outside says so, and VoiceOver hears who has an issue', async ({ page }) => {

@@ -146,7 +146,7 @@ export function KeysFile({ folder, path, name, isGone = false, useKeys, onShowIn
                   answers={[
                     { id: 'keep', name: 'Save a copy and edit', off: textOff, onPress: () => { setKeepsOld(true); go('changing') } },
                     { id: 'none', name: 'Edit without a copy', off: textOff, onPress: () => { setKeepsOld(false); go('changing') } },
-                    { id: 'back', name: 'Leave it as it is', onPress: () => { go('shown') } },
+                    { id: 'back', name: 'Cancel', onPress: () => { go('shown') } },
                   ]}
                 />
               </div>
@@ -155,7 +155,7 @@ export function KeysFile({ folder, path, name, isGone = false, useKeys, onShowIn
           {step === 'shown' && !isGone && (
             <>
               <div className="keys-acts">
-                <span>It is open until you close it. {agentsSee ? 'Agents can see it.' : 'Agents don’t see it.'}</span>
+                <span>This file stays open until you close it. {agentsSee ? 'Agents can see this file.' : 'Agents can’t see this file.'}</span>
                 {!written && <Button size="snug" off={textOff} onPress={() => { go('asks to change') }}>Edit file…</Button>}
                 <Button size="snug" onPress={onClose}>Close</Button>
               </div>

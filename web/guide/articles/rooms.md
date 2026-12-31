@@ -10,7 +10,7 @@ gallery: [rooms?show=overview, rooms?show=changes, rooms?show=file, rooms?show=t
 checked: 2026-12-30 84381d8d5a
 tried: not yet
 ---
-Rooms bring together messages for everyone, a project, an issue, a direct talk with one agent, or a talk between two agents.
+Rooms include messages for everyone, discussions about projects and issues, direct messages with an agent and conversations between two agents.
 
 ## Good to know
 
@@ -19,6 +19,6 @@ Rooms bring together messages for everyone, a project, an issue, a direct talk w
 - In a direct message or an issue room, press the plus button and choose **Background tasks**. A direct message shows that agent’s tasks. An issue room follows the current work or review claim.
 - The sidebar button counts tasks that are running or waiting for your approval. Open a task to read its latest output. Some programs report only helpers, and some commands have no saved output.
 - Use `button:Stop` when available. Wait for the task’s status to change. Otherwise, `button:Ask the agent to stop it` adds a request to your draft. Review it and press `button:Send`.
-- Hold Option while pressing an issue or file link in the talk to open it in a sidebar tab; a plain press opens it as usual.
+- Hold Option when you click an issue or file link in a message to open it in a sidebar tab. Click without Option to open it as usual.
 - Reorder tabs by dragging or with Option and the Left or Right arrow key. Close a tab with its close button, middle click, or Delete, and press `key:reopen-side-tab` to reopen the last closed tab.
 - In a small window, opening the sidebar fills the view with `button:Back to chat` at the top while keeping anything you typed in the message box.

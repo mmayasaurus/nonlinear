@@ -73,7 +73,7 @@ pub(super) fn put(
             .position(|(_, other)| *other == id)
             .ok_or_else(|| {
                 CoreError::Invalid(
-                    "The list of pages has changed. Look again and move the page once more.".into(),
+                    "The page list changed. Review it and try moving the page again.".into(),
                 )
             })?,
     };

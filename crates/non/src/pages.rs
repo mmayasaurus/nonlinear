@@ -20,7 +20,7 @@ fn is_picture(name: &str) -> bool {
     .any(|one| ending.eq_ignore_ascii_case(one))
 }
 
-const CHANGED: &str = "\nThis list has just been changed. Read the page again to see it.\n";
+const CHANGED: &str = "\nThis list changed. Read the page again to see the latest version.\n";
 
 /// The issues that a block lists now, below it.
 fn rows_of(block: &IssuesBlock) -> String {
@@ -38,7 +38,7 @@ fn rows_of(block: &IssuesBlock) -> String {
         })
         .collect();
     match (lines.is_empty(), block.more) {
-        (true, _) => lines.push("No open issues fit now.".into()),
+        (true, _) => lines.push("No open issues match now.".into()),
         (_, 0) => {}
         (_, more) => lines.push(format!("{more} more fit. Use non list to see them.")),
     }
@@ -373,7 +373,7 @@ impl Ready {
                             })
                             .collect::<Vec<_>>()
                             .join("\n");
-                        format!("Read non page {page} and revise your text, or repeat the write with --beside.\n{parts}")
+                        format!("Run non page {page} and revise your text, or repeat the write with --beside.\n{parts}")
                     }
                 })?;
                 if done.ok.get("done").is_some() {

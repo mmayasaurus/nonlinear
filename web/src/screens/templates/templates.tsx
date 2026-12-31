@@ -87,7 +87,7 @@ function useBegun(props: TemplatesProps) {
     },
     gone: (key) => {
       const [its, name] = of(key)
-      return its === aboutTemplate(props, 'new') || templates.some(({ id }) => aboutTemplate(props, id) === its) ? null : `${places[name] ?? ''} a template that isn’t there any more`
+      return its === aboutTemplate(props, 'new') || templates.some(({ id }) => aboutTemplate(props, id) === its) ? null : `${places[name] ?? ''} a template that’s no longer available`
     },
   })
 }
@@ -268,12 +268,12 @@ function useRemovedParts(props: TemplatesProps) {
     removed.current = mine
     close?.()
     const all = batches.flatMap((one) => one.gone)
-    const names = `The ${all.length === 1 ? 'sub-issue' : 'sub-issues'} ${listed(all.map(({ part }) => `“${part.title}”`))}`
+    const names = `${all.length === 1 ? 'sub-issue' : 'sub-issues'} ${listed(all.map(({ part }) => `“${part.title}”`))}`
     const from = new Set(batches.map((one) => one.id)).size === 1 ? ` from “${batches.at(-1)?.name ?? ''}”` : ''
     mine.close = toast({
       ...(why === undefined
-        ? { text: `${names} ${all.length === 1 ? 'is' : 'are'} gone${from}` }
-        : { text: `${names} didn’t come back.`, note: why, wrong: true, stays: true }),
+        ? { text: `The ${names} ${all.length === 1 ? 'is' : 'are'} gone${from}` }
+        : { text: `Couldn’t restore the ${names}.`, note: why, wrong: true, stays: true }),
       action: {
         name: why === undefined ? 'Undo' : 'Try again',
         icon: 'undo',
@@ -526,7 +526,7 @@ function OneTemplate({ template: given, problem, returnTo, isThere, onTrash, onD
       </header>
       {isNew && !isRenaming && !isNaming && (
         <Renamed returnTo={() => more.current}>
-          You were calling this <Words>{`“${newName.text.trim()}”`}</Words>. <Button look="text" off={off} onPress={() => { setRenaming(true) }}>Resume renaming</Button>
+          Your draft name <Words>{`“${newName.text.trim()}”`}</Words>. <Button look="text" off={off} onPress={() => { setRenaming(true) }}>Resume renaming</Button>
         </Renamed>
       )}
       <Refused what="It wasn’t moved to Trash.">{problem}</Refused>
@@ -628,13 +628,13 @@ function Shape({ shape, about, writing, stateOf, onWriting, onChange, onDrop, on
       </div>
       <section>
         <h4>Done means</h4>
-        <InPlace {...place('Done means')} text={shape.done_means.join('\n')} none="List the requirements for completing this issue" hint="One below the other." onSave={(from, to, then) => { onChange('Done means', (one) => ({ ...one, done_means: linesOf(to) }), then, (one) => ({ ...one, done_means: linesOf(from) }), true) }}>
+        <InPlace {...place('Done means')} text={shape.done_means.join('\n')} none="List the requirements for completing this issue" hint="One per line." onSave={(from, to, then) => { onChange('Done means', (one) => ({ ...one, done_means: linesOf(to) }), then, (one) => ({ ...one, done_means: linesOf(from) }), true) }}>
           {(text) => list(text, todo)}
         </InPlace>
       </section>
       {!given.scope && <section>
         <h4>Sub-issues</h4>
-        <InPlace {...place('Sub-issues')} text={shape.parts.map(({ title }) => title).join('\n')} none="Add sub-issues that come with it" hint="One below the other." onSave={(from, to, then) => {
+        <InPlace {...place('Sub-issues')} text={shape.parts.map(({ title }) => title).join('\n')} none="Add sub-issues to the template" hint="One per line." onSave={(from, to, then) => {
           onChange('Sub-issues', (one) => ({ ...one, parts: partsOf(linesOf(to), one.parts).parts }), ({ parts }) => {
             then()
             // By what the server had: a change that it refused was drawn already when this was written.
@@ -715,17 +715,17 @@ function Picks({ team, known, types, estimates, off, shape, onPick }: PicksProps
 
 function askSays({ kind }: Ask): string {
   if (typeof kind === 'object') return 'one_of' in kind ? `One of: ${kind.one_of.join(', ')}` : `Some of: ${kind.some_of.join(', ')}`
-  return { text: 'A few words', long_text: 'A text', date: 'A day', only_text: 'Only something to read' }[kind]
+  return { text: 'A few words', long_text: 'A text', date: 'A day', only_text: 'Read-only text' }[kind]
 }
 
 /** What a form asks, to read. */
 function Questions({ asks }: { asks: readonly Ask[] }) {
   return (
-    <ol className="template-shape template-asks" aria-label="What it asks">
+    <ol className="template-shape template-asks" aria-label="Template questions">
       {asks.map((ask) => (
         <li key={ask.name}>
           <strong><Words>{ask.name}</Words></strong>
-          <span><Words>{askSays(ask)}</Words>{ask.kind !== 'only_text' && !ask.needed && ', only if you know it'}</span>
+          <span><Words>{askSays(ask)}</Words>{ask.kind !== 'only_text' && !ask.needed && ', optional'}</span>
         </li>
       ))}
     </ol>
@@ -746,7 +746,7 @@ function Steps({ shape: { steps, issues } }: { shape: ProjectShape }) {
           {lines(at)}
         </section>
       ))}
-      {its(null).length > 0 && <section><h4>Without a step</h4>{lines(null)}</section>}
+      {its(null).length > 0 && <section><h4>No step</h4>{lines(null)}</section>}
     </div>
   )
 }

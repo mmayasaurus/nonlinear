@@ -140,7 +140,7 @@ export function Pages(props: PagesProps) {
       openPage(made)
     })
   }
-  const refused = problem !== undefined && <Refused what="There is no new page.">{problem}</Refused>
+  const refused = problem !== undefined && <Refused what="Couldn’t create the page.">{problem}</Refused>
   // Unless somebody else took the last one away: then the page says so, with what was being written.
   const isNothing = pages.length === 0 && (open === null || open === goneHere)
   // In a narrow window the list goes when a page is opened in it, and the focus with it. The page
@@ -322,7 +322,7 @@ function Opened({ id, linked, onGo, usePage, onVersions, ...props }: OpenedProps
       <div className="docs-gone">
         <YouWereWriting
           drafts={written}
-          gone={(where) => (where === 'name' ? 'the name of a page that isn’t there any more' : where === 'text' ? 'in a page that isn’t there any more' : 'about a page that isn’t there any more')}
+          gone={(where) => (where === 'name' ? 'the name of a page that’s no longer available' : where === 'text' ? 'on a page that’s no longer available' : 'about a page that’s no longer available')}
           write={write}
           throwAway={throwAway}
           drop={drop}

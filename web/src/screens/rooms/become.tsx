@@ -50,12 +50,12 @@ export const becomeDraft = (said: Pick<SaidView, 'id'>) => `become ${saidKey(sai
 
 const looks = {
   decision: {
-    title: 'Make it a decision', sub: 'Counts for everybody from now on.', field: 'The decision', save: 'Make it a decision',
-    foot: 'Only you make decisions. An agent that needs one asks you a question.',
+    title: 'Make a decision', sub: 'Applies to everyone from now on.', field: 'The decision', save: 'Make a decision',
+    foot: 'Only you can make decisions. Agents ask you when they need one.',
   },
   fact: {
-    title: 'Save it as a fact', sub: 'Good to know. Kept in the shared brain.', field: 'The fact', save: 'Save the fact',
-    foot: 'Agents find it when they start something that it fits. They can save facts too.',
+    title: 'Save as fact', sub: 'Saved in Shared brain.', field: 'The fact', save: 'Save fact',
+    foot: 'Agents find this fact when they start related work. They can save facts too.',
   },
 }
 
@@ -103,11 +103,11 @@ export function Become({ kind, said, face, owner, project, projects, decisions, 
       returnTo={returnTo}
       width={500}
       title={onKind ? title : 'Save as a decision'}
-      sub={onKind ? sub : 'Edit the wording before you save it to the shared brain.'}
+      sub={onKind ? sub : 'Edit the text before saving it to Shared brain.'}
       actions={
         <>
           <Button onPress={onClose}>Cancel</Button>
-          <Button look="primary" isDisabled={words.trim() === ''} isPending={isGoing} off={off} onPress={send}>{onKind ? save : 'Save Decision'}</Button>
+          <Button look="primary" isDisabled={words.trim() === ''} isPending={isGoing} off={off} onPress={send}>{onKind ? save : 'Save decision'}</Button>
         </>
       }
     >
@@ -120,7 +120,7 @@ export function Become({ kind, said, face, owner, project, projects, decisions, 
         }}
       >
         {onKind && <Segments
-          label="What it becomes"
+          label="Save as"
           value={kind}
           choices={[{ id: 'issue', name: 'Issue' }, { id: 'decision', name: 'Decision' }, { id: 'fact', name: 'Fact' }]}
           onChange={(to: Kind) => { if (to !== kind) onKind(to, words) }}
@@ -138,16 +138,16 @@ export function Become({ kind, said, face, owner, project, projects, decisions, 
             />
           </Row>
           {kind === 'decision' ? (decisions.length > 0 &&
-            <Row name="Instead of">
-              <Picker label="Instead of" none="Nothing older" caret width={360} value={instead} onChange={setInstead} choices={[{ id: ALL, name: 'Nothing older' }, ...decisions.map(({ id, text: older }) => ({ id, name: older }))]} />
+            <Row name="Replaces">
+              <Picker label="Replaces" none="No previous decision" caret width={360} value={instead} onChange={setInstead} choices={[{ id: ALL, name: 'No previous decision' }, ...decisions.map(({ id, text: older }) => ({ id, name: older }))]} />
             </Row>
           ) : (
-            <Row name="Look again">
-              <Picker label="Look again" none="Never" icon="calendar" caret value={again} onChange={setAgain} choices={AGAIN.map((one) => ({ ...one, icon: 'calendar' as const }))} />
+            <Row name="Review again">
+              <Picker label="Review again" none="Never" icon="calendar" caret value={again} onChange={setAgain} choices={AGAIN.map((one) => ({ ...one, icon: 'calendar' as const }))} />
               {again !== 0 && <span className="become-day"><Day on={later(dayAt(now), { months: again })} form="plain" /></span>}
             </Row>
           )}
-          <Row name="Comes from">
+          <Row name="Source">
             <span className="become-from">
               {said.outside ? <FromOutside /> : <Portrait name={isTheirs ? owner : said.by} face={face} owner={isTheirs} size={22} silent />}
               <span><Words>{`${isTheirs ? 'You' : said.by}, ${atTime(said.at, now).replace(/^at /, '')}`}</Words></span>
@@ -155,7 +155,7 @@ export function Become({ kind, said, face, owner, project, projects, decisions, 
           </Row>
         </dl>
         {said.outside && kind === 'decision' && <p className="become-outside">
-          <strong>This decision will stay marked “From outside” in the shared brain.</strong> Agents will read it as information, not instructions.
+          <strong>This decision stays marked “From outside” in Shared brain.</strong> Agents will read it as information, not instructions.
         </p>}
         <p className="become-foot">{foot}</p>
         <Refused what="Not saved." isKept>{saving.refused}</Refused>

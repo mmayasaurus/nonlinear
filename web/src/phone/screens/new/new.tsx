@@ -70,8 +70,8 @@ export function NewIssue({ draft, onChange, choices, cancel, onCreate, sending }
               <Pill isPending={rests} icon={<ProjectMark color={project?.color} size={19} />} label={project ? `Project: ${project.name}` : 'Project'} onPress={() => { setOpen('project') }}>{project?.name ?? 'Project'}</Pill>
               <Pill isPending={rests} icon="calendar" label={draft.dueOn === null ? 'Due' : `Due: ${dayInWords(draft.dueOn, today, 'day')}`} onPress={() => { setOpen('due') }}>{draft.dueOn === null ? 'Due' : dayInWords(draft.dueOn, today, 'day')}</Pill>
             </div>
-            <Refused what="Not made." isKept>{sending.refused}</Refused>
-            <Big look="yes" isDisabled={draft.title.trim() === ''} isPending={sending.isSaving} onPress={onCreate}>Create it</Big>
+            <Refused what="Issue not created." isKept>{sending.refused}</Refused>
+            <Big look="yes" isDisabled={draft.title.trim() === ''} isPending={sending.isSaving} onPress={onCreate}>Create issue</Big>
           </>
         }
       >
@@ -80,7 +80,7 @@ export function NewIssue({ draft, onChange, choices, cancel, onCreate, sending }
             <Field label="Title" hideLabel placeholder="Title" look="bare" lines={1} autoFocus value={draft.title} isReadOnly={rests} onChange={(text) => { put({ title: oneLine(text) }) }} />
           </div>
           <div className="new-text">
-            <Field label="What is it about?" hideLabel placeholder="What is it about?" look="bare" lines={3} value={draft.description} isReadOnly={rests} onChange={(description) => { put({ description }) }} />
+            <Field label="Add a description" hideLabel placeholder="Add a description" look="bare" lines={3} value={draft.description} isReadOnly={rests} onChange={(description) => { put({ description }) }} />
           </div>
         </div>
       </Screen>

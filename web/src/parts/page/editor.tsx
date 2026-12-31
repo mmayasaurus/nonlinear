@@ -216,7 +216,7 @@ export default function PageEditor(props: PageEditorProps) {
     }
     openPage(into, first.current.text, {
       label: `${first.current.name}, the text`,
-      hint: 'Write, or press / for a heading, a list, or a picture',
+      hint: 'Start writing or press / for headings, lists, or pictures',
       known: {
         issue: (id) => onIssue(id),
         page: (one) => onPage(one),

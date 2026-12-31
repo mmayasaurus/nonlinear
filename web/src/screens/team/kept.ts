@@ -36,7 +36,7 @@ export function useSaid(open: { id: number; name: string } | undefined, what: st
   const [was, setWas] = useState(open)
   if (was?.id !== open?.id || was?.name !== open?.name) {
     setWas(open)
-    if (was && !open && !isOurs(was.id)) setSaid(`${what}“${was.name}” isn’t there any more.`)
+    if (was && !open && !isOurs(was.id)) setSaid(`${what}“${was.name}” is no longer available.`)
   }
   return { said, setSaid }
 }

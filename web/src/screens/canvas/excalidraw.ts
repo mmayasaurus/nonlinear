@@ -429,7 +429,7 @@ export async function fileOf(all: readonly Shape[], ids: readonly string[] | nul
     },
   })
   const blob = await new Promise<Blob | null>((done) => { drawn.toBlob(done, 'image/png') })
-  if (!blob) throw new Error('The picture couldn’t be made. Try a smaller part of the canvas.')
+  if (!blob) throw new Error('Couldn’t create the picture. Try a smaller part of the canvas.')
   return { picture: blob, words }
 }
 

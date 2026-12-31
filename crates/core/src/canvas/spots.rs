@@ -64,7 +64,7 @@ pub(crate) fn check(
         && all.iter().map(Vec::len).sum::<usize>() > POINTS
     {
         return Err(CoreError::Invalid(
-            "That is too much drawing for one note. Split it into several notes.".into(),
+            "This drawing is too large for one note. Split it into several notes.".into(),
         ));
     }
     let mut made_by = None;

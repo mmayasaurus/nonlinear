@@ -267,7 +267,7 @@ export function Article(props: ArticleProps) {
             <p role="status" className="unseen">
               {/* With each change it is new, or the same words again would say nothing. */}
               {changed && <span key={changed.version}><Words>{`${whoIs(changed.by)} changed ${placesInWords(changed.places.length)} in this ${what}.`}</Words></span>}
-              {leftOut && <span key={`out ${String(leftOut.version)}`}><Words>{` ${whoIs(leftOut.by)} took out ${piecesInWords(leftOut.pieces.map((piece) => piece.text))} that you wrote.`}</Words></span>}
+              {leftOut && <span key={`out ${String(leftOut.version)}`}><Words>{` ${whoIs(leftOut.by)} removed ${piecesInWords(leftOut.pieces.map((piece) => piece.text))} that you wrote.`}</Words></span>}
               {beside.map((one) => <span key={`beside ${String(one.id)}`}><Words>{one.author === 'owner' ? ' You changed the same passage in two windows.' : ` You and ${whoIs(one.author)} changed the same passage.`}</Words></span>)}
             </p>
             {page.private && <OnlyMe {...sharing} />}
@@ -291,7 +291,7 @@ export function Article(props: ArticleProps) {
               write={writing.write}
               throwAway={writing.throwAway}
               drop={drop}
-              gone={(where) => (where.startsWith('text-') ? 'in another window or an earlier draft of this page' : !needsReview && (where === 'how' || where === 'wrong') ? `about this ${what}, before somebody else checked it` : null)}
+              gone={(where) => (where.startsWith('text-') ? 'in another window or an earlier draft of this page' : !needsReview && (where === 'how' || where === 'wrong') ? `about this ${what}, before someone else checked it` : null)}
             />
             {leftOut && onLeaveOut && (
               <LeftOutStrip
@@ -509,7 +509,7 @@ function More({ page, inside, places, onDuplicate, onInside, onExport, onTrash, 
         {onInside && <MenuItem icon="plus" off={off} onAction={onInside}>Add a subpage</MenuItem>}
         {onDuplicate && <MenuItem icon="docs" off={off} onAction={() => { onDuplicate(page.id) }}>Duplicate</MenuItem>}
         {places && (
-          <SubMenu label="Put inside…" icon="docs" width={290} off={off} search="Find a page" nothing="No page with that name." foot={<>Or move in the list with <Keys press={['⌥↑']} /> <Keys press={['⌥↓']} />.</>}>
+          <SubMenu label="Put inside…" icon="docs" width={290} off={off} search="Find a page" nothing="No matching pages." foot={<>Or move in the list with <Keys press={['⌥↑']} /> <Keys press={['⌥↓']} />.</>}>
             <MenuSection label={`Put “${page.name}” inside`}>
               <PutInside words="Top level" icon="docs" off={page.parent === null ? 'Already here' : undefined} onPut={() => places.onPut(null)} />
               {places.list.map((one) => (

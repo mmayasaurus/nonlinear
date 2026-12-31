@@ -5,7 +5,7 @@ import type { FieldKind, OwnField, OwnValue } from './made-of.ts'
 
 // What stands in the fields that somebody added, read and said by the kind of each.
 
-const ADDRESS = 'Write a whole address. It begins with https://'
+const ADDRESS = 'Enter the full address, starting with https://'
 
 /** What was typed, as a value. `null`: the field is empty, which is never the same as 0. */
 export function read(kind: 'text' | 'number' | 'link', typed: string): { value: string | number | null } | { wrong: string } {
@@ -23,7 +23,7 @@ export function isSame(one: OwnValue | null, other: OwnValue | null): boolean {
 
 /** For VoiceOver, and wherever a value stands in a sentence. */
 export function wordsOf({ kind, choices }: Pick<OwnField, 'kind' | 'choices'>, value: OwnValue): string {
-  const nameOf = (id: number) => choices.find((one) => one.id === id)?.name ?? 'Something that is gone'
+  const nameOf = (id: number) => choices.find((one) => one.id === id)?.name ?? 'Unavailable item'
   if (typeof value === 'boolean') return value ? 'Yes' : 'No'
   if (typeof value === 'object') return listed(value.map(nameOf))
   if (typeof value === 'string') return value

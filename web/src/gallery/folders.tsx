@@ -269,7 +269,7 @@ export function FolderScreens() {
         setChanges((before) => [...before.filter(({ id }) => ids.includes(id)).map((one) => ({ ...one, id: one.id + 100, at: Date.now(), did: 'put_back' as const })), ...before])
       })}
       onLookAt={(id) => { does({ look_at: id }, () => undefined).catch(() => undefined) }}
-      onLookAgain={() => store.ask(JSON.stringify({ look_again: folder.id }), () => 'The disk “Blue disk” still isn’t here. Connect it, and look again.')}
+      onLookAgain={() => store.ask(JSON.stringify({ look_again: folder.id }), () => 'The disk “Blue disk” is still offline. Connect it and check again.')}
       showFile={(one) => <Quiet><Empty icon="proof" title={fileOf(one.path)}>The finished page of a file stands here.</Empty></Quiet>}
       useNote={useNote}
       useText={useText}

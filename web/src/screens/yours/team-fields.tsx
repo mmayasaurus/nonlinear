@@ -55,9 +55,9 @@ export function TeamFields({ team, tabs, page, onAdd, off, ...list }: TeamFields
       <div className="settings">
         <div>
           <p className="settings-intro">
-            Fields that you add yourself.
+            Custom fields
             <br />
-            Every issue of <Words>{team}</Words> gets them, and they show in filters and in the table.
+            All issues in <Words>{team}</Words> include these fields. You can also filter by them and show them in the table.
           </p>
           <div className="fields-all">
             {list.fields.length > 0 && <p className="fields-may" aria-hidden="true">Agents may fill this in</p>}

@@ -12,7 +12,7 @@ const picks = (page: Page) => page.getByRole('dialog', { name: 'Add a reaction' 
 test('six are one press away', async ({ page }) => {
   await openYours(page, 'issue')
   await add(page).click()
-  await expect(picks(page).getByRole('group', { name: 'One press away' }).getByRole('button')).toHaveCount(6)
+  await expect(picks(page).getByRole('group', { name: 'Quick reactions' }).getByRole('button')).toHaveCount(6)
   await picks(page).getByRole('button', { name: 'Eyes' }).click()
   await expectSent(page, ['react', { comment: 1 }, '👀'])
   await expect(under(page).getByRole('button', { name: 'Remove Eyes' })).toBeVisible()
@@ -95,9 +95,9 @@ test('one goes away in another window while it has the focus', async ({ page }) 
 
 test('a no of the server is said, and not while the server is away', async ({ page }) => {
   await openYours(page, 'issue')
-  await others(page, 'refuseReaction', 'That comment is in the trash.', 'comment 1')
-  await expect(box(page)).toContainText('Not added. That comment is in the trash.')
-  await expect(box(page, HANDOFF)).not.toContainText('That comment is in the trash.')
+  await others(page, 'refuseReaction', 'That comment is in Trash.', 'comment 1')
+  await expect(box(page)).toContainText('Not added. That comment is in Trash.')
+  await expect(box(page, HANDOFF)).not.toContainText('That comment is in Trash.')
 
   await openYours(page, 'issue', { off: '1' })
   await add(page).click({ force: true })
@@ -126,7 +126,7 @@ test('a no to taking one back doesn’t say that it wasn’t added', async ({ pa
   await openYours(page, 'issue')
   await under(page).getByRole('button', { name: 'Remove Party popper' }).click()
   await others(page, 'refuseReaction', 'The disk of this Mac is full.', 'comment 1')
-  await expect(page.locator('.reactions').filter({ has: under(page) })).toContainText('Not taken back. The disk of this Mac is full.')
+  await expect(page.locator('.reactions').filter({ has: under(page) })).toContainText('Reaction not removed. The disk of this Mac is full.')
 })
 
 const HANDOFF = 'the handoff by agent-c'
@@ -159,7 +159,7 @@ test('taking one back is sent once, and after a no it is there again', async ({ 
   for (let i = 0; i < 3; i++) await page.keyboard.press('Enter')
   await expectSent(page, ['take back', { comment: 1 }, '🎉'])
   await others(page, 'refuseReaction', 'The disk of this Mac is full.')
-  await expect(box(page)).toContainText('Not taken back. The disk of this Mac is full.')
+  await expect(box(page)).toContainText('Reaction not removed. The disk of this Mac is full.')
   await party.press('Enter')
   await expectSent(page, ['take back', { comment: 1 }, '🎉'], ['take back', { comment: 1 }, '🎉'])
   await others(page, 'reactionLands')

@@ -61,8 +61,8 @@ export function FolderTree({ name, seen, onLook, onUnfold, open, isFile, onOpen,
   const shown = useMemo(() => [{ id: name, keys: found ? found.map(({ path }) => path) : shownIn(seen, unfolded) }], [name, found, seen, unfolded])
   useLines({ around, shown, isOwn })
   const nothingSays = isSearching
-    ? hits ? 'Nothing here has this name.' : 'Looking…'
-    : seen[''] ? 'This folder is empty.' : refused[''] === undefined ? 'Looking…' : 'It wasn’t looked into.'
+    ? hits ? 'No matching names.' : 'Looking…'
+    : seen[''] ? 'This folder is empty.' : refused[''] === undefined ? 'Looking…' : 'Couldn’t load this folder.'
   const draw = (entry: FolderEntry) => {
     const { path, kind } = entry
     const isFolder = kind === 'folder' && !found

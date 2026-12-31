@@ -68,7 +68,7 @@ export function Place({ name, tab, around, extra, ...rest }: Omit<ScreenProps, '
           <header className="place-head">
             <h1>{name}</h1>
             {extra}
-            <Leads href={around.to.settings} label="Settings of this phone" className="round place-me">
+            <Leads href={around.to.settings} label="Phone settings" className="round place-me">
               <Portrait name={around.owner} owner size={34} silent />
             </Leads>
           </header>

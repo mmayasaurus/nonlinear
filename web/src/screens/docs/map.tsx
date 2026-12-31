@@ -96,7 +96,7 @@ export function PagesMap({ ways, name, pages, more, problem, hrefOf, folded, onF
             })}
           </tbody>
         </table>
-        {shown.length === 0 && <p className="docs-map-none">No page with that name.</p>}
+        {shown.length === 0 && <p className="docs-map-none">No matching pages.</p>}
       </Scroller>
     </div>
   )

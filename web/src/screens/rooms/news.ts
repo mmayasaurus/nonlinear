@@ -11,7 +11,7 @@ export function newsOf(before: readonly Entry[], now: readonly Entry[]): string[
   for (const one of now) {
     const old = was.get(one.key)
     if (one.is === 'asks') {
-      if (!old && isNewer(one, last)) news.push(`${one.ask.crew ?? 'Nonlinear'} asks something`)
+      if (!old && isNewer(one, last)) news.push(`${one.ask.crew ?? 'Nonlinear'} asked a question`)
       continue
     }
     if (one.is === 'handoff') {
@@ -25,8 +25,8 @@ export function newsOf(before: readonly Entry[], now: readonly Entry[]): string[
     if (old.is !== 'talk') continue
     for (const answer of one.answers.slice(old.answers.length)) wrote(news, answer)
     const [by] = one.said.settled ?? []
-    if (by !== undefined && old.said.settled === null) news.push(by === 'owner' ? 'You settled a talk' : `${by} settled a talk`)
-    if (by === undefined && old.said.settled !== null) news.push('A talk is open again')
+    if (by !== undefined && old.said.settled === null) news.push(by === 'owner' ? 'You resolved a conversation' : `${by} resolved a conversation`)
+    if (by === undefined && old.said.settled !== null) news.push('A conversation reopened')
   }
   return [...new Set(news)]
 }
@@ -34,5 +34,5 @@ export function newsOf(before: readonly Entry[], now: readonly Entry[]): string[
 const isNewer = (one: Entry, last: Entry | undefined) => last === undefined || one.at >= last.at
 
 function wrote(news: string[], said: SaidView) {
-  if (!isOwn(said)) news.push(`${said.outside ? 'Somebody outside' : said.by} wrote something`)
+  if (!isOwn(said)) news.push(`${said.outside ? 'Someone outside' : said.by} sent a message`)
 }

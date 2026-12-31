@@ -99,14 +99,14 @@ function Steps({ id, claim, isFinished, isOff, anchor, onClose, onSnooze, return
             >
               End claim and snooze
             </Button>
-            <Button onPress={onClose}>Leave it</Button>
+            <Button onPress={onClose}>Cancel</Button>
           </>
         }
       >
         <span className="snooze-who">
           {claim?.face}
           <span>
-            <strong>{crew} has it.</strong> The claim ends. The agent’s findings stay with the issue. {crew} is told at its next step.
+            <strong>{crew} claimed this issue.</strong> The claim ends. The agent’s findings stay with the issue. {crew} is told at its next step.
           </span>
         </span>
       </Ask>
@@ -214,7 +214,7 @@ export function SnoozeBar({ snoozed: { until }, isGoing, onWake, onChange, retur
       <Icon name="moon" size={21} color="acc" />
       <p>
         <strong>Snoozed {words}</strong>
-        <span>{time === '' ? 'New activity will wake this issue.' : `It comes back at ${time} or as soon as there’s new activity.`}</span>
+        <span>{time === '' ? 'The issue returns with the next update.' : `The issue returns at ${time} or sooner if there’s new activity.`}</span>
       </p>
       <div className="snooze-bar-does">
         <Button

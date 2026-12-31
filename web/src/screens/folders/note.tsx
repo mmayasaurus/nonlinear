@@ -60,7 +60,7 @@ export function Note({ folder, file, open, page, textOff, off, ...rest }: NotePr
     }
   }, [isWaiting, text.value])
   const state: State = folder.away
-    ? { says: 'As it was seen last', color: 'mut' }
+    ? { says: 'Last known version', color: 'mut' }
     : !folder.write
       ? { says: 'Read only', color: 'mut' }
       : open.isSaving
@@ -76,7 +76,7 @@ export function Note({ folder, file, open, page, textOff, off, ...rest }: NotePr
       </div>
       <SaveBar
         right={
-          isOutside ? 'It can happen when a note is open in two programs.' : folder.write && !folder.away ? 'Obsidian and other programs see each change, and Nonlinear sees theirs.' : undefined
+          isOutside ? 'This can happen when two apps have the same note open.' : folder.write && !folder.away ? 'Obsidian and other apps see your changes, and Nonlinear sees theirs.' : undefined
         }
       >
         This is the file <strong><Words>{file}</Words></strong>.{folder.write && !folder.away && !isOutside && !isOffline && ' Changes save 2 seconds after you stop typing.'}

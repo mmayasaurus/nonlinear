@@ -14,7 +14,7 @@ This screen controls how Nonlinear looks on your Mac: its color theme, light or 
 
 ## Good to know
 
-- Six themes come built in (**Fleece**, **Black Sheep**, **Indigo**, **Madder**, **Marigold**, and **Sea Glass**), and every one has both a light side and a dark side.
+- Six themes come built in (**Fleece**, **Black Sheep**, **Indigo**, **Madder**, **Marigold**, and **Sea Glass**), each with light and dark modes.
 - **Match my Mac** follows your Mac’s own appearance setting automatically, including when macOS switches between light and dark in the evening.
-- Seven fonts are available, starting with **Atkinson Hyperlegible Next** for reading clarity and ending with **System font**.
+- Choose from seven built-in fonts, including **Atkinson Hyperlegible Next** for readability and **System font**. You can also add your own fonts.
 - Your choices apply immediately across the window and are written into the page before it opens so another theme never flashes first.

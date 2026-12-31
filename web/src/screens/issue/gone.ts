@@ -31,7 +31,7 @@ export function goneFrom(
   const [, kind, number] = /^(line|tick|comment|own) (\d+)$/.exec(name) ?? []
   if (kind === undefined) return null
   // The field can be in the trash, or the issue is in another team now, which has other fields.
-  if (kind === 'own') return !fields || fields.some(({ id }) => id === Number(number)) ? null : 'in a field that this issue doesn’t have any more'
+  if (kind === 'own') return !fields || fields.some(({ id }) => id === Number(number)) ? null : 'in a field no longer available on this issue'
   if (kind === 'comment') return issue.comments.some(({ id }) => id === Number(number)) ? null : 'in a comment that was put in the trash since'
   const line = issue.done_means.find(({ id }) => id === Number(number))
   if (kind === 'line') return line ? null : 'in a line of Done means that was taken away since'

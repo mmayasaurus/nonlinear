@@ -405,7 +405,7 @@ function TaskDetail({ item, returnTo, detail, agentName, onBack, onStop, onAskAg
 
       {detail?.told && (
         <section className="stasks-told" aria-label="Instructions">
-          <h3><Words>{`What ${agentName} asked it to do`}</Words></h3>
+          <h3><Words>{`Instructions from ${agentName}`}</Words></h3>
           <p><Words>{detail.told}</Words></p>
         </section>
       )}
@@ -455,7 +455,7 @@ function TaskDetail({ item, returnTo, detail, agentName, onBack, onStop, onAskAg
           <Icon name="key" size={14} color="mut" />
           <span>
             <strong>Read-only.</strong>{' '}
-            <Words>{`To change what this helper does, write to ${agentName} in the chat beside it.`}</Words>
+            <Words>{`To change this helper’s task, message ${agentName} in the chat.`}</Words>
           </span>
         </div>
       )}

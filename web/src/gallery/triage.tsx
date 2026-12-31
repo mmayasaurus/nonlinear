@@ -100,7 +100,7 @@ function TriageNow({ from, isAsking: first = false, open: opened = null, teams =
     if (typeof op !== 'object' || !('edit' in op)) return undefined
     for (const { what, changes } of op.edit) {
       const one = 'issue' in what ? waiting.find(({ id }) => id === what.issue) : undefined
-      if (!one) return 'This issue isn’t there any more.'
+      if (!one) return 'This issue is no longer available.'
       const next = changed(one, changes, one.id)
       if (typeof next === 'string') return next
       setWaiting((all) => all.map((each) => (each.id === one.id ? next : each)))

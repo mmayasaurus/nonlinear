@@ -323,9 +323,13 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: WindowOp) -> Result<Value, R
                             title: format!("Enter the key for {}", row.name),
                             why: format!(
                                 "{}\nSend this key only to {destination}.\nDay: {}\nMonth: {}",
-                                settings.name, amount(settings.limits.day), amount(settings.limits.month)
+                                settings.name,
+                                amount(settings.limits.day),
+                                amount(settings.limits.month)
                             ),
-                            below: "Your key stays in the Keychain. Chats can spend money when you select it.".into(),
+                            below:
+                                "Your key stays in Keychain. Chats using this key can cost money."
+                                    .into(),
                             button: "Save key",
                         })
                         .and_then(Secret::trimmed);

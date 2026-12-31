@@ -127,7 +127,7 @@ function makeRoomProps(more: Partial<RoomProps> = {}): RoomProps {
   }
 }
 
-test('an unsettled root talk has “Settle it” in its menu, and an answer does not', () => {
+test('an unsettled root talk has “Resolve” in its menu, and an answer does not', () => {
   menus.length = 0
   const onSettle = vi.fn()
   const lines: Line[] = [
@@ -139,15 +139,15 @@ test('an unsettled root talk has “Settle it” in its menu, and an answer does
   expect(menus).toHaveLength(2)
   const rootMenu = menus[0]
   const answerMenu = menus[1]
-  const settle = rootMenu?.items.find((item) => item.text === 'Settle it')
+  const settle = rootMenu?.items.find((item) => item.text === 'Resolve')
   expect(settle).toBeDefined()
-  expect(answerMenu?.items.find((item) => item.text === 'Settle it')).toBeUndefined()
+  expect(answerMenu?.items.find((item) => item.text === 'Resolve')).toBeUndefined()
 
   settle?.onAction?.()
   expect(onSettle).toHaveBeenCalledExactlyOnceWith({ message: 1 }, true, expect.any(Function))
 })
 
-test('“Settle it” in the menu carries off while Nonlinear does not answer, and is disabled while busy', () => {
+test('“Resolve” in the menu carries off while Nonlinear does not answer, and is disabled while busy', () => {
   menus.length = 0
   const onSettle = vi.fn()
   renderToStaticMarkup(
@@ -160,7 +160,7 @@ test('“Settle it” in the menu carries off while Nonlinear does not answer, a
       })}
     />,
   )
-  const settle = menus[0]?.items.find((item) => item.text === 'Settle it')
+  const settle = menus[0]?.items.find((item) => item.text === 'Resolve')
   expect(settle?.off).toBe('Not while Nonlinear doesn’t answer')
   expect(settle?.isDisabled).toBe(true)
   settle?.onAction?.()

@@ -76,8 +76,8 @@ const names: Record<Exclude<Kind, 'all'>, { which: string; none: string }> = {
 
 /** What the pause does, in two parts. */
 function means(kind: Kind, name: string | undefined): [string, string] {
-  if (kind === 'crew') return [`${name ?? 'This agent'} takes no new issue.`, 'If it has one, it keeps it, works on, and hears messages as before.']
-  const who = kind === 'all' ? 'Nobody takes a new issue.' : kind === 'account' ? `Nobody on ${name ?? 'this account'} takes a new issue.` : 'Nobody takes a new issue there.'
+  if (kind === 'crew') return [`${name ?? 'This agent'} can’t claim new issues.`, 'Current work and message delivery continue as usual.']
+  const who = kind === 'all' ? 'No agent can claim new issues.' : kind === 'account' ? `Agents on ${name ?? 'this account'} can’t claim new issues.` : 'Agents can’t claim new issues here.'
   return [who, 'Agents keep working on claimed issues and still receive messages.']
 }
 
@@ -215,7 +215,7 @@ export function PausedList({ pauses, goingOn, onGoOn, off, ...can }: PausedListP
       <div className="there-head">
         <Icon name="pause" size={16} color="acc" />
         <h2>{`Paused, ${String(all.length)}`}</h2>
-        <p>Agents can finish work they’ve claimed there, but can’t claim new issues.</p>
+        <p>Agents can finish claimed issues but can’t claim new ones.</p>
       </div>
       <ul className="there-card" ref={lines}>
         {all.map((one) => {
@@ -230,7 +230,7 @@ export function PausedList({ pauses, goingOn, onGoOn, off, ...can }: PausedListP
                 {refused !== undefined && !isSaving && <No>{refused}</No>}
               </div>
               <strong>{`Until ${untilSaid(one.until, now)}`}</strong>
-              <Button off={off} isPending={isSaving} label={`Continue for ${name}`} onPress={() => { onGoOn(one) }}>Continue</Button>
+              <Button off={off} isPending={isSaving} label={`Resume new work for ${name}`} onPress={() => { onGoOn(one) }}>Resume</Button>
             </li>
           )
         })}
@@ -269,12 +269,12 @@ export function PausedBar({ pause, goingOn: { isSaving, refused }, onAnother, on
             <span className="paused-more"> Work on claimed issues continues.</span>
           </p>
         )}
-        {isOn && refused !== undefined && !isSaving && <Refused what="It is still paused.">{refused}</Refused>}
+        {isOn && refused !== undefined && !isSaving && <Refused what="New claims are still paused.">{refused}</Refused>}
       </div>
       {isOn && (
         <BarDoes>
-          <Button off={off} onPress={onAnother}>Another time…</Button>
-          <Button look="primary" off={off} isPending={isSaving} onPress={onGoOn}>Continue</Button>
+          <Button off={off} onPress={onAnother}>Change duration…</Button>
+          <Button look="primary" off={off} isPending={isSaving} onPress={onGoOn}>Resume</Button>
         </BarDoes>
       )}
     </div>
