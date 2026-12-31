@@ -656,7 +656,10 @@ async fn respond(app: &Arc<App>, request: Request, link: Option<&Link>) -> Respo
     let response = match answer {
         Ok(Good::Whole(response)) => response,
         Ok(Good::Answer((ok, _, at, held))) => {
-            let notice = app.notice(&mut seen, None).await;
+            // `non rules` prints them all, and the notice doesn't say them a second time.
+            let said = ok["text"].as_str().filter(|_| seen.name == "rules");
+            let said = said.map(str::to_owned);
+            let notice = app.notice(&mut seen, said.as_deref()).await;
             // A view and its history each name the event they actually saw.
             let newest = match life {
                 Some(_) if at.is_some() || seen.name == "view" => at,

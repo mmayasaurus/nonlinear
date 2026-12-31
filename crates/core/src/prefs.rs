@@ -396,6 +396,12 @@ fn draft_of(conn: &Connection, key: &str) -> Result<Subject, CoreError> {
             _ => Unknown,
         });
     }
+    if kind == "rule" {
+        // A new one is nothing yet that the trash could hold.
+        return Ok(name
+            .parse()
+            .map_or(Absent, |id| Item(TrashKind::HouseRule, id)));
+    }
     if matches!(kind, "template" | "rules") {
         if kind == "template"
             && let Some((_, number)) = name.split_once('-')

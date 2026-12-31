@@ -63,6 +63,7 @@ mod history;
 mod history_fields;
 mod home;
 mod hooks;
+mod house_rules;
 mod imported;
 mod inbox;
 mod issues;

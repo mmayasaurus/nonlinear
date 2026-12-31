@@ -162,6 +162,7 @@ pub(crate) fn changes(command: &Command) -> bool {
         | Command::Fields { .. }
         | Command::Automations { .. }
         | Command::Templates { .. }
+        | Command::Rules
         | Command::Triage { what: None, .. }
         | Command::List { .. }
         | Command::Areas { .. }
@@ -781,6 +782,14 @@ impl Ready {
                         .join("\n")
                 },
             ),
+            Command::Rules => {
+                self.look(command, Op::Rules, |_, told: nonlinear_wire::RulesTold| {
+                    if told.text.is_empty() {
+                        return "No rules from the owner apply to you right now.".into();
+                    }
+                    told.text
+                })
+            }
             Command::Templates { team } => self.look(
                 command,
                 Op::Templates { team: team.clone() },

@@ -24,6 +24,7 @@ const hasLines: Readonly<Record<Part, boolean>> = {
   chats: true,
   rooms: true,
   looks: true,
+  rules: true,
   // Drafts, recent pages and reports of running tasks have no history entries.
   running: false,
   drafts: false,

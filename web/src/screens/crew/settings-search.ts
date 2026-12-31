@@ -4,7 +4,7 @@ import type { SettingsPageMeta } from '../shell/settings-find.ts'
 const programWords = ['glm', ...Object.values(programs).flatMap(({ family, title, maker }) => [family, title, maker].map((word) => word.toLowerCase()))]
 
 /** The pages of Crew and accounts, shared by `all.ts`, the settings list, and each page's head. */
-export const crewPages = { crew: 'Crew', accounts: 'AI accounts', hooks: 'Hooks', folders: 'Agent names in folders' } as const
+export const crewPages = { crew: 'Crew', rules: 'Rules', accounts: 'AI accounts', hooks: 'Hooks', folders: 'Agent names in folders' } as const
 export type CrewPageId = keyof typeof crewPages
 
 /** Searchable words and settings for each page of Crew and accounts, standing beside its pages. */
@@ -19,6 +19,13 @@ export const crewSearch: Readonly<Record<CrewPageId, SettingsPageMeta & { behind
         words: ['bring back', 'inactive', 'former'],
         ifMissing: 'No retired agents.',
       },
+    ],
+  },
+  rules: {
+    words: ['instructions', 'custom instructions', 'system prompt', 'guidelines', 'what agents have to follow', 'claude.md', 'agents.md'],
+    settings: [
+      { id: 'new-rule', name: 'Add a rule', words: ['new rule', 'write a rule', 'custom instructions', 'what should be different', 'every agent'], focusLabel: 'What should be different?' },
+      { id: 'some-agents', name: 'Rules for some agents', words: ['one agent', 'one model', 'one project', 'one team', 'what an agent really gets'], focusLabel: 'For some agents' },
     ],
   },
   accounts: {

@@ -2043,6 +2043,26 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
     });
     let at = b.store.automations("TST").unwrap()[0].next_at.unwrap();
     record(&|| b.store.skip_automation(&owner(), rule.id, at).unwrap());
+    record(&|| drop(common::edited::house_rule(b, "Explain new words")));
+    let folder = b.dir.path().join("crew-1");
+    std::fs::create_dir_all(&folder).unwrap();
+    let on = nonlinear_core::SignOn {
+        program: "codex".into(),
+        folder,
+        worktree: None,
+        external_id: None,
+        hooked: true,
+        wrapped: false,
+        take_over: false,
+    };
+    let reader = nonlinear_core::testing::Agent {
+        id: 1,
+        key: String::new(),
+        session: b.store.sign_on(&agent, on).unwrap(),
+    };
+    record(&|| drop(common::edited::hears(b, &reader)));
+    record(&|| trash(b, TrashKind::HouseRule, 1));
+    record(&|| put_back(b, TrashKind::HouseRule, 1));
     record(&|| trash(b, TrashKind::Automation, rule.id));
     record(&|| put_back(b, TrashKind::Automation, rule.id));
     let mut visible = all_kinds();

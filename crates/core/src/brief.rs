@@ -134,6 +134,8 @@ const LEAST_SHARED: usize = 400;
 /// What may be left out, in the order in which room is given.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Share {
+    /// A rule of the owner's.
+    Rule,
     /// What an agent passed on as decided here. The owner hasn't confirmed it.
     Reported,
     /// A paragraph of the project's working agreement. The first that doesn't
@@ -147,7 +149,8 @@ pub(crate) enum Share {
     Said,
 }
 
-const SHARES: [Share; 8] = [
+const SHARES: [Share; 9] = [
+    Share::Rule,
     Share::Reported,
     Share::Agreement,
     Share::Handoff,

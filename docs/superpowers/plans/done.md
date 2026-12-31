@@ -115,6 +115,9 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | 6/6 | begun | #173 | Turning notes into issues is built in the gallery with made-up data. Server offers and connecting it to the live app are missing. |
 | 6/12 | begun | #173 | The plan review and yes screen (`web/src/screens/plan/yes.tsx`) is built in the gallery with made-up data. Moving it into `web/pane/`, `Inside`, `crates/app/src/pane.rs` and real server data are missing. |
 | 6/22 | begun | #173 | The Plan page with goals, plans, running pieces and logs is built in the gallery with made-up data. Core, app pane and server support and real data are missing. |
+| 6c/29 | begun | #0 | Rules are stored with versions, undo, Trash and a check for keys. A rule can be for every agent, a type of agent, a model, a team, a project or one agent. Accounts, kinds of work, goals, single conversations, changes to a company’s own text and Nonlinear’s own part are missing. |
+| 6c/30 | begun | #0 | Agents hear their rules with the notice of their sign-on or start, in the brief, and with `non rules`. A change reaches an agent at work once. Nothing is handed to a program by its own switches yet, and chats don’t hear rules. |
+| 6c/34 | begun | #0 | The page Rules writes, changes, switches off, trashes and restores rules, and shows word for word what one agent gets. “How to work here”, the rules of a Shared brain and the instructions of a chat haven’t moved there. The browser tests haven’t run. |
 | 7/1 | begun | #144 | What needs a person: reading the 40 joined pages, and ten minutes with VoiceOver, dictation and a Japanese keyboard. |
 | 7/2 | begun | #125, #171 | Pages, folders and their missing states are drawn. Reading the plan against the code, the 7c repository-file drawings and the owner's yes to the new drawings are missing. |
 | 7/3 | finished | #100, #127, #141, #158, #196 | |

@@ -748,6 +748,7 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
             | Op::Submit { .. }
             | Op::Automations { .. }
             | Op::Templates { .. }
+            | Op::Rules
             | Op::Triage { .. }
             | Op::Judge { .. }
             | Op::Create { .. }
@@ -807,6 +808,7 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | OwnerOp::SkipAutomation { .. }
                 | OwnerOp::UndoAutomation { .. }
                 | OwnerOp::SaveTemplate { .. }
+                | OwnerOp::SaveHouseRule { .. }
                 | OwnerOp::TriageRule { .. }
                 | OwnerOp::CallOwner { .. }
                 | OwnerOp::SetWaitsForMe { .. }
@@ -820,6 +822,9 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
             },
             Op::Window(one) => match one {
                 WindowOp::FindInRooms { .. }
+                | WindowOp::HouseRules
+                | WindowOp::HouseRuleVersions { .. }
+                | WindowOp::RulesOf { .. }
                 | WindowOp::CanvasSince { .. }
                 | WindowOp::WhoWaits { .. }
                 | WindowOp::FinishShapes { .. }

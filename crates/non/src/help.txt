@@ -52,6 +52,7 @@ Find and work on issues:
   done         Mark work as finished
   check        Pass or return someone else's work after claiming the review
   automations  List a team's automations with --team PREFIX
+  rules        Read the owner's rules that apply to you
   templates    List issue templates for non create --template NAME
   create       File a new issue
 Canvases and notes:

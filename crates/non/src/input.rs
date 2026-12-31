@@ -261,6 +261,7 @@ pub(crate) fn dashes(command: &mut Command, dash_is_text: bool) -> Vec<&mut Stri
         | Command::Next { .. }
         | Command::Automations { .. }
         | Command::Templates { .. }
+        | Command::Rules
         | Command::Triage { .. }
         | Command::List { .. }
         | Command::Areas { .. }

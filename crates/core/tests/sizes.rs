@@ -648,6 +648,7 @@ fn a_notice_is_about_100_questions_and_the_rest_comes_next() {
     };
     let too_many = Notice {
         notes: Vec::new(),
+        rules: Vec::new(),
         triage: Vec::new(),
         line: first.line.clone(),
         asks: (1..=101).map(about).collect(),

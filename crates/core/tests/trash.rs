@@ -346,6 +346,7 @@ fn putting_back_restores_every_link() {
             None,
         )
         .unwrap();
+    let follow = common::edited::house_rule(&b, "Say what you didn’t test").id;
     let (saved, field) = view_and_field(&b);
     let there = |b: &Bench| {
         let mut all = all_there_is(b);
@@ -384,6 +385,7 @@ fn putting_back_restores_every_link() {
         (TrashKind::Font, font.to_string()),
         (TrashKind::Template, form.to_string()),
         (TrashKind::Automation, rule.id.to_string()),
+        (TrashKind::HouseRule, follow.to_string()),
         (TrashKind::View, saved.to_string()),
         (TrashKind::OwnField, field.to_string()),
         (TrashKind::Crew, a.id.to_string()),
@@ -2176,6 +2178,7 @@ fn every_column_with_a_text_is_thought_of() {
             "owner access checked_by changed_by wrong_by created_by",
         ),
         ("page_reads", "session_id"),
+        ("house_rules_heard", "session_id"),
         ("page_versions", "sha writers author session_id how"),
         ("page_texts", "sha"),
         ("page_beside", "author"),
@@ -2234,6 +2237,12 @@ fn every_column_with_a_text_is_thought_of() {
     template(&b, WORD);
     b.store
         .save_automation(&owner_ctx(), None, &common::edited::automation(WORD), None)
+        .unwrap();
+    let rule = common::edited::house_rule(&b, WORD).id;
+    let (_dir, folder) = common::bin::pick_docs_folder(&b);
+    let folder = b
+        .store
+        .add_docs_folder(&owner_ctx(), &folder, None, false, false)
         .unwrap();
     let mut new = new_issue(WORD);
     new.labels = vec!["Red".into()];
@@ -2376,6 +2385,7 @@ fn every_column_with_a_text_is_thought_of() {
         let value = match (table.as_str(), name.as_str()) {
             ("issue_fields", "value") => format!("json_quote('{WORD}' || rowid)"),
             ("issues", "title") => format!("'{WORD}'"),
+            ("house_rules" | "house_rule_versions", _) => continue,
             ("teams", "proof_rules") => format!("'{{\"{WORD}\":\"agent\"}}'"),
             ("teams", "repos")
             | ("asks", "choices")
@@ -2398,6 +2408,10 @@ fn every_column_with_a_text_is_thought_of() {
     }
     trash(&b, TrashKind::Message, &single);
     empty(&b, &[(TrashKind::Message, &single)]);
+    trash(&b, TrashKind::HouseRule, rule);
+    empty(&b, &[(TrashKind::HouseRule, &rule)]);
+    trash(&b, TrashKind::DocsFolder, folder);
+    empty(&b, &[(TrashKind::DocsFolder, &folder)]);
     trash(&b, TrashKind::Team, "TST");
     empty(&b, &[(TrashKind::Team, &"TST")]);
     trash(&b, TrashKind::Chat, chat);

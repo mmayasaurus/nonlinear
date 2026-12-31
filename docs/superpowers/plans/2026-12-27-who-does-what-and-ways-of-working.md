@@ -543,6 +543,8 @@ the_judging_is_one_of_the_six_programs_and_stands_in_the_usage()
 
 ### Task 29: Core: the one store of rules, and what an agent is told
 
+*Since 2026-12-31 a first part is there: `crates/core/src/house_rules.rs` and `0025_house_rules.sql`. It differs from the lines below in these ways. `HouseRule` has only `id`, `words`, `is_for` and `on`, and what comes later gets `#[serde(default)]`. `RuleFor` has `Everybody`, `Family` (the family in the crew's settings, in place of `Company`), `Model`, `Team` (by its number), `Project` and `Crew`. `house_rules` has the newest body and its version, and `house_rules_heard` the version that each shift has heard. The calls are `OwnerOp::SaveHouseRule` and the general trash. Task 26 isn't needed for it.*
+
 *Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 6 builds the one look for keys (`look_through::keys_only`). This task waits for it and uses it.*
 
 **Files:** Create: `crates/wire/src/{house_rules,told}.rs`, `crates/core/src/{house_rules,told}.rs`, `own_part.txt`, `NNNN_house_rules.sql`. Modify: `emptying.rs`, `trash.rs`, `history.rs`, `undo_rules.rs`. Test: `crates/core/tests/house_rules.rs`
@@ -592,6 +594,8 @@ what_was_there_then_can_be_read()                     // `rules_at` for each of 
 - [ ] **Step 2: Run, implement, run.** Expected: 14 passed. The check for keys is the one of 9i's Task 6, with its list and its "Not a key". **Step 3: Commit.** `git commit -m "core: keep the owner's rules in one store and put together what an agent is told"`
 
 ### Task 30: Server: handing them over
+
+*Since 2026-12-31 agents hear rules with their notices (`Notice::rules`), so no hook and no command has a way of its own: 8,000 letters with one answer, then "Run `non rules`". A change is told with the next answer, also to an agent that has begun. That goes before "a conversation keeps what it began with" for everything that comes by a notice.*
 
 **Files:** Create: `crates/server/src/telling.rs`, `crates/non/src/rules.rs`, `NNNN_told.sql`. Modify: `talk/{claude,codex,antigravity}.rs`, `runner.rs`, `crates/non/src/hook.rs`, `chats.rs`. Test: `crates/server/tests/telling.rs`, `crates/non/tests/hook.rs`, with stand-ins
 
@@ -676,6 +680,8 @@ an_agent_gets_the_new_text_with_what_still_fits()     // through `put_together`:
 - [ ] **Step 2: Run, implement, run.** Expected: 10 passed. **Step 3: Commit.** `git commit -m "core: keep the owner's changes to a text and find their place in a new one"`
 
 ### Task 34: Web: the page "Rules", and "Custom instructions"
+
+*Since 2026-12-31 the page is there, in `web/src/screens/house-rules/`: `web/src/screens/rules/` has the automations. "Custom instructions…" beside the box opens the same words in a box over the page. Step 1, moving what stands elsewhere, and the door in the model selector of a chat are open.*
 
 *Also see [Watching agents](2026-12-29-watching-agents.md): its Task 3b puts the part "Browser and websites" on this page, beside "What protects you".*
 

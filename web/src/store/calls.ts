@@ -158,6 +158,7 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
   next: NextItem[]
   automations: import('../wire/Automation.ts').Automation[]
   templates: import('../wire/IssueTemplate.ts').IssueTemplate[]
+  rules: import('../wire/RulesTold.ts').RulesTold
   triage: import('../wire/Triage.ts').Triage
   judge: number[]
   submit: Filed
@@ -260,6 +261,7 @@ interface OwnerAnswers extends Record<Name<OwnerOp>, unknown> {
   skip_automation: null
   undo_automation: number[]
   save_template: import('../wire/SavedTemplate.ts').SavedTemplate
+  save_house_rule: import('../wire/SavedHouseRule.ts').SavedHouseRule
   triage_rule: number[]
   set_waits_for_me: number[]
   set_look: number[]
@@ -318,6 +320,9 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   basics: Basics
   automation_runs: import('../wire/AutomationRun.ts').AutomationRun[]
   try_automation: import('../wire/AutomationTrial.ts').AutomationTrial
+  house_rules: import('../wire/HouseRules.ts').HouseRules
+  house_rule_versions: import('../wire/HouseRuleVersion.ts').HouseRuleVersion[]
+  rules_of: import('../wire/RulesTold.ts').RulesTold
   saved_views: SavedView[]
   favorites: FavoriteItem[]
   snoozed: [string, number | null][]
@@ -492,6 +497,7 @@ const kinds = {
   next: 'looks',
   automations: 'looks',
   templates: 'looks',
+  rules: 'looks',
   triage: 'looks',
   judge: 'changes',
   submit: 'changes',
@@ -592,6 +598,7 @@ const ownerKinds = {
   skip_automation: 'changes',
   undo_automation: 'changes',
   save_template: 'changes',
+  save_house_rule: 'changes',
   triage_rule: 'changes',
   set_waits_for_me: 'changes',
   set_look: 'changes',
@@ -650,6 +657,9 @@ const windowKinds = {
   basics: 'looks',
   automation_runs: 'looks',
   try_automation: 'looks',
+  house_rules: 'looks',
+  house_rule_versions: 'looks',
+  rules_of: 'looks',
   saved_views: 'looks',
   favorites: 'looks',
   snoozed: 'looks',

@@ -119,6 +119,17 @@ pub enum WindowOp {
         team: String,
     },
     TryAutomation(crate::Automation),
+    /// Answers `HouseRules`.
+    HouseRules,
+    /// Every version of a rule, the newest first.
+    HouseRuleVersions {
+        id: i64,
+    },
+    /// Answers `RulesTold`: what this agent gets at work in this project, or anywhere.
+    RulesOf {
+        crew: i64,
+        project: Option<i64>,
+    },
     SavedViews,
     Favorites,
     Snoozed,

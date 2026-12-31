@@ -228,6 +228,9 @@ pub(crate) enum Command {
         #[arg(long)]
         team: Option<String>,
     },
+    /// Read the owner's rules that apply to you
+    #[command(after_help = "Example:\n  non rules --json")]
+    Rules,
     /// List issues in Triage or review one for your team
     #[command(after_help = "Example:\n  non triage take ABC-12 --to \"To do\"")]
     Triage {
