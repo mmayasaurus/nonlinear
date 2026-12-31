@@ -255,6 +255,7 @@ impl Store {
                     Err(claimed(tx, &claim, &issue.name))
                 };
             }
+            crate::pause::check(tx, crew, session, &issue)?;
             // A number chosen by the agent is subject to the same hold as next.
             // The owner gives work directly in end_claim, and a repeat returned above.
             if !needs_check

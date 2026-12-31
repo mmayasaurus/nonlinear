@@ -20,6 +20,7 @@ import { useIsBuilt } from '../shell/around.ts'
 import { useSaidEdit } from '../shell/noted.ts'
 import { find, useAddress, useGo } from '../shell/router.tsx'
 import { addressOf, lookUp, type AlwaysProps } from '../shell/screen.ts'
+import { LivePause } from '../crew/live-pause.tsx'
 import { useLastChange, useUndoing } from '../shell/undoing.tsx'
 import { aboutNow, issueAt, type About } from './about.ts'
 import { CommandMenu } from './command-menu.tsx'
@@ -55,6 +56,7 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
   const [opened, setOpened] = useState<{ isOpen: boolean; about: About; quote: ActiveQuote | undefined; chat: CommandGroup | undefined }>({ isOpen: false, about: undefined, quote: undefined, chat: undefined })
   if (opened.isOpen !== isOpen) setOpened({ isOpen, about: isOpen ? aboutNow(path) : opened.about, quote: isOpen ? quoteNow() : opened.quote, chat: isOpen ? chatCommandsNow() : opened.chat })
   const { about, quote, chat } = opened
+  const [pausing, setPausing] = useState(false)
   const [doing, setDoing] = useState<Do>()
   const doNext = (next: Omit<Do, 'nth'>) => {
     setDoing((before) => ({ ...next, nth: (before?.nth ?? 0) + 1 }))
@@ -232,6 +234,7 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
   const issues = useMemo(() => (isOpen && canOpen ? findIn(all, typed) : []), [isOpen, canOpen, all, typed])
   return (
     <>
+      {pausing && <LivePause onClose={() => { setPausing(false) }} />}
       <CommandMenu
         isOpen={isOpen}
         onClose={onClose}
@@ -248,6 +251,7 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
           ...(chat ? [chat] : []),
           ...anywhereAmong({ makes: places.filter(({ makes }) => makes), search, places: places.filter((one) => !one.makes && !one.isSearch) }, (does) => {
             if (does.what === 'go') go.to(does.address)
+            else if (does.what === 'pause') setPausing(true)
             else if (does.what === 'guide') openGuide()
             // The line goes as soon as another change is the last one. It says which one it is.
             else if (does.what === 'undo') undoing.undoLast(here, true)

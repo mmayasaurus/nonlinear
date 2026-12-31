@@ -7,7 +7,7 @@ import { Button } from '../../parts/button.tsx'
 import { Choices } from '../../parts/choices.tsx'
 import { dayAt } from '../../parts/days.ts'
 import { Dialog } from '../../parts/dialog.tsx'
-import type { Sending } from '../../parts/drafts.ts'
+import { letGoOfNo, type Sending } from '../../parts/drafts.ts'
 import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
 import { useNextLine } from '../../parts/lines.ts'
 import { Words } from '../../parts/long-words.tsx'
@@ -120,7 +120,9 @@ export function PauseNew({ start = 'all', isFixed = false, saving, onPause, onCl
   const { isSaving, refused } = saving
   // While it is being saved nobody would hear whether it worked.
   const close = () => {
-    if (!isSaving || off !== undefined) onClose()
+    if (isSaving && off === undefined) return
+    letGoOfNo(saving)
+    onClose()
   }
   return (
     <Dialog
@@ -152,7 +154,7 @@ export function PauseNew({ start = 'all', isFixed = false, saving, onPause, onCl
           <h3>What do you want to pause?</h3>
           {isFixed ? <p className="pause-fixed"><Words>{kind === 'all' ? 'Everybody' : (one?.name ?? '')}</Words></p> : (
             <>
-              <Segments label="What do you want to pause?" choices={kinds} value={kind} onChange={setKind} size="medium" />
+              <Segments label="What do you want to pause?" choices={kinds} value={kind} onChange={(value) => { saving.changed?.(); setKind(value) }} size="medium" />
               {kind !== 'all' && (
                 <Picker
                   label={names[kind].which}
@@ -161,7 +163,7 @@ export function PauseNew({ start = 'all', isFixed = false, saving, onPause, onCl
                   choices={choices}
                   none={names[kind].none}
                   value={one?.id ?? null}
-                  onChange={(now) => { setPicked({ ...picked, [kind]: now }) }}
+                  onChange={(now) => { saving.changed?.(); setPicked({ ...picked, [kind]: now }) }}
                 />
               )}
             </>
@@ -169,8 +171,8 @@ export function PauseNew({ start = 'all', isFixed = false, saving, onPause, onCl
         </section>
         <section>
           <h3>How long?</h3>
-          <Choices label="How long?" hideLabel look="lines" choices={lines} value={until?.id ?? null} onChange={setChosen} />
-          {until?.id === 'own' && <OwnTime value={own} onChange={setOwn} read={read} />}
+          <Choices label="How long?" hideLabel look="lines" choices={lines} value={until?.id ?? null} onChange={(value) => { saving.changed?.(); setChosen(value) }} />
+          {until?.id === 'own' && <OwnTime value={own} onChange={(value) => { saving.changed?.(); setOwn(value) }} read={read} />}
         </section>
         <p><strong><Words>{first}</Words></strong> {rest}</p>
       </div>
@@ -263,7 +265,7 @@ export function PausedBar({ pause, goingOn: { isSaving, refused }, onAnother, on
       <div role="status">
         {isOn && (
           <p>
-            <strong>{`Paused until ${untilSaid(pause.until, now)}.`}</strong> New claims are paused here.
+            <strong>{`Paused until ${untilSaid(pause.until, now)}.`}</strong> New claims are paused {pause.what === 'all' ? 'for everyone' : 'team' in pause.what ? `for team ${pause.what.team}` : 'here'}.
             <span className="paused-more"> Work on claimed issues continues.</span>
           </p>
         )}

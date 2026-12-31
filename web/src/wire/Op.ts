@@ -14,6 +14,7 @@ import type { NewPage } from "./NewPage.ts";
 import type { NotesOf } from "./NotesOf.ts";
 import type { Notice } from "./Notice.ts";
 import type { OwnerOp } from "./OwnerOp.ts";
+import type { PauseWhat } from "./PauseWhat.ts";
 import type { Process } from "./Process.ts";
 import type { ProofFile } from "./ProofFile.ts";
 import type { PutPicture } from "./PutPicture.ts";
@@ -53,4 +54,4 @@ blocked_by: Array<string>,
 /**
  * The IDs of issues that don't block it any more.
  */
-not_blocked_by: Array<string>, related?: Array<string>, not_related?: Array<string>, duplicate?: Array<string>, not_duplicate?: Array<string>, } } | { "relate": { from: string, kind: string, to: string, } } | { "unrelate": { from: string, kind: string, to: string, } } | { "resolve": { id: string, text: string, } } | { "done": { id: string, had?: Had | null, text: string, } } | { "learn": { kind: string, text: string, source: string | null, project: number | null, } } | { "heard": { sign: Sign, } } | { "run": Report } | { "runs": RunsSaid } | { "told": { notice: Notice, } } | { "owner": OwnerOp } | { "window": WindowOp } | { "pages": { project: number | null, words: string, } } | { "page": { page: number, version: number | null, section: string | null, } } | { "page_versions": { page: number, } } | { "new_page": NewPage } | { "write_page": WritePage } | { "check_page": { page: number, until: string | null, how: string, } } | { "page_wrong": { page: number, words: string, } };
+not_blocked_by: Array<string>, related?: Array<string>, not_related?: Array<string>, duplicate?: Array<string>, not_duplicate?: Array<string>, } } | { "relate": { from: string, kind: string, to: string, } } | { "unrelate": { from: string, kind: string, to: string, } } | { "resolve": { id: string, text: string, } } | { "done": { id: string, had?: Had | null, text: string, } } | { "learn": { kind: string, text: string, source: string | null, project: number | null, } } | { "heard": { sign: Sign, } } | { "run": Report } | { "runs": RunsSaid } | { "told": { notice: Notice, } } | { "owner": OwnerOp } | { "window": WindowOp } | { "pages": { project: number | null, words: string, } } | { "page": { page: number, version: number | null, section: string | null, } } | { "page_versions": { page: number, } } | { "new_page": NewPage } | { "write_page": WritePage } | { "check_page": { page: number, until: string | null, how: string, } } | { "page_wrong": { page: number, words: string, } } | { "ask_pause": { what: PauseWhat, until: number | null, resume: boolean, } };

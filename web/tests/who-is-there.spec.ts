@@ -440,6 +440,7 @@ test.describe('taking back', () => {
     await expect(radio(page, 'Keep Medium')).toBeChecked()
     await radio(page, 'Restore Urgent').focus()
     await page.keyboard.press('Space')
+    await rested(page)
     await enter(page, 'Undo 6 changes')
     await expect(back(page)).toHaveText([JSON.stringify({ take_back: [501, 502, 503, 504, 505, 490], since })])
   })

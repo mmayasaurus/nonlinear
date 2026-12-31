@@ -28,6 +28,7 @@ import { agentLine, CrewPage, lineOrNext } from './crew-page.tsx'
 import { CrewScreen } from './head.tsx'
 import { ACCOUNTS, askAgain, byCrew, byWork, CREW, useAfterYes, useClosesWithItsData, useClosesWithYes, useCrewLinks, useForgets } from './live-asks.ts'
 import { useFoldersCard } from './live-folders.tsx'
+import { LivePause, LivePaused, LiveTakeBack } from './live-pause.tsx'
 import { WorkStrip } from './work-strip.tsx'
 
 // The page "Crew" with what the store has.
@@ -39,6 +40,8 @@ interface SignOn {
   returnTo?: ReturnTo
 }
 type Open =
+  | { what: 'pause'; crew: CrewView | undefined }
+  | { what: 'undo'; crew: CrewView }
   | { what: 'add' }
   /** `before`: the page that led to this form, and that comes back after it. */
   | { what: 'change'; id: number; before?: SignOn }
@@ -138,7 +141,12 @@ export function LiveCrew() {
   const form = { onAskAgain, crew, retired, accounts, teams, accountsHref: links.accounts, writing, drop, off, onClose: close }
   return (
     <>
+      {open?.what === 'pause' && <LivePause start={open.crew ? { crew: open.crew.id } : 'all'} onClose={close} />}
+      {open?.what === 'undo' && <LiveTakeBack crew={open.crew} onClose={close} />}
       <CrewPage
+        paused={<LivePaused accounts={accounts ?? []} />}
+        onPause={(crew) => { setOpen({ what: 'pause', crew }) }}
+        onTakeBack={(crew) => { setOpen({ what: 'undo', crew }) }}
         members={members}
         onAskAgain={onAskAgain}
         moving={move.isSaving}

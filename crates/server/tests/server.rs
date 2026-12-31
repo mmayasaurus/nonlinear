@@ -677,6 +677,20 @@ fn owner_ops() -> Vec<OwnerOp> {
             team: "TST".into(),
             had: BTreeMap::new(),
         },
+        OwnerOp::Pause {
+            what: nonlinear_wire::PauseWhat::All,
+            until: None,
+        },
+        OwnerOp::GoOn {
+            what: nonlinear_wire::PauseWhat::All,
+        },
+        OwnerOp::UndoSince {
+            crew: 1,
+            since: 0,
+            before: None,
+            shown: String::new(),
+            also: vec![],
+        },
         OwnerOp::Undo {
             event: 1_000_000,
             anyway: None,
@@ -1277,6 +1291,14 @@ async fn the_read_only_key_can_read_but_not_change() {
     let before: i64 = s.one("SELECT count(*) FROM events");
     let mut not_tried = all_calls::<Op>();
     not_tried.retain(|name| name != "owner" && name != "window");
+    // Only a Mac dialog can authorize a request from the terminal.
+    let pause = Op::AskPause {
+        what: nonlinear_wire::PauseWhat::All,
+        until: None,
+        resume: false,
+    };
+    s.call(&reader, json!(pause)).await.refused(403);
+    not_tried.remove(&call_name(&pause));
     for (op, looks) in agent_ops() {
         not_tried.remove(&call_name(&op));
         let answer = s.call(&reader, serde_json::to_value(&op).unwrap()).await;
@@ -3764,6 +3786,7 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::DecideFrom { .. }
         | WindowOp::ListRoom { .. }
         | WindowOp::SeenRoom { .. }
+        | WindowOp::PreviewUndo { .. }
         | WindowOp::KeepLately { .. } => true,
         WindowOp::CanvasSince { .. }
         | WindowOp::FindInRooms { .. }
@@ -3785,6 +3808,7 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::TextPageLinks { .. }
         | WindowOp::ProjectFiles { .. }
         | WindowOp::History { .. }
+        | WindowOp::Pauses
         | WindowOp::CanGoBack { .. }
         | WindowOp::HistoryTexts { .. }
         | WindowOp::HasEvent(_)

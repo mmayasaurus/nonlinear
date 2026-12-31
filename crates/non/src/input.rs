@@ -246,7 +246,9 @@ pub(crate) fn dashes(command: &mut Command, dash_is_text: bool) -> Vec<&mut Stri
                 .into_iter()
                 .collect(),
         ),
-        Command::Pages { .. }
+        Command::Pause { .. }
+        | Command::Resume { .. }
+        | Command::Pages { .. }
         | Command::SignOn { .. }
         | Command::SignOff
         | Command::Run { .. }

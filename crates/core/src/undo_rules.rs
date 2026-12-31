@@ -45,6 +45,7 @@ pub(crate) enum Way {
     Snooze,
     SaveField,
     Fill,
+    Pause,
     WaitsForMe,
     /// The window looks as it did before.
     Wear,
@@ -118,6 +119,10 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("judge", Ok(())),
     ("save_template", Ok(())),
     ("set_triage_rule", Ok(())),
+    ("pause", Ok(())),
+    ("ask_pause", Ok(())),
+    ("undo_since", Ok(())),
+    ("go_on", Ok(())),
     ("set_waits_for_me", Ok(())),
     ("join_labels", Ok(())),
     // Only by the owner who has just filed it, see `why_not_in_history`.
@@ -393,6 +398,7 @@ pub(crate) fn way(kind: &str) -> Way {
         "template.trash" => Way::PutBack,
         "template.put_back" => Way::Trash,
         "team.triage" => Way::Triage,
+        "owner.pause" => Way::Pause,
         "owner.waits_for_me" => Way::WaitsForMe,
         "look.wear" => Way::Wear,
         "font.name" | "look.name" => Way::Renamed,
@@ -534,15 +540,18 @@ impl Verdict {
             let along = row.get::<_, bool>(5)?;
             // A deciding verdict moved the issue on and still stands.
             let way = match (op.as_deref(), kind.as_str()) {
-                (Some("undo"), "check.wait") => Way::Verdict,
-                (Some("undo"), "comment.trash" | "comment.put_back") if of_a_check(conn, step)? => {
+                (Some("undo" | "undo_since"), "check.wait") => Way::Verdict,
+                // A batch can mix a check with edits to other issues.
+                (Some("undo" | "undo_since"), "comment.trash" | "comment.put_back")
+                    if of_a_check(conn, row.get(0)?)? =>
+                {
                     Way::Verdict
                 }
                 (Some("judge"), "comment.add") => Way::Reason,
-                (Some("undo"), "comment.trash" | "comment.put_back")
+                (Some("undo" | "undo_since"), "comment.trash" | "comment.put_back")
                     if conn.query_row(
                         "SELECT EXISTS(SELECT 1 FROM events WHERE id=?1 AND op='judge')",
-                        [original_step(conn, step)?],
+                        [original_step(conn, row.get(0)?)?],
                         |r| r.get::<_, bool>(0),
                     )? =>
                 {
@@ -783,8 +792,14 @@ fn undone_by(conn: &Connection, step: i64) -> Result<(i64, Option<String>), Core
 /// Whether a step belongs to the undo chain of a check.
 fn of_a_check(conn: &Connection, step: i64) -> Result<bool, CoreError> {
     Ok(conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM events WHERE id = ?1 AND op = 'check')",
-        [original_step(conn, step)?],
+        "WITH RECURSIVE back(step) AS (
+             SELECT undoes FROM events WHERE id=?1
+             UNION SELECT e.undoes FROM back JOIN events e ON e.step=back.step
+                   WHERE e.undoes IS NOT NULL)
+         SELECT EXISTS(SELECT 1 FROM back JOIN events e ON e.step=back.step
+            JOIN events it ON it.id=?1 WHERE e.op='check' AND e.kind='comment.add'
+              AND e.after->>'comment'=coalesce(it.before->>'comment',it.after->>'comment'))",
+        [step],
         |r| r.get(0),
     )?)
 }

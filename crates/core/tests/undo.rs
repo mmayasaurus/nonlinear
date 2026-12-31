@@ -260,6 +260,16 @@ fn every_kind_of_edit_goes_back_and_there_again() {
         &[],
     );
 
+    says(
+        &|| {
+            drop(
+                b.store
+                    .pause(&owner_ctx(), &nonlinear_wire::PauseWhat::All, None)
+                    .unwrap(),
+            )
+        },
+        &[],
+    );
     let missed: Vec<String> = all_kinds()
         .into_iter()
         .filter(|kind| can_go_back(kind) && !OF_THE_TRASH.contains(&**kind))
@@ -278,7 +288,7 @@ const GO_BACK: &str = "canvas.change canvas.link canvas.pick canvas.title accoun
     issue.label issue.not_related issue.order issue.outside issue.owners issue.parent issue.priority issue.project
     issue.proof_level issue.relate issue.snooze issue.starts_on issue.status issue.stuck issue.team issue.title
     issue.touches issue.type issue.unrelate label.color label.group label.join label.name
-    label.pick_one label.unjoin owner.name owner.waits_for_me look.wear look.name font.name project.agreement project.color project.due_on project.goal project.health project.labels
+    label.pick_one label.unjoin owner.name owner.pause owner.waits_for_me look.wear look.name font.name project.agreement project.color project.due_on project.goal project.health project.labels
     project.lead project.look project.name project.orchestrator project.priority project.shown_name
     project.starts_on project.state status.hidden status.position status.rename
     team.name team.proof_rules team.related_by_name team.repos template.save team.triage team.who_checks";
@@ -1345,4 +1355,155 @@ fn a_waiting_pass_did_not_change_the_lines() {
     b.store.check(&z.ctx(), &id, true, "Looked.").unwrap();
     let asked = since(undo(&b, changed)).remove(0);
     assert_eq!(asked.by.as_deref(), Some("owner"));
+
+    // Bringing the verdict back must bring back an unrelated edit in the same batch.
+    let other = b.issue("Another");
+    b.store.claim(&z.ctx(), &other, false, &[]).unwrap();
+    b.store
+        .edit(
+            &z.ctx(),
+            &[edit(issue(&other), Field::Priority, json!(0), json!(1))],
+        )
+        .unwrap();
+    let comments = || b.store.view_issue(&id).unwrap().comments.len();
+    let before = comments();
+    let all = b
+        .store
+        .undo_since(&owner_ctx(), z.id, 0, None, None)
+        .unwrap();
+    let back = b
+        .store
+        .undo_since(&owner_ctx(), z.id, 0, None, Some((&all.shown, &[])))
+        .unwrap();
+    assert_eq!(row(&b, &other).priority, 0);
+    assert_eq!(comments() + 1, before, "{all:?}");
+    let undone = undo(&b, back.events[0]).unwrap();
+    assert_eq!(row(&b, &other).priority, 1);
+    assert_eq!(comments(), before);
+    undo(&b, undone.events[0]).unwrap();
+    assert_eq!(row(&b, &other).priority, 0);
+    assert_eq!(comments() + 1, before);
+}
+
+#[test]
+fn taking_back_one_agents_changes_checks_the_preview_and_is_one_undo() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let other = b.agent("agent-b", "one");
+    let account = b.store.accounts().unwrap()[0].which();
+    b.store
+        .move_crew(&owner_ctx(), &[a.id, other.id], account)
+        .unwrap();
+    let first = b.issue("First");
+    let second = b.issue("Second");
+    let third = b.issue("Third");
+    let since = b.store.now();
+    let change = |ctx: Ctx, id: &str, from: i64, to: i64| {
+        b.store
+            .edit(
+                &ctx,
+                &[edit(issue(id), Field::Priority, json!(from), json!(to))],
+            )
+            .unwrap()[0]
+    };
+    for id in [&first, &second] {
+        b.store.claim(&a.ctx(), id, false, &[]).unwrap();
+        change(a.ctx(), id, 0, 1);
+    }
+    b.store.claim(&other.ctx(), &third, false, &[]).unwrap();
+    change(other.ctx(), &third, 0, 4);
+    let latest = change(a.ctx(), &first, 1, 2);
+    let preview = || {
+        b.store
+            .undo_since(&owner_ctx(), a.id, since, None, None)
+            .unwrap()
+    };
+    let old = preview();
+    assert_eq!(old.back[0].event, latest);
+    assert_eq!(old.back.len(), 3, "{old:#?}");
+    assert!(!old.cant.is_empty());
+    change(owner_ctx(), &second, 1, 3);
+    let apply = |shown: &str, also: &[i64]| {
+        b.store
+            .undo_since(&owner_ctx(), a.id, since, None, Some((shown, also)))
+            .unwrap()
+    };
+    let current = apply(&old.shown, &[]);
+    assert!(current.events.is_empty());
+    assert_eq!(current.moved_on.len(), 1);
+    assert_eq!(row(&b, &first).priority, 2);
+    let done = apply(&current.shown, &[]);
+    assert_eq!(done.back, current.back);
+    assert_eq!(row(&b, &first).priority, 0);
+    assert_eq!(row(&b, &second).priority, 3);
+    assert_eq!(row(&b, &third).priority, 4);
+    undo(&b, done.events[0]).unwrap();
+    assert_eq!(row(&b, &first).priority, 2);
+    let again = preview();
+    let both = apply(
+        &again.shown,
+        &[again
+            .moved_on
+            .iter()
+            .find(|one| one.issue.as_ref() == Some(&second))
+            .unwrap()
+            .event],
+    );
+    assert_eq!(row(&b, &second).priority, 0);
+    undo(&b, both.events[0]).unwrap();
+    assert_eq!(row(&b, &first).priority, 2);
+    assert_eq!(row(&b, &second).priority, 3);
+
+    // Choosing the intermediate value is still a later edit by the owner.
+    change(owner_ctx(), &first, 2, 1);
+    let keep = preview();
+    assert!(keep.back.is_empty(), "{keep:#?}");
+    change(owner_ctx(), &first, 1, 4);
+    let all = preview();
+    let selected: Vec<_> = all.moved_on.iter().map(|one| one.event).collect();
+    let taken = apply(&all.shown, &selected);
+    assert_eq!(row(&b, &first).priority, 0);
+    undo(&b, taken.events[0]).unwrap();
+    assert_eq!(row(&b, &first).priority, 4);
+
+    let fourth = b.issue("Fourth");
+    b.store.claim(&a.ctx(), &fourth, false, &[]).unwrap();
+    let priority = change(a.ctx(), &fourth, 0, 1);
+    undo(&b, change(a.ctx(), &fourth, 1, 2)).unwrap();
+    let label = |ctx: Ctx, diff| {
+        b.store
+            .edit(
+                &ctx,
+                &[edit(issue(&fourth), Field::Labels, json!(null), diff)],
+            )
+            .unwrap()[0]
+    };
+    let added = label(a.ctx(), add(json!(["bug"])));
+    label(a.ctx(), common::edits::remove(json!(["bug"])));
+    label(owner_ctx(), add(json!(["bug"])));
+    let again = preview();
+    let offered = |id| again.moved_on.iter().any(|one| one.event == id);
+    assert_eq!((offered(priority), offered(added)), (true, true));
+    let back = apply(&again.shown, &[priority, added]);
+    assert_eq!(row(&b, &fourth).priority, 0);
+    assert!(row(&b, &fourth).labels.is_empty());
+    undo(&b, back.events[0]).unwrap();
+    assert_eq!(row(&b, &fourth).priority, 1);
+    assert_eq!(row(&b, &fourth).labels.len(), 1);
+
+    // The second choice reveals another value the owner picked in between.
+    let fifth = b.issue("Fifth");
+    b.store.claim(&a.ctx(), &fifth, false, &[]).unwrap();
+    let older = change(a.ctx(), &fifth, 0, 1);
+    change(owner_ctx(), &fifth, 1, 2);
+    let newer = change(a.ctx(), &fifth, 2, 3);
+    change(owner_ctx(), &fifth, 3, 4);
+    let choices = [older, newer];
+    let revised = apply(&preview().shown, &choices);
+    assert!(revised.events.is_empty());
+    assert_eq!(row(&b, &fifth).priority, 4);
+    let taken = apply(&revised.shown, &choices);
+    assert_eq!(row(&b, &fifth).priority, 0);
+    undo(&b, taken.events[0]).unwrap();
+    assert_eq!(row(&b, &fifth).priority, 4);
 }

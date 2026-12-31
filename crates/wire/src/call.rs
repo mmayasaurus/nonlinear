@@ -497,6 +497,12 @@ pub enum Op {
         page: i64,
         words: String,
     },
+    /// Terminal only. The Mac asks the owner before making any change.
+    AskPause {
+        what: crate::PauseWhat,
+        until: Option<crate::Ms>,
+        resume: bool,
+    },
 }
 
 /// The list as shown in the trash. If unsent drafts would go, the server answers
@@ -787,6 +793,20 @@ pub enum OwnerOp {
     RenameFont {
         id: i64,
         name: String,
+    },
+    Pause {
+        what: crate::PauseWhat,
+        until: Option<crate::Ms>,
+    },
+    GoOn {
+        what: crate::PauseWhat,
+    },
+    UndoSince {
+        crew: i64,
+        since: crate::Ms,
+        before: Option<i64>,
+        shown: String,
+        also: Vec<i64>,
     },
 }
 

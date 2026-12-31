@@ -631,6 +631,12 @@ pub enum WindowOp {
     StopRunning {
         id: String,
     },
+    Pauses,
+    PreviewUndo {
+        crew: i64,
+        since: crate::Ms,
+        before: Option<i64>,
+    },
 }
 
 /// All the page may see of a saved key. Both names are outside text.

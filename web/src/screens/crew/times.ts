@@ -101,6 +101,7 @@ export function sinceChoices(now: Ms): SinceChoice[] {
   return [
     one('hour', 'An hour ago', minute - HOUR),
     one('hours', '3 hours ago', minute - 3 * HOUR),
+    ...(minute >= atHour(now, MORNING) ? [one('morning', 'Since this morning', atHour(now, MORNING))] : []),
     one('today', 'All of today', atHour(now, 0)),
     one('yesterday', 'Yesterday and today', atHour(now, 0, -1)),
   ]

@@ -320,6 +320,40 @@ fn can_go_back(conn: &Connection, limit: usize) -> Result<CanGoBack, CoreError> 
     Ok(CanGoBack { lines, looked_to })
 }
 
+/// Select whole calls, even when the last call has several lines.
+pub(crate) fn by_agent(
+    conn: &Connection,
+    crew: i64,
+    since: Ms,
+    before: Option<i64>,
+) -> Result<(Vec<HistoryLine>, usize), CoreError> {
+    let who = Actor::Crew(crew).author()?;
+    let sql = format!(
+        "SELECT DISTINCT coalesce(step,id) AS first FROM events WHERE {SHOWN}
+        AND actor=?1 AND at>=?2 AND id<?3 ORDER BY first DESC"
+    );
+    let mut query = conn.prepare_cached(&sql)?;
+    let mut rows = query.query(params![who, since, before.unwrap_or(i64::MAX)])?;
+    let mut steps = Vec::new();
+    let mut left = 0;
+    while let Some(r) = rows.next()? {
+        if steps.len() < crate::sizes::AT_ONCE {
+            steps.push(r.get::<_, i64>(0)?);
+        } else {
+            left += 1;
+        }
+    }
+    let sql = format!(
+        "{} AND events.actor=?1 AND coalesce(events.step,events.id) IN
+        (SELECT value FROM json_each(?2)) ORDER BY events.id DESC",
+        history_select("events", "events.id")
+    );
+    Ok((
+        lines(conn, &sql, params![who, json!(steps).to_string()], false)?,
+        left,
+    ))
+}
+
 // Both ways of reading a line leave out the same private and removed words.
 fn history_select(table: &str, event: &str) -> String {
     let past = table == "imported_history";
@@ -871,6 +905,7 @@ fn words(
         "look.wear" => crate::looks::words(side),
         "font.add" | "font.name" | "look.add" | "look.name" => text("name"),
         "owner.name" => text("name"),
+        "owner.pause" => crate::pause::words(conn, side)?,
         "owner.waits_for_me" => side
             .get("limit")
             .and_then(|limit| serde_json::from_value(limit.clone()).ok())

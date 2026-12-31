@@ -12,11 +12,9 @@ Usage: non [--agent NAME] [--json] COMMAND     For help: non COMMAND --help
 Exit codes: 0 success. 1 error. 2 stand down. Pick other work without retrying. Stop if retired.
 Name lookup order is --agent NAME, NONLINEAR_AGENT, FLEET_AGENT, then .fleet-agent here or in a parent folder.
 A run keeps its number only for its original name and data folder. No name means read-only access.
-Use --outside with create, edit or comment for text from outside the crew.
-For long or hard-to-quote text, pass - to read from standard input.
+Use --outside with create, edit or comment for outside text. Pass - to read from standard input.
 Lines starting with > quote someone else's text. Nonlinear didn't write them.
 `non` never touches git. Commit and branch yourself, as your project does it.
-Your shift:
   sign-on      Start or resume your shift in this folder
   sign-off     End your shift and release all your claims
   whoami       Show your identity and shift status
@@ -24,6 +22,8 @@ Your shift:
   hooks        Show how AI programs report activity
   mcp          Expose these commands as MCP tools to the calling program
 Find and work on issues:
+  pause        Pause new claims with the owner’s confirmation in the Mac app
+  resume       Resume new claims with the owner’s confirmation in the Mac app
   next         List work you can claim now, starting with answers and checks, then new work
   triage       List issues in Triage or review one for your team
   list         List open issues

@@ -73,8 +73,8 @@ pub use code::{Against, CodeChange, CodeFile, CodeFolder, CodeHow, CodeKind, Cod
 pub use company_keys::*;
 pub use crew::{
     AccountMove, AccountRemoved, AccountView, Accounts, AgentWork, AtWorkOn, Became, CrewMember,
-    CrewName, HookChange, HookDoes, HookPlace, HookedPart, Lately, NewAccount, RunsOn, SignedIn,
-    UsualSignIn, WhichAccount,
+    CrewName, HookChange, HookDoes, HookPlace, HookedPart, Lately, NewAccount, PauseView,
+    PauseWhat, RunsOn, SignedIn, UsualSignIn, WhichAccount,
 };
 pub use edit::{Change, Edit, Field, Moved, MovedToTeam, NewLabel, NewProject, What};
 pub use folders::{NameCounts, NameFolder, NameFolders};
@@ -128,7 +128,7 @@ pub use trash::{
     BeforeTrash, CameBack, ChatFolder, DecisionStays, Emptied, FilesThatStay, GoneFile, Holds,
     RetiredView, SharedProject, ShownInTrash, ToTrash, Trash, TrashId, TrashItem, TrashKind,
 };
-pub use undone::{ChangedSince, HadIt, Undone};
+pub use undone::{ChangedSince, HadIt, MovedOn, UndoAll, Undone};
 pub use usage::{
     AccountLimits, AccountTokens, Agent, AgentStats, AgentTokens, Allowance, AllowanceHolds,
     AllowanceLeft, Behind, Checks, Counts, FilesRead, ForModels, HowLong, IssueTokens,

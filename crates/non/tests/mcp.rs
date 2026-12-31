@@ -519,6 +519,11 @@ fn claiming_a_taken_issue_says_to_stand_down() {
     assert!(said.contains("TST-2 is yours"), "{said}");
     assert!(said.contains("STAND DOWN.txt"), "{said}");
     assert_eq!(who_has(&team, &free), "agent-a");
+    let next = team.issue("Three");
+    team.owner(json!({"owner":{"pause":{"what":{"team":"TST"},"until":null}}}));
+    let said = mcp.fails("claim", json!({ "ids": [next], "folder": here(&a) }));
+    assert_eq!(said.lines().count(), 1, "{said}");
+    assert!(said.contains("STAND DOWN") && said.contains("owner paused"));
 }
 
 /// Whoever asks, and also if nobody knows who that is. In a test copy the key is in a file

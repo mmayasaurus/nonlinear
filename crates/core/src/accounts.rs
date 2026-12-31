@@ -481,6 +481,7 @@ impl Store {
                 }
                 (None, _) => kept.set_usual(which.program, &account.label, false),
             }
+            crate::pause::removed_account(tx, key(which))?;
             kept.save(tx.conn)?;
             let was = said(which, &account.label);
             tx.event("account.remove", None, was, Value::Null)?;
@@ -504,7 +505,7 @@ fn said(which: WhichAccount, label: &str) -> Value {
 }
 
 /// How an account is written where only a word fits: `claude`, or `claude/7`.
-fn key(which: WhichAccount) -> String {
+pub(crate) fn key(which: WhichAccount) -> String {
     crate::limits::key(which.program, which.id)
 }
 
@@ -1049,7 +1050,7 @@ fn find(conn: &Connection, which: WhichAccount) -> Result<Account, CoreError> {
 }
 
 /// Names of accounts are compared as those of the crew are.
-fn with_label(accounts: Vec<Account>, label: &str) -> Option<Account> {
+pub(crate) fn with_label(accounts: Vec<Account>, label: &str) -> Option<Account> {
     let key = name_key(label);
     accounts.into_iter().find(|one| name_key(&one.label) == key)
 }

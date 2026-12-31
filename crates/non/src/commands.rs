@@ -181,7 +181,9 @@ pub(crate) fn changes(command: &Command) -> bool {
             what: Some(Asks::List),
             ..
         } => false,
-        Command::Page { .. }
+        Command::Pause { .. }
+        | Command::Resume { .. }
+        | Command::Page { .. }
         | Command::Canvas { .. }
         | Command::Note { .. }
         | Command::SignOn { .. }
@@ -232,6 +234,11 @@ pub(crate) fn who(
     nobody: fn() -> Failed,
 ) -> Result<Option<Named>, Failed> {
     let named = identity::find(agent, &place.folder).map_err(|why| why.to_string())?;
+    if named.is_some() && matches!(command, Command::Pause { .. } | Command::Resume { .. }) {
+        return Err(Failed::new(
+            "Only the owner can do this. Use Crew and accounts in the app.",
+        ));
+    }
     if needs_somebody(command) && named.is_none() {
         return Err(nobody());
     }
@@ -267,7 +274,8 @@ fn only_reads_here(
 }
 
 pub(crate) fn needs_somebody(command: &Command) -> bool {
-    changes(command) || is_about_me(command)
+    (changes(command) || is_about_me(command))
+        && !matches!(command, Command::Pause { .. } | Command::Resume { .. })
 }
 
 /// What came of a command, for whoever hands it on instead of printing it.
@@ -707,6 +715,26 @@ impl Ready {
             Command::Wait { canvas, duration } => {
                 self.wait_for_canvas(command, *canvas, duration.as_deref())
             }
+            Command::Pause { scope, until } => self.change(
+                command,
+                Op::AskPause {
+                    what: scope.what(),
+                    until: *until,
+                    resume: false,
+                },
+                |_, _: Vec<i64>| "New claims are paused.".into(),
+            ),
+            Command::Resume { scope } => self.change(
+                command,
+                Op::AskPause {
+                    what: scope.what(),
+                    until: None,
+                    resume: true,
+                },
+                |_, _: Vec<i64>| {
+                    "Resumed new claims for this selection. Other pauses still apply.".into()
+                },
+            ),
             Command::Next { area, limit } => {
                 let mut all = String::from("non next --limit 0");
                 with_option(&mut all, "--area", area.as_deref());

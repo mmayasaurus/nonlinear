@@ -20,6 +20,7 @@ import { useWorkBeside } from '../crew/live-crew.tsx'
 import { searchFor } from '../find/leads.ts'
 import { LiveMap } from '../map/live.tsx'
 import { Screen } from '../panes/panes.tsx'
+import { PauseAbove } from '../crew/live-pause.tsx'
 import { ProjectPlace, useNewIssueIn } from '../project/place.tsx'
 import { counted } from '../said/said.ts'
 import { useIsBuilt, useKept, useScreenKeys } from '../shell/around.ts'
@@ -241,6 +242,7 @@ function Place({ place, label, kept, team, project, saved }: PlaceProps) {
   }
   return (
     <>
+      <PauseAbove team={prefix} project={of} />
       {show()}
       {toMove.length > 0 && <MovingTeam rows={toMove} onClose={() => { setMoving([]) }} />}
     </>

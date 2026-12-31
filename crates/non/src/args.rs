@@ -14,6 +14,49 @@ use clap::{Arg, ArgAction, Args, CommandFactory, Parser, Subcommand, ValueEnum};
 use crate::hooks::Program;
 use crate::run;
 
+#[derive(Debug, Args)]
+#[group(required = true, multiple = false)]
+pub(crate) struct PauseScope {
+    /// Everyone
+    #[arg(long)]
+    all: bool,
+    /// Team prefix
+    #[arg(long)]
+    team: Option<String>,
+    /// Project number
+    #[arg(long, value_parser = project)]
+    project: Option<i64>,
+    /// AI account label
+    #[arg(long)]
+    account: Option<String>,
+    /// Agent number
+    #[arg(long)]
+    crew: Option<i64>,
+}
+
+fn pause_until(text: &str) -> Result<nonlinear_wire::Ms, String> {
+    text.parse::<jiff::Timestamp>()
+        .map(|at| at.as_millisecond())
+        .map_err(|_| "include the date, time and UTC offset, as in 2027-01-10T18:00-05:00".into())
+}
+
+impl PauseScope {
+    pub fn what(&self) -> nonlinear_wire::PauseWhat {
+        use nonlinear_wire::PauseWhat;
+        if let Some(prefix) = &self.team {
+            PauseWhat::Team(prefix.clone())
+        } else if let Some(id) = self.project {
+            PauseWhat::Project(id)
+        } else if let Some(label) = &self.account {
+            PauseWhat::Account(label.clone())
+        } else if let Some(id) = self.crew {
+            PauseWhat::Crew(id)
+        } else {
+            PauseWhat::All
+        }
+    }
+}
+
 const HELP: &str = include_str!("help.txt");
 
 #[derive(Debug, Parser)]
@@ -36,6 +79,21 @@ pub(crate) struct Cli {
 #[expect(clippy::large_enum_variant)]
 #[derive(Debug, Subcommand)]
 pub(crate) enum Command {
+    /// Ask the Mac to pause new claims. Only the owner can confirm.
+    #[command(after_help = "Example:\n  non pause --all")]
+    Pause {
+        #[command(flatten)]
+        scope: PauseScope,
+        /// End at this time, including the offset, such as 2027-01-10T18:00-05:00
+        #[arg(long, value_parser = pause_until)]
+        until: Option<nonlinear_wire::Ms>,
+    },
+    /// Ask the Mac to resume new claims. Only the owner can confirm.
+    #[command(after_help = "Example:\n  non resume --all")]
+    Resume {
+        #[command(flatten)]
+        scope: PauseScope,
+    },
     /// Start or resume your shift in this folder
     #[command(after_help = "Example:\n  non sign-on")]
     SignOn {

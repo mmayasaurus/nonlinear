@@ -17,7 +17,9 @@ pub(crate) const FOLDER: &str = "folder";
 const REVIEWER: &str = "Only the team’s designated reviewer can do this in the terminal";
 
 /// The commands that have no tool, and why. An agent that asks for one gets to read it.
-const NONE: [(&str, &str); 18] = [
+const NONE: [(&str, &str); 20] = [
+    ("pause", "Only the owner can pause new claims"),
+    ("resume", "Only the owner can resume new claims"),
     ("page new", "Create a page with non page new"),
     (
         "page add",
