@@ -114,6 +114,8 @@ test('with the keyboard alone: add a box, name it, move it, write a note on it, 
   await expect(note).toBeFocused()
   await note.fill('Say more here.')
   await page.keyboard.press('Escape')
+  // The keys rest for a moment after the note has gone.
+  await page.waitForTimeout(500)
   await page.getByRole('button', { name: 'Resume note' }).press('Enter')
   await expect(note).toHaveValue('Say more here.')
   await expect(note).toBeFocused()

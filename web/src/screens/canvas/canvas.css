@@ -157,13 +157,14 @@
   /* The head: what a canvas is called, and who is at it. */
   .canvas-screen .page-head h1 {
     min-width: 0;
+    /* The button reaches out by its own padding. The heading does it, so that nothing of the first letter is cut. */
+    margin-left: -8px;
     overflow: hidden;
     text-overflow: ellipsis;
 
     .button {
       max-width: 100%;
       height: 30px;
-      margin-left: -8px;
       padding: 0 8px;
       font: inherit;
     }
