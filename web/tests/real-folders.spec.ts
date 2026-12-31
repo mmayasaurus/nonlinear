@@ -113,6 +113,7 @@ test('a folder edit keeps a draft across navigation, joins an outside save and r
   const originalLocation = new URL(page.url())
   await text.fill('ONE\ntwo\nthree\n')
   await page.goBack()
+  await expect(text).toHaveCount(0)
   writeFileSync(file, 'one\r\ntwo\r\nTHREE\r\n')
   await open.click()
   await expect(text).toHaveValue('ONE\ntwo\nthree\n')

@@ -313,7 +313,8 @@ test('a picture fits its place, or has its real size', async ({ page }) => {
 test('editing an issue file keeps its draft and joins separate lines in a new version', async ({ nonlinear, openWindow }) => {
   const id = await file(nonlinear.call, 'Write a list')
   await attach(nonlinear, id, 'list.txt', 'one\ntwo\n')
-  const page = await openWindow({ path: `/issue/${id}` })
+  // A save on top of a newer version is refused with 400. The page then joins the two or asks.
+  const page = await openWindow({ path: `/issue/${id}`, mayComplain: true })
   await page.locator('.file-chip').filter({ hasText: 'list.txt' }).click()
   await page.getByRole('button', { name: 'Edit file' }).click()
   const field = page.getByRole('textbox', { name: 'list.txt, as text' })
