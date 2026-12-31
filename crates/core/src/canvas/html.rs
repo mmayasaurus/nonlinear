@@ -687,6 +687,11 @@ mod tests {
         assert!(read(math).is_err());
         // What stood on both sides of it doesn't become one word.
         assert_eq!(css::clean("u@import 'x';rl(y)").unwrap().0, "u rl(y)");
+        // One picture in the brackets, and nothing beside it.
+        for more in ["x", "url(https://a.example/b)", "'https://a.example/b'"] {
+            let css = format!("a{{b:url('data:image/png;base64,AA' {more})}}");
+            assert_eq!(css::clean(&css).unwrap().0, "a{b:none}", "{css}");
+        }
         let fine = "<!DOCTYPE html><html class=\"a\"><head><style>:root{--a:#fff}p{background:url(\"data:image/png;base64,AA==\")}\
             /* a:b */ a::before{content:\"\\201C url(x)\"}@media (width>9px){a{color:red}}\
             </style></head><body><p style=\"color:var(--a)\">Hi</p><svg><use href=\"#a\"></use></svg></body></html>";
