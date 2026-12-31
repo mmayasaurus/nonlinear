@@ -83,6 +83,9 @@ A task is written `9e/10b`: the plan, then the number. The names of the plans st
 | 4/12 | See issues and projects on a timeline | 4/3, 1b/9 |
 | 4/13 | See on a map what waits for what | 4/3, 1b/9 |
 | 4/14 | Several tabs in one window | 4/1, 4/2 |
+| 4/14b | Anything can be a tab or pinned to the sidebar | 4/14 |
+| 4/14c | Arrange the sidebar, with sections of your own | 4/14b |
+| 4/14d | A menu with a right-click on everything | 4/14b |
 | 4/15 | | 4/14 |
 | 4/16 | A small window for a new issue, from any app | 4/15 |
 | 4/17 | Prove that own looks and the new views hold | 4/8c, 4/9 to 13, 4/16 |
@@ -387,8 +390,10 @@ A task is written `9e/10b`: the plan, then the number. The names of the plans st
 | 12/5e | Lead the owner to models of their own, step by step | 12/5d, 12/9b, 2/10b |
 | 12/6 | The page of a chat, and the list of all models | 12/3, 1b/20 |
 | 12/7 | Put many chats beside each other, and bring them up by tabs | 12/6 |
+| 12/7b | The small things of a conversation: Esc, times, copy, find, notices, archive | 12/7 |
 | 12/8 | The page where you set how a model thinks and answers | 12/5, 12/6 |
 | 12/9 | Prove that chats lose nothing, and use them for the first time | 12/3b, 12/5, 12/7, 12/8 |
+| 12/9e | Bring in what another AI knows about you and your projects | 12/9b |
 | 12/9c | Keep conversations for as long as you want | 12/2, 12/6, 12/9, 12/9b, programs/2 |
 | 12/9d | Chat on a ChatGPT plan without Codex | 12/6, programs/8b |
 | 12/10 | | 12/9 |
@@ -396,9 +401,14 @@ A task is written `9e/10b`: the plan, then the number. The names of the plans st
 | 12/12 | | 12/11 |
 | 12/13 | Let Codex, Antigravity and other programs work in a project | 12/12 |
 | 12/13b | Let an agent program work that Nonlinear doesn't know | 12/13, openrouter/6 |
+| 12/13c | A project knows its folder and its repository at GitHub | 12/13 |
+| 12/13d | An agent in a chat remembers and has its tools, as in its own app | 12/13 |
+| 12/13e | What agents know about you and about a project | 12/13 |
+| 12/13f | Rule files such as CLAUDE.md and AGENTS.md in one place | 12/13d, 12/13e |
 | 12/14 | A chat shows its issues and pull requests beside it | 12/13 |
 | 12/15 | "May I?": answer in the pane what an agent asks for | 12/14 |
 | 12/15b | An agent hands a small task to a model of your own | |
+| 12/15c | What a chat needs while its agent works: "/" and "@", a plan first, notes sent together | 12/15 |
 | 12/16 | Let one of your own models work, then attack chats that work | 12/15, 9i/3 |
 | 13/1 | Easy settings first, the rest folded, and words explained by a little "i" | |
 | 13/2 | Get the certificate, and try the signed app | 1b/20 |
@@ -1315,6 +1325,28 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: Tabs can be moved, also by keyboard.
 - Done: The tabs are there again after quitting and after a crash.
 - Done: All other tests that the plan names for this task pass, too.
+
+### 4/14b
+
+- For: The owner goes back and forth between a chat and a page of the wiki, or sees both.
+- Done: Every page, conversation, room, canvas, issue, project, view and settings page opens in a tab, and the window has one row of tabs, also for conversations.
+- Done: Tabs of any kind are dragged beside, above or below each other, as many as fit, and are resized and rearranged by mouse and keys. What is being written in each is kept.
+- Done: A layout can be saved under a name and opened again. The layouts of Chats are still there.
+- Done: "Pin to sidebar" stands at the head of each screen and in the menus with "Open in new tab", "Open beside" and "Copy link". Favorites from before are pinned.
+
+### 4/14c
+
+- For: The owner has at the left what they need every day, under their own names.
+- Done: Sections with names of your own hold anything that has an address, and folders of favorites are such sections with the same things in them.
+- Done: Places can be moved, hidden and brought back, each by a drag, a visible button and the keys. "Waiting on you" can't be hidden.
+- Done: Removing a section puts the places in it back under Places and only unpins the rest. "Reset sidebar" keeps the sections.
+
+### 4/14d
+
+- For: Whoever clicks something with the right button finds there what can be done with it.
+- Done: Each kind of thing has one list of actions, and the right-click, the "…" button, the keys and ⌘K show the same one.
+- Done: Tabs, the sidebar, pages, conversations, messages, agents, files, things on the canvas, lines of code and marked text have their menu.
+- Done: In text that somebody is writing the Mac's own menu stays, and an empty place with nothing to do opens nothing.
 
 ### 4/15
 
@@ -5832,6 +5864,14 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: The chats are the real ones, and none that are made up.
 - Done: All other tests that the plan names for this task pass, too.
 
+### 12/7b
+
+- For: A chat has the small things that everybody knows from other programs.
+- Done: Esc stops an answer, and one sees what the agent does and for how long.
+- Done: One gets back to the end, copies a piece of code, sees the time of a message, and gets back what was sent.
+- Done: A chat can be searched, archived, marked as unread and saved as text.
+- Done: A notice comes when a chat answers or asks while one looks elsewhere, and it can be switched off.
+
 ### 12/8
 
 - For: The owner makes a model think harder or answer faster, and sees when that costs something.
@@ -5864,6 +5904,14 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: Nothing is saved before the owner's press.
 - Done: The owner has brought in one real export, or has said that they don't want to.
 - Done: All other tests that the plan names for this task pass, too.
+
+### 12/9e
+
+- For: Somebody who has worked with Claude, ChatGPT or Gemini doesn't have to explain themselves again.
+- Done: What another AI remembers comes in by a question that the owner copies there and an answer that they paste here, one line for each thing, and each can be changed or left out.
+- Done: The files and instructions of a project come in as pages, files and rules of a project here.
+- Done: Files with rules on this Mac are found after a press, shown, and taken in or only linked. The files themselves stay as they are.
+- Done: Nothing counts for an agent before the owner's yes, and the whole can be taken back.
 
 ### 12/9c
 
@@ -5932,6 +5980,41 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: The page on which a program is added is drawn, and the owner has said yes to it.
 - Done: A program that nobody tried says so, and can be used.
 
+### 12/13c
+
+- For: The owner says once where a project's code is, and every chat knows it.
+- Done: A project has a folder on this Mac and a repository at GitHub, either of them alone or both, and a folder's own repository is offered and never linked by itself.
+- Done: A new chat, an orchestrator and its agents begin with the project's folder and branch, say so in one line, and can be told otherwise.
+- Done: A folder that is gone is said before anything starts.
+
+### 12/13d
+
+- For: An agent that works in Nonlinear can do what it can in its own app.
+- Done: Memory, rule files, skills, MCP servers, hooks, helpers and web each have a setting for all agents, for a project, for an agent and for a chat, and begin with "As in its own app" where the chat works in a project.
+- Done: What isn't open in Nonlinear yet says so.
+- Done: A program saves a memory in its own folder without a question, and nothing beside that folder.
+- Done: An attack on each of them has been tried before it is opened.
+
+### 12/13e
+
+- For: The owner explains themselves and their projects once.
+- Done: "About you" is written at Rules, says who gets it, and never leaves with something that is shared.
+- Done: A project's settings lead to what agents should know about it, and it is the same text as in its shared brain.
+- Done: A working chat begins with it, with the rules and with its issue.
+- Done: A page marked "Always give to agents of this project" is in every brief of that project, and the pages that fit an issue stand in its brief.
+- Done: The shared brain can be looked through for doubles, contradictions and what is out of date, and nothing changes without a yes.
+
+### 12/13f
+
+- For: The rule files of every AI are seen and changed in Nonlinear, for everything and for one project.
+- Done: Rules lists the files for everything, a project's settings list those of the project, and both say who reads them.
+- Done: A file is changed only by the owner's press, and one that changed outside in between is never saved over.
+- Done: An agent asks before it changes a rule file.
+- Done: A project with several files can have one text for all AIs, Gemini too, and no sentence is lost on the way.
+- Done: "What agent-b really gets" names the files, and what was cut off or skipped.
+- Done: Rules that a project brings along are off until the owner has said yes to them, and are asked about again when they changed outside.
+- Done: The setup offers to use rule files as they are, and looks for none before the press.
+
 ### 12/14
 
 - For: The owner sees beside each conversation what that agent is working on.
@@ -5939,6 +6022,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: The issue that it works on stands first.
 - Done: An agent without work says so.
 - Done: Chats that wait for the owner stand out in the tabs and in "Waiting on you".
+- Done: The line under each conversation says project, folder, branch, whether it is an own copy, what it may do and how full it is.
 - Done: Commands and changed files are short lines that open.
 - Done: Each chat says which account it uses and what is left of it.
 - Done: Closing a chat doesn't stop the agent, and the window says so.
@@ -5967,6 +6051,14 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: A hidden file or one outside of the folder isn't sent.
 - Done: The owner has said yes to trying how long each company's program waits for an answer, and that is written down.
 - Done: All other tests that the plan names for this task pass, too.
+
+### 12/15c
+
+- For: Working beside an agent goes without detours.
+- Done: "/" and "@" work in the text field.
+- Done: How much of the work shows can be chosen, and a plan can come first in a single chat.
+- Done: Notes on lines go out together, and a question on the side leaves no trace in the talk.
+- Done: The line under a conversation says the branch, its state and what the agent may do at every width.
 
 ### 12/16
 
