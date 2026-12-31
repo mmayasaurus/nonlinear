@@ -9,14 +9,33 @@ use crate::CoreError;
 /// So many points a drawing over a part can have. That is some minutes of drawing.
 const POINTS: usize = 20_000;
 
-fn bounds(item: &CanvasThing, within: &Area) -> Area {
+// Where an area of a shape is on the canvas. `area` counts from the corner of the shape, in the
+// pixels of the shape. A turned shape takes the middle of the area along. The area itself stays
+// upright, as in the window (`marks.ts`).
+fn placed(item: &CanvasThing, area: &Area) -> Area {
     let number = |key: &str| item.body[key].as_f64().unwrap_or_default();
+    let (width, height) = (number("width"), number("height"));
+    let (sin, cos) = number("angle").sin_cos();
+    let dx = area.x + (area.w - width) / 2.;
+    let dy = area.y + (area.h - height) / 2.;
     Area {
-        x: number("x") + number("width") * within.x,
-        y: number("y") + number("height") * within.y,
-        w: number("width") * within.w,
-        h: number("height") * within.h,
+        x: number("x") + width / 2. + dx * cos - dy * sin - area.w / 2.,
+        y: number("y") + height / 2. + dx * sin + dy * cos - area.h / 2.,
+        w: area.w,
+        h: area.h,
     }
+}
+
+fn bounds(item: &CanvasThing, within: &Area) -> Area {
+    let size = |key: &str| item.body[key].as_f64().unwrap_or_default();
+    let (width, height) = (size("width"), size("height"));
+    let area = Area {
+        x: width * within.x,
+        y: height * within.y,
+        w: width * within.w,
+        h: height * within.h,
+    };
+    placed(item, &area)
 }
 
 pub(crate) fn check(
@@ -111,19 +130,13 @@ pub(crate) fn locate(conn: &Connection, id: i64, spot: &mut Spot) -> Result<Foun
         let next = match &on.part {
             // As it was when the note was written. Only the window knows where the part is by now.
             Some(part) => {
-                let whole = Area {
-                    x: 0.,
-                    y: 0.,
-                    w: 0.,
-                    h: 0.,
-                };
-                let thing = bounds(&item, &whole);
-                Area {
-                    x: thing.x + part.at.x + on.within.x * part.at.w,
-                    y: thing.y + part.at.y + on.within.y * part.at.h,
+                let area = Area {
+                    x: part.at.x + on.within.x * part.at.w,
+                    y: part.at.y + on.within.y * part.at.h,
                     w: on.within.w * part.at.w,
                     h: on.within.h * part.at.h,
-                }
+                };
+                placed(&item, &area)
             }
             None => bounds(&item, &on.within),
         };

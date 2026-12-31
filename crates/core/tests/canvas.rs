@@ -130,8 +130,8 @@ fn pins_follow_the_drawing_and_an_old_receipt_cannot_hide_a_reply() {
     )
     .unwrap();
     let pin = json!({"canvas":{"canvas":id,"spot":{
-        "change":1, "mark":{"point":{"x":5,"y":5}},
-        "on":[{"thing":1,"within":{"x":0.5,"y":0.5,"w":0,"h":0}}]
+        "change":1, "mark":{"point":{"x":10,"y":5}},
+        "on":[{"thing":1,"within":{"x":1,"y":0.5,"w":0,"h":0}}]
     }}});
     let note = s
         .add_note(
@@ -151,13 +151,15 @@ fn pins_follow_the_drawing_and_an_old_receipt_cannot_hide_a_reply() {
             .unwrap()
             .remove(0)
     };
+    // Moved and turned by a quarter. The spot at the right edge is at the lower one now.
+    let turned = json!({"x":40,"angle":std::f64::consts::FRAC_PI_2});
     s.draw(
         &a.ctx(),
-        drawing(id, 1, json!([{"change":{"thing":"#1","to":{"x":40}}}])),
+        drawing(id, 1, json!([{"change":{"thing":"#1","to":turned}}])),
     )
     .unwrap();
     let PinnedTo::Canvas { spot, .. } = thread().pin;
-    assert_eq!(spot.mark, CanvasMark::Point { x: 45., y: 5. });
+    assert_eq!(spot.mark, CanvasMark::Point { x: 45., y: 10. });
     s.answer_note(&a.ctx(), note, "Done.", true, Some("2"))
         .unwrap();
     assert_eq!(thread().state, NoteState::Did);
@@ -166,7 +168,7 @@ fn pins_follow_the_drawing_and_an_old_receipt_cannot_hide_a_reply() {
         .unwrap();
     assert_eq!(thread().found, Found::Lost);
     let PinnedTo::Canvas { spot, .. } = thread().pin;
-    assert_eq!(spot.mark, CanvasMark::Point { x: 45., y: 5. });
+    assert_eq!(spot.mark, CanvasMark::Point { x: 45., y: 10. });
     s.canvas_undo(&a.ctx(), id, None, None).unwrap();
     assert_eq!(thread().found, Found::Sure);
 }

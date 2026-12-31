@@ -368,3 +368,26 @@ fn taking_a_disputed_paragraph_keeps_its_neighbors() {
         );
     }
 }
+
+#[test]
+fn a_section_is_found_by_what_its_heading_says() {
+    let b = Bench::new();
+    let s = &b.store;
+    let text = "## Overview ##\n\nOne.\n\nGoals\n---\n\nTwo.\n\n  ## Next\n\nThree.\n";
+    let page = s
+        .new_page(
+            &owner_ctx(),
+            &NewPage {
+                name: "Plan".into(),
+                text: text.into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    for (name, says) in [("Overview", "One."), ("Goals", "Two."), ("Next", "Three.")] {
+        let part = s
+            .page_section(&owner_ctx(), page, None, Some(name))
+            .unwrap();
+        assert_eq!(part.text.trim(), says, "{name}");
+    }
+}
