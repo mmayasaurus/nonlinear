@@ -710,6 +710,7 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
             | Op::Learn { .. }
             | Op::Heard { .. }
             | Op::Run(_)
+            | Op::Runs(_)
             | Op::Told { .. }
             | Op::NameInFolder { .. } => "nothing",
             Op::Owner(one) => match one {
@@ -840,6 +841,10 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | WindowOp::CountTokens { .. }
                 | WindowOp::WorkStats { .. }
                 | WindowOp::KeepLately { .. }
+                | WindowOp::Running(_)
+                | WindowOp::RunningCounts
+                | WindowOp::RunningText { .. }
+                | WindowOp::StopRunning { .. }
                 | WindowOp::Lately => "nothing",
                 WindowOp::Chats(chat) => match chat {
                     ChatOp::New { .. }

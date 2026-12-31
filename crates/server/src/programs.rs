@@ -244,6 +244,36 @@ impl Program {
     }
 }
 
+fn version(places: &Places, path: &Path, program: AiProgram, stop: &AtomicBool) -> Option<String> {
+    // Never in the folder of an account. A version check could recreate a removed folder.
+    let said = ask(
+        starts(places, path, &["--version"], program, None),
+        places.patience,
+        stop,
+    )
+    .ok()?;
+    version_in(&said.out)
+}
+
+/// The first versions with both events (the Claude Code changelog and the
+/// list in codex-rs/hooks/src/lib.rs). Keep the original hooks when unsure.
+pub(crate) fn helper_hooks(places: &Places, program: AiProgram, stop: &AtomicBool) -> bool {
+    let since = match program {
+        AiProgram::Claude => (2, 0, 43),
+        AiProgram::Codex => (0, 133, 0),
+        AiProgram::Antigravity => return false,
+    };
+    let Some(path) = places.find(command_of(program).0) else {
+        return false;
+    };
+    let Some(word) = version(places, &path, program, stop) else {
+        return false;
+    };
+    let mut parts = word.split('.').map(|part| part.parse::<u32>());
+    matches!((parts.next(), parts.next(), parts.next()),
+        (Some(Ok(a)), Some(Ok(b)), Some(Ok(c))) if (a, b, c) >= since)
+}
+
 /// The same for several accounts, a few at a time.
 pub fn look_at_all(places: &Places, accounts: &[Account], stop: &AtomicBool) -> Vec<Program> {
     enum Answer {
@@ -264,14 +294,7 @@ pub fn look_at_all(places: &Places, accounts: &[Account], stop: &AtomicBool) -> 
     let mut answers = a_few_at_a_time(count, |nth| {
         let Some(account) = nth.checked_sub(there.len()) else {
             let (program, path) = &there[nth];
-            // Never with the folder of an account: if that is gone, its program could make
-            // a new one, and that would pass for the account.
-            let said = ask(
-                starts(places, path, &["--version"], *program, None),
-                places.patience,
-                stop,
-            );
-            return Answer::Version(said.ok().and_then(|said| version_in(&said.out)));
+            return Answer::Version(version(places, path, *program, stop));
         };
         let account = &accounts[account];
         Answer::SignedIn(match path_of(account.program) {

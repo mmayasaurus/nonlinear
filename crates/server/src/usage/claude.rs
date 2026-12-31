@@ -368,3 +368,32 @@ fn word(field: &Value) -> Option<&str> {
         _ => Some("?"),
     }
 }
+
+/// Only the conversation itself. In particular, never show tool inputs, results or
+/// internal reasoning. This doesn't submit any answers to the usage counter.
+pub(super) fn helper_words(bytes: &[u8], mut cut: bool) -> Option<(String, bool)> {
+    let mut words = Vec::new();
+    for line in bytes.split(|&b| b == b'\n').filter(|line| !line.is_empty()) {
+        let Ok(line) = serde_json::from_slice::<Value>(line) else {
+            cut = true;
+            continue;
+        };
+        if !matches!(line["type"].as_str(), Some("user" | "assistant")) {
+            continue;
+        }
+        match &line["message"]["content"] {
+            Value::String(text) => words.push(text.clone()),
+            Value::Array(parts) => {
+                for part in parts {
+                    if part["type"] == "text"
+                        && let Some(text) = part["text"].as_str()
+                    {
+                        words.push(text.to_owned());
+                    }
+                }
+            }
+            _ => cut = true,
+        }
+    }
+    (!words.is_empty()).then(|| (words.join("\n\n"), cut))
+}

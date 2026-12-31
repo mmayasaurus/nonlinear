@@ -494,6 +494,18 @@ pub enum WindowOp {
     /// The addresses that were open lately, newest first, without anything in the trash, gone,
     /// or in a team that isn't there any more. Answers a list of strings.
     Lately,
+    /// Answers RunningNow. Follow the running and crew parts.
+    Running(crate::RunningFor),
+    /// Answers a list of RunningCount, one for each agent.
+    RunningCounts,
+    /// Answers RunningText. Ask only while the line is open.
+    RunningText {
+        id: String,
+    },
+    /// Ask once, only for a line that says it stops here.
+    StopRunning {
+        id: String,
+    },
 }
 
 /// All the page may see of a saved key. Both names are outside text.

@@ -23,6 +23,7 @@ mod quote;
 mod reads;
 mod rooms;
 mod rows;
+mod running;
 mod seen;
 mod server_file;
 mod shell;
@@ -72,7 +73,7 @@ pub use own_models::{
 pub use paid::{NO_PROFILES, PAID, before_the_folder, paid, take_out_paid};
 pub use path::plain;
 pub use practice::*;
-pub use process::Process;
+pub use process::{ChildProcess, Process};
 pub use pulls::{GhState, GitHubNow, PullKind, PullMark, PullState, PullView, RepoChoice, RepoNow};
 pub use quote::{
     OUTSIDE, breaks_line, by_an_agent, lines_by_agents, quoted, quoted_by, quoted_choice,
@@ -85,6 +86,7 @@ pub use rows::{
     MadeIssue, MadeNow, Part, ProjectView, Rows, RowsPage, SetFor, StatusView, TeamView, WhoChecks,
     WhoChecksLine,
 };
+pub use running::*;
 pub use seen::number_of;
 pub use server_file::{
     ACCOUNTS_FOLDER, CHALLENGE_HEADER, CREW_FILE, CREW_HIGHEST, CREW_NUMBER, EVERYDAY_FOLDER,
