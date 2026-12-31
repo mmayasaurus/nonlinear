@@ -12,7 +12,7 @@ use ureq::{Agent, Body, http::Response};
 
 use super::{
     Heard, Said, Talk, TalkError, again,
-    forms::{End, Form, Piece, Question},
+    forms::{End, Form, LONGEST_ANSWER, Piece, Question},
     own,
 };
 use crate::keys::{
@@ -25,12 +25,12 @@ use crate::keys::{
 pub(crate) struct Turn {
     id: i64,
     agent: Agent,
-    stop: mpsc::Sender<()>,
+    stop: mpsc::Sender<Heard>,
 }
 
 impl Turn {
-    fn stop(&self) {
-        let _ = self.stop.send(());
+    fn stop(&self, end: Heard) {
+        let _ = self.stop.send(end);
         self.agent.clone().shutdown();
     }
 }
@@ -45,7 +45,9 @@ impl Active {
             .filter_map(Weak::upgrade)
             .filter(|t| t.id == id)
         {
-            turn.stop();
+            turn.stop(Heard::Stopped(
+                "You stopped using this key. Choose another key to continue.",
+            ));
         }
     }
 }
@@ -90,11 +92,10 @@ impl Talk for Conversation {
         thread::Builder::new()
             .spawn(move || {
                 let result = request.answer();
-                let end = if request.stopped.try_recv().is_ok() {
-                    Heard::TurnEnded
-                } else {
-                    result.unwrap_or_else(Heard::Problem)
-                };
+                let end = request
+                    .stopped
+                    .try_recv()
+                    .unwrap_or_else(|_| result.unwrap_or_else(Heard::Problem));
                 request.said.answer.send(end);
             })
             .map_err(|_| TalkError::Failed)?;
@@ -104,7 +105,7 @@ impl Talk for Conversation {
 
     fn stop_turn(&mut self) -> Result<(), TalkError> {
         if let Some(turn) = self.turn.take() {
-            turn.stop();
+            turn.stop(Heard::TurnEnded);
         }
         Ok(())
     }
@@ -118,7 +119,7 @@ struct Request {
     turn: Arc<Turn>,
     run: ChatToRun,
     said: Said,
-    stopped: mpsc::Receiver<()>,
+    stopped: mpsc::Receiver<Heard>,
 }
 
 impl Request {
@@ -145,6 +146,16 @@ impl Request {
             fields: Default::default(),
         };
         let mut body = form.body(&question);
+        if form == Form::Messages
+            && let Some(limit) = self
+                .run
+                .tuning
+                .0
+                .get(LONGEST_ANSWER)
+                .and_then(Value::as_f64)
+        {
+            body[LONGEST_ANSWER] = json!(limit as u64);
+        }
         if let Some(effort) = self
             .run
             .tuning
@@ -194,16 +205,18 @@ impl Request {
                     )?;
                 }
                 drop(app);
-                if self.stopped.try_recv().is_ok() || !to.send(Heard::Now(ChatState::Writes)) {
+                if let Ok(end) = self.stopped.try_recv() {
+                    return Ok(end);
+                }
+                if !to.send(Heard::Now(ChatState::Writes)) {
                     return Ok(Heard::TurnEnded);
                 }
                 let bytes = serde_json::to_vec(&body).map_err(|_| http::BROKEN)?;
-                sent = true;
-                let mut response = service.request(&self.turn.agent, path, Some(&bytes), false)?;
+                let mut response =
+                    service.request(&self.turn.agent, path, Some((&bytes, &mut sent)), false)?;
                 if response.status().is_success() {
                     return self.listen(&service, form, response, &mut count);
                 }
-                sent = false;
                 let status = response.status().as_u16();
                 if status == 400
                     && settings.service.is_some()
@@ -226,7 +239,12 @@ impl Request {
                     })
                     .flatten();
                 let Some(delay) = delay else {
-                    return Err(http::refused(if busy { 429 } else { status }).into());
+                    let why = match status {
+                        404 | 410 => "This model isn't available. Choose another model.",
+                        400 | 422 => "Check the model, settings, and attachments, then try again.",
+                        _ => http::refused(if busy { 429 } else { status }),
+                    };
+                    return Err(why.into());
                 };
                 drop(response);
                 let why = format!(
@@ -237,15 +255,15 @@ impl Request {
                     return Ok(Heard::TurnEnded);
                 }
                 let start = Instant::now();
-                if self.stopped.recv_timeout(delay).is_ok() {
-                    return Ok(Heard::TurnEnded);
+                if let Ok(end) = self.stopped.recv_timeout(delay) {
+                    return Ok(end);
                 }
                 waited = waited.saturating_add(start.elapsed());
                 attempt += 1;
             }
         })();
         if let Some(app) = to.app.upgrade() {
-            let bill = sent.then(|| count.cost(id, row, name, &rates, input_guess));
+            let bill = sent.then(|| count.cost(id, form, row, name, &rates, input_guess));
             app.store
                 .settle(hold, bill)
                 .map_err(|_| "Couldn't save the cost. The estimate still counts.")?;

@@ -82,7 +82,7 @@ export function keyPickerSection(
       ? formatCompactPrice(knownPrice.price, knownPrice.is_from)
       : fallbackPrice !== null
         ? formatCompactPrice(fallbackPrice, false)
-        : model.note ?? 'Price not reported'
+        : 'Price not reported'
 
     pickedModels.push({ model, keyRow: row, keyName, companyName, priceText })
   }

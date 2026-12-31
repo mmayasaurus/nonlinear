@@ -107,7 +107,7 @@ For a run on a key:
 
 | | "It can be passed by a little" (at first) | "Hold it exactly" |
 |---|---|---|
-| Before a request | There has to be room for what it will most likely cost: what the dearest of the last twenty like it did. Before there are any: what is sent and 4,000 tokens of answer, by the list of prices | There has to be room for the most that it can cost |
+| Before a request | For a chat, reserve the higher of the current estimate (input plus 4,000 output tokens) and the highest cost among the last 20 settled requests on the same key and model. Use either one if only one is known. | There has to be room for the most that it can cost |
 | A model whose price nobody knows | Against the limit it counts as the dearest one on that company's list, as an estimate, and the page says so. If the company has no list at all, the key asks once: "Nobody knows what this model costs, so your limit can't hold for it." "Enter a price" (first), "Use it without a limit", "Not this model" | It waits until a price is known or you entered one |
 | What an agent can do | Everything, as on a plan | No answer longer than 16,000 tokens. What nobody can count beforehand is refused with a sentence: searching or running code at the company, a file named by its address, another model to fall back to, a faster class, a model without a price, and whatever goes on there after the answer |
 | An address of the company that the meter doesn't know | It is let through, and never without a word. If the answer names its tokens, it counts as an estimate. If not, it is numbered, and the key says once: "Claude Code used an address that Nonlinear can't count. Your limit doesn't hold for it", with "Not this address" | It is stopped, and "Waiting on you" asks once: "Keep it out" (first) or "Let it through, uncounted" |
@@ -470,7 +470,7 @@ Store::key_stats(from: Ms, to: Ms) -> KeyStats       Store::chat_cost(chat: i64)
 
 ### Task 5: A key goes in and never comes out
 
-**Chat implementation, 2026-12-30.** Use `SaveCompanyKey`, `AskCompanyKey` and `ForgetCompanyKey` in the window. The existing password dialog returns a Secret only to the server. No last four, no endpoint for showing keys. Forget removes the random item before it changes the row. Going back pauses all remaining keys. Recovery from an interrupted save happens on the next explicit request. The wider settings counter below is for the later meter.
+**Chat implementation, 2026-12-30.** Use `SaveCompanyKey`, `AskCompanyKey` and `ForgetCompanyKey` in the window. The existing password dialog returns a Secret only to the server. No last four, no endpoint for showing keys. Forget removes the random item before it changes the row. Going back pauses all remaining keys. The next explicit request checks an interrupted save and asks for a replacement if the service rejects the saved key. A connection failure leaves the saved key in place. The wider settings counter below is for the later meter.
 
 **Files:** Create: `crates/server/src/keys/intake.rs`, `crates/server/src/taken_back.rs`, `crates/app/src/ask_secret.rs`. Modify: `safe.rs` (`Secret` learns what is needed here, no second type), `desk.rs` (`Desk`, `StandIn`), `window.rs`, `log.rs`. Test: `crates/server/tests/keys.rs`
 
@@ -607,6 +607,9 @@ A program that you build may ask a model itself. To try it, it needs a key. With
 - [ ] **Step 2: Run, implement, run. Commit.** `git commit -m "core, non: keep some work for runs on a key"`
 
 ### Task 9: Web: keys, limits and dollars
+
+**Chat implementation, 2026-12-30.** AI accounts shows API keys. The add dialog uses `Company.keys_url` for “Get a key” when a documented address is available. Keep the version shown when a dialog opens. A stale save is refused and the owner can reopen the dialog. Chat totals cover the messages shown until all older messages are loaded. See `web/tests/real-keys.spec.ts`. The wider work below remains.
+
 **Files:** Create: `web/src/screens/keys/`, `crates/wire/walks/key-*.json`, `crates/server/src/walks/keys.rs`. Modify: `Connection`, `walk_of`, the accounts page, the form for an agent, the issue's properties, the chat's head, `usage/`, `docs/guide/for-you.md`. Test: `web/tests/{keys,only-on-key,dollars}.spec.ts`, `crates/server/tests/key_walks.rs`
 *(Updated on 2026-12-28, see [One page, several plans](2026-12-28-one-page-several-plans.md): `API keys` is a page under **Accounts** in Crew and accounts' grouped left list once it passes six sections (waits for the owner); `Usage and stats` gains the middle tab `API keys` once at least one key exists; and in every chat pane the live spend pill stays in the chat head while model and effort stay beside the text box.)*
 

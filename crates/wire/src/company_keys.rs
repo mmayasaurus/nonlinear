@@ -10,6 +10,7 @@ pub struct Company {
     pub hosts: bool,
     pub custom: bool,
     pub lists_models: bool,
+    pub keys_url: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -113,6 +114,7 @@ pub struct KeyRow {
     pub settings: KeySettings,
     pub state: KeyState,
     pub changed_at: Ms,
+    pub models_at: Option<Ms>,
     pub today: u64,
     pub spent: u64,
     pub held: u64,

@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Dialog } from '../../parts/dialog.tsx'
+import { Refused } from '../../parts/refused.tsx'
 import { toast } from '../../parts/toast.tsx'
 import { useAnswer, useNotNow, usePref, useStore } from '../../store/hooks.tsx'
 import type { Company } from '../../wire/Company.ts'
@@ -64,12 +66,17 @@ export function LiveAddKeyDialog({
 }) {
   const store = useStore()
   const off = useNotNow()
-  const { answer: fetched } = useCompanyKeys()
+  const { answer: fetched, problem } = useCompanyKeys()
   const data = given ?? fetched
   const [isSaving, setSaving] = useState(false)
   const [isAskingKey, setAskingKey] = useState(false)
   const [refused, setRefused] = useState<string>()
   const [waitingForKey, setWaitingForKey] = useState<{ cancelled: boolean; rowId: number }>()
+
+  const waiting = data?.keys.find((one) => one.id === waitingForKey?.rowId)
+  useEffect(() => {
+    if (waiting && waiting.state !== 'waiting') onClose()
+  }, [waiting, onClose])
 
   const askKeyFor = useCallback(
     async (rowId: number) => {
@@ -78,9 +85,9 @@ export function LiveAddKeyDialog({
       try {
         const fresh = await store.call(COMPANY_KEYS_OP)
         const row = fresh.keys.find((one) => one.id === rowId)
-        if (!row) {
-          setRefused('This key entry was removed in another window.')
-          setWaitingForKey(undefined)
+        if (row?.state !== 'waiting') {
+          toast({ text: 'This key changed in another window. Check AI accounts.' })
+          onClose()
           return
         }
         const said = await store.call({ window: { ask_company_key: { id: rowId, seen: row.changed_at } } })
@@ -130,7 +137,15 @@ export function LiveAddKeyDialog({
       .catch(() => undefined)
   }
 
-  if (!data) return null
+  if (!data) {
+    return (
+      <Dialog isOpen title="Add an API key" close="Close" onClose={onClose}>
+        {problem === undefined
+          ? <p role="status">Loading API keys…</p>
+          : <Refused what="Couldn’t load API keys.">{problem}</Refused>}
+      </Dialog>
+    )
+  }
   return (
     <KeyFormDialog
       mode="add"
@@ -165,26 +180,28 @@ export function LiveKeyModelsDialog({
   row: KeyRow
   company: Company | undefined
   pickVerb?: string
-  onPicked: (model: ModelView) => void
+  onPicked: (model: ModelView) => void | Promise<void>
   onClose: () => void
 }) {
   const store = useStore()
   const off = useNotNow()
+  const { answer: keys } = useCompanyKeys()
+  const removed = keys?.keys.some((one) => one.id === row.id && one.state === 'removed')
+  useEffect(() => {
+    if (removed) onClose()
+  }, [removed, onClose])
   const cachedOp = useMemo(() => ({ window: { key_models: { id: row.id, refresh: false } } }), [row.id])
   const { answer: cached, problem: cachedProblem } = useAnswer(cachedOp, BY_KEYS)
   const { starred, toggle } = useStarredKeyModels(row.id)
   const [fresh, setFresh] = useState<{ id: number; data: KeyModels }>()
-  const [isRefreshing, setRefreshing] = useState(false)
+  const listsModels = company?.lists_models ?? false
+  const [isRefreshing, setRefreshing] = useState(listsModels)
   const [refreshError, setRefreshError] = useState<string>()
   const [isPicking, setPicking] = useState(false)
   const [pickRefused, setPickRefused] = useState<string>()
 
-  const listsModels = company?.lists_models ?? false
-
   const refresh = useCallback(
     (keyId: number, signal: { cancelled: boolean }) => {
-      setRefreshing(true)
-      setRefreshError(undefined)
       store
         .call({ window: { key_models: { id: keyId, refresh: true } } })
         .then(
@@ -207,13 +224,13 @@ export function LiveKeyModelsDialog({
 
   // Send refresh:true once on opening this key's model list when the company supports listing models.
   useEffect(() => {
-    if (!listsModels) return
+    if (!listsModels || removed) return
     const signal = { cancelled: false }
     refresh(row.id, signal)
     return () => {
       signal.cancelled = true
     }
-  }, [row.id, listsModels, refresh])
+  }, [row.id, listsModels, removed, refresh])
 
   const baseData = fresh?.id === row.id ? fresh.data : cached
   const problem = refreshError ?? baseData?.problem ?? cachedProblem ?? null
@@ -229,18 +246,12 @@ export function LiveKeyModelsDialog({
     setPickRefused(undefined)
     store
       .call({ window: { pick_key_model: { id: row.id, name: modelName } } })
-      .then(
-        (modelView) => {
-          setPicking(false)
-          store.askAgain({ window: { chats: 'models' } }).catch(() => undefined)
-          onPicked(modelView)
-        },
-        (why: unknown) => {
-          setPicking(false)
-          setPickRefused(errorOf(why))
-        },
-      )
-      .catch(() => undefined)
+      .then((modelView) => {
+        store.askAgain({ window: { chats: 'models' } }).catch(() => undefined)
+        return onPicked(modelView)
+      })
+      .catch((why: unknown) => { setPickRefused(errorOf(why)) })
+      .finally(() => { setPicking(false) })
   }
 
   return (
@@ -254,7 +265,11 @@ export function LiveKeyModelsDialog({
       pickRefused={pickRefused}
       starred={starred}
       onToggleStar={toggle}
-      onRefresh={listsModels ? () => { refresh(row.id, { cancelled: false }) } : undefined}
+      onRefresh={listsModels ? () => {
+        setRefreshing(true)
+        setRefreshError(undefined)
+        refresh(row.id, { cancelled: false })
+      } : undefined}
       onPick={handlePick}
       pickVerb={pickVerb}
       off={off}
@@ -282,15 +297,11 @@ export function LiveKeysSection() {
   const [pendingKeyId, setPendingKeyId] = useState<number | null>(null)
   const [inlineNote, setInlineNote] = useState<{ keyId: number; text: string; isError?: boolean }>()
 
-  const target = open && 'id' in open ? data?.keys.find((one) => one.id === open.id) : undefined
+  const target = open && 'id' in open ? data?.keys.find((one) => one.id === open.id && one.state !== 'removed') : undefined
   const targetCompany = target ? data?.companies.find((one) => one.id === target.settings.company) : undefined
 
   // Close a row-scoped dialog if that row was removed elsewhere.
-  useEffect(() => {
-    if (open && 'id' in open && data !== undefined && !target) {
-      setOpen(null)
-    }
-  }, [open, data, target])
+  if (open && 'id' in open && data !== undefined && !target) setOpen(null)
 
   const close = () => { setOpen(null) }
 
@@ -341,7 +352,7 @@ export function LiveKeysSection() {
   }
 
   const startChatWithModel = (model: ModelView) => {
-    store
+    return store
       .call({ window: { chats: { new: { model: model.id } } } })
       .then(
         (chatId) => {
@@ -410,6 +421,7 @@ export function LiveKeysSection() {
 
 function LiveEditKeyDialog({ data, row, off, onClose }: { data: CompanyKeys; row: KeyRow; off: string | undefined; onClose: () => void }) {
   const store = useStore()
+  const [seen] = useState(row.changed_at)
   const [isSaving, setSaving] = useState(false)
   const [refused, setRefused] = useState<string>()
 
@@ -417,7 +429,7 @@ function LiveEditKeyDialog({ data, row, off, onClose }: { data: CompanyKeys; row
     setSaving(true)
     setRefused(undefined)
     store
-      .call({ window: { save_company_key: { id: row.id, settings, seen: row.changed_at } } })
+      .call({ window: { save_company_key: { id: row.id, settings, seen } } })
       .then(
         () => {
           setSaving(false)
@@ -451,6 +463,7 @@ function LiveEditKeyDialog({ data, row, off, onClose }: { data: CompanyKeys; row
 
 function LiveReplaceKeyDialog({ data, row, off, onClose }: { data: CompanyKeys; row: KeyRow; off: string | undefined; onClose: () => void }) {
   const store = useStore()
+  const [seen] = useState(row.changed_at)
   const [isPending, setPending] = useState(false)
   const [cancelled, setCancelled] = useState(false)
   const [refused, setRefused] = useState<string>()
@@ -460,7 +473,7 @@ function LiveReplaceKeyDialog({ data, row, off, onClose }: { data: CompanyKeys; 
     setCancelled(false)
     setRefused(undefined)
     store
-      .call({ window: { ask_company_key: { id: row.id, seen: row.changed_at } } })
+      .call({ window: { ask_company_key: { id: row.id, seen } } })
       .then(
         (said) => {
           setPending(false)
@@ -497,6 +510,7 @@ function LiveReplaceKeyDialog({ data, row, off, onClose }: { data: CompanyKeys; 
 
 function LiveRemoveKeyDialog({ data, row, off, onClose }: { data: CompanyKeys; row: KeyRow; off: string | undefined; onClose: () => void }) {
   const store = useStore()
+  const [seen] = useState(row.changed_at)
   const [isPending, setPending] = useState(false)
   const [refused, setRefused] = useState<string>()
 
@@ -504,7 +518,7 @@ function LiveRemoveKeyDialog({ data, row, off, onClose }: { data: CompanyKeys; r
     setPending(true)
     setRefused(undefined)
     store
-      .call({ window: { forget_company_key: { id: row.id, seen: row.changed_at } } })
+      .call({ window: { forget_company_key: { id: row.id, seen } } })
       .then(
         () => {
           setPending(false)
@@ -536,6 +550,7 @@ function LiveRemoveKeyDialog({ data, row, off, onClose }: { data: CompanyKeys; r
 
 function LiveAllKeysLimitDialog({ data, off, onClose }: { data: CompanyKeys; off: string | undefined; onClose: () => void }) {
   const store = useStore()
+  const [seen] = useState(data.changed_at)
   const [isSaving, setSaving] = useState(false)
   const [refused, setRefused] = useState<string>()
 
@@ -543,7 +558,7 @@ function LiveAllKeysLimitDialog({ data, off, onClose }: { data: CompanyKeys; off
     setSaving(true)
     setRefused(undefined)
     store
-      .call({ window: { all_keys_limit: { month, seen: data.changed_at } } })
+      .call({ window: { all_keys_limit: { month, seen } } })
       .then(
         () => {
           setSaving(false)

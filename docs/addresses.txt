@@ -32,6 +32,7 @@ api.z.ai | The server sends the key to check it or list models on request, and s
 generativelanguage.googleapis.com | The server sends the key to check it or list models on request, and sends the selected chat and attachments only when you send a message. Forget the key to stop. Change the host in server/src/keys/companies.rs.
 github.com | nonlinear-server via local gh --hostname github.com; when a repository is linked, when the owner opens the GitHub page, or when the owner lists repositories, and then about once a minute for each linked repository; sends the owner's local gh sign-in and read-only rate_limit, user/repos, and pulls queries; unlink repositories, close the GitHub page, or leave gh unconfigured to stop (no other host setting today)
 http://127.0.0.1 | nonlinear-server, non, and nonlinear-app; on every local command, window load, and owner call; sends the local bearer key and JSON or file body to this Mac only; port is set by NONLINEAR_PORT and the host stays on loopback
+http://127.0.0.1:# | only text, never called (the address guard finds this form of the loopback prefix in the debug server binary, with # next to the port separator)
 http://127.0.0.1:* | nonlinear-server, non, and nonlinear-app; on every local command, window load, carrier example, and owner call (also in source format templates); sends the local bearer key and JSON or file body to this Mac only; port is set by NONLINEAR_PORT and the host stays on loopback
 https://api.github.com/* | nonlinear-server via local gh (crates/server/src/gh.rs); when following Link: rel="next" pagination while polling a linked repository (about once a minute) or listing repositories from the GitHub page; sends the owner's local gh sign-in, ETag, and read-only repo or pull queries; unlink repositories or leave gh unconfigured to stop (* covers adjacent binary bytes after the / literal)
 https://api.linear.app/graphql | crates/linear/src/ask.rs sends the owner’s key and read-only queries when the owner checks the key, lists teams or fills Practice. Stop the copy and forget the key to stop requests. Change the address there if Linear moves its API.
@@ -47,8 +48,12 @@ enterprise.contribsys.com | only text, never called (crates/core/key-forms/list.
 example.com | only text, never called (crates/server/src/talk/splash_options.rs: example of a host name in an error message)
 gems.contribsys.com | only text, never called (crates/core/key-forms/list.rs: a clue for finding a sign-in or webhook in text)
 hooks.slack.com | only text, never called (crates/core/key-forms/list.rs: a clue for finding a sign-in or webhook in text)
+https://ai.google.dev/gemini-api/docs/api-key | only text, never called (crates/server/src/keys/companies.rs: opens Google’s instructions in the browser when you choose Get a key)
 https://app.example | only text, never called (crates/carrier/src/boxes.rs and online/src/boxes.ts: example address in an error message for app_at)
 https://cli.github.com | only text, never called (web/src/screens/team/github.tsx: the page where GitHub's own program can be had, opened in the browser only when clicked)
+https://console.x.ai | only text, never called (crates/server/src/keys/companies.rs: opens the company’s key page or instructions in the browser when you choose Get a key)
+https://dev.meta.ai/help/api-keys/create-api-key | only text, never called (crates/server/src/keys/companies.rs: opens the company’s key page or instructions in the browser when you choose Get a key)
+https://developers.openai.com/api/docs/quickstart | only text, never called (crates/server/src/keys/companies.rs: opens the company’s key page or instructions in the browser when you choose Get a key)
 https://docs.z.ai/devpack/tool/claude* | only text, never called (crates/server/src/programs.rs: link to the GLM setup guide for own-key GLM accounts, opened in the browser only when clicked; * covers adjacent binary bytes)
 https://example.com | only text, never called (crates/server/src/talk/splash_options.rs: example of a web page that may use a model; web/src/screens/table/typed.ts: an example in the sentence about a link that isn't whole)
 https://example.org | only text, never called (crates/core/src/pages/samples.rs: a link in a made-up page that only the tests read)
@@ -61,6 +66,9 @@ https://linear.app/test/issue/* | only text, never called (crates/linear/tests/t
 https://linear.app/test/profiles/captain | only text, never called (crates/linear/tests/translate.rs: an invented mention)
 https://linear.app/test/profiles/guest | only text, never called (crates/linear/tests/translate.rs: an invented outside mention)
 https://linear.app/test&#47;profiles/guest | only text, never called (crates/linear/tests/translate.rs: the same mention with an escaped slash)
+https://platform.claude.com/keys/api-keys | only text, never called (crates/server/src/keys/companies.rs: opens the company’s key page or instructions in the browser when you choose Get a key)
+https://platform.deepseek.com/api_keys | only text, never called (crates/server/src/keys/companies.rs: opens the company’s key page or instructions in the browser when you choose Get a key)
+https://platform.kimi.ai/console/api-keys | only text, never called (crates/server/src/keys/companies.rs: opens the company’s key page or instructions in the browser when you choose Get a key)
 https://uploads.linear.app/ | only text, never called by the translator (crates/linear/src/text.rs: match a link to a file already saved in the copy)
 https://uploads.linear.app/a/* | only text, never called (crates/linear/tests/translate.rs: invented picture links with local test bytes or a missing file)
 # The same read-only API listed above counts the records again for the comparison.

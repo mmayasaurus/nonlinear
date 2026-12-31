@@ -73,10 +73,11 @@ fn fifty_messages_cannot_spend_the_same_cent_and_an_unpicked_model_spends_nothin
         key_id: id,
         input: Some(10),
         output: Some(1),
-        cost: KeyCost::Reported(10_000),
+        cost: KeyCost::Reported(1_000),
     };
     store.settle(accepted[0], Some(bill)).unwrap();
     store.settle(accepted[0], None).unwrap();
-    assert_eq!(store.company_keys().unwrap().spent, 10_000);
+    assert_eq!(store.company_keys().unwrap().spent, 1_000);
+    // A cheap answer must not lower the reservation for a larger prompt.
     assert!(ask(answer()).is_err());
 }

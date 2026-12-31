@@ -208,7 +208,7 @@ docs/notes/programs/openrouter.md       the trial
 
 ### Task 3: One list of models
 
-**Chat implementation, 2026-12-30.** The window calls `KeyModels` for one key, with `refresh: false` for its last list and `true` when the owner opens or refreshes it. The result includes prices when known and a problem if the refresh failed. `PickKeyModel` accepts a typed name too. See `WIRE-READY.md`. Stars and the page are separate work.
+**Chat implementation, 2026-12-30.** The window calls `KeyModels` for one key, with `refresh: false` for its last list and `true` when the owner opens or refreshes it. The result includes prices when known and a problem if the refresh failed. `PickKeyModel` accepts a typed name too. The picker watches `KeyRow.models_at` for refreshed prices. Stars are saved in the `keys.starred` preference.
 
 **Files:** Create: `crates/server/src/models/`, `web/src/screens/models/`, `NNNN_model_stars.sql`. Test: `crates/server/tests/models.rs`, `web/tests/models.spec.ts`
 
@@ -219,7 +219,7 @@ docs/notes/programs/openrouter.md       the trial
 
 ### Task 4: Talk, and "Make an agent of it"
 
-**Chat implementation, 2026-12-30.** The shared engine is `talk/keyed.rs`. `keys/hosts.rs` applies the choice for a private chat. The crew fields and agent workflow below remain separate.
+**Chat implementation, 2026-12-30.** The shared engine is `talk/keyed.rs`. `keys/hosts.rs` applies the choice for a private chat. A key removed during a reply leaves a stopped answer. The crew fields and agent workflow below remain separate.
 
 **Files:** Modify: `crates/core/src/crew.rs`, the form for an agent, 12a's picker and its part for models by address. Create: `NNNN_crew_model.sql`. Test: `crates/core/tests/crew_model.rs`, `web/tests/model-to-agent.spec.ts`
 **Needs:** 12a, its Tasks 3 to 6. A chat that just talks needs no program and no meter: the server asks OpenRouter itself. It uses the same `Store::hold` and `settle` as the meter, so the limits and the numbers hold for chats, too, and `usage.cost` is the number.
@@ -238,7 +238,7 @@ docs/notes/programs/openrouter.md       the trial
 
 ### Task 6: Another service, and another program
 
-**Chat implementation, 2026-12-30.** Use `KeySettings.service` on the window's `SaveCompanyKey` for one base address, one form, optional key and optional prices. A new destination needs a new row. Adding a program remains separate.
+**Chat implementation, 2026-12-30.** Use `KeySettings.service` on the window's `SaveCompanyKey` for one base address, one form, optional key and optional prices. Messages uses the chat’s “Longest answer” setting, and its input count includes cache reads and writes. A new destination needs a new row. Adding a program remains separate.
 
 **Files:** Modify: stage 12's `talk/address.rs`, the form for an account. Create: `crates/server/src/programs/own.rs`, `NNNN_own_services.sql`, the walks `other-service` and `other-program`. Modify: `Connection`. Test: `crates/server/tests/{another_service,another_program}.rs`
 **Needs:** stage 12's Task 5d for the service, its Task 13 (ACP) for the program.

@@ -245,7 +245,7 @@ function One({ page, models, accounts, companyKeys, keyPrices, accountsHref, onB
           foot={
             <>
               {'key' in chat.place ? (
-                <KeyChatFoot place={chat.place} said={page.said} companyKeys={companyKeys} />
+                <KeyChatFoot place={chat.place} said={page.said} more={page.more} companyKeys={companyKeys} />
               ) : (
                 <Where talks place={chat.place} runs={about?.runs} does={isAway ? 'Nothing goes anywhere else while it’s away.' : undefined} />
               )}

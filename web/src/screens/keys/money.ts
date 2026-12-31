@@ -19,7 +19,8 @@ const MAX_CENTS = 900_000_000_000
 
 /** Formats millionths of a US dollar. Non-zero sub-cent totals stay visible instead of reading as $0.00. */
 export function formatMoney(micros: number): string {
-  if (!Number.isFinite(micros) || micros <= 0) return '$0.00'
+  if (!Number.isFinite(micros) || micros === 0) return '$0.00'
+  if (micros < 0) return micros > -100 ? '> -$0.0001' : `-${formatMoney(-micros)}`
   if (micros < 100) return '< $0.0001'
   const dollars = micros / MICROS_PER_DOLLAR
   if (micros < MICROS_PER_CENT) {
@@ -214,11 +215,12 @@ export function formatReplyCost(cost: KeyCost): string {
 }
 
 /** Formats the running total for the line below a chat input field. */
-export function formatChatSpend(summary: ChatSpendSummary): string {
+export function formatChatSpend(summary: ChatSpendSummary, more = false): string {
   const { micros, billedCount, hasEstimated, unknownCount } = summary
-  if (billedCount === 0) return '$0.00 spent in this chat so far'
+  const scope = more ? 'on the messages shown' : 'in this chat'
+  if (billedCount === 0) return more ? 'No costs shown for these messages' : '$0.00 spent in this chat so far'
   const unknown = unknownCount === 0 ? '' : `${String(unknownCount)} ${unknownCount === 1 ? 'reply' : 'replies'} with unreported cost`
-  if (unknownCount === billedCount) return unknown
-  const amount = hasEstimated ? `About ${formatMoney(micros)} spent in this chat (estimated)` : `${formatMoney(micros)} spent in this chat`
+  if (unknownCount === billedCount) return more ? `${unknown} among the messages shown` : unknown
+  const amount = hasEstimated ? `About ${formatMoney(micros)} spent ${scope} (estimated)` : `${formatMoney(micros)} spent ${scope}`
   return unknown === '' ? amount : `${amount} · ${unknown}`
 }

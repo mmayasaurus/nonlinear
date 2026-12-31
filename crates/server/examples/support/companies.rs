@@ -72,7 +72,13 @@ fn reply(uri: &Uri, body: &Value) -> Response {
             json!({"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":2}}),
             json!({"type":"message_stop"}),
         ]
-    } else if matches!(model, "stop" | "broken") {
+    } else if model == "metered" {
+        // At $10 per million tokens each way, this costs $1.20.
+        vec![
+            json!({"choices":[{"delta":{"content":"Hello from the local stand-in."},"finish_reason":"stop"}]}),
+            json!({"choices":[],"usage":{"prompt_tokens":60000,"completion_tokens":60000}}),
+        ]
+    } else if matches!(model, "stop" | "forget" | "broken") {
         vec![json!({"choices":[{"delta":{"content":"Hello"}}],"usage":usage})]
     } else {
         vec![
@@ -86,10 +92,10 @@ fn reply(uri: &Uri, body: &Value) -> Response {
         .into_iter()
         .map(|v| format!("data: {v}\n\n"))
         .collect::<String>();
-    if path.ends_with("/chat/completions") && !matches!(model, "stop" | "broken") {
+    if path.ends_with("/chat/completions") && !matches!(model, "stop" | "forget" | "broken") {
         wire.push_str("data: [DONE]\n\n");
     }
-    let body = if model == "stop" {
+    let body = if matches!(model, "stop" | "forget") {
         Body::from_stream(
             stream::once(async move { Ok::<_, Infallible>(wire) }).chain(stream::pending()),
         )

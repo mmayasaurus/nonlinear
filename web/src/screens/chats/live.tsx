@@ -136,19 +136,15 @@ function useSharedChatsData() {
 
   // Read cached model prices (local only, no network) for saved keys so the picker shows prices.
   const [keyPrices, setKeyPrices] = useState<KeyModelPrices>(() => new Map())
-  const savedKeyIds = useMemo(
-    () => (companyKeys?.keys ?? []).filter(({ state }) => state === 'saved').map(({ id }) => id),
+  const savedKeys = useMemo(
+    () => (companyKeys?.keys ?? []).filter(({ state }) => state === 'saved'),
     [companyKeys],
   )
-  const savedKeyStamp = savedKeyIds.join(',')
+  const savedKeyStamp = JSON.stringify(savedKeys.map(({ id, models_at }) => [id, models_at]))
   useEffect(() => {
-    if (savedKeyIds.length === 0) {
-      setKeyPrices(new Map())
-      return
-    }
     let cancelled = false
     Promise.all(
-      savedKeyIds.map((id) =>
+      savedKeys.map(({ id }) =>
         store
           .call({ window: { key_models: { id, refresh: false } } })
           .then((res) => ({ id, models: res.models }))

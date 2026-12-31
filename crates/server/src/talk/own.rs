@@ -43,8 +43,6 @@ const SENTENCE: usize = 600;
 /// How long an answer that is whole may still bring its tokens, and one that was refused its
 /// reason.
 const LAST: Duration = Duration::from_secs(3);
-/// The setting that every engine has: Messages always wants a number.
-const LONGEST_ANSWER: &str = "max_tokens";
 
 const NO_FORM: &str = "It answers in no form that Nonlinear speaks. Choose another model.";
 const SOMEBODY_ELSE: &str = "Another program answers at the port of this model, so nothing was \
@@ -98,16 +96,9 @@ impl Own {
     /// What can be set for a message.
     pub(crate) fn settings(&self, engine: &dyn Engine, model: &MacModel) -> Vec<ChatSetting> {
         let mut all = engine.settings(model);
-        let is_there = all.iter().any(|one| one.name() == LONGEST_ANSWER);
+        let is_there = all.iter().any(|one| one.name() == forms::LONGEST_ANSWER);
         if !is_there && engine.can(model).messages != Some(false) {
-            all.push(ChatSetting::Number {
-                name: LONGEST_ANSWER.into(),
-                label: "Longest answer".into(),
-                says: "In tokens.".into(),
-                from: 1.0,
-                to: 1e9,
-                usual: f64::from(forms::MESSAGES_MOST),
-            });
+            all.push(forms::longest_answer());
         }
         all
     }

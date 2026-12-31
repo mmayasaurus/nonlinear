@@ -87,9 +87,9 @@ fn shared(conn: &Connection) -> Result<(KeyLimit, Ms), CoreError> {
 }
 
 fn read(conn: &Connection, id: i64, now: Ms) -> Result<CompanyKey, CoreError> {
-    let (item, settings, state, changed_at, left, at): (String, String, String, Ms, Option<i64>, Option<Ms>) = conn
-        .query_row("SELECT item,settings,state,changed_at,balance,checked_at FROM company_keys WHERE id=?1", [id], |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?))
+    let (item, settings, state, changed_at, left, at, models_at): (String, String, String, Ms, Option<i64>, Option<Ms>, Option<Ms>) = conn
+        .query_row("SELECT item,settings,state,changed_at,balance,checked_at,as_of FROM company_keys WHERE id=?1", [id], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?))
         })
         .optional()?
         .ok_or_else(changed)?;
@@ -103,6 +103,7 @@ fn read(conn: &Connection, id: i64, now: Ms) -> Result<CompanyKey, CoreError> {
             id,
             settings,
             changed_at,
+            models_at,
             state: match state.as_str() {
                 "saved" => KeyState::Saved,
                 "waiting" => KeyState::Waiting,
@@ -238,11 +239,14 @@ impl Store {
 
     pub fn key_models(&self, id: i64) -> Result<KeyModels, CoreError> {
         self.read(|conn| {
-            let (models, as_of): (Option<String>, Option<Ms>) = conn.query_row(
-                "SELECT models,as_of FROM company_keys WHERE id=?1",
-                [id],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )?;
+            let (models, as_of): (Option<String>, Option<Ms>) = conn
+                .query_row(
+                    "SELECT models,as_of FROM company_keys WHERE id=?1",
+                    [id],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()?
+                .ok_or_else(changed)?;
             Ok(KeyModels {
                 models: serde_json::from_str(models.as_deref().unwrap_or("[]"))?,
                 as_of,
@@ -332,7 +336,7 @@ impl Store {
                 params![ask.key, ask.model],
                 |r| r.get(0),
             )?;
-            let likely = recent.map(|n| n as u64).or(ask.likely);
+            let likely = recent.map(|n| n as u64).max(ask.likely);
             let room = |limit, spent: u64, held: u64, which: &str| -> Result<(), CoreError> {
                 if let Some(cents) = cents(limit)? {
                     let cost = likely.ok_or_else(|| CoreError::Invalid("No price is available. Refresh the model list or choose a model with a price.".into()))?;
