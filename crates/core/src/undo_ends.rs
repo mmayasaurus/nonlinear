@@ -241,10 +241,19 @@ pub(crate) fn came_in_since(
     // The first thing that happened to something says whether it was there: one that went into
     // the trash was, and one that came back from there, or that is new, wasn't.
     let new_ones = |which: &str, name: &str, added: &str| {
+        // An edit of an existing template, field or view adds nothing. A view can change scope.
+        let created = match added {
+            "template.save" => " AND (kind!='template.save' OR before ->> 'value' IS NULL)",
+            "own_field.save" => " AND (kind!='own_field.save' OR before ->> 'saved' IS NULL)",
+            "view.save" => " AND (kind!='view.save' OR before ->> '$.saved.team' IS NOT after ->> '$.saved.team'
+                         OR before ->> '$.saved.project' IS NOT after ->> '$.saved.project')",
+            _ => "",
+        };
         format!(
             "SELECT it FROM
                  (SELECT {which} AS it, kind, min(id) FROM since
-                  WHERE kind IN ('{added}', '{name}.trash', '{name}.put_back') GROUP BY 1)
+                  WHERE kind IN ('{added}', '{name}.trash', '{name}.put_back'){created}
+                  GROUP BY 1)
              WHERE kind != '{name}.trash'"
         )
     };
@@ -266,44 +275,81 @@ pub(crate) fn came_in_since(
         _ => return Ok(None),
     };
     let of_the_team = one.kind == TrashKind::Team;
+    let stay = if of_the_team {
+        crate::trash::next_leads(conn, one.id, crate::trash::Lead::Trash)?
+            .into_iter()
+            .map(|(id, _, _)| id)
+            .collect::<Vec<_>>()
+    } else {
+        Vec::new()
+    };
+    let stay = json!(stay).to_string();
+    let projects = "SELECT id FROM projects WHERE trashed_at IS NULL
+        AND iif(:is_team, team_id=:it AND id NOT IN (SELECT value FROM json_each(:stay)), id=:it)";
+    let on_issue = "issue_id IN (SELECT id FROM issues WHERE trashed_at IS NULL
+        AND iif(:is_team,team_id=:it,project_id=:it))";
+    let on_canvas = format!("project_id IN ({projects}) OR {on_issue}");
+    let added = |kind, event, within: &str| {
+        let name = crate::trash::in_events(kind);
+        let table = crate::trash::table(kind);
+        // A fact that went into Trash has its number only on the before side.
+        let ids = new_ones(
+            &format!("coalesce(after ->> '{name}', before ->> '{name}')"),
+            name,
+            event,
+        );
+        (
+            kind,
+            format!(
+                "SELECT id FROM {table} WHERE trashed_at IS NULL AND ({within}) AND id IN ({ids})"
+            ),
+        )
+    };
+    let team = ":is_team AND team_id=:it";
+    let step = json!(step).to_string();
     let mut came = Vec::new();
     for (kind, sql) in [
         (TrashKind::Issue, issues),
-        (
-            TrashKind::Project,
-            format!(
-                "SELECT id FROM projects
-                 WHERE :is_team AND team_id = :it AND trashed_at IS NULL AND id IN ({})",
-                new_ones("after ->> 'project'", "project", "project.add")
+        added(
+            TrashKind::Page,
+            "page.new",
+            &format!("project_id IN ({projects})"),
+        ),
+        added(TrashKind::Canvas, "canvas.new", &on_canvas),
+        added(
+            TrashKind::Note,
+            "note.add",
+            &format!(
+                "pin_kind='canvas' AND pin_ref IN (SELECT id FROM canvases WHERE trashed_at IS NULL AND ({on_canvas}))"
             ),
         ),
-        (
-            TrashKind::Label,
-            format!(
-                "SELECT id FROM labels
-                 WHERE :is_team AND team_id = :it AND trashed_at IS NULL AND id IN ({})",
-                new_ones("after ->> 'label'", "label", "label.create")
-            ),
+        added(
+            TrashKind::Message,
+            "room.say",
+            &format!("room_id IN (SELECT id FROM rooms WHERE project_id IN ({projects}))"),
         ),
-        (
+        added(
+            TrashKind::View,
+            "view.save",
+            &format!("project_id IN ({projects}) OR (project_id IS NULL AND {team})"),
+        ),
+        added(TrashKind::Template, "template.save", team),
+        added(TrashKind::OwnField, "own_field.save", team),
+        added(TrashKind::Comment, "comment.add", on_issue),
+        added(TrashKind::Link, "link.add", on_issue),
+        added(TrashKind::File, "attachment.add", on_issue),
+        added(TrashKind::Project, "project.add", team),
+        added(TrashKind::Label, "label.create", team),
+        added(
             TrashKind::Fact,
-            format!(
-                "SELECT brain.id FROM brain LEFT JOIN projects ON projects.id = project_id
-                 WHERE iif(:is_team, :it IN (brain.team_id, projects.team_id), project_id = :it)
-                     AND brain.trashed_at IS NULL AND brain.id IN ({})",
-                new_ones(
-                    // One that went into the trash has its number only before.
-                    "coalesce(after ->> 'brain', before ->> 'brain')",
-                    "brain",
-                    "brain.add"
-                )
-            ),
+            "brain.add",
+            &format!("project_id IN ({projects}) OR (project_id IS NULL AND {team})"),
         ),
     ] {
         let mut statement = conn.prepare(&format!("{new} {sql} ORDER BY 1"))?;
-        let step = json!(step).to_string();
-        let values: [(&str, &dyn ToSql); 3] = [
+        let values: [(&str, &dyn ToSql); 4] = [
             (":step", &step),
+            (":stay", &stay),
             (":it", &one.id),
             (":is_team", &of_the_team),
         ];

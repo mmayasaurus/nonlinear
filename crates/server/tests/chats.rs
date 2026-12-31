@@ -60,7 +60,6 @@ async fn only_the_window_gets_a_file_that_only_a_chat_has() {
         name: "a.txt".into(),
         sha: sha.clone(),
     };
-    s.store.chat_say(&owner_ctx(), chat, "", &[file]).unwrap();
     let get = |who: &Agent, hash: &str| {
         s.raw(
             request(Method::GET, &format!("/v1/blobs/{hash}"), Some(&who.key))
@@ -70,6 +69,8 @@ async fn only_the_window_gets_a_file_that_only_a_chat_has() {
     };
     assert_eq!(get(&page, &sha).await.status(), 200);
     let others = [s.owner(), s.reader(), s.agent("agent-a").await];
+    assert_eq!(get(&others[2], &sha).await.status(), 404);
+    s.store.chat_say(&owner_ctx(), chat, "", &[file]).unwrap();
     for who in &others {
         for hash in [&sha, &sha.to_uppercase()] {
             let response = get(who, hash).await;
@@ -86,10 +87,16 @@ async fn only_the_window_gets_a_file_that_only_a_chat_has() {
         }
     }
     let issue = s.issue("one").await;
-    s.store.attach(&owner_ctx(), &issue, "a.txt", &sha).unwrap();
+    let attached = s.store.attach(&owner_ctx(), &issue, "a.txt", &sha).unwrap();
     for who in &others {
         assert_eq!(get(who, &sha).await.status(), 200);
     }
+    s.store
+        .trash(&owner_ctx(), TrashKind::File, &attached.id.to_string())
+        .unwrap();
+    assert_eq!(get(&others[2], &sha).await.status(), 404);
+    let attach = json!({"attach":{"issue":issue,"name":"copy.txt","sha":sha}});
+    s.call(&others[2], attach).await.refused(404);
 }
 
 #[test]
@@ -143,6 +150,11 @@ async fn knowing_a_hash_cant_make_a_chats_file_public() {
         name: "a.txt".into(),
         sha: sha.clone(),
     };
+    let agent = s.agent("agent-a").await;
+    let attach = json!({"attach":{"issue":issue,"name":"a.txt","sha":sha}});
+    s.call(&agent, attach.clone()).await.refused(404);
+    let put = request(Method::PUT, "/v1/blobs", Some(&agent.key));
+    s.send(put.body(Body::from("private")).unwrap()).await.ok();
     s.store.chat_say(&owner_ctx(), chat, "", &[file]).unwrap();
     for op in [
         json!({"attach":{"issue":issue,"name":"a.txt","sha":sha}}),
@@ -151,6 +163,7 @@ async fn knowing_a_hash_cant_make_a_chats_file_public() {
     ] {
         s.call(&s.owner(), op).await.refused(404);
     }
+    s.call(&agent, attach).await.ok();
 }
 
 fn chats(op: Value) -> Value {

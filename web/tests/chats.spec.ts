@@ -481,11 +481,11 @@ test('“Show all of it” leaves the focus with what was said', async ({ page }
 
 test('Stop can be pressed while something else is on its way', async ({ page }) => {
   await open(page, 'chats/writes', { wait: '1' })
-  await choose(page, 'Names for wool colors', 'Move to the trash')
+  await choose(page, 'Names for wool colors', 'Move to Trash')
   await press(page, 'Stop')
   expect(await did(page)).toEqual([['trash', 2], 'stop'])
   await answer(page, 'The trash is locked.')
-  await expect(page.getByText('Not in the trash. The trash is locked.')).toBeInViewport({ ratio: 1 })
+  await expect(page.getByText('Not in Trash. The trash is locked.')).toBeInViewport({ ratio: 1 })
 })
 
 test('a new chat has the keyboard at once', async ({ page }) => {
@@ -1009,9 +1009,9 @@ test('“Go on renaming” goes on at the end of what was written, also for the 
 
 test('to the trash and back', async ({ page }) => {
   await open(page, 'chats/second')
-  await choose(page, 'A second opinion', 'Move to the trash')
+  await choose(page, 'A second opinion', 'Move to Trash')
   await expect(chat(page, 'A second opinion')).toHaveCount(0)
-  await expect(page.getByText('“A second opinion” is in the trash')).toBeVisible()
+  await expect(page.getByText('“A second opinion” is in Trash')).toBeVisible()
   await press(page, 'Put it back')
   await expect(chat(page, 'A second opinion')).toBeVisible()
   expect(await did(page)).toEqual([['trash', 1], ['put back', 1]])
@@ -1019,7 +1019,7 @@ test('to the trash and back', async ({ page }) => {
 
 test('a chat that goes late leaves the focus on the page', async ({ page }) => {
   await open(page, 'chats/second', { wait: '1' })
-  await choose(page, 'A second opinion', 'Move to the trash')
+  await choose(page, 'A second opinion', 'Move to Trash')
   await expect(button(page, 'More about A second opinion')).toBeFocused()
   await answer(page)
   await expect(chat(page, 'A second opinion')).toHaveCount(0)
@@ -1105,7 +1105,7 @@ test('a chat is found by its words, and Enter opens it', async ({ page }) => {
   await page.keyboard.type('green yarn')
   await expect(page.getByRole('listbox', { name: 'Chats with “green yarn”' }).getByRole('option')).toHaveCount(3)
   await expect(page.locator('.chat-find-line mark').first()).toHaveText('green')
-  await expect(page.getByRole('dialog')).toContainText('3 chats. 1 more is in the trash.')
+  await expect(page.getByRole('dialog')).toContainText('3 chats. 1 more is in Trash.')
   await page.keyboard.press('ArrowDown')
   await page.keyboard.press('Enter')
   await expect(chat(page, 'Names for yarns')).toBeVisible()

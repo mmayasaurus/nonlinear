@@ -243,7 +243,7 @@ impl Store {
 pub struct Moved { pub from: String, pub to: String, pub left_project: Option<String>, pub left_labels: Vec<String> }   // what stayed behind, by name; two fields, because the window says "its project" and "its labels"
 ```
 
-`edit` goes by one table that says for each `Field` who may change it. An agent may change `Title`, `Description`, `Area`, `Priority`, `Estimate`, `DueOn`, `Labels`, `Touches` and `Parent`, and relations, on an issue that it has claimed, or that it filed and nobody else has. Everything else is owner only. `OwnerOp` gets one variant for each call, with the same names, and `Op` gets `Edit`. If an agent rewrites the text of an outside issue, the mark "outside" stays.
+`edit` goes by one table that says for each `Field` who may change it. Only the owner can edit anything except an issue. Check that before looking up the target, even for an empty edit. An agent may change `Title`, `Description`, `Area`, `Priority`, `Estimate`, `Own`, `StartsOn`, `DueOn`, `Project`, `Labels`, `Touches` and `Parent`, and relations, on an issue that it has claimed, or that it filed and nobody else has. Everything else is owner only. `OwnerOp` gets one variant for each call, with the same names, and `Op` gets `Edit`. If an agent rewrites the text of an outside issue, the mark "outside" stays.
 
 - [ ] **Step 1: Write the failing tests:**
 

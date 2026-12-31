@@ -174,6 +174,16 @@ fn plan<'a>(tx: &Tx, edits: &'a [Edit], is_new: bool) -> Result<Vec<Planned<'a>>
         let kind = Kind::of(&edit.what);
         if let What::Issue(id) = &edit.what {
             find_to_change(tx, id)?;
+        } else if tx.ctx.actor != Actor::Owner {
+            // Even an empty edit must say nothing about a thing in the trash.
+            let why = match edit.changes.first().and_then(|c| rule_for(kind, c.field)) {
+                Some(Rule {
+                    may: May::Owner(why),
+                    ..
+                }) => *why,
+                _ => "Only the owner changes this. Choose an issue to edit.",
+            };
+            return Err(CoreError::Forbidden(why.into()));
         }
         let thing = Thing::find(tx.conn, &edit.what)?;
         // Before a word about its fields: whoever has to stay away hears that first.

@@ -135,7 +135,7 @@ function Inside({ onSearch, found, noSearch, models, more = {}, open, onOpen, ha
         <span role="status">
           {isSearching ? 'Searching…' : !isOld ? `${count}.` : <><strong>Not searched.</strong> <Words>{no ?? ''}</Words></>}
           {!isOld && inTrash > 0 && (
-            <> {inTrash === 1 ? '1 more is' : `${String(inTrash)} more are`} in the <TextLink href={trash}>trash</TextLink>.</>
+            <> {inTrash === 1 ? '1 more is' : `${String(inTrash)} more are`} in <TextLink href={trash}>Trash</TextLink>.</>
           )}
         </span>
         <Keys press={['⏎']} /> opens it

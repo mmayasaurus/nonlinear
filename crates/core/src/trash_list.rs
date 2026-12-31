@@ -433,11 +433,11 @@ fn holds(
         }
         (None, TrashKind::Page) => {
             let sql = "WITH RECURSIVE children(id) AS (
-                SELECT id FROM pages WHERE parent_id=?1
-                UNION SELECT p.id FROM pages p JOIN children c ON p.parent_id=c.id)
-                SELECT count(*) FROM children JOIN pages USING(id) WHERE emptied_at IS NULL";
+                SELECT id FROM pages WHERE parent_id=?1 AND trashed_at IS NULL
+                UNION SELECT p.id FROM pages p JOIN children c ON p.parent_id=c.id WHERE p.trashed_at IS NULL)
+                SELECT count(*) FROM children";
             let files = "WITH RECURSIVE those(id) AS (
-                SELECT ?1 UNION SELECT p.id FROM pages p JOIN those t ON p.parent_id=t.id)
+                SELECT ?1 UNION SELECT p.id FROM pages p JOIN those t ON p.parent_id=t.id WHERE p.trashed_at IS NULL)
                 SELECT count(DISTINCT a.id) FROM those JOIN page_files ON page_id=those.id
                 JOIN attachments a ON a.id=attachment_id WHERE a.trashed_at IS NULL";
             return Ok(Holds {
@@ -465,7 +465,7 @@ fn holds(
         }
         (None, TrashKind::Canvas) => {
             let mut holds = Holds::default();
-            count_drawings(conn, id, "id=?1", &mut holds)?;
+            count_contents(conn, id, "0", "id=?1", &mut holds)?;
             holds.canvases = 0;
             return Ok(holds);
         }
@@ -550,34 +550,6 @@ fn holds(
             ..Holds::default()
         })
     })?;
-    if matches!(kind, TrashKind::Project | TrashKind::Team) {
-        let within = if kind == TrashKind::Project {
-            "p.id=?1"
-        } else {
-            "p.team_id=?1 AND p.trashed_at IS NULL"
-        };
-        holds.messages = conn.query_row(
-            &format!(
-                "SELECT count(*) FROM messages m JOIN rooms r ON r.id=m.room_id
-             JOIN projects p ON p.id=r.project_id WHERE {within} AND m.trashed_at IS NULL"
-            ),
-            [id],
-            |r| r.get(0),
-        )?;
-        let which = if kind == TrashKind::Team {
-            "team_id"
-        } else {
-            "project_id"
-        };
-        holds.pages = conn.query_row(
-            &format!(
-                "SELECT count(*) FROM pages JOIN projects ON projects.id=pages.project_id
-                      WHERE {which}=?1 AND pages.emptied_at IS NULL"
-            ),
-            [id],
-            |r| r.get(0),
-        )?;
-    }
     if kind == TrashKind::Issue {
         // It holds no other issue.
         (holds.open_issues, holds.finished_issues) = (0, 0);
@@ -594,14 +566,9 @@ fn holds(
             let (projects, facts): (u32, u32) = conn
                 .prepare_cached(
                     "SELECT trashed_at IS NULL, (SELECT count(*) FROM brain WHERE project_id=?1
-                    AND team_id IS NULL AND trashed_at IS NULL) FROM projects WHERE id=?1",
+                    AND trashed_at IS NULL) FROM projects WHERE id=?1",
                 )?
                 .query_row([project], |r| Ok((r.get(0)?, r.get(1)?)))?;
-            holds.pages -= conn.query_row(
-                "SELECT count(*) FROM pages WHERE project_id=?1 AND emptied_at IS NULL",
-                [project],
-                |r| r.get::<_, u32>(0),
-            )?;
             holds.projects -= projects;
             holds.facts -= facts;
             holds.project_leads.push((project, prefix));
@@ -624,24 +591,30 @@ fn holds(
         let drawings = format!(
             "trashed_at IS NULL AND ({projects} OR issue_id IN (SELECT i.id FROM issues i WHERE {issues}))"
         );
-        count_drawings(conn, id, &drawings, &mut holds)?;
+        count_contents(conn, id, projects, &drawings, &mut holds)?;
     }
     Ok(holds)
 }
 
-// A separately trashed canvas or note has its own line. A project that passes
-// to another team keeps its drawings.
-fn count_drawings(
+// Separately trashed items have their own lines. Projects that pass to another
+// team keep their pages, drawings and messages.
+fn count_contents(
     conn: &Connection,
     id: i64,
+    projects: &str,
     drawings: &str,
     holds: &mut Holds,
 ) -> Result<(), CoreError> {
     let sql = format!(
-        "WITH drawings AS (SELECT id FROM canvases WHERE {drawings}),
+        "WITH RECURSIVE inside(id) AS (
+            SELECT id FROM pages WHERE parent_id IS NULL AND trashed_at IS NULL AND {projects}
+            UNION ALL SELECT p.id FROM pages p JOIN inside i ON p.parent_id=i.id WHERE p.trashed_at IS NULL),
+         drawings AS (SELECT id FROM canvases WHERE {drawings}),
          pins AS (SELECT id FROM notes WHERE pin_kind='canvas' AND pin_ref IN drawings AND trashed_at IS NULL)
          SELECT (SELECT count(*) FROM drawings), (SELECT count(*) FROM pins),
-            (SELECT count(*) FROM canvas_files WHERE canvas_id IN drawings AND (note_id=0 OR note_id IN pins))"
+            (SELECT count(*) FROM canvas_files WHERE canvas_id IN drawings AND (note_id=0 OR note_id IN pins)),
+            (SELECT count(*) FROM inside),
+            (SELECT count(*) FROM messages m JOIN rooms r ON r.id=m.room_id WHERE m.trashed_at IS NULL AND {projects})"
     );
     let mut stmt = conn.prepare_cached(&sql)?;
     stmt.raw_bind_parameter(1, id)?;
@@ -657,6 +630,8 @@ fn count_drawings(
         holds.canvases = row.get(0)?;
         holds.notes = row.get(1)?;
         holds.files += row.get::<_, u32>(2)?;
+        holds.pages = row.get(3)?;
+        holds.messages = row.get(4)?;
     }
     Ok(())
 }

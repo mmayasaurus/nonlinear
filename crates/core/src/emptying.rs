@@ -740,7 +740,7 @@ impl Going {
             ),
             (
                 TrashKind::Fact,
-                "SELECT id FROM brain WHERE team_id IN (SELECT value FROM json_each(:teams))
+                "SELECT id FROM brain WHERE (project_id IS NULL AND team_id IN (SELECT value FROM json_each(:teams)))
                      OR project_id IN (SELECT value FROM json_each(:projects))",
             ),
             (
@@ -888,6 +888,8 @@ fn empty(
         projects: going.list(TrashKind::Project),
         labels: going.list(TrashKind::Label),
         templates: going.list(TrashKind::Template),
+        fields: going.list(TrashKind::OwnField),
+        views: going.list(TrashKind::View),
     };
     gone.note_what_stays_without_it(tx)?;
     imported_words(tx.conn, &going)?;

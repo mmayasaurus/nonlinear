@@ -256,7 +256,7 @@ impl Store {
                             Err(error) => return Err(error.into()),
                         }
                     }
-                    Says::View(name) => match views_saved::named(c, &name) {
+                    Says::View(name) => match views_saved::named(c, ctx.actor, &name) {
                         Ok(view) => {
                             block.view = Some(view.id);
                             views.push(view);
@@ -359,7 +359,10 @@ impl Store {
                     }
                     Says::View(name) => {
                         if view.is_some()
-                            && views_saved::named(c, name).ok().map(|one| one.id) == view
+                            && views_saved::named(c, crate::Actor::Owner, name)
+                                .ok()
+                                .map(|one| one.id)
+                                == view
                         {
                             view = None;
                             out.push(line.text.into());

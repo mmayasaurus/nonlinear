@@ -1133,7 +1133,7 @@ impl Asked<'_> {
                 *held = next.held;
                 value(Ok(next.items))
             }
-            Op::Templates { team } => value(store.templates(team.as_deref())),
+            Op::Templates { team } => value(store.templates(ctx.actor, team.as_deref())),
             Op::Triage { team } => value(store.triage(ctx, team.as_deref())),
             Op::Judge { ids, verdict } => value(store.judge(ctx, &ids, &verdict)),
             Op::Submit {
@@ -1142,8 +1142,10 @@ impl Asked<'_> {
                 blocked_by,
                 template,
             } => {
-                for file in &issue.files {
-                    store.outside_chats(ctx, &file.sha, true)?;
+                if self.caller != Caller::Window {
+                    for file in &issue.files {
+                        store.outside_chats(ctx, &file.sha, true)?;
+                    }
                 }
                 value(store.file_with_template(
                     ctx,
@@ -1203,7 +1205,7 @@ impl Asked<'_> {
             Op::Brief { id, part } => value(store.brief(ctx, &id, part.as_deref())),
             Op::Claim { id, anyway, with } => value(store.claim(ctx, &id, anyway, &with)),
             Op::Unclaim { id, reason } => value(store.unclaim(ctx, &id, reason.as_deref())),
-            Op::Fields { team } => value(store.fields(team.as_deref())),
+            Op::Fields { team } => value(store.fields(ctx.actor, team.as_deref())),
             Op::SetField {
                 id,
                 field,

@@ -11,6 +11,7 @@ pub(crate) use files::{readable_by_hash, readable_with};
 pub(crate) use place::moved_back;
 mod tree;
 mod write;
+pub(crate) use write::resolve_links;
 
 mod around;
 pub(crate) use around::{index_issue_pages, issue_links, link_text};

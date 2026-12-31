@@ -63,7 +63,7 @@ fn cuts(text: &str) -> Vec<u32> {
         .collect()
 }
 
-fn omitted(old: &Version, text: &str) -> (Vec<String>, u32, u8) {
+fn omitted(old: &Version, text: &str) -> (Vec<(String, String)>, u32, u8) {
     let before = Side::of(&old.text);
     let after = Side::of(text);
     let mut names = Names::default();
@@ -74,7 +74,7 @@ fn omitted(old: &Version, text: &str) -> (Vec<String>, u32, u8) {
         if let Fate::Changed(j) = fate {
             let change = &diff.changes[*j];
             if change.now.len() < change.was.len() {
-                missing.push(before.parts[i].words.to_owned());
+                missing.push((before.parts[i].words.to_owned(), old.writers[i].clone()));
                 if old.writers[i] == "owner" {
                     mine += 1;
                 }
@@ -189,10 +189,24 @@ impl Store {
                 left = of_the_owner;
                 if !w.take_out && (of_the_owner > 0 || share >= 33) {
                     save(tx, page, Some(&old), &sent, "not_taken", left)?;
-                    return Ok(Wrote::LeavesOut { pieces, of_the_owner, share });
+                    let (pieces, writers): (Vec<_>, Vec<_>) = pieces.into_iter().unzip();
+                    let writers = writers.into_iter().map(|by| shown(tx.conn, by)).collect::<Result<_, _>>()?;
+                    return Ok(Wrote::LeavesOut { pieces, writers, of_the_owner, share });
                 }
             }
             let joined = if owner { join(base, &sent, &old.text) } else { join(base, &old.text, &sent) };
+            if !owner && !joined.places.is_empty() && !w.beside {
+                // The first side is the current page. Its last editor may not have written these passages.
+                let writers = joined.places.iter().map(|place| {
+                    let mut by: Vec<_> = place.parts[0].iter().map(|i| &old.writers[*i]).collect();
+                    by.sort_unstable();
+                    by.dedup();
+                    by.into_iter().map(|name| shown(tx.conn, name.clone())).collect::<Result<Vec<_>, _>>()
+                }).collect::<Result<_, _>>()?;
+                let places = conflicts(&joined.text, joined.places, &sent);
+                let version = save(tx, page, Some(&old), &sent, "not_taken", left)?;
+                return Ok(Wrote::Moved { version, places, writers });
+            }
             let authors = joined.places.iter().map(|place| {
                 if owner {
                     Ok(place.parts[1].first().and_then(|i| old.writers.get(*i)).unwrap_or(&old.author).clone())
@@ -201,10 +215,6 @@ impl Store {
                 }
             }).collect::<Result<Vec<_>, CoreError>>()?;
             let places = conflicts(&joined.text, joined.places, if owner { &old.text } else { &sent });
-            if !owner && !places.is_empty() && !w.beside {
-                let version = save(tx, page, Some(&old), &sent, "not_taken", left)?;
-                return Ok(Wrote::Moved { version, places });
-            }
             let text = joined.text;
             let mut number = None;
             let mut beside = Vec::new();
@@ -443,29 +453,48 @@ fn links(c: &Connection, page: i64, text: &str) -> Result<(), CoreError> {
         "DELETE FROM page_links WHERE page_id=?1 AND name NOT IN (SELECT value FROM json_each(?2))",
         params![page, serde_json::to_string(&names)?],
     )?;
-    resolve_links(c, page)
+    resolve_links(c, page, None)
 }
 
 // Either end can be written first. A link that already has a target follows it through renames.
-pub(super) fn resolve_links(c: &Connection, page: i64) -> Result<(), CoreError> {
+// Restoring a parent can bring back many pages. Leave unrelated ambiguous titles alone.
+pub(crate) fn resolve_links(
+    c: &Connection,
+    id: i64,
+    restored: Option<crate::TrashKind>,
+) -> Result<(), CoreError> {
+    use crate::TrashKind;
+    let targets = match restored {
+        None => "SELECT id,name FROM pages WHERE id=?1",
+        Some(TrashKind::Page) => {
+            "SELECT id,name FROM live_pages WHERE id=?1
+            UNION ALL SELECT p.id,p.name FROM live_pages p JOIN targets t ON p.parent_id=t.id"
+        }
+        Some(TrashKind::Project) => "SELECT id,name FROM live_pages WHERE project_id=?1",
+        Some(TrashKind::Team) => {
+            "SELECT id,name FROM live_pages WHERE project_id IN
+            (SELECT id FROM projects WHERE team_id=?1)"
+        }
+        _ => return Ok(()),
+    };
+    let live = format!("{}, targets(id,name) AS ({targets})", super::tree::LIVE);
     c.execute(
         &format!(
-            "{} UPDATE page_links SET to_page=(
+            "{live} UPDATE page_links SET to_page=(
                 SELECT CASE WHEN count(*)=1 THEN min(id) END FROM live_pages p
                 WHERE p.name=page_links.name AND p.id<>page_links.page_id)
-            WHERE to_page IS NULL AND (page_id=?1 OR name=(SELECT name FROM pages WHERE id=?1))",
-            super::tree::LIVE
+            WHERE to_page IS NULL AND (page_id IN (SELECT id FROM targets) OR name IN (SELECT name FROM targets))"
         ),
-        [page],
+        [id],
     )?;
     c.execute(
         &format!(
-            "{} UPDATE text_page_links SET to_page=?1 WHERE to_page IS NULL
-             AND name=(SELECT name FROM pages WHERE id=?1)
-             AND (SELECT count(*) FROM live_pages p WHERE p.name=text_page_links.name)=1",
-            super::tree::LIVE
+            "{live} UPDATE text_page_links SET to_page=(
+                SELECT CASE WHEN count(*)=1 THEN min(id) END FROM live_pages p
+                WHERE p.name=text_page_links.name)
+             WHERE to_page IS NULL AND name IN (SELECT name FROM targets)"
         ),
-        [page],
+        [id],
     )?;
     Ok(())
 }

@@ -1434,7 +1434,33 @@ fn a_shared_project_outlives_the_first_team() {
     n.team = Some("TST2".into());
     n.project = p;
     let other = s.create_issue(&owner_ctx(), n, true).unwrap();
+    s.learn(&owner_ctx(), "learned", "Keepsake", None, p)
+        .unwrap();
+    let room = RoomId::Project(p.unwrap());
+    let post = s
+        .say(
+            &owner_ctx(),
+            &Say {
+                room: room.clone(),
+                text: "Choose".into(),
+                answers: None,
+                names: vec![],
+                files: vec![],
+            },
+        )
+        .unwrap();
+    let decision = s
+        .decide_from(&owner_ctx(), &room, post.id, "Wait until Friday", p)
+        .unwrap();
+    assert_eq!(
+        s.before_trash(TrashKind::Team, "TST")
+            .unwrap()
+            .holds
+            .messages,
+        0
+    );
     trash(&b, TrashKind::Team, "TST");
+    assert_eq!(s.search("Keepsake", 10).unwrap().len(), 1);
     assert_eq!(s.basics(CopyKind::Test).unwrap().projects.len(), 1);
     let item = &s.trashed().unwrap().items[0];
     assert!(json!(item).to_string().contains("TST2"), "{item:?}");
@@ -1443,6 +1469,11 @@ fn a_shared_project_outlives_the_first_team() {
     assert_eq!(s.projects(&owner_ctx()).unwrap()[0].team, "TST2");
     empty(&b, &[(TrashKind::Team, &"TST")]);
     assert_eq!(s.view_issue(&other).unwrap().project, p);
+    assert_eq!(s.search("Keepsake", 10).unwrap().len(), 1);
+    assert_eq!(
+        s.room(&owner_ctx(), &room, None, 20).unwrap().decisions,
+        [(post.id, decision)]
+    );
     assert!(copied.warnings.iter().any(|w| w.contains("project")));
     assert_eq!(s.projects(&owner_ctx()).unwrap()[0].team, "TST2");
 }
@@ -2894,13 +2925,13 @@ fn a_team_still_in_the_trash_keeps_its_shared_project() {
         .find(|i| i.id == "TST")
         .unwrap()
         .holds;
-    assert_eq!(shown.facts, 1);
+    assert_eq!(shown.facts, 0);
     empty(&b, &[(TrashKind::Team, &"TST")]);
     common::bin::put_back(&b, TrashKind::Team, "TST2");
     assert_eq!(s.view_issue(&other).unwrap().project, Some(p), "{shown:?}");
     assert!(
         s.read(|c| Ok(c.query_row(
-            "SELECT emptied_at IS NOT NULL FROM brain WHERE id=?1",
+            "SELECT emptied_at IS NULL FROM brain WHERE id=?1",
             [rule],
             |r| r.get::<_, bool>(0)
         )?))

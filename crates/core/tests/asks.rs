@@ -989,19 +989,27 @@ fn a_name_that_cannot_be_read_never_makes_an_answer_the_owners() {
 }
 
 #[test]
-fn a_question_may_be_about_a_team_the_agent_does_not_work_in() {
+fn only_the_asker_or_holder_can_report_from_outside_the_team() {
     let (b, a, z) = two();
     b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
-    seed(
-        &b,
-        &format!(
-            "INSERT INTO crew_teams(crew_id, team_id)
-             SELECT {}, id FROM teams WHERE prefix = 'OTH'",
-            z.id
-        ),
+    let restrict = format!(
+        "INSERT INTO crew_teams(crew_id, team_id) SELECT {}, id FROM teams WHERE prefix='OTH'",
+        z.id
     );
-    ask(&b, &z, "TST-1", "Which one?");
+    seed(&b, &restrict);
+    let own = ask(&b, &z, "TST-1", "Which one?");
+    reports(&b, &z, &own.to_string(), Some("First"));
     let id = ask(&b, &a, "TST-1", "And you?");
+    let report = |which: &str| b.store.report_answer(&z.ctx(), which, Some("Yes"));
+    not_found(report("TST-1"));
+    assert_eq!(
+        not_found(report(&id.to_string())),
+        format!("There's no question {id}.")
+    );
+    assert_eq!(open(&b), [id]);
+    seed(&b, "DELETE FROM crew_teams");
+    claim(&b, &z, "TST-1");
+    seed(&b, &restrict);
     reports(&b, &z, &id.to_string(), Some("Yes"));
 }
 

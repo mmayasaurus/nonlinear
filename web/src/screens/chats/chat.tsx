@@ -102,7 +102,7 @@ function One({ page, models, isLoading, textOnly = false, accounts, companyKeys,
     ['Not changed.', isTuning ? undefined : saving.money?.refused],
     ['It stays with this model.', saving.model?.refused],
     ['Not asked.', saving.ask_too?.refused],
-    ['Not in the trash.', saving.trash?.refused],
+    ['Not in Trash.', saving.trash?.refused],
   ]
   /** Each of these begins a chat of its own, so none may take the place of another. */
   const whyNotNow = opens === 'goes_on' ? undefined : saving.ask_too?.isSaving ? 'Not before the last one has begun' : opens === 'sees' ? whyHeld(files) : undefined
@@ -225,7 +225,7 @@ function One({ page, models, isLoading, textOnly = false, accounts, companyKeys,
             <MenuItem icon="todo" onAction={() => { does.onMakeIssue(issueFrom(page)) }}>Make an issue from this</MenuItem>
             <MenuItem icon="folder" off="Comes later">Work in a project…</MenuItem>
             <MenuRule />
-            <MenuItem icon="trash" off={off} onAction={does.onTrash}>Move to the trash</MenuItem>
+            <MenuItem icon="trash" off={off} onAction={does.onTrash}>Move to Trash</MenuItem>
           </Menu>
           {putAway}
         </span>
