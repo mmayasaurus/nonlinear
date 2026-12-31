@@ -124,6 +124,8 @@ test('from looking inside a backup to going back to it: the question counts what
   await button(page, /^Preview backup, /).click()
   const copies = () => lines(join(nonlinear.folder, '../copies.jsonl'))
   await expect.poll(copies).toHaveLength(1)
+  await expect(page.locator('.backups-times > p')).toContainText('A backup preview is open.')
+  await expect(button(page, /^Preview backup, /)).toBeDisabled()
   const [copy] = copies()
 
   // The window that the app opens for it. The key goes from the address at once.

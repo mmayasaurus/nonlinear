@@ -1,5 +1,6 @@
 import { afterEach, expect, test, vi } from 'vitest'
 import type { Drafting } from '../parts/drafts.ts'
+import { CODE_QUOTES_DRAFT, readQuotesDraft } from '../parts/side-tabs/code-quote.ts'
 import { noteOnFile } from '../screens/code/use-notes.tsx'
 import { writeRuleWords, WORDS } from '../screens/house-rules/composer.tsx'
 import { ruleScope, WHOM } from '../screens/house-rules/who.tsx'
@@ -3677,6 +3678,23 @@ test('two windows begin the same draft while Nonlinear is away: both texts are i
   b.write('TST-1', 'comment', `${both}, and more`)
   await until('the longer text', () => draftOn(server, 'draft.TST-1.comment') === `${both}, and more`)
   expect(server.names().slice(before).filter((name) => name === 'set_draft')).toHaveLength(1)
+})
+
+test('two windows adding code to one message keep both quotes and the one they started with', async () => {
+  const server = one()
+  const a = await open(server)
+  const b = await open(server, { typing: 60_000 })
+  const quote = (key: string) => ({ key, path: 'file', from: 1, to: 1, code: key })
+  const [first, second, third] = ['first', 'second', 'third'].map(quote)
+  a.write('chat-1', CODE_QUOTES_DRAFT, JSON.stringify([first]))
+  await until('the shared quote', () => readQuotesDraft(b.drafts('chat-1')).length === 1)
+  b.write('chat-1', CODE_QUOTES_DRAFT, JSON.stringify([first, third]))
+  a.write('chat-1', CODE_QUOTES_DRAFT, JSON.stringify([first, second]))
+  await until('the first window to save', () => !a.hasUnsaved())
+  b.saveDrafts()
+  await until('both windows to save', () => !b.hasUnsaved())
+  const reopened = await open(server)
+  expect(readQuotesDraft(reopened.drafts('chat-1'))).toEqual([first, second, third])
 })
 
 test('of two choices for one thing the newer one stays, whichever window comes first, and they are never joined', async () => {

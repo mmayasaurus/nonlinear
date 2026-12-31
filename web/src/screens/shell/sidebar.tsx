@@ -70,6 +70,7 @@ function SideHeading({ id, name, count, fold: [folded, setFolded], returnTo }: {
 }
 
 export interface SidebarProps {
+  tools?: ReactNode
   /** The screens that are built. */
   built: readonly Built[]
   teams: readonly TeamView[]
@@ -96,7 +97,7 @@ export interface SidebarProps {
   onShift?: ReactNode
 }
 
-export function Sidebar({ built, teams, team, onTeam, projects, projectFold, rows, here, width, isUsual, onWidth, favorites, onShift }: SidebarProps) {
+export function Sidebar({ tools, built, teams, team, onTeam, projects, projectFold, rows, here, width, isUsual, onWidth, favorites, onShift }: SidebarProps) {
   const entries = (place: Built['place']) => built.filter((line) => line.place === place)
   const ofProject = built.find((line) => line.place === 'project')
   const [folded] = projectFold
@@ -116,6 +117,7 @@ export function Sidebar({ built, teams, team, onTeam, projects, projectFold, row
     ...news.filter((line) => line.address === '/roadmap')]
   return (
     <nav id="sidebar" className="side-frame" aria-label="Main" style={{ width }}>
+      {tools}
       <div className="side">
         <div className="side-head">
           <Logo />

@@ -30,7 +30,7 @@ export function TrashScreen() {
   const store = useStore()
   const off = useNotNow()
   const undoing = useUndoing()
-  const { answer: trash, at, problem } = useAnswer({ window: 'trash' }, { parts: ['trash'] })
+  const { answer: trash, at, problem } = useAnswer({ window: 'trash' }, { parts: ['trash', 'backups'] })
   const unsaved = useUnsaved()
   const data = useWhichData()
   const [asking, setAsking] = useState<{ data: number; key: symbol; sent?: { these: ShownInTrash[]; drafts?: DraftQuestion } }>()
@@ -96,6 +96,8 @@ export function TrashScreen() {
         puttingBack={[...trash.items.filter((item) => going.some((one) => isSame(one, item))), ...isBack.done]}
         onEmpty={() => {
           removing.forget()
+          // A disk may have been unplugged since the list was opened, without an event.
+          store.askAgain({ window: 'trash' }).catch(() => { /* The watch shows the error. */ })
           begin()
         }}
         refused={refused.map((one) => {

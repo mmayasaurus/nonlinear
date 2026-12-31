@@ -80,8 +80,19 @@
     justify-items: start;
     margin-left: -6px;
   }
+  .prefs-notice {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+  }
   .prefs-switches-two {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+    column-gap: 8px;
+
+    .switch-field {
+      flex: 0 1 auto;
+      min-width: 0;
+    }
 
     .switch {
       white-space: normal;

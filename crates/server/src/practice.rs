@@ -106,11 +106,13 @@ fn read_only(folder: &Path) -> Result<Connection, CoreError> {
 
 fn look(folder: &Path, note: &PracticeNote, open: bool) -> Result<PracticeLook, CoreError> {
     let db = read_only(folder)?;
+    // Pages and projects have no issue number. Leave out window preferences:
+    // the question names comparison marks and notes separately.
     let (issues, changes, comments) = db.query_row(
         "SELECT count(*) FILTER (WHERE kind='issue.create'),
                 count(*) FILTER (WHERE kind NOT IN ('issue.create','comment.add')),
                 count(*) FILTER (WHERE kind='comment.add')
-         FROM events WHERE id > ?1 AND actor <> 'system' AND issue_id IS NOT NULL",
+         FROM events WHERE id > ?1 AND actor <> 'system' AND kind <> 'pref.set'",
         [note.after],
         |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
     )?;

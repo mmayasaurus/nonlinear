@@ -76,6 +76,9 @@ for (const { name, ...look } of looks) {
           - strong: Test copy
           - text: Nothing in here is real. Try anything you like.
       - navigation "Main":
+        - button "Back" [disabled]
+        - button "Forward" [disabled]
+        - button "Shortcuts"
         - button "Test, go to another team": Test
         - link "New issue"
         - list:
@@ -280,9 +283,16 @@ test('going back and forward, by the keys and by the buttons of a mouse', async 
   await expect(heading(page, 'Inbox')).toBeVisible()
   expect(path(page)).toBe('/inbox')
 
+  const forward = page.getByRole('button', { name: 'Forward', exact: true })
+  await forward.click()
+  await expect(heading(page, 'General')).toBeVisible()
+  await page.getByRole('button', { name: 'Back', exact: true }).click()
+  await expect(heading(page, 'Inbox')).toBeVisible()
+
   // Whoever goes to where they are, by a press or by the keys, makes no step: one step back leads
   // away. Nothing of the screen begins anew either.
   await entry(page, 'All issues').click()
+  await expect(forward).toBeDisabled()
   await expect(page.getByRole('row').first()).toBeVisible()
   await page.getByRole('row', { name: /^TST-2 / }).focus()
   await keys(page, 'x')
@@ -1060,11 +1070,14 @@ test('Tab begins with a way past the sidebar, and reaches everything in it', asy
   await page.getByRole('list', { name: 'Agents on shift' }).waitFor()
   await skip.focus()
   const reached: string[] = []
-  for (let at = 0; at < 17; at++) {
+  for (let at = 0; at < 20; at++) {
     await keys(page, 'Tab')
     reached.push((await focused(page)).replace(/\d+$/, ''))
   }
   expect(reached).toEqual([
+    'Back',
+    'Forward',
+    'Shortcuts',
     'Test, go to another team',
     'New issue',
     'Waiting on you',

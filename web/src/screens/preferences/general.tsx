@@ -143,16 +143,18 @@ export function Preferences({
           )}
           {/* It can have the focus, for the moment after the box above it went. */}
           <div className="prefs-switches prefs-switches-two" ref={switches} tabIndex={-1} role="group" aria-label="Mac notifications">
-            {tellings.map(({ id, name: what }) => (
-              <Switch
-                key={id}
-                label={what}
-                isSelected={tells.includes(id)}
-                onChange={(on) => {
-                  onTell(id, on)
-                }}
-                off={off}
-              />
+            {tellings.map(({ id, name: what, about }) => (
+              <div key={id} className="prefs-notice">
+                <Switch
+                  label={what}
+                  isSelected={tells.includes(id)}
+                  onChange={(on) => {
+                    onTell(id, on)
+                  }}
+                  off={off}
+                />
+                <About what={`About ${what}`}>{about}</About>
+              </div>
             ))}
           </div>
         </Setting>
