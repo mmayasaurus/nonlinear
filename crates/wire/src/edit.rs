@@ -105,6 +105,9 @@ fields! {
     DueOn: "due date",
     /// The number of a `ProjectView`, or `null`.
     Project: "project",
+    /// The number of a `Milestone` of its project, or `null`. It comes after the project, so that
+    /// one edit can set both.
+    Milestone: "milestone",
     /// An issue's ID or `null`.
     Parent: "parent",
     /// The issue's own level, `checks`, `agent` or `owner`. With `null` its team's rules
@@ -172,6 +175,8 @@ fields! {
     ShownName: "name used in this project",
     /// `planned`, `started`, `paused`, `completed` or `canceled`.
     State: "state",
+    /// Which projects this one waits for: `{"add": [...], "remove": [...]}`, with their numbers.
+    WaitsFor: "list of projects it depends on",
 
     // ---- Teams, statuses and labels ----
     /// The level for each type of issue, as in `TeamView`.

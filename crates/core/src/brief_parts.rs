@@ -266,6 +266,29 @@ impl About<'_> {
                 lines.push(field("Project goal", &goal, project));
             }
         }
+        if let Some(milestone) = &view.milestone {
+            let note: String = self.conn.query_row(
+                "SELECT note FROM milestones WHERE id = ?1",
+                [milestone.id],
+                |r| r.get(0),
+            )?;
+            let words = if note.is_empty() {
+                milestone.name.clone()
+            } else {
+                format!("{}\n{note}", milestone.name)
+            };
+            lines.push(field("Milestone", &words, false));
+        }
+        if let Some(of) = view.project {
+            let (waits, outside) = crate::milestones::held_back_by(self.conn, of)?;
+            if !waits.is_empty() {
+                lines.push(field(
+                    "Its project waits for these projects. You can work on it all the same",
+                    &waits.join("\n"),
+                    outside,
+                ));
+            }
+        }
         if let Some(start) = &view.starts_on {
             lines.push(field("Starts", start, false));
         }

@@ -90,6 +90,7 @@ export function heldInWords({ kind, holds, on, author, fact, project, shared_pro
       return `Comment${there}${author === null ? '' : `, by ${who(author) ?? ''}`}`
     case 'automation': return 'Automation'
     case 'house_rule': return 'Rule for agents'
+    case 'milestone': return 'Milestone'
     case 'template':
       return 'Issue template'
     case 'label': {

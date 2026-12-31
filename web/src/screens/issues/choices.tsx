@@ -38,6 +38,7 @@ export const filters: Record<FilterBy, { name: string; icon: IconName | ReactEle
   type: { name: 'Type', icon: 'shape' },
   area: { name: 'Area', icon: 'folder' },
   project: { name: 'Project', icon: <ProjectMark color={null} /> },
+  milestone: { name: 'Milestone', icon: 'goal' },
 }
 // These have a list of choices. The window asks for a number of days separately.
 export function kindOf(by: FilterBy, known: Known) {
@@ -83,6 +84,7 @@ export function choicesFor(by: FilterBy, rows: readonly IssueRow[], known: Known
     case 'priority': return priorities.map((level) => one(level, priorityName(level), <PriorityMark level={level} silent />))
     case 'label': return [...labelChoices(known), none('No label')]
     case 'project': return [...projectChoices(known), none('No project')]
+    case 'milestone': return [...known.projects.flatMap(({ milestones = [] }) => milestones.map(({ id, name }) => one(id, name, 'goal'))), none('No milestone')]
     case 'due':
       return [
         one('overdue', 'Overdue', 'calendar'), one('today', 'Today', 'calendar'), one('week', 'In the next 7 days', 'calendar'),

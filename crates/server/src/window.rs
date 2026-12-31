@@ -120,6 +120,8 @@ pub(crate) async fn answer(
                 | WindowOp::Snoozed
                 | WindowOp::WaitingOnYou
                 | WindowOp::Basics
+                | WindowOp::ProjectCourse { .. }
+                | WindowOp::ProjectDay { .. }
                 | WindowOp::NamedIn { .. }
                 | WindowOp::PageCompare { .. }
                 | WindowOp::PageNamedIn { .. }
@@ -394,6 +396,19 @@ pub(crate) async fn answer(
                 }
                 value(Ok(basics))
             }).await
+        }
+        WindowOp::ProjectCourse { project } => {
+            at_the_store(app, move |app| value(app.store.project_course(project))).await
+        }
+        WindowOp::ProjectDay {
+            project,
+            day,
+            which,
+        } => {
+            at_the_store(app, move |app| {
+                value(app.store.project_day(project, &day, which))
+            })
+            .await
         }
         WindowOp::NamedIn { id } => {
             at_the_store(app, move |app| value(app.store.named_in(&id))).await

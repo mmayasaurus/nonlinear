@@ -66,7 +66,7 @@ export const screens: readonly Line[] = [
     address: '/project/:project/:page?',
     name: ({ project }) => project?.name ?? 'A project',
     place: 'project',
-    pages: { issues: 'Issues', room: 'Room', brain: 'Shared brain', pages: 'Pages', canvases: 'Canvases' },
+    pages: { plan: 'Plan', issues: 'Issues', room: 'Room', brain: 'Shared brain', pages: 'Pages', canvases: 'Canvases' },
     screen: Project,
   },
   { address: '/project/:project/settings', name: ({ project }) => `${project?.name ?? 'Project'} settings`, screen: SettingsOfProject },

@@ -5,6 +5,7 @@ use rusqlite::{Connection, OptionalExtension};
 
 use crate::claims::{NEEDS_CHECK, awake_until, holder, may_work_in, own_session, quiet_before};
 use crate::issues::{Found, area_key};
+use crate::milestones::{HELD_BACK, PRESENT};
 use crate::overlaps::overlaps;
 use crate::proof::{begun, may_take_check};
 use crate::views::{BY_URGENCY, blockers, issue_view};
@@ -126,7 +127,9 @@ impl Store {
     }
 }
 
-/// The issues that are ready for somebody, urgent first: started on purpose, not
+/// The issues that are ready for somebody. Urgent ones come first. Those whose project waits for
+/// another project come last. Then it goes by priority, by the present milestone of each project,
+/// and by age. They are issues that were started on purpose, not
 /// stuck, with no open question, and of no project that the owner has paused. One that
 /// only the human owner owns is theirs to do.
 fn candidates(conn: &Connection) -> Result<Vec<Candidate>, CoreError> {
@@ -142,7 +145,8 @@ fn candidates(conn: &Connection) -> Result<Vec<Candidate>, CoreError> {
            AND NOT EXISTS(SELECT 1 FROM asks a WHERE a.issue_id = i.id AND a.closed_at IS NULL)
            AND ifnull((SELECT max(o.crew_id IS NOT NULL) FROM issue_owners o
                        WHERE o.issue_id = i.id), 1)
-         ORDER BY {BY_URGENCY}"
+         ORDER BY i.priority <> 1, {HELD_BACK}, CASE i.priority WHEN 0 THEN 5 ELSE i.priority END,
+             i.milestone_id IS NULL OR i.milestone_id IS NOT {PRESENT}, {BY_URGENCY}"
     ))?;
     let candidates = statement
         .query_map([], |r| {

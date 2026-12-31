@@ -216,6 +216,7 @@ fn known_as(kind: TrashKind) -> [&'static str; 3] {
         TrashKind::Project => ["project", "projects", "project"],
         TrashKind::Automation => ["automation", "automations", "automation"],
         TrashKind::HouseRule => ["house_rule", "house_rules", "rule"],
+        TrashKind::Milestone => ["milestone", "milestones", "milestone"],
         TrashKind::Template => ["template", "templates", "template"],
         TrashKind::Label => ["label", "labels", "label"],
         TrashKind::Fact => ["brain", "brain", "fact"],
@@ -303,7 +304,7 @@ impl Binned {
             TrashKind::Message => {
                 "'', NULL, (SELECT project_id FROM rooms WHERE rooms.id=messages.room_id), NULL, NULL, emptied_at"
             }
-            TrashKind::DocsFolder | TrashKind::Page => {
+            TrashKind::Milestone | TrashKind::DocsFolder | TrashKind::Page => {
                 "name, NULL, project_id, NULL, NULL, emptied_at"
             }
             TrashKind::Canvas => "'', issue_id, project_id, NULL, NULL, emptied_at",
@@ -335,6 +336,7 @@ impl Binned {
                     TrashKind::Project => format!("the project \"{name}\""),
                     TrashKind::Automation => format!("the automation \"{name}\""),
                     TrashKind::HouseRule => format!("rule number {id}"),
+                    TrashKind::Milestone => format!("the milestone \"{name}\""),
                     TrashKind::Template => format!("the template \"{name}\""),
                     TrashKind::Label => format!("the label \"{name}\""),
                     TrashKind::Crew => format!("\"{name}\""),
@@ -724,6 +726,7 @@ pub(crate) fn put_in(tx: &Tx, one: &Binned, again: Option<&Event>) -> Result<(),
         | TrashKind::Automation
         | TrashKind::HouseRule
         | TrashKind::Template
+        | TrashKind::Milestone
         | TrashKind::Chat
         | TrashKind::Look
         | TrashKind::Font => {}
@@ -743,6 +746,7 @@ pub(crate) fn put_in(tx: &Tx, one: &Binned, again: Option<&Event>) -> Result<(),
         TrashKind::Automation => "automation.trash",
         TrashKind::HouseRule => "house_rule.trash",
         TrashKind::Template => "template.trash",
+        TrashKind::Milestone => "milestone.trash",
         TrashKind::Label => "label.trash",
         TrashKind::View => "view.trash",
         TrashKind::OwnField => "own_field.trash",
@@ -823,6 +827,10 @@ pub(crate) fn take_out(
         TrashKind::Template => {
             crate::templates::can_restore(conn, one.id)?;
             "template.put_back"
+        }
+        TrashKind::Milestone => {
+            crate::milestones::can_restore(conn, one.id)?;
+            "milestone.put_back"
         }
         TrashKind::Label => {
             said = comes_back(tx, one.id, said, over)?;

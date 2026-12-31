@@ -419,7 +419,7 @@ fn help_is_there_for_each_command() {
         reads(&words);
         looked_at += 1;
     }
-    assert_eq!(looked_at, 49);
+    assert_eq!(looked_at, 50);
 }
 
 #[test]

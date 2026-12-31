@@ -9,7 +9,7 @@ interface OneUpdate {
   /** Counted since this day. `null`: from the beginning. */
   since: string | null
   health: Health | null
-  /** The steps whose day has gone by. */
+  /** The milestones whose day has gone by. */
   behind: readonly Milestone[]
   text: string
   facts: Facts
@@ -19,7 +19,7 @@ interface OneUpdate {
     days are dates, because nobody knows when it will be read. */
 export function asMarkdown({ project, day, since, health, behind, text, facts }: OneUpdate): string {
   const on = dayInWords(day, day, 'plain')
-  const steps = behind.map((step) => `The step ${step.name} ${lateWords(step, day, 'date')}`)
+  const steps = behind.map((step) => `The milestone ${step.name} ${lateWords(step, day, 'date')}`)
   return [
     `## ${project}: update of ${on}`,
     health === null ? '' : `**${healthName(health)}**`,
@@ -28,7 +28,7 @@ export function asMarkdown({ project, day, since, health, behind, text, facts }:
     `### Counted by Nonlinear${since === null ? '' : ` since ${dayInWords(since, day, 'plain')}`}`,
     [
       ...counted(facts).map(({ issues, what }) => `- ${String(issues.length)} ${what}${issues.length === 0 ? '' : `: ${issues.join(', ')}`}`),
-      ...(hours(facts.worked) === '' ? [] : [`- ${hours(facts.worked)}`]),
+      ...(hours(facts.worked ?? 0) === '' ? [] : [`- ${hours(facts.worked ?? 0)}`]),
     ].join('\n'),
   ].filter((part) => part !== '').join('\n\n') + '\n'
 }

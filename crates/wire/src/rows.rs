@@ -40,6 +40,10 @@ pub struct IssueRow {
     pub area: Option<String>,
     /// The number of a `ProjectView`.
     pub project: Option<i64>,
+    /// The number of a milestone of that project.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub milestone: Option<i64>,
     /// The parent issue's ID.
     pub parent: Option<String>,
     /// The numbers of its `LabelView`s, the lowest first.
@@ -484,6 +488,10 @@ pub struct ProjectView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "types", ts(optional))]
     pub look: Option<crate::ProjectLook>,
+    /// Its milestones in their order. Left out if there are none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub milestones: Option<Vec<crate::MilestoneName>>,
     // Other teams that share the project, by prefix.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "types", ts(optional))]

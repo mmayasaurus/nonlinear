@@ -488,6 +488,7 @@ fn the_title_of_an_issue_that_was_given_stands_on_lines_of_its_own() {
         area: None,
         priority: 0,
         project: None,
+        milestone: None,
         parent: None,
         labels: Vec::new(),
         done_means: Vec::new(),

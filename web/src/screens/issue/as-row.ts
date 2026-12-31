@@ -22,6 +22,7 @@ export function asRow(issue: IssueView, flags: readonly Flag[], choices: Choices
     type: issue.type,
     area: issue.area,
     project: issue.project,
+    ...(issue.milestone && { milestone: issue.milestone.id }),
     parent: issue.parent,
     labels: choices.labels.filter((label) => issue.labels.includes(inGroup(label))).map(({ id }) => id),
     owners: issue.owners,

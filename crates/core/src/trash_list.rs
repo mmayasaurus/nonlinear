@@ -196,6 +196,7 @@ fn title(conn: &Connection, one: &Binned) -> Result<String, CoreError> {
         TrashKind::Project => "SELECT NULL, name FROM projects WHERE id = ?1",
         TrashKind::Automation => "SELECT NULL, name FROM automations WHERE id = ?1",
         TrashKind::HouseRule => "SELECT NULL, coalesce(body ->> 'words', '') FROM house_rules WHERE id = ?1",
+        TrashKind::Milestone => "SELECT NULL, name FROM milestones WHERE id = ?1",
         TrashKind::Template => "SELECT NULL, name FROM templates WHERE id = ?1",
         TrashKind::Label => "SELECT grp, name FROM labels WHERE id = ?1",
         TrashKind::Fact => "SELECT NULL, text FROM brain WHERE id = ?1",
@@ -237,6 +238,7 @@ pub(crate) fn who_put_it_there(conn: &Connection) -> Result<WentThere, CoreError
              'font.trash', 'issue.trash', 'label.trash', 'link.trash', 'look.trash', 'message.trash',
              'note.trash', 'docs_folder.trash', 'page.trash', 'project.trash', 'team.trash', 'template.trash', 'automation.trash', 'view.trash', 'own_field.trash')
          UNION ALL SELECT kind, issue_id, before, actor, id FROM events WHERE kind = 'house_rule.trash'
+         UNION ALL SELECT kind, issue_id, before, actor, id FROM events WHERE kind = 'milestone.trash'
          ORDER BY id",
     )?;
     let mut rows = statement.query([])?;

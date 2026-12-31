@@ -19,17 +19,18 @@ use nonlinear_server::{Answers, AskedOfMac, StandIn, Window};
 use nonlinear_wire::{
     AccountLimits, AccountMove, AccountRemoved, Accounts, AiProgram, AskView, Attached,
     AttachedFile, BackedUp, BackupsView, Basics, BeforeGoingBack, BeforeTrash, BrainPage, Change,
-    ChangedSince, Changes, ClaimReply, Cloud, ColorName, CommentView, CopyKind, CrewMember,
-    DraftView, Edit, Emptied, Field, Filed, FontJob, FontRef, GO_BACK_PAGE, GhState, GitHubNow,
-    Had, HeldIssue, HistoryBy, HistoryLine, Hit, HookChange, HookDoes, HookPlace, HowMany,
-    InSettings, InboxFilter, InboxKind, InboxPage, IssueRow, IssueView, Joining, KeptCopies,
-    ListFilter, Look, LookMode, Looks, MacShows, MadeIssue, MadeNow, Me, MovedToTeam, NameCounts,
-    NameFolders, NewAccount, NewAsk, NewCrew, NewFile, NewHandoff, NewIssue, NewLabel, NewProject,
-    Newest, NextItem, NextKind, Notice, Numbers, Op, Outcome, OwnerOp, Part, PlaceKind, PlaceState,
-    Process, ProjectLine, ProofFile, ReadLines, RepoChoice, Report, Reported, Role, RowHeight,
-    Rows, RowsPage, RunsOn, Saved, SecondPlace, SessionFolder, ShownInTrash, Sides, Sign, SignInTo,
-    Since, Spent, Start, ToTrash, Tokens, Trash, TrashId, TrashItem, TrashKind, Undone, Waiting,
-    What, WhichAccount, WindowOp, WorkStats,
+    ChangedSince, Changes, ClaimReply, Cloud, ColorName, CommentView, CopyKind, CourseWhich,
+    CrewMember, DraftView, Edit, Emptied, Field, Filed, FontJob, FontRef, GO_BACK_PAGE, GhState,
+    GitHubNow, Had, HeldIssue, HistoryBy, HistoryLine, Hit, HookChange, HookDoes, HookPlace,
+    HowMany, InSettings, InboxFilter, InboxKind, InboxPage, IssueRow, IssueView, Joining,
+    KeptCopies, ListFilter, Look, LookMode, Looks, MacShows, MadeIssue, MadeNow, Me, MilestoneForm,
+    MovedToTeam, NameCounts, NameFolders, NewAccount, NewAsk, NewCrew, NewFile, NewHandoff,
+    NewIssue, NewLabel, NewProject, Newest, NextItem, NextKind, Notice, Numbers, Op, Outcome,
+    OwnerOp, Part, PlaceKind, PlaceState, Process, ProjectCourse, ProjectHealth, ProjectLine,
+    ProjectPlan, ProofFile, ReadLines, RepoChoice, Report, Reported, Role, RowHeight, Rows,
+    RowsPage, RunsOn, Saved, SavedMilestone, SecondPlace, SessionFolder, ShownInTrash, Sides, Sign,
+    SignInTo, Since, Spent, Start, ToTrash, Tokens, Trash, TrashId, TrashItem, TrashKind, Undone,
+    Waiting, What, WhichAccount, WindowOp, WorkStats,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -79,7 +80,7 @@ fn seen_by(op: &Op) -> fn() {
         | Op::PageWrong { .. }
         | Op::IssuesBlock { .. }
         | Op::AttachToPage { .. } => what_is_read,
-        Op::Projects => what_is_added_to_a_team,
+        Op::Projects | Op::ProjectPlan { .. } | Op::DraftUpdate { .. } => what_is_added_to_a_team,
         Op::Links { .. } | Op::View { .. } | Op::Comments { .. } | Op::Brief { .. } => what_is_read,
         Op::Rules => what_agents_have_to_follow,
         Op::Templates { .. }
@@ -136,9 +137,11 @@ fn seen_by(op: &Op) -> fn() {
             | OwnerOp::AddCrew(_)
             | OwnerOp::RenameCrew { .. }
             | OwnerOp::CallOwner { .. } => who_works_here,
-            OwnerOp::AddProject(_) | OwnerOp::AddStatus { .. } | OwnerOp::AddLabelToTeam(_) => {
-                what_is_added_to_a_team
-            }
+            OwnerOp::AddProject(_)
+            | OwnerOp::SaveMilestone { .. }
+            | OwnerOp::PublishUpdate { .. }
+            | OwnerOp::AddStatus { .. }
+            | OwnerOp::AddLabelToTeam(_) => what_is_added_to_a_team,
             OwnerOp::JoinLabels { .. } => two_labels_that_become_one,
             OwnerOp::SaveHouseRule { .. } => what_agents_have_to_follow,
             OwnerOp::SaveTemplate { .. } | OwnerOp::TriageRule { .. } => a_new_issue,
@@ -189,6 +192,7 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::ListRoom { .. } => a_room_reaches_the_window_and_only_its_recipient,
             WindowOp::Looks => how_the_window_looks,
             WindowOp::NamedIn { .. } => how_issues_are_tied,
+            WindowOp::ProjectCourse { .. } | WindowOp::ProjectDay { .. } => what_is_added_to_a_team,
             WindowOp::Running(_)
             | WindowOp::RunningCounts
             | WindowOp::RunningText { .. }
@@ -384,6 +388,7 @@ fn plain(title: &str) -> NewIssue {
         area: None,
         priority: 0,
         project: None,
+        milestone: None,
         parent: None,
         labels: Vec::new(),
         done_means: Vec::new(),
@@ -549,6 +554,7 @@ async fn a_new_issue() {
         area: Some("The area".into()),
         priority: 2,
         project: Some(7),
+        milestone: None,
         parent: Some(parent.clone()),
         labels: vec!["One".into(), "Group › Two".into()],
         done_means: vec!["First this".into(), "Then that".into()],
@@ -2029,7 +2035,7 @@ async fn take_back(s: &Server, events: &[i64]) {
 
 #[tokio::test]
 async fn what_is_added_to_a_team() {
-    let s = Server::new();
+    let (s, window, _) = with_a_window(CopyKind::Test);
     s.agent("agent-a").await;
     let project = NewProject {
         team: "TST".into(),
@@ -2051,6 +2057,7 @@ async fn what_is_added_to_a_team() {
         name: "The project".into(),
         state: "started".into(),
         open: 0,
+        health: None,
     };
     assert_eq!(there, [line]);
     let text = |column: &str| -> String {
@@ -2071,6 +2078,47 @@ async fn what_is_added_to_a_team() {
     let numbers = ["priority", "lead_crew_id", "team_id"];
     let numbers = numbers.map(|column| s.one::<i64>(&format!("SELECT {column} FROM projects")));
     assert_eq!(numbers, [2, 1, 1]);
+    // Its overview goes over whole, the last update and the course too.
+    let form = MilestoneForm {
+        project: number,
+        name: "The first half".into(),
+        ..MilestoneForm::default()
+    };
+    let save = OwnerOp::SaveMilestone {
+        from: None,
+        to: form,
+        before: None,
+    };
+    let saved: SavedMilestone = owner(&s, save).await;
+    let draft = Op::DraftUpdate {
+        project: "The project".into(),
+        health: ProjectHealth::AtRisk,
+        text: "It begins late.".into(),
+    };
+    let draft: i64 = ask(&s, &s.owner(), draft).await;
+    let publish = OwnerOp::PublishUpdate {
+        project: number,
+        draft: Some(draft),
+        health: ProjectHealth::OnTrack,
+        text: "It begins.".into(),
+    };
+    let _: i64 = owner(&s, publish).await;
+    let plan = Op::ProjectPlan {
+        project: number.to_string(),
+    };
+    let plan: ProjectPlan = ask(&s, &s.owner(), plan).await;
+    assert_eq!(plan.planned.milestones[0].id, saved.id);
+    assert_eq!(plan.updates[0].text, "It begins.");
+    let course = Op::Window(WindowOp::ProjectCourse { project: number });
+    let course: ProjectCourse = ask(&s, &window, course).await;
+    assert_eq!((course.points.len(), course.emptied), (0, 0));
+    let day = WindowOp::ProjectDay {
+        project: number,
+        day: "2026-12-31".into(),
+        which: CourseWhich::All,
+    };
+    let there: Vec<String> = ask(&s, &window, Op::Window(day)).await;
+    assert_eq!(there, [""; 0]);
 
     let status = OwnerOp::AddStatus {
         team: "TST".into(),

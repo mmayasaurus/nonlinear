@@ -127,7 +127,7 @@ fn tell_of(tx: &Tx, kind: InboxKind, about: About, event: i64) -> Result<(), Cor
         .conn
         .query_row(
             "SELECT id FROM inbox
-             WHERE whose = 'owner' AND kind NOT IN ('pull_merged','named_you','went_in_circles','automation') AND comment_id IS ?6
+             WHERE whose = 'owner' AND kind NOT IN ('pull_merged','named_you','went_in_circles','automation','update_drafted') AND comment_id IS ?6
                AND issue_id IS ?1 AND ask_id IS ?2 AND kind = ?3 AND count > 0 AND first_at > ?4
                AND read_at IS NULL AND done_at IS NULL AND first_at <= ?5
              ORDER BY id DESC LIMIT 1",
@@ -466,7 +466,10 @@ const HIDDEN_NOTICES: &str = "SELECT n.event_id FROM rooms r
         WHERE c.trashed_at IS NOT NULL
     UNION SELECT l.event_id FROM inbox l JOIN events e ON e.id=l.event_id
         JOIN automations a ON a.id=e.after ->> 'automation' JOIN teams t ON t.id=a.team_id
-        WHERE l.kind='automation' AND (a.trashed_at IS NOT NULL OR t.trashed_at IS NOT NULL)";
+        WHERE l.kind='automation' AND (a.trashed_at IS NOT NULL OR t.trashed_at IS NOT NULL)
+    UNION SELECT l.event_id FROM inbox l JOIN events e ON e.id=l.event_id
+        JOIN projects p ON p.id=e.after ->> 'project' JOIN teams t ON t.id=p.team_id
+        WHERE l.kind='update_drafted' AND (p.trashed_at IS NOT NULL OR t.trashed_at IS NOT NULL)";
 
 /// What one of the owner's lines needs of what it is about. Nothing of an issue or a team in
 /// the trash.
@@ -483,7 +486,9 @@ const LINES: &str = "
         i.title, coalesce(i.outside, 0),
         iif(l.kind = 'pull_merged' AND json_valid(e.after), e.after ->> 'number', NULL),
         l.kind = 'finished' AND e.op IS 'check',
-        room.id, room.project_id, room.crew_a, room.crew_b
+        room.id, room.project_id, room.crew_a, room.crew_b,
+        iif(l.kind = 'update_drafted' AND json_valid(e.after), e.after ->> 'project', NULL),
+        iif(l.kind = 'update_drafted' AND json_valid(e.after), substr(e.after ->> 'text', 1, ?1), NULL)
     FROM inbox l
     LEFT JOIN issues i ON i.id = l.issue_id
     LEFT JOIN teams t ON t.id = i.team_id
@@ -526,6 +531,7 @@ fn line(conn: &Connection, r: &Row) -> Result<(InboxLine, Option<String>, bool),
         | InboxKind::SentBack
         | InboxKind::Finished
         | InboxKind::Other => (r.get(12)?, r.get(13)?),
+        InboxKind::UpdateDrafted => (r.get(25)?, false),
         InboxKind::Reaction => (r.get(10)?, false),
         InboxKind::Woke => (r.get(10)?, false),
         InboxKind::NamedYou
@@ -546,6 +552,7 @@ fn line(conn: &Connection, r: &Row) -> Result<(InboxLine, Option<String>, bool),
     };
     let line = InboxLine {
         room,
+        project: r.get(24)?,
         id: r.get(0)?,
         at: r.get(1)?,
         kind,

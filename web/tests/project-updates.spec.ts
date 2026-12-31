@@ -32,10 +32,10 @@ test('a draft says by whom and since when, and what was counted stands beside it
   expect(await called(page)).toEqual(['onShowIssues Finished since the draft was written: TST-33, TST-34', 'onShowIssues Done, since the last update: TST-21, TST-33, TST-34, TST-24, TST-25'])
 })
 
-test('"On track" beside a late step: both stand there, and neither changes the other', async ({ page }) => {
+test('"On track" beside a late milestone: both stand there, and neither changes the other', async ({ page }) => {
   await open(page, 'UpdateWrite')
   const late = page.locator('.update-late')
-  await expect(late).toHaveText('The step Everything out of the other tracker was due yesterday, and 4 of its 16 issues are still open. Both will stand in the update.'.replace('yesterday', 'on Sunday'))
+  await expect(late).toHaveText('The milestone Everything out of the other tracker was due yesterday, and 4 of its 16 issues are still open. Both will stand in the update.'.replace('yesterday', 'on Sunday'))
   await health(page, 'At risk').click()
   await expect(late).toHaveCount(0)
   await expect(health(page, 'At risk')).toBeChecked()
@@ -290,7 +290,7 @@ test('it copies as Markdown', async ({ page }) => {
   await enter(page, 'Copy as Markdown')
   const [markdown = ''] = await called(page)
   expect(markdown).toContain('## Claims and status: update of December 16')
-  expect(markdown).toContain('The step Everything out of the other tracker was due on December 13, and 4 of its 16 issues are still open.')
+  expect(markdown).toContain('The milestone Everything out of the other tracker was due on December 13, and 4 of its 16 issues are still open.')
   expect(markdown).toContain('- 2 sent back: TST-21, TST-12')
 })
 
@@ -379,17 +379,17 @@ test('a project that would begin too early says so, with both ways out', async (
   await expect(page.getByText('Phone app waits for Claims and status. It is to begin on January 18, but the other one ends on January 29.')).toBeVisible()
   await expect(page.getByRole('img', { name: 'Claims and status ends on January 29, Phone app begins on January 18: 11 days at the same time.' })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Open the timeline' })).toHaveAttribute('href', '#timeline')
-  // It hasn't begun: no step is the present one, and nobody asks for an update.
+  // It hasn't begun: no milestone is the present one, and nobody asks for an update.
   await expect(page.getByText('Now', { exact: true })).toHaveCount(0)
   await expect(page.getByRole('region', { name: 'Latest update' })).toHaveText('No updates yetUpdates are asked for once the project runs.')
-  await expect(page.getByRole('region', { name: 'Steps' })).toContainText('Until Claims and status is finished, your agents get these issues last, and each of them says: “Waits for the project Claims and status.”')
+  await expect(page.getByRole('region', { name: 'Milestones' })).toContainText('Until Claims and status is finished, your agents get these issues last, and each of them says: “Waits for the project Claims and status.”')
   await expect(page.getByRole('slider')).toHaveCount(0)
 
   await button(page, 'Move it by 11 days').focus()
   await page.keyboard.press('Enter')
   await page.keyboard.press('Enter')
   await expect(note).toHaveCount(0)
-  await expect(page.getByRole('region', { name: 'Steps' })).toBeFocused()
+  await expect(page.getByRole('region', { name: 'Milestones' })).toBeFocused()
   expect(await called(page)).toEqual(['onShift 11'])
   await expect(button(page, 'Start date: January 29')).toBeVisible()
 })
@@ -399,21 +399,21 @@ test('it doesn’t have to wait, and one that ends earlier isn’t in its way', 
   await enter(page, 'Remove dependency')
   await expect(page.getByRole('heading', { name: /^It begins/ })).toHaveCount(0)
   expect(await called(page)).toEqual(['onWaitsFor 1 off'])
-  await expect(page.getByRole('region', { name: 'Steps' })).not.toContainText('your agents get these issues last')
+  await expect(page.getByRole('region', { name: 'Milestones' })).not.toContainText('your agents get these issues last')
 
   await open(page, 'ProjectWaits')
   const other = await shown(page)
   await others(page, { others: [{ ...other, waits_for: [], project: { ...other.project, id: 1, name: 'Claims and status', state: 'started', due_on: '2027-01-10' } }] })
   await expect(page.getByRole('heading', { name: /^It begins/ })).toHaveCount(0)
   // It still waits, and says so.
-  await expect(page.getByRole('region', { name: 'Steps' })).toContainText('your agents get these issues last')
+  await expect(page.getByRole('region', { name: 'Milestones' })).toContainText('your agents get these issues last')
 })
 
-test('the timeline link gives the focus to Steps when the projects no longer overlap', async ({ page }) => {
+test('the timeline link gives the focus to Milestones when the projects no longer overlap', async ({ page }) => {
   await open(page, 'ProjectWaits')
   await page.getByRole('link', { name: 'Open the timeline' }).focus()
   await others(page, { others: [] })
-  await expect(page.getByRole('region', { name: 'Steps' })).toBeFocused()
+  await expect(page.getByRole('region', { name: 'Milestones' })).toBeFocused()
 })
 
 test('Look at both gives the focus back to the words when the other draft goes', async ({ page }) => {
@@ -507,7 +507,7 @@ test('after a refused press on the overlap note, a removal elsewhere rests the k
     await expect(button(page, name)).toBeFocused()
     const planned = await shown(page)
     expect(await hearsAKeyAfterWaits(page, { planned: { ...planned, waits_for: [] } }), name).toBe(false)
-    await expect(page.getByRole('region', { name: 'Steps' })).toBeFocused()
+    await expect(page.getByRole('region', { name: 'Milestones' })).toBeFocused()
   }
 })
 
@@ -517,12 +517,12 @@ test('a change that the owner sent on the overlap note lets the keys go on at on
   await expect(button(page, 'Move it by 11 days')).toHaveAttribute('data-pending')
   const planned = await shown(page)
   expect(await hearsAKeyAfterWaits(page, { planned: { ...planned, waits_for: [] } })).toBe(true)
-  await expect(page.getByRole('region', { name: 'Steps' })).toBeFocused()
+  await expect(page.getByRole('region', { name: 'Milestones' })).toBeFocused()
 
   await open(page, 'ProjectWaits', { answers: 'wait' })
   await enter(page, 'Remove dependency')
   await expect(button(page, 'Remove dependency')).toHaveAttribute('data-pending')
   await expect.poll(() => called(page)).toHaveLength(1)
   expect(await hearsAKeyAfterWaits(page, null)).toBe(true)
-  await expect(page.getByRole('region', { name: 'Steps' })).toBeFocused()
+  await expect(page.getByRole('region', { name: 'Milestones' })).toBeFocused()
 })

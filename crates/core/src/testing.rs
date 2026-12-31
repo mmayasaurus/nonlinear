@@ -284,6 +284,7 @@ impl Bench {
             area: None,
             priority: 0,
             project: None,
+            milestone: None,
             parent: None,
             labels: Vec::new(),
             done_means: Vec::new(),

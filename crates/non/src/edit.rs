@@ -120,6 +120,7 @@ fn makes_sense(edits: &Edits) -> Result<(), Failed> {
         estimate,
         area,
         project,
+        milestone,
         parent,
         blocked_by,
         no_blocked_by,
@@ -157,6 +158,7 @@ fn makes_sense(edits: &Edits) -> Result<(), Failed> {
         || estimate.is_some()
         || area.is_some()
         || project.is_some()
+        || milestone.is_some()
         || parent.is_some()
         || lists.into_iter().any(|list| !list.is_empty())
         || !no_touches.is_empty()
@@ -179,6 +181,7 @@ fn makes_sense(edits: &Edits) -> Result<(), Failed> {
         (Clear::Estimate, estimate.is_some(), "estimate"),
         (Clear::Parent, parent.is_some(), "parent"),
         (Clear::Project, project.is_some(), "project"),
+        (Clear::Milestone, milestone.is_some(), "milestone"),
     ];
     for (what, is_set, name) in set_and_cleared {
         if is_set && clear.contains(&what) {
@@ -326,6 +329,14 @@ fn changes(issue: &IssueView, edits: &Edits, show: &Show) -> Result<Vec<Change>,
             .or(cleared(Clear::Project)),
     );
     say(
+        Field::Milestone,
+        json!(issue.milestone.as_ref().map(|one| one.id)),
+        edits
+            .milestone
+            .map(|to| json!(to))
+            .or(cleared(Clear::Milestone)),
+    );
+    say(
         Field::Parent,
         json!(issue.parent),
         edits
@@ -363,6 +374,7 @@ fn to_leave_it_empty(failed: &Failed) -> Option<String> {
         (Field::DueOn, "due"),
         (Field::Estimate, "estimate"),
         (Field::Project, "project"),
+        (Field::Milestone, "milestone"),
     ];
     let (_, name) = fields
         .into_iter()

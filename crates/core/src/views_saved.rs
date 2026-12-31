@@ -299,6 +299,7 @@ pub(crate) fn matching(
                 Some("type") => json!(row.kind),
                 Some("owner") => json!(row.owners),
                 Some("project") => json!(row.project),
+                Some("milestone") => json!(row.milestone),
                 Some("who") => json!(row.claim.as_ref().map(|c| &c.crew)),
                 Some("due") => json!(due),
                 _ => return Err(changed()),

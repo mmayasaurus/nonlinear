@@ -59,6 +59,10 @@ non learn --source ABC-12 "The build needs Xcode 27"      # what others should k
   with your next command, in the brief, or while `non wait` runs. `non notes --issue ABC-12` shows where the
   lines are now and what they were. Answer with `non note 4 "Took it out." --did`, or without `--did` if you
   only have a question. To leave a note yourself: `non note new --issue ABC-12 --file src/a.rs:40-42 "…"`.
+- **Projects:** `non projects Shop` shows what a project is for, its milestones, what it depends on, its latest
+  update and what was counted since. `non update Shop --health on-track "…"` drafts the next update for the
+  owner, who publishes it. Say what the numbers can't: what is in the way, and what comes next. `--milestone`
+  puts an issue into a milestone, in `non edit`.
 - **Proof:** `--line` is the number of a line under "Done means", as the brief shows it. Show
   each line.
 - **Files:** one from the folder where you work goes as it is. One from elsewhere, such as a

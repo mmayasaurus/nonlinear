@@ -184,6 +184,7 @@ fn ids(b: &Bench, kind: TrashKind, in_the_trash: bool) -> Vec<String> {
         TrashKind::Template => "templates",
         TrashKind::Automation => "automations",
         TrashKind::HouseRule => "house_rules",
+        TrashKind::Milestone => "milestones",
     };
     let sql = format!("SELECT CAST(id AS TEXT) FROM {table} WHERE trashed_at {is} ORDER BY id");
     texts(b, &sql)

@@ -118,6 +118,8 @@ enum Others {
     OfRepo,
     /// Issues whose field may have been renamed, hidden or restored.
     OfField,
+    /// Those in a milestone, by its number.
+    OfMilestone,
     /// All of a team and those that show something of one of them, by the team's number.
     OfTeam,
     /// Nobody can tell any more, because what they went by is gone.
@@ -153,6 +155,14 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         "house_rule.save" => (&[Part::Rules], Others::None),
         "house_rule.trash" | "house_rule.put_back" => (&[Part::Rules, Part::Trash], Others::None),
         "team.triage" => (&[Part::Teams], Others::None),
+        "issue.milestone" => (&[], Others::None),
+        "milestone.save" | "project.waits_for" | "update.publish" => {
+            (&[Part::Projects], Others::None)
+        }
+        "update.draft" => (&[Part::Projects, Part::Inbox], Others::None),
+        "milestone.trash" | "milestone.put_back" => {
+            (&[Part::Projects, Part::Trash], Others::OfMilestone)
+        }
         "issue.outside" => (&[], Others::Tied),
         "issue.create" => (&[Part::Inbox], Others::Tied),
         // Finished, or it waits for a check, or doesn't any more.
@@ -357,6 +367,8 @@ const SINCE: &str = "
             WHEN 'own_field.save' THEN after ->> 'own_field'
             WHEN 'own_field.trash' THEN after ->> 'own_field'
             WHEN 'own_field.put_back' THEN after ->> 'own_field'
+            WHEN 'milestone.trash' THEN after ->> 'milestone'
+            WHEN 'milestone.put_back' THEN after ->> 'milestone'
             WHEN 'label.trash' THEN after ->> 'label'
             WHEN 'label.put_back' THEN after ->> 'label'
             -- It is about no issue, and all that have a live claim go by it.
@@ -508,6 +520,9 @@ impl Others {
             Others::OfField => {
                 "SELECT issue_id FROM issue_fields
                  WHERE field_id IN (SELECT value FROM json_each(?1)) AND value IS NOT NULL"
+            }
+            Others::OfMilestone => {
+                "SELECT id FROM issues WHERE milestone_id IN (SELECT value FROM json_each(?1))"
             }
             Others::Parents => return Ok(by),
             Others::SameFiles => return with_the_same_files(conn, &by),

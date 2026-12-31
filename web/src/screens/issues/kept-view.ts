@@ -14,7 +14,7 @@ import { isOwn, dues, shows, sorts, usualView, type Condition, type FilterBy, ty
 const layouts = issueViews.map(({ id }) => id)
 const finished = ['none', '2 weeks', 'all'] as const
 const groups = ['status', 'who', 'project', 'priority', 'area', 'parent', 'nothing'] as const
-const fields = ['flag', 'status', 'who', 'priority', 'label', 'due', 'owner', 'type', 'area', 'project', 'in_status'] as const satisfies readonly FilterBy[]
+const fields = ['flag', 'status', 'who', 'priority', 'label', 'due', 'owner', 'type', 'area', 'project', 'milestone', 'in_status'] as const satisfies readonly FilterBy[]
 
 const oneOf = <T extends string>(all: readonly T[], value: unknown): T | undefined => all.find((one) => one === value)
 const named = (value: unknown): Partial<Record<string, unknown>> => (typeof value === 'object' && value !== null && !Array.isArray(value) ? value : {})
@@ -79,6 +79,12 @@ export function useViewPref<T>(key: string, read: (value: JsonValue) => T, snaps
     const { v } = named(kept)
     if (notNow === undefined && (typeof v !== 'number' || v <= usualView.v)) keep(next as JsonValue)
   }]
+}
+
+/** For a link that leads to some of the issues of a place: this window shows them there from now on. What was
+    kept for the next window stays as it is, until somebody changes the view themselves. */
+export function showThere(place: string, view: View) {
+  mine.set(`view.${place}`, view)
 }
 
 /** `place` is a name that stays, such as `team-3`. */

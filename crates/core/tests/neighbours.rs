@@ -432,6 +432,21 @@ fn only_what_was_chosen_goes() {
                 id.to_string()
             }
             TrashKind::Template => one.template.to_string(),
+            TrashKind::Milestone => {
+                let [id, _] = ["Doors open", "Doors shut"].map(|name| {
+                    let form = nonlinear_wire::MilestoneForm {
+                        project: one.project,
+                        name: name.into(),
+                        note: SAID.into(),
+                        ..Default::default()
+                    };
+                    b.store
+                        .save_milestone(&owner_ctx(), None, &form, None)
+                        .unwrap()
+                        .id
+                });
+                id.to_string()
+            }
             TrashKind::Chat => one.chat.to_string(),
             TrashKind::Message => {
                 let id = common::bin::room_message(&b, SAID);
@@ -610,6 +625,10 @@ const GOES: &[(TrashKind, &[&str])] = &[
             "house_rule_versions 1: body",
             "house_rules 1: body emptied_at trashed_at",
         ],
+    ),
+    (
+        TrashKind::Milestone,
+        &["milestones 1: emptied_at name note trashed_at"],
     ),
     (
         TrashKind::Fact,

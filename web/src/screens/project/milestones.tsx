@@ -1,0 +1,248 @@
+import { useEffect, useRef, useState, type RefObject } from 'react'
+import { GridList, GridListItem } from 'react-aria-components/GridList'
+import { StatusMark } from '../../icons/marks.tsx'
+import { offToWrite, whileAway } from '../../parts/away.ts'
+import { Button, IconButton } from '../../parts/button.tsx'
+import { DayPick } from '../../parts/day-pick.tsx'
+import { endOfMonth } from '../../parts/days.ts'
+import { textOf, type Drafting } from '../../parts/drafts.ts'
+import { Empty } from '../../parts/empty.tsx'
+import { Field } from '../../parts/field.tsx'
+import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
+import { lettersAreShortcuts } from '../../parts/lines.ts'
+import { Words } from '../../parts/long-words.tsx'
+import { Menu, MenuItem, MenuRule } from '../../parts/menu.tsx'
+import { number } from '../../parts/number.ts'
+import { Opens } from '../../parts/numbers.tsx'
+import { Refused } from '../../parts/refused.tsx'
+import { Segments } from '../../parts/segments.tsx'
+import { Title } from '../../parts/title.tsx'
+import type { MilestoneForm } from '../../wire/MilestoneForm.ts'
+import { Goes } from '../goes.tsx'
+import type { DueBy, Milestone } from '../planning/made-of.ts'
+import { Progress, type OnShow } from '../planning/pieces.tsx'
+import { dueWords, isFinished, stepWords } from '../planning/words.ts'
+import { MoveGrip, useMoving } from '../table/moving.tsx'
+
+/** A milestone as it is written, without what is counted. */
+export type Written = Pick<MilestoneForm, 'name' | 'note' | 'due_on' | 'due_by'>
+
+export interface MilestonesProps {
+  /** Of one project, in their order. */
+  milestones: readonly Milestone[]
+  today: string
+  /** The project hasn't begun, so none of them is the present one. */
+  isPlanned: boolean
+  onShow: OnShow
+  /** The drafts of the project: what is begun of a new milestone, and of a change of one. */
+  writing: Drafting
+  /** Saves a milestone, or a new one without `from`. `from` is what stood there when the writing began. */
+  onSave: (to: Written, from: Milestone | null) => Promise<unknown>
+  /** `before`: the one that it stands before now. `null`: it is the last one. */
+  onMove: (milestone: Milestone, before: number | null) => Promise<unknown>
+  onTrash: (milestone: Milestone) => void
+  off: string | undefined
+}
+
+/** What is begun of a new milestone stands under these names among the drafts of its project, and what is
+    begun of a change has the number of the milestone before them. */
+const places = ['name', 'note', 'due_on', 'due_by'] as const
+const placeOf = (milestone: number | null, place: (typeof places)[number]) => `${milestone === null ? 'new milestone' : `milestone ${String(milestone)}`} ${place}`
+const hasDraft = ({ drafts }: Drafting, milestone: number | null) => places.some((place) => drafts[placeOf(milestone, place)] !== undefined)
+
+const quietly = () => {
+  // The window says what was refused, and the list shows what is there.
+}
+
+/** The milestones of a project in their order: how far each is, until when, and writing them. */
+export function Milestones(props: MilestonesProps & { ref: RefObject<HTMLElement | null> }) {
+  const { ref, milestones, today, isPlanned, onMove, writing, off } = props
+  const [open, setOpen] = useState<number | 'new' | null>(null)
+  /** The present one is the first that isn't finished. */
+  const here = isPlanned ? undefined : milestones.find((one) => !isFinished(one))?.id
+  const box = useRef<HTMLDivElement>(null)
+  const settling = useRef<ReturnType<typeof setTimeout>>(undefined)
+  useEffect(() => () => { clearTimeout(settling.current) }, [])
+  const moving = useMoving({
+    isDisabled: off !== undefined,
+    keys: milestones.map(({ id }) => String(id)),
+    nameOf: (key) => milestones.find(({ id }) => id === Number(key))?.name ?? '',
+    onMove: ([key], to, place) => {
+      const moved = milestones.find(({ id }) => id === Number(key))
+      const others = milestones.filter((one) => one !== moved)
+      const at = others.findIndex(({ id }) => id === Number(to))
+      if (!moved || at < 0 || off !== undefined) return
+      const before = others[place === 'before' ? at : at + 1]?.id ?? null
+      if (before === (milestones[milestones.indexOf(moved) + 1]?.id ?? null)) return
+      // As in the statuses of a team: until the line is drawn at its new place, nothing may have the focus.
+      clearTimeout(settling.current)
+      settling.current = setTimeout(() => {
+        if (document.activeElement === document.body) box.current?.querySelector<HTMLElement>(`[data-key="${String(moved.id)}"]`)?.focus()
+      }, 150)
+      onMove(moved, before).catch(quietly)
+    },
+  })
+  const isBegun = hasDraft(writing, null)
+  const add = (
+    <Goes to={ref} className="step-add">
+      <Button {...(milestones.length > 0 && { look: 'quiet', size: 'small', icon: 'plus' } as const)} off={offToWrite(off)} onPress={() => { setOpen('new') }}>{isBegun ? 'Continue the new milestone' : 'Add a milestone'}</Button>
+    </Goes>
+  )
+  const close = () => { setOpen(null) }
+  return (
+    <>
+      <div className="course-head">
+        <h2>Milestones</h2>
+        {milestones.length > 0 && <span className="plan-quiet">{number(milestones.filter(isFinished).length)} of {number(milestones.length)} finished</span>}
+        {milestones.length > 0 && open !== 'new' && add}
+      </div>
+      {milestones.length === 0 && open !== 'new' && (
+        <Empty title="No milestones yet" icon="goal" actions={add}>
+          Milestones split a project into parts that are finished one after the other. Agents take the issues of the current one first.
+        </Empty>
+      )}
+      {milestones.length > 0 && (
+        <div ref={box}>
+          <GridList {...moving} {...lettersAreShortcuts} aria-label="Milestones" className="plan-steps" items={milestones} dependencies={[milestones, today, here, open, writing, off]}>
+            {(one) => (
+              <GridListItem key={one.id} id={one.id} textValue={one.name} className="step">
+                {open === one.id
+                  ? <MilestoneForms {...props} from={one} onClose={close} returnTo={() => box.current?.querySelector<HTMLElement>(`[data-key="${String(one.id)}"]`) ?? ref.current} />
+                  : <Row {...props} one={one} isHere={one.id === here} onEdit={() => { setOpen(one.id) }} />}
+              </GridListItem>
+            )}
+          </GridList>
+        </div>
+      )}
+      {open === 'new' && <div className="step-new"><MilestoneForms {...props} from={null} onClose={close} returnTo={() => ref.current} /></div>}
+    </>
+  )
+}
+
+function Row({ one, today, isHere, onShow, onTrash, onEdit, writing, off }: MilestonesProps & { one: Milestone; isHere: boolean; onEdit: () => void }) {
+  const { id, name, note, all, done, begun } = one
+  const isDone = isFinished(one)
+  const of = { milestone: id }
+  return (
+    <>
+      <MoveGrip name={name} />
+      <StatusMark kind={isDone ? 'done' : isHere ? 'progress' : 'todo'} name={isDone ? 'Finished' : isHere ? 'Current milestone' : 'Not finished'} />
+      <div className="step-words">
+        <div className="step-name"><Title>{name}</Title>{isHere && <span className="step-now">Now</span>}</div>
+        <div className="plan-quiet">{stepWords(one, today)}{note !== '' && <> · <Words>{note}</Words></>}</div>
+      </div>
+      <Progress done={done} all={all} />
+      <div className="step-count">
+        {all === 0 ? <span className="plan-quiet">{isDone ? 'No issues left' : 'No issues yet'}</span> : (
+          <>
+            <span className="plan-whole"><Opens label={`${number(done)} of ${number(all)} done in ${name}: show the issues`} off={off} onPress={() => { onShow(of, 'all', null) }}><strong>{number(done)} of {number(all)}</strong> done</Opens>{begun > 0 && ','}</span>
+            {begun > 0 && <> <Opens label={`${number(begun)} begun in ${name}: show the issues`} off={off} onPress={() => { onShow(of, 'begun', null) }}>{number(begun)} begun</Opens></>}
+          </>
+        )}
+      </div>
+      <Menu label={name} width={200} button={<IconButton icon="more" label={`More about ${name}`} size={28} iconSize={17} />}>
+        <MenuItem icon="write" off={offToWrite(off)} onAction={onEdit}>{hasDraft(writing, id) ? 'Continue editing' : 'Edit'}</MenuItem>
+        <MenuRule />
+        <MenuItem icon="trash" off={off} onAction={() => { onTrash(one) }}>Move to Trash</MenuItem>
+      </Menu>
+    </>
+  )
+}
+
+const precisions: readonly { id: DueBy; name: string }[] = [{ id: 'day', name: 'Day' }, { id: 'month', name: 'Month' }, { id: 'quarter', name: 'Quarter' }, { id: 'year', name: 'Year' }]
+
+/** The last day of the time that is meant. */
+function endOf(day: string, by: DueBy): string {
+  if (by === 'day') return day
+  const [year = '', month = ''] = day.split('-')
+  const parts = { month: 1, quarter: 3, half: 6, year: 12 }[by]
+  return endOfMonth(`${year}-${String(Math.ceil(Number(month) / parts) * parts).padStart(2, '0')}-01`)
+}
+
+/** What a new milestone is written in, or another one is changed in. It stands where the milestone does. */
+function MilestoneForms({ from, today, writing, onSave, onClose, returnTo, off }: MilestonesProps & { from: Milestone | null; onClose: () => void; returnTo: ReturnTo }) {
+  // It only goes because somebody here closed it, or because the milestone went to Trash.
+  const box = useGoesAway<HTMLElement>(returnTo, () => true)
+  const id = from?.id ?? null
+  const [isSaving, setSaving] = useState(false)
+  const [refused, setRefused] = useState<string>()
+  const shown = { name: from?.name ?? '', note: from?.note ?? '', due_on: from?.due_on ?? '', due_by: from?.due_by ?? 'day' }
+  const now = (place: keyof typeof shown) => textOf(writing, placeOf(id, place), shown[place])
+  const [name, note, due] = [now('name'), now('note'), now('due_on')]
+  const by = [...precisions.map((one) => one.id), 'half' as const].find((one) => one === now('due_by')) ?? 'day'
+  const write = (place: keyof typeof shown, text: string, isPicked = false) => {
+    setRefused(undefined)
+    writing.write(placeOf(id, place), text, shown[place], isPicked ? 'choice' : 'words')
+  }
+  const drop = () => { for (const place of places) writing.throwAway(placeOf(id, place)) }
+  const save = () => {
+    if (isSaving || off !== undefined || name.trim() === '') return
+    setSaving(true)
+    setRefused(undefined)
+    const sent = { name, note, due_on: due, due_by: by }
+    // What stood there when the writing began, so that a change by somebody else in between isn't written over.
+    const was = (place: keyof typeof shown) => writing.drafts[placeOf(id, place)]?.from ?? shown[place]
+    const before = from && { ...from, name: was('name'), note: was('note'), due_on: was('due_on') === '' ? null : was('due_on') }
+    onSave({ name: name.trim(), note: note.trim(), due_on: due === '' ? null : due, due_by: due === '' ? 'day' : by }, before).then(() => {
+      for (const place of places) writing.putAway(placeOf(id, place), sent[place])
+      setSaving(false)
+      onClose()
+    }, (why: unknown) => {
+      setSaving(false)
+      setRefused(why instanceof Error && why.message ? why.message : 'Couldn’t save.')
+    })
+  }
+  const cancel = () => {
+    if (isSaving) return
+    drop()
+    onClose()
+  }
+  return (
+    <section
+      ref={box}
+      className="step-form"
+      aria-label={from ? `Edit ${from.name}` : 'New milestone'}
+      data-keeps-escape=""
+      onKeyDown={(event) => {
+        // The list around it has keys of its own, and none of them is meant here.
+        event.stopPropagation()
+        // Esc leaves it. What was written stays a draft.
+        if (event.key === 'Escape') onClose()
+        else if (event.key === 'Enter' && event.target instanceof HTMLInputElement) save()
+        else return
+        event.preventDefault()
+      }}
+    >
+      <div className="step-form-line">
+        <Field label="Name" hideLabel look="medium" placeholder="Name" autoFocus off={whileAway(off)} value={name} onChange={(text) => { write('name', text) }} />
+        <Field label="Note" hideLabel look="medium" placeholder="Short note (optional)" off={whileAway(off)} value={note} onChange={(text) => { write('note', text) }} />
+      </div>
+      <div className="step-form-line">
+        <DayPick
+          label="Due date"
+          side="bottom start"
+          today={today}
+          value={due === '' ? null : due}
+          onChange={(day) => { write('due_on', day === null ? '' : endOf(day, by), true) }}
+          button={<Button icon="calendar" size="medium" label={due === '' ? 'Set a due date' : `Due date: ${dueWords(due, by, today)}`}>{due === '' ? 'Due date' : dueWords(due, by, today)}</Button>}
+        />
+        {due !== '' && (
+          <Segments
+            label="How exact the date is"
+            choices={precisions}
+            value={by === 'half' ? null : by}
+            onChange={(to) => {
+              write('due_by', to, true)
+              write('due_on', endOf(due, to), true)
+            }}
+          />
+        )}
+        <span className="step-form-ends">
+          <Button size="medium" onPress={cancel}>Cancel</Button>
+          <Button size="medium" look="primary" off={off} isPending={isSaving} isDisabled={name.trim() === ''} onPress={save}>{from ? 'Save' : 'Add milestone'}</Button>
+        </span>
+      </div>
+      <Refused what="Not saved." isKept>{refused}</Refused>
+    </section>
+  )
+}

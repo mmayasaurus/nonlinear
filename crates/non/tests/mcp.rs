@@ -84,6 +84,7 @@ const TOOLS: [&str; 53] = [
     "stuck",
     "templates",
     "unclaim",
+    "update",
     "view",
     "wait",
     "whoami",

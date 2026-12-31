@@ -337,6 +337,15 @@ fn putting_back_restores_every_link() {
         .add_docs_folder(&owner_ctx(), &folder, Some(project), false, false)
         .unwrap();
     let form = template(&b, "Bug");
+    let milestone = nonlinear_wire::MilestoneForm {
+        project,
+        name: "Doors open".into(),
+        ..Default::default()
+    };
+    let milestone = b
+        .store
+        .save_milestone(&owner_ctx(), None, &milestone, None)
+        .unwrap();
     let rule = b
         .store
         .save_automation(
@@ -386,6 +395,7 @@ fn putting_back_restores_every_link() {
         (TrashKind::Template, form.to_string()),
         (TrashKind::Automation, rule.id.to_string()),
         (TrashKind::HouseRule, follow.to_string()),
+        (TrashKind::Milestone, milestone.id.to_string()),
         (TrashKind::View, saved.to_string()),
         (TrashKind::OwnField, field.to_string()),
         (TrashKind::Crew, a.id.to_string()),
@@ -2140,6 +2150,10 @@ fn every_column_with_a_text_is_thought_of() {
         ("pull_requests", "state"),
         ("projects", "state"),
         ("project_roles", "role"),
+        // How a due date is said, as one of a few known words.
+        ("milestones", "due_by"),
+        // Two of a few known words each.
+        ("updates", "health state"),
         ("relations", "kind"),
         ("statuses", "kind"),
         ("teams", "prefix"),
@@ -2261,6 +2275,23 @@ fn every_column_with_a_text_is_thought_of() {
     b.store
         .comment(&owner_ctx(), &id, "See [[Overview]]")
         .unwrap();
+    // A project says how it is going, too.
+    let milestone = nonlinear_wire::MilestoneForm {
+        project,
+        name: WORD.into(),
+        note: WORD.into(),
+        ..Default::default()
+    };
+    b.store
+        .save_milestone(&owner_ctx(), None, &milestone, None)
+        .unwrap();
+    let fine = nonlinear_wire::ProjectHealth::OnTrack;
+    let shop = project.to_string();
+    let draft = b.store.draft_update(&a.ctx(), &shop, fine, WORD).unwrap();
+    b.store
+        .publish_update(&owner_ctx(), project, Some(draft), fine, WORD)
+        .unwrap();
+    b.store.draft_update(&a.ctx(), &shop, fine, WORD).unwrap();
     // The team also owns a page with a link, several versions and a disputed paragraph.
     let page = b
         .store

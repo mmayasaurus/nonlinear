@@ -193,13 +193,13 @@ test('each field of a row says whether its change can come with a priority', () 
   const changes: { [K in keyof typeof free]-?: [(typeof free)[K], boolean] } = {
     fields: [{ 1: true }, false], id: ['TST-18', false], team: ['OTH', false], title: ['New words', false], status: [5, false],
     status_kind: ['review', false], priority: [4, true], type: ['bug', false], area: ['core', false],
-    project: [2, false], parent: ['TST-14', false], labels: [[1], false], owners: [[], false],
+    project: [2, false], milestone: [3, false], parent: ['TST-14', false], labels: [[1], false], owners: [[], false],
     claim: [busy.claim, false], flags: [[], false], done_means: [[1, 2], false], children: [[1, 3], false],
     files: [1, false], pulls: [[{ repo: 'a/b', number: 1, state: 'open', from_outside: false }], false], pulls_in_all: [1, false],
     comments: [1, false], starts_on: ['2026-12-01', false], began_at: [3, false], blocked_by: [['TST-99'], false], due_on: ['2026-12-31', false], order: [3, false],
     outside: [true, false], created_by: ['agent-a', false], created_at: [1, false], updated_at: [2, true], status_since: [1, false], finished_at: [1, false],
   }
-  expect(Object.keys(changes).sort()).toEqual(Object.keys({ fields: undefined, ...free }).sort())
+  expect(Object.keys(changes).sort()).toEqual(Object.keys({ fields: undefined, milestone: undefined, ...free }).sort())
   const sent = toPriority([free], 4)
   for (const [field, [value, own]] of Object.entries(changes)) {
     expect(isOnlyAsSent(free, { ...free, priority: 4, [field]: value }, sent), field).toBe(own)
