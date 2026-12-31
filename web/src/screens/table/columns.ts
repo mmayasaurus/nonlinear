@@ -257,7 +257,7 @@ function ownColumn(field: OwnField): Column {
   }
 }
 
-function ownChoices({ choices }: OwnField): Choice[] {
+export function ownChoices({ choices }: OwnField): Choice[] {
   return choices.filter((one) => !one.retired).sort((one, other) => one.position - other.position)
     .map(({ id, name, color }) => ({ id: String(id), values: [id], name, icon: createElement(LabelDot, { color }) }))
 }

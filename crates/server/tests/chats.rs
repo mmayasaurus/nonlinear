@@ -746,6 +746,7 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
             | Op::AskAnswered { .. }
             | Op::Stuck { .. }
             | Op::Submit { .. }
+            | Op::Automations { .. }
             | Op::Templates { .. }
             | Op::Triage { .. }
             | Op::Judge { .. }
@@ -802,6 +803,9 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | OwnerOp::EmptyTrash(_)
                 | OwnerOp::JoinLabels { .. }
                 | OwnerOp::FileIssue { .. }
+                | OwnerOp::SaveAutomation { .. }
+                | OwnerOp::SkipAutomation { .. }
+                | OwnerOp::UndoAutomation { .. }
                 | OwnerOp::SaveTemplate { .. }
                 | OwnerOp::TriageRule { .. }
                 | OwnerOp::CallOwner { .. }
@@ -826,6 +830,8 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | WindowOp::AddLink { .. }
                 | WindowOp::Favorites
                 | WindowOp::SavedViews
+                | WindowOp::AutomationRuns { .. }
+                | WindowOp::TryAutomation(_)
                 | WindowOp::Snoozed
                 | WindowOp::Waiting
                 | WindowOp::Inbox { .. }

@@ -118,7 +118,12 @@ fn number_in(tx: &Tx, issue: &Found, team: i64) -> Result<(i64, String), CoreErr
     Ok((number, format!("{prefix}-{number}")))
 }
 
-fn move_one(tx: &Tx, issue: &Found, team: i64, had: Option<&Had>) -> Result<MovedIssue, CoreError> {
+pub(crate) fn move_one(
+    tx: &Tx,
+    issue: &Found,
+    team: i64,
+    had: Option<&Had>,
+) -> Result<MovedIssue, CoreError> {
     // Before anything is written: the owner ends no claim that they weren't shown.
     if let Some(claim) = ends_in_another_team(tx.conn, issue.id, team)? {
         was_shown(tx.conn, &claim, had)?;

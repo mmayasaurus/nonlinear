@@ -160,6 +160,7 @@ pub(crate) fn changes(command: &Command) -> bool {
         | Command::Mcp
         | Command::Next { .. }
         | Command::Fields { .. }
+        | Command::Automations { .. }
         | Command::Templates { .. }
         | Command::Triage { what: None, .. }
         | Command::List { .. }
@@ -767,6 +768,19 @@ impl Ready {
                     },
                 )
             }
+            Command::Automations { team } => self.look(
+                command,
+                Op::Automations { team: team.clone() },
+                |_, all: Vec<nonlinear_wire::Automation>| {
+                    if all.is_empty() {
+                        return "This team has no automations.".into();
+                    }
+                    all.into_iter()
+                        .map(automation_line)
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                },
+            ),
             Command::Templates { team } => self.look(
                 command,
                 Op::Templates { team: team.clone() },
@@ -1684,6 +1698,57 @@ impl Ready {
 }
 
 /// What an answer to a look holds.
+fn automation_line(rule: nonlinear_wire::Automation) -> String {
+    use nonlinear_wire::{Effect, Frequency, When};
+    let state = if rule.on { "on" } else { "off" };
+    let when = match rule.when {
+        When::Clock(clock) => {
+            let every = match clock.every {
+                Frequency::Day => "Daily",
+                Frequency::Week(_) => "Weekly",
+                Frequency::MonthDay(_) => "Monthly",
+            };
+            return quoted(
+                "",
+                &format!(
+                    "{} ({state}) — {every} at {}, file an issue",
+                    rule.name, clock.at
+                ),
+            );
+        }
+        When::Filed => "When an issue is filed".into(),
+        When::EntersTriage => "When an issue enters Triage".into(),
+        When::Becomes(_) => "When an issue reaches a selected status".into(),
+        When::Changed(field) => format!("When the {} changes", field.called()),
+        When::GotStuck => "When work gets stuck".into(),
+        When::SentBack => "When work is sent back a second time".into(),
+        When::PartsEnded => "When the last sub-issue closes".into(),
+    };
+    let conditions = if rule.only_if.is_empty() {
+        ""
+    } else {
+        " and the conditions match"
+    };
+    let actions = rule
+        .then
+        .into_iter()
+        .map(|effect| match effect {
+            Effect::Set { field, .. } => format!("set the {}", field.called()),
+            Effect::ToTeam(team) => format!("move to {team}"),
+            Effect::Comment(_) => "add a comment".into(),
+            Effect::Tell(_) => "notify you in Inbox".into(),
+            Effect::Accept(_) => "accept a requirement".into(),
+            Effect::Trash => "move to Trash".into(),
+            Effect::Wake => "unsnooze the issue".into(),
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    quoted(
+        "",
+        &format!("{} ({state}) — {when}{conditions}, {actions}", rule.name),
+    )
+}
+
 pub(crate) fn found<T: DeserializeOwned>(ok: &Value, notice: Option<&Notice>) -> Result<T, Failed> {
     shaped(ok).ok_or_else(|| Failed {
         notice: notice.cloned().map(Box::new),

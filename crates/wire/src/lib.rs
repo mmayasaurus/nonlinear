@@ -2,6 +2,7 @@
 //! what both sides have to do in the same way is here too.
 
 mod asked;
+mod automation;
 mod call;
 mod canvas;
 pub mod carry;
@@ -35,6 +36,7 @@ mod server_file;
 mod shell;
 mod show;
 mod shown;
+pub use automation::*;
 mod template;
 mod text;
 mod time;

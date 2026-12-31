@@ -156,6 +156,7 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
   runs: boolean
   sign_off: null
   next: NextItem[]
+  automations: import('../wire/Automation.ts').Automation[]
   templates: import('../wire/IssueTemplate.ts').IssueTemplate[]
   triage: import('../wire/Triage.ts').Triage
   judge: number[]
@@ -255,6 +256,9 @@ interface OwnerAnswers extends Record<Name<OwnerOp>, unknown> {
   file_issue: Filed
   join_labels: number[]
   call_owner: number[]
+  save_automation: import('../wire/SavedAutomation.ts').SavedAutomation
+  skip_automation: null
+  undo_automation: number[]
   save_template: import('../wire/SavedTemplate.ts').SavedTemplate
   triage_rule: number[]
   set_waits_for_me: number[]
@@ -312,6 +316,8 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   list_room: null
   rows: RowsPage
   basics: Basics
+  automation_runs: import('../wire/AutomationRun.ts').AutomationRun[]
+  try_automation: import('../wire/AutomationTrial.ts').AutomationTrial
   saved_views: SavedView[]
   favorites: FavoriteItem[]
   snoozed: [string, number | null][]
@@ -484,6 +490,7 @@ const kinds = {
   runs: 'once',
   sign_off: 'changes',
   next: 'looks',
+  automations: 'looks',
   templates: 'looks',
   triage: 'looks',
   judge: 'changes',
@@ -581,6 +588,9 @@ const ownerKinds = {
   note_to_issue: 'changes',
   pick_to_issue: 'changes',
   call_owner: 'changes',
+  save_automation: 'changes',
+  skip_automation: 'changes',
+  undo_automation: 'changes',
   save_template: 'changes',
   triage_rule: 'changes',
   set_waits_for_me: 'changes',
@@ -638,6 +648,8 @@ const windowKinds = {
   list_room: 'changes',
   rows: 'looks',
   basics: 'looks',
+  automation_runs: 'looks',
+  try_automation: 'looks',
   saved_views: 'looks',
   favorites: 'looks',
   snoozed: 'looks',

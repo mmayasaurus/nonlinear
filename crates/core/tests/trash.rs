@@ -337,6 +337,15 @@ fn putting_back_restores_every_link() {
         .add_docs_folder(&owner_ctx(), &folder, Some(project), false, false)
         .unwrap();
     let form = template(&b, "Bug");
+    let rule = b
+        .store
+        .save_automation(
+            &owner_ctx(),
+            None,
+            &common::edited::automation("Alert"),
+            None,
+        )
+        .unwrap();
     let (saved, field) = view_and_field(&b);
     let there = |b: &Bench| {
         let mut all = all_there_is(b);
@@ -374,6 +383,7 @@ fn putting_back_restores_every_link() {
         (TrashKind::Look, look.to_string()),
         (TrashKind::Font, font.to_string()),
         (TrashKind::Template, form.to_string()),
+        (TrashKind::Automation, rule.id.to_string()),
         (TrashKind::View, saved.to_string()),
         (TrashKind::OwnField, field.to_string()),
         (TrashKind::Crew, a.id.to_string()),
@@ -2222,6 +2232,9 @@ fn every_column_with_a_text_is_thought_of() {
 
     // One of everything, in one team.
     template(&b, WORD);
+    b.store
+        .save_automation(&owner_ctx(), None, &common::edited::automation(WORD), None)
+        .unwrap();
     let mut new = new_issue(WORD);
     new.labels = vec!["Red".into()];
     new.done_means = vec!["It works.".into()];

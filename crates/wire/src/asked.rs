@@ -26,7 +26,7 @@ pub struct ListFilter {
 }
 
 /// An issue to create.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(deny_unknown_fields)]
 pub struct NewIssue {

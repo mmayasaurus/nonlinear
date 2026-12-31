@@ -142,7 +142,13 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         // label can say that too.
         "comment.body" | "issue.label" | "issue.project" | "issue.proof_level" | "issue.stuck"
         | "issue.type" => (&[Part::Inbox], Others::None),
-        "template.save" => (&[Part::Teams], Others::None),
+        "automation.tell" | "automation.stop" | "automation.run" | "automation.undo" => {
+            (&[Part::Teams, Part::Inbox], Others::None)
+        }
+        "automation.skip" | "automation.save" | "template.save" => (&[Part::Teams], Others::None),
+        "automation.trash" | "automation.put_back" => {
+            (&[Part::Teams, Part::Trash, Part::Inbox], Others::None)
+        }
         "template.trash" | "template.put_back" => (&[Part::Teams, Part::Trash], Others::None),
         "team.triage" => (&[Part::Teams], Others::None),
         "issue.outside" => (&[], Others::Tied),

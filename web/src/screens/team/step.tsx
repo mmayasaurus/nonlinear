@@ -19,14 +19,14 @@ export interface TeamStepProps {
 /** A page one step behind "General" in the settings of a team. The first of the `tabs` leads
     back there. `said`: what VoiceOver hears, from `useSaid`. `kept`: what was begun here. What of
     it has lost its place stands above everything else. */
-export function TeamStep({ team, tabs, name, width, said, kept, children }: TeamStepProps & { name: string; width: number; said?: string; kept?: Kept; children: ReactNode }) {
+export function TeamStep({ team, tabs, page, name, width, said, kept, children }: TeamStepProps & { page?: string | undefined; name: string; width: number; said?: string; kept?: Kept; children: ReactNode }) {
   const [first] = tabs
   return (
     <div className="team-step">
-      <PageHead title={`${team.name} settings`} tabs={tabs} {...(first && { page: first.id })} />
+      <PageHead title={`${team.name} settings`} tabs={tabs} {...(first && { page: page ?? first.id })} />
       <Scroller label={name} className="team-step-scroll">
         <div style={{ width }}>
-          <div className="team-step-way">
+          {!page && <div className="team-step-way">
             {first && (
               <>
                 <TextLink href={first.href}>{first.name}</TextLink>
@@ -34,7 +34,7 @@ export function TeamStep({ team, tabs, name, width, said, kept, children }: Team
               </>
             )}
             <h2><Words>{name}</Words></h2>
-          </div>
+          </div>}
           {said !== undefined && <p className="unseen team-step-said" role="status">{said}</p>}
           {kept && (
             <YouWereWriting

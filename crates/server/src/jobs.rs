@@ -42,6 +42,7 @@ pub struct Jobs {
     emptying: Pause,
     quiet: still_runs::Quiet,
     backup: Option<Receiver<Result<Snapshot, CoreError>>>,
+    schedules: Option<thread::JoinHandle<()>>,
 }
 
 /// Whether the data folder is still the one that was opened.
@@ -63,6 +64,7 @@ impl Jobs {
             emptying: Pause::default(),
             quiet: still_runs::Quiet::default(),
             backup: None,
+            schedules: None,
         }
     }
 
@@ -84,7 +86,7 @@ impl Jobs {
             return Folder::InPlace;
         }
         self.job("housekeeping", Trouble::Housekeeping, |app| {
-            app.store.tick()
+            app.store.housekeeping()
         });
         end_what_has_gone(&self.app);
         if !app.is_practice() {
@@ -115,6 +117,33 @@ impl Jobs {
             }
         }
         self.last_round = Some(now);
+        // A backlog after sleep mustn't hold up this backup or the next round.
+        if check().is_ok()
+            && self
+                .schedules
+                .as_ref()
+                .is_none_or(thread::JoinHandle::is_finished)
+            && matches!(
+                try_it(&app, "checking schedules", |app| app.store.has_schedules()),
+                Went::Well(true)
+            )
+        {
+            let app = Arc::clone(&app);
+            let work = move || {
+                if !app.live.is_over() && app.store.is_in_place() {
+                    attempt(&app, "filing scheduled issues", true, Store::run_schedules);
+                }
+            };
+            match thread::Builder::new().name("schedules".into()).spawn(work) {
+                Ok(job) => self.schedules = Some(job),
+                Err(error) => write_down(
+                    &self.app.store,
+                    &self.app.settings.log,
+                    "starting schedules",
+                    &error,
+                ),
+            }
+        }
         Folder::InPlace
     }
 
@@ -153,13 +182,16 @@ impl Jobs {
 
         // While one is under way a second would be refused, and its hour would be lost. The
         // next round asks again.
-        let is_due_now = is_due(self.newest, now, HOUR) && is_due(self.last_backup, now, HOUR);
         if self.last_round.is_none() {
             // If that can't be read, the next hour's backup finds out why.
             let _ = store.look_for_a_first_copy();
         }
-        let is_time = is_due_now || store.wants_second_copy();
-        if is_time && !store.is_backing_up() && check().is_ok() {
+        if store.is_backing_up() || check().is_err() {
+            return;
+        }
+        let is_due_now = is_due(self.newest, now, HOUR)
+            && (is_due(self.last_backup, now, HOUR) || store.take_backup_retry());
+        if is_due_now || store.wants_second_copy() {
             self.last_backup = Some(now);
             self.backup = Some(back_up(store, log, &self.app.live));
         }
@@ -324,7 +356,7 @@ pub(crate) fn save_a_sign_of_life(app: &App) {
         return;
     }
     attempt(app, "saving a first sign of life", true, |store| {
-        store.tick()
+        store.housekeeping()
     });
 }
 

@@ -53,7 +53,7 @@ impl Tx<'_> {
              VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
             params![
                 self.now,
-                self.ctx.actor.author()?,
+                if self.call.is_some_and(|call| call.op == "automation_run") { Actor::System } else { self.ctx.actor }.author()?,
                 self.ctx.session,
                 self.ctx.request_id.map(|id| id.to_string()),
                 self.call.map(|call| call.op),

@@ -75,6 +75,9 @@ pub(crate) const MIGRATIONS: &[TableFile] = &[
     TableFile::new(include_str!("migrations/0019_pauses.sql")),
     TableFile::new(include_str!("migrations/0020_page_files.sql")),
     TableFile::new(include_str!("migrations/0021_docs_folders.sql")),
+    TableFile::new(include_str!("migrations/0022_automations.sql")),
+    TableFile::new(include_str!("migrations/0023_automation_trash.sql")),
+    TableFile::new(include_str!("migrations/0024_automation_days.sql")),
 ];
 
 /// Who Nonlinear's own doings are recorded as.
@@ -868,9 +871,15 @@ impl Store {
 
     /// The regular housekeeping, called every 30 seconds.
     pub fn tick(&self) -> Result<(), CoreError> {
+        self.housekeeping()?;
+        self.run_schedules()
+    }
+
+    /// The server saves its sign of life without waiting for scheduled issues.
+    pub fn housekeeping(&self) -> Result<(), CoreError> {
         self.save_doubted();
         // With the words of answers in chats that still wait, if there are any.
-        self.save_words(true).map(drop)
+        self.save_words(true).map(|_| ())
     }
 
     /// Does the housekeeping, then `f`, and saves both. Nothing checks that `f`
@@ -1231,6 +1240,20 @@ fn change<T: Serialize>(
              This is a bug in Nonlinear."
                 .into(),
         ));
+    }
+    if newest_event(tx.conn)? > history {
+        // A broken rule must never take the caller's work or reply with it.
+        let kept = tx.shifts.borrow().len();
+        if let Err(error) = tx.try_record(|| crate::automations::follow(tx, history)) {
+            tx.shifts.borrow_mut().truncate(kept);
+            if tx.conn.is_autocommit() {
+                return Err(error);
+            }
+            crate::asks::add_notice(
+                tx,
+                "Automations couldn’t run. Your change was saved. Check your team’s automations.",
+            )?;
+        }
     }
     if let Some(id) = tx.ctx.request_id {
         tx.conn.execute(

@@ -163,6 +163,67 @@ fn there_is_a_backup_at_the_start_and_every_hour() {
     b.clock.clock.advance(HOUR);
     b.again();
     assert!(b.round());
+
+    // Cleanup from the last backup can take the folder after the round checked
+    // it but before the new backup starts. That mustn't cost us this hour.
+    b.clock.clock.advance(HOUR);
+    let starting = b.clock.stuck.lock().unwrap();
+    b.jobs.round();
+    let backup = b.jobs.last_backup().unwrap();
+    let cleanup = nonlinear_core::testing::hold_backups(&b.store);
+    drop(starting);
+    assert!(backup.recv().unwrap().is_err());
+    drop(cleanup);
+    assert!(b.round());
+}
+
+#[test]
+fn a_slow_failed_schedule_holds_up_neither_this_backup_nor_the_next() {
+    let mut b = Bench::new();
+    assert!(b.round());
+    let mut rule = common::window_ops::automation("Daily");
+    rule.then.clear();
+    // No such template. Hold the worker when it reports the failure.
+    rule.when = serde_json::from_value(json!({
+        "clock": {"every": "day", "at": "09:00", "template": 1}
+    }))
+    .unwrap();
+    b.store
+        .save_automation(&owner_ctx(), None, &rule, None)
+        .unwrap();
+    let store = Arc::downgrade(&b.store);
+    let (stopped, heard) = mpsc::channel();
+    let (release, wait) = mpsc::channel::<()>();
+    let wait = Mutex::new(wait);
+    b.store.when_changed(Box::new(move |event| {
+        if let Some(store) = store.upgrade()
+            && common::one::<bool>(
+                &store,
+                &format!(
+                    "SELECT EXISTS(SELECT 1 FROM automation_runs WHERE event={event} AND failed)"
+                ),
+            )
+        {
+            let _ = stopped.send(());
+            let _ = wait.lock().unwrap().recv();
+        }
+    }));
+    let (made, backups) = mpsc::channel();
+    let rounds = thread::spawn(move || {
+        for hours in [72, 1] {
+            b.clock.clock.advance(hours * HOUR);
+            let _ = made.send(b.round());
+        }
+        b
+    });
+    let limit = Duration::from_secs(10);
+    heard.recv_timeout(limit).unwrap();
+    let first = backups.recv_timeout(limit);
+    let second = first.as_ref().ok().map(|_| backups.recv_timeout(limit));
+    drop(release);
+    let _b = rounds.join().unwrap();
+    assert_eq!(first, Ok(true));
+    assert_eq!(second, Some(Ok(true)));
 }
 
 #[test]

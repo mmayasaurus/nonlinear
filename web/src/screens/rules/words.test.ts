@@ -30,7 +30,7 @@ test('a rule is said in one sentence', () => {
     'If the type is bug or docs, the priority isn’t Urgent and the project is Phone app, it gets the priority Medium, the label Import and the owner agent-a.',
   )
   expect(said([when('filed_by', 'owner', 'crew agent-a')], goes('Backlog'), project)).toBe('If you filed it or agent-a found it, it goes to Backlog in Phone app.')
-  expect(said([not('filed_by', 'outside')], { comment: 'Thanks' })).toBe('If nobody outside sent it, it gets a comment.')
+  expect(said([not('filed_by', 'outside')], { comment: 'Thanks' })).toBe('If it came from the team, it gets a comment.')
   expect(said([], goes('To do'))).toBe('Whatever it is, it goes to To do.')
 })
 
@@ -62,7 +62,7 @@ test('the rule above wins over the same thing, and it is named', () => {
   const now = draft([when('type', 'bug')], [priority(1), owner])
   const clash = clashOf(rules, now)
   expect(clash?.rule.id).toBe(2)
-  expect(clash && clashSaid(clash, known)).toEqual({ what: '“Rule 2” sets the priority, too', why: 'It stands above this one, so it wins: High, not Urgent.' })
+  expect(clash && clashSaid(clash, known)).toEqual({ what: '“Rule 2” sets the priority, too', why: 'It runs first, so the value will be “High” instead of “Urgent”.' })
   // Once it stands above that one, it wins itself.
   expect(clashOf(rules, { ...now, before: 2 })).toBeNull()
   // One that is changed goes by its own place.
@@ -74,7 +74,7 @@ test('the rule above wins over the same thing, and it is named', () => {
 
 test('a team and a status are both a place to go to', () => {
   const clash = clashOf([rule(1, [], [{ to_team: 'WEB' }])], draft([], [goes('To do')]))
-  expect(clash && clashSaid(clash, known)).toEqual({ what: '“Rule 1” says where it goes, too', why: 'It stands above this one, so it wins: Website, not To do.' })
+  expect(clash && clashSaid(clash, known)).toEqual({ what: '“Rule 1” says where it goes, too', why: 'It runs first, so the value will be “Website” instead of “To do”.' })
 })
 
 test('nothing is said about rules that are never in each other’s way', () => {

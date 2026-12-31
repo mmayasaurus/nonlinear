@@ -53,6 +53,7 @@ pub(crate) enum Way {
     Renamed,
     /// A page lies where it lay before.
     MovedPage,
+    Automation,
     Template,
     Triage,
     // Removing a reason must also undo the decision that came with it.
@@ -119,6 +120,16 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("snooze", Ok(())),
     ("save_field", Ok(())),
     ("judge", Ok(())),
+    ("save_automation", Ok(())),
+    ("automation_run", Ok(())),
+    (
+        "skip_automation",
+        Err("Review the next date in Automations."),
+    ),
+    (
+        "undo_automation",
+        Err("Review the issue before making this change again."),
+    ),
     ("save_template", Ok(())),
     ("set_triage_rule", Ok(())),
     ("pause", Ok(())),
@@ -407,6 +418,10 @@ pub(crate) fn way(kind: &str) -> Way {
         "issue.snooze" | "issue.snooze_time" => Way::Snooze,
         "own_field.save" => Way::SaveField,
         "issue.own" => Way::Fill,
+        "automation.save" => Way::Automation,
+        "automation.run" | "automation.tell" | "automation.stop" => Way::None,
+        "automation.trash" => Way::PutBack,
+        "automation.put_back" => Way::Trash,
         "template.save" => Way::Template,
         "template.trash" => Way::PutBack,
         "template.put_back" => Way::Trash,
@@ -455,7 +470,7 @@ pub(crate) fn way(kind: &str) -> Way {
     }
 }
 
-fn is_of_the_trash(ways: &[(i64, Way)]) -> bool {
+pub(crate) fn is_of_the_trash(ways: &[(i64, Way)]) -> bool {
     ways.iter().any(|(_, way)| way.is_of_the_trash())
 }
 
@@ -512,12 +527,6 @@ impl Verdict {
             .any(|(id, way)| *id == event && *way != Way::None)
     }
 
-    /// Whether something went into the trash or came back.
-    pub(crate) fn is_of_the_trash(&self) -> bool {
-        is_of_the_trash(&self.ways)
-    }
-
-    /// About all events that have this step.
     pub(crate) fn of(conn: &Connection, step: i64) -> Result<Verdict, CoreError> {
         // They were all made in one change, so they stand one after the other.
         let mut statement = conn.prepare_cached(
@@ -537,6 +546,7 @@ impl Verdict {
         let mut issues = HashSet::new();
         let mut list = false;
         let mut put_back = false;
+        let mut automated_trash = false;
         // Where the status of an issue changed, and which issues went into the trash or came
         // back by themselves.
         let (mut moved, mut binned) = (Vec::new(), HashSet::new());
@@ -548,6 +558,19 @@ impl Verdict {
                 break;
             }
             let (kind, op): (String, Option<String>) = (row.get(1)?, row.get(2)?);
+            // A run can be undone from Automations before the owner takes
+            // back the original edit. Leave that run out the second time.
+            if op.as_deref() == Some("automation_run")
+                && row.get::<_, i64>(0)? != step
+                && conn.query_row(
+                    "SELECT coalesce((SELECT first_event<=?1 AND undone IS NOT NULL
+                       FROM automation_runs WHERE event>=?1 ORDER BY event LIMIT 1),0)",
+                    [row.get::<_, i64>(0)?],
+                    |r| r.get::<_, bool>(0),
+                )?
+            {
+                continue;
+            }
             worn.push(wears(&kind));
             joined |= is_of_a_join(&kind);
             let call = CALLS.iter().find(|(name, _)| op.as_deref() == Some(*name));
@@ -562,7 +585,7 @@ impl Verdict {
                 {
                     Way::Verdict
                 }
-                (Some("judge"), "comment.add") => Way::Reason,
+                (Some("judge" | "automation_run"), "comment.add") => Way::Reason,
                 (Some("undo" | "undo_since"), "comment.trash" | "comment.put_back")
                     if conn.query_row(
                         "SELECT EXISTS(SELECT 1 FROM events WHERE id=?1 AND op='judge')",
@@ -641,6 +664,8 @@ impl Verdict {
                     }));
                 }
                 "issue.trash" | "issue.put_back" if !along => {
+                    automated_trash |=
+                        kind == "issue.trash" && op.as_deref() == Some("automation_run");
                     put_back |= kind == "issue.put_back" && op.as_deref() == Some("undo");
                     binned.insert(issue);
                 }
@@ -649,7 +674,9 @@ impl Verdict {
             ways.push((id, way));
         }
         // An issue that lost its claim to the trash gets its status back.
-        if is_of_the_trash(&ways) {
+        // An automation can put an issue in the trash after an unrelated edit.
+        // That edit still has to go back after the issue comes out.
+        if is_of_the_trash(&ways) && !automated_trash {
             moved.retain(|(_, issue)| binned.contains(issue));
             for ((id, way), worn) in ways.iter_mut().zip(worn) {
                 // Where two labels were joined, the one that went into the trash had nothing

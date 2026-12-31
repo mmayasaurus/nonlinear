@@ -41,7 +41,9 @@ use uuid::Uuid;
 /// it has one.
 fn seen_by(op: &Op) -> fn() {
     match op {
-        Op::React(_) | Op::SetField { .. } | Op::Fields { .. } => what_the_owner_is_told,
+        Op::Automations { .. } | Op::React(_) | Op::SetField { .. } | Op::Fields { .. } => {
+            what_the_owner_is_told
+        }
         Op::Wait { .. }
         | Op::Canvas { .. }
         | Op::CanvasList(_)
@@ -109,6 +111,9 @@ fn seen_by(op: &Op) -> fn() {
             OwnerOp::SaveView(_)
             | OwnerOp::SetFavorites(_)
             | OwnerOp::Snooze(_)
+            | OwnerOp::SaveAutomation { .. }
+            | OwnerOp::SkipAutomation { .. }
+            | OwnerOp::UndoAutomation { .. }
             | OwnerOp::SaveField(_) => what_the_owner_is_told,
             OwnerOp::ChangePage { .. }
             | OwnerOp::MovePage { .. }
@@ -161,9 +166,11 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::IssuesLines { .. }
             // It gives back a text, and only the everyday copy asks for one.
             | WindowOp::FarPicture { .. } => what_is_read,
-            WindowOp::SavedViews | WindowOp::Favorites | WindowOp::Snoozed => {
-                what_the_owner_is_told
-            }
+            WindowOp::AutomationRuns { .. }
+            | WindowOp::TryAutomation(_)
+            | WindowOp::SavedViews
+            | WindowOp::Favorites
+            | WindowOp::Snoozed => what_the_owner_is_told,
             WindowOp::CanvasSince { .. }
             | WindowOp::WhoWaits { .. }
             | WindowOp::FinishShapes { .. }
@@ -3303,6 +3310,76 @@ async fn what_the_owner_is_told() {
             InboxKind::Finished
         ]
     );
+
+    let rule = common::window_ops::automation("Welcome");
+    let team = rule.team.clone();
+    let trial: nonlinear_wire::AutomationTrial = ask(
+        &s,
+        &window,
+        Op::Window(WindowOp::TryAutomation(rule.clone())),
+    )
+    .await;
+    assert_eq!(trial.changed.len(), ids.len());
+    let save = |from, to| {
+        Op::Owner(OwnerOp::SaveAutomation {
+            from,
+            to,
+            before: None,
+        })
+    };
+    let saved: nonlinear_wire::SavedAutomation = ask(&s, &window, save(None, rule.clone())).await;
+    let list = async || -> Vec<nonlinear_wire::Automation> {
+        ask(&s, &a, Op::Automations { team: team.clone() }).await
+    };
+    let found = list().await.remove(0);
+    assert_eq!(
+        found,
+        nonlinear_wire::Automation {
+            id: saved.id,
+            ..rule
+        }
+    );
+    let mut another = plain("Another");
+    another.team = Some(team.clone());
+    let id = create(&s, another).await;
+    let runs: Vec<nonlinear_wire::AutomationRun> = ask(
+        &s,
+        &window,
+        Op::Window(WindowOp::AutomationRuns { team: team.clone() }),
+    )
+    .await;
+    assert_eq!(runs[0].issue.as_ref(), Some(&id));
+    let _: Vec<i64> = ask(
+        &s,
+        &window,
+        Op::Owner(OwnerOp::UndoAutomation {
+            anyway: None,
+            rule: saved.id,
+            events: vec![runs[0].event],
+        }),
+    )
+    .await;
+    assert!(s.store.view_issue(&id).unwrap().comments.is_empty());
+    let mut daily = found.clone();
+    daily.then.clear();
+    daily.when = nonlinear_wire::When::Clock(nonlinear_wire::Schedule {
+        template: 1,
+        every: nonlinear_wire::Frequency::Day,
+        first_on: None,
+        due_after_days: None,
+        turns: Vec::new(),
+        wait: false,
+        at: "09:00".into(),
+    });
+    let _: nonlinear_wire::SavedAutomation = ask(&s, &window, save(Some(found), daily)).await;
+    let at = list().await[0].next_at.unwrap();
+    let _: () = ask(
+        &s,
+        &window,
+        Op::Owner(OwnerOp::SkipAutomation { rule: saved.id, at }),
+    )
+    .await;
+    assert!(list().await[0].next_at.unwrap() > at);
 }
 
 #[tokio::test]

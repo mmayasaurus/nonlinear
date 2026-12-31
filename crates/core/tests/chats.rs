@@ -3081,6 +3081,7 @@ fn who_put_a_chat_in_the_trash_is_found_by_the_index() {
         "project",
         "team",
         "template",
+        "automation",
         "view",
         "own_field",
     ];

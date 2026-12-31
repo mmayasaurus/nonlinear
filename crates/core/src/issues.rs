@@ -1163,3 +1163,38 @@ pub(crate) fn inside_spelling(
     }
     Ok(None)
 }
+
+pub(crate) fn scheduled(
+    tx: &Tx,
+    team: &str,
+    template: i64,
+    owner: Option<&String>,
+    due_on: Option<String>,
+) -> Result<i64, CoreError> {
+    let mut new = NewIssue {
+        owners: owner.cloned().into_iter().collect(),
+        due_on,
+        team: Some(team.into()),
+        ..Default::default()
+    };
+    let chosen = crate::templates::scheduled(
+        tx,
+        crate::teams::team_id(tx.conn, team)?,
+        &mut new,
+        template,
+    )?;
+    let given = Given::read(
+        &new,
+        parse_labels(&new.labels)?,
+        clean_touches(&new.touches)?,
+    )?;
+    let place = Destination::of(tx, &new)?;
+    let (issue, _) = insert_issue(tx, &new, given, place, true)?;
+    tx.conn.execute(
+        "UPDATE issues SET template_id=?1 WHERE id=?2",
+        (template, issue.id),
+    )?;
+    crate::templates::set_owner(tx, &issue, &chosen, &new)?;
+    crate::named_in::issue(tx.conn, issue.id)?;
+    Ok(issue.id)
+}

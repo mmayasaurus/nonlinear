@@ -51,6 +51,7 @@ Find and work on issues:
   resolve      Record the resolution and leave the issue open
   done         Mark work as finished
   check        Pass or return someone else's work after claiming the review
+  automations  List a team's automations with --team PREFIX
   templates    List issue templates for non create --template NAME
   create       File a new issue
 Canvases and notes:

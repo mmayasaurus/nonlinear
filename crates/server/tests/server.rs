@@ -709,6 +709,17 @@ fn owner_ops() -> Vec<OwnerOp> {
             event: 1,
             shared_projects: vec![],
         }])),
+        OwnerOp::SaveAutomation {
+            from: None,
+            to: common::window_ops::automation("Welcome"),
+            before: None,
+        },
+        OwnerOp::SkipAutomation { rule: 1, at: 1 },
+        OwnerOp::UndoAutomation {
+            anyway: None,
+            rule: 1,
+            events: vec![1],
+        },
         OwnerOp::SaveTemplate {
             from: None,
             to: nonlinear_wire::IssueTemplate {
@@ -878,6 +889,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
             },
             true,
         ),
+        (Op::Automations { team: "TST".into() }, true),
         (Op::Templates { team: None }, true),
         (Op::Triage { team: None }, true),
         (
@@ -1501,6 +1513,8 @@ async fn the_owner_may_do_what_agents_do_and_its_own() {
         }
         let expected = match op {
             OwnerOp::Answer { .. } | OwnerOp::RejectReport { .. } | OwnerOp::Undo { .. } => 404,
+            // This rule has no schedule or runs yet.
+            OwnerOp::SkipAutomation { .. } | OwnerOp::UndoAutomation { .. } => 400,
             // No font was sent.
             OwnerOp::AddFont { .. } | OwnerOp::RenameFont { .. } => 404,
             // There is one label only.
@@ -3839,6 +3853,8 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::Basics
         | WindowOp::SavedViews
         | WindowOp::Favorites
+        | WindowOp::AutomationRuns { .. }
+        | WindowOp::TryAutomation(_)
         | WindowOp::Snoozed
         | WindowOp::WaitingOnYou
         | WindowOp::NamedIn { .. }

@@ -216,7 +216,9 @@ docs/notes/stage-9b-trial.md, docs/notes/stage-9b-results.md
 - [ ] **Step 6: Commit.** `git commit -m "docs: draw automation and reports, and record the trial"`
 
 ### Task 2: Core: automations, by event and by the clock
-**Files:** Create: `crates/core/src/{automations,rule_trial,recipes}.rs`, `NNNN_automations.sql`. Modify: `rules.rs`, `rule_effects.rs`, `store.rs` (`tick`), `inbox.rs`, `crates/wire/src/rule.rs`. Test: `crates/core/tests/{automations,rule_trial}.rs`. **Waits for:** 9a's Tasks 4, 9 and 12, stage 4's Task 5 (`FilterBy` in Rust, and `cases.json`)
+**Built in #0.** The first events, limits, runs and historical trial share 9a’s `automations.rs` and migration 0016. The window calls `TryAutomation` and `AutomationRuns`. Saving, switching and dragging use `SaveAutomation`. Only the owner can save, skip or undo runs. Agents read with `non automations --team PREFIX` or the MCP tool `automations`. The trial looks back 30 calendar days and counts missing evidence. The remaining interfaces below describe the wider stage.
+
+**Files:** Create: `crates/core/src/{automations,rule_trial,recipes}.rs`, `NNNN_automations.sql`. Modify: `store.rs` (`tick`), `inbox.rs`, `crates/wire/src/automation.rs`. Test: `crates/core/tests/{automations,rule_trial}.rs`. **Waits for:** 9a's Tasks 4, 9 and 12, stage 4's Task 5 (`FilterBy` in Rust, and `cases.json`)
 
 **Interfaces. Produces:**
 ```rust
@@ -271,17 +273,21 @@ the_four_recipes_that_file_nothing_are_valid_and_off()
 - [ ] **Step 2: Run, implement, run.** Expected: 14 passed. Today a pull request whose title begins with `Revert "` names no issue at all (`pull_ids.rs`), so nothing is finished by it. That stays. **Commit.** `git commit -m "core, server: read issue numbers in commits and check branches"`
 
 ### Task 5: Core: automations that make work for agents
-**Files:** Modify: `rule_effects.rs`, `automations.rs`, `next.rs` (the reason). Test: `crates/core/tests/automation_work.rs`. **Waits for:** Task 2, 9a's Task 3
+**Built in #0.** Scheduled issues use the same template fields and owner checks as ordinary issues. The run links the issue and the automation. It starts no program. Event-based filing, grouping and a reason in the brief remain.
+
+**Files:** Modify: `automations.rs`, `next.rs` (the reason). Test: `crates/core/tests/automation_work.rs`. **Waits for:** Task 2, 9a's Task 3
 
 **Interfaces. Produces:** in `Effect::File` of 9a's Task 12 also `under: bool` and `owner: Option<String>`, and `Once::PerIssue`; an issue that was made this way says which automation it was and what set it off (`issues.made_by_rule`, `issues.made_for_event`, in `NNNN_automations.sql`, or in a file of its own if that is merged).
 - [ ] **Step 1: Write the failing tests:** `an_issue_it_makes_is_like_any_other` (claim, brief, proof, check); `its_brief_says_why_it_exists` ("Made by "Failed checks", because the checks of pull request 33 failed"); `while_one_is_open_no_second_one_comes`; `what_it_made_doesnt_set_it_off_again`; `an_owner_who_has_retired_gets_nothing_and_it_says_so`; `from_an_event_outside_it_waits_in_triage`; `words_of_the_event_are_quoted_and_marked` (they never become the title or a line of "Done means"); `one_issue_can_name_all_that_fit` ("These 23 haven't moved for 6 months" is one issue with 23 links, and no second one while it is open); `the_two_recipes_that_file_an_issue_are_valid_and_off`; `nobody_is_started`.
 - [ ] **Step 2: Run, implement, run.** Expected: 10 passed. The two recipes: a fact whose "check again" day has come; once a month one list of what nobody touched for six months, by project. That list leaves out what is in the running cycle, starts or is due later, is put away or has a target. **Commit.** `git commit -m "core: let automations file work from a template"`
 
 ### Task 6: Web: automations
+**Built in #0.** The team tab, list, form, trial and recent runs extend `screens/rules/`. Scheduled issues reuse `screens/repeats/`. The browser case is in `web/tests/automations.spec.ts`. Browser verification and the wider controls below remain.
+
 
 *Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 28, Step 5, says so at a rule that names something that is gone.*
 
-**Files:** Modify: 9a's `screens/automations/`, `screens/{history,team}/`. Test: `web/tests/automations.spec.ts`. **Waits for:** Tasks 1 (first group), 2 to 5
+**Files:** Modify: 9a's `screens/rules/`, `screens/{history,team}/`. Test: `web/tests/automations.spec.ts`. **Waits for:** Tasks 1 (first group), 2 to 5
 - [ ] **Step 1: Write the failing browser tests:** the page of 9a now has every kind of line, those for Triage, for issues that come back and for views among them, with a filter by kind; an automation reads as one sentence, also to VoiceOver, and each part of the sentence is what one presses to change it; "What would it have done?" lists the last 30 days with issue and change, says how many it looked at and what isn't known, and at first has to be opened once before the switch works; "Try it on an issue" says "Nothing was changed"; recipes stand at the top of an empty page; each has "Last ran", how often this week, and what it did, each line leading to its issue; "Take back what it did today" is one undo; one that was switched off stands at the top with the reason; on an issue the history says "by the automation "…"" with a link; "Required before moving" and "Branch checks" stand together under "Proof" in a team's settings, as "Before a card moves", and each says how many open issues lack something now; it copies as text and can be made from such a text, which is shown first.
 - [ ] **Step 2: Run, implement as drawn, run.** **Commit.** `git commit -m "web: make, try and switch automations"`
 

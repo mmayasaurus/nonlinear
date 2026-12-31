@@ -16,6 +16,7 @@ import { weekdayOf } from '../../parts/typed-day.ts'
 import { WhileHere } from '../../parts/while-here.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
 import { OWNER, whoName } from '../issues/words.tsx'
+import { MoreOptions } from '../team/step.tsx'
 import { useSending } from '../panes/sending.tsx'
 import type { Every, Repeat, RepeatDraft } from '../planning/made-of.ts'
 import { ordinal, shortOrdinal, weekdayName } from '../planning/words.ts'
@@ -31,16 +32,22 @@ export interface ComeBackProps {
   /** Like "2026-12-26": the day that it is for the whole workspace, and not that of the Mac. */
   today: string
   /** The days of the next three. The page has no calendar of its own that could say something else. */
-  onLook: (repeat: Repeat, first_on: string) => Promise<readonly string[]>
+  onLook?: (repeat: Repeat, first_on: string) => Promise<readonly string[]>
   /** It is kept once the server has it, and breaks with the server's sentence if that says no. */
-  onSave: (draft: RepeatDraft) => Promise<unknown>
+  onSave: (draft: RepeatDraft, wait: boolean) => Promise<unknown>
+  schedule?: {
+    wait: boolean
+    conflict: boolean
+    preview: (id: number) => ReactNode
+  }
   onClose: () => void
   isOpen: boolean
   off?: string | undefined
 }
 
 /** Lets an issue come back on certain days. */
-export function ComeBack({ what, first, crew, today, onLook, onSave, onClose, isOpen, off }: ComeBackProps) {
+export function ComeBack({ schedule, what, first, crew, today, onLook, onSave, onClose, isOpen, off }: ComeBackProps) {
+  const [wait, setWait] = useState(schedule?.wait ?? false)
   const [draft, setDraft] = useState(() => first ?? usualRepeat(today))
   /** Fields for a number, with something in them that is none. */
   const [odd, setOdd] = useState<readonly string[]>([])
@@ -60,8 +67,77 @@ export function ComeBack({ what, first, crew, today, onLook, onSave, onClose, is
     : null
   const save = () => {
     if (missing !== null || off !== undefined) return
-    send('save', async () => { await onSave({ ...draft, turns }) }, onClose)
+    send('save', async () => { await onSave({ ...draft, turns }, wait) }, onClose)
   }
+  const start = (
+    <Line name="Start date">
+      <DayPick
+        label="Start date"
+        side="bottom start"
+        today={today}
+        value={draft.first_on}
+        // It always begins on some day.
+        onChange={(day) => { if (day !== null) setDraft((now) => beginOn(now, day)) }}
+        button={<Button size="snug" icon="calendar" off={off}><span className="unseen">Start date: </span>{dayInWords(draft.first_on, today, 'plain')}<Opens /></Button>}
+      />
+    </Line>
+  )
+  const choices = (
+    <div className="repeat-form">
+      {'templates' in what && (
+        <Line name="Template">
+          <Picker label="Template" none="Choose one" caret off={off} width={300} choices={what.templates} value={draft.template} onChange={(template) => { change({ template }) }} />
+        </Line>
+      )}
+      <Line name="Every">
+        {onLook ? <EveryPick {...{ draft, off }} onRepeat={setRepeat} onOdd={isOdd('each')} /> : <>
+          <Segments off={off} label="Repeat every" value={unitOf(every)} choices={(['day', 'week', 'month'] as const).map((id) => ({ id, name: id }))}
+            onChange={(unit) => { setRepeat({ every: everyFrom(unit, today) }) }} />
+          {typeof every === 'object' && 'week' in every && <div className="repeat-days">
+            <Boxes several label="On which days" off={off} choices={boxes} value={every.week.map(String)} onChange={(days) => { setRepeat({ every: { week: days.map(Number) } }) }} />
+          </div>}
+          {typeof every === 'object' && 'month_day' in every && <Picker label="Day of month" none="" caret off={off} choices={dates} value={every.month_day} onChange={(month_day) => { setRepeat({ every: { month_day } }) }} />}
+        </>}
+      </Line>
+      <Line name="At"><TimePick value={draft.repeat.at} off={off} onChange={(at) => { setRepeat({ at }) }} /></Line>
+      {onLook && start}
+      {(onLook || schedule) && <>
+        <Line name="Due date"><DuePick value={draft.due_after_days} off={off} onChange={(due_after_days) => { change({ due_after_days }) }} onOdd={isOdd('due')} /></Line>
+        <Line name="Assignment">
+          <WhoPick useTemplate={!!schedule} {...{ who, crew, off }} turns={draft.turns} onWho={setWho} onTurns={(now) => { change({ turns: now }) }} />
+        </Line>
+      </>}
+      {schedule && <Line name="If still open">
+        <Segments label="If the previous issue is still open" off={off} value={wait ? 'wait' : 'file'}
+          choices={[{ id: 'wait', name: 'Wait until it closes' }, { id: 'file', name: 'File another issue' }]}
+          onChange={(choice) => { setWait(choice === 'wait') }} />
+      </Line>}
+      {(!schedule || missing) && <div className="repeat-next" role="status">
+        <Icon name="calendar" size={17} />
+        {missing === null
+          ? !onLook ? <p>Uses your Mac’s local time and the latest version of the template.</p> : <NextThree key={JSON.stringify([draft.repeat, draft.first_on])} repeat={draft.repeat} first_on={draft.first_on} {...{ today, turns, onLook }} />
+          : <p>{missing}</p>}
+      </div>}
+      <Refused what="Not saved.">{problem}</Refused>
+    </div>
+  )
+  const actions = <>
+    <Button onPress={onClose}>Cancel</Button>
+    <Button look="primary" off={off} isDisabled={missing !== null} isPending={isSending} onPress={save}>
+      {schedule?.conflict ? 'Replace saved schedule' : first && 'templates' in what ? 'Save' : 'Schedule issue'}
+    </Button>
+  </>
+  if (schedule) return <div className="automation-schedule">
+    <h3>How often</h3>
+    <div className="rules-box">{choices}</div>
+    {draft.template !== null && schedule.preview(draft.template)}
+    <MoreOptions count={2} about="Start date and missed issues">
+      {start}
+      <p>Uses your Mac’s local time. If your Mac misses several dates, Nonlinear files one issue when it wakes up.</p>
+    </MoreOptions>
+    {schedule.conflict && <p role="alert">The schedule changed in another window. Saving will replace that version with your edits.</p>}
+    <div className="automation-actions">{actions}</div>
+  </div>
   return (
     <Dialog
       title="Set up recurring issue"
@@ -71,47 +147,10 @@ export function ComeBack({ what, first, crew, today, onLook, onSave, onClose, is
       onClose={onClose}
       // All that was chosen would be gone.
       stays
-      note="No new issue is created while the previous one is open."
-      actions={
-        <>
-          <Button onPress={onClose}>Cancel</Button>
-          <Button look="primary" off={off} isDisabled={missing !== null} isPending={isSending} onPress={save}>{first && 'templates' in what ? 'Save' : 'Schedule issue'}</Button>
-        </>
-      }
+      note={onLook ? "No new issue is created while the previous one is open." : "If your Mac misses several dates, Nonlinear files one issue when it wakes up."}
+      actions={actions}
     >
-      <div className="repeat-form">
-        {'templates' in what && (
-          <Line name="Template">
-            <Picker label="Template" none="Choose one" caret off={off} width={300} choices={what.templates} value={draft.template} onChange={(template) => { change({ template }) }} />
-          </Line>
-        )}
-        <Line name="Every">
-          <EveryPick {...{ draft, off }} onRepeat={setRepeat} onOdd={isOdd('each')} />
-        </Line>
-        <Line name="At"><TimePick value={draft.repeat.at} off={off} onChange={(at) => { setRepeat({ at }) }} /></Line>
-        <Line name="Start date">
-          <DayPick
-            label="Start date"
-            side="bottom start"
-            today={today}
-            value={draft.first_on}
-            // It always begins on some day.
-            onChange={(day) => { if (day !== null) setDraft((now) => beginOn(now, day)) }}
-            button={<Button size="snug" icon="calendar" off={off}><span className="unseen">Start date: </span>{dayInWords(draft.first_on, today, 'plain')}<Opens /></Button>}
-          />
-        </Line>
-        <Line name="Due date"><DuePick value={draft.due_after_days} off={off} onChange={(due_after_days) => { change({ due_after_days }) }} onOdd={isOdd('due')} /></Line>
-        <Line name="Assignment">
-          <WhoPick {...{ who, crew, off }} turns={draft.turns} onWho={setWho} onTurns={(now) => { change({ turns: now }) }} />
-        </Line>
-        <div className="repeat-next" role="status">
-          <Icon name="calendar" size={17} />
-          {missing === null
-            ? <NextThree key={JSON.stringify([draft.repeat, draft.first_on])} repeat={draft.repeat} first_on={draft.first_on} {...{ today, turns, onLook }} />
-            : <p>{missing}</p>}
-        </div>
-        <Refused what="Not saved.">{problem}</Refused>
-      </div>
+      {choices}
     </Dialog>
   )
 }
@@ -126,7 +165,7 @@ function Line({ name, children }: { name: string; children: ReactNode }) {
 }
 
 /** "The next three come on December 28, January 11 and January 25." */
-function NextThree({ repeat, first_on, today, turns, onLook }: Pick<ComeBackProps, 'today' | 'onLook'> & { repeat: Repeat; first_on: string; turns: readonly string[] }) {
+function NextThree({ repeat, first_on, today, turns, onLook }: Required<Pick<ComeBackProps, 'today' | 'onLook'>> & { repeat: Repeat; first_on: string; turns: readonly string[] }) {
   const [days, setDays] = useState<readonly string[] | 'unknown' | null>(null)
   const look = useEffectEvent(() => onLook(repeat, first_on))
   useEffect(() => {
@@ -311,6 +350,7 @@ function Count({ label, value, least, most, off, onChange, onOdd }: { label: str
 
 type Who = 'free' | 'same' | 'turns'
 interface WhoPickProps extends Pick<ComeBackProps, 'crew' | 'off'> {
+  useTemplate: boolean
   who: Who
   turns: readonly string[]
   onWho: (who: Who) => void
@@ -318,7 +358,7 @@ interface WhoPickProps extends Pick<ComeBackProps, 'crew' | 'off'> {
 }
 
 /** Whoever is free, always the same one, or some of them one after the other. */
-function WhoPick({ who, turns, crew, off, onWho, onTurns }: WhoPickProps) {
+function WhoPick({ useTemplate, who, turns, crew, off, onWho, onTurns }: WhoPickProps) {
   const face = (name: string, size = 20) => <Portrait name={whoName(name)} face={crew.find((one) => one.name === name)?.portrait} owner={name === OWNER} size={size} silent />
   const list = useRef<HTMLOListElement>(null)
   const everybody = [...crew.map(({ name }) => name), OWNER]
@@ -334,7 +374,7 @@ function WhoPick({ who, turns, crew, off, onWho, onTurns }: WhoPickProps) {
   }
   return (
     <>
-      <Segments<Who> label="Assignment" off={off} choices={[{ id: 'free', name: 'Any available agent' }, { id: 'same', name: 'Same agent' }, { id: 'turns', name: 'In rotation' }]} value={who} onChange={onWho} />
+      <Segments<Who> label="Assignment" off={off} choices={[{ id: 'free', name: useTemplate ? 'Use template' : 'Any available agent' }, { id: 'same', name: 'Same agent' }, { id: 'turns', name: 'In rotation' }]} value={who} onChange={onWho} />
       {who === 'same' && (
         <Picker
           label="Same agent"

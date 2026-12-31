@@ -92,6 +92,8 @@ pub(crate) async fn answer(
                 | WindowOp::RoomPage { .. }
                 | WindowOp::SeenRoom { .. }
                 | WindowOp::ListRoom { .. }
+                | WindowOp::AutomationRuns {..}
+                | WindowOp::TryAutomation(_)
                 | WindowOp::SavedViews
                 | WindowOp::Favorites
                 | WindowOp::Snoozed
@@ -304,6 +306,12 @@ pub(crate) async fn answer(
             .await
         }
         WindowOp::Rows(which) => at_the_store(app, move |app| value(app.store.rows(which))).await,
+        WindowOp::AutomationRuns { team } => {
+            at_the_store(app, move |app| value(app.store.automation_runs(&team))).await
+        }
+        WindowOp::TryAutomation(rule) => {
+            at_the_store(app, move |app| value(app.store.try_automation(&rule))).await
+        }
         WindowOp::SavedViews => at_the_store(app, move |app| value(app.store.saved_views())).await,
         WindowOp::Favorites => at_the_store(app, move |app| value(app.store.favorites())).await,
         WindowOp::Snoozed => at_the_store(app, move |app| value(app.store.snoozed())).await,

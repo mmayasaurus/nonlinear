@@ -417,6 +417,7 @@ pub(crate) struct Settled {
 ///   `op = "after_going_back"`, the owner's notice is raised, a `"note"` line is written into
 ///   the history, GitHub's restore mark is set, and finally `settings['put_back']` is cleared.
 pub(crate) fn leave_that_day(tx: &Tx, way: Way<'_>) -> Result<Settled, CoreError> {
+    crate::automations::after_restore(tx)?;
     // The backup may predate a removal or a lower spending limit.
     tx.conn.execute(
         "UPDATE company_keys SET state='paused' WHERE state <> 'removed'",
@@ -646,7 +647,7 @@ pub(crate) struct Again {
 }
 
 /// What can be removed for good. Nobody of the crew ever is.
-const REMOVABLE: [TrashKind; 18] = [
+const REMOVABLE: [TrashKind; 19] = [
     TrashKind::Page,
     TrashKind::DocsFolder,
     TrashKind::Issue,
@@ -654,6 +655,7 @@ const REMOVABLE: [TrashKind; 18] = [
     TrashKind::File,
     TrashKind::Project,
     TrashKind::Template,
+    TrashKind::Automation,
     TrashKind::Label,
     TrashKind::Fact,
     TrashKind::Team,

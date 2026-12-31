@@ -400,9 +400,19 @@ pub(crate) fn put_in(tx: &Tx, issue: i64, to: &Status, way: Way) -> Result<(), C
     if to.id == from {
         return Ok(());
     }
+    // An automatic status change isn't a decision to wake a snoozed issue.
     if from_kind == "triage"
         && to.kind != "triage"
         && let Some(away) = crate::snooze::snoozed(tx.conn, issue, tx.now)?
+        && !tx
+            .call
+            .is_some_and(|call| matches!(call.op, "automation_run" | "undo_automation"))
+        && !tx.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM events WHERE step=?1 AND issue_id=?2
+             AND kind='issue.status' AND op='automation_run')",
+            (tx.call.and_then(|call| call.undoes), issue),
+            |row| row.get::<_, bool>(0),
+        )?
     {
         crate::snooze::put_away(tx, issue, Some(&away), None)?;
     }

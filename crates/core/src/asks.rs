@@ -214,46 +214,7 @@ impl Store {
             return self.answer_name_folder(ctx, folder, counts, None);
         }
         self.write(ctx, "answer", &(ask, answer), |tx| {
-            at_most(LONG, answer, "An answer", SHORTER)?;
-            if answer.trim().is_empty() {
-                return Err(CoreError::Invalid("An answer can't be empty.".into()));
-            }
-            let question = find(tx, ask)?;
-            let answer = chosen(&question.choices, answer);
-            if !question.open
-                && question.reported_by.is_none()
-                && question.answer.as_deref() == Some(answer)
-            {
-                return Ok(());
-            }
-            if let Some(decision) = question.decision {
-                brain::trash(tx, question.issue_id(), decision)?;
-            }
-            let decision = save_decision(tx, &question, answer)?;
-            let at = question.change_time(tx.now);
-            tx.conn.execute(
-                "UPDATE asks SET answer = ?1, answered_at = ?2, reported_by = NULL,
-                     closed_at = ?2, told_at = NULL, decision_id = ?3, closed_itself = 0
-                 WHERE id = ?4",
-                params![answer, at, decision, ask],
-            )?;
-            tx.conn.execute(
-                "UPDATE ask_shifts SET told_at = NULL WHERE ask_id = ?1",
-                [ask],
-            )?;
-            inbox::question_is_over(tx, ask)?;
-            record(
-                tx,
-                "ask.answer",
-                &question,
-                json!({
-                    "ask": ask,
-                    "answer": question.answer,
-                    "reported_by": question.reported_by,
-                    "decision": question.decision,
-                }),
-                json!({ "ask": ask, "answer": answer, "decision": decision }),
-            )
+            answer_in(tx, ask, answer)
         })
     }
 
@@ -953,4 +914,47 @@ fn record(
         crate::named_in::issue(tx.conn, issue)?;
     }
     tx.event(kind, question.issue_id(), before, after)
+}
+
+fn answer_in(tx: &Tx, ask: i64, answer: &str) -> Result<(), CoreError> {
+    at_most(LONG, answer, "An answer", SHORTER)?;
+    if answer.trim().is_empty() {
+        return Err(CoreError::Invalid("An answer can't be empty.".into()));
+    }
+    let question = find(tx, ask)?;
+    let answer = chosen(&question.choices, answer);
+    if !question.open
+        && question.reported_by.is_none()
+        && question.answer.as_deref() == Some(answer)
+    {
+        return Ok(());
+    }
+    if let Some(decision) = question.decision {
+        brain::trash(tx, question.issue_id(), decision)?;
+    }
+    let decision = save_decision(tx, &question, answer)?;
+    let at = question.change_time(tx.now);
+    tx.conn.execute(
+        "UPDATE asks SET answer = ?1, answered_at = ?2, reported_by = NULL,
+                     closed_at = ?2, told_at = NULL, decision_id = ?3, closed_itself = 0
+                 WHERE id = ?4",
+        params![answer, at, decision, ask],
+    )?;
+    tx.conn.execute(
+        "UPDATE ask_shifts SET told_at = NULL WHERE ask_id = ?1",
+        [ask],
+    )?;
+    inbox::question_is_over(tx, ask)?;
+    record(
+        tx,
+        "ask.answer",
+        &question,
+        json!({
+            "ask": ask,
+            "answer": question.answer,
+            "reported_by": question.reported_by,
+            "decision": question.decision,
+        }),
+        json!({ "ask": ask, "answer": answer, "decision": decision }),
+    )
 }

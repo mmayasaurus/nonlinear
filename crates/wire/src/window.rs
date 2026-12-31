@@ -115,6 +115,10 @@ pub enum WindowOp {
     },
     /// Answers a `RowsPage`.
     Rows(Rows),
+    AutomationRuns {
+        team: String,
+    },
+    TryAutomation(crate::Automation),
     SavedViews,
     Favorites,
     Snoozed,

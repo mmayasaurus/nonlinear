@@ -746,7 +746,17 @@ fn words(
                     )
                 }),
         ),
-        "template.save" => return its(text("name"), Text::Own),
+        "automation.stop" | "automation.tell" => return its(text("reason"), Text::Own),
+        "automation.skip" => {
+            number("at").map(|ms| format!("Next run {}", nonlinear_wire::Times::here().at(ms)))
+        }
+        "automation.undo" => side["runs"].as_array().map(|runs| match runs.len() {
+            1 => "Undid one run".into(),
+            n => format!("Undid {n} runs"),
+        }),
+        "automation.run" | "automation.save" | "template.save" => {
+            return its(text("name"), Text::Own);
+        }
         "team.triage" => {
             let rule = &side["rule"];
             let intake = if rule["agents_wait"] == true {
