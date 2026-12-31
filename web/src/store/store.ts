@@ -654,7 +654,7 @@ export class Store {
   readonly #onClock = () => {
     const now = Date.now()
     if (now - this.#lastHeard > this.#patience.silence) this.#stream?.abort()
-    if (this.#wordStream && now - this.#lastWordsHeard > this.#patience.silence) this.#wordStream.abort()
+    if (this.#wordStream && now - this.#lastWordsHeard > this.#patience.silence) this.#syncWords(true)
     if (Math.abs(now - this.#refreshed) < REFRESH || this.#standing.is !== 'here') return
     // Nobody sees this window. It is told once it is seen again, and then this comes at once.
     if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return

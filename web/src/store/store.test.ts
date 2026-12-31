@@ -1285,7 +1285,9 @@ const settled = () => new Promise((resolve) => setTimeout(resolve, 5))
 test('a connection that has died without a word is noticed by the clock', async () => {
   const pass = onAClock()
   const server = one()
-  await open(server)
+  const store = await open(server)
+  const heard = vi.fn()
+  const stop = store.followWords(1, heard)
   const count = () => server.names().filter((name) => name === 'rows').length
   // With a sign of life every 15 seconds nothing happens.
   let asked = 0
@@ -1301,6 +1303,10 @@ test('a connection that has died without a word is noticed by the clock', async 
   await settled()
   expect(asked).toBe(0)
   expect(count()).toBe(1)
+  // Only changes had a sign of life. Words must reconnect on their own.
+  server.sayNews({ chat: 1, state: 'writes' })
+  expect(heard).toHaveBeenCalledWith({ chat: 1, state: 'writes' })
+  stop()
   pass(60_000)
   await until('it to ask again', () => asked === 1)
 })

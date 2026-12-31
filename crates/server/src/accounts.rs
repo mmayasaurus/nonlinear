@@ -13,7 +13,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use nonlinear_core::{Account, CoreError, Ctx, Store, held_words};
-use nonlinear_wire::{AccountView, Accounts, AtWorkOn, NewAccount, RunsOn, SignInTo, WhichAccount};
+use nonlinear_wire::{
+    AccountView, Accounts, AtWorkOn, NewAccount, Part, RunsOn, SignInTo, WhichAccount,
+};
 use uuid::Uuid;
 
 use crate::door::App;
@@ -250,6 +252,20 @@ pub(crate) fn ask(app: &App, since: Instant) -> Result<Accounts, CoreError> {
         going,
     };
     if let Some(mut last) = last {
+        // Terminal doesn't tell us when sign-in finishes. A fresh account check does.
+        if let Some((_, before)) = &*last
+            && answer.accounts.iter().any(|now| {
+                now.program.facts().chat.is_some()
+                    && before.accounts.iter().any(|was| {
+                        was.program == now.program
+                            && was.id == now.id
+                            && was.signed_in != now.signed_in
+                    })
+            })
+        {
+            app.talks.look_again();
+            app.live.name(Part::Chats);
+        }
         *last = Some((asked, answer.clone()));
     }
     Ok(answer)

@@ -196,7 +196,7 @@ pub(crate) fn usual_of(
 }
 
 /// Refuses settings that let a model work by itself.
-fn never_by_itself(tuning: &Tuning) -> Result<(), CoreError> {
+pub(crate) fn never_by_itself(tuning: &Tuning) -> Result<(), CoreError> {
     let mut all = tuning.0.iter();
     if all.any(|(name, value)| is_by_itself(name) || says_by_itself(value)) {
         return Err(CoreError::Invalid(
