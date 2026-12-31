@@ -1,5 +1,5 @@
 import type { CodeBuffer } from '../wire/CodeBuffer.ts'
-import type { CodeDraft } from '../wire/CodeDraft.ts'
+import type { CodeDrafts } from '../wire/CodeDrafts.ts'
 import type { CodeHits } from '../wire/CodeHits.ts'
 import type { DocsPlace } from '../wire/DocsPlace.ts'
 import type { DocsChoice } from '../wire/DocsChoice.ts'
@@ -468,7 +468,7 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   lately: string[]
   code_open: CodeBuffer
   code_save: CodeBuffer
-  code_drafts: CodeDraft[]
+  code_drafts: CodeDrafts
   code_draft: null
   code_find: CodeHits
 }

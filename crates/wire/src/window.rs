@@ -769,6 +769,7 @@ pub enum WindowOp {
         folder: String,
         path: String,
         edit: Option<crate::CodeEdit>,
+        older: Option<i64>,
     },
     CodeSave {
         id: String,
@@ -778,6 +779,8 @@ pub enum WindowOp {
     },
     CodeDrafts {
         id: String,
+        #[serde(default)]
+        offset: usize,
     },
     CodeDraft {
         id: String,

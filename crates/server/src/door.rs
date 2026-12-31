@@ -1,7 +1,7 @@
 //! The one way in. Every request goes through `door`: where it was sent, which page
 //! it comes from, whose key it brought, what it asks for, what is written down about it.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::panic::AssertUnwindSafe;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicI64};
@@ -228,6 +228,7 @@ pub struct App {
     /// Which pages the owner opened lately, in `lately.json`.
     pub(crate) lately: crate::lately::Lately,
     pub(crate) find_code: crate::code::find::Searches,
+    pub(crate) code_answers: Mutex<BTreeMap<(String, String), bool>>,
 }
 
 /// What the log and the notice need to know about a request.
@@ -336,6 +337,7 @@ impl App {
             looking_up: LookingUp::default(),
             lately: crate::lately::Lately::default(),
             find_code: Default::default(),
+            code_answers: Default::default(),
         })
     }
 
@@ -546,6 +548,16 @@ impl App {
         })
     }
 
+    pub(crate) fn window_call_size(&self) -> usize {
+        // A draft carries the starting text, the previous draft and the new text.
+        // JSON.stringify can use six bytes for one character, plus the key and envelope.
+        if self.settings.max_call == MAX_CALL {
+            3 * 6 * nonlinear_wire::MAX_TEXT + 4096
+        } else {
+            self.settings.max_call
+        }
+    }
+
     /// The whole body of a call, if it isn't too long and arrives in time.
     async fn whole_call(
         &self,
@@ -553,12 +565,8 @@ impl App {
         body: &mut Body,
         caller: Caller,
     ) -> Result<Bytes, Refusal> {
-        // A draft carries the starting text, the previous draft and the new text.
-        // JSON.stringify can use six bytes for one character, plus the key and envelope.
-        let max = if matches!(caller, Caller::Window | Caller::Quick)
-            && self.settings.max_call == MAX_CALL
-        {
-            3 * 6 * nonlinear_wire::MAX_TEXT + 4096
+        let max = if matches!(caller, Caller::Window | Caller::Quick) {
+            self.window_call_size()
         } else {
             self.settings.max_call
         };

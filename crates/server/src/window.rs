@@ -1372,11 +1372,11 @@ pub(crate) async fn answer(
             })
             .await
         }
-        WindowOp::CodeDrafts { id } => {
+        WindowOp::CodeDrafts { id, offset } => {
             if app.is_only_looked_at() {
                 return Err(Refusal::forbidden("Open the Code tab in your current copy."));
             }
-            at_the_store(app, move |app| value(app.store.code_drafts(&id))).await
+            at_the_store(app, move |app| value(app.store.code_drafts(&id, offset))).await
         }
         WindowOp::CodeDraft { id, key, seen, draft } => {
             at_the_store(app, move |app| {
@@ -1387,42 +1387,65 @@ pub(crate) async fn answer(
             })
             .await
         }
-        WindowOp::CodeOpen { id, folder, path, edit } => {
+        WindowOp::CodeOpen { id, folder, path, edit, older } => {
             blocking(move || {
                 app.in_place()?;
                 let work = crate::code::save::Work { app: &app, id: &id, n: &folder, path: &path };
+                if let Some(older) = older {
+                    let root = crate::code::folder(&app, &id, &folder)?;
+                    let stamp = crate::code::save::stamp(&app, &root, &path)?;
+                    let (version_count, versions) = app.store.code_versions(&id, &folder, &path, &stamp, Some(older))?;
+                    return Ok(json!(nonlinear_wire::CodeBuffer { stamp, versions, version_count, ..Default::default() }));
+                }
                 work.buffer(edit.as_ref(), None).map(|buffer| json!(buffer))
             })
             .await?
         }
-        WindowOp::CodeSave { id, folder, path, edit } => {
+        WindowOp::CodeSave { id, folder, path, mut edit } => {
             let turn = app.busy.with("code save")?;
-            if crate::code::save::asks(&path) {
+            let file = (folder.clone(), path.clone());
+            let known = app.code_answers.lock().map_err(|_| Refusal::crashed())?.get(&file).copied();
+            let declined = || Refusal::invalid("The file wasn’t saved. Copy your changes or reopen Nonlinear to decide again.");
+            if known == Some(false) {
+                return Err(declined());
+            }
+            if known.is_none() && crate::code::save::asks(&path) {
+                let check = Arc::clone(&app);
+                let (issue, n, shown) = (id.clone(), folder.clone(), path.clone());
+                let (buffer, returned, target) = blocking(move || {
+                    check.in_place()?;
+                    check.store.takes_changes()?;
+                    let work = crate::code::save::Work { app: &check, id: &issue, n: &n, path: &shown };
+                    let buffer = work.buffer(Some(&edit), None)?;
+                    let root = crate::code::folder(&check, &issue, &n)?;
+                    Ok::<_, Refusal>((buffer, edit, root.path().join(&shown)))
+                }).await??;
+                edit = returned;
+                if let Some(why) = buffer.read_only {
+                    return Err(Refusal::forbidden(why));
+                }
+                if !buffer.places.is_empty() || buffer.tail == buffer.text {
+                    return Ok(json!(buffer));
+                }
+                if !target.to_str().is_some_and(is_readable_line) {
+                    return Err(Refusal::invalid("Check the file name before saving."));
+                }
                 takes_its_time(link);
                 let dialog = app.busy.with_dialog("confirm code save")?;
-                let (shown, issue, n) = (path.clone(), id.clone(), folder.clone());
                 let yes = ask(
                     &app,
                     window,
                     dialog,
-                    move |app| {
-                        let root = crate::code::folder(app, &issue, &n)?;
-                        let file = root.path().join(&shown);
-                        if !nonlinear_core::code::inside(&shown)
-                            || !file.to_str().is_some_and(is_readable_line)
-                        {
-                            return Err(Refusal::invalid("Check the file name before saving."));
-                        }
-                        Ok(format!(
-                            "This file can change what runs on this Mac. Save your changes?\n{}",
-                            file.display()
-                        ))
-                    },
+                    move |_| Ok(format!(
+                        "This file can change what runs on this Mac. Allow saves until you quit Nonlinear?\n{}",
+                        target.display()
+                    )),
                     |desk, words| Ok(json!(desk.yes(&words, "Save file"))),
                 )
-                .await?;
-                if yes != true {
-                    return Err(Refusal::invalid("The file wasn’t saved. You can keep editing."));
+                .await? == true;
+                app.code_answers.lock().map_err(|_| Refusal::crashed())?.insert(file, yes);
+                if !yes {
+                    return Err(declined());
                 }
             }
             blocking(move || {

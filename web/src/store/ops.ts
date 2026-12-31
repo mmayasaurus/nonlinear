@@ -496,6 +496,10 @@ export function writtenIn(op: Op): Written[] {
   if (pref) return isDraftKey(pref.key) ? textsIn('text', pref.value, new Set(['from'])) : []
   // The editor already kept the whole draft, including anything typed after this send.
   if (typeof op === 'object') {
+    if ('window' in op && typeof op.window === 'object' && 'code_draft' in op.window) {
+      const { draft } = op.window.code_draft
+      return draft ? [{ key: 'text', text: draft.edit.to }] : []
+    }
     if ('write_page' in op) return []
     // The lines of a file or the spot on a canvas were marked, and only the note was written.
     if ('add_note' in op) return textsIn('body', op.add_note.body, picked)

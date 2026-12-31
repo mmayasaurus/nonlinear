@@ -152,6 +152,7 @@ const calls: Record<string, (id: string) => string> = {
   change_docs_folder: () => 'Folder settings',
   new_page: () => 'A new page',
   write_page: () => 'A page edit',
+  code_draft: (id) => `A code draft for ${id}`,
   check_page: () => 'A page check',
   page_wrong: () => 'A note about a page',
   change_page: () => 'A change to a page',

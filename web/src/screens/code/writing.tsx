@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useImperativeHandle, useMemo, useRef, useSta
 import { diffArrays } from 'diff'
 import { useClock, When } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
+import { restKeys, useGoesAway } from '../../parts/hanging.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { toast } from '../../parts/toast.tsx'
 import { useNotNow, useStore } from '../../store/hooks.tsx'
@@ -11,6 +12,7 @@ import type { CodeDraft } from '../../wire/CodeDraft.ts'
 import type { CodeEdit } from '../../wire/CodeEdit.ts'
 import type { CodeLook } from '../../wire/CodeLook.ts'
 import { copyLater } from '../copying.ts'
+import { noteCodeSave } from '../shell/undoing.tsx'
 import { AsNamed } from '../said/folder-name.tsx'
 import { Both, chosen, type Choices } from './Both.tsx'
 import { Changes, type Side } from './changes.tsx'
@@ -64,12 +66,15 @@ export function Editor({ id, writing, book, look, close, saveRef }: {
   const [open] = useState(() => book.open(draft?.key ?? key, draft?.revision ?? null))
   const store = useStore()
   const off = useNotNow()
+  const section = useGoesAway<HTMLElement>()
+  const stay = () => { section.current?.focus({ preventScroll: true }) }
   const host = useRef<HTMLDivElement>(null)
   const view = useRef<TextEditor | undefined>(undefined)
   const [edit, showEdit] = useState(draft?.edit)
   const current = useRef(edit)
   const place = useRef(draft?.place ?? 0)
   const request = useRef(0)
+  const readingVersion = useRef(0)
   const saving = useRef(false)
   const lookAfterSave = useRef(false)
   const [busy, setBusy] = useState(false)
@@ -81,7 +86,9 @@ export function Editor({ id, writing, book, look, close, saveRef }: {
   const [choices, choose] = useState<Choices>({})
   const [joined, remember] = useState<Review>()
   const [review, inspect] = useState<Review>()
-  const [versions, list] = useState(false)
+  const [versions, list] = useState<{ shown: CodeBuffer['versions']; count: number; first: number }>()
+  const [loading, loadingMore] = useState(false)
+  const olderRequest = useRef(0)
   const [side, setSide] = useState<Side>('two')
   const [missing, setMissing] = useState<{ edit: CodeEdit; disk: string; version: string }>()
   const [left, leave] = useState<string>()
@@ -108,14 +115,25 @@ export function Editor({ id, writing, book, look, close, saveRef }: {
     remember(undefined)
     compare(undefined)
   })
+  const initiallyReadOnly = useEffectEvent(() => readOnly)
   useEffect(() => {
     const now = current.current
     if (!enabled || !host.current || !now) return
-    const editor = openText(host.current, path, now.to, line, place.current, readOnly, typed, tell)
+    const editor = openText(host.current, path, now.to, line, place.current, initiallyReadOnly(), typed, tell)
     view.current = editor
     return () => { editor.close(); view.current = undefined }
-  }, [enabled, path, line, readOnly])
-  useEffect(() => () => { request.current++; book.flush(open.key) }, [book, open])
+  }, [enabled, path, line])
+  useEffect(() => { view.current?.readOnly(readOnly) }, [readOnly])
+  useEffect(() => () => { request.current++; readingVersion.current++; olderRequest.current++; book.flush(open.key) }, [book, open])
+
+  const resolve = (answer: CodeBuffer) => {
+    if (section.current?.contains(document.activeElement)) {
+      restKeys()
+      stay()
+    }
+    compare(answer)
+    choose({})
+  }
 
   // A look can arrive after more typing, or after a later save. Only a
   // result for the very same text may change the editor or its undo stack.
@@ -129,14 +147,15 @@ export function Editor({ id, writing, book, look, close, saveRef }: {
     tell(undefined)
     showBuffer(answer)
     if (answer.places.length) {
-      if (conflict?.text !== answer.text) {
-        compare(answer)
-        choose({})
-      }
+      if (conflict?.text !== answer.text) resolve(answer)
       return
     }
+    if (conflict && section.current?.contains(document.activeElement)) {
+      restKeys()
+      stay()
+    }
     compare(undefined)
-    const text = sent ? answer.tail : answer.text
+    const text = wrote || (sent && sent.from !== sent.to) ? answer.tail : answer.text
     if (sent && sent.to !== text && sent.to !== sent.from) {
       remember({ title: 'Changes joined', before: sent.to, after: text, use: sent.to, act: 'Take out their changes' })
     }
@@ -151,16 +170,23 @@ export function Editor({ id, writing, book, look, close, saveRef }: {
       lookAfterSave.current = true
       return
     }
+    // A proposed restoration stays a preview until the owner chooses.
+    if (conflict && !dirty) return
     const ticket = ++request.current
     const sent = current.current
-    void store.call({ window: { code_open: { id, folder, path, edit: sent ?? null } } }).then((answer) => {
-      if (ticket === request.current) receive(answer, sent, false)
+    void store.call({ window: { code_open: { id, folder, path, older: null, edit: sent && sent.from !== sent.to ? sent : null } } }).then((answer) => {
+      if (ticket !== request.current) return
+      if (sent && sent.stamp !== answer.stamp) {
+        tell('The branch or work folder changed. Switch back to save here, or copy your changes.')
+        return
+      }
+      receive(answer, sent, false)
     }, (why: unknown) => { if (ticket === request.current) tell(message(why)) })
   })
   useEffect(() => { read() }, [look, retry, off])
 
   const selected = conflict && chosen(conflict, choices)
-  const canSave = dirty && enabled && !readOnly && !review && !versions && (!conflict || selected !== undefined)
+  const canSave = (dirty || !!conflict) && enabled && !readOnly && !review && !versions && (!conflict || selected !== undefined)
   const save = () => {
     if (!canSave || saving.current || off || !current.current) return
     let sent = current.current
@@ -169,7 +195,7 @@ export function Editor({ id, writing, book, look, close, saveRef }: {
       // First map undo over the other writer’s uncontroversial lines.
       // Only the choices at overlaps belong to our own edit.
       const ours = conflict.places.map((part) => part.above + part.yours).join('') + conflict.tail
-      view.current?.show(ours, false)
+      if (dirty) view.current?.show(ours, false)
       view.current?.show(selected, true)
       keep(sent, place.current)
       compare(undefined)
@@ -179,7 +205,9 @@ export function Editor({ id, writing, book, look, close, saveRef }: {
     lookAfterSave.current = false
     setBusy(true)
     book.flush(open.key)
-    void store.call({ window: { code_save: { id, folder, path, edit: sent } } }).then((answer) => {
+    const reply = store.call({ window: { code_save: { id, folder, path, edit: sent } } })
+    noteCodeSave(reply, store.whichData())
+    void reply.then((answer) => {
       if (ticket !== request.current) return
       saving.current = false
       setBusy(false)
@@ -210,32 +238,58 @@ export function Editor({ id, writing, book, look, close, saveRef }: {
   }, [store, disk, stamp, recent, after, before, left])
 
   const back = () => {
+    readingVersion.current++
+    olderRequest.current++
+    loadingMore(false)
     inspect(undefined)
-    list(false)
+    list(undefined)
     compare(undefined)
     requestAnimationFrame(() => { view.current?.focus() })
   }
   const bring = (restore: CodeEdit) => {
     if (current.current !== edit || saving.current) return
     const ticket = ++request.current
-    void store.call({ window: { code_open: { id, folder, path, edit: restore } } }).then((answer) => {
+    void store.call({ window: { code_open: { id, folder, path, older: null, edit: restore } } }).then((answer) => {
       if (ticket !== request.current || current.current !== edit) return
       if (answer.places.length) {
-        keep(restore, place.current)
-        view.current?.show(restore.to, false)
-        compare(answer)
-        choose({})
-      } else view.current?.show(answer.tail, true)
+        resolve(answer)
+      } else {
+        view.current?.show(answer.tail, true)
+        view.current?.focus()
+      }
     }, (why: unknown) => { if (ticket === request.current) tell(message(why)) })
   }
   const earlier = (sha: string) => {
     if (!edit) return
+    const ticket = ++readingVersion.current
     void version(store, sha).then((before) => {
+      if (ticket !== readingVersion.current || current.current?.to !== edit.to) return
+      stay()
       inspect({ title: 'Earlier version and your text', before, after: edit.to, use: before, act: 'Put this version back' })
-    }, (why: unknown) => { tell(message(why)) })
+    }, (why: unknown) => { if (ticket === readingVersion.current) tell(message(why)) })
+  }
+  const more = () => {
+    const older = versions?.shown.at(-1)?.event
+    if (!versions || !older || loading) return
+    const ticket = ++olderRequest.current
+    loadingMore(true)
+    void store.call({ window: { code_open: { id, folder, path, older, edit: null } } }).then((answer) => {
+      if (ticket !== olderRequest.current) return
+      loadingMore(false)
+      if (answer.stamp !== stamp) {
+        tell('The work folder changed. Go back and check the file.')
+        return
+      }
+      if (section.current?.contains(document.activeElement)) stay()
+      list({ ...versions, shown: [...versions.shown, ...answer.versions] })
+    }, (why: unknown) => {
+      if (ticket !== olderRequest.current) return
+      loadingMore(false)
+      tell(message(why))
+    })
   }
   const away = !!(review || versions || conflict)
-  return <section className="code-file" aria-label="Edit file">
+  return <section className="code-file" aria-label="Edit file" ref={section} tabIndex={-1}>
     <div className="code-name">
       <div className="code-title"><h2><AsNamed>{path}</AsNamed></h2></div>
       {dirty && <span className="code-dirty">Not saved yet</span>}
@@ -247,24 +301,24 @@ export function Editor({ id, writing, book, look, close, saveRef }: {
         </>}
         {!readOnly && <Button size="snug" look="primary" keys="⌘S" off={off} isPending={busy} isDisabled={!canSave} onPress={save}>Save</Button>}
         <Button size="snug" look="quiet" onPress={() => {
-          if (dirty) toast({ text: 'Find your changes in Code drafts.', note: book.state(open.key) })
+          if (dirty && !open.discarded) toast({ text: 'Find your changes in Code drafts.', note: book.state(open) })
           close()
         }}>Close</Button>
       </div>
     </div>
-    {problem && <div role="alert" className="code-message">{problem} <Button size="snug" onPress={() => { again((n) => n + 1) }}>Check again</Button></div>}
+    {problem && <div role="alert" className="code-message">{problem} <Button size="snug" onPress={() => { stay(); again((n) => n + 1) }}>Check again</Button></div>}
     {buffer?.read_only && <p className="code-message">{buffer.read_only}</p>}
     {!edit && !problem && <p className="code-message" role="status">Opening file…</p>}
     {edit && !enabled && <div className="code-message">This file is over 1 MB. This can get slow. <Button onPress={() => { allow(true) }}>Open anyway</Button></div>}
     {enabled && !away && joined && <div className="code-notice" role="status">
       Someone else changed this file. We joined the changes.
-      <Button size="snug" onPress={() => { inspect(joined) }}>Show changes</Button>
-      <Button size="snug" look="quiet" onPress={() => { remember(undefined) }}>Dismiss</Button>
+      <Button size="snug" onPress={() => { stay(); inspect(joined) }}>Show changes</Button>
+      <Button size="snug" look="quiet" onPress={() => { view.current?.focus(); remember(undefined) }}>Dismiss</Button>
     </div>}
     {!away && enabled && !readOnly && !dirty && recent && last && last.after !== left && missing && missing.disk === disk && missing.version === last.after && <div className="code-notice">
       Some lines you saved are gone.
       <Button size="snug" onPress={() => { bring(missing.edit) }}>Put them back</Button>
-      <Button size="snug" look="quiet" onPress={() => { leave(last.after) }}>Leave them out</Button>
+      <Button size="snug" look="quiet" onPress={() => { view.current?.focus(); leave(last.after) }}>Leave them out</Button>
     </div>}
     {!away && enabled && !readOnly && buffer.late.map((late, i) => <div key={i} className="code-notice">
       Another program wrote to an earlier copy.
@@ -275,23 +329,25 @@ export function Editor({ id, writing, book, look, close, saveRef }: {
     </div>)}
     {conflict && <Both buffer={conflict} choices={choices} onChoose={choose} />}
     {review ? <Changes path={path} file={{ before: review.before, now: review.after, kind: 'text', cut: false, notes: [] }}
-      side={side} onSide={setSide} summary={null} writer={undefined} comparedWith={review.title} stay={() => view.current?.focus()}
+      side={side} onSide={setSide} summary={null} writer={undefined} comparedWith={review.title} stay={stay}
       head={(more) => <div className="code-name"><strong className="code-title"><Words>{review.title}</Words></strong>{more}
         {!readOnly && (review.after === edit?.to
           ? <Button size="snug" onPress={() => { back(); view.current?.show(review.use, true); remember(undefined) }}>{review.act}</Button>
           : <span role="status">The file changed. Go back and compare it again.</span>)}
       </div>} /> : versions && <div className="code-both">
-      {buffer?.versions.map(({ at, before, after }, i) => <div key={i} className="code-name">
+      {versions.shown.map(({ at, before, after, event }) => <div key={event} className="code-name">
         <When at={at} form="at" />
         <Button size="snug" onPress={() => { earlier(before) }}>Before save</Button>
         <Button size="snug" onPress={() => { earlier(after) }}>After save</Button>
       </div>)}
+      {versions.shown.length < versions.count && <Button size="snug" isPending={loading} onPress={more}>Show {Math.min(15, versions.count - versions.shown.length)} more</Button>}
+      {versions.shown.length > versions.first && <Button size="snug" onPress={() => { stay(); olderRequest.current++; loadingMore(false); list({ ...versions, shown: versions.shown.slice(0, versions.first) }) }}>Show fewer</Button>}
     </div>}
     <div className="code-writing" ref={host} hidden={away || !enabled} />
     {edit && <div className="code-tools">
-      <span role="status" className="code-title">{dirty ? book.state(open.key) : saved ? 'Saved' : null}</span>
+      <span role="status" className="code-title">{dirty ? book.state(open) : saved ? 'Saved' : null}</span>
       {(dirty || problem) && <Button size="snug" look="quiet" onPress={() => { copyLater('the draft', Promise.resolve(edit.to)) }}>Copy draft</Button>}
-      {!away && last && <Button size="snug" look="quiet" onPress={() => { list(true) }}>Earlier versions</Button>}
+      {!away && last && <Button size="snug" look="quiet" onPress={() => { stay(); list({ shown: buffer.versions, count: buffer.version_count, first: buffer.versions.length }) }}>Earlier versions</Button>}
     </div>}
   </section>
 }

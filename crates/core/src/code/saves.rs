@@ -52,8 +52,13 @@ pub fn join_code(buffer: &mut CodeBuffer, from: &str, to: &str) {
 fn changed(before: &str, after: &str) -> String {
     let diff = TextDiff::from_lines(before, after);
     let mut ranges = Vec::new();
+    let mut more = 0;
     for op in diff.ops() {
         if op.tag() == similar::DiffTag::Equal {
+            continue;
+        }
+        if ranges.len() == 5 {
+            more += 1;
             continue;
         }
         let range = op.new_range();
@@ -63,6 +68,12 @@ fn changed(before: &str, after: &str) -> String {
         } else {
             start.to_string()
         });
+    }
+    if more > 0 {
+        return format!(
+            "Lines {} and {more} more. See Earlier versions in Code",
+            ranges.join(", ")
+        );
     }
     if ranges.len() == 1 && !ranges[0].contains(' ') {
         format!("Line {}", ranges[0])
@@ -116,19 +127,27 @@ impl Store {
     /// where a program might still write.
     pub fn released_code_copy(&self, kept: &str) -> Result<(), CoreError> {
         self.without_history(|tx| {
+            self.takes_changes()?;
             tx.conn
                 .execute("UPDATE code_saves SET kept='' WHERE kept=?1", [kept])?;
             Ok(())
         })
     }
 
-    pub fn code_drafts(&self, id: &str) -> Result<Vec<CodeDraft>, CoreError> {
+    pub fn code_drafts(
+        &self,
+        id: &str,
+        offset: usize,
+    ) -> Result<nonlinear_wire::CodeDrafts, CoreError> {
         self.read(|conn| {
             let issue = find_issue(conn, id)?;
-            let mut list =
-                conn.prepare("SELECT draft FROM code_drafts WHERE issue_id=?1 ORDER BY at DESC")?;
-            let rows = list.query_map([issue.id], |row| row.get::<_, String>(0))?;
-            rows.map(|row| Ok(serde_json::from_str(&row?)?)).collect()
+            let total = conn.query_row("SELECT count(*) FROM code_drafts WHERE issue_id=?1", [issue.id], |row| row.get::<_, u32>(0))? as usize;
+            let mut list = conn.prepare(
+                "SELECT draft FROM code_drafts WHERE issue_id=?1 ORDER BY at DESC, key LIMIT 15 OFFSET ?2"
+            )?;
+            let rows = list.query_map(params![issue.id, i64::try_from(offset).unwrap_or(i64::MAX)], |row| row.get::<_, String>(0))?;
+            let drafts = rows.map(|row| Ok(serde_json::from_str(&row?)?)).collect::<Result<_, CoreError>>()?;
+            Ok(nonlinear_wire::CodeDrafts { drafts, total })
         })
     }
 
@@ -155,6 +174,7 @@ impl Store {
             ));
         }
         self.without_history(|tx| {
+            self.takes_changes()?;
             let issue = find_issue(tx.conn, id)?;
             let there: Option<(i64, String, String)> = tx.conn.query_row(
                 "SELECT issue_id, revision, draft FROM code_drafts WHERE key = ?1",
@@ -218,24 +238,34 @@ impl Store {
         folder: &str,
         path: &str,
         stamp: &str,
-    ) -> Result<Vec<CodeVersion>, CoreError> {
+        older: Option<i64>,
+    ) -> Result<(usize, Vec<CodeVersion>), CoreError> {
         self.read(|conn| {
             let issue = find_issue(conn, id)?;
+            let count = conn.query_row(
+                "SELECT count(*) FROM code_saves WHERE issue_id=?1 AND folder=?2 AND path=?3 AND stamp=?4",
+                params![issue.id, folder, path, stamp], |row| row.get::<_, u32>(0))? as usize;
+            // Still inspect every private copy for late writes, even outside the page.
             let mut list = conn.prepare(
-                "SELECT e.at, b.sha, a.sha, s.kept FROM code_saves s JOIN events e ON e.id=s.event
+                "SELECT e.at, b.sha, a.sha, s.kept, s.event FROM code_saves s JOIN events e ON e.id=s.event
                  JOIN code_versions b ON s.event=b.event AND b.after_save=0
                  JOIN code_versions a ON s.event=a.event AND a.after_save=1
-                 WHERE s.issue_id=?1 AND s.folder=?2 AND s.path=?3 AND s.stamp=?4 ORDER BY s.event DESC",
+                 WHERE s.issue_id=?1 AND s.folder=?2 AND s.path=?3 AND s.stamp=?4
+                 AND ((?5 IS NULL AND s.kept <> '') OR s.event IN (
+                     SELECT event FROM code_saves WHERE issue_id=?1 AND folder=?2 AND path=?3 AND stamp=?4
+                     AND (?5 IS NULL OR event < ?5) ORDER BY event DESC LIMIT 15
+                 )) ORDER BY s.event DESC",
             )?;
-            let rows = list.query_map(params![issue.id, folder, path, stamp], |r| {
+            let rows = list.query_map(params![issue.id, folder, path, stamp, older], |r| {
                 Ok(CodeVersion {
                     at: r.get(0)?,
                     before: r.get(1)?,
                     after: r.get(2)?,
                     kept: r.get(3)?,
+                    event: r.get(4)?,
                 })
             })?;
-            Ok(rows.collect::<Result<_, _>>()?)
+            Ok((count, rows.collect::<Result<_, _>>()?))
         })
     }
 
@@ -379,6 +409,6 @@ mod tests {
                 .code_draft(&ctx, &id, key, Some(seen), None, None)
                 .is_err()
         );
-        assert_eq!(opened.code_drafts(&id).unwrap(), vec![draft]);
+        assert_eq!(opened.code_drafts(&id, 0).unwrap().drafts, vec![draft]);
     }
 }

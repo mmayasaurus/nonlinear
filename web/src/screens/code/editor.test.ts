@@ -27,6 +27,7 @@ test('typing after a lost draft reply waits for that exact revision to be confir
   let unsaved = false
   const store = {
     whichData: () => 1,
+    subscribe: () => () => undefined,
     keepsBeside: () => ({ is: (state: unknown) => { unsaved = !!state } }),
     call: ({ window }: { window: { code_draft: typeof sent[number] } }) => {
       sent.push(window.code_draft)
@@ -61,9 +62,10 @@ test('two windows resuming the same draft keep both revisions, including after a
   const sent: { seen: string | null; draft: CodeDraft }[] = []
   const store = {
     whichData: () => 1,
+    subscribe: () => () => undefined,
     keepsBeside: () => ({ is: () => undefined }),
     call: ({ window }: { window: { code_draft?: typeof sent[number] } }) => {
-      if (!window.code_draft) return Promise.resolve([draft('theirs')])
+      if (!window.code_draft) return Promise.resolve({ drafts: [draft('theirs')], total: 1 })
       sent.push(window.code_draft)
       return sent.length === 1
         ? Promise.reject(new Refused(400, { message: 'Changed', detail: null, life: null }))
@@ -78,6 +80,7 @@ test('two windows resuming the same draft keep both revisions, including after a
   book.flushAll()
   await Promise.resolve()
   await Promise.resolve()
+  await Promise.resolve()
   expect(sent[0]?.seen).toBe('shared')
   expect(open.key).not.toBe('one')
   expect(sent[1]).toMatchObject({ seen: null, draft: { key: open.key, revision: 'mine' } })
@@ -90,7 +93,7 @@ test('two windows resuming the same draft keep both revisions, including after a
 
 test('resolving several places preserves everything between and after them', () => {
   const buffer = {
-    stamp: '', text: 'theirs\r\n', read_only: null, versions: [], late: [],
+    stamp: '', text: 'theirs\r\n', read_only: null, saved: false, version_count: 0, versions: [], late: [],
     places: [
       { line: 2, above: 'first\r\n', yours: '', theirs: 'remove this\r\n' },
       { line: 4, above: 'in between\r\n', yours: 'mine', theirs: 'theirs' },

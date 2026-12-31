@@ -55,6 +55,7 @@ mod emptying_ties;
 mod error;
 mod events;
 mod favorites;
+pub mod file_attributes;
 pub mod file_states;
 mod files;
 pub mod find;

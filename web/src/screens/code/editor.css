@@ -1,4 +1,9 @@
 @layer screens {
+  .code-find {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
   .code-hit {
     font-family: var(--font-code);
     overflow-wrap: anywhere;
@@ -19,7 +24,8 @@
     align-items: center;
     gap: 8px;
     padding: 8px 14px;
-    background: var(--sel);
+    background: var(--soft);
+    --ko: var(--soft);
   }
   .code-both {
     padding: 14px;

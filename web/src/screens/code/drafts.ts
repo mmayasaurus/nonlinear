@@ -9,6 +9,7 @@ import type { CodeDraft } from '../../wire/CodeDraft.ts'
 interface OpenDraft {
   key: string
   seen: string | null
+  discarded?: boolean
 }
 
 interface Pending {
@@ -40,6 +41,7 @@ export class Drafts {
   #shown: readonly CodeDraft[] = []
   #loading: Set<string> | undefined
   #problem: string | undefined
+  #stop: (() => void) | undefined
 
   constructor(store: Store, id: string) {
     this.#store = store
@@ -70,12 +72,20 @@ export class Drafts {
 
   get problem() { return this.#problem }
 
+  #read(offset = 0, all = new Map<string, CodeDraft>()): Promise<CodeDraft[]> {
+    return this.#store.call({ window: { code_drafts: { id: this.#id, offset } } }).then(({ drafts, total }) => {
+      for (const draft of drafts) all.set(draft.key, draft)
+      const next = offset + drafts.length
+      return drafts.length && next < total && this.#data === this.#store.whichData() ? this.#read(next, all) : [...all.values()]
+    })
+  }
+
   load() {
     // A reply can predate a just-finished save. Keep the local state for
     // those keys, while still picking up other drafts from before the restart.
     const changed = new Set(this.#pending.keys())
     this.#loading = changed
-    void this.#store.call({ window: { code_drafts: { id: this.#id } } }).then((drafts) => {
+    void this.#read().then((drafts) => {
       if (this.#loading !== changed) return
       this.#loading = undefined
       this.#problem = undefined
@@ -93,8 +103,9 @@ export class Drafts {
     return this.#pending.get(key)?.open ?? { key, seen }
   }
 
-  state(key: string) {
-    const writing = this.#pending.get(key)
+  state(open: OpenDraft) {
+    if (open.discarded) return 'Draft discarded'
+    const writing = this.#pending.get(open.key)
     return writing ? writing.problem ?? 'Saving draft…' : 'Draft saved'
   }
 
@@ -106,28 +117,82 @@ export class Drafts {
     const pending: Pending = this.#pending.get(key) ?? {
       draft, open, since: now, busy: false, beside: this.#store.keepsBeside(),
     }
-    this.#pending.set(key, pending)
+    this.#watch(key, pending)
+    delete open.discarded
     this.#shown = this.#shown.filter((one) => one.key !== key)
     if (draft) this.#shown = [draft, ...this.#shown]
     pending.draft = draft
     clearTimeout(pending.timer)
+    this.#tell(key, pending)
     if (!pending.busy) {
-      this.#tell(key, pending)
       if (draft) pending.timer = setTimeout(() => { this.flush(key) }, Math.min(1000, pending.since + 5000 - now))
       else this.flush(key)
     }
     this.#draw()
   }
 
+  #watch(key: string, pending: Pending) {
+    this.#pending.set(key, pending)
+    this.#stop ??= this.#store.subscribe(() => {
+      if (this.#data === this.#store.whichData()) return
+      this.#stop?.()
+      this.#stop = undefined
+      for (const [k, item] of this.#pending) {
+        clearTimeout(item.timer)
+        this.#tell(k, item)
+      }
+      this.#draw()
+    })
+  }
+
+  #remove(key: string, pending: Pending) {
+    clearTimeout(pending.timer)
+    this.#pending.delete(key)
+    if (!this.#pending.size) {
+      this.#stop?.()
+      this.#stop = undefined
+    }
+    pending.beside.is(undefined)
+  }
+
   #tell(key: string, pending: Pending, problem?: string) {
+    const stale = this.#data !== this.#store.whichData()
+    if (stale) problem = 'Nonlinear switched to different data. Copy your changes before discarding this draft.'
     if (problem) pending.problem = problem
     else delete pending.problem
+    const { draft } = pending
     pending.beside.is({
-      op: { window: { code_draft: { id: this.#id, key, draft: pending.draft, seen: pending.open.seen } } },
+      op: { window: { code_draft: { id: this.#id, key, draft, seen: pending.open.seen } } },
       state: problem ? 'refused' : 'saving', says: problem ?? 'Saving a code draft…',
-      needsYou: !!problem, canDrop: false, mayBeDone: false,
-      again: () => { this.flush(key) }, drop: () => () => undefined,
+      needsYou: !!problem, canDrop: !!problem, canAgain: !stale, mayBeDone: !!pending.sent,
+      again: () => { this.flush(key) },
+      drop: () => {
+        if (this.#pending.get(key) !== pending || pending.draft !== draft || !pending.problem) return () => undefined
+        this.#remove(key, pending)
+        this.#shown = this.#shown.filter((one) => one.key !== key)
+        pending.open.discarded = true
+        this.#draw()
+        let used = false
+        return () => {
+          if (!draft || used) return
+          used = true
+          // New typing may already have taken this key. Keep both texts.
+          if (!pending.open.discarded || this.#pending.has(key)) {
+            const fresh = crypto.randomUUID()
+            this.write({ key: fresh, seen: null }, { ...draft, key: fresh })
+            return
+          }
+          delete pending.open.discarded
+          this.#watch(key, pending)
+          this.#shown = [draft, ...this.#shown.filter((one) => one.key !== key)]
+          this.#tell(key, pending, problem)
+          this.#draw()
+        }
+      },
     })
+    // A failed removal has no words to recover. The store has announced
+    // the refusal, even if no list was mounted to dismiss it.
+    if (problem && !draft && this.#pending.get(key) === pending) this.#remove(key, pending)
   }
 
   flush(key: string) {
@@ -139,19 +204,21 @@ export class Drafts {
     pending.busy = true
     this.#tell(key, pending)
     void this.#store.call({ window: { code_draft: { id: this.#id, key, seen, draft } } }).then(() => {
+      if (this.#data !== this.#store.whichData()) return
       pending.busy = false
+      pending.since = performance.now()
       delete pending.sent
       pending.open.seen = draft?.revision ?? null
       if (pending.draft !== draft) this.flush(key)
-      else {
-        this.#pending.delete(key)
-        pending.beside.is(undefined)
-      }
+      else this.#remove(key, pending)
       this.#draw()
     }, (why: unknown) => {
+      if (this.#data !== this.#store.whichData()) return
       if (!(why instanceof Lost)) delete pending.sent
       const failed = () => {
+        if (this.#data !== this.#store.whichData()) return
         pending.busy = false
+        pending.since = performance.now()
         this.#tell(key, pending, message(why))
         this.#draw()
       }
@@ -161,7 +228,7 @@ export class Drafts {
       }
       // A different window may have resumed the same draft. Confirm that
       // before giving our text a separate key. Never retry over its revision.
-      void this.#store.call({ window: { code_drafts: { id: this.#id } } }).then((list) => {
+      void this.#read().then((list) => {
         const other = list.find((item) => item.key === key)
         if (this.#data !== this.#store.whichData() || other?.revision === seen) {
           failed()
@@ -175,12 +242,13 @@ export class Drafts {
         pending.open.seen = null
         if (pending.draft) {
           pending.busy = false
+          pending.since = performance.now()
           pending.draft = { ...pending.draft, key: fresh }
           this.#loading?.add(fresh)
           this.#pending.set(fresh, pending)
           this.#shown = [pending.draft, ...this.#shown]
           this.flush(fresh)
-        } else pending.beside.is(undefined)
+        } else this.#remove(key, pending)
         this.#draw()
       }, failed)
     })

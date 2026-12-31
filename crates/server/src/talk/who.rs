@@ -28,7 +28,10 @@ const PATIENCE: Duration = Duration::from_secs(10);
 #[cfg(target_os = "macos")]
 pub(crate) fn only_our_handle(program: &Path, path: &Path) -> bool {
     let mut command = Command::new(program);
-    command.args(["-nP", "-Fp", "--"]).arg(path).env_clear();
+    command
+        .args(["-nP", "-w", "-b", "-Fp", "--"])
+        .arg(path)
+        .env_clear();
     let Ok(said) = ask(command, PATIENCE, &AtomicBool::new(false)) else {
         return false;
     };

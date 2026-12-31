@@ -1344,15 +1344,15 @@ async fn worktree_saves_join_without_overwriting_and_remember_both_versions() {
     assert_eq!(opened["text"], original);
     assert_eq!(opened["read_only"], Value::Null);
     // The window cannot grant itself permission for a file which runs code.
-    fs::write(work.join("Makefile"), original).unwrap();
-    let makefile = code
+    fs::write(work.join(".envrc"), original).unwrap();
+    let startup = code
         .s
-        .call(&code.window, op("code_open", json!({"path":"Makefile"})))
+        .call(&code.window, op("code_open", json!({"path":".envrc"})))
         .await
         .ok();
     let refused = op(
         "code_save",
-        json!({"path":"Makefile","edit":{"from":original,"to":"other","stamp":makefile["stamp"]}}),
+        json!({"path":".envrc","edit":{"from":original,"to":"other","stamp":startup["stamp"]}}),
     );
     assert!(
         code.s
@@ -1361,7 +1361,7 @@ async fn worktree_saves_join_without_overwriting_and_remember_both_versions() {
             .refused(400)
             .contains("wasn’t saved")
     );
-    assert_eq!(fs::read_to_string(work.join("Makefile")).unwrap(), original);
+    assert_eq!(fs::read_to_string(work.join(".envrc")).unwrap(), original);
     let edit =
         json!({"from":original,"to":original.replace("first","mine"),"stamp":opened["stamp"]});
     let save = op("code_save", json!({"edit":edit}));
@@ -1378,6 +1378,25 @@ async fn worktree_saves_join_without_overwriting_and_remember_both_versions() {
         fs::read_to_string(&path).unwrap(),
         original.replace("first", "someone else")
     );
+    let git_dir = git(&work, &["rev-parse", "--absolute-git-dir"]);
+    let scratch = || {
+        [&work, Path::new(&git_dir)]
+            .into_iter()
+            .flat_map(|dir| fs::read_dir(dir).unwrap())
+            .filter(|item| {
+                item.as_ref()
+                    .unwrap()
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with(".non-save-")
+            })
+            .count()
+    };
+    assert_eq!(scratch(), 0);
+    let pending: i64 = code
+        .s
+        .one("SELECT count(*) FROM code_drafts WHERE kept IS NOT NULL");
+    assert_eq!(pending, 0);
     let theirs = original.replace("third", "theirs");
     fs::write(&path, &theirs).unwrap();
     fs::set_permissions(&path, fs::Permissions::from_mode(0o750)).unwrap();
@@ -1457,6 +1476,7 @@ async fn worktree_saves_join_without_overwriting_and_remember_both_versions() {
             })
             .unwrap()
     };
+    let kept_copies = scratch();
     pages(1);
     let mut larger = draft.edit.clone();
     larger.to = "x".repeat(400_000);
@@ -1473,9 +1493,10 @@ async fn worktree_saves_join_without_overwriting_and_remember_both_versions() {
     );
     assert_eq!(fs::read_to_string(&path).unwrap(), draft.edit.from);
     assert_eq!(
-        store.code_drafts(&code.id).unwrap(),
+        store.code_drafts(&code.id, 0).unwrap().drafts,
         std::slice::from_ref(&draft)
     );
+    assert_eq!(scratch(), kept_copies);
     pages(1_000_000);
     let clear = json!({"window":{"code_draft":{"id":code.id,"key":key,"seen":draft.revision,"draft":null}}});
     code.s.call(&code.window, clear).await.ok();
@@ -1503,7 +1524,10 @@ async fn worktree_saves_join_without_overwriting_and_remember_both_versions() {
         .await;
     assert_ne!(failed.status, 200);
     assert_eq!(fs::read_to_string(&path).unwrap(), draft.edit.to);
-    assert_eq!(store.code_drafts(&code.id).unwrap()[0].edit, draft.edit);
+    assert_eq!(
+        store.code_drafts(&code.id, 0).unwrap().drafts[0].edit,
+        draft.edit
+    );
     assert_eq!(store.pending_code().unwrap().len(), 1);
     sql("DROP TRIGGER no_history");
     let read = || code.s.call(&code.window, op("code_open", json!({})));
@@ -1513,7 +1537,14 @@ async fn worktree_saves_join_without_overwriting_and_remember_both_versions() {
         assert_eq!(recovered["versions"].as_array().unwrap().len(), 2);
         assert_eq!(recovered["text"], "after the restart");
     }
-    assert!(code.s.store.code_drafts(&code.id).unwrap().is_empty());
+    assert!(
+        code.s
+            .store
+            .code_drafts(&code.id, 0)
+            .unwrap()
+            .drafts
+            .is_empty()
+    );
     git(&work, &["switch", "-qc", "another"]);
     let before = fs::read(&path).unwrap();
     assert_ne!(code.s.call(&code.window, save.clone()).await.status, 200);
@@ -1573,13 +1604,19 @@ async fn code_find_leaves_out_private_ignored_and_linked_files_and_cuts_near_the
     fs::write(tree.join("many.txt"), "item\n".repeat(2001)).unwrap();
     let mut limited = ask("item", Value::Null);
     limited["window"]["code_find"]["query"]["only"] = json!("*.txt");
-    let page = code.s.call(&code.window, limited).await.ok();
-    assert_eq!(page["cut"], true);
-    assert_eq!(page["next"], Value::Null);
-    let shown = page["hits"].as_array().unwrap();
-    assert_eq!(shown.len(), 2000);
+    let mut shown = Vec::new();
+    loop {
+        let page = code.s.call(&code.window, limited.clone()).await.ok();
+        shown.extend_from_slice(page["hits"].as_array().unwrap());
+        if page["next"].is_null() {
+            assert_eq!(page["total"], 2001);
+            break;
+        }
+        limited["window"]["code_find"]["next"] = page["next"].clone();
+    }
+    assert_eq!(shown.len(), 2001);
     assert_eq!(shown[0]["path"], "many.txt");
-    assert_eq!(shown[1999]["line"], 2000);
+    assert_eq!(shown[2000]["line"], 2001);
     assert_eq!(hits[1]["line"], 2);
     assert_eq!(
         code.s

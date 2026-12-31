@@ -70,6 +70,7 @@ const theme = EditorView.theme({
 })
 
 export interface TextEditor {
+  readOnly: (on: boolean) => void
   close: () => void
   undo: () => void
   find: () => void
@@ -82,6 +83,11 @@ export function openText(element: HTMLElement, path: string, initial: string, li
   readOnly: boolean, onChange: (text: string, at: number) => void, onProblem: (message: string) => void): TextEditor {
   const root = element.shadowRoot ?? element.attachShadow({ mode: 'open' })
   const language = new Compartment()
+  const access = new Compartment()
+  const mode = (on: boolean) => [
+    EditorState.readOnly.of(on), EditorView.editable.of(!on),
+    EditorView.contentAttributes.of({ 'aria-label': 'File contents', 'aria-readonly': String(on), tabindex: '0', spellcheck: 'false', autocorrect: 'off', autocapitalize: 'off' }),
+  ]
   let raw = initial
   let applying = false
   let closed = false
@@ -90,8 +96,7 @@ export function openText(element: HTMLElement, path: string, initial: string, li
     state: EditorState.create({
       doc: shown(raw),
       extensions: [
-        theme, language.of([]), EditorState.readOnly.of(readOnly), EditorView.editable.of(!readOnly),
-        EditorView.contentAttributes.of({ 'aria-label': 'File contents', 'aria-readonly': String(readOnly), spellcheck: 'false', autocorrect: 'off', autocapitalize: 'off' }),
+        theme, language.of([]), access.of(mode(readOnly)),
         lineNumbers(), foldGutter(), drawSelection(), rectangularSelection(), highlightActiveLine(), highlightSpecialChars(),
         EditorState.allowMultipleSelections.of(true), history(), bracketMatching(), closeBrackets(),
         syntaxHighlighting(defaultHighlightStyle), search({ top: true }), highlightSelectionMatches(),
@@ -112,7 +117,7 @@ export function openText(element: HTMLElement, path: string, initial: string, li
   }).catch(() => { if (!closed) onProblem('Couldn’t load syntax colors. You can still edit the file.') })
   // Outside the shadow root a key would appear to come from a plain div.
   const local = (event: Event) => {
-    if (event instanceof KeyboardEvent && !(event.metaKey && ['s', 'p'].includes(event.key.toLowerCase()))) event.stopPropagation()
+    if (event instanceof KeyboardEvent && !(event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey && ['KeyS', 'KeyP', 'KeyK'].includes(event.code))) event.stopPropagation()
   }
   root.addEventListener('keydown', local)
   const doc = view.state.doc
@@ -120,6 +125,9 @@ export function openText(element: HTMLElement, path: string, initial: string, li
   view.dispatch({ selection: { anchor }, effects: EditorView.scrollIntoView(anchor, { y: 'center' }) })
   view.focus()
   return {
+    readOnly: (on) => {
+      if (view.state.readOnly !== on) view.dispatch({ effects: access.reconfigure(mode(on)) })
+    },
     close: () => { closed = true; root.removeEventListener('keydown', local); view.destroy() },
     undo: () => { undo(view); view.focus() },
     find: () => { openSearchPanel(view) },

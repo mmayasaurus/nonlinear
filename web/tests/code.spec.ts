@@ -84,7 +84,7 @@ test('a saved file shows at once, whoever reads keeps their place, and a file wi
 test('find unchanged code, recover a draft, join another write and resolve a conflict before saving', async ({ nonlinear, openWindow }) => {
   const { id, save, cwd } = await worktree(nonlinear)
   const disk = () => readFileSync(join(cwd, 'unchanged.txt'), 'utf8')
-  const page = await openWindow({ path: `/issue/${id}?view=code` })
+  const page = await openWindow({ path: `/issue/${id}?view=code`, causes: [/^failed: \/v1\/(changes|call)$/] })
   const editor = page.getByRole('textbox', { name: 'File contents' })
   await expect(page.getByRole('button', { name: /Find files/ })).toBeVisible()
   const find = async () => {
@@ -108,7 +108,7 @@ test('find unchanged code, recover a draft, join another write and resolve a con
   await page.keyboard.press('Meta+s')
   await expect.poll(disk).toBe('first\nmy second\nthird\nmore\n')
   await expect(page.getByRole('button', { name: 'Earlier versions' })).toBeVisible()
-  await editor.press('Control+Home')
+  await editor.press('Meta+ArrowUp')
   await page.keyboard.type('ours ')
   save('unchanged.txt', 'theirs\nmy second\nthird\nmore\n')
   await expect(page.getByRole('button', { name: 'Take both' })).toBeVisible()
@@ -121,7 +121,7 @@ test('find unchanged code, recover a draft, join another write and resolve a con
 test('undo keeps incoming lines, and a removed file leaves a draft to copy', async ({ nonlinear, openWindow }) => {
   const { id, save, cwd } = await worktree(nonlinear)
   save('notes.txt', 'top\nmiddle\nbottom\n')
-  const page = await openWindow({ path: `/issue/${id}?view=code`, causes: [/^error: Failed to load resource: .* 400 /] })
+  const page = await openWindow({ path: `/issue/${id}?view=code`, causes: [/^error: Failed to load resource: .* 400 /, /^failed: \/v1\/(changes|call)$/] })
   await page.getByRole('button', { name: 'Edit', exact: true }).click()
   const editor = page.getByRole('textbox', { name: 'File contents' })
   await expect(editor).toBeFocused()

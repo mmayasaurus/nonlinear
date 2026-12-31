@@ -459,6 +459,7 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             folder: word.into(),
             path: word.into(),
             edit: None,
+            older: None,
         },
         WindowOp::CodeSave {
             id: "TST-1".into(),
@@ -470,7 +471,10 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
                 to: word.into(),
             },
         },
-        WindowOp::CodeDrafts { id: "TST-1".into() },
+        WindowOp::CodeDrafts {
+            id: "TST-1".into(),
+            offset: 0,
+        },
         WindowOp::CodeDraft {
             id: "TST-1".into(),
             key: uuid::Uuid::nil(),

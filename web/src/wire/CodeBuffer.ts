@@ -7,7 +7,7 @@ export type CodeBuffer = { stamp: string,
 /**
  * What is actually on disk, including after a successful save.
  */
-text: string, read_only: string | null, versions: Array<CodeVersion>, late: Array<CodeLate>, places: Array<CodeConflict>, 
+text: string, read_only: string | null, saved: boolean, version_count: number, versions: Array<CodeVersion>, late: Array<CodeLate>, places: Array<CodeConflict>, 
 /**
  * The entire joined text if there are no conflicts.
  */

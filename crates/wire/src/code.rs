@@ -116,7 +116,15 @@ pub struct CodeDraft {
 
 #[derive(Debug, Serialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct CodeDrafts {
+    pub drafts: Vec<CodeDraft>,
+    pub total: usize,
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct CodeVersion {
+    pub event: i64,
     pub at: crate::Ms,
     pub before: String,
     pub after: String,
@@ -151,6 +159,8 @@ pub struct CodeBuffer {
     /// What is actually on disk, including after a successful save.
     pub text: String,
     pub read_only: Option<String>,
+    pub saved: bool,
+    pub version_count: usize,
     pub versions: Vec<CodeVersion>,
     pub late: Vec<CodeLate>,
     pub places: Vec<CodeConflict>,
@@ -185,7 +195,8 @@ pub struct CodeHit {
 pub struct CodeHits {
     pub hits: Vec<CodeHit>,
     pub hidden: u32,
-    pub cut: bool,
+    /// Known when the last file has been searched.
+    pub total: Option<usize>,
     /// Stop asking for the next part to cancel a search.
     pub next: Option<uuid::Uuid>,
 }

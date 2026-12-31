@@ -22,6 +22,7 @@ export interface NotSavedLine {
   onBoth?: () => void
   onAgain?: () => void
   onDrop?: () => void
+  onCopy?: () => void
 }
 
 const changes = (count: number) => (count === 1 ? '1 change' : `${String(count)} changes`)
@@ -83,7 +84,7 @@ export function NotSavedList({
       onClose={onClose}
     >
       <ul className="not-saved">
-        {lines.map(({ id, what, before, says, texts, onBoth, onAgain, onDrop }) => (
+        {lines.map(({ id, what, before, says, texts, onBoth, onAgain, onDrop, onCopy }) => (
           <li key={id} aria-label={what}>
             <h3><AnyWords>{what}</AnyWords></h3>
             {before !== undefined && <When at={before} form="line" />}
@@ -96,6 +97,7 @@ export function NotSavedList({
             ))}
             {(onBoth ?? onAgain ?? onDrop) && (
               <div className="not-saved-answers">
+                {onCopy && <Button onPress={onCopy}>Copy draft</Button>}
                 {onDrop && (
                   <Button look="quiet" onPress={onDrop}>
                     Discard change

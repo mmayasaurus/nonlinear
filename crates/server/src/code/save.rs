@@ -1,17 +1,16 @@
 //! Only linked worktrees. Never truncate a working file. A private copy
 //! stays while another program could still be writing through its handle.
+#[cfg(target_os = "macos")]
 use std::ffi::OsStr;
 use std::fs::{File, Permissions};
 use std::io::{self, Write};
+#[cfg(target_os = "macos")]
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 
 use nonlinear_core::code::{CodeSave, join_code};
 use nonlinear_wire::{CodeBuffer, CodeDraft, CodeEdit, CodeLate, hex, repository_at};
-use rustix::fs::{
-    AtFlags, Mode, OFlags, RenameFlags, XattrFlags, fgetxattr, fgetxattr_query, flistxattr,
-    flistxattr_query, fsetxattr, open, openat, renameat_with, statat,
-};
+use rustix::fs::{Access, AtFlags, Mode, OFlags, RenameFlags, open, openat, renameat_with, statat};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
@@ -37,28 +36,61 @@ fn protected() -> Refusal {
 }
 
 pub(crate) fn asks(path: &str) -> bool {
-    // Any tool can install hooks or project settings under its own hidden
-    // directory. Don't tie the confirmation to a list of known providers.
-    let mut parts = path.split('/');
-    let name = nonlinear_wire::name_key(parts.next_back().unwrap_or_default());
-    parts.any(|part| part.starts_with('.') || nonlinear_wire::name_key(part) == "HOOKS")
+    let mut parts = path.split('/').map(nonlinear_wire::name_key);
+    let name = parts.next_back().unwrap_or_default();
+    let parent = parts.next_back().unwrap_or_default();
+    let hook = name.strip_prefix('.').unwrap_or(&name);
+    let config = hook
+        .strip_suffix(".YAML")
+        .or_else(|| hook.strip_suffix(".YML"))
+        .or_else(|| hook.strip_suffix(".TOML"))
+        .or_else(|| hook.strip_suffix(".JSON"));
+    matches!(
+        name.as_str(),
+        ".ENVRC"
+            | ".VIMRC"
+            | ".NVIM.LUA"
+            | ".NVIMRC"
+            | ".EXRC"
+            | ".DIR-LOCALS.EL"
+            | ".PROFILE"
+            | ".BASHRC"
+            | ".BASH_PROFILE"
+            | ".BASH_LOGIN"
+            | ".BASH_LOGOUT"
+            | ".ZSHENV"
+            | ".ZPROFILE"
+            | ".ZSHRC"
+            | ".ZLOGIN"
+            | ".ZLOGOUT"
+            | ".KSHRC"
+            | ".CSHRC"
+            | ".TCSHRC"
+            | ".LOGIN"
+            | ".LOGOUT"
+            | "CONFIG.FISH"
+    ) || matches!(hook, "PRE-COMMIT" | "LEFTHOOK")
         || matches!(
-            name.as_str(),
-            ".ENVRC"
-                | ".GITCONFIG"
-                | ".GITATTRIBUTES"
-                | ".GITMODULES"
-                | ".MCP.JSON"
-                | "LEFTHOOK.YML"
-                | "LEFTHOOK.YAML"
-                | ".PRE-COMMIT-CONFIG.YAML"
-                | "AGENTS.MD"
-                | "PACKAGE.JSON"
-                | "MAKEFILE"
-                | "BUILD.RS"
-                | ".DIR-LOCALS.EL"
-                | ".EXRC"
+            config,
+            Some(
+                "LEFTHOOK"
+                    | "LEFTHOOK-LOCAL"
+                    | "LEFTHOOK.LOCAL"
+                    | "PRE-COMMIT"
+                    | "PRE-COMMIT-CONFIG"
+                    | "PRE-COMMIT-HOOKS"
+            )
         )
+        || (parent == ".VSCODE" && name == "TASKS.JSON")
+        || parts
+            .chain([parent])
+            .any(|part| matches!(part.as_str(), ".GIT" | ".HUSKY" | ".LEFTHOOK" | "LEFTHOOK"))
+}
+
+fn fits(app: &App, text: &str) -> bool {
+    // A draft sends both versions, JSON-escaped, in the same call.
+    let room = app.window_call_size().saturating_sub(4096) / 2;
+    text.len() < room && serde_json::to_vec(text).is_ok_and(|bytes| bytes.len() < room)
 }
 
 fn text(file: &File, path: &str) -> Result<String, Refusal> {
@@ -148,6 +180,10 @@ impl Place {
     }
 }
 
+pub(crate) fn stamp(app: &App, root: &Fenced, path: &str) -> Result<String, Refusal> {
+    Ok(Place::at(&Folder::at(app, root)?, path)?.stamp)
+}
+
 fn writable(info: &std::fs::Metadata) -> bool {
     info.uid() == rustix::process::geteuid().as_raw()
         && info.mode() & 0o200 != 0
@@ -160,22 +196,14 @@ fn copy_attributes(old: &File, next: &File) -> io::Result<()> {
     if !writable(&info) || made.uid() != info.uid() {
         return Err(io::ErrorKind::PermissionDenied.into());
     }
-    if made.gid() != info.gid() {
-        rustix::fs::fchown(next, None, Some(rustix::fs::Gid::from_raw(info.gid())))?;
+    if made.gid() != info.gid()
+        && let Err(why) =
+            rustix::fs::fchown(next, None, Some(rustix::fs::Gid::from_raw(info.gid())))
+        && why != rustix::io::Errno::PERM
+    {
+        return Err(why.into());
     }
-    let mut names = vec![0; flistxattr_query(old)?];
-    if !names.is_empty() {
-        let used = flistxattr(old, &mut names[..])?;
-        for name in names[..used]
-            .split(|c| *c == 0)
-            .filter(|name| !name.is_empty())
-        {
-            let name = OsStr::from_bytes(name);
-            let mut value = vec![0; fgetxattr_query(old, name)?];
-            let used = fgetxattr(old, name, &mut value[..])?;
-            fsetxattr(next, name, &value[..used], XattrFlags::empty())?;
-        }
-    }
+    nonlinear_core::file_attributes::copy(old, next)?;
     next.set_permissions(Permissions::from_mode(info.mode() & 0o777))
 }
 
@@ -434,10 +462,12 @@ impl Work<'_> {
         } else if let Ok(_turn) = app.busy.with("code save") {
             self.recover(&root, &place, &parent)?;
         }
+        let (version_count, versions) = app.store.code_versions(id, n, path, &place.stamp, None)?;
         let mut buffer = CodeBuffer {
             text: disk,
             stamp: place.stamp.clone(),
-            versions: app.store.code_versions(id, n, path, &place.stamp)?,
+            versions,
+            version_count,
             ..CodeBuffer::default()
         };
         let info = old.metadata().map_err(cannot_save)?;
@@ -445,7 +475,19 @@ impl Work<'_> {
             Some("This is the main copy. Choose an issue’s worktree to make changes.")
         } else if !place.branch.starts_with("refs/heads/") {
             Some("No branch is checked out. Choose a branch before editing.")
-        } else if !writable(&info) {
+        } else if !fits(app, &buffer.text) {
+            Some(
+                "This file is too large to send with a draft. Open it in another editor to make changes.",
+            )
+        } else if !writable(&info)
+            || rustix::fs::accessat(
+                &parent,
+                ".",
+                Access::WRITE_OK | Access::EXEC_OK,
+                AtFlags::empty(),
+            )
+            .is_err()
+        {
             Some("This file is read-only. Check its permissions before editing.")
         } else {
             None
@@ -500,8 +542,6 @@ impl Work<'_> {
                     if in_git { "git" } else { "beside" },
                     info.ino()
                 );
-                app.store
-                    .code_draft(ctx, id, key, None, Some(&draft), Some(&kept))?;
                 let mut next = File::from(
                     openat(
                         dir,
@@ -515,40 +555,72 @@ impl Work<'_> {
                     )
                     .map_err(cannot_save)?,
                 );
-                next.write_all(buffer.tail.as_bytes())
-                    .map_err(cannot_save)?;
-                copy_attributes(&old, &next).map_err(cannot_save)?;
-                next.sync_all().map_err(cannot_save)?;
                 let same = || -> Result<bool, Refusal> {
                     Ok(number(&root.directory(above).map_err(|_| missing())?)
                         .map_err(cannot_save)?
                         == number(&parent).map_err(cannot_save)?)
                 };
-                let check = root.file(path).map_err(|_| missing())?;
-                let latest = check.metadata().map_err(cannot_save)?;
-                let staged = File::from(
-                    openat(dir, scratch.as_str(), READ, Mode::empty()).map_err(cannot_save)?,
-                );
-                if !same()?
-                    || number(&check).map_err(cannot_save)? != number(&old).map_err(cannot_save)?
-                    || (latest.ctime(), latest.ctime_nsec()) != (info.ctime(), info.ctime_nsec())
-                    || text(&check, path)? != buffer.text
-                    || number(&staged).map_err(cannot_save)?
-                        != number(&next).map_err(cannot_save)?
-                    || staged.metadata().map_err(cannot_save)?.nlink() != 1
-                    || text(&staged, path)? != buffer.tail
-                {
-                    app.store
-                        .code_draft(ctx, id, key, Some(draft.revision), None, None)?;
-                    return Err(changed());
-                }
-                app.store.takes_changes()?;
-                place.check()?;
                 let swap = || {
                     renameat_with(dir, scratch.as_str(), &parent, name, RenameFlags::EXCHANGE)
                         .map_err(cannot_save)
                 };
-                swap()?;
+                // Only this live handle proves which scratch file we made.
+                // Once the exchange succeeds the name holds somebody else's file.
+                let discard = |made: &File| -> Result<(), Refusal> {
+                    match statat(dir, scratch.as_str(), AtFlags::SYMLINK_NOFOLLOW) {
+                        Ok(stat)
+                            if (i128::from(stat.st_dev) as u64, stat.st_ino)
+                                == number(made).map_err(cannot_save)? =>
+                        {
+                            rustix::fs::unlinkat(dir, scratch.as_str(), AtFlags::empty())
+                                .map_err(cannot_save)?;
+                        }
+                        Ok(_) | Err(rustix::io::Errno::NOENT) => {}
+                        Err(why) => return Err(cannot_save(why)),
+                    }
+                    Ok(())
+                };
+                let mut recorded = false;
+                let result = (|| {
+                    app.store
+                        .code_draft(ctx, id, key, None, Some(&draft), Some(&kept))?;
+                    recorded = true;
+                    next.write_all(buffer.tail.as_bytes())
+                        .map_err(cannot_save)?;
+                    copy_attributes(&old, &next).map_err(cannot_save)?;
+                    next.sync_all().map_err(cannot_save)?;
+                    let check = root.file(path).map_err(|_| missing())?;
+                    let latest = check.metadata().map_err(cannot_save)?;
+                    let staged = File::from(
+                        openat(dir, scratch.as_str(), READ, Mode::empty()).map_err(cannot_save)?,
+                    );
+                    if !same()?
+                        || number(&check).map_err(cannot_save)?
+                            != number(&old).map_err(cannot_save)?
+                        || (latest.ctime(), latest.ctime_nsec())
+                            != (info.ctime(), info.ctime_nsec())
+                        || text(&check, path)? != buffer.text
+                        || number(&staged).map_err(cannot_save)?
+                            != number(&next).map_err(cannot_save)?
+                        || staged.metadata().map_err(cannot_save)?.nlink() != 1
+                        || text(&staged, path)? != buffer.tail
+                    {
+                        return Err(changed());
+                    }
+
+                    app.store.takes_changes()?;
+                    place.check()?;
+                    swap()
+                })();
+                if let Err(why) = result {
+                    let removed = discard(&next);
+                    if recorded {
+                        app.store
+                            .code_draft(ctx, id, key, Some(draft.revision), None, None)?;
+                    }
+                    removed?;
+                    return Err(why);
+                }
                 let found = || -> Result<bool, Refusal> {
                     let out = File::from(
                         openat(dir, scratch.as_str(), READ, Mode::empty()).map_err(cannot_save)?,
@@ -564,12 +636,15 @@ impl Work<'_> {
                 {
                     // Only swap back while the name still has exactly our own write.
                     if let Ok(ours) = root.file(path)
-                        && number(&ours).ok() == number(&next).ok()
+                        && let Ok(identity) = number(&next)
+                        && number(&ours).is_ok_and(|found| found == identity)
                         && text(&ours, path).is_ok_and(|written| written == buffer.tail)
                     {
                         swap()?;
+                        let removed = discard(&next);
                         app.store
                             .code_draft(ctx, id, key, Some(draft.revision), None, None)?;
+                        removed?;
                         return Err(changed());
                     }
                     return Err(Refusal::invalid(
@@ -591,10 +666,13 @@ impl Work<'_> {
                     Refusal::invalid("The file was written, but its history couldn’t be saved. Check the file and the recovery draft.")
                 })?;
                 buffer.text.clone_from(&buffer.tail);
-                buffer.versions = app.store.code_versions(id, n, path, &place.stamp)?;
+                buffer.saved = true;
+                (buffer.version_count, buffer.versions) =
+                    app.store.code_versions(id, n, path, &place.stamp, None)?;
             }
         }
         late(self, &place, &parent, &mut buffer);
+        buffer.versions.truncate(15);
         Ok(buffer)
     }
 }
@@ -620,7 +698,7 @@ fn only_an_unchanged_private_copy_with_no_other_writer_can_go() -> io::Result<()
     for answer in [
         "exit 1",
         "echo p$PPID; echo p1",
-        "printf more >> \"$4\"; echo p$PPID",
+        "printf more >> \"$6\"; echo p$PPID",
     ] {
         stand_in(&program, answer);
         assert!(finish_copy(&program, &dir, name, &held, "first").is_none());

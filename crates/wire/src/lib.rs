@@ -78,8 +78,9 @@ pub use chats::{
     NewChatFile, SaidBy, SaidState, Tuning,
 };
 pub use code::{
-    Against, CodeBuffer, CodeChange, CodeConflict, CodeDraft, CodeEdit, CodeFile, CodeFolder,
-    CodeHit, CodeHits, CodeHow, CodeKind, CodeLate, CodeLook, CodeQuery, CodeVersion, NotePlace,
+    Against, CodeBuffer, CodeChange, CodeConflict, CodeDraft, CodeDrafts, CodeEdit, CodeFile,
+    CodeFolder, CodeHit, CodeHits, CodeHow, CodeKind, CodeLate, CodeLook, CodeQuery, CodeVersion,
+    NotePlace,
 };
 pub use company_keys::*;
 pub use crew::{

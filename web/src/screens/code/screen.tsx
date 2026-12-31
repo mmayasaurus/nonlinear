@@ -4,6 +4,7 @@ import { Empty } from '../../parts/empty.tsx'
 import { Refused } from '../../store/carrier.ts'
 import { useAnswer, useBasics, useIssue, useLast, useNotNow, usePref, useSameIssue, useSend, useStanding, useStore, useWhichData } from '../../store/hooks.tsx'
 import type { Against } from '../../wire/Against.ts'
+import type { CodeDraft } from '../../wire/CodeDraft.ts'
 import type { CodeFile } from '../../wire/CodeFile.ts'
 import type { CodeFolder } from '../../wire/CodeFolder.ts'
 import type { CodeLook } from '../../wire/CodeLook.ts'
@@ -40,12 +41,22 @@ export default function Code({ id }: { id: string }) {
   )
 }
 
+function DraftPicker({ drafts, label, choose }: { drafts: readonly CodeDraft[]; label: string; choose: (draft: CodeDraft) => void }) {
+  if (!drafts.length) return null
+  return <Picker label="Code drafts" search={drafts.length > 12 ? 'Find a draft' : undefined} none={`${label} (${String(drafts.length)})`} caret value={null}
+    choices={drafts.map((draft) => ({ id: draft.key, name: asOneLine(draft.path) }))}
+    onChange={(key) => {
+      const draft = drafts.find((item) => item.key === key)
+      if (draft) choose(draft)
+    }} />
+}
+
 function WithoutFolder({ id, problem }: { id: string; problem?: string }) {
   const { drafts, book } = useCodeDrafts(id)
   return <>
     {problem ? <Empty icon="folder" title="Can’t show the work folder">{problem}</Empty> : <NoFolder issue={id} />}
     {book.problem && <p role="alert">{book.problem}</p>}
-    {drafts.map(({ key, path, edit }) => <Button key={key} onPress={() => { copyLater('the draft', Promise.resolve(edit.to)) }}>Copy draft of {asOneLine(path)}</Button>)}
+    <DraftPicker drafts={drafts} label="Copy draft" choose={({ edit }) => { copyLater('the draft', Promise.resolve(edit.to)) }} />
   </>
 }
 
@@ -126,14 +137,9 @@ function Work({ id, folder, against, ...rest }: WorkProps) {
       editor={writing && <Editor key={writing.key} {...{ id, writing, book, look }} close={() => { write(undefined) }} saveRef={save} />}
       openIn={<>
         <Button size="snug" icon="search" keys="⌘P" onPress={() => { find(true) }}>Find files</Button>
-        {finding && <Find id={id} folder={folder.n} onClose={() => { find(false) }} open={begin} />}
+        {finding && <Find key={folder.n} id={id} folder={folder.n} onClose={() => { find(false) }} open={begin} />}
         {book.problem && <span role="alert">{book.problem}</span>}
-        {drafts.length > 0 && <Picker label="Code drafts" none={`Drafts (${String(drafts.length)})`} caret value={null}
-          choices={drafts.map((draft) => ({ id: draft.key, name: asOneLine(draft.path) }))}
-          onChange={(key) => {
-            const draft = drafts.find((item) => item.key === key)
-            if (draft) begin(draft.path, undefined, draft.key)
-          }} />}
+        <DraftPicker drafts={drafts} label="Drafts" choose={(draft) => { begin(draft.path, undefined, draft.key) }} />
         <OpenIn id={id} folder={folder.n} />
       </>}
       open={(change, details) => look && (
