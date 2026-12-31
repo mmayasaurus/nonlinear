@@ -49,7 +49,10 @@
 
     /* In the live list, initiative names and project dates are buttons. */
     .button-plain {
-      max-width: 100%;
+      /* Its words begin where the column does. */
+      max-width: calc(100% + 18px);
+      margin: 0 -9px;
+      padding: 0 8px;
       height: auto;
       min-height: 32px;
       white-space: normal;

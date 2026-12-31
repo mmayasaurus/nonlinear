@@ -148,6 +148,7 @@ function GoalLine({ line, isNarrow, onFold, onEdit, ...rest }: Pick<RoadmapProps
   const projects = line.projects.filter((one) => !isCanceled(one))
   const { id, name, said, state, due_on, due_by } = goal
   // What was said about its projects stands beside what somebody said about it, and never takes its place.
+  // An initiative that nobody said anything about misses nothing: only projects have updates so far.
   const counted = projects.length > 1 && !isNarrow ? withHealth(projects) : ''
   const has = `${goal.goal}${goal.goal === '' ? '' : ' · '}${many(projects.length, 'project')}`
   return (
@@ -165,7 +166,7 @@ function GoalLine({ line, isNarrow, onFold, onEdit, ...rest }: Pick<RoadmapProps
         </>
       }
       sub={isOpen || !hasMore || isNarrow ? goal.goal : has}
-      going={<>{state === 'done' ? finished : <Going said={said} isNarrow={isNarrow} />}{counted !== '' && <span className="road-counted plan-quiet">{counted}</span>}</>}
+      going={<>{state === 'done' ? finished : said !== null && <Going said={said} isNarrow={isNarrow} />}{counted !== '' && <span className="road-counted plan-quiet">{counted}</span>}</>}
       much={summed(projects)}
       due={{ on: due_on, by: due_by }}
       of={{ initiative: id }}

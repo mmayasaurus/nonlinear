@@ -35,7 +35,7 @@ test('what somebody said about a goal stands beside what was said about its proj
   await expect(top).toContainText('You, on Monday')
   await expect(top).toContainText('1 at risk, 1 finished, 1 with no update shown')
   await expect(top).toContainText('First quarter of 2027')
-  await expect(line(page, 'It works on the go')).toContainText('No update shown')
+  await expect(line(page, 'It works on the go')).not.toContainText('No update shown')
   await expect(line(page, 'It works on the go')).toContainText('In March')
   await expect(line(page, 'Pull requests')).toContainText('Completed')
   await expect(line(page, 'Pull requests')).toContainText('3 milestones complete')
