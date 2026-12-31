@@ -14,6 +14,7 @@ import { Screen } from '../panes/panes.tsx'
 import type { DueBy, HealthSaid, Initiative, PlannedProject, Scope } from '../planning/made-of.ts'
 import { HealthWord, Progress, SaidBy, SMALL, Ways, type OnShow, type Way } from '../planning/pieces.tsx'
 import { dueWords, isCanceled, isFinished, isOver, withHealth } from '../planning/words.ts'
+import { waitsFor } from '../project/overlap.ts'
 import { About } from '../said/about.tsx'
 import { useNarrow } from '../usage/narrow.ts'
 import { roadmap, summed, type RoadLine } from './arrange.ts'
@@ -181,12 +182,15 @@ function Fold({ name, isOpen, onFold }: { name: string; isOpen: boolean; onFold:
 /** Whom it waits for, or else at which step it is. */
 function whereItIs(planned: PlannedProject, projects: readonly PlannedProject[], isNarrow: boolean): string {
   const { steps, waits_for } = planned
-  const waits = isOver(planned) ? [] : projects.filter((one) => waits_for.includes(one.project.id) && !isOver(one)).map(({ project }) => project.name)
+  if (isCanceled(planned)) return ''
+  const waits = isOver(planned) || waits_for.length === 0 ? [] : waitsFor(planned, projects)
   const [first] = waits
-  if (first !== undefined) return `Depends on ${first}${waits.length > 1 ? ` and ${String(waits.length - 1)} more` : ''}`
+  if (first !== undefined) return `Depends on ${first.project.name}${waits.length > 1 ? ` and ${String(waits.length - 1)} more` : ''}`
   if (steps.length === 0) return ''
   const at = steps.findIndex((step) => !isFinished(step))
-  return at < 0 ? `${many(steps.length, 'milestone')} complete` : `Milestone ${String(at + 1)} of ${String(steps.length)}${isNarrow ? '' : `: ${steps[at]?.name ?? ''}`}`
+  if (at < 0) return `${many(steps.length, 'milestone')} complete`
+  if (isOver(planned)) return ''
+  return `Milestone ${String(at + 1)} of ${String(steps.length)}${isNarrow ? '' : `: ${steps[at]?.name ?? ''}`}`
 }
 
 function ProjectLine({ line, project: planned, projects, projectHref, isNarrow, ...rest }: Pick<RoadmapProps, 'projects' | 'projectHref'> & EachLine & { project: PlannedProject }) {

@@ -225,6 +225,7 @@ export function Rules(props: RulesProps) {
 
   const isOfRule = (name: string) => name === NEW || /^\d+$/.test(name) || name.startsWith(OTHER)
   const kept = useKept({
+    heading: live ? 'Unsent automation draft' : undefined,
     // `from` has all of it, for an Undo.
     drafts: Object.fromEntries(Object.entries(writing.drafts).flatMap(([name, one]) => {
       if (name === HAND_ON) return [[name, { from: JSON.stringify(one), text: one.text }]]

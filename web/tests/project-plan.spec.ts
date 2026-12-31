@@ -282,6 +282,13 @@ test('a milestone is added, changed and moved right there, and a month means its
     await enter(page, 'Resume milestone draft')
     await expect(name).toHaveValue('Bring old comments across')
   }
+  // The name, day and precision go together and come back as one draft.
+  await enter(page, 'Cancel')
+  await enter(page, 'Discard')
+  await expect(button(page, 'Add a milestone')).toBeVisible()
+  await expect(page.locator('.toasts')).toContainText('Draft discarded')
+  await enter(page, 'Undo')
+  await enter(page, 'Resume milestone draft')
   await name.press('Enter')
   await expect(steps(page).getByRole('row')).toHaveCount(5)
   await expect(steps(page).getByRole('row').last()).toContainText('In February')

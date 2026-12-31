@@ -626,7 +626,9 @@ fn count_contents(
               + (SELECT count(DISTINCT a.id) FROM page_files f JOIN attachments a ON a.id=f.attachment_id
                  WHERE f.page_id IN inside AND a.trashed_at IS NULL),
             (SELECT count(*) FROM inside),
-            (SELECT count(*) FROM messages m JOIN rooms r ON r.id=m.room_id WHERE m.trashed_at IS NULL AND {projects})"
+            (SELECT count(*) FROM messages m JOIN rooms r ON r.id=m.room_id WHERE m.trashed_at IS NULL AND {projects}),
+            (SELECT count(*) FROM milestones WHERE trashed_at IS NULL AND {projects}),
+            (SELECT count(*) FROM updates WHERE state='out' AND {projects})"
     );
     let mut stmt = conn.prepare_cached(&sql)?;
     stmt.raw_bind_parameter(1, id)?;
@@ -644,6 +646,8 @@ fn count_contents(
         holds.files += row.get::<_, u32>(2)?;
         holds.pages = row.get(3)?;
         holds.messages = row.get(4)?;
+        holds.milestones = row.get(5)?;
+        holds.updates = row.get(6)?;
     }
     Ok(())
 }

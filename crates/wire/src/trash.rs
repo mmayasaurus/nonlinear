@@ -185,6 +185,10 @@ pub struct Holds {
     pub folder: Option<ChatFolder>,
     #[serde(default)]
     pub pages: u32,
+    #[serde(default)]
+    pub milestones: u32,
+    #[serde(default)]
+    pub updates: u32,
 }
 
 /// Something in the trash. What only went along with it isn't a row of its own.

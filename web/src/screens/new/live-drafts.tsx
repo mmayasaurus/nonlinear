@@ -8,6 +8,7 @@ import { copyLater } from '../copying.ts'
 import { useIsBuilt } from '../shell/around.ts'
 import { useGo } from '../shell/router.tsx'
 import { addressOf } from '../shell/screen.ts'
+import { useTemplates } from '../templates/live.tsx'
 import { useHowFar, useIsStarting } from '../welcome/how-far.ts'
 import { DraftsPage, type DraftOnPage } from './drafts-page.tsx'
 import { idOfNew } from './kept.ts'
@@ -31,18 +32,22 @@ export function LiveDrafts() {
   const isStill = typeof basics.copy === 'object' && 'backup' in basics.copy
 
   const things = keptThings(all).filter((thing) => !isLeftOut(thing, now.creating, now.unsure))
-  const { answer: roadmap } = useAnswer(things.some(({ about }) => /^initiative-[1-9]\d*$/.test(about)) ? 'roadmap' : undefined, { parts: ['projects', 'trash'] })
+  const { answer: roadmap } = useAnswer(things.some(({ about }) => /^initiative-\d+$/.test(about)) ? 'roadmap' : undefined, { parts: ['projects', 'trash'] })
   const { answer: chats } = useAnswer(things.some(({ about }) => /^chat-\d+$/.test(about)) ? LIST_OP : undefined, BY_CHATS)
   const { answer: rules } = useAnswer(things.some(({ about }) => /^rule-\d+$/.test(about)) ? { window: 'house_rules' } : undefined, { parts: ['rules', 'trash'] })
-  const { answer: trash } = useAnswer(things.some(({ about }) => isSchedule(about)) ? { window: 'trash' } : undefined, { parts: ['trash'] })
+  const hasSchedules = things.some(({ about }) => isSchedule(about))
+  const { answer: templates } = useTemplates(hasSchedules ? null : '')
+  const names = { initiatives: roadmap?.initiatives, templates }
+  const { answer: trash } = useAnswer(hasSchedules ? { window: 'trash' } : undefined, { parts: ['trash'] })
   // The chat list only includes the most recent chats. Check older ones individually.
   const gone = useGone(things.flatMap(({ about }) => {
     if (isIssue(about)) return [about]
     return /^chat-\d+$/.test(about) && chats && !chats.chats.some(({ id }) => about === `chat-${String(id)}`) ? [about] : []
   }))
+  const known = { ...basics, ...names }
   const drafts = things.map((thing): DraftOnPage => {
     const { id, about, at } = thing
-    const said = saidOf(thing, basics, now.begins, welcome)
+    const said = saidOf(thing, known, now.begins, welcome)
     const isPage = /^page-\d+$/.test(about)
     const page = isPage ? pages?.find(({ id }) => about === `page-${String(id)}`) : undefined
     const missing = /^initiative-[1-9]\d*$/.test(about) && roadmap && !roadmap.initiatives.some(({ id }) => about === `initiative-${String(id)}`)
@@ -72,7 +77,7 @@ export function LiveDrafts() {
       onCopy={(id) => {
         const thing = things.find((one) => one.id === id)
         if (!thing) return
-        const { title, words } = saidOf(thing, store.basics() ?? basics, now.begins, welcome)
+        const { title, words } = saidOf(thing, { ...(store.basics() ?? basics), ...names }, now.begins, welcome)
         copyLater(title, Promise.resolve(words))
       }}
       {...throwing(its, all)}

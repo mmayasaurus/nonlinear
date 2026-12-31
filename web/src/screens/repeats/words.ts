@@ -119,7 +119,7 @@ export function scheduleDraftWords({ from, text }: Pick<Draft, 'from' | 'text'>,
     const turns = who === 'free' ? [] : who === 'same' ? draft.turns.slice(0, 1) : draft.turns
     const before = was && typeof was.when === 'object' && 'clock' in was.when ? was.when.clock.template : null
     const template = templates.find(({ id }) => id === draft.template)?.name
-    const its = draft.template === before ? '' : template !== undefined ? `Template: ${template} · ` : before === null ? '' : 'Template changed · '
+    const its = draft.template === before ? '' : template !== undefined ? `Template: ${template} · ` : before === null ? 'Template unavailable · ' : 'Template changed · '
     return { ...(was && { name: was.name }), words: its + scheduleWords({ ...draft, turns }, wait, who) }
   } catch {
     // Written by another version of Nonlinear. The draft itself stays as it is.

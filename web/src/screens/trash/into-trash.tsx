@@ -71,6 +71,8 @@ function goesAlong({ kind, holds }: BeforeTrash): [IconName, number, string][] {
     ['text', pages, some(pages, kind === 'page' ? 'subpage' : 'page')],
     ['folder', projects, some(projects, 'project')],
     ['mine', issues, `${some(issues, 'issue')}: ${howFar}`],
+    ['goal', holds.milestones, some(holds.milestones, 'milestone')],
+    ['write', holds.updates, some(holds.updates, 'published update')],
     ['comment', holds.messages, some(holds.messages, 'room message')],
     ['file', files, `${some(files, 'file')} on them`],
     ['tag', labels, some(labels, 'label')],

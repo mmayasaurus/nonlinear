@@ -47,6 +47,15 @@
     min-height: 65px;
     border-bottom: 1px solid var(--line);
 
+    /* In the live list, initiative names and project dates are buttons. */
+    .button-plain {
+      max-width: 100%;
+      height: auto;
+      min-height: 32px;
+      white-space: normal;
+      text-align: left;
+    }
+
     &[data-kind='project'] {
       min-height: 55px;
     }
@@ -60,7 +69,9 @@
     align-items: center;
     gap: 11px;
     /* Past some goals below each other they don't go further in, or no room is left for a name. */
-    padding: 6px 0 6px calc(min(var(--deep), 6) * 28px);
+    --in: 28px;
+    --indent: min(calc(min(var(--deep), 6) * var(--in)), max(0px, 100% - 160px));
+    padding: 6px 0 6px var(--indent);
 
     > .mark {
       flex: none;
@@ -70,7 +81,7 @@
     }
     /* Its mark stands under that of the goal it belongs to. */
     [data-kind='project'] > & {
-      padding-left: calc(min(var(--deep), 6) * 28px + 25px);
+      padding-left: calc(var(--indent) + 25px);
     }
   }
   .road-fold {
@@ -119,6 +130,7 @@
     flex-wrap: wrap;
     align-items: baseline;
     gap: 0 9px;
+    overflow-wrap: anywhere;
   }
   .road-none {
     color: var(--mut);
@@ -154,11 +166,6 @@
     }
     .road-what {
       --in: 20px;
-      padding-left: calc(min(var(--deep), 6) * var(--in));
-
-      [data-kind='project'] > & {
-        padding-left: calc(min(var(--deep), 6) * var(--in) + 25px);
-      }
     }
     .road-line {
       min-height: 47px;

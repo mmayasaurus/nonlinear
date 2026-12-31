@@ -48,6 +48,9 @@ test('each says what it belongs to, and where it is written on', () => {
 })
 
 test('what belongs to something that is gone says so, and keeps its words', () => {
+  const names = { ...known, initiatives: [{ id: 1, name: 'First goal' }] }
+  const goals = keptThings([draft('initiative-2', 'parent', '1'), draft('initiative-2', 'projects', '7 8')])
+  expect(goals.map((thing) => saidOf(thing, names, begins).words)).toEqual(['Parent initiative: First goal\nProjects: Wool, a project that’s gone'])
   expect(said(draft('project-9', 'goal', 'Soft'), draft('crew', 'agent 9 name', 'x'), draft('team-OLD', 'name', 'Older'), draft('odd', 'one', 'Words'))).toMatchObject([
     { title: 'The goal of a project', words: 'Soft', isGone: true }, { words: 'x', isGone: true }, { words: 'Older', isGone: true }, { title: 'Something that you wrote', words: 'Words' },
   ])
@@ -190,19 +193,20 @@ test('each destination keeps the draft’s page and scope, and leaves Copy it wh
 test('a schedule that was begun is said in words, and never as it is kept', () => {
   const schedule = (template: number, turns = ['agent-a', 'agent-b']) => JSON.stringify({ draft: { template, repeat: { every: { week: [1] }, each: 1, at: '09:00' }, first_on: '2027-01-04', due_after_days: 3, turns }, who: 'same', wait: true })
   const was = JSON.stringify({ id: 4, name: 'Weekly check', when: { clock: { template: 2 } } })
-  const teams = { ...known, teams: [{ id: 1, prefix: 'TST', name: 'Test' }] as never }
+  const teams = { ...known, teams: [{ id: 1, prefix: 'TST', name: 'Test' }] as never, templates: [{ id: 2, name: 'Weekly check' }] }
   const words = `Every Monday at ${timeWords('09:00')} · Starts January 4, 2027 · Due 3 days later · Assigned to agent-a · Wait for the previous issue to close`
+  const withTemplate = `Template: Weekly check · ${words}`
   const at = { screen: '/team/:team/settings/:page?', parts: { team: 'TST', page: 'automations' } }
   expect(keptThings([
     { ...draft('rules-1-schedule', 'new', schedule(2)), from: 'null' }, { ...draft('rules-1-schedule', '4', schedule(2)), from: was },
     { ...draft('rules-1-schedule', '5', schedule(3)), from: was }, draft('rules-1-schedule', '6', '{}'),
     draft('rules-1-schedule', '7', schedule(2, [])), draft('rules-9-schedule', 'new', schedule(2)),
   ]).map((thing) => saidOf(thing, teams, begins))).toEqual([
-    { title: 'New schedule · Test', words, at },
+    { title: 'New schedule · Test', words: withTemplate, at },
     { title: 'Changes to schedule “Weekly check” · Test', words, at },
     { title: 'Changes to schedule “Weekly check” · Test', words: `Template changed · ${words}`, at },
     { title: 'Schedule changes · Test', words: 'Can’t preview this schedule.', at },
-    { title: 'Schedule changes · Test', words: words.replace('Assigned to agent-a', 'Choose an assignee'), at },
-    { title: 'New schedule', words, isGone: true },
+    { title: 'Schedule changes · Test', words: withTemplate.replace('Assigned to agent-a', 'Choose an assignee'), at },
+    { title: 'New schedule', words: withTemplate, isGone: true },
   ])
 })
