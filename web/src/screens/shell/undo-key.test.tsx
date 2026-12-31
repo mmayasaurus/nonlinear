@@ -87,7 +87,7 @@ test('⌘Z waits for the history of the backup even when only that read failed',
 })
 
 test('⌘Z without an Undo message waits for the last change even on a page with no undo key of its own', async () => {
-  vi.stubGlobal('window', { matchMedia: () => ({ matches: false }), addEventListener: () => undefined })
+  vi.stubGlobal('window', { location: { pathname: address.path }, matchMedia: () => ({ matches: false }), addEventListener: () => undefined })
   const server = new Listed([])
   server.answers['can_go_back'] = () => ({ lines: [], looked_to: null })
   const undo = vi.fn(() => ({ events: [], message: 'Taken back.', needs_account: [] }))

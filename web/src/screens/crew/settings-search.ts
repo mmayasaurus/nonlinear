@@ -25,7 +25,7 @@ export const crewSearch: Readonly<Record<CrewPageId, SettingsPageMeta & { behind
     words: ['instructions', 'custom instructions', 'system prompt', 'guidelines', 'what agents have to follow', 'claude.md', 'agents.md'],
     settings: [
       { id: 'new-rule', name: 'Add a rule', words: ['new rule', 'write a rule', 'custom instructions', 'what should be different', 'every agent'], focusLabel: 'What should be different?' },
-      { id: 'some-agents', name: 'Rules for some agents', words: ['one agent', 'one model', 'one project', 'one team', 'what an agent really gets'], focusLabel: 'For some agents' },
+      { id: 'some-agents', name: 'Rules for some agents', words: ['one agent', 'one model', 'one project', 'one team', 'what an agent gets', 'what an agent really gets'], focusLabel: 'For some agents' },
     ],
   },
   accounts: {

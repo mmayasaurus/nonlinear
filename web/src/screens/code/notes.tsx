@@ -25,8 +25,8 @@ export const whereOf = ({ pin: { lines } }: CodeNote) => `${asOneLine(nameOf(lin
 /** How far a note is, for the list: what has become of its lines comes first, because it needs somebody. */
 function standing(note: CodeNote): { says: string; color: 'done' | 'prog' | 'mut' } {
   if (note.state === 'settled') return howFar(note)
-  if (note.found === 'lost') return { says: 'Lines are gone', color: 'mut' }
-  if (note.found === 'guess') return { says: 'Moved', color: 'prog' }
+  if (note.found === 'lost') return { says: 'Lines not found', color: 'mut' }
+  if (note.found === 'guess') return { says: 'Check location', color: 'prog' }
   if (note.state === 'did' || (note.replies.at(-1)?.author ?? 'owner') !== 'owner') return { says: 'Answered', color: 'done' }
   return { says: 'Open', color: 'mut' }
 }
@@ -42,11 +42,11 @@ export function LineSign({ note, isOpen, onOpen }: { note: CodeNote; isOpen: boo
 /** At the top of the file: the notes whose lines are gone, with the lines as they were. */
 export function LostNotes({ notes, open, onOpen }: { notes: readonly CodeNote[]; open: number | null; onOpen: (note: number | null) => void }) {
   return (
-    <ul className="code-lost" aria-label="Notes on lines that are gone">
+    <ul className="code-lost" aria-label="Notes on missing lines">
       {notes.map((note) => (
         <li key={note.id}>
-          <div><LineSign note={note} isOpen={note.id === open} onOpen={() => { onOpen(note.id === open ? null : note.id) }} /> <span>These lines are gone. This is how they looked.</span></div>
-          <pre tabIndex={0} role="region" aria-label={`The lines of note ${String(note.id)} as they were`}><Words>{note.pin.lines.quote.lines}</Words></pre>
+          <div><LineSign note={note} isOpen={note.id === open} onOpen={() => { onOpen(note.id === open ? null : note.id) }} /> <span>Nonlinear couldn’t find these lines. Here’s the original code.</span></div>
+          <pre tabIndex={0} role="region" aria-label={`Original lines for note ${String(note.id)}`}><Words>{note.pin.lines.quote.lines}</Words></pre>
         </li>
       ))}
     </ul>
@@ -84,7 +84,7 @@ export function Writing({ spot, text, onWrite, to, askable, people, onTo, onSend
           onSend()
         }
       }}>
-      <p><Icon name="comment" size={15} /> A note on {linesCalled(spot)}{spot.side === 'before' && ' of the version before'}</p>
+      <p><Icon name="comment" size={15} /> Note on {linesCalled(spot)}{spot.side === 'before' && ' in the earlier version'}</p>
       <Field label="Your note" hideLabel placeholder="What should change, or what do you want to know?" lines={2} look="medium" value={text} onChange={onWrite} off={off} />
       <Problem>{problem}</Problem>
       <footer>
@@ -116,7 +116,7 @@ export function Became({ note, now }: { note: CodeNote; now: string }) {
     <div className="code-became">
       <div>
         <Icon name="file" size={15} color="mut" />
-        <span>{note.found === 'lost' ? 'These lines are gone' : 'These lines have changed since your note'}</span>
+        <span>{note.found === 'lost' ? 'Lines not found' : 'These lines have changed since the note was written'}</span>
         <Button look="text" size="small" onPress={() => { show(!isShown) }}>{isShown ? 'Hide the change' : 'Show the change'}</Button>
       </div>
       {isShown && (
@@ -134,8 +134,8 @@ const isSame = (one: QuotedCode, other: QuotedCode | undefined) => other !== und
 /** What a card says of a place that was guessed. If the owner has said yes to these very lines, asking again
     is no use: they stand in the file more than once. */
 function guessOf({ now, pin: { lines: { quote, seen } } }: CodeNote): { now: QuotedCode | undefined; asks: boolean; says: string } {
-  if (!now) return { now, asks: false, says: 'These lines look different now, so this may be the wrong place.' }
-  if (isSame(now, seen)) return { now, asks: false, says: 'These lines are in the file more than once, so this may be the wrong place.' }
+  if (!now) return { now, asks: false, says: 'These lines have changed. The note may be in the wrong place.' }
+  if (isSame(now, seen)) return { now, asks: false, says: 'These lines appear more than once. The note may be in the wrong place.' }
   return { now, asks: true, says: `${bare(now.lines) === bare(quote.lines) ? 'These lines may have moved.' : 'These lines look different now.'} Is this still the right place?` }
 }
 
@@ -143,8 +143,8 @@ function guessOf({ now, pin: { lines: { quote, seen } } }: CodeNote): { now: Quo
 export function AsWritten({ note }: { note: CodeNote }) {
   return (
     <div className="code-lost">
-      <span>The lines as they looked when the note was written</span>
-      <pre tabIndex={0} role="region" aria-label="The lines as they were"><Words>{note.pin.lines.quote.lines}</Words></pre>
+      <span>Code when the note was written</span>
+      <pre tabIndex={0} role="region" aria-label="Original lines"><Words>{note.pin.lines.quote.lines}</Words></pre>
     </div>
   )
 }
@@ -177,7 +177,7 @@ export function NotesAside({ notes, isLoading = false, problem: why, open, onOpe
         <h2>{countOf(notes.length - settled.length)}</h2>
         <IconButton icon="close" label="Close notes" size={28} iconSize={14} onPress={onClose} />
       </header>
-      <ul className="code-cards" ref={list} tabIndex={-1} aria-label="Notes on the code">
+      <ul className="code-cards" ref={list} tabIndex={-1} aria-label="Code notes">
         {isLoading && <li><p className="note-far" role="status">Loading notes…</p></li>}
         {why !== undefined && <li><Problem>{why}</Problem></li>}
         {shown.length === 0 && !isLoading && why === undefined && <li><p className="note-far">No open notes. Mark some lines and press N to write one.</p></li>}
@@ -192,13 +192,13 @@ export function NotesAside({ notes, isLoading = false, problem: why, open, onOpe
               <Button look="text" label={`Open note ${String(note.id)}: ${note.body}`} onPress={() => { onOpen(note) }}><span className="note-first"><Words>{note.body}</Words></span></Button>
               {state !== 'settled' && found === 'lost' && (
                 <>
-                  <pre tabIndex={0} role="region" aria-label="The lines as they were"><Words>{note.pin.lines.quote.lines}</Words></pre>
-                  <p>This is how they looked. The note stays here until you resolve it.</p>
+                  <pre tabIndex={0} role="region" aria-label="Original lines"><Words>{note.pin.lines.quote.lines}</Words></pre>
+                  <p>The note keeps the original lines until you resolve it.</p>
                 </>
               )}
               {guess && (
                 <>
-                  {guess.now && <pre tabIndex={0} role="region" aria-label="The lines as they are now" data-is="now"><Words>{guess.now.lines}</Words></pre>}
+                  {guess.now && <pre tabIndex={0} role="region" aria-label="Current lines" data-is="now"><Words>{guess.now.lines}</Words></pre>}
                   <p>{guess.says}</p>
                 </>
               )}
@@ -206,7 +206,7 @@ export function NotesAside({ notes, isLoading = false, problem: why, open, onOpe
                 // It goes once the place is right, and the note itself stays.
                 <WhileHere className="code-card-acts" returnTo={(card) => card.querySelector('button')}>
                   {guess?.asks && guess.now && <Button size="small" isPending={isSending} off={off} onPress={() => { if (guess.now) onRight(note, guess.now) }}>Yes</Button>}
-                  <Button size="small" off={off} onPress={() => { onPlace(note) }}>{guess?.asks ? 'No, I’ll show you' : 'Choose other lines'}</Button>
+                  <Button size="small" off={off} onPress={() => { onPlace(note) }}>{guess?.asks ? 'No, choose other lines' : 'Choose other lines'}</Button>
                 </WhileHere>
               )}
               <Problem>{problem}</Problem>

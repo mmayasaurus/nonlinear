@@ -123,13 +123,13 @@ function Inside({ lines, look, ...of }: ComposerProps & { lines: number; look: '
           nothing="Nothing found."
           width={360}
         />
-        {whom.length > 1 && <span className="house-once">Shows under {whom.length === 2 ? 'both' : 'each'}, so you only write it once.</span>}
+        {whom.length > 1 && <span className="house-once">One rule applies to all your choices.</span>}
       </div>
       {conflict !== undefined && <p className="house-conflict" role="alert">This rule changed in another window. Saving will replace that version with your edits.</p>}
       {looksLike !== undefined && (
         <div className="house-key" role="alert">
           <p>
-            <strong>This might contain a password or key.</strong> It would go to the AI company of every agent this rule is for, and stay in your backups.
+            <strong>This might contain a password or key.</strong> It would go to the AI company behind each agent this rule applies to and stay in your backups.
           </p>
           <Button size="small" off={off} onPressStart={begins} onPress={() => { if (isStill()) onSave(words, true, conflict !== undefined) }}>Save anyway</Button>
         </div>
@@ -141,7 +141,7 @@ function Inside({ lines, look, ...of }: ComposerProps & { lines: number; look: '
 
 export const countWords = (text: string) => text.trim() === '' ? 0 : text.trim().split(/\s+/).length
 
-const WHEN = 'Agents get the rule when they start. Those at work get it with their next command.'
+const WHEN = 'Agents get this rule when they start. If they’re already working, they get it with their next command.'
 
 /** Writing a rule, right where it will stand. */
 export function Composer(props: ComposerProps) {

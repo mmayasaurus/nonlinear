@@ -61,7 +61,7 @@ export function LiveQuick() {
     })
     const show = store.showsItself((change) => its.isBeside(change) || (its.isShownHere(change) && !prefOf(change.op)))
     const stayed = () => {
-      toast({ text: 'Your changes are still in this window.', note: 'Press Esc again to hide Quick Add and keep your changes here.', wrong: true })
+      toast({ text: 'Your changes are still here.', note: 'Press Esc again to hide Quick Add without losing your changes.', wrong: true })
     }
     const again = () => {
       setAdded(null)

@@ -42,11 +42,11 @@ test('an open issue stops showing a clean pull request when GitHub stops answeri
   })
   await page.reload()
   const report = page.getByRole('region', { name: 'Pull request 7 in a/b' })
-  await expect(report).toContainText('Clean, ready to merge')
+  await expect(report).toContainText('Ready to merge')
   await expect(report).toContainText('Build')
   await page.clock.fastForward(660_000)
-  await expect(report).toContainText('Not known for 11 min')
-  await expect(report).not.toContainText('Clean')
+  await expect(report).toContainText('Last checked 11 min ago')
+  await expect(report).not.toContainText('Ready to merge')
 })
 
 test('Triage reviews a manual filing and Undo puts it back in the queue', async ({ nonlinear, openWindow }) => {

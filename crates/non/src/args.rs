@@ -1186,10 +1186,10 @@ pub(crate) enum NoteCommand {
         #[arg(long, required_unless_present = "file")]
         canvas: Option<i64>,
         /// File in the work folder and its lines, like src/a.rs:40-42
-        #[arg(long, value_name = "FILE:LINES", requires = "issue", conflicts_with_all = ["canvas", "thing", "part"])]
+        #[arg(help = "Path in the work folder and line numbers, like src/a.rs:40-42", long, value_name = "FILE:LINES", requires = "issue", conflicts_with_all = ["canvas", "thing", "part"])]
         file: Option<String>,
         /// Issue whose code it is
-        #[arg(long, requires = "file")]
+        #[arg(help = "Issue ID for this file", long, requires = "file")]
         issue: Option<String>,
         /// Shape number
         #[arg(long)]

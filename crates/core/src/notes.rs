@@ -232,7 +232,7 @@ fn check(spot: &CodeSpot) -> Result<(), CoreError> {
     let count = u32::try_from(spot.quote.lines.split('\n').count()).unwrap_or(u32::MAX);
     if spot.from == 0 || spot.to < spot.from || spot.to - spot.from != count - 1 {
         return Err(CoreError::Invalid(
-            "These aren’t the lines of the quoted text. Mark them again.".into(),
+            "The selected lines don’t match the quote. Select them again.".into(),
         ));
     }
     code::may_be_quoted(&spot.path, &spot.quote)
@@ -344,7 +344,8 @@ impl Store {
             words(&new.body)?;
             if new.picture.is_some() || new.plain.is_some() {
                 return Err(CoreError::Invalid(
-                    "A note on code has no picture. Attach the picture to the issue.".into(),
+                    "Code notes can’t include pictures. Attach the picture to the issue instead."
+                        .into(),
                 ));
             }
             let who = recipient(tx.conn, &place, new.for_who.as_deref(), None, &author)?;
@@ -375,7 +376,7 @@ impl Store {
             let place = place_of(tx.conn, ctx.actor, note)?;
             if code_named(tx.conn, ctx.actor, &at.issue)?.issue() != place.issue() {
                 return Err(CoreError::Invalid(
-                    "Choose lines in the code of the note’s own issue.".into(),
+                    "Choose lines from the same issue as the note.".into(),
                 ));
             }
             let spot = spot?;
@@ -416,7 +417,7 @@ impl Store {
             let mut pin = new.pin.clone();
             let PinnedTo::Canvas { canvas, spot } = &mut pin else {
                 return Err(CoreError::Invalid(
-                    "Say which lines of which file the note is about.".into(),
+                    "Specify the file and line numbers for this note.".into(),
                 ));
             };
             let canvas = *canvas;
@@ -556,7 +557,7 @@ impl Store {
                 match &place {
                     Place::Canvas(canvas) if reference.parse::<i64>().is_ok_and(|n| n > 0 && n <= canvas.row.change) => (),
                     Place::Canvas(_) => return Err(CoreError::Invalid("Use a change number from this canvas.".into())),
-                    Place::Code(_) => return Err(CoreError::Invalid("Only notes on a canvas take a change number. Send your reply without it.".into())),
+                    Place::Code(_) => return Err(CoreError::Invalid("Only canvas notes use change numbers. Send your reply without one.".into())),
                 }
             }
             tx.conn.execute(

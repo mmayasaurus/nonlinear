@@ -47,10 +47,10 @@ const NAP: Ms = 2_000;
 const MINUTE: Ms = 60_000;
 const HOUR: Ms = 60 * MINUTE;
 /// What a person reads about a repository that GitHub gives an error for.
-const TROUBLE: &str = "GitHub isn't responding for this repository. Nonlinear will keep trying.";
+const TROUBLE: &str = "Nonlinear couldn’t read this repository on GitHub. It will keep trying.";
 /// The same about one of which something was left out.
-const MISSING: &str = "Nonlinear couldn't read all pull requests of this repository, so some may be \
-                       missing. A missing one is read again when something changes on it.";
+const MISSING: &str = "Some pull requests may be missing. Nonlinear couldn’t read them all and will \
+                       check each missing pull request again when it changes.";
 /// The longest that a wait can be, whatever stands in an answer.
 const DAY: Ms = 24 * HOUR;
 
@@ -333,10 +333,10 @@ impl GitHub {
         }
         let line = match went {
             Went::Unknown => return,
-            Went::Fine => "GitHub answers",
-            Went::NoProgram => "GitHub's program gh isn't there",
-            Went::NotSignedIn => "nobody is signed in to GitHub's program gh",
-            Went::Away { .. } => "GitHub doesn't answer. It is tried again",
+            Went::Fine => "GitHub is responding",
+            Went::NoProgram => "GitHub CLI (gh) not found",
+            Went::NotSignedIn => "GitHub CLI (gh) isn’t signed in",
+            Went::Away { .. } => "GitHub isn’t responding. Nonlinear will try again.",
         };
         app.settings.log.line(line);
         app.live.name(Part::Teams);
@@ -437,7 +437,7 @@ impl GitHub {
         if !had_to_wait && lock(&self.limits).until(now).is_some() {
             app.settings
                 .log
-                .line("GitHub wants to be left alone for a while");
+                .line("GitHub requests paused. Nonlinear will try again later.");
             app.live.name(Part::Teams);
         }
         // Only local changes, such as moving an issue by hand, need the Mac's time.
@@ -740,8 +740,8 @@ impl GitHub {
             drop(all);
             if after.1 != before.1 {
                 app.settings.log.line(match after.1 {
-                    true => "GitHub can't answer for one of the repositories. It is tried again",
-                    false => "GitHub answers for that repository again",
+                    true => "Couldn’t read one GitHub repository. Nonlinear will try again.",
+                    false => "Nonlinear can read that GitHub repository again",
                 });
             }
             if after != before {
@@ -833,8 +833,8 @@ impl GitHub {
             if page.odd > 0 {
                 if !was_odd {
                     app.settings.log.line(format!(
-                        "{} pull requests of a repository can't be read",
-                        page.odd
+                        "Couldn’t read {} in this repository.",
+                        nonlinear_wire::counted(page.odd, "pull request")
                     ));
                 }
                 if page.pulls.is_empty() {
@@ -893,7 +893,7 @@ impl GitHub {
                 Err(CoreError::Stopping | CoreError::GoingBack) => Err(No::Save),
                 Err(error) => {
                     app.github
-                        .write_down(&app, "saving what GitHub said", &error);
+                        .write_down(&app, "saving the response from GitHub", &error);
                     Err(No::Save)
                 }
             }
@@ -988,7 +988,9 @@ pub(crate) async fn follow(app: Arc<App>) {
     loop {
         let round = AssertUnwindSafe(github.round(&app)).catch_unwind().await;
         let rest = round.unwrap_or_else(|_| {
-            app.settings.log.line("looking at GitHub crashed");
+            app.settings
+                .log
+                .line("The GitHub update stopped unexpectedly");
             github.asking.every
         });
         // However little there is to wait for: a mistake here must not keep the Mac busy.

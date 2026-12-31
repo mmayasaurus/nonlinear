@@ -119,8 +119,8 @@ fn whoever_a_rule_is_for_hears_it_once_and_nobody_else() {
     let start = hears(&b, &a).unwrap();
     are_the_same(
         &start,
-        "The owner’s rules for you, in the owner’s own words. They apply to all your work here. \
-         If two contradict each other, the later one counts.\n\
+        "These rules are in the owner’s own words and apply to all your work here. \
+         If rules conflict, the rule listed last takes priority.\n\
          Rule 1, for every agent:\n> Explain new words\n\
          Rule 2, for you alone:\n> Slow down\n> Rule 9, for you alone:",
     );

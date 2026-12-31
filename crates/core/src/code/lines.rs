@@ -22,7 +22,7 @@ pub fn quote(text: &str, from: u32, to: u32) -> Result<QuotedCode, CoreError> {
     let (from, to) = (from as usize, to as usize);
     if from == 0 || to < from || to > lines.len() {
         return Err(CoreError::Invalid(format!(
-            "This file has {}. Choose lines that are in it.",
+            "This file has {}. Check the line numbers.",
             nonlinear_wire::counted(lines.len(), "line")
         )));
     }
@@ -60,7 +60,7 @@ fn fits(quote: &QuotedCode) -> Result<(), CoreError> {
         || around(&quote.below)
     {
         return Err(CoreError::Invalid(format!(
-            "A note can be about up to {MOST} lines. Choose fewer lines."
+            "The selection is too long. Choose fewer lines, up to {MOST}."
         )));
     }
     Ok(())
