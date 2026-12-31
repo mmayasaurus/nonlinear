@@ -301,7 +301,7 @@ nobody_looks_nobody_watches()                        // after the last window cl
 ### Task 6b: Web: a sidebar with tabs beside each chat
 **Files:** Create: `web/src/parts/side-tabs/*`, `web/src/gallery/side-tabs-samples.tsx`. Modify: `web/src/screens/{code,rooms,chats,crew,project}/`, `web/src/icons/icons.ts`, `web/src/keys.ts`, `web/src/gallery/{rooms,chats}.tsx`, `web/guide/articles/`. Test: `web/src/parts/side-tabs/side-tabs.test.ts`, `web/tests/chat-sidebar.spec.ts`.
 - [ ] **Step 1:** Shared tabbed sidebar beside agent talks, rooms, and chats: toggle button with `⌥⌘B`, resizable divider, tab reorder/close/overflow/reopen (`⇧⌘T`), per-conversation persistence, Option-click links, and small-window "Back to chat".
-- [ ] **Step 2:** Single tab-kind registry (`overview`, `changes`, `diff`, `file`, `tasks`) sharing the live Code view, line marking and "Quote in chat" tags with password-file confirmation, issue following/pinning, and Background tasks behind `serverRunningNow`.
+- [ ] **Step 2:** Single tab-kind registry (`overview`, `changes`, `diff`, `file`, `tasks`) sharing the live Code view, line marking and "Quote in chat" tags with password-file confirmation, issue following/pinning, and live Background tasks through `useRunningNow` in direct messages and issue rooms. Model chats have no crew or issue ID.
 - [ ] **Step 3:** Gallery states (`overview`, `changes`, `file`, `tasks`, `many`, `empty`) for rooms and chats, guide articles, unit tests, and `web/tests/chat-sidebar.spec.ts`.
 
 ### Task 7: Prove 11a

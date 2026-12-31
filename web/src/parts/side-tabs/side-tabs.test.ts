@@ -16,7 +16,7 @@ import {
   activeRunningCount,
   FINISHED_FOLD_AFTER,
   partitionRunning,
-  serverRunningNow,
+  formatDuration,
   stripControlChars,
   type Running,
 } from './running.ts'
@@ -169,10 +169,10 @@ test('sidebar state persists, reorders, closes, reopens closed tabs, and strips 
   expect(restored?.tabs.some((tab) => tab.kind === 'tasks')).toBe(false)
 })
 
-test('background tasks seam is off until wired, folds old finished tasks after 5 minutes, and strips control chars', () => {
-  expect(serverRunningNow(1)).toEqual({ supported: false, data: null })
+test('background tasks use server times, fold old finished tasks after 5 minutes, and strip control chars', () => {
+  expect(formatDuration(74_000)).toBe('1 min 14 sec')
 
-  const now = 10_000
+  const now = 1_700_000_000_000
   const base: Omit<Running, 'id' | 'kind' | 'state' | 'since'> = {
     again: null,
     what: 'task',
@@ -185,14 +185,14 @@ test('background tasks seam is off until wired, folds old finished tasks after 5
     stops: 'here',
   }
   const lines: Running[] = [
-    { ...base, id: 'h-active', kind: 'helper', state: 'works', since: now - 30 },
-    { ...base, id: 'h-recent-done', kind: 'helper', state: 'done', since: now - 60 },
+    { ...base, id: 'h-active', kind: 'helper', state: 'works', since: now - 30_000 },
+    { ...base, id: 'h-recent-done', kind: 'helper', state: 'done', since: now - 600_000 },
     { ...base, id: 'h-old-done', kind: 'helper', state: 'done', since: now - FINISHED_FOLD_AFTER - 10 },
-    { ...base, id: 'c-active', kind: 'command', state: 'works', since: now - 20 },
+    { ...base, id: 'c-active', kind: 'command', state: 'asks_you', since: now - 20_000 },
   ]
-  expect(activeRunningCount({ since: now - 100, lines, tells: 'helpers_and_commands' })).toBe(2)
+  expect(activeRunningCount({ since: now - 900_000, lines, tells: 'helpers_and_commands' })).toBe(2)
 
-  const parts = partitionRunning(lines, now)
+  const parts = partitionRunning(lines, now, { 'h-old-done': { finishedAt: now - FINISHED_FOLD_AFTER } })
   expect(parts.helpers.map((item) => item.id)).toEqual(['h-active', 'h-recent-done'])
   expect(parts.commands.map((item) => item.id)).toEqual(['c-active'])
   expect(parts.finished.map((item) => item.id)).toEqual(['h-old-done'])

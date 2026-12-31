@@ -17,7 +17,8 @@ const hasLines: Readonly<Record<Part, boolean>> = {
   usage: true,
   chats: true,
   rooms: true,
-  // The history leaves out what somebody only begins to write, and which pages were opened lately.
+  // Drafts, recent pages and reports of running tasks have no history entries.
+  running: false,
   drafts: false,
   lately: false,
 }

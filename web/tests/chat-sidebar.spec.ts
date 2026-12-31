@@ -72,6 +72,45 @@ test('agent talk sidebar follows live changes, opens a file tab, quotes two line
   await expect(page.getByRole('tab', { name: /Changes/ })).toBeVisible()
 })
 
+test('background tasks follow the agent, fetch only the open output and leave the stop request in the draft', { tag: '@clock' }, async ({ nonlinear, openWindow }) => {
+  const [agent] = await nonlinear.call({ window: 'crew' })
+  if (!agent) throw new Error('Expected an agent in the test crew.')
+  await nonlinear.stop()
+  const home = join(nonlinear.folder, '../home')
+  mkdirSync(home, { recursive: true })
+  writeFileSync(join(home, 'running'), '')
+  await nonlinear.startAgain()
+
+  const page = await openWindow({ path: `/rooms?room=room-one-${String(agent.crew.id)}` })
+  const composer = page.locator('.room-write textarea')
+  await composer.fill('Keep these words.')
+  let reads = 0
+  page.on('request', (request) => {
+    const body = request.postData() ?? ''
+    if (body.includes('"running_text"')) reads++
+  })
+  await page.getByRole('button', { name: 'Open a tab' }).click()
+  await page.getByRole('menuitem', { name: /Background tasks/ }).click()
+  const helper = page.getByRole('button', { name: /Check the build/ })
+  await expect(helper).toBeVisible()
+  await expect(page.getByRole('button', { name: /Review the changes/ })).toBeVisible()
+  await expect(page.getByRole('button', { name: /Run the tests/ })).toBeVisible()
+  expect(reads).toBe(0)
+
+  await helper.click()
+  await expect.poll(() => reads).toBeGreaterThan(0)
+  await expect(page.getByRole('region', { name: 'Task output' })).toHaveText('Checking the build')
+  await page.getByRole('button', { name: 'Ask the agent to stop it' }).click()
+  await expect(composer).toHaveValue('Keep these words.\nPlease stop “Check the build”.')
+  await expect(page.locator('.room-own')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Back to tasks' }).click()
+  await expect(helper).toBeVisible()
+
+  // The command ends five seconds after startup, even if the window took longer to open.
+  await expect(page.getByRole('button', { name: 'Hide sidebar, 2 running' })).toBeVisible({ timeout: 10_000 })
+  await expect(page.getByRole('button', { name: /Run the tests/ })).toContainText('Done')
+})
+
 const sidebarStates = ['overview', 'changes', 'file', 'tasks', 'many', 'empty'] as const
 
 for (const { name, theme, colorScheme, size, ...look } of looks) {

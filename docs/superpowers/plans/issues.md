@@ -5491,7 +5491,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 11/6b
 
 - For: The owner follows diffs, attached files, and background tasks in a tabbed sidebar while talking in a chat or room.
-- Done: Background tasks connect to the live server through `serverRunningNow` once the watching-agents engine lands.
+- Done: Direct messages show the agent’s tasks and issue rooms follow the current claim, including after a handoff.
 - Done: `web/tests/chat-sidebar.spec.ts` passes in WebKit across light, dark, and small windows.
 
 ### 11/7
@@ -7568,7 +7568,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### watching/7
 
 - For: You can see an agent’s helpers and background commands from Crew and beside a chat.
-- Done: Crew shows each agent’s tasks and counts each task once, even for agents who share a run.
+- Done: Crew shows the individual tasks behind each agent’s counts, including when agents share a run.
 - Done: Background tasks shows when the program last reported a task and whether it reports helpers or commands.
 - Done: Opening a task shows its available text, and closing it stops requests for the text.
 - Done: The page offers Stop only for a command the server can stop and lets you ask the agent about other tasks.
@@ -7580,6 +7580,14 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: Project chats show each helper and command once, including work reported by more than one source.
 - Done: Each project chat can stop a task when its program supports that action and says when it cannot.
 - Done: A chat with a running task stays active, and stopping a server in use by another tab asks first.
+
+### watching/9
+
+- For: You can follow an agent’s background work beside the conversation without interrupting it.
+- Done: A project chat follows the right agent or issue once the chat identifies it.
+- Done: The sidebar button counts only active tasks, closing the tab ends its watch, and only the open entry requests output.
+- Done: Stop sends once and waits for a status update or shows the refusal.
+- Done: Asking the agent to stop a task keeps any text in the message box and sends nothing until you press Send.
 
 ### watching/10
 

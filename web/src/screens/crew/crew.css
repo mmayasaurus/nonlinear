@@ -70,6 +70,10 @@
       overflow-wrap: anywhere;
     }
   }
+  .crew-counts {
+    margin: 0 14px 8px;
+    font-size: 15px;
+  }
   .crew-titles {
     padding-bottom: 8px;
     color: var(--mut);

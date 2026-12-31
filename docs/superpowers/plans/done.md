@@ -148,7 +148,7 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | 11/1 | begun | #39 | The drawings are there and approved. The trial isn't done. |
 | 11/4 | begun | #0 | What changed in a work folder is read and followed live: `WindowOp::{CodeFolders, CodeLook, CodeFile, CodeTree}` and `GET /v1/folders/<n>/live`. Missing: only folders of repositories that the owner added, the owner's own list of secret files, new and removed lines for each file in the list, and notes. |
 | 11/6 | begun | #0 | The Code tab of an issue shows the changed files and one of them, below one another or side by side, with "Follow along" and "Open in…". Missing: notes on lines, the sentence "What this does", colors for code, marking lines, and the browser tests in WebKit. |
-| 11/6b | begun | #0 | Tabbed sidebar (`web/src/parts/side-tabs/`) beside rooms and chats with Overview, live Changes, single-file Diff tabs, attached Files, Background tasks UI behind `serverRunningNow`, line marking and "Quote in chat" tags with password-file confirmation, gallery states, guide sections, and `web/tests/chat-sidebar.spec.ts`. Missing: live background-task server wiring (`serverRunningNow`) and running Playwright WebKit tests outside the sandbox. |
+| 11/6b | begun | #0 | The sidebar has Overview, Changes, Diff, Files, line marking and quoting with password-file confirmation. Background tasks now follows direct messages and issue rooms. Gallery states, guides and `web/tests/chat-sidebar.spec.ts` are written. WebKit verification remains. |
 | 12/1 | begun | #32, #34, #93 | The drawings are there. The results of the trial with real accounts aren't written down. |
 | 12/2 | finished | #78 | |
 | 12/3 | finished | #109 | |
@@ -159,8 +159,9 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | 12/8 | begun | #143 | The pages are built with made-up chats. They aren't connected to the server. |
 | 13/1 | begun | #187, #189 | Only the small lists `web/src/words/about.ts` and `elsewhere.ts` exist for the guide. The shared `SETTINGS` and `GONE` table, `MoreOptions`, the little "i" and folding Preferences are missing. |
 | 13/8b | begun | #171 | The setup screens are drawn in `setup_walk.py` and `setup_rest.py`. Reading the plan against the code and the owner's yes to the drawings are missing. |
-| watching/7 | begun | #0 | Existing and new hooks, window calls, counts, change notices and the test server example are built. The Background tasks tab and Crew page are separate work. |
+| watching/7 | begun | #0 | Hooks, window calls, change notices and the test server example feed Background tasks. Crew and the selected agent’s work panel show counts. Individual tasks under each agent in Crew and WebKit verification remain. |
 | watching/8 | begun | #0 | The server follows verified children of `non run` and offers Stop for those commands. Live process checks on a Mac, project chat streams, their launches and program-specific stops remain. |
+| watching/9 | begun | #0 | Direct messages and issue rooms share a live task list and badge. Opening a task reads output. Stop waits for a list update, and asking the agent adds to the draft. Project chats and WebKit verification remain. |
 | tools/1 | begun | #72, #98, #171 | The drawings are there and updated. Reading the plan against the code, the owner's look at their own accounts, Step 2b's three drawings and the owner's yes are missing. |
 | keys/1 | begun | #88, #171 | The keys are drawn, and Anthropic profiles were added. The cloud-run pages (`CloudFirst` and the rest), `KeyAddressUnknown` and the owner's yes are missing. |
 | openrouter/1 | begun | #72, #88, #171 | Drawn for the main screens, including `AddOpenRouterWaits` and `OpenRouterKey`. `HostsMore`, the 2026-12-29 updates to the pictures and the owner's yes are missing. |

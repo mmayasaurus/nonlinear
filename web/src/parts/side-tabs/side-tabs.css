@@ -650,6 +650,7 @@
   .stasks-detail-bar {
     flex: none;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 8px;
     min-height: 44px;
