@@ -1158,6 +1158,7 @@ function Picks({ draft, set, basics, more, cycles }: PicksProps) {
   const { team, startsOn, dueOn } = draft
   const moreButton = useRef<HTMLButtonElement>(null)
   const [addingArea, setAddingArea] = useState(false)
+  const newArea = useState('')
   const statuses = basics.teams.find(({ prefix }) => prefix === team)?.statuses.filter(({ hidden }) => !hidden) ?? []
   const milestones = basics.projects.find(({ id }) => id === draft.project)?.milestones ?? []
   // What the server takes by itself.
@@ -1271,7 +1272,7 @@ function Picks({ draft, set, basics, more, cycles }: PicksProps) {
           {typeof more === 'function' ? more(() => { setAddingArea(true) }) : more}
         </Menu>
       )}
-      {addingArea && <AreaAsk anchor={moreButton} returnTo={() => moreButton.current}
+      {addingArea && <AreaAsk anchor={moreButton} returnTo={() => moreButton.current} kept={newArea}
         onChoose={(area) => { set({ area }) }} onClose={() => { setAddingArea(false) }} />}
     </div>
   )

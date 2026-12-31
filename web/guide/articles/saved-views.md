@@ -1,23 +1,22 @@
 ---
-title: Save an issue view
+title: Saved view
 chapter: Issues and the board
+screens: [/view/:view]
+does: [favorites, filter-issues, select-several]
+related: [issues, project]
 words: [filters, sorting, grouping, columns, layout]
-files: [web/src/screens/yours/saved-views.tsx, web/src/screens/issues/kept-view.ts, crates/core/src/views_saved.rs]
+files: [web/src/screens/yours/saved-views.tsx, web/src/screens/issues/kept-view.ts, web/src/screens/yours/favorites-list.tsx, web/src/screens/shell/shell.tsx, web/src/screens/command/live.tsx, web/src/screens/issues/screen.tsx]
 gallery: []
-checked: 2026-12-30 36f887d6f6
+checked: 2026-12-31 c2a2120e79
 tried: not yet
 ---
-Save a view to return to the same filters, order, groups, layout, and table columns. The issues in it stay up to date.
-
-## Steps
-
-1. Open a team or project’s issues and choose what to show.
-2. Choose `button:Save as a view` beside the filters or in the toolbar. Enter a name and choose an icon.
-3. Pick a team or choose `button:All teams`. A project view stays within its project.
-4. Choose `button:Save`. Open the view again from the sidebar or the command menu.
+A saved view keeps your filters, grouping, sort order, layout and table columns while the list of issues stays up to date.
 
 ## Good to know
 
-Choose `button:Unsaved changes` to update a view or save a new one under another name. To rename a view or move it to Trash, choose `button:Edit saved view`.
-
-An agent can use `non:list` with the --view option and the view’s name to list matching open issues.
+- Open a team’s or project’s issues. Choose what to show, then choose `button:Save as a view` beside the filters or in the toolbar.
+- Enter a **View name** and choose an **Icon**. Pick a team or **All teams**. A project view stays in its project. Choose `button:Save`.
+- Open it again under **Saved views** in the sidebar or find it by name in the [command menu](guide:command-menu). Use the star to [add a favorite](guide:favorites).
+- After changing the view, choose `button:Unsaved changes`. Choose `button:Save` to update it, `button:Save as new` to keep both or `button:Revert to saved view` to discard your changes.
+- To rename the view, choose the three-dot button in the toolbar, beside the buttons for list and board. In **Edit saved view**, you can also choose `button:Move to Trash`.
+- If the view changed in another window, reopen it to see the latest settings or save your changes as a new view.

@@ -5,16 +5,18 @@ screens: [/quick]
 does: [write-an-issue, go-back-to-a-draft]
 related: [new-issue, drafts, command-menu]
 words: [shortcut, hotkey, create, menu bar, duplicate]
-files: [web/src/screens/quick/, web/src/screens/new/filing.ts, crates/app/src/windows.rs, crates/app/src/menu.rs]
-gallery: [quick, keys]
-checked: 2026-12-31 f4cf7823a
+files: [web/src/screens/quick/, web/src/screens/command/live.tsx, crates/app/src/menu.rs, crates/app/src/hotkey.rs]
+gallery: [yours?show=quick, yours?show=keys]
+checked: 2026-12-31 c2a2120e79
 tried: not yet
 ---
-Use Quick Add to create an issue without leaving the app you’re working in. Choose **Quick Add** from the menu bar icon, the File menu, or the command menu. Type a title and press Enter to create the issue and return to your work.
+Quick Add lets you create an issue over the app you’re using and return to your work.
 
 ## Good to know
 
-- The shortcut is off by default. In **Preferences** → **General** → **Quick Add shortcut**, choose **Change…**. Include Command or Control. Press the keys together, then press them again to test the shortcut.
-- Check the team and project before creating the issue. You can also choose a priority, an owner and labels.
-- If the issue already appears under **Possible matches**, press the down arrow to select it, then Enter to open it. To create and open a new issue, press `key:send`.
-- Press `key:back` to close Quick Add and keep your draft. If your changes can’t be saved, press `key:back` again to hide the window. Reopen Quick Add to continue. Keep Nonlinear open until your changes are saved.
+- Choose **Quick Add** from Nonlinear’s menu bar icon, the **File** menu or the [command menu](guide:command-menu).
+- Enter a title. Check the team and project, then choose a priority, owner or labels if needed.
+- Check **Possible matches** before creating the issue. Use the down arrow to select a match and Enter to open it. Use the up arrow to return to your draft.
+- Choose `button:Create issue` or press Enter. Choose `button:Create and open` (`key:send`) to keep working on the issue. To close the window and keep your draft, choose `button:Save draft` or press `key:back`.
+- If you see **Unsaved changes**, your text stays in the window. Choose `button:Copy draft` to keep a copy or `button:Try again` to retry. If the draft won’t save when you close the window, press `key:back` again to hide it. Reopen Quick Add to continue. Keep Nonlinear open until your changes are saved.
+- The shortcut is off by default. To set one, go to `screen:/preferences/general`. Under **Quick Add shortcut**, choose `button:Change…`. Press the keys together, including Command or Control. Press them again to test, then choose `button:Done`.

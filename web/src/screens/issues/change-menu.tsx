@@ -11,7 +11,7 @@ import type { IssueRow } from '../../wire/IssueRow.ts'
 import { useAsSeen } from '../issue/as-seen.ts'
 import { useAsked } from './claim-question.tsx'
 import { choicesFor, cycleChoices, labelChoices, lines, MANY, NONE, projectChoices, TickSections } from './choices.tsx'
-import { fromSeen, toCycle, toLabel, toMilestone, toOwner, toPriority, toProject, toStatus } from './edits.ts'
+import { fromSeen, toCycle, toLabel, toMilestone, toOwner, toPriority, toProject, toStatus, withLabel } from './edits.ts'
 import type { Changing } from './rows.ts'
 import type { Known } from './view.ts'
 import { isOfTeam } from './of-team.ts'
@@ -187,7 +187,9 @@ export function ChangeMenu({ what, rows, known, off, ...hung }: ChangeMenuProps)
     case 'labels': {
       const choices = labelChoices({ ...known, labels: known.labels.filter(({ team }) => team === null || (teams.size === 1 && teams.has(team))) })
       return some(choices, ({ labels }) => labels.map(String), (id, isOn) => {
-        send(toLabel(rows, Number(id), isOn, known))
+        send(toLabel(rows, Number(id), isOn, known, seen.from))
+        // It stays open, and what was ticked here is no surprise to the next tick.
+        seen.chose(withLabel(seen.from, Number(id), isOn, known))
       })
     }
   }

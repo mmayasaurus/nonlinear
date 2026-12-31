@@ -83,6 +83,7 @@ export function Facts({ issue, choices, people, spent, statusTimes, to, writing,
   const statusAt = useRef<HTMLDivElement>(null)
   const areaAt = useRef<HTMLDivElement>(null)
   const [addingArea, setAddingArea] = useState<{ from: string | null }>()
+  const newArea = useState('')
   const off = use(AllOff)
   const isOff = off !== undefined
   const [ownOpen, setOwnOpen] = useState<OpenFact | null>(null)
@@ -149,7 +150,7 @@ export function Facts({ issue, choices, people, spent, statusTimes, to, writing,
           }}
         />
         {field === 'area' && addingArea && <AreaAsk anchor={areaAt} returnTo={() => areaAt.current?.querySelector('button') ?? null}
-          off={off} onChoose={(area) => { edit('area', value, addingArea.from, area) }} onClose={() => { setAddingArea(undefined) }} />}
+          off={off} kept={newArea} onChoose={(area) => { edit('area', value, addingArea.from, area) }} onClose={() => { setAddingArea(undefined) }} />}
       </Fact>
     )
   }

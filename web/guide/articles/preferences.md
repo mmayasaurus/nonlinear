@@ -2,7 +2,7 @@
 title: "Preferences: General"
 chapter: Preferences and backups
 screens: [/preferences/general]
-does: [set-name-and-notices]
+does: [set-name-and-notices, quick-add, practice]
 keys: [anywhere]
 related: [appearance, backups, first-start]
 words: [settings, owner name, login, startup, notifications, notices, mac, non, terminal, command not found, send with, enter]
