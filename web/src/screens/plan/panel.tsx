@@ -1,6 +1,7 @@
-import { createContext, use, useRef, useState } from 'react'
+import { createContext, use, useEffect, useRef, useState } from 'react'
 import { Button } from '../../parts/button.tsx'
 import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
+import { useVeilIsGone } from '../../parts/veil-is-gone.ts'
 import { useBasics } from '../../store/hooks.tsx'
 import type { ProjectView } from '../../wire/ProjectView.ts'
 import { useGo, useWords } from '../shell/router.tsx'
@@ -12,6 +13,7 @@ import { goToLine } from './talk.tsx'
 import { toTalk } from './frame.tsx'
 
 interface Showing {
+  turn: number
   here: string
   project: number
   issue: string | null
@@ -27,39 +29,50 @@ export const LeadPanel = createContext<Panel | undefined>(undefined)
 const PANEL = 'project-conversation'
 
 /** A single place beside the screen, the same one the guide uses. Following a link closes it. */
-export function useLeadPanel(path: string, choices: string, hidden: boolean) {
+export function useLeadPanel(path: string, choices: string, hidden: boolean, closeGuide?: () => void) {
   const { projects, crew } = useBasics()
   const go = useGo()
   const way = new URLSearchParams(choices).get('way')
   const here = path + '?way=' + (way ?? '')
   const [shown, show] = useState<Showing>()
+  const turn = useRef(0)
+  const free = useVeilIsGone(0, shown?.turn ?? null)
+  const onPage = shown && planHref(shown.project) === here
+  useEffect(() => {
+    if (free && onPage) goToLine(() => {
+      const next = toTalk()
+      if (next instanceof HTMLButtonElement) next.click()
+      else next?.focus()
+    })
+  }, [free, onPage])
   const project = shown && projects.find((one) => one.id === shown.project)
-  if (shown && (shown.here !== here || hidden || !project?.orchestrator)) show(undefined)
+  if (shown && (shown.here !== here || closeGuide || hidden || !project?.orchestrator)) show(undefined)
   const close = () => {
     show(undefined)
     requestAnimationFrame(() => { shown?.returnTo()?.focus() })
   }
   const controls: Panel = {
-    project: shown?.project,
+    project: onPage ? undefined : shown?.project,
     open: (id, issue, returnTo = () => document.querySelector<HTMLElement>('main')) => {
       if (!projects.some((one) => one.id === id && activeLead(one, crew))) return
       const target = planHref(id)
-      // When the very same chat is already on the screen, give it the focus.
-      if (target === here) {
-        goToLine(() => { toTalk()?.click() })
-      } else if (hidden || path === '/chats' || way === 'orchestrator') {
+      closeGuide?.()
+      if (target !== here && (hidden || path === '/chats' || way === 'orchestrator')) {
         go.to(target)
-      } else show({ here, project: id, issue, returnTo })
+        return
+      }
+      show({ here, project: id, issue, turn: ++turn.current, returnTo: shown?.project === id ? shown.returnTo : returnTo })
     },
     close,
   }
   return {
     controls,
-    panel: shown && project && (
+    panel: !onPage && shown && project && (
       <>
         <div className="guide-shade" aria-hidden="true" data-takes-press onClick={close} />
         <div
           className="guide lead-window"
+          tabIndex={-1}
           onKeyDown={(event) => {
             if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing || document.querySelector('.veil, .pop')) return
             event.preventDefault()
@@ -67,16 +80,22 @@ export function useLeadPanel(path: string, choices: string, hidden: boolean) {
             close()
           }}
         >
-          <Beside key={project.id} {...{ project, shown, close }} />
+          <Beside key={project.id} {...{ project, shown, close, free }} />
         </div>
       </>
     ),
   }
 }
 
-function Beside({ project, shown, close }: { project: ProjectView; shown: Showing; close: () => void }) {
+function Beside({ project, shown, close, free }: { project: ProjectView; shown: Showing; close: () => void; free: boolean }) {
   const { answer, problem, eligible } = useProjectChat(project)
-  if (answer) return <ProjectTalk key={answer} id={answer} project={project} panel={{ id: PANEL, onClose: close, returnTo: shown.returnTo, issue: shown.issue }} />
+  // Keep Escape inside the panel while either the project or its chat is loading.
+  useEffect(() => {
+    if (!free) return
+    const panel = document.querySelector<HTMLElement>('.lead-window')
+    if (panel && !panel.querySelector('.lead-talk')) (panel.querySelector<HTMLElement>('.lead-sheet button') ?? panel).focus()
+  }, [free, answer])
+  if (answer) return <ProjectTalk key={answer} id={answer} project={project} panel={{ id: PANEL, turn: free ? shown.turn : undefined, onClose: close, returnTo: shown.returnTo, issue: shown.issue }} />
   const why = !eligible ? 'This agent no longer works on the project. Choose another orchestrator on the Plan tab.'
     : problem ?? (answer === undefined ? 'Opening the chat…' : 'Choose a model to start this project’s chat.')
   return <Unavailable {...{ project, shown, close, why }} />
@@ -85,7 +104,7 @@ function Beside({ project, shown, close }: { project: ProjectView; shown: Showin
 function Unavailable({ project, shown, close, why }: { project: ProjectView; shown: Showing; close: () => void; why: string }) {
   const sheet = useGoesAway<HTMLDivElement>(shown.returnTo)
   return (
-    <div ref={sheet} className="lead-sheet">
+    <div ref={sheet} id={PANEL} className="lead-sheet">
       <Button icon="close" onPress={close}>Close the panel</Button>
       <p role="status">{why}</p>
       <Button href={planHref(project.id)}>Open Plan</Button>

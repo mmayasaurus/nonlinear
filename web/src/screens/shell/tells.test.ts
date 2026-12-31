@@ -19,7 +19,7 @@ const helpers = ['shell/noted.ts', 'shell/undoing.tsx', 'issue/means-changes.ts'
 /** Lines that tell nobody of a change, in the source of one file. What follows the name of a field
     is what the call is about: "place" in there is a place, and not the call of that name. */
 function silentIn(source: string): string[] {
-  const changes = new RegExp(String.raw`\bstore\.(?:edit|place)\b|\b(?:send|call)\(.*(?:(?<!\w: )\{ (?:owner: \{ |window: \{ )?(?:${canGoBack.join('|')}): |'(?:un)?relate')`)
+  const changes = new RegExp(String.raw`\bstore\.(?:edit|place)\b|\b(?:send|call)\(.*(?:(?<!\w: )\{ (?:owner: \{ |window: \{ (?:chats: \{ )?)?(?:${canGoBack.join('|')}): |'(?:un)?relate')`)
   // A form that gives `sent` to `useSend` tells of all that it sends.
   const doesItsForm = /\buseSend\(undoing\.sent\)/.test(source)
   const lines = source.split('\n')
@@ -46,6 +46,7 @@ test('no screen changes something without telling ⌘Z', () => {
   expect(files.length).toBeGreaterThan(100)
   const silent = files.flatMap((path) => silentIn(readFileSync(join(screens, path), 'utf8')).map((line) => `${path}: ${line}`))
   expect(silent).toEqual([])
+  expect(silentIn('sending.send({ window: { chats: { leave_offer: { id, seal } } } })')).toHaveLength(1)
 })
 
 test('⌘Z is told what was saved by whatever stays with the change, and not by its first answer', () => {

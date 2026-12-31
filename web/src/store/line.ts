@@ -832,7 +832,13 @@ export class Line {
       const edit = typeof one.op === 'object' && 'edit_issue' in one.op ? one.op.edit_issue : undefined
       const closing = field === 'status' && edit?.changes.length === 1 && edit.duplicate?.length === 1 &&
         !changesLinks({ edit_issue: { ...edit, duplicate: [] } })
-      const rest = mine && !closing && withoutChange(one.op, mine.what, field)
+      let rest = mine && !closing && withoutChange(one.op, mine.what, field)
+      // These settings belonged to the orchestrator the owner just passed over.
+      if (mine && field === 'orchestrator' && 'project' in mine.what) {
+        for (const other of ['shown_name', 'orchestrator_face', 'orchestrator_model', 'orchestrator_tuning'] as const) {
+          if (rest) rest = withoutChange(rest, mine.what, other)
+        }
+      }
       if (rest) this.#again(one, rest)
       else this.#drop(one)
       return

@@ -421,6 +421,26 @@ test('of two edits to one field the last one counts, also if the first is slow o
   }
 })
 
+test('keeping the other orchestrator leaves its settings alone and saves the other edits', async () => {
+  const server = one()
+  server.byHand.add('edit')
+  const store = await open(server)
+  const goal = { field: 'goal', from: '', to: 'Check the list' } as const
+  const other: Edit = { what: { project: 8 }, changes: [{ field: 'shown_name', from: null, to: 'New' }] }
+  const saved = outcome(store.edit([{ what: { project: 7 }, changes: [
+    { field: 'orchestrator', from: null, to: 'agent-a' },
+    { field: 'shown_name', from: null, to: 'New' },
+    { field: 'orchestrator_face', from: null, to: 'blue' },
+    { field: 'orchestrator_model', from: null, to: 'one' },
+    { field: 'orchestrator_tuning', from: {}, to: { effort: 'high' } },
+    goal,
+  ] }, other]))
+  held(server).refuse(409, 'Changed.', { field: 'orchestrator', changed: { project: 7 }, now: 'agent-b' })
+  await saved
+  store.unsaved()[0]?.answer('theirs', 'agent-b')
+  expect(held(server).call.op).toEqual({ edit: [{ what: { project: 7 }, changes: [goal] }, other] })
+})
+
 test('keeping the other status also cancels the duplicate link that would close the issue', async () => {
   const server = one()
   const store = await open(server)
