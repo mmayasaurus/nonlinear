@@ -986,7 +986,8 @@ test.describe('Waiting on you', () => {
       expect(await media.evaluate((one: HTMLMediaElement) => one.paused && one.controls && !one.autoplay)).toBe(true)
       return media.elementHandle()
     }
-    const issue = await openWindow({ path: `/issue/${good}` })
+    // Out of sight, the player lets go of the film, also while it is still loading.
+    const issue = await openWindow({ path: `/issue/${good}`, causes: [/^failed: http:\/\/127\.0\.0\.1:\d+\/[0-9a-f-]{36}$/] })
     const before = await player(issue, 'video')
     await before.evaluate((one) => { (one as HTMLVideoElement).currentTime = 2 })
     await issue.locator('.issue-top').evaluate((top: HTMLElement) => {

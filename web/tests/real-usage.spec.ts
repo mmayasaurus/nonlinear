@@ -684,7 +684,8 @@ test.describe('a page that is loaded again', () => {
     const id = await file(nonlinear, 'Dye the wool')
     const { id: number } = await attach(nonlinear, id, 'a.txt', 'one')
     const page = await openWindow({ path: at(id, number), mayComplain: true })
-    const other = await openWindow({ path: at(id, number), causes: [/^failed: \/v1\/changes$/] })
+    // It is loaded again below, which cuts off what it was just asking.
+    const other = await openWindow({ path: at(id, number), causes: [/^failed: \/v1\/(changes|call)$/] })
     await expect(text(other)).toContainText('one')
     const go = await hold(page)
     await choose(page, 'Add a new version', { name: 'a.txt', content: 'two' })
