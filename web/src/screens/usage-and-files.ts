@@ -234,7 +234,7 @@ export type FileContent =
   | { state: 'fetching'; got: number | null }
   /** What the server said. `isLost`: it said nothing, because it was away. Then it is fetched
       again once it is back. */
-  | { state: 'refused'; why: string; isLost?: boolean }
+  | { state: 'refused'; why: string; isLost?: boolean; damaged?: boolean }
   /** Pictures, sound and films: all of it. */
   | { state: 'here'; blob: Blob }
   /** Text, web pages and SVG. `lines` and `whole` are about the file, not about `text`. */

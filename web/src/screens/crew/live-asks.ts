@@ -8,6 +8,7 @@ import { useStore, useWhichData } from '../../store/hooks.tsx'
 import type { GoesBy, Unsaved } from '../../store/store.ts'
 import type { AskView } from '../../wire/AskView.ts'
 import type { Op } from '../../wire/Op.ts'
+import { rulesPageOf } from '../house-rules/live.tsx'
 import { useIsBuilt } from '../shell/around.ts'
 import { addressOf, agentPage } from '../shell/screen.ts'
 import { sortWaiting } from '../waiting/sort.ts'
@@ -41,6 +42,7 @@ export function useCrewLinks(asks?: readonly AskView[]): CrewLinks {
         return first && `${addressOf('/waiting')}?open=${first.key}`
       },
       accounts: page('accounts'),
+      rules: (id: number) => isBuilt('/crew/:page?', 'rules') ? rulesPageOf('gets', String(id)) : undefined,
     }
   }, [isBuilt, asks])
 }

@@ -450,7 +450,7 @@ impl Store {
                 } else if actor == Actor::Owner {
                     Err(CoreError::DamagedFile(
                         "This file is damaged. The next backup will look for a good copy. \
-                         Until then the damaged one stays as it is."
+                         On the file’s page, you can save a copy as it is or show it in Finder."
                             .into(),
                     ))
                 } else {

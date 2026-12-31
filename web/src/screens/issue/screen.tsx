@@ -4,7 +4,7 @@ import { useGoesAway } from '../../parts/hanging.ts'
 import { Leads } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { clockNow } from '../../parts/clock.ts'
-import { restAfter } from '../../parts/drafts.ts'
+import { restAfter, textOf } from '../../parts/drafts.ts'
 import { answerDraft } from '../../parts/question.tsx'
 import { toast } from '../../parts/toast.tsx'
 import { PagesAround } from '../../parts/markdown.tsx'
@@ -55,6 +55,7 @@ import { asRow } from './as-row.ts'
 import { crewNowOf } from './holder.tsx'
 import { checkedSince, IssuePage } from './issue-page.tsx'
 import { changeMeans } from './means-changes.ts'
+import { WebLinks } from './web-links.tsx'
 import { useSendsFrom } from './sent.ts'
 import { isOfTeam } from '../issues/of-team.ts'
 
@@ -254,6 +255,9 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
   const data = useWhichData()
   const read = useAnswer({ window: { history: { issue: id, before: null, limit: lines, by: 'everyone' } } }, { issues: [id] })
   const pageOf = useIssuePages(id)
+  const linksCall = { links: { id } }
+  const webLinks = useAnswer(linksCall, { issues: [id], parts: ['trash'] })
+  const links = useLast(webLinks.answer, `${name} ${String(data)}`)
   const { page } = useKeptHistory(read, lines, data)
   const past = page?.lines ?? noLines
   const texts = useHistoryTexts(past, data)
@@ -296,15 +300,17 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
   }
 
   const pending = useRef(new Set<string>())
+  const once = (place: string, start: () => Promise<unknown>) => {
+    if (pending.current.has(place) || isOnItsWay(writing, place)) return
+    pending.current.add(place)
+    const done = () => { pending.current.delete(place) }
+    void start().then(done, done)
+  }
   const reaction = (to: ReactsTo) => `reaction ${String('comment' in to ? to.comment : null)} `
   const react = (to: ReactsTo, mark: string, add: boolean, then: () => void) => {
     const place = reaction(to) + mark
-    if (pending.current.has(place) || isOnItsWay(writing, place)) return
-    pending.current.add(place)
     const comment = 'comment' in to ? to.comment : null
-    const { answer } = send(place, null, { react: { id, emoji: mark, comment, add } }, then)
-    const done = () => { pending.current.delete(place) }
-    void answer.then(done, done)
+    once(place, () => send(place, null, { react: { id, emoji: mark, comment, add } }, then).answer)
   }
   /** The page says itself what was saved. This is for ⌘Z, and lets the draft go. */
   const saved = (then: () => void) => (events: readonly number[] | undefined) => {
@@ -420,6 +426,34 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
         onOpenFact={setOpenFact}
         underComment={({ attachment }) => attachment && playerFor(attachment, issue)}
         canvases={<IssueCanvases issue={id} />}
+        webLinks={<WebLinks answer={links} problem={webLinks.problem} writing={writing}
+          again={() => { askAgain(store, linksCall) }}
+          onAdd={(address, close) => {
+            const url = textOf(writing, 'web link')
+            const title = textOf(writing, 'link title')
+            const link = { id, url: url.trim(), title: title.trim() || address.hostname }
+            once('web link', () => send('web link', url, { window: { add_link: link } }, () => {
+              // The two fields belong together, even if only one changed while saving.
+              const now = store.drafts(id)
+              if (textOf(now, 'web link') !== url || textOf(now, 'link title') !== title) return
+              writing.putAway('web link', url)
+              writing.putAway('link title', title)
+              close()
+            }).answer)
+          }}
+          onRemove={(link) => {
+            const place = placeOf('link', link)
+            if (saving[place]?.state === 'refused') {
+              onAgain(place)
+              return
+            }
+            once(place, () => {
+              const { answer } = send(place, null, { owner: { trash: [{ kind: 'link', id: String(link) }] } }, saved(nothing))
+              undoing.sent(answer)
+              return answer
+            })
+          }}
+        />}
         history={past}
         onShowTexts={texts.show}
         isMoreHistory={past.length >= lines}

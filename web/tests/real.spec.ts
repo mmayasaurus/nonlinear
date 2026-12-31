@@ -857,6 +857,26 @@ test.describe('the page of an issue', () => {
     await has(nonlinear, id).toBe({ status: 'Done' })
   })
 
+  test('a web link opens outside the issue and can be removed and restored', async ({ nonlinear, openWindow }) => {
+    const { id, page } = await opened({ nonlinear, openWindow })
+    const url = 'https://example.com/notes'
+    await button(page, 'Add web link').click()
+    await field(page, 'Web address').fill(url)
+    await field(page, 'Link title (optional)').fill('Notes')
+    await button(page, /^Add link$/).press('Enter')
+    const links = part(page, 'Web links')
+    const link = links.getByRole('link', { name: /Notes/ })
+    await expect(link).toContainText(url)
+    const openedOutside = page.waitForRequest((request) => request.postData()?.includes('"open_link"') === true)
+    await link.click()
+    expect((await openedOutside).postDataJSON()).toMatchObject({ op: { window: { open_link: { url } } } })
+    await button(page, 'Remove web link, Notes').press('Enter')
+    await expect(link).toHaveCount(0)
+    expect(await nonlinear.call({ links: { id } })).toEqual([])
+    await undo(page)
+    await expect(link).toBeVisible()
+  })
+
   test('it is tied to another issue and to one above it, goes to another team, and its old address leads on', async ({ nonlinear, openWindow }) => {
     await nonlinear.call({ owner: { add_team: { prefix: 'WEB', name: 'Website' } } })
     const other = await file(nonlinear.call, 'Card the fleece')

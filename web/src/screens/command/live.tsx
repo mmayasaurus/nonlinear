@@ -24,6 +24,7 @@ import { addressOf, lookUp, type AlwaysProps } from '../shell/screen.ts'
 import { LivePause } from '../crew/live-pause.tsx'
 import { useLastChange, useUndoing } from '../shell/undoing.tsx'
 import { aboutNow, issueAt, type About } from './about.ts'
+import { settingCommands } from './settings.ts'
 import { CommandMenu } from './command-menu.tsx'
 import { anywhereAmong, onIssue, onSeveral, type Command, type CommandGroup, type OnIssue, type OnSeveral, type Reached } from './commands.tsx'
 import { Doing, type Do } from './doing.tsx'
@@ -42,7 +43,7 @@ function latelyIcon(icon: LatelyIcon): Command['icon'] {
 }
 
 /** The command menu, with what the screen that is open is about, and all that can be reached. */
-export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately, openGuide }: AlwaysProps) {
+export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately, openGuide, chooseSetting }: AlwaysProps) {
   const store = useStore()
   const basics = useBasics()
   const { crew } = basics
@@ -286,7 +287,10 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
           }, last, off, none),
         ]}
         onSearch={setTyped}
-        found={{ words: typed, issues, pages: isSettingUp ? undefined : pages }}
+        found={{
+          words: typed, issues, pages: isSettingUp ? undefined : pages,
+          settings: isOpen && !isSettingUp && reach.length > 0 && offered && chooseSetting ? settingCommands(offered, typed, chooseSetting) : [],
+        }}
         crew={crew}
         onOpenIssue={(issue) => { go.to(addressOf('/issue/:issue', { issue })) }}
         onSearchEverything={search ? (words) => { go.to(searchFor(words)) } : undefined}

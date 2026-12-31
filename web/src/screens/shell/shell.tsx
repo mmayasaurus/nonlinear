@@ -635,6 +635,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
                 reach={reach}
                 offered={offered}
                 lately={lately}
+                chooseSetting={(hit) => { chooseSetting(hit, false) }}
                 openGuide={(id) => { openGuide(id, { takes: true, returnTo: beforeAlways.current }) }}
               />
             </Broke>
