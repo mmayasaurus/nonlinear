@@ -66,7 +66,7 @@ fn on_code(note: &NoteView, spot: &CodeSpot, state: &str) -> String {
         (CodeSide::Before, _) => format!("{lines} before work began"),
         (_, Found::Sure) => lines,
         (_, Found::Guess) => format!("likely match at {lines}. Check the location"),
-        (_, Found::Lost) => format!("lines not found. Originally {lines}"),
+        (_, Found::Lost) => format!("lines not found. Saved on {lines}"),
     };
     format!(
         "{begin}: {place}\n{}\nCode when the note was written\n{}",

@@ -87,7 +87,7 @@ export interface CodeTabProps {
   /** The button that hands the folder to another app. */
   openIn: ReactNode
   /** The notes on the code, for those pages that show them. `aside` takes the place of the list of files. */
-  notes?: Pick<CodeNotes, 'count' | 'countIn' | 'isListed' | 'list' | 'waits'> & { aside?: ReactNode; loose?: ReactNode } | undefined
+  notes?: Pick<CodeNotes, 'count' | 'countIn' | 'isListed' | 'list' | 'waits'> & { aside?: ReactNode; loose?: ReactNode; lost?: ReactNode } | undefined
   /** Draws the open file, below what stands at its top. */
   open: (file: CodeChange, details: Details) => ReactNode
 }
@@ -211,6 +211,7 @@ export function CodeTab({ compact = false, followIn, single, onOpenOwnTab, issue
             {notes && <Button size="snug" icon="comment" data-lists-notes="" aria-expanded={notes.isListed} onPress={() => { notes.list(!notes.isListed) }}>{countOf(notes.count)}</Button>}
             {openIn}
           </div>}
+          <div className="pane-lost">{notes?.lost}</div>
           {notes?.waits && <WhileHere className="scode-mark-bar" returnTo={readingIn}><small>{notes.waits.says}</small><Button size="snug" onPress={notes.waits.does}>{notes.waits.act}</Button></WhileHere>}
           {problem !== undefined && look && <p className="code-message" role={statusRole}>{problem} You’re seeing the files as of <When at={look.at} form="at" />.</p>}
           {problem !== undefined && !look && <Empty icon="folder" title="Can’t show this folder">{problem}</Empty>}

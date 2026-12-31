@@ -292,12 +292,20 @@ fn in_words(conn: &Connection, whom: &RuleFor) -> Result<String, CoreError> {
 // ---- What is said ----
 
 // Statements and no orders: that is what the makers of hooks ask for.
-const BEFORE: &str = "These rules are in the owner’s own words and apply to all your work here. \
+const BEFORE: &str = "These are the owner’s own words. Each rule says when it applies. \
                       If rules conflict, the rule listed last takes priority.";
 
 fn one(rule: &RuleTold) -> String {
     let words = quoted("", &rule.words);
     format!("Rule {}, {}:\n{words}", rule.id, rule.whom)
+}
+
+fn full_text(said: &[String]) -> String {
+    if said.is_empty() {
+        String::new()
+    } else {
+        crate::brief::shown_safely(&format!("{BEFORE}\n{}", said.join("\n")))
+    }
 }
 
 fn all_of(conn: &Connection, who: &WhoGets) -> Result<RulesTold, CoreError> {
@@ -307,14 +315,9 @@ fn all_of(conn: &Connection, who: &WhoGets) -> Result<RulesTold, CoreError> {
         .collect();
     let said: Vec<_> = rules.iter().map(one).collect();
     let not_at_start = u32::try_from(fitting(&said).1).unwrap_or(u32::MAX);
-    let text = if said.is_empty() {
-        String::new()
-    } else {
-        crate::brief::shown_safely(&format!("{BEFORE}\n{}", said.join("\n")))
-    };
     Ok(RulesTold {
         rules,
-        text,
+        text: full_text(&said),
         not_at_start,
         last_model: who.model.clone().filter(|_| who.is_last_model),
     })
@@ -357,6 +360,7 @@ pub(crate) fn unheard(
     conn: &Connection,
     crew: i64,
     session: Option<&str>,
+    answer: Option<&str>,
 ) -> Result<Unheard, CoreError> {
     let Some(session) = session else {
         return Ok(Unheard::default());
@@ -406,7 +410,12 @@ pub(crate) fn unheard(
         }
     }
     let mut lines = Vec::new();
-    if !said.is_empty() {
+    // The owner may have changed a rule since the answer to `non rules` was made.
+    let has_all = answer.is_some_and(|text| {
+        text.starts_with(BEFORE)
+            && text == full_text(&count.iter().map(|(rule, _)| one(rule)).collect::<Vec<_>>())
+    });
+    if !said.is_empty() && !has_all {
         if heard.is_empty() {
             lines.push(BEFORE.to_owned());
         }
@@ -433,12 +442,6 @@ pub(crate) fn unheard(
     })
 }
 
-/// Whether an answer has all the rules in it, as `rules_for` gives them. Then nobody has to be
-/// told of them beside it.
-pub(crate) fn has_all(said: &str) -> bool {
-    said.starts_with(BEFORE)
-}
-
 /// Notes what a shift has heard, as far as that is still so.
 pub(crate) fn heard(
     tx: &Tx,
@@ -447,7 +450,7 @@ pub(crate) fn heard(
     told: &[(i64, i64)],
 ) -> Result<(), CoreError> {
     let told: BTreeSet<_> = told.iter().collect();
-    let mut rules = unheard(tx.conn, crew, session)?.rules;
+    let mut rules = unheard(tx.conn, crew, session, None)?.rules;
     rules.retain(|one| told.contains(one));
     if rules.is_empty() {
         return Ok(());

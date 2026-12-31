@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import { OpenNote } from '../../parts/notes/open-note.tsx'
 import type { People } from '../../parts/notes/notes.tsx'
 import { isOnCode, type CodeNote } from '../../parts/notes/said.ts'
-import { useAnswer, useBasics, useDrafts, useNotNow, useStanding, useStore } from '../../store/hooks.tsx'
+import { useAllDrafts, useAnswer, useBasics, useDrafts, useNotNow, useStanding, useStore } from '../../store/hooks.tsx'
 import type { CodeChange } from '../../wire/CodeChange.ts'
 import type { CodeFile } from '../../wire/CodeFile.ts'
 import type { CodeFolder } from '../../wire/CodeFolder.ts'
@@ -14,6 +14,7 @@ import { useSendingTold } from '../panes/sending.tsx'
 import { useSaidHere } from '../panes/said-here.ts'
 import { useKept } from '../shell/around.ts'
 import { useUndoing } from '../shell/undoing.tsx'
+import { LostAmongAll } from '../waiting/lost.tsx'
 import { OpenThread, type Marked, type NotesHere } from './changes.tsx'
 import { linesOf } from './compare.ts'
 import { Boxes } from './note-box.tsx'
@@ -82,6 +83,8 @@ export function useCodeNotes({ id, issue, folder, look, goTo }: {
   const { notes, problem, isLoading } = useNotesOf(id, look)
   const drafting = useDrafts(id)
   const [open, setOpen] = useKept<number | null>('code-note', null)
+  // Reply drafts belong to notes, not issues. Remember which threads were opened here.
+  const [threads, remember] = useKept<readonly number[]>('code-threads', [])
   const [isListed, list] = useKept('code-notes', false)
   /** The note that the owner shows the right lines for. */
   const [placing, setPlacing] = useState<number | null>(null)
@@ -92,7 +95,10 @@ export function useCodeNotes({ id, issue, folder, look, goTo }: {
   useLayoutEffect(() => { lists.current = isListed }, [isListed])
   const isShown = (note: number) => lists.current || boxes.has(note)
   const openIt = (note: number | null) => {
-    if (note !== null) boxes.opens(note)
+    if (note !== null) {
+      boxes.opens(note)
+      if (!threads.includes(note)) remember([...threads, note])
+    }
     setOpen(note)
   }
   const write = () => {
@@ -222,6 +228,14 @@ export function useCodeNotes({ id, issue, folder, look, goTo }: {
     countIn: (change: CodeChange) => openNotes.filter(({ pin: { lines } }) => isFile(lines.path, change)).length,
     isListed,
     list,
+    lost: (
+      <LostAmongAll useAllDrafts={useAllDrafts} write={store.write} gone={(about, name) => {
+        if (isLoading || problem !== undefined || name !== 'answer' || !about.startsWith('note-')) return null
+        const note = Number(about.slice(5))
+        if (!threads.includes(note) || notes.some((one) => one.id === note)) return null
+        return `a reply to note ${String(note)}, which is no longer here`
+      }} />
+    ),
     /** What stands above the file: a note that waits for its text, or for its place. */
     waits: placing !== null
       ? { says: `Select the lines for note ${String(placing)}, then press N.`, act: 'Cancel', does: () => { setPlacing(null) } }

@@ -31,7 +31,7 @@ test('an open issue stops showing a clean pull request when GitHub stops answeri
   const pull: PullView = {
     repo: 'a/b', number: 7, state: 'open', title: '', branch: '', from_outside: false, url: '/pull/7',
     status: { looked_at, valid_until: looked_at + 600_000, verdict: 'clean', running: 0, failed: 0, checks_complete: true, passed: 1, total: 1, reasons: [] },
-    details: { checks: [{ name: 'Build', result: 'passed', duration: 2_000 }], threads: [], other_comments: 0, last_comment_at: null },
+    details: { checks: [{ name: 'Build', result: 'passed', duration: 2_000 }], threads: [], requested_by: [], other_comments: 0, last_comment_at: null },
   }
   await page.route('**/v1/call', async (route) => {
     const { op } = route.request().postDataJSON() as { op: { view?: { id: string } } }

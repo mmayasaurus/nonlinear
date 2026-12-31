@@ -208,7 +208,14 @@ function Text({ file: { before, now, cut }, head, side, onSide, stay, path, summ
   const [marked, setMarked] = useState<Range & { anchor: number } | null>(null)
   const [dismissedHighlight, setDismissedHighlight] = useState<string>('')
   const [cursorRow, setCursorRow] = useState<number | null>(null)
-  const draggingAnchor = useRef<{ at: number; side: Marked['side'] | undefined } | null>(null)
+  const draggingAnchor = useRef<{ rows: readonly Row[]; at: number; side: Marked['side'] | undefined } | null>(null)
+  // Row numbers belong to one comparison. A save can put other lines at the same numbers.
+  const [compared, setCompared] = useState(rows)
+  if (compared !== rows) {
+    setCompared(rows)
+    setMarked(null)
+    setCursorRow(null)
+  }
 
   const highlightedRows = useMemo((): Range | null => {
     if (!highlightLines || dismissedHighlight === highlightKey) return null
@@ -314,13 +321,13 @@ function Text({ file: { before, now, cut }, head, side, onSide, stay, path, summ
     // So that the next key, such as N, is about these lines.
     if (notes) stays.ref.current?.focus({ preventScroll: true })
     const anchor = event.shiftKey && activeMark && activeMark.side === side ? activeMark.anchor : index
-    draggingAnchor.current = { at: anchor, side }
+    draggingAnchor.current = { rows, at: anchor, side }
     setMarked({ start: Math.min(anchor, index), end: Math.max(anchor, index), anchor, side })
     setCursorRow(index)
   }
 
   const onRowPointerEnter = (index: number) => {
-    if (draggingAnchor.current === null || !canMark) return
+    if (draggingAnchor.current?.rows !== rows || !canMark) return
     const { at: anchor, side } = draggingAnchor.current
     setMarked({ start: Math.min(anchor, index), end: Math.max(anchor, index), anchor, side })
     setCursorRow(index)
