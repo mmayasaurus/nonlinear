@@ -239,7 +239,7 @@ function AccountLine({ account, isSigningIn, off, onSignIn, onNeverMind, isAskin
           signIn('secondary', 'Open it again'),
         )}
       >
-        {(manage || !programs[program].who) && (
+        {(manage ?? !programs[program].who) && (
           <p>
             Follow the instructions in Terminal. {programs[program].who ? 'This status updates automatically.' : 'When you finish, choose Never mind to stop waiting.'}
             {is === 'paid' && ' Until then each request still costs money.'}
