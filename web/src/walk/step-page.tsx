@@ -59,7 +59,7 @@ export function StepPage(props: WalkProps & { step: Step }) {
   const right = isIn ? (
     <Goes key="on" returnTo={headHere}>
       <Button look="primary" size="tall" onPress={() => { onPage(next) }}>
-        {following ? `Go on to step ${String(walk.steps.indexOf(following) + 1)}: ${nameOf(following.does)}` : 'Go on'}
+        {following ? `Continue to step ${String(walk.steps.indexOf(following) + 1)}: ${nameOf(following.does)}` : 'Continue'}
       </Button>
     </Goes>
   ) : 'you_say' in check ? (

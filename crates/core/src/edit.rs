@@ -475,8 +475,8 @@ fn make(tx: &Tx, planned: &Planned, purpose: Purpose) -> Result<(), CoreError> {
 /// them, so nobody should ever see it.
 pub(crate) fn nobody_knows(thing: &Thing, field: Field) -> CoreError {
     CoreError::Internal(format!(
-        "Nonlinear doesn't know how to change the {} of {}, so nothing was saved. This is a bug \
-         in Nonlinear.",
+        "Nonlinear doesn't know how to change the {} of {}, so nothing was saved. This is a bug in \
+         Nonlinear.",
         field.called(),
         thing.name
     ))

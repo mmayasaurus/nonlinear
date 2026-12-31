@@ -21,10 +21,10 @@ test('Practice before the first copy, without a key', async ({ openWindow, nonli
     expect(await nonlinear.call({ window })).toBeNull()
   }
   await expect(nonlinear.call({ window: 'practice_teams' })).rejects.toThrow(/key first/)
-  await expect(nonlinear.call({ window: 'practice_open' })).rejects.toThrow(/no practice copy/)
-  await expect(nonlinear.call({ window: 'practice_discard' })).rejects.toThrow(/no unfinished copy/)
+  await expect(nonlinear.call({ window: 'practice_open' })).rejects.toThrow(/Create a practice copy in Preferences first\./)
+  await expect(nonlinear.call({ window: 'practice_discard' })).rejects.toThrow(/No unfinished copy found\. Check Practice again\./)
   for (const window of [{ practice_throw_away: { since: 1 } }, { practice_agents: { since: 1, on: true } }]) {
-    await expect(nonlinear.call({ window })).rejects.toThrow(/copy has changed/)
+    await expect(nonlinear.call({ window })).rejects.toThrow(/The practice copy changed\. Review it again before deciding\./)
   }
   await expect(nonlinear.call({ window: { practice_start: { teams: ['TST'], since: null } } })).rejects.toThrow(/key first/)
   const unfinished = nonlinear.folder + ' Practice, unfinished'
@@ -117,7 +117,7 @@ test('fill, check, open, compare and throw away a practice copy', async ({ openW
   await page.getByRole('button', { name: /Checking/ }).click()
   await page.getByRole('option', { name: 'Needs a check' }).click()
   await button('Create practice copy').click()
-  await expect(page.getByText('Everything arrived.')).toBeVisible()
+  await expect(page.getByText('All items were copied.')).toBeVisible()
   await button('Save report…').press('Enter')
   await expect(button('Save report…')).toBeEnabled()
   await expect(button('Save report…')).toBeFocused()
@@ -126,7 +126,7 @@ test('fill, check, open, compare and throw away a practice copy', async ({ openW
   await button('Discard practice copy…').click()
   note(since + 1)
   await button('Discard copy').click()
-  await expect(page.getByRole('alert')).toContainText('The practice copy has changed.')
+  await expect(page.getByRole('alert')).toContainText('The practice copy changed.')
   await expect(page.getByRole('dialog')).toHaveCount(0)
   expect(thrown).toEqual([since])
 

@@ -193,6 +193,6 @@ function saysOf(file: Going): string {
     case 'refused':
       return file.why
     case 'stopped':
-      return `Stopped, so it isn’t attached${file.isBack ? '. The file itself is back from the trash' : ''}`
+      return `Stopped, so it isn’t attached${file.isBack ? '. The file was restored from Trash' : ''}`
   }
 }

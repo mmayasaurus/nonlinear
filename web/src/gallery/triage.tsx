@@ -221,7 +221,7 @@ function TriageNow({ from, isAsking: first = false, open: opened = null, teams =
       onSettle={(settle) =>
         store.ask(JSON.stringify({ settle }), () => {
           const { id, suggestion } = settle
-          if (asked.has('nolabel') && suggestion === 'label-4') return 'The label is in the trash.'
+          if (asked.has('nolabel') && suggestion === 'label-4') return 'The label is in Trash.'
           const one = now.current.find((each) => each.id === id)
           const next = one && settled(one, settle)
           if (typeof next === 'string') return next

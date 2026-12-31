@@ -57,8 +57,40 @@ test.describe('the list and the board', () => {
       await seen(page)
       await page.keyboard.press('ArrowDown')
       await expect(page.locator(`${issue}[data-issue="${wanted}"]`)).toBeFocused()
+      if (view === 'timeline') {
+        // This one has no dates, so it has no bar of its own.
+        await page.getByRole('searchbox', { name: 'Search in this view' }).fill('cloth')
+        await seen(page)
+        await page.keyboard.press('ArrowDown')
+        await expect(page.getByRole('row', { name: '1 issue without dates' })).toBeFocused()
+      }
       expect(page.url()).toBe(address)
     }
+  })
+
+  test('a title that is open in the table and on its page is one draft', async ({ nonlinear, openWindow }) => {
+    const id = await file(nonlinear.call, 'Card the fleece')
+    const table = await openWindow({ path: '/team/TST/issues?view=table' })
+    const cell = row(table, id).locator('[data-column="title"]')
+    await expect(cell).toContainText('Card the fleece')
+    await seen(table)
+    await cell.focus()
+    await table.keyboard.press('Enter')
+    const typed = table.getByRole('textbox', { name: `Issue of ${id}` })
+    await typed.pressSequentially(' twice')
+    const page = await openWindow({ path: `/issue/${id}` })
+    await page.getByRole('heading', { level: 1 }).getByRole('button').click()
+    const title = field(page, 'Title')
+    await expect(title).toHaveValue('Card the fleece twice')
+    await title.press('End')
+    await title.pressSequentially(', then wash it')
+    // The next letter in the table would write over what was written here.
+    await expect(typed).toHaveValue('Card the fleece twice, then wash it')
+    await typed.press('End')
+    await typed.pressSequentially('!')
+    await expect(title).toHaveValue('Card the fleece twice, then wash it!')
+    await typed.press('Enter')
+    await has(nonlinear, id).toBe({ title: 'Card the fleece twice, then wash it!' })
   })
 
   test('table edits, calendar dates, timeline moves and map links reach the same issues', async ({ nonlinear, openWindow }) => {
@@ -789,7 +821,7 @@ test.describe('the page of an issue', () => {
     await page.mouse.move(3, 3)
     await page.getByRole('menuitem', { name: 'Move to Trash' }).click()
     await expect(heading(page, 'All issues')).toBeVisible()
-    await expect(second.getByRole('heading', { name: 'WEB-1 is in the trash' })).toBeVisible()
+    await expect(second.getByRole('heading', { name: 'WEB-1 is in Trash' })).toBeVisible()
     await page.locator('.toast', { hasText: 'to Trash' }).getByRole('button', { name: 'Undo' }).click()
     await expect(heading(second, 'Dye the wool')).toBeVisible()
   })
@@ -847,7 +879,7 @@ test.describe('the page of an issue', () => {
     await button(page, 'Restore').click()
     await expect(heading(page, 'Dye the wool')).toBeVisible()
     await undo(page)
-    await expect(page.getByRole('heading', { name: `${id} is in the trash` })).toBeVisible()
+    await expect(page.getByRole('heading', { name: `${id} is in Trash` })).toBeVisible()
     // The button has come up under the pointer again.
     await page.mouse.move(3, 3)
     await button(page, 'Restore').click()

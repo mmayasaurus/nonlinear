@@ -106,7 +106,7 @@ fn a_copy_of_the_data_folder_gets_nobodys_answer() {
     let said = says(&twin, &["list"]);
     let why = plain(1, &said);
     assert_ne!(why, NOT_RUNNING);
-    assert!(why.contains("copy"), "{why}");
+    assert!(why.contains("Copy the folder again"), "{why}");
     let said = says(&copy, &["list"]);
     assert_eq!(plain(1, &said), NOT_RUNNING);
     // Neither key nor question got to the server of the first.
@@ -235,7 +235,7 @@ fn a_server_that_is_stopping_does_nothing_more_and_says_so() {
     let b = team.agent("agent-b");
     a.does(&["sign-on"]);
     server.store.stop_saving().unwrap();
-    const WHY: &str = "Nonlinear is stopping. Check what was saved once it runs again.";
+    const WHY: &str = "Nonlinear is shutting down. Check what was saved when it restarts.";
     // Nobody has to stand down. The server can't check a previous try while it stops.
     assert_eq!(a.fails(1, &["comment", &id, "Hello"]), format!("{WHY}\n"));
     let (code, value) = a.json(&["claim", &id]);
@@ -333,7 +333,7 @@ fn going_back_keeps_unread_answers_and_a_lost_reply_in_the_folder_from_before() 
     );
     assert_eq!(said.code, Some(1), "{said:?}");
     assert!(
-        said.err.contains("went back to a backup") && said.err.contains("non view"),
+        said.err.contains("a backup was restored") && said.err.contains("non view"),
         "{said:?}"
     );
 }
@@ -381,8 +381,8 @@ fn after_nonlinear_went_back_to_a_backup_each_agent_hears_what_became_of_it() {
     assert_eq!(code, Some(0), "{said}");
     assert!(
         said.contains(
-            "Your claim on BAK-1 ended less than a minute ago: Nonlinear went back to a backup. \
-             Nobody has it now. If you're still working on it, claim it again."
+            "Your claim on BAK-1 ended less than a minute ago: Nonlinear restored a backup. \
+             The issue is unclaimed. If you're still working on it, claim it again."
         ),
         "{said}"
     );
@@ -399,7 +399,7 @@ fn after_nonlinear_went_back_to_a_backup_each_agent_hears_what_became_of_it() {
             _ => "%-d %B %Y at %H:%M",
         };
         let from = at.strftime(form);
-        format!("Nonlinear went back to a backup from {from}. That backup's crew")
+        format!("Nonlinear restored a backup from {from}. That backup's crew")
     };
     for words in [&["mine"][..], &["comment", "BAK-1", "And me"], &["sign-on"]] {
         let before = Timestamp::now().as_millisecond();
@@ -481,10 +481,7 @@ fn a_change_that_may_have_been_done_says_how_to_find_out() {
         let more = why
             .strip_prefix(NOT_RUNNING)
             .unwrap_or_else(|| panic!("{why}"));
-        assert!(
-            more.contains("It isn't known whether that was done."),
-            "{why}"
-        );
+        assert!(more.contains("The outcome is unknown."), "{why}");
         assert!(more.contains(look), "{words:?}: {why}");
         assert_eq!(more.lines().count(), 1, "{why}");
     }
@@ -534,8 +531,8 @@ fn a_server_that_goes_away_between_claims_leaves_nothing_unsaid() {
     let mut lines = text.err.lines();
     assert_eq!(lines.next(), Some(NOT_RUNNING.trim_end()));
     let unsure = lines.next().unwrap();
-    assert!(unsure.ends_with(": non view TST-2"), "{text:?}");
-    let rest = "You got TST-1. It isn't known whether you got TST-2. These weren't tried: TST-3, \
+    assert!(unsure.ends_with("using non view TST-2"), "{text:?}");
+    let rest = "You claimed TST-1. Claim status unknown for TST-2. Not attempted: TST-3, \
                 TST-4.";
     assert_eq!(lines.next(), Some(rest));
 
@@ -547,8 +544,8 @@ fn a_server_that_goes_away_between_claims_leaves_nothing_unsaid() {
     assert_eq!(results[0]["ok"]["kind"], "work");
     for (number, words) in [
         (1, "isn't running"),
-        (2, "wasn't tried"),
-        (3, "wasn't tried"),
+        (2, "wasn't attempted"),
+        (3, "wasn't attempted"),
     ] {
         let message = results[number]["error"]["message"].as_str().unwrap();
         assert!(message.contains(words), "{value}");
@@ -557,9 +554,9 @@ fn a_server_that_goes_away_between_claims_leaves_nothing_unsaid() {
 
 #[test]
 fn no_later_error_hides_that_a_change_may_have_been_done() {
-    const UNSURE: &str = "It was sent before that, though, and no answer came. It isn't known \
-                          whether that was done. Look before you repeat it: non view TST-1\n";
-    const STOPPING: &str = "Nonlinear is stopping. Check what was saved once it runs again.";
+    const UNSURE: &str = "It was sent before that, though, and no answer came. The outcome is \
+                          unknown. Before retrying, check the result using non view TST-1\n";
+    const STOPPING: &str = "Nonlinear is shutting down. Check what was saved when it restarts.";
     type Then = fn(&Path) -> Answer;
     let after: [(Then, &str); 3] = [
         (
@@ -567,7 +564,7 @@ fn no_later_error_hides_that_a_change_may_have_been_done() {
                 let _ = fs::hard_link(home.join("nonlinear.lock"), home.join("copy"));
                 Answer::HangUp
             },
-            "is in another folder too",
+            "is shared by multiple folders",
         ),
         (
             |home| {
@@ -598,12 +595,12 @@ fn no_later_error_hides_that_a_change_may_have_been_done() {
         assert!(why.contains(words) && why.ends_with(UNSURE), "{why}");
         // Whoever only looks has nothing to look after.
         let said = lost_then(&["view", "TST-1"]);
-        assert!(!plain(1, &said).contains("isn't known"), "{said:?}");
+        assert!(!plain(1, &said).contains("outcome is unknown"), "{said:?}");
         // Among several claims it is that one.
         let said = lost_then(&["claim", "TST-1", "TST-2"]);
         let last = said.err.lines().last().unwrap();
         assert!(
-            last.starts_with("It isn't known whether you got TST-1."),
+            last.starts_with("Claim status unknown for TST-1."),
             "{said:?}"
         );
     }
@@ -719,7 +716,7 @@ fn a_retry_under_another_agents_key_cant_settle_the_first_try() {
     let why = plain(1, &said);
     assert_eq!(fake.asked().len(), 2);
     assert!(
-        why.contains("isn't known") && !why.contains("wasn't saved"),
+        why.contains("outcome is unknown") && !why.contains("wasn't saved"),
         "{why}"
     );
 }
@@ -757,12 +754,12 @@ fn a_claim_that_may_have_worked_is_never_called_none() {
         start(true, 1, &["TST-1", "TST-2"]),
     ];
     let said = said.map(|said| said.join().unwrap());
-    let first = "It isn't known whether you got TST-1. These weren't tried: TST-2.";
+    let first = "Claim status unknown for TST-1. Not attempted: TST-2.";
     for said in &said[..2] {
         assert_eq!(said.err.lines().last(), Some(first), "{said:?}");
         assert_eq!((said.code, said.out.as_str()), (Some(1), ""));
     }
-    let last = "It isn't known whether you got TST-2.";
+    let last = "Claim status unknown for TST-2.";
     assert_eq!(said[2].err.lines().last(), Some(last), "{:?}", said[2]);
     assert_eq!(said[2].code, Some(2));
 }
@@ -774,10 +771,7 @@ fn nothing_is_asked_for_if_there_is_no_place_for_it() {
     fs::write(dir.path().join("there"), "mine").unwrap();
     let said = says(&dir, &["save", "1", "--to", "there"]);
     let why = plain(1, &said);
-    assert!(
-        why.starts_with("There is something at the path below"),
-        "{why}"
-    );
+    assert!(why.starts_with("That path already exists"), "{why}");
     assert!(fake.seen().is_empty());
     assert_eq!(fs::read(dir.path().join("there")).unwrap(), b"mine");
 }

@@ -89,14 +89,14 @@ test('one model that is used up, an answer that used a model, and a press that c
   await expect(first).toContainText('agent-b has 1 issue on it. Continuing would use paid credits.')
   await expect(first).not.toContainText('nobody can go on')
   // Top shows when they were asked last; an older line still shows its own time.
-  await expect(page.locator('.usage-asked')).toContainText('Asked 2 minutes ago')
+  await expect(page.locator('.usage-asked')).toContainText('Last checked 2 minutes ago')
   await expect(first.locator('.plan-who')).not.toContainText('Last checked')
   await expect(second).toContainText('Claude used a model for this check, so Nonlinear stopped checking')
   await expect(second.locator('.plan-who')).toContainText('Refreshing…')
   await expect(second.getByRole('button', { name: /Refresh/ })).toHaveCount(0)
   // Asked a moment ago: the single button at the top says from when, and a press asks nothing.
   await button(page, 'Refresh').focus()
-  await expect(page.getByRole('tooltip')).toHaveText('They were asked a moment ago. The first of them can be asked again at 2:54 PM')
+  await expect(page.getByRole('tooltip')).toHaveText('You can refresh the first available account at 2:54 PM.')
   await page.keyboard.press('Enter')
   expect(await called(page)).toEqual([])
 

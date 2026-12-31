@@ -39,7 +39,7 @@ const START: &str = "2023-11-14T22-13-20Z";
 const FAILED: &str = "The last backup didn't work.";
 const DAMAGED: &str = "Nonlinear's database is damaged, so it can't be backed up.";
 /// Only said when it is so.
-const STILL_THERE: &str = "Your earlier backups are still there.";
+const STILL_THERE: &str = "Your previous backups are still available.";
 const UNREACHABLE: &str = "The second backup folder can't be reached.";
 const NO_SECOND: &str =
     "There's no second backup folder yet, so your backups are only on this Mac.";
@@ -365,7 +365,9 @@ fn second(b: &Bench, chosen: &Path) -> PathBuf {
 
 fn invalid<T: std::fmt::Debug>(result: Result<T, CoreError>) -> String {
     match result.unwrap_err() {
-        CoreError::Invalid(message) => message,
+        CoreError::Invalid(message)
+        | CoreError::NotFolder { message, .. }
+        | CoreError::InvalidField { message, .. } => message,
         other => panic!("not invalid: {other:?}"),
     }
 }
@@ -1026,9 +1028,9 @@ fn a_damaged_database_is_told_as_that() {
     b.store.back_up().unwrap_err();
     let next = open_notices(&b, DAMAGED);
     assert_eq!(next.len(), 1, "{next:?}");
-    let go_back = "go back to the newest backup in the folder";
+    let go_back = "restore the newest backup in the folder";
     assert!(next[0].1.contains(go_back), "{}", next[0].1);
-    let nothing = "there is nothing to go back to that Nonlinear can find: no backup, ";
+    let nothing = "Nonlinear couldn't find a backup or a database copy";
     assert!(first[0].1.contains(nothing), "{}", first[0].1);
     assert!(next[0].1.contains(STILL_THERE), "{}", next[0].1);
 }
@@ -2604,7 +2606,7 @@ fn a_second_disk_that_never_answers_holds_up_nothing_and_is_told_once() {
         b.store.back_up().unwrap();
         let told = open_notices(&b, UNREACHABLE);
         assert_eq!(told.len(), 1);
-        assert!(told[0].1.contains("doesn't answer"), "{}", told[0].1);
+        assert!(told[0].1.contains("isn’t responding"), "{}", told[0].1);
     }
     heard(&b, UNREACHABLE);
     for hours in [1, 1, 48] {
@@ -3381,7 +3383,7 @@ fn the_second_folder_has_the_steps_for_beginning_again() {
     b.store.back_up().unwrap();
     let text = own.join(READ_ME);
     let steps = fs::read_to_string(&text).unwrap();
-    assert!(steps.starts_with("How to begin again from one of these backups\n\n"));
+    assert!(steps.starts_with("How to restore one of these backups\n\n"));
     let whole = include_str!("../src/before_start_read_me.txt");
     let (_, section) = whole.split_once("\nIN A NEW FOLDER\n\n").unwrap();
     assert!(steps.ends_with(section), "{steps}");
@@ -3950,8 +3952,8 @@ fn a_second_folder_that_cant_serve_is_refused() {
         assert!(message.contains(why), "{}: {message}", folder.display());
         assert_eq!(names(&folder), before);
     };
-    refused(top.join("missing"), "There's no folder");
-    refused(top.join("file"), "There's no folder");
+    refused(top.join("missing"), "No folder exists");
+    refused(top.join("file"), "No folder exists");
     for folder in [
         data.clone(),
         data.join("inside"),
@@ -3984,7 +3986,7 @@ fn no_backup_goes_into_a_folder_named_as_the_real_one() {
     let real = support.join(last);
     let message = invalid(restore_into(&made.dir, &real));
     assert!(message.contains("is the real data folder"), "{message}");
-    assert!(message.contains("Choose a different folder"), "{message}");
+    assert!(message.contains("Choose another folder"), "{message}");
     assert_eq!(names(top.path()), [""; 0]);
 
     fs::create_dir_all(real.join("inside")).unwrap();
@@ -4968,7 +4970,7 @@ fn a_place_among_the_backups_is_refused() {
         top.join("../backups/restored"),
     ] {
         let message = invalid(restore_into(&made.dir, &home));
-        assert!(message.contains("among the backups"), "{message}");
+        assert!(message.contains("could damage the backups"), "{message}");
     }
     assert_eq!(all_of(&top), before);
 }

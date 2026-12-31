@@ -222,7 +222,7 @@ test('a change that crosses one of another window is refused, never written over
   await expect(picker(page, 'Who checks: Phone app')).toContainText('No review')
   await meanwhile(page, 'answers')
   await expect(notSaved(page)).toHaveCount(1)
-  await expect(notSaved(page)).toContainText('The team TST has another setting for who checks by now, so nothing was saved.')
+  await expect(notSaved(page)).toContainText('The team TST now has a different setting for who checks. Nothing was saved.')
   await expect(picker(page, 'Who checks: Phone app')).toContainText('No review')
   // A line whose project went into the trash meanwhile goes from the page by itself.
   await meanwhile(page, 'project-in-trash')

@@ -81,7 +81,7 @@ pub(crate) fn parts(
         part(
             "how",
             "How to work here",
-            "No working agreement or rules are written for this.",
+            "No working agreement or rules are listed.",
             brief_facts::how(&about)?,
         ),
         part(
@@ -93,21 +93,16 @@ pub(crate) fn parts(
         part(
             "learned",
             "Learned",
-            "Nothing that was learned applies.",
+            "No relevant facts.",
             brief_facts::learned(&about)?,
         ),
         part(
             "handoff",
             "Last handoff",
-            "Nobody has left a handoff.",
+            "No handoff yet.",
             about.handoffs()?,
         ),
-        part(
-            "related",
-            "Related",
-            "No other issue is tied to this one.",
-            about.related()?,
-        ),
+        part("related", "Related", "No linked issues.", about.related()?),
         part(
             "nearby",
             "Nearby",
@@ -342,7 +337,7 @@ impl About<'_> {
 
     /// Who has to check the work, if it isn't finished, then the lines.
     fn done_means(&self) -> Vec<Entry> {
-        let none = "No \"done means\" lines are written.";
+        let none = "No requirements listed.";
         let none = self.view.done_means.is_empty().then_some(none);
         let checks = self.view.who_checks();
         let first: Vec<&str> = none.into_iter().chain(checks.as_deref()).collect();

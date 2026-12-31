@@ -32,7 +32,7 @@ impl Store {
         // Checked here because a repeated request never reaches the change.
         if ctx.actor != Actor::Owner {
             return Err(CoreError::Forbidden(
-                "Only the owner puts issues in order. Set the priority, or leave a comment.".into(),
+                "Only the owner can reorder issues. Set the priority, or leave a comment.".into(),
             ));
         }
         self.write(ctx, "place", &(id, from, status, after, had), |tx| {
@@ -246,8 +246,8 @@ fn room_below(
                 Room::Here => Ok(None),
                 Room::At(order) => Ok(Some(order)),
                 Room::None => Err(CoreError::Internal(format!(
-                    "There is no room below {} in its column, so nothing was saved. This is a \
-                     bug in Nonlinear.",
+                    "There is no room below {} in its column, so nothing was saved. This is a bug \
+                     in Nonlinear.",
                     after.map_or(Ok("nothing".into()), |id| issue_name(tx.conn, id))?
                 ))),
             }

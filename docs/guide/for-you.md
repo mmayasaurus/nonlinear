@@ -33,9 +33,9 @@ your agents use the plans that you pay for already.
 2. **Answer five questions** about your name, your first team, a second folder for backups, your AI
    accounts and your first agent. A team is a group of issues that belong together, and its letters begin their names,
    such as `ABC`. Everything but your name can wait.
-3. **Leave the box "Let your agents find Nonlinear" ticked.** It comes with the last question.
-   Without it, your agents can't find the command `non`. Later it is in the menu "Nonlinear" at the top of
-   the screen.
+3. If you see **Link non** on the last step, leave it checked. It puts a link to the app’s `non` command at
+   `~/.local/bin/non` so agents can find it. To add the link later, choose **Nonlinear → Link non…**
+   in the Mac menu bar.
 4. **Look at "Crew and accounts",** at the bottom of the list on the left. Under "AI accounts",
    each one should say "Signed in with a plan". "Runs on a paid key" means that each request costs
    money: press "Sign in…" there.

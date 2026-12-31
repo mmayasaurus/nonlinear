@@ -29,7 +29,8 @@ fn server(change: impl FnOnce(&mut Places)) -> Open {
     })
 }
 
-const LINK: &str = "There is a link in the place of this account's folder. Nonlinear doesn't go through it. Put the folder itself back.";
+const LINK: &str = "A link replaced this account's folder. Nonlinear won't follow it. Restore the \
+                    original folder.";
 
 /// How the account with this name is signed in.
 fn signed_in(s: &Open, label: &str) -> SignedIn {
@@ -100,11 +101,11 @@ fn what_nobody_can_tell_is_said_in_words_and_is_never_a_plan() {
         }
     };
     let odd = why(&format!("echo 'You are {EMAIL}'"));
-    assert!(odd.contains("doesn't know yet"), "{odd}");
-    assert!(why("exit 7").contains("doesn't know yet"));
-    assert!(why("kill -9 $$").contains("doesn't know yet"));
+    assert!(odd.contains("couldn't read the response"), "{odd}");
+    assert!(why("exit 7").contains("couldn't read the response"));
+    assert!(why("kill -9 $$").contains("couldn't read the response"));
     // An answer that never comes to an end isn't kept whole.
-    assert!(why("yes | head -c 3000000").contains("doesn't know yet"));
+    assert!(why("yes | head -c 3000000").contains("couldn't read the response"));
     // It is there, and the system can't start it.
     let path = s.dir.path().join("home/.local/bin/codex");
     fs::write(&path, "#!/nowhere/at/all\n").unwrap();
@@ -310,7 +311,8 @@ fn nothing_that_a_program_prints_gets_out() {
         |it| *it == SignedIn::PaidKey,
         |it| *it == SignedIn::No,
     );
-    let new: Is = |it| matches!(it, SignedIn::Unknown(why) if why.contains("doesn't know yet"));
+    let new: Is =
+        |it| matches!(it, SignedIn::Unknown(why) if why.contains("couldn't read the response"));
     let some: Is = |it| matches!(it, SignedIn::Unknown(why) if why.contains("is signed in"));
     // What Claude, Codex and Antigravity say each time, and how that is understood.
     let forms: [(&str, [String; 3], [Is; 3]); 5] = [
@@ -423,7 +425,7 @@ fn the_own_sign_in_opens_for_the_folder_of_the_account() {
     assert!(
         sign_in("claude", json!(key))
             .refused(400)
-            .contains("nothing to sign in to")
+            .contains("No sign-in is needed")
     );
     let asked = s.desk.asked();
     let ai = |account| SignInTo::Ai {
@@ -453,7 +455,7 @@ fn the_own_sign_in_opens_for_the_folder_of_the_account() {
     program(&s, "claude", PLAN);
     let gone = signed_in(&s, "$(id)");
     assert!(
-        matches!(&gone, SignedIn::Unknown(why) if why.contains("isn't there")),
+        matches!(&gone, SignedIn::Unknown(why) if why.contains("folder is missing")),
         "{gone:?}"
     );
     assert!(!folder.exists());

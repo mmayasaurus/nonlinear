@@ -178,18 +178,18 @@ pub(super) fn can_start() -> Vec<ChatSetting> {
         ),
         switch(
             PAGE,
-            "A page of its own",
-            "Splash shows a page of its own at that port.",
+            "Built-in web page",
+            "Splash serves its own page on that port.",
         ),
         words(
             HOST,
-            "Who can reach that port",
-            "Empty for this Mac alone. 0.0.0.0 lets other computers in your network in.",
+            "Port access",
+            "Leave blank for this Mac only. Use 0.0.0.0 to allow other computers on your network.",
         ),
         words(
             ALLOWED_HOST,
             "Other names for this Mac",
-            "Names by which other computers may ask for it, one on each line.",
+            "Enter one name per line that other computers can use to reach this Mac.",
         ),
         words(
             ALLOWED_ORIGIN,
@@ -199,23 +199,24 @@ pub(super) fn can_start() -> Vec<ChatSetting> {
         // The rest.
         words(
             "--max-context",
-            "Keeps in mind",
-            "In tokens, such as 48K. Empty: as much as fits. More takes more memory.",
+            "Context size",
+            "In tokens, such as 48K. Leave blank for the largest size that fits. Larger sizes use \
+             more memory.",
         ),
         words(
             "--max-memory",
-            "Takes at most",
-            "Of this Mac's memory, such as 28G. Empty: Splash decides.",
+            "Memory limit",
+            "Memory on this Mac, such as 28G. Leave blank to let Splash decide.",
         ),
         words(
             "--idle-release",
-            "Sleeps after",
-            "Without a word, such as 10m. Then it gives the memory back. \"off\" always keeps it.",
+            "Release memory after",
+            "Enter an idle time, such as 10m. Use \"off\" to keep memory allocated.",
         ),
         ChatSetting::Number {
             name: AT_ONCE.into(),
-            label: "Chats at the same time".into(),
-            says: "More at once, each one slower.".into(),
+            label: "Concurrent chats".into(),
+            says: "More simultaneous chats slow down each one.".into(),
             from: 1.0,
             to: 64.0,
             usual: f64::from(USUAL_AT_ONCE),
@@ -223,24 +224,24 @@ pub(super) fn can_start() -> Vec<ChatSetting> {
         switch(
             "--language-only",
             "Text only",
-            "It looks at no pictures, and takes less memory.",
+            "Ignore images to use less memory.",
         ),
         pick(
             "--cached-states",
-            "Memory of the chat",
+            "Chat memory",
             "Exact takes about twice the memory.",
-            &[("int8", "Small, almost as exact"), ("exact", "Exact")],
+            &[("int8", "Compact, nearly exact"), ("exact", "Exact")],
         ),
         words(
             "--max-cache-disk",
-            "Keeps old chats ready",
-            "On the disk, until it ends, such as 32G. 0 for nothing. Going on with a long chat \
-             starts sooner then.",
+            "Chat cache size",
+            "Disk space to use until the program stops, such as 32G. Caching helps long chats \
+             resume faster. Set to 0 to disable.",
         ),
         words(
             MORE,
-            "Anything else Splash takes",
-            "One on each line, such as --gpu-share 80. Each is looked at before it starts.",
+            "Other Splash options",
+            "Enter one per line, such as --gpu-share 80. Nonlinear checks each option before starting.",
         ),
     ]
 }
@@ -383,7 +384,7 @@ pub(super) fn look(start: &Tuning) -> Result<Looked, String> {
         false => Err(format!("{name} needs a port. Set one first.")),
     };
     if is_on(PAGE) {
-        needs_a_port("A page of its own")?;
+        needs_a_port("Built-in web page")?;
         looked.open("shows a page of its own there", None);
     } else {
         looked.args.push("--no-webui".into());
@@ -436,7 +437,8 @@ pub(super) fn look(start: &Tuning) -> Result<Looked, String> {
         })?;
     }
     if let Some(more) = text(MORE) {
-        let words = shlex::split(more).ok_or("A quotation mark is missing in the last field.")?;
+        let words =
+            shlex::split(more).ok_or("Add the missing quotation mark in the last field.")?;
         for one in typed(&words)? {
             looked.take(&one)?;
         }
@@ -450,10 +452,7 @@ pub(super) fn look(start: &Tuning) -> Result<Looked, String> {
 fn can_be_seen(value: &str) -> Result<(), String> {
     let breaks = |c: char| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}');
     if value.chars().any(|c| breaks(c) || is_hidden(c)) {
-        return Err(
-            "One of the settings has a line break or a sign in it that can't be seen. Take it out."
-                .into(),
-        );
+        return Err("Remove the line break or invisible character from the setting.".into());
     }
     Ok(())
 }

@@ -18,7 +18,7 @@ const lost = (page: Page) => page.getByRole('region', { name: 'Unsent draft' })
 const away = (page: Page) => page.mouse.move(3, 3)
 /** Nothing in the window says that something isn't saved. */
 const allIsSaved = async (page: Page) => {
-  await expect(page.getByText(/isn’t saved|aren’t saved/)).toHaveCount(0)
+  await expect(page.getByText(/isn’t saved|aren’t saved|Not saved:|Unsaved changes/)).toHaveCount(0)
 }
 
 const label = (nonlinear: Nonlinear, name: string, group: string | null = null) =>
@@ -114,7 +114,7 @@ test.describe('a yes closes only its own window', () => {
       await away(of)
       await button(of, `More about ${name}`).click()
       await inMenu(of, 'Merge labels…').click()
-      await expect(dialog(of, `Join ${name} with another label`)).toBeVisible()
+      await expect(dialog(of, `Merge ${name} with another label`)).toBeVisible()
       await away(of)
     }
     await ask('Spun')
@@ -125,7 +125,7 @@ test.describe('a yes closes only its own window', () => {
     await ask('Woven')
     join.go('on')
     await expect(of.locator('.toast').filter({ hasText: 'Merged Spun into Felted.' })).toBeVisible()
-    await expect(dialog(of, 'Join Woven with another label')).toBeVisible()
+    await expect(dialog(of, 'Merge Woven with another label')).toBeVisible()
   })
 
   test('whoever is somewhere else when the trash says yes stays there', async ({ nonlinear, openWindow }) => {
@@ -455,7 +455,7 @@ test.describe('while Nonlinear is away', () => {
     await field(list, 'Name of Backlog').press(selectAll)
     await list.keyboard.type('Some ')
     await nonlinear.kill()
-    for (const of of [general, list]) await expect(of.getByText(/doesn’t answer/).first()).toBeVisible()
+    for (const of of [general, list]) await expect(of.getByRole('status', { name: 'Nonlinear isn’t responding' })).toBeVisible()
     await general.keyboard.type('ol')
     await list.keyboard.type('day')
     await expect(field(general, 'Name')).toHaveValue('Wool')
@@ -472,7 +472,7 @@ test.describe('while Nonlinear is away', () => {
     await expect.poll(async () => (await basics(nonlinear)).teams[0]?.name).toBe('Wool')
     await expect.poll(() => statuses(nonlinear)).toContain('Some day')
     await expect(button(list, 'Some day, change its name')).toBeVisible()
-    for (const of of [general, list]) await expect(of.getByRole('main').getByText(/Kept only|isn’t saved/)).toHaveCount(0)
+    for (const of of [general, list]) await expect(of.getByRole('main').getByText(/Only in this window|Unsaved changes|isn’t saved/)).toHaveCount(0)
   })
 
   test('a name that was written before Nonlinear went away says that it isn’t saved too, and only once', async ({ nonlinear, openWindow }) => {
@@ -485,7 +485,7 @@ test.describe('while Nonlinear is away', () => {
     await isKept(nonlinear, 'Some day')
     await nonlinear.kill()
     for (const of of [general, list]) {
-      await expect(of.getByText(/doesn’t answer/).first()).toBeVisible()
+      await expect(of.getByRole('status', { name: 'Nonlinear isn’t responding' })).toBeVisible()
       await of.keyboard.press('Tab')
       await expect(of.getByText('Unsaved changes')).toBeVisible()
       await expect(button(of, 'Save')).toHaveAccessibleDescription('Unavailable while Nonlinear isn’t responding')

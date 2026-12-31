@@ -1344,7 +1344,7 @@ pub(crate) fn known_version(
             "The database in the folder below isn't built the way this version of Nonlinear \
              builds it, so Nonlinear doesn't start, and nothing was changed. A version from \
              before the first release made it, or another program changed it. Start the \
-             Nonlinear that used it last, or put back a backup from before the change.",
+             Nonlinear that used it last, or restore a backup from before the change.",
             &home.dir,
         ))
     };

@@ -40,7 +40,7 @@ impl People {
                     Kind::User,
                     id,
                     "crew",
-                    "That crew choice could not be used. Check the people in the copy.",
+                    "Couldn't match that crew member. Check the people in the copy.",
                 );
             }
         }

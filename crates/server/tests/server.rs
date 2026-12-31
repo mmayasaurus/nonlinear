@@ -503,7 +503,7 @@ async fn a_borrowed_name_is_refused() {
 }
 
 /// How the door refuses the key that may only look.
-const LOOKS: &str = "This key can only look, not change anything.";
+const LOOKS: &str = "This key is read-only.";
 
 fn owner_ops() -> Vec<OwnerOp> {
     let crew = NewCrew {
@@ -658,7 +658,7 @@ async fn an_agent_cannot_use_owner_ops() {
         not_tried.remove(&call_name(&op));
         let op = serde_json::to_value(Op::Owner(op)).unwrap();
         // The door says so itself. The core would too, for most of them.
-        for (who, words) in [(&a, "Only the owner can do that."), (&s.reader(), LOOKS)] {
+        for (who, words) in [(&a, "Only the owner can do this."), (&s.reader(), LOOKS)] {
             let why = s.call(who, op.clone()).await.refused(403);
             assert!(why.starts_with(words), "{op}: {why}");
         }
@@ -2084,7 +2084,7 @@ async fn a_call_that_is_too_long_is_refused() {
                 answer.ok();
             } else {
                 let why = answer.refused(413);
-                assert!(why.contains("A call can be 2 KB at most."), "{why}");
+                assert!(why.contains("The request exceeds the 2 KB limit."), "{why}");
             }
         }
     }
@@ -2840,7 +2840,7 @@ async fn a_call_that_crashes_is_a_500_and_the_server_carries_on() {
     for _ in 0..3 {
         trap.set.store(true, Ordering::SeqCst);
         let why = s.call(&s.owner(), comment.clone()).await.refused(500);
-        assert!(why.contains("Something went wrong inside"), "{why}");
+        assert!(why.contains("Nonlinear encountered an error"), "{why}");
         assert!(!why.contains("secret"), "{why}");
         // It says which call that was.
         let line = s.lines.last();
@@ -3042,7 +3042,7 @@ async fn a_call_that_comes_after_the_last_step_hears_that_it_stops() {
         (&s.owner(), &team),
     ] {
         let why = s.call(who, op.clone()).await.refused(503);
-        assert!(why.contains("Nonlinear is stopping"), "{why}");
+        assert!(why.contains("Nonlinear is shutting down"), "{why}");
     }
     for who in [&a, &a.run("run-1")] {
         let view = s.call(who, json!({ "view": { "id": id } })).await.ok();
@@ -3468,8 +3468,7 @@ fn sets_something(op: &WindowOp) -> bool {
 /// something is never held up by that.
 #[tokio::test]
 async fn while_nonlinear_goes_back_every_call_that_changes_is_refused_and_no_other() {
-    const WAIT: &str =
-        "Nonlinear is going back to a backup, so nothing was saved. Try again in a minute.";
+    const WAIT: &str = "Nonlinear is restoring a backup. Nothing was saved. Try again in a minute.";
     let (s, window, _desk) = with_a_window(CopyKind::Test);
     with_a_file(&s).await;
     let (a, owner) = (s.agent("agent-a").await, s.owner());
@@ -3630,7 +3629,7 @@ async fn a_copy_that_can_only_be_looked_at_changes_nothing() {
     });
     let window = Agent { key, ..a.clone() };
 
-    let only = "This is a backup that was opened to look into";
+    let only = "Backup previews are read-only";
     let mut refused = 0;
     // The key that may only look is from before, and opens nothing here.
     s.call(&s.reader(), json!("whoami")).await.refused(401);
@@ -3698,7 +3697,7 @@ async fn a_copy_that_can_only_be_looked_at_changes_nothing() {
             // The Mac would show that address in the Nonlinear of every day.
             let why = answer.refused(400);
             assert!(
-                why.starts_with("A backup that is looked into has only"),
+                why.starts_with("Backup previews use a single window"),
                 "{why}"
             );
         } else {
@@ -3761,7 +3760,7 @@ async fn nobody_is_at_work_in_a_backup() {
         settings.window = Some(window);
     });
 
-    let only = "This is a backup that was opened to look into";
+    let only = "Backup previews are read-only";
     let sign_on = |hooked, wrapped, take_over| Op::SignOn {
         hooked,
         wrapped,
@@ -4137,8 +4136,8 @@ async fn who_checks_an_agents_work_is_the_owners_to_set_line_by_line() {
     assert_eq!(crossed.status, 409, "{}", crossed.body);
     assert_eq!(
         crossed.body["message"],
-        "The team TST has another setting for who checks by now, so nothing was saved. Look at \
-         what is there now, then decide."
+        "The team TST now has a different setting for who checks. Nothing was saved. Review the \
+         current value before deciding."
     );
     let detail = &crossed.body["detail"];
     assert_eq!(detail["now"], line(project.clone(), None, Some("owner")));
@@ -4177,9 +4176,7 @@ async fn who_checks_an_agents_work_is_the_owners_to_set_line_by_line() {
         .refused(400);
     assert_eq!(
         refused,
-        format!(
-            "Only the owner checks {id} (set for the project Website), so it waits for the owner."
-        )
+        format!("Review pending. Only the owner can review {id} (set for the project Website).")
     );
     // The history has each change in words.
     let said = s.store.history(None, None, 50).unwrap();

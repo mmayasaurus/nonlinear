@@ -180,6 +180,17 @@ fn a_full_disk_and_a_closed_folder_are_said_in_the_usual_words() {
     }
     let message = write_failed(dir, io::Error::from(ErrorKind::PermissionDenied));
     assert_eq!(message.to_string(), crate::error::cant_write(dir));
+
+    let top = TempDir::new().unwrap();
+    let dir = top.path().join("is a link");
+    fs::create_dir(&dir).unwrap();
+    let files = dir.join("files");
+    fs::write(&files, "").unwrap();
+    let error = super::real_folder(&dir, &files, &files.metadata().unwrap()).unwrap_err();
+    assert_eq!(
+        super::PutBackWhy::from_core_error(&error),
+        super::PutBackWhy::NotAFolder
+    );
 }
 
 /// A data folder with an unfinished copy in it, which stands in for a full disk

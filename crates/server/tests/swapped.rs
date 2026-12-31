@@ -798,9 +798,9 @@ fn a_start_that_cant_save_all_the_keys_it_makes_saves_none() {
     let (code, said) = Running::begin(top).ends();
     assert_eq!(code, Some(1), "{said}");
     let what_to_do = format!(
-        "The database in the folder below has a rule that refuses what every start saves, so \
-         Nonlinear doesn't start. Put back a backup from a time when it still started, or ask \
-         whoever gave you this folder.\n> {}",
+        "A database rule in the folder below blocks a change required at startup. Nonlinear can’t \
+         start. Restore a backup from when Nonlinear still started or ask whoever gave you this \
+         folder.\n> {}",
         data.canonicalize().unwrap().display()
     );
     assert!(said.contains(&what_to_do), "{said}");

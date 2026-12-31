@@ -27,7 +27,8 @@ fn a_command_reports_a_wrong_name_in_the_file_just_once() {
         );
         assert!(said.out.contains("This reading won't count"), "{said:?}");
         assert!(
-            !said.out.contains("which agent") && !said.out.contains("--agent NAME"),
+            !said.out.contains("couldn't identify your agent")
+                && !said.out.contains("--agent NAME"),
             "{said:?}"
         );
     }
@@ -51,7 +52,7 @@ fn a_claim_says_what_to_know_before_starting() {
     assert_eq!(next(), "TST-2 is yours. To read it: non brief TST-2");
     assert_eq!(
         next(),
-        "Take care: TST-1 is being worked on at the moment, and it changes the same files:"
+        "Take care: TST-1 is in progress and affects the same files:"
     );
     assert_eq!(next(), "> src/a.rs");
     let handoff = next();
@@ -85,7 +86,7 @@ fn a_path_that_somebody_outside_wrote_says_so_whichever_issue_it_is_in() {
     }
     let marked = |id: &str| {
         format!(
-            "{id} is being worked on at the moment, and it changes the same files:\n{}\n> {path}\n",
+            "{id} is in progress and affects the same files:\n{}\n> {path}\n",
             nonlinear_wire::OUTSIDE
         )
     };
@@ -97,7 +98,7 @@ fn a_path_that_somebody_outside_wrote_says_so_whichever_issue_it_is_in() {
     let said = a.does(&["claim", "TST-3"]);
     assert!(said.contains(&marked("TST-2")), "{said}");
     // Between two of ours there is nothing to say.
-    let ours = "TST-1 is being worked on at the moment, and it changes the same files:\n> src\n";
+    let ours = "TST-1 is in progress and affects the same files:\n> src\n";
     assert!(said.contains(ours), "{said}");
     // As in a brief.
     let brief = a.does(&["brief", "TST-4"]);
@@ -216,26 +217,35 @@ fn done_says_whether_somebody_has_to_check_it() {
     }
     let said = a.does(&["done", "TST-1", "Look at it"]);
     assert!(
-        said.starts_with("Your part of TST-1 is done, and it isn't yours any more. It waits"),
+        said.starts_with("Your work on TST-1 is done. Your claim has ended. The issue stays open"),
         "{said}"
     );
-    assert!(said.contains("It waits until another agent checks it."));
+    assert!(said.contains("The issue stays open until another agent reviews it."));
     a.does(&["done", "TST-2", "Look at it"]);
     b.does(&["sign-on"]);
     let next = b.does(&["next"]);
-    assert!(next.contains("Claiming it means checking it."), "{next}");
+    assert!(next.contains("A claim now reserves the review."), "{next}");
 
     let said = b.does(&["claim", "TST-1"]);
-    assert!(said.starts_with("TST-1 is yours to check."), "{said}");
+    assert!(
+        said.starts_with("You claimed the review of TST-1."),
+        "{said}"
+    );
     let view = b.does(&["view", "TST-1"]);
-    assert!(view.contains("You have it to check, since "), "{view}");
+    assert!(
+        view.contains("You've held the review claim since "),
+        "{view}"
+    );
     let said = b.does(&["check", "TST-1", "--pass", "I looked"]);
-    assert!(said.starts_with("TST-1 passed, and it is done."), "{said}");
+    assert!(
+        said.starts_with("TST-1 passed review and is done."),
+        "{said}"
+    );
     assert!(b.does(&["view", "TST-1"]).starts_with("TST-1: Done."));
 
     b.does(&["claim", "TST-2"]);
     let said = b.does(&["check", "TST-2", "--fail", "It crashes"]);
-    let expected = "TST-2 didn't pass, so it is open again.";
+    let expected = "TST-2 failed review and is open again.";
     assert!(said.starts_with(expected), "{said}");
     assert!(a.does(&["view", "TST-2"]).contains("> It crashes"));
     // Exactly one of the two.
@@ -258,17 +268,17 @@ fn every_change_says_what_is_so_now() {
     for (words, begins, leads_to) in [
         (
             &["comment", "TST-1", "Hello"][..],
-            "Your comment is on TST-1.",
+            "Comment added to TST-1.",
             "non comments TST-1",
         ),
         (
             &["stuck", "TST-1", "No key"],
-            "TST-1 is marked as stuck, with your reason.",
+            "TST-1 is marked as stuck with your reason.",
             "non stuck TST-1 --clear",
         ),
         (
             &["stuck", "TST-1", "--clear"],
-            "TST-1 isn't marked as stuck any more.",
+            "TST-1 is no longer marked as stuck.",
             "",
         ),
         (
@@ -288,17 +298,17 @@ fn every_change_says_what_is_so_now() {
         ),
         (
             &["resolve", "TST-1", "Like so"],
-            "It is written down on TST-1 how it was resolved. The issue is still open",
+            "Resolution recorded on TST-1. The issue stays open",
             "non done TST-1 TEXT",
         ),
         (
             &["learn", "It is so", "--source", "TST-1"],
-            "It is kept as fact ",
+            "Saved as fact ",
             "non search",
         ),
         (
             &["unclaim", "TST-1", "Not for me"],
-            "You let go of TST-1, and others can take it.",
+            "You released TST-1. Others can claim it now.",
             "non next",
         ),
         (&["sign-off"], "You're off shift.", ""),
@@ -323,24 +333,20 @@ fn a_handoff_that_says_nothing_isnt_spoken_of() {
     // Nobody is promised something to read that isn't there.
     assert_eq!(
         a.does(&["unclaim", &id]),
-        "You let go of TST-1, and others can take it. What you wrote on it stays there. What you \
-         could do now: non next\n"
+        "You released TST-1. Others can claim it now. Your notes stay on the issue. Find work with \
+         non next\n"
     );
     a.does(&["claim", &id]);
     assert_eq!(
         a.does(&["sign-off"]),
-        "You're off shift. If you still had issues, others can take them now. What you wrote on \
-         them stays there.\n"
+        "You're off shift. Any claims you held are released. Your notes stay on the issues.\n"
     );
     assert_eq!(
         shown(&["claim", &id]),
         "TST-1 is yours. To read it: non brief TST-1\n"
     );
     assert!(!b.does(&["view", &id]).contains("handoff"));
-    assert!(
-        b.does(&["brief", &id])
-            .contains("\nNobody has left a handoff.\n")
-    );
+    assert!(b.does(&["brief", &id]).contains("\nNo handoff yet.\n"));
     // Once somebody said something, it is worth reading.
     a.does(&["claim", &id]);
     a.does(&["comment", &id, "The lock is taken twice"]);
@@ -365,7 +371,7 @@ fn why_somebody_let_go_is_there_for_the_next_one() {
     a.does(&["unclaim", &id, "It", "needs", "two", "screens"]);
     let said = b.does(&["claim", &id]);
     assert!(said.contains("There is a handoff on it from "), "{said}");
-    let why = "\nWhy it was let go:\n> It needs two screens\n";
+    let why = "\nReason for releasing the claim:\n> It needs two screens\n";
     for words in [
         &["view", &id][..],
         &["brief", &id],
@@ -398,23 +404,23 @@ fn an_agent_reads_who_checks_its_work_and_by_which_line() {
         }
     };
     // At first, and for whatever no nearer line is about.
-    let first = "An agent of another kind of model checks this, or any other agent if none is on shift (set for the team TST).";
+    let first = "An agent using a different model family reviews this work. If none is on shift, \
+                 any other agent can review it (set for the team TST).";
     reads(&id, first);
     let none = json!(null);
     set(line(&project, json!(null)), line(&project, json!("owner")));
     reads(
         &id,
-        "Only the owner checks this (set for the project Website).",
+        "Only the owner can review this work (set for the project Website).",
     );
     reads(&other, first);
 
     a.does(&["claim", &id]);
     let said = a.does(&["done", &id, "Built it"]);
-    let waits = "It waits until the owner checks it. Only they can do that.";
+    let waits = "The issue stays open until the owner reviews it. Only the owner can do this.";
     assert!(said.contains(waits), "{said}");
     // No other agent takes the check or gives a verdict, and each hears which line says so.
-    let why = "Only the owner checks TST-1 (set for the project Website), so it waits for the \
-               owner.";
+    let why = "Review pending. Only the owner can review TST-1 (set for the project Website).";
     for words in [&["claim", &id][..], &["check", &id, "--pass", "Good"]] {
         let refused = b.fails(1, words);
         assert!(refused.contains(why), "{words:?}: {refused}");
@@ -427,18 +433,18 @@ fn an_agent_reads_who_checks_its_work_and_by_which_line() {
     );
     reads(
         &other,
-        "Nobody checks this: saying done finishes it (set for the team TST).",
+        "Marking the issue done finishes it without review (set for the team TST).",
     );
     a.does(&["claim", &other]);
     let said = a.does(&["done", &other, "Built it"]);
     assert!(
-        said.starts_with("TST-2 is done, and nobody has to check it."),
+        said.starts_with("TST-2 is done. No review required."),
         "{said}"
     );
     // The nearer line still counts for the first one.
     reads(
         &id,
-        "Only the owner checks this (set for the project Website).",
+        "Only the owner can review this work (set for the project Website).",
     );
 }
 
@@ -451,14 +457,15 @@ fn view_says_who_checks_as_the_issue_stands() {
     }));
     let both = |met: &str| {
         let line = format!(
-            "\n{met} of 1 met. An agent of another kind of model checks this, or any other agent if none is on shift (set for the team TST).\n"
+            "\n{met} of 1 met. An agent using a different model family reviews this work. If none \
+             is on shift, any other agent can review it (set for the team TST).\n"
         );
         for reader in [&a, &b] {
             let view = reader.does(&["view", &id]);
             assert!(view.contains(&line), "{view}");
         }
     };
-    let alone = "Once every line is met, saying done finishes it, and nobody has to check it.";
+    let alone = "Once every requirement is met, marking the issue done finishes it without review.";
     assert!(a.does(&["view", &id]).contains(alone));
     a.does(&["claim", &id]);
     a.does(&["done", &id, "Written"]);
@@ -474,7 +481,7 @@ fn view_says_who_checks_as_the_issue_stands() {
     assert!(view.contains("\n1 of 1 met.\n"), "{view}");
 
     let bare = team.issue_with(json!({ "title": "Two", "kind": "docs" }));
-    let expected = "\nNo lines are written. Saying done finishes it, and nobody has to check it.\n";
+    let expected = "\nNo requirements listed. Marking the issue done finishes it without review.\n";
     let view = a.does(&["view", &bare]);
     assert!(view.contains(expected), "{view}");
     a.does(&["claim", &bare]);
@@ -483,7 +490,7 @@ fn view_says_who_checks_as_the_issue_stands() {
             .starts_with("TST-2 is done")
     );
     let view = a.does(&["view", &bare]);
-    assert!(view.contains("\nNo lines are written.\n"), "{view}");
+    assert!(view.contains("\nNo requirements listed.\n"), "{view}");
 }
 
 #[test]
@@ -496,9 +503,9 @@ fn a_question_says_nothing_of_who_has_the_issue() {
         let said = a.does(&["ask", &id, question]);
         let number = a.ok(&["view", &id])["asks"][at]["id"].to_string();
         let expected = format!(
-            "Question {number} waits for the owner. Don't wait for it: go on with what you can \
-             do. If you have TST-1 and claim something else meanwhile, you let go of TST-1. Once \
-             there is an answer, the end of whatever `non` says will tell you.\nIf the \
+            "Question {number} is waiting for the owner. Keep working where you can. Claiming \
+             another issue while you wait releases your claim on TST-1, if any. When the owner \
+             answers, `non` adds a notice at the end of its output.\nIf the \
              owner answers you in chat: non ask answered {number} ANSWER\n"
         );
         assert_eq!(said, expected);
@@ -570,7 +577,7 @@ fn an_agent_whose_issue_went_into_the_trash_is_told_to_do_something_else() {
         assert_eq!(
             a.fails(2, words),
             format!(
-                "Your claim on TST-1 ended less than a minute ago: the owner put it in the trash. \
+                "Your claim on TST-1 ended less than a minute ago: the owner moved it to Trash. \
                  Stop working on it.{more}\nWhat else there is: non next\n"
             )
         );
@@ -593,15 +600,15 @@ fn an_agent_that_should_stop_isnt_told_how_to_claim_it() {
     team.owner(json!({ "owner": { "add_team": { "prefix": "OTH", "name": "Other" } } }));
     team.owner(json!({ "owner": { "move_to_team": { "ids": [gone], "team": "OTH", "had": { &gone: team.shown(&gone) } } } }));
     for (id, why) in [
-        (&done, "the owner finished it."),
+        (&done, "the owner finished it. Stop working on it."),
         (
             &gone,
-            "the issue went to another team. You don't work in that team.",
+            "the issue went to another team. You're not on that team. Stop working on this issue.",
         ),
     ] {
         let said = a.fails(2, &["unclaim", id]);
         // What it lost besides can stand below that.
-        let whole = format!("{why} Stop working on it.\nWhat else there is: non next\n");
+        let whole = format!("{why}\nWhat else there is: non next\n");
         assert!(said.contains(&whole), "{said}");
     }
 }
@@ -618,13 +625,16 @@ fn an_agent_hears_once_to_ask_the_owner_first_when_its_claim_ends() {
 
     let said = a.does(&["mine"]);
     assert_eq!(said.matches("the owner ended it").count(), 1, "{said}");
-    assert!(said.ends_with("ask the owner first.\n"), "{said}");
+    assert!(
+        said.ends_with("Ask the owner before continuing.\n"),
+        "{said}"
+    );
     assert!(!said.contains("claim it again"), "{said}");
     let again = a.does(&["comment", &id, "Half of it."]);
     assert!(!again.contains("Your claim"), "{again}");
     for _ in 0..2 {
         let why = a.fails(2, &["unclaim", &id]);
-        assert!(why.contains("ask the owner first."), "{why}");
+        assert!(why.contains("Ask the owner before continuing."), "{why}");
         assert!(
             !why.contains("claim it again") && !why.contains("non claim"),
             "{why}"
@@ -643,8 +653,8 @@ fn an_agent_whose_claim_the_owner_ended_is_told_to_ask_first() {
     a.does(&["claim", &id]);
     let end = json!({ "id": id, "move_to": null, "had": team.shown(&id) });
     team.owner(json!({ "owner": { "end_claim": end } }));
-    let ended = "Your claim on TST-1 ended less than a minute ago: the owner ended it. Nobody \
-                 has it now. To go on, ask the owner first.";
+    let ended = "Your claim on TST-1 ended less than a minute ago: the owner ended it. The issue \
+                 is unclaimed. Ask the owner before continuing.";
     // Its report can still go on the issue, which needs no claim.
     let kept = "Your report wasn't saved. To put it on the issue as a comment: non comment TST-1 \
                 TEXT";
@@ -683,8 +693,8 @@ fn an_agent_whose_issue_the_owner_moved_away_is_told_to_ask_first() {
             kind => moves(kind),
         }
         let ended = format!(
-            "Your claim on TST-1 ended less than a minute ago: {happened}. Nobody has it now. \
-             To go on, ask the owner first."
+            "Your claim on TST-1 ended less than a minute ago: {happened}. The issue is unclaimed. \
+             Ask the owner before continuing."
         );
         // The comment gets the news first. A refusal still explains itself afterwards.
         let said = a.does(&["comment", &id, "Half of it."]);
@@ -779,7 +789,7 @@ fn nothing_of_a_paused_project_is_offered_and_a_claim_says_so() {
     let offered = a.does(&["next"]);
     assert!(!offered.contains(&id), "{offered}");
     assert!(
-        offered.contains("or that belong to a project that the owner has paused"),
+        offered.contains("or in a project the owner paused"),
         "{offered}"
     );
     assert_eq!(
@@ -866,7 +876,7 @@ fn an_agent_is_in_one_place_at_a_time() {
     let expected = format!(
         "You're on shift as \"agent-a\", here:\n> {here}\nUse `non` in this folder or one below \
          it. A git worktree or another repository in here is a place of its own: if you work in \
-         one, sign on there. What you could do now: non next\n"
+         one, sign on there. Find work with non next\n"
     );
     assert_eq!(said, expected);
 }
@@ -924,7 +934,11 @@ fn trouble_with_git_in_the_middle_of_a_shift_changes_nothing() {
     let goes_on = |agents: [&common::Agent; 2]| {
         for agent in agents {
             agent.does(&["comment", &id, "It goes on"]);
-            assert!(agent.does(&["whoami"]).contains("You're on shift since "));
+            assert!(
+                agent
+                    .does(&["whoami"])
+                    .contains("You've been on shift since ")
+            );
         }
     };
     goes_on([&a, &below]);
@@ -1019,14 +1033,17 @@ fn a_file_goes_there_and_back() {
     let said = a.does(&["attach", &id, "a photo.png"]);
     let number = a.ok(&["view", &id])["attachments"][0]["id"].to_string();
     let expected = format!(
-        "The file is on TST-1 now, as file number {number}. It is called:\n> a photo.png\nTo show \
-         with it that the work does what it should: non prove TST-1 TEXT --file {number}\n"
+        "Attached file number {number} to TST-1. It is called:\n> a photo.png\nTo use it as proof: \
+         non prove TST-1 TEXT --file {number}\n"
     );
     assert_eq!(said, expected);
     // The same name again is a new version of it.
     fs::write(a.folder.join("other.png"), "newer").unwrap();
     let said = a.does(&["attach", &id, "other.png", "--name", "a photo.png"]);
-    let expected = format!("as version 2 of file number {number}, which had this name before.");
+    let expected = format!(
+        "Attached version 2 of file number {number} to TST-1 using the same \
+                            filename."
+    );
     assert!(said.contains(&expected), "{said}");
     // Even if the copy fails, the answer about the file can have news.
     b.does(&["sign-on"]);
@@ -1056,7 +1073,7 @@ fn a_file_goes_there_and_back() {
     assert_eq!(mode & 0o777, 0o600);
     // Nothing is ever written over, and nothing else is left there.
     let why = b.fails(1, &["save", &number, "--to", "copy.png"]);
-    assert!(why.starts_with("There is something at the path below already"));
+    assert!(why.starts_with("That path already exists"));
     assert!(fs::read(&copy).unwrap() == content);
     b.does(&["save", &number, "--to", "newest.png"]);
     assert_eq!(fs::read(b.folder.join("newest.png")).unwrap(), b"newer");
@@ -1098,13 +1115,17 @@ fn text_comes_from_standard_input_or_not_at_all() {
     // What can't be text is never sent.
     let too_long = vec![b'x'; nonlinear_wire::MAX_CALL + 1];
     for (input, why) in [
-        (&b"caf\xe9"[..], "isn't text in UTF-8"),
+        (&b"caf\xe9"[..], "isn't UTF-8 text"),
         (&too_long, "more than"),
     ] {
         let said = a.non_with(&["comment", &id, "-"], Some(input));
         assert_eq!((said.code, said.out.as_str()), (Some(1), ""));
         assert!(said.err.contains(why), "{}", said.err);
-        assert!(said.err.contains("nothing was done"), "{}", said.err);
+        assert!(
+            said.err.to_lowercase().contains("nothing was done"),
+            "{}",
+            said.err
+        );
     }
     let said = a.non_with(
         &["handoff", &id, "--tried", "-", "--next", "-"],
@@ -1203,6 +1224,10 @@ fn a_new_issue_gets_what_was_said_of_it() {
     let said = a.does(&[
         "create",
         "A part",
+        "--start",
+        "2027-01-10",
+        "--due",
+        "2027-01-15",
         "--label",
         "big",
         "--label",
@@ -1223,7 +1248,7 @@ fn a_new_issue_gets_what_was_said_of_it() {
     // The ID alone comes first, for scripts.
     assert_eq!(
         said,
-        "TST-2\nIt is filed, and nobody has it yet. To take it: non claim TST-2\n"
+        "TST-2\nIssue filed and unclaimed. Claim it with non claim TST-2\n"
     );
     let issue = a.ok(&["view", "TST-2"]);
     let mut labels: Vec<&str> = issue["labels"]
@@ -1235,6 +1260,8 @@ fn a_new_issue_gets_what_was_said_of_it() {
     labels.sort_unstable();
     assert_eq!(labels, ["Platform › iPhone", "Size › L", "big"]);
     assert_eq!(issue["parent"], "TST-1");
+    assert_eq!(issue["starts_on"], "2027-01-10");
+    assert_eq!(issue["due_on"], "2027-01-15");
     assert_eq!(issue["done_means"][1]["text"], "It is quick");
     assert_eq!(issue["touches"], json!(["src/a.rs", "src/b.rs"]));
     assert_eq!(issue["created_by"], "agent-a");
@@ -1267,12 +1294,13 @@ fn a_check_from_the_same_run_says_that_the_owner_still_has_to_look() {
     b.does(&["sign-on"]);
     let claim = b.does(&["claim", &id]);
     assert!(
-        claim.contains("same run") && claim.contains("wait for the owner"),
+        claim.contains("This run also did the work")
+            && claim.contains("needs the owner's approval"),
         "{claim}"
     );
     let answer = b.does(&["check", &id, "--pass", "Seen."]);
     assert!(
-        answer.contains("same run") && answer.contains("waits for the owner"),
+        answer.contains("same run") && answer.contains("the owner must approve it"),
         "{answer}"
     );
     let view = a.does(&["view", &id]);
@@ -1375,7 +1403,7 @@ fn a_hold_in_an_empty_area_points_to_checks_elsewhere() {
     a.does(&["sign-on"]);
     let said = a.does(&["next", "--area", "Elsewhere"]);
     assert!(
-        said.contains("There is nothing in that area that you could claim now. Anywhere: non next"),
+        said.contains("No work to claim in that area right now. Run non next to check all areas."),
         "{said}"
     );
     assert!(!said.contains("stop until"), "{said}");

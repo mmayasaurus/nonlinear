@@ -12,7 +12,8 @@ import { useUndoing } from './undoing.tsx'
 
 interface GoneIssueProps {
   id: string
-  /** Why it isn't there, as the server says it: "TST-14 is in the trash." */
+  current: string
+  /** Why it isn't there, as the server says it: "TST-14 is in Trash." */
   says: string
   /** Where the window begins, and what that is called. */
   home: { address: string; name: string } | undefined
@@ -21,13 +22,13 @@ interface GoneIssueProps {
 /** What stands in the place of an issue that has none: it is in the trash, was removed for good, or
     never was. One in the trash can be put back from here. Whatever somebody was writing for it is
     still a draft, and no page shows its fields, so it stands here. */
-export function GoneIssue({ id, says, home }: GoneIssueProps) {
+export function GoneIssue({ id, current, says, home }: GoneIssueProps) {
   const store = useStore()
   const undoing = useUndoing()
   const off = useNotNow()
   const { answer: trash } = useAnswer({ window: 'trash' }, { parts: ['trash'] })
   // The server names it as it was called last, and that can be another ID than the one asked for.
-  const item = trash?.items.find((one) => one.kind === 'issue' && says.startsWith(`${one.id} `))
+  const item = trash?.items.find((one) => one.kind === 'issue' && one.id === current)
   const writing = useDrafts(id)
   const isWriting = Object.values(writing.drafts).some(({ text }) => text.trim() !== '')
   const [isGoing, setGoing] = useState(false)

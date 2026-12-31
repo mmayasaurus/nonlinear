@@ -22,7 +22,7 @@ export function Report({ report }: { report: NonNullable<PracticeProps['report']
   const countedAll = lines.every((line) => line.linear !== null)
   return <>
     <section className="practice-box">
-      <h3>{report.all_there ? 'Everything arrived.' :
+      <h3>{report.all_there ? 'All items were copied.' :
         countedAll && here + missing.length === total && missing.length > 0 ?
           <>{number(here)} of {counted(total, 'item')} arrived.</> : 'Check the differences below.'}</h3>
       <p>Nonlinear counted both sides again after copying. {report.outside && <FromOutside />}</p>

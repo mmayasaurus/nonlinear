@@ -131,7 +131,7 @@ export function WayBack({ changes, onPutBack, onLookAt, off }: WayBackProps) {
               const its = chosen.map(({ id }) => id)
               send('back', () => onPutBack(its), () => {
                 setTicked(new Set())
-                toast({ text: its.length === 1 ? 'It is as it was' : `${String(its.length)} are as they were`, note: 'That is on this list now, too, so you can undo it.', icon: 'undo' })
+                toast({ text: its.length === 1 ? '1 file restored' : `${String(its.length)} files restored`, note: 'You can undo this restore from the list.', icon: 'undo' })
               })
             }}
           >

@@ -104,7 +104,7 @@ pub fn of_the_app(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         .about_with_text("About Nonlinear", Some(about))
         .text(Entry::Licenses.id(), "Licenses")
         .separator()
-        .text(Entry::LinkToNon.id(), "Let your agents find Nonlinear…")
+        .text(Entry::LinkToNon.id(), "Link non…")
         .separator()
         .hide_with_text("Hide Nonlinear")
         .hide_others_with_text("Hide others")
@@ -139,7 +139,7 @@ pub fn of_the_app(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         .build()?;
     // Its key is ⌘?, which Tauri 2.13 can't say: see `mac::help_has_its_key`.
     let help = SubmenuBuilder::with_id(app, HELP_SUBMENU_ID, HELP)
-        .text(Entry::Guide.id(), "Open the guide")
+        .text(Entry::Guide.id(), "Open guide")
         .build()?;
     MenuBuilder::new(app)
         .items(&[&first, &file, &edit, &view, &window, &help])
@@ -186,7 +186,7 @@ impl Bar {
             .tooltip(if is_everyday {
                 "Nonlinear"
             } else {
-                "Nonlinear, a copy for tests"
+                "Nonlinear, test copy"
             })
             .menu(&menu)
             .on_tray_icon_event(move |_, event| {
@@ -221,7 +221,7 @@ fn working(at_work: AtWork) -> String {
         AtWork::Agents(0) => "No agent is working".into(),
         AtWork::Agents(1) => "1 agent is working".into(),
         AtWork::Agents(many) => format!("{many} agents are working"),
-        AtWork::Unknown => "Who is working isn’t known".into(),
+        AtWork::Unknown => "Agent activity unavailable".into(),
     }
 }
 

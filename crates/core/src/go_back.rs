@@ -86,8 +86,7 @@ const WENT_BACK: About = About {
 const NOT_GONE_BACK: About = About {
     what: "Nonlinear was stopped while it got ready to go back to a backup.",
     advice: "Nothing was changed, and everything is as it was. What it had prepared is still on \
-             the disk. To go back, choose \
-             the backup again.",
+             the disk. To restore it, select the backup again.",
     quiet: None,
 };
 
@@ -372,7 +371,7 @@ impl Store {
         if let Some(moved) = self.moved() {
             return Err(CoreError::Internal(about_path(
                 &format!(
-                    "{} So Nonlinear didn't go back to the backup, and nothing was changed. {}",
+                    "{} So Nonlinear couldn't restore the backup. Nothing changed. {}",
                     moved.what(),
                     moved.advice()
                 ),
@@ -388,8 +387,8 @@ impl Store {
         }
         let no_such = || {
             CoreError::NotFound(
-                "That isn't one of the backups in Nonlinear's data folder, so nothing was changed. \
-                 Choose one from the list of backups."
+                "That backup isn't in Nonlinear's data folder. Nothing changed. Choose a backup \
+                 from the list."
                     .into(),
             )
         };
@@ -412,8 +411,8 @@ impl Store {
         if !has_room_beside(self.dir()) {
             return Err(CoreError::Invalid(about_path(
                 "Nonlinear's data folder is the top folder of a disk, and going back needs a place \
-                 beside it on the same disk. So Nonlinear didn't go back to the backup, and nothing \
-                 was changed. Keep Nonlinear's data in a folder on that disk and not at its top, \
+                 beside it on the same disk. So Nonlinear couldn't restore the backup. Nothing \
+                 changed. Keep Nonlinear's data in a folder on that disk and not at its top, \
                  then try again.",
                 self.dir(),
             )));
@@ -789,7 +788,7 @@ impl Store {
                         notices::missed_second(
                             tx,
                             (at, number),
-                            "The backups couldn't come along. Look for them in the folder from before.",
+                            "Couldn't transfer the backups. Look for them in the previous data folder.",
                         )?;
                     } else {
                         Lacking::set_pending(tx, Some((at, number)))?;
@@ -1019,7 +1018,7 @@ fn go_back_in_steps(
         let _ = take_away_leftover(&ready.copy);
         CoreError::Internal(about_path(
             &format!(
-                "{why} So Nonlinear didn't go back to the backup, and nothing was changed. Your \
+                "{why} So Nonlinear couldn't restore the backup. Nothing changed. Your \
                  data folder is below."
             ),
             &ready.data,
@@ -1108,7 +1107,7 @@ fn name_what_was_before(data: &Path, above: &Path, note: &Note) -> Result<PathBu
     let failed = |error: io::Error| {
         CoreError::Internal(about_path(
             &format!(
-                "Nonlinear went back to the backup, but the folder with everything as it was \
+                "Nonlinear restored the backup, but the folder with everything as it was \
                  before couldn't get its name. It is still called \"{BUILD}{}\", beside the data \
                  folder below, and the Finder doesn't show it. The next start tries again. \
                  Details: {error}.",
@@ -1237,8 +1236,8 @@ fn take_away_in_steps(
 ) -> Result<bool, CoreError> {
     let not_one = || {
         CoreError::Invalid(about_path(
-            "The folder below isn't one that Nonlinear prepared to go back to a backup, so \
-             nothing in it was taken away.",
+            "Nonlinear didn’t prepare the folder below for a backup restore. Nothing was removed \
+             from it.",
             folder,
         ))
     };
@@ -1321,7 +1320,7 @@ fn remember_from_before(tx: &crate::Tx, went: &WentBack, note: &Note) -> Result<
         rusqlite::params![FROM_BEFORE, serde_json::to_string(&all)?],
     )?;
     let words = format!(
-        "Nonlinear went back to a backup. Everything as it was before is in the folder \
+        "Nonlinear went back to a backup. Your data from just before the restore is in the folder \
          \"{name}\", beside the data folder."
     );
     tx.event(
@@ -1359,19 +1358,19 @@ pub(crate) fn said_at_a_refused_start(error: CoreError, data: &Path) -> CoreErro
     let place = match folder_before_restore(data) {
         Ok(None) => return error,
         Ok(Some(name)) => format!(
-            "Everything as it was before that is in the folder \"{name}\", beside the data folder, \
+            "Your data from just before the restore is in the folder \"{name}\", beside the data folder, \
              and nothing in it was changed."
         ),
         Err(_) => MISSING_BEFORE.to_owned(),
     };
-    let more = format!(" Nonlinear went back to a backup just before this. {place}");
+    let more = format!(" Nonlinear just restored a backup. {place}");
     // Before the path that the words end with, if they do.
     let add = |message: String| match message.split_once("\n> ") {
         Some((words, path)) => format!("{words}{more}\n> {path}"),
         None => format!("{message}{more}"),
     };
     match error {
-        CoreError::Internal(message) => CoreError::Internal(add(message)),
+        CoreError::Internal(message) => CoreError::InternalAfterRestore(add(message)),
         CoreError::CantUse { why, message } => CoreError::CantUse {
             why,
             message: add(message),
@@ -1464,7 +1463,7 @@ fn went_back_words(went: &WentBack, note: &Note, now: Ms) -> String {
     };
     let mut states = String::new();
     if note.added_states > 0 {
-        states.push_str(" The lists of saved work folders came along.");
+        states.push_str(" Nonlinear transferred the lists of saved work folders.");
     }
     if note.renumbered_states > 0 {
         states.push_str(
@@ -1479,7 +1478,7 @@ fn went_back_words(went: &WentBack, note: &Note, now: Ms) -> String {
     } else if note.states_stayed {
         states.push_str(" Nonlinear couldn't bring the saved files along. Keep the folder from before so Nonlinear can look for them there.");
     } else if !note.states.files.is_empty() {
-        states.push_str(" The saved files came along too.");
+        states.push_str(" Nonlinear also transferred the saved files.");
     }
     let unchecked = match note.unchecked_backups {
         0 => String::new(),
@@ -1518,12 +1517,12 @@ fn went_back_words(went: &WentBack, note: &Note, now: Ms) -> String {
     // screens can change, and this is read long after.
     let undo = match (note.of_now, note.backups_stayed) {
         (Some(of_now), false) if !note.missing_now.is_empty() => format!(
-            "To undo this, go back to the backup that Nonlinear made {} just before it went back.",
+            "To undo this, restore the backup Nonlinear made {} just before the restore.",
             on_when(of_now, now)
         ),
         (Some(of_now), false) => format!(
-            "To undo this, go back once more in the same way, to the backup that Nonlinear made \
-             {} just before it went back: it has everything as it was then. If you chose the \
+            "To undo this, follow the same steps to restore the backup Nonlinear made \
+             {} just before the restore: it has everything as it was then. If you chose the \
              wrong backup, choose another one: the earlier backups are all still there.",
             on_when(of_now, now)
         ),
@@ -1559,15 +1558,15 @@ fn went_back_words(went: &WentBack, note: &Note, now: Ms) -> String {
     let missing = missing(
         &note.missing,
         note.more_missing,
-        "The backup doesn't have these attached files whole, so they are missing now",
+        "These attachments are missing because the backup didn't contain complete copies",
     );
     let later = if note.added_states == 0 && (note.states.files.is_empty() || note.states_stayed) {
-        "What was done after the backup is only in there."
+        "Work since the backup is only in that folder."
     } else {
         "Other work since the backup is only in that folder."
     };
     let text = format!(
-        "{}{answers} It is as it was {} now. Everything as it was before that is in the folder \"{name}\", \
+        "{}{answers} The backup was made {}. Your data from just before the restore is in the folder \"{name}\", \
          beside Nonlinear's data folder, and nothing in it was changed.{hidden} {later} Every claim that was open in the backup was ended, \
          with a note for whoever had it.{}{again}{accounts}{folders}{missing} {undo}{missing_now}{states}{unchecked} {} The folder is here:",
         WENT_BACK.what,
@@ -1593,18 +1592,20 @@ fn on_when(at: Ms, now: Ms) -> String {
 fn not_gone_back(why: &CoreError, chosen: Option<&Path>) -> CoreError {
     let words = match chosen {
         Some(_) => format!(
-            "Nonlinear didn't go back to the backup, and nothing was changed. What went wrong: \
+            "Nonlinear couldn't restore the backup. Nothing changed. What went wrong: \
              {why}"
         ),
         None => format!(
-            "Nonlinear didn't go back to the backup. The backup that you chose isn't there any \
+            "Nonlinear couldn't restore the backup. The backup that you chose isn't there any \
              more. Everything else is as it was: your data folder wasn't changed. Choose another \
              backup from the list. What went wrong: {why}"
         ),
     };
     match why {
         CoreError::NotFound(_) => CoreError::NotFound(words),
-        CoreError::Invalid(_) | CoreError::CantUse { .. } => CoreError::Invalid(words),
+        CoreError::Invalid(_) | CoreError::NotFolder { .. } | CoreError::CantUse { .. } => {
+            CoreError::Invalid(words)
+        }
         _ => CoreError::Internal(words),
     }
 }
@@ -1642,8 +1643,7 @@ impl Store {
         let all = self.snapshots()?;
         let Some(found) = all.iter().find(|one| one.dir == snapshot) else {
             return Err(CoreError::NotFound(
-                "That isn't one of the backups in Nonlinear's data folder. Choose one from the \
-                 list of backups."
+                "That backup isn't in Nonlinear's data folder. Choose a backup from the list."
                     .into(),
             ));
         };
@@ -1806,7 +1806,7 @@ mod state_tests {
                 .iter()
                 .any(|q| q.question.contains("states folder")
                     && q.question.contains("lists")
-                    && !q.question.contains("after the backup is only in there"))
+                    && !q.question.contains("Work since the backup is only"))
         );
     }
 }

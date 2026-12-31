@@ -67,11 +67,10 @@ const LONGEST: Duration = Duration::from_secs(50);
 const AT_THE_END: Duration = Duration::from_secs(1);
 
 /// What comes before an answer that is the same for everybody, if it isn't known who asks.
-const TO_NOBODY: &str =
-    "This tool can't tell who asks, so it shows this as to somebody without a name.";
+const TO_NOBODY: &str = "The tool couldn't identify you. These results are for an unnamed agent.";
 
 /// Every word of it is read by agents, who have no use for it.
-const WHAT_HOOK_IS: &str = "Not for you. Your program calls it by itself";
+const WHAT_HOOK_IS: &str = "Your program calls this automatically";
 
 /// Serves until the input ends.
 pub(crate) fn run(agent: Option<&str>) -> u8 {
@@ -250,7 +249,9 @@ impl ServerHandler for Tools {
             let agent = agent.as_deref();
             work(&all, agent, &asked.name, given, said, until)
         });
-        let Came { text, code, told } = came.await;
+        let Came {
+            text, code, told, ..
+        } = came.await;
         if let Some(told) = told {
             let mut untold = self.untold.lock().unwrap_or_else(PoisonError::into_inner);
             untold.insert(context.id, told);
@@ -269,6 +270,7 @@ struct Came {
     text: String,
     code: u8,
     told: Option<Told>,
+    retired: bool,
 }
 
 impl From<Failed> for Came {
@@ -276,6 +278,7 @@ impl From<Failed> for Came {
         Came {
             text: failed.text(),
             code: failed.code(),
+            retired: failed.is_retired(),
             told: None,
         }
     }
@@ -306,7 +309,7 @@ fn work(
     let mut came = asked(all, agent, name, given, said, until).unwrap_or_else(Came::from);
     // A command says it with its exit code. The sentence for somebody who was retired says
     // it itself.
-    if came.code == STAND_DOWN && !came.text.contains("STAND DOWN") {
+    if came.code == STAND_DOWN && !came.retired {
         came.text.insert_str(0, "STAND DOWN\n");
     }
     came
@@ -330,14 +333,13 @@ fn asked(
         Some(Value::String(folder)) if folder.starts_with('/') => Some(PathBuf::from(folder)),
         Some(_) => {
             return Err(Failed::new(format!(
-                "`{FOLDER}` has to be a whole path, from the first / on. Nothing was done."
+                "Use a full path starting with / for `{FOLDER}`. Nothing was done."
             )));
         }
     };
     if folder.as_ref().is_some_and(|folder| !folder.is_dir()) {
         return Err(Failed::new(format!(
-            "At the path in `{FOLDER}` there is no folder, or it can't be looked at. Nothing was \
-             done."
+            "The folder in `{FOLDER}` is missing or inaccessible. Nothing was done."
         )));
     }
     let typed = tool.typed(given, agent)?;
@@ -407,6 +409,7 @@ fn asked(
         code,
         notice,
         kept_out,
+        retired,
     } = ready.answer(command);
     if kept_out && run == Run::MayBeOld {
         // What the server says goes for another run, and this may be the same one.
@@ -424,7 +427,12 @@ fn asked(
         text.push_str(&format!("\n\n{}", notice.line));
     }
     let told = notice.map(|notice| Told { ready, notice });
-    Ok(Came { text, code, told })
+    Ok(Came {
+        text,
+        code,
+        told,
+        retired,
+    })
 }
 
 /// Whether the answer depends on who asks. If that isn't known, there is none.

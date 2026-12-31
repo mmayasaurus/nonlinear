@@ -143,7 +143,7 @@ fn an_issue_in_another_team_answers_to_both_ids() {
     );
     for id in [old, new] {
         let error = b.store.view_issue(id).unwrap_err().to_string();
-        assert_eq!(error, "OTH-2 is in the trash.");
+        assert_eq!(error, "OTH-2 is in Trash.");
     }
 }
 
@@ -340,7 +340,7 @@ fn a_claim_goes_along_if_its_agent_may_work_there() {
         (
             0,
             "Your claim on OTH-2 ended less than a minute ago: the issue went to another team. \
-             You don't work in that team. Stop working on it."
+             You're not on that team. Stop working on this issue."
         )
     );
     // Somebody else's mark is none.
@@ -406,7 +406,7 @@ fn a_claim_goes_along_if_its_agent_may_work_there() {
     let line = lines.iter().find(|line| line.what == "claim.end").unwrap();
     assert_eq!(
         line.after.as_deref(),
-        Some("The issue went to another team")
+        Some("The issue moved to another team")
     );
 }
 
@@ -430,7 +430,7 @@ fn an_agent_isnt_told_to_claim_an_issue_where_it_doesnt_work() {
         notice.line,
         format!(
             "Your claim on {there} ended less than a minute ago: the issue went to another team. \
-             You don't work in that team. Stop working on it."
+             You're not on that team. Stop working on this issue."
         )
     );
     assert!(b.store.claim(&here.ctx(), &there, false, &[]).is_err());
@@ -444,8 +444,8 @@ fn an_agent_isnt_told_to_claim_an_issue_where_it_doesnt_work() {
     assert_eq!(
         heard().line,
         format!(
-            "Your claim on {there} ended less than a minute ago: the owner ended it. You don't \
-             work in the team OTH, where the issue is now. Stop working on it."
+            "Your claim on {there} ended less than a minute ago: the owner ended it. This issue is \
+             now on team OTH. You don't work on that team. Stop working on this issue."
         )
     );
     // Back in its own team it can work there, but the owner still has to agree.
@@ -453,7 +453,7 @@ fn an_agent_isnt_told_to_claim_an_issue_where_it_doesnt_work() {
     let line = heard().line;
     assert!(
         line.starts_with(&format!("Your claim on {back} ended"))
-            && line.ends_with("To go on, ask the owner first."),
+            && line.ends_with("Ask the owner before continuing."),
         "{line}"
     );
 }
@@ -646,7 +646,7 @@ fn all_of_them_move_or_none() {
         })
         .to_string()
     };
-    assert_eq!(refused(&all, "OTH"), "TST-3 is in the trash.");
+    assert_eq!(refused(&all, "OTH"), "TST-3 is in Trash.");
     assert_eq!(
         refused(&all[..2], "NO"),
         "There is no team with the prefix \"NO\"."

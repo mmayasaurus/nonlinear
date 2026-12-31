@@ -135,7 +135,7 @@ function Lines({ fields: given, used, issuesOf, onName, onAgents, onMove, onTras
                 <Rename
                   name={name}
                   taken={fields.filter((one) => one.id !== id).map((one) => one.name)}
-                  what="Custom field"
+                  what="A field"
                   off={off}
                   onName={(to, was) => {
                     onName(id, to, was)

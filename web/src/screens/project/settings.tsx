@@ -172,7 +172,7 @@ function Inside({ project, crew, labels, today, onTrash, off, useField, edit, us
               // It has a width of its own, so what hangs on it stays where it is while the words change.
               button={
                 <Button icon="calendar" size="medium" off={off}>
-                  <span className="unseen">From, to: </span>
+                  <span className="unseen">Dates: </span>
                   <span className="project-set-days"><Days {...days.now} /></span>
                 </Button>
               }

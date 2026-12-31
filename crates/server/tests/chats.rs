@@ -189,7 +189,12 @@ async fn a_backup_that_is_looked_into_starts_nothing() {
         chats(json!({"new":{"model":1}})),
         chats(json!({"go_on":{"chat":chat}})),
     ] {
-        assert!(s.call(&page, op).await.refused(403).contains("backup"));
+        assert!(
+            s.call(&page, op)
+                .await
+                .refused(403)
+                .contains("Backup previews")
+        );
     }
     assert_eq!(s.call(&page, chats(json!("models"))).await.ok(), json!([]));
     assert_eq!(fake.looks(), 0);
@@ -2084,7 +2089,7 @@ async fn a_failed_save_is_said_once_until_a_save_works() {
         s.lines
             .all()
             .iter()
-            .filter(|l| l.contains("last words of a chat"))
+            .filter(|l| l.contains("end of the chat"))
             .count()
     };
     for times in 1..=2 {

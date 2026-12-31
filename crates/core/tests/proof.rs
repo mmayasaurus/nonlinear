@@ -41,7 +41,7 @@ fn own_work<T: std::fmt::Debug>(result: Result<T, CoreError>) -> String {
 
 fn invalid<T: std::fmt::Debug>(result: Result<T, CoreError>) -> String {
     match result.unwrap_err() {
-        CoreError::Invalid(message) => message,
+        CoreError::Invalid(message) | CoreError::InvalidField { message, .. } => message,
         other => panic!("not invalid: {other:?}"),
     }
 }
@@ -1198,7 +1198,7 @@ fn a_verdict_needs_the_callers_own_check_claim() {
     // A checker whose claim ran out is told how to check it after all.
     b.pass(QUIET + MINUTE);
     let (_, message) = stood_down(b.store.check(&z.ctx(), &id, true, "Good."));
-    assert!(message.contains("claim it again"), "{message}");
+    assert!(message.contains("Claim the issue again"), "{message}");
 }
 
 #[test]
@@ -1537,7 +1537,7 @@ fn with_agent_checks_off_done_says_it_waits_for_the_owner() {
     // And asking for a verdict says the same as claiming the check would.
     let message = invalid(b.store.check(&z.ctx(), &id, true, "Good."));
     assert!(
-        message.contains("Only the owner checks TST-1 (set for the team TST)"),
+        message.contains("Review pending. Only the owner can review TST-1 (set for the team TST)"),
         "{message}"
     );
 }
@@ -2189,7 +2189,8 @@ fn turning_agent_checks_off_stops_a_check_already_started() {
     for pass in [true, false] {
         let message = forbidden(b.store.check(&z.ctx(), &id, pass, "Good."));
         assert!(
-            message.contains("Only the owner checks TST-1 (set for the team TST)"),
+            message
+                .contains("Review pending. Only the owner can review TST-1 (set for the team TST)"),
             "{message}"
         );
         assert!(message.ends_with("Let it go."), "{message}");
@@ -2488,9 +2489,7 @@ fn each_of_the_four_decides_who_may_take_a_check() {
     for agent in [&z, &same, &a] {
         assert_eq!(
             invalid(takes(&b, agent, &id)),
-            format!(
-                "Only the owner checks {id} (set for the team TST), so it waits for the owner."
-            )
+            format!("Review pending. Only the owner can review {id} (set for the team TST).")
         );
     }
     // "Nobody" is about saying done. What waits for a check already goes by the first choice.
@@ -2509,7 +2508,7 @@ fn nobody_lets_the_agents_own_word_be_enough_only_at_the_level_another_agent() {
     assert_eq!(view(&b, &id).proof_level, "agent");
     assert_eq!(
         view(&b, &id).who_checks().as_deref(),
-        Some("Nobody checks this: saying done finishes it (set for the team TST).")
+        Some("Marking the issue done finishes it without review (set for the team TST).")
     );
     assert_eq!(work(&b, &id, &a), Outcome::Done);
     assert_eq!(status(&b, &id), "done");
@@ -2527,7 +2526,7 @@ fn nobody_lets_the_agents_own_word_be_enough_only_at_the_level_another_agent() {
     assert!(!view(&b, &unmet).owner_accepts);
     assert_eq!(
         view(&b, &unmet).who_checks().as_deref(),
-        Some("Another agent has to check the work before it is done.")
+        Some("Another agent must review the work before the issue is done.")
     );
     own_work(b.store.claim(&a.ctx(), &unmet, false, &[]));
     b.store.claim(&z.ctx(), &unmet, false, &[]).unwrap();
@@ -2604,13 +2603,12 @@ fn only_me_sends_it_to_the_owner() {
     choose(&b, "owner");
     assert_eq!(
         view(&b, &id).who_checks().as_deref(),
-        Some("Only the owner checks this (set for the team TST).")
+        Some("Only the owner can review this work (set for the team TST).")
     );
     assert_eq!(work(&b, &id, &a), needs_check("owner"));
     assert!(view(&b, &id).owner_accepts);
     // No agent takes the check, and none gives a verdict.
-    let waits =
-        format!("Only the owner checks {id} (set for the team TST), so it waits for the owner.");
+    let waits = format!("Review pending. Only the owner can review {id} (set for the team TST).");
     assert_eq!(invalid(b.store.claim(&z.ctx(), &id, false, &[])), waits);
     assert_eq!(invalid(b.store.check(&z.ctx(), &id, true, "Good.")), waits);
     let again = invalid(b.store.done(&a.ctx(), &id, "Again."));
@@ -3675,10 +3673,14 @@ fn a_waiting_check_and_its_undo_stay_put_in_the_trash() {
         let result = b.store.undo(&owner_ctx(), event, None);
         assert_eq!(
             result.unwrap_err().to_string(),
-            format!("{id} is in the trash.")
+            format!("{id} is in Trash.")
         );
         assert!(!shown.can_undo);
-        assert_eq!(shown.why_not, Some(format!("{id} is in the trash.")));
+        assert_eq!(shown.why_not, Some(format!("{id} is in Trash.")));
+        assert_eq!(
+            shown.undo_reason,
+            Some(nonlinear_wire::UndoReason::CheckInTrash)
+        );
         assert_eq!(common::newest_event(&b), at);
         put_back(&b, TrashKind::Issue, &id);
         assert!(line().can_undo);
@@ -3725,7 +3727,7 @@ fn the_comment_of_a_waiting_check_still_came_along_in_the_trash() {
     let why = b.store.undo(&owner_ctx(), comment, None).unwrap_err();
     assert_eq!(
         why.to_string(),
-        "This only came with another change. Take that one back, and this goes with it."
+        "This was part of another change. Undo that change to undo both."
     );
 }
 
@@ -3974,7 +3976,7 @@ fn an_undo_that_finds_the_check_as_it_wants_it_changes_nothing() {
     let said = undo(again.events[0]);
     assert_eq!(
         said.message,
-        "It is as it was before already, so nothing changed."
+        "The previous value is already in place. Nothing changed."
     );
     assert!(said.events.is_empty() && said.had.is_empty());
     assert_eq!(common::newest_event(&b), at);

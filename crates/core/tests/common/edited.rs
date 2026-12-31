@@ -326,7 +326,7 @@ pub fn the_rest_is_edited(b: &Bench, crew: i64, says: Says) {
     let rules = json!({ "*": "agent", "chore": "checks", "docs": "checks" });
     let named = "everything else: agent, chore: checks, docs: checks";
     let (yes, no) = (|| json!(true), || json!(false));
-    let agents = "Another kind of model";
+    let agents = "Different model if available";
     #[rustfmt::skip]
     let team = vec![
         (Field::Name, json!("Test"), json!("Tests"), "team.name", "Test", "Tests"),
@@ -683,7 +683,7 @@ pub fn all_goes_into_the_trash(b: &Bench, one: &Ctx, says: Says) {
             (
                 "owner",
                 "issue.label",
-                "a label that was removed for good",
+                "a label that was permanently removed",
                 "",
             ),
             ("owner", "trash.empty", "", &names),

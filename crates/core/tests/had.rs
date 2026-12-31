@@ -92,8 +92,9 @@ fn a_claim_that_began_after_the_card_was_drawn_doesnt_end_without_a_question() {
         let words = refused.as_ref().unwrap_err().to_string();
         assert_eq!(
             words,
-            "agent-a has TST-1 by now, and this would end that claim. So nothing was saved. Look \
-             at who has it now, then decide.",
+            "agent-a now holds the claim on TST-1. This change would end that claim. Nothing was \
+             saved. Check \
+             who holds the claim before deciding.",
             "{way}"
         );
         let now = has_it(&b, &id, refused);
@@ -360,8 +361,9 @@ fn only_the_claim_that_was_shown_is_ended_or_given_away() {
             assert_eq!(
                 refused.as_ref().unwrap_err().to_string(),
                 format!(
-                    "{} has TST-1 by now, and this would end that claim. So nothing was saved. \
-                     Look at who has it now, then decide.",
+                    "{} now holds the claim on TST-1. This change would end that claim. Nothing \
+                     was saved. \
+                     Check who holds the claim before deciding.",
                     now.as_ref().unwrap().crew
                 )
             );

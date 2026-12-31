@@ -92,7 +92,10 @@ fn refused<T: std::fmt::Debug>(
         other => panic!("{limit}: expected it to be invalid, not {other:?}"),
     };
     assert!(message.contains(limit), "{limit}: {message}");
-    assert!(message.contains("at most"), "{limit}: {message}");
+    assert!(
+        message.contains("at most") || message.contains("up to"),
+        "{limit}: {message}"
+    );
     // It says what to do, and doesn't give a long text back.
     assert!(message.matches(". ").count() == 1, "{limit}: {message}");
     assert!(message.len() < 300, "{limit}: {message}");
@@ -560,7 +563,7 @@ fn neither_does_a_long_name_for_a_file() {
     keeps_nobody_waiting(&b, |_| {
         let refused = b.store.attach(&owner_ctx(), &id, &name, &sha);
         let e = refused.unwrap_err().to_string();
-        assert!(e.contains("255 bytes at most"), "{e}");
+        assert!(e.contains("limit is 255 bytes"), "{e}");
     });
 }
 

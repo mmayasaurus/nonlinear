@@ -319,13 +319,11 @@ const reasons: [RegExp, string][] = [
 export function whyNotUndone(lines: readonly PastLine[]): string[] {
   const said = lines
     .filter((line) => !line.can_undo && !line.undone)
-    .flatMap(({ what, why_not, imported }) => {
+    .flatMap(({ what, why_not, undo_reason, imported }) => {
       if (imported) return fromImport
-      if (why_not?.startsWith('This only came with another change.')) return []
-      if (why_not?.endsWith('removed for good.')) return gone
-      if (why_not?.endsWith(' is in the trash.') && (what.startsWith('check.') || what === 'comment.trash' || what === 'comment.put_back')) {
-        return why_not
-      }
+      if (undo_reason === 'came_along') return []
+      if (undo_reason === 'removed') return gone
+      if (undo_reason === 'check_in_trash' && why_not) return why_not
       return reasons.find(([kind]) => kind.test(what))?.[1] ?? []
     })
   return [...new Set(said)]

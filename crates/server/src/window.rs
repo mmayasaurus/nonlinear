@@ -557,8 +557,7 @@ pub(crate) async fn answer(
             // The Mac would show that address in the Nonlinear of every day.
             if app.is_only_looked_at() {
                 return Err(Refusal::invalid(
-                    "A backup that is looked into has only this one window, so no other was \
-                     opened.",
+                    "Backup previews use a single window. No new window opened.",
                 ));
             }
             is_ours(&address)?;
@@ -757,10 +756,7 @@ fn only_in_a_copy(app: &App) -> Result<(), Refusal> {
 }
 
 fn not_a_copy() -> Refusal {
-    Refusal::invalid(
-        "Only the window of a backup that was opened to look into can do that, and this isn't \
-         one. Nothing was done.",
-    )
+    Refusal::invalid("This action requires a backup preview window. Nothing changed.")
 }
 
 fn value_of<T: serde::Serialize>(result: Result<T, Refusal>) -> Result<Value, Refusal> {
@@ -784,7 +780,7 @@ fn data(app: &App) -> Result<Option<String>, Refusal> {
     let folder = folder.filter(|folder| is_readable_line(folder));
     folder.map(Some).ok_or_else(|| {
         Refusal::invalid(
-            "The path of the data folder has characters in it that can't stand in a command. Use \
+            "The data folder path contains characters that can't be used in a command. Choose \
              another folder.",
         )
     })
@@ -895,8 +891,7 @@ fn is_ours(address: &str) -> Result<(), Refusal> {
         return Ok(());
     }
     Err(Refusal::invalid(
-        "A new window can only show a page of Nonlinear's own, such as \"/issues/ABC-12\". So no \
-         window was opened.",
+        "New windows can only show Nonlinear pages, such as \"/issues/ABC-12\". No window opened.",
     ))
 }
 

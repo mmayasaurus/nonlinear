@@ -91,7 +91,9 @@ fn content(b: &Bench, sha: &str) -> String {
 
 fn invalid<T: std::fmt::Debug>(result: Result<T, CoreError>) -> String {
     match result.unwrap_err() {
-        CoreError::Invalid(message) => message,
+        CoreError::Invalid(message)
+        | CoreError::NotFolder { message, .. }
+        | CoreError::InvalidField { message, .. } => message,
         other => panic!("not invalid: {other:?}"),
     }
 }
@@ -302,7 +304,10 @@ impl Read for CutOff {
 fn a_copy_cut_off_halfway_leaves_no_file() {
     let b = Bench::quick();
     let message = invalid(b.store.save_blob(&owner_ctx(), CutOff { given: false }));
-    assert!(message.contains("couldn't be read"), "{message}");
+    assert!(
+        message.contains("Couldn't read the entire file"),
+        "{message}"
+    );
     assert_eq!(kept(b.dir.path()), Vec::<String>::new());
 }
 
@@ -893,15 +898,13 @@ fn a_file_that_is_gone_gets_no_version_and_no_other_one_comes_of_it() {
     let before = history(&b);
     assert_eq!(
         why(&id, number),
-        format!(
-            "File number {number} is in the trash, so it got no new version. Put it back first."
-        )
+        format!("File {number} is in Trash. No new version was added. Restore the file first.")
     );
     empty(&b, &[(TrashKind::File, &number)]);
     let emptied = history(&b);
     assert_eq!(
         why(&id, number),
-        format!("File number {number} was removed for good, so it got no new version.")
+        format!("File {number} was permanently removed. No new version was added.")
     );
     assert_eq!(why(&id, 99), format!("There is no file number 99 on {id}."));
     let other = b.issue("Another");
@@ -1021,7 +1024,7 @@ fn a_finished_issue_takes_files_and_a_trashed_one_does_not() {
     seed(&b, "UPDATE issues SET trashed_at = 1");
     let sha = save(&b, "two");
     let message = not_found(b.store.attach(&owner_ctx(), &id, "late.txt", &sha));
-    assert!(message.contains("trash"), "{message}");
+    assert!(message.contains("Trash"), "{message}");
 }
 
 #[test]
@@ -1457,7 +1460,7 @@ fn a_file_is_found_by_its_number_alone() {
     ] {
         seed(&b, &sql.replace("{}", "1"));
         let message = not_found(found(Some(1)));
-        assert!(message.contains("in the trash"), "{message}");
+        assert!(message.contains("in Trash"), "{message}");
         seed(&b, &sql.replace("{}", "NULL"));
         found(Some(1)).unwrap();
     }

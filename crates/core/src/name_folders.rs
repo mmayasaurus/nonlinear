@@ -280,9 +280,7 @@ fn whole_path(path: &Path) -> Result<&str, CoreError> {
     let text = path.to_str().unwrap_or_default();
     at_most(PATH, text, "The path of a folder", SHORTER)?;
     if !path.is_absolute() || text.is_empty() {
-        return Err(refused(
-            "This isn't a whole path. Give all of it, starting with \"/\".",
-        ));
+        return Err(refused("Enter the full path, starting with \"/\"."));
     }
     if !is_readable_line(text) {
         return Err(CoreError::Invalid(

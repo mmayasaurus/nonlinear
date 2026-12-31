@@ -372,14 +372,14 @@ impl Store {
         };
         let choice = match self.second_choice() {
             Ok(choice) => choice,
-            Err(why) => return refused(why, "Check where backups go."),
+            Err(why) => return refused(why, "Check your backup locations."),
         };
         if choice.folder.as_deref() != Some(folder) {
-            let reason = "The second folder changed. Check where backups go.";
+            let reason = "The second folder changed. Check your backup locations.";
             return refused(CoreError::Invalid(reason.into()), reason);
         }
         let _held = self.hold_backup(snapshot.at);
-        let check = "Check the backups in the folder from before.";
+        let check = "Check the backups in the previous folder.";
         let listed = match self.snapshots() {
             Ok(all) => all,
             Err(why) => return refused(why, check),
@@ -387,7 +387,7 @@ impl Store {
         if !listed.contains(&snapshot) {
             return refused(
                 CoreError::NotFound(
-                    "The backup to copy is missing. Check the folder from before.".into(),
+                    "The backup to copy is missing. Check the previous folder.".into(),
                 ),
                 check,
             );
@@ -665,7 +665,7 @@ impl Store {
                     notices::missed_second(
                         tx,
                         time_and_number(&first.snapshot),
-                        "Nonlinear is going back again.",
+                        "Nonlinear is restoring another backup.",
                     )
                 });
             }
@@ -1074,7 +1074,7 @@ impl Store {
                         return notices::missed_second(
                             tx,
                             backup,
-                            "The second folder changed. Check where backups go.",
+                            "The second folder changed. Check your backup locations.",
                         );
                     }
                     Second::Copied(made) if !made.missing.is_empty() => {

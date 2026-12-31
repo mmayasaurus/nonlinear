@@ -95,7 +95,9 @@ function Along({ before }: { before: BeforeTrash }) {
       )}
       <p>
         {kind === 'label'
-          ? `${along.length === 0 ? 'Nothing has it. ' : ''}You can put it back at any time, until you empty the trash. Then ${along.length === 0 ? 'it is there again' : 'they all have it again'}.`
+          ? along.length === 0
+            ? 'No issues or projects use this label. You can restore it until you empty Trash.'
+            : 'You can restore this label until you empty Trash. Restoring it puts it back on the issues and projects listed above.'
           : 'No one is working on it now. You can restore everything until you empty Trash.'}
       </p>
       {decisions.length > 0 && (

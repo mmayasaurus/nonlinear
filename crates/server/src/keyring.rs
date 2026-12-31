@@ -246,8 +246,8 @@ impl KeyRing {
         event: i64,
         anyway: Option<&str>,
     ) -> Result<Undone, CoreError> {
-        const DONE: &str = "It was taken back, but what that means for the agents' keys couldn't \
-                            be saved in keys.json.";
+        const DONE: &str = "The change was undone, but the updated agent keys couldn't be saved in \
+                            keys.json.";
         let undo = || store.undo(ctx, event, anyway);
         // As above. The core refuses everybody else.
         if ctx.actor == Actor::Owner && store.undo_changes_the_crew(event)? {
@@ -264,8 +264,8 @@ impl KeyRing {
         ctx: &Ctx,
         these: &[ToTrash],
     ) -> Result<Vec<i64>, CoreError> {
-        const DONE: &str = "The agent is retired and its key opens nothing any more, but it \
-                            couldn't be taken out of keys.json.";
+        const DONE: &str = "The agent is retired. Its key no longer works, but couldn't be removed \
+                            from keys.json.";
         let kinds = these.iter().map(|one| one.kind);
         self.with_the_crew(store, ctx, kinds, DONE, || store.trash_all(ctx, these))
     }
@@ -538,11 +538,11 @@ impl Unsaved {
                 );
             }
             Unsaved::Full => {
-                "The disk is full. Free up some space. Nonlinear tries again every 30 seconds."
+                "The disk is full. Free up some space. Nonlinear retries every 30 seconds."
             }
             Unsaved::Denied => {
                 "Check that you're allowed to change the data folder and what is in it. Nonlinear \
-                 tries again every 30 seconds."
+                 retries every 30 seconds."
             }
         };
         advice.into()

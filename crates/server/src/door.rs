@@ -536,8 +536,7 @@ impl App {
         };
         let too_large = || {
             Refusal::too_large(format!(
-                "That is too long, so nothing was done. A call can be {} at most. Send a long \
-                 text as a file, and attach that.",
+                "The request exceeds the {} limit. Nothing changed. Attach long text as a file.",
                 nonlinear_wire::size_down(max as u64)
             ))
         };

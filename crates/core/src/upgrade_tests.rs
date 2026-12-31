@@ -850,7 +850,7 @@ fn an_upgrade_that_a_rule_refuses_says_what_to_do() {
     let home = Home::open(dir.path()).unwrap();
     let opened = Store::open_with(home, Arc::new(SystemClock), Limits::default(), &steps);
     let said = opened.err().unwrap().to_string();
-    let what_to_do = "Put back a backup from a time when it still started, or ask whoever gave you \
+    let what_to_do = "Restore a backup from when Nonlinear still started or ask whoever gave you \
                       this folder.\n> ";
     assert!(said.contains(what_to_do), "{said}");
 }

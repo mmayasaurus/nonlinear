@@ -789,7 +789,7 @@ test('two suggestions can be on their way, each is sent once, and the no to one 
   await answered(page)
   await expect(sent(page)).toHaveText([settle('label-4', true, noLabels), settle('said-7', true, 0)])
   await expect(ideas(page).getByRole('listitem')).toHaveCount(1)
-  await expect(page.getByRole('listitem', { name: 'Label Database' })).toContainText('Nothing was changed. The label is in the trash.')
+  await expect(page.getByRole('listitem', { name: 'Label Database' })).toContainText('Nothing was changed. The label is in Trash.')
 })
 
 test('a suggestion that comes back after it was taken can be taken again', async ({ page }) => {
@@ -960,7 +960,7 @@ test('one is put away until a day, and asking back puts it away until somebody w
   await openStill(page)
   await pause(page)
   const away = button(page, /^Deferred \d/)
-  await expect(away).toHaveText('Put away2, the next comes back on Saturday')
+  await expect(away).toHaveText('Deferred2, the next comes back on Saturday')
   await expect(away).toHaveAttribute('aria-expanded', 'false')
   await page.keyboard.press('h')
   await expect(page.getByRole('menuitem')).toHaveText(['TomorrowDecember 17', 'On MondayDecember 21', 'In a monthJanuary 16', 'Pick a day…', 'No end'])

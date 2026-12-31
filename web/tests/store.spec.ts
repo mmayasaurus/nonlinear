@@ -50,10 +50,10 @@ test('in a browser the key goes out of the address at once, and the page works',
   const page = await context.newPage()
   await page.goto(nonlinear.withKey('/issues?x=1'))
   await expect(page.locator('main')).not.toHaveAttribute('aria-busy')
-  await expect(page.getByText('Open the app')).toHaveCount(0)
+  await expect(page.getByText('Open the Nonlinear app')).toHaveCount(0)
   expect(page.url()).toBe(`${nonlinear.address}/issues?x=1`)
   await page.reload()
-  await expect(page.getByText('Open the app, and you see your issues there.')).toBeVisible()
+  await expect(page.getByText('Open the Nonlinear app to see your issues. This page only works in the app.')).toBeVisible()
   await context.close()
 })
 

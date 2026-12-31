@@ -184,7 +184,7 @@ fn the_second_folder_is_looked_at_before_it_is_chosen_and_after() {
         ),
         (&s.store.dir().join("backups"), "has to be apart from"),
         (top.as_path(), "has to be apart from"),
-        (file.as_path(), "There's no folder at the path below"),
+        (file.as_path(), "No folder exists at the path below"),
     ] {
         let looked = look_at(place);
         assert_eq!(looked["state"], json!("failed"), "{looked}");
@@ -345,7 +345,7 @@ fn going_back_stops_the_server_and_the_next_start_has_the_backup_and_says_so() {
     let why = "SELECT reason FROM handoffs";
     let why = common::one::<String>(&s.store, why);
     assert!(
-        why.starts_with("Nonlinear went back to a backup from "),
+        why.starts_with("Nonlinear restored a backup from "),
         "{why}"
     );
     // A folder that comes from a backup has no keys in it, so every agent has a new one.
@@ -393,8 +393,7 @@ fn going_back_stops_the_server_and_the_next_start_has_the_backup_and_says_so() {
 /// can change anything then, neither an agent nor a window, and everybody can look.
 #[test]
 fn from_the_press_to_the_stop_nobody_changes_anything_and_everybody_hears_why() {
-    const WAIT: &str =
-        "Nonlinear is going back to a backup, so nothing was saved. Try again in a minute.";
+    const WAIT: &str = "Nonlinear is restoring a backup. Nothing was saved. Try again in a minute.";
     let s = open();
     let snapshot = worked(&s);
     let events = "SELECT count(*) FROM events WHERE actor <> 'system'";
@@ -569,7 +568,7 @@ fn going_back_that_is_refused_changes_nothing() {
         let why = s
             .asks(&json!({ "go_back": { "backup": backup } }))
             .refused(404);
-        assert!(why.contains("nothing was changed"), "{why}");
+        assert!(why.contains("Nothing changed"), "{why}");
     }
     assert_eq!(s.desk.asked(), vec![AskedOfMac::BeforeGoingBack; 3]);
     // The Mac can't.
@@ -661,10 +660,7 @@ fn the_window_of_a_backup_asks_the_nonlinear_of_every_day_to_go_back() {
         json!("take_away_leftover"),
     ] {
         let why = page.asks(&op).refused(403);
-        assert!(
-            why.starts_with("This is a backup that was opened to look into"),
-            "{why}"
-        );
+        assert!(why.starts_with("Backup previews are read-only"), "{why}");
     }
     assert_eq!(beside(&s).len(), 1, "only the copy that is looked into");
     // And only the window of a backup asks like that.
@@ -690,7 +686,7 @@ fn no_agent_and_no_other_key_looks_into_a_backup_or_goes_back() {
         for op in &ops {
             let why = s.call(&key, &json!({ "window": op })).refused(403);
             assert!(
-                why.starts_with("Only Nonlinear's own window can do that."),
+                why.starts_with("Only Nonlinear's own window can do this."),
                 "{op}: {why}"
             );
         }
@@ -730,7 +726,7 @@ fn an_upload_that_finishes_during_the_pause_is_refused() {
     pipe.write_all(b"12").unwrap();
     let reply = common::open::got(&mut BufReader::new(pipe)).0;
     assert_eq!(reply.status, 503);
-    assert!(reply.all().contains("going back to a backup"));
+    assert!(reply.all().contains("restoring a backup"));
 }
 
 #[test]

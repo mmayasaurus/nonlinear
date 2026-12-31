@@ -28,8 +28,8 @@ type Said = (Option<String>, bool);
 type Label = (Option<String>, String);
 
 /// Stands for a file that is in the trash or was removed for good.
-const TRASHED_FILE: &str = "a file that is in the trash";
-const REMOVED_FILE: &str = "a file that was removed for good";
+const TRASHED_FILE: &str = "a file that is in Trash";
+const REMOVED_FILE: &str = "a file that was permanently removed";
 
 impl Store {
     /// Total time in each status, including the visit still in progress.
@@ -435,6 +435,7 @@ fn lines(
                 undone: false,
                 undoes: None,
                 why_not: Some(crate::undo_rules::IMPORTED.into()),
+                undo_reason: None,
             });
             continue;
         }
@@ -458,7 +459,10 @@ fn lines(
             .and_then(|v| v.undone_by.clone())
             .map(&mut author)
             .transpose()?;
-        let why_not = why_not_in_history(verdict.as_deref(), event).map(str::to_owned);
+        let (why_not, undo_reason) = match why_not_in_history(verdict.as_deref(), event) {
+            Some((why, reason)) => (Some(why.to_owned()), reason),
+            None => (None, None),
+        };
         let issues = if what == "import.batch" {
             after["issues"]
                 .as_u64()
@@ -497,6 +501,7 @@ fn lines(
             undone_by,
             undoes: row.get(10)?,
             why_not,
+            undo_reason,
         });
     }
     Ok(lines)
@@ -660,7 +665,7 @@ fn words(
         // The level that applied, which isn't always one of its own.
         "issue.proof_level" => text("proof_level"),
         "issue.not_related" => text("name"),
-        "issue.relate" | "issue.unrelate" => relation(side),
+        "issue.relate" | "issue.unrelate" => relation(side, false),
         "issue.team" => text("issue"),
         "label.create" => text("name").map(|name| in_group(text("group").as_deref(), &name)),
         "team.add" => text("name").zip(text("prefix")).map(|(name, prefix)| {
@@ -687,7 +692,7 @@ fn words(
         }),
         "check.wait" => side["waits"].as_bool().map(|waits| match waits {
             true => "Waiting for the owner".into(),
-            false => "Check taken back".into(),
+            false => "Check undone".into(),
         }),
         "comment.add" | "check.fail" | "check.pass" => {
             return comment(conn, event, number("comment"));
@@ -897,8 +902,11 @@ fn stuck(side: &Value) -> Option<&str> {
     side["fields"][name_of_field(Field::NotStuck)]["reason"].as_str()
 }
 
-pub(crate) fn relation(side: &Value) -> Option<String> {
+pub(crate) fn relation(side: &Value, removed: bool) -> Option<String> {
     let kind = match side["kind"].as_str()? {
+        "blocks" if removed => "no longer blocks",
+        "related" if removed => "is no longer related to",
+        "duplicate" if removed => "is no longer a duplicate of",
         "blocks" => "blocks",
         "related" => "is related to",
         "duplicate" => "is a duplicate of",
@@ -911,7 +919,7 @@ pub(crate) fn relation(side: &Value) -> Option<String> {
 /// Labels by their names of today, also those in the trash.
 pub(crate) fn label_names(conn: &Connection, labels: &Value) -> Result<Option<String>, CoreError> {
     let mut statement = conn.prepare(
-        "SELECT grp, iif(emptied_at IS NULL, name, 'a label that was removed for good')
+        "SELECT grp, iif(emptied_at IS NULL, name, 'a label that was permanently removed')
          FROM labels WHERE id = ?1",
     )?;
     let mut names = Vec::new();
@@ -927,7 +935,7 @@ pub(crate) fn label_names(conn: &Connection, labels: &Value) -> Result<Option<St
 /// Why a claim ended, and what the agent said about it.
 fn ending(reason: &str, said: Option<String>) -> String {
     let why = match reason {
-        "quiet" => "Nothing was heard for too long",
+        "quiet" => "Claim expired after inactivity",
         "unclaimed" => "Let go",
         "signed off" => "Signed off",
         "taken over" | "lapsed" => "Started a new session",
@@ -938,9 +946,9 @@ fn ending(reason: &str, said: Option<String>) -> String {
         "waiting" => "Took something else while this waited for an answer",
         "checked" => "The check was over",
         "new status" => "It was given another status",
-        "another team" => "The issue went to another team",
+        "another team" => "The issue moved to another team",
         "retired" => "The owner retired its agent",
-        "trash" => "The issue went into the trash",
+        "trash" => "The issue moved to Trash",
         other => other,
     };
     match said {

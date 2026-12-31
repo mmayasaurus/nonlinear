@@ -59,8 +59,7 @@ impl Store {
         // Checked here because a repeated request never reaches the change.
         if ctx.actor != Actor::Owner {
             return Err(CoreError::Forbidden(
-                "Only the owner takes back what was changed. Leave a comment if something should \
-                 be as it was."
+                "Only the owner can undo changes. Leave a comment if a change should be undone."
                     .into(),
             ));
         }
@@ -100,7 +99,7 @@ impl Event {
     }
 }
 
-const AS_BEFORE: &str = "It is as it was before already, so nothing changed.";
+const AS_BEFORE: &str = "The previous value is already in place. Nothing changed.";
 
 fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> {
     let at = newest_event(tx.conn)?;
@@ -300,7 +299,7 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
                 crate::named_in::except(tx, from, to, !event.before.is_null())?;
                 said.also.push((
                     Some(target),
-                    format!("Took back the choice about mentions in {source}."),
+                    format!("Undid the choice about mentions in {source}."),
                 ));
             }
             Way::Untie | Way::Tie => {
@@ -873,12 +872,11 @@ impl Told {
     }
 
     fn tied(&mut self, side: &Value, again: bool, hidden: Option<String>) {
-        if let Some(tie) = relation(side) {
-            let so = if again { "again" } else { "no longer" };
-            let mut tie = format!("It is {so} so that {tie}.");
+        if let Some(mut tie) = relation(side, !again) {
+            tie.push_str(if again { " again." } else { "." });
             if let Some(issue) = hidden {
                 tie.push_str(&format!(
-                    " You won't see the tie until {issue} is out of the trash."
+                    " You won't see the relationship until {issue} is restored from Trash."
                 ));
             }
             // It stands on both issues.
@@ -983,7 +981,7 @@ impl Told {
         match edited.as_slice() {
             [] => {}
             [(what, field)] => said.push(format!(
-                "Took back the change to the {} of {}.",
+                "Undid the change to the {} of {}.",
                 field.called(),
                 about(what)?
             )),
@@ -994,14 +992,14 @@ impl Told {
                     .all(|(what, _)| matches!(what, What::Issue(_)));
                 said.push(if same_field && issues {
                     format!(
-                        "Took back the change to the {} of {} issues.",
+                        "Undid the change to the {} of {} issues.",
                         field.called(),
                         edited.len()
                     )
                 } else if rest.iter().all(|(other, _)| other == what) {
-                    format!("Took back {} changes to {}.", edited.len(), about(what)?)
+                    format!("Undid {} changes to {}.", edited.len(), about(what)?)
                 } else {
-                    format!("Took back {} changes.", edited.len())
+                    format!("Undid {} changes.", edited.len())
                 });
             }
         }

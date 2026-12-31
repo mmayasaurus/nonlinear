@@ -521,7 +521,7 @@ test('a new name whose template goes meanwhile is said, and stays in sight', asy
   await answered(page)
   await expect(page.locator('.pop')).toHaveCount(0)
   await expect(messages(page)).toContainText('“Found on the way” wasn’t renamed.')
-  await expect(messages(page)).toContainText('It isn’t there any more.')
+  await expect(messages(page)).toContainText('The template is gone. Your draft is still above the templates.')
   await expect(lost(page)).toContainText('Mine')
   await expect(lost(page)).toContainText('a new name for a template that isn’t there any more')
 })

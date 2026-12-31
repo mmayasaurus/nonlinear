@@ -130,7 +130,7 @@ pub(crate) fn unknown(name: &str, agent: Option<&str>) -> String {
             let start = shown(&start(agent), &[]);
             format!("There is no tool for that. {why}. As a command it is: {start} {command}")
         }
-        None => "There is no tool by that name. Look at the list of tools again.".into(),
+        None => "Unknown tool. Check the tool list.".into(),
     }
 }
 

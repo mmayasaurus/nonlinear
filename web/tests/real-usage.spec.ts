@@ -292,7 +292,7 @@ test.describe('the page of a file', () => {
     await nonlinear.call({ owner: { trash: [{ kind: 'file', id: String(number) }] } })
     await expect(heading(page, 'This file is in Trash')).toBeVisible()
     go()
-    await expect(going(page)).toContainText(`File number ${String(number)} is in the trash, so it got no new version. Put it back first.`)
+    await expect(going(page)).toContainText(`File ${String(number)} is in Trash. No new version was added. Restore the file first.`)
     expect(await names(nonlinear, id)).toEqual([])
     // It is no warning: its words look like those of any other page.
     const color = (at: string) => page.locator(at).first().evaluate((one) => getComputedStyle(one).color)
@@ -317,7 +317,7 @@ test.describe('the page of a file', () => {
     await nonlinear.call({ owner: { empty_trash: [{ kind: 'file', id: String(number), event: since }] } })
     await expect(heading(page, `This file isn’t on ${id}`)).toBeVisible()
     go()
-    await expect(going(page)).toContainText(`File number ${String(number)} was removed for good, so it got no new version.`)
+    await expect(going(page)).toContainText(`File ${String(number)} was permanently removed. No new version was added.`)
     await expect(going(page).getByRole('button')).toHaveCount(1)
     const leaves = () => page.evaluate(() => {
       const detail: { how: string; state?: string } = { how: 'begin' }
@@ -325,8 +325,8 @@ test.describe('the page of a file', () => {
       return detail.state
     })
     for (let tries = 0; tries < 3; tries++) expect(await leaves()).toBe('needs_you')
-    await expect(toast(page, 'This window stays, because 1 file wasn’t attached.')).toHaveCount(1)
-    await expect(toast(page, 'This window stays')).toContainText('a.txt. Let it go.')
+    await expect(toast(page, 'This window stays open because 1 file wasn’t attached.')).toHaveCount(1)
+    await expect(toast(page, 'This window stays')).toContainText('a.txt. Discard before closing this window.')
     await expectNothingCutOff(page)
     await picture(page, testInfo.outputPath('removed-while-sending.png'))
     await button(page, 'Dismiss a.txt').focus()
@@ -360,7 +360,7 @@ test.describe('the page of a file', () => {
     await button(page, 'Stop a.txt').click()
     await expect(going(page)).toContainText('Stopped, so it isn’t attached')
     answer()
-    await expect(going(page)).toContainText('Stopped, so it isn’t attached. The file itself is back from the trash')
+    await expect(going(page)).toContainText('Stopped, so it isn’t attached. The file was restored from Trash')
     await expectNothingCutOff(page)
     await picture(page, testInfo.outputPath('stopped-and-back.png'))
     expect(await names(nonlinear, id)).toEqual(['a.txt 1'])
@@ -541,7 +541,7 @@ test.describe('the page of a file', () => {
     await nonlinear.call({ owner: { empty_trash: [{ kind: 'file', id: String(number), event: (await nonlinear.call({ window: 'trash' })).items[0]?.event ?? 0 }] } })
     for (const window of [page, other]) {
       await expect(window.getByRole('heading', { name: `This file isn’t on ${id}` })).toBeVisible()
-      await expect(window.getByText(`File number ${String(number)} was removed for good.`)).toBeVisible()
+      await expect(window.getByText(`File number ${String(number)} was permanently removed.`)).toBeVisible()
       await expect(button(window, 'Restore file')).toHaveCount(0)
     }
   })
@@ -617,7 +617,7 @@ test.describe('files on their way to an issue', () => {
     }, how)
     expect(await asks('begin')).toBe('saving')
     expect(await asks('stayed')).toBe('saving')
-    await expect(page.locator('.toast')).toContainText('This window stays, because 2 files are still on their way.')
+    await expect(page.locator('.toast')).toContainText('This window stays open because 2 files are still uploading.')
     go()
     await expect.poll(() => names(nonlinear, id)).toEqual(['a.txt 2', 'b.txt 1'])
     await expect.poll(() => asks('begin')).toBe('done')
@@ -669,7 +669,7 @@ test.describe('files on their way to an issue', () => {
       return detail.state
     })
     await expect.poll(state).toBe('needs_you')
-    await expect(page.locator('.toast').filter({ hasText: 'This window stays, because 1 file wasn’t attached.' }).first()).toBeVisible()
+    await expect(page.locator('.toast').filter({ hasText: 'This window stays open because 1 file wasn’t attached.' }).first()).toBeVisible()
     await page.unroute('**/v1/blobs')
     await page.locator('.toast').getByRole('button', { name: 'Try again' }).click()
     await expect.poll(() => names(nonlinear, id)).toEqual(['a.txt 1'])
@@ -684,7 +684,8 @@ test.describe('a page that is loaded again', () => {
     const id = await file(nonlinear, 'Dye the wool')
     const { id: number } = await attach(nonlinear, id, 'a.txt', 'one')
     const page = await openWindow({ path: at(id, number), mayComplain: true })
-    const other = await openWindow({ path: at(id, number), causes: [/^failed: \/v1\/changes$/] })
+    // It is loaded again below, which cuts off what it was just asking.
+    const other = await openWindow({ path: at(id, number), causes: [/^failed: \/v1\/(changes|call)$/] })
     await expect(text(other)).toContainText('one')
     const go = await hold(page)
     await choose(page, 'Add a new version', { name: 'a.txt', content: 'two' })

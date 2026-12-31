@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react'
 import { DayPick } from '../../parts/day-pick.tsx'
 import { Field } from '../../parts/field.tsx'
 import type { ReturnTo } from '../../parts/hanging.ts'
@@ -196,6 +196,8 @@ export function Editor({ row, rows, all, column, known, today, off, find, return
   )
 }
 
+const tellsNothing = () => () => undefined
+
 export type LeaveTyped = () => 'done' | 'stay' | 'asked'
 
 interface TypedProps {
@@ -222,17 +224,31 @@ export function Typed({ row, rows, column, change, drafts, off, onSave, onClose,
     const read = readTyped(text, change)
     return 'to' in read && read.to === value
   }
-  const [typed, setTyped] = useState<{ text: string; from: string; seen: ReadonlyMap<string, string> | null }>(() => {
+  const asKept = (seen?: ReadonlyMap<string, string> | null): { text: string; from: string; seen: ReadonlyMap<string, string> | null } => {
     const draft = drafts?.of(row.id, column.id)
     // The next change begins where that one ends.
     if (draft && !isThere(draft.text)) {
-      const map = new Map(rows.map((one) => [one.id, asTyped(change.value(one))]))
+      const map = new Map(seen ?? rows.map((one) => [one.id, asTyped(change.value(one))]))
       map.set(row.id, draft.from)
       return { text: draft.text, from: draft.from, seen: map }
     }
     return { text: there, from: there, seen: null }
-  })
+  }
+  const [typed, setTyped] = useState(() => asKept())
   if (typed.seen === null && typed.from !== there) setTyped({ text: there, from: there, seen: null })
+  // The same words can be open in another window. What is written there shows here, or the next
+  // letter would write over it.
+  const asText = () => {
+    const draft = drafts?.of(row.id, column.id)
+    return draft && JSON.stringify([draft.text, draft.from])
+  }
+  const kept = useSyncExternalStore(drafts?.subscribe ?? tellsNothing, asText, asText)
+  const [followed, setFollowed] = useState(kept)
+  if (kept !== followed) {
+    setFollowed(kept)
+    const draft = drafts?.of(row.id, column.id)
+    if (draft ? draft.text !== typed.text : typed.text !== typed.from) setTyped(asKept(typed.seen))
+  }
   const isOver = useRef(false)
   /** Something was typed since the cell was opened. */
   const hasTyped = useRef(false)

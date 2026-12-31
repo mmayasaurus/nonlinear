@@ -335,7 +335,7 @@ export class Listed implements Carrier {
         // What is there already is no change, whatever anybody believes.
         if (JSON.stringify(now) === JSON.stringify(value)) return this.#remember(call, null)
         if (textOf(now) !== there || (copied_to && textOf(this.drafts.get(copied_to[0])?.value) !== copied_to[1])) {
-          throw this.#no(409, 'That draft says something else by now, so nothing was saved. Look at what is there now, then decide.', { draft: key, now })
+          throw this.#no(409, 'The draft changed. Nothing was saved. Review the current value before deciding.', { draft: key, now })
         }
         if (value === null) this.drafts.delete(key)
         else this.drafts.set(key, { key, value, at: this.when + this.at })
@@ -371,7 +371,7 @@ export class Listed implements Carrier {
     while (this.#events[event - 1]?.draft !== undefined) event--
     const line: HistoryLine = {
       event, at: this.#events[event - 1]?.when ?? 0, by: 'owner', issue: null, what: 'issue.title', before: null, after: null,
-      by_person: false, imported: false, can_undo: false, undone: false, undone_by: null, together: 0, step: null, outside: false, why_not: 'This can’t be taken back.',
+      by_person: false, imported: false, can_undo: false, undone: false, undone_by: null, together: 0, step: null, outside: false, why_not: 'This can’t be undone.',
     }
     return event < 1 ? [] : [line]
   }
@@ -389,7 +389,7 @@ export class Listed implements Carrier {
         const nothing = (value: JsonValue) => value === null || value === ''
         const same = (value: JsonValue) => now === value || (nothing(now) && nothing(value))
         if (!same(from) && !same(to)) {
-          const message = `${id} has another ${field} by now, so nothing was saved.`
+          const message = `${id} now has a different ${field}. Nothing was saved. Review the current value before deciding.`
           throw new Refused(409, { message, detail: { what: id, field, now, changed: what }, life: this.life })
         }
         one = { ...one, [field]: to }

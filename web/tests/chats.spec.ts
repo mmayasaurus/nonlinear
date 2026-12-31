@@ -439,12 +439,12 @@ test('only the words that were sent go out of the line, and what was written aft
 
 /** Which chat, what is pressed there, what that asks for, and whether the button stays. */
 const presses: [string, string, string, boolean?][] = [
-  ['runs', 'Go on', 'go on'],
+  ['runs', 'Continue', 'continue'],
   ['runs', 'Ask again', 'ask again'],
-  ['stuck', 'Try again', 'go on'],
-  ['missing', 'Try again', 'go on'],
-  ['notes', 'Try again', 'go on', true],
-  ['unsent', 'Send it now', 'go on'],
+  ['stuck', 'Try again', 'continue'],
+  ['missing', 'Try again', 'continue'],
+  ['notes', 'Try again', 'continue', true],
+  ['unsent', 'Send it now', 'continue'],
   ['failed', 'Ask again', 'ask again'],
   ['writes', 'Stop', 'stop'],
   ['line', 'Cancel', 'stop', true],
@@ -792,7 +792,7 @@ test('while an answer is written, one more message can be sent', async ({ page }
 // ---------------------------------------------------------------- When something comes in between
 
 const troubles: [string, string, string, string[]][] = [
-  ['runs', 'How a claim runs out', 'Stopped here', ['Go on', 'Ask again']],
+  ['runs', 'How a claim runs out', 'Stopped here', ['Continue', 'Ask again']],
   ['letter', 'Thank-you letter', '“This week, all models” of Claude, account 2 is used up', ['Go on with another model…']],
   ['phone', 'Colors for the phone', 'Codex isn’t signed in any more', ['Sign in…', 'Go on with another model…']],
   ['stuck', 'Warm grays', 'Gemma 27B can’t go on yet', ['Try again', 'Its settings…', 'Go on with another model…']],
@@ -1329,7 +1329,7 @@ test('Tab gets from what was said to all that can be done in a chat', async ({ p
     await page.keyboard.press('Tab')
     seen.push(await page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent ?? ''))
   }
-  expect(seen).toEqual(['What was said', 'Copy the answer', 'Go on', 'Ask again', 'Write to GPT-6.3-Astra', 'Model: GPT-6.3-Astra, Medium', 'Add a file', ...seen.slice(7)])
+  expect(seen).toEqual(['What was said', 'Copy the answer', 'Continue', 'Ask again', 'Write to GPT-6.3-Astra', 'Model: GPT-6.3-Astra, Medium', 'Add a file', ...seen.slice(7)])
 })
 
 const screens: [string, string, ((page: Page) => Promise<void>)?][] = [

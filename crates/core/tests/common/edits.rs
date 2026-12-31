@@ -136,7 +136,7 @@ pub fn agent_in(b: &Bench, name: &str, teams: &[&str]) -> Agent {
 /// The words of a refusal of something that makes no sense.
 pub fn invalid<T: std::fmt::Debug>(result: Result<T, CoreError>) -> String {
     match result {
-        Err(CoreError::Invalid(message)) => message,
+        Err(CoreError::Invalid(message) | CoreError::InvalidField { message, .. }) => message,
         other => panic!("not refused as invalid: {other:?}"),
     }
 }
