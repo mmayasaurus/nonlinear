@@ -143,12 +143,12 @@ export function Places({ view, room, nameOf, children, onLine, onFloat, doneHere
       beQuiet(api)
       // Each chat lies in a layer of Dockview's, and it sets where that is by numbers only.
       putInOrder([...view.rects.keys()].flatMap((chat) => api.getPanel(String(chat))?.view.content.element.closest<HTMLElement>('.dv-render-overlay') ?? []))
-      // After that a hand can make it smaller again. Dockview began to look at these boxes before
-      // this does, so it hears of their size first.
+      // Dockview observes these boxes first and lays them out in the next frame. A timer can
+      // beat it and squeeze every chat to its minimum width for a frame, even on a sideways move.
       waiting.current?.disconnect()
       waiting.current = new ResizeObserver((_, one) => {
         one.disconnect()
-        requestAnimationFrame(() => { setLeast(api, 'floating') })
+        requestAnimationFrame(() => { if (waiting.current === one) setLeast(api, 'floating') })
       })
       for (const one of box.current.querySelectorAll('.dv-resize-container > .dv-grid-view')) waiting.current.observe(one)
     }
@@ -170,12 +170,6 @@ export function Places({ view, room, nameOf, children, onLine, onFloat, doneHere
       else box.current.closest('main')?.focus()
     }
   })
-  const hasFloats = view.page.floats.length > 0
-  useEffect(() => {
-    if (!api || !hasFloats) return
-    const timer = window.setTimeout(() => { setLeast(api, 'floating') }, 100)
-    return () => { window.clearTimeout(timer) }
-  }, [api, hasFloats, shape])
   useLayoutEffect(() => { lay() }, [api, view, shape, room.width, room.height, nameOf, isHeld])
   // After that: what is done here changes the view in the same picture.
   useLayoutEffect(() => { done.current = doneHere }, [doneHere])

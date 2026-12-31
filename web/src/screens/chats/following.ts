@@ -61,12 +61,17 @@ export function useFollowing(first: number | undefined, lastId: number | undefin
     const inside = at?.firstElementChild
     if (!at || !inside) return
     goTo(at, at.scrollHeight)
+    let adjusted: number | undefined
     const onScroll = () => {
       look(at)
       // Moved, but by nobody: back to the end, also if nothing more comes.
       if (isAtEnd.current && at.scrollHeight - at.scrollTop - at.clientHeight > NEAR) goTo(at, at.scrollHeight)
       last.current = { top: at.scrollTop, height: at.scrollHeight }
-      reads.current = isAtEnd.current ? null : readsAt(at, inside)
+      // WebKit drops the fraction of a pixel when we scroll. Measuring again after our own
+      // adjustment would lose a little more each time the chat gets narrow and wide again.
+      if (isAtEnd.current) reads.current = null
+      else if (at.scrollTop !== adjusted) reads.current = readsAt(at, inside)
+      adjusted = undefined
     }
     const grown = new ResizeObserver(() => {
       look(at)
@@ -75,7 +80,10 @@ export function useFollowing(first: number | undefined, lastId: number | undefin
       else {
         if (was && was.width !== at.clientWidth && was.one.isConnected) {
           const moved = was.one.getBoundingClientRect().top - at.getBoundingClientRect().top - was.at
-          if (Math.abs(moved) > 1) at.scrollTop += moved
+          if (Math.abs(moved) > 1) {
+            at.scrollTop += moved
+            adjusted = at.scrollTop
+          }
           reads.current = { ...was, width: at.clientWidth }
         }
         // Even the same place, written anew, would stop a scroll that is still going on.
