@@ -403,6 +403,7 @@ A task is written `9e/10b`: the plan, then the number. The names of the plans st
 | 12/13c | A project knows its folder and its repository at GitHub | 12/13 |
 | 12/13d | An agent in a chat remembers and has its tools, as in its own app | 12/13 |
 | 12/13e | What agents know about you and about a project | 12/13 |
+| 12/13f | Rule files such as CLAUDE.md and AGENTS.md in one place | 12/13d, 12/13e |
 | 12/14 | A chat shows its issues and pull requests beside it | 12/13 |
 | 12/15 | "May I?": answer in the pane what an agent asks for | 12/14 |
 | 12/15b | An agent hands a small task to a model of your own | |
@@ -5992,6 +5993,16 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: A working chat begins with it, with the rules and with its issue.
 - Done: A page marked "Always give to agents of this project" is in every brief of that project, and the pages that fit an issue stand in its brief.
 - Done: The shared brain can be looked through for doubles, contradictions and what is out of date, and nothing changes without a yes.
+
+### 12/13f
+
+- For: The rule files of every AI are seen and changed in Nonlinear, for everything and for one project.
+- Done: Rules lists the files for everything, a project's settings list those of the project, and both say who reads them.
+- Done: A file is changed only by the owner's press, and one that changed outside in between is never saved over.
+- Done: An agent asks before it changes a rule file.
+- Done: A project with several files can have one text for all AIs, and no sentence is lost on the way.
+- Done: "What agent-b really gets" names the files, and what was cut off or skipped.
+- Done: The setup offers to use rule files as they are, and looks for none before the press.
 
 ### 12/14
 

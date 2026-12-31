@@ -747,7 +747,7 @@ the_four_answers_of_the_first_start_are_kept()          // whoever began with 1b
 | **If something goes wrong** | | Undo, stop one agent, stop all of them, get something out of the trash, go back to a backup | | Each of them, for real, in "Practice" | |
 | **Your agents** | | A main agent, more agents, faces, shifts | Ticks for each account, agents in the cloud | | |
 | **Projects and GitHub** | | A first project, a repository | Folders, both ways with GitHub issues | Drag an issue in "Practice" | GitHub |
-| **Bring your old things** | | Work from Linear and GitHub, conversations from other apps | Notes, files, tables | | One for each place that they come from |
+| **Bring your old things** | | Work from Linear and GitHub, conversations from other apps, rule files such as `CLAUDE.md` (stage 12, Task 13f) | Notes, files, tables | | One for each place that they come from |
 | **How work is done** | | Who checks what is finished, who does what, a way of working | Rules, with "What should be different?" | | |
 | **Tools and skills** | | What the accounts have already, "Bring them all in", one sign-in for all agents | Each tool by itself | | One for each tool |
 | **Models on this Mac** | | What fits this Mac, how big it is, getting one | Everything there is to set | One question to it, without the internet | The program that runs it, and the model |
