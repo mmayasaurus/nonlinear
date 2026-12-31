@@ -28,7 +28,7 @@ export interface AgentSignOnProps {
   /** Puts a text where ⌘V finds it. Without it, the page does that itself. */
   onCopy?: (text: string) => Promise<void>
   /** Whether Terminal knows `non`, which every one of these texts needs. Nothing in a copy for tests. */
-  link?: { non: NonLink; failure: string | undefined; isLinking: boolean; onLink: () => void } | undefined
+  link?: string | { non: NonLink; failure: string | undefined; isLinking: boolean; onLink: () => void } | undefined
   onClose: () => void
   /** Where the focus goes afterwards. For a new agent: its line, `agentLine` of the crew page. */
   returnTo?: ReturnTo
@@ -41,7 +41,7 @@ const asText = (lines: readonly Said[]) => lines.map(([words, command = '']) => 
 /** How an agent signs on: what to paste into a new session. If its account has a folder of
     its own, only `non run` starts a session on it. Without an account, it says so first and
     shows no text until the agent has one. */
-export function AgentSignOn({ crew, accounts: known, accountsHref, isNew = false, onChooseAccount, off, onCopy = copyHere, link, onClose, returnTo }: AgentSignOnProps) {
+export function AgentSignOn({ crew, accounts: known, accountsHref, isNew = false, onChooseAccount, off, onCopy = copyHere, link: status, onClose, returnTo }: AgentSignOnProps) {
   const body = useRef<HTMLDivElement>(null)
   const [copied, setCopied] = useState<{ text: string; worked: boolean } | null>(null)
   const { name } = crew
@@ -50,19 +50,21 @@ export function AgentSignOn({ crew, accounts: known, accountsHref, isNew = false
   const hasNoAccount = crew.account === null
   // It has an account, and nobody here knows it: not loaded yet, called something else now, or
   // taken out. Then no text is right. The one for an ordinary session would run on another account.
-  const isUnknown = crew.account !== null && !account
+  const link = typeof status === 'string' ? undefined : status
+  const isUnknown = crew.account !== null && (!account || typeof status === 'string')
   const runs = account?.own_folder === true || (account && !programs[account.program].usual)
   const program = account && programs[account.program]
   const usual = account && accounts.find((one) => one.program === account.program && !one.own_folder)
   // With `=`, so that a name such as --json isn't taken for an option.
-  const as = `non --agent=${asWord(name)}`
+  const non = link?.non.command ?? 'non'
+  const as = `${non} --agent=${asWord(name)}`
 
   const start: readonly Said[] = [['', `${as} run -- ${account?.program === 'other' ? asWord(account.label) : program?.command ?? ''}`]]
   const greeting: Said = [`In Nonlinear, where our issues are, your name is ${name}.`]
-  const help: Said = ['For everything else: ', 'non --help']
+  const help: Said = ['For everything else: ', `${runs ? 'non' : as} --help`]
   const message: readonly Said[] = runs
     ? [greeting, ['See what you could do: ', 'non next'], help]
-    : [greeting, ['Sign on first: ', `${as} sign-on`], ['Then see what you could do: ', `${as} next`], help]
+    : [greeting, ['Start every command with ', as], ['Sign on first: ', `${as} sign-on`], ['Then see what you could do: ', `${as} next`], help]
 
   const copy = (lines: readonly Said[]) => {
     const text = asText(lines)
@@ -121,7 +123,7 @@ export function AgentSignOn({ crew, accounts: known, accountsHref, isNew = false
         {link && !link.non.linked && !hasNoAccount && !isUnknown && (
           <div className="agent-link">
             <p>
-              {link.non.problem ?? link.failure ?? <>Agents talk to Nonlinear with the command <code>non</code>. It isn’t set up on this Mac yet.</>}
+              {link.non.problem ?? link.failure ?? <>Agents talk to Nonlinear with the command <code>non</code>. You can link it or use the full path below.</>}
             </p>
             {!link.non.problem && (
               <Goes to={body}>
@@ -138,7 +140,7 @@ export function AgentSignOn({ crew, accounts: known, accountsHref, isNew = false
           </p>
         ) : isUnknown ? (
           <p role="status">
-            <Words>{!known ? 'Asking your AI programs how they are signed in…' : `Nonlinear doesn’t know the account ${crew.account ?? ''} here. It may have another name now, or be gone. So there is no text to paste yet: a session could start on another account. Choose what ${name} runs on in its menu, under “Edit”.`}</Words>
+            <Words>{typeof status === 'string' ? status : !known ? 'Asking your AI programs how they are signed in…' : `Nonlinear doesn’t know the account ${crew.account ?? ''} here. It may have another name now, or be gone. So there is no text to paste yet: a session could start on another account. Choose what ${name} runs on in its menu, under “Edit”.`}</Words>
           </p>
         ) : runs ? (
           <>

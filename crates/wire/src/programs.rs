@@ -3,6 +3,10 @@
 
 use serde::{Deserialize, Serialize};
 
+/// Where to look for installed commands after the folders in PATH.
+pub const LOCAL_BIN: &str = ".local/bin";
+pub const OTHER_BINS: [&str; 2] = ["/opt/homebrew/bin", "/usr/local/bin"];
+
 /// An AI program with a sign-in of its own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]

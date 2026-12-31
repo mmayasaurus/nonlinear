@@ -1409,6 +1409,7 @@ async fn a_refusal_says_when_no_earlier_try_was_done() {
     let refused = s.repeat(&a, request, claim.clone()).await;
     assert_eq!(refused.status, 400, "{}", refused.body);
     assert_eq!(refused.body["nothing_done"], true, "{}", refused.body);
+    assert_eq!(s.one::<i64>("SELECT count(*) FROM sessions"), 0);
     // One that was done gets its first answer again, whatever has happened since.
     let other = s.issue("two").await;
     let claim = json!({ "claim": { "id": other } });

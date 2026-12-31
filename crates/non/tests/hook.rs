@@ -302,9 +302,13 @@ fn an_agent_that_was_only_told_its_name_is_heard_by_its_run() {
     assert!(whose().is_empty());
     // The agent does what the text says.
     let typed = hooks.with(CLAUDE, "run-1");
-    typed.does(&["--agent", "agent-a", "sign-on"]);
+    let on = typed.does(&["--agent=agent-a", "sign-on"]);
+    assert!(on.contains("non --agent=agent-a next"), "{on}");
     assert_eq!(whose(), [team.real("agent-a")]);
-    typed.does(&["--agent", "agent-a", "claim", &id]);
+    let next = typed.does(&["--agent=agent-a", "next"]);
+    assert!(next.contains("non --agent=agent-a claim ID"), "{next}");
+    let claim = typed.does(&["--agent=agent-a", "claim", &id]);
+    assert!(claim.contains("non --agent=agent-a brief TST-1"), "{claim}");
     let limit = || about::<i64>(&a, "expires_at - last_heard");
     let (hooked, by_hand) = ("iif(hooked, 'true', 'false')", limit());
     assert!(!about::<bool>(&a, hooked));
@@ -316,7 +320,7 @@ fn an_agent_that_was_only_told_its_name_is_heard_by_its_run() {
     assert!(limit() < by_hand, "{} and {by_hand}", limit());
     // It is asked for a handoff, and told who it is when its conversation goes on.
     let said = context(hook(&hooks, session, &session.stops(&a.folder, false)));
-    assert!(said.contains("non handoff TST-1"), "{said}");
+    assert!(said.contains("non --agent=agent-a handoff TST-1"), "{said}");
     for source in ["compact", "resume"] {
         let said = context(hook(&hooks, session, &session.starts(&a.folder, source)));
         assert!(said.starts_with(HERE), "{said}");
@@ -617,7 +621,7 @@ fn an_agent_in_a_folder_without_a_name_is_still_heard() {
     assert_eq!(uses_a_tool(&hooks, first), None);
     assert!(about::<i64>(&a, "last_heard") > before);
     let said = context(hook(&hooks, first, &first.stops(&elsewhere, false)));
-    assert!(said.contains("non handoff TST-1"), "{said}");
+    assert!(said.contains("non --agent=agent-a handoff TST-1"), "{said}");
     // It is cleared there, and is still at work where it was started.
     assert_eq!(hook(&hooks, first, &first.ends(&elsewhere, "clear")), None);
     let said = context(hook(&hooks, next, &next.starts(&elsewhere, "clear")));
@@ -692,7 +696,7 @@ fn a_conversation_that_signed_on_under_another_name_than_the_folders_has_its_own
         assert!(about::<i64>(&a, "last_heard") > heard);
         assert!(about::<bool>(&a, "iif(hooked, 'true', 'false')"));
         let said = context(hook(&hooks, session, &session.stops(&b.folder, false)));
-        assert!(said.contains("non handoff TST-1"), "{said}");
+        assert!(said.contains("non --agent=agent-a handoff TST-1"), "{said}");
         // The agent of the folder can still sign on where it is.
         if !folders_agent_is_at_work {
             b.at(&elsewhere).with(CLAUDE, "run-9").does(&["sign-on"]);

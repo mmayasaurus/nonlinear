@@ -1195,8 +1195,16 @@ pub(crate) async fn answer(
             } else {
                 app.busy.soon_with("look at non").await?
             };
+            let server = Arc::downgrade(&app);
             ask(&app, window, turn, nothing_first, move |desk, ()| {
-                desk.non_link(make).map(|link| json!(link))
+                let mut link = desk.non_link(make)?;
+                if link.linked && let Some(app) = server.upgrade()
+                    && let Some(places) = &app.settings.places
+                    && *app.asked.non_by_name.get_or_init(|| places.non_by_name(&app.asked.stop))
+                {
+                    link.command = None;
+                }
+                Ok(json!(link))
             })
             .await
         }

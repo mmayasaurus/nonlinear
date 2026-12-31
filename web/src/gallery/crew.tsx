@@ -228,7 +228,7 @@ function madeUpAccounts(): AccountView[] {
 function Window({ place }: { place: string }) {
   const off = useOff()
   const [isLinked, setLinked] = useState(!asked.has('no-link'))
-  const link = { non: { path: '~/.local/bin/non', linked: isLinked, problem: null }, failure: undefined, isLinking: false, onLink: () => { setLinked(true) } }
+  const link = { non: { path: '~/.local/bin/non', linked: isLinked, problem: null, ...(!isLinked && { command: '/Applications/Nonlinear.app/Contents/MacOS/non' }) }, failure: undefined, isLinking: false, onLink: () => { setLinked(true) } }
   const [crew, setCrew] = useState(() => {
     const base = asked.has('empty') ? [] : asked.has('long') ? longMembers : asked.has('first') ? onlyFirst(allMembers) : asked.has('many') ? manyIssues(allMembers) : asked.has('trashed') ? trashedTeams(allMembers) : allMembers
     const members = asked.has('noaccount')

@@ -744,6 +744,7 @@ impl Desk for StandIn {
         }
         Ok(NonLink {
             path: "~/.local/bin/non".into(),
+            command: None,
             linked: answers.non_linked,
             problem: None,
         })

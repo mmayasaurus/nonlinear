@@ -103,7 +103,7 @@ pub use paid::{NO_PROFILES, before_the_folder, paid, strip_by_prefix, take_out_p
 pub use path::{plain, repository_at};
 pub use practice::*;
 pub use process::{ChildProcess, Process};
-pub use programs::{AiProgram, ChatEngine, Facts, HookFormat};
+pub use programs::{AiProgram, ChatEngine, Facts, HookFormat, LOCAL_BIN, OTHER_BINS};
 pub use pulls::*;
 pub use quote::{
     FROM_A_FILE, OUTSIDE, breaks_line, by_an_agent, lines_by_agents, lines_called, quoted,

@@ -131,6 +131,24 @@ pub(crate) fn retired(name: &str) -> Failed {
 pub(crate) const SPELLING: &str =
     "Check how it is spelled, or ask the owner to add it to the crew.";
 
+/// Repeat a name that the next command can't get from its surroundings.
+/// Keep a full path from the app's instructions, too.
+pub(crate) fn non_for(agent: Option<&str>) -> String {
+    let Some(name) = agent else {
+        return "non".into();
+    };
+    let path = crate::hooks::this_non();
+    let here = std::path::Path::new(&path);
+    let non = if std::env::args_os().next().is_some_and(|word| word != "non")
+        && (here.ends_with("Contents/MacOS/non") || here.ends_with(".local/bin/non"))
+    {
+        for_a_shell(&path)
+    } else {
+        "non".into()
+    };
+    format!("{non} --agent={}", for_a_shell(name))
+}
+
 /// Adds an option to a command that somebody may copy.
 pub(crate) fn with_option(command: &mut String, name: &str, value: Option<&str>) {
     if let Some(value) = value {
@@ -154,6 +172,7 @@ pub(crate) fn attach_line(id: &str, path: &std::path::Path, options: &str) -> St
 }
 
 pub(crate) fn whoami(show: &Show, me: Me) -> String {
+    let non = &show.non;
     let owner = me
         .owner_name
         .map(|name| format!("The owner is called:\n{}", quoted("", &name)));
@@ -186,11 +205,11 @@ pub(crate) fn whoami(show: &Show, me: Me) -> String {
     });
     lines.extend(owner);
     lines.push(match me.session {
-        None => "You aren't on shift. To start: non sign-on".into(),
+        None => format!("You aren't on shift. To start: {non} sign-on"),
         Some(shift) => {
             let here = shift.worktree.as_ref().unwrap_or(&shift.folder);
             format!(
-                "You've been on shift since {} in this folder:\n{}\nWhat you have: non mine",
+                "You've been on shift since {} in this folder:\n{}\nWhat you have: {non} mine",
                 show.at(shift.since),
                 quoted("", &here.to_string_lossy())
             )
@@ -205,7 +224,7 @@ const NAMED: usize = 8;
 const TITLE: usize = 200;
 
 /// Issues that an agent has, each with its title below it.
-fn named(issues: &[HeldIssue]) -> String {
+fn named(non: &str, issues: &[HeldIssue]) -> String {
     let mut lines: Vec<String> = Vec::new();
     for issue in issues.iter().take(NAMED) {
         let check = if issue.check { ", to check it" } else { "" };
@@ -220,38 +239,38 @@ fn named(issues: &[HeldIssue]) -> String {
         ));
     }
     if issues.len() > NAMED {
-        lines.push(format!("And {} more: non mine", issues.len() - NAMED));
+        lines.push(format!("And {} more: {non} mine", issues.len() - NAMED));
     }
     lines.join("\n")
 }
 
 /// What an agent gets to read when its program starts. It is information, and no order:
 /// the owner may want something else of it.
-pub(crate) fn started(name: &str, issues: &[HeldIssue]) -> String {
+pub(crate) fn started(non: &str, name: &str, issues: &[HeldIssue]) -> String {
     let who = format!(
         "This folder's work is tracked in Nonlinear. You're on shift there as \"{name}\", and it \
          notices by itself that you're at work."
     );
     if issues.is_empty() {
-        return format!("{who} You have no issue. What you could take: non next");
+        return format!("{who} You have no issue. What you could take: {non} next");
     }
     format!(
-        "{who} You have:\n{}\nTo read one: non brief ID",
-        named(issues)
+        "{who} You have:\n{}\nTo read one: {non} brief ID",
+        named(non, issues)
     )
 }
 
 /// What an agent gets to read when it is about to stop while it has issues.
-pub(crate) fn asked_for_a_handoff(issues: &[HeldIssue]) -> String {
+pub(crate) fn asked_for_a_handoff(non: &str, issues: &[HeldIssue]) -> String {
     let id = issues
         .first()
         .map(|issue| issue.id.as_str())
         .unwrap_or_default();
     format!(
         "You're stopping, and nobody would know yet where these stand:\n{}\nIf you don't come \
-         back to one, somebody else goes on from its handoff. To leave one: non handoff {id} \
+         back to one, somebody else goes on from its handoff. To leave one: {non} handoff {id} \
          --tried TEXT --works TEXT --next TEXT\nIt stays yours, and this is asked once for each.",
-        named(issues)
+        named(non, issues)
     )
 }
 
@@ -262,6 +281,7 @@ pub(crate) fn held_for_owner(
     held: &nonlinear_wire::HeldForOwner,
     in_an_area: bool,
 ) -> String {
+    let non = &show.non;
     let mut text = held
         .paused
         .clone()
@@ -278,13 +298,13 @@ pub(crate) fn held_for_owner(
         }
         text.push_str(&format!(" {id} {why}."));
         text.push_str(&format!(
-            " To take it: non claim {id}\n\n{}",
+            " To take it: {non} claim {id}\n\n{}",
             show.next(items)
         ));
     }
     for row in &held.still_open {
         text.push_str(&format!(
-            "\nYou still have {}. To continue: non brief {}",
+            "\nYou still have {}. To continue: {non} brief {}",
             row.id, row.id
         ));
     }
@@ -293,32 +313,33 @@ pub(crate) fn held_for_owner(
     }
     text.push_str("\nTake no new work. Work that has begun goes on. ");
     if in_an_area && items.is_empty() {
-        text.push_str(&nothing_next(true));
+        text.push_str(&nothing_next(non, true));
     } else {
         text.push_str("If nothing here needs you, stop until the owner lifts the hold.");
     }
     text
 }
 
-pub(crate) fn nothing_next(in_an_area: bool) -> String {
+pub(crate) fn nothing_next(non: &str, in_an_area: bool) -> String {
     let first = if in_an_area {
-        "No work to claim in that area right now. Run non next to check all areas."
+        format!("No work to claim in that area right now. Run {non} next to check all areas.")
     } else {
-        "No work to claim right now."
+        "No work to claim right now.".into()
     };
     format!(
         "{first}\nThis list excludes issues claimed by others, blocked, stuck, in the backlog, \
-         waiting for an answer or in a project the owner paused. List all open issues with non list"
+         waiting for an answer or in a project the owner paused. List all open issues with {non} list"
     )
 }
 
 /// What came of a claim.
 pub(crate) fn claimed(show: &Show, id: &str, reply: &ClaimReply) -> String {
+    let non = &show.non;
     let check = reply.kind == "check";
     let mut lines = vec![match (reply.already_yours, check) {
-        (true, false) => format!("{id} is already yours. To read it: non brief {id}"),
+        (true, false) => format!("{id} is already yours. To read it: {non} brief {id}"),
         (true, true) => format!("You already claimed the review of {id}."),
-        (false, false) => format!("{id} is yours. To read it: non brief {id}"),
+        (false, false) => format!("{id} is yours. To read it: {non} brief {id}"),
         (false, true) => format!("You claimed the review of {id}. Nobody else can claim it now."),
     }];
     if reply.pass_waits {
@@ -330,8 +351,8 @@ pub(crate) fn claimed(show: &Show, id: &str, reply: &ClaimReply) -> String {
     }
     if check {
         lines.push(format!(
-            "Look at what it should do and what shows that it does: non view {id}\nThen say what \
-             you found: non check {id} --pass TEXT, or non check {id} --fail TEXT"
+            "Look at what it should do and what shows that it does: {non} view {id}\nThen say what \
+             you found: {non} check {id} --pass TEXT, or {non} check {id} --fail TEXT"
         ));
     }
     for overlap in &reply.overlaps {
@@ -343,7 +364,7 @@ pub(crate) fn claimed(show: &Show, id: &str, reply: &ClaimReply) -> String {
     }
     if let Some(handoff) = reply.handoffs.iter().find(|one| one.says_something()) {
         lines.push(format!(
-            "There is a handoff on it from {}: non brief {id} --part handoff",
+            "There is a handoff on it from {}: {non} brief {id} --part handoff",
             show.at(handoff.at)
         ));
     }
@@ -388,6 +409,7 @@ pub(crate) fn summed_up(taken: &[&str], unsure: &[&str], untried: &[&str]) -> St
 
 /// The questions first, because only they can be of use to an agent.
 pub(crate) fn open_questions(show: &Show, asks: &[AskView]) -> String {
+    let non = &show.non;
     let (questions, notices): (Vec<&AskView>, Vec<&AskView>) =
         asks.iter().partition(|ask| ask.crew.is_some());
     let shown = |asks: &[&AskView]| {
@@ -398,7 +420,7 @@ pub(crate) fn open_questions(show: &Show, asks: &[AskView]) -> String {
         "No questions are waiting for the owner.".into()
     } else {
         format!(
-            "{}\n\nIf the owner answered one in chat, pass that on: non ask answered NUMBER ANSWER",
+            "{}\n\nIf the owner answered one in chat, pass that on: {non} ask answered NUMBER ANSWER",
             shown(&questions)
         )
     };
@@ -412,8 +434,8 @@ pub(crate) fn open_questions(show: &Show, asks: &[AskView]) -> String {
     said
 }
 
-pub(crate) fn finished(id: &str, outcome: &Outcome) -> String {
-    let next = "Find work with non next";
+pub(crate) fn finished(non: &str, id: &str, outcome: &Outcome) -> String {
+    let next = format!("Find work with {non} next");
     match outcome {
         Outcome::Done => format!("{id} is done. No review required. {next}"),
         Outcome::NeedsCheck { level } => {
@@ -424,15 +446,15 @@ pub(crate) fn finished(id: &str, outcome: &Outcome) -> String {
             };
             format!(
                 "Your work on {id} is done. Your claim has ended. The issue stays open until \
-                 {who}. To add more proof: non prove {id} TEXT\n{next}"
+                 {who}. To add more proof: {non} prove {id} TEXT\n{next}"
             )
         }
         Outcome::SentBack => format!("{id} is back in To do. {next}"),
     }
 }
 
-pub(crate) fn checked(id: &str, outcome: &Outcome) -> String {
-    let next = "Find work with non next";
+pub(crate) fn checked(non: &str, id: &str, outcome: &Outcome) -> String {
+    let next = format!("Find work with {non} next");
     match outcome {
         Outcome::Done => format!("{id} passed review and is done. {next}"),
         Outcome::NeedsCheck { .. } => {
@@ -461,12 +483,14 @@ fn same_place(failed: &Failed) -> bool {
 }
 
 /// What taking over lets go of, and how to go on with it.
-fn let_go(failed: &Failed) -> String {
+fn let_go(non: &str, failed: &Failed) -> String {
     match its_issues(failed)[..] {
         [] => String::new(),
-        [id] => format!("\nThat lets go of {id}. To go on with it, claim it again: non claim {id}"),
+        [id] => {
+            format!("\nThat lets go of {id}. To go on with it, claim it again: {non} claim {id}")
+        }
         [first, ..] => format!(
-            "\nThat lets go of what it has: {}. To go on with one of them, claim it again: non \
+            "\nThat lets go of what it has: {}. To go on with one of them, claim it again: {non} \
              claim {first}",
             its_issues(failed).join(", ")
         ),
@@ -476,20 +500,23 @@ fn let_go(failed: &Failed) -> String {
 /// What `non run` says where a command without a name has the place. Whoever starts a
 /// program by hand, or a script that does, can't take over: its own command names no run
 /// either, and would go on with that shift. But it can end it.
-pub(crate) fn before_the_start(failed: &Failed) -> String {
+pub(crate) fn before_the_start(non: &str, failed: &Failed) -> String {
     let lets_go = match its_issues(failed)[..] {
         [] => String::new(),
         _ => format!(", which lets go of {}", its_issues(failed).join(", ")),
     };
     format!(
         "If that was done for the program that you are starting, end that shift in that \
-         folder{lets_go}: non sign-off\nThen start the program again, and let it claim."
+         folder{lets_go}: {non} sign-off\nThen start the program again, and let it claim."
     )
 }
 
 /// Which command to type after a refusal, where the server only says what to do.
-pub(crate) fn hint(failed: &Failed, command: &Command) -> Option<String> {
-    let others = "What else there is: non next";
+pub(crate) fn hint(non: &str, failed: &Failed, command: &Command) -> Option<String> {
+    if failed.detail["sign_on_required"] == true {
+        return Some(format!("To sign on: {non} sign-on"));
+    }
+    let others = format!("What else there is: {non} next");
     let hint = match (failed.stand_down.as_deref()?, command) {
         ("name_in_use", Command::SignOff) if !same_place(failed) => return None,
         // There is nothing else for it to do.
@@ -497,53 +524,54 @@ pub(crate) fn hint(failed: &Failed, command: &Command) -> Option<String> {
         // What costs nothing first. An agent that is only in another folder shouldn't
         // take over from anybody.
         ("name_in_use", _) if failed.detail["started_this"] == true => {
-            "To take over from here: non sign-on --take-over".to_owned() + &let_go(failed)
+            format!("To take over from here: {non} sign-on --take-over") + &let_go(non, failed)
         }
         // Only a program whose commands name their run reads this. One that names none
         // would have gone on with that shift.
         ("name_in_use", _) if same_place(failed) && failed.detail["no_run"] == true => {
-            "To end that shift from here: non sign-on --take-over".to_owned() + &let_go(failed)
+            format!("To end that shift from here: {non} sign-on --take-over") + &let_go(non, failed)
         }
         ("name_in_use", _) if same_place(failed) => {
-            "To use another name of yours: --agent NAME\nIf that is you, and your conversation \
+            format!(
+                "To use another name of yours: --agent NAME\nIf that is you, and your conversation \
              was cleared or started again since, or if that other run has stopped for good, you \
-             can end it from here: non sign-on --take-over"
-                .to_owned()
-                + &let_go(failed)
+             can end it from here: {non} sign-on --take-over"
+            ) + &let_go(non, failed)
         }
         ("name_in_use", _) => {
-            "If that is you in another folder, go back there. Or type `non sign-off` there, \
-             which lets go of what you have, and `non sign-on` here.\nTo use another name of \
+            format!(
+                "If that is you in another folder, go back there. Or type `{non} sign-off` there, \
+             which lets go of what you have, and `{non} sign-on` here.\nTo use another name of \
              yours: --agent NAME\nIf that other shift has stopped for good, you can end it from \
-             here: non sign-on --take-over"
-                .to_owned()
-                + &let_go(failed)
+             here: {non} sign-on --take-over"
+            ) + &let_go(non, failed)
         }
         ("blocked", Command::Claim { ids, .. }) => {
             let id = ids.first()?;
-            format!("{others}\nTo claim it all the same: non claim {id} --anyway")
+            format!("{others}\nTo claim it all the same: {non} claim {id} --anyway")
         }
-        ("likely_duplicate", _) => "To do that, repeat the command with --anyway. If it is the \
+        ("likely_duplicate", _) => format!(
+            "To do that, repeat the command with --anyway. If it is the \
                                     same, add what you know to the one that is there: \
-                                    non comment ID TEXT"
-            .into(),
+                                    {non} comment ID TEXT"
+        ),
         ("claim_ended", Command::Edit { id, .. })
             if failed.detail["can_claim"] != true
                 && failed.detail["in_the_trash"] == false
                 && failed.detail["finished"] == false =>
         {
-            format!("To say what should change: non comment {id} TEXT\n{others}")
+            format!("To say what should change: {non} comment {id} TEXT\n{others}")
         }
         ("claim_ended", _)
             if failed.detail["by_owner"] == true || failed.detail["can_claim"] != true =>
         {
-            others.into()
+            others
         }
         ("claim_ended", _) => match id_of(command) {
-            Some(id) => format!("To claim it: non claim {id}\n{others}"),
-            None => others.into(),
+            Some(id) => format!("To claim it: {non} claim {id}\n{others}"),
+            None => others,
         },
-        _ => others.into(),
+        _ => others,
     };
     Some(hint)
 }
@@ -570,7 +598,7 @@ pub(crate) fn id_of(command: &Command) -> Option<&str> {
 
 /// That a report which was refused is nowhere, if that is known. It can be long, and whoever
 /// wrote it may not have it any more once it has gone on.
-pub(crate) fn not_saved(error: &ClientError, command: &Command) -> Option<String> {
+pub(crate) fn not_saved(non: &str, error: &ClientError, command: &Command) -> Option<String> {
     let (ClientError::Refused(body), Command::Done { id, text }) = (error, command) else {
         return None;
     };
@@ -582,7 +610,7 @@ pub(crate) fn not_saved(error: &ClientError, command: &Command) -> Option<String
         && body.detail["in_the_trash"] != true;
     Some(match can_comment {
         true => format!(
-            "Your report wasn't saved. To put it on the issue as a comment: non comment {id} TEXT"
+            "Your report wasn't saved. To put it on the issue as a comment: {non} comment {id} TEXT"
         ),
         false => "Your report wasn't saved, so keep it.".into(),
     })
@@ -590,15 +618,19 @@ pub(crate) fn not_saved(error: &ClientError, command: &Command) -> Option<String
 
 /// Says why there is no answer, and what that means for what was asked for.
 pub(crate) fn failed(error: ClientError, command: &Command) -> Failed {
+    failed_for("non", error, command)
+}
+
+pub(crate) fn failed_for(non: &str, error: ClientError, command: &Command) -> Failed {
     let unsure = || {
         let look = match (id_of(command), command) {
-            (Some(id), _) => format!("non view {id}"),
-            (None, Command::SignOn { .. } | Command::SignOff) => "non whoami".into(),
-            (None, Command::Ask { .. }) => "non ask list".into(),
+            (Some(id), _) => format!("{non} view {id}"),
+            (None, Command::SignOn { .. } | Command::SignOff) => format!("{non} whoami"),
+            (None, Command::Ask { .. }) => format!("{non} ask list"),
             (_, Command::Pause { .. } | Command::Resume { .. }) => {
                 "Crew and accounts in the app".into()
             }
-            _ => "non search, with words from it".into(),
+            _ => format!("{non} search, with words from it"),
         };
         format!("The outcome is unknown. Before retrying, check the result using {look}")
     };
@@ -629,7 +661,7 @@ pub(crate) fn failed(error: ClientError, command: &Command) -> Failed {
         ClientError::Unclear { why, .. } => Failed::new(why),
         ClientError::Later(error) => {
             let answered = matches!(*error, ClientError::Refused(_));
-            let mut failed = failed(*error, command);
+            let mut failed = failed_for(non, *error, command);
             if changes && failed.stand_down.as_deref() == Some(nonlinear_wire::RETIRED) {
                 failed.message.push_str(
                     "\nIt isn't known whether the earlier request went through. Ask the owner to check.",
@@ -647,20 +679,14 @@ pub(crate) fn failed(error: ClientError, command: &Command) -> Failed {
             }
             failed
         }
-        ClientError::Refused(body) => {
-            let mut hint = None;
-            if body.detail["sign_on_required"] == true {
-                hint = Some("To sign on: non sign-on".into());
-            }
-            Failed {
-                stand_down: body.stand_down.map(Into::into),
-                nothing_done: body.nothing_done,
-                message: body.message,
-                detail: body.detail,
-                notice: body.notice.map(Box::new),
-                hint,
-            }
-        }
+        ClientError::Refused(body) => Failed {
+            stand_down: body.stand_down.map(Into::into),
+            nothing_done: body.nothing_done,
+            message: body.message,
+            detail: body.detail,
+            notice: body.notice.map(Box::new),
+            hint: None,
+        },
     }
 }
 

@@ -62,12 +62,12 @@ impl Ready {
             duplicate: edits.duplicate.clone(),
             not_duplicate: edits.no_duplicate.clone(),
         };
-        let done = self.change(command, op, |_, events: Vec<i64>| {
+        let done = self.change(command, op, |show, events: Vec<i64>| {
             let id = &issue.id;
             if events.is_empty() {
                 format!("{id} already has those values. Nothing changed.")
             } else {
-                format!("Updated {id}. View it with non view {id}")
+                format!("Updated {id}. View it with {} view {id}", show.non)
             }
         });
         done.map_err(|mut failed| {
@@ -259,7 +259,7 @@ fn changes(issue: &IssueView, edits: &Edits, show: &Show) -> Result<Vec<Change>,
     let desc = edits.desc.as_ref().filter(|to| **to != issue.description);
     if title.is_some() || desc.is_some() {
         match edits.seen {
-            None => return Err(not_said_what_was_read(&issue.id)),
+            None => return Err(not_said_what_was_read(&issue.id, &show.non)),
             Some(seen) if seen != number_of(&issue.title, &issue.description) => {
                 return Err(other_texts(issue, show));
             }
@@ -370,9 +370,9 @@ fn to_leave_it_empty(failed: &Failed) -> Option<String> {
     Some(format!("To leave it empty: --clear {name}"))
 }
 
-fn not_said_what_was_read(id: &str) -> Failed {
+fn not_said_what_was_read(id: &str, non: &str) -> Failed {
     Failed::new(format!(
-        "Others can change the title or description of {id}. Nothing changed. Run non view {id}, \
+        "Others can change the title or description of {id}. Nothing changed. Run {non} view {id}, \
          read both and pass their number with --seen."
     ))
 }

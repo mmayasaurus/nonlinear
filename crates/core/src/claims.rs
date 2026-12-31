@@ -206,6 +206,18 @@ impl Store {
         anyway: bool,
         with: &[String],
     ) -> Result<ClaimReply, CoreError> {
+        self.claim_at(ctx, id, anyway, with, None)
+    }
+
+    /// A first claim can also start the shift. A refusal must leave neither behind.
+    pub fn claim_at(
+        &self,
+        ctx: &Ctx,
+        id: &str,
+        anyway: bool,
+        with: &[String],
+        start_here: Option<(crate::SignOn, &Spot)>,
+    ) -> Result<ClaimReply, CoreError> {
         // Checked here because a repeated request never reaches the change.
         let crew = crew_member(
             ctx,
@@ -215,6 +227,24 @@ impl Store {
         let others = others(with);
         self.write(ctx, "claim", &(id, anyway, with), |tx| {
             let others = others?;
+            let started;
+            let on_shift;
+            let tx = if let (None, Some((mut on, at))) = (&ctx.session, start_here) {
+                on.take_over = false;
+                let session = crew::come_on_shift(tx, crew, &on, at, true)?;
+                crate::runs::tie(tx, &session, at, Sign::Command)?;
+                started = Ctx {
+                    session: Some(session),
+                    ..ctx.clone()
+                };
+                on_shift = Tx {
+                    ctx: &started,
+                    ..*tx
+                };
+                &on_shift
+            } else {
+                tx
+            };
             let (session, limit) = own_session(tx.conn, tx.ctx, true)?.ok_or_else(|| {
                 CoreError::SignOnRequired(
                     "You must be on shift to claim an issue. Sign on first, then try again.".into(),
