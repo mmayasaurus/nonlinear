@@ -2359,7 +2359,7 @@ test('a press doesn’t move the list, also on a row that is cut by its edge', a
 })
 
 test('Shift begins where the keyboard is, and Esc forgets the place', async ({ page }) => {
-  await open(page)
+  await open(page, { folds: '' })
   const order = await ids(page)
   const chosen = async () => (await page.locator('[data-issue][aria-selected=true]').evaluateAll((all) => all.map((one) => one.getAttribute('data-issue'))))
   const at = (i: number) => row(page, order[i] ?? '')
@@ -2378,16 +2378,27 @@ test('Shift begins where the keyboard is, and Esc forgets the place', async ({ p
 
   // With the arrow keys the row where it began is in it, and going back lets go again.
   await at(2).focus()
-  for (const [key, are] of [['ArrowDown', [2, 3]], ['ArrowDown', [2, 3, 4]], ['ArrowUp', [2, 3]], ['ArrowUp', [2]], ['ArrowUp', [1, 2]]] as const) {
+  for (const [key, are, to] of [['ArrowDown', [2, 3], 3], ['ArrowDown', [2, 3, 4], 4], ['ArrowUp', [2, 3], 3], ['ArrowUp', [2], 2], ['ArrowUp', [1, 2], 1]] as const) {
     await page.keyboard.press(`Shift+${key}`)
     await expect.poll(chosen, `${key} ${are.join()}`).toEqual(are.map((i) => order[i]))
+    await expect(at(to)).toBeFocused()
   }
   // Without Shift it only walks on, and the next time it begins from there.
   await page.keyboard.press('ArrowDown')
   await page.keyboard.press('ArrowDown')
   await page.keyboard.press('ArrowDown')
+  await expect(page.locator('.issue-group').nth(2)).toBeFocused()
+  await page.keyboard.press('Shift+ArrowDown')
+  await expect(at(4)).toBeFocused()
   await page.keyboard.press('Shift+ArrowDown')
   await expect.poll(chosen).toEqual([1, 2, 4, 5].map((i) => order[i]))
+
+  await page.keyboard.press('Escape')
+  await press(page, 'Fold In review')
+  await at(3).focus()
+  await page.keyboard.press('Shift+ArrowDown')
+  await expect(at(7)).toBeFocused()
+  await expect.poll(chosen).toEqual([order[3], order[7]])
 })
 
 test('an agent who takes away the row where Shift began doesn’t make it choose others', async ({ page }) => {

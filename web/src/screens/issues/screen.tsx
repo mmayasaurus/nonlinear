@@ -18,7 +18,7 @@ import { copyLater } from '../copying.ts'
 import { useWorkBeside } from '../crew/live-crew.tsx'
 import { searchFor } from '../find/leads.ts'
 import { LiveMap } from '../map/live.tsx'
-import { useNewIssues } from '../new/live.tsx'
+import { useNewAt, useNewIssues } from '../new/live.tsx'
 import { Screen } from '../panes/panes.tsx'
 import { PauseAbove } from '../crew/live-pause.tsx'
 import { ProjectPlace, useNewIssueIn } from '../project/place.tsx'
@@ -37,7 +37,7 @@ import { arrange, rowsBySnooze, withHidden } from './arrange.ts'
 import { filtersOn } from './filter.tsx'
 import { useWithFinished } from './finished.ts'
 import { Issues, type IssuesProps } from './issues.tsx'
-import { useKeptView, viewFrom } from './kept-view.ts'
+import { useKeptView, useViewPref, viewFrom } from './kept-view.ts'
 import { LiveFlagWhy } from './live-why.tsx'
 import { LiveLook } from './look-inside.tsx'
 import { search } from './search.ts'
@@ -155,6 +155,8 @@ export function Place({ place, label, kept, team, project, saved, include, rende
       crew,
     }
   }, [fields, team, project, teams, projects, labels, crew])
+  const folds = useViewPref<string[]>(`list.folded.${place}`, (value) => Array.isArray(value) ? value.filter((id) => typeof id === 'string') : [])
+  const adding = useNewAt(known.teams, project?.team ?? team?.prefix, project?.id)
   // Those of a shared project aren’t held back by its own team: Plan counts them all, too.
   const [prefix, of] = [project?.partner_teams?.length ? undefined : team?.prefix, project?.id]
   const isHere = useCallback((row: IssueRow) => (prefix === undefined || row.team === prefix) && (of === undefined || row.project === of) && (!include || include.has(row.id)), [prefix, of, include])
@@ -230,11 +232,13 @@ export function Place({ place, label, kept, team, project, saved, include, rende
     why: (row, kind) => <LiveFlagWhy row={row} kind={kind} today={today} />,
     onOpen: (id) => { go.to(addressOf('/issue/:issue', { issue: id })) },
     onPlace: (to) => {
-      const answer = store.place(to, said(to.from === to.status ? `${to.id} has another place in its column.` : `The status of ${to.id} was changed.`, [to.id]))
+      const moved = view.layout === 'board' ? `${to.id} has another place in its column.` : `${to.id} moved in the list.`
+      const answer = store.place(to, said(to.from === to.status ? moved : `The status of ${to.id} was changed.`, [to.id]))
       undoing.sent(answer)
       return answer
     },
     onSearchEverything: isBuilt('/search') ? (typed) => { go.to(searchFor(typed)) } : undefined,
+    folds, ...adding,
     onNew: isBuilt('/new') ? onNew : undefined,
     empty: (
       <Empty
@@ -257,7 +261,7 @@ export function Place({ place, label, kept, team, project, saved, include, rende
       case 'table': return team && !project && !saved
         ? <TeamTable key={team.prefix} {...props} team={team} choice={choice} place={place} />
         : <LiveTable {...props} choice={choice} place={place} />
-      case 'calendar': return <LiveCalendar {...props} place={place} projects={here} />
+      case 'calendar': return <LiveCalendar {...props} place={place} projects={here} onNewDay={adding.onNewDay} />
       case 'timeline': return <LiveTimeline {...props} place={place} projects={here} />
       case 'map': return <LiveMap {...props} all={all} place={place} />
       default: return <Issues {...props} />

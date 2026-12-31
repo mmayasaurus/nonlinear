@@ -18,7 +18,7 @@ export const aboutNew = (id: string) => NEW + id
 export const idOfNew = (about: string) => (about.startsWith(NEW) ? about.slice(NEW.length) : undefined)
 
 /** What an issue has before anybody writes: where the last one was filed, or what it is a part of. */
-export type Begins = Pick<IssueDraft, 'team' | 'project' | 'priority' | 'parent' | 'cycle'>
+export type Begins = Pick<IssueDraft, 'team' | 'project' | 'priority' | 'parent' | 'cycle'> & Partial<Pick<IssueDraft, 'status' | 'dueOn' | 'milestone'>>
 
 const LINE = '- '
 
@@ -144,11 +144,12 @@ export function draftIn(id: string, texts: Texts, begins: Begins, before?: Issue
     project: team === undefined ? begins.project : (number(one('project') ?? '') ?? null),
     priority: team === undefined ? begins.priority : (priority ?? (0 satisfies Priority)),
     parent: team === undefined ? begins.parent : (one('parent') ?? null),
-    status: number(one('status') ?? '') ?? null,
+    status: team === undefined ? begins.status ?? null : number(one('status') ?? '') ?? null,
     startsOn: one('start') ?? null,
-    dueOn: one('due') ?? null,
+    dueOn: team === undefined ? begins.dueOn ?? null : one('due') ?? null,
     ...(kind !== undefined ? { kind } : {}),
     ...(area !== undefined ? { area } : {}),
+    ...(team === undefined && begins.milestone !== undefined && { milestone: begins.milestone }),
     ...(one('milestone') !== undefined && { milestone: number(one('milestone') ?? '') }),
     labels: several('label').flatMap((value) => number(value) ?? []),
     ...(several('field').length > 0 && { fields: several('field') }),

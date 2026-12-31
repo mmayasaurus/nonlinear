@@ -108,13 +108,17 @@ export function putDown(groups: readonly Group[], { row, to, at }: Carried, know
   const column = groups.find(({ id }) => id === to)
   const status = column && statusIn(column, row.team, known)
   if (!column || status === undefined) return null
+  return placeIn(column.rows, row, at, status, isByHand)
+}
+
+export function placeIn(rows: readonly IssueRow[], row: IssueRow, at: number, status: number, isByHand: boolean): Place | null {
   // Teams share a column, and each has an order of its own in it.
   const above = (rows: readonly IssueRow[]) => rows.findLast((one) => one.status === status)?.id ?? null
-  const others = column.rows.filter(({ id }) => id !== row.id)
+  const others = rows.filter(({ id }) => id !== row.id)
   const after = isByHand ? above(others.slice(0, at)) : null
   if (status === row.status) {
-    const was = column.rows.findIndex(({ id }) => id === row.id)
-    if (!isByHand || (was >= 0 && above(column.rows.slice(0, was)) === after)) return null
+    const was = rows.findIndex(({ id }) => id === row.id)
+    if (!isByHand || (was >= 0 && above(rows.slice(0, was)) === after)) return null
   }
   return { id: row.id, from: row.status, status, after, had: row.claim && { crew: row.claim.crew, since: row.claim.since } }
 }

@@ -19,6 +19,7 @@ import { LiveLook } from '../issues/look-inside.tsx'
 import { usualView, type View } from '../issues/view.ts'
 import { useViewSearch, ViewSearch } from '../issues/view-search.tsx'
 import { OWNER } from '../issues/words.tsx'
+import { useNewAt } from '../new/live.tsx'
 import { Screen } from '../panes/panes.tsx'
 import { useIsBuilt, useKept, useScreenKeys } from '../shell/around.ts'
 import { useSaidEdit } from '../shell/noted.ts'
@@ -112,7 +113,9 @@ export function Mine() {
   const why: IssuesProps['why'] = (row, kind) => <LiveFlagWhy row={row} kind={kind} today={today} />
 
   const allSnoozed = all.length > 0 && all.every(({ id }) => snoozing.of.has(id))
+  const adding = useNewAt(known.teams)
   const shared: IssuesProps = {
+    ...adding,
     ...work,
     label: 'My issues',
     kept: 'Kept for My issues',
@@ -189,7 +192,7 @@ export function Mine() {
           {layout === 'table'
             ? <LiveTable {...shared} place="mine" choice={choice} />
             : layout === 'calendar'
-              ? <LiveCalendar {...shared} place="mine" projects={known.projects} />
+              ? <LiveCalendar {...shared} place="mine" projects={known.projects} onNewDay={adding.onNewDay} />
               : <Issues {...shared} />}
         </Screen>
       )}

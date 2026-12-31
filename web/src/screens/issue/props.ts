@@ -295,6 +295,7 @@ export interface IssuePageProps {
   onAddSubIssue?: (() => void) | undefined
   onSearch: (typed: string) => void
   onTie: (kind: TieKind, other: string) => void
+  onDuplicate?: (other: string, status: Change) => void
   onUntie: (link: Link) => void
   onNotRelated: (from: string) => void
   onAllMentions?: (() => void) | undefined
@@ -303,6 +304,7 @@ export interface IssuePageProps {
   onMoveTeam?: (() => void) | undefined
   onSaveTemplate?: ((name: string) => Promise<unknown>) | undefined
   onCopyMarkdown: () => void
+  onCopyBrief?: () => void
   onCopyBranch: () => void
   onTrash: () => void
   /** In the head: `AskAbout`, which opens the chat with the project's orchestrator. */

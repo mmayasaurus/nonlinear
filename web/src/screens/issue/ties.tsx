@@ -12,6 +12,7 @@ import type { IssueView } from '../../wire/IssueView.ts'
 import type { NamedIn } from '../../wire/NamedIn.ts'
 import type { Link } from '../../wire/Link.ts'
 import type { StatusView } from '../../wire/StatusView.ts'
+import { useAsked } from '../issues/claim-question.tsx'
 import { FoundLine, foundMark } from './found-line.tsx'
 import { Face, Goes, Part, useNeighbor, useOwnDoing, type People } from './pieces.tsx'
 import type { FoundIssue, IssuePageProps, TieKind, To, Writing } from './props.ts'
@@ -50,7 +51,8 @@ interface TiesProps {
   writing: Writing
   found: readonly FoundIssue[] | null
   onSearch: (typed: string) => void
-  onTie: (kind: TieKind, other: string) => void
+  onTie: IssuePageProps['onTie']
+  onDuplicate?: IssuePageProps['onDuplicate']
   onUntie: (link: Link) => void
   onNotRelated: (from: string) => void
   onAllMentions?: (() => void) | undefined
@@ -284,7 +286,11 @@ function Row({ name, link, named, statuses, people, claimedBy, to, onChange }: P
 }
 
 /** First how the two belong together, then which one it is. */
-function Tie({ issue, writing, found, onSearch, onTie, children }: TiesProps & { children: string }) {
+function Tie({ issue, statuses, writing, found, onSearch, onTie, onDuplicate, children }: TiesProps & { children: string }) {
+  const ask = useAsked()
+  const from = statuses.find((one) => one.name === issue.status)?.id
+  const duplicate = statuses.find((one) => one.kind === 'duplicate' && !one.hidden)
+  const [isClosing, setClosing] = useState(false)
   const [how, setHow] = useState<TieKind | null>(null)
   const [isChoosing, setChoosing] = useState(false)
   const [typed, setTyped] = useState('')
@@ -316,12 +322,22 @@ function Tie({ issue, writing, found, onSearch, onTie, children }: TiesProps & {
               note={note}
               onAction={() => {
                 setTyped('')
+                setClosing(false)
                 setHow(kind)
               }}
             >
               {name}
             </MenuItem>
           ))}
+          {onDuplicate && duplicate && from !== undefined && issue.finished_at === null && (
+            <MenuItem note={`Link the original issue and close ${issue.id}.`} onAction={() => {
+              setTyped('')
+              setClosing(true)
+              setHow('duplicate_of')
+            }}>
+              Mark as duplicate and close…
+            </MenuItem>
+          )}
         </MenuSection>
       </Menu>
       <Menu
@@ -348,6 +364,7 @@ function Tie({ issue, writing, found, onSearch, onTie, children }: TiesProps & {
               />
             </span>
             <strong>{`${issue.id} ${how ? tieName(how).toLowerCase() : ''}…`}</strong>
+            {isClosing && <span className="issue-note">Choosing an issue closes {issue.id} as a duplicate.</span>}
             {/* An issue belongs to one other issue only. So this is said before one is chosen. */}
             {how === 'parent' && parent && <span className="issue-note">{`The current parent is ${parent.issue}. Choose another issue to replace it.`}</span>}
           </div>
@@ -385,7 +402,16 @@ function Tie({ issue, writing, found, onSearch, onTie, children }: TiesProps & {
                 )
               }
               onAction={() => {
-                if (how) onTie(how, one.id)
+                if (isClosing) {
+                  if (!onDuplicate || !duplicate || from === undefined || issue.finished_at !== null) return
+                  ask([{ what: { issue: issue.id }, changes: [{ field: 'status', from, to: duplicate.id }] }], at, {
+                    returnTo: button,
+                    send: ([edit]) => {
+                      const status = edit?.changes[0]
+                      if (status) onDuplicate(one.id, status)
+                    },
+                  })
+                } else if (how) onTie(how, one.id)
               }}
             >
               <FoundLine issue={one} typed={typed} />

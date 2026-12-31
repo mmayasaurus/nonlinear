@@ -332,7 +332,7 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
     send(checkPlace(checkedSince(issue)), text, { check: { id, had, pass, text } }, then)
   }
   /** It shows on this page, whichever of the two issues it is a change of. */
-  const changeTie = (op: Extract<Op, { edit: unknown } | { relate: unknown } | { unrelate: unknown }> | { owner: Extract<OwnerOp, { not_related: unknown }> }) => {
+  const changeTie = (op: Extract<Op, { edit: unknown } | { edit_issue: unknown } | { relate: unknown } | { unrelate: unknown }> | { owner: Extract<OwnerOp, { not_related: unknown }> }) => {
     undoing.sent(send('ties', null, op, saved(nothing)).answer)
   }
   const parentOf = (child: string, from: string | null, to: string | null) => {
@@ -543,6 +543,9 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
           else if (kind === 'child') parentOf(other, null, id)
           else changeTie(tie(id, kind, other, 'relate'))
         }}
+        onDuplicate={(other, status) => {
+          changeTie({ edit_issue: { id, changes: [status], duplicate: [other], blocked_by: [], not_blocked_by: [] } })
+        }}
         onUntie={({ kind, issue: other }: Link) => {
           if (kind === 'parent') parentOf(id, other, null)
           else if (kind === 'child') parentOf(other, id, null)
@@ -558,6 +561,9 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
         })}
         onCopyMarkdown={() => {
           copyLater(id, store.call({ window: { as_text: { id } } }))
+        }}
+        onCopyBrief={() => {
+          copyLater(`${id} brief`, store.call({ brief: { id, part: null } }))
         }}
         onCopyBranch={() => {
           copyLater('Branch name', Promise.resolve(issue.branch_name))

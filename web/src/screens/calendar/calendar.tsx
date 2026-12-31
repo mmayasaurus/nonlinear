@@ -39,7 +39,7 @@ import { spanSaid } from '../timeline/bars.ts'
 import '../issues/issues.css'
 import { bandsIn, type Band } from './bands.ts'
 import { byDay, monthShown, SHOWN, weekShown, type Begins, type CalendarZoom } from './by-day.ts'
-import { Day, type Dragging } from './day.tsx'
+import { Day, type Dragging, type NewOnDay } from './day.tsx'
 import { idOfKey, isMoreKey, lateKey, moreKey } from './keys.ts'
 import { changedMeanwhile, moveSaid, toDay, type Move, type PlannedRow } from './moves.ts'
 import { FEW, Side, useLoose } from './side.tsx'
@@ -47,7 +47,7 @@ import { Turner } from './turner.tsx'
 import { WeekDay, WeekHeads } from './week.tsx'
 import './calendar.css'
 
-export interface CalendarProps extends RowActions, SearchHere, Omit<RowsLook, 'show' | 'words' | 'returnTo' | 'onWho' | 'whoIsOpen' | 'why'> {
+export interface CalendarProps extends Pick<NewOnDay, 'onNewDay'>, RowActions, SearchHere, Omit<RowsLook, 'show' | 'words' | 'returnTo' | 'onWho' | 'whoIsOpen' | 'why'> {
   /** All that the place has, with their planned starts if there are any. The view decides which
       of them show. */
   rows: readonly PlannedRow[]
@@ -475,6 +475,9 @@ export function Calendar(props: CalendarProps) {
 
   // ---------- The way through the month ----------
 
+  const [newDay, setNewDay] = useState<string>()
+  const newStop = days.find(({ day }) => day === newDay)?.day ?? days.find(({ day }) => day >= today)?.day ?? days[0]?.day
+  const adding = { onNewDay: props.onNewDay, off, newStop }
   const [stop, setStop] = useState<string | null>(null)
   const full = days.filter(({ issues, more }) => issues.length + more > 0)
   const stopDay = full.some(({ day }) => day === stop) ? stop : ((full.find(({ day }) => day >= today && (isWeek || day.startsWith(month.slice(0, 7)))) ?? full[0])?.day ?? null)
@@ -577,13 +580,14 @@ export function Calendar(props: CalendarProps) {
                     if (!toOtherDay(event)) around.onKeyDownCapture(event)
                   }}
                   onFocusCapture={({ target }) => {
+                    if (target instanceof HTMLElement && target.dataset['newDay']) setNewDay(target.dataset['newDay'])
                     const day = target.closest<HTMLElement>('[data-day]')?.dataset['day']
                     if (day !== undefined && target.closest('[data-key]')) setStop(day)
                   }}
                 >
                   {isWeek ? (
                     <>
-                      <WeekHeads days={days.map(({ day }) => day)} today={today} isNarrow={isNarrow} />
+                      <WeekHeads {...adding} days={days.map(({ day }) => day)} today={today} isNarrow={isNarrow} />
                       {weeks.map((week) => (
                         <div className="calendar-one-week" key={from} data-narrow={isNarrow || undefined} style={{ '--lanes': week.lanes } as CSSProperties}>
                           <Bands week={week} />
@@ -613,6 +617,7 @@ export function Calendar(props: CalendarProps) {
                         <Bands week={week} />
                         {week.days.map((one) => (
                           <Day
+                            {...adding}
                             key={one.day}
                             {...{ one, today, known, chosen, list, onOpen, returnTo }}
                             isFar={!one.day.startsWith(month.slice(0, 7))}
@@ -873,6 +878,16 @@ function useSize(box: RefObject<HTMLElement | null>, isThere: boolean, first: { 
 function toOtherDay(event: KeyboardEvent<HTMLElement>): boolean {
   const { key, target, currentTarget, metaKey, ctrlKey, altKey, shiftKey } = event
   if (metaKey || ctrlKey || altKey || shiftKey) return false
+  if (target instanceof HTMLElement && target.dataset['newDay']) {
+    const step = { ArrowLeft: -1, ArrowRight: 1, ArrowDown: 7, ArrowUp: -7 }[key]
+    if (!step) return false
+    const dates = [...currentTarget.querySelectorAll<HTMLElement>('[data-new-day]')]
+    const at = dates.indexOf(target)
+    event.preventDefault()
+    event.stopPropagation()
+    dates[at + step]?.focus()
+    return true
+  }
   // Issues, and "2 more" below them. The buttons inside of an issue keep their keys.
   if (!(target instanceof HTMLElement) || target.dataset['key'] === undefined) return false
   const days = [...currentTarget.querySelectorAll<HTMLElement>('[data-day]')]

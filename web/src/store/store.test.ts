@@ -421,6 +421,23 @@ test('of two edits to one field the last one counts, also if the first is slow o
   }
 })
 
+test('keeping the other status also cancels the duplicate link that would close the issue', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('edit_issue')
+  const id = 'TST-1'
+  const closing = outcome(store.call({ edit_issue: {
+    id, changes: [{ field: 'status', from: 1, to: 4 }], duplicate: ['TST-2'], blocked_by: [], not_blocked_by: [],
+  } }))
+  held(server).refuse(409, 'Changed.', { field: 'status', what: id, now: 2 })
+  await closing
+  const [conflict] = store.unsaved()
+  expect(conflict?.state).toBe('changed')
+  conflict?.answer('theirs', 2)
+  expect(server.held).toHaveLength(0)
+  expect(store.unsaved()).toHaveLength(0)
+})
+
 test('a later title leaves refused links in the list', async () => {
   for (const link of ['not_blocked_by', 'related', 'not_related', 'duplicate']) {
     expect(changesLinks({ edit_issue: { id: 'TST-1', changes: [], blocked_by: [], not_blocked_by: [], [link]: ['TST-2'] } }), link).toBe(true)
