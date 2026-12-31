@@ -159,7 +159,7 @@ fn holds(kind: TrashKind) -> usize {
         TrashKind::Team => 0,
         TrashKind::Project => 1,
         TrashKind::Issue => 2,
-        TrashKind::Note => 4,
+        TrashKind::Note | TrashKind::File => 4,
         _ => 3,
     }
 }
@@ -391,6 +391,24 @@ impl Binned {
 
     /// What it is on or in, however far up, if that is in the trash.
     fn lies_in(&self, conn: &Connection) -> Result<Option<Binned>, CoreError> {
+        if self.kind == TrashKind::File && self.issue.is_none() {
+            // A file can still be reached through any other page that shares it.
+            let mut pages =
+                conn.prepare_cached("SELECT page_id FROM page_files WHERE attachment_id=?1")?;
+            let mut hidden = None;
+            for id in pages.query_map([self.id], |r| r.get(0))? {
+                let page = Binned::numbered(conn, TrashKind::Page, id?)?;
+                hidden = if page.place == Place::Outside {
+                    page.lies_in(conn)?
+                } else {
+                    Some(page)
+                };
+                if hidden.is_none() {
+                    break;
+                }
+            }
+            return Ok(hidden);
+        }
         if self.kind == TrashKind::Page {
             let above = conn
                 .query_row(
@@ -836,6 +854,12 @@ pub(crate) fn take_out(
         touch(tx, issue)?;
     }
     said.save(tx, kind)?;
+    if one.kind == TrashKind::Team {
+        crate::docs_folders::new_team(tx, None, Some(one.id))?;
+    }
+    if matches!(one.kind, TrashKind::Team | TrashKind::Automation) {
+        crate::automations::after_restore(tx, Some(one))?;
+    }
 
     // Whoever changed a group of labels meanwhile wasn't told of what is in the trash.
     let mut back = Vec::new();
@@ -1016,7 +1040,9 @@ pub(crate) fn changed_since_filing(
                        AND NOT EXISTS(SELECT 1 FROM events WHERE step = ?2
                            AND kind = 'issue.create' AND issue_id = part.id))
                    OR EXISTS(SELECT 1 FROM claims WHERE issue_id = i.id)
-                   OR EXISTS(SELECT 1 FROM comments WHERE issue_id = i.id)
+                   OR EXISTS(SELECT 1 FROM comments c WHERE c.issue_id = i.id
+                       AND NOT EXISTS(SELECT 1 FROM events e WHERE e.step = ?2
+                           AND e.kind = 'comment.add' AND e.after ->> 'comment' = c.id))
                    OR EXISTS(SELECT 1 FROM handoffs WHERE issue_id = i.id)
                    OR EXISTS(SELECT 1 FROM asks WHERE issue_id = i.id))";
     Ok(conn

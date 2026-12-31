@@ -614,7 +614,9 @@ fn count_contents(
          drawings AS (SELECT id FROM canvases WHERE {drawings}),
          pins AS (SELECT id FROM notes WHERE pin_kind='canvas' AND pin_ref IN drawings AND trashed_at IS NULL)
          SELECT (SELECT count(*) FROM drawings), (SELECT count(*) FROM pins),
-            (SELECT count(*) FROM canvas_files WHERE canvas_id IN drawings AND (note_id=0 OR note_id IN pins)),
+            (SELECT count(*) FROM canvas_files WHERE canvas_id IN drawings AND (note_id=0 OR note_id IN pins))
+              + (SELECT count(DISTINCT a.id) FROM page_files f JOIN attachments a ON a.id=f.attachment_id
+                 WHERE f.page_id IN inside AND a.trashed_at IS NULL),
             (SELECT count(*) FROM inside),
             (SELECT count(*) FROM messages m JOIN rooms r ON r.id=m.room_id WHERE m.trashed_at IS NULL AND {projects})"
     );

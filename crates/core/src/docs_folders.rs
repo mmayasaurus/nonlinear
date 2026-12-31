@@ -7,7 +7,7 @@ use rusqlite::{Connection, params};
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use crate::{Actor, CoreError, Ctx, Store, code::Fenced, home, pages::allowed_projects};
+use crate::{Actor, CoreError, Ctx, Store, Tx, code::Fenced, home, pages::allowed_projects};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DocsFolder {
@@ -59,6 +59,28 @@ fn check_place(c: &Connection, id: i64, path: &str, name: &str) -> Result<(), Co
                 "Docs already has a folder with this name. Choose another folder.".into(),
             ));
         }
+    }
+    Ok(())
+}
+
+// Permission covered the teams that could see the project when the owner agreed.
+pub(crate) fn new_team(tx: &Tx, project: Option<i64>, team: Option<i64>) -> Result<(), CoreError> {
+    let changed = tx.conn.execute(
+        "UPDATE docs_folders SET agents=0,revision=revision+1 WHERE agents AND
+         (project_id=?1 OR project_id IN (SELECT id FROM projects WHERE team_id=?2
+          UNION ALL SELECT project_id FROM project_teams WHERE team_id=?2))",
+        (project, team),
+    )?;
+    if changed > 0 {
+        // Undoing the team change shouldn't undo the notice or grant access again.
+        let notice = Tx {
+            ctx: &crate::store::SYSTEM,
+            ..*tx
+        };
+        crate::asks::add_notice(
+            &notice,
+            "A team joined a project. Agent access to its Mac folders is off. To allow access again, open the folder settings in Docs.",
+        )?;
     }
     Ok(())
 }

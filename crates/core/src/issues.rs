@@ -1171,18 +1171,24 @@ pub(crate) fn scheduled(
     owner: Option<&String>,
     due_on: Option<String>,
 ) -> Result<i64, CoreError> {
+    let team_id = crate::teams::team_id(tx.conn, team)?;
+    if let Some(name) = owner
+        && let Some(crew) = crate::people::person(tx.conn, &json!(name))?
+            .can_be_chosen()?
+            .crew
+        && !crate::claims::may_work_in(tx.conn, crew, team_id)?
+    {
+        return Err(CoreError::Invalid(
+            "Choose an agent who can work on this team.".into(),
+        ));
+    }
     let mut new = NewIssue {
         owners: owner.cloned().into_iter().collect(),
         due_on,
         team: Some(team.into()),
         ..Default::default()
     };
-    let chosen = crate::templates::scheduled(
-        tx,
-        crate::teams::team_id(tx.conn, team)?,
-        &mut new,
-        template,
-    )?;
+    let chosen = crate::templates::scheduled(tx, team_id, &mut new, template)?;
     let given = Given::read(
         &new,
         parse_labels(&new.labels)?,

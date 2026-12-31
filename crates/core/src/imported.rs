@@ -1696,6 +1696,16 @@ impl Copying<'_> {
             let name = crate::crew::readable_name(&p.name)?;
             let color = imported_color(p.color.as_deref())?;
             at_most(sizes::WHOLE, &p.goal, "A project goal", SHORTER)?;
+            if let Some(project) = old
+                && self.tx.conn.query_row(
+                    "SELECT EXISTS(SELECT value FROM json_each(?2) EXCEPT
+                     SELECT team_id FROM projects WHERE id=?1 EXCEPT
+                     SELECT team_id FROM project_teams WHERE project_id=?1)",
+                    (project, serde_json::to_string(&teams)?), |r| r.get::<_, bool>(0),
+                )?
+            {
+                crate::docs_folders::new_team(self.tx, Some(project), None)?;
+            }
             let id = self.tx.conn.query_row(
                 "INSERT INTO projects(id,team_id,name,goal,state,priority,lead_crew_id,color,starts_on,due_on)
                 VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10) ON CONFLICT(id) DO UPDATE SET team_id=excluded.team_id,
