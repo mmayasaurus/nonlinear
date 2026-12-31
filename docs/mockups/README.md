@@ -690,7 +690,11 @@ These drawings take the place of the older ones where the plans changed on Decem
 | Watching agents, Every agent beside the chat that started it | `LeadAgents`, `LeadAgentsDark`, `LeadAgentOpen`, `LeadHelperOpen`, `LeadSideBySide` |
 | Stage 12, Task 13c | `ProjectCode`, `ChatNewCode` |
 | Stage 4, Task 14b | `TabsEverything`, `TabsEverythingDark`, `TabsEverythingSmall`, `TabsRightClick`, `TabsBeside` |
+| Stage 4, Task 14b, arranging tabs | `TabsLayout`, `TabsLayoutDark`, `TabsLayoutSmall`, `TabsDrop`, `LayoutSave` |
 | Stage 4, Task 14c | `SidebarOwn`, `SidebarOwnDark`, `SidebarOwnSmall`, `SidebarMenu` |
 | Stage 4, Task 14d | `RightClickTab`, `RightClickMessage` |
+| Stage 12, Task 9e | `BringOtherAi`, `BringRemembers`, `BringRemembersDark`, `BringSetup` |
 
 The folders in `FavoriteFolder` become named sections. In `SidebarOwn`, Docs is moving into Every morning. Look and feel is in Wool shop, so it no longer appears under Projects.
+
+`BringOtherAi` replaces the first choice in `ChatsBringIn`. The steps for bringing in conversations continue there. `BringRemembers` shows the separate review of a pasted answer.

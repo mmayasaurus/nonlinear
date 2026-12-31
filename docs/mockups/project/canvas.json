@@ -11970,6 +11970,94 @@
    "expand": "fill",
    "is_interactive": true
   },
+  "TabsLayout.dc.html": {
+   "x": 0,
+   "y": 230540,
+   "w": 1440,
+   "h": 900,
+   "title": "A conversation, a page and an issue",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "TabsLayoutDark.dc.html": {
+   "x": 1520,
+   "y": 230540,
+   "w": 1440,
+   "h": 900,
+   "title": "A conversation, a page and an issue, dark",
+   "page": "later",
+   "expand": "fill"
+  },
+  "TabsLayoutSmall.dc.html": {
+   "x": 3040,
+   "y": 230540,
+   "w": 960,
+   "h": 640,
+   "title": "Two panes and the issue back in the tab row",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "TabsDrop.dc.html": {
+   "x": 0,
+   "y": 231670,
+   "w": 1440,
+   "h": 900,
+   "title": "Moving an issue below the wiki page",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "LayoutSave.dc.html": {
+   "x": 1520,
+   "y": 231670,
+   "w": 1440,
+   "h": 900,
+   "title": "Saving the layout as Morning",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "BringOtherAi.dc.html": {
+   "x": 0,
+   "y": 232800,
+   "w": 1440,
+   "h": 900,
+   "title": "Bring in from another AI",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "BringRemembers.dc.html": {
+   "x": 1520,
+   "y": 232800,
+   "w": 1440,
+   "h": 900,
+   "title": "What Claude remembers",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "BringRemembersDark.dc.html": {
+   "x": 3040,
+   "y": 232800,
+   "w": 1440,
+   "h": 900,
+   "title": "What Claude remembers, dark",
+   "page": "later",
+   "expand": "fill"
+  },
+  "BringSetup.dc.html": {
+   "x": 4560,
+   "y": 232800,
+   "w": 1440,
+   "h": 900,
+   "title": "Waiting for an export during setup",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
   "PhoneAdd.dc.html": {
    "x": 0,
    "y": 1074,
@@ -13993,6 +14081,15 @@
   "SidebarMenu.dc.html",
   "RightClickTab.dc.html",
   "RightClickMessage.dc.html",
+  "TabsLayout.dc.html",
+  "TabsLayoutDark.dc.html",
+  "TabsLayoutSmall.dc.html",
+  "TabsDrop.dc.html",
+  "LayoutSave.dc.html",
+  "BringOtherAi.dc.html",
+  "BringRemembers.dc.html",
+  "BringRemembersDark.dc.html",
+  "BringSetup.dc.html",
   "PhoneAdd.dc.html",
   "PhoneScan.dc.html",
   "PhoneDigits.dc.html",

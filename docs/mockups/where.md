@@ -115,6 +115,9 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `TabsEverything`, `TabsEverythingDark`, `TabsEverythingSmall` | One row for pages, chats, rooms, canvases and projects | not built | shell.tsx | Pins in named sidebar sections, pin and menu at the head of a page. |
 | `TabsRightClick` | Right-click on a project in the sidebar | not built | shell.tsx | Open in new tab, Open beside, Pin to sidebar, Copy link. |
 | `TabsBeside` | A conversation beside a wiki page | not built | shell.tsx | A joined tab and a close button on each side. |
+| `TabsLayout`, `TabsLayoutDark`, `TabsLayoutSmall` | A conversation beside a wiki page and an issue | not built | shell.tsx | The conversation has the keys. In the smallest window the issue goes back into the row. |
+| `TabsDrop` | Dragging NON-14 below the wiki page | not built | shell.tsx | The lower half of the page lights up and names the destination. |
+| `LayoutSave` | Saving the arrangement as Morning | not built | shell.tsx | An earlier layout is pinned in Every morning. |
 | `SidebarOwn`, `SidebarOwnDark`, `SidebarOwnSmall` | Moving Docs into Every morning | not built | shell.tsx | Places in a new order, two named sections, Projects and the fixed foot. |
 | `SidebarMenu` | Menus for a place and a section | not built | shell.tsx | Move or hide Chats, rename or remove Wool shop, find hidden places or reset the sidebar. |
 | `RightClickTab` | Right-click on the Claims and status tab | not built | shell.tsx | Pin to sidebar and Keep at the left are separate actions. |
@@ -135,6 +138,7 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 |---|---|---|---|---|
 | `StartYou` | First start step 1: owner name | built | `/welcome`, welcome.tsx | |
 | `StartTeam` | First start step 2: first team | built | `/welcome`, welcome.tsx | |
+| `BringSetup` | Bring in from another AI during setup | not built | welcome.tsx | Continue while Claude prepares an export and drop the file later. |
 | `StartBackup`, `StartBackupDark`, `StartBackupSmall` | First start step 3: second backup folder | built | `/welcome`, welcome.tsx | |
 | `StartAgent` | First start step 4: first agent | replaced | Replaced by `StartNon` | |
 | `TeamSwitch`, `TeamSwitchSmall` | Top-left team switcher menu with counts | built | switch.tsx | |
@@ -839,6 +843,8 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `WalkHalfDone` | Resuming a half-finished guided setup after restart | page ready | half-page.tsx, walk.tsx | Gallery only |
 | `WalkConnectHere` | Missing-setup callout card on Preferences, Phones | page ready | connect-here.tsx, walk.tsx | Gallery only |
 | `ChatsBringIn`, `ChatsBringInDark` | Five sources for importing old AI conversations | not built | | |
+| `BringOtherAi` | Choose a source and what to bring in | not built | | Replaces the first choice in ChatsBringIn. Conversations, projects and what the AI remembers are separate choices. |
+| `BringRemembers`, `BringRemembersDark` | Review seven lines pasted from Claude | not built | | Choose who gets each note. The email address and another person’s name start unchecked. |
 | `ChatsBringClaude` | Importing a Claude export with drop zone and missing file | not built | | |
 | `ChatsBringMac` | Local Claude Code and Codex chats found on Mac | not built | | |
 | `ChatsBringChoose`, `ChatsBringChooseDark`, `ChatsBringChooseSmall` | Picking conversations to import with search and project | not built | | |
