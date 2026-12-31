@@ -13,6 +13,8 @@ import { draftFromLimit, LimitControl, resolveLimit, type LimitDraft } from './l
 import { companyNameOf, formatLimit, formatMoney, keyDescription, keyNeedsSecret } from './money.ts'
 import './keys.css'
 
+export const limitNote = 'Whichever limit is reached first stops new messages and ends a reply that would go over it.'
+
 export function KeyLink({ row, companies, billing = false }: { row: KeyRow; companies: readonly Company[]; billing?: boolean }) {
   const company = companies.find(({ id }) => id === row.settings.company)
   if (!company) return null
@@ -206,7 +208,7 @@ export function AllKeysLimitDialog({
       title="Monthly limit for all API keys"
       sub={`${formatMoney(data.spent)} spent this calendar month · Currently ${formatLimit(data.month)}`}
       onClose={() => { if (canClose) onClose() }}
-      note="Whichever limit is reached first stops new requests."
+      note={limitNote}
       actions={
         <>
           <Button isDisabled={!canClose} onPress={onClose}>Cancel</Button>
