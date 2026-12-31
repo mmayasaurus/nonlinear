@@ -1,7 +1,9 @@
 import { beforeAll, expect, test, vi } from 'vitest'
 import type { CanvasThing } from '../../wire/CanvasThing.ts'
 import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
-import type { Shape } from './sync.ts'
+import { Sync, type Shape } from './sync.ts'
+import { partsOf } from './take.tsx'
+import { insideOf, nameOf } from './said.ts'
 
 // With the real Excalidraw, and only as much of a page as it asks for while it is loaded.
 
@@ -25,7 +27,7 @@ test('what an agent wrote in short becomes whole shapes, with words and arrows',
   const things = [
     thing(1, { id: 'a', type: 'rectangle', x: 0, y: 0, width: 100, height: 60, label: 'One' }),
     thing(2, { id: 'b', type: 'ellipse', x: 300, y: 0, width: 100, height: 60, text: 'Two' }, { name: 'The second' }),
-    thing(3, { id: 'c', type: 'arrow', x: 110, y: 30, width: 180, height: 0, start: '#1', end: 'the second' }),
+    thing(3, { id: 'c', type: 'arrow', x: 110, y: 30, width: 180, height: 0, start: '#1', end: 'the   second' }),
     thing(4, { id: 'd', type: 'frame', x: -20, y: -20, width: 500, height: 200, customData: { screen: { id: 7, version: 2 } } }, { name: 'All' }),
   ]
   const all = toWhole(things, [], things)
@@ -48,11 +50,53 @@ test('an agent moves a box that was drawn by hand: its words go along, also afte
     expect(all.filter(({ type }) => type === 'text')).toMatchObject([{ id: 'w', text: 'New', containerId: 'a' }])
     expect(by(all, 'a')['boundElements']).toEqual([{ type: 'text', id: 'w' }])
   }
+  // A live update replaces only the shapes it returns. Clearing the words must remove the old text too.
+  const cleared = thing(1, { ...box, label: '' }, { whole: true, change: 3 })
+  expect(by(toWhole([cleared], before, []), 'w')).toMatchObject({ isDeleted: true })
+  expect(toWhole([cleared, words], [], []).some((shape) => shape.id === 'w' && !shape.isDeleted)).toBe(false)
+  // The preview and the list should agree with the drawing, including after another edit to the text.
+  expect(insideOf([renamed, words]).get('a')).toBe('New')
+  expect(nameOf(cleared, insideOf([words, cleared]).get('a')).isNamed).toBe(false)
+  expect(nameOf(renamed, insideOf([renamed, { ...words, change: 4 }]).get('a')).name).toBe('“Four”')
   const moved = thing(1, { ...box, x: 1000 }, { whole: true, change: 2 })
   for (const all of [toWhole([moved], before, []), toWhole([moved, words], [], [])]) {
     expect(all.filter(({ id }) => id === 'w')).toHaveLength(1)
     expect(Number(by(all, 'w')['x'])).toBeGreaterThan(1000)
   }
+})
+
+test('a screen can have the ID of a choice without becoming the whole canvas or the selection', () => {
+  const screens = ['all', 'selected', 'other'].map((id, n) => thing(n + 1, { id, type: 'frame' }))
+  const parts = partsOf(screens, screens.slice(2), insideOf(screens))
+  expect(new Set(parts.map(({ id }) => id)).size).toBe(parts.length)
+})
+
+test('the words of a box fit in a saved ID and never take the place of another shape', async () => {
+  const long = 'x'.repeat(256)
+  const things = [
+    thing(1, { id: 'a', type: 'rectangle', label: 'One' }),
+    thing(2, { id: 'a:label', type: 'ellipse' }),
+    thing(3, { id: long, type: 'rectangle', label: 'Two' }),
+  ]
+  const shapes = toWhole(things, [], things)
+  expect(by(shapes, 'a:label')['type']).toBe('ellipse')
+  expect(new Set(shapes.map(({ id }) => id)).size).toBe(5)
+  expect(shapes.every(({ id }) => new TextEncoder().encode(id).length <= 256)).toBe(true)
+
+  const { boardOf } = await import('./excalidraw.ts')
+  let all: readonly Shape[] = []
+  const board = boardOf({
+    getSceneElementsIncludingDeleted: () => all, getAppState: () => ({}),
+    updateScene: ({ elements }: { elements: readonly Shape[] }) => { all = elements },
+  } as unknown as Parameters<typeof boardOf>[0])
+  const sync = new Sync(1, { draw: vi.fn() }, { drawn: vi.fn(), overtook: vi.fn() })
+  sync.open(board, things.slice(0, 1), 1)
+  sync.take(things.slice(1), 2)
+  expect(by(all, 'a:label')['type']).toBe('ellipse')
+  expect(all.find(({ containerId }) => containerId === 'a')).toMatchObject({ text: 'One' })
+  sync.take([thing(1, { id: 'a', type: 'rectangle' }, { change: 3, gone: true })], 3)
+  expect(by(all, 'a:label')['isDeleted']).toBe(false)
+  expect(all.find(({ containerId }) => containerId === 'a')?.isDeleted).toBe(true)
 })
 
 test('a screen takes its parts along, and a deleted one leaves them on the canvas', async () => {

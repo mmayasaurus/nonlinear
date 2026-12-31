@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, type ReactNode } from 'react'
+import { lazy, Suspense, use, useState, type ReactNode } from 'react'
 import { FileTrigger } from 'react-aria-components/FileTrigger'
 import { Icon } from '../../icons/icon.tsx'
 import type { IconName } from '../../icons/icons.ts'
@@ -9,6 +9,7 @@ import { Words } from '../../parts/long-words.tsx'
 import { Menu } from '../../parts/menu.tsx'
 import { Segments } from '../../parts/segments.tsx'
 import type { FileView } from '../../wire/FileView.ts'
+import { Around } from '../shell/around.ts'
 import type { FileContent, Proves } from '../usage-and-files.ts'
 import { fileKind, MOST_TO_PLAY, opensOnMac, plainSize } from './kinds.ts'
 import { Face, Since, whoIs, type FaceOf } from './said.tsx'
@@ -64,6 +65,7 @@ export function FilePage(props: FilePageProps) {
           {opensOnMac(name) && <Button size="snug" off={off} onPress={onOpen}>Open</Button>}
           <Button size="snug" off={off} onPress={onShowInFinder}>Show in Finder</Button>
         </span>
+        {use(Around)?.favorite}
         {more !== undefined && <Menu label="More" button={<IconButton icon="more" iconSize={18} label="More" />}>{more}</Menu>}
       </header>
       <div className="file-both">

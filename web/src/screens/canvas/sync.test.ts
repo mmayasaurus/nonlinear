@@ -62,6 +62,16 @@ test('an agent changes what is under the hand: nothing jumps, the hand wins, and
   await settled()
   expect([paper.x('a'), server.draws.length, sync.state().unsaved]).toEqual([7, 1, 0])
 
+  // The Mac can ask to close before the hand lets go. No unmount follows a "done" answer.
+  paper.hand = 'hand'
+  paper.draw('a', { x: 8 })
+  sync.changed()
+  sync.flush()
+  expect(sync.state().unsaved).toBe(1)
+  await settled()
+  expect(server.things.get('a')?.body).toMatchObject({ x: 8 })
+  paper.hand = null
+
   // The drag keeps its place, but the server kept the newer HTML. Copy needs that mark now.
   const mark = (id: number) => ({ screen: { id, version: id } })
   paper.draw('screen', { type: 'frame', x: 30, customData: mark(1) })
@@ -86,6 +96,12 @@ test('typing stays unsaved through another change until the window flushes it', 
   await settled()
   expect(server.things.get('a')?.body).toMatchObject({ text: 'After' })
   expect([paper.x('b'), sync.state().unsaved]).toEqual([20, 0])
+  // The summary goes in the same request as the drawing. A split pair breaks the request.
+  const words = 'x'.repeat(58) + '😀 more'
+  draw('a', { text: words })
+  await settled()
+  expect(server.draws.at(-1)?.say).not.toMatch(/[\ud800-\udfff]/u)
+  expect(server.things.get('a')?.body).toMatchObject({ text: words })
 })
 
 test('what is drawn while the server is away, or says no, is saved later, also after the page was left', async () => {
@@ -146,13 +162,28 @@ test('a name that is still on its way is taken: the next screen comes without it
   const { paper, sync, draw } = open(server)
   draw('a', { type: 'frame', name: 'Phone' })
   draw('b', { type: 'frame', name: 'phone' })
-  paper.draw('c', { type: 'frame', name: 'Tablet' })
-  draw('d', { type: 'frame', name: 'Tablet' })
+  paper.draw('c', { type: 'frame', name: 'Café' })
+  draw('d', { type: 'frame', name: 'Cafe\u0301' })
   const placed = sync.saved().then(() => server.things.size)
   await settled()
   expect(await placed).toBe(4)
   expect(sync.state()).toEqual({ unsaved: 0, refused: null })
-  expect([...server.things.values()].map(({ name }) => name)).toEqual(['Phone', '', 'Tablet', ''])
+  expect([...server.things.values()].map(({ name }) => name)).toEqual(['Phone', '', 'Café', ''])
+})
+
+test('deleting a new shape before its first save is refused leaves the other shapes free to save', async () => {
+  const server = new CanvasServer('A', () => undefined)
+  const { draw, sync } = open(server)
+  server.says = 'No.'
+  draw('a', { x: 1 })
+  draw('a', { isDeleted: true })
+  draw('b', { x: 2 })
+  await settled()
+  server.says = null
+  sync.again()
+  await settled()
+  expect(sync.state()).toEqual({ unsaved: 0, refused: null })
+  expect([...server.things.keys()]).toEqual(['b'])
 })
 
 test('two windows and an agent change the same things at once, and all end up the same', async () => {
