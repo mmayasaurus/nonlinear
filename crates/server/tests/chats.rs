@@ -814,6 +814,11 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | WindowOp::GitHub
                 | WindowOp::ReposToChoose
                 | WindowOp::Fit { .. }
+                | WindowOp::CodeFolders { .. }
+                | WindowOp::CodeLook { .. }
+                | WindowOp::CodeFile { .. }
+                | WindowOp::CodeTree { .. }
+                | WindowOp::OpenTool { .. }
                 | WindowOp::AtLogin { .. }
                 | WindowOp::MacShows
                 | WindowOp::AskForNotices

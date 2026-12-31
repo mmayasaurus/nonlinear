@@ -6,6 +6,7 @@ mod call;
 mod canvas;
 pub mod carry;
 mod chats;
+mod code;
 mod crew;
 mod edit;
 mod folders;
@@ -54,6 +55,7 @@ pub use chats::{
     ChatSaid, ChatSent, ChatSetting, ChatState, ChatStep, ChatWait, ModelView, NewChat,
     NewChatFile, SaidBy, SaidState, Tuning,
 };
+pub use code::{Against, CodeChange, CodeFile, CodeFolder, CodeHow, CodeKind, CodeLook};
 pub use crew::{
     AccountMove, AccountRemoved, AccountView, Accounts, AgentWork, AtWorkOn, Became, CrewMember,
     CrewName, HookChange, HookDoes, HookPlace, HookedPart, Lately, NewAccount, RunsOn, SignedIn,
@@ -72,7 +74,7 @@ pub use own_models::{
     RunsWhere, UNTIL_QUIT,
 };
 pub use paid::{NO_PROFILES, PAID, before_the_folder, paid, take_out_paid};
-pub use path::plain;
+pub use path::{plain, repository_at};
 pub use practice::*;
 pub use process::Process;
 pub use pulls::{GhState, GitHubNow, PullKind, PullMark, PullState, PullView, RepoChoice, RepoNow};

@@ -266,6 +266,28 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             tuning: Tuning::default(),
         }),
         WindowOp::Chats(ChatOp::WhoWorks),
+        WindowOp::CodeFolders { id: "TST-1".into() },
+        WindowOp::CodeLook {
+            id: "TST-1".into(),
+            folder: word.into(),
+            against: nonlinear_wire::Against::Start,
+        },
+        WindowOp::CodeFile {
+            id: "TST-1".into(),
+            folder: word.into(),
+            path: word.into(),
+            was: None,
+            against: nonlinear_wire::Against::Start,
+            anyway: false,
+        },
+        WindowOp::CodeTree {
+            id: "TST-1".into(),
+            folder: word.into(),
+        },
+        WindowOp::OpenTool {
+            id: "TST-1".into(),
+            folder: word.into(),
+        },
         WindowOp::Fit {
             folder: format!("/{word}").into(),
         },

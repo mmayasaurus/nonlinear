@@ -44,6 +44,8 @@ non create --type bug "The menu opens twice"              # something else that 
 non learn --source ABC-12 "The build needs Xcode 27"      # what others should know
 ```
 
+- To explain a file in the Code tab, use its path from the top of the work folder in a comment.
+  For example, `non comment TST-14 "What this does (src/claims.rs): The first agent gets the issue."`
 - **Proof:** `--line` is the number of a line under "Done means", as the brief shows it. Show
   each line.
 - **Files:** one from the folder where you work goes as it is. One from elsewhere, such as a

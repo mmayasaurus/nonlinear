@@ -1199,6 +1199,9 @@ export class Store {
     })).answer
   readonly place = (to: Place, then?: (events: readonly number[]) => void): Promise<number[]> =>
     this.send({ owner: { place: to } }, then && ((events) => { then(events ?? []) })).answer
+  readonly followFolder = (id: string, n: string, changed: () => void, until: AbortSignal) =>
+    this.#carrier.folder?.(id, n, changed, until)
+
   readonly fetchFile: Carrier['file']['fetch'] = (sha, how) => this.#carrier.file.fetch(sha, how)
   /** While a file is on its way, the window has something that isn't saved: whoever sent it
       attaches it once it is there, and that never happens if the window goes before. */

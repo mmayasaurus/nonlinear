@@ -3382,7 +3382,11 @@ async fn the_window_key_opens_everything_the_owner_may_do() {
             | WindowOp::BeforeGoingBack { .. }
             | WindowOp::ShowFromBefore { .. }
             | WindowOp::GoBack { .. } => 404,
-            WindowOp::ShowKeptCopies
+            WindowOp::CodeLook { .. }
+            | WindowOp::CodeFile { .. }
+            | WindowOp::CodeTree { .. }
+            | WindowOp::OpenTool { .. }
+            | WindowOp::ShowKeptCopies
             | WindowOp::NonLink
             | WindowOp::LinkNon
             | WindowOp::KeptInCopies
@@ -3528,6 +3532,11 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::GitHub
         | WindowOp::ReposToChoose
         | WindowOp::Fit { .. }
+        | WindowOp::CodeFolders { .. }
+        | WindowOp::CodeLook { .. }
+        | WindowOp::CodeFile { .. }
+        | WindowOp::CodeTree { .. }
+        | WindowOp::OpenTool { .. }
         | WindowOp::Drafts
         | WindowOp::DraftsNamed { .. }
         | WindowOp::MacShows
@@ -3764,7 +3773,12 @@ async fn a_copy_that_can_only_be_looked_at_changes_nothing() {
             | WindowOp::PracticeIssueUrl { .. }
             | WindowOp::PracticeReport
             | WindowOp::PracticeProgress
-            | WindowOp::LinearKey => 403,
+            | WindowOp::LinearKey
+            // The folders of today have nothing to do with a copy from another day.
+            | WindowOp::CodeLook { .. }
+            | WindowOp::CodeFile { .. }
+            | WindowOp::CodeTree { .. }
+            | WindowOp::OpenTool { .. } => 403,
             WindowOp::NonLink => 400,
             WindowOp::CanvasSince { .. }
             | WindowOp::BeforeJoin { .. }

@@ -6,6 +6,7 @@ import { AnyTexts } from './any-texts.tsx'
 import { asked } from './asked.ts'
 import { CanvasPage } from './canvas.tsx'
 import { ChatScreens } from './chats.tsx'
+import { CodeScreens } from './code.tsx'
 import { CrewScreens } from './crew.tsx'
 import { DocsScreens } from './docs.tsx'
 import { FolderScreens } from './folders.tsx'
@@ -47,6 +48,7 @@ export const pages: Readonly<Record<string, { about: string; show: () => ReactNo
   map: { about: 'What waits for what, as boxes with lines between them', show: () => <MapPage /> },
   canvas: { about: 'A canvas: drawing, notes, the list of things, and all canvases', show: () => <CanvasPage /> },
   issue: { about: 'The page of one issue', show: () => <IssueGallery /> },
+  code: { about: 'The Code tab of an issue: its changed files and one of them', show: () => <CodeScreens /> },
   crew: { about: 'Crew, one agent, adding one, AI accounts and hooks', show: () => <CrewScreens /> },
   rooms: { about: 'Rooms: the list, what was said, and who hears it', show: () => <RoomsGallery /> },
   there: { about: 'Who is there, pausing, talk between agents, and taking back', show: () => <ThereGallery /> },

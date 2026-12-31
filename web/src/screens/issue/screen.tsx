@@ -1,5 +1,8 @@
-import { useEffect, useMemo, useState, useSyncExternalStore, type MouseEvent } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useState, useSyncExternalStore, type MouseEvent } from 'react'
 import { lasting, useClock } from '../../parts/ago.tsx'
+import { useGoesAway } from '../../parts/hanging.ts'
+import { Leads } from '../../parts/link.tsx'
+import { Words } from '../../parts/long-words.tsx'
 import { clockNow } from '../../parts/clock.ts'
 import { restAfter } from '../../parts/drafts.ts'
 import { answerDraft } from '../../parts/question.tsx'
@@ -28,7 +31,7 @@ import { useKeptHistory } from '../history/reader.ts'
 import { HistoryTexts, useHistoryTexts } from '../history/texts.tsx'
 import { useNewIssues } from '../new/live.tsx'
 import { useIsBuilt, useKept, useScreenKeys } from '../shell/around.ts'
-import { useGo } from '../shell/router.tsx'
+import { useChoice, useGo } from '../shell/router.tsx'
 import { addressOf, type ScreenProps } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import { MovingTeam } from '../team/moving.tsx'
@@ -39,6 +42,19 @@ import { changeMeans } from './means-changes.ts'
 import { useSendsFrom } from './sent.ts'
 
 // The page of an issue, with what the store has.
+
+const Code = lazy(() => import('../code/screen.tsx'))
+
+function IssueTabs({ id, code }: { id: string; code: boolean }) {
+  const href = addressOf('/issue/:issue', { issue: id })
+  const tabs = useGoesAway<HTMLElement>(() => document.querySelector<HTMLElement>('.issue-tabs [aria-current="page"]'))
+  return (
+    <nav ref={tabs} className="issue-tabs" aria-label="Pages of the issue">
+      <Leads className="page-tab" href={href} current={!code}>Issue</Leads>
+      <Leads className="page-tab" href={`${href}?view=code`} current={code}>Code</Leads>
+    </nav>
+  )
+}
 
 export function IssueScreen({ issue: id = '' }: ScreenProps) {
   const name = useSameIssue(id)
@@ -55,10 +71,27 @@ function useLast<T>(now: T): T {
 
 function OneIssue({ id, name }: { id: string; name: string }) {
   const { issue, problem } = useIssue(id)
+  const [view] = useChoice('view', 'issue', ['issue', 'code'])
+  const { copy } = useBasics()
   // Its drafts go by what the window calls it, so the page shows it under that ID and no other.
   const now = useLast(issue?.id === useCalledNow(id) ? issue : undefined)
   // The window has shown by now whether there is such an issue. What comes here only waits.
   if (!now) return problem === undefined ? null : <p className="issue-quiet">{problem}</p>
+  const code = typeof copy === 'string' && view === 'code'
+  if (code) {
+    return (
+      <div className="issue-screen">
+        <div className="issue">
+          <header className="issue-head">
+            <span className="issue-id">{now.id}</span>
+            <h1 className="issue-head-title"><Words>{now.title}</Words></h1>
+            <IssueTabs id={now.id} code />
+          </header>
+          <Suspense fallback={<p className="issue-quiet">Loading files…</p>}><Code id={now.id} /></Suspense>
+        </div>
+      </div>
+    )
+  }
   return <Page issue={now} name={name} />
 }
 
@@ -166,7 +199,7 @@ const wordsOf = ({ field, to }: Change) => (field === 'touches' ? (to as string[
 function Page({ issue, name }: { issue: IssueView; name: string }) {
   const { id } = issue
   const store = useStore()
-  const { owner_name: owner, crew: everybody, teams } = useBasics()
+  const { owner_name: owner, crew: everybody, teams, copy } = useBasics()
   const off = useNotNow()
   const go = useGo()
   const isBuilt = useIsBuilt()
@@ -303,6 +336,7 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
   return (
     <div className="issue-screen" onClickCapture={openFile}>
       <IssuePage
+        tabs={typeof copy === 'string' && <IssueTabs id={id} code={false} />}
         {...{ name, flags, choices, crew, spent, to, writing, off, found, uploads, openFact }}
         statusTimes={{
           entries: statusTimesAnswer?.answer,

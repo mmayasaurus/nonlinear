@@ -63,6 +63,11 @@ pub trait Desk: Send + Sync {
     /// fails, the copy has to go again, and it wasn't saved.
     fn save_as(&self, name: &str, from: &Path) -> Result<Option<PathBuf>, String>;
 
+    /// A folder the owner can hand to an app they choose on the Mac.
+    fn open_tool(&self, _folder: &nonlinear_core::code::Fenced) -> Result<(), String> {
+        Err("Open the folder in your editor on the Mac.".into())
+    }
+
     /// Opens an address in the owner's browser. It begins with `http://` or `https://`.
     fn open_link(&self, url: &str) -> Result<(), String>;
 
@@ -389,6 +394,9 @@ pub enum AskedOfMac {
         name: String,
         from: PathBuf,
     },
+    OpenTool {
+        folder: PathBuf,
+    },
     OpenLink {
         url: String,
     },
@@ -586,6 +594,12 @@ impl Desk for StandIn {
             failed(error)
         })?;
         Ok(Some(to))
+    }
+
+    fn open_tool(&self, folder: &nonlinear_core::code::Fenced) -> Result<(), String> {
+        self.done(AskedOfMac::OpenTool {
+            folder: folder.path().into(),
+        })
     }
 
     fn open_link(&self, url: &str) -> Result<(), String> {

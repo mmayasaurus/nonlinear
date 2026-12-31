@@ -158,7 +158,12 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::InSettings { .. } => what_the_screens_read,
             WindowOp::BeforeJoin { .. } => two_labels_that_become_one,
             WindowOp::GitHub | WindowOp::ReposToChoose => what_is_linked_to_github,
-            WindowOp::Fit { .. } => what_the_window_shows,
+            WindowOp::Fit { .. }
+            | WindowOp::CodeFolders { .. }
+            | WindowOp::CodeLook { .. }
+            | WindowOp::CodeFile { .. }
+            | WindowOp::CodeTree { .. }
+            | WindowOp::OpenTool { .. } => what_the_window_shows,
             WindowOp::Limits
             | WindowOp::Tokens { .. }
             | WindowOp::SessionFolders

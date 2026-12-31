@@ -31,6 +31,7 @@ mod chat_tuning;
 mod chats;
 mod claims;
 mod clock;
+pub mod code;
 mod crew;
 mod crew_settings;
 mod cut_off;
