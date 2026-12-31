@@ -254,7 +254,8 @@ export function useLines({ around, shown, isOwn, takes: given, nearest }: LinesP
       } else if (key !== undefined && isHoldingDown() && !scrolling.isAway()) {
         // It has to be scrolled to, and that waits until nothing is held down any more.
         frame.current = requestAnimationFrame(look)
-      } else if (now.current.every((list) => list.keys.length === 0) || ++tries > TRIES) {
+      } else if (++tries > TRIES || (tries > 3 && now.current.every((list) => list.keys.length === 0))) {
+        // An empty list stays empty. A folded one that is just being opened has its lines by now.
         leave()
         document.querySelector('main')?.focus({ preventScroll: true })
       } else {
