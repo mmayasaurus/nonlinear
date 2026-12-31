@@ -14,6 +14,7 @@ import type { Undoing } from '../shell/undoing.tsx'
 import { notesOfThisWindow, type Note, type Notes } from './notes.ts'
 import { aboutNew, draftIn, FROM_TITLE, idOfNew, isNothing, isSameText, leftOver, listRequest, parts, textsIn, textsOf, type Begins, type Part, type Texts } from './kept.ts'
 import { addedWords, countedIssues } from './several.ts'
+import { isOfTeam } from '../issues/of-team.ts'
 
 // What the window knows about new issues, beside their drafts, which are the store's: which one
 // is open, which are on their way to the server, and what it said to them. New issue can be
@@ -216,7 +217,7 @@ export class NewIssues {
     const kept = this.#store.pref(prefs.last)
     const { team, project } = (typeof kept === 'object' && kept !== null && !Array.isArray(kept) ? kept : {}) as { team?: unknown; project?: unknown }
     const its = teams.find(({ prefix }) => prefix === team)
-    const found = its && projects.find((one) => one.id === project && one.team === its.prefix)
+    const found = its && projects.find((one) => one.id === project && isOfTeam(one, its.prefix))
     return { team: (its ?? teams[0])?.prefix ?? '', project: found?.id ?? null, priority: 0, parent: null }
   }
 

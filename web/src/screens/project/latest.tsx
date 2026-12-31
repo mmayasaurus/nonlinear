@@ -107,6 +107,8 @@ interface DraftWaitsProps {
   crew: readonly CrewView[]
   /** The owner has begun to change its words. Then they go on there, and nothing is published from here. */
   isBegun: boolean
+  /** It was sent before somebody looked at something else and came back. */
+  isOnItsWay: boolean
   onPublish: (update: WrittenUpdate) => Promise<unknown>
   onWrite: () => void
   onShowIssues: OnShowIssues
@@ -115,9 +117,10 @@ interface DraftWaitsProps {
 }
 
 /** An update that somebody has written, and that only the owner can publish. */
-export function DraftWaits({ ref, draft, since, lastDay, planned, today, crew, isBegun, onPublish, onWrite, onShowIssues, roomHref, off }: DraftWaitsProps) {
+export function DraftWaits({ ref, draft, since, lastDay, planned, today, crew, isBegun, isOnItsWay, onPublish, onWrite, onShowIssues, roomHref, off }: DraftWaitsProps) {
   const { id, health, text, drafted_by, at, done_since: { length: more } } = draft
-  const [isGoing, setGoing] = useState(false)
+  const [isSending, setGoing] = useState(false)
+  const isGoing = isSending || isOnItsWay
   const [refused, setRefused] = useState<string>()
   // Somebody can write it anew while it is read here. Then the same button would publish what nobody has read.
   const { begins, isStill } = useRestsForNewWords(String(id))

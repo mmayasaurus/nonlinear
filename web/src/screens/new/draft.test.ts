@@ -62,6 +62,9 @@ test('switching templates replaces only untouched defaults and keeps the authorâ
   const next = withTemplate(edited, { ...one, id: 2, shape: { ...one.shape, kind: 'Fix', done_means: ['Second check'] } }, known, first)
   expect(next.after).toMatchObject({ title: full.title, description: edited.description, kind: 'Fix', files: full.files, owners: full.owners })
   expect(toNewIssue(next.after, labels, []).done_means).toEqual(['It is said', 'Second check'])
+  // Another team can share the project.
+  const theirs = { ...known, projects: [{ id: 9, team: 'WEB', partner_teams: ['TST'] }] }
+  expect(withTemplate({ ...full, project: null }, { ...one, shape: { ...one.shape, project: 9 } }, theirs as unknown as typeof known).after.project).toBe(9)
 })
 
 test('a draft with two labels of a pick-one group sends the last choice, in either order', () => {

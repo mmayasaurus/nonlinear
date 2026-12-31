@@ -88,6 +88,9 @@ export function useFavorites(built: readonly Built[], views: SavedView[] | undef
       built, basics, icons: {}, calledNow: store.calledNow, rowOf,
     })
     const icon = target?.icon
+    // Each favorite goes by its own team, and not by the one that the sidebar shows.
+    const cycles = /^\/team\/([^/]+)\/cycles$/.exec(path)?.[1]
+    if (cycles !== undefined && !basics.teams.find(({ prefix }) => prefix === cycles)?.cycles) return unavailable
     if (path.startsWith('/view/')) {
       if (!views) return loading
       const view = views.find(({ id }) => viewAddress(id) === path)

@@ -12,6 +12,7 @@ import type { Known } from '../issues/view.ts'
 import { CountCell, DayCell, DoneCell, IdCell, LabelsCell, LinkCell, NamesCell, NumberCell, OwnChoicesCell, PriorityCell, ProjectCell, StatusCell, TextCell, TitleCell, WaitedCell, WhenCell, WhoCell } from './cells.tsx'
 import type { Compare, TableChoice } from './order.ts'
 import { ownEdit, ownValue, type OwnField } from './own.ts'
+import { isOfTeam } from '../issues/of-team.ts'
 
 // Every column of the table, in one list. What stands in a cell, what can be done there, how
 // it is sorted and what is added up in the head of a group: all of it is said here, and
@@ -174,9 +175,9 @@ const builtIn: readonly Column[] = [
     compare: by(({ project }, known) => known.projects.find(({ id }) => id === project)?.name ?? null),
     change: {
       as: 'one',
-      // A project belongs to one team.
+      // Teams can share a project.
       choices: (rows, known) => [
-        ...projectChoices({ ...known, projects: known.projects.filter(({ team }) => rows.every((row) => row.team === team)) }),
+        ...projectChoices({ ...known, projects: known.projects.filter((one) => rows.every((row) => isOfTeam(one, row.team))) }),
         { id: NONE, values: [null], name: 'No project', icon: 'close' },
       ],
       value: ({ project }) => (project === null ? NONE : String(project)),

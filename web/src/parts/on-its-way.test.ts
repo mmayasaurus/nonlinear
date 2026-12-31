@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { Op } from '../wire/Op.ts'
-import { answerOnItsWay, checkOnItsWay, isOnItsWay } from './on-its-way.ts'
+import { answerOnItsWay, checkOnItsWay, isOnItsWay, updateOnItsWay } from './on-its-way.ts'
 import type { QuestionProps } from './question.tsx'
 import type { VerdictProps } from './verdict.tsx'
 
@@ -61,6 +61,14 @@ test('a new agent, a new account and a change of an agent stay on their way, wha
     expect(isOnItsWay([...others, goes(sent)], other)).toBe(false)
     expect(isOnItsWay([refused(sent)], now)).toBe(false)
   }
+})
+
+test('an update that was sent is known again by whoever comes back to its project', () => {
+  const publish: Op = { owner: { publish_update: { project: 3, draft: null, health: 'on_track', text: 'It goes on.' } } }
+  const keep: Op = { draft_update: { project: '3', over: null, health: 'on_track', text: 'It goes on.' } }
+  expect([publish, keep].map((op) => updateOnItsWay([goes(op)], 3))).toEqual(['publish', 'keep'])
+  expect(updateOnItsWay([goes(publish)], 4)).toBeUndefined()
+  expect(updateOnItsWay([refused(publish)], 3)).toBeUndefined()
 })
 
 test('what the server refused isn’t on its way any more', () => {

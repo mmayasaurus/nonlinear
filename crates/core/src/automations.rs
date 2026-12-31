@@ -329,12 +329,11 @@ pub(crate) fn take_back(tx: &Tx, event: &Event) -> Result<String, CoreError> {
         crate::trash::put_in(tx, &item, None)?;
         return Ok("Moved the automation to Trash.".into());
     }
-    save(
-        tx,
-        Some(&from),
-        read(&event.before)?,
-        event.before["before"].as_i64(),
-    )?;
+    // The one that it stood before can be in the trash by now. Then it stands last.
+    let there = list(tx.conn, team_id(tx.conn, &from.team)?)?;
+    let before = event.before["before"].as_i64();
+    let before = before.filter(|id| there.iter().any(|one| one.id == *id));
+    save(tx, Some(&from), read(&event.before)?, before)?;
     Ok("Restored the automation.".into())
 }
 

@@ -548,6 +548,42 @@ fn removing_a_comment_takes_its_edits_but_leaves_the_new_comment() {
     }
 }
 
+/// The words of a milestone are kept among the drafts of its project, which stays.
+#[test]
+fn removing_a_milestone_takes_its_edits_but_leaves_those_of_its_project() {
+    let b = Bench::quick();
+    let project = common::edits::new_project("Shop");
+    let project = b.store.add_project(&owner_ctx(), project).unwrap();
+    let form = nonlinear_wire::MilestoneForm {
+        project,
+        name: WORD.into(),
+        ..Default::default()
+    };
+    let saved = b.store.save_milestone(&owner_ctx(), None, &form, None);
+    let id = saved.unwrap().id;
+    let key = format!("draft.project-{project}.milestone {id} name");
+    let draft = json!({"from": WORD, "text": "A change."});
+    common::keep(&b, &key, draft.clone()).unwrap();
+    let goal = format!("draft.project-{project}.goal");
+    common::keep(&b, &goal, json!({"from": "", "text": "Keep this."})).unwrap();
+    trash(&b, TrashKind::Milestone, id);
+    let these = shown(&b.store, &these(&[(TrashKind::Milestone, &id)]));
+    let CoreError::Unsent { message, shown } =
+        b.store.empty_trash(&owner_ctx(), &these).unwrap_err()
+    else {
+        panic!("nobody was asked about the edit");
+    };
+    assert!(message.contains("change the milestone"), "{message}");
+    let yes = nonlinear_wire::EmptyTrash::Confirmed {
+        these,
+        anyway: shown,
+    };
+    b.store.empty_trash_as_shown(&owner_ctx(), &yes).unwrap();
+    assert!(!has_the_word(&b));
+    assert_eq!(b.store.drafts().unwrap()[0].key, goal);
+    assert!(common::keep(&b, &key, draft).is_err());
+}
+
 /// In the room of an issue a comment can become a decision or a fact. What is written for that
 /// begins with a copy of the comment.
 #[test]

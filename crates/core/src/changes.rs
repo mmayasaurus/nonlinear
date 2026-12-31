@@ -179,7 +179,14 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         "board.renumber" => (&[], Others::Column),
         // A question says which issue it is about.
         "issue.team" => (
-            &[Part::Asks, Part::Inbox, Part::Trash, Part::Views],
+            // A cycle can lose its last issue by it, or get one again.
+            &[
+                Part::Asks,
+                Part::Inbox,
+                Part::Teams,
+                Part::Trash,
+                Part::Views,
+            ],
             Others::Naming,
         ),
         "status.add"

@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, type RefObject } from 'react'
 import { useGoesAway } from './hanging.ts'
 
 /** What can have the focus for a moment in the place of something in it that went away. */
-const PLACES = 'li, tr, section, ol, ul, table, aside, [role=group]'
+const PLACES = 'li, tr, [role=row], section, ol, ul, table, aside, [role=group]'
 
 /** For a button in a line, a row or a part of a page that can go away by itself: a number that
     comes to nothing, a fold with nothing in it any more, a graph without numbers. The focus goes to

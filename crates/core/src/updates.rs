@@ -454,12 +454,13 @@ fn happened(conn: &Connection, project: i64, after: i64) -> Result<[Vec<i64>; 4]
     let mut query = conn.prepare_cached(&format!(
         "SELECT i.id, {},
              max(CASE e.kind WHEN 'issue.create' THEN 1
-                 WHEN 'issue.project' THEN e.after -> 'fields' ->> 'project' IS i.project_id ELSE 0 END),
+                 WHEN 'issue.project' THEN e.after -> 'fields' ->> 'project' IS i.project_id
+                 WHEN 'issue.team' THEN e.after ->> 'project' IS i.project_id ELSE 0 END),
              {}, max(e.kind = 'check.fail')
          FROM issues i JOIN statuses s ON s.id = i.status_id JOIN teams t ON t.id = i.team_id
          JOIN events e ON e.issue_id = i.id AND e.id > ?2
          WHERE i.project_id = ?1 AND i.trashed_at IS NULL AND t.trashed_at IS NULL
-           AND e.kind IN ('issue.status','issue.create','issue.project','check.fail')
+           AND e.kind IN ('issue.status','issue.create','issue.project','issue.team','check.fail')
          GROUP BY i.id ORDER BY i.id",
         came_to("'done'"),
         came_to("'canceled','duplicate'")

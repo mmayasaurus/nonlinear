@@ -41,6 +41,7 @@ import { useKeptView, viewFrom } from './kept-view.ts'
 import { LiveFlagWhy } from './live-why.tsx'
 import { LiveLook } from './look-inside.tsx'
 import { usualView } from './view.ts'
+import { isOfTeam } from './of-team.ts'
 
 // "All issues" of a team, and the issues of a project, with what the store has.
 
@@ -130,16 +131,19 @@ export function Place({ place, label, kept, team, project, saved, include, rende
   const today = useClock(dayAt)
 
   const { teams, projects, labels, crew } = basics
-  const known = useMemo(
-    () => team ? ({
-      fields, teams: [team],
-      projects: projects.filter((one) => one.team === team.prefix),
-      labels: labels.filter((one) => one.team === null || one.team === team.prefix),
+  const known = useMemo(() => {
+    if (!team) return { fields, teams, projects, labels, crew }
+    // The issues of a shared project come from several teams, each with its own statuses and labels.
+    const here = teams.filter(({ prefix }) => (project ? isOfTeam(project, prefix) : prefix === team.prefix))
+    return {
+      fields, teams: here,
+      projects: projects.filter((one) => here.some(({ prefix }) => isOfTeam(one, prefix))),
+      labels: labels.filter((one) => one.team === null || here.some(({ prefix }) => prefix === one.team)),
       crew,
-    }) : { fields, teams, projects, labels, crew },
-    [fields, team, teams, projects, labels, crew],
-  )
-  const [prefix, of] = [team?.prefix, project?.id]
+    }
+  }, [fields, team, project, teams, projects, labels, crew])
+  // Those of a shared project aren’t held back by its own team: Plan counts them all, too.
+  const [prefix, of] = [project?.partner_teams?.length ? undefined : team?.prefix, project?.id]
   const isHere = useCallback((row: IssueRow) => (prefix === undefined || row.team === prefix) && (of === undefined || row.project === of) && (!include || include.has(row.id)), [prefix, of, include])
   const all = useRows(prefix === undefined ? {} : { team: prefix })
   const current = useMemo(() => (of === undefined && !include ? all : all.filter(isHere)), [all, of, include, isHere])
@@ -246,7 +250,7 @@ export function Place({ place, label, kept, team, project, saved, include, rende
   }
   return (
     <>
-      {!renderIssues && <PauseAbove team={prefix} project={of} />}
+      {!renderIssues && <PauseAbove team={team?.prefix} project={of} />}
       {show()}
       {toMove.length > 0 && <MovingTeam rows={toMove} onClose={() => { setMoving([]) }} />}
     </>

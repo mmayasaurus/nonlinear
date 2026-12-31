@@ -17,6 +17,7 @@ import { useSendingTold } from '../panes/sending.tsx'
 import type { Suggestion, SuggestedField } from './made-of.ts'
 import type { Seen } from './seen.ts'
 import type { ShownProps } from './shown.tsx'
+import { isOfTeam } from '../issues/of-team.ts'
 
 const fields: Record<SuggestedField, string> = { type: 'Type', project: 'Project', priority: 'Priority', labels: 'Label', owners: 'Owner' }
 
@@ -174,7 +175,7 @@ export function Suggestions({ issue, team, types, known, row, hrefOf, onSettle, 
 function choices(field: SuggestedField, known: ShownProps['known'], team: string, types: readonly string[]) {
   switch (field) {
     case 'type': return types.map((id) => ({ id, name: id }))
-    case 'project': return known.projects.filter((one) => one.team === team).map(({ id, name }) => ({ id, name }))
+    case 'project': return known.projects.filter((one) => isOfTeam(one, team)).map(({ id, name }) => ({ id, name }))
     case 'labels': return known.labels.filter((one) => one.team === null || one.team === team).map((one) => ({ id: one.id, name: labelName(one) }))
     case 'owners': return [{ id: 'owner', name: 'You' }, ...known.crew.map(({ name }) => ({ id: name, name }))]
     case 'priority': return priorities.filter((id) => id !== 0).map((id) => ({ id, name: priorityName(id) }))

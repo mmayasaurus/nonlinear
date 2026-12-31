@@ -467,6 +467,29 @@ fn a_rule_can_set_its_own_field_without_starting_a_circle() {
     assert_eq!(b.store.automation_runs("TST").unwrap().len(), 1);
 }
 
+/// Where it stood before is said by the next one, and that can be gone.
+#[test]
+fn a_change_goes_back_when_the_next_rule_lies_in_the_trash() {
+    let b = Bench::quick();
+    let when = || json!({"changed":"title"});
+    let to = |level: i64| json!([{"set":{"field":"priority","to":level}}]);
+    let first = rule(&b, "First", when(), to(1));
+    let next = rule(&b, "Next", when(), to(2));
+    let from = b.store.automations("TST").unwrap()[0].clone();
+    let renamed = Automation {
+        name: "Another".into(),
+        ..from.clone()
+    };
+    let saved = b
+        .store
+        .save_automation(&owner_ctx(), Some(&from), &renamed, Some(next))
+        .unwrap();
+    common::bin::trash(&b, nonlinear_core::TrashKind::Automation, next);
+    b.store.undo(&owner_ctx(), saved.events[0], None).unwrap();
+    let left = b.store.automations("TST").unwrap();
+    assert_eq!((left[0].id, &*left[0].name), (first, "First"));
+}
+
 #[test]
 fn trash_never_takes_an_agents_work() {
     let b = Bench::quick();

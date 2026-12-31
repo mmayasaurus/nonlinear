@@ -773,6 +773,16 @@ impl Store {
                           OR p.team_id IN (SELECT after ->> 'team' FROM events WHERE id>?2 AND kind='team.put_back')
                           OR r.crew_a IN (SELECT after ->> 'crew' FROM events WHERE id>?2 AND kind='crew.bring_back')
                           OR r.crew_b IN (SELECT after ->> 'crew' FROM events WHERE id>?2 AND kind='crew.bring_back'))
+                   -- These have no issue, and weren't on the page while what they are about lay in the trash.
+                   AND event_id NOT IN (
+                       SELECT l.event_id FROM inbox l JOIN events e ON e.id=l.event_id
+                       LEFT JOIN automations a ON l.kind='automation' AND a.id=e.after ->> 'automation'
+                       LEFT JOIN projects p ON l.kind='update_drafted' AND p.id=e.after ->> 'project'
+                       WHERE l.read_at IS NULL AND (a.id IS NOT NULL OR p.id IS NOT NULL OR e.kind='cycle.end')
+                         AND (a.id IN (SELECT after ->> 'automation' FROM events WHERE id>?2 AND kind='automation.put_back')
+                           OR p.id IN (SELECT after ->> 'project' FROM events WHERE id>?2 AND kind='project.put_back')
+                           OR coalesce(a.team_id, p.team_id, e.after ->> 'team') IN
+                               (SELECT after ->> 'team' FROM events WHERE id>?2 AND kind='team.put_back')))
                    AND NOT EXISTS(
                        SELECT 1 FROM issues i JOIN teams t ON t.id = i.team_id
                        WHERE i.id = inbox.issue_id

@@ -461,6 +461,17 @@ fn draft_of(conn: &Connection, key: &str) -> Result<Subject, CoreError> {
     let Ok(id) = name.parse::<i64>() else {
         return Ok(Unknown);
     };
+    if kind == "project"
+        && let Some(milestone) = field.strip_prefix("milestone ")
+        && let Some((Ok(milestone), _)) = milestone.split_once(' ').map(|(n, at)| (n.parse(), at))
+        && conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM milestones WHERE id = ?1 AND project_id = ?2)",
+            [milestone, id],
+            |r| r.get(0),
+        )?
+    {
+        return Ok(Item(TrashKind::Milestone, milestone));
+    }
     let kind = match kind {
         "crew" => {
             let Some(on) = field.strip_prefix("comment on ") else {
@@ -926,6 +937,7 @@ fn about_draft(conn: &Connection, subject: Subject, field: &str) -> Result<Strin
             format!("write about a new project for {}", item.name)
         }
         TrashKind::Fact => "change something in the shared brain".into(),
+        TrashKind::Milestone => format!("change {}", item.name),
         TrashKind::View => format!("edit {}", item.name),
         TrashKind::OwnField => format!("edit {}", item.name),
         TrashKind::Chat => format!("write a message in {}", item.name),
