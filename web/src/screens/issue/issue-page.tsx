@@ -7,6 +7,7 @@ import { offToWrite } from '../../parts/away.ts'
 import { useGoesAway } from '../../parts/hanging.ts'
 import { Leads } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
+import { useNextLine } from '../../parts/lines.ts'
 import { Markdown } from '../../parts/markdown.tsx'
 import { AllOff } from '../../parts/off.tsx'
 import { answerOnItsWay, checkOnItsWay, commentOnItsWay } from '../../parts/on-its-way.ts'
@@ -241,7 +242,10 @@ function OneIssue(props: IssuePageProps) {
                       }}
                     />
                     {props.yours?.reactions?.onIssue && <Under about={issue.id} what={{ issue: true }} reactions={props.yours.reactions} />}
-                    {issue.pulls.filter(({ state }) => state === 'open' || state === 'draft').map((pull) => <PullPanel key={pull.url} pull={pull} />)}
+                    {props.git?.where}
+                    {issue.pulls.filter(({ state }) => state === 'open' || state === 'draft').map((pull) => (
+                      <PullPanel key={pull.url} pull={pull} actions={props.git?.actions} />
+                    ))}
                     {waitsForYou && <LastWords issue={issue} />}
                     {props.canvases}
                     <Means issue={issue} to={to} writing={writing} onMeans={props.onMeans} onRestoreFile={props.onRestoreFile} />
@@ -295,7 +299,7 @@ function OneIssue(props: IssuePageProps) {
                 </div>
                 <aside ref={aside} className="issue-aside" data-place="about" aria-label="About it">
                   {planning?.beside}
-                  <Holder issue={issue} people={people} statuses={choices.statuses} writing={writing} findsAgain={snooze.findsAgain} onEndClaim={props.onEndClaim} onGive={props.onGive} />
+                  <Holder issue={issue} people={people} statuses={choices.statuses} writing={writing} findsAgain={snooze.findsAgain} onEndClaim={props.onEndClaim} onGive={props.onGive} start={props.git ? props.git.start : null} />
                   <ClaimQuestion
                     rows={rows}
                     shown={rows}
@@ -308,7 +312,8 @@ function OneIssue(props: IssuePageProps) {
                   >
                     <Facts issue={issue} choices={choices} people={people} spent={props.spent} statusTimes={props.statusTimes} to={to} writing={writing} onEdit={onEdit} snoozed={snooze.fact} yours={props.yours} planned={planning?.facts} openFact={props.openFact} onOpenFact={props.onOpenFact} />
                   </ClaimQuestion>
-                  <PullCards pulls={issue.pulls} />
+                  <PullCards pulls={issue.pulls} git={props.git} />
+                  {props.git?.link}
                 </aside>
               </div>
             </Beside>
@@ -364,20 +369,23 @@ const pullStateNames: Record<PullView['state'], string> = {
 }
 
 /** Pull requests linked to this issue, at the bottom of the right sidebar. */
-function PullCards({ pulls }: { pulls: readonly PullView[] }) {
+function PullCards({ pulls, git }: { pulls: readonly PullView[]; git: IssuePageProps['git'] }) {
+  const list = useNextLine()
   if (pulls.length === 0) return null
   return (
-    <ul className="issue-pulls" aria-label="Pull requests">
+    <ul ref={list} className="issue-pulls" aria-label="Pull requests">
       {pulls.map((pull) => (
-        <li key={`${pull.repo}#${String(pull.number)}`}>
+        <li key={pull.url} data-key={pull.url}>
           <Leads href={pull.url} className="issue-pull-card">
             <Icon name="pr" size={16} color={pull.state === 'open' ? 'rev' : pull.state === 'merged' ? 'done' : 'mut'} />
             <span className="issue-pull-label">
               <strong>Pull request {pull.number}</strong>
+              <Words>{pull.repo}</Words>
               {pull.from_outside && <FromOutside />}
             </span>
             <span className="issue-pull-state">{pullStateNames[pull.state]}</span>
           </Leads>
+          {git?.unlink(pull)}
         </li>
       ))}
     </ul>

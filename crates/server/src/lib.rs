@@ -57,6 +57,7 @@ mod watch;
 mod window;
 mod words;
 mod work;
+pub mod worktrees;
 
 use std::fs;
 use std::future::{Future, IntoFuture};

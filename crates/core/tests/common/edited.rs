@@ -889,3 +889,95 @@ pub fn all_goes_into_the_trash(b: &Bench, one: &Ctx, says: Says) {
         ],
     );
 }
+
+/// The same changes run through both the live-window and the Undo walks.
+pub fn git_choices(b: &Bench, repo: &str, mut each: impl FnMut(&dyn Fn())) {
+    use nonlinear_wire::{MergeWho, PullKind, PullState};
+    let issue = b.issue("A change to review");
+    let mut pull = super::seen_pull(repo, 31, &issue, PullState::Open);
+    pull.work.viewer = false;
+    pull.work.login = Some("agent-a".into());
+    pull.work.author_id = Some("2".into());
+    pull.work.files = Some(vec!["source".into()]);
+    let next = b.issue("The second change");
+    let mut other = super::seen_pull(repo, 32, &next, PullState::Draft);
+    other.work.files = pull.work.files.clone();
+    b.store
+        .saw_pulls(&super::seen_as(b, repo, repo), &[pull, other])
+        .unwrap();
+    let work = b
+        .store
+        .view_issue(&issue)
+        .unwrap()
+        .pulls
+        .remove(0)
+        .work
+        .unwrap();
+    let settings = b.store.git_work("TST").unwrap();
+    let first = settings.repos.iter().find(|r| r.name == repo).unwrap();
+    each(&|| {
+        drop(
+            b.store
+                .work_folder(&owner_ctx(), repo, b.dir.path().to_str().unwrap(), true)
+                .unwrap(),
+        )
+    });
+    let mut rule = settings.rules.clone();
+    rule.who = MergeWho::AfterYes;
+    each(&|| {
+        drop(
+            b.store
+                .merge_rules(&owner_ctx(), "TST", &settings.rules, &rule)
+                .unwrap(),
+        )
+    });
+    each(&|| {
+        drop(
+            b.store
+                .work_repo(
+                    &owner_ctx(),
+                    repo,
+                    first,
+                    &nonlinear_wire::WorkRepo {
+                        public_title: true,
+                        trust_push: false,
+                        quiet_hours: None,
+                        lock_files: vec!["tool.lock".into()],
+                        disposable: vec!["cache".into()],
+                        ..first.clone()
+                    },
+                )
+                .unwrap(),
+        )
+    });
+    each(&|| {
+        drop(
+            b.store
+                .trust_author(&owner_ctx(), repo, "2", Some(work.id))
+                .unwrap(),
+        )
+    });
+    for order in [Some(work.id), None] {
+        each(&|| {
+            drop(
+                b.store
+                    .goes_first(&owner_ctx(), &issue, &next, order)
+                    .unwrap(),
+            )
+        });
+    }
+    each(&|| {
+        drop(
+            b.store
+                .may_merge(&owner_ctx(), work.id, &work.commit, true)
+                .unwrap(),
+        )
+    });
+    each(&|| {
+        drop(
+            b.store
+                .link_pull(&owner_ctx(), &issue, repo, 31, PullKind::Related)
+                .unwrap(),
+        )
+    });
+}

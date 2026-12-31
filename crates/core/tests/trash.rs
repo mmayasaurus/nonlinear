@@ -2179,7 +2179,8 @@ fn every_column_with_a_text_is_thought_of() {
         ("updates", "health state"),
         ("relations", "kind"),
         ("statuses", "kind"),
-        ("teams", "prefix"),
+        // Merge rules contain only fixed choices and a number of hours.
+        ("teams", "prefix merge_rules"),
         // The two sides lose their words. That is checked with the history.
         ("events", "actor after before kind op request_id session_id"),
         // The answers lose them. What was asked is there as a hash.
@@ -2424,6 +2425,7 @@ fn every_column_with_a_text_is_thought_of() {
     let font = common::own_font(&b);
     common::link(&b, "TST", &["a/b"]);
     common::see_a_pull(&b, "a/b", 1, &id, PullState::Open);
+    common::edited::git_choices(&b, "a/b", |change| change());
     let docs = json!({ "project": null, "type": "docs", "issues": "owner", "pulls": "nobody" });
     let none = json!({ "project": null, "type": "docs", "issues": null, "pulls": null });
     change_it(&b, What::Team("TST".into()), Field::WhoChecks, none, docs).unwrap();
@@ -2456,10 +2458,12 @@ fn every_column_with_a_text_is_thought_of() {
     for (table, name) in found.difference(&stays) {
         let value = match (table.as_str(), name.as_str()) {
             ("issue_fields", "value") => format!("json_quote('{WORD}' || rowid)"),
-            ("issues", "title") => format!("'{WORD}'"),
+            // Each of these two tables has a single row and no rowid.
+            ("clones" | "trusted", _) | ("issues", "title") => format!("'{WORD}'"),
             ("house_rules" | "house_rule_versions", _) => continue,
             ("teams", "proof_rules") => format!("'{{\"{WORD}\":\"agent\"}}'"),
             ("teams", "repos")
+            | ("repos", "disposable" | "lock_files")
             | ("asks", "choices")
             | ("issues", "touches")
             | ("chats", "tuning" | "copies") => format!("'[\"{WORD}\"]'"),

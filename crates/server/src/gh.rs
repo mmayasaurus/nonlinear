@@ -33,29 +33,7 @@ const NOT_SIGNED_IN: i32 = 4;
 /// What the addresses of other pages begin with.
 const HOST: &str = "https://api.github.com/";
 
-/// What could lead `gh` to another key, another computer or another repository, or make it
-/// print more than the answer.
-const TAKEN_OUT: [&str; 11] = [
-    "GH_TOKEN",
-    "GITHUB_TOKEN",
-    "GH_ENTERPRISE_TOKEN",
-    "GITHUB_ENTERPRISE_TOKEN",
-    "GH_HOST",
-    "GH_REPO",
-    "GH_DEBUG",
-    "DEBUG",
-    "GH_FORCE_TTY",
-    "CLICOLOR_FORCE",
-    "GH_REFRESH_LOG_PATH",
-];
-
-/// It asks nothing back, looks for no newer version of itself, and tells nobody what it did.
-const PUT_IN: [(&str, &str); 4] = [
-    ("GH_PROMPT_DISABLED", "1"),
-    ("GH_NO_UPDATE_NOTIFIER", "1"),
-    ("GH_TELEMETRY", "false"),
-    ("NO_COLOR", "1"),
-];
+use nonlinear_wire::{GH_PUT_IN as PUT_IN, GH_TAKEN_OUT as TAKEN_OUT};
 
 /// The first of these that can be started.
 pub(crate) fn find(places: &[PathBuf]) -> Option<&Path> {
@@ -106,6 +84,57 @@ impl Question {
         })
     }
 
+    /// GitHub's permission for one account. The caller also checks the stable ID.
+    pub(crate) fn permission(repo: &str, login: &str) -> Option<Self> {
+        if !is_repo_name(repo)
+            || login.is_empty()
+            || !login
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+        {
+            return None;
+        }
+        Some(Self {
+            address: format!("repos/{repo}/collaborators/{login}/permission"),
+            input: None,
+            only: Some("{id:.user.node_id,permission}"),
+        })
+    }
+
+    /// Two full object IDs from the same observation. Nothing from a branch
+    /// name, a filename or a pagination link can become part of this address.
+    pub(crate) fn comparison(repo: &str, base: &str, head: &str) -> Option<Self> {
+        let oid = |s: &str| s.len() == 40 && s.bytes().all(|b| b.is_ascii_hexdigit());
+        if !is_repo_name(repo) || !oid(base) || !oid(head) {
+            return None;
+        }
+        Some(Self {
+            address: format!("repos/{repo}/compare/{base}...{head}?per_page=1"),
+            input: None,
+            only: Some("[.files[] | {filename,previous_filename,status}]"),
+        })
+    }
+
+    /// Larger comparisons omit files. Read the pull request a page at a
+    /// time and verify the two commits again after the last page.
+    pub(crate) fn pull_files(repo: &str, number: u32, page: Option<u32>) -> Option<Self> {
+        if !is_repo_name(repo) || number == 0 || page == Some(0) {
+            return None;
+        }
+        let mut address = format!("repos/{repo}/pulls/{number}");
+        let only = if let Some(page) = page {
+            address.push_str(&format!("/files?per_page=100&page={page}"));
+            "[.[] | {filename,previous_filename,status}]"
+        } else {
+            "{base:.base.sha,head:.head.sha,repo:.base.repo.id,total:.changed_files,number,merged,branch:.head.ref,source:.head.repo.id}"
+        };
+        Some(Self {
+            address,
+            input: None,
+            only: Some(only),
+        })
+    }
+
     pub(crate) fn is_about_one(&self) -> bool {
         self.input.is_some()
     }
@@ -146,29 +175,16 @@ pub(crate) struct Answer {
 }
 
 impl Answer {
-    /// Goes by what `gh` printed alone. How it ended says little: it ends with an error also if
-    /// nothing has changed, and then its words are about JSON.
     pub(crate) fn read(printed: &[u8]) -> Option<Answer> {
-        let printed = String::from_utf8_lossy(printed);
-        let mut rest = printed.as_ref();
-        let mut line = || {
-            let (line, after) = rest.split_once('\n')?;
-            rest = after;
-            Some(line.trim_end_matches('\r'))
-        };
-        let first = line()?;
-        let status = first.strip_prefix("HTTP/")?.split(' ').nth(1)?;
-        let status = status.parse().ok()?;
-        let mut headers = Vec::new();
-        while let Some(header) = line().filter(|line| !line.is_empty()) {
-            if let Some((name, value)) = header.split_once(':') {
-                headers.push((name.trim().to_ascii_lowercase(), value.trim().into()));
-            }
-        }
+        let nonlinear_wire::GhOutput {
+            status,
+            headers,
+            body,
+        } = nonlinear_wire::GhOutput::read(printed)?;
         Some(Answer {
             status,
             headers,
-            body: rest.into(),
+            body,
         })
     }
 

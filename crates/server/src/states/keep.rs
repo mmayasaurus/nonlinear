@@ -10,7 +10,7 @@ use nonlinear_core::{
     Store,
     file_states::{Entry, List, Marks, in_time},
 };
-use rustix::fd::OwnedFd;
+use rustix::fd::{AsFd, OwnedFd};
 use rustix::fs::{
     AtFlags, Dir, FileType, Mode, OFlags, Stat, fstat, open, openat, readlinkat, statat,
 };
@@ -44,14 +44,14 @@ fn unreadable() -> Kept {
     ))
 }
 
-fn cache(dir: &OwnedFd) -> bool {
+pub(crate) fn cache(dir: &impl AsFd) -> bool {
     let Ok(info) = statat(dir, "CACHEDIR.TAG", AtFlags::SYMLINK_NOFOLLOW) else {
         return false;
     };
     cache_tag(dir, &info)
 }
 
-fn cache_tag(dir: &OwnedFd, info: &Stat) -> bool {
+fn cache_tag(dir: &impl AsFd, info: &Stat) -> bool {
     const TAG: &[u8; 43] = b"Signature: 8a477f597d28d172789f06886806bc55";
     #[cfg(target_os = "macos")]
     if info.st_flags & 0x4000_0000 != 0 {

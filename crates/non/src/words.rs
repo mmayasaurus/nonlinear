@@ -438,6 +438,9 @@ pub(crate) fn open_questions(show: &Show, asks: &[AskView]) -> String {
 pub(crate) fn finished(non: &str, id: &str, outcome: &Outcome) -> String {
     let next = format!("Find work with {non} next");
     match outcome {
+        Outcome::WaitsForMerge { pull } => format!(
+            "Pull request {pull} isn’t merged yet. Check {id} again after the merge. Until then, any open claim stays in place."
+        ),
         Outcome::Done => format!("{id} is done. No review required. {next}"),
         Outcome::NeedsCheck { level } => {
             let who = if level == "owner" {
@@ -457,6 +460,7 @@ pub(crate) fn finished(non: &str, id: &str, outcome: &Outcome) -> String {
 pub(crate) fn checked(non: &str, id: &str, outcome: &Outcome) -> String {
     let next = format!("Find work with {non} next");
     match outcome {
+        Outcome::WaitsForMerge { .. } => finished(non, id, outcome),
         Outcome::Done => format!("{id} passed review and is done. {next}"),
         Outcome::NeedsCheck { .. } => {
             format!(
@@ -580,7 +584,8 @@ pub(crate) fn hint(non: &str, failed: &Failed, command: &Command) -> Option<Stri
 /// The issue that a command is about, if it is about one.
 pub(crate) fn id_of(command: &Command) -> Option<&str> {
     match command {
-        Command::Unclaim { id, .. }
+        Command::Start { id }
+        | Command::Unclaim { id, .. }
         | Command::Set { id, .. }
         | Command::React { id, .. }
         | Command::Comment { id, .. }

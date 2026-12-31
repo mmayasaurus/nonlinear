@@ -227,7 +227,7 @@ pub(crate) fn numbered_where(
     let (mut blockers, mut open) = blockers_of(conn, &these)?;
     let mut pulls = pulls_of(store, conn, &these, crew)?;
     let mut claims = live_claims(conn, quiet_before)?;
-    let mut same_files = same_files_now(conn)?;
+    let mut same_files = same_files_now(conn, crew)?;
     let finished = found.into_iter().map(|mut one| {
         let id = one.id;
         one.row.fields = fields.remove(&id);
@@ -390,7 +390,7 @@ fn blockers_of(
 ) -> Result<(Hangs<String>, Hangs<String>), CoreError> {
     let open = open_condition("s.kind");
     let sql = format!(
-        "SELECT r.to_id, t.prefix || '-' || i.number, {open} FROM json_each(?1) these
+        "SELECT r.to_id, t.prefix || '-' || i.number, ({open} OR r.until_pull IS NOT NULL) FROM json_each(?1) these
          CROSS JOIN relations r ON r.to_id = these.value AND r.kind = 'blocks'
          JOIN issues i ON i.id = r.from_id
          JOIN teams t ON t.id = i.team_id

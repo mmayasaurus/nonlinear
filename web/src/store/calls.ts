@@ -220,6 +220,9 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
   /** Only an agent's program says this. */
   run: Reported
   told: null
+  repo: import('../wire/RepoView.ts').RepoView
+  started: null
+  to_merge: import('../wire/MergeView.ts').MergeView
 }
 
 interface OwnerAnswers extends Record<Name<OwnerOp>, unknown> {
@@ -281,6 +284,13 @@ interface OwnerAnswers extends Record<Name<OwnerOp>, unknown> {
   rename_font: number[]
   set_second_backup_folder: null
   back_up_now: BackedUp
+  merge_rules: number[]
+  work_repo: number[]
+  work_folder: number[]
+  may_merge: number[]
+  link_pull: number[]
+  trust_author: number[]
+  goes_first: number[]
 }
 
 interface ChatAnswers extends Record<Name<ChatOp>, unknown> {
@@ -463,6 +473,11 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   go_back: null
   keep_lately: null
   lately: string[]
+  git_work: import('../wire/GitWork.ts').GitWork
+  shared_work: import('../wire/SharedWork.ts').SharedWork[]
+  where_it_would_start: import('../wire/StartPlace.ts').StartPlace | null
+  show_folder: null
+  worktrees: import('../wire/Worktree.ts').Worktree[]
 }
 
 /** What a call answers. */
@@ -570,6 +585,9 @@ const kinds = {
   heard: 'once',
   run: 'once',
   told: 'once',
+  repo: 'looks',
+  started: 'changes',
+  to_merge: 'looks',
 } as const satisfies Record<Exclude<Name<Op>, 'owner' | 'window'>, Kind>
 
 const ownerKinds = {
@@ -631,6 +649,13 @@ const ownerKinds = {
   rename_font: 'changes',
   set_second_backup_folder: 'changes',
   back_up_now: 'once',
+  merge_rules: 'changes',
+  work_repo: 'changes',
+  work_folder: 'changes',
+  may_merge: 'changes',
+  link_pull: 'changes',
+  trust_author: 'changes',
+  goes_first: 'changes',
 } as const satisfies Record<Name<OwnerOp>, Kind>
 
 const windowKinds = {
@@ -815,6 +840,11 @@ const windowKinds = {
   go_back: 'once',
   keep_lately: 'once',
   lately: 'looks',
+  git_work: 'looks',
+  shared_work: 'looks',
+  where_it_would_start: 'looks',
+  show_folder: 'once',
+  worktrees: 'looks',
 } as const satisfies {
   [K in Name<WindowOp>]: K extends 'chats' ? Record<Name<ChatOp>, Kind> : Kind
 }
@@ -839,7 +869,7 @@ const longOnes: ReadonlySet<string> = new Set<Name<WindowOp>>(['look_inside', 'g
 
 /** Those for which the server asks somebody else first: another program, GitHub, the Mac, or a
     disk that may be slow. That can take minutes. */
-const askOthers: ReadonlySet<string> = new Set<Name<WindowOp> | Name<ChatOp>>([
+const askOthers: ReadonlySet<string> = new Set<Name<WindowOp> | Name<ChatOp> | Name<OwnerOp>>([
   'ask_company_key', 'forget_company_key', 'key_models', 'save_company_key', 'all_keys_limit',
   'far_picture', 'cut_out', 'ask_linear_key', 'linear_key', 'forget_linear_key',
   'practice_teams', 'practice_start', 'practice_choose', 'practice_stop', 'practice_progress', 'practice_report',
@@ -850,6 +880,7 @@ const askOthers: ReadonlySet<string> = new Set<Name<WindowOp> | Name<ChatOp>>([
   'code_look', 'code_file', 'code_tree', 'open_tool',
   'quick', 'running_text', 'stop_running',
   'accounts', 'github', 'repos_to_choose', 'fit', 'mac_shows', 'backups', 'look_at_folder', 'before_going_back', 'kept_in_copies',
+  'worktrees', 'show_folder', 'where_it_would_start', 'work_folder',
 ])
 
 function nameOf(op: object | string): string {

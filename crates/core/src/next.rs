@@ -96,7 +96,7 @@ impl Store {
                         overlaps: if candidate.status_kind == NEEDS_CHECK {
                             Vec::new()
                         } else {
-                            overlaps(conn, &candidate.issue)?
+                            overlaps(conn, &candidate.issue, ctx.actor)?
                         },
                     })
                 })

@@ -761,6 +761,9 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
             | Op::Projects
             | Op::ProjectPlan { .. }
             | Op::DraftUpdate { .. }
+            | Op::Repo { .. }
+            | Op::ToMerge { .. }
+            | Op::Started { .. }
             | Op::Mine
             | Op::View { .. }
             | Op::Links { .. }
@@ -832,6 +835,13 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | OwnerOp::EndClaim { .. }
                 | OwnerOp::MarkDone { .. }
                 | OwnerOp::Pause { .. }
+                | OwnerOp::WorkRepo { .. }
+                | OwnerOp::WorkFolder { .. }
+                | OwnerOp::MayMerge { .. }
+                | OwnerOp::LinkPull { .. }
+                | OwnerOp::GoesFirst { .. }
+                | OwnerOp::MergeRules { .. }
+                | OwnerOp::TrustAuthor { .. }
                 | OwnerOp::GoOn { .. }
                 | OwnerOp::UndoSince { .. }
                 | OwnerOp::Undo { .. }
@@ -967,6 +977,11 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | WindowOp::SignIn { .. }
                 | WindowOp::GitHub
                 | WindowOp::ReposToChoose
+                | WindowOp::GitWork { .. }
+                | WindowOp::WhereItWouldStart { .. }
+                | WindowOp::SharedWork { .. }
+                | WindowOp::ShowFolder { .. }
+                | WindowOp::Worktrees
                 | WindowOp::Fit { .. }
                 | WindowOp::CodeFolders { .. }
                 | WindowOp::CodeLook { .. }

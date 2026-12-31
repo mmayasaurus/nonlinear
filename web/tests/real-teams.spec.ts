@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { join } from 'node:path'
 import { tone } from '../src/gallery/samples.ts'
+import { worktreeSamples } from '../src/gallery/crew-samples.ts'
 import type { PullView } from '../src/wire/PullView.ts'
 import type { NewIssue } from '../src/wire/NewIssue.ts'
 import { attach, hold } from './real-parts.ts'
@@ -1672,4 +1673,126 @@ test.describe('how they look', () => {
       }
     })
   }
+})
+
+test('a team asks for approval, an issue links a pull request, and the yes belongs to one commit', async ({ nonlinear, openWindow }) => {
+  const id = await file(nonlinear.call, 'Review the branch')
+  const other = await file(nonlinear.call, 'Another change to the same file')
+  const agent = await nonlinear.asAgent('agent-a')
+  await agent.call({ sign_on: { hooked: false, wrapped: false, take_over: false } })
+  const repo = 'a/b'
+  const first = 'a'.repeat(40)
+  const next = 'b'.repeat(40)
+  await nonlinear.call({ edit: [{ what: { team: 'TST' }, changes: [{ field: 'repos', from: [], to: [repo] }] }] })
+  // The server for tests never contacts GitHub. Put its first answer in the test copy.
+  const database = new DatabaseSync(join(nonlinear.folder, 'nonlinear.db'), { timeout: 5_000 })
+  try {
+    const { lastInsertRowid } = database.prepare("INSERT INTO repos(name,github_id,private,default_branch) VALUES(?,7,0,'main')").run(repo)
+    database.prepare("INSERT INTO repo_teams(team_id,repo_id,linked_at) SELECT id,?,1 FROM teams WHERE prefix='TST'").run(lastInsertRowid)
+    database.prepare(`INSERT INTO pull_requests(repo_id,number,title,branch,state,into_default,commit_id,updated_at,counts_here,viewer,author_id)
+      VALUES(?,7,'The change to review','tst-1','open',1,?,1,1,1,'7')`).run(lastInsertRowid, first)
+    database.prepare("INSERT INTO pull_requests(repo_id,number,title,branch,state,into_default,commit_id,updated_at,counts_here,viewer,author_id) VALUES(?,8,'Another change','tst-2','draft',1,?,1,1,1,'7')").run(lastInsertRowid, first)
+    database.prepare('UPDATE pull_requests SET changed_files=? WHERE repo_id=?').run(JSON.stringify(['source.txt']), lastInsertRowid)
+    await nonlinear.call({ owner: { link_pull: { issue: other, repo, number: 8, kind: 'finishes' } } })
+    const page = await openWindow({ path: '/team/TST/settings/github', size: 'least', mayComplain: true })
+    const settings = () => nonlinear.call({ window: { git_work: { team: 'TST' } } })
+    await page.getByRole('link', { name: 'Merging' }).click()
+    await page.getByRole('radio', { name: /That agent, after my yes/ }).press('Space')
+    await expect.poll(async () => (await settings()).rules.who).toBe('after_yes')
+    await page.getByRole('button', { name: /More options.*When issues move/ }).click()
+    await page.getByRole('radiogroup', { name: 'In draft' }).getByRole('radio', { name: 'In progress' }).press('Space')
+    await expect.poll(async () => (await settings()).rules.on_pull.draft).toBe('progress')
+    await page.getByRole('radio', { name: 'Until they finish' }).press('Space')
+    await expect.poll(async () => (await settings()).rules.wait_hours).toBeNull()
+    await page.goto(nonlinear.withKey('/team/TST/settings/github'))
+    await page.getByRole('link', { name: 'Settings for a/b' }).click()
+    await page.getByRole('radio', { name: 'Also the title' }).press('Space')
+    await expect.poll(async () => (await settings()).repos[0]?.public_title).toBe(true)
+    await page.getByRole('button', { name: /More options.*Branches/ }).click()
+    await expect(page.getByRole('radio', { name: 'Stays' })).toBeChecked()
+    await page.getByRole('radio', { name: 'Goes' }).press('Space')
+    await expect.poll(async () => (await settings()).repos[0]?.remove_branch).toBe(true)
+
+    // The test copy has no local checkout or live check results.
+    const place = { branch: 'tst-1', folder: '/test/tst-1', private: false, started: false }
+    await page.route('**/v1/call', async (route) => {
+      const { op } = route.request().postDataJSON() as { op: { view?: { id: string }; window?: { where_it_would_start?: { issue: string } } } }
+      if (op.window?.where_it_would_start?.issue === id) {
+        const response = await route.fetch()
+        return route.fulfill({ response, json: { ...await response.json() as object, ok: place } })
+      }
+      if (op.view?.id !== id) return route.fallback()
+      const response = await route.fetch()
+      const answer = await response.json() as { ok: { pulls: PullView[] } }
+      const looked_at = Date.now()
+      for (const pull of answer.ok.pulls) {
+        pull.status = { looked_at, valid_until: looked_at + 600_000, verdict: 'clean', running: 0, failed: 0, checks_complete: true, passed: 1, total: 1, reasons: [] }
+      }
+      await route.fulfill({ response, json: answer })
+    })
+    await page.goto(nonlinear.withKey(`/issue/${id}`))
+    const seen = () => nonlinear.call({ view: { id } })
+    await page.getByRole('button', { name: 'Assign…', exact: true }).click()
+    await away(page)
+    await page.getByRole('menuitem', { name: /agent-a/ }).click()
+    const start = page.getByRole('dialog', { name: `Assign ${id} to agent-a?` })
+    await expect(start).toContainText(place.folder)
+    expect((await seen()).claim).toBeNull()
+    await start.getByRole('button', { name: 'Assign to agent-a' }).press('Space')
+    await expect.poll(async () => (await seen()).claim?.crew).toBe('agent-a')
+    const link = page.locator('.issue-pull-link')
+    await link.getByRole('button', { name: /Choose a pull request/ }).click()
+    await page.getByRole('option', { name: 'a/b #7' }).click()
+    await expect(link).toContainText('The change to review')
+    await link.getByRole('button', { name: /Part of it/ }).click()
+    await page.getByRole('option', { name: 'Finishes it' }).click()
+    await link.getByRole('button', { name: 'Link', exact: true }).press('Space')
+    await page.getByRole('button', { name: 'Who goes first?' }).press('Space')
+    const order = page.getByRole('dialog', { name: 'Two issues touch the same files' })
+    await expect(order).toContainText('source.txt')
+    await order.getByRole('radio', { name: /agent-a goes first/ }).press('Space')
+    await order.getByRole('button', { name: 'Tell them' }).press('Space')
+    await expect.poll(async () => (await nonlinear.call({ view: { id: other } })).blocked_by).toContain(id)
+    const letMerge = page.getByRole('button', { name: 'Let agent-a merge it…' })
+    await letMerge.click()
+    const ask = page.getByRole('dialog', { name: /Merge pull request 7/ })
+    await expect(ask).toContainText(first)
+    await ask.getByRole('button', { name: 'Yes, merge it' }).press('Space')
+    await expect(page.getByRole('button', { name: 'Withdraw approval' })).toBeVisible()
+    expect((await seen()).pulls[0]?.work).toMatchObject({ approved: true, commit: first })
+    database.prepare('UPDATE pull_requests SET commit_id=? WHERE repo_id=? AND number=7').run(next, lastInsertRowid)
+    await page.reload()
+    await letMerge.click()
+    await expect(ask).toContainText(next)
+    await page.keyboard.press('Escape')
+    await page.getByRole('button', { name: 'Unlink a/b #7' }).click()
+    await expect.poll(async () => (await seen()).pulls).toEqual([])
+  } finally {
+    database.close()
+  }
+})
+
+test('Worktrees separates missing information from local work and shows every reason', { tag: '@clock' }, async ({ openWindow }) => {
+  const page = await openWindow({ path: '/crew/worktrees', size: 'least', colorScheme: 'dark', mayComplain: true })
+  await expect(page.getByRole('heading', { name: 'No worktrees to check' })).toBeVisible()
+  await page.clock.install()
+  const valid_until = await page.evaluate(() => Date.now() + 300_000)
+  await page.route('**/v1/call', async (route) => {
+    const { op } = route.request().postDataJSON() as { op: { window?: string } }
+    if (op.window !== 'worktrees') return route.fallback()
+    const response = await route.fetch()
+    const ok = worktreeSamples.map((tree) => ({ ...tree, valid_until, seal: Array.from({ length: 32 }, () => 0) }))
+    await route.fulfill({ response, json: { ...await response.json() as object, ok } })
+  })
+  await page.reload()
+  await page.getByRole('button', { name: 'Check again' }).press('Space')
+  await expect(page.getByRole('list', { name: 'Can go' })).toContainText('1.2 MB')
+  const stays = page.getByRole('list', { name: 'Stays' })
+  await expect(stays).toContainText('first.txt')
+  await expect(stays).toContainText('second.txt')
+  await expect(page.getByRole('list', { name: 'Can’t tell' })).toContainText('This folder didn’t answer.')
+  await expectWellMade(page)
+  await page.clock.fastForward(360_000)
+  await expect(page.getByRole('list', { name: 'Can go' })).toHaveCount(0)
+  await expect(page.getByRole('list', { name: 'Can’t tell' })).toContainText('over five minutes old')
 })

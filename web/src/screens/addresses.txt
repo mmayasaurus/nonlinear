@@ -9,6 +9,7 @@
 /crew/folders
 /crew/hooks
 /crew/rules
+/crew/worktrees
 /docs
 /drafts
 /file/A-b_9

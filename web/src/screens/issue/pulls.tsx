@@ -8,6 +8,7 @@ import { formatDuration } from '../../parts/side-tabs/running.ts'
 import type { PullStatus } from '../../wire/PullStatus.ts'
 import type { PullMark } from '../../wire/PullMark.ts'
 import type { PullView } from '../../wire/PullView.ts'
+import type { IssuePageProps } from './props.ts'
 
 const marks = {
   clean: { name: 'check', color: 'done' },
@@ -66,7 +67,7 @@ export function PullBadge({ pull, tinted }: { pull: PullMark; tinted: boolean })
   )
 }
 
-export function PullPanel({ pull }: { pull: PullView }) {
+export function PullPanel({ pull, actions }: { pull: PullView; actions?: NonNullable<IssuePageProps['git']>['actions'] | undefined }) {
   const { status, details, number, repo } = pull
   const { verdict, label, stale } = useStanding(pull)
   const panel = useGoesAway<HTMLElement>()
@@ -83,6 +84,7 @@ export function PullPanel({ pull }: { pull: PullView }) {
         <div className="pull-result">
           <Icon {...marks[verdict]} size={20} />
           <strong>{verdict === 'clean' ? 'Ready to merge' : label}</strong>
+          {pull.work?.told_at !== undefined && <span>Agent told <Ago at={pull.work.told_at} short /></span>}
           {status && (!stale || stale === 'unknown') && <span>Checked <Ago at={status.looked_at} short /></span>}
         </div>
         {!stale && status?.reasons.map((reason) => (
@@ -109,6 +111,7 @@ export function PullPanel({ pull }: { pull: PullView }) {
             {details.last_comment_at !== null && <> · Last updated <Ago at={details.last_comment_at} short /></>}
           </p>
         )}
+        {actions?.(pull, verdict === 'clean')}
       </div>
       {status && details && details.checks.length > 0 && (
         <div className="pull-checks">

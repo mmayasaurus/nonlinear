@@ -15,6 +15,15 @@ fn only_known_questions_leave() {
         assert!(Question::to(known).is_some(), "{known}");
     }
     assert!(Question::look("a/../b", None, None).is_none());
+    let oid = "a".repeat(40);
+    assert!(Question::comparison("a/b", &oid, "main").is_none());
+    assert!(Question::comparison("a/../b", &oid, &oid).is_none());
+    let compare = Question::comparison("a/b", &oid, &oid).unwrap();
+    assert!(compare.words().iter().any(|word| word == "GET"));
+    assert!(Question::pull_files("a/../b", 7, Some(2)).is_none());
+    let files = Question::pull_files("a/b", 7, Some(2)).unwrap();
+    assert_eq!(files.address, "repos/a/b/pulls/7/files?per_page=100&page=2");
+    assert!(files.words().iter().any(|word| word == "--jq"));
     let question = Question::look("a/b", Some("mutation { other }"), None).unwrap();
     let input: serde_json::Value = serde_json::from_str(question.input.as_ref().unwrap()).unwrap();
     assert_eq!(

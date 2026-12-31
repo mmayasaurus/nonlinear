@@ -391,7 +391,7 @@ fn help_is_there_for_each_command() {
     let shift = "  1. non sign-on           Start your shift in the folder you'll work in.\n";
     assert!(top.contains(shift), "{top}");
     // Which of the two makes the commits is the first thing that somebody wonders.
-    let git = "\n`non` never touches git. Commit and branch yourself, as your project does it.\n";
+    let git = "\n`non` never commits. Commit your changes yourself before you push them.\n";
     assert!(top.contains(git), "{top}");
     assert!(shown(&["--version"]).contains(env!("CARGO_PKG_VERSION")));
     let mut all = Cli::command();
@@ -419,7 +419,7 @@ fn help_is_there_for_each_command() {
         reads(&words);
         looked_at += 1;
     }
-    assert_eq!(looked_at, 53);
+    assert_eq!(looked_at, 56);
 }
 
 #[test]

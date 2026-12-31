@@ -1,0 +1,75 @@
+@layer screens {
+  .worktrees {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    padding-bottom: var(--stays-below, 0px);
+    overflow-wrap: anywhere;
+
+    .worktree-options {
+      margin: 12px 18px;
+      padding: 12px 16px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+
+      > p {
+        margin-bottom: 8px;
+      }
+    }
+
+    .worktree-quiet {
+      display: grid;
+      justify-items: start;
+      gap: 8px;
+      padding-block: 12px;
+      border-top: 1px solid var(--line);
+    }
+
+    section > h2 {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--well);
+      --ko: var(--well);
+      font-size: 14px;
+      padding: 8px 18px;
+      border-block: 1px solid var(--line);
+
+      span {
+        color: var(--mut);
+        font-weight: 500;
+      }
+    }
+
+    section > ul {
+      padding: 0;
+      margin: 0;
+      list-style: none;
+    }
+
+    section > ul > li {
+      display: grid;
+      grid-template-columns: minmax(0, 1.3fr) minmax(0, 0.7fr) minmax(0, 1.5fr) auto;
+      align-items: center;
+      gap: 6px 18px;
+      padding: 10px 20px;
+
+      & + li {
+        border-top: 1px solid var(--line);
+      }
+
+      a {
+        display: block;
+        width: fit-content;
+      }
+
+      > span {
+        color: var(--mut);
+      }
+
+      @container screen (max-width: 850px) {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 0.5fr);
+      }
+    }
+  }
+}

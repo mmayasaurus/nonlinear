@@ -313,6 +313,17 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
         }),
         WindowOp::GitHub,
         WindowOp::ReposToChoose,
+        WindowOp::Worktrees,
+        WindowOp::GitWork { team: "TST".into() },
+        WindowOp::SharedWork {
+            issue: "TST-1".into(),
+        },
+        WindowOp::WhereItWouldStart {
+            issue: "TST-1".into(),
+        },
+        WindowOp::ShowFolder {
+            issue: "TST-1".into(),
+        },
         WindowOp::MacShows,
         WindowOp::AskForNotices,
         WindowOp::OpenNoticeSettings,

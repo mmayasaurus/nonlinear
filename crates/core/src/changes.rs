@@ -137,9 +137,9 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         | "issue.due_on" | "issue.estimate" | "issue.flag" | "issue.order" | "issue.owners"
         | "issue.priority" | "issue.not_related" | "issue.relate" | "issue.title"
         | "issue.unrelate" | "pull.verdict" | "proof.add" => (&[], Others::None),
-        "check.fail" | "check.pass" | "check.wait" | "pull.change" | "pull.new" => {
-            (&[Part::Inbox], Others::None)
-        }
+        "issue.wait_pull" | "issue.release_pull" => (&[], Others::AtWork),
+        "pull.change" | "pull.new" => (&[Part::Inbox], Others::AtWork),
+        "check.fail" | "check.pass" | "check.wait" => (&[Part::Inbox], Others::None),
         // What a line of the inbox says, and whether only the owner can accept the work: a
         // label can say that too.
         "comment.body" | "issue.label" | "issue.project" | "issue.proof_level" | "issue.stuck"
@@ -172,6 +172,11 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         "issue.status" => (&[Part::Inbox], Others::Tied),
         // The name is on the mark of each of its pull requests.
         "repo.name" => (&[], Others::OfRepo),
+        "team.merging" => (&[Part::Teams], Others::OfTeam),
+        "repo.approve" | "repo.trust" | "repo.work" | "repo.folder" => {
+            (&[Part::Teams], Others::OfRepo)
+        }
+        "claim.started" | "pull.link" => (&[Part::Teams, Part::Crew], Others::AtWork),
         "issue.parent" => (&[], Others::Parents),
         // Nobody has it any more, or somebody checks it now.
         "claim.end" | "claim.start" => (&[Part::Inbox], Others::SameFiles),
@@ -388,6 +393,11 @@ const SINCE: &str = "
             -- It is about no issue, and all that have a live claim go by it.
             WHEN 'clock.gap' THEN 0
             WHEN 'repo.name' THEN after ->> 'repo'
+            WHEN 'team.merging' THEN after ->> 'team'
+            WHEN 'repo.work' THEN after ->> 'repo'
+            WHEN 'repo.approve' THEN after ->> 'repo'
+            WHEN 'repo.trust' THEN after ->> 'repo'
+            WHEN 'repo.folder' THEN after ->> 'repo'
             ELSE issue_id
         END,
         iif(kind = 'issue.parent', before ->> 'parent', NULL),
@@ -586,7 +596,10 @@ impl Others {
             }
             Others::AtWork => {
                 "SELECT issue_id FROM claims
-                 WHERE ended_at IS NULL AND kind = 'work' AND json_array_length(?1) > 0"
+                 WHERE ended_at IS NULL AND kind = 'work' AND json_array_length(?1) > 0
+                 UNION SELECT ip.issue_id FROM issue_pulls ip JOIN pull_requests p ON p.id=ip.pull_id
+                 WHERE ip.kind IN ('part','finishes') AND p.state IN ('open','draft') AND p.changed_files IS NOT NULL
+                 AND json_array_length(?1)>0"
             }
             Others::Claimed => {
                 "SELECT issue_id FROM claims

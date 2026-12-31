@@ -312,6 +312,9 @@ pub(crate) fn reverse(
                 said.also.push((None, so));
                 exact.extend(mark);
             }
+            Way::GitWork => said
+                .also
+                .push((None, crate::git_work::take_back(tx, &event)?)),
             Way::Pause => said.also.push((None, crate::pause::take_back(tx, &event)?)),
             Way::Called | Way::WaitsForMe => {
                 let (so, more) = if *way == Way::Called {

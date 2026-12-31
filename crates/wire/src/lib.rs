@@ -18,6 +18,8 @@ mod hooks;
 mod house_rules;
 mod inbox;
 mod looks;
+mod merge;
+pub use merge::*;
 mod notes;
 mod own_models;
 mod pages;
@@ -30,6 +32,7 @@ mod process;
 mod programs;
 mod project_plan;
 pub use project_plan::*;
+pub mod pull_facts;
 mod pulls;
 mod quote;
 mod reads;
@@ -58,6 +61,8 @@ mod views;
 mod walk;
 mod window;
 mod words;
+mod worktrees;
+pub use worktrees::*;
 mod yours;
 pub use yours::{
     FavoriteItem, FieldKind, Filled, OwnChoice, OwnField, React, Reaction, SavedView, SetFavorites,

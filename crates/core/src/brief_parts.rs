@@ -70,7 +70,7 @@ pub(crate) fn parts(
         issue,
         view,
     };
-    let overlaps = overlaps(conn, issue)?;
+    let overlaps = overlaps(conn, issue, ctx.actor)?;
     let part = |name, heading, empty, entries| Part {
         name,
         heading,
@@ -749,6 +749,7 @@ impl About<'_> {
         )?;
         let mut rows = statement.query(params![self.issue.team, self.issue.id, mine])?;
         let mut near = Vec::new();
+        let mut shared = Vec::new();
         while let Some(row) = rows.next()? {
             let id: String = row.get(0)?;
             let outside: bool = row.get(2)?;
@@ -771,10 +772,23 @@ impl About<'_> {
                 quoted_from(&row.get::<_, String>(1)?, outside),
             );
             if let Some(overlap) = files {
+                shared.push(overlap.issue.as_str());
                 let files = field("Same files", &overlap.files.join("\n"), overlap.outside);
                 entry = format!("{entry}\n{files}");
             }
             near.push((rank, entry));
+        }
+        // A pull request can outlive its claim, or belong to another team
+        // whose work this agent can see. The paths still came from outside.
+        for overlap in overlaps
+            .iter()
+            .filter(|o| o.real && !shared.contains(&o.issue.as_str()))
+        {
+            let files = field("Same files", &overlap.files.join("\n"), true);
+            near.push((
+                0,
+                format!("- {} overlaps with work on GitHub.\n{files}", overlap.issue),
+            ));
         }
         near.sort_by_key(|(rank, _)| *rank);
         Ok(near

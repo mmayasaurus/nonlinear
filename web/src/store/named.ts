@@ -203,6 +203,13 @@ const calls: Record<string, (id: string) => string> = {
   answer_name_folder: () => 'Your answer about a name in a folder',
   ask_about_folders: () => 'Whether you are asked about new folders',
   count_tokens: () => 'Whether tokens are counted',
+  merge_rules: () => 'The team’s merge rules',
+  work_repo: () => 'Repository settings',
+  goes_first: () => 'Who goes first',
+  work_folder: () => 'Repository folders',
+  may_merge: () => 'Permission to merge a pull request',
+  link_pull: (id) => `A pull request link on ${id}`,
+  trust_author: () => 'People you trust on GitHub',
 }
 
 /** The parts of a new issue that isn't filed yet, by the names of their drafts. */

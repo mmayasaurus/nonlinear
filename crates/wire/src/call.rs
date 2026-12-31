@@ -328,6 +328,25 @@ pub enum Op {
         id: String,
         part: Option<String>,
     },
+    /// What the owner linked under this GitHub name. Answers `RepoView`.
+    Repo {
+        name: String,
+    },
+    /// The folder where this claim's work continues.
+    Started {
+        id: String,
+        repo: String,
+        branch: String,
+        folder: PathBuf,
+        made: bool,
+        on: Option<String>,
+    },
+    /// The exact commit this agent may merge, if any. Answers `MergeView`.
+    ToMerge {
+        repo: String,
+        branch: String,
+        number: Option<u32>,
+    },
     /// Answers a `ClaimReply`. `with` names the other issues of the same command.
     Claim {
         id: String,
@@ -918,6 +937,48 @@ pub enum OwnerOp {
         before: Option<i64>,
         shown: String,
         also: Vec<i64>,
+    },
+    MergeRules {
+        team: String,
+        from: crate::MergeRules,
+        rules: crate::MergeRules,
+    },
+    WorkRepo {
+        repo: String,
+        was: crate::WorkRepo,
+        public_title: bool,
+        trust_push: bool,
+        remove_branch: bool,
+        quiet_hours: Option<u32>,
+        disposable: Vec<String>,
+        lock_files: Vec<String>,
+    },
+    WorkFolder {
+        repo: String,
+        folder: String,
+        add: bool,
+    },
+    MayMerge {
+        pull: i64,
+        commit: String,
+        yes: bool,
+    },
+    LinkPull {
+        issue: String,
+        repo: String,
+        number: u32,
+        kind: crate::PullKind,
+    },
+    TrustAuthor {
+        repo: String,
+        author_id: String,
+        /// Grant from a matching pull request. None revokes by account ID alone.
+        pull: Option<i64>,
+    },
+    GoesFirst {
+        first: String,
+        then: String,
+        pull: Option<i64>,
     },
 }
 

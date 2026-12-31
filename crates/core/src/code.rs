@@ -92,6 +92,12 @@ const READ: OFlags = OFlags::RDONLY
     .union(OFlags::CLOEXEC);
 
 impl CodeRoot {
+    /// A worktree of a repository the owner added. Apply the same checks as for
+    /// a work folder that was found by its issue.
+    pub fn for_worktree(path: PathBuf) -> Self {
+        CodeRoot(path)
+    }
+
     pub fn open(self, user: Option<&Path>) -> io::Result<Fenced> {
         let path = self.0;
         let user = user.map(|home| home.canonicalize().unwrap_or_else(|_| home.into()));

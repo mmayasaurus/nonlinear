@@ -3,13 +3,16 @@ import { Icon } from '../../icons/icon.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { Ago, Lasting, When } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
+import { Dialog } from '../../parts/dialog.tsx'
 import { restKeys, useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
 import { Menu, MenuItem, MenuSection } from '../../parts/menu.tsx'
 import type { CrewMember } from '../../wire/CrewMember.ts'
 import type { CrewView } from '../../wire/CrewView.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
+import type { StartPlace } from '../../wire/StartPlace.ts'
 import type { StatusView } from '../../wire/StatusView.ts'
 import { doingNow } from '../crew/words.ts'
+import { FolderPath } from '../said/folder-name.tsx'
 import { EndClaimQuestion } from './end-claim.tsx'
 import { called } from './happened.ts'
 import { Face, useOwnDoing, type People } from './pieces.tsx'
@@ -26,6 +29,7 @@ interface HolderProps {
   findsAgain?: string | undefined
   onEndClaim: (whose: string) => void
   onGive: (to: string, from: string | null) => void
+  start?: StartPlace | null | undefined
 }
 
 /** The agents that can take work in `team`, with what each is doing now. */
@@ -90,11 +94,17 @@ export function finishedBy({ comments }: IssueView) {
 const ONLY_A_CHECK = 'Work is finished. Only a check remains, so you can’t assign a work claim.'
 
 /** Who has it, and what you can do about that. */
-export function Holder({ issue, people, statuses, writing, findsAgain, onEndClaim, onGive }: HolderProps) {
+export function Holder({ issue, people, statuses, writing, findsAgain, onEndClaim, onGive, start }: HolderProps) {
   const { claim, id, status_kind: kind } = issue
   /** The question that is open: about whose claim, and who is to get the issue instead. */
   const [asks, setAsks] = useState<{ crew: string; since: number; to: string | null } | null>(null)
   const [closed, setClosed] = useState(0)
+  const [preview, setPreview] = useState<{ to: string; place: StartPlace }>()
+  if (preview && (claim || start?.branch !== preview.place.branch || start.folder !== preview.place.folder || start.private !== preview.place.private
+    || !people.crew.some(({ name, onShift }) => name === preview.to && onShift) || ['done', 'canceled', 'duplicate', 'needs_check', 'triage'].includes(kind))) {
+    setPreview(undefined)
+    setClosed(closed + 1)
+  }
   // It was asked about one claim. If somebody else has the issue by now, or nobody, the
   // question goes, and it never comes again by itself: a press would end another one's claim.
   if (asks && (asks.crew !== claim?.crew || asks.since !== claim.since)) {
@@ -124,10 +134,11 @@ export function Holder({ issue, people, statuses, writing, findsAgain, onEndClai
       issue={id}
       others={others}
       returnTo={() => holder.current}
-      button={<Button size="snug" isPending={isGoing}>{claim ? 'Reassign…' : 'Assign…'}</Button>}
+      button={<Button size="snug" isPending={isGoing || (!claim && start === undefined)}>{claim ? 'Reassign…' : 'Assign…'}</Button>}
       onPick={(name) => {
         // Whoever has it would lose it. So that is asked first.
         if (claim) setAsks({ crew: claim.crew, since: claim.since, to: name })
+        else if (start && !start.started) setPreview({ to: name, place: start })
         else {
           did('claim', which)
           onGive(name, null)
@@ -233,7 +244,33 @@ export function Holder({ issue, people, statuses, writing, findsAgain, onEndClai
     if (issue.owner_accepts) return alone(empty, 'Unclaimed', 'Needs your review', 'You can accept it or send it back.')
     return alone(empty, 'Unclaimed', 'Needs a check', 'An agent who didn’t work on this issue will see it when asking for work.', undefined, why)
   }
-  return alone(empty, 'Unclaimed', 'An agent can claim it', findsAgain ?? 'Agents see this issue when they ask for work. Only one can claim it.', give || undefined, why)
+  return (
+    <>
+      {card(empty, 'Unclaimed', 'An agent can claim it', findsAgain ?? 'Agents see this issue when they ask for work. Only one can claim it.', give || undefined, why)}
+      {preview && (
+        <Dialog
+          isOpen title={`Assign ${id} to ${preview.to}?`} onClose={() => { setPreview(undefined) }} returnTo={() => holder.current}
+          actions={<>
+            <Button onPress={() => { setPreview(undefined) }}>Cancel</Button>
+            <Button look="primary" isPending={isGoing} onPress={() => {
+              setPreview(undefined)
+              did('claim', which)
+              onGive(preview.to, null)
+            }}>{`Assign to ${preview.to}`}</Button>
+          </>}
+        >
+          <div className="git-start">
+            <p>Only {preview.to} can work on this claim. When the agent runs <code>non start {id}</code>, it can use this branch and worktree.</p>
+            <strong>Branch</strong>
+            <FolderPath>{preview.place.branch}</FolderPath>
+            <strong>Worktree</strong>
+            <FolderPath>{preview.place.folder}</FolderPath>
+            {!preview.place.private && <p>This repository is public. Anyone can read the branch name when it’s pushed to GitHub.</p>}
+          </div>
+        </Dialog>
+      )}
+    </>
+  )
 }
 
 /** The buttons of whoever has it now. When that changes they go, and the box around them gets

@@ -222,6 +222,9 @@ pub struct HeldIssue {
 pub struct Overlap {
     pub issue: String,
     pub files: Vec<String>,
+    /// The overlap includes a path reported by GitHub.
+    #[serde(default)]
+    pub real: bool,
     /// Somebody outside wrote one of the two issues, so the files may be their words.
     pub outside: bool,
 }
@@ -387,6 +390,9 @@ pub struct AskView {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct Notice {
+    /// Claim and the change that brought a shared path to its attention.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub overlaps: Vec<(i64, i64)>,
     /// Claim, repository, pull request and the observation that was delivered.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pulls: Vec<(i64, i64, u32, Ms, PullVerdict)>,
@@ -466,6 +472,10 @@ pub struct ClaimReply {
     pub kind: String,
     /// It had the issue before it asked.
     pub already_yours: bool,
+    /// Only the session returning to its own claim gets its recorded worktree.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub worktree: Option<crate::StartPlace>,
     pub overlaps: Vec<Overlap>,
     /// As the issue shows them: the one saved last comes first.
     pub handoffs: Vec<Handoff>,
@@ -552,7 +562,12 @@ pub enum Outcome {
     /// It is finished.
     Done,
     /// It isn't yet. The level says who it waits for: `agent` or `owner`.
-    NeedsCheck { level: String },
+    NeedsCheck {
+        level: String,
+    },
+    WaitsForMerge {
+        pull: String,
+    },
     /// Its check failed, and it is back in To do.
     SentBack,
 }

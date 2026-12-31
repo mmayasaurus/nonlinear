@@ -306,6 +306,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::DraftsNamed { .. }) => ("drafts named", Shows),
         Op::Window(WindowOp::GitHub) => ("github", Shows),
         Op::Window(WindowOp::ReposToChoose) => ("repos to choose", Shows),
+        Op::Window(WindowOp::Worktrees) => ("worktrees", Shows),
         Op::Window(WindowOp::CodeFolders { .. }) => ("code folders", Shows),
         Op::Window(WindowOp::CodeLook { .. }) => ("code look", Shows),
         Op::Window(WindowOp::CodeFile { .. }) => ("code file", Shows),
@@ -409,6 +410,20 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::OpenNoticeSettings) => ("open notice settings", Shows),
         Op::Window(WindowOp::KeepLately { .. }) => ("keep lately", Sets),
         Op::Window(WindowOp::Lately) => ("lately", Shows),
+        Op::Repo { .. } => ("repo", Looks),
+        Op::Started { .. } => ("started", Works),
+        Op::ToMerge { .. } => ("to merge", Works),
+        Op::Owner(OwnerOp::MergeRules { .. }) => ("merge rules", Owner),
+        Op::Owner(OwnerOp::WorkRepo { .. }) => ("work repo", Owner),
+        Op::Owner(OwnerOp::WorkFolder { .. }) => ("work folder", Owner),
+        Op::Owner(OwnerOp::MayMerge { .. }) => ("may merge", Owner),
+        Op::Owner(OwnerOp::LinkPull { .. }) => ("link pull", Owner),
+        Op::Owner(OwnerOp::TrustAuthor { .. }) => ("trust author", Owner),
+        Op::Window(WindowOp::GitWork { .. }) => ("git work", Shows),
+        Op::Window(WindowOp::WhereItWouldStart { .. }) => ("where it would start", Shows),
+        Op::Window(WindowOp::ShowFolder { .. }) => ("show folder", Shows),
+        Op::Owner(OwnerOp::GoesFirst { .. }) => ("goes first", Owner),
+        Op::Window(WindowOp::SharedWork { .. }) => ("shared work", Shows),
     }
 }
 
@@ -1414,6 +1429,36 @@ impl Asked<'_> {
                 value(store.look_at_brief(ctx, &id, part.as_deref()))
             }
             Op::Brief { id, part } => value(store.brief(ctx, &id, part.as_deref())),
+            Op::Repo { name } => value(store.repo_for_work(ctx, &name)),
+            Op::Started {
+                id,
+                repo,
+                branch,
+                folder,
+                made,
+                on,
+            } => {
+                if on.is_some() {
+                    return Err(Refusal::invalid(
+                        "Start the branch from the default branch.",
+                    ));
+                }
+                if !matches!(self.caller, Caller::Crew(_)) {
+                    return Err(not_an_agent());
+                }
+                crate::worktrees::confirm_worktree(
+                    &self.app.settings.watching,
+                    &folder,
+                    &repo,
+                    &branch,
+                )?;
+                value(store.started_work(ctx, &id, &repo, &branch, &folder, made))
+            }
+            Op::ToMerge {
+                repo,
+                branch,
+                number,
+            } => value(store.to_merge(ctx, &repo, &branch, number)),
             Op::Claim { id, anyway, with } => {
                 let start = self
                     .visitor
@@ -1583,7 +1628,11 @@ impl Asked<'_> {
             }
             Op::Told { notice } => {
                 let who = self.visitor.as_ref().ok_or_else(not_an_agent)?;
-                value(store.told_in(who.crew, Some(&who.spot), &notice))
+                store.told_in(who.crew, Some(&who.spot), &notice)?;
+                if !notice.pulls.is_empty() {
+                    self.app.live.name(nonlinear_core::Part::Pulls);
+                }
+                value(Ok(()))
             }
             Op::AskPause { .. } => Err(Refusal::forbidden(
                 "Confirm this change in the Mac app instead.",
@@ -1598,6 +1647,57 @@ impl Asked<'_> {
         let (store, ctx) = (&self.app.store, &self.ctx);
         let keys = &self.app.keys;
         match op {
+            OwnerOp::MergeRules { team, from, rules } => {
+                value(store.merge_rules(ctx, &team, &from, &rules))
+            }
+            OwnerOp::WorkRepo {
+                repo,
+                was,
+                public_title,
+                trust_push,
+                remove_branch,
+                quiet_hours,
+                disposable,
+                lock_files,
+            } => {
+                let next = nonlinear_wire::WorkRepo {
+                    public_title,
+                    trust_push,
+                    remove_branch,
+                    quiet_hours,
+                    disposable,
+                    lock_files,
+                    ..was.clone()
+                };
+                value(store.work_repo(ctx, &repo, &was, &next))
+            }
+            OwnerOp::WorkFolder { repo, folder, add } => {
+                if add {
+                    crate::worktrees::main_copy(
+                        &self.app.settings.watching,
+                        Path::new(&folder),
+                        &repo,
+                    )?;
+                }
+                value(store.work_folder(ctx, &repo, &folder, add))
+            }
+            OwnerOp::MayMerge { pull, commit, yes } => {
+                value(store.may_merge(ctx, pull, &commit, yes))
+            }
+            OwnerOp::TrustAuthor {
+                repo,
+                author_id,
+                pull,
+            } => value(store.trust_author(ctx, &repo, &author_id, pull)),
+            OwnerOp::GoesFirst { first, then, pull } => {
+                value(store.goes_first(ctx, &first, &then, pull))
+            }
+            OwnerOp::LinkPull {
+                issue,
+                repo,
+                number,
+                kind,
+            } => value(store.link_pull(ctx, &issue, &repo, number, kind)),
             OwnerOp::SaveInitiative { from, to } => {
                 value(store.save_initiative(ctx, from.as_ref(), &to))
             }

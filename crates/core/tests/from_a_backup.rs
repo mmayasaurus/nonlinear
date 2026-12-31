@@ -1010,6 +1010,12 @@ fn going_back_and_putting_back_by_hand_do_the_same_things() {
             state: PullState::Merged,
             from: Some("somebody/something".into()),
             by_a_person: true,
+            work: nonlinear_core::SeenWork {
+                viewer: true,
+                author_id: Some("1".into()),
+                checks: Some((1, 0, 0)),
+                ..Default::default()
+            },
             created_at: gh_between - 1000,
             merged_at: Some(gh_between),
             closed_at: Some(gh_between),
@@ -1045,6 +1051,12 @@ fn going_back_and_putting_back_by_hand_do_the_same_things() {
             state: PullState::Merged,
             from: Some("somebody/something".into()),
             by_a_person: true,
+            work: nonlinear_core::SeenWork {
+                viewer: true,
+                author_id: Some("1".into()),
+                checks: Some((1, 0, 0)),
+                ..Default::default()
+            },
             created_at: gh_after - 1000,
             merged_at: Some(gh_after),
             closed_at: Some(gh_after),

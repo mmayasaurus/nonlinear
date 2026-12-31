@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, VecDeque};
 
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
 use crate::access::{find_to_change, in_the_team, may_change, may_change_one_of};
@@ -16,6 +16,43 @@ use crate::{CoreError, Ctx, Store, Tx};
 pub(crate) const RELATIONS: [&str; 3] = ["blocks", "related", "duplicate"];
 
 impl Store {
+    /// The owner can ask one issue to wait for a particular merge. A
+    /// pre-existing block is never converted to one that ends automatically.
+    pub fn goes_first(
+        &self,
+        ctx: &Ctx,
+        first: &str,
+        then: &str,
+        pull: Option<i64>,
+    ) -> Result<Vec<i64>, CoreError> {
+        if ctx.actor != crate::Actor::Owner {
+            return Err(CoreError::Forbidden(
+                "Only the owner can choose who goes first.".into(),
+            ));
+        }
+        self.write(ctx,"goes_first",&(first,then,pull),|tx|{
+            let since = newest_event(tx.conn)?;
+            let tie = Tie::find(tx,first,"blocks",then)?;
+            let previous = waits_for(tx.conn,&tie)?.flatten();
+            if let Some(id) = pull {
+                let repo: Option<String> = tx.conn.query_row(
+                    "SELECT r.name FROM issue_pulls ip JOIN pull_requests p ON p.id=ip.pull_id
+                     JOIN repos r ON r.id=p.repo_id WHERE ip.issue_id=?1 AND p.id=?2 AND p.counts_here
+                     AND p.state IN ('open','draft') AND ip.kind IN ('part','finishes')",
+                    [tie.from.id,id], |r| r.get(0)).optional()?;
+                let shared = crate::overlaps::conflicts(tx.conn,&tie.from)?;
+                if !shared.iter().any(|s| s.issue == tie.to.name && Some(&s.repo)==repo.as_ref()) {
+                    return Err(order_changed());
+                }
+                if previous.is_some_and(|old|old!=id) {return Err(order_changed())}
+                insert_until(tx,&tie,Some(id))?;
+            } else if previous.is_some() {
+                remove_relation(tx,&tie)?;
+            }
+            events_of_step(tx.conn,since)
+        })
+    }
+
     /// Records that `from` blocks, is related to, or is a duplicate of `to`. An agent may
     /// say so if one of the two is an issue that it may change. If that does something to
     /// the other one, it has to be in a team where the agent works. Gives back the numbers of
@@ -143,8 +180,20 @@ impl<'a> Tie<'a> {
     }
 
     /// Both issues changed, and each has it in its history.
-    fn note(&self, tx: &Tx, event: &str, is_so: bool) -> Result<(), CoreError> {
-        let tie = json!({ "from": self.from.name, "kind": self.kind, "to": self.to.name });
+    fn note(&self, tx: &Tx, is_so: bool, until: Option<i64>) -> Result<(), CoreError> {
+        let mut tie = json!({ "from": self.from.name, "kind": self.kind, "to": self.to.name });
+        let event = if let Some(pull) = until {
+            tie["until_pull"] = json!(pull);
+            if is_so {
+                "issue.wait_pull"
+            } else {
+                "issue.release_pull"
+            }
+        } else if is_so {
+            "issue.relate"
+        } else {
+            "issue.unrelate"
+        };
         for issue in [self.from.id, self.to.id] {
             touch(tx, issue)?;
             let (before, after) = if is_so {
@@ -153,6 +202,13 @@ impl<'a> Tie<'a> {
                 (tie.clone(), Value::Null)
             };
             tx.event(event, Some(issue), before, after)?;
+            if until.is_some() {
+                tx.conn.execute(
+                    "UPDATE claims SET overlap_pending=?1
+                    WHERE ended_at IS NULL AND kind='work' AND issue_id=?2",
+                    [newest_event(tx.conn)?, issue],
+                )?;
+            }
         }
         Ok(())
     }
@@ -163,16 +219,67 @@ impl<'a> Tie<'a> {
 pub(crate) fn tie_again(tx: &Tx, side: &Value, is_so: bool) -> Result<Option<String>, CoreError> {
     let part = |name: &str| side[name].as_str().unwrap_or_default();
     let (tie, hidden) = Tie::find_known(tx, part("from"), part("kind"), part("to"))?;
+    let until = side["until_pull"].as_i64();
     if is_so {
-        insert_relation(tx, &tie)?;
+        if let Some(id) = until
+            && !tx
+                .conn
+                .prepare_cached(
+                    "SELECT 1 FROM pull_requests WHERE id=?1 AND state IN ('open','draft')",
+                )?
+                .exists([id])?
+        {
+            return Err(order_changed());
+        }
+        insert_until(tx, &tie, until)?;
         Ok(hidden)
     } else {
+        if waits_for(tx.conn, &tie)?.is_some_and(|now| now != until) {
+            return Err(order_changed());
+        }
         remove_relation(tx, &tie)?;
         Ok(None)
     }
 }
 
+fn order_changed() -> CoreError {
+    CoreError::Invalid(
+        "The pull request or the block changed. Check both issues and try again.".into(),
+    )
+}
+
+/// None is no relation. Some(None) is one that belongs to the person who made it.
+fn waits_for(conn: &Connection, tie: &Tie) -> Result<Option<Option<i64>>, CoreError> {
+    Ok(conn
+        .query_row(
+            &format!("SELECT until_pull FROM relations WHERE {SAYS_SO}"),
+            params![tie.from.id, tie.to.id, tie.kind],
+            |row| row.get(0),
+        )
+        .optional()?)
+}
+
+pub(crate) fn merged(tx: &Tx, pull: i64) -> Result<(), CoreError> {
+    let mut q = tx
+        .conn
+        .prepare_cached("SELECT from_id,to_id FROM relations WHERE until_pull=?1")?;
+    let ties = q
+        .query_map([pull], |row| {
+            Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    for (from, to) in ties {
+        let known = |id| known_issue(tx.conn, &issue_name(tx.conn, id)?).map(|(found, _)| found);
+        remove_relation(tx, &Tie::between(known(from)?, "blocks", known(to)?)?)?;
+    }
+    Ok(())
+}
+
 fn insert_relation(tx: &Tx, tie: &Tie) -> Result<(), CoreError> {
+    insert_until(tx, tie, None)
+}
+
+fn insert_until(tx: &Tx, tie: &Tie, until: Option<i64>) -> Result<(), CoreError> {
     let Tie { from, kind, to } = tie;
     let values = params![from.id, to.id, kind];
     let recorded: bool = tx.conn.query_row(
@@ -185,13 +292,19 @@ fn insert_relation(tx: &Tx, tie: &Tie) -> Result<(), CoreError> {
     }
     check_circle(tx.conn, kind, from.id, to.id)?;
     tx.conn.execute(
-        "INSERT INTO relations(from_id, to_id, kind) VALUES(?1, ?2, ?3)",
-        values,
+        "INSERT INTO relations(from_id, to_id, kind, until_pull) VALUES(?1, ?2, ?3, ?4)",
+        params![from.id, to.id, kind, until],
     )?;
-    tie.note(tx, "issue.relate", true)
+    tie.note(tx, true, until)
 }
 
 fn remove_relation(tx: &Tx, tie: &Tie) -> Result<(), CoreError> {
+    let until = waits_for(tx.conn, tie)?.flatten();
+    if until.is_some() && !matches!(tx.ctx.actor, crate::Actor::Owner | crate::Actor::System) {
+        return Err(CoreError::Forbidden(
+            "The owner chose who goes first. Wait for the merge or ask the owner.".into(),
+        ));
+    }
     let removed = tx.conn.execute(
         &format!("DELETE FROM relations WHERE {SAYS_SO}"),
         params![tie.from.id, tie.to.id, tie.kind],
@@ -199,7 +312,7 @@ fn remove_relation(tx: &Tx, tie: &Tie) -> Result<(), CoreError> {
     if removed == 0 {
         return Ok(());
     }
-    tie.note(tx, "issue.unrelate", false)
+    tie.note(tx, false, until)
 }
 
 /// Only the issue being edited needs permission. It is the one blocked or
@@ -314,3 +427,8 @@ fn chain(
     }
     Ok(None)
 }
+
+/// The same wait applies when we grant a merge, describe it, and tell the agent.
+pub(crate) const WAITING_FOR_PULL: &str =
+    "SELECT b.to_id FROM relations b JOIN issues f ON f.id=b.from_id JOIN teams t ON t.id=f.team_id
+     WHERE b.until_pull IS NOT NULL AND f.trashed_at IS NULL AND t.trashed_at IS NULL";

@@ -266,11 +266,16 @@ impl Store {
                     claim,
                     kind: kind_name(check).into(),
                     already_yours,
+                    worktree: if already_yours {
+                        crate::git_work::claimed_place(tx.conn, issue.id)?.map(|(_, place)| place)
+                    } else {
+                        None
+                    },
                     pass_waits: check && pass_waits(tx.conn, claim, &issue)?,
                     overlaps: if check {
                         Vec::new()
                     } else {
-                        overlaps(tx.conn, &issue)?
+                        overlaps(tx.conn, &issue, ctx.actor)?
                     },
                     handoffs,
                     let_go,
@@ -458,19 +463,7 @@ impl Store {
         self.write(&ctx, "asked_from", worktree, |tx| {
             // Looked up again: it may have ended just now, or be there already.
             if moves_to(tx.conn, session, from, tx.now)?.is_some() {
-                let program: String = tx.conn.query_row(
-                    "UPDATE sessions SET folder = ?1, worktree = ?2, watched = 0
-                     WHERE id = ?3 RETURNING program",
-                    params![folder, worktree, session],
-                    |r| r.get(0),
-                )?;
-                tx.event(
-                    "session.continue",
-                    None,
-                    Value::Null,
-                    json!({ "session": session, "program": program, "folder": folder,
-                        "worktree": worktree }),
-                )?;
+                continue_in(tx, session, folder, worktree.as_deref())?;
             }
             said_itself(tx, session)
         })
@@ -1371,6 +1364,28 @@ pub(crate) fn forget_run(tx: &Tx, session: &str) -> Result<(), CoreError> {
 pub(crate) const ACTIVE_RUN: &str =
     "nullif(coalesce(iif(program_heard IS NOT NULL, program_run, NULL), external_id), '')";
 
+pub(crate) fn continue_in(
+    tx: &Tx,
+    session: &str,
+    folder: &str,
+    worktree: Option<&str>,
+) -> Result<(), CoreError> {
+    let program: String = tx.conn.query_row(
+        "UPDATE sessions SET folder = ?1, worktree = ?2, watched = 0
+                     WHERE id = ?3 RETURNING program",
+        params![folder, worktree, session],
+        |r| r.get(0),
+    )?;
+    tx.event(
+        "session.continue",
+        None,
+        Value::Null,
+        json!({ "session": session, "program": program, "folder": folder,
+                        "worktree": worktree }),
+    )?;
+    Ok(())
+}
+
 /// Remember the place of one issue, or of every live claim when a run becomes
 /// known. A resolution or a handoff can be the only record of the work. Going to
 /// another folder notes nothing by itself: the agent may be there for another issue.
@@ -1428,6 +1443,9 @@ fn start(tx: &Tx, issue: i64, session: &str, check: bool) -> Result<i64, CoreErr
         Value::Null,
         json!({ "claim": claim, "crew": crew, "session": session, "kind": kind_name(check) }),
     )?;
+    if !check {
+        crate::overlaps::warn(tx.conn, &[issue], given.is_some())?;
+    }
     if !check && matches!(status_kind(tx.conn, issue)?.as_str(), "backlog" | "todo") {
         move_to(tx, issue, "progress")?;
     }

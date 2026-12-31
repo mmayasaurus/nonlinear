@@ -321,6 +321,8 @@ export function issuesOf(op: Op): string[] {
     if ('relate' in op) return [op.relate.from, op.relate.to]
     if ('unrelate' in op) return [op.unrelate.from, op.unrelate.to]
     if ('owner' in op && typeof op.owner === 'object' && 'not_related' in op.owner) return [op.owner.not_related.to]
+    if ('owner' in op && typeof op.owner === 'object' && 'goes_first' in op.owner) return [op.owner.goes_first.first, op.owner.goes_first.then]
+    if ('owner' in op && typeof op.owner === 'object' && 'link_pull' in op.owner) return [op.owner.link_pull.issue]
   }
   return changesOf(op).flatMap(({ what }) => ('issue' in what ? [what.issue] : []))
 }
@@ -350,6 +352,8 @@ export function moreOf(op: Op): 'basics' | Part | undefined {
     if ('pause' in op.owner || 'go_on' in op.owner) return 'crew'
     if ('call_owner' in op.owner || 'rename_crew' in op.owner) return 'crew'
     if ('set_second_backup_folder' in op.owner) return 'backups'
+    if ('merge_rules' in op.owner || 'work_repo' in op.owner || 'work_folder' in op.owner || 'trust_author' in op.owner) return 'teams'
+    if ('link_pull' in op.owner || 'may_merge' in op.owner || 'goes_first' in op.owner) return 'pulls'
   }
   if (pref) return isDraftKey(pref.key) ? 'drafts' : 'basics'
   const things = changesOf(op).map(({ what }) => what)

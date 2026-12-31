@@ -1419,7 +1419,13 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
                 "system",
                 "pull.change",
                 "",
-                "Pull request 7 of a/b was merged",
+                "Pull request 7 of a/b was merged. Nonlinear hadn’t confirmed that this commit was clean. Check the result on GitHub.",
+            ),
+            (
+                "system",
+                "comment.add",
+                "",
+                "GitHub merged a/b#7. 1 of 1 checks passed. 0 failed. 0 still running.",
             ),
             (
                 "system",
@@ -2204,6 +2210,16 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
     configure(json!(null), settings.clone());
     b.clock.sleep(8 * 86_400_000);
     record(&|| b.store.tick().unwrap());
+    common::edited::git_choices(b, "a/c", &mut record);
+    let work = b.issue("New working copy");
+    let who = b.unseen(&reader);
+    b.store.claim(&who.ctx(), &work, false, &[]).unwrap();
+    let place = b.dir.path().join("working");
+    record(&|| {
+        b.store
+            .started_work(&who.ctx(), &work, "a/c", "tst-1", &place, true)
+            .unwrap()
+    });
     let mut visible = all_kinds();
     assert!(visible.remove("draft.set"));
     assert_eq!(seen, visible, "each visible kind was seen");

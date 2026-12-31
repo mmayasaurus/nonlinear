@@ -5,12 +5,14 @@ import { LiveCrew } from './live-crew.tsx'
 import { LiveFolders } from './live-folders.tsx'
 import { LiveHouseRules } from '../house-rules/live.tsx'
 import { LiveHooks } from './live-hooks.tsx'
+import { LiveWorktrees } from './worktrees.tsx'
 
-/** "Crew and accounts", with its four pages, and the one behind "Crew". */
+/** "Crew and accounts", including the page behind "Crew". */
 export function CrewAndAccounts({ page }: ScreenProps) {
   const isBuilt = useIsBuilt()
   if (page === 'folders') return <LiveFolders waitingHref={isBuilt('/waiting') ? addressOf('/waiting') : undefined} />
   if (page === 'accounts') return <LiveAccounts />
   if (page === 'rules') return <LiveHouseRules />
+  if (page === 'worktrees') return <LiveWorktrees />
   return page === 'hooks' ? <LiveHooks /> : <LiveCrew />
 }

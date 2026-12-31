@@ -67,6 +67,7 @@ fn seen_by(op: &Op) -> fn() {
         | Op::SignOff
         | Op::Heard { .. }
         | Op::LeftOut { .. } => who_and_where,
+        Op::Repo { .. } | Op::ToMerge { .. } | Op::Started { .. } => what_is_linked_to_github,
         Op::RunsOn => which_account_and_which_hooks,
         Op::AskPause { .. } | Op::Next { .. } => what_is_next,
         Op::List(_) | Op::Areas { .. } | Op::Mine | Op::Search { .. } => what_is_looked_for,
@@ -132,6 +133,13 @@ fn seen_by(op: &Op) -> fn() {
             | OwnerOp::AskScreens(_)
             | OwnerOp::AskOpinions(_)
             | OwnerOp::PickToIssue { .. } => a_drawing_in_two_places,
+            OwnerOp::WorkRepo { .. }
+            | OwnerOp::WorkFolder { .. }
+            | OwnerOp::MayMerge { .. }
+            | OwnerOp::LinkPull { .. }
+            | OwnerOp::GoesFirst { .. }
+            | OwnerOp::MergeRules { .. }
+            | OwnerOp::TrustAuthor { .. } => what_is_linked_to_github,
             OwnerOp::NotRelated { .. } => how_issues_are_tied,
             OwnerOp::AddTeamLike { .. } => a_team_like_another,
             OwnerOp::Pause { .. } | OwnerOp::GoOn { .. } | OwnerOp::SetWaitsForMe { .. } => {
@@ -249,7 +257,7 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::AsText { .. }
             | WindowOp::InSettings { .. } => what_the_screens_read,
             WindowOp::BeforeJoin { .. } => two_labels_that_become_one,
-            WindowOp::GitHub | WindowOp::ReposToChoose => what_is_linked_to_github,
+            WindowOp::GitWork { .. } | WindowOp::WhereItWouldStart { .. } | WindowOp::SharedWork { .. } | WindowOp::ShowFolder { .. } | WindowOp::GitHub | WindowOp::ReposToChoose | WindowOp::Worktrees => what_is_linked_to_github,
             WindowOp::Fit { .. }
             | WindowOp::CodeFolders { .. }
             | WindowOp::CodeLook { .. }
@@ -1822,6 +1830,7 @@ async fn a_question_and_its_answers() {
     assert_eq!(notice.asks[0].ask, number);
     // One about something else leaves it due.
     let nothing = Notice {
+        overlaps: Vec::new(),
         pulls: Vec::new(),
         notes: Vec::new(),
         rules: Vec::new(),
@@ -4219,6 +4228,44 @@ async fn what_is_linked_to_github() {
     assert_eq!(names, ["a/b", "b/a"]);
     let choices: Vec<RepoChoice> = ask(&s, &window, Op::Window(WindowOp::ReposToChoose)).await;
     assert_eq!(choices, []);
+    let trees: Vec<nonlinear_wire::Worktree> =
+        ask(&s, &window, Op::Window(WindowOp::Worktrees)).await;
+    assert!(trees.is_empty());
+    let work: nonlinear_wire::GitWork = ask(
+        &s,
+        &window,
+        Op::Window(WindowOp::GitWork { team: "TST".into() }),
+    )
+    .await;
+    assert!(work.repos.is_empty());
+    let id = create(&s, plain("An issue")).await;
+    let conflicts: Vec<nonlinear_wire::SharedWork> = ask(
+        &s,
+        &window,
+        Op::Window(WindowOp::SharedWork { issue: id.clone() }),
+    )
+    .await;
+    assert!(conflicts.is_empty());
+    let place: Option<nonlinear_wire::StartPlace> = ask(
+        &s,
+        &window,
+        Op::Window(WindowOp::WhereItWouldStart { issue: id }),
+    )
+    .await;
+    assert_eq!(place, None);
+    let mut rules = work.rules.clone();
+    rules.who = nonlinear_wire::MergeWho::AfterYes;
+    let events: Vec<i64> = ask(
+        &s,
+        &window,
+        Op::Owner(OwnerOp::MergeRules {
+            team: "TST".into(),
+            from: work.rules,
+            rules,
+        }),
+    )
+    .await;
+    assert_eq!(events.len(), 1);
 }
 
 /// What is in these is tried in `tests/counting.rs`.

@@ -9,6 +9,7 @@ import { Brain } from '../screens/brain/brain.tsx'
 import type { BrainLine } from '../screens/brain/line.ts'
 import { Inbox } from '../screens/inbox/inbox.tsx'
 import { FoldersPage } from '../screens/crew/folders-page.tsx'
+import { WorktreesPage } from '../screens/crew/worktrees.tsx'
 import type { NewsLine } from '../screens/inbox/lines.ts'
 import type { InboxLine } from '../wire/InboxLine.ts'
 import { OWNER } from '../screens/issues/words.tsx'
@@ -21,6 +22,7 @@ import { isMakingProject, ProjectNew } from '../screens/project/new.tsx'
 import { ProjectSettings } from '../screens/project/settings.tsx'
 import { ProjectScreen } from '../screens/project/top.tsx'
 import { TeamGitHub } from '../screens/team/github.tsx'
+import { MergeChoices } from '../screens/team/git-settings.tsx'
 import { TeamNew } from '../screens/team/new.tsx'
 import { Proof } from '../screens/team/proof.tsx'
 import { TeamSwitch } from '../screens/team/switch.tsx'
@@ -34,12 +36,14 @@ import type { LabelView } from '../wire/LabelView.ts'
 import type { IssueRow } from '../wire/IssueRow.ts'
 import type { IssueView } from '../wire/IssueView.ts'
 import type { Op } from '../wire/Op.ts'
+import type { MergeRules } from '../wire/MergeRules.ts'
 import type { ProjectView } from '../wire/ProjectView.ts'
 import type { TeamView } from '../wire/TeamView.ts'
 import type { NameFolder } from '../wire/NameFolder.ts'
 import type { NameFolders } from '../wire/NameFolders.ts'
 import { NO, WAYS, YES } from '../screens/said/folders.ts'
 import { asked as askedLook } from './asked.ts'
+import { worktreeSamples } from './crew-samples.ts'
 import { changed, madeUp, type MadeUp, type Takes } from './made-up-store.ts'
 import { NamesPage, Part, Row } from './part.tsx'
 import { circle } from './rooms-samples.ts'
@@ -993,6 +997,29 @@ function GitHubNow() {
   )
 }
 
+function MergeWho() {
+  const [rules, setRules] = useState<MergeRules>({ who: 'agent', how: 'merge', no_checks: false,
+    on_pull: { draft: 'leave', open: 'review', merged: 'done' }, wait_hours: 24 })
+  const { off, isElsewhere } = useMade(() => undefined)
+  if (isElsewhere) return elsewhere
+  return (
+    <div className="screen">
+      <div className="screen-inside">
+        <PageHead title="Merging" />
+        <div className="settings">
+          <MergeChoices rules={rules} off={off} choose={(patch) => { setRules({ ...rules, ...patch }) }} />
+        </div>
+      </div>
+    </div>
+  )
+}
+
+export function WorktreesInSettings({ empty = false }: { empty?: boolean }) {
+  return (
+    <WorktreesPage check={() => { toast({ text: 'Checked worktrees.' }) }} answer={empty ? [] : worktreeSamples} />
+  )
+}
+
 const beside: Record<string, () => ReactNode> = { TeamSwitch: () => <SwitchNow /> }
 const known = { teams, projects, labels, crew }
 export const screens: Record<string, () => ReactNode> = {
@@ -1025,6 +1052,8 @@ export const screens: Record<string, () => ReactNode> = {
   ProjectSettings: () => <SettingsNow />,
   TeamProof: () => <ProofNow />,
   TeamGitHub: () => <GitHubNow />,
+  Worktrees: () => <WorktreesInSettings />,
+  MergeWho: () => <MergeWho />,
 }
 
 /** One of them alone, in a frame as large as the window's. Nothing if there is none. `show`: a

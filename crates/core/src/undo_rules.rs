@@ -46,6 +46,7 @@ pub(crate) enum Way {
     SaveField,
     Fill,
     Pause,
+    GitWork,
     WaitsForMe,
     /// The window looks as it did before.
     Wear,
@@ -152,6 +153,17 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
         Err("Someone may have read this update. Publish a new update to correct it."),
     ),
     ("set_triage_rule", Ok(())),
+    ("merge_rules", Ok(())),
+    ("work_repo", Ok(())),
+    ("trust_author", Ok(())),
+    ("may_merge", Ok(())),
+    ("link_pull", Ok(())),
+    ("work_folder", Ok(())),
+    ("goes_first", Ok(())),
+    (
+        "started",
+        Err("The work folder is on disk. End the claim to stop working there."),
+    ),
     ("pause", Ok(())),
     ("ask_pause", Ok(())),
     ("undo_since", Ok(())),
@@ -427,9 +439,9 @@ pub(crate) fn way(kind: &str) -> Way {
     }
     match kind {
         "canvas.change" => Way::Canvas,
-        "issue.relate" => Way::Untie,
+        "issue.relate" | "issue.wait_pull" => Way::Untie,
         "issue.not_related" => Way::NotRelated,
-        "issue.unrelate" => Way::Tie,
+        "issue.unrelate" | "issue.release_pull" => Way::Tie,
         "issue.team" => Way::Team,
         "account.rename" => Way::Account,
         "owner.name" => Way::Called,
@@ -456,6 +468,8 @@ pub(crate) fn way(kind: &str) -> Way {
         "milestone.put_back" => Way::Trash,
         "team.triage" => Way::Triage,
         "owner.pause" => Way::Pause,
+        "team.merging" | "repo.work" | "repo.folder" | "repo.approve" | "repo.trust"
+        | "pull.link" => Way::GitWork,
         "owner.waits_for_me" => Way::WaitsForMe,
         "look.wear" => Way::Wear,
         "font.name" | "look.name" => Way::Renamed,

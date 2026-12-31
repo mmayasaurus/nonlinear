@@ -446,6 +446,38 @@ Example:
         #[arg(long, value_name = "NAME")]
         part: Option<String>,
     },
+    /// Claim an issue and open its branch in a separate worktree
+    #[command(after_help = "Example:\n  non start TST-12")]
+    Start {
+        /// The issue
+        #[arg(value_name = "ID")]
+        id: String,
+    },
+    /// Push this branch's commits and open or update its pull request on GitHub
+    #[command(
+        after_help = "Example:\n  non pr --title \"Keep empty lines\" --text \"Tested on a copy.\""
+    )]
+    Pr {
+        /// Open a draft
+        #[arg(long)]
+        draft: bool,
+        /// Link part of the work. Merging it leaves the issue open
+        #[arg(long)]
+        part: bool,
+        /// The public title. Required when the issue's title is private
+        #[arg(long)]
+        title: Option<String>,
+        /// Your words for GitHub. Use - for standard input
+        #[arg(long)]
+        text: Option<String>,
+    },
+    /// Merge a clean pull request when the team's rule allows it
+    #[command(after_help = "Example:\n  non merge 7")]
+    Merge {
+        /// The pull request number. By default, use this branch
+        #[arg(value_name = "NUMBER")]
+        number: Option<u32>,
+    },
     /// Claim one or more issues or claim finished work for review
     #[command(after_help = "Example:\n  non claim ABC-12 ABC-14")]
     Claim {

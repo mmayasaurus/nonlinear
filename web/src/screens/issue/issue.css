@@ -984,6 +984,7 @@
     align-items: center;
     gap: 6px;
     min-width: 0;
+    overflow-wrap: anywhere;
 
     strong {
       font-weight: 600;
@@ -993,6 +994,90 @@
     flex: none;
     color: var(--mut);
     font-size: 13px;
+  }
+
+  .same-files {
+    display: grid;
+    gap: 14px;
+    overflow-wrap: anywhere;
+
+    .same-issues {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+
+      > div {
+        display: grid;
+        align-content: start;
+        gap: 4px;
+        padding: 12px;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+      }
+      span { color: var(--mut); }
+    }
+    table {
+      width: 100%;
+      table-layout: fixed;
+      border-collapse: collapse;
+      text-align: left;
+    }
+    th,
+    td {
+      padding: 7px 4px;
+      border-bottom: 1px solid var(--line);
+    }
+    th {
+      color: var(--mut);
+      font-weight: 500;
+    }
+  }
+  .issue-pull-link,
+  .git-start {
+    display: grid;
+    gap: 8px;
+    overflow-wrap: anywhere;
+  }
+  .issue-pull-link {
+    padding-top: 12px;
+    border-top: 1px solid var(--line);
+
+    h2 { font-size: 14px; }
+    p {
+      color: var(--mut);
+      font-size: 13px;
+    }
+  }
+  .issue-pull-change,
+  .pull-decision {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 6px;
+    font-size: 13px;
+  }
+  .issue-pull-change {
+    justify-content: space-between;
+  }
+  .pull-decision {
+    padding-top: 10px;
+    border-top: 1px solid var(--line);
+  }
+  .pull-outside {
+    display: grid;
+    gap: 4px;
+    padding: 8px;
+    margin-top: 8px;
+    border: 1px dashed var(--mut);
+    border-radius: 8px;
+    overflow-wrap: anywhere;
+    background: var(--well);
+    --ko: var(--well);
+  }
+  .pull-report :is(.pull-result, .pull-reason) > div:has(.folder-path) {
+    flex: 1;
+    min-width: 0;
   }
 
   .issue-status-row {

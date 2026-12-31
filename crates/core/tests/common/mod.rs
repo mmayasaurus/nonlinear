@@ -341,6 +341,12 @@ pub fn seen_pull(repo: &str, number: u32, branch: &str, state: PullState) -> See
         state,
         from: Some(repo.into()),
         by_a_person: true,
+        work: nonlinear_core::SeenWork {
+            viewer: true,
+            author_id: Some("1".into()),
+            checks: Some((1, 0, 0)),
+            ..Default::default()
+        },
         created_at: 2000,
         merged_at: (state == PullState::Merged).then_some(2000),
         closed_at: matches!(state, PullState::Merged | PullState::Closed).then_some(2000),
