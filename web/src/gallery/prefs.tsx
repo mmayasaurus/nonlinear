@@ -61,7 +61,7 @@ function useAway(): string | undefined {
     },
     () => isAway,
   )
-  return away ? 'Not while Nonlinear doesn’t answer' : undefined
+  return away ? 'Unavailable while Nonlinear isn’t responding' : undefined
 }
 const say = (text: string) => () => {
   toast({ text })
@@ -178,7 +178,7 @@ const issues: Record<string, { title: string; href: string }> = {
 }
 
 const holds: Holds = {
-  open_issues: 0, finished_issues: 0, projects: 0, pages: 0, project_leads: [], labels: 0, files: 0, versions: 0, comments: 0, facts: 0, messages: 0,
+  open_issues: 0, finished_issues: 0, projects: 0, pages: 0, project_leads: [], labels: 0, files: 0, versions: 0, comments: 0, canvases: 0, notes: 0, facts: 0, messages: 0,
 }
 /** The line of the made-up history that put it there: 903 for number 3. */
 const lineOf = (id: string) => 900 + Number(id.replace('TST-', ''))
@@ -265,7 +265,7 @@ const screens: Record<string, () => ReactElement> = {
   BackupsTrouble: () => (
     <Kept
       snapshots={snapshots.slice(1)}
-      failed="Free up some space on the disk, and check that you’re allowed to change the folder “backups” in Nonlinear’s data folder and what is in it."
+      failed={'Free up disk space. Check that you can write to the "backups" folder in Nonlinear\'s data folder and change its contents.'}
       second={{ kind: 'disk', name: 'Old photos', lastCopy: now - 2 * DAY, state: 'away' }}
     />
   ),
@@ -785,7 +785,7 @@ function Past({ all = false, loading = false, agents = false, of }: { all?: bool
           server(() => {
             setUndoing((those) => those.filter((one) => one !== line.event))
             if (asked.has('refuses')) {
-              setError('TST-14 is in the trash by now. Put it back first.')
+              setError('TST-14 is in Trash. Restore it first.')
               return
             }
             // As the core does it: taking something back is a change of its own, and comes on top.
@@ -793,7 +793,7 @@ function Past({ all = false, loading = false, agents = false, of }: { all?: bool
               { ...line, event: Math.max(...now.map(({ event }) => event)) + 1, by: 'owner', before: line.after, after: line.before },
               ...now.map((one) => (one.event === line.event || (one.step !== null && one.step === line.step) ? { ...one, can_undo: false, undone: true, undone_by: 'owner' } : one)),
             ])
-            toast({ text: 'That is as it was before.', action: { name: 'Undo that', icon: 'undo', onPress: () => undefined } })
+            toast({ text: 'Change undone.', action: { name: 'Undo', icon: 'undo', onPress: () => undefined } })
           })
         }}
         undoing={undoing}
@@ -860,7 +860,7 @@ function Changed({ since }: { since: ChangedSince[] }) {
             server(() => {
               setIsGoing(false)
               if (asked.has('refuses')) {
-                setRefused('TST-14 is in the trash by now. Put it back first.')
+                setRefused('TST-14 is in Trash. Restore it first.')
                 return
               }
               close()

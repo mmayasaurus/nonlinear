@@ -14,7 +14,7 @@ refuses() {
   local words="$1" said
   shift
   if said="$(cargo check --package nonlinear-app --locked "$@" 2>&1)"; then
-    echo "This compiled, and it never may: cargo check --package nonlinear-app $*" >&2
+    echo "This build must fail, but it compiled: cargo check --package nonlinear-app $*" >&2
     exit 1
   fi
   if ! grep -qF "$words" <<<"$said"; then
@@ -29,7 +29,7 @@ if [ ! -f crates/app/pages/licenses.html ]; then
   exit 1
 fi
 refuses "Only a release build may open the everyday data folder." --features everyday
-refuses "The app that the owner uses doesn't take orders from anybody." \
+refuses "The everyday app can’t run in test mode." \
   --release --features everyday,trial
 refuses "NoInspectorInTheOwnersApp" --release --features everyday,tauri/devtools
 # Tauri's own program sets this for every app that it makes, and here nobody named the settings

@@ -14,7 +14,7 @@ import { basics } from './new-and-find-data.ts'
 // Pasted list in "New issue": `gallery.html?only=new-list&state=default`
 // States: default, loading, empty, refused, added, away, long, many. Supports `&mode=dark`.
 
-const AWAY = 'Not while Nonlinear doesn’t answer'
+const AWAY = 'Unavailable while Nonlinear isn’t responding'
 const LONG_WORD = 'supercalifragilisticexpialidocious'.repeat(3)
 
 const line = (title: string, more: Partial<ListPreview['line']> = {}, duplicates: string[] = []): ListPreview => ({

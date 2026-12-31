@@ -61,7 +61,7 @@ export function listWith(lines: readonly DoneMeans[], change: MeansChange, seen:
   const all = lines.map(there)
   if (change.do === 'add') return { field: 'done_means', from: all, to: [...all, { text: change.text }] }
   const line = lines.find(({ id }) => id === change.id)
-  if (!line) throw new Outdated('This line was taken away meanwhile.', null)
+  if (!line) throw new Outdated('This requirement was removed while you were editing.', null)
   const others = all.filter(({ id }) => id !== line.id)
   // Where a line stands has nothing to do with what it says.
   if (change.do === 'move') {
@@ -71,9 +71,9 @@ export function listWith(lines: readonly DoneMeans[], change: MeansChange, seen:
     return { field: 'done_means', from: all, to: [...others.slice(0, to), { id: line.id }, ...others.slice(to)] }
   }
   const isMet = line.met_at !== null
-  if (seen && line.text !== seen.text) throw new Outdated(`Somebody else changed this line meanwhile. It says “${line.text}” now.`, seenIn(line))
+  if (seen && line.text !== seen.text) throw new Outdated(`Someone else changed this requirement to “${line.text}”.`, seenIn(line))
   if (seen && isMet && !seen.isMet && change.do !== 'untick') {
-    throw new Outdated('Somebody else showed meanwhile that this line works.', seenIn(line), change.do === 'reword')
+    throw new Outdated('Someone else already marked this requirement as met.', seenIn(line), change.do === 'reword')
   }
   const from = lines.map((one) => (one === line ? { id: one.id, text: one.text, met: isMet ? {} : null } : there(one)))
   const as = (now: object) => all.map((one) => (one.id === line.id ? { ...one, ...now } : one))
@@ -123,7 +123,7 @@ const isOfMeans = (store: Store, op: Op, issue: string) =>
   changesOf(op).some(({ what, change: { field } }) => field === 'done_means' && 'issue' in what && store.calledNow(what.issue) === store.calledNow(issue))
 const wordsOf = (why: unknown) => (why instanceof Error ? why.message : String(why))
 
-const KEPT = 'Your words are kept as a draft on its page.'
+const KEPT = 'Your draft is on the issue page.'
 /** So often it is made anew when the lines change right before it comes. */
 const TRIES = 3
 
@@ -230,7 +230,7 @@ function go(of: MeansOf & AtFirst, change: MeansChange, seen: Seen | null, then:
       note({ is: 'before' })
       lines = await linesNow()
     }
-    throw new Error('The lines changed again and again meanwhile.')
+    throw new Error('The requirements kept changing.')
   }
   // Nobody can say what the lines are as long as that isn't known of the one before.
   if (before) for (const one of store.unsaved()) if (mayBeDone(one) && isOfMeans(store, one.op, issue)) one.again()

@@ -32,5 +32,6 @@ CREATE TABLE page_links(
 ) STRICT;
 CREATE INDEX links_to_page ON page_links(to_page);
 DROP INDEX trashings;
-CREATE INDEX trashings ON events(kind) WHERE kind IN ('attachment.trash', 'brain.trash', 'chat.trash',
-  'comment.trash', 'issue.trash', 'label.trash', 'link.trash', 'page.trash', 'project.trash', 'team.trash');
+CREATE INDEX trashings ON events(kind) WHERE kind IN ('attachment.trash', 'brain.trash', 'canvas.trash',
+  'chat.trash', 'comment.trash', 'font.trash', 'issue.trash', 'label.trash', 'link.trash', 'look.trash',
+  'note.trash', 'page.trash', 'project.trash', 'team.trash', 'template.trash');

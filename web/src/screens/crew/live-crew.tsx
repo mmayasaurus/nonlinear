@@ -47,7 +47,7 @@ type Open =
 /** Of somebody who is new, until their work is asked for as well. */
 const noWork: AgentWork = { has: [], checks: [], owns: [], lately: [], pulls: [], pulls_in_all: 0, waiting_on_you: 0, held_by: [] }
 
-function useMembers() {
+export function useMembers() {
   const { crew } = useBasics()
   // Who is on shift changes with the time alone, so the store asks for it anew each minute.
   const { answer, problem } = useAnswer(CREW, byWork)
@@ -178,7 +178,7 @@ export function LiveCrew() {
 
 /** The work of one agent, all of it: the list has only what each of them does now. Who that is,
     and when they were last heard from, is as the list has it, so the two never disagree. */
-function Beside({ member, onClose }: { member: CrewMember; onClose: () => void }) {
+export function Beside({ member, onClose }: { member: CrewMember; onClose: () => void }) {
   const { teams } = useBasics()
   const { answer, problem } = useAnswer({ window: { work_of: { crew: member.crew.id } } }, byWork)
   // An answer from before stays while the next one is on its way, also if that one fails.

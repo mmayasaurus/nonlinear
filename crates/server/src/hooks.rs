@@ -299,7 +299,7 @@ fn find(places: &Places, store: &Store, id: &str) -> Result<Place, Refusal> {
     all.into_iter().find(|place| place.id == id).ok_or_else(|| {
         Refusal::new(
             StatusCode::NOT_FOUND,
-            "Nonlinear knows no such place for hooks. Look at the list again.",
+            "Unknown hook location. Check the list again.",
         )
     })
 }
@@ -333,8 +333,8 @@ impl Hooks<'_> {
         let non = non.to_str().filter(|non| is_readable_line(non));
         let non = non.ok_or_else(|| {
             odd(
-                "The path of Nonlinear has characters in it that can't stand in a command. Move \
-                 it to the folder Applications.",
+                "Nonlinear's path contains characters that can't be used in a command. Move \
+                 Nonlinear to Applications.",
             )
         })?;
         Ok(hook_groups(program, non, self.data))
@@ -356,18 +356,13 @@ impl Hooks<'_> {
     fn both_wrote(&self, place: &Place, kept: &Kept) -> (Refusal, Option<bool>) {
         let reason;
         let (now, are_in) = match self.look(place) {
-            Ok(there) if there.missing == 0 && there.outdated == 0 => (
-                "The settings have Nonlinear's hooks in them now.",
-                Some(true),
-            ),
-            Ok(there) if !there.some && there.outdated == 0 => (
-                "The settings have none of Nonlinear's hooks in them now.",
-                Some(false),
-            ),
-            Ok(_) => (
-                "The settings have only some of Nonlinear's hooks in them now, or old ones.",
-                None,
-            ),
+            Ok(there) if there.missing == 0 && there.outdated == 0 => {
+                ("Nonlinear's hooks are now installed.", Some(true))
+            }
+            Ok(there) if !there.some && there.outdated == 0 => {
+                ("Nonlinear's hooks are no longer installed.", Some(false))
+            }
+            Ok(_) => ("Some of Nonlinear's hooks are missing or outdated.", None),
             Err(Odd(why)) => {
                 reason = format!("Nonlinear can't use the settings as they are now. {why}");
                 (reason.as_str(), None)
@@ -512,9 +507,9 @@ fn read(place: &Place) -> Result<Seen, Odd> {
             Unread::CantOpen => "It can't be opened. Check that it is there and that you're \
                                  allowed to read it, then look again."
                 .into(),
-            Unread::NotAFile => "It isn't an ordinary file.".into(),
-            Unread::TooLarge => "It is too large for a file of settings.".into(),
-            Unread::NoText => "It isn't valid JSON: it isn't text at all.".into(),
+            Unread::NotAFile => "This isn't a regular file.".into(),
+            Unread::TooLarge => "The settings file is too large.".into(),
+            Unread::NoText => "The file isn't text, so it can't contain valid JSON.".into(),
         })
     })
 }

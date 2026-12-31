@@ -6,6 +6,7 @@
 
 use std::collections::HashSet;
 
+use nonlinear_wire::UndoReason;
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::CoreError;
@@ -19,6 +20,7 @@ use crate::label_join::{is_of_a_join, wears};
 pub(crate) enum Way {
     /// An edit that goes from what is after to what is before.
     Edit(Kind),
+    Canvas,
     /// Undo the warning with the edit that first marked the issue.
     Outside,
     /// Two issues are no longer tied to each other.
@@ -39,6 +41,14 @@ pub(crate) enum Way {
     /// The owner is called again what they were called before.
     Called,
     WaitsForMe,
+    /// The window looks as it did before.
+    Wear,
+    /// A saved look or a font has its name from before.
+    Renamed,
+    Template,
+    Triage,
+    // Removing a reason must also undo the decision that came with it.
+    Reason,
     /// The labels of something that had them changed when two labels were joined, or when
     /// that was taken back. As an edit, unless it is in the trash by now.
     Worn(Kind),
@@ -59,16 +69,31 @@ impl Way {
 
 /// The calls whose changes can be taken back, and for all others why they can't.
 const CALLS: &[(&str, Result<(), &str>)] = &[
+    ("canvas_new", Err(NEW)),
+    ("canvas_draw", Ok(())),
+    ("canvas_undo", Ok(())),
+    ("add_note", Err(NEW)),
+    (
+        "answer_note",
+        Err("You can’t undo a reply. Add another reply to correct it."),
+    ),
+    (
+        "settle_note",
+        Err("Reopen or settle the note in its thread."),
+    ),
     ("import", Err(IMPORTED)),
     ("keep_raw", Err(IMPORTED)),
     (
         "add_link",
-        Err("A new link can't be taken back. Put it in the trash instead."),
+        Err("You can't undo adding a link. Move it to Trash instead."),
     ),
     ("add_label", Ok(())),
     ("add_team_like", Ok(())),
     ("check", Ok(())),
     ("call_owner", Ok(())),
+    ("judge", Ok(())),
+    ("save_template", Ok(())),
+    ("set_triage_rule", Ok(())),
     ("set_waits_for_me", Ok(())),
     ("join_labels", Ok(())),
     // Only by the owner who has just filed it, see `why_not_in_history`.
@@ -87,99 +112,109 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("trash", Ok(())),
     ("undo", Ok(())),
     ("unrelate", Ok(())),
+    ("rename_font", Ok(())),
+    ("rename_look", Ok(())),
+    ("set_look", Ok(())),
     ("not_related", Ok(())),
     // ---- An agent went on from there ----
     (
         "answer",
         Err(
-            "An answer can't be taken back, because an agent went on from there. Leave a comment \
+            "An answer can't be undone, because an agent has already acted on it. Leave a comment \
              if something else is right.",
         ),
     ),
     (
         "ask",
-        Err("A question can't be taken back, because an agent waits for its answer."),
+        Err("A question can't be undone, because an agent waits for its answer."),
     ),
     (
         "claim",
         Err(
-            "A claim can't be taken back, because an agent went on from there. End the claim \
+            "A claim can't be undone, because an agent has already acted on it. End the claim \
              instead.",
         ),
     ),
     (
         "done",
         Err(
-            "That something is done can't be taken back, because an agent went on from there. \
+            "Marking an issue done can't be undone, because an agent has already acted on it. \
              Give the issue another status instead.",
         ),
     ),
     (
         "end_claim",
         Err(
-            "The end of a claim can't be taken back, because an agent went on from there. Give \
+            "The end of a claim can't be undone, because an agent has already acted on it. Give \
              the issue to somebody instead.",
         ),
     ),
     (
         "handoff",
-        Err("A handoff can't be taken back, because an agent went on from there."),
+        Err("A handoff can't be undone, because an agent has already acted on it."),
     ),
     // ---- What the owner has seen ----
     (
         "mark_read",
-        Err(
-            "That you have read something can't be taken back. It stays in the inbox, where \
-             you find it again.",
-        ),
+        Err("You can’t undo marking an item as read. You can still find it in Inbox."),
     ),
     (
         "prove",
         Err(
-            "What was shown to work can't be taken back, because an agent went on from there. \
+            "Proof can't be undone, because an agent has already acted on it. \
              Change what \"done\" means instead.",
         ),
     ),
     (
         "reject_report",
-        Err("This can't be taken back, because an agent went on from there. Answer its question."),
+        Err("This can't be undone, because an agent has already acted on it. Answer its question."),
     ),
     (
         "report_answer",
         Err(
-            "An answer can't be taken back, because an agent went on from there. If you never \
+            "An answer can't be undone, because an agent has already acted on it. If you never \
              said that, reject it.",
         ),
     ),
     (
         "unclaim",
         Err(
-            "The end of a claim can't be taken back, because an agent went on from there. Give \
+            "The end of a claim can't be undone, because an agent has already acted on it. Give \
              the issue to somebody instead.",
         ),
     ),
     (
         "saw_pulls",
         Err(
-            "This can't be taken back, because it came from GitHub. Give the issue another status \
+            "This can't be undone, because it came from GitHub. Give the issue another status \
              instead.",
         ),
     ),
     // ---- What is new ----
     (
         "add_crew",
-        Err("Somebody new can't be taken back. Retire them instead."),
+        Err("You can’t undo adding a crew member. Retire them instead."),
     ),
     ("add_label_to_team", Err(NEW)),
     ("add_account", Err(ACCOUNT)),
     ("add_project", Err(NEW)),
     (
         "add_status",
-        Err("A new status can't be taken back. Hide it instead."),
+        Err("You can't undo adding a status. Hide it instead."),
     ),
     ("add_team", Err(NEW)),
+    ("add_font", Err(NEW)),
+    ("save_look", Err(NEW)),
     ("attach", Err(NEW)),
     ("comment", Err(NEW)),
+    (
+        "say",
+        Err("Someone may have read this message. Send a correction in the room."),
+    ),
+    ("read_room", Err(OWN)),
+    ("read_new", Err(OWN)),
+    ("seen_room", Err(OWN)),
+    ("list_room", Err(SETTING)),
     ("learn", Err(NEW)),
     ("new_page", Err(NEW)),
     (
@@ -198,14 +233,14 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     (
         "chat_say",
         Err(
-            "What was said in a chat can't be taken back, because a model may have read it. \
-             Put the chat in the trash if it should go.",
+            "You can't undo sending a chat message, because a model may have read it. \
+             To remove the chat, move it to Trash.",
         ),
     ),
     (
         "chat_again",
         Err(
-            "Asking again can't be taken back, because a model may have begun to answer. Stop \
+            "You can't undo regenerating a reply, because a model may have begun to answer. Stop \
              the answer if it shouldn't come.",
         ),
     ),
@@ -221,32 +256,29 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ),
     (
         "mac_model_add",
-        Err("A new model can't be taken back. Put it away instead."),
+        Err("You can't undo adding a model. Put it away instead."),
     ),
     (
         "mac_model_change",
-        Err("A change to a model can't be taken back. Set the model as it was instead."),
+        Err("A change to a model can't be undone. Set the model as it was instead."),
     ),
     ("chat_said", Err(OWN)),
     ("chats_were_cut_off", Err(OWN)),
     // ---- What is gone ----
-    (
-        "empty_trash",
-        Err("What was removed for good can't be taken back."),
-    ),
+    ("empty_trash", Err("Permanent removal can't be undone.")),
     // What is said of it goes by what has become of it since.
     ("remove_account", Err(GONE_ACCOUNT)),
     // ---- Settings ----
     (
         "answer_name_folder",
-        Err("This can't be taken back. Give the folder the other answer instead."),
+        Err("This can't be undone. Give the folder the other answer instead."),
     ),
     ("ask_about_folders", Err(SETTING)),
     ("count_tokens", Err(SETTING)),
     ("set_pref", Err(SETTING)),
     (
         "set_draft",
-        Err("A draft can't be taken back. Edit the draft instead."),
+        Err("A draft can't be undone. Edit the draft instead."),
     ),
     ("set_second_backup_folder", Err(SETTING)),
     // ---- What agents and Nonlinear do for themselves ----
@@ -280,26 +312,25 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("trouble", Err(OWN)),
 ];
 
-const CLOSED: &str = "This only closed a notice, so there is nothing to take back.";
-const NEW: &str = "Something new can't be taken back. Put it in the trash instead.";
-const ACCOUNT: &str =
-    "A new account can't be taken back. Remove it on the page \"AI accounts\" instead.";
-const GONE_ACCOUNT: &str = "The end of an account can't be taken back.";
-const HOOKS: &str = "This can't be taken back here, because it is in the settings of another program. Add or take \
-     away the hooks on the page about the crew instead.";
+const CLOSED: &str = "Closing a notice can't be undone.";
+const NEW: &str = "You can't undo creating an item. Move it to Trash instead.";
+const ACCOUNT: &str = "You can’t undo adding an account. Remove it in \"AI accounts\" instead.";
+const GONE_ACCOUNT: &str = "Removing an account can't be undone.";
+const HOOKS: &str = "You can't undo changes to another program’s settings here. Add or remove \
+                     hooks in Crew and accounts.";
 pub(crate) const IMPORTED: &str =
-    "An import can't be taken back. Check the original and make another copy.";
-const SETTING: &str = "A setting can't be taken back. Set it to what it was instead.";
-const OF_A_CHAT: &str = "This can't be taken back, because the history keeps no word of a chat, and so \
-                         not how it was called or set before. Set it to what it was instead.";
-const OWN: &str = "This can't be taken back, because it wasn't a change to anything of yours.";
-const UNKNOWN: &str = "This can't be taken back.";
-const REMOVED: &str = "This can't be taken back, because what it was about was removed for good.";
-const CHECKED: &str = "A check can't be taken back, because an agent went on from there. Give the issue \
+    "An import can't be undone. Check the original and make another copy.";
+const SETTING: &str = "Undo doesn't apply to settings. Choose the previous value again.";
+const OF_A_CHAT: &str = "History doesn't store chat text, including previous names and settings. \
+                         Restore the previous value manually.";
+const OWN: &str = "This can't be undone, because it wasn't a change to anything of yours.";
+const UNKNOWN: &str = "This can't be undone.";
+const REMOVED: &str = "This can't be undone, because what it was about was permanently removed.";
+const CHECKED: &str = "A check can't be undone, because an agent has already acted on it. Give the \
+                       issue \
              another status instead.";
-const UNDONE: &str = "This was taken back already, so nothing changed.";
-const CAME_ALONG: &str =
-    "This only came with another change. Take that one back, and this goes with it.";
+const UNDONE: &str = "This was already undone. Nothing changed.";
+const CAME_ALONG: &str = "This was part of another change. Undo that change to undo both.";
 
 /// What `events` have for a row that was emptied from the trash.
 pub(crate) const GONE: &str = r#"{"removed":true}"#;
@@ -310,21 +341,34 @@ pub(crate) fn way(kind: &str) -> Way {
         return Way::Edit(of);
     }
     match kind {
+        "canvas.change" => Way::Canvas,
         "issue.relate" => Way::Untie,
         "issue.not_related" => Way::NotRelated,
         "issue.unrelate" => Way::Tie,
         "issue.team" => Way::Team,
         "account.rename" => Way::Account,
         "owner.name" => Way::Called,
+        "template.save" => Way::Template,
+        "template.trash" => Way::PutBack,
+        "template.put_back" => Way::Trash,
+        "issue.snooze" | "team.triage" => Way::Triage,
         "owner.waits_for_me" => Way::WaitsForMe,
+        "look.wear" => Way::Wear,
+        "font.name" | "look.name" => Way::Renamed,
         "label.join" | "label.unjoin" => Way::Joined,
         // Taking back that an issue was filed puts it into the trash, as long as nothing has
         // happened to it.
         "issue.create" => Way::Trash,
-        "link.trash" | "attachment.trash" | "brain.trash" | "page.trash" | "chat.trash"
-        | "comment.trash" | "crew.retire" | "issue.trash" | "label.trash" | "project.trash"
-        | "team.trash" => Way::PutBack,
-        "link.put_back"
+        "page.trash" | "font.trash" | "look.trash" | "canvas.trash" | "note.trash"
+        | "link.trash" | "attachment.trash" | "brain.trash" | "chat.trash" | "comment.trash"
+        | "crew.retire" | "issue.trash" | "label.trash" | "project.trash" | "team.trash" => {
+            Way::PutBack
+        }
+        "font.put_back"
+        | "look.put_back"
+        | "canvas.put_back"
+        | "note.put_back"
+        | "link.put_back"
         | "attachment.put_back"
         | "brain.put_back"
         | "page.put_back"
@@ -356,6 +400,23 @@ pub(crate) fn goes_back(op: &str) -> bool {
     CALLS.iter().any(|(name, way)| *name == op && way.is_ok())
 }
 
+#[derive(Debug, Clone, Copy)]
+enum Refusal {
+    Removed,
+    Account,
+    Other(&'static str),
+}
+
+impl Refusal {
+    fn message(self) -> &'static str {
+        match self {
+            Self::Removed => REMOVED,
+            Self::Account => GONE_ACCOUNT,
+            Self::Other(why) => why,
+        }
+    }
+}
+
 /// What can be done about the events of one call.
 #[derive(Debug, Clone)]
 pub(crate) struct Verdict {
@@ -369,17 +430,22 @@ pub(crate) struct Verdict {
     pub check_in_trash: Option<String>,
     /// A direct request can still work when the history points elsewhere.
     not_offered: Option<&'static str>,
-    refused: Option<&'static str>,
+    refused: Option<Refusal>,
 }
 
 impl Verdict {
     /// Why this event can't be taken back. Nothing if it can.
     pub(crate) fn why_not(&self, event: i64) -> Option<&'static str> {
-        let came_along = || {
-            let its = |(id, way): &&(i64, Way)| *id == event && *way != Way::None;
-            self.ways.iter().find(its).is_none().then_some(CAME_ALONG)
-        };
-        self.refused.or_else(came_along)
+        self.refused
+            .map(Refusal::message)
+            .or_else(|| self.came_along(event).then_some(CAME_ALONG))
+    }
+
+    fn came_along(&self, event: i64) -> bool {
+        !self
+            .ways
+            .iter()
+            .any(|(id, way)| *id == event && *way != Way::None)
     }
 
     /// Whether something went into the trash or came back.
@@ -429,6 +495,16 @@ impl Verdict {
                 (Some("undo"), "comment.trash" | "comment.put_back") if of_a_check(conn, step)? => {
                     Way::Verdict
                 }
+                (Some("judge"), "comment.add") => Way::Reason,
+                (Some("undo"), "comment.trash" | "comment.put_back")
+                    if conn.query_row(
+                        "SELECT EXISTS(SELECT 1 FROM events WHERE id=?1 AND op='judge')",
+                        [original_step(conn, step)?],
+                        |r| r.get::<_, bool>(0),
+                    )? =>
+                {
+                    Way::Reason
+                }
                 (Some("check"), "comment.add") => Way::None,
                 (Some("check"), "check.pass") if row.get(10)? => Way::Verdict,
                 _ if along => Way::None,
@@ -437,15 +513,16 @@ impl Verdict {
                 _ => way(&kind),
             };
             refused = refused.or(if row.get(4)? {
-                Some(REMOVED)
+                Some(Refusal::Removed)
             } else {
                 match call {
-                    None => Some(UNKNOWN),
+                    None => Some(Refusal::Other(UNKNOWN)),
                     // Nobody asked it, so nobody went on from the answer.
-                    Some((_, Err(_))) if row.get(8)? => Some(CLOSED),
-                    Some((_, Err(why))) => Some(*why),
-                    Some(("check", _)) if way == Way::Never => Some(CHECKED),
-                    Some(_) if way == Way::Never => Some(UNKNOWN),
+                    Some((_, Err(_))) if row.get(8)? => Some(Refusal::Other(CLOSED)),
+                    Some(("remove_account", _)) => Some(Refusal::Account),
+                    Some((_, Err(why))) => Some(Refusal::Other(why)),
+                    Some(("check", _)) if way == Way::Never => Some(Refusal::Other(CHECKED)),
+                    Some(_) if way == Way::Never => Some(Refusal::Other(UNKNOWN)),
                     Some(_) => None,
                 }
             });
@@ -463,34 +540,38 @@ impl Verdict {
                 filed = !list;
                 // What somebody else filed isn't the owner's to take back like this.
                 if !row.get::<_, bool>(7)? {
-                    refused = refused.or(Some(NEW));
+                    refused = refused.or(Some(Refusal::Other(NEW)));
                 }
             }
             match kind.as_str() {
                 "issue.status" => moved.push((id, issue)),
                 // An unchanged warning is written last. If it came first, it stands alone.
                 "issue.outside" if along && id == step => {
-                    refused = refused.or(Some(
+                    refused = refused.or(Some(Refusal::Other(
                         "The issue was already marked as having outside text. This only confirmed \
                          the warning, so there is no separate change to take back.",
-                    ));
+                    )));
                 }
-                "account.remove" if refused == Some(GONE_ACCOUNT) => {
-                    refused = Some(why_it_stays(conn, row.get(9)?)?);
+                "account.remove" if matches!(refused, Some(Refusal::Account)) => {
+                    refused = Some(Refusal::Other(why_it_stays(conn, row.get(9)?)?));
                 }
                 "mac_model.away" => {
-                    refused = Some("This model was put away. Bring it back instead.");
+                    refused = Some(Refusal::Other(
+                        "This model was put away. Bring it back instead.",
+                    ));
                 }
                 "mac_model.back" => {
-                    refused = Some("This model was brought back. Put it away instead.");
+                    refused = Some(Refusal::Other(
+                        "This model was brought back. Put it away instead.",
+                    ));
                 }
                 // Both lines of the step show the same reason.
                 "mac_model.open" => {
-                    refused = Some(if op.as_deref() == Some("mac_model_add") {
+                    refused = Some(Refusal::Other(if op.as_deref() == Some("mac_model_add") {
                         "Undo can't remove a new model or change what it may open. Put it away instead."
                     } else {
                         "Undo can't change what a model may open. Change the model's settings instead."
-                    });
+                    }));
                 }
                 "issue.trash" | "issue.put_back" if !along => {
                     put_back |= kind == "issue.put_back" && op.as_deref() == Some("undo");
@@ -518,7 +599,7 @@ impl Verdict {
         }
         // Even a step since removed for good may have been taken back first.
         let (latest, undone_by) = match refused {
-            None | Some(REMOVED) => undone_by(conn, step)?,
+            None | Some(Refusal::Removed) => undone_by(conn, step)?,
             Some(_) => (step, None),
         };
         // A restored filing can be taken back again only while nothing else has happened to it.
@@ -535,7 +616,7 @@ impl Verdict {
         {
             filing = Some(first);
         }
-        let remove_one = "To remove this issue, put it in the trash.";
+        let remove_one = "To remove this issue, move it to Trash.";
         let not_offered = if filed {
             Some(remove_one)
         } else if refused.is_none()
@@ -546,11 +627,11 @@ impl Verdict {
             Some(if issues.len() == 1 {
                 remove_one
             } else {
-                "To remove these issues, put them in the trash."
+                "To remove these issues, move them to Trash."
             })
         } else if joined && latest != step {
             // A repeated join can affect different issues. Only its latest count describes Undo.
-            Some("Use the newest entry for this join.")
+            Some("Use the newest entry for this merge.")
         } else {
             None
         };
@@ -560,7 +641,7 @@ impl Verdict {
             of_the_crew,
             check_in_trash,
             not_offered,
-            refused: refused.or(undone_by.is_some().then_some(UNDONE)),
+            refused: refused.or(undone_by.is_some().then_some(Refusal::Other(UNDONE))),
             undone_by,
         })
     }
@@ -588,14 +669,28 @@ pub(crate) fn step_of(conn: &Connection, event: i64) -> Result<Option<Option<i64
 
 /// The history sends the owner to the trash so they can see what goes with the issue.
 /// The Undo shown just after filing still works by the event the owner got back.
-pub(crate) fn why_not_in_history(verdict: Option<&Verdict>, event: i64) -> Option<&str> {
+pub(crate) fn why_not_in_history(
+    verdict: Option<&Verdict>,
+    event: i64,
+) -> Option<(&str, Option<UndoReason>)> {
     let Some(verdict) = verdict else {
-        return Some(OWN);
+        return Some((OWN, None));
     };
+    if let Some(refusal) = verdict.refused {
+        let reason = matches!(refusal, Refusal::Removed).then_some(UndoReason::Removed);
+        return Some((refusal.message(), reason));
+    }
     // Before "take that one back": the other line has no Undo here either.
-    (verdict.refused.or(verdict.not_offered))
-        .or_else(|| verdict.why_not(event))
-        .or(verdict.check_in_trash.as_deref())
+    if let Some(why) = verdict.not_offered {
+        return Some((why, None));
+    }
+    if verdict.came_along(event) {
+        return Some((CAME_ALONG, Some(UndoReason::CameAlong)));
+    }
+    verdict
+        .check_in_trash
+        .as_deref()
+        .map(|why| (why, Some(UndoReason::CheckInTrash)))
 }
 
 /// What can be done about an event, or why nothing can.

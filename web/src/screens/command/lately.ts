@@ -424,8 +424,10 @@ export function useLatelyFiles(files: readonly LatelyFile[]): ReadonlyMap<number
   const key = JSON.stringify(files)
   useEffect(() => {
     const items = JSON.parse(key) as LatelyFile[]
-    const stops = items.map(({ id, issue }) =>
-      store.watch({ file: { id, version: null } }, { issues: [issue], parts: ['trash'] }),
+    const stops = items.map(({ id }) =>
+      // Its name stays the same. If it goes into the trash, the list itself leaves it out, and
+      // asking for it once more would only fail.
+      store.watch({ file: { id, version: null } }, { parts: [] }),
     )
     return () => {
       for (const stop of stops) stop()
@@ -489,7 +491,8 @@ export function useLately({
     isStillRef.current = isStill
   })
 
-  useEffect(() => {
+  // Before anything else can run: what waits belongs to the data that was open until now.
+  useLayoutEffect(() => {
     pendingRef.current = []
     savedOnServer.current.clear()
   }, [data])

@@ -242,7 +242,7 @@ export function Article(props: ArticleProps) {
             </div>
             {needsWork && (
               <p className="docs-needs-work">
-                <span className="unseen">What you said is wrong with it: </span>
+                <span className="unseen">Your feedback </span>
                 <Icon name="comment" size={17} />
                 <Words>{needsWork.text}</Words>
               </p>
@@ -359,7 +359,7 @@ export function Article(props: ArticleProps) {
                 />
               )}
             </div>
-            <NotSavedYet writing={text} what="What you wrote" isQuiet={isIn === 'text' && !isRefused} {...{ isSaving }} returnTo={toName} off={textOff} />
+            <NotSavedYet writing={text} what="Your text" isQuiet={isIn === 'text' && !isRefused} {...{ isSaving }} returnTo={toName} off={textOff} />
           </div>
         </Scroller>
       </article>
@@ -416,9 +416,9 @@ function SaveIt({ writing: { state }, what, isSaving, onSave, returnTo, off }: O
   const box = useGoesAway<HTMLDivElement>(returnTo)
   return (
     <div ref={box} className="docs-not-saved">
-      <Refused what={`${what} isn’t saved yet.`}>{state && 'says' in state ? state.says : 'Your words are kept as a draft.'}</Refused>
+      <Refused what={`${what} isn’t saved yet.`}>{state && 'says' in state ? state.says : 'Your changes are saved as a draft.'}</Refused>
       <Button size="small" off={off} isPending={isSaving} onPress={onSave}>
-        Save it
+        Save
       </Button>
     </div>
   )
@@ -449,7 +449,7 @@ function More({ page, inside, onInside, onExport, onTrash, returnTo, note, off, 
   const { send, stateOf: how } = useSending()
   const { isSending, problem } = how('trash')
   const what = note ? 'note' : 'page'
-  const trash = note ? 'the Mac’s trash' : 'the trash'
+  const trash = note ? 'your Mac’s Trash' : 'Trash'
   const it = inside === 0 ? 'it' : 'them'
   return (
     <span ref={around} className="docs-page-more">
@@ -477,11 +477,11 @@ function More({ page, inside, onInside, onExport, onTrash, returnTo, note, off, 
             setAsking(true)
           }}
         >
-          {`Put it in ${trash}…`}
+          {`Move to ${trash}…`}
         </MenuItem>
       </Menu>
       <Ask
-        title={`Put this ${what} in ${trash}?`}
+        title={`Move this ${what} to ${trash}?`}
         about={page.name}
         anchor={around}
         side="bottom end"
@@ -503,7 +503,7 @@ function More({ page, inside, onInside, onExport, onTrash, returnTo, note, off, 
                 })
               }}
             >
-              {`Put in ${trash}`}
+              {`Move to ${trash}`}
             </Button>
             <Button
               isDisabled={isSending}
@@ -517,8 +517,8 @@ function More({ page, inside, onInside, onExport, onTrash, returnTo, note, off, 
         }
       >
         {inside > 0 && <span className="docs-goes-along">{counted(inside, 'page')} inside it {inside === 1 ? 'goes' : 'go'} along.</span>}
-        <span className="docs-goes-back">You can take {it} out of the trash again.</span>
-        {problem !== undefined && <Refused what="Nothing was put in the trash.">{problem}</Refused>}
+        <span className="docs-goes-back">You can restore {it} from Trash.</span>
+        {problem !== undefined && <Refused what="Nothing moved to Trash.">{problem}</Refused>}
       </Ask>
     </span>
   )

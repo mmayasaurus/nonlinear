@@ -29,7 +29,7 @@ const entry = (page: Page) => page.getByRole('navigation').getByRole('link', { n
 const list = (page: Page) => page.getByRole('listbox', { name: 'What happened' })
 const line = (page: Page, words: string) => list(page).getByRole('option', { name: words })
 const news = (page: Page) => list(page).getByRole('img', { name: 'New' })
-const opened = (page: Page) => page.getByRole('region', { name: 'What is open' }).first()
+const opened = (page: Page) => page.getByRole('region', { name: 'Selected item' }).first()
 
 test('what agents did stands there, is read by looking at it, and an issue leads back to the same line', async ({ nonlinear, openWindow }, testInfo) => {
   const { agent, stuck } = await happened(nonlinear)
@@ -38,7 +38,7 @@ test('what agents did stands there, is read by looking at it, and an issue leads
   await entry(page).click()
   await expect(heading(page, 'Inbox')).toBeVisible()
   await expect(news(page)).toHaveCount(3)
-  await expect(list(page)).toContainText('May need a look')
+  await expect(list(page)).toContainText('Worth a look')
   await expect(line(page, 'Card the fleece')).toContainText('agent-b checked it, and it passed')
   await expect(list(page)).toContainText('Went well')
   await picture(page, testInfo.outputPath('inbox.png'))
@@ -75,7 +75,7 @@ test('what was read stands below at the next visit, and what is new stays above'
   await expect(list(page)).toContainText('While you were away')
   // Nobody has read them yet, so they stay up there, also in a page that is loaded anew.
   await page.reload()
-  await expect(list(page)).toContainText(/While you were away.*May need a look 2.*Went well 1/s)
+  await expect(list(page)).toContainText(/While you were away.*Worth a look 2.*Went well 1/s)
   await expect(list(page)).not.toContainText('Before that')
   await button(page, 'Mark all as read').click()
   await expect(news(page)).toHaveCount(0)
@@ -83,7 +83,7 @@ test('what was read stands below at the next visit, and what is new stays above'
   await agent.call({ stuck: { id: stuck, why: null } })
   await agent.call({ stuck: { id: stuck, why: 'The vat leaks.' } })
   const later = await openWindow({ path: '/inbox' })
-  await expect(list(later)).toContainText(/While you were away.*May need a look 1.*Before that/s)
+  await expect(list(later)).toContainText(/While you were away.*Worth a look 1.*Before that/s)
 })
 
 test('a no is said, and the lines stay new', async ({ nonlinear, openWindow }) => {
@@ -116,7 +116,7 @@ test('a window in front says itself what the Mac would show, and offers to let t
   await button(page, 'Open it').click()
   await expect.poll(() => pathOf(page)).toBe(`/issue/${stuck}`)
   expect(await appTells(page, 'nonlinear:offer-notices', { what: 'stuck', by: 'agent-a', at: Date.now() })).toBe(true)
-  const asks = page.getByRole('dialog', { name: 'Should your Mac tell you when an agent needs you?' })
+  const asks = page.getByRole('dialog', { name: 'Get a notification on this Mac when an agent needs you?' })
   await expect(asks).toContainText('agent-a got stuck')
   await asks.getByRole('button', { name: 'Not now' }).click()
   await expect(asks).toHaveCount(0)

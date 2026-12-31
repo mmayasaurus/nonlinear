@@ -378,7 +378,7 @@ fn a_form_that_isnt_known_is_tried_and_the_first_clear_answer_settles_it() {
     b.played.set("forms", "");
     let why = failed(b.hears(chat, "And now?"));
     assert!(
-        why.starts_with("It answers in no form that Nonlinear speaks."),
+        why.starts_with("This program supports none of Nonlinear’s chat formats."),
         "{why}"
     );
     assert_eq!(b.played.asked().len(), 2);
@@ -446,7 +446,7 @@ fn at_its_longest_an_answer_stops_and_goes_on_from_there() {
     assert_eq!(said[1].state, SaidState::Stopped);
     assert_eq!(said[1].words, "Some words");
     assert_eq!(said[2].by, SaidBy::Note);
-    assert!(said[2].words.contains("as long as it may be"));
+    assert!(said[2].words.contains("reached its length limit"));
     b.played.unset("answer");
     b.ask(json!({ "go_on": { "chat": chat } }));
     until("the rest of the answer", || b.last(chat) == whole());
@@ -851,7 +851,7 @@ fn a_program_that_got_its_forms_back_is_used_again() {
     });
     b.played.set("forms", "");
     let chat = b.chat();
-    assert!(failed(b.hears(chat, "Hello?")).contains("in no form"));
+    assert!(failed(b.hears(chat, "Hello?")).contains("none of Nonlinear’s chat formats"));
     assert_eq!(b.model(1)["can_chat"], false);
     // It was updated. Whatever makes Nonlinear look again asks it again.
     b.played.unset("forms");
@@ -946,7 +946,7 @@ fn how_long_an_answer_may_be_is_the_owners_also_where_the_engine_says_nothing() 
     let models = b.ask(json!("models"));
     let can = models[0]["can"].to_string();
     assert!(
-        can.contains("Longest answer") && can.contains("32000"),
+        can.contains("Reply limit") && can.contains("32000"),
         "{can}"
     );
     assert_eq!(b.hears(chat, "Hello?"), whole());

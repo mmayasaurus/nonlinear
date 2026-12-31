@@ -37,7 +37,7 @@ export function StartYou({ name, onName, onGo, ...rest }: StartYouProps) {
       {...rest}
       at={0}
       title="Welcome to Nonlinear"
-      text="It keeps track of what you and your agents are working on, so that no two of them do the same work. It costs nothing, and everything stays on this Mac unless you say otherwise."
+      text="Nonlinear tracks work so you and your agents can avoid doing the same task twice. It’s free. Everything stays on this Mac unless you choose otherwise."
       go="Continue"
       isWaiting={name.trim() === ''}
       onGo={() => {
@@ -73,14 +73,14 @@ export function StartTeam({ name, onName, prefix: own, onPrefix, onGo, ...rest }
   // without a word about why.
   const isMissing = prefix === '' && name.trim() !== ''
   const saving = rest.isGoing ? SAVING : undefined
-  const rule = 'It takes 1 to 7 letters or digits, and starts with a letter.'
+  const rule = 'Use 1 to 7 letters (A–Z) or digits (0–9), starting with a letter. You can’t change the prefix after creating the team.'
   return (
     <Step
       {...rest}
       at={1}
       title="Your first team"
-      text="One is enough to start with."
-      about={<About what="What a team is">A team holds projects and issues that belong together.</About>}
+      text="You only need one team to get started."
+      about={<About what="What a team is">A team groups related projects and issues.</About>}
       go="Continue"
       isWaiting={name.trim() === '' || !isPrefix(prefix)}
       onGo={() => {
@@ -88,9 +88,9 @@ export function StartTeam({ name, onName, prefix: own, onPrefix, onGo, ...rest }
       }}
     >
       <div className="start-fields">
-        <Field label="What is it called?" width={300} value={name} onChange={onName} off={saving} />
+        <Field label="Team name" width={300} value={name} onChange={onName} off={saving} />
         <Field
-          label="What do its issues begin with?"
+          label="Issue ID prefix"
           width={300}
           value={prefix}
           inputRef={begins}
@@ -106,8 +106,8 @@ export function StartTeam({ name, onName, prefix: own, onPrefix, onGo, ...rest }
           }}
           autoComplete="off"
           spellCheck="false"
-          hint={isPrefix(prefix) ? `The first one will be called ${prefix}-1. ${rule}` : rule}
-          error={isOdd ? `That can’t be used. ${rule}` : isMissing ? `Write what its issues begin with. ${rule}` : undefined}
+          hint={isPrefix(prefix) ? `Your first issue will be ${prefix}-1. ${rule}` : rule}
+          error={isOdd ? `That can’t be used. ${rule}` : isMissing ? `Enter an issue ID prefix. ${rule}` : undefined}
           off={saving}
         />
       </div>
@@ -149,7 +149,7 @@ export function StartBackup({ cloud, folder, onChange, onChooseFolder, onGo, ...
     <Step
       {...rest}
       at={2}
-      title="A second backup folder"
+      title="Second backup folder"
       text="Nonlinear makes a backup on this Mac every hour. With a second folder somewhere else, your work is safe even if this Mac is lost."
       go={isCloud ? 'Use iCloud Drive' : checking ? 'Checking the folder…' : folder ? 'Use this folder' : 'Choose a folder…'}
       isChecking={checking}
@@ -170,7 +170,7 @@ export function StartBackup({ cloud, folder, onChange, onChooseFolder, onGo, ...
       }}
     >
       <Choices
-        label="A second backup folder"
+        label="Second backup folder"
         hideLabel
         value={isCloud ? 'cloud' : 'folder'}
         onChange={(value) => {
@@ -185,7 +185,7 @@ export function StartBackup({ cloud, folder, onChange, onChooseFolder, onGo, ...
                 {
                   id: 'cloud' as const,
                   name: 'iCloud Drive',
-                  note: cloud === 'off' ? 'It is turned off on this Mac' : 'Copied to the internet by itself',
+                  note: cloud === 'off' ? 'It is turned off on this Mac' : 'Automatically uploads backups to iCloud over the internet',
                   icon: 'cloud' as const,
                   isDisabled: cloud === 'off',
                 },
@@ -193,19 +193,19 @@ export function StartBackup({ cloud, folder, onChange, onChooseFolder, onGo, ...
           {
             id: 'folder',
             name: 'Another folder',
-            note: folder ? <Words>{folder.path}</Words> : 'Best on another disk. You choose it.',
+            note: folder ? <Words>{folder.path}</Words> : 'Choose a folder, preferably on another disk.',
             icon: 'folder',
           },
         ]}
       />
       {!isCloud && folder?.isSameDisk && (
         <p className="start-note start-note-soon" role="status">
-          This folder is on the same disk as the first one. If that disk breaks, both are gone.
+          Both backup folders are on the same disk. If it fails, you’ll lose both copies.
         </p>
       )}
       <p className="start-note">
-        Nonlinear makes a folder of its own there and touches nothing else. The copies aren’t locked: whoever can open
-        that folder can read them.
+        Nonlinear creates its own folder here and leaves everything else alone. The copies are unlocked. Anyone who
+        can open the folder can read them.
       </p>
       {!isCloud && folder && (
         <Button look="text" onPress={onChooseFolder} off={rest.isGoing ? SAVING : rest.off}>
@@ -234,7 +234,7 @@ export function firstToTry(accounts: readonly AccountView[]) {
 export function StartAccounts({ accounts, signingIn = [], onSignIn, onNeverMind, onAskAgain, isAsking = false, onAdd, addOff, isWriting, ...rest }: StartAccountsProps) {
   const list = useNextLine()
   const text = accounts === undefined ? 'Your agents run on these.'
-    : accounts.some((one) => one.installed) ? 'Your agents run on these. This is what Nonlinear found on this Mac.'
+    : accounts.some((one) => one.installed) ? 'Your agents use these AI programs. Here’s what Nonlinear found on this Mac.'
     : 'Your agents run on these. Nonlinear found none on this Mac yet.'
   return (
     <Step
@@ -261,7 +261,7 @@ export function StartAccounts({ accounts, signingIn = [], onSignIn, onNeverMind,
         </Scroller>
       )}
       <div className="start-add">
-        <Button look="quiet" onPress={onAdd} off={offToWrite(addOff)}>{isWriting ? 'Go on writing' : 'Add another account…'}</Button>
+        <Button look="quiet" onPress={onAdd} off={offToWrite(addOff)}>{isWriting ? 'Resume draft' : 'Add another account…'}</Button>
       </div>
     </Step>
   )
@@ -314,7 +314,7 @@ export function StartAgent({ name, onName, accounts: known, problem, nonAt, nonP
       {...rest}
       at={4}
       title="Your first agent"
-      text="Give it a name, and you always see who did what."
+      text="Name your agent so you can see who did what."
       about={<About what="What an agent is">An agent is an AI that works for you, such as Claude or Codex.</About>}
       go={called === '' || called.length > 24 ? 'Add this agent' : `Add ${called}`}
       isWaiting={called === '' || account === null}
@@ -335,7 +335,7 @@ export function StartAgent({ name, onName, accounts: known, problem, nonAt, nonP
           }))}
         />
         <Field
-          label="And a name"
+          label="Agent name"
           width={300}
           value={name}
           onChange={onName}
@@ -345,7 +345,7 @@ export function StartAgent({ name, onName, accounts: known, problem, nonAt, nonP
         />
         <div className="start-program">
           <Picker
-            label="Which account does it run on?"
+            label="Account"
             showLabel
             look="field"
             none="Choose an account"
@@ -390,7 +390,7 @@ function LinkNon({ at, isOn, onChange, off }: LinkNonProps) {
           <>
             <TickBox on={isSelected} />
             <span>
-              <strong>Let your agents find Nonlinear</strong>
+              <strong>Link non</strong>
               <span>
                 This puts a link to the command <b>non</b> at <code>{at}</code>, and changes nothing else.
               </span>

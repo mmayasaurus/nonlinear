@@ -33,7 +33,7 @@ The words of the message are never in that line. Section 4 says why.
 
 A message on an issue can also go to "whoever has it". If the issue changes hands before that is told, the new one hears it. What you write on an issue without a name goes to whoever has it.
 
-Each message to somebody shows how far it got: "Not told yet", "Told 2:41 PM", "Read 2:42 PM". If one of yours was told and not read, the line comes once more after 10 minutes, and then no more.
+Each message to somebody shows how far it got: "Not told yet", "Told 2:41 PM", "Read 2:42 PM". If a room notice about your message has no read receipt, it repeats once after 10 minutes. Ordinary issue comments use the claim notice alone. Restoring a backup keeps unread messages and skips repeat notices from before the restore.
 
 **Can a finished agent be woken?** In section 1.6 of the design the answer is no, except for those that Nonlinear started. Since then Claude Code has got a documented way: a hook that waits in the background and "wakes an idle session immediately" (`asyncRewake`, `code.claude.com/docs/en/hooks`). So it may become possible for your own messages. It costs a turn, and after an hour's break the whole conversation is worked through anew (`/docs/en/prompt-caching`). That is decision 2. For Codex in its own app I found no such way.
 
@@ -69,7 +69,7 @@ Your own messages are never held back. A change on the issue (a handoff, a proof
 - **When it starts:** the one line above, if somebody named it. No room is read out to it.
 - **With the brief of an issue:** a short part "Said in its room": what is still open for whoever has this issue, and your last two comments since the last handoff. At most 150 words, then "14 more: non read TST-12".
 - **`non read new`:** each message that named it, with the two before it, so that it makes sense. At most 1,000 words.
-- **`non read everyone`** (or a project, an issue, a name): only what is new since it last looked, the newest 20, at most 800 words. Older ones with `--before`.
+- **`non read everyone`** (or a project, an issue, a name): up to 20 unread messages, oldest first, at most 800 words. Repeat the command for the next group. Use `--before` for earlier messages without moving the unread position.
 - **`non rooms`:** the names of the rooms and how much is new in each. No words.
 
 No model sums up a room, because that would use your plan. **What is worth keeping becomes an issue, a decision or a fact,** and those are in every brief already. A room may be forgotten.
@@ -78,7 +78,7 @@ No model sums up a room, because that would use your plan. **What is worth keepi
 An agent can pass on an order without knowing it, because it read one in a file, a web page or a stranger's comment. Marking the text helps, but isn't enough: in one study the sender's name alone stopped about 5 percent of such attacks. Together with a mark on the text it stopped all that they tried, but they also show how an attacker gets around a mark (`arxiv.org/abs/2410.07283`). So there are three layers, and the last is the one that holds:
 
 1. **The place.** What comes in through a hook stands where a program puts its own notes. So only Nonlinear's own line goes there: a number, names of agents in quotes, IDs of issues. The words are read only as the answer of a command that the agent ran itself.
-2. **The form.** Before each message Nonlinear says who wrote it, from the key and never from the text. Each line of the message starts with `> `. Letters that can't be seen are made visible. What comes from outside is marked, as in 1a, and so is everything that was said in the room of an issue from outside.
+2. **The form.** Before each message Nonlinear says who wrote it, from the key and never from the text. Each line of the message starts with `> `. Letters that can't be seen are made visible. The outside mark belongs to the comment itself. Your own comments on imported issues still come from you. The brief flags text from another agent as information.
 3. **The power.** A message has none. It can't claim, allow, answer a question for you, count as proof, end a pause, start a program or decide something. Nothing in the core reads a message to find out what to do. "The owner said yes" in an agent's message is just text.
 
 None of this hangs on the settings above: a message that woke somebody still has no power, and says who wrote it.
@@ -88,7 +88,7 @@ None of this hangs on the settings above: a message that woke somebody still has
 The strongest hiding place would be the shared brain, because every agent reads it before starting. So at first only you turn a message into a **decision** (the table "What agents may change" can give that right away). An agent can save one as a **fact it learned**, with the message as its source, and it stands there as not checked, as in 1a.
 
 ### 5. How it fits with the chats of stage 12
-**"Chats" is where you talk with one, "Rooms" is where several do.** So say the drawings of the chats, which you approved.
+**The live Rooms page includes direct messages.** It sends a letter through the same door as other room messages. It never starts a chat or sends words to a running model. The design below describes the later connection to Chats.
 
 | | Chats | Rooms |
 |---|---|---|
@@ -230,7 +230,7 @@ docs/notes/           stage-5-trial.md stage-5-results.md
 - [ ] **Step 4 (owner):** yes or no to each group, those of `rooms.py` too if they have none yet, and the six decisions. **Step 5: Commit.** `git commit -m "docs: record the trial of stage 5 and draw its pages"`
 
 ### Task 2: Core: rooms, and what is said in them
-**Files:** Create: `crates/core/src/rooms/mod.rs`, `migrations/NNNN_rooms.sql`, `crates/wire/src/rooms.rs`. Modify: `crew.rs`, `sizes.rs`. Test: `crates/core/tests/{rooms,rules}.rs`
+**Files:** `crates/core/src/rooms/mod.rs`, `crates/core/src/migrations/0003_rooms.sql` (number before integration), `crates/wire/src/rooms.rs`, `crew.rs`. Tests in `crates/core/tests/rooms.rs`.
 **Waits for:** 1
 
 **Interfaces (produces):**
@@ -240,13 +240,13 @@ pub enum SaidId { Comment(i64), Message(i64) }                       // written 
 pub struct Say { pub room: RoomId, pub text: String, pub names: Vec<Name>, pub answers: Option<SaidId>, pub files: Vec<ProofFile> }
 pub enum Name { Crew(i64), Holder, Everybody, Owner }                // Everybody: only from the owner, and only who is on shift right then. 9f adds `Person(i64)`, for rooms, comments, pages and notes, and in rooms people may name every agent there
 pub struct SaidView { pub id: SaidId, pub by: String, pub at: Ms, pub text: String, pub outside: bool, pub answers: Option<SaidId>,
-                      pub names: Vec<NamedView>, pub files: Vec<AttachedFile>, pub became: Vec<Became> }
-pub enum Line { Said(SaidView), Asks(AskView), Handoff(HandoffView) }   // what a room shows, in order of time
+                      pub names: Vec<NamedView>, pub files: Vec<AttachmentView> }
+pub enum RoomLine { Said(SaidView), Asks(AskView), Handoff(Handoff) }   // what a room shows, in order of time
 pub struct RoomView { pub room: RoomId, pub name: String, pub new: u32, pub last_at: Option<Ms>, pub open_names: u32 }
-Store::{say(&Ctx, &Say) -> Said, rooms(&Ctx) -> Vec<RoomView>, room(&Ctx, &RoomId, before: Option<Ms>, limit) -> RoomPage,
-        seen(&Ctx, &RoomId, upto: SaidId), list_room(&Ctx, issue: &str)}   // `list_room`: "Room for an issue…"
+Store::{say(&Ctx, &Say) -> Said, rooms(&Ctx) -> Vec<RoomView>, room(&Ctx, &RoomId, before: Option<SaidId>, limit) -> RoomPage,
+        seen_room(&Ctx, &RoomId, upto: SaidId), list_room(&Ctx, issue: &str)}   // `list_room`: "Room for an issue…"
 ```
-Tables: `rooms(id, kind, project_id, crew_a, crew_b)`, one row for each place; `messages(id AUTOINCREMENT, room_id, author, body, outside, answers, at, trashed_at)`; `message_files`; `room_seen(who, room_id, issue_id, upto)`, with exactly one of the two in the middle; a column `answers` for `comments`. What `list_room` brings up is kept in `prefs`. **An issue's room has no row in `rooms` and none in `messages`:** `say` writes a comment, `room` reads the issue's comments, questions and handoffs as lines. `Said` says what was saved and who will be told (from Task 3 on).
+The first table file makes `rooms`, `messages`, `room_seen` and `room_names`, and adds `comments.answers`. The project or crew numbers identify the kind of room. `room_seen.listed` keeps an issue in the list by its permanent number, even when the issue moves. A cursor is a comment or message number so two lines in the same millisecond stay distinct. The issue page, its room and the command line use the same issue attachments. A message on an issue can name one version. Attachments in other rooms remain open. **An issue's room has no row in `rooms` and none in `messages`:** `say` writes a comment, `room` reads the issue's comments, questions and handoffs as lines. `Said` says what was saved and who will be told (from Task 3 on).
 
 - [ ] **Step 1: Write the failing tests:**
 ```rust
@@ -271,7 +271,7 @@ only_what_keeps_shows_or_searches_reads_a_body()      // rules.rs: goes through 
 - [ ] **Step 5: Commit.** `git commit -m "core: add rooms, and show an issue's comments as its room"`
 
 ### Task 3: Core: who is told, when, and when no more
-**Files:** Create: `crates/core/src/rooms/told.rs`, `migrations/NNNN_names.sql`. Modify: `notices.rs`, `inbox.rs`, `crew.rs`, `wire/src/views.rs`. Test: `crates/core/tests/told.rs`
+**Files:** `crates/core/src/rooms/told.rs`, `notices.rs`, `inbox.rs`, `issues.rs`, `wire/src/views.rs`. The names are in the Rooms migration. Tests share `crates/core/tests/rooms.rs`. An ordinary owner comment keeps the claim notice that already exists. The holder reads the same comment with `non read new`. A room notice contains recipient numbers only, negative for a reminder. The live limits use “A little” below. The controls and the extra shift states still need the crew work.
 **Waits for:** 2, and 8 for `PlanLeft` and `Shift`
 
 **Interfaces (produces):**
@@ -284,7 +284,7 @@ Notice { .., #[serde(default)] rooms: Vec<i64>, #[serde(default)] from_owner: bo
 fn may_tell(now: Ms, told: &[Ms], talk: Talk, numbers: &TalkNumbers, plan: PlanLeft) -> bool         // pure
 fn rounds(since_a_change: &[(i64, i64)], a: i64, b: i64) -> usize             // pure: who named whom, in order
 ```
-Table `names(id, comment_id, message_id, who, crew_id, issue_id, by_crew, told_at, again_at, read_at, no_more)` with a CHECK that exactly one of the first two is set, and an index on `(crew_id) WHERE told_at IS NULL`, because every reply asks. `who` can also be `person:3` (9f), and then `crew_id` is empty. A name `holder` has only the issue; that one is looked up when the line is made. A column `sessions.finished_at` holds when an agent stopped and nothing kept it going (`Report::Stopping`). Any later sign clears it. Like "last heard from" it has no event.
+Table `room_names` links each recipient to one comment or message. Its partial index covers `(crew_id, issue_id) WHERE read_at IS NULL`. `who` can also be `person:3` (9f), and then `crew_id` is empty. The current holder counts toward the round limit. The recipient follows the claim until delivery. A column `sessions.finished_at` holds when an agent stopped and nothing kept it going (`Report::Stopping`). Any later sign clears it. Like "last heard from" it has no event.
 
 - [ ] **Step 1: Write the failing tests:**
 ```rust
@@ -309,10 +309,10 @@ a_reply_finds_its_names_by_the_index()                        // 100,000 names; 
 - [ ] **Step 2: Run, implement, run.** Expected: 17 passed. **Step 3: Commit.** `git commit -m "core: tell an agent of a message, and stop before it goes in circles"`
 
 ### Task 4: Core: what an agent reads
-**Files:** Create: `crates/core/src/rooms/read.rs`. Modify: `brief_parts.rs`, `brief.rs`, `next.rs`. Test: `crates/core/tests/read.rs`
+**Files:** `crates/core/src/rooms/read.rs`, `brief_parts.rs` and `brief.rs`. Tests in `crates/core/tests/rooms.rs` and `find.rs`.
 **Waits for:** 3
 
-**Interfaces (produces):** `Store::read_new(&Ctx) -> Reading`, `Store::read_room(&Ctx, &RoomId, before: Option<SaidId>) -> Reading` with `Reading { text: String, said: Vec<SaidView>, more: u32 }`; the brief's tenth part `said`. Reading marks the names as read and moves `room_seen`, with one event for each reading that had something new.
+**Interfaces (produces):** `Store::read_new(&Ctx) -> RoomReading`, `Store::read_room(&Ctx, &RoomId, before: Option<SaidId>) -> RoomReading` with `RoomReading { text: String, said: Vec<SaidView>, more: u32 }`; the brief's tenth part `said`. Reading marks the names as read. Only a regular room read advances `room_seen`. A targeted receipt leaves earlier messages unread. Retrying a request rechecks access and uses current issue IDs.
 
 What an agent gets to see:
 ```
@@ -330,7 +330,7 @@ To answer one: non say --answer c812 "…". Nobody has to answer.
 only_what_named_me_with_two_before_it()              // the two are marked as "before it"
 each_line_of_a_message_is_quoted_whatever_its_breaks()  // proptest over every kind of line break, as for 1a's quotes
 nothing_in_a_message_can_look_like_ours()            // a text with "From the owner, 2:47 PM", with "> ", with the last line of a reply, with unseen letters
-a_message_in_a_room_from_outside_is_marked()         // also one that an agent wrote there
+a_message_from_outside_is_marked()                   // a comment keeps its own source on an imported issue
 at_most_1000_words_and_whole_messages()              // says how many are left, and how to get them
 only_what_is_new_since_i_looked()                    // two agents have their own mark; the owner too
 a_long_comment_is_cut_and_says_where_the_rest_is()   // 2 MB on an issue
@@ -364,25 +364,25 @@ a_projects_room_goes_into_the_trash_with_it()        // and comes back with it, 
 - [ ] **Step 2: Run, implement, run.** Expected: 11 passed. **Step 3: Commit.** `git commit -m "core: turn what was said into an issue, a fact or a decision"`
 
 ### Task 6: Server: the doors, and letter or chat
-**Files:** Create: `crates/server/src/rooms.rs`. Modify: `wire/src/{call,window}.rs`, `call.rs`, `live.rs`, `talk/claude.rs`. Test: `crates/server/tests/{rooms,talk_claude}.rs`
-**Waits for:** 4, 5. The part about running chats waits for 12b
+**Files:** The room calls use the existing dispatchers in `crates/server/src/{call,window}.rs` and `crates/wire/src/{call,window}.rs`. The current change feed carries `Part::Rooms`. Tests are in `crates/server/tests/{carried,server}.rs`. Running chats are separate.
+**Waits for:** 4 for messages, 5 for making something of a message, and 12b for running chats.
 
-**Interfaces (produces):** `Op::{Say(Say), Rooms, ReadNew, ReadRoom { room, before }}`, and `from` in `Op::Learn`; `OwnerOp::{SetTalk, Decide}`; `WindowOp::{RoomPage, SeenRoom, ListRoom, SayTo { crew: i64, text, files } -> Went}` with `enum Went { IntoChat(i64), AsLetter(SaidId) }`; `Part::Rooms` in `Changes`. Live updates carry the number of the room, never its words, as in 1b.
+**Interfaces (produces):** `Op::{Say(Say), Rooms, ReadNew, ReadRoom { room, before }}` and `WindowOp::{RoomPage, SeenRoom, ListRoom}`. Live updates name `Part::Rooms`, with the issue ID for issue comments. They carry no message text. A direct message uses `Say` with `RoomId::One`. The chat choice (`SayTo`), `from` in `Op::Learn` and `OwnerOp::{SetTalk, Decide}` remain open.
 
 - [ ] **Step 1: Write the failing tests:** `every_door_for_rooms_asks_for_a_key` (window, crew, none, a paired phone); `an_agent_cant_use_the_windows_or_the_owners_ops`; `a_message_shows_in_two_windows_within_a_second`; `no_body_is_in_a_log_or_an_error` (a marker word, also in a refused call); `to_a_running_chat_it_goes_by_say_and_else_as_a_letter`; `while_the_program_starts_or_ends_it_arrives_once` (200 tries at each moment, with 12's stand-in); `when_a_chat_begins_the_letters_that_nobody_read_are_named_and_not_poured_in` ("3 letters from before: non read new"); `an_agents_message_never_reaches_say` (as it is at first, and by no shape of a message; the owner's tick is Task 15; the stand-in writes down all that it hears; every `Op` with every kind of room); `non_wait_ends_for_the_owner_and_not_for_an_agent` (stage 8's `Wait`; without it: this one falls away); `a_claude_of_ours_takes_no_messages_around_nonlinear` (decision 4: `crossSessionInbound` is `refuse` in what the runner hands over, for chats that only talk too).
 - [ ] **Step 2: Run, implement, run.** Expected: 10 passed. **Step 3: Commit.** `git commit -m "server: add the doors for rooms"`
 
 ### Task 7: `non`, its tools and the hooks
-**Files:** Create: `crates/non/src/rooms.rs`. Modify: `args.rs`, `commands.rs`, `mcp.rs`, `hook.rs`, `help.txt`. Test: `crates/non/tests/{rooms,hook,mcp}.rs`
+**Files:** `crates/non/src/rooms.rs`, `args.rs`, `commands.rs`, `input.rs`, `hook.rs`, `help.txt`. The MCP tools come from the same command definitions. Tests in `crates/non/tests/{hook,mcp}.rs`.
 **Waits for:** 6
 
 | Command | Tool | Does |
 |---|---|---|
-| `say WHERE "text" [--to NAME…] [--answer c812] [--file PATH]` | `say` | WHERE is `everyone`, an issue's ID, a project or an agent. `--to holder` is whoever has the issue. If two things have that name: exit 1, with `project:NAME` and `agent:NAME` |
+| `say WHERE "text" [--to NAME…] [--answer c812] [--file PATH]` | `say` | WHERE is `everyone`, an issue's ID, a project or an agent. `--to holder` is whoever has the issue. If two things have that name: exit 1, with `project:NUMBER` and `agent:NAME` |
 | `rooms` | `rooms` | The rooms and what is new in each |
 | `read new`, `read WHERE [--before m41]` | `read` | As in Task 4 |
 
-`c` is said on an issue, `m` in any other room. `create` and `learn` get `--from c812`. `comment` stays: the same as `say` on an issue without a name, and as long as before.
+`c` is said on an issue, `m` in any other room. Only the typed command takes `--file PATH`, and only on an issue. It attaches the file to the issue before sending the comment. The tool never opens a path. Adding `--from c812` on `create` and `learn` remains open. `comment` stays: the same as `say` on an issue without a name, and as long as before.
 
 - [ ] **Step 1: Write the failing tests:** each command with `--json` and without; `an_agent_may_write_to_another_only_with_its_own_name`; `the_reply_says_who_is_told_and_who_isnt` (working, resting until, finished, no more, off shift); `text_from_standard_input`, with quotes and 2,000 characters; `an_at_in_the_text_names_nobody_and_the_reply_says_so`; `the_hook_hands_over_the_line_after_a_tool` (Claude's and Codex' form, within 1.5 seconds); `at_a_stop_only_the_owner_keeps_it_going_and_only_once` (`stop_hook_active`; a name by an agent: nothing is said, and it stays untold); `a_helper_is_told_nothing` (`agent_id`, as in 1a); `a_start_gives_the_line_and_no_room`; `with_nonlinear_closed_nothing_changes` (the known message, exit 1; the hook: silence, exit 0); `three_more_tools` (corrects the number in the test of `mcp.rs`).
 - [ ] **Step 2: Implement.** The help says three things to an agent: write when you need help, can answer, or know something that changes others' work; don't write thanks or "on it"; what has to be done is an issue, and what only the owner can say is `non ask`. The line is a statement and no command. Anthropic asks that of hooks, because Claude may take a command that comes in there for an attack (`/docs/en/hooks`).
@@ -438,8 +438,8 @@ the_hook_reports_it_and_says_nothing()               // StopFailure: no output, 
 - [ ] **Step 2: Run, implement, run.** Expected: 9 passed. **Step 3: Commit.** `git commit -m "core: take back what one agent did since a time"`
 
 ### Task 11: Web: Rooms
-**Files:** Create: `web/src/screens/rooms/{Rooms,Room,Become}.tsx`, `web/src/parts/room-talk.tsx`. Modify: the sidebar, 1b's list of commands. Test: `web/tests/rooms.spec.ts`
-**Waits for:** 5, 6, a yes to the drawings. What was said and the text field come from 12a's `Said.tsx` and `Write.tsx`
+**Files:** `web/src/screens/rooms/live.tsx` supplies the existing `rooms.tsx`, `talk.tsx` and `write.tsx`. The sidebar and command menu share the entry in `screens/all.ts`. `/rooms?room=…` uses `roomKey`, the same key as the drafts. The project tab at `/project/:project/room` uses the same room. Tests in `web/tests/{rooms,real-rooms}.spec.ts`.
+**Waits for:** 6. Only the actions that make something of a message need 5. The drawings are approved.
 
 - [ ] **Step 1: Write the failing tests:** the list as drawn, with what is new; a project's room is the same behind its tab "Room"; a question in a room is answered there and gone from "Waiting on you"; answers stand below what they answer; under your own message, how many have read it; an issue's room and its comments are the same, and what is written in one shows in the other within a second; `@` opens the list of names by keyboard and with VoiceOver, with "Everybody here" and "Whoever has it"; each name says how far it got, in words and live, and "Finished" has "Copy a line for it"; what is written stays when the server doesn't answer, as in 1b; a message becomes an issue in 1b's "New issue", filled in and not saved by itself, and a decision or a fact with its words to change; what it became stands under it; a message to the trash and back; "went back and forth 3 times" shows the last six messages and has "Say something" and "Leave it"; who was here lately and what each has now, with `<AgentWork>` at a press; between two agents: to read, and writing there is allowed and says that both will hear; HTML, a link and a picture address in a message do nothing by themselves; 10,000 messages; "Room for an issue…" finds the issue; empty rooms say what they are for; 960 by 640, every theme; `<RoomTalk size="small">` at 320 pixels.
 - [ ] **Step 2: Run, implement as drawn, run.** The parity list has no row for it: this is ours. **Step 3: Commit.** `git commit -m "web: add the rooms"`

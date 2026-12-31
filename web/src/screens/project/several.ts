@@ -19,9 +19,9 @@ const letters = (name: string) => Array.from(name).length
     so that no list is half done because of a name further down. */
 export function wrongWith(name: string): string | undefined {
   if (letters(name) > LONGEST) return `This name has ${String(letters(name))} letters. It can have ${String(LONGEST)} at most.`
-  if (name.includes('\t')) return 'There is a tab in this name. Put a blank in its place.'
+  if (name.includes('\t')) return 'Replace the tab in this name with a space.'
   // Marks of control, line breaks that don't look like any, and characters without a width.
-  if (/[\p{Cc}\u2028\u2029\u200B\u2060\uFEFF\u202A-\u202E\u2066-\u2069]/u.test(name)) return 'There is something in this name that can’t be seen. Write it by hand.'
+  if (/[\p{Cc}\u2028\u2029\u200B\u2060\uFEFF\u202A-\u202E\u2066-\u2069]/u.test(name)) return 'This name contains an invisible character. Type the name again by hand.'
   return undefined
 }
 

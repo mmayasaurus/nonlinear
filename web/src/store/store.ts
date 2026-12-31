@@ -76,6 +76,7 @@ export interface Answered<T> {
   problem: string | undefined
   /** There is no such thing, or not any more. */
   isGone: boolean
+  goneIssue?: string
 }
 const nothingYet: Answered<JsonValue> = { answer: undefined, problem: undefined, isGone: false }
 
@@ -200,7 +201,7 @@ const place = { program: 'window', folder: '/', worktree: null, session: null }
 
 // Field covers other things too. Leaving those out makes a new field need a place here.
 type IssueField = Exclude<Field,
-  | 'name' | 'goal' | 'color' | 'lead' | 'starts_on' | 'health' | 'agreement' | 'orchestrator'
+  | 'name' | 'goal' | 'color' | 'lead' | 'health' | 'agreement' | 'orchestrator'
   | 'shown_name' | 'state' | 'proof_rules' | 'who_checks' | 'repos' | 'related_by_name' | 'hidden' | 'position'
   | 'group' | 'pick_one' | 'portrait' | 'family' | 'strengths' | 'account' | 'teams' | 'text'
   | 'checked_by' | 'check_again_on' | 'body'
@@ -220,6 +221,7 @@ const issueValues = {
   },
   priority: (view) => view.priority,
   estimate: (view) => view.estimate,
+  starts_on: (view) => view.starts_on,
   due_on: (view) => view.due_on,
   project: (view) => view.project,
   parent: (view) => view.parent,
@@ -565,7 +567,7 @@ export class Store {
     if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
     this.#refreshed = now
     for (const row of this.#rows.values()) {
-      if (row.claim) this.#isOld({ issues: [row.id] })
+      if (row.claim) this.#isOld({ issues: [row.id], clock: true })
       if (isCurrent(row, now)) continue
       this.#rows.delete(row.id)
       this.#isOfLongAgo(row)
@@ -726,7 +728,7 @@ export class Store {
   }
 
   /** Notes that these may be others by now. If nobody says which drafts, it is all of them. */
-  #isOld({ issues = [], parts = [], drafts = [] }: { issues?: readonly string[]; parts?: readonly Part[]; drafts?: readonly string[] }) {
+  #isOld({ issues = [], parts = [], drafts = [], clock = false }: { issues?: readonly string[]; parts?: readonly Part[]; drafts?: readonly string[]; clock?: boolean }) {
     this.#mayBeCalledAnew(issues)
     for (const id of issues) this.#old.issues.add(id)
     this.#old.basics ||= parts.some((part) => basicParts.has(part))
@@ -735,6 +737,8 @@ export class Store {
     const changed = new Set(issues.map((id) => this.#calledNow(id)))
     const touches = (id: string) => changed.has(this.#calledNow(id))
     for (const asked of this.#asked.values()) {
+      // A claim’s age changes on the clock. Rooms follow the claim events themselves.
+      if (clock && (asked.op === 'rooms' || callName(asked.op) === 'room_page')) continue
       // What nobody looks at is forgotten with the next change: nobody says what it goes by.
       asked.isOld ||= asked.watchers.size === 0 || goesBy(asked, touches, issues.length > 0, parts)
     }
@@ -1098,6 +1102,10 @@ export class Store {
         return
       }
       said = { answer: undefined, problem: no.message, isGone: no.status === 404 }
+      const detail = no.detail
+      if (said.isGone && typeof detail === 'object' && detail !== null && 'issue' in detail && typeof detail.issue === 'string') {
+        said.goneIssue = detail.issue
+      }
     }
     // Else a newer answer is here already.
     if (asked.asked === number) {
@@ -1203,6 +1211,9 @@ export class Store {
     })).answer
   readonly place = (to: Place, then?: (events: readonly number[]) => void): Promise<number[]> =>
     this.send({ owner: { place: to } }, then && ((events) => { then(events ?? []) })).answer
+  readonly followFolder = (id: string, n: string, changed: () => void, until: AbortSignal) =>
+    this.#carrier.folder?.(id, n, changed, until)
+
   readonly fetchFile: Carrier['file']['fetch'] = (sha, how) => this.#carrier.file.fetch(sha, how)
   /** While a file is on its way, the window has something that isn't saved: whoever sent it
       attaches it once it is there, and that never happens if the window goes before. */
@@ -2087,6 +2098,11 @@ function goesBy({ watchers, op, said }: Asked, touches: (id: string) => boolean,
     // A text that lost its last mention no longer names this issue on the server.
     if (view?.named_in?.some(({ id }) => touches(id))) return true
     if (any && view?.named_in && (view.named_in_total ?? 0) > view.named_in.length) return true
+  }
+  // A listed issue can change its title or leave the list when it closes.
+  if (any && op === 'rooms') {
+    const rooms = said.answer as AnswerTo<'rooms'> | undefined
+    if (rooms?.some(({ room }) => typeof room === 'object' && 'issue' in room && touches(room.issue))) return true
   }
   // A source that just lost its last mention is only in the previous answer.
   if (typeof op === 'object' && 'window' in op && typeof op.window === 'object' && 'named_in' in op.window) {

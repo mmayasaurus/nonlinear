@@ -19,7 +19,7 @@ test('the two answers are the words that the core takes, with what each of them 
 test('whatever somebody wrote is one line, and what hides in it is seen', () => {
   expect(asOneLine('agent-a')).toBe('agent-a')
   // A second line could look like one of ours.
-  expect(asOneLine('agent-a\nYour answer counts for')).toBe('agent-a\ufffdYour answer counts for')
+  expect(asOneLine('agent-a\nYour answer applies to')).toBe('agent-a\ufffdYour answer applies to')
   for (const break_ of ['\r', '\u2028', '\u2029', '\u0085', '\t', '\0', '\u001b']) expect(asOneLine(`a${break_}b`)).toBe('a\ufffdb')
   // These turn the letters around, or have no width.
   for (const sign of ['\u202e', '\u2066', '\u2069', '\u200e', '\u200f', '\u061c', '\u200b', '\ufeff', '\u00ad', '\u3164', '\u{e0041}']) {
@@ -64,10 +64,10 @@ test('the switch is on its way too, and all of it together is saved, or isn’t'
 })
 
 test('the card says how many there are, and how many wait', () => {
-  expect(sayFolders({ ask: true, folders: 5, waiting: 1 })).toBe('Asks once for each new folder · 5 folders, 1 waits for you')
-  expect(sayFolders({ ask: true, folders: 1, waiting: 0 })).toBe('Asks once for each new folder · 1 folder')
-  expect(sayFolders({ ask: true, folders: 1_200, waiting: 50 })).toBe('Asks once for each new folder · 1,200 folders, 50 wait for you')
-  expect(sayFolders({ ask: false, folders: 0, waiting: 0 })).toBe('Doesn’t ask about new folders · No folders yet')
+  expect(sayFolders({ ask: true, folders: 5, waiting: 1 })).toBe('Ask once per new folder · 5 folders, 1 waits for you')
+  expect(sayFolders({ ask: true, folders: 1, waiting: 0 })).toBe('Ask once per new folder · 1 folder')
+  expect(sayFolders({ ask: true, folders: 1_200, waiting: 50 })).toBe('Ask once per new folder · 1,200 folders, 50 wait for you')
+  expect(sayFolders({ ask: false, folders: 0, waiting: 0 })).toBe('Don’t ask about new folders · No folders yet')
 })
 
 type Said = boolean | null | 'open'
@@ -115,7 +115,7 @@ test('what is said about it is true for each way that it can end', () => {
   expect(sayElsewhere('open', 'open')).toBeUndefined()
   expect(sayElsewhere(true, true)).toBe('You answered this in another window.')
   expect(sayElsewhere(null, null)).toBe('You turned this question off in another window.')
-  expect(sayElsewhere(null, true)).toBe('In another window you had just turned this question off. This answer came after that, and it counts.')
+  expect(sayElsewhere(null, true)).toBe('You turned off this question in another window. Your answer arrived afterward and still applies.')
   // An answer from here never wins over one that it hasn't seen, so none of these was both.
   for (const now of [false, 'open', null] as const) expect(sayElsewhere(true, now)).toBeUndefined()
   expect(sayElsewhere(null, 'open')).toBeUndefined()

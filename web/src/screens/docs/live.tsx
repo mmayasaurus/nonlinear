@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { toast } from '../../parts/toast.tsx'
 import { useAnswer, useBasics, useNotNow, useRows, useStore, useWhichData } from '../../store/hooks.tsx'
 import { usePageWriting } from '../../store/pages.ts'
@@ -13,9 +13,10 @@ import { pageHref as hrefOf, projectPagesHref as projectHref } from '../find/lea
 import { useKept } from '../shell/around.ts'
 import { addressOf } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
+import { usePageNames } from './page-links.tsx'
 import { ALL_DOCS } from './docs-table.tsx'
 import { Docs } from './home.tsx'
-import type { DocsView, OldVersions, OpenPage, PageLine, ProjectFile } from './made-of.ts'
+import type { DocsView, OldVersions, OpenPage, ProjectFile } from './made-of.ts'
 import { Pages, type PagesProps } from './pages.tsx'
 
 const asks = (page: number, version: number | null = null) => ({ page: { page, version, section: null } })
@@ -23,35 +24,23 @@ const follows = { parts: ['pages'] } as const
 /** In the address, in the place of the number of a page. */
 const HOME = 'home'
 
-/** Pages by their names. A name that several have leads to none of them, so no link is offered for it. */
-function byName(all: readonly PageLine[]) {
-  const alone = new Map<string, PageLine | undefined>()
-  for (const line of all) alone.set(line.name, alone.has(line.name) ? undefined : line)
-  return { alone, byId: new Map(all.map((line) => [line.id, line])), names: [...alone].flatMap(([name, line]) => (line ? [name] : [])) }
-}
-
 function usePage(page: number, needsAbout: boolean): OpenPage {
   const { answer, isGone } = useAnswer(asks(page), follows)
   const fields = usePageWriting(page, answer)
   const { answer: versions } = useAnswer({ page_versions: { page } }, follows)
-  const { answer: all } = useAnswer({ pages: { project: null, words: '' } }, follows)
+  const { all, names, href } = usePageNames()
   // About lists backlinks. The editor can suggest any issue.
   const { answer: named, problem: notNamed } = useAnswer(needsAbout ? { window: { page_named_in: { page } } } : { page_versions: { page } }, needsAbout ? { ...follows, anyIssue: true } : follows)
   const issues = named?.flatMap((one) => ('status_kind' in one ? [one] : []))
   const rows = useRows()
   const go = useGo()
   const targets = new Map(answer?.targets)
-  const known = useMemo(() => byName(all ?? []), [all])
   const checked = answer?.line.checked
   const wrong = checked && typeof checked === 'object' && 'wrong' in checked ? checked.wrong : null
   return {
     ...fields,
-    text: { ...fields.text, onGo: go.to, pageNames: known.names, issues: rows },
-    linked: all && ((name) => {
-      const id = targets.get(name)
-      const found = id === undefined ? known.alone.get(name) : known.byId.get(id)
-      return found && hrefOf(found)
-    }),
+    text: { ...fields.text, onGo: go.to, pageNames: names, issues: rows },
+    linked: all && ((name) => href(name, targets.get(name))),
     page: answer ? {
       ...answer.line, text: answer.text, checked_at: answer.checked_at,
       beside: answer.beside.map(({ place, ...other }) => ({ ...place, ...other })),
@@ -165,7 +154,7 @@ export function ProjectPages({ project, newFromHome }: { project: number | null 
       onPutBack={(page, version) => change(page, { put_back: { version, from: from(page) } })}
       onTrash={(page) => {
         const answer = send({ owner: { trash: [{ kind: 'page', id: String(page) }] } }, (events) => {
-          undoing.changed('Moved the page to the trash.', events ?? [], [])
+          undoing.changed('Moved the page to Trash.', events ?? [], [])
         })
         undoing.sent(answer)
         return answer.then(() => undefined)

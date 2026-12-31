@@ -9,7 +9,7 @@ import type { Flow, NoPace, Pace, Which } from './made-of.ts'
     for a while, the focus stays in the section that it stands in. */
 export function TableButton({ asTable, onChange }: { asTable: boolean; onChange: (asTable: boolean) => void }) {
   const button = useGoesToItsLine<HTMLButtonElement>()
-  return <Button ref={button} look="text" onPress={() => { onChange(!asTable) }}>{asTable ? 'Show as a graph' : 'Show as a table'}</Button>
+  return <Button ref={button} look="text" onPress={() => { onChange(!asTable) }}>{asTable ? 'Show as a chart' : 'Show as a table'}</Button>
 }
 
 interface CourseProps {

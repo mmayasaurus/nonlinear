@@ -10,7 +10,7 @@ const offered = (now: number) => untilChoices(now).map(({ name, note }) => `${na
 describe('how long something is paused', () => {
   it('says each time as the clock on the wall will', () => {
     expect(offered(at(14, 55))).toEqual([
-      'For 1 hour Until 3:55 PM', 'Until this evening 6:00 PM', 'Until tomorrow morning 9:00 AM', 'Until a time of my own', 'Until I say “Go on”',
+      'For 1 hour Until 3:55 PM', 'Until this evening 6:00 PM', 'Until tomorrow morning 9:00 AM', 'Until a specific time', 'Until I resume new work',
     ])
     expect(untilChoices(at(14, 55)).map((one) => one.at)).toEqual([at(15, 55), at(18), at(9, 0, 30), undefined, null])
   })
@@ -42,7 +42,7 @@ describe('how long something is paused', () => {
 
   it('says the end so that it fits behind “until”', () => {
     expect([untilSaid(at(18), at(14)), untilSaid(at(9, 0, 30), at(14)), untilSaid(at(9, 0, 31), at(14)), untilSaid(null, at(14))]).toEqual([
-      '6:00 PM', 'tomorrow at 9:00 AM', 'Thursday at 9:00 AM', 'you say “Go on”',
+      '6:00 PM', 'tomorrow at 9:00 AM', 'Thursday at 9:00 AM', 'you resume new work',
     ])
   })
 })

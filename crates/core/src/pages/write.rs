@@ -453,9 +453,9 @@ pub(super) fn resolve_links(c: &Connection, page: i64) -> Result<(), CoreError> 
     )?;
     c.execute(
         &format!(
-            "{} UPDATE issue_page_links SET to_page=?1 WHERE to_page IS NULL
+            "{} UPDATE text_page_links SET to_page=?1 WHERE to_page IS NULL
              AND name=(SELECT name FROM pages WHERE id=?1)
-             AND (SELECT count(*) FROM live_pages p WHERE p.name=issue_page_links.name)=1",
+             AND (SELECT count(*) FROM live_pages p WHERE p.name=text_page_links.name)=1",
             super::tree::LIVE
         ),
         [page],

@@ -4,15 +4,14 @@ import { finishes } from '../issues/finishes.ts'
 import { happenedInWords } from '../preferences/telling.ts'
 import type { CircleView } from '../rooms/made-of.ts'
 
-/** Two agents that went back and forth. The core has no line for them yet. Its issue is `null` in a
-    room that isn't one of an issue. */
+/** The gallery also shows the messages that led to the notification. */
 type CircleLine = Omit<InboxLine, 'kind'> & { kind: 'went_in_circles'; circle: CircleView }
 export type NewsLine = (InboxLine & { circle?: undefined }) | CircleLine
 
 /** What needs an answer or a check stands under "Waiting on you", and never here as well. The
     core gives none of those either. `other`: a later version of Nonlinear wrote it, and nobody
     here can say what it is about. */
-const mayNeedALook: readonly NewsLine['kind'][] = ['stuck', 'needs_somebody', 'sent_back', 'went_in_circles', 'other']
+const mayNeedALook: readonly NewsLine['kind'][] = ['triage', 'stuck', 'needs_somebody', 'sent_back', 'went_in_circles', 'named_you', 'other']
 const wentWell: readonly NewsLine['kind'][] = ['finished', 'pull_merged']
 
 
@@ -36,10 +35,11 @@ export function sayInbox({ kind, by, pull, count, checked, circle }: Pick<NewsLi
   const who = by ?? 'Somebody'
   const often = count > 1 ? `, ${String(count)} times` : ''
   switch (kind) {
-    case 'went_in_circles': return `Went back and forth ${circle?.rounds === 1 ? 'once' : `${String(circle?.rounds ?? 'several')} times`}`
+    case 'triage': return count === 1 ? 'A new issue arrived in Triage' : `${String(count)} new issues arrived in Triage`
+    case 'went_in_circles': return circle ? `Went back and forth ${circle.rounds === 1 ? 'once' : `${String(circle.rounds)} times`}` : happenedInWords({ what: kind, by })
     case 'finished': return checked ? `${who} checked it, and it passed` : happenedInWords({ what: kind, by })
     case 'pull_merged': return pull === null ? happenedInWords({ what: kind, by }) : `Pull request ${String(pull)} was merged`
-    case 'other': return 'Something that this version doesn’t know'
+    case 'other': return 'This version of Nonlinear doesn’t recognize this activity.'
     default: return `${happenedInWords({ what: kind, by })}${often}`
   }
 }
@@ -50,5 +50,5 @@ export function sayNow({ kind, by }: Pick<NewsLine, 'kind' | 'by'>, row: IssueRo
   if (finishes(row.status_kind)) return row.status_kind === 'done' ? 'Finished since' : 'Closed since'
   // Two agents talk about an issue whoever has it.
   if (kind === 'went_in_circles') return null
-  return row.claim && row.claim.crew !== by ? `${row.claim.crew} has it now` : null
+  return row.claim && row.claim.crew !== by ? `Claimed by ${row.claim.crew}` : null
 }

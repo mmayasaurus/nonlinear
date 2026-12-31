@@ -134,9 +134,9 @@ function Pages({ pdf, ratio, name, onFailure }: Paper & Omit<PdfProps, 'blob'>) 
       <div className="file-about">
         <span role="status">Page {current} of {pdf.numPages}</span>
         <div className="pdf-zoom">
-          <Button size="small" again label="Smaller" off={zoom === 25 ? 'At the smallest size' : undefined} onPress={() => { setZoom(zoom - 25) }}>−</Button>
+          <Button size="small" again label="Zoom out" off={zoom === 25 ? 'Minimum zoom' : undefined} onPress={() => { setZoom(zoom - 25) }}>−</Button>
           <span role="status">{zoom}%</span>
-          <Button size="small" again label="Bigger" off={zoom === 400 ? 'At the biggest size' : undefined} onPress={() => { setZoom(zoom + 25) }}>+</Button>
+          <Button size="small" again label="Zoom in" off={zoom === 400 ? 'Maximum zoom' : undefined} onPress={() => { setZoom(zoom + 25) }}>+</Button>
         </div>
       </div>
       <div className="file-view">

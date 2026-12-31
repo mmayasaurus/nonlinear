@@ -325,7 +325,8 @@ fn a_log_whose_database_is_gone_is_never_cleared_away() {
         let e = open_error(&folder);
         stands_alone(&e, folder.to_str().unwrap());
         assert!(e.contains("Put nonlinear.db back"), "{what}, {name}: {e}");
-        let otherwise = "If it is gone for good, there is nothing to go back to";
+        let otherwise =
+            "If it is gone for good, Nonlinear couldn't find a backup or a database copy";
         assert!(e.contains(otherwise), "{what}, {name}: {e}");
         assert!(e.contains("Stop Nonlinear first"), "{e}");
         assert_eq!(
@@ -569,7 +570,7 @@ fn nothing_is_saved_any_more_once_that_is_said() {
         let refused = save().expect_err(what);
         assert!(matches!(refused, CoreError::Stopping), "{what}: {refused}");
         let said = refused.to_string();
-        assert!(said.contains("is stopping"), "{what}: {said}");
+        assert!(said.contains("is shutting down"), "{what}: {said}");
         assert!(!said.contains("nothing was saved"), "{what}: {said}");
     }
     // A backup is a file of its own. It counts, and only says nothing in here.

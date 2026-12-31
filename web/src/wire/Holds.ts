@@ -20,4 +20,4 @@ facts: number,
 /**
  * Of one chat: what was said in it. For everything else it is 0.
  */
-messages: number, folder?: ChatFolder, pages: number, };
+messages: number, canvases: number, notes: number, folder?: ChatFolder, pages: number, };

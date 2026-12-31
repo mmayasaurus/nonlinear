@@ -33,7 +33,7 @@ import './screens-waiting.css'
 // A test says what happens meanwhile with the event `gallery-do`.
 
 const from = new URLSearchParams(window.location.search)
-const AWAY = 'Not while Nonlinear doesn’t answer'
+const AWAY = 'Unavailable while Nonlinear isn’t responding'
 const faceOf = (name: string) => crew.find((one) => one.name === name)?.portrait ?? null
 const IDEAS = 'Work/Ideas for the phone.md'
 const CODE = 'Work/count-words.js'

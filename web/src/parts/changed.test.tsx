@@ -175,7 +175,7 @@ test('what is marked is counted, so old words can’t hold the page up', () => {
   // More than four times what was written, and 20,000 on top.
   const html = drawn('Short.', [{ line: 0, was: 'word '.repeat(9_000), now: 'Short.' }])
   expect(html).toContain('markdown-written')
-  expect(html).toContain('What changed can’t be shown in it')
+  expect(html).toContain('too long to format or highlight changes')
 })
 
 test('old words are shown without the signs of their format', () => {

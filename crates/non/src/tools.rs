@@ -14,8 +14,10 @@ use crate::commands::changes;
 /// What every tool can be given beside its own: the folder that the agent works in.
 pub(crate) const FOLDER: &str = "folder";
 
+const REVIEWER: &str = "Only the team’s designated reviewer can do this in the terminal";
+
 /// The commands that have no tool, and why. An agent that asks for one gets to read it.
-const NONE: [(&str, &str); 10] = [
+const NONE: [(&str, &str); 16] = [
     ("page new", "Create a page with non page new"),
     (
         "page add",
@@ -25,20 +27,26 @@ const NONE: [(&str, &str); 10] = [
     ("page check", "Record your check with non page check"),
     (
         "attach",
-        "It would open files with the rights of this program, and not with yours",
+        "Opening files here would use the MCP server’s permissions",
     ),
     (
         "save",
-        "It would write files with the rights of this program, and not with yours",
+        "Saving files here would use the MCP server’s permissions",
     ),
-    ("run", "It is for whoever starts agent programs"),
-    ("hooks show", "It is for whoever sets up an agent program"),
-    ("hook", "Agent programs run it by themselves"),
-    ("mcp", "It is what offers these tools"),
+    ("triage", "Review Triage in the terminal"),
+    ("triage ask", REVIEWER),
+    ("triage decline", REVIEWER),
+    ("triage duplicate", REVIEWER),
+    ("triage snooze", REVIEWER),
+    ("triage take", REVIEWER),
+    ("run", "Use this command to start an agent program"),
+    ("hooks show", "Use this command to set up an agent program"),
+    ("hook", "Agent programs run this command automatically"),
+    ("mcp", "This command starts the MCP server"),
 ];
 
 /// What a command takes and its tool doesn't.
-const NOT_GIVEN: [(&str, &str); 5] = [
+const NOT_GIVEN: [(&str, &str); 6] = [
     ("page", "raw"),
     ("page write", "file"),
     // It lets go of everything that another run has, and that may be the one that asks. So it
@@ -47,6 +55,7 @@ const NOT_GIVEN: [(&str, &str); 5] = [
     // These would be opened with the rights of this program. The text itself can be given.
     ("create", "description_file"),
     ("edit", "description_file"),
+    ("say", "file"),
 ];
 
 /// A command as a tool.
@@ -137,9 +146,9 @@ pub(crate) fn unknown(name: &str, agent: Option<&str>) -> String {
     match command {
         Some((command, why)) => {
             let start = shown(&start(agent), &[]);
-            format!("There is no tool for that. {why}. As a command it is: {start} {command}")
+            format!("No matching tool. {why}. Command: {start} {command}")
         }
-        None => "There is no tool by that name. Look at the list of tools again.".into(),
+        None => "Unknown tool. Check the tool list.".into(),
     }
 }
 
@@ -168,14 +177,10 @@ fn tool_name(command: &str) -> String {
 impl Tool {
     fn of(command: &clap::Command, path: &[String]) -> Tool {
         let name = path.join(" ");
-        let about = command.get_about().map(ToString::to_string);
-        let mut says = about.unwrap_or_default();
-        if command.has_subcommands()
-            && let Some((own, _)) = says.split_once(',')
-        {
-            // The rest is about those below it, which are tools of their own.
-            says = own.into();
-        }
+        let says = command
+            .get_about()
+            .map(|about| about.to_string())
+            .unwrap_or_default();
         let own = command.get_arguments().filter(|arg| {
             let action = arg.get_action();
             let input = (name.as_str(), arg.get_id().as_str());
@@ -212,30 +217,36 @@ impl Tool {
             let mut schema = input.kind.schema();
             // A tool list goes into every conversation. Leave out explanations that
             // repeat the field name. Keep the fuller help on the command line.
-            if !matches!(
-                (self.name.as_str(), input.name.as_str()),
-                (
-                    _,
-                    "id" | "area"
-                        | "branch"
-                        | "next"
-                        | "works"
-                        | "question"
-                        | "parent"
-                        | "related"
-                        | "no_related"
-                        | "no_label"
-                        | "no_touches"
-                        | "no_duplicate"
-                        | "duplicate"
-                        | "fact"
-                        | "why"
-                        | "choice"
-                ) | ("pages", "words")
-                    | ("comment" | "resolve", "text")
-                    | ("create", "label" | "desc" | "done_means")
-                    | ("stuck", "clear")
-            ) {
+            if !input.says.is_empty()
+                && !matches!(
+                    (input.name.as_str(), input.kind),
+                    ("id" | "team", Kind::Text)
+                )
+                && !matches!(
+                    (self.name.as_str(), input.name.as_str()),
+                    (
+                        _,
+                        "area"
+                            | "branch"
+                            | "next"
+                            | "works"
+                            | "question"
+                            | "parent"
+                            | "related"
+                            | "no_related"
+                            | "no_label"
+                            | "no_touches"
+                            | "no_duplicate"
+                            | "duplicate"
+                            | "fact"
+                            | "why"
+                            | "choice"
+                    ) | ("pages", "words")
+                        | ("comment" | "resolve", "text")
+                        | ("create", "label" | "desc" | "done_means")
+                        | ("stuck", "clear")
+                )
+            {
                 schema["description"] = json!(input.says);
             }
             if let Some(usual) = &input.usual {
@@ -400,12 +411,7 @@ impl Input {
                 Some(option) => option.replace('-', "_"),
                 None => arg.get_id().to_string(),
             },
-            // A list needs no word about how to type one.
-            says: says
-                .split(". Repeat it for each")
-                .next()
-                .unwrap_or_default()
-                .into(),
+            says,
             kind,
             needed: arg.is_required_set(),
             hidden: arg.is_hide_set(),

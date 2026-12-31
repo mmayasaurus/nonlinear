@@ -13,9 +13,9 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use crate::{
-    Change, Edit, Had, ListFilter, Ms, NewAsk, NewCrew, NewHandoff, NewIssue, NewLabel, NewProject,
-    Notice, Process, ProofFile, ReadLines, Report, ShownInTrash, Sign, Snapshot, ToTrash, TrashId,
-    WindowOp,
+    Change, Edit, Had, ListFilter, Look, Ms, NewAsk, NewCrew, NewHandoff, NewIssue, NewLabel,
+    NewProject, Notice, Process, ProofFile, ReadLines, Report, ShownInTrash, Sign, Snapshot,
+    ToTrash, TrashId, WindowOp,
 };
 
 /// The largest call, in bytes.
@@ -134,6 +134,57 @@ pub fn names_its_run(program: &str) -> bool {
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Op {
+    /// Look for activity after an event, or start with notes that are still waiting.
+    Wait {
+        canvas: Option<i64>,
+        after: Option<i64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        hold_ms: Option<u32>,
+    },
+    Canvas {
+        id: i64,
+        at: Option<i64>,
+    },
+    CanvasList(crate::CanvasOf),
+    CanvasNew(crate::NewCanvas),
+    CanvasDraw(crate::Draw),
+    CanvasUndo {
+        canvas: i64,
+        change: Option<i64>,
+        anyway: Option<String>,
+    },
+    Notes(crate::NotesOf),
+    AddNote(crate::NewNote),
+    AnswerNote {
+        note: i64,
+        text: String,
+        did: bool,
+        change_ref: Option<String>,
+    },
+    Rooms,
+    Say(crate::Say),
+    ReadNew,
+    ReadRoom {
+        room: crate::RoomId,
+        before: Option<crate::SaidId>,
+    },
+    Templates {
+        team: Option<String>,
+    },
+    Triage {
+        team: Option<String>,
+    },
+    Judge {
+        ids: Vec<String>,
+        verdict: crate::TriageAnswer,
+    },
+    /// Like Create, with the filing receipt for the command line.
+    Submit {
+        template: Option<String>,
+        issue: NewIssue,
+        anyway: bool,
+        blocked_by: Vec<String>,
+    },
     /// Answers `Me`.
     Whoami,
     /// For somebody whose name the crew doesn't have. Answers the line that they have to
@@ -460,6 +511,19 @@ impl<'de> Deserialize<'de> for EmptyTrash {
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum OwnerOp {
+    SettleNote {
+        note: i64,
+        settled: bool,
+    },
+    SaveTemplate {
+        from: Option<crate::IssueTemplate>,
+        to: crate::IssueTemplate,
+    },
+    TriageRule {
+        team: String,
+        from: crate::TriageRule,
+        to: crate::TriageRule,
+    },
     /// Answers the team's number.
     AddTeam {
         prefix: String,
@@ -584,6 +648,9 @@ pub enum OwnerOp {
     /// of the event to take back. That is for "TST-12 is filed. Undo". It can be taken back
     /// only as long as nothing has happened to the issue since.
     FileIssue {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "types", ts(optional))]
+        template: Option<i64>,
         issue: NewIssue,
         #[serde(default)]
         anyway: bool,
@@ -637,6 +704,30 @@ pub enum OwnerOp {
     ChangePage {
         page: i64,
         change: crate::PageAction,
+    },
+    /// How every window looks from now on. Answers the numbers of the events that can be taken
+    /// back, none if it was so already. `Basics` has it, as the preference `look`.
+    SetLook(Look),
+    /// Keeps a look under a name of its own. Answers its number.
+    SaveLook {
+        name: String,
+        look: Look,
+    },
+    /// Answers what `SetLook` does.
+    RenameLook {
+        id: i64,
+        name: String,
+    },
+    /// Adds the file of a font that was sent before. One of a family that is there already goes to
+    /// that font. Answers the font's number. If it can't be used, the refusal says why.
+    AddFont {
+        sha: String,
+        file_name: String,
+    },
+    /// Answers what `SetLook` does.
+    RenameFont {
+        id: i64,
+        name: String,
     },
 }
 
@@ -705,8 +796,8 @@ pub struct Newest {
 }
 
 /// What the server says of a crash of its own. Then nobody knows what was done.
-pub const CRASHED: &str = "Something went wrong inside Nonlinear, and it carries on. Look \
-                           whether what you asked for was done before you ask again.";
+pub const CRASHED: &str = "Nonlinear encountered an error but is still running. Check whether the \
+                           request went through before trying again.";
 
 /// The answer to one that didn't.
 #[derive(Debug, Clone, Serialize, Deserialize)]

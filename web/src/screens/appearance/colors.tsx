@@ -97,7 +97,7 @@ export function OwnColors({ look, name, shown, side, onSide, onMove, onLook, onP
       ? `For the ${side} side of ${name}. Its ${other(side)} side has its own.`
       : `You change the ${side} side of ${name}. Your window stays ${shown}.`
   return (
-    <section className="looks-section" aria-label="Your own colors">
+    <section className="looks-section" data-setting="own-colors" aria-label="Your own colors">
       <div className="looks-section-head">
         <h2>Your own colors</h2>
         <Segments

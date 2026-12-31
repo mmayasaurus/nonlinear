@@ -116,7 +116,7 @@ export interface OwnAnswerProps {
 /** The field for typing one’s own answer to a question, with the chosen send key and its "Answer" button. */
 export function OwnAnswer({ hasChoices, value, onChange, onSend, isPending, isDisabled = false, off, inputRef }: OwnAnswerProps) {
   const sendWith = useSendWith()
-  const label = hasChoices ? 'Or say it your way' : 'Your answer'
+  const label = hasChoices ? 'Or write your own answer' : 'Your answer'
   return (
     <div
       className="question-own"
@@ -226,7 +226,7 @@ function Asked({ ask, writing, sending, onItsWay, onAnswer, off, face, about, hi
       {more && <Markdown text={more} />}
       {ask.reason && <Markdown text={quoted(ask.reason)} />}
       {ask.reopened_at !== null && was === null && (
-        <p className="question-note">You said that the answer which was passed on isn’t yours. So the question is open again.</p>
+        <p className="question-note">You disputed the relayed answer, so the question is open again.</p>
       )}
       {choices.length > 0 && (
         <div className={beside ? 'question-ways question-ways-beside' : 'question-ways'}>
@@ -253,7 +253,7 @@ function Asked({ ask, writing, sending, onItsWay, onAnswer, off, face, about, hi
       )}
       {before !== null && !choices.some(({ answer }) => answer === before) && (
         <p className="question-note">
-          <Words>{`Your answer so far: “${before}”`}</Words>
+          <Words>{`Your current answer is “${before}”`}</Words>
         </p>
       )}
       <OwnAnswer
@@ -281,8 +281,8 @@ function Asked({ ask, writing, sending, onItsWay, onAnswer, off, face, about, hi
       <p className="question-note">
         <Words>
           {before === null
-            ? `${who} hears it at its next step. Your answer is also kept with the decisions of this ${kept}, where every agent can find it.`
-            : `It takes the place of your answer so far, also among the decisions of this ${kept}, and ${who} is told at its next step.`}
+            ? `${who} gets your answer at the next step. It’s also saved in this ${kept}’s decisions, where every agent can find it.`
+            : `This replaces your previous answer, including in this ${kept}’s decisions. ${who} gets the update at the next step.`}
         </Words>
         {ask.meanwhile && (
           <>

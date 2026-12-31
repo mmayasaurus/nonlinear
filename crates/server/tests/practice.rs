@@ -293,6 +293,22 @@ fn resume_and_replace_an_open_copy() {
     let since = &current["since"];
     let discard = json!({"practice_throw_away":{"since":since}});
     s.asks(&discard).refused(502);
+    // Starting from the new copy must do more than retry the Trash.
+    s.desk.prepare(Answers {
+        trash: Some(trash.join("first")),
+        ..Answers::default()
+    });
+    s.asks(&json!({"practice_start":{"teams":["TST"],"since":since}}))
+        .ok();
+    wait(&s, "choosing");
+    s.desk.prepare(Answers::default());
+    choose();
+    until_it_answers("failed cleanup again", || {
+        progress(&s)["problem"].is_string()
+    });
+    let since = s.asks(&json!("practice_look")).ok()["since"].clone();
+    let update = json!({"practice_start":{"teams":["TST"],"since":since}});
+    let discard = json!({"practice_throw_away":{"since":since}});
     for line in s.lines.all() {
         assert!(
             !line.contains(KEY)
@@ -302,26 +318,29 @@ fn resume_and_replace_an_open_copy() {
         );
     }
     let dir = s.leave();
+    // The same disk may get a different device number after a restart.
+    let path = dir.path().join("data Practice/run.json");
+    let mut run_note: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    run_note["replaces"]["device"] = json!(0);
+    fs::write(path, run_note.to_string()).unwrap();
     let desk = Arc::new(nonlinear_server::StandIn::default());
     desk.prepare(Answers {
         trash: Some(trash.clone()),
         ..Answers::default()
     });
     let s = Open::at(dir, "data", CopyKind::Test, desk.clone(), desk, connect);
+    assert_eq!(progress(&s)["phase"], "done");
     until_it_answers("old copy in the Trash", || {
         trash
             .join("data Practice, unfinished/nonlinear.db")
             .is_file()
     });
-    assert_eq!(progress(&s)["phase"], "done");
     assert!(s.asks(&json!("practice_report")).ok()["theirs"].is_string());
-    s.asks(&discard).ok();
-    assert!(progress(&s).is_null());
     s.desk
         .type_secret(nonlinear_server::Secret::new(KEY.as_bytes().to_vec()));
     s.asks(&json!("ask_linear_key")).ok();
     invalid.store(true, std::sync::atomic::Ordering::Relaxed);
-    s.asks(&start).ok();
+    s.asks(&update).ok();
     until_it_answers("a new key", || {
         let p = progress(&s);
         p["phase"] == "stopped" && p["problem"].as_str().unwrap().contains("Paste")
@@ -329,17 +348,31 @@ fn resume_and_replace_an_open_copy() {
     assert!(!work.exists());
     invalid.store(false, std::sync::atomic::Ordering::Relaxed);
     limited.store(true, std::sync::atomic::Ordering::Relaxed);
-    s.asks(&start).ok();
+    s.asks(&update).ok();
     wait_for_limit(&s);
     s.asks(&json!("practice_discard")).refused(400);
     // A normal shutdown stops the worker and lets go of the unfinished database.
+    s.asks(&json!("practice_open")).ok();
+    let before = s.desk.clone();
     let dir = s.leave();
+    assert!(before.asked().iter().any(|op| matches!(
+        op,
+        nonlinear_server::AskedOfMac::BeforeClosingPractice { .. }
+    )));
     let s = Open::on(dir, CopyKind::Test, connect);
     assert_eq!(progress(&s)["phase"], "stopped");
     s.desk.prepare(Answers {
         trash: Some(trash.join("later")),
         ..Answers::default()
     });
+    s.asks(&discard).ok();
+    run(&s);
+    wait_for_limit(&s);
+    let resumed: Value = serde_json::from_slice(&fs::read(&saved).unwrap()).unwrap();
+    assert_eq!(resumed["replaces"], Value::Null);
+    s.asks(&json!("practice_stop")).ok();
+    wait(&s, "stopped");
     s.asks(&json!("practice_discard")).ok();
     assert!(!work.exists());
+    assert!(progress(&s).is_null());
 }

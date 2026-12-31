@@ -57,7 +57,7 @@ impl From<CarryError> for Stop {
         if matches!(error, CarryError::UsedUp { .. }) {
             return Stop::NotLookedAt(error.to_string());
         }
-        Stop::Wrong(format!("A call failed that has to work: {error}"))
+        Stop::Wrong(format!("A required call failed. {error}"))
     }
 }
 
@@ -164,7 +164,7 @@ pub(crate) fn same<T: PartialEq + Debug>(what: &str, got: &T, want: &T) -> Seen 
     }
     let short = |it: &T| format!("{it:?}").chars().take(300).collect::<String>();
     wrong(format!(
-        "{what}: got {}, and not {}",
+        "{what} returned {}. Expected {}.",
         short(got),
         short(want)
     ))
@@ -185,7 +185,7 @@ pub(crate) fn misfit<T: Debug>(what: &str, got: Result<T, CarryError>) -> Seen {
     match got {
         Err(CarryError::Refused(_)) => Ok(()),
         Err(error @ CarryError::UsedUp { .. }) => Err(error.into()),
-        got => wrong(format!("{what}: got {got:?}, and not a refusal with 400")),
+        got => wrong(format!("{what} returned {got:?}. Expected a 400 response.")),
     }
 }
 

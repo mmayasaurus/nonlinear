@@ -26,7 +26,7 @@ const row: IssueRow = {
   comments: 0,
   pulls: [],
   pulls_in_all: 0,
-  due_on: null,
+  starts_on: null, began_at: null, blocked_by: [], due_on: null,
   order: 1,
   outside: false,
   created_by: 'owner',
@@ -52,7 +52,7 @@ test('a kind of status or a priority that is not known here is no reason to fail
   const html = drawn({ ...row, status_kind: 'new_kind', priority: 9 })
   expect(html).toContain('aria-label="With a reviewer"')
   expect(html).toContain('aria-label="No priority"')
-  for (const words of ['Needs somebody', 'Blocked', 'Same files']) expect(html).toContain(words)
+  for (const words of ['Unclaimed in review', 'Blocked', 'Same files']) expect(html).toContain(words)
   // The ring of `todo`, also for a word that every object in JavaScript knows.
   const ring = (kind: string) => renderToStaticMarkup(<StatusMark kind={kind} silent />)
   for (const kind of ['new_kind', 'constructor', '']) expect(ring(kind), kind).toBe(ring('todo'))

@@ -404,7 +404,7 @@ fn the_database_is_damaged() {
                 When::AtTheStart,
             );
             assert_eq!(warned.title, problem.title);
-            assert!(warned.words.contains("Your newest work may be missing"));
+            assert!(warned.words.contains("Your latest changes may be missing"));
             assert_eq!(warned.steps, problem.steps);
         }
     }
@@ -558,7 +558,7 @@ fn whoever_goes_back_to_a_backup_is_told_where_the_attached_files_are() {
     }
 
     // From here nobody can see what is in a second folder.
-    let second = "In it is a folder whose name begins with “nonlinear-backup-”";
+    let second = "Look inside for a folder with a name starting with “nonlinear-backup-”";
     let without_backups = Remains {
         backups: 0,
         newest_backup: None,
@@ -677,7 +677,10 @@ fn a_newer_version_saved_it() {
     assert!(newer.output().unwrap().status.success());
     let (error, problem) = refused(&folder);
     assert!(is(&error, &CantUse::Newer), "{error:?}");
-    assert_eq!(problem.title, "This Nonlinear is too old for your issues");
+    assert_eq!(
+        problem.title,
+        "Your issues require a newer version of Nonlinear"
+    );
     // This version can try as often as it likes.
     assert_eq!(problem.ways_out, [WayOut::Quit]);
     assert!(!problem.offers(WayOut::TryAgain));
@@ -694,7 +697,7 @@ fn a_database_of_another_shape_is_left_alone() {
     assert!(other.output().unwrap().status.success());
     let (error, problem) = refused(&folder);
     assert!(is(&error, &CantUse::OtherShape), "{error:?}");
-    says(&problem, &["isn’t built the way", "has changed nothing"]);
+    says(&problem, &["format doesn’t match", "has changed nothing"]);
     assert!(problem.offers(WayOut::TryAgain));
     holds(&problem);
 }
@@ -720,7 +723,7 @@ fn an_empty_database_is_in_the_place_of_theirs() {
              the newest backup",
             "First move everything out of that folder, and keep it. Then try again.",
             // It may be something of another program's, with something in it.
-            "Another nonlinear.db is in its place. Move that out first, and keep it",
+            "Another nonlinear.db is in that location. Move it out first and keep it",
         ],
     );
     let nothing_left = Remains::default();
@@ -748,7 +751,9 @@ fn an_update_without_room_says_how_much_and_keeps_the_warning() {
         );
         says(&problem, &["200 MB", "Free up space", "Try again"]);
         assert_eq!(
-            problem.all_words().contains("newest work may be missing"),
+            problem
+                .all_words()
+                .contains("latest changes may be missing"),
             missing_log
         );
         holds(&problem);
@@ -763,7 +768,7 @@ fn every_other_reason_has_words_of_its_own() {
     let folder = Path::new("/data");
     let mut titles = Vec::new();
     for (reason, words) in [
-        (CantUse::UnsafeDisk, "disks in a network"),
+        (CantUse::UnsafeDisk, "network drives"),
         (
             CantUse::LeadsNowhere("/else/where".into()),
             "\n/else/where\n",
@@ -804,13 +809,10 @@ fn every_other_reason_has_words_of_its_own() {
     fs::create_dir(&there).unwrap();
     let moved = CantUse::FolderMoved.because(String::new());
     for (folder, button) in [
-        (
-            &there,
-            "press “Show the folder in the Finder”, and put back",
-        ),
+        (&there, "press “Show folder in Finder”, and put back"),
         (
             &dir.path().join("away"),
-            "press “Show where it was in the Finder”, and move it into the folder that opens. Its \
+            "press “Show previous location in Finder”, and move it into the folder that opens. Its \
              name has to be “away”",
         ),
     ] {
@@ -895,7 +897,7 @@ fn a_folder_without_its_database_says_what_is_left() {
         &[
             "First move everything out of that folder, and keep it. Then try again.",
             // The Finder would move it, and that backup would be empty.
-            "”. Hold the Option key while you drag",
+            "”. Hold Option while dragging",
         ],
     );
     holds(&problem);
@@ -913,7 +915,7 @@ fn a_folder_without_its_database_says_what_is_left() {
     let nothing_to_count = gone(&Gone::Database(Missing, none), &place, When::AtTheStart);
     says(
         &nothing_to_count,
-        &["Did you ever choose a second folder for backups?"],
+        &["Did you choose a second backup folder?"],
     );
     // Whoever has backups here is sent to those.
     assert!(!problem.all_words().contains("second folder"));
@@ -945,10 +947,10 @@ fn whoever_has_nothing_left_can_begin_anew() {
                 "put it back and try again",
                 "Look in the Trash",
                 // It is outside of this folder, so nothing here can say whether there is one.
-                "Did you ever choose a second folder for backups? In it is a folder whose name \
-                 begins with “nonlinear-backup-”. Copy nonlinear.db from the newest backup in \
+                "Did you choose a second backup folder? Look inside for a folder with a name \
+                 starting with “nonlinear-backup-”. Copy nonlinear.db from the newest backup in \
                  there into Nonlinear’s folder, and the folder “files” too, if there is one",
-                "Then try again. What was done after that isn’t in it.",
+                "Then try again. This copy won’t include later changes.",
             ],
         );
         holds(&problem);
@@ -963,7 +965,7 @@ fn whoever_has_nothing_left_can_begin_anew() {
     );
     says(
         &problem,
-        &["Another nonlinear.db is in its place. Move that out first, and keep it"],
+        &["Another nonlinear.db is in that location. Move it out first and keep it"],
     );
     holds(&problem);
     let away = dir.path().join("away");
@@ -975,10 +977,10 @@ fn whoever_has_nothing_left_can_begin_anew() {
         &problem,
         &[
             "choose File > Put Back",
-            "press “Show where it was in the Finder”",
+            "press “Show previous location in Finder”",
             "Its name has to be “away”",
             "choose Go > Go to Folder, and type this:\n/",
-            "Did you ever choose a second folder for backups? In it is a folder whose name begins \
+            "Did you choose a second backup folder? Look inside for a folder with a name starting \
              with “nonlinear-backup-”",
             // There is no folder that anything could be copied into.
             "make a new folder there with the name “away”. Then copy nonlinear.db from the newest \
@@ -1030,7 +1032,7 @@ fn whoever_has_nothing_left_can_begin_anew() {
     );
     assert_eq!(disk.title, "Nonlinear has stopped");
     assert_eq!(disk.steps, ["Connect the disk “Work”.", "Press Try again."]);
-    says(&disk, &["is on the disk “Work”, and that disk isn’t there"]);
+    says(&disk, &["the disk “Work” is unavailable"]);
 }
 
 /// The core only knows that nothing is there. What is seen after that says more.
@@ -1059,7 +1061,10 @@ fn a_disk_that_is_pulled_out_is_named() {
     let page = after_it_ran(&moved, &at(folder, &remains));
     says(
         &page,
-        &["is on the disk “No disk of this name”", "any more"],
+        &[
+            "the disk “No disk of this name” is unavailable",
+            "All previously saved data is on that disk.",
+        ],
     );
     // Whatever else it ended for is said, and not the disk.
     let other = CoreError::Internal("Something else.".into());
@@ -1082,7 +1087,7 @@ fn a_file_is_in_the_place_of_the_folder() {
             "It is probably an alias",
             &format!("\n{}\n", folder.display()),
             "changed nothing",
-            "press “Show where it was in the Finder”",
+            "press “Show previous location in Finder”",
             "Move that file out of the folder that opens, and keep it",
             "Its name has to be “data”",
         ],
@@ -1098,13 +1103,13 @@ fn a_file_is_in_the_place_of_the_folder() {
 fn the_question_before_beginning_anew_is_answered_with_no_by_itself() {
     let theirs = before_beginning_anew(true);
     assert_eq!(theirs.first, "Cancel");
-    assert_eq!(theirs.second, Some("Start over with an empty one"));
+    assert_eq!(theirs.second, Some("Start over"));
     assert!(theirs.text.contains("no issues and no agents"));
     assert!(theirs.text.contains("look there first"));
     let copy = before_beginning_anew(false);
     assert_eq!(
         copy.text,
-        format!("This is a copy of Nonlinear for tests. {}", theirs.text)
+        format!("This is a test copy of Nonlinear. {}", theirs.text)
     );
 }
 
@@ -1142,7 +1147,7 @@ fn whoever_started_it_in_the_wrong_way_can_only_quit() {
 #[test]
 fn one_that_isnt_ready_is_no_other_copy() {
     let problem = still_finishing();
-    says(&problem, &["still finishing something"]);
+    says(&problem, &["waiting for the disk"]);
     assert!(!problem.all_words().contains("already open"));
     assert_eq!(problem.ways_out, [WayOut::TryAgain, WayOut::Quit]);
     holds(&problem);
@@ -1164,7 +1169,7 @@ fn a_refused_restart_names_the_folder_from_before() {
     let problem = after_a_refusal(&error, &at(&folder, &what_remains(&folder)), true, false);
     let words = problem.all_words();
     assert!(
-        words.contains("went back") && words.contains(name),
+        words.contains("just restored a backup") && words.contains(name),
         "{words}"
     );
     holds(&problem);
@@ -1173,7 +1178,7 @@ fn a_refused_restart_names_the_folder_from_before() {
     let problem = after_a_refusal(&error, &at(&folder, &what_remains(&folder)), true, false);
     let words = problem.all_words();
     assert!(
-        words.contains("went back") && words.contains("isn’t where it was"),
+        words.contains("just restored a backup") && words.contains("isn’t where it was"),
         "{words}"
     );
     assert!(!words.contains(name));

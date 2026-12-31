@@ -55,7 +55,7 @@ export function Versions({ page, name, usePageVersions, onPutBack, onClose, page
   const face = (who: string, size: number) =>
     who === 'outside' ? <Icon name="same" size={size} /> : <Portrait name={who === 'owner' ? ownerName : who} face={faceOf(who)} owner={who === 'owner'} size={size} silent />
   const says = useClock((now) => (one ? when(one.at, now, 'line') : ''))
-  if (!versions || !newest) return <section ref={box} className="docs-waits" aria-busy="true" aria-label="Versions" tabIndex={-1}>Looking up the versions…</section>
+  if (!versions || !newest) return <section ref={box} className="docs-waits" aria-busy="true" aria-label="Versions" tabIndex={-1}>Loading versions…</section>
   return (
     <section ref={box} className="docs-versions" aria-label={`Versions of ${name}`} tabIndex={-1}>
       <div className="docs-versions-list">
@@ -124,12 +124,12 @@ export function Versions({ page, name, usePageVersions, onPutBack, onClose, page
                 isPending={isSending}
                 onPress={() => {
                   send('back', () => onPutBack(page, one.version), () => {
-                    toast({ text: `The page is as it was ${says.replace(/^(Today|Yesterday)/, (day) => day.toLowerCase())}`, note: 'What was there before is still in the versions.', icon: 'undo' })
+                    toast({ text: `The page is as it was ${says.replace(/^(Today|Yesterday)/, (day) => day.toLowerCase())}`, note: 'Earlier content is still available in Versions.', icon: 'undo' })
                     onClose()
                   })
                 }}
               >
-                Put this one back
+                Restore this version
               </Button>
             )}
           </div>
@@ -140,10 +140,10 @@ export function Versions({ page, name, usePageVersions, onPutBack, onClose, page
             </span>
           </div>
         </div>
-        {problem !== undefined && <div className="docs-panel-no"><Refused what="Nothing was put back.">{problem}</Refused></div>}
+        {problem !== undefined && <div className="docs-panel-no"><Refused what="No version was restored.">{problem}</Refused></div>}
         <Scroller key={chosen} label="The two versions" className="docs-versions-scroll">
           {isNow ? (
-            <p className="docs-versions-says">This is the page as it is now. Choose an older one to see what has changed since.</p>
+            <p className="docs-versions-says">This is the current page. Choose an earlier version to compare changes.</p>
           ) : compare?.version !== chosen ? (
             <p className="docs-versions-says" aria-busy="true">Looking it up…</p>
           ) : (

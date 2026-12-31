@@ -313,14 +313,15 @@ function Opened({ id, linked, onGo, usePage, onVersions, ...props }: OpenedProps
       <div className="docs-gone">
         <YouWereWriting
           drafts={written}
+          canDrop={(where) => !where.startsWith('text-')}
           gone={(where) => (where === 'name' ? 'the name of a page that isn’t there any more' : where === 'text' ? 'in a page that isn’t there any more' : 'about a page that isn’t there any more')}
           write={write}
           throwAway={throwAway}
           drop={drop}
         />
         <Quiet>
-          <Empty icon="file" color="mut" title="This page isn’t there any more">
-            Somebody may have put it in the trash. You can take it out again there.
+          <Empty icon="file" color="mut" title="This page is no longer available">
+            The page may be in Trash. You can restore it there.
           </Empty>
         </Quiet>
       </div>
@@ -364,13 +365,13 @@ function None({ onMake, isSending, off, refused }: { onMake: () => void; isSendi
           }
           note={
             <>
-              Your agents can read pages and write in them.
+              Your agents can read and edit pages.
               <br />
               If a page is only for you, no agent sees it.
             </>
           }
         >
-          Write down what should last: how something works, what you decided, what you found out. A page can have lists, tables and pictures, and other pages inside it.
+          Document how things work, decisions, and discoveries. A page can include lists, tables, pictures, and other pages.
         </Empty>
       </Quiet>
     </div>

@@ -39,8 +39,8 @@ pub(crate) fn may_change(tx: &Tx, issue: &Found) -> Result<(), CoreError> {
     if let Some(claim) = holder(tx.conn, issue.id)? {
         if claim.crew == crew && claim.check {
             return Err(CoreError::Forbidden(format!(
-                "You have {} to check it, so leave it as it is. Say in your verdict what should \
-                 change.",
+                "You claimed {} for review. Leave it unchanged and describe any needed changes in \
+                 your verdict.",
                 issue.name
             )));
         }
@@ -74,8 +74,7 @@ pub(crate) fn may_change(tx: &Tx, issue: &Found) -> Result<(), CoreError> {
     // One that had it hears how that ended. One that never did passes here.
     free_or_mine(tx, issue.id)?;
     Err(CoreError::Forbidden(format!(
-        "You neither have {0} nor filed it, so you can't change it. Claim it first, or leave a \
-         comment.",
+        "You didn't file {0} or claim it. Claim it before editing, or leave a comment.",
         issue.name
     )))
 }
@@ -110,9 +109,7 @@ pub(crate) fn in_the_team(tx: &Tx, issue: &Found) -> Result<(), CoreError> {
     let Actor::Crew(crew) = tx.ctx.actor else {
         return Ok(());
     };
-    if may_work_in(tx.conn, crew, issue.team)?
-        || holder(tx.conn, issue.id)?.is_some_and(|claim| claim.crew == crew)
-    {
+    if in_team_or_holds(tx.conn, crew, issue)? {
         return Ok(());
     }
     Err(wrong_team(tx.conn, issue, "change")?)
@@ -130,4 +127,13 @@ pub(crate) fn may_change_one_of(tx: &Tx, one: &Found, other: &Found) -> Result<(
         Err(broken @ CoreError::Internal(_)) => Err(broken),
         Err(_) => Err(refused),
     }
+}
+
+pub(crate) fn in_team_or_holds(
+    conn: &rusqlite::Connection,
+    crew: i64,
+    issue: &Found,
+) -> Result<bool, CoreError> {
+    Ok(may_work_in(conn, crew, issue.team)?
+        || holder(conn, issue.id)?.is_some_and(|c| c.crew == crew))
 }

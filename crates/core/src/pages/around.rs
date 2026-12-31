@@ -1,6 +1,6 @@
 //! What belongs to the pages without being one: the issues that link to a page, and the files of a
 //! project.
-use nonlinear_wire::{PageNamedIn, PageReader, ProjectFile};
+use nonlinear_wire::{PageNamedIn, PageReader, PageSource, ProjectFile};
 use rusqlite::{Connection, params};
 
 use super::{tree, write::linked_names};
@@ -42,53 +42,81 @@ pub(super) fn readers(c: &Connection, page: i64, now: i64) -> Result<Vec<PageRea
 
 /// Index the texts that already exist when the table is added, including those in the trash.
 pub(crate) fn index_issue_pages(tx: &rusqlite::Transaction) -> rusqlite_migration::HookResult {
-    let mut q = tx.prepare(
-        "SELECT id,NULL,description FROM issues WHERE instr(description,'[[')>0
-         UNION ALL SELECT issue_id,id,body FROM comments WHERE instr(body,'[[')>0",
-    )?;
-    let mut rows = q.query([])?;
-    while let Some(row) = rows.next()? {
-        issue_links(tx, row.get(0)?, row.get(1)?, &row.get::<_, String>(2)?)?;
+    for (table, column, text) in [
+        ("issues", "issue_id", "description"),
+        ("comments", "comment_id", "body"),
+        ("messages", "message_id", "body"),
+        ("notes", "note_id", "body"),
+        ("note_replies", "reply_id", "body"),
+    ] {
+        let mut q = tx.prepare(&format!(
+            "SELECT id,{text} FROM {table} WHERE instr({text},'[[')>0"
+        ))?;
+        let mut rows = q.query([])?;
+        while let Some(row) = rows.next()? {
+            text_links(tx, column, row.get(0)?, &row.get::<_, String>(1)?)?;
+        }
     }
     Ok(())
 }
 
-/// Keep the target of every link still in this text. A new use of the title can point elsewhere.
+fn source_of(source: PageSource) -> (&'static str, i64) {
+    match source {
+        PageSource::Comment(id) => ("comment_id", id),
+        PageSource::Message(id) => ("message_id", id),
+        PageSource::Note(id) => ("note_id", id),
+        PageSource::Reply(id) => ("reply_id", id),
+    }
+}
+
+/// Messages, notes and replies never change once saved.
+pub(crate) fn link_text(c: &Connection, source: PageSource, text: &str) -> rusqlite::Result<()> {
+    if !text.contains("[[") {
+        return Ok(());
+    }
+    let (column, id) = source_of(source);
+    text_links(c, column, id, text)
+}
+
 pub(crate) fn issue_links(
     c: &Connection,
     issue: i64,
     comment: Option<i64>,
     text: &str,
 ) -> rusqlite::Result<()> {
+    let (column, id) = comment.map_or(("issue_id", issue), |id| ("comment_id", id));
+    text_links(c, column, id, text)
+}
+
+/// Keep the target of every link still in this text. A new use of the title can point elsewhere.
+fn text_links(c: &Connection, column: &'static str, id: i64, text: &str) -> rusqlite::Result<()> {
     // Upgrade tests also write issues with the schema of an earlier release.
     #[cfg(test)]
     if !c.query_row(
-        "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='issue_page_links')",
+        "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='text_page_links')",
         [],
         |r| r.get::<_, bool>(0),
     )? {
         return Ok(());
     }
     let names = linked_names(text);
-    c.prepare_cached(
-        "DELETE FROM issue_page_links WHERE issue_id=?1 AND comment_id IS ?2
-         AND name NOT IN (SELECT value FROM json_each(?3))",
-    )?
-    .execute(params![
-        issue,
-        comment,
-        serde_json::json!(names).to_string()
-    ])?;
+    if matches!(column, "issue_id" | "comment_id") {
+        c.prepare_cached(&format!(
+            "DELETE FROM text_page_links WHERE {column}=?1
+             AND name NOT IN (SELECT value FROM json_each(?2))"
+        ))?
+        .execute(params![id, serde_json::json!(names).to_string()])?;
+    }
     if names.is_empty() {
         return Ok(());
     }
     let mut add = c.prepare_cached(&format!(
-        "{} INSERT OR IGNORE INTO issue_page_links(issue_id,comment_id,name,to_page)
-         VALUES(?1,?2,?3,(SELECT CASE WHEN count(*)=1 THEN min(id) END FROM live_pages WHERE name=?3))",
+        "{} INSERT OR IGNORE INTO text_page_links({column},name,to_page)
+         VALUES(?1,?2,(SELECT CASE WHEN count(*)=1 THEN min(id) END FROM live_pages WHERE name=?2))",
         tree::LIVE
     ))?;
     for name in names {
-        add.execute(params![issue, comment, name])?;
+        add.execute(params![id, name])?;
     }
     Ok(())
 }
@@ -102,9 +130,9 @@ impl Store {
             tree::find(c, ctx, page, self.now(), false)?;
             let mut q = c.prepare_cached(
                 "SELECT DISTINCT i.id,t.prefix||'-'||i.number,i.title,s.kind
-                 FROM issue_page_links l JOIN issues i ON i.id=l.issue_id
+                 FROM text_page_links l LEFT JOIN comments c ON c.id=l.comment_id
+                 JOIN issues i ON i.id=coalesce(l.issue_id,c.issue_id)
                  JOIN teams t ON t.id=i.team_id JOIN statuses s ON s.id=i.status_id
-                 LEFT JOIN comments c ON c.id=l.comment_id
                  WHERE l.to_page=?1 AND i.trashed_at IS NULL AND t.trashed_at IS NULL AND c.trashed_at IS NULL
                  ORDER BY i.id DESC",
             )?;
@@ -125,11 +153,29 @@ impl Store {
         self.read(|c| {
             let issue = crate::issues::find_issue(c, id)?.id;
             let mut q = c.prepare_cached(
-                "SELECT l.comment_id,l.name,l.to_page FROM issue_page_links l
-                 LEFT JOIN comments c ON c.id=l.comment_id
-                 WHERE l.issue_id=?1 AND l.to_page IS NOT NULL AND c.trashed_at IS NULL",
+                "SELECT l.comment_id,l.name,l.to_page FROM text_page_links l
+                 WHERE l.issue_id=?1 AND l.to_page IS NOT NULL
+                 UNION ALL SELECT l.comment_id,l.name,l.to_page FROM comments c
+                 JOIN text_page_links l ON l.comment_id=c.id
+                 WHERE c.issue_id=?1 AND l.to_page IS NOT NULL AND c.trashed_at IS NULL",
             )?;
             let rows = q.query_map([issue], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+            Ok(rows.collect::<Result<_, _>>()?)
+        })
+    }
+
+    pub fn text_page_links(
+        &self,
+        ctx: &Ctx,
+        source: PageSource,
+    ) -> Result<Vec<(String, i64)>, CoreError> {
+        only_the_owner(ctx)?;
+        let (column, id) = source_of(source);
+        self.read(|c| {
+            let mut q = c.prepare_cached(&format!(
+                "SELECT name,to_page FROM text_page_links WHERE {column}=?1 AND to_page IS NOT NULL"
+            ))?;
+            let rows = q.query_map([id], |r| Ok((r.get(0)?, r.get(1)?)))?;
             Ok(rows.collect::<Result<_, _>>()?)
         })
     }

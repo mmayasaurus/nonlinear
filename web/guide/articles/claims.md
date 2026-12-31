@@ -15,4 +15,4 @@ Only one agent can hold the issue at a time. It can take the issue to do the wor
 
 ## When does it end?
 
-The claim ends when the agent finishes the work or lets the issue go. Putting the issue in the trash also ends the claim. You can see who took the issue and when in `screen:/history`.
+The claim ends when the agent finishes the work or lets the issue go. Moving the issue to Trash also ends the claim. You can see who took the issue and when in `screen:/history`.

@@ -24,7 +24,7 @@ test('what was written in one form is one thing, and anything else stands for it
 
 test('each says what it belongs to, and where it is written on', () => {
   expect(said(draft('new-a', 'description', 'More words'), draft('new-a', 'done_means', '- It is blue'))).toEqual([
-    { title: 'A new issue without a title', words: 'More words\nIt is blue', at: { screen: '/new' } },
+    { title: 'Untitled issue', words: 'More words\nIt is blue', at: { screen: '/new' } },
   ])
   expect(said(draft('TST-1', 'title', 'Spin'), draft('TST-1', 'comment', 'So'), draft('TST-1', 'answer 4', 'Yes'), draft('TST-1', 'something', 'x')).map(({ title }) => title)).toEqual([
     'The title of TST-1', 'A comment on TST-1', 'An answer to a question about TST-1', 'Something about TST-1',
@@ -32,6 +32,14 @@ test('each says what it belongs to, and where it is written on', () => {
   expect(said(draft('project-7', 'goal', 'Soft'), draft('project-7', 'new rule', 'Wash first'))).toEqual([
     { title: 'The goal of Wool', words: 'Soft', at: { screen: '/project/:project/settings', parts: { project: 7 } } },
     { title: 'Something new for the shared brain of Wool', words: 'Wash first', at: { screen: '/project/:project/:page?', parts: { project: 7, page: 'brain' } } },
+  ])
+  expect(said(
+    draft('page-2', 'text-7', 'Page'), draft('canvas-8', 'note place', 'Position'), draft('canvas-8', 'note', 'Note'),
+    draft('note-3', 'answer', 'Reply'), draft('room-project-7', 'comment names', 'Names'), draft('room-project-7', 'comment', 'Message'),
+    draft('template-all-new', 'Title', 'Title'), draft('rules-1', 'new', 'Rule'),
+  )).toMatchObject([
+    { words: 'Page' }, { words: 'Note', at: { parts: { canvas: '8' } } }, { words: 'Reply' },
+    { words: 'Message', at: { choices: { room: 'room-project-7' } } }, { words: 'Title' }, { words: 'Rule' },
   ])
   // Of what was picked there the name says enough.
   expect(said(draft('crew', 'agent 3 teams', 'only TST'), draft('crew', 'agent 3 name', 'agent-x'))).toMatchObject([{ title: 'A change to agent-a', words: 'agent-x' }])
@@ -47,7 +55,7 @@ test('what was written in the first start says in which step, and leads back the
   expect(keptThings([draft('welcome', 'prefix', 'WOO'), draft('welcome', 'team', 'Wool'), draft('welcome', 'agent', 'agent-x')]).map(({ id }) => id)).toEqual(['welcome team', 'welcome agent'])
   const at = { screen: '/welcome' }
   expect(said(draft('welcome', 'prefix', 'WOO'), draft('welcome', 'team', 'Wool'), draft('welcome', 'folder', '/Volumes/Old'), draft('welcome', 'agent', 'agent-x'))).toEqual([
-    { title: 'Your first team', words: 'Wool\nWOO', at }, { title: 'A second backup folder', words: '/Volumes/Old', at }, { title: 'Your first agent', words: 'agent-x', at },
+    { title: 'Your first team', words: 'Wool\nWOO', at }, { title: 'Second backup folder', words: '/Volumes/Old', at }, { title: 'Your first agent', words: 'agent-x', at },
   ])
   // Once the first start has moved on or ended, /welcome can't show an earlier step's words.
   const atStep = (step: 'team' | 'backup' | 'agent' | 'over') =>

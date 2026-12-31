@@ -41,7 +41,7 @@ export const basics: Pick<Basics, 'teams' | 'projects' | 'labels' | 'crew'> = {
 
 const row = (id: number, title: string, status_kind: string, more: Partial<IssueRow> = {}): IssueRow => ({
   id: `TST-${String(id)}`, team: 'TST', title, status: 11, status_kind, priority: 3, type: null, area: null, project: 1, parent: null,
-  labels: [], owners: [], claim: null, flags: [], done_means: [0, 0], children: [0, 0], files: 0, comments: 0, pulls: [], pulls_in_all: 0, due_on: null,
+  labels: [], owners: [], claim: null, flags: [], done_means: [0, 0], children: [0, 0], files: 0, comments: 0, pulls: [], pulls_in_all: 0, starts_on: null, began_at: null, blocked_by: [], due_on: null,
   order: id, outside: false, created_at: opened - DAY, status_since: opened - DAY, updated_at: opened - 60 * MINUTE, created_by: 'owner', finished_at: null, ...more,
 })
 const claim = (name: string) => ({ crew: name, kind: 'work', since: opened - 60 * MINUTE, last_heard: opened - MINUTE, running_quiet: false, ends_at: opened + 29 * MINUTE })

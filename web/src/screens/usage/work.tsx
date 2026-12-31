@@ -37,7 +37,7 @@ export interface UsageWorkProps extends UsageLinks {
 
 /** "Usage and stats: Work". What waits for the owner stands at the top, then what was done. */
 export function UsageWork({ now, stats: given, span, onSpan, asTable, onAsTable, issueHref, waitingHref, onShowIssues, off, ...links }: UsageWorkProps) {
-  const name = span === 'all' ? 'From the beginning' : `The last ${span} days`
+  const name = span === 'all' ? 'All time' : `The last ${span} days`
   // Numbers for another span than the one that is chosen would stand under the wrong name.
   const stats = given?.span === span ? given : null
   const isNothing = stats !== null && stats.finished.count === 0 && stats.opened.count === 0
@@ -54,14 +54,14 @@ export function UsageWork({ now, stats: given, span, onSpan, asTable, onAsTable,
           <div className="work">
             <div className="work-left">
               {isNothing
-                ? <Empty title="No issue was made or finished in this time">As soon as one is, it shows here day by day.</Empty>
+                ? <Empty title="No issues created or finished in this period">New and finished issues will appear here by day.</Empty>
                 : <Pile stats={stats} asTable={asTable} onAsTable={onAsTable} onShowIssues={onShowIssues} />}
               <Facts stats={stats} issueHref={issueHref} onShowIssues={onShowIssues} />
             </div>
             <div className="work-right">
               <ByAgent stats={stats} onShowIssues={onShowIssues} />
               <ByProject stats={stats} onShowIssues={onShowIssues} />
-              {!isNothing && <p className="usage-foot">Press a number of issues to see them. A 0 opens nothing, and neither does how long something took.</p>}
+              {!isNothing && <p className="usage-foot">Select an issue count to see the issues. Zero counts and durations don’t open a list.</p>}
             </div>
           </div>
         )}
@@ -75,7 +75,7 @@ export function UsageWork({ now, stats: given, span, onSpan, asTable, onAsTable,
 function pile(before: number | null, after: number | null): string {
   if (before === null || after === null) return ''
   const more = after - before
-  if (more === 0) return 'As many issues are open as before'
+  if (more === 0) return 'The number of open issues hasn’t changed'
   const issues = many(Math.abs(more), `${more < 0 ? 'fewer' : 'more'} issue`)
   return `The pile got ${more < 0 ? 'smaller' : 'bigger'}: ${issues} ${Math.abs(more) === 1 ? 'is' : 'are'} open`
 }
@@ -185,19 +185,19 @@ function Facts({ stats, issueHref, onShowIssues }: { stats: WorkStats; issueHref
   return (
     <div className="facts">
       <div>
-        <Fact name="How long things waited for you">
-          {!waited ? <p>Nothing was asked in this time.</p> : (
+        <Fact name="Time waiting for your answer">
+          {!waited ? <p>No questions in this period.</p> : (
             <p>
               Half of your answers came within <strong>{within(waited.half)}</strong>.
               {longest && <> The longest took {took(longest.took)}, for {issue(longest.id)}.</>}
             </p>
           )}
         </Fact>
-        <Fact name="How long an issue takes">
-          {!stats.took ? <p>No issue was claimed and finished in this time.</p> : (
+        <Fact name="Time to completion">
+          {!stats.took ? <p>No issues were claimed and finished in this period.</p> : (
             <>
               <p>Half of them were done within <strong>{within(stats.took.half)}</strong> of being claimed.</p>
-              {stats.took.longest.length > 0 && <p className="fact-more">The slowest</p>}
+              {stats.took.longest.length > 0 && <p className="fact-more">Slowest</p>}
               <ul>
                 {stats.took.longest.slice(0, 2).map(({ id, title, took: long }) => (
                   <li key={id}>
@@ -234,7 +234,7 @@ const checked = [
 /** A bar in three parts, and right below it what each part is, in the same order. */
 function Checks({ checks, onShowIssues }: { checks: WorkStats['checks'] } & Show) {
   const all = checked.reduce((sum, { id }) => sum + checks[id].count, 0)
-  if (all === 0) return <p>Nothing was given to anybody to check in this time.</p>
+  if (all === 0) return <p>No issues were assigned for review during this period.</p>
   const share = (count: number) => (count / all) * 100
   return (
     <>
@@ -258,11 +258,11 @@ function Checks({ checks, onShowIssues }: { checks: WorkStats['checks'] } & Show
 }
 
 const HOURS = { name: 'At work', width: 84, isNumber: true }
-const atWork = (ms: number | null) => (ms === null ? <span className="muted">Not known</span> : hours(ms))
+const atWork = (ms: number | null) => (ms === null ? <span className="muted">Unknown</span> : hours(ms))
 
 function ByAgent({ stats, onShowIssues }: { stats: WorkStats } & Show) {
   return (
-    <Numbers look="high" label="Work, by agent" heads={[{ name: 'By agent' }, { name: 'Finished', width: 72, isNumber: true }, { name: 'Checked', width: 72, isNumber: true }, { name: 'Sent back', width: 80, isNumber: true }, HOURS]}>
+    <Numbers look="high" label="Work by agent" heads={[{ name: 'By agent' }, { name: 'Finished', width: 72, isNumber: true }, { name: 'Checked', width: 72, isNumber: true }, { name: 'Sent back', width: 80, isNumber: true }, HOURS]}>
       {stats.agents.map(({ name, portrait, finished, checked: looked, sent_back, at_work }) => (
         <tr key={name}>
           <th scope="row"><Person name={name} portrait={portrait} /></th>
@@ -279,7 +279,7 @@ function ByAgent({ stats, onShowIssues }: { stats: WorkStats } & Show) {
 function ByProject({ stats, onShowIssues }: { stats: WorkStats } & Show) {
   if (stats.projects.length === 0) return null
   return (
-    <Numbers look="high" label="Work, by project" heads={[{ name: 'By project' }, { name: 'Open', width: 72, isNumber: true }, { name: 'Finished', width: 72, isNumber: true }, { name: 'Overdue', width: 80, isNumber: true }, HOURS]}>
+    <Numbers look="high" label="Work by project" heads={[{ name: 'By project' }, { name: 'Open', width: 72, isNumber: true }, { name: 'Finished', width: 72, isNumber: true }, { name: 'Overdue', width: 80, isNumber: true }, HOURS]}>
       {stats.projects.map(({ id, name, color, open, finished, overdue, at_work }) => (
         <tr key={id}>
           <th scope="row"><span className="person"><ProjectMark color={color} size={18} /><strong><Words>{name}</Words></strong></span></th>

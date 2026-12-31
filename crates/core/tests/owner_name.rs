@@ -152,8 +152,7 @@ fn the_owner_and_a_crew_member_never_have_the_same_name() {
         .unwrap();
     assert_eq!(
         invalid(call(&b, Some("Agent-A"))),
-        "The name \"Agent-A\" is already used by \"agent-a\". Capital letters don't make a name \
-         different."
+        "The name \"Agent-A\" is already used by \"agent-a\". Names are case-insensitive."
     );
     // Somebody who is retired keeps their name.
     assert_eq!(
@@ -181,8 +180,8 @@ fn the_owner_and_a_crew_member_never_have_the_same_name() {
     assert_eq!(
         invalid(added),
         format!(
-            "The name \"{other}\" is what your agents call you. Choose another. Capital letters \
-             don't make a name different."
+            "The name \"{other}\" is what your agents call you. Choose another. Names are \
+             case-insensitive."
         )
     );
     assert_eq!(basics(&b).crew.len(), 1);
@@ -261,8 +260,8 @@ fn a_name_that_was_changed_since_it_was_shown_is_not_written_over() {
         let refused = from(name, shown).unwrap_err();
         assert_eq!(
             refused.to_string(),
-            "The owner has another name by now, so nothing was saved. Look at what is there now, \
-             then decide."
+            "The owner now has a different name. Nothing was saved. Review the current value \
+             before deciding."
         );
         let CoreError::Changed { field, now, .. } = refused else {
             panic!("{refused:?}")
@@ -296,7 +295,7 @@ fn a_new_name_can_be_taken_back_and_that_too() {
     assert_eq!(undone.message, "Your agents have no name for you again.");
     assert_eq!(called(&b), None);
     let again = undo(&b, first[0]).unwrap_err().to_string();
-    assert_eq!(again, "This was taken back already, so nothing changed.");
+    assert_eq!(again, "This was already undone. Nothing changed.");
 }
 
 /// Whoever takes back an older name isn't the one who chose the newest, so they are asked.
@@ -308,8 +307,8 @@ fn a_name_that_was_changed_again_since_is_only_written_over_with_a_yes() {
     let refused = undo(&b, first[0]).unwrap_err();
     assert_eq!(
         refused.to_string(),
-        "The name of the owner has changed since then, so nothing was saved. Look at what is \
-         there now, then decide."
+        "The name of the owner has changed since then, so nothing was saved. Review the current \
+         value before deciding."
     );
     let CoreError::ChangedSince { changed, .. } = refused else {
         panic!("{refused:?}")

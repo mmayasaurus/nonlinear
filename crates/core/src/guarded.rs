@@ -12,7 +12,7 @@ use std::path::Path;
 use rusqlite::config::DbConfig;
 use rusqlite::{Connection, OpenFlags};
 
-pub(crate) fn open(database: impl AsRef<Path>, how: OpenFlags) -> rusqlite::Result<Connection> {
+pub fn open(database: impl AsRef<Path>, how: OpenFlags) -> rusqlite::Result<Connection> {
     let conn = Connection::open_with_flags(database, how)?;
     // What is written in a file's definitions gets at none of SQLite's tables about the
     // program itself, such as where the file is, and at no function with an effect.

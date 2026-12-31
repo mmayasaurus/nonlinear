@@ -60,7 +60,7 @@ test('another first day only changes what comes once a year', () => {
 })
 
 test('who gets it', () => {
-  expect(turnWords([])).toBe('Whoever is free takes it.')
+  expect(turnWords([])).toBe('Any available agent can claim it.')
   expect(turnWords(['agent-a'])).toBe('agent-a gets each of them.')
   expect(turnWords(['owner'])).toBe('You get each of them.')
   expect(turnWords(['agent-a', 'agent-b'])).toBe('agent-a gets the first one, agent-b the second.')

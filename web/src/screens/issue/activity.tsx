@@ -55,7 +55,7 @@ export function Activity({ days, isMore, people, to, writing, commentField, ...d
       add={
         to.history !== null && (
           <Button look="quiet" size="small" icon="away" href={to.history}>
-            Show the history
+            Show history
           </Button>
         )
       }
@@ -63,8 +63,8 @@ export function Activity({ days, isMore, people, to, writing, commentField, ...d
       {isMore && (
         <p className="issue-quiet">
           The oldest changes aren’t here.{' '}
-          {does.onOlder && <Button look="text" again onPress={does.onOlder}>Show older ones</Button>}
-          {!does.onOlder && to.history !== null && <TextLink href={to.history}>The history has them all</TextLink>}
+          {does.onOlder && <Button look="text" again onPress={does.onOlder}>Show older changes</Button>}
+          {!does.onOlder && to.history !== null && <TextLink href={to.history}>View full history</TextLink>}
         </p>
       )}
       <ol ref={list} className="issue-happened">
@@ -230,7 +230,7 @@ export function Left({ handoff: { tried, works, next, branch, reason } }: { hand
           </div>
         )}
       </dl>
-      {rows.length === 0 && !branch && <p className="issue-quiet">It left no words.</p>}
+      {rows.length === 0 && !branch && <p className="issue-quiet">No message.</p>}
     </div>
   )
 }
@@ -246,7 +246,7 @@ function Comment({ comment, to, writing, onEditComment, onTrashComment }: Commen
     <>
       <TextInPlace
         place={place}
-        label={isMine ? 'Your comment' : `Comment by ${whose}`}
+        label={isMine ? 'Comment' : `Comment by ${whose}`}
         text={body}
         outside={outside}
         writing={writing}
@@ -329,7 +329,7 @@ function Say({ writing, commentIsGoing, onComment, onAttach, commentField }: Pic
       <Field
         label="Comment"
         hideLabel
-        placeholder="Leave a comment"
+        placeholder="Add comment"
         hint={sendKeyHint(sendWith)}
         lines={1}
         inputRef={field}

@@ -81,6 +81,7 @@ function inWords(text: string, at: number, known: Known): Decoration[] {
       const href = words.startsWith('!') ? undefined : known.page((name.split('#')[0] ?? '').trim())
       if (href === undefined) continue
       mark({ class: 'page-leads', 'data-leads': href })
+      if (href === '/trash') out.push(beside(to, 'page in trash', -1, () => make('page-issue-title', ' (in Trash)')))
       // Without words of its own the name shows, also in `[[Name|]]`.
       if (shown === undefined) out.push(quiet(from, from + opens), quiet(from + opens + name.length, to))
       else out.push(quiet(from, to - 2 - shown.length), quiet(to - 2, to))

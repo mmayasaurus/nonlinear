@@ -13,17 +13,17 @@ describe('what happened, in words', () => {
   test('says who did it', () => {
     expect(says('issue.priority')).toBe('agent-a changed the priority')
     expect(says('issue.priority', { by: 'owner' })).toBe('You changed the priority')
-    expect(says('folder.name', { by: 'owner' })).toBe('You said whether the name in a folder counts')
+    expect(says('folder.name', { by: 'owner' })).toBe('You decided whether to use an agent name from a folder')
     expect(says('folders.ask', { by: 'owner' })).toBe('You changed whether you are asked about new folders')
     expect(says('owner.waits_for_me', { by: 'owner' })).toBe('You changed the limit on new work')
-    expect(says('claim.end')).toBe('agent-a let it go')
+    expect(says('claim.end')).toBe('agent-a released the claim')
     expect(says('claim.end', { by: 'system' })).toBe('Nonlinear ended the claim')
     expect(says('claim.end', { by: 'owner' })).toBe('You ended the claim')
     expect(says('account.add', { by: 'owner', after: 'Second' })).toBe('You added an AI account')
-    expect(says('account.rename', { by: 'owner', before: 'Second', after: 'Work' })).toBe('You gave an AI account another name')
+    expect(says('account.rename', { by: 'owner', before: 'Second', after: 'Work' })).toBe('You renamed an AI account')
     expect(says('account.remove', { by: 'owner', before: 'Work' })).toBe('You removed an AI account')
     expect(says('hooks.add', { by: 'owner', after: 'Claude' })).toBe('You added the hooks')
-    expect(says('hooks.take_away', { by: 'owner', before: 'Claude' })).toBe('You took away the hooks')
+    expect(says('hooks.take_away', { by: 'owner', before: 'Claude' })).toBe('You removed hooks')
   })
 
   test('tells what came from what went', () => {
@@ -32,9 +32,9 @@ describe('what happened, in words', () => {
     expect(says('issue.label', { after: 'Database, Small' })).toBe('agent-a added labels')
     expect(says('issue.label', { before: 'Size › Big', after: 'Size › Small' })).toBe('agent-a changed the label')
     expect(says('issue.flag', { after: 'Flagged' })).toBe('agent-a flagged it')
-    expect(says('issue.flag', { before: 'Flagged' })).toBe('agent-a took the flag off')
+    expect(says('issue.flag', { before: 'Flagged' })).toBe('agent-a removed the flag')
     expect(says('issue.stuck', { after: 'No idea.' })).toBe('agent-a said that it is stuck')
-    expect(says('issue.stuck', { before: 'No idea.' })).toBe('agent-a said that it isn’t stuck any more')
+    expect(says('issue.stuck', { before: 'No idea.' })).toBe('agent-a cleared the stuck flag')
     expect(says('issue.outside', { after: 'Includes text from outside the crew' })).toBe('agent-a marked that it includes text from outside the crew')
     expect(says('issue.outside', { before: 'Includes text from outside the crew', by: 'owner' })).toBe('You took off the mark that it includes text from outside the crew')
     expect(says('issue.project', { before: 'Look and feel', after: 'Browser version' })).toBe('agent-a moved it to another project')
@@ -54,11 +54,11 @@ describe('what happened, in words', () => {
   })
 
   test('names what isn’t an issue', () => {
-    expect(says('issue.trash')).toBe('agent-a put it in the trash')
-    expect(says('attachment.put_back')).toBe('agent-a took a file out of the trash')
+    expect(says('issue.trash')).toBe('agent-a moved it to Trash')
+    expect(says('attachment.put_back')).toBe('agent-a restored a file from Trash')
     expect(says('label.color')).toBe('agent-a changed the color of a label')
     expect(says('chat.name', { by: 'owner', after: 'Chat number 3' })).toBe('You changed the name of a chat')
-    expect(says('chat.trash', { by: 'owner' })).toBe('You put a chat in the trash')
+    expect(says('chat.trash', { by: 'owner' })).toBe('You moved a chat to Trash')
   })
 
   test('says little about what it doesn’t know, and never the name of the event', () => {
@@ -131,9 +131,9 @@ test('a day that comes twice has two keys, and what is new on top changes none o
 })
 
 test('who took back several changes meanwhile is said, or only that somebody did', () => {
-  expect(takenBackBy({ undone_by: 'owner' })).toBe('You took these changes back already.')
-  expect(takenBackBy({ undone_by: 'agent-a' })).toBe('agent-a took these changes back already.')
-  expect(takenBackBy({ undone_by: null })).toBe('These changes were taken back already.')
+  expect(takenBackBy({ undone_by: 'owner' })).toBe('You already undid these changes.')
+  expect(takenBackBy({ undone_by: 'agent-a' })).toBe('agent-a already undid these changes.')
+  expect(takenBackBy({ undone_by: null })).toBe('These changes were already undone.')
 })
 
 describe('what goes back with a line', () => {
@@ -205,50 +205,53 @@ describe('what goes back with a line', () => {
 
 test('why something can’t be undone is said once for all that have it, and not for what can be', () => {
   expect(whyNotUndone([line('claim.start'), line('proof.add'), line('issue.create')])).toEqual([
-    'Claims, answers, deciding checks and proof can’t be undone, because an agent went on from there.',
-    'What is new can’t be undone. Put it in the trash instead.',
+    'You can’t undo claims, answers, final checks, or proof because an agent has continued the work.',
+    'You can’t undo creation. Move the new item to Trash instead.',
+  ])
+  expect(whyNotUndone([line('canvas.new'), line('note.add'), line('look.add'), line('font.add')])).toEqual([
+    'You can’t undo creation. Move the new item to Trash instead.',
   ])
   expect(whyNotUndone([line('account.add'), line('account.remove'), line('hooks.add'), line('hooks.take_away')])).toEqual([
-    'A new account can’t be undone. Remove it on the page “AI accounts” instead.',
-    'A removed account can’t be undone. Add it again on the page “AI accounts”.',
-    'Hooks can’t be undone here, because they are in the settings of another program. Add them or take them away on the page “Hooks”.',
+    'You can’t undo adding an account. Remove it in AI accounts.',
+    'You can’t undo removing an account. Add it again in AI accounts.',
+    'Hooks are stored in another program’s settings. You can’t undo changes here. Open Hooks to add or remove them.',
   ])
   expect(whyNotUndone([line('folder.name'), line('folders.ask')])).toEqual([
-    'What you said about a folder can’t be undone. Give the folder the other answer instead.',
-    'Settings can’t be undone here. Set them back in Preferences.',
+    'You can’t undo a folder decision. Change your answer for that folder instead.',
+    'You can’t undo settings changes here. Change them back in Preferences.',
   ])
   expect(whyNotUndone([line('issue.priority', { can_undo: true }), line('claim.start', { undone: true })])).toEqual([])
 })
 
 test('a check that waits can be undone once its issue is back', () => {
-  const why = 'TST-14 is in the trash.'
-  const cameAlong = 'This only came with another change. Take that one back, and this goes with it.'
+  const why = 'TST-14 is in Trash.'
+  const cameAlong = 'This was part of another change. Undo that change to undo both.'
   expect(whyNotUndone([
-    line('check.pass', { why_not: why }),
-    line('claim.end', { why_not: cameAlong }),
-    line('comment.add', { why_not: cameAlong }),
-    line('check.wait', { why_not: why }),
+    line('check.pass', { why_not: why, undo_reason: 'check_in_trash' }),
+    line('claim.end', { why_not: cameAlong, undo_reason: 'came_along' }),
+    line('comment.add', { why_not: cameAlong, undo_reason: 'came_along' }),
+    line('check.wait', { why_not: why, undo_reason: 'check_in_trash' }),
   ])).toEqual([why])
-  expect(whyNotUndone([line('comment.trash', { why_not: why }), line('comment.put_back', { why_not: why })])).toEqual([why])
+  expect(whyNotUndone([line('comment.trash', { why_not: why, undo_reason: 'check_in_trash' }), line('comment.put_back', { why_not: why, undo_reason: 'check_in_trash' })])).toEqual([why])
   expect(whyNotUndone([
     line('check.pass', { can_undo: true }),
-    line('claim.end', { why_not: cameAlong }),
-    line('comment.add', { why_not: cameAlong }),
+    line('claim.end', { why_not: cameAlong, undo_reason: 'came_along' }),
+    line('comment.add', { why_not: cameAlong, undo_reason: 'came_along' }),
   ])).toEqual([])
 })
 
 test('deciding, imported and emptied checks each give only their true reason', () => {
-  const checked = "A check can't be taken back, because an agent went on from there. Give the issue another status instead."
-  const claimed = "A claim can't be taken back, because an agent went on from there. End the claim instead."
-  const imported = "An import can't be taken back. Check the original and make another copy."
-  const removed = "This can't be taken back, because what it was about was removed for good."
-  const wentOn = 'Claims, answers, deciding checks and proof can’t be undone, because an agent went on from there.'
+  const checked = "A check can't be undone, because an agent has already acted on it. Give the issue another status instead."
+  const claimed = "A claim can't be undone, because an agent has already acted on it. End the claim instead."
+  const imported = "An import can't be undone. Check the original and make another copy."
+  const removed = "This can't be undone, because what it was about was permanently removed."
+  const wentOn = 'You can’t undo claims, answers, final checks, or proof because an agent has continued the work.'
   expect(whyNotUndone([line('check.pass', { why_not: checked }), line('check.fail', { why_not: checked }), line('claim.start', { why_not: claimed })])).toEqual([wentOn])
   expect(whyNotUndone([line('check.pass', { imported: true, why_not: imported })])).toEqual([
     'An import can’t be undone. Check the original and make another copy.',
   ])
-  expect(whyNotUndone([line('check.pass', { why_not: removed }), line('comment.trash', { why_not: removed })])).toEqual([
-    'What was emptied out of the trash for good can’t be undone.',
+  expect(whyNotUndone([line('check.pass', { why_not: removed, undo_reason: 'removed' }), line('comment.trash', { why_not: removed, undo_reason: 'removed' })])).toEqual([
+    'Emptying Trash is permanent. You can’t undo it.',
   ])
 })
 

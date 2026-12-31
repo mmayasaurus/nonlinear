@@ -25,7 +25,7 @@ export function leadsTo({ kind, id, file, project }: Pick<Hit, 'kind' | 'id' | '
 }
 
 const issuePlaces: Record<string, string | undefined> = { description: 'Description', done_means: 'Done means' }
-const commentPlaces: Record<string, string | undefined> = { resolution: 'How it was resolved', proof: 'What shows that it works' }
+const commentPlaces: Record<string, string | undefined> = { resolution: 'Resolution', proof: 'Proof' }
 
 /** Before the words that were found: where in the issue they stand. Nothing where the line says
     it already. */

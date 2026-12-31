@@ -40,8 +40,8 @@ export function isDone(how: How): boolean {
 const unplanned: Fail = {
   kind: 'other',
   words: 'It didn’t work.',
-  probably: 'Nonlinear doesn’t know this answer.',
-  try_first: 'Look again in a minute.',
+  probably: 'Nonlinear doesn’t recognize this response.',
+  try_first: 'Check again in a minute.',
 }
 
 /** What it says about a failure. One that nobody planned for is "other", the last one. */

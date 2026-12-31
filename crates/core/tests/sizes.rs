@@ -32,6 +32,7 @@ fn new_issue() -> NewIssue {
         outside: false,
         status: None,
         owners: Vec::new(),
+        starts_on: None,
         due_on: None,
         files: Vec::new(),
     }
@@ -91,7 +92,10 @@ fn refused<T: std::fmt::Debug>(
         other => panic!("{limit}: expected it to be invalid, not {other:?}"),
     };
     assert!(message.contains(limit), "{limit}: {message}");
-    assert!(message.contains("at most"), "{limit}: {message}");
+    assert!(
+        message.contains("at most") || message.contains("up to"),
+        "{limit}: {message}"
+    );
     // It says what to do, and doesn't give a long text back.
     assert!(message.matches(". ").count() == 1, "{limit}: {message}");
     assert!(message.len() < 300, "{limit}: {message}");
@@ -559,7 +563,7 @@ fn neither_does_a_long_name_for_a_file() {
     keeps_nobody_waiting(&b, |_| {
         let refused = b.store.attach(&owner_ctx(), &id, &name, &sha);
         let e = refused.unwrap_err().to_string();
-        assert!(e.contains("255 bytes at most"), "{e}");
+        assert!(e.contains("limit is 255 bytes"), "{e}");
     });
 }
 
@@ -642,10 +646,14 @@ fn a_notice_is_about_100_questions_and_the_rest_comes_next() {
         changed_at: first.asks[0].changed_at,
     };
     let too_many = Notice {
+        notes: Vec::new(),
+        triage: Vec::new(),
         line: first.line.clone(),
         asks: (1..=101).map(about).collect(),
         moves: Vec::new(),
         news: Vec::new(),
+        rooms: Vec::new(),
+        from_owner: false,
     };
     refused(&b, "100 questions", || b.store.told(a.id, &too_many));
 

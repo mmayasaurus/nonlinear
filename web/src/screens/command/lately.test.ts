@@ -131,7 +131,7 @@ test('resolves up to 8 live places with current names, excluding current page an
     ['/preferences/backups', 'Preferences: Backups', undefined],
     ['/search?words=indigo', 'Search', '“indigo”'],
     ['/crew?agent=7', 'Crew and accounts: Crew', 'agent-a'],
-    ['/team/OTH/settings/labels', 'Settings of Other: Labels', undefined],
+    ['/team/OTH/settings/labels', 'Other settings: Labels', undefined],
     ['/waiting', 'Waiting on you', undefined],
   ])
   expect(places.at(-1)?.replaces).toBe('go to /waiting')

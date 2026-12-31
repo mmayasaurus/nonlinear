@@ -8,15 +8,7 @@ import type { AgentNow, CircleView, Line, Ms, Name, NamedView, RoomId, SaidId, S
 
 // What the rooms say, in words. Everything in here is a function of what it is given.
 
-/** A room as one word: the key of a line, and what its drafts are about. An issue's room has the
-    drafts of its issue, because what is written there is a comment on it. */
-export function roomKey(room: RoomId): string {
-  if (room === 'everyone') return 'room-everyone'
-  if ('project' in room) return `room-project-${String(room.project)}`
-  if ('issue' in room) return room.issue
-  if ('one' in room) return `room-one-${String(room.one)}`
-  return `room-pair-${room.pair.toSorted((a, b) => a - b).join('-')}`
-}
+export { roomKey } from '../../store/ops.ts'
 
 /** As agents write it: `c812` for a comment, `m41` for any other message. */
 export function saidKey(id: SaidId): string {
@@ -190,6 +182,7 @@ export interface Hearing {
 
 /** Below the field: who hears this, and when. It says the truth about what would be sent now. */
 export function hearingSaid({ room, named, everybody, holder, asHolder, both, circle, tooLong = false }: Hearing, now: Ms): string {
+  if (typeof room === 'object' && 'one' in room) return hearSentences(both, now, 'it')
   if (typeof room === 'object' && 'pair' in room) {
     if (both.length === 2 && both.every((one) => whyOf(one) === 'working')) return 'Both hear it at their next step.'
     return hearSentences(both, now, 'it')
@@ -234,7 +227,7 @@ export interface Reach {
   mark: 'check' | 'comment' | 'away' | 'pause'
   /** "Read 2:54 PM" */
   state: string
-  /** "Hasn’t read it yet" */
+  /** "No read receipt yet" */
   more: string | null
   /** All of it as one sentence, if it stands alone. */
   sentence: string
@@ -255,7 +248,7 @@ export function reachOf({ who, to, state }: NamedView, name: string | undefined,
   const base = { key: `${JSON.stringify(who)} ${String(to)}`, crew: to, name: called, isFinished: false }
   if ('read' in state) return { ...base, mark: 'check', state: `Read ${when(state.read, now, 'near')}`, more: null, sentence: `${called} read it ${atTime(state.read, now)}.` }
   if ('told' in state) {
-    return { ...base, mark: 'comment', state: `Told ${when(state.told, now, 'near')}`, more: 'Hasn’t read it yet', sentence: `${called} was told ${atTime(state.told, now)}, and hasn’t read it yet.` }
+    return { ...base, mark: 'comment', state: `Told ${when(state.told, now, 'near')}`, more: 'No read receipt yet', sentence: `${called} was told ${atTime(state.told, now)}. No read receipt yet.` }
   }
   if ('not_told' in state) {
     const why = state.not_told === 'rounds' ? 'The two went back and forth, and nothing changed' : 'Talk between agents is off'

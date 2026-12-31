@@ -86,7 +86,7 @@ export const ID = 'id'
 const change = (row: IssueRow, field: Field, from: JsonValue, to: JsonValue): Edit => ({ what: { issue: row.id }, changes: [{ field, from, to }] })
 
 /** For a field with one plain value. */
-const plainly = (field: 'title' | 'due_on' | 'type' | 'area') => (rows: readonly IssueRow[], to: Plain) =>
+const plainly = (field: 'title' | 'starts_on' | 'due_on' | 'type' | 'area') => (rows: readonly IssueRow[], to: Plain) =>
   rows.filter((row) => row[field] !== to).map((row) => change(row, field, row[field], to))
 
 /** The smaller number, or the word that is first in an alphabet, comes first. */
@@ -150,6 +150,7 @@ const builtIn: readonly Column[] = [
     },
   },
   { id: 'who', name: 'Who has it', sign: 'crew', width: 112, narrow: 122, Cell: WhoCell, compare: by(({ claim }) => claim?.crew ?? null) },
+  { id: 'start', name: 'Starts', sign: 'calendar', width: 80, narrow: 76, Cell: DayCell, compare: by(({ starts_on }) => starts_on), change: { as: 'day', value: ({ starts_on }) => starts_on, edits: plainly('starts_on') } },
   { id: 'due', name: 'Due', sign: 'calendar', width: 80, narrow: 76, Cell: DayCell, compare: by(({ due_on }) => due_on), change: { as: 'day', value: ({ due_on }) => due_on, edits: plainly('due_on') } },
   {
     id: 'priority', name: 'Priority', sign: createElement(PriorityMark, { level: 2, size: 15, silent: true }), width: 112, Cell: PriorityCell, compare: by(urgency),

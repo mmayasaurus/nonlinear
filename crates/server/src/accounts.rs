@@ -25,8 +25,8 @@ pub(crate) const NOT_HERE: &str = "This copy of Nonlinear doesn't look at the AI
      you use every day.";
 
 /// While an account goes, about one that wasn't asked about before.
-const LATER: &str = "Nonlinear hasn't asked yet, because another account is just being removed. Ask again in a \
-     moment.";
+const LATER: &str = "Another account is being removed. Nonlinear hasn't sent the request yet. Try \
+                     again in a moment.";
 
 /// How often whoever wants to ask looks whether it is their turn.
 const AGAIN: Duration = Duration::from_millis(20);
@@ -286,8 +286,8 @@ pub(crate) fn add(app: &App, ctx: &Ctx, new: &NewAccount) -> Result<Option<i64>,
         .and_then(|()| private.recursive(false).create(&folder));
     made.map_err(|error| {
         Refusal::invalid(format!(
-            "The folder for the account couldn't be made, so it wasn't added. Check that the disk \
-             has room, then try again. Details: {error}"
+            "Couldn't create the account folder. No account was added. Check available disk space \
+             and try again. Details: {error}"
         ))
     })?;
     let added = app.store.add_account(ctx, new, &name);
@@ -317,14 +317,13 @@ pub(crate) fn folder_to_sign_in(app: &App, to: SignInTo) -> Result<Option<PathBu
     let is_it = |one: &&Account| one.id == Some(id) && one.program == program;
     let account = accounts.iter().find(is_it).ok_or_else(|| {
         CoreError::NotFound(
-            "Nonlinear knows no such account, so nothing was opened. Look at the list again."
-                .into(),
+            "Account not found. Nothing opened. Check the account list again.".into(),
         )
     })?;
     if account.own_key {
         return Err(Refusal::invalid(
-            "This account works with the key of your plan, and there is nothing to sign in to. \
-             Its maker's guide says where the key goes.",
+            "This account uses your plan key. No sign-in is needed. See the provider's guide for \
+             where to enter the key.",
         ));
     }
     own_folder(app.settings.places.as_ref(), account)

@@ -26,48 +26,48 @@ pub use translate::{
 /// No server message, address, or underlying error may travel with an answer.
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum Error {
-    #[error("That Linear key doesn't work. Try a new key that can read the team.")]
+    #[error("That Linear key doesn't work. Try a new key with read access to this team.")]
     Key,
-    #[error("This key can't see that team. Choose a team it can read or try another key.")]
+    #[error("This key can't access that team. Choose a team it can read or try another key.")]
     Team,
-    #[error("This key can't see that team's {0}. Choose another team or try a key with access.")]
+    #[error("This key can't access the team's {0}. Choose another team or a key with access.")]
     TeamList(Kind),
-    #[error("Linear refused the list of {0}. Check what the key can read.")]
+    #[error("Linear rejected the request for {0}. Check the key's read permissions.")]
     List(Kind),
-    #[error("Linear refused the request. Check what the key can read.")]
+    #[error("Linear rejected the request. Check the key's read permissions.")]
     Refused,
-    #[error("Linear has trouble at the moment. Try again later.")]
+    #[error("Linear is having trouble. Try again later.")]
     Server,
-    #[error("Linear has asked us to wait. Try again later.")]
+    #[error("Linear asked Nonlinear to wait. Try again later.")]
     Limited,
     #[error("This key can't read that list. Try a key with access to it.")]
     Hidden,
     /// The place for keys supplies its own words for the owner.
     #[error("{0}")]
     Storage(String),
-    #[error("Linear didn't answer. Check the connection and try again.")]
+    #[error("Linear didn't respond. Check your connection and try again.")]
     Connection,
     #[error("Linear sent an incomplete page. Try again later.")]
     Answer,
-    #[error("Linear sent more than the copy can read at once. Try a smaller selection.")]
+    #[error("Linear returned too much data to copy at once. Select fewer items.")]
     TooLarge,
     #[error("A record changed while it was being copied. Continue the copy.")]
     Changed,
     #[error("Choose the same teams to continue this copy.")]
     Selection,
-    #[error("The copy stopped. Continue it when you like.")]
+    #[error("Copying stopped. Resume whenever you like.")]
     Stopped,
-    #[error("The page couldn't be saved. Check the space on the disk and try again.")]
+    #[error("Couldn't save the page. Check available disk space and try again.")]
     Save,
     #[error("That file isn't at Linear's file address. Check its link.")]
     Address,
     #[error("This file is too big to copy. Open its link in Linear.")]
     FileTooLarge,
-    #[error("This file is gone or the key can't read it. Check it in Linear.")]
+    #[error("The file is missing or inaccessible with this key. Check it in Linear.")]
     Gone,
-    #[error("Linear sent the file to another address. Open its link in Linear to check it.")]
+    #[error("Linear redirected the file request. Open the link in Linear to check it.")]
     Redirect,
-    #[error("The file couldn't be saved. Check the space on the disk and try again.")]
+    #[error("Couldn't save the file. Check available disk space and try again.")]
     Disk,
     #[error("This build could log the key. Use a build without detailed network logging.")]
     Logging,

@@ -33,7 +33,7 @@ stuck: string | null, stuck_at: number | null,
 /**
  * Who said why.
  */
-stuck_by: string | null, priority: number, estimate: number | null, due_on: string | null, project: number | null, 
+stuck_by: string | null, priority: number, estimate: number | null, starts_on: string | null, began_at: number | null, due_on: string | null, project: number | null, 
 /**
  * The parent issue's ID.
  */

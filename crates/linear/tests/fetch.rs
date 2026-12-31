@@ -490,7 +490,7 @@ fn a_refused_team_list_names_the_list_and_the_team_problem() {
         .err()
         .unwrap()
         .to_string();
-    assert!(error.contains("can't see that team") && error.contains("issues"));
+    assert!(error.contains("can't access the team's") && error.contains("issues"));
 }
 
 #[test]
@@ -947,12 +947,21 @@ fn a_missing_label_is_named_and_the_issue_is_kept() {
                         .unwrap();
                 let held = compare(&again);
                 assert_eq!(held.kept_here, 1);
-                assert!(held.markdown().lines().nth(2).unwrap().contains("1 record"));
+                assert!(
+                    held.markdown()
+                        .lines()
+                        .nth(2)
+                        .unwrap()
+                        .contains("1 local record")
+                );
                 assert_eq!(held.lines, report.lines);
                 assert!(!held.all_there());
             }
             assert_eq!(report.all_there(), counted, "{}", report.markdown());
-            assert_eq!(report.markdown().contains("Everything arrived."), counted);
+            assert_eq!(
+                report.markdown().contains("All items were copied."),
+                counted
+            );
             let labels = report.lines.iter().find(|l| l.kind == Kind::Label).unwrap();
             assert_eq!(labels.linear.is_some(), counted);
             assert_eq!(

@@ -68,7 +68,7 @@ export function NotYet({ returnTo, onSave, onDrop }: { returnTo: ReturnTo; onSav
   const box = useGoesAway<HTMLParagraphElement>(returnTo)
   return (
     <p ref={box} className="not-yet">
-      This isn’t saved yet. <Button look="text" onPress={onSave}>Save it</Button> <Button look="text" onPress={onDrop}>Throw mine away</Button>
+      Unsaved changes <Button look="text" onPress={onSave}>Save</Button> <Button look="text" onPress={onDrop}>Discard my draft</Button>
     </p>
   )
 }

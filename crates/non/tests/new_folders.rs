@@ -579,10 +579,7 @@ fn a_program_starts_without_the_name_until_the_owner_says_yes() {
         "{said:?}"
     );
     assert!(said.err.contains(&names(&there)), "{said:?}");
-    assert!(
-        said.err.contains("The program starts all the same"),
-        "{said:?}"
-    );
+    assert!(said.err.contains("The program still starts"), "{said:?}");
     assert_eq!((open(&team).len(), on_shift(&team)), (1, 0));
 
     owner_says(&team, "No");

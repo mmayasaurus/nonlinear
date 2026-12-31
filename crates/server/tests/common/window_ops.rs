@@ -25,6 +25,27 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
     vec![
         WindowOp::Rows(Rows::These(vec![word.into()])),
         WindowOp::Basics,
+        WindowOp::CanvasSince {
+            canvas: 0,
+            since: 0,
+        },
+        WindowOp::FinishShapes {
+            canvas: 0,
+            seen: 0,
+            whole: vec![json!({"type":"text","id":"one","text":word})],
+        },
+        WindowOp::RoomPage {
+            room: nonlinear_wire::RoomId::Everyone,
+            before: None,
+            limit: 20,
+        },
+        WindowOp::SeenRoom {
+            room: nonlinear_wire::RoomId::Everyone,
+            upto: nonlinear_wire::SaidId::Message(1),
+        },
+        WindowOp::ListRoom {
+            issue: "TST-1".into(),
+        },
         WindowOp::AskLinearKey,
         WindowOp::LinearKey,
         WindowOp::ForgetLinearKey,
@@ -67,6 +88,9 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             version: 1,
         },
         WindowOp::PageNamedIn { page: 1 },
+        WindowOp::TextPageLinks {
+            source: nonlinear_wire::PageSource::Message(1),
+        },
         WindowOp::IssuePageLinks { id: word.into() },
         WindowOp::ProjectFiles { project: None },
         WindowOp::PickFolder { why: word.into() },
@@ -123,6 +147,7 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
         WindowOp::SignIn {
             to: SignInTo::GitHub,
         },
+        WindowOp::Looks,
         WindowOp::Trash,
         WindowOp::BeforeTrash(TrashId {
             kind: TrashKind::Issue,
@@ -253,6 +278,28 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             tuning: Tuning::default(),
         }),
         WindowOp::Chats(ChatOp::WhoWorks),
+        WindowOp::CodeFolders { id: "TST-1".into() },
+        WindowOp::CodeLook {
+            id: "TST-1".into(),
+            folder: word.into(),
+            against: nonlinear_wire::Against::Start,
+        },
+        WindowOp::CodeFile {
+            id: "TST-1".into(),
+            folder: word.into(),
+            path: word.into(),
+            was: None,
+            against: nonlinear_wire::Against::Start,
+            anyway: false,
+        },
+        WindowOp::CodeTree {
+            id: "TST-1".into(),
+            folder: word.into(),
+        },
+        WindowOp::OpenTool {
+            id: "TST-1".into(),
+            folder: word.into(),
+        },
         WindowOp::Fit {
             folder: format!("/{word}").into(),
         },

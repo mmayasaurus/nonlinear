@@ -26,7 +26,7 @@ interface BrokeProps {
 }
 
 const rest = 'The rest of the window works as before.'
-const kept = 'What you wrote in a field is kept as a draft, and is there again when the screen is.'
+const kept = 'Your text is saved as a draft. It’ll reappear when this screen loads.'
 
 /** Around whatever is not the window's own code: a screen, the number that a screen gives its
     entry, something that is always there. If one of them goes wrong while it is drawn, only it
@@ -78,7 +78,7 @@ export class Broke extends Component<BrokeProps, { wrong: string | undefined }> 
           note={`What went wrong: ${wrong}`}
         >
           {as === 'window'
-            ? `Something in it went wrong, so nothing can be shown. Nothing is wrong with your issues, and your agents can go on working. ${kept}`
+            ? `This screen couldn’t load. Your issues are safe, and agents can keep working. ${kept}`
             : `Something in it went wrong, so it can’t be shown. ${rest} ${kept}`}
         </Empty>
       </div>

@@ -52,7 +52,7 @@ export function Docs({ projects, projectHref, onNew, onExport, off, ...table }: 
       <Screen title="Docs" sub="Pages and files from every project">
         <Quiet>
           <Empty icon="docs" title="No pages yet" actions={<>{button}{refused}</>}>
-            Write down what should last: how something works, what you decided, what you found out. A page can have lists, tables and pictures, and other pages inside it.
+            Document how things work, decisions, and discoveries. A page can include lists, tables, pictures, and other pages.
           </Empty>
         </Quiet>
       </Screen>

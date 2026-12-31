@@ -21,6 +21,8 @@ export interface SettingEntry {
   way?: string | undefined
   /** Extra words people may type to find this setting. */
   words?: readonly string[] | undefined
+  /** The part of the page that it is on, as the address says it: `?part=fonts`. */
+  choices?: string | undefined
   /** Optional element label on the page to focus, when it differs from `name`. */
   focusLabel?: string | undefined
   /** Plain-English message shown if this setting isn't on the page today (e.g. no backups yet). */
@@ -71,6 +73,7 @@ export interface SettingHit {
   way: string
   href: string
   settingId?: string | undefined
+  choices?: string | undefined
   focusLabel?: string | undefined
   ifMissing?: string | undefined
 }
@@ -204,6 +207,7 @@ export function findSettings(groups: readonly SettingsGroup[], query: string): S
             way,
             href: page.href,
             settingId: setting.id,
+            ...(setting.choices !== undefined && { choices: setting.choices }),
             ...(setting.focusLabel !== undefined && { focusLabel: setting.focusLabel }),
             ...(setting.ifMissing !== undefined && { ifMissing: setting.ifMissing }),
           },

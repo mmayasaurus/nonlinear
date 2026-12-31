@@ -10,6 +10,17 @@ use uuid::Uuid;
 use crate::reads::HistoryBy;
 use crate::{AccountMove, HookDoes, InboxFilter, NewAccount, Newest, Rows, TrashId, WhichAccount};
 
+/// A single text that can link to a page. Issue descriptions use the public issue ID.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum PageSource {
+    Comment(i64),
+    Message(i64),
+    Note(i64),
+    Reply(i64),
+}
+
 /// Sent as `Op::Window`, with the window's own key. Nobody else may, not even the
 /// owner's key in a test copy.
 ///
@@ -22,6 +33,28 @@ use crate::{AccountMove, HookDoes, InboxFilter, NewAccount, Newest, Rows, TrashI
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum WindowOp {
+    /// The changed things and history after this canvas change.
+    CanvasSince {
+        canvas: i64,
+        since: i64,
+    },
+    FinishShapes {
+        canvas: i64,
+        seen: i64,
+        whole: Vec<Value>,
+    },
+    RoomPage {
+        room: crate::RoomId,
+        before: Option<crate::SaidId>,
+        limit: u32,
+    },
+    SeenRoom {
+        room: crate::RoomId,
+        upto: crate::SaidId,
+    },
+    ListRoom {
+        issue: String,
+    },
     /// Only a window can see a chat or send a message.
     Chats(crate::ChatOp),
     /// Put a web link on an issue. Answers its number.
@@ -154,8 +187,11 @@ pub enum WindowOp {
         from: i64,
         into: i64,
     },
+    /// Answers `Looks`: the looks that were saved, and the owner's own fonts. They change with
+    /// the part `looks`.
+    Looks,
     /// Keeps what the owner chose, or with `null` nothing any more. `Basics` has it. Not a
-    /// draft: that is kept with `SetDraft`.
+    /// draft: that is kept with `SetDraft`. Not the look either: see `OwnerOp::SetLook`.
     SetPref {
         key: String,
         value: Value,
@@ -267,6 +303,10 @@ pub enum WindowOp {
     PageNamedIn {
         page: i64,
     },
+    /// Saved page targets for one message, comment, note or reply.
+    TextPageLinks {
+        source: PageSource,
+    },
     /// Saved page targets for an issue, by comment (or its description) and title.
     IssuePageLinks {
         id: String,
@@ -372,6 +412,36 @@ pub enum WindowOp {
     /// Answers `Fit` for the commit at the top of this worktree.
     Fit {
         folder: PathBuf,
+    },
+
+    /// The places where this issue was worked on, newest first. Only their IDs go back.
+    CodeFolders {
+        id: String,
+    },
+    CodeLook {
+        id: String,
+        folder: String,
+        against: crate::Against,
+    },
+    CodeFile {
+        id: String,
+        folder: String,
+        against: crate::Against,
+        path: String,
+        /// What it was called before, as the list says. Without it, git would have to go through
+        /// everything again for each file.
+        was: Option<String>,
+        /// The owner said "Show it anyway".
+        anyway: bool,
+    },
+    CodeTree {
+        id: String,
+        folder: String,
+    },
+    /// The owner chooses the app in a Mac dialog. The window names no program.
+    OpenTool {
+        id: String,
+        folder: String,
     },
 
     // ---- Usage and stats ----

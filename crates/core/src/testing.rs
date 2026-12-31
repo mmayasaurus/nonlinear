@@ -27,6 +27,11 @@ use crate::{
     SignOn, Spot, Store, TrashId, Tx,
 };
 
+/// Make the same database an older release made, including the Rust steps between table files.
+pub fn database_at(conn: &mut Connection, version: usize) -> Result<(), CoreError> {
+    crate::table_files::bring_up_to_date(conn, &crate::store::MIGRATIONS[..version])
+}
+
 /// A file that only a chat names.
 pub fn chat_with_file(store: &Store, content: &[u8]) -> (i64, String) {
     use crate::{AiProgram, ChatPlace, NewChat, NewChatFile};
@@ -290,6 +295,7 @@ impl Bench {
             outside: false,
             status: None,
             owners: Vec::new(),
+            starts_on: None,
             due_on: None,
             files: Vec::new(),
         };

@@ -179,7 +179,7 @@ pub(crate) fn has_the_same_teams(
 pub(crate) fn teams_in_words(conn: &Connection, crew: &Thing) -> Result<String, CoreError> {
     let mut all = teams(conn, crew.id, false)?;
     let unseen = teams(conn, crew.id, true)?;
-    all.extend(unseen.iter().map(|team| format!("{team} (in the trash)")));
+    all.extend(unseen.iter().map(|team| format!("{team} (in Trash)")));
     let words = field_words(conn, Field::Teams, &json!(all))?;
     Ok(words.unwrap_or_default())
 }

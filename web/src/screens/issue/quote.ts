@@ -43,11 +43,18 @@ export function escapeMarkdown(text: string): string {
   return escapeInline(text).replace(/\r\n?/g, '\n').split('\n').map(escapeLineStart).join('\n')
 }
 
+/** One by one: a large file can have more of them than a call takes at once. */
+function longestTicks(text: string): number {
+  let longest = 0
+  for (const [run] of text.matchAll(/`+/g)) longest = Math.max(longest, run.length)
+  return longest
+}
+
 /** Wraps literal inline code using enough backticks to avoid collisions with backticks inside. */
 export function inlineCode(text: string): string {
   // CommonMark converts line endings inside code spans to spaces.
   const clean = text.replace(/\r\n?|\n/g, ' ')
-  const longest = Math.max(0, ...Array.from(clean.matchAll(/`+/g), ([run]) => run.length))
+  const longest = longestTicks(clean)
   const fence = '`'.repeat(longest + 1)
   const needsPad =
     clean.startsWith('`') ||
@@ -59,7 +66,7 @@ export function inlineCode(text: string): string {
 /** Wraps literal code-block text in a backtick fence longer than any backtick run inside it. */
 export function codeBlock(text: string, lang?: string): string {
   const clean = text.replace(/\r\n?/g, '\n').replace(/\n$/, '')
-  const longest = Math.max(0, ...Array.from(clean.matchAll(/`+/g), ([run]) => run.length))
+  const longest = longestTicks(clean)
   const fence = '`'.repeat(Math.max(3, longest + 1))
   const info = lang !== undefined && /^[A-Za-z0-9_+#.-]+$/.test(lang) ? lang : ''
   return `${fence}${info}\n${clean}\n${fence}`

@@ -6,7 +6,7 @@ mod tree;
 mod write;
 
 mod around;
-pub(crate) use around::{index_issue_pages, issue_links};
+pub(crate) use around::{index_issue_pages, issue_links, link_text};
 mod aside;
 mod check;
 mod compare;

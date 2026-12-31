@@ -249,28 +249,27 @@ impl fmt::Display for NoSafe {
         f.write_str(match self {
             NoSafe::Database(words) => words,
             NoSafe::Refused => {
-                "The Mac's Keychain didn't let Nonlinear in, because somebody said no or the \
-                 password was wrong. Try again, and choose \"Always Allow\" when the Mac asks."
+                "Keychain denied access to Nonlinear. Permission was declined or the password was \
+                 incorrect. Try again and choose “Always Allow” when prompted."
             }
             NoSafe::CantAsk => {
-                "The Mac's Keychain can't ask for permission right now. Unlock the Mac if \
-                 needed, then try again with Nonlinear open."
+                "Keychain can't request permission right now. Unlock your Mac if needed, then try \
+                 again with Nonlinear open."
             }
             NoSafe::NeedsAnswer => {
-                "The Mac's Keychain needs your answer. Try again in Nonlinear and answer \
-                 the Mac's question when it appears."
+                "Keychain needs your permission. Try again in Nonlinear and respond to the prompt \
+                 on your Mac."
             }
             NoSafe::DarkWake => {
-                "The Mac couldn't show a Keychain question while it was asleep. Wake the Mac \
-                 and try again."
+                "Your Mac was asleep and couldn't show a Keychain prompt. Wake it and try again."
             }
             NoSafe::Silent => {
-                "The Mac's Keychain didn't answer in time. Look whether the Mac is asking you \
-                 something, and answer it. Then try again."
+                "Keychain didn't respond in time. Check for a prompt on your Mac and answer it if \
+                 you see one. Then try again."
             }
             NoSafe::NotDone => {
-                "The Mac's Keychain is still busy with something else, so this wasn't done. Look \
-                 whether the Mac is asking you something, and answer it. Then try again."
+                "Keychain was busy, so the request didn't go through. Check for a prompt on your \
+                 Mac and answer it if you see one. Then try again."
             }
             NoSafe::NotThere => {
                 "Nonlinear can't use the Mac's Keychain. Open Keychain Access and check that \
@@ -279,8 +278,8 @@ impl fmt::Display for NoSafe {
             NoSafe::Failed(Some(code)) => {
                 return write!(
                     f,
-                    "The Mac's Keychain couldn't do that. Try again. If it stays like this, \
-                     restart the Mac. The Mac's number for it: {code}."
+                    "The Keychain request failed (error {code}). Try again. If the problem \
+                     persists, restart your Mac."
                 );
             }
             NoSafe::Failed(None) => {

@@ -66,7 +66,7 @@ export function KeysFile({ folder, path, name, isGone = false, useKeys, onShowIn
       lead={<span className="docs-strip-icon"><Icon name="key" size={20} /></span>}
       acts={
         <>
-          <Button look="text" off={isGone ? undefined : textOff} onPress={() => { go('changing') }}>{isGone ? 'Show what I wrote' : 'Go on writing'}</Button>
+          <Button look="text" off={isGone ? undefined : textOff} onPress={() => { go('changing') }}>{isGone ? 'Show my changes' : 'Resume draft'}</Button>
           <Quietly>
             <Button
               look="text"
@@ -76,13 +76,13 @@ export function KeysFile({ folder, path, name, isGone = false, useKeys, onShowIn
                 box.current?.focus()
               }}
             >
-              Throw it away
+              Discard changes
             </Button>
           </Quietly>
         </>
       }
     >
-      <strong>You were writing here.</strong> It isn’t saved, and only in this window.
+      <strong>You have unsaved changes.</strong> They’re only in this window.
     </Strip>
   )
   if (step === 'changing') {
@@ -111,8 +111,8 @@ export function KeysFile({ folder, path, name, isGone = false, useKeys, onShowIn
             }}
             onOpenIn={onOpenIn}
             off={textOff}
-            foot={keepsOld ? 'The file as it was is kept, so you can put it back.' : 'Nothing of the file as it was is kept.'}
-            footRight="What you type stays in this window until you save it. It is never kept as a draft."
+            foot={keepsOld ? 'You can restore the previous version of this file.' : 'No copy of the previous version is kept.'}
+            footRight="Until you save, your text exists only in this window. Nonlinear never saves it as a draft."
           />
         </section>
       </div>
@@ -130,15 +130,15 @@ export function KeysFile({ folder, path, name, isGone = false, useKeys, onShowIn
               <div className="docs-panel-inside">
                 <h3><Words>{`${name} may hold passwords. Show it?`}</Words></h3>
                 <ul className="keys-does">
-                  <li><Icon name="check" size={17} />It opens here, until you close it.</li>
-                  <li><Icon name="close" size={17} />{agentsSee ? 'Nothing of it goes into search or into the history.' : 'Nothing of it goes into search, into the history or to an agent.'}</li>
-                  {agentsSee && <li><Icon name="crew" size={17} />Agents can see it. You let them in the settings of this folder.</li>}
+                  <li><Icon name="check" size={17} />The file stays open here until you close it.</li>
+                  <li><Icon name="close" size={17} />{agentsSee ? 'Its contents won’t appear in search or history.' : 'Its contents won’t appear in search or history or be sent to agents.'}</li>
+                  {agentsSee && <li><Icon name="crew" size={17} />Agents can see this file because you’ve allowed access in the folder settings.</li>}
                 </ul>
                 <Answers
                   answers={[
-                    { id: 'show', name: 'Show it anyway', off, onPress: () => { go('shown') } },
+                    { id: 'show', name: 'Show file anyway', off, onPress: () => { go('shown') } },
                     { id: 'finder', name: 'Show in Finder', off, onPress: onShowInFinder },
-                    { id: 'closed', name: 'Leave it closed', onPress: onClose },
+                    { id: 'closed', name: 'Keep closed', onPress: onClose },
                   ]}
                 />
               </div>
@@ -149,13 +149,13 @@ export function KeysFile({ folder, path, name, isGone = false, useKeys, onShowIn
               <div className="docs-panel-inside">
                 <h3><Words>{`Change ${name}?`}</Words></h3>
                 <ul className="keys-does">
-                  <li><Icon name="check" size={17} />The file as it is now is kept in the history, so you can put it back.</li>
-                  <li><Icon name="key" size={17} />So a password that you take out of it is still in the history. If you don’t want that, keep none.</li>
+                  <li><Icon name="check" size={17} />The current version stays in history so you can restore it.</li>
+                  <li><Icon name="key" size={17} />A password you remove will still be in history. Choose “Edit without a copy” to avoid saving the current version.</li>
                 </ul>
                 <Answers
                   answers={[
-                    { id: 'keep', name: 'Keep the old one, and change it', off: textOff, onPress: () => { setKeepsOld(true); go('changing') } },
-                    { id: 'none', name: 'Keep none, and change it', off: textOff, onPress: () => { setKeepsOld(false); go('changing') } },
+                    { id: 'keep', name: 'Save a copy and edit', off: textOff, onPress: () => { setKeepsOld(true); go('changing') } },
+                    { id: 'none', name: 'Edit without a copy', off: textOff, onPress: () => { setKeepsOld(false); go('changing') } },
                     { id: 'back', name: 'Leave it as it is', onPress: () => { go('shown') } },
                   ]}
                 />
@@ -166,8 +166,8 @@ export function KeysFile({ folder, path, name, isGone = false, useKeys, onShowIn
             <>
               <div className="keys-acts">
                 <span>It is open until you close it. {agentsSee ? 'Agents can see it.' : 'Agents don’t see it.'}</span>
-                {!written && <Button size="snug" off={textOff} onPress={() => { go('asks to change') }}>Change it…</Button>}
-                <Button size="snug" onPress={onClose}>Close it</Button>
+                {!written && <Button size="snug" off={textOff} onPress={() => { go('asks to change') }}>Edit file…</Button>}
+                <Button size="snug" onPress={onClose}>Close</Button>
               </div>
               {text === undefined ? (
                 <p className="docs-about-note" aria-busy="true">Opening the file…</p>

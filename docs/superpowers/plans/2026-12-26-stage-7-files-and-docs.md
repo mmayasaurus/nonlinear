@@ -311,7 +311,7 @@ a_text_of_1_mb_is_joined_in_no_time()                // 250 ms, 1 s if one side 
 
 ### Task 4: Core: writing a page, with nothing lost
 
-**Live implementation (2026-12-30).** See `crates/core/src/pages/{tree,write}.rs`, `0003_pages.sql` and `crates/wire/src/pages.rs`. The current version points to immutable Markdown in `page_texts`. Each distinct save makes a version. Unresolved alternatives follow their passage as it changes, including when it’s deleted. Grouping a run of typing into one version is still planned. `OwnerOp::ChangePage` carries `PageAction`. The join and spelling fixes below have landed. The seeded checkbox failure was in the test’s handling of repeated titles at different heading levels.
+**Live implementation (2026-12-30).** See `crates/core/src/pages/{tree,write}.rs`, the pages migration and `crates/wire/src/pages.rs`. The current version points to immutable Markdown in `page_texts`. Each distinct save makes a version. Unresolved alternatives follow their passage as it changes, including when it’s deleted. Grouping a run of typing into one version is still planned. `OwnerOp::ChangePage` carries `PageAction`. The join and spelling fixes below have landed. The seeded checkbox failure was in the test’s handling of repeated titles at different heading levels.
 
 *Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 22 adds the choice "Can suggest" to the part "Your agents" of "Share…".*
 
@@ -374,7 +374,7 @@ events_name_versions_and_never_texts()   a_text_nobody_names_goes_after_a_day() 
 
 ### Task 5: Core: the tree, who looks after it, links, search, trash
 
-**Live implementation (2026-12-30).** The tree, access checks, dates, page links and search by title and text are in `tree.rs` and `write.rs`. Subpages inherit the most restrictive access on the path. Trash counts the pages that would be removed. Restore puts parents back first. A link follows a renamed page and can find a new target after the old one is permanently removed. Issue descriptions and comments keep separate targets in `issue_page_links`. Migration 0004 indexes existing links by their current titles. The shared access table, indexed search, briefs and reminders remain planned.
+**Live implementation (2026-12-30).** The tree, access checks, dates, page links and search by title and text are in `tree.rs` and `write.rs`. Subpages inherit the most restrictive access on the path. Trash counts the pages that would be removed. Restore puts parents back first. A link follows a renamed page and can find a new target after the old one is permanently removed. Issue descriptions, comments, room messages, canvas notes and replies keep separate targets in `text_page_links`. The migration indexes existing links by their current titles. The shared access table, indexed search, briefs and reminders remain planned.
 
 *Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 19 marks a page whose code changed, its Task 22 lists pages by their fields, and its Task 23 gives pages the labels of issues.*
 

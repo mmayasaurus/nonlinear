@@ -97,7 +97,7 @@ export function Markdown({ text: written, comment, outside = false, names = nobo
   ) : (
     <>
       {slots.map(({ key, show }) => <Fragment key={key}>{show}</Fragment>)}
-      {places.length > 0 && !isWaiting && <p className="markdown-more">This text is too long for its format. What changed can’t be shown in it.</p>}
+      {places.length > 0 && !isWaiting && <p className="markdown-more">This text is too long to format or highlight changes.</p>}
       <AsWritten key={text} text={text} />
     </>
   )
@@ -696,7 +696,8 @@ function findPages(pages: ReadonlyMap<string, string>) {
         (_all: string, name: string, words?: string) => {
           const href = pages.get(name.trim())
           if (href === undefined) return false
-          const value = (words ?? name).trim()
+          const label = (words ?? name).trim()
+          const value = href === '/trash' ? label + ' (in Trash)' : label
           return { type: 'emphasis', children: [{ type: 'text', value }], data: { hName: 'data', hProperties: { value, href } } }
         },
       ],

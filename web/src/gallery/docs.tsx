@@ -30,7 +30,7 @@ import './screens-waiting.css'
 // the left.
 
 const from = new URLSearchParams(window.location.search)
-const AWAY = 'Not while Nonlinear doesn’t answer'
+const AWAY = 'Unavailable while Nonlinear isn’t responding'
 const faceOf = (name: string) => crew.find((one) => one.name === name)?.portrait ?? null
 const issues: Record<string, string> = { 'TST-17': 'Claims expire when an agent goes quiet', 'TST-14': 'Two agents can’t claim the same issue' }
 

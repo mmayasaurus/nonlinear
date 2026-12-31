@@ -35,7 +35,7 @@ export function FileScreen({ issue: id, words }: ScreenProps) {
   const { issue, problem } = useIssue(id ?? '')
   const number = /^[1-9]\d{0,15}$/.test(words['file'] ?? '') ? Number(words['file']) : undefined
   const place = useRef<HTMLDivElement>(null)
-  if (!issue) return problem === undefined ? null : <Empty icon="file" title="This file didn’t come">{problem}</Empty>
+  if (!issue) return problem === undefined ? null : <Empty icon="file" title="Couldn’t load this file">{problem}</Empty>
   const file = issue.attachments.find((one) => one.id === number)
   return (
     <div className="file-screen" ref={place} tabIndex={-1}>
@@ -108,7 +108,7 @@ function OneFile({ issue, file, to }: OneFileProps) {
       })
     },
     onOpen: () => { ask('open', { window: { open_file: { id, version } } }, `“${name}” wasn’t opened.`) },
-    onShowInFinder: () => { ask('show', { window: { show_in_finder: { id, version } } }, `“${name}” can’t be shown in the Finder.`) },
+    onShowInFinder: () => { ask('show', { window: { show_in_finder: { id, version } } }, `“${name}” can’t be shown in Finder.`) },
     onAddVersion: (added) => {
       // Under the name of this file, whatever the other one is called.
       sending.onAttach([new File([added], name, { type: added.type })])
@@ -125,7 +125,7 @@ function OneFile({ issue, file, to }: OneFileProps) {
           }).answer)
         }}
       >
-        Put it in the trash
+        Move to Trash
       </MenuItem>
     ),
     off,
@@ -160,12 +160,12 @@ function Gone({ issue, number, to }: { issue: IssueView; number: number | undefi
   const toIssue = isBuilt('/issue/:issue') && <Button href={addressOf('/issue/:issue', { issue: issue.id })}>{`Go to ${issue.id}`}</Button>
   return (
     <div className="file-not-here" ref={goes}>
-      <PageHead title={`A file of ${issue.id}`} />
+      <PageHead title={`File attached to ${issue.id}`} />
       <div className="nowhere" role="status">
         {there ? (
           <Empty
             icon="trash"
-            title="This file is in the trash"
+            title="This file is in Trash"
             note={refused !== undefined && <Refused>{refused}</Refused>}
             actions={
               <>
@@ -177,20 +177,20 @@ function Gone({ issue, number, to }: { issue: IssueView; number: number | undefi
                   isPending={isSaving}
                   onPress={() => {
                     send({ owner: { put_back: [{ kind: 'file', id: there.id }] } }, (back) => {
-                      undoing.noted(back?.events ?? [], [issue.id], `“${there.title}” is out of the trash.`)
+                      undoing.noted(back?.events ?? [], [issue.id], `Restored “${there.title}” from Trash.`)
                     })
                   }}
                 >
-                  Put it back
+                  Restore file
                 </Button>
               </>
             }
           >
-            {there.by === 'owner' ? 'You' : there.by} put “<Words>{there.title}</Words>” there, <Since at={there.at} />. All its versions come back with it.
+            {there.by === 'owner' ? 'You' : there.by} put “<Words>{there.title}</Words>” there, <Since at={there.at} />. Restoring it restores all versions.
           </Empty>
         ) : (
           <Empty icon="file" title={`This file isn’t on ${issue.id}`} actions={toIssue}>
-            {trash ? <WhyNot number={number} issue={issue.id} /> : <>Nonlinear couldn’t look for it in the trash. {problem}</>}
+            {trash ? <WhyNot number={number} issue={issue.id} /> : <>Nonlinear couldn’t check Trash for this file. {problem}</>}
           </Empty>
         )}
       </div>

@@ -1,26 +1,25 @@
 ---
-title: Give an issue to an agent, or end its claim
+title: Assign, reassign, or end a claim
 chapter: Working with agents
-words: [assign, hand off, release, unclaim, claim, agent, reassign]
+words: [assign, hand off, release, unclaim, claim, agent, reassign, give it to]
 files: [web/src/screens/issue/holder.tsx, web/src/screens/issue/end-claim.tsx, web/src/screens/inbox/inbox.tsx, web/src/screens/inbox/live.tsx, crates/core/src/claims.rs]
 gallery: [issue?show=page, issue?show=free]
 checked: 2026-12-30 c4bf7a38b9
 tried: not yet
 ---
-Agents usually pick up open issues on their own, taking a `word:claim` so no two agents do the same work. From the card at the top right of `screen:/issue/:issue`, you can give an open issue to an agent that is on shift (currently set to take work), or end a current claim early.
+A `word:claim` lets one agent work on an issue at a time. Agents usually claim work themselves. You can also assign a claim, transfer it to another agent, or end it early.
 
 ## Steps
 
-1. Open `screen:/issue/:issue` and look at the top card in the right-hand column.
-2. To give the issue to an agent, press `button:Give it to…` and pick one that is on shift. Beside each name stands what that agent is doing now. Whoever is not on shift cannot be picked.
-3. If another agent already holds the issue, press `button:Give it to` to transfer it, or `button:Leave it` to cancel.
-4. To release the issue without giving it to anyone else, press `button:End claim`, then press `button:End the claim`.
+1. Open `screen:/issue/:issue` and find the claim at the top right.
+2. Choose `button:Assign…` or `button:Reassign…`. The list shows what each agent is doing. Select an agent on shift.
+3. If another agent holds the claim, choose `button:Reassign to` followed by the new agent’s name. Choose `button:Leave it` to cancel.
+4. To release the issue without reassigning it, choose `button:End claim` and confirm with `button:End claim`.
 
 ## Good to know
 
-- Ending a claim on an issue in **In progress** moves the issue back to **To do**; ending a check claim or a claim in another status leaves the status as it is.
-- Whatever the agent already found out stays on the issue, and the agent is told at its next step.
-- You cannot give an issue that is finished (**Done**, **Canceled**, **Duplicate**) or waiting in **Needs a check**—another agent that did not do the work picks up checks on its own, or you accept it yourself.
-- Ending or transferring a claim cannot be undone with `key:undo`; give the issue to an agent again if needed.
-- You can also give an open issue to an agent from `screen:/inbox` with `button:Give it to somebody` (or `button:Give it to somebody else`), using the same agent list and confirmation.
-- You can also end a claim from anywhere on the issue via the [command menu](guide:command-menu).
+- Ending a work claim moves an issue from **In progress** to **To do**. Ending a review claim or a claim in another status leaves the status unchanged.
+- The agent’s findings stay with the issue. The agent gets the update at its next step.
+- You can’t assign finished issues (**Done**, **Canceled**, or **Duplicate**) or issues in **Needs a check**. You or an agent who didn’t work on the issue can review it.
+- `key:undo` can’t reverse a transfer or restore an ended claim. Assign the issue again if needed.
+- You can also assign or reassign a claim from `screen:/inbox`, or end one from the [command menu](guide:command-menu) on the issue.

@@ -51,25 +51,25 @@ const saved: SavedLook[] = [
 ]
 
 test('the look that is on has the name it was saved under, or that of its theme', () => {
-  expect(nameOfLook(look(), saved, null)).toEqual({ name: 'Fleece', id: null })
-  expect(nameOfLook(mine, saved, null)).toEqual({ name: 'Rainy Sunday', id: 1 })
-  expect(nameOfLook({ ...mine, rows: 'compact' }, saved, 1)).toEqual({ name: 'Rainy Sunday, changed', id: 1 })
-  expect(nameOfLook(look({ fonts: { head: { built: 'inter' } } }), saved, null)).toEqual({ name: 'Fleece, changed', id: null })
+  expect(nameOfLook(look(), saved, null)).toEqual({ name: 'Fleece', id: null, isAsSaved: false })
+  expect(nameOfLook(mine, saved, null)).toEqual({ name: 'Rainy Sunday', id: 1, isAsSaved: true })
+  expect(nameOfLook({ ...mine, rows: 'compact' }, saved, 1)).toEqual({ name: 'Rainy Sunday, changed', id: 1, isAsSaved: false })
+  expect(nameOfLook(look({ fonts: { head: { built: 'inter' } } }), saved, null)).toEqual({ name: 'Fleece, changed', id: null, isAsSaved: false })
   // Light or dark is no part of a look, and neither are the colors of another theme.
-  expect(nameOfLook({ ...mine, mode: 'dark', own: { ...mine.own, madder: { light: { acc: violet }, dark: {} } } }, saved, null)).toEqual({ name: 'Rainy Sunday', id: 1 })
+  expect(nameOfLook({ ...mine, mode: 'dark', own: { ...mine.own, madder: { light: { acc: violet }, dark: {} } } }, saved, null)).toEqual({ name: 'Rainy Sunday', id: 1, isAsSaved: true })
   // Another theme isn't the saved look with a change.
-  expect(nameOfLook(look({ theme: 'madder' }), saved, 1)).toEqual({ name: 'Madder', id: null })
+  expect(nameOfLook(look({ theme: 'madder' }), saved, 1)).toEqual({ name: 'Madder', id: null, isAsSaved: false })
 })
 
 test('a saved look says in a few words what is special about it', () => {
-  expect(noteOfLook(mine, [])).toBe('Your own colors')
-  expect(noteOfLook(look({ fonts: { docs: { built: 'literata' } }, rows: 'compact' }), [])).toBe('Literata for docs, tight rows')
+  expect(noteOfLook(mine, [])).toBe('Custom colors')
+  expect(noteOfLook(look({ fonts: { docs: { built: 'literata' } }, rows: 'compact' }), [])).toBe('Literata for docs, compact rows')
   expect(noteOfLook(look({ theme: 'indigo', icons: 'yarn' }), [])).toBe('Yarn icons')
   expect(noteOfLook(look({ theme: 'indigo' }), [])).toBe('Indigo as it is')
   expect(noteOfLook(look({ fonts: { app: { own: 3 } } }), [{ id: 3, name: 'By hand', files: [] }])).toBe('By hand everywhere')
   // One that is gone is said, and one that only a newer version has, too.
   expect(noteOfLook(look({ fonts: { app: { own: 3 } } }), [])).toBe('A font that is gone')
-  expect(noteOfLook(look({ fonts: { app: { own: 3 }, docs: { own: 4 }, list: { built: 'inter' } }, rows: 'compact' }), [])).toBe('Inter for lists, a font that is gone, tight rows')
+  expect(noteOfLook(look({ fonts: { app: { own: 3 }, docs: { own: 4 }, list: { built: 'inter' } }, rows: 'compact' }), [])).toBe('Inter for lists, a font that is gone, compact rows')
   expect(noteOfLook(look({ fonts: { head: { built: 'from-later' } } }), [])).toBe('A font that isn’t here')
 })
 

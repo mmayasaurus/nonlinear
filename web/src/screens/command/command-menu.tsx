@@ -252,7 +252,7 @@ function Open({ onClose, groups, isWaiting = false, onSearch, found, crew, onOpe
     >
       <MenuLines
         label="Commands"
-        search="Find an issue, or say what to do"
+        search="Find an issue or a command"
         searchNote={<Keys press={['Esc']} />}
         filter={false}
         onSearch={(now) => {
@@ -273,7 +273,7 @@ function Open({ onClose, groups, isWaiting = false, onSearch, found, crew, onOpe
               <Keys press={['↑', '↓']} /> Choose
             </span>
             <span>
-              <Keys press={['Enter']} /> Do it
+              <Keys press={['Enter']} /> Run
             </span>
             <span className="command-foot-actions">
               <Button

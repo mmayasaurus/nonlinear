@@ -1,3 +1,4 @@
+import { PageLinks } from '../docs/page-links.tsx'
 import { memo, useDeferredValue, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import type { IconName } from '../../icons/icons.ts'
@@ -21,7 +22,7 @@ import { called } from '../issue/happened.ts'
 import { LostAmongAll, overAnswer } from '../waiting/lost.tsx'
 import { KeepsPlace, useAtEnd } from './at-end.ts'
 import { becomeDraft } from './become.tsx'
-import { seenUpTo, useInSight } from './in-sight.ts'
+import { MOST, seenUpTo, useInSight } from './in-sight.ts'
 import type { AgentNow, CircleView, MadeOf, Name, NamedView, SaidView } from './made-of.ts'
 import { whoCanBeNamed } from './naming.ts'
 import { newsOf } from './news.ts'
@@ -35,7 +36,7 @@ import './rooms.css'
 /** What was said in a room, and the line to write in. It is the same in the list of rooms, in the
     tab of a project and beside anything else: `small` for a narrow column. */
 export function RoomTalk(props: TalkProps & { small?: boolean }) {
-  return <RoomTalkOf key={roomKey(props.here.room)} {...props} />
+  return <RoomTalkOf key={props.sameRoom ?? roomKey(props.here.room)} {...props} />
 }
 
 function RoomTalkOf(props: TalkProps & { small?: boolean }) {
@@ -43,6 +44,9 @@ function RoomTalkOf(props: TalkProps & { small?: boolean }) {
   const field = useRef<HTMLTextAreaElement>(null)
   const [toField] = useState(() => () => field.current)
   const can = useMemo(() => whoCanBeNamed(here.room, here.agents, others), [here.room, here.agents, others])
+  const reply = writing.drafts['room reply']?.text
+  const answers = reply && /^[cm][1-9][0-9]*$/.test(reply) ? (reply.startsWith('c') ? { comment: Number(reply.slice(1)) } : { message: Number(reply.slice(1)) }) : null
+  const parent = useMemo(() => reply && page?.lines.find((line) => 'said' in line && saidKey(line.said.id) === reply), [page, reply])
   const both = typeof here.room === 'object' && 'pair' in here.room ? here.room.pair : null
   // A letter in the field is a change of the drafts, and all messages would be drawn anew before it
   // shows. So they follow a moment later, and the next letter goes before them.
@@ -50,6 +54,7 @@ function RoomTalkOf(props: TalkProps & { small?: boolean }) {
   return (
     <section className={small ? 'room-talk room-talk-small' : 'room-talk'} aria-label="What was said" aria-busy={page === null || undefined}>
       <AllThatWasSaid {...later} toField={toField} />
+      {answers && <Note icon="comment" right={<Button look="text" onPress={() => { writing.throwAway('room reply'); field.current?.focus() }}>Cancel reply</Button>}><Words>{parent && 'said' in parent ? `Replying to ${isOwn(parent.said) ? 'your message' : parent.said.by} · ${beginning(parent.said.text)}` : `Replying to ${reply ?? ''}`}</Words></Note>}
       <Write
         here={here}
         can={can}
@@ -64,7 +69,10 @@ function RoomTalkOf(props: TalkProps & { small?: boolean }) {
         onSay={(text, names, going, then) => {
           // Both of the two hear what is written in their talk.
           const all: Name[] = both ? both.map((crew) => ({ crew })) : names
-          return props.onSay({ room: here.room, text, names: all, answers: null }, going, then)
+          return props.onSay({ room: here.room, text, names: all, answers }, going, () => {
+            if (reply) writing.putAway('room reply', reply)
+            then()
+          })
         }}
       />
     </section>
@@ -83,6 +91,7 @@ const AllThatWasSaid = memo(function AllThatWasSaid(props: TalkProps & { toField
     watch: shown,
     wrote,
     onVisible: (at) => {
+      if (off !== undefined) return
       const seen = seenUpTo(lines, shown, reported.current, (key, folded) => isShownIn(at, key, folded))
       if (!seen) return
       reported.current = { key: saidKey(seen.id), at: seen.at }
@@ -121,7 +130,7 @@ const AllThatWasSaid = memo(function AllThatWasSaid(props: TalkProps & { toField
             {withDays(shown).map(({ day, at, entry }, i) => (
               <DayAndEntry key={entry.key} day={day} at={at} isFrom={i === 0 && isWhole && typeof here.room === 'object' && 'issue' in here.room} entry={entry} {...props} toBox={toBox} onToggled={toggled} />
             ))}
-            {circle && !hasLater && <Circle key={`${roomKey(circle.room)} ${String(circle.at)}`} circle={circle} toField={toField} off={off} leaving={props.leaving} onLeave={props.onLeaveCircle} />}
+            {circle && props.onLeaveCircle && !hasLater && <Circle key={`${roomKey(circle.room)} ${String(circle.at)}`} circle={circle} toField={toField} off={off} leaving={props.leaving} onLeave={props.onLeaveCircle} />}
           </ol>
           {hasLater && <Further isPending={false} returnTo={toBox} onPress={later}>Show later messages</Further>}
         </div>
@@ -160,7 +169,7 @@ const MOST_NEWS = 3
 /** What VoiceOver says when something happens here, also what isn't in sight. Each piece is an
     element of its own: the same words twice are two pieces of news, and both are read. */
 function News({ page }: Pick<TalkProps, 'page'>) {
-  const entries = useMemo(() => (page === null ? null : talksOf(page.lines)), [page])
+  const entries = useMemo(() => (page === null ? null : talksOf(page.lines.slice(-MOST))), [page])
   const [now, setNow] = useState<{ entries: readonly Entry[] | null; told: { key: number; says: string }[] }>({ entries, told: [] })
   if (now.entries !== entries) {
     // The first page of a room is no news.
@@ -297,7 +306,7 @@ function Talk({ said, answers, ...props }: TalkOfProps) {
   const id = useId()
   const key = saidKey(said.id)
   const sending = settling[key]
-  const settle = (settled: boolean, then: () => void) => { onSettle(said.id, settled, then) }
+  const settle = (settled: boolean, then: () => void) => { onSettle?.(said.id, settled, then) }
   /** What is there after a talk was settled or opened: the button that does the opposite. */
   const goesOn = () => line.current?.querySelector<HTMLElement>('.room-settled-line, .room-again button') ?? line.current
 
@@ -430,13 +439,13 @@ function Message({ said, isAnswer = false, settle, returnTo, ...props }: OneProp
   // What the core says about who is named. The words in the text can be anything.
   const names = said.names.map((one) => ('object' === typeof one.who ? nameOf(one) : nameSaid(one.who, undefined, issueOf({ here })))).filter((name) => name !== undefined)
   const hasWords = text !== '' || files.length === 0
-  const words = hasWords ? <Markdown text={text} outside={outside} names={names} /> : null
+  const words = hasWords ? <PageLinks source={said.id} text={text}><Markdown text={text} outside={outside} names={names} /></PageLinks> : null
   const attached = files.length > 0 && (
     <div className="room-files">
       {files.map((file) => <OneFile key={`${String(file.id)} ${String(file.version)}`} file={file} note="Open it here" href={fileHref(file)} />)}
     </div>
   )
-  const made = became.map((one) => <Made key={JSON.stringify(one)} made={one} isOwn={isOwn(said)} issue={issue} href={madeHref(one)} />)
+  const made = madeHref && became.map((one) => <Made key={JSON.stringify(one)} made={one} isOwn={isOwn(said)} issue={issue} href={madeHref(one)} />)
   const more = <More said={said} settle={settle} returnTo={returnTo} {...props} />
   if (isOwn(said)) {
     return (
@@ -465,21 +474,22 @@ function Message({ said, isAnswer = false, settle, returnTo, ...props }: OneProp
 }
 
 /** What there is to do with a message. */
-function More({ said, settle, returnTo, toBox, off, writing, onMake, onCopyLink }: OneProps & { said: SaidView; settle?: SettleAction | undefined; returnTo?: (() => HTMLElement | null) | undefined }) {
+function More({ said, settle, returnTo, toBox, off, writing, onMake, onCopyLink, onSettle }: OneProps & { said: SaidView; settle?: SettleAction | undefined; returnTo?: (() => HTMLElement | null) | undefined }) {
   const isWritten = writing.drafts[becomeDraft(said)] !== undefined
   const whose = isOwn(said) ? 'your message' : `the message of ${said.by}`
   const back = () => returnTo?.() ?? toBox()
   return (
     <span className="room-more">
       <Menu label="This message" width={316} returnTo={back} button={<IconButton icon="more" label={`More about ${whose}`} size={28} />}>
-        <MenuSection title="Make something of it">
+        <MenuItem icon="comment" onAction={() => { writing.write('room reply', saidKey(said.id)) }}>Reply</MenuItem>
+        {onMake && <MenuSection title="Make something of it">
           <MenuItem icon={<StatusMark kind="todo" size={17} silent />} note="Something to do" off={off} onAction={() => { onMake('issue', said) }}>An issue…</MenuItem>
           <MenuItem icon={<Icon name="seal" size={17} color="check" />} note={isWritten ? 'Go on with what you wrote' : 'Counts for everybody from now on'} off={off} onAction={() => { onMake('decision', said) }}>A decision…</MenuItem>
           <MenuItem icon={<Icon name="brain" size={17} color="mut" />} note={isWritten ? 'Go on with what you wrote' : 'Good to know. Kept in the shared brain'} off={off} onAction={() => { onMake('fact', said) }}>A fact…</MenuItem>
-        </MenuSection>
-        <MenuRule />
-        {settle && <MenuItem icon="check" off={off} isDisabled={settle.isBusy} onAction={() => { if (!settle.isBusy) settle.onSettle() }}>Settle it</MenuItem>}
-        <MenuItem icon="link" onAction={() => { onCopyLink(said.id) }}>Copy a link to it</MenuItem>
+        </MenuSection>}
+        {onMake && <MenuRule />}
+        {settle && onSettle && <MenuItem icon="check" off={off} isDisabled={settle.isBusy} onAction={() => { if (!settle.isBusy) settle.onSettle() }}>Settle it</MenuItem>}
+        {onCopyLink && <MenuItem icon="link" onAction={() => { onCopyLink(said.id) }}>Copy a link to it</MenuItem>}
       </Menu>
     </span>
   )
@@ -552,7 +562,7 @@ function CopyLine({ reach: { crew, name }, onCopyLine }: { reach: Reach; onCopyL
 // ---------- Back and forth ----------
 
 /** Two agents went back and forth, and aren't told of each other any more. */
-function Circle({ circle, toField, off, leaving, onLeave }: { circle: CircleView; toField: () => HTMLElement | null; off: string | undefined; leaving: Sending; onLeave: TalkProps['onLeaveCircle'] }) {
+function Circle({ circle, toField, off, leaving, onLeave }: { circle: CircleView; toField: () => HTMLElement | null; off: string | undefined; leaving: Sending; onLeave: NonNullable<TalkProps['onLeaveCircle']> }) {
   // It goes with a word of the owner's, or with "Leave it".
   const { isBusy, isOwn: isTheirs, send } = useSentOnce(leaving)
   const box = useGoesAway<HTMLLIElement>(toField, isTheirs)

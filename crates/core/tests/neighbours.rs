@@ -31,6 +31,7 @@ struct Twin {
     /// Two on the issue, with the same name and what is in them.
     files: Vec<i64>,
     /// A chat with a model, in which the same was asked and answered.
+    template: i64,
     chat: i64,
     page: i64,
 }
@@ -73,6 +74,16 @@ fn twins() -> (Bench, [Twin; 2]) {
         b.store.chat_add(&[(coming, SAID.into())]).unwrap();
         let whole = nonlinear_core::SaidState::Whole;
         assert!(b.store.chat_said(coming, whole).unwrap());
+        let template = nonlinear_wire::IssueTemplate {
+            shape: nonlinear_wire::IssueShape {
+                project: Some(project),
+                labels: vec!["size › Big".into()],
+                ..Default::default()
+            },
+            team: Some(team.into()),
+            name: SAID.into(),
+            ..Default::default()
+        };
         Twin {
             page: b
                 .store
@@ -85,6 +96,7 @@ fn twins() -> (Bench, [Twin; 2]) {
                     },
                 )
                 .unwrap(),
+            template: b.store.save_template(&owner(), None, &template).unwrap().id,
             chat,
             team,
             project,
@@ -278,6 +290,7 @@ fn events_about(before: &All, changed: &BTreeMap<&Row, Vec<&str>>) -> Vec<String
     for ((table, id), columns) in changed {
         let name = match table.as_str() {
             "attachment_versions" => continue,
+            "canvases" => "canvas",
             "brain" => "brain",
             table => &table[..table.len() - 1],
         };
@@ -299,6 +312,12 @@ fn events_about(before: &All, changed: &BTreeMap<&Row, Vec<&str>>) -> Vec<String
         };
         its_issue && !(of == "brain" && ["add", "trash", "put_back"].contains(&what))
             || names(of)
+            || kind == "template.save"
+                && number_in(event, "template").is_some_and(|id| {
+                    changed
+                        .keys()
+                        .any(|row| row.0 == "templates" && row.1 == id.to_string())
+                })
             || of == "check" && names("comment")
     });
     about.map(|((_, id), _)| id.clone()).collect()
@@ -324,6 +343,16 @@ fn only_what_was_chosen_goes() {
     for (kind, goes) in GOES {
         let (b, [one, two]) = twins();
         let id = match kind {
+            TrashKind::Canvas | TrashKind::Note => {
+                let (canvas, note) = common::bin::annotated(&b, &one.issue);
+                common::bin::annotated(&b, &two.issue);
+                if *kind == TrashKind::Canvas {
+                    canvas
+                } else {
+                    note
+                }
+                .to_string()
+            }
             TrashKind::Issue => one.issue,
             TrashKind::Comment => one.comments[0].to_string(),
             TrashKind::Link => b
@@ -337,8 +366,16 @@ fn only_what_was_chosen_goes() {
             TrashKind::Fact => one.fact.to_string(),
             TrashKind::Team => one.team.into(),
             TrashKind::Crew => panic!("nobody of the crew is ever removed"),
+            TrashKind::Template => one.template.to_string(),
             TrashKind::Chat => one.chat.to_string(),
             TrashKind::Page => one.page.to_string(),
+            TrashKind::Look => {
+                let plain = common::plain_look();
+                let look = b.store.save_look(&owner_ctx(), "Mine", &plain).unwrap();
+                b.store.save_look(&owner_ctx(), "Other", &plain).unwrap();
+                look.to_string()
+            }
+            TrashKind::Font => common::own_font(&b).to_string(),
         };
         let before = all(&b);
         trash(&b, *kind, &id);
@@ -396,6 +433,17 @@ fn only_what_was_chosen_goes() {
 /// Issue 1 is above the one that was chosen, which is 2, and 3 is below it. Issue 4 lies beside
 /// it in the same project. What the other team has begins behind the last number of each.
 const GOES: &[(TrashKind, &[&str])] = &[
+    (
+        TrashKind::Canvas,
+        &[
+            "canvases 1: emptied_at title trashed_at",
+            "notes 1: body emptied_at pin trashed_at",
+        ],
+    ),
+    (
+        TrashKind::Note,
+        &["notes 1: body emptied_at pin trashed_at"],
+    ),
     (
         TrashKind::Issue,
         &[
@@ -460,6 +508,7 @@ const GOES: &[(TrashKind, &[&str])] = &[
             "projects 1: emptied_at goal name trashed_at",
             "relations 1 2 blocks, 1 4 blocks, 2 4 blocks: gone",
             "search comment 1, comment 10, comment 2, comment 3, comment 4, comment 5, comment 6, comment 7, comment 8, comment 9, decision 4, decision 5, file 1, file 2, file 3, file 4, issue 2, issue 4, rule 2: gone",
+            "templates 1: body",
         ],
     ),
     (
@@ -468,7 +517,12 @@ const GOES: &[(TrashKind, &[&str])] = &[
             "issue_labels 1, 2, 3, 4: gone",
             "labels 1: emptied_at grp name pick_one trashed_at",
             "project_labels 1: gone",
+            "templates 1: body",
         ],
+    ),
+    (
+        TrashKind::Template,
+        &["templates 1: body emptied_at name trashed_at"],
     ),
     (
         TrashKind::Fact,
@@ -501,6 +555,7 @@ const GOES: &[(TrashKind, &[&str])] = &[
             "search comment 1, comment 10, comment 2, comment 3, comment 4, comment 5, comment 6, comment 7, comment 8, comment 9, decision 4, decision 5, file 1, file 2, file 3, file 4, issue 1, issue 2, issue 3, issue 4, rule 2: gone",
             "statuses 10, 11, 12, 13, 14, 15, 16, 17, 18: name",
             "teams 2: emptied_at name proof_rules trashed_at",
+            "templates 1: body emptied_at name trashed_at",
         ],
     ),
     (
@@ -518,6 +573,17 @@ const GOES: &[(TrashKind, &[&str])] = &[
         &[
             "page_versions 1 1: gone",
             "pages 1: emptied_at name trashed_at",
+        ],
+    ),
+    (
+        TrashKind::Look,
+        &["looks 1: emptied_at look name trashed_at"],
+    ),
+    (
+        TrashKind::Font,
+        &[
+            "font_files 1: gone",
+            "fonts 1: emptied_at family name trashed_at",
         ],
     ),
 ];

@@ -51,15 +51,15 @@ export function YouWereWriting({ drafts, write, throwAway, gone, onCopy = copyHe
   const copy = (text: string) => {
     onCopy(text).then(
       () => toast({ text: 'Copied', icon: 'check' }),
-      () => toast({ text: 'It couldn’t be copied', note: 'Mark the words with the pointer, and press ⌘C.', wrong: true }),
+      () => toast({ text: 'Couldn’t copy draft', note: 'Select the text and press ⌘C.', wrong: true }),
     )
   }
   return (
-    <section ref={here} className="were-writing" aria-label="You were writing">
-      <h2>You were writing</h2>
+    <section ref={here} className="were-writing" aria-label="Unsent draft">
+      <h2>Unsent draft</h2>
       <ul ref={list}>
         {shown.map(({ name, draft, where }) => (
-          <li key={name} data-key={name} tabIndex={-1} aria-label={`You were writing ${where}`}>
+          <li key={name} data-key={name} tabIndex={-1} aria-label={`Unsent draft: ${where}`}>
             <p className="were-writing-where">
               <AnyWords>{where}</AnyWords>
             </p>
@@ -80,7 +80,7 @@ export function YouWereWriting({ drafts, write, throwAway, gone, onCopy = copyHe
                   copy(draft.text)
                 }}
               >
-                Copy it
+                Copy draft
               </Button>
               {canDrop?.(name) !== false && <Button
                 size="small"
@@ -89,7 +89,7 @@ export function YouWereWriting({ drafts, write, throwAway, gone, onCopy = copyHe
                   drop(name)
                 }}
               >
-                Throw mine away
+                Discard my draft
               </Button>}
             </div>
           </li>

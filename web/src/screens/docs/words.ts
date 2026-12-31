@@ -53,7 +53,7 @@ export function piecesInWords(sources: readonly string[]): string {
 }
 
 export function whosePage(owner: string | null, what: 'page' | 'note' = 'page'): string {
-  return owner === null ? 'Nobody looks after it' : owner === 'owner' ? `Your ${what}` : `${owner}’s ${what}`
+  return owner === null ? 'No owner' : owner === 'owner' ? `Your ${what}` : `${owner}’s ${what}`
 }
 
 /** "3 places", "1 place" */
@@ -62,16 +62,16 @@ export const placesInWords = (count: number) => `${String(count)} ${count === 1 
 const deeds: Record<PageVersion['how'], (who: string) => string> = {
   written: (who) => `${who} wrote in it`,
   joined: (who) => `${who} wrote in it, beside somebody else`,
-  put_back: (who) => `${who} put an earlier one back`,
+  put_back: (who) => `${who} restored an earlier version`,
   outside: () => 'It was changed outside of Nonlinear',
-  not_taken: (who) => (who === 'You' ? 'What you wrote wasn’t taken' : `What ${who} wrote wasn’t taken`),
+  not_taken: (who) => (who === 'You' ? 'Your changes weren’t applied' : `Changes by ${who} weren’t applied`),
 }
 /** What made a version, as one line in a list of them. */
 export function versionInWords({ version, how, author, places, left_out, checked_by }: PageVersion): string {
   const who = whoIs(author)
   if (checked_by !== null) return `${whoIs(checked_by)} checked it`
-  if (how === 'not_taken' && left_out > 0) return `${who} left out ${counted(left_out, 'paragraph')}, so this one wasn’t taken`
+  if (how === 'not_taken' && left_out > 0) return `${who} left out ${counted(left_out, 'paragraph')}, so this version wasn’t applied`
   if (how !== 'written') return deeds[how](who)
-  if (version === 1) return `${who} began this page`
+  if (version === 1) return `${who} created this page`
   return places > 0 ? `${who} changed ${placesInWords(places)}` : deeds.written(who)
 }

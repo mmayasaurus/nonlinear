@@ -38,7 +38,7 @@ export function ProofInTrash({ line, onPutBack, off }: ProofInTrashProps) {
   })
   return (
     <li className="proof-gone" ref={goes}>
-      <StatusMark kind="done" size={20} name="Shown to work" />
+      <StatusMark kind="done" size={20} name="Marked as met" />
       <div>
         <strong><Words>{line.text}</Words></strong>
         <p>
@@ -47,7 +47,7 @@ export function ProofInTrash({ line, onPutBack, off }: ProofInTrashProps) {
           {line.gone_file && <>, with <NoFile file={line.gone_file} /></>}
         </p>
       </div>
-      {line.gone_file?.removed === false && <Button size="small" icon="undo" off={off} label={`Put it back: the file that shows “${line.text}”`} onPress={() => { onPutBack() }}>Put it back</Button>}
+      {line.gone_file?.removed === false && <Button size="small" icon="undo" off={off} label={`Restore the file with proof for “${line.text}”`} onPress={() => { onPutBack() }}>Restore</Button>}
     </li>
   )
 }

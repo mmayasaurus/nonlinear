@@ -45,7 +45,7 @@ export function Check({ page, due, writing, onCheck, onKeepWords, onIssue, onNot
   const box = useGoesAway<HTMLElement>(returnTo, isOwn)
   const steps = { today, due, writing, off, typed }
   return (
-    <Panel ref={box} label={isWrong ? 'What is wrong with it?' : 'Is this page still right?'}>
+    <Panel ref={box} label={isWrong ? 'What needs to change?' : 'Is this page still accurate?'}>
       {isWrong ? (
         <Wrong
           key="wrong"
@@ -130,13 +130,13 @@ function StillRight({ today, due, writing, typed, isSending, problem, onYes, onN
   const until = untilOf(goodFor, today, day)
   return (
     <div className="docs-panel-inside">
-      <h3>Is this page still right?</h3>
-      {due !== null && <p>It was good until {dayInWords(due, today, 'plain')}. Nobody has checked it since.</p>}
+      <h3>Is this page still accurate?</h3>
+      {due !== null && <p>Review was due {dayInWords(due, today, 'plain')}. No one has reviewed it since.</p>}
       <div className="docs-check-line">
-        <span className="docs-check-label" aria-hidden="true">Good for</span>
+        <span className="docs-check-label" aria-hidden="true">Valid for</span>
         <span ref={around} className="docs-check-for">
           <Segments<GoodFor>
-            label="Good for"
+            label="Valid for"
             size="medium"
             off={off}
             value={goodFor}
@@ -152,7 +152,7 @@ function StillRight({ today, due, writing, typed, isSending, problem, onYes, onN
             ]}
           />
           <DayPick
-            label="Good until"
+            label="Review by"
             value={day}
             onChange={(to) => {
               if (to === null) return
@@ -183,7 +183,7 @@ function StillRight({ today, due, writing, typed, isSending, problem, onYes, onN
             label="How you know"
             hideLabel
             look="medium"
-            placeholder="You can leave this empty"
+            placeholder="Optional"
             value={how}
             onChange={(text) => {
               typed()
@@ -195,7 +195,7 @@ function StillRight({ today, due, writing, typed, isSending, problem, onYes, onN
       <Answers
         sending={isSending ? 'yes' : undefined}
         answers={[
-          { id: 'yes', name: 'Yes, it is still right', off, onPress: () => { onYes(until, how) } },
+          { id: 'yes', name: 'Yes, it’s accurate', off, onPress: () => { onYes(until, how) } },
           { id: 'no', name: 'No, it needs work…', onPress: onNo },
           { id: 'later', name: 'Not now', onPress: onNotNow },
         ]}
@@ -225,9 +225,9 @@ function Wrong({ writing, typed, sending, problem, onKeep, onIssue, onBack, retu
   const isEmpty = words.trim() === ''
   return (
     <div ref={step} className="docs-panel-inside">
-      <h3>What is wrong with it?</h3>
+      <h3>What needs to change?</h3>
       <Field
-        label="What is wrong with it?"
+        label="What needs to change?"
         hideLabel
         lines={2}
         inputRef={field}
@@ -237,12 +237,12 @@ function Wrong({ writing, typed, sending, problem, onKeep, onIssue, onBack, retu
           writing.write('wrong', text)
         }}
       />
-      <p className="docs-panel-note">The page keeps “Needs a fresh look”, and your words stand beside it.</p>
+      <p className="docs-panel-note">The page still says “Needs a fresh look”. Your note appears next to it.</p>
       <Answers
         sending={sending}
         answers={[
-          { id: 'issue', name: 'Make an issue of it…', off, isDisabled: isEmpty, onPress: () => { onIssue(words) } },
-          { id: 'keep', name: 'Only keep my words', off, isDisabled: isEmpty, onPress: () => { onKeep(words) } },
+          { id: 'issue', name: 'Create issue…', off, isDisabled: isEmpty, onPress: () => { onIssue(words) } },
+          { id: 'keep', name: 'Save feedback only', off, isDisabled: isEmpty, onPress: () => { onKeep(words) } },
           { id: 'back', name: 'Back', onPress: onBack },
         ]}
       />

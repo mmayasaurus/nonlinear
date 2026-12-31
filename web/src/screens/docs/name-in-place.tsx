@@ -59,7 +59,7 @@ export function NameInPlace({ writing, name, startsHere, back, onWriting, off }:
         <MayBeOff
           ref={back}
           className="docs-name-words"
-          aria-description="Press to change it"
+          aria-description="Click to rename"
           off={off}
           onPress={() => {
             takesFocus.current = true
@@ -83,7 +83,7 @@ export function NameInPlace({ writing, name, startsHere, back, onWriting, off }:
       }}
     >
       <Field
-        label="Name of this page"
+        label="Page name"
         hideLabel
         look="bare"
         lines={1}
@@ -92,7 +92,7 @@ export function NameInPlace({ writing, name, startsHere, back, onWriting, off }:
         onChange={(now) => {
           writing.onChange(now.replace(/\s*[\r\n]+\s*/g, ' '))
         }}
-        error={isEmpty && 'A page needs a name. Write one, or press Take the old one back.'}
+        error={isEmpty && 'Enter a page name or choose Restore previous name.'}
       />
       {isEmpty && (
         <Button
@@ -103,7 +103,7 @@ export function NameInPlace({ writing, name, startsHere, back, onWriting, off }:
             setWriting(false)
           }}
         >
-          Take the old one back
+          Restore previous name
         </Button>
       )}
     </div>

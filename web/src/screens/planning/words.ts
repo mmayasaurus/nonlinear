@@ -114,7 +114,7 @@ export const weekdayName = (weekday: number) => weekdayNames[weekday] ?? ''
 
 /** "An update is asked for every Monday." */
 export function everyWords({ weeks, weekday }: UpdateEvery): string {
-  if (weeks === null) return 'No update is asked for.'
+  if (weeks === null) return 'No updates requested.'
   return `An update is asked for every ${weeks === 1 ? '' : `${ordinal(weeks)} `}${weekdayName(weekday)}.`
 }
 
@@ -125,7 +125,7 @@ export const ordinal = (n: number) => nth[n] ?? shortOrdinal(n)
 
 /** `strong` is what the owner planned, and `more` how much that is beyond what usually gets done. */
 export function howUsual(planned: number, usual: readonly [number, number] | null): { before: string; strong: string; more: string } {
-  const before = usual === null ? 'How many you usually finish isn’t known yet.' : `You usually finish ${between(usual)}.`
+  const before = usual === null ? 'There’s no typical completion rate yet.' : `You usually finish ${between(usual)}.`
   if (planned === 0) return { before, strong: 'Nothing is planned yet', more: '' }
   const more = usual === null ? 0 : planned - usual[1]
   return { before, strong: `${number(planned)} ${planned === 1 ? 'is' : 'are'} planned`, more: more > 0 ? `${number(more)} more than that` : '' }

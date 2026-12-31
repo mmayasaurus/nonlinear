@@ -14,7 +14,7 @@ export function OnlyMe(sharing: Omit<Parameters<typeof YourAgents>[0], 'look'>) 
     <Panel ref={box} label="Who can see this page">
       <div className="docs-only-me">
         <Icon name="person" />
-        <span><strong>Only you can see this page.</strong> Your agents can’t.</span>
+        <span><strong>Only you see this page.</strong> Agents can’t access it.</span>
         <Button
           size="snug"
           again

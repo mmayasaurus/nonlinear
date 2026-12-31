@@ -128,14 +128,14 @@ export function Panel({ guide, at, canOpen }: PanelProps) {
             <Button look="text" icon="chevron" label={`Back to ${back}`} onPress={() => { choose() }}>{back}</Button>
           </div>
         )}
-        <Scroller key={view} label="Guide text" className="guide-scroll">
+        <Scroller key={view} label="Article text" className="guide-scroll">
           {searching ? hits.length === 0 ? (
             <div className="guide-body guide-nothing">
               <Icon name="search" size={26} color="acc" />
               <h2>Nothing in the guide matches “<Words>{typed}</Words>”</h2>
-              <p>Try a shorter word or a name another app uses.</p>
+              <p>Try a shorter term or a name you know from another app.</p>
               <div className="guide-options">
-                <Button look="plain" icon="search" onPress={clear}>Try another word</Button>
+                <Button look="plain" icon="search" onPress={clear}>Try another search</Button>
                 <Button look="plain" icon="docs" onPress={all}>All articles</Button>
                 <Button look="plain" icon="chevron" onPress={() => { choose() }}>Back to {back}</Button>
               </div>
@@ -144,7 +144,7 @@ export function Panel({ guide, at, canOpen }: PanelProps) {
             <>
               <div className="guide-count">
                 <span>{counted(hits.length, 'article')} for <strong>“<Words>{typed}</Words>”</strong></span>
-                <Button look="text" onPress={clear}>Clear</Button>
+                <Button look="text" onPress={clear}>Clear search</Button>
               </div>
               <ul className="guide-hits" aria-label="Guide search results">
                 {hits.map(({ article: hit, why }) => (
@@ -174,7 +174,7 @@ export function Panel({ guide, at, canOpen }: PanelProps) {
             </div>
           ) : (
             <div className="guide-body">
-              {follows && <p className="guide-here">On this screen</p>}
+              {follows && <p className="guide-here">About this screen</p>}
               {article ? (
                 <>
                   <Article
@@ -193,7 +193,7 @@ export function Panel({ guide, at, canOpen }: PanelProps) {
                 </>
               ) : (
                 <>
-                  <h2 tabIndex={-1}>There’s no article for this screen yet.</h2>
+                  <h2 tabIndex={-1}>This screen doesn’t have a guide article yet.</h2>
                   <p>Search the guide or browse all articles.</p>
                   <Button look="text" icon="docs" onPress={all}>All articles</Button>
                 </>
@@ -216,13 +216,13 @@ function Actions({ article, choose }: { article: Written; choose: (id: string) =
     <>
       {article.does.length > 0 && (
         <>
-          <h3>What you can do here</h3>
+          <h3>Actions</h3>
           <ArticleList list={namedArticles(article.does)} choose={choose} />
         </>
       )}
       {lines.length > 0 && (
         <>
-          <h3>Keys here</h3>
+          <h3>Keyboard shortcuts</h3>
           <ul className="guide-keys">
             {lines.map((line) => <li key={line.words}>{line.words}<Keys press={capsOfLine(line)} /></li>)}
           </ul>

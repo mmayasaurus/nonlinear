@@ -57,10 +57,14 @@ fn no_tool_takes_a_path() {
     }
     // Or this test would look at nothing.
     let file = |tool: &str| (tool.to_owned(), "description_file".to_owned());
-    let page_file = |tool: &str| (tool.to_owned(), "file".to_owned());
     assert_eq!(
         paths,
-        [page_file("write_page"), file("create"), file("edit")]
+        [
+            ("write_page".to_owned(), "file".to_owned()),
+            ("say".to_owned(), "file".to_owned()),
+            file("create"),
+            file("edit")
+        ]
     );
 }
 
@@ -92,7 +96,7 @@ fn the_tools_say_what_they_need() {
             "{name}"
         );
     }
-    for (name, one, other) in [("check", "pass", "fail"), ("stuck", "why", "clear")] {
+    for (name, one, other) in [("check", "Pass", "fail"), ("stuck", "why", "clear")] {
         let says = tool(name).says;
         assert!(
             says.contains(one) && says.contains(other) && says.contains(" or "),

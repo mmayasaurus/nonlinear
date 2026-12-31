@@ -335,8 +335,7 @@ fn named_by(conn: &Connection, version: i64) -> rusqlite::Result<Option<Vec<Hash
 
 fn read_names(conn: &Connection, version: i64, check: bool) -> rusqlite::Result<Option<Vec<Hash>>> {
     // A new version must say where it keeps files before anything can go.
-    // Versions 3 and 4 add Markdown and page links. Neither stores attached files.
-    if !matches!(version, 1..=4) {
+    if !matches!(version, 1..=10) {
         return Ok(None);
     }
     let mut all = Vec::new();
@@ -346,7 +345,7 @@ fn read_names(conn: &Connection, version: i64, check: bool) -> rusqlite::Result<
             return Ok(None);
         }
         // Only emptied attachment versions keep a row with no hash.
-        if source == FileTable::Chats && indexed.iter().any(String::is_empty) {
+        if source != FileTable::Versions && indexed.iter().any(String::is_empty) {
             return Ok(None);
         }
         all.extend(indexed);

@@ -173,9 +173,9 @@ fn what_happened(reason: Option<&str>) -> &'static str {
         Some("checked") => "the work was sent back",
         Some("new status") => "the issue was given another status",
         Some("another team") => "the issue went to another team",
-        Some("went back") => "Nonlinear went back to a backup",
+        Some("went back") => "Nonlinear restored a backup",
         Some("retired") => "the owner retired you",
-        Some("trash") => "the owner put it in the trash",
+        Some("trash") => "the owner moved it to Trash",
         _ => "it was ended",
     }
 }
@@ -216,10 +216,8 @@ impl Store {
         self.write(ctx, "claim", &(id, anyway, with), |tx| {
             let others = others?;
             let (session, limit) = own_session(tx.conn, tx.ctx, true)?.ok_or_else(|| {
-                CoreError::Invalid(
-                    "You can only claim an issue while you're on shift. \
-                     Sign on first, then try again."
-                        .into(),
+                CoreError::SignOnRequired(
+                    "You must be on shift to claim an issue. Sign on first, then try again.".into(),
                 )
             })?;
             let issue = find_to_change(tx, id)?;
@@ -304,8 +302,8 @@ impl Store {
     pub fn unclaim(&self, ctx: &Ctx, id: &str, reason: Option<&str>) -> Result<(), CoreError> {
         crew_member(
             ctx,
-            "Only the agent that has an issue can let it go. \
-             As the owner, you can end its claim or move it to someone else.",
+            "Only the agent holding a claim can release it. As the owner, you can end or reassign \
+             the claim.",
         )?;
         let fits = at_most_if_any(LONG, reason, "A reason", SHORTER);
         self.write(ctx, "unclaim", &(id, reason), |tx| {
@@ -313,10 +311,7 @@ impl Store {
             let issue = find_to_change(tx, id)?;
             free_or_mine(tx, issue.id)?;
             let claim = holder(tx.conn, issue.id)?.ok_or_else(|| {
-                CoreError::Invalid(format!(
-                    "You don't have {}, so there's nothing to let go of.",
-                    issue.name
-                ))
+                CoreError::Invalid(format!("You have no claim on {} to release.", issue.name))
             })?;
             end(tx, &claim, Ending::Unclaimed, optional(reason))
         })
@@ -337,8 +332,8 @@ impl Store {
     ) -> Result<(), CoreError> {
         if ctx.actor != Actor::Owner {
             return Err(CoreError::Forbidden(
-                "Only the owner can end or move a claim. To let go of an issue you have, \
-                 unclaim it."
+                "Only the owner can end or reassign a claim. To release your own claim, unclaim \
+                 the issue."
                     .into(),
             ));
         }
@@ -348,7 +343,7 @@ impl Store {
             let Some(crew) = move_to else {
                 let claim = claim.ok_or_else(|| {
                     CoreError::Invalid(format!(
-                        "Nobody has {}, so there's no claim to end.",
+                        "{} is unclaimed. There’s no claim to end.",
                         issue.name
                     ))
                 })?;
@@ -975,10 +970,15 @@ pub(crate) fn holding(
         TrashKind::Link
         | TrashKind::Comment
         | TrashKind::File
+        | TrashKind::Template
         | TrashKind::Label
         | TrashKind::Fact
         | TrashKind::Page
-        | TrashKind::Chat => {
+        | TrashKind::Canvas
+        | TrashKind::Note
+        | TrashKind::Chat
+        | TrashKind::Look
+        | TrashKind::Font => {
             return Ok(Vec::new());
         }
     };
@@ -1067,7 +1067,7 @@ pub(crate) fn free_or_mine(tx: &Tx, issue: i64) -> Result<(), CoreError> {
 }
 
 /// What to do first to go on with an issue that the owner took away.
-const ASK_FIRST: &str = " To go on, ask the owner first.";
+const ASK_FIRST: &str = " Ask the owner before continuing.";
 
 /// What became of the last claim that a crew member had on an issue which it doesn't have
 /// now.
@@ -1200,7 +1200,7 @@ fn how_it_ended(
             ago(now - claim.last_heard, limits.gap),
         ),
         // Nobody can claim it there.
-        None if in_the_trash && pull.is_some() => "It is in the trash. Stop working on it.".into(),
+        None if in_the_trash && pull.is_some() => "It is in Trash. Stop working on it.".into(),
         None if in_the_trash => "Stop working on it.".into(),
         // A check is over once the work was sent back or accepted, or the issue is
         // somewhere else: there is nothing to go on with.
@@ -1209,12 +1209,13 @@ fn how_it_ended(
         None if finishes(&status) => "Stop working on it.".into(),
         // It would be refused if it claimed it there.
         None if may_not && reason.as_deref() == Some(Ending::AnotherTeam.reason()) => {
-            "You don't work in that team. Stop working on it.".into()
+            "You're not on that team. Stop working on this issue.".into()
         }
         None if may_not => format!(
-            "You don't work in the team {team_name}, where the issue is now. Stop working on it."
+            "This issue is now on team {team_name}. You don't work on that team. Stop working on \
+             this issue."
         ),
-        None => "Nobody has it now.".into(),
+        None => "The issue is unclaimed.".into(),
     };
     let mut message = format!(
         "Your claim on {} ended {}: {happened}. {has_it}",
@@ -1237,7 +1238,7 @@ fn how_it_ended(
     } else if status == NEEDS_CHECK {
         message.push_str(" It needs a check.");
         if checking {
-            to_go_on = go_on(" To go on checking it, claim it again first.");
+            to_go_on = go_on(" Claim the issue again before continuing your review.");
         }
     } else if !checking && !finishes(&status) {
         to_go_on = go_on(" If you're still working on it, claim it again first.");
@@ -1388,12 +1389,7 @@ fn start(tx: &Tx, issue: i64, session: &str, check: bool) -> Result<i64, CoreErr
         Value::Null,
         json!({ "claim": claim, "crew": crew, "session": session, "kind": kind_name(check) }),
     )?;
-    if !check
-        && matches!(
-            status_kind(tx.conn, issue)?.as_str(),
-            "triage" | "backlog" | "todo"
-        )
-    {
+    if !check && matches!(status_kind(tx.conn, issue)?.as_str(), "backlog" | "todo") {
         move_to(tx, issue, "progress")?;
     }
     Ok(claim)
@@ -2069,7 +2065,7 @@ pub(crate) fn end_in_the_trash(tx: &Tx, issue: i64) -> Result<(), CoreError> {
     let Some(claim) = holder(tx.conn, issue)? else {
         return Ok(());
     };
-    let note = "The owner put it in the trash.";
+    let note = "The owner moved it to Trash.";
     end_with(tx, &claim, Ending::Trashed, None, Some(note), None)
 }
 
@@ -2106,7 +2102,7 @@ fn others(with: &[String]) -> Result<HashSet<String>, CoreError> {
         .collect();
     if names.len() > OTHERS {
         return Err(CoreError::Invalid(format!(
-            "A claim can name {OTHERS} other issues at most. Claim fewer of them at a time."
+            "A claim can include up to {OTHERS} other issues. Claim fewer at a time."
         )));
     }
     Ok(names)
@@ -2166,7 +2162,7 @@ fn crew_member(ctx: &Ctx, owner_instead: &str) -> Result<i64, CoreError> {
         Actor::Crew(id) => Ok(id),
         Actor::Owner => Err(CoreError::Forbidden(owner_instead.into())),
         Actor::ReadOnly | Actor::System => Err(CoreError::Forbidden(
-            "Only a crew member can claim an issue or let one go.".into(),
+            "Only crew members can claim an issue or release a claim.".into(),
         )),
     }
 }
@@ -2193,7 +2189,7 @@ pub(crate) fn team_prefix(conn: &Connection, team: i64) -> Result<String, CoreEr
 /// fact to it.
 pub(crate) fn wrong_team_for_a_fact(conn: &Connection, team: i64) -> Result<CoreError, CoreError> {
     let team = team_prefix(conn, team)?;
-    let instead = "Name a project of a team of yours.";
+    let instead = "Choose a project from one of your teams.";
     Ok(not_in_team(team, "add a fact to its projects", instead))
 }
 
@@ -2218,13 +2214,14 @@ pub(crate) fn wrong_team(
     Ok(not_in_team(
         team,
         &cant,
-        "Pick an issue from a team of yours.",
+        "Choose an issue from one of your teams.",
     ))
 }
 
-/// Refuses an issue that is finished.
+/// An agent cannot start or report work until Triage has accepted it.
 pub(crate) fn not_finished(tx: &Tx, issue: &Found) -> Result<(), CoreError> {
     let why = match status_kind(tx.conn, issue.id)?.as_str() {
+        "triage" if tx.ctx.actor != Actor::Owner => return Err(in_triage(issue)),
         "done" => {
             // Whoever had it until then has said nothing of the kind.
             if let Some(ended) = ended_by_a_merge(tx, issue)? {
@@ -2239,12 +2236,26 @@ pub(crate) fn not_finished(tx: &Tx, issue: &Found) -> Result<(), CoreError> {
     Err(CoreError::Invalid(format!("{} {why}.", issue.name)))
 }
 
-/// Refuses an issue that is finished, or that only needs a check.
+fn in_triage(issue: &Found) -> CoreError {
+    CoreError::StandDown {
+        code: StandDownCode::Triage,
+        message: format!(
+            "{} is in Triage. Wait for a decision before starting work.",
+            issue.name
+        ),
+        detail: json!({ "issue": issue.name }),
+    }
+}
+
+/// Nobody can claim work in Triage, even on behalf of another agent.
 fn can_be_worked_on(tx: &Tx, issue: &Found) -> Result<(), CoreError> {
+    if tx.ctx.actor == Actor::Owner && status_kind(tx.conn, issue.id)? == "triage" {
+        return Err(in_triage(issue));
+    }
     not_finished(tx, issue)?;
     if status_kind(tx.conn, issue.id)? == NEEDS_CHECK {
         return Err(CoreError::Invalid(format!(
-            "The work on {} is finished and only needs a check.",
+            "Work on {} is finished. Only the review remains.",
             issue.name
         )));
     }

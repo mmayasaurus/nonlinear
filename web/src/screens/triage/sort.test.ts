@@ -50,7 +50,7 @@ test('what is missing is named, each by itself and all at once, in the order of 
   expect(missing(issue(1, { type: 'bug', project: 2, priority: 3, estimate: 1 }), all)).toEqual(['done_means'])
   expect(missing(issue(1), [])).toEqual([])
   expect(wantsSays('To do', ['priority'])).toBe('Before it goes to To do, this team wants a priority.')
-  expect(wantsSays('To do', ['type', 'project', 'done_means'])).toBe('Before it goes to To do, this team wants a type, a project and a line of “Done means”.')
+  expect(wantsSays('To do', ['type', 'project', 'done_means'])).toBe('Before it goes to To do, this team wants a type, a project and a requirement under “Done means”.')
 })
 
 test('the day on which one comes back is said as one says it', () => {
@@ -63,7 +63,7 @@ test('the day on which one comes back is said as one says it', () => {
   // It is about to come back.
   expect(onDay('2026-12-28', today)).toBe('today')
   expect(comesBack('2026-12-29', today)).toBe('comes back tomorrow')
-  expect(comesBack(null, today)).toBe('until somebody writes')
+  expect(comesBack(null, today)).toBe('until the next update')
 })
 
 test('the days to put one away until are named, and none stands there twice', () => {
@@ -81,6 +81,6 @@ test('“Put away” says how many, and when the first of them comes back', () =
   const away = (...days: (string | null)[]) => days.map((until, i) => issue(i + 1, { away: { until } }))
   expect(awaySays(away('2026-12-30', null), today)).toBe('2, the next comes back on Wednesday')
   expect(awaySays(away('2026-12-30'), today)).toBe('1, comes back on Wednesday')
-  expect(awaySays(away(null), today)).toBe('1, until somebody writes')
-  expect(awaySays(away(null, null), today)).toBe('2, each until somebody writes')
+  expect(awaySays(away(null), today)).toBe('1, until the next update')
+  expect(awaySays(away(null, null), today)).toBe('2, each until the next update')
 })

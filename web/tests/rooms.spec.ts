@@ -232,7 +232,7 @@ test('while Nonlinear doesn’t answer nothing is sent, and one can still write'
   await page.keyboard.press('Enter')
   await expect(sent(page)).toHaveCount(0)
   await button(page, 'Send').focus()
-  await expect(page.getByRole('tooltip')).toHaveText('Not while Nonlinear doesn’t answer')
+  await expect(page.getByRole('tooltip')).toHaveText('Unavailable while Nonlinear isn’t responding')
   await page.keyboard.press('Enter')
   await enter(page, 'Settle it')
   await expect(sent(page)).toHaveCount(0)
@@ -633,7 +633,7 @@ test('a name that goes while the list is open is no longer there, and its Enter 
 test('how far a message got, for each name, and live', async ({ page }) => {
   await open(page, 'room-everyone')
   const far = page.getByRole('list', { name: 'How far it got' })
-  await expect(far.getByRole('listitem')).toHaveText([/agent-b\s*Read 2:54 PM/, /agent-c\s*Told 2:53 PM Hasn’t read it yet/, /agent-d\s*Not told yet Hears it at its next step/])
+  await expect(far.getByRole('listitem')).toHaveText([/agent-b\s*Read 2:54 PM/, /agent-c\s*Told 2:53 PM No read receipt yet/, /agent-d\s*Not told yet Hears it at its next step/])
   await meanwhile(page, 'was-read')
   await expect(far.getByRole('listitem')).toHaveText([/Read 2:5\d PM/, /Read 2:5\d PM/, /Read 2:5\d PM/])
   // One name alone is a sentence, and what has finished can be told by hand.
@@ -667,7 +667,8 @@ test('a message becomes a decision or a fact, with words of one’s own', async 
   await open(page, 'TST-21')
   const dialog = page.locator('.dialog-frame').getByRole('dialog')
   await enter(page, 'More about the message of agent-g')
-  await expect(page.getByRole('menuitem')).toHaveText([/^An issue…/, /^A decision…/, /^A fact…/, /^Settle it/, /^Copy a link to it/])
+  await expect(page.getByRole('menuitem')).toHaveText([/^Reply/, /^An issue…/, /^A decision…/, /^A fact…/, /^Settle it/, /^Copy a link to it/])
+  await page.keyboard.press('ArrowDown')
   await page.keyboard.press('ArrowDown')
   await page.keyboard.press('Enter')
   await expect(dialog.getByRole('heading', { name: 'Make it a decision' })).toBeVisible()
@@ -1075,7 +1076,7 @@ test('a question in a room is answered there, and no answer is filled', async ({
 
 test('words that were begun as an answer stay in the room when the question is over', async ({ page }) => {
   const words = 'Only those, and one more'
-  const begun = page.getByRole('region', { name: 'You were writing' })
+  const begun = page.getByRole('region', { name: 'Unsent draft' })
   const own = page.getByRole('region', { name: 'agent-d is asking' }).getByRole('textbox')
   // In the room of a project the question is about an issue, and its draft belongs to that one.
   await open(page, 'room-project-1')
@@ -1084,7 +1085,7 @@ test('words that were begun as an answer stay in the room when the question is o
   await meanwhile(page, 'answered')
   await expect(begun).toContainText(words)
   await expect(begun).toContainText('as an answer to “You have 60 labels in the old tracker, and 14 of them are on an issue. Which ones shall come along?”, which is over')
-  await begun.getByRole('button', { name: 'Throw mine away' }).click()
+  await begun.getByRole('button', { name: 'Discard my draft' }).click()
   await expect(begun).toHaveCount(0)
   // And in the room of that issue, with a choice pressed beside the words.
   await open(page, 'room-everyone')

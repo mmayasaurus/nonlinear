@@ -39,7 +39,7 @@ function Missing({ walk: { title }, says, note, icon = 'link', is, onOpen, retur
           <p>Half done since <When at={is.halfSince} form="plain" />. Nothing uses it yet.</p>
         ) : note !== undefined && <p><Words>{note}</Words></p>}
       </div>
-      <Button look="primary" size="tall" onPress={onOpen} off={off}>{isHalf ? `Go on: ${title}` : title}</Button>
+      <Button look="primary" size="tall" onPress={onOpen} off={off}>{isHalf ? `Resume setup for ${title}` : title}</Button>
     </section>
   )
 }

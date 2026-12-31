@@ -2,7 +2,7 @@
 // American English comes first: "1,000" is a thousand.
 
 const FORM = 'Write a number, such as 4 or 2.5.'
-export const TOO_MANY_DIGITS = 'That number has too many digits to be kept exactly.'
+export const TOO_MANY_DIGITS = 'Too many digits to store this number exactly.'
 
 /** Three digits behind each comma: "12,500", "1,000,000.5". */
 const inThousands = /^([-+]?)([1-9]\d{0,2}(?:,\d{3})+)(?:\.(\d+))?$/

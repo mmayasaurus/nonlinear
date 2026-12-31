@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { IconName } from '../../icons/icons.ts'
+import { capsFor, issueViews } from '../../keys.ts'
 import { ProjectMark, StatusMark } from '../../icons/marks.tsx'
 import { offToWrite } from '../../parts/away.ts'
 import { hasWords, plain } from '../../parts/plain.ts'
@@ -16,8 +17,8 @@ import { useNewIssues } from '../new/live.tsx'
 import { counted } from '../said/said.ts'
 import { useIsBuilt } from '../shell/around.ts'
 import { useSaidEdit } from '../shell/noted.ts'
-import { useAddress, useGo } from '../shell/router.tsx'
-import { addressOf, type AlwaysProps } from '../shell/screen.ts'
+import { find, useAddress, useGo } from '../shell/router.tsx'
+import { addressOf, lookUp, type AlwaysProps } from '../shell/screen.ts'
 import { useLastChange, useUndoing } from '../shell/undoing.tsx'
 import { aboutNow, issueAt, type About } from './about.ts'
 import { CommandMenu } from './command-menu.tsx'
@@ -63,13 +64,21 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
   // One that was finished long ago isn't among those that the window has by itself. If its page is
   // open, or it is in "Lately", ask for it at once and not only from ⌘K on.
   const here = issueAt(path)
+  const at = offered && find(offered, path)
+  const place = at && lookUp(at.screen, at.parts, basics, path)
+  const canSwitch = place?.to === 'screen' && (place.screen.address === '/team/:team/issues' ||
+    (place.screen.address === '/project/:project/:page?' && place.at.page === 'issues'))
   const latelyIds = useMemo(
     () => (lately ? latelyIssueIds(lately.addresses, store.calledNow) : []),
     [lately, store],
   )
+  // The names of files are asked for from the first ⌘K on. Before that nobody sees them, and one that
+  // is just going into the trash would only answer that it can't be found.
+  const [wasOpen, setWasOpen] = useState(isOpen)
+  if (isOpen && !wasOpen) setWasOpen(true)
   const latelyFiles = useMemo(
-    () => (lately ? latelyFileIds(lately.addresses, store.calledNow) : []),
-    [lately, store],
+    () => (lately && wasOpen ? latelyFileIds(lately.addresses, store.calledNow) : []),
+    [lately, wasOpen, store],
   )
   const fileAnswers = useLatelyFiles(latelyFiles)
   const needed = [...new Set([...(isOpen || here === undefined ? ids : [here]), ...latelyIds])]
@@ -119,7 +128,7 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
         copy([row.id])
         return
       case 'branch':
-        copyLater('The name of its branch', store.call({ view: { id: row.id } }).then(({ branch_name: name }) => name))
+        copyLater('Branch name', store.call({ view: { id: row.id } }).then(({ branch_name: name }) => name))
         return
       case 'flag':
         edit(toFlagged([row], does.on))
@@ -186,7 +195,7 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
     if (items.length === 0) return []
     return [
       {
-        title: 'Lately',
+        title: 'Recent',
         onlyEmpty: true,
         commands: items.map(({ address, words, note, icon, caps, replaces }): Command => ({
           id: `lately ${address}`,
@@ -203,6 +212,7 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
     ]
   }, [lately, offered, basics, store, asked, fileAnswers, off, go])
 
+  const isChosen = about !== undefined && ('selected' in about || about.inList === true)
   const [typed, setTyped] = useState('')
   const words = typed.trim()
   const docs = useLook(isOpen && words !== '' && isBuilt('/docs') ? { pages: { project: null, words: '' } } : undefined, { parts: ['pages'] })?.answer
@@ -222,8 +232,14 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
         onClose={onClose}
         isWaiting={isMissing && !isLate}
         groups={[
-          ...latelyGroup,
-          ...its,
+          // Whoever has chosen an issue in a list means that one. Elsewhere Enter goes back.
+          ...(isChosen ? [...its, ...latelyGroup] : [...latelyGroup, ...its]),
+          ...(canSwitch ? [{
+            title: 'Switch view',
+            commands: issueViews.map(({ name, icon, key }) => ({
+              id: key, words: `Show ${name} view`, icon, caps: capsFor(key), onDo: () => { press(key) },
+            })),
+          }] : []),
           ...anywhereAmong({ makes: places.filter(({ makes }) => makes), search, places: places.filter((one) => !one.makes && !one.isSearch) }, (does) => {
             if (does.what === 'go') go.to(does.address)
             else if (does.what === 'guide') openGuide()
