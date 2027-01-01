@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { useMemo, useState } from 'react'
 import { useBasics, useIssue, useNotNow, usePref, useRow, useStore, useUnsaved, useWhichData } from '../../store/hooks.tsx'
 import type { HistoryBy } from '../../wire/HistoryBy.ts'
 import { useIsBuilt, useKept } from '../shell/around.ts'
@@ -7,10 +7,9 @@ import { addressOf, type ScreenProps } from '../shell/screen.ts'
 import { undoneBy } from '../shell/undone-by.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import { useUntilShown } from '../shell/until-shown.ts'
-import { anything } from './anything.ts'
 import { History, type Above } from './history.tsx'
 import { goesWithOthers, goingBack, type PastLine, type Whose } from './past.ts'
-import { reader, STEP, type Part, type Read } from './reader.ts'
+import { STEP, useHistoryLines } from './reader.ts'
 import { useHistoryTexts } from './texts.tsx'
 import { useOlderRows } from './titles.ts'
 
@@ -44,20 +43,6 @@ export function IssueHistory({ issue: id = '' }: ScreenProps) {
 const kinds: readonly Whose[] = ['everyone', 'agents', 'you']
 const byOf: Record<Whose, HistoryBy> = { everyone: 'everyone', agents: 'agents', you: 'owner' }
 
-function useLines(issue: string | null, by: HistoryBy, count: number, data: number): Read {
-  const store = useStore()
-  const read = useMemo(() => reader((part) => store.answered(part) as ReturnType<Parameters<typeof reader>[0]>), [store])
-  const now = useSyncExternalStore(store.subscribe, () => read(issue, by, count, data))
-  const asked = JSON.stringify(now.parts)
-  useEffect(() => {
-    const ends = (JSON.parse(asked) as Part[]).map((part) => store.watch(part, { anyIssue: true, parts: anything }))
-    return () => {
-      for (const end of ends) end()
-    }
-  }, [store, asked])
-  return now
-}
-
 /** Keep Undo pending through both the request and the reload that shows what it did. */
 export function useTakingBack(lines: readonly PastLine[], at: number | undefined, data: number, isEverything: boolean) {
   const store = useStore()
@@ -84,7 +69,7 @@ function Live({ issue, above }: { issue: string | null; above: readonly Above[] 
   const [whose, setWhose] = useChoice<Whose>('by', 'everyone', kinds)
   // Whoever comes back finds as many as there were, and so the same line.
   const [count, setCount] = useKept('lines', STEP)
-  const { parts, lines, hasMore, isLoading, at, problem } = useLines(issue, byOf[whose], count, data)
+  const { parts, lines, hasMore, isLoading, at, problem } = useHistoryLines(issue, byOf[whose], count, data)
   const texts = useHistoryTexts(lines, data)
   const [isMore, setIsMore] = useState(false)
   if (isMore && !isLoading) setIsMore(false)

@@ -2,4 +2,8 @@
 import type { DocsEntry } from "./DocsEntry.ts";
 import type { DocsKind } from "./DocsKind.ts";
 
-export type DocsRead = { "listing": { stamp: string, entries: Array<DocsEntry>, next: number | null, } } | { "file": { kind: DocsKind, size: number, text: string | null, media: string | null, stamp: string, links: Array<[string, string]>, } } | { "times": Array<[string, number, string]> } | "unchanged" | "different" | "away" | "protected";
+export type DocsRead = { "listing": { stamp: string, entries: Array<DocsEntry>, 
+/**
+ * Only the window may count names hidden from agents.
+ */
+total?: number, next: number | null, } } | { "file": { kind: DocsKind, size: number, text: string | null, media: string | null, stamp: string, links: Array<[string, string]>, } } | { "times": Array<[string, number, string]> } | "unchanged" | "different" | "away" | "protected";

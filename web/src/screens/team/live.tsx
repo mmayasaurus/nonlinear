@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReturnTo } from '../../parts/hanging.ts'
 import { listed } from '../../parts/listed.ts'
 import { PageHead } from '../../parts/page-head.tsx'
@@ -28,7 +28,7 @@ import { TeamGitHub } from './github.tsx'
 import { nameOfGone } from './gone.ts'
 import { LabelJoin } from './join.tsx'
 import { canJoin } from './label-groups.ts'
-import { Labels } from './labels.tsx'
+import { Labels, type LabelLines } from './labels.tsx'
 import { TeamNew } from './new.tsx'
 import { Proof } from './proof.tsx'
 import { Statuses } from './statuses.tsx'
@@ -194,9 +194,11 @@ function LabelsPage({ team }: { team: TeamView }) {
   const label = labels.find(({ id }) => id === asking?.label)
   if (asking && !label) setAsking(null)
   const near = useNeighbor()
+  const virtual = useRef<LabelLines>(null)
   // The last label of a group takes the head of it along. What was before it then, or if nothing is
   // left, the button for a new one.
   const returnTo = () => {
+    if (virtual.current) return virtual.current.returnTo()
     const list = '[data-place="team-labels"]'
     return near.returnTo() ?? [...document.querySelectorAll<HTMLElement>(`${list} [data-key]`)].at(-1) ?? document.querySelector<HTMLElement>(`${list} .team-list-more button`)
   }
@@ -210,7 +212,7 @@ function LabelsPage({ team }: { team: TeamView }) {
   }
   return (
     <>
-      <Labels
+      <Labels virtual={virtual}
         {...{ team, labels, counts, off, useSend, useUnsaved, useDrafts, edit }}
         useField={useNotedField}
         onIssues={(one) => {

@@ -47,7 +47,7 @@ test('an older finished cycle stays in the list, while cycles below it still fol
       onShowIssues={noop}
     />,
   )
-  expect(html).toContain('Cycle 3')
+  expect(html).toMatch(/Cycle 6.*Cycle 5.*Cycle 4.*Cycle 3/)
   expect(html).not.toContain('Cycle 2')
   expect(html).toContain('Show 2 more')
 })
