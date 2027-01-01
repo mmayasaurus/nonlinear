@@ -111,7 +111,11 @@ fn take_away(folder: &Path) {
     }
     // Each of these fails if anything is in it.
     for name in FOLDERS {
-        let _ = fs::remove_dir(folder.join(name));
+        let at = folder.join(name);
+        // What lies in a linked folder is somebody else's, also if it's empty.
+        if at.parent().is_some_and(is_real_folder) {
+            let _ = fs::remove_dir(at);
+        }
     }
     if fs::read_dir(folder).is_ok_and(|left| left.count() == 1) {
         let _ = fs::remove_file(at);
@@ -160,6 +164,7 @@ mod tests {
         create_dir(&data).unwrap();
         create_dir(&outside).unwrap();
         write(outside.join("work"), "mine").unwrap();
+        create_dir(outside.join("info")).unwrap();
         // As after a hard stop: nobody was left to take it away.
         let leave = || {
             let left = scratch_folder(&data).unwrap();
@@ -206,6 +211,7 @@ mod tests {
             "Terminal may not have come to this one yet"
         );
         assert!(linked.join("objects/work").exists());
+        assert!(linked.join("objects/info").exists());
 
         // Nothing is made or cleared behind a link, and nothing is made elsewhere instead.
         let (behind, away) = (leave(), dir.path().join("away"));
