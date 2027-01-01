@@ -71,7 +71,12 @@ fn seen_by(op: &Op) -> fn() {
         | Op::LeftOut { .. } => who_and_where,
         Op::RunsOn => which_account_and_which_hooks,
         Op::AskPause { .. } | Op::Next { .. } => what_is_next,
-        Op::List(_) | Op::Areas { .. } | Op::Mine | Op::Search { .. } => what_is_looked_for,
+        Op::List(_)
+        | Op::Areas { .. }
+        | Op::Mine
+        | Op::Map { .. }
+        | Op::Find { .. }
+        | Op::Search { .. } => what_is_looked_for,
         Op::Folders | Op::Folder { .. } => what_the_window_asks_of_the_mac,
         Op::Pages { .. }
         | Op::Page { .. }
@@ -179,6 +184,8 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::TextPageLinks { .. }
             | WindowOp::ProjectFiles { .. }
             | WindowOp::PageFile { .. }
+            | WindowOp::Finding
+            | WindowOp::ChangeFinding(_)
             | WindowOp::PagesMap { .. }
             | WindowOp::IssuesLines { .. }
             // It gives back a text, and only the everyday copy asks for one.
@@ -932,11 +939,45 @@ async fn what_is_looked_for() {
     assert_eq!(lamps, ["A lamp", "Another lamp"]);
     assert_eq!(search("lamp", 1).await.len(), 1);
     assert_eq!(search("table", 0).await, ["A table"]);
+    let found: nonlinear_wire::Finds = ask(
+        &s,
+        &a,
+        Op::Find {
+            words: "lamp".into(),
+            limit: Some(1),
+            how: nonlinear_wire::How::Best,
+            expand: false,
+        },
+    )
+    .await;
+    assert_eq!((found.hits.len(), found.more), (1, 1));
+    assert!(found.by_words_only.is_some());
+    let map: nonlinear_wire::PageMap = ask(
+        &s,
+        &a,
+        Op::Map {
+            name: None,
+            all: false,
+        },
+    )
+    .await;
+    assert!(map.lines.is_empty());
 }
 
 #[tokio::test]
 async fn what_is_read() {
     let (s, window, _) = with_a_window(CopyKind::Test);
+    let finding: nonlinear_wire::FindingState =
+        ask(&s, &window, Op::Window(WindowOp::Finding)).await;
+    assert!(!finding.supported);
+    let _: () = ask(
+        &s,
+        &window,
+        Op::Window(WindowOp::ChangeFinding(
+            nonlinear_wire::FindingAction::ReadNew,
+        )),
+    )
+    .await;
     let page: i64 = ask(
         &s,
         &s.owner(),

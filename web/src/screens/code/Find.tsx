@@ -256,7 +256,7 @@ export function Find({ id, folder, onClose, open }: {
           </div>
           <div className="code-tools">
             <span role="status" className="code-title">
-              {problem ?? count(results)}{' '}
+              This work folder · {problem ?? count(results)}{' '}
               {hidden > 0 && `Left out ${String(hidden)} ${hidden === 1 ? 'file that may hold passwords' : 'files that may hold passwords'}.`}
             </span>
             <Keys press={['↑', '↓']} /> Choose <Keys press={['Enter']} /> Open

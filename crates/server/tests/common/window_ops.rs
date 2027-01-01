@@ -607,6 +607,8 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             },
             same: Some(false),
         },
+        WindowOp::Finding,
+        WindowOp::ChangeFinding(nonlinear_wire::FindingAction::ReadNew),
     ]);
     ops
 }

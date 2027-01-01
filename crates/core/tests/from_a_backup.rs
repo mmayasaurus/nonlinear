@@ -156,6 +156,8 @@ fn goes_back(p: &mut Place, to: &Snapshot) {
 /// beside the copies says: the first start does the same.
 #[test]
 fn a_backup_that_was_put_back_by_hand_says_so_and_gives_nobody_a_claim_back() {
+    use nonlinear_core::find::{Numbers, WIDTH};
+    let stop = std::sync::atomic::AtomicBool::new(false);
     for by_hand in [false, true] {
         let p = place();
         let dir = tempfile::Builder::new()
@@ -166,6 +168,11 @@ fn a_backup_that_was_put_back_by_hand_says_so_and_gives_nobody_a_claim_back() {
         p.store
             .add_docs_folder(&owner_ctx(), &picked, None, true, false)
             .unwrap();
+        if by_hand {
+            p.store
+                .set_pref(&owner_ctx(), "finding.meaning", true.into())
+                .unwrap();
+        }
         let (snapshot, a, key) = worked(&p);
         p.clock.advance(40 * DAY);
         let new = p.top.path().join("new");
@@ -173,11 +180,39 @@ fn a_backup_that_was_put_back_by_hand_says_so_and_gives_nobody_a_claim_back() {
             fs::create_dir(&new).unwrap();
             let to = new.join("nonlinear.db");
             fs::copy(snapshot.dir.join("nonlinear.db"), to).unwrap();
+            // A hand restore may leave the previous reader’s stamp beside the backup.
+            let round = p.store.finding_round();
+            p.store
+                .prepared_passages(&round, &[], None, false, &stop)
+                .unwrap();
+            assert!(
+                p.store
+                    .same_reader(&round, &Numbers([1; WIDTH]), &stop)
+                    .unwrap()
+            );
+            fs::copy(p.data.join("finding.db"), new.join("finding.db")).unwrap();
         } else {
             restore_into(&snapshot.dir, &new).unwrap();
         }
         let store = Arc::new(Store::open(Home::open(&new).unwrap(), p.clock.clone()).unwrap());
         store.start_worked().unwrap();
+        assert!(!store.finding().unwrap().meaning);
+        assert_eq!(store.finding_after_backup().unwrap(), by_hand);
+        if by_hand {
+            store
+                .set_pref(&owner_ctx(), "finding.meaning", false.into())
+                .unwrap();
+            assert!(!store.finding_after_backup().unwrap());
+        }
+        let round = store.finding_round();
+        store
+            .prepared_passages(&round, &[], None, false, &stop)
+            .unwrap();
+        assert!(
+            store
+                .same_reader(&round, &Numbers([2; WIDTH]), &stop)
+                .unwrap()
+        );
         let restored = store.docs_folders(&owner_ctx()).unwrap().remove(0);
         assert!(!restored.agents);
         store

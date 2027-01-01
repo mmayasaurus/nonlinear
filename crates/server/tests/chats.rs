@@ -772,6 +772,8 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
             | Op::Links { .. }
             | Op::Comments { .. }
             | Op::File { .. }
+            | Op::Map { .. }
+            | Op::Find { .. }
             | Op::Search { .. }
             | Op::Brief { .. }
             | Op::Claim { .. }
@@ -907,6 +909,8 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | WindowOp::TextPageLinks { .. }
                 | WindowOp::ProjectFiles { .. }
                 | WindowOp::PageFile { .. }
+                | WindowOp::Finding
+                | WindowOp::ChangeFinding(_)
                 | WindowOp::PagesMap { .. }
                 | WindowOp::IssuesLines { .. }
                 | WindowOp::FarPicture { .. }

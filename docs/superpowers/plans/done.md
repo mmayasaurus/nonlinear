@@ -262,6 +262,10 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | finding/1 | finished | #71 | |
 | finding/2 | finished | #88 | |
 | finding/3 | finished | #127 | |
+| finding/4 | begun | #0 | A server thread reads passages, saves numbers in finding.db and falls back to words when a question takes too long. Finding offers two checked downloads or a local model the owner chooses. A stand-in answered the questions. The separate finder, real downloads, isolation and load trials are still to do. |
+| finding/5 | begun | #0 | Find checks access on each search and reuses unchanged passages in memory. Hits have a place, heading, reason and page check. Chats are for the owner by words. Folder notes stay on disk. Attached text and a PDFKit sample worked. On 50,000 short passages the last three runs took 27–49 ms after a first search of 392–401 ms. Earlier runs had pauses. See [timings](../../notes/finding-results.md). The PDF reader in its sandbox still needs a try. |
+| finding/6 | begun | #0 | The command and MCP gave the same map and passage on a test copy. Briefings give linked pages first, then pages that fit the title by words or meaning. A stand-in gave the older reply. Trying the previous release in both directions is still to do. |
+| finding/7 | begun | #0 | Search and the command menu share results and follow reading progress. Search has previews and links to passages. Preferences has Finding and its guide article, and Docs keeps its map. The browser and VoiceOver tries are still to do. |
 | guide/1 | finished | #171, #195 | |
 | guide/2 | begun | #187 | Reading article heads, checking shape, the Vite plugin and the Article component are built. Resolving `setting:` forms waits on stage 13's `SETTINGS` table, and `head.ts` still accepts `tried: not yet`. |
 | guide/3 | finished | #189 | |

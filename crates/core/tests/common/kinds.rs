@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 /// What looks like a kind of event in the core's sources and isn't one: the names of
 /// three requests, the names of settings that are readings/notes, columns, and a file's name in
 /// a test.
-const NO_KINDS: [&str; 12] = [
+const NO_KINDS: [&str; 14] = [
     "backup.failed",
     "backup.made",
     "backup.told",
@@ -22,6 +22,8 @@ const NO_KINDS: [&str; 12] = [
     "cs.kind",
     "pass.step",
     "welcome.step",
+    "finding.meaning",
+    "finding.enabled",
 ];
 
 /// Everything between quotes that is two words with a dot between them, apart from the

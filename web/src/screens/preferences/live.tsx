@@ -8,6 +8,7 @@ import { LeftForLater } from '../welcome/left.tsx'
 import { LivePractice, LivePracticeSetting } from '../practice/live.tsx'
 import { LiveShortcut } from '../quick/shortcut.tsx'
 import type { ScreenProps } from '../shell/screen.ts'
+import { Finding } from './finding.tsx'
 import { Preferences } from './general.tsx'
 import type { Saving, Written } from './head.tsx'
 import { AskTheMac, failed, useMac } from './mac-notices.tsx'
@@ -18,6 +19,7 @@ import { tellings, type Telling } from './telling.ts'
 // Preferences, with what the store has.
 
 export function PreferencesScreen({ page }: ScreenProps) {
+  if (page === 'finding') return <LiveFinding />
   if (page === 'practice') return <LivePractice />
   return page === 'look' ? <Appearance /> : page === 'backups' ? <LiveBackups /> : <General />
 }
@@ -40,6 +42,11 @@ function useSaving({ isSaving, isWaiting }: OwnersName, isAsking = false): Savin
 
 const writtenOf = ({ writing, refused }: OwnersName): Written | undefined =>
   writing.isWritten ? { what: 'Your name', wasRefused: refused?.name === writing.value.trim() } : undefined
+
+export function LiveFinding() {
+  const name = useOwnersName(false)
+  return <Finding saving={useSaving(name)} written={name.isSaving ? undefined : writtenOf(name)} />
+}
 
 function Appearance() {
   const name = useOwnersName(false)
