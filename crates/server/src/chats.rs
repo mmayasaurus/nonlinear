@@ -1236,7 +1236,9 @@ fn begin(app: &Arc<App>, chat: i64, request: Request) {
         if book.running.get(&chat).is_some_and(|r| {
             reload
                 || r.program.has_ended()
-                || initial.as_ref().is_ok_and(|now| now.context != r.context)
+                || initial
+                    .as_ref()
+                    .is_ok_and(|now| !now.context.same_start(r.context))
         }) {
             book.take_program(chat)
         } else {

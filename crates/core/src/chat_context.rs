@@ -26,6 +26,14 @@ pub enum MemoryAsk {
 }
 
 impl ChatContext {
+    /// The host checks approval on each write. Only program settings affect resuming.
+    pub fn same_start(self, other: Self) -> bool {
+        Self {
+            ask: other.ask,
+            ..self
+        } == other
+    }
+
     pub(crate) fn read(
         conn: &Connection,
         row: &ChatRow,

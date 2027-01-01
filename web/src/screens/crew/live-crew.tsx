@@ -157,7 +157,7 @@ export function LiveCrew() {
   }
   const member = members.find((one) => String(one.crew.id) === chosen)
   const account = accounts?.find((one) => one.label === member?.crew.account)
-  const program = account?.own_key ? 'other' : account?.program ?? programIds.find((id) => programs[id].family === member?.crew.family)
+  const program = account?.program ?? programIds.find((id) => programs[id].family === member?.crew.family)
   const form = { onAskAgain, crew, retired, accounts, teams, accountsHref: links.accounts, writing, drop, off, onClose: close }
   return (
     <>

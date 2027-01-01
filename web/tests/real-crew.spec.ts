@@ -146,8 +146,17 @@ test.describe('the crew', () => {
     await expect(ask(all)).toContainText('Default from all agents · Always')
     await button(all, / Memory, Work in a project$/).click()
     await all.getByRole('option', { name: 'Off', exact: true }).click()
-    await expect(all.getByText('You won’t be asked to save memories. Memory is off.').first()).toBeVisible()
-    await expect(ask(all)).toHaveCount(0)
+    await expect(ask(all)).toContainText('Default from all agents · Always')
+    await ask(all).click()
+    await all.getByRole('option', { name: 'Never', exact: true }).click()
+    await expect(ask(all)).toContainText('Never')
+    await expect(button(all, / Memory, Work in a project$/)).toContainText('Off')
+
+    await nonlinear.call({ window: { add_account: { label: 'GLM', program: 'codex', own_key: true, usual: false } } })
+    await nonlinear.call({ owner: { add_crew: { name: 'agent-b', family: 'GLM', portrait: null, strengths: '', account_label: 'GLM', teams: [] } } })
+    await menu(other, 'agent-b', 'Memory and rules…')
+    await expect(other.getByText('Codex shares one memory across all projects.')).toBeVisible()
+    await expect(ask(other)).toHaveCount(0)
   })
 
   test('a pause leaves current work alone, and one Undo restores the changes shown', async ({ nonlinear, openWindow }) => {
