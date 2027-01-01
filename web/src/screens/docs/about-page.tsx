@@ -25,6 +25,7 @@ const MOST = 2
 const NOBODY = ' nobody'
 
 export interface AboutProps extends Pick<PageChanges, 'onOwner' | 'onCheck'> {
+  notes?: ReactNode
   page: PageView
   about: AboutPage | undefined
   /** Why that couldn't be loaded. */
@@ -49,7 +50,7 @@ export interface AboutProps extends Pick<PageChanges, 'onOwner' | 'onCheck'> {
 /** What else there is to know about a page: who has it open, whose it is and until when it is
     good, what has a link to it, and what became of it. It stands beside the page until its button
     is pressed again. */
-export function About({ page, about, notLoaded, crew, ownerName, faceOf, what, onVersions, onShare, onClose, closeRef, returnTo, onOwner, onCheck, off }: AboutProps) {
+export function About({ page, notes, about, notLoaded, crew, ownerName, faceOf, what, onVersions, onShare, onClose, closeRef, returnTo, onOwner, onCheck, off }: AboutProps) {
   const face = (name: string, size: number) => <Portrait name={name === 'owner' ? ownerName : name} face={faceOf(name)} owner={name === 'owner'} size={size} silent />
   const owner = usePicked(page.owner, (to) => onOwner(page.id, to))
   const until = usePicked<string | null | undefined>(typeof page.checked === 'object' && 'until' in page.checked ? page.checked.until : undefined, (to) => onCheck(page.id, to ?? null, ''))
@@ -61,6 +62,7 @@ export function About({ page, about, notLoaded, crew, ownerName, faceOf, what, o
         <span className="docs-about-close">
           <IconButton ref={closeRef} icon="close" iconSize={17} label="Close this column" onPress={onClose} />
         </span>
+        {notes}
         {page.here.length > 0 && (
           <Section name="Here now">
             {page.here.map(({ name, doing }) => (

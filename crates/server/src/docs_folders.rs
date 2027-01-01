@@ -9,8 +9,8 @@ use std::time::{Duration, Instant};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use nonlinear_core::{
     Ctx, ask_disk,
-    code::{Fenced, holds_passwords, inside},
-    docs_folders::DocsFolder,
+    code::{Fenced, holds_passwords},
+    docs_folders::{DocsFolder, TEXT, inside},
     linked_names, new_key,
 };
 use nonlinear_wire::{
@@ -22,7 +22,6 @@ use serde_json::{Value, json};
 use crate::{App, kinds, refusal::Refusal};
 
 const PAGE: usize = 200;
-const TEXT: u64 = 1024 * 1024;
 const MEDIA: u64 = 16 * TEXT;
 
 pub(crate) fn missing() -> Refusal {
@@ -48,6 +47,8 @@ pub(crate) fn list(app: &App, ctx: &Ctx, window: bool) -> Result<Value, Refusal>
                 project: f.project,
                 agents: f.agents,
                 hidden: f.hidden,
+                write: f.write && (window || f.agent_write),
+                agent_write: f.agent_write,
                 path: window.then_some(f.path)
             })
             .collect::<Vec<_>>()
@@ -96,6 +97,66 @@ pub(crate) fn choice(app: &App, ctx: &Ctx, op: &WindowOp) -> Result<DocsFolder, 
             }
         }
         _ => Err(missing()),
+    }
+}
+
+pub(crate) fn edit_file(
+    app: &App,
+    ctx: &Ctx,
+    id: i64,
+    revision: i64,
+    edit: &nonlinear_wire::DocsEdit,
+    desk: std::sync::Arc<dyn crate::desk::Desk>,
+) -> Result<Result<Value, crate::code::save::Target>, Refusal> {
+    if app.is_only_looked_at() || app.is_practice() {
+        return Err(missing());
+    }
+    use nonlinear_wire::DocsEdit;
+    let editable = |path: &str| -> Result<(), Refusal> {
+        if !matches!(
+            kind(path),
+            DocsKind::Note | DocsKind::Text | DocsKind::Table
+        ) {
+            return Err(Refusal::invalid(
+                "This file can’t be edited as text. Open it in another app.",
+            ));
+        }
+        Ok(())
+    };
+    match edit {
+        DocsEdit::Rename { path, to, .. } => {
+            editable(path)?;
+            editable(to)?;
+        }
+        DocsEdit::Text { path, .. }
+        | DocsEdit::Create { path }
+        | DocsEdit::Recreate { path, .. }
+        | DocsEdit::Trash { path, .. } => editable(path)?,
+        DocsEdit::Restore { .. } | DocsEdit::RestoreOver { .. } => {}
+    }
+    let mut question = None;
+    let saved = app.store.write_docs_text_if(
+        ctx,
+        id,
+        revision,
+        edit,
+        |path, parent| {
+            if !crate::code::save::asks(&path.to_string_lossy()) {
+                return true;
+            }
+            let target = (path.to_owned(), parent);
+            match crate::code::save::approved(app, &target) {
+                Ok(true) => return true,
+                Ok(false) => question = Some(Ok(target)),
+                Err(why) => question = Some(Err(why)),
+            }
+            false
+        },
+        move |item| desk.to_the_trash(item).map_err(std::io::Error::other),
+    )?;
+    match saved {
+        Some(id) => Ok(Ok(json!(id))),
+        None => Ok(Err(question.ok_or_else(missing)??)),
     }
 }
 
@@ -205,6 +266,58 @@ pub(crate) fn for_agent(
     )
 }
 
+/// Agents have no path to the Mac picker, to past versions, or to file
+/// operations like renaming. Only a text returned by the shared reader
+/// can be edited, with the stamp for that exact version.
+pub(crate) fn edit_shared(
+    app: &App,
+    ctx: &Ctx,
+    name: &str,
+    path: String,
+    from: String,
+    text: String,
+) -> Result<Value, Refusal> {
+    let key = name_key(name);
+    let folder = places(app, ctx)?
+        .into_iter()
+        .find(|f| f.agents && f.write && f.agent_write && name_key(&f.name) == key)
+        .ok_or_else(missing)?;
+    if !matches!(ctx.actor, nonlinear_core::Actor::Crew(_))
+        || !matches!(
+            kind(&path),
+            DocsKind::Note | DocsKind::Text | DocsKind::Table
+        )
+    {
+        return Err(missing());
+    }
+    if !app.store.has_answered(ctx)? {
+        // A grant for the owner's own saves never authorizes an agent's startup file.
+        if crate::code::save::asks(&format!("{}/{path}", folder.path)) {
+            return Err(Refusal::forbidden(
+                "This file can change what runs on this Mac. Ask the owner to edit it in Docs.",
+            ));
+        }
+        let seen = for_agent(app, ctx, name, path.clone(), 0)?;
+        if seen["file"]["stamp"].as_str() != Some(&from) {
+            return Err(Refusal::invalid(
+                "This file changed. Read it again with non folder before editing.",
+            ));
+        }
+    }
+    let edit = nonlinear_wire::DocsEdit::Text {
+        path,
+        base: from,
+        text,
+    };
+    Ok(json!(app.store.write_docs_text(
+        ctx,
+        folder.id,
+        folder.revision,
+        &edit,
+        |_| { Err(std::io::ErrorKind::PermissionDenied.into()) }
+    )?))
+}
+
 struct Look {
     path: String,
     words: String,
@@ -218,7 +331,8 @@ struct Look {
 fn read(app: &App, ctx: &Ctx, folder: DocsFolder, look: Look) -> Result<Value, Refusal> {
     let here = folder.clone();
     let window = look.window;
-    let answer =
+    let path = look.path.clone();
+    let mut answer =
         ask_disk(Path::new(&folder.path), move || look.at(&here)).unwrap_or(Ok(DocsRead::Away))?;
     // Permission may have been withdrawn while the disk was answering.
     if !places(app, ctx)?.contains(&folder)
@@ -229,6 +343,29 @@ fn read(app: &App, ctx: &Ctx, folder: DocsFolder, look: Look) -> Result<Value, R
             ))
     {
         return Err(missing());
+    }
+    if !window
+        && folder.write
+        && folder.agent_write
+        && let DocsRead::File {
+            kind: DocsKind::Note | DocsKind::Text | DocsKind::Table,
+            text: Some(text),
+            stamp,
+            ..
+        } = &mut answer
+    {
+        *stamp = folder.edit_stamp(&path, text);
+    }
+    if window
+        && folder.write
+        && let DocsRead::File {
+            kind: DocsKind::Note | DocsKind::Text | DocsKind::Table,
+            text: Some(text),
+            recovery,
+            ..
+        } = &mut answer
+    {
+        *recovery = app.store.docs_recovery(ctx, &folder, &path, text)?;
     }
     Ok(json!(answer))
 }
@@ -456,9 +593,17 @@ impl Look {
         let limit = if is_media && self.window { MEDIA } else { TEXT };
         let mut bytes = Vec::new();
         // For an oversized file only the password check needs any bytes.
-        file.take(if size > limit { 4096 } else { limit + 1 })
+        (&file)
+            .take(if size > limit { 4096 } else { limit + 1 })
             .read_to_end(&mut bytes)
             .map_err(|_| missing())?;
+        if (size <= limit && bytes.len() as u64 != size)
+            || modified(&fstat(&file).map_err(|_| missing())?) != stamp
+        {
+            return Err(Refusal::invalid(
+                "The file changed while it was being read. Open it again.",
+            ));
+        }
         if holds_passwords(path, &bytes) {
             if !self.reveal {
                 return Ok(DocsRead::Protected);
@@ -501,6 +646,7 @@ impl Look {
             media,
             stamp,
             links,
+            recovery: None,
         })
     }
 }

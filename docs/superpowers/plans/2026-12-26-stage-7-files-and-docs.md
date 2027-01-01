@@ -731,7 +731,7 @@ a_note_in_another_encoding_is_only_shown()
 |---|---|---|
 | 1. Choose the folder, in the Mac's own window | It can be read | The Mac asks whether Nonlinear may look in there, and somebody said no. The button opens the right page of System Settings |
 | 2. Which project it belongs to, or none | The choice | |
-| 3. Later only. May Nonlinear write there? "Only look" is set | One file of ours there and back, after a yes | The disk can only be read, or it is a folder in a cloud whose files aren't here. It stays at "only look", and says why |
+| 3. Later only. May Nonlinear write there? "Read only" is set | One file of ours there and back, after a yes | The disk can only be read, or it is a folder in a cloud whose files aren't here. It stays at "only look", and says why |
 | 4. May agents see it? "No" is set | The choice, in the Mac's window | |
 | 5. Later only. *Notes:* one note is opened, changed by one letter and put back | It is byte for byte as before | Obsidian has it open and saves in between. It is tried again when that program is quiet |
 

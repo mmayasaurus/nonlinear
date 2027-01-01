@@ -2,6 +2,7 @@ import { use, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type
 import { FromOutside } from '../../icons/marks.tsx'
 import { Button, IconButton, MayBeOff } from '../../parts/button.tsx'
 import { Field } from '../../parts/field.tsx'
+import { inPageMenu, PageField } from '../../parts/page/page-field.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Markdown } from '../../parts/markdown.tsx'
 import { Menu, MenuItem } from '../../parts/menu.tsx'
@@ -59,7 +60,7 @@ export function useLeaving(leave: () => void) {
   )
   return ({ currentTarget, relatedTarget, target }: FocusEvent) => {
     // Going to another program isn't leaving the field. It still has the focus then.
-    if (document.activeElement === target || currentTarget.contains(relatedTarget)) return
+    if (document.activeElement === target || currentTarget.contains(relatedTarget) || inPageMenu(currentTarget, relatedTarget)) return
     const waitBesideGuide = () => {
       stop()
       const listening = new AbortController()
@@ -125,7 +126,7 @@ export function useLeaving(leave: () => void) {
       isOver.abort()
       // The click comes in the same turn as the end of the press, and right after it.
       setTimeout(() => {
-        if (currentTarget.contains(document.activeElement)) return
+        if (currentTarget.contains(document.activeElement) || inPageMenu(currentTarget, document.activeElement)) return
         if (currentTarget.isConnected && inGuide(document.activeElement)) waitBesideGuide()
         else now.current()
       })
@@ -453,7 +454,7 @@ export function TextInPlace({ place, label, text, outside, writing, onSave, onCl
               <Markdown text={it.shown} outside={outside} comment={comment?.id} />
             </div>
           ) : (
-            <Field label={comment?.isMine ? 'Edit comment' : label} hideLabel look="bare" lines={2} inputRef={field} value={it.shown} onChange={it.onChange} />
+            <PageField label={comment?.isMine ? 'Edit comment' : label} hideLabel look="bare" lines={2} inputRef={field} value={it.shown} onChange={it.onChange} />
           )}
           <div className="issue-text-foot">
             {/* While Nonlinear is away the field says itself where it is kept. */}

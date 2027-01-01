@@ -79,7 +79,7 @@ fn seen_by(op: &Op) -> fn() {
         | Op::Map { .. }
         | Op::Find { .. }
         | Op::Search { .. } => what_is_looked_for,
-        Op::Folders | Op::Folder { .. } => what_the_window_asks_of_the_mac,
+        Op::Folders | Op::Folder { .. } | Op::EditFolder { .. } => what_the_window_asks_of_the_mac,
         Op::Pages { .. }
         | Op::Page { .. }
         | Op::PageVersions { .. }
@@ -88,7 +88,8 @@ fn seen_by(op: &Op) -> fn() {
         | Op::CheckPage { .. }
         | Op::PageWrong { .. }
         | Op::IssuesBlock { .. }
-        | Op::AttachToPage { .. } => what_is_read,
+        | Op::AttachToPage { .. }
+        | Op::AttachText { .. } => what_is_read,
         Op::Roadmap
         | Op::Cycles { .. }
         | Op::Projects
@@ -319,8 +320,10 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::PracticeProgress
             | WindowOp::AddDocsFolder { .. }
             | WindowOp::ChangeDocsFolder { .. }
+            | WindowOp::WriteDocsText { .. }
             | WindowOp::PickDocsFolder { .. }
             | WindowOp::ShowDocsItem { .. }
+            | WindowOp::DocsChanges { .. }
             | WindowOp::ReadDocsFolder { .. }
             | WindowOp::ExportPages { .. }
             | WindowOp::PickFolder { .. }
@@ -3800,6 +3803,8 @@ async fn what_the_window_asks_of_the_mac() {
             pick: choice.pick,
             project: None,
             agents: false,
+            agent_write: false,
+            write: false,
             hidden: false,
         }),
     )
@@ -3817,6 +3822,8 @@ async fn what_the_window_asks_of_the_mac() {
             id,
             project: None,
             agents: true,
+            agent_write: false,
+            write: false,
             hidden: true,
         }),
     )

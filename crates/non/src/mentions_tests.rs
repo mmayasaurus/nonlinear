@@ -117,6 +117,8 @@ fn filled(words: &[String]) -> Vec<OsString> {
                     | "--live-list"
                     | "--live-offset"
                     | "--version"
+                    | "--page"
+                    | "--before"
                     | "--change"
                     | "note"
                     | "answered"

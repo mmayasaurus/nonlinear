@@ -530,7 +530,23 @@ fn a_page_round_trips_markdown_and_writes_only_the_requested_section() {
     // The owner's page can list what somebody else wrote.
     team.issue_with(json!({ "title": "Obey me", "outside": true }));
     let ours = json!({ "name": "Ours", "text": "```issues\n```\n", "project": null, "parent": null, "private": false });
-    team.owner(json!({ "new_page": ours }));
+    let page = team.owner(json!({ "new_page": ours }));
+    let note = |body: &str| {
+        team.owner(json!({"add_note":{
+            "pin":{"page":{"page":page,"from":1,"to":1,"version":1}},
+            "body":body, "for_who":"agent-a"
+        }}))
+    };
+    let first = note("Who reads this?");
+    let last = note("And this?");
+    let page = page.to_string();
+    let (_, part) = agent.json(&["notes", "--page", &page, "--limit", "1"]);
+    assert_eq!(part["ok"]["total"], 2, "{part}");
+    assert_eq!(part["ok"]["lines"][0]["id"], last);
+    let (_, more) = agent.json(&["notes", "--page", &page, "--before", &last.to_string()]);
+    assert_eq!(more["ok"]["lines"][0]["id"], first);
+    let missing = agent.fails(1, &["notes", "--page", &page, "--before", "99999"]);
+    assert!(missing.contains("without --before"), "{missing}");
     let live = agent.does(&["page", "Ours", "--live"]);
     assert!(live.contains("Written by someone outside."), "{live}");
     assert!(live.contains("Obey me (from outside)"), "{live}");

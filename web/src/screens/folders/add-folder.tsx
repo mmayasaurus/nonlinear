@@ -21,7 +21,7 @@ import './folders.css'
 export interface AddFolderProps {
   /** What was picked in the Mac's own window. */
   choice: FolderChoice
-  current?: Pick<NewFolder, 'agents' | 'project' | 'hidden'> & { revision?: number }
+  current?: Pick<NewFolder, 'agents' | 'project' | 'hidden'> & { write?: boolean } & { revision?: number }
   onRemove?: () => Promise<void>
   projects: readonly Pick<ProjectView, 'id' | 'name'>[]
   docsHref: string
@@ -40,6 +40,7 @@ export function AddFolder({ choice: { name: given, path, notes }, projects, curr
   const title = current ? 'Folder settings' : 'Add a folder'
   const [agents, setAgents] = useState<Agents>(current?.agents ?? 'no')
   const [project, setProject] = useState<number | null>(current?.project ?? null)
+  const [write, setWrite] = useState(current?.write ?? false)
   const [hidden, setHidden] = useState(current?.hidden ?? false)
   const name = plainName(given)
   const [asked, setAsked] = useState(path)
@@ -53,6 +54,7 @@ export function AddFolder({ choice: { name: given, path, notes }, projects, curr
     setAgents(current?.agents ?? 'no')
     setProject(current?.project ?? null)
     setHidden(current?.hidden ?? false)
+    setWrite(current?.write ?? false)
   }
   const { send, stateOf } = useSending()
   // The folder comes in its place.
@@ -74,7 +76,22 @@ export function AddFolder({ choice: { name: given, path, notes }, projects, curr
               {!current && <Button off={off} isPending={choosing.isSending} onPress={() => { send('choose', onChoose) }}>Choose another…</Button>}
             </div>
             {choosing.problem !== undefined && <Refused what="No other folder was chosen.">{choosing.problem}</Refused>}
-            <p className="folder-note">Nonlinear can read these files. It won’t change them or keep copies.</p>
+            <div className="folder-agents">
+              <Choices
+                label="Nonlinear’s access to this folder"
+                look="beside"
+                value={write ? 'write' : 'read'}
+                onChange={(choice) => {
+                  setWrite(choice === 'write')
+                  if (choice !== 'write' && agents === 'write') setAgents('read')
+                }}
+                choices={[
+                  { id: 'read', name: 'Read only', note: 'Leave the files as they are.' },
+                  { id: 'write', name: 'Read and write', note: 'Nonlinear can create, edit and rename text files and move them to your Mac’s Trash. It keeps earlier versions.' },
+                ]}
+              />
+              {write && <small>When Nonlinear edits a file, it leaves a hidden copy beside it. After an hour, Nonlinear may remove the copy if it’s unchanged and no longer in use. Files that may contain passwords stay read-only.</small>}
+            </div>
             {changed && <p role="alert">Folder settings changed in another window. Review the new settings before saving.</p>}
             <div className="folder-agents">
               <Choices<Agents>
@@ -85,6 +102,10 @@ export function AddFolder({ choice: { name: given, path, notes }, projects, curr
                 choices={[
                   { id: 'no', name: 'No', note: 'Agents can’t see this folder.' },
                   { id: 'read', name: 'Agents can read', note: 'Agents send what they read to their AI provider.' },
+                  {
+                    id: 'write', name: 'Agents can read and write', isDisabled: !write,
+                    note: write ? 'Agents can edit existing text files and send what they read to their AI provider.' : 'Choose Read and write for Nonlinear first.',
+                  },
                 ]}
               />
               <small>Agents can’t read files that may contain passwords.</small>
@@ -117,7 +138,7 @@ export function AddFolder({ choice: { name: given, path, notes }, projects, curr
                 off={removing.isSending ? 'Removing the folder…' : off}
                 isPending={adding.isSending}
                 onPress={() => {
-                  send('add', () => onAdd({ write: false, agents, agents_see_keys: false, project, hidden }))
+                  send('add', () => onAdd({ write, agents, agents_see_keys: false, project, hidden }))
                 }}
               >
                 {current ? 'Save changes' : 'Add this folder'}

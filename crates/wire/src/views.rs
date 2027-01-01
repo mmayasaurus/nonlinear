@@ -601,6 +601,9 @@ pub struct Attached {
     pub name: String,
     #[serde(default = "unmarked_name")]
     pub outside: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub joined_with: Option<u32>,
 }
 
 // A saved reply from before the mark was added can't vouch for the name.

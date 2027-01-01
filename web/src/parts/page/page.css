@@ -573,3 +573,58 @@
     background: var(--acc) !important;
   }
 }
+
+@layer parts {
+  .page-field {
+    min-width: 0;
+    flex: 1;
+
+    .field[hidden],
+    .page-end {
+      display: none;
+    }
+    .page-text {
+      flex: 1;
+      min-width: 0;
+      font: inherit;
+    }
+    .page-editor {
+      margin: 0;
+      padding: 0;
+    }
+    .field-box:has(.page-write:focus) {
+      border-color: var(--acc);
+    }
+    .page-write {
+      padding-block: 6px;
+    }
+  }
+}
+
+@layer parts {
+  .page-diagram-frame {
+    position: fixed;
+    inset: 0;
+    visibility: hidden;
+    pointer-events: none;
+  }
+
+  .page-diagram {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+    margin-block: 12px;
+
+    img {
+      max-width: 100%;
+      justify-self: center;
+      background: var(--card);
+    }
+    button {
+      justify-self: start;
+    }
+    textarea {
+      font-family: var(--font-code);
+    }
+  }
+}
