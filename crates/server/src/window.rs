@@ -1154,7 +1154,7 @@ pub(crate) async fn answer(
         WindowOp::Quick(what) => {
             if app.is_only_looked_at() {
                 return Err(Refusal::invalid(
-                    "Backup previews use a single window. Open Quick Add from Nonlinear.",
+                    "You can only open one window for this copy. Open Quick Add from Nonlinear.",
                 ));
             }
             if let nonlinear_wire::Quick::Open { issue } = &what
