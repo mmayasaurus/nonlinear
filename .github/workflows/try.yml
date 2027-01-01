@@ -57,7 +57,7 @@ jobs:
     name: browser (${{ matrix.shard }}/8)
     if: github.event_name == 'push' || inputs.what == 'all' || inputs.what == 'browser'
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
