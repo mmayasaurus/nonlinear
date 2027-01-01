@@ -1,13 +1,23 @@
 use super::*;
 use nonlinear_server::Places;
 
-fn with_program(program: &str, script: &str) -> (Server, Agent, tempfile::TempDir) {
-    with_desk(program, script, Arc::new(StandIn::default()))
+fn with_program(
+    program: &str,
+    script: &str,
+    places_at_once: usize,
+) -> (Server, Agent, tempfile::TempDir) {
+    with_desk(
+        program,
+        script,
+        places_at_once,
+        Arc::new(StandIn::default()),
+    )
 }
 
 fn with_desk(
     program: &str,
     script: &str,
+    places_at_once: usize,
     desk: Arc<StandIn>,
 ) -> (Server, Agent, tempfile::TempDir) {
     let home = tempfile::tempdir().unwrap();
@@ -18,7 +28,7 @@ fn with_desk(
     let key = window.key.clone();
     let s = Server::with(|settings| {
         settings.window = Some(window);
-        settings.chats_at_once = 1;
+        settings.chats_at_once = places_at_once;
         settings.talk_with = Some(nonlinear_server::talk::on_accounts(&places));
         settings.places = Some(places);
     });
@@ -42,8 +52,51 @@ async fn waiting(s: &Server, page: &Agent, chat: i64, why: Value) -> Value {
 }
 
 #[tokio::test]
+async fn a_slow_codex_start_leaves_another_account_free() {
+    let (s, page, home) = with_program("codex", include_str!("../stand-ins/codex"), 2);
+    let other = nonlinear_wire::NewAccount {
+        label: "Other".into(),
+        program: AiProgram::Codex,
+        own_key: false,
+        usual: false,
+    };
+    fs::create_dir_all(Places::under(home.path()).accounts.join("second")).unwrap();
+    let id = s
+        .store
+        .add_account(&owner_ctx(), &other, "second")
+        .unwrap()
+        .unwrap();
+    let models = s.call(&page, chats(json!("models"))).await.ok();
+    assert_eq!(models.as_array().unwrap().len(), 2, "{models}");
+    let chat = |account| {
+        s.store
+            .chat_new(
+                &owner_ctx(),
+                &NewChat {
+                    place: ChatPlace::Account {
+                        program: AiProgram::Codex,
+                        account,
+                    },
+                    model: "model-1".into(),
+                },
+            )
+            .unwrap()
+    };
+    let (slow, fast) = (chat(Some(id)), chat(None));
+    fs::write(home.path().join("hold"), "").unwrap();
+    s.call(&page, say(slow, "one")).await.ok();
+    until(|| home.path().join("waiting").exists()).await;
+    s.call(&page, say(fast, "two")).await.ok();
+    let answered = tokio::time::timeout(Duration::from_secs(5), ended(&s, fast)).await;
+    fs::write(home.path().join("release"), "").unwrap();
+    answered.unwrap();
+    assert_eq!(page_of(&s, &page, fast).await["said"][1]["words"], "reply");
+    ended(&s, slow).await;
+}
+
+#[tokio::test]
 async fn codex_shares_one_program_but_never_a_turn_or_a_paid_key() {
-    let (s, page, home) = with_program("codex", include_str!("../stand-ins/codex"));
+    let (s, page, home) = with_program("codex", include_str!("../stand-ins/codex"), 1);
     let models = s.call(&page, chats(json!("models"))).await.ok();
     assert_eq!(models.as_array().unwrap().len(), 1, "{models}");
     let steps = models[0]["can"][0]["steps"]["steps"].as_array().unwrap();
@@ -109,7 +162,7 @@ async fn codex_shares_one_program_but_never_a_turn_or_a_paid_key() {
 
 #[tokio::test]
 async fn claude_checks_each_init_before_any_words_and_resumes_after_a_restart() {
-    let (s, page, home) = with_program("claude", include_str!("../stand-ins/claude"));
+    let (s, page, home) = with_program("claude", include_str!("../stand-ins/claude"), 1);
     let models = s.call(&page, chats(json!("models"))).await.ok();
     assert_eq!(models.as_array().unwrap().len(), 1, "{models}");
     for words in [
@@ -313,7 +366,12 @@ async fn only_the_mac_can_give_this_chat_this_folder_and_this_command() {
             reason: "Keep this one here.".into(),
         })
     }));
-    let (s, page, home) = with_desk("claude", include_str!("../stand-ins/claude"), desk.clone());
+    let (s, page, home) = with_desk(
+        "claude",
+        include_str!("../stand-ins/claude"),
+        1,
+        desk.clone(),
+    );
     fs::write(home.path().join("mark-work"), "").unwrap();
     let (project, tree) = project_folder(&s, &desk, &home);
     let chat = begin(&s, &page).await;
@@ -677,7 +735,7 @@ async fn codex_needs_its_own_workspace_choice_and_answers_one_request_at_a_time(
             reason: String::new(),
         })
     }));
-    let (s, page, home) = with_desk("codex", include_str!("../stand-ins/codex"), desk.clone());
+    let (s, page, home) = with_desk("codex", include_str!("../stand-ins/codex"), 1, desk.clone());
     let (project, tree) = project_folder(&s, &desk, &home);
     let nested = tree.join("nested");
     fs::create_dir(&nested).unwrap();
