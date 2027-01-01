@@ -350,7 +350,17 @@ fn meant(app: &App, actor: Actor, op: &Op) -> Result<CanvasAsk, Refusal> {
                 }
                 ShotOf::All | ShotOf::Thing(_) => None,
             };
+            if let Some(width) = shot.width
+                && (!matches!(shot.of, ShotOf::Thing(_))
+                    || !target_now.html
+                    || !nonlinear_wire::SCREEN_SIDE.contains(&width))
+            {
+                return Err(Refusal::invalid(
+                    "Name one HTML screen and choose a width between 40 and 8,000 pixels.",
+                ));
+            }
             CanvasWants::Picture {
+                width: shot.width,
                 thing: target_now.thing,
                 area,
                 large: shot.large,

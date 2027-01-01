@@ -26,7 +26,7 @@ const APART: f64 = 80.;
 const MOST: usize = 6;
 
 /// The line in `canvas_screens`, and which version of its screen that is.
-fn html_of(item: &CanvasThing) -> Option<(i64, u32)> {
+pub(super) fn html_of(item: &CanvasThing) -> Option<(i64, u32)> {
     let mark = &item.body["customData"]["screen"];
     Some((
         mark["id"].as_i64()?,
@@ -228,6 +228,7 @@ pub(super) struct Kept {
     pub(super) html: String,
     pub(super) parts: Vec<ScreenPart>,
     pub(super) removed: Vec<String>,
+    pub(super) missing_links: Vec<String>,
 }
 
 // Older versions kept the list alone. A removal also needs the names
@@ -236,16 +237,25 @@ pub(super) struct Kept {
 #[serde(untagged)]
 enum Parts {
     List(Vec<ScreenPart>),
-    WithRemoved {
-        parts: Vec<ScreenPart>,
-        removed: Vec<String>,
-    },
+    WithDetails(Details),
 }
 
-fn read_parts(text: &str) -> Result<(Vec<ScreenPart>, Vec<String>), CoreError> {
+#[derive(serde::Deserialize)]
+struct Details {
+    parts: Vec<ScreenPart>,
+    removed: Vec<String>,
+    #[serde(default)]
+    missing_links: Vec<String>,
+}
+
+fn read_parts(text: &str) -> Result<Details, CoreError> {
     Ok(match serde_json::from_str(text)? {
-        Parts::List(parts) => (parts, vec![]),
-        Parts::WithRemoved { parts, removed } => (parts, removed),
+        Parts::List(parts) => Details {
+            parts,
+            removed: vec![],
+            missing_links: vec![],
+        },
+        Parts::WithDetails(details) => details,
     })
 }
 
@@ -254,13 +264,18 @@ fn kept(conn: &Connection, id: i64) -> Result<Kept, CoreError> {
     let (change, html, parts): (_, _, String) = conn
         .prepare_cached(sql)?
         .query_row([id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
-    let (parts, removed) = read_parts(&parts)?;
+    let Details {
+        parts,
+        removed,
+        missing_links,
+    } = read_parts(&parts)?;
     Ok(Kept {
         id,
         change,
         html,
         parts,
         removed,
+        missing_links,
     })
 }
 
@@ -275,7 +290,7 @@ pub(super) fn parts_now(
     let parts: String = conn
         .prepare_cached("SELECT parts FROM canvas_screens WHERE id=?1")?
         .query_row([id], |r| r.get(0))?;
-    Ok(Some((id, read_parts(&parts)?.0)))
+    Ok(Some((id, read_parts(&parts)?.parts)))
 }
 
 pub(super) fn unique(
@@ -341,7 +356,7 @@ fn free_place(conn: &Connection, canvas: i64) -> Result<(f64, f64), CoreError> {
 }
 
 fn fits(size: (u32, u32)) -> Result<(u32, u32), CoreError> {
-    let fine = |side| (40..=8000).contains(&side);
+    let fine = |side| nonlinear_wire::SCREEN_SIDE.contains(&side);
     if fine(size.0) && fine(size.1) {
         return Ok(size);
     }
@@ -433,10 +448,11 @@ fn put(
         .max(html_of(&item).map(|(_, version)| version))
         .unwrap_or(0)
         + 1;
-    let parts = if page.removed.is_empty() {
+    let parts = if page.removed.is_empty() && page.missing_links.is_empty() {
         serde_json::to_string(&page.parts)?
     } else {
-        json!({"parts":page.parts,"removed":page.removed}).to_string()
+        json!({"parts":page.parts,"removed":page.removed,"missing_links":page.missing_links})
+            .to_string()
     };
     tx.conn.execute(
         "INSERT INTO canvas_screens(canvas_id,n,version,change_no,author,at,html,parts) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",
@@ -666,6 +682,7 @@ impl Store {
             let there = version_of(tx.conn, canvas, &item, Some(version))?;
             let mut page = html::read(&there.html)?;
             html::carry(&there, &mut page);
+            page.missing_links = there.missing_links;
             let say = format!("Went back to version {version} of {}", item.name);
             put(tx, &place, Some(&item), ("", None), &page, (&say, None))
         })
@@ -714,6 +731,7 @@ impl Store {
                 version,
                 html,
                 parts: there.parts,
+                missing_links: (!there.missing_links.is_empty()).then_some(there.missing_links),
                 versions,
             })
         })
@@ -875,6 +893,7 @@ impl Store {
                         h: 1.,
                     },
                     part: None,
+                    preview: None,
                     html: None,
                 };
                 asked.entry(author).or_default().push(on);

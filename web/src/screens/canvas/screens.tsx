@@ -12,6 +12,8 @@ import type { ScreenPart } from '../../wire/ScreenPart.ts'
 import type { ScreenView } from '../../wire/ScreenView.ts'
 import { counted } from '../said/said.ts'
 import { cssOf, fill, FRAME, isPhone } from './frames.ts'
+import { copyLater } from '../copying.ts'
+import { canvasHref } from './called.ts'
 import { preview, type Preview } from './hand.ts'
 import { placeOf } from './marks.ts'
 import { nameOf, typeOf } from './said.ts'
@@ -79,8 +81,16 @@ export function Screens({ places, view, look, turn, draft, getScreen, onShown }:
   )
 }
 
+/** All visible HTML screens use this same closed frame, including Play and the width comparison. */
+export function ClosedFrame({ onLoad, title = 'Screen' }: { onLoad: (doc: Document) => void; title?: string }) {
+  return <iframe inert src={FRAME} sandbox="allow-same-origin" tabIndex={-1} title={title} onLoad={(event) => {
+    const doc = event.currentTarget.contentDocument
+    if (doc) onLoad(doc)
+  }} />
+}
+
 function Page({ id, n, html, version, draft, look, isDark: dark, turn, getScreen, onShown }: { id: string; n: number; html: number; version: number; look: ProjectLook | null; isDark: boolean } & Pick<Parameters<typeof Screens>[0], 'turn' | 'getScreen' | 'onShown' | 'draft'>) {
-  const frame = useRef<HTMLIFrameElement>(null)
+  const frame = useRef<Document | null>(null)
   /** How often the frame came with its empty page: a frame that is moved within the page begins anew. */
   const [loads, setLoads] = useState(0)
   const [its, setIts] = useState<{ html: number; view: ScreenView } | string>()
@@ -102,7 +112,7 @@ function Page({ id, n, html, version, draft, look, isDark: dark, turn, getScreen
   }, [html, turn, id])
   const css = useMemo(() => cssOf(look, dark), [look, dark])
   useEffect(() => {
-    const doc = frame.current?.contentDocument
+    const doc = frame.current
     if (loads === 0 || !doc || typeof its !== 'object') return
     if (its.html !== html || its.view.version !== version) return
     fill(doc, its.view.html, css, dark)
@@ -124,14 +134,33 @@ function Page({ id, n, html, version, draft, look, isDark: dark, turn, getScreen
   useEffect(() => () => { tell(id, null) }, [id])
   return (
     <>
-      <iframe ref={frame} src={FRAME} sandbox="allow-same-origin" tabIndex={-1} title="Screen" onLoad={() => { setLoads((n) => n + 1) }} />
+      <ClosedFrame onLoad={(doc) => { frame.current = doc; setLoads((n) => n + 1) }} />
       {typeof its === 'string' && <p><Words>{`This screen didn’t load. ${its}`}</Words></p>}
     </>
   )
 }
 
+export function copyScreen(canvas: number, thing: number) {
+  copyLater('the screen link', Promise.resolve(`${canvasHref(canvas)}?screen=${String(thing)}`))
+}
+
+interface PreviewOptions {
+  canvas: number
+  previewOff: string | undefined
+  onPreview: (thing: CanvasThing, play: boolean, fromMore?: boolean) => void
+}
+
+export function PreviewLines({ canvas, thing, previewOff, onPreview, fromMore = false }: PreviewOptions & { thing: CanvasThing; fromMore?: boolean }) {
+  const title = fromMore ? `Play from ${nameOf(thing).name}` : 'Play'
+  return <>
+    <MenuItem icon="play" off={previewOff} text={title} onAction={() => { onPreview(thing, true, fromMore) }}><Words>{title}</Words></MenuItem>
+    <MenuItem icon="beside" off={previewOff} onAction={() => { onPreview(thing, false, fromMore) }}>Compare widths</MenuItem>
+    <MenuItem icon="link" onAction={() => { copyScreen(canvas, thing.n) }}>Copy screen link</MenuItem>
+  </>
+}
+
 /** What each screen is called and who made it, above it, with what can be done with all of it. */
-export function ScreenLabels({ places, notes, onScreen, people, picked, isMarking, versions, broken, onAgain, onSelect, onVersions, onOpinions, onBack, onDark, onPick, onClear, onNotes, off, readOnly }: {
+export function ScreenLabels({ places, notes, onScreen, people, picked, isMarking, versions, broken, onAgain, selected, far, canvas, previewOff, onPreview, onSelect, onVersions, onOpinions, onBack, onDark, onPick, onClear, onNotes, off, readOnly }: PreviewOptions & {
   places: readonly Place[]
   notes: readonly CanvasNote[]
   onScreen: (area: Area) => Area
@@ -144,6 +173,8 @@ export function ScreenLabels({ places, notes, onScreen, people, picked, isMarkin
   /** Why some didn't load. */
   broken: ReadonlyMap<string, string>
   onAgain: () => void
+  selected: string | undefined
+  far: boolean
   onSelect: (id: string) => void
   onVersions: (thing: CanvasThing) => void
   onOpinions: (thing: CanvasThing) => void
@@ -162,7 +193,9 @@ export function ScreenLabels({ places, notes, onScreen, people, picked, isMarkin
     const [dark, onOther] = [isDark(shape), () => { onDark(thing.id, !isDark(shape)) }]
     const other = dark ? 'Show in light mode' : 'Show in dark mode'
     // On a screen that is far away there is only room for one button, so the menu has it then.
-    const hasRoom = w >= 230
+    const compact = far || w < 110
+    if (compact && selected !== thing.id && !broken.has(thing.id)) return null
+    const hasRoom = !compact && w >= 230
     const mark = thing.screen
     const { name } = nameOf(thing)
     const older = versions.get(thing.id)?.view.versions.filter(({ version }) => version !== mark?.version).toReversed() ?? []
@@ -171,20 +204,22 @@ export function ScreenLabels({ places, notes, onScreen, people, picked, isMarkin
     const said = notes.filter((note) => note.author !== 'owner' && note.state !== 'settled' && note.pin.canvas.spot.on[0]?.thing === thing.n)
     const authors = [...new Set(said.map(({ author }) => author))]
     return (
-      <div key={thing.id}>
+      <div key={thing.id} data-screen={thing.n}>
         <div className="canvas-label" style={{ left: x, top: y, maxWidth: Math.max(w + 24, 150) }}>
-          {by !== null && <Face who={by} people={people} size={28} />}
-          <Button look="plain" label={`Select ${name}${isPicked ? ', picked' : ''}`} onPress={() => { onSelect(thing.id) }}>
+          {!compact && by !== null && <Face who={by} people={people} size={28} />}
+          {!compact && <Button look="plain" label={`Select ${name}${isPicked ? ', picked' : ''}`} onPress={() => { onSelect(thing.id) }}>
             <span className="canvas-label-words">
               <strong><Words>{name}</Words></strong>
               {mark && <span><Words>{mark.waits_for === null ? `Version ${String(versions.get(thing.id)?.view.version ?? mark.version)}${isPicked && hasRoom ? ', picked' : ''}` : `Waiting for ${mark.waits_for}`}</Words></span>}
               {isGone(thing) && <span>Design not available</span>}
             </span>
-          </Button>
-          {isPicked && <Icon name="check" size={18} color="done" />}
+          </Button>}
+          {!compact && isPicked && <Icon name="check" size={18} color="done" />}
           {mark?.waits_for === null && hasRoom && <IconButton icon={dark ? 'sun' : 'moon'} label={`${other}: ${name}`} size={28} off={readOnly} onPress={onOther} />}
           {mark?.waits_for === null && (
             <Menu label={`More about ${name}`} width={250} button={<IconButton icon="more" label={`More about ${name}`} size={28} />}>
+              <PreviewLines {...{ canvas, thing, previewOff, onPreview }} />
+              <MenuRule />
               <MenuItem icon="mock" off={readOnly ?? off} onAction={() => { onVersions(thing) }}>Ask for versions…</MenuItem>
               <MenuItem icon="crew" off={readOnly ?? off} onAction={() => { onOpinions(thing) }}>Ask for opinions…</MenuItem>
               {isPicked
@@ -198,7 +233,7 @@ export function ScreenLabels({ places, notes, onScreen, people, picked, isMarkin
             </Menu>
           )}
         </div>
-        {!isMarking && <div className="canvas-below" style={{ left: x, top: y + h, width: Math.max(w, 150) }}>
+        {!isMarking && (!compact || broken.has(thing.id)) && <div className="canvas-below" style={{ left: x, top: y + h, width: Math.max(w, 150) }}>
           {broken.has(thing.id) && <Button size="small" icon="undo" label={`Reload ${name}`} off={off} onPress={onAgain}>Try again</Button>}
           {canChoose && !isPicked && !broken.has(thing.id) && mark?.waits_for === null && <Button size="small" label={`Pick ${name}…`} off={readOnly ?? off} onPress={() => { onPick(thing) }}>Pick this design…</Button>}
           {said.length > 0 && <Button size="small" look="quiet" icon="comment" onPress={onNotes}>{`${counted(said.length, 'note')} from ${authors.length === 1 ? authors[0] ?? '' : counted(authors.length, 'agent')}`}</Button>}

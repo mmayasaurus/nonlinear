@@ -48,8 +48,8 @@ async function smallEnough(picture: Blob) {
 /** `isOver`: nobody waits for it anymore. Then it breaks off, and the next question gets its turn. */
 export async function answerTo(store: Store, { canvas, wants, look }: CanvasAsk, isOver: AbortSignal): Promise<CanvasAnswer> {
   if ('picture' in wants) {
-    const { thing, area, large } = wants.picture
-    const made = await pictureOfCanvas(store, canvas, thing, look, { within: area, scale: thing === null && area === null ? 1 : 2, most: large ? LARGE : SIDE, patience: PATIENCE, isOver })
+    const { thing, area, large, width } = wants.picture
+    const made = await pictureOfCanvas(store, canvas, thing, look, { ...(width !== undefined && { width }), within: area, scale: thing === null && area === null ? 1 : 2, most: large ? LARGE : SIDE, patience: PATIENCE, isOver })
     if (!made) throw new NotThere('Nothing is drawn there anymore.')
     return { picture: { change: made.change, picture: await smallEnough(made.picture) } }
   }
