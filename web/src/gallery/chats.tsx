@@ -92,7 +92,9 @@ interface Kept {
   piece: number
 }
 const keep = (sample: Sample): Kept => ({
-  page: sample.page,
+  page: asked.has('may')
+    ? { ...sample.page, chat: { ...sample.page.chat, work: { project: 1, path: '/worktree', branch: 'main', own_copy: true, folder: 'worktree', asking: true, mode: 'Ask me before anything' } } }
+    : sample.page,
   drafts: sample.typed === undefined ? {} : { [WORDS]: { from: '', text: sample.typed } },
   files: sample.files ?? [], saving: {}, second: {}, known: asked.has('two') ? sample.page : undefined, sample, piece: 0,
 })
@@ -252,6 +254,13 @@ function All({ place }: { place: string }) {
       })
     }
     const does: ChatDoes = {
+      onWork: (project) => {
+        did('work pane', project)
+        change(id, (it) => {
+          const { work, ...chat } = it.page.chat
+          return { ...it, page: { ...it.page, chat: work?.asking ? { ...chat, work: { ...work, asking: false } } : chat } }
+        })
+      },
       onSaveMarkdown: (words) => { did('save Markdown', words); toast({ text: 'This would save the chat as Markdown.' }) },
       onChatsKey: (action) => { did('open Chats', action) },
       onSay: (words, then) => {

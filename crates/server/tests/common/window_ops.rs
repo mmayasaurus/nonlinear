@@ -418,6 +418,7 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
         }),
         WindowOp::Chats(ChatOp::New {
             model: 1,
+            for_work: None,
             tuning: None,
         }),
         WindowOp::Chats(ChatOp::Say {
@@ -526,6 +527,10 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
         WindowOp::Chats(ChatOp::MacStop { model: 1 }),
         WindowOp::Chats(ChatOp::MacBefore { model: 1 }),
         WindowOp::Chats(ChatOp::MacKey { model: 1 }),
+        WindowOp::Chats(ChatOp::WorkPane {
+            chat: 1,
+            project: None,
+        }),
         WindowOp::Chats(ChatOp::Plan { project: 1 }),
         WindowOp::Chats(ChatOp::Lead {
             project: 1,

@@ -460,6 +460,37 @@ fn outside_reports_stay_in_triage_even_after_another_automation() {
 }
 
 #[test]
+fn a_run_in_the_future_counts_toward_neither_limit() {
+    for (minute, hour) in [(200, 1), (1, 10)] {
+        let b = Bench::quick();
+        let first = b.issue("One");
+        let second = if hour == 1 {
+            first.clone()
+        } else {
+            b.issue("Two")
+        };
+        let rule: Automation = serde_json::from_value(json!({
+            "id":0,"name":"Note","team":"TST","when":{"changed":"title"},
+            "then":[{"comment":"Changed"}],"only_if":[],"on":true,"minute":minute,"hour":hour
+        }))
+        .unwrap();
+        b.store
+            .save_automation(&owner_ctx(), None, &rule, None)
+            .unwrap();
+        set(&b, &first, Field::Title, json!("One"), json!("Two")).unwrap();
+        assert_eq!(row(&b, &first).comments, 1);
+        b.clock.advance(120_000);
+        b.clock.advance(-3_600_000);
+        set(&b, &second, Field::Title, json!("Two"), json!("Three")).unwrap();
+        assert_eq!(row(&b, &second).comments, if hour == 1 { 2 } else { 1 });
+        assert!(b.store.automations("TST").unwrap()[0].on);
+        b.clock.advance(-1);
+        set(&b, &second, Field::Title, json!("Three"), json!("Four")).unwrap();
+        assert!(!b.store.automations("TST").unwrap()[0].on);
+    }
+}
+
+#[test]
 fn a_circle_stops_both_rules_and_each_failure_is_told_once() {
     let b = Bench::quick();
     let id = b.issue("Circle");

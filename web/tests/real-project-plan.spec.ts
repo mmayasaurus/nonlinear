@@ -58,6 +58,20 @@ test('a project opens on its plan, where a milestone is added, filled and follow
   await expect(issues).toHaveCount(0)
   await expect(read).toBeVisible()
   await expect(added).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(read).toHaveCount(0)
+
+  // Words that were never saved go with the draft, and one Undo brings back both.
+  await agent.call({ draft_update: { project: 'Wool', over: null, health: 'on_track', text: 'The dye is here.' } })
+  const words = page.getByRole('textbox', { name: 'Update text' })
+  await expect(words).toHaveValue('The dye is here.')
+  await words.fill('The dye is here, and it is blue.')
+  // Right after an agent's change the page takes no press.
+  await page.waitForTimeout(500)
+  await page.getByRole('button', { name: 'Discard draft' }).press('Enter')
+  await expect(words).toHaveValue('')
+  await page.locator('.toast').filter({ hasText: 'Discarded the project update draft.' }).getByRole('button', { name: 'Undo' }).click()
+  await expect(words).toHaveValue('The dye is here, and it is blue.')
 })
 
 test('a project can wait for a project on another team', async ({ nonlinear, openWindow }) => {

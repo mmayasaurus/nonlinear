@@ -70,6 +70,28 @@ impl TalkWith for Programs {
             None => Err(TalkError::NoProgram),
         }
     }
+
+    fn start_work(
+        &self,
+        account: &Account,
+        run: &ChatToRun,
+        stop: &AtomicBool,
+        work: Arc<crate::chats::runner::Work>,
+    ) -> Result<Box<dyn Talk>, TalkError> {
+        if account.own_key || place(account) != run.place {
+            return Err(TalkError::SignIn);
+        }
+        match account.program {
+            nonlinear_wire::AiProgram::Claude => {
+                claude::start_work(&self.places, account, run, stop, work)
+            }
+            nonlinear_wire::AiProgram::Codex => {
+                self.codex
+                    .start_work(&self.places, account, run, stop, work)
+            }
+            _ => Err(TalkError::NoProgram),
+        }
+    }
 }
 
 fn place(account: &Account) -> ChatPlace {
@@ -134,6 +156,7 @@ pub(super) fn model<'a>(
         });
     }
     Some(ModelView {
+        can_work: None,
         id: 0,
         name: name.into(),
         place: place(account),

@@ -7,6 +7,7 @@ esac
 exec /usr/bin/python3 -I -u -c '
 import json, os, pathlib, sys, uuid
 home = pathlib.Path.home()
+personal = pathlib.Path(os.getenv("CODEX_HOME") or home / ".codex") / "AGENTS.md"
 assert os.getenv("ANTHROPIC_CONFIG_DIR") == "/var/empty"
 assert not any(os.getenv(key) for key in ("OPENAI_API_KEY", "CODEX_API_KEY", "ANTHROPIC_API_KEY"))
 def tell(method, **params):
@@ -19,6 +20,12 @@ for line in sys.stdin:
     p = request.get("params", {})
     if method == "initialize":
         assert p["clientInfo"]["name"] == "nonlinear"
+        if os.getenv("CODEX_HOME") and (home / "hold").exists():
+            import time
+            (home / "waiting").touch()
+            while not (home / "release").exists():
+                time.sleep(0.01)
+        working = not p["capabilities"]["experimentalApi"]
         reply(userAgent="test")
     elif method == "initialized":
         pass
@@ -35,18 +42,115 @@ for line in sys.stdin:
             serviceTiers=[dict(id="fast"),dict(id="ultrafast")])
         reply(data=[dict(model, hidden=True, model="hidden"), model], nextCursor=None)
     elif method == "config/read":
-        reply(config=dict(mcp_servers={"test.one":{}, "two":{}}))
+        trial = home / "stand-in-case"
+        case = trial.read_text() if working and trial.exists() else ""
+        tier = "ultrafast" if case == "paid-config" else None
+        reply(config=dict(mcp_servers={"test.one":{}, "two":{}},service_tier=tier))
     elif method in ("thread/start", "thread/resume"):
         c = p["config"]
         assert c["mcp_servers"] == {"test.one":{"enabled":False},"two":{"enabled":False}}
-        assert c["notify"] == [] and c["web_search"] == "disabled" and not c["developer_instructions"]
+        assert c["notify"] == [] and c["web_search"] == "disabled"
+        if working:
+            assert p["approvalPolicy"] == "on-request" and p["sandbox"] == "workspace-write"
+            assert c["service_tier"] == "default"
+            assert c["features.shell_tool"] and not c["features.hooks"] and not c["features.plugins"]
+            assert c["approvals_reviewer"] == "user" and "features.memories" not in c
+            assert "experimentalRawEvents" not in p and "dynamicTools" not in p
+            if case == "length" and "model_verbosity" in c:
+                print(json.dumps(dict(id=request["id"],error=dict(param="verbosity",message="unsupported verbosity"))))
+                continue
+            folder = p["cwd"]
+            rule = pathlib.Path(folder) / "nested" / "AGENTS.md"
+            if case == "linked-rule":
+                rule.rename(rule.with_name("original"))
+                rule.symlink_to(home / "stand-in-case")
+            sources = []
+            if "project_doc_max_bytes" not in c:
+                sources.append(str(personal))
+                if rule.exists(): sources.append(str(rule))
+            if case == "personal-off": sources.append(str(personal))
+            if case in ("unknown-reviewer", "personal-off", "outside-directory"): assert c["project_doc_max_bytes"] == 0
+            if case == "length": assert "project_doc_max_bytes" not in c
+            assert pathlib.Path(folder).joinpath(".git").is_file()
+            thread = p.get("threadId",str(uuid.uuid4()))
+            reply(thread=dict(id=thread), model=p["model"], modelProvider="openai", cwd=folder,
+                sandbox=dict(type="workspaceWrite",networkAccess=False,writableRoots=[folder]),
+                approvalPolicy="on-request",approvalsReviewer={} if case == "unknown-reviewer" else "user",
+                serviceTier="ultrafast" if case == "paid-start" else "default",
+                **({} if case == "missing-sources" else dict(instructionSources=sources)))
+            continue
+        if "memories.generate_memories" in c:
+            assert c["memories.generate_memories"] is False and "features.memories" not in c
+            (home / "read-only").touch()
+        else:
+            assert c["features.memories"] is False
+        assert c["project_doc_max_bytes"] == 0
+        assert not c["developer_instructions"]
         assert all(c["features."+x] is False for x in ("hooks","plugins","shell_tool","sleep_tool","unified_exec","apps"))
         assert p["approvalPolicy"] == "never" and p["sandbox"] == "read-only"
         if method == "thread/start":
             assert p["environments"] == p["runtimeWorkspaceRoots"] == p["dynamicTools"] == []
         thread = p.get("threadId", str(uuid.uuid4()))
         reply(thread=dict(id=thread), model=p["model"], modelProvider="openai", sandbox=dict(type="readOnly"),
-              approvalPolicy="never", instructionSources=[])
+              approvalPolicy="never", instructionSources=[str(personal.with_name("AGENTS.override.md"))])
+    elif method == "turn/start" and working:
+        assert p["threadId"] == thread and p["cwd"] == folder
+        assert p["serviceTier"] == "default" and "serviceTierForTurn" not in p
+        policy = p["sandboxPolicy"]
+        assert p["approvalPolicy"] == "on-request" and policy["type"] == "workspaceWrite"
+        assert policy["writableRoots"] == [folder] and not policy["networkAccess"]
+        assert policy["readOnlyAccess"]["readableRoots"] == [folder]
+        assert "runtimeWorkspaceRoots" not in p and "environments" not in p
+        ids = dict(threadId=thread,turnId=str(request["id"]))
+        reply(turn=dict(id=ids["turnId"],status="inProgress",items=[]))
+        text = p["input"][0]["text"].rsplit("\n  ",1)[-1]
+        if text == "edit rules":
+            item = dict(type="fileChange",id="a",changes=[dict(path=folder+"/nested/shared.md",kind=dict(type="update"),diff="@@ -1 +1 @@\n-third\n+changed here\n")])
+        elif text in ("change", "missing file", "outside move"):
+            item = dict(type="fileChange",id="a",changes=[dict(path=folder+"/example",kind=dict(type="add"),diff="+example")])
+            if text == "missing file": del item["changes"][0]["path"]
+            else: item["changes"].append(dict(path=folder+"/old",kind=dict(type="update",move_path=folder+"/new"),diff="+second"))
+            if text == "outside move": item["changes"][1]["kind"]["move_path"] = str(home / "outside")
+        else:
+            item = dict(type="commandExecution",id="a",command="echo test",cwd=folder)
+        if text in ("child", "hook", "bad pipe", "old item"):
+            tell("item/agentMessage/delta", delta="kept", itemId="m", **ids)
+            if text == "child": tell("item/started",item=item,**dict(ids,threadId="child"))
+            if text == "hook": tell("hook/started", **ids)
+            if text == "bad pipe": tell("mcpServer/startupStatus/updated")
+            if text == "old item": tell("item/started",item=item,**dict(ids,turnId="old"))
+            tell("turn/completed",threadId=thread,turn=dict(id=ids["turnId"],status="completed"))
+            continue
+        tell("item/started", item=dict(item,status="inProgress"), **ids)
+        if text in ("sandbox", "outside move", "edit rules"):
+            if text == "edit rules": rule.with_name("shared.md").write_text("changed here\n")
+            tell("item/"+item["type"]+"/outputDelta",itemId="a",delta="inside",**ids)
+            tell("item/completed",item=dict(item,status="completed"),**ids)
+            tell("item/completed",item=dict(id="m",type="agentMessage",text="inside"),**ids)
+            tell("turn/completed",threadId=thread,turn=dict(id=ids["turnId"],status="completed"))
+            continue
+        prompt = dict(itemId=item["id"],**ids)
+        if text == "network": prompt["networkApprovalContext"] = dict(protocol="https")
+        if text == "other turn": prompt["turnId"] = "old"
+        print(json.dumps(dict(id=7,method="item/"+item["type"]+"/requestApproval",params=prompt)))
+        response = json.loads(next(sys.stdin))
+        if response.get("method") == "turn/interrupt":
+            reply()
+            continue
+        assert response["id"] == 7
+        decision = response["result"]["decision"]
+        assert decision in ("accept","decline")
+        if text == "declined then completed":
+            assert decision == "decline"
+            pathlib.Path(folder,"after-failure").write_text("changed")
+        if decision == "accept" or text == "declined output":
+            tell("item/"+item["type"]+"/outputDelta",itemId="a",delta="outside words",**ids)
+        tell("item/completed",item=dict(item,status="completed" if decision == "accept" or text == "declined then completed" else "declined"),**ids)
+        if text == "used twice":
+            tell("item/started", item=dict(item,status="inProgress"), **ids)
+            tell("item/completed",item=dict(item,status="completed"),**ids)
+        tell("item/completed",item=dict(id="m",type="agentMessage",text=decision),**ids)
+        tell("turn/completed",threadId=thread,turn=dict(id=ids["turnId"],status="completed"))
     elif method == "turn/start":
         assert p["environments"] == p["runtimeWorkspaceRoots"] == [] and p["approvalPolicy"] == "never"
         assert p["serviceTierForTurn"] == "default"
