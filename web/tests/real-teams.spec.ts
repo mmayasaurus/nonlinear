@@ -1585,7 +1585,7 @@ test.describe('teams', () => {
     await expect(whoChecks(other).getByRole('radio', { name: 'Only me' })).toBeChecked()
     const reviews = (of: Page) => of.getByRole('switch', { name: 'Review before pull requests' })
     await expect(reviews(page)).not.toBeChecked()
-    await reviews(page).click()
+    await reviews(page).press('Space')
     await expect(reviews(other)).toBeChecked()
     await page.getByRole('button', { name: 'Add reviewer…' }).click()
     const picker = page.getByRole('dialog')
