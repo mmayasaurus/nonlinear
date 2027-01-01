@@ -126,8 +126,8 @@ function addressOf(doc: Document, w: number, h: number): string {
 let before: Promise<unknown> = Promise.resolve()
 /** Does something with the page of a screen that nobody has opened. It stands in a frame for a moment, out of
     sight: only there it looks as it will. `isOver`: nobody waits for it anymore, so it isn't drawn, and the
-    next one takes its turn. */
-export function inFrame<T>(html: string, css: string, isDark: boolean, w: number, h: number, isOver: AbortSignal, work: (doc: Document) => T | Promise<T>): Promise<T> {
+    next one takes its turn. `patience`: for somebody who waits for nothing else. */
+export function inFrame<T>(html: string, css: string, isDark: boolean, w: number, h: number, isOver: AbortSignal, work: (doc: Document) => T | Promise<T>, patience = PATIENCE): Promise<T> {
   const next = before.then(() => new Promise<T>((done, fail) => {
     isOver.throwIfAborted()
     const frame = document.createElement('iframe')
@@ -142,7 +142,7 @@ export function inFrame<T>(html: string, css: string, isDark: boolean, w: number
       then()
     }
     const no = () => { end(() => { fail(new Error('The screen didn’t load.')) }) }
-    const late = setTimeout(no, PATIENCE)
+    const late = setTimeout(no, patience)
     isOver.addEventListener('abort', no)
     frame.onerror = no
     frame.onload = async () => {
@@ -163,11 +163,11 @@ export function inFrame<T>(html: string, css: string, isDark: boolean, w: number
   return next
 }
 /** The address of a picture of such a screen, for the small pictures and for an agent. */
-export function pictureOfHtml(html: string, css: string, isDark: boolean, w: number, h: number, isOver: AbortSignal, onText?: (text: string) => void): Promise<string> {
+export function pictureOfHtml(html: string, css: string, isDark: boolean, w: number, h: number, isOver: AbortSignal, onText?: (text: string) => void, patience?: number): Promise<string> {
   return inFrame(html, css, isDark, w, h, isOver, (doc) => {
     onText?.(doc.body.innerText)
     return addressOf(doc, w, h)
-  })
+  }, patience)
 }
 
 /** A picture of a screen as it stands in its frame. Nothing comes back if this screen can't be written that way. */
@@ -175,12 +175,12 @@ export function drawnScreen(doc: Document, w: number, h: number): Promise<HTMLIm
   return imageAt(addressOf(doc, w, h))
 }
 
-export async function imageAt(address: string): Promise<HTMLImageElement | null> {
+export async function imageAt(address: string, patience = PATIENCE): Promise<HTMLImageElement | null> {
   const picture = new Image()
   const isThere = new Promise<boolean>((done) => {
     picture.onload = () => { done(true) }
     picture.onerror = () => { done(false) }
-    setTimeout(() => { done(false) }, PATIENCE)
+    setTimeout(() => { done(false) }, patience)
   })
   picture.src = address
   return (await isThere) ? picture : null

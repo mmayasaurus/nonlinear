@@ -7,7 +7,7 @@ import { pictureOfCanvas } from './along.ts'
 import { cssOf, inFrame } from './frames.ts'
 import { placeOf } from './marks.ts'
 import { measure } from './measure.ts'
-import { isDark } from './screen-picture.ts'
+import { isDark, NotThere } from './screen-picture.ts'
 import type { Shape } from './sync.ts'
 
 // An agent asks for a picture or measurements of a canvas, and only a window can lay one out. Every open window
@@ -20,17 +20,24 @@ const LARGE = 2_576
 const HEAVY = 3_500_000
 /** The window that somebody looks at goes first. One out of sight is slow, and has nothing to do by then. */
 const LATER = 1_500
+/** So long a screen may take. The server waits for 25 seconds, and nobody looks at an empty page meanwhile. */
+const PATIENCE = 15_000
 
 async function smallEnough(picture: Blob) {
   const bitmap = await createImageBitmap(picture)
   const { width, height } = bitmap
   let its: Blob | null = picture
-  if (picture.size > HEAVY) {
-    const canvas = Object.assign(document.createElement('canvas'), { width, height })
-    canvas.getContext('2d')?.drawImage(bitmap, 0, 0)
-    its = await new Promise<Blob | null>((done) => { canvas.toBlob(done, 'image/jpeg', 0.85) })
+  try {
+    if (picture.size > HEAVY) {
+      const canvas = Object.assign(document.createElement('canvas'), { width, height })
+      canvas.getContext('2d')?.drawImage(bitmap, 0, 0)
+      its = await new Promise<Blob | null>((done) => { canvas.toBlob(done, 'image/jpeg', 0.85) })
+    }
+  } finally {
+    bitmap.close()
   }
-  if (!its || its.size > HEAVY) throw new Error('The picture is too big to send. Ask for one screen or an area.')
+  if (!its) throw new Error('The picture couldn’t be made.')
+  if (its.size > HEAVY) throw new NotThere('The picture is too big to send. Ask for one screen or an area.')
   const bytes = new Uint8Array(await its.arrayBuffer())
   let text = ''
   // In pieces: a call takes only so many arguments.
@@ -41,14 +48,14 @@ async function smallEnough(picture: Blob) {
 async function answerTo(store: Store, { canvas, wants, look }: CanvasAsk): Promise<CanvasAnswer> {
   if ('picture' in wants) {
     const { thing, area, large } = wants.picture
-    const made = await pictureOfCanvas(store, canvas, thing, look, { within: area, scale: thing === null && area === null ? 1 : 2, most: large ? LARGE : SIDE })
-    if (!made) return { no: 'Nothing is drawn there anymore.' }
+    const made = await pictureOfCanvas(store, canvas, thing, look, { within: area, scale: thing === null && area === null ? 1 : 2, most: large ? LARGE : SIDE, patience: PATIENCE })
+    if (!made) throw new NotThere('Nothing is drawn there anymore.')
     return { picture: { change: made.change, picture: await smallEnough(made.picture) } }
   }
   const { thing, after } = wants.check
   const view = await store.call({ canvas: { id: canvas, at: null } })
   const its = view.things.find(({ n }) => n === thing)
-  if (!its?.screen?.version) return { no: 'This screen has no HTML anymore.' }
+  if (!its?.screen?.version) throw new NotThere('This screen has no HTML anymore.')
   const page = await store.call({ canvas_html: { canvas, thing: `#${String(thing)}`, version: its.screen.version, part: null } })
   const shape = its.body as unknown as Shape
   const [{ w, h }, dark] = [placeOf(shape), isDark(shape)]
@@ -57,7 +64,7 @@ async function answerTo(store: Store, { canvas, wants, look }: CanvasAsk): Promi
     // Another picture or letters of its own can move everything below.
     await Promise.all([doc.fonts.ready, ...[...doc.images].map((one) => one.decode().catch(() => undefined))])
     return measure(doc, parts, page.version, w, h, dark, after)
-  })
+  }, PATIENCE)
   return { check: { change: view.canvas.change, measured } }
 }
 
@@ -67,22 +74,37 @@ export function ForAgents() {
   const { copy } = useBasics()
   const isBackup = typeof copy === 'object' && 'backup' in copy
   const { answer: asks } = useAnswer(isBackup ? undefined : { window: 'canvas_asks' }, { parts: ['canvas_asks'] })
-  const begun = useRef(new Set<string>())
-  const open = useRef<readonly CanvasAsk[]>([])
+  /** The questions that this window has seen, with the timer that begins each. */
+  const begun = useRef(new Map<string, ReturnType<typeof setTimeout>>())
   useEffect(() => {
-    open.current = asks ?? []
-    for (const ask of open.current) {
+    const open = new Set(asks?.map(({ id }) => id))
+    for (const [id, timer] of begun.current) {
+      if (open.has(id)) continue
+      // Another window was faster, or nobody waits for it anymore.
+      clearTimeout(timer)
+      begun.current.delete(id)
+    }
+    for (const ask of asks ?? []) {
       if (begun.current.has(ask.id)) continue
-      begun.current.add(ask.id)
-      setTimeout(() => {
-        // Another window was faster, or nobody waits for it anymore.
-        if (!open.current.some(({ id }) => id === ask.id)) return
-        answerTo(store, ask)
-          .catch((why: unknown): CanvasAnswer => ({ no: why instanceof Error ? why.message : 'The canvas couldn’t be drawn.' }))
-          .then((answer) => store.call({ window: { answer_canvas_ask: { ask: ask.id, answer } } }))
-          .catch(() => undefined) // Nobody here asked for it, and the agent hears that no window answered.
-      }, document.hidden ? LATER : 0)
+      const answer = () => answerTo(store, ask).catch((why: unknown): CanvasAnswer => {
+        if (why instanceof NotThere) return { no: why.message }
+        throw why
+      })
+      begun.current.set(ask.id, setTimeout(() => {
+        answer()
+          // An agent can save the screen while it is drawn, and a connection can break once.
+          .catch((why: unknown) => { if (begun.current.has(ask.id)) return answer(); throw why })
+          .then((said) => store.call({ window: { answer_canvas_ask: { ask: ask.id, answer: said } } }))
+          .catch(() => undefined) // Another window may still manage it. If none does, the server says so.
+      }, document.hidden ? LATER : 0))
     }
   }, [store, asks])
+  useEffect(() => {
+    const all = begun.current
+    return () => {
+      for (const timer of all.values()) clearTimeout(timer)
+      all.clear()
+    }
+  }, [])
   return null
 }

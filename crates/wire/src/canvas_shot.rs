@@ -56,6 +56,9 @@ pub struct CanvasShown {
     /// The change that the picture shows.
     pub change: i64,
     pub thing: Option<u32>,
+    /// It is a screen with HTML, which can be measured too.
+    #[serde(default)]
+    pub html: bool,
     pub picture: MadePicture,
 }
 
@@ -109,7 +112,7 @@ pub struct Measured {
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(deny_unknown_fields)]
 pub struct ScreenFinding {
-    /// `null` is the screen as a whole.
+    /// `null` for the screen as a whole, and for a part that isn't in its list of parts.
     pub part: Option<ScreenPart>,
     pub what: Finds,
 }
@@ -122,6 +125,8 @@ pub enum Finds {
     Contrast { is: f64, needs: f64 },
     /// In pixels, how much of it shows and how much there is.
     CutOff { side: Side, shows: f64, needs: f64 },
+    /// The screen as a whole has more in it than it shows. In pixels.
+    Overflow { side: Side, shows: f64, needs: f64 },
     /// Too small to press. In pixels.
     Small { w: f64, h: f64, needs: f64 },
 }

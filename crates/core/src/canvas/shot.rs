@@ -3,6 +3,7 @@
 //! anything is given out.
 use nonlinear_wire::{Area, CanvasMark, Found, On, ProjectLook, Spot};
 use rusqlite::{Connection, OptionalExtension, params};
+use serde_json::Value;
 
 use super::{get, look, screens, spots, thing};
 use crate::views::shown;
@@ -18,6 +19,8 @@ pub struct CanvasTarget {
     /// The last change that it was in.
     pub changed: i64,
     pub look: Option<ProjectLook>,
+    /// It is a screen with HTML.
+    pub html: bool,
     /// Who made the screen.
     pub by: Option<String>,
     pub outside: bool,
@@ -31,6 +34,35 @@ fn changed(conn: &Connection, canvas: i64, n: u32) -> Result<i64, CoreError> {
         .query_row(params![canvas, n], |r| r.get(0))
         .optional()?;
     Ok(last.unwrap_or_default())
+}
+
+/// The corners of a shape on the canvas. A line can go to the left or up from where it begins, and
+/// any shape can be turned around its middle.
+fn corners(body: &Value) -> [(f64, f64); 4] {
+    let side = |key: &str| body[key].as_f64().unwrap_or_default();
+    let (mut from, mut to) = ((0., 0.), (side("width"), side("height")));
+    let points: Vec<(f64, f64)> = body["points"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|point| Some((point[0].as_f64()?, point[1].as_f64()?)))
+        .collect();
+    if let Some(first) = points.first() {
+        (from, to) = (*first, *first);
+        for (x, y) in &points {
+            from = (from.0.min(*x), from.1.min(*y));
+            to = (to.0.max(*x), to.1.max(*y));
+        }
+    }
+    let (middle_x, middle_y) = ((from.0 + to.0) / 2., (from.1 + to.1) / 2.);
+    let (sin, cos) = side("angle").sin_cos();
+    [from, (to.0, from.1), to, (from.0, to.1)].map(|(x, y)| {
+        let (dx, dy) = (x - middle_x, y - middle_y);
+        (
+            side("x") + middle_x + dx * cos - dy * sin,
+            side("y") + middle_y + dx * sin + dy * cos,
+        )
+    })
 }
 
 impl Store {
@@ -77,8 +109,7 @@ impl Store {
                     .as_ref()
                     .map_or_else(|| format!("Canvas {id}"), |item| format!("#{}", item.n));
                 return Err(CoreError::Invalid(format!(
-                    "{what} changed at change {changed}, after the {seen} that you saw. Read it \
-                     again, then use --seen {changed}."
+                    "{what} changed after change {seen}. Read it again, then use --seen {changed}."
                 )));
             }
             let by = match &item {
@@ -86,6 +117,7 @@ impl Store {
                 None => None,
             };
             Ok(CanvasTarget {
+                html: item.as_ref().is_some_and(screens::has_html),
                 thing: item.map(|item| item.n),
                 changed,
                 look: look::of_project(conn, canvas.project)?,
@@ -129,11 +161,10 @@ impl Store {
             let (mut right, mut bottom) = (f64::NEG_INFINITY, f64::NEG_INFINITY);
             for n in all {
                 let item = screens::is_there(conn, id, &format!("#{n}"))?;
-                let side = |key: &str| item.body[key].as_f64().unwrap_or_default();
-                let (x, y) = (side("x"), side("y"));
-                (left, top) = (left.min(x), top.min(y));
-                right = right.max(x + side("width"));
-                bottom = bottom.max(y + side("height"));
+                for (x, y) in corners(&item.body) {
+                    (left, top) = (left.min(x), top.min(y));
+                    (right, bottom) = (right.max(x), bottom.max(y));
+                }
             }
             Ok(Area {
                 x: left - MARGIN,

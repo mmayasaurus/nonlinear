@@ -1213,7 +1213,7 @@ Example:
         #[arg(long)]
         note: Option<i64>,
     },
-    /// See a canvas, screen, note or area (x,y,width,height)
+    /// See a canvas, screen, note or area
     #[command(
         after_help = "Shows it as it is now, so Nonlinear's window has to be open.\nWithout --to the picture goes into a temporary file.\nExample:\n  non canvas shot 7 \"Sign in\""
     )]
@@ -1244,7 +1244,7 @@ Example:
         #[arg(long, value_name = "PATH")]
         to: Option<PathBuf>,
     },
-    /// Find weak contrast, cut-off text and small buttons
+    /// Find faint or cut-off text and small buttons
     #[command(
         after_help = "Measures the screen as it is now, so Nonlinear's window has to be open.\nExample:\n  non canvas check 7 \"Sign in\""
     )]

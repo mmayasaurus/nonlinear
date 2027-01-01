@@ -5,4 +5,8 @@ export type CanvasShown = { canvas: number,
 /**
  * The change that the picture shows.
  */
-change: number, thing: number | null, picture: MadePicture, };
+change: number, thing: number | null, 
+/**
+ * It is a screen with HTML, which can be measured too.
+ */
+html: boolean, picture: MadePicture, };

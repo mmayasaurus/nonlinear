@@ -1,3 +1,4 @@
+import type { Page } from '@playwright/test'
 import type { Area } from '../src/wire/Area.ts'
 import type { CanvasShown } from '../src/wire/CanvasShown.ts'
 import { expect, test } from './nonlinear.ts'
@@ -9,7 +10,7 @@ import { file } from './real-parts.ts'
 const html = `<style>
   body { margin: 0; font: 16px/1.5 sans-serif; background: #ffffff; color: #111111 }
   .faint { color: #999999 } .half { opacity: .4 } .glow { background: linear-gradient(#000, #fff) }
-  .box { width: 120px; overflow: hidden; white-space: nowrap } .list { height: 60px; overflow: auto }
+  .box { width: 120px; overflow: hidden; white-space: nowrap } .list { height: 70px; overflow: auto }
   button { display: block; width: 200px; height: 48px; border: 0; background: #2c4a86; color: #ffffff }
   .tiny { width: 20px; height: 20px } .low { position: absolute; top: 470px; left: 0 }
 </style>
@@ -24,6 +25,17 @@ const html = `<style>
 <p>Read the <a href="#terms" data-name="terms">terms</a> first.</p>
 <button data-name="low" class="low">Cut by the edge</button>`
 
+const causes = [/ResizeObserver loop completed with undelivered notifications/, /Blocked script execution in '.*\/frame'/]
+/** Red, green and blue at a spot of a picture, from 0 to 1 each way. */
+const colorAt = (page: Page, { picture: { kind, data } }: CanvasShown, x: number, y: number) => page.evaluate(async ([from, px, py]) => {
+  const image = new Image()
+  image.src = from
+  await image.decode()
+  const on = Object.assign(document.createElement('canvas'), { width: image.width, height: image.height }).getContext('2d')
+  on?.drawImage(image, 0, 0)
+  return [...(on?.getImageData(px * image.width, py * image.height, 1, 1).data ?? [])].slice(0, 3)
+}, [`data:${kind};base64,${data}`, x, y] as const)
+
 test('an agent gets a picture of its screen and what is wrong with it, also of what is selected', async ({ nonlinear, openWindow }) => {
   const id = await file(nonlinear.call, 'Answer from the lock screen')
   const agent = await nonlinear.asAgent('agent-a')
@@ -34,32 +46,29 @@ test('an agent gets a picture of its screen and what is wrong with it, also of w
   await expect(shot('all')).rejects.toThrow('Nonlinear\'s window is closed. No picture.')
 
   // The page of the issue shows no canvas of its own, and answers all the same.
-  const page = await openWindow({ path: `/issue/${id}`, mayComplain: true, causes: [/ResizeObserver loop completed with undelivered notifications/, /Blocked script execution in '.*\/frame'/] })
-  const colorAt = ({ picture: { kind, data } }: CanvasShown, x: number, y: number) => page.evaluate(async ([from, px, py]) => {
-    const image = new Image()
-    image.src = from
-    await image.decode()
-    const on = Object.assign(document.createElement('canvas'), { width: image.width, height: image.height }).getContext('2d')
-    on?.drawImage(image, 0, 0)
-    return [...(on?.getImageData(px * image.width, py * image.height, 1, 1).data ?? [])].slice(0, 3)
-  }, [`data:${kind};base64,${data}`, x, y] as const)
+  const page = await openWindow({ path: `/issue/${id}`, mayComplain: true, causes })
 
   const screen = await shot({ thing: 'Sign in' })
   expect([screen.picture.width, screen.picture.height]).toEqual([780, 1000])
   // WebKit could stop drawing HTML into pictures. This is the blue of "Cut by the edge".
-  expect(await colorAt(screen, 0.02, 0.97)).toEqual([44, 74, 134])
+  expect(await colorAt(page, screen, 0.02, 0.97)).toEqual([44, 74, 134])
   const whole = await shot('all')
   expect(whole.picture.width).toBeGreaterThan(whole.picture.height)
   // Of an area only that, in its place: the red box is in the middle of it.
   const area = await shot({ area: { x: 400, y: -50, w: 400, h: 200 } })
   expect([area.picture.width, area.picture.height]).toEqual([800, 400])
-  expect([await colorAt(area, 0.5, 0.5), await colorAt(area, 0.1, 0.5)]).toEqual([[255, 0, 0], [255, 255, 255]])
+  expect([await colorAt(page, area, 0.5, 0.5), await colorAt(page, area, 0.1, 0.5)]).toEqual([[255, 0, 0], [255, 255, 255]])
+  // Of a part of a screen too, as sharp as the screen: inside of "Cut by the edge".
+  const part = await shot({ area: { x: 5, y: 476, w: 20, h: 20 } })
+  expect([part.picture.width, part.picture.height]).toEqual([40, 40])
+  expect(await colorAt(page, part, 0.5, 0.5)).toEqual([44, 74, 134])
   await expect(shot({ area: { x: 5000, y: 0, w: 10, h: 10 } })).rejects.toThrow('Nothing is drawn in that area.')
 
   const { measured } = await agent.call({ canvas_check: { canvas, thing: 'Sign in', seen: null, after: 0 } })
   const found = measured.findings.map(({ part, what }) => `${part?.name ?? 'screen'} ${Object.keys(what)[0] ?? ''}`)
-  expect(found).toEqual(['screen cut_off', 'faint contrast', 'half contrast', 'long cut_off', 'tiny small', 'low cut_off'])
-  expect([measured.total, measured.unknown, measured.width, measured.version]).toEqual([6, 1, 390, 1])
+  expect(found).toEqual(['screen overflow', 'faint contrast', 'half contrast', 'long cut_off', 'tiny small', 'low cut_off'])
+  // The one on a gradient, and the two that somebody has to scroll to.
+  expect([measured.total, measured.unknown, measured.width, measured.version]).toEqual([6, 3, 390, 1])
   const faint = measured.findings[1]?.what
   expect(faint && 'contrast' in faint ? faint.contrast.is : 0).toBeCloseTo(2.85, 1)
   // Measuring leaves nothing behind in the window.
@@ -79,4 +88,23 @@ test('an agent gets a picture of its screen and what is wrong with it, also of w
   await expect.poll(pointing).not.toEqual([[1, 'go']])
   await page.getByRole('link', { name: id }).first().click()
   await expect.poll(pointing).toBeUndefined()
+})
+
+test('a dark screen without a background of its own is measured and drawn on a dark one', async ({ nonlinear, openWindow }) => {
+  const id = await file(nonlinear.call, 'Answer at night')
+  const agent = await nonlinear.asAgent('agent-a')
+  const canvas = await agent.call({ canvas_new: { of: { issue: id }, title: 'First sketch' } })
+  const words = '<style>.dim { color: #222222 }</style><p data-name="plain">Good evening</p><p data-name="dim" class="dim">Hard to read</p>'
+  await agent.call({ canvas_screen: { canvas, name: 'Night', html: words, part: null, size: [600, 400], seen: null, say: '', note: null } })
+  const page = await openWindow({ path: `/canvas/${String(canvas)}`, mayComplain: true, causes })
+  const check = async () => {
+    const { measured } = await agent.call({ canvas_check: { canvas, thing: 'Night', seen: null, after: 0 } })
+    return [measured.dark, measured.unknown, ...measured.findings.map(({ part, what }) => `${part?.name ?? 'screen'} ${Object.keys(what)[0] ?? ''}`)]
+  }
+  expect(await check()).toEqual([false, 0])
+  await page.getByRole('button', { name: 'Show in dark mode: Night' }).click()
+  await expect.poll(check).toEqual([true, 0, 'dim contrast'])
+  const shown = await agent.call({ canvas_shot: { canvas, of: { thing: 'Night' }, seen: null, large: false } })
+  // Each browser has a dark of its own.
+  expect(Math.max(...await colorAt(page, shown, 0.5, 0.9))).toBeLessThan(64)
 })

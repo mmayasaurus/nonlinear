@@ -5,10 +5,9 @@ import type { Area } from '../../wire/Area.ts'
 import type { CanvasThing } from '../../wire/CanvasThing.ts'
 import { nameKey } from '../files/kinds.ts'
 import { anew } from './copies.ts'
-import { placeOf } from './marks.ts'
 import { recolorForDark } from './picture/pixels.ts'
 import { isKnown, type Board, type Shape } from './sync.ts'
-import { isDark, pictureOfScreen, standalone, type ScreensToSave } from './screen-picture.ts'
+import { isDark, NotThere, pictureOfScreen, standalone, type ScreensToSave } from './screen-picture.ts'
 import { beginningOf, labelIn, screensOf, textIn } from './said.ts'
 
 // The only file that calls Excalidraw, because its next version changes these calls. It is loaded once a
@@ -377,6 +376,8 @@ export interface HowToSave {
   within?: Area | null
   /** Its longer side in pixels, for a PNG that an agent looks at. */
   most?: number
+  /** How long each screen may take, if that isn't as long as usual. */
+  patience?: number
 }
 /** Of a picture with this longer side, an agent's model sees at most this share of a square undiminished: 1.2
     megapixels for 1,568 pixels. */
@@ -400,12 +401,18 @@ function asGiven(all: readonly Shape[], files: BinaryFiles): { shapes: Shape[]; 
   }
 }
 
+/** Those that lie in a place, or only touch it. An arrow can begin at any of its ends, and a shape can be turned. */
+export const near = (shapes: readonly Shape[], { x, y, w, h }: Area): Shape[] => shapes.filter((shape) => {
+  const [left, top, right, bottom] = getCommonBounds(asElements([shape]))
+  return right >= x && left <= x + w && bottom >= y && top <= y + h
+})
+
 /** A file of these shapes. One screen alone is cut off at its edges, with all that lies on it. */
 export async function fileOf(all: readonly Shape[], ids: readonly string[] | null, kept: BinaryFiles, how: HowToSave, screens: ScreensToSave): Promise<{ picture: Blob; words: string }> {
   const { within, most = LONGEST } = how
-  const near = ({ x, y, w, h }: Area) => !within || (x < within.x + within.w && within.x < x + w && y < within.y + within.h && within.y < y + h)
-  const selected = shapesOf(all, ids).filter((shape) => near(placeOf(shape)))
-  if (within && selected.length === 0) throw new Error('Nothing is drawn in that area.')
+  const those = shapesOf(all, ids)
+  const selected = within ? near(those, within) : those
+  if (within && selected.length === 0) throw new NotThere('Nothing is drawn in that area.')
   const { shapes: chosen, files } = asGiven(selected, kept)
   const byId = new Map(screens.things.map((thing) => [thing.id, thing]))
   const images: Shape[] = []
@@ -419,7 +426,7 @@ export async function fileOf(all: readonly Shape[], ids: readonly string[] | nul
     if (how.as === 'html' && ids?.length === 1 && ids[0] === frame.id) {
       return { picture: standalone(page.html, screens.look, isDark(frame)), words: '' }
     }
-    const { dataURL, words, ...place } = await pictureOfScreen(frame, page, screens.look, how.scale)
+    const { dataURL, words, ...place } = await pictureOfScreen(frame, page, screens.look, how.scale, how.patience)
     if (words) text.push(words)
     const fileId = crypto.randomUUID()
     files[fileId] = { id: fileId, mimeType: 'image/png', created: 0, dataURL } as unknown as BinaryFileData

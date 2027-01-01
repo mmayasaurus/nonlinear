@@ -15,7 +15,7 @@ use nonlinear_wire::{
 };
 use serde_json::{Value, json};
 use tokio::sync::watch;
-use tokio::time::{Instant, sleep, timeout};
+use tokio::time::{Instant, timeout};
 use uuid::Uuid;
 
 use crate::door::{App, blocking};
@@ -46,12 +46,18 @@ pub(crate) struct CanvasAsks {
     open: Mutex<Vec<(CanvasAsk, Answers)>>,
     /// By the canvas.
     points: Mutex<BTreeMap<i64, Pointed>>,
-    /// Each open window holds one of these.
-    windows: Arc<()>,
+    /// How many windows are open.
+    windows: Arc<watch::Sender<usize>>,
 }
 
 /// An open window, for as long as it follows the changes.
-pub(crate) struct AWindow(#[expect(dead_code, reason = "only counted")] Arc<()>);
+pub(crate) struct AWindow(Arc<watch::Sender<usize>>);
+
+impl Drop for AWindow {
+    fn drop(&mut self) {
+        self.0.send_modify(|open| *open -= 1);
+    }
+}
 
 fn held<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {
     what.lock().unwrap_or_else(PoisonError::into_inner)
@@ -59,11 +65,27 @@ fn held<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {
 
 impl CanvasAsks {
     pub(crate) fn a_window(&self) -> AWindow {
+        self.windows.send_modify(|open| *open += 1);
         AWindow(Arc::clone(&self.windows))
     }
 
     fn has_window(&self) -> bool {
-        Arc::strong_count(&self.windows) > 1
+        *self.windows.borrow() > 0
+    }
+
+    /// Ends once no window is open, and none has come back.
+    async fn closed(&self) {
+        let mut open = self.windows.subscribe();
+        loop {
+            // The sender lives as long as this does.
+            let _ = open.wait_for(|open| *open == 0).await;
+            if timeout(COMES_BACK, open.wait_for(|open| *open > 0))
+                .await
+                .is_err()
+            {
+                return;
+            }
+        }
     }
 
     /// What the windows are asked right now.
@@ -189,31 +211,25 @@ async fn asked(app: &Arc<App>, actor: Actor, op: &Op) -> Result<Seen, Refusal> {
     };
     // The window of a backup that is looked into shows another day, and answers nothing.
     if app.is_only_looked_at() {
-        return Err(none("This is a backup.", ""));
-    }
-    if !live.canvas_asks.has_window() {
-        sleep(COMES_BACK).await;
-        if !live.canvas_asks.has_window() {
-            return Err(none(CLOSED, ""));
-        }
+        return Err(none("This is only a preview of a backup.", ""));
     }
     let mut waits = Waits::begin(live, ask)?;
     let came = async {
         let answer = waits.answer.wait_for(Option::is_some).await.ok()?;
         answer.clone()
     };
-    let came = tokio::select! {
-        came = timeout(PATIENCE, came) => came.ok().flatten(),
-        () = live.over() => None,
-    };
-    match came {
-        Some(answer) => Ok(Seen { wants, answer }),
-        None if !live.canvas_asks.has_window() => Err(none(CLOSED, "")),
-        None => Err(none(
-            "Nonlinear's window didn't answer in 25 seconds.",
-            " It may still be loading or asleep. Try again in a moment, or ask the owner to bring \
-             it to the front.",
-        )),
+    tokio::select! {
+        came = timeout(PATIENCE, came) => match came.ok().flatten() {
+            Some(answer) => Ok(Seen { wants, answer }),
+            None => Err(none(
+                "Nonlinear's window didn't answer in 25 seconds.",
+                " It may be busy or asleep. Try again in a moment. If that doesn't help, ask the \
+                 owner to bring the window to the front.",
+            )),
+        },
+        () = live.canvas_asks.closed() => Err(none(CLOSED, "")),
+        // The server stops, and its windows with it.
+        () = live.over() => Err(none(CLOSED, "")),
     }
 }
 
@@ -245,8 +261,8 @@ fn meant(app: &App, actor: Actor, op: &Op) -> Result<CanvasAsk, Refusal> {
                     match &all[..] {
                         [] => {
                             return Err(Refusal::invalid(format!(
-                                "Nothing is selected on canvas {canvas}. Give a screen's name or \
-                                 number, or leave it out for the whole canvas."
+                                "The owner hasn't selected anything on canvas {canvas}. Name a \
+                                 screen, or ask for the whole canvas."
                             )));
                         }
                         [one] => {
@@ -323,6 +339,7 @@ pub(crate) fn give(app: &App, actor: Actor, op: &Op, seen: &Seen) -> Result<Valu
                 canvas,
                 change: *change,
                 thing,
+                html: now.html,
                 picture: picture.clone(),
             }))
         }

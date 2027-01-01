@@ -8,6 +8,7 @@ import { insideOf, nameOf } from './said.ts'
 // With the real Excalidraw, and only as much of a page as it asks for while it is loaded.
 
 let toWhole: typeof import('./excalidraw.ts').toWhole
+let near: typeof import('./excalidraw.ts').near
 beforeAll(async () => {
   const letters = { font: '', measureText: (text: string) => ({ width: text.length * 10 }) }
   const one = (): unknown => new Proxy(() => undefined, { get: (_, name) => (name === 'getContext' ? () => letters : name === Symbol.toPrimitive ? () => '' : one()), apply: one, construct: () => ({}) })
@@ -17,7 +18,7 @@ beforeAll(async () => {
   vi.stubGlobal('devicePixelRatio', 1)
   for (const name of ['FontFace', 'Element', 'HTMLElement']) vi.stubGlobal(name, function () { /* only its name is asked for */ })
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: () => undefined }))
-  ;({ toWhole } = await import('./excalidraw.ts'))
+  ;({ near, toWhole } = await import('./excalidraw.ts'))
 }, 30_000)
 
 const thing = (n: number, body: { id: string } & Record<string, JsonValue>, more: Partial<CanvasThing> = {}): CanvasThing => ({ id: body.id, n, name: '', body, whole: false, by: 'agent-a', change: 1, gone: false, ...more })
@@ -37,6 +38,19 @@ test('what an agent wrote in short becomes whole shapes, with words and arrows',
   expect(by(all, 'd')).toMatchObject({ name: 'All', width: 500, customData: { screen: { id: 7, version: 2 } } })
   // The same each time: else a shape would look another way in each window.
   expect(by(toWhole(things, [], things), 'a')['seed']).toBe(by(all, 'a')['seed'])
+})
+
+test('an area has all that lies in it, whichever way it was drawn', () => {
+  const things = [
+    thing(1, { id: 'left', type: 'arrow', x: 600, y: 200, width: 400, height: 0, points: [[0, 0], [-400, 0]] }),
+    thing(2, { id: 'turned', type: 'rectangle', x: 0, y: 0, width: 100, height: 20, angle: Math.PI / 2 }),
+  ]
+  const all = toWhole(things, [], things)
+  const inside = (x: number, y: number, w: number, h: number) => near(all, { x, y, w, h }).map(({ id }) => id)
+  expect(inside(250, 150, 200, 100)).toEqual(['left'])
+  expect(inside(700, 150, 200, 100)).toEqual([])
+  expect(inside(250, 200, 200, 100)).toEqual(['left'])
+  expect(inside(45, 50, 10, 5)).toEqual(['turned'])
 })
 
 test('an agent moves a box that was drawn by hand: its words go along, also after a new start', () => {

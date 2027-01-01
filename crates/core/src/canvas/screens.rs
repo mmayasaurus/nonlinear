@@ -189,6 +189,10 @@ pub(crate) fn to_fill(
     Ok(empty)
 }
 
+pub(super) fn has_html(item: &CanvasThing) -> bool {
+    html_of(item).is_some()
+}
+
 /// The version that the first screen under a note had when the note was written, and the one it has now.
 pub(crate) fn versions(
     conn: &Connection,
@@ -196,19 +200,23 @@ pub(crate) fn versions(
     spot: &Spot,
 ) -> Result<Option<(u32, u32)>, CoreError> {
     for on in &spot.on {
-        let Some(item) = thing(conn, canvas, &format!("#{}", on.thing))? else {
+        let Some(item) = thing(conn, canvas, &format!("#{}", on.thing))?.filter(|item| !item.gone)
+        else {
             continue;
         };
         let Some((_, now)) = html_of(&item) else {
             continue;
         };
-        // With a part the note says itself which HTML that was.
-        let sql = "SELECT version FROM canvas_screens WHERE canvas_id=?1 AND n=?2
-            AND CASE WHEN ?3 IS NULL THEN change_no<=?4 ELSE id=?3 END ORDER BY id DESC LIMIT 1";
-        let was = conn
-            .prepare_cached(sql)?
-            .query_row(params![canvas, item.n, on.html, spot.change], |r| r.get(0))
-            .optional()?;
+        let was = match on.html {
+            // With a part the note says itself which HTML that was.
+            Some(html) => conn
+                .prepare_cached("SELECT version FROM canvas_screens WHERE id=?1")?
+                .query_row([html], |r| r.get(0))
+                .optional()?,
+            // The newest one of that day can have been undone since, or before.
+            None => html_of(&super::undo::thing_at(conn, canvas, item, spot.change)?)
+                .map(|(_, version)| version),
+        };
         return Ok(was.map(|was| (was, now)));
     }
     Ok(None)

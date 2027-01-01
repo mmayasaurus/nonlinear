@@ -142,8 +142,8 @@ fn on_canvas(show: &Show, note: &NoteView, canvas: i64, spot: &Spot, state: &str
     if !note.to_fill.is_empty() {
         let who = note.for_who.as_deref().unwrap_or("an agent");
         text.push_str(&format!(
-            "\nScreens reserved for {who}: {}. Read the styles and how to make a screen with \
-             {non} canvas look {canvas}. Then fill the first one with {non} canvas screen {canvas} \
+            "\nScreens reserved for {who}: {}. First read the styles and a short guide with \
+             {non} canvas look {canvas}. Then fill the first screen with {non} canvas screen {canvas} \
              '#{}' {}",
             seeing::reserved(note),
             note.to_fill[0],
@@ -156,7 +156,7 @@ fn on_canvas(show: &Show, note: &NoteView, canvas: i64, spot: &Spot, state: &str
             spot.change
         ));
         text.push_str(&if was == now {
-            "That version is still there.".into()
+            "It's still that version.".into()
         } else {
             format!("The screen is at version {now} now.")
         });

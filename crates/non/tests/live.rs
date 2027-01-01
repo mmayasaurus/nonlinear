@@ -300,8 +300,8 @@ fn the_window_copies_no_character_that_non_view_would_mark() {
 }
 
 /// A call of our own page.
-fn by_the_window(server: &Server, key: &str, op: &Value) -> Value {
-    let here = format!("http://127.0.0.1:{}", server.file().port);
+fn by_the_window(port: u16, key: &str, op: &Value) -> Value {
+    let here = format!("http://127.0.0.1:{port}");
     let place = json!({"program":"window","folder":"/"});
     let call = json!({"request_id":uuid::Uuid::new_v4(),"place":place,"op":op});
     let answer = ureq::post(format!("{here}/v1/call"))
@@ -313,12 +313,13 @@ fn by_the_window(server: &Server, key: &str, op: &Value) -> Value {
     serde_json::from_str::<Value>(&text).unwrap()["ok"].clone()
 }
 
-/// Answers what agents want to see, as a window does: with a picture of three bytes, and with as many
-/// findings as the version is missing until the third.
-fn answers(server: &Arc<Server>, key: &str) {
+/// Answers what agents want to see, as a window does: with a picture of three bytes, and with 21
+/// findings on the first version of a screen.
+fn answers(server: &Server, key: &str) {
     let hears = follow(server, key);
-    let (server, key) = (Arc::clone(server), key.to_owned());
-    let window = move |op| by_the_window(&server, &key, &op);
+    // Not the server itself: this thread ends only once that is gone.
+    let (port, key) = (server.file().port, key.to_owned());
+    let window = move |op| by_the_window(port, &key, &op);
     thread::spawn(move || {
         while let Ok((_, changes)) = hears.recv() {
             if !changes.parts.contains(&nonlinear_wire::Part::CanvasAsks) {
@@ -418,7 +419,7 @@ fn an_agent_looks_at_its_screen_mends_it_and_says_so() {
     let on = json!({"thing":1,"within":{"x":0.0,"y":0.0,"w":1.0,"h":1.0},"html":html,
         "part":{"name":"keep","id":null,"role":"button","text":"Keep","path":"0","at":{"x":0.0,"y":0.0,"w":120.0,"h":40.0}}});
     let point = json!({"window":{"point_at":{"canvas":canvas.parse::<i64>().unwrap(),"window":uuid::Uuid::nil(),"on":[on]}}});
-    by_the_window(&server, &key, &point);
+    by_the_window(server.file().port, &key, &point);
     let read = agent.does(&["canvas", &canvas]);
     assert!(
         read.contains("The owner has selected a part of #1, 120 × 40 pixels."),
@@ -441,7 +442,7 @@ fn an_agent_looks_at_its_screen_mends_it_and_says_so() {
     }
     let clean = mcp.does("canvas_check", with(json!({"name":"#2"})));
     assert!(
-        clean.contains("The contrast of 1 text isn't known"),
+        clean.contains("Contrast not measured for 1 text"),
         "{clean}"
     );
     let picture = |mcp: &mut common::mcp::Mcp, given| {

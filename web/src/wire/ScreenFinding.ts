@@ -4,6 +4,6 @@ import type { ScreenPart } from "./ScreenPart.ts";
 
 export type ScreenFinding = { 
 /**
- * `null` is the screen as a whole.
+ * `null` for the screen as a whole, and for a part that isn't in its list of parts.
  */
 part: ScreenPart | null, what: Finds, };

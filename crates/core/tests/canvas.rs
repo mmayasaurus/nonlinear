@@ -699,8 +699,38 @@ fn a_new_version_keeps_the_place_the_number_and_the_notes() {
         put(&a.ctx(), "Copy", "<p>Stale</p>", Some(again.change)),
         Err(CoreError::Changed { .. })
     ));
+    // A note on all of a screen names the version that stood there, also after an undo brought back an older
+    // one, and none once the screen is gone.
+    let change = view().canvas.change;
+    let pin = json!({"canvas":{"canvas":id,"spot":{"change":change,"mark":{"point":{"x":1,"y":1}},
+        "on":[{"thing":3,"within":{"x":0,"y":0,"w":1,"h":1}}]}}});
+    let note = json!({"pin":pin,"body":"Here"});
+    let note = s
+        .add_note(&owner_ctx(), serde_json::from_value(note).unwrap())
+        .unwrap();
+    let versions = || {
+        let all = s.notes(Actor::Owner, NotesOf::Canvas(id)).unwrap();
+        all.into_iter().find(|one| one.id == note).unwrap().versions
+    };
+    let stood = versions().unwrap();
+    assert_eq!(stood.0, stood.1);
+    assert!(stood.0 < 4);
     s.screen_back(&owner_ctx(), id, 3, 1).unwrap();
     assert!(html("Copy").contains("Yes"));
+    assert_eq!(versions().unwrap().0, stood.0);
+    let taken = s.draw(
+        &owner_ctx(),
+        drawing(id, view().canvas.change, json!([{"remove":{"thing":"#3"}}])),
+    );
+    assert_eq!(versions(), None);
+    s.canvas_undo(&owner_ctx(), id, Some(taken.unwrap().change), None)
+        .unwrap();
+    s.trash(
+        &owner_ctx(),
+        nonlinear_wire::TrashKind::Note,
+        &note.to_string(),
+    )
+    .unwrap();
     s.screen_back(&owner_ctx(), id, 3, 2).unwrap();
     assert!(html("Copy").contains("Sure"));
 

@@ -524,7 +524,8 @@ fn an_agent_sees_a_canvas_through_exactly_one_answer_of_an_open_window() {
     let why = agent(shot.clone()).refused(503);
     assert_eq!(why, "Nonlinear's window is closed. No picture.");
 
-    let _follows = s.follow(newest(&s.store));
+    let mut follows = s.follow(newest(&s.store));
+    follows.changes();
     let asks = || window(json!("canvas_asks")).ok();
     let asked = || {
         until("the question", || {
@@ -538,12 +539,15 @@ fn an_agent_sees_a_canvas_through_exactly_one_answer_of_an_open_window() {
     let picture = |change: i64| json!({"picture":{"change":change,"picture":{"kind":"image/png","data":"AAAA","width":1,"height":1}}});
     // Two that want the same. Whichever window answers first counts, for both.
     thread::scope(|scope| {
-        let both = [0, 1].map(|_| scope.spawn(|| agent(shot.clone())));
+        // The window hears of each one that waits, so the second follows once the first is heard.
+        let both = [0, 1].map(|_| {
+            let one = scope.spawn(|| agent(shot.clone()));
+            while !names(&follows.changes(), "parts").contains(&"canvas_asks".to_owned()) {}
+            one
+        });
         let all = asked();
         assert_eq!(all.as_array().unwrap().len(), 1, "{all}");
         assert_eq!(all[0]["wants"]["picture"]["thing"], 1);
-        // Until the second one is there too.
-        thread::sleep(NOTHING);
         assert_eq!(answer(&all[0], picture(first)), true);
         assert_eq!(answer(&all[0], picture(first)), false);
         for one in both {

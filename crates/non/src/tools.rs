@@ -75,6 +75,17 @@ const NOT_GIVEN: [(&str, &str); 9] = [
     ("say", "file"),
 ];
 
+/// Every agent reads each input at each start. These work, and an answer or the guide of
+/// `canvas look` names them where they help.
+const UNSAID: [(&str, &str); 6] = [
+    ("canvas shot", "plain"),
+    ("canvas shot", "selected"),
+    ("canvas shot", "seen"),
+    ("canvas shot", "large"),
+    ("canvas check", "after"),
+    ("canvas check", "seen"),
+];
+
 /// A command as a tool.
 pub(crate) struct Tool {
     pub name: String,
@@ -217,6 +228,7 @@ impl Tool {
                     {
                         input.needed = true;
                     }
+                    input.hidden |= UNSAID.contains(&(name.as_str(), input.name.as_str()));
                     input
                 })
                 .collect(),
@@ -270,10 +282,7 @@ impl Tool {
                         | ("canvas_draw" | "canvas_screen", "say" | "note" | "seen")
                         | ("canvas_screen", "html" | "name")
                         | ("canvas_html", "version" | "part" | "name")
-                        | (
-                            "canvas_shot" | "canvas_check",
-                            "name" | "seen" | "selected" | "plain" | "note"
-                        )
+                        | ("canvas_shot" | "canvas_check", _)
                         | ("note", "did" | "change")
                         | ("note_new", "thing")
                         | ("note" | "note_new", "text")

@@ -754,7 +754,7 @@ impl Ready {
                     // An agent that is through with a note often has an issue too.
                     true => format!(
                         "Replied to note {note} and marked it done. Only the owner resolves it. \
-                         This is no proof on an issue. Add that with {non} prove."
+                         If it was for an issue, that still needs proof. Add it with {non} prove."
                     ),
                     false => format!("Replied to note {note}."),
                 },
