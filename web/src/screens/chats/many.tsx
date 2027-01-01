@@ -73,7 +73,7 @@ export function ManyChats({ kept, onNew, onOwnWindow, opening, children, ref, ..
   const [used, setUsed] = useState<readonly number[]>([])
   /** The one that was moved last, to say where it stands now. */
   const [moved, setMoved] = useState<{ chat: number; isClosed: boolean } | null>(null)
-  const { leadTo, leadFromTop, leadIfLost, leadToPage, isLeading } = useLeadsTo()
+  const { leadTo, leadFromTop, leadIfLost, leadToPage, isLeading, newChat } = useLeadsTo(root)
   /** The chat that has the focus, and whether somebody writes there. */
   const inside = useRef<{ chat: number; writes: boolean } | null>(null)
   /** The name of the chat in the hand, kept in case it goes to the trash before it is let go. */
@@ -200,13 +200,16 @@ export function ManyChats({ kept, onNew, onOwnWindow, opening, children, ref, ..
   useEffect(() => () => { held.current?.() }, [])
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (now === null || !isKeyFor('fill-page', event.nativeEvent) || !event.currentTarget.contains(event.target as Node)) return
+    if (now === null || !isKeyFor('fill-page', event.nativeEvent)) return
+    const target = event.target as Node
+    if (!event.currentTarget.contains(target) && !tabs.current?.contains(target)) return
     const by = fillOrBack(view, now)
-    if (!by) return
-    // The line to write in would take it for a new line.
+    // A lone chat can still expand its window pane. Otherwise swallow
+    // the shortcut even when it already fills the page, or it adds a line.
+    if (!by && (panes?.multiple || panes?.fills != null)) return
     event.preventDefault()
     event.stopPropagation()
-    act(now, by)
+    if (by) act(now, by)
   }
   const onHead = (chat: number) => (event: PointerEvent<HTMLElement>) => {
     const target = event.target as HTMLElement
@@ -268,13 +271,11 @@ export function ManyChats({ kept, onNew, onOwnWindow, opening, children, ref, ..
     )
   }
 
-  const newChat = () =>
-    root.current?.querySelector<HTMLElement>('.chats-head .button-primary') ?? root.current?.closest<HTMLElement>('main')
-
   const strip = use(ChatStrip)
   const openTabs = (
     <Tabs
       ref={tabs}
+      returnTo={newChat}
       tabs={view.page.tabs.flatMap(tabHere)}
       now={now}
       carried={carried?.chat}
@@ -289,7 +290,7 @@ export function ManyChats({ kept, onNew, onOwnWindow, opening, children, ref, ..
         {...chats}
         open={open}
         onNext={next}
-        tabs={strip === undefined ? openTabs : strip && view.page.tabs.length > 0 ? createPortal(openTabs, strip) : null}
+        tabs={strip === undefined ? openTabs : strip && createPortal(openTabs, strip)}
         arrange={now !== null && <Arrange chat={now} around={around} returnTo={newChat} isOwn={isLeading} />}
         isOwn={isLeading}
         onOpen={({ id }, isTab) => {

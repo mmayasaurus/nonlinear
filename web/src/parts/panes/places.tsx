@@ -370,8 +370,10 @@ function extentOf(box: RefObject<HTMLElement | null>, chats: readonly number[], 
 
 /** How big something is, in whole pixels, whenever it is on the page. Give the first one as its
     `ref`. Nothing before the first picture. */
-export function useRoom(beside = 0): [(box: HTMLElement | null) => void, { box: HTMLElement | null; room: Room | undefined }] {
+export function useRoom(sidebar?: number): [(box: HTMLElement | null) => void, { box: HTMLElement | null; room: Room | undefined }] {
   const [box, setBox] = useState<HTMLElement | null>(null)
+  const beside = sidebar ?? 0
+  const inWindow = sidebar !== undefined
   // Keep the width including the sidebar. When it moves we can give Dockview
   // the width left over in the very same render, before the browser tells us.
   const [total, setTotal] = useState<Room>()
@@ -386,6 +388,13 @@ export function useRoom(beside = 0): [(box: HTMLElement | null) => void, { box: 
   const look = useEffectEvent(() => { measure(box) })
   useLayoutEffect(() => {
     if (!box) return
+    // Inside Chats the available space is independent of the panels. Update
+    // the controls and their focus as soon as the space changes.
+    if (!inWindow) {
+      const sizes = new ResizeObserver(() => { look() })
+      sizes.observe(box)
+      return () => { sizes.disconnect() }
+    }
     // The window grid is shallower than the sidebar. Observing it directly
     // would require a second delivery at a depth the browser has already passed.
     // Dockview’s full-size host is deeper and independent of its panel sizes.
@@ -400,7 +409,7 @@ export function useRoom(beside = 0): [(box: HTMLElement | null) => void, { box: 
       sizes.disconnect()
       cancelAnimationFrame(frame)
     }
-  }, [box])
+  }, [box, inWindow])
   return [measure, { box, room }]
 }
 

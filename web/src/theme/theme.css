@@ -12,7 +12,9 @@
     box-sizing: border-box;
   }
 
-  /* Gallery screens stand on their own, outside the window’s panes. */
+  /* The gallery root has no sidebar. Only examples with their own
+     .gallery-window reserve space for one. */
+  .gallery-root,
   .gallery-window {
     container: pane / inline-size;
   }

@@ -120,7 +120,7 @@ test('a section can pass Projects and its draft, icons and hidden edge stay usab
   await edge.press('Home')
   await expect(edge).toHaveAttribute('aria-valuenow', '58')
   await edge.press('Home')
-  const frame = page.locator('.window-body > .screen-frame')
+  const frame = page.locator('.window-pane[data-active] > .screen-frame')
   expect(await frame.evaluate((node) => node.getBoundingClientRect().left)).toBe(await side(page).evaluate((nav) => nav.getBoundingClientRect().right))
   const tools = page.getByRole('region', { name: 'Window', exact: true })
   expect(await tools.evaluate((node) => node.getBoundingClientRect().right)).toBeLessThanOrEqual(

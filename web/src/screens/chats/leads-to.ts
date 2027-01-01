@@ -1,10 +1,8 @@
-import { useCallback, useEffect, useRef } from 'react'
+import { useCallback, useEffect, useRef, type RefObject } from 'react'
 
 /** Who may be taken away from where they are: anybody, whoever is on the button at the top that led
     there, or only who is nowhere any more. */
 type Takes = 'always' | 'from the top' | 'from nowhere'
-
-const lineOf = (chat: number) => document.querySelector<HTMLElement>(`[data-stand="${String(chat)}"]:not([data-background] *) .chat-write textarea`)
 
 /** Whether nothing has the keyboard but the page itself, or something that nobody sees any more. */
 export function isNowhere(): boolean {
@@ -16,12 +14,15 @@ export function hasKeyboard(chat: number): boolean {
   const has = document.activeElement
   return has?.closest(`[data-stand="${String(chat)}"]`) != null && !isNowhere()
 }
-const newChat = () => document.querySelector<HTMLElement>('.chats-head:not([data-background] *) .button-primary')
 
 /** Gives the keyboard to the line of a chat, once it is on the page. That can take a few
     pictures: Dockview shows a chat only with the next one, and a menu that closes gives the
     focus back to its button first. */
-export function useLeadsTo() {
+export function useLeadsTo(root: RefObject<HTMLElement | null>) {
+  const lineOf = useCallback((chat: number) =>
+    root.current?.querySelector<HTMLElement>(`[data-stand="${String(chat)}"] .chat-write textarea`) ?? null, [root])
+  const newChat = useCallback(() =>
+    root.current?.querySelector<HTMLElement>('.chats-head .button-primary') ?? root.current?.closest<HTMLElement>('main') ?? null, [root])
   const next = useRef(0)
   /** Whether the next key or press ends it. Whoever is nowhere goes on typing there. */
   const canEnd = useRef(true)
@@ -51,6 +52,10 @@ export function useLeadsTo() {
     const go = () => {
       left -= 1
       const to = find()
+      if (to?.closest('[data-background]')) {
+        isLeading.current = false
+        return
+      }
       // Dockview calls the box of each floating chat a dialog, and that one is always there.
       if (document.querySelector('[role=menu], [role=dialog]:not(.dv-resize-container)')) rests = 3
       else if (rests > 0) rests -= 1
@@ -70,10 +75,11 @@ export function useLeadsTo() {
     next.current = requestAnimationFrame(go)
   }, [stop])
   return {
-    leadTo: useCallback((chat: number) => { lead(() => lineOf(chat), 'always') }, [lead]),
-    leadFromTop: useCallback((chat: number) => { lead(() => lineOf(chat), 'from the top') }, [lead]),
+    newChat,
+    leadTo: useCallback((chat: number) => { lead(() => lineOf(chat), 'always') }, [lead, lineOf]),
+    leadFromTop: useCallback((chat: number) => { lead(() => lineOf(chat), 'from the top') }, [lead, lineOf]),
     /** After one was put away or closed. Without another one on the page to "New chat". */
-    leadIfLost: useCallback((chat: number | null) => { lead(chat === null ? newChat : () => lineOf(chat), 'from nowhere') }, [lead]),
+    leadIfLost: useCallback((chat: number | null) => { lead(chat === null ? newChat : () => lineOf(chat), 'from nowhere') }, [lead, lineOf, newChat]),
     /** After `gone` went away by itself, to the trash or in another window: to the page, and not to
         another chat or its tab. Whoever is in the middle of a sentence would go on in there. */
     leadToPage: useCallback((gone: number, page: HTMLElement | null) => { lead(() => (hasKeyboard(gone) ? null : page), 'from nowhere') }, [lead]),

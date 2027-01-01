@@ -137,6 +137,25 @@ export function Search({ words, onWords, found, problem, marked, onMark, crew, o
   const issueResults = results.filter(({ hit }) => hit.kind === 'issue')
   const shown = issueResults.flatMap(({ hit }) => hit.row ?? [])
   const active = usePaneActive()
+  // A new pane starts hidden until Dockview positions it. React Aria tries
+  // autoFocus just once, which can be before the input can take the keys.
+  const [openedInFront] = useState(active)
+  useLayoutEffect(() => {
+    const input = field.current
+    const layer = input?.closest<HTMLElement>('.dv-render-overlay')
+    if (!openedInFront || !input || !layer || layer.style.visibility !== 'hidden') return
+    const before = document.activeElement
+    const placing = new MutationObserver(() => {
+      if (layer.style.visibility === 'hidden') return
+      placing.disconnect()
+      const has = document.activeElement
+      if (!input.closest('[data-background], [inert]') && (has === before || has === document.body || has === input.closest('main'))) {
+        input.focus({ preventScroll: true })
+      }
+    })
+    placing.observe(layer, { attributes: true, attributeFilter: ['style'] })
+    return () => { placing.disconnect() }
+  }, [openedInFront])
   const returnTo = () => field.current
   const menu = useRowMenu({
     ...issues, shown, returnTo, known: issues?.known ?? nothingKnown,

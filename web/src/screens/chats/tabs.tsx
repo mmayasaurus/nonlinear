@@ -39,6 +39,7 @@ interface TabsProps {
   onPress: (chat: number) => void
   onClose: (chat: number) => void
   onHold: (chat: number, event: PointerEvent) => void
+  returnTo?: ReturnTo
   ref?: Ref<HTMLDivElement>
 }
 
@@ -48,7 +49,7 @@ const MORE = 46
 
 /** The open chats, in a row. Several can be chosen, because several stand on the page. The
     arrows go from one to the next, Enter brings it up, and Delete closes it. */
-export function Tabs({ tabs, now, carried, onPress, onClose, onHold, ref }: TabsProps) {
+export function Tabs({ tabs, now, carried, onPress, onClose, onHold, returnTo, ref }: TabsProps) {
   const row = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(0)
   /** The one that Tab leads to, if an arrow went to another one than `now`. */
@@ -60,7 +61,7 @@ export function Tabs({ tabs, now, carried, onPress, onClose, onHold, ref }: Tabs
   /** What stood in the row at the previous draw, so a gone tab knows its neighbor. */
   const prev = useRef<{ tabs: readonly TabHere[]; here: readonly TabHere[] }>({ tabs: [], here: [] })
   const fallback = () =>
-    row.current?.closest('.chats-head')?.querySelector<HTMLElement>('.button-primary') ?? row.current?.closest<HTMLElement>('main') ?? document.getElementById('content')
+    returnTo?.() ?? row.current?.closest('.chats-head')?.querySelector<HTMLElement>('.button-primary') ?? row.current?.closest<HTMLElement>('main') ?? document.getElementById('content')
 
   useEffect(() => {
     if (!row.current) return
@@ -126,7 +127,7 @@ export function Tabs({ tabs, now, carried, onPress, onClose, onHold, ref }: Tabs
     event.preventDefault()
   }
   return (
-    <div className="chat-tabs" ref={ref}>
+    <div className="chat-tabs" ref={ref} hidden={tabs.length === 0}>
       <div ref={row} className="chat-tabs-row">
         {here.length > 0 && (
           <div role="tablist" aria-label="Open chats" aria-multiselectable="true">

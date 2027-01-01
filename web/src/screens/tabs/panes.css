@@ -115,7 +115,7 @@
   .window-chats {
     flex: 1;
     min-width: 96px;
-    &:empty { display: none; }
+    &:empty, &:has(> .chat-tabs[hidden]) { display: none; }
   }
 
   .window-tab {

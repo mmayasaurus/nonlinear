@@ -1,5 +1,5 @@
-import { usePaneActive } from '../../parts/panes/active.ts'
-import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
+import { ChatStrip, usePaneActive } from '../../parts/panes/active.ts'
+import { use, useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
 import { isKeyFor } from '../../keys.ts'
 import { isComposing } from '../../parts/composing.ts'
 import { Button, IconButton } from '../../parts/button.tsx'
@@ -79,10 +79,12 @@ export function Chats(props: ChatsProps) {
   const box = useRef<HTMLDivElement>(null)
   const close = () => { setShows(null) }
   const paneActive = usePaneActive()
+  const strip = use(ChatStrip)
   const onKey = useEffectEvent((event: KeyboardEvent) => {
     if (!paneActive) return
     if (!event.metaKey || !event.altKey || isComposing(event) || event.defaultPrevented || document.querySelector('.veil, .pop, .picture-editor')) return
-    if (!box.current?.contains(event.target as Node) && !box.current?.closest('main')?.matches(':focus') && event.target !== document.body) return
+    const target = event.target as Node
+    if (!box.current?.contains(target) && !strip?.contains(target) && !box.current?.closest('main')?.matches(':focus') && target !== document.body) return
     if (isKeyFor('new-chat', event) && !off) setShows('new')
     else if (isKeyFor('next-chat', event) && props.onNext) props.onNext()
     else return
