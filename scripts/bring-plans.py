@@ -149,7 +149,7 @@ PROJECTS = [
      "An agent on the owner's key works on a computer of the AI company, and goes on while the "
      "Mac sleeps."),
     ("OpenRouter and other services", "openrouter", "1-7", "7", ""),
-    ("More AI programs", "programs", "1-9", "9", ""),
+    ("More AI programs", "programs", "1-10", "10", ""),
     ("How work gets to the phone and to people", "runs", "1-9", "9",
      "Everybody chooses what carries their sealed pieces: Cloudflare, Supabase, a server of their "
      "own, or nothing in between. Nothing runs through the people who make Nonlinear."),
