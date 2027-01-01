@@ -56,8 +56,9 @@ import { boxOf, nameOf, insideOf, titled } from './said.ts'
 import { SaveAs } from './save-as.tsx'
 import { SendTo, type Destination } from './send-to.tsx'
 import { areaOfPart, drawnScreen, elementOf, partAround, partHolding, partUnder, previewPart } from './frames.ts'
+import { checkedNotes } from './findings.ts'
 import { putAway } from './measure.ts'
-import { CheckPanel, Locations, checkLine, checkedNotes, handoff, useChecks } from './check.tsx'
+import { AskFix, CheckPanel, type FixRequest, Locations, checkLine, handoff, useChecks } from './check.tsx'
 import { LookDialog } from './look.tsx'
 import { allowed, cannotEdit, sameScreen, textOn, useHand } from './hand.ts'
 import { WRITING } from '../shortcuts/use-shortcuts.ts'
@@ -267,9 +268,8 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
   const [leftOut, setLeftOut] = useState('')
   /** The pages of the screens that are HTML, by the ID of their thing. */
   const [shownScreens, setShownScreens] = useState<ReadonlyMap<string, Shown>>(() => new Map())
-  /** Why some of them didn't load, and how often somebody asked for them again. */
+  /** Why some of them didn’t load. */
   const [broken, setBroken] = useState<ReadonlyMap<string, string>>(() => new Map())
-  const [tries, setTries] = useState(0)
   /** One part of such a screen that somebody pressed. */
   const hand = useHand(drafting)
   const [chosen, select] = useState<Chosen | null>(null)
@@ -424,10 +424,12 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
   const places = useMemo(() => screensIn(things, byN), [things, byN])
   const designs = useMemo(() => places.flatMap(({ thing }) => thing.screen ? [thing] : []), [places])
   const targets = useMemo(() => targetsOf(designs), [designs])
-  const { reports, checks } = useChecks(places, shownScreens, targets, props.look, hand.shown, tries)
+  const { reports, checks, status: checkStatus, again: retryCheck, tries } = useChecks(places, shownScreens, targets, props.look, hand.shown, broken)
+  const [fix, askFix] = useState<{ request: FixRequest; shape: Shape; change: number }>()
+  const backToCheck = useRef<HTMLElement | null>(null)
   const notes = checkedNotes(received, places, reports)
   const [checking, setChecking] = useState('')
-  const checked = side === 'check' ? places.find(({ thing }) => thing.id === checking) : undefined
+  const checked = side === 'check' ? places.find(({ thing }) => thing.id === checking && typeof thing.screen?.html === 'number') : undefined
   const currentReport = checked && reports.get(checking)
   const checkedScreen = checked && shownScreens.get(checking)
   const onShown = useCallback((id: string, now: Shown | null, problem?: string) => {
@@ -640,6 +642,15 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
     if (its && api && those.length > 0) its.show(api, those, Math.max(1, view.zoom))
   }, [its, api, view.zoom])
 
+  // A local Undo must leave with its drawing, including when a backup replaces it.
+  const dismissals = useRef(new Map<() => void, { id: string; stamps: string[] }>())
+  useLayoutEffect(() => {
+    for (const [close, { id, stamps }] of dismissals.current) {
+      const shape = [...byN.values()].find((one) => one.id === id)
+      const hidden = shape && putAway(shape)
+      if (!hidden || !stamps.some((stamp) => hidden.includes(stamp))) close()
+    }
+  }, [byN])
   const dismiss = (id: string, stamps: string[]) => {
     if (!api || !its || readOnly !== undefined) return
     const apply = (hide: boolean) => {
@@ -651,7 +662,10 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
       })
     }
     apply(true)
-    toast({ text: 'Finding put away.', action: { name: 'Undo', icon: 'undo', onPress: () => { apply(false) } } })
+    const active = dismissals.current
+    const close = toast({ text: 'Finding put away.', action: { name: 'Undo', icon: 'undo', onPress: () => { apply(false) } },
+      onGone: () => { active.delete(close) } })
+    active.set(close, { id, stamps })
   }
   const openCheck = (thing: CanvasThing) => {
     setChecking(thing.id)
@@ -1051,10 +1065,12 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
   // Excalidraw is gone by the time an effect ends. What was typed in the last second is still there now.
   useLayoutEffect(() => {
     // The Mac asks the store before React gets a chance to unmount.
+    const active = dismissals.current
     window.addEventListener('nonlinear:leaving', sync.flush, true)
     return () => {
       window.removeEventListener('nonlinear:leaving', sync.flush, true)
       keepPosition()
+      for (const close of active.keys()) close()
       sync.close()
       keepCopy()
     }
@@ -1327,7 +1343,9 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
   const boxOn = (shape: Shape, on: On) => {
     const area = placeOf(shape)
     const at = on.part?.at
-    return at ? { ...at, x: area.x + at.x, y: area.y + at.y } : area
+    return at ? { ...at, x: area.x + at.x, y: area.y + at.y } : {
+      x: area.x + on.within.x * area.w, y: area.y + on.within.y * area.h, w: on.within.w * area.w, h: on.within.h * area.h,
+    }
   }
   const noteForm = place && (
     <NewNoteForm
@@ -1474,7 +1492,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
           }}
         >
           {checks}
-          {isThere && <Screens draft={hand.shown} places={places} view={view} look={props.look} turn={`${String(tries)} ${String(off === undefined)}`} getScreen={props.getScreen} onShown={onShown} />}
+          {isThere && <Screens draft={hand.shown} places={places} view={view} look={props.look} turn={(id) => `${String(tries.get(id) ?? 0)} ${String(off === undefined)}`} getScreen={props.getScreen} onShown={onShown} />}
           <div
             className="canvas-drawing"
             aria-label="Drawing area"
@@ -1560,7 +1578,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
             {isThere && (
               <ScreenLabels
                 onCheck={openCheck}
-                checkOf={(thing) => checkLine(reports.get(thing.id))}
+                checkOf={(thing) => checkLine(reports.get(thing.id), checkStatus.get(thing.id))}
                 {...{ places, notes, people, readOnly, off }}
                 picked={canvas.picked?.thing}
                 isMarking={isMarking}
@@ -1572,7 +1590,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
                 previewOff={previewOff}
                 onPreview={openPreview}
                 canvas={canvas.id}
-                onAgain={() => { setTries(tries + 1) }}
+                onAgain={retryCheck}
                 onSelect={(id) => {
                   setChosen(null)
                   api?.updateScene({ appState: { selectedElementIds: { [id]: true } } })
@@ -1767,7 +1785,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
         {hasSide && (
           <aside className="canvas-side" ref={panel} tabIndex={-1} inert={touching !== null} aria-label={{ check: 'Check', talk: 'Talk', notes: 'Notes', changes: 'Changes', things: 'Things' }[side]}>
             <div className="canvas-side-head">
-              {side === 'check' ? <Button size="small" look="quiet" onPress={() => { setSide('notes') }}>Back to notes</Button> : <Segments
+              {side === 'check' ? <Button size="small" look="quiet" onPress={() => { panel.current?.focus(); setSide('notes') }}>Back to notes</Button> : <Segments
                 label="Beside the canvas"
                 choices={[{ id: 'talk', name: 'Talk' }, { id: 'notes', name: openCount === 0 ? 'Notes' : `Notes ${String(openCount)}` }, { id: 'changes', name: 'Changes' }, { id: 'things', name: 'Things' }]}
                 value={side}
@@ -1777,27 +1795,29 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
             </div>
             <div className="canvas-side-body">
               {side === 'check' && (!checked ? <p>This screen isn’t on the canvas anymore.</p> :
-                <CheckPanel key={checking} thing={checked.thing} report={currentReport} onAgain={() => { setTries(tries + 1) }}
-                  screen={checkedScreen} askable={props.askable} people={people} off={readOnly ?? off ?? (checkedScreen?.draft ? previewOff : undefined)}
+                <CheckPanel key={checking} thing={checked.thing} report={currentReport} status={checkStatus.get(checking)}
+                  onAgain={() => {
+                    panel.current?.focus()
+                    retryCheck(checking)
+                  }}
+                  onAsk={(request) => { askFix({ request, shape: checked.shape, change: sync.seen() }) }}
+                  screen={checkedScreen} off={readOnly ?? off ?? (checkedScreen?.draft ? previewOff : undefined)}
                   editingOff={busy ?? (pending || writing ? 'Finish editing the text first.' : hand.draft && checkedScreen && !sameScreen(hand.draft, checkedScreen) ? previewOff : undefined)}
                   onUse={(part, to) => {
                     if (!checkedScreen || !part.name || !allowed(to) || cannotEdit(checkedScreen, part)) return
                     setChosen({ id: checking, path: part.path })
+                    panel.current?.focus()
                     hand.step(checkedScreen, [{ name: part.name, path: checkedScreen.originals.get(part)?.path ?? part.path, to }])
                     showArea([checked.shape])
                   }}
                   onDismiss={(stamps) => { dismiss(checking, stamps) }}
-                  onNote={(on, body, who) => {
-                    const box = boxOn(checked.shape, on)
-                    const spot = { change: sync.seen(), mark: { box }, on: [on] }
-                    return props.onNote({ pin: { canvas: { canvas: canvas.id, spot } }, body, for_who: who, picture: null })
-                  }}
                   onPick={({ part, widths }) => {
                     setChosen(part ? { id: checking, path: part.path } : null)
                     const box = part && checkedScreen && areaOfPart(checkedScreen.doc, part.path)
                     const { x, y, w } = placeOf(checked.shape)
                     const [width] = widths
                     if (width && !widths.includes(Math.round(w)) && checkedScreen) {
+                      backToCheck.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
                       setPreview({ start: checked.thing.n, trail: null, fromMore: false, locate: { width, path: part?.path, html: checkedScreen.html } })
                     }
                     if (!box) api?.updateScene({ appState: { selectedElementIds: { [checking]: true } } })
@@ -1921,7 +1941,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
       )}
       {taking?.what === 'send' && parts && partFrom && (
         <SendTo
-          check={(part) => handoff(things, reports, part.ids)}
+          check={(part) => handoff(things, reports, checkStatus, part.ids)}
           startsLinked={taking.isLinking === true}
           parts={parts}
           first={partFrom}
@@ -1968,7 +1988,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
       )}
       {isMaking && (
         <IntoIssues
-          check={(selected) => handoff(things, reports, selected === null ? null : things.filter(({ n }) => selected.has(n)).map(({ id }) => id))}
+          check={(selected) => handoff(things, reports, checkStatus, selected === null ? null : things.filter(({ n }) => selected.has(n)).map(({ id }) => id))}
           {...{ canvas, drafting, getPicture }}
           notes={props.notes}
           notesProblem={props.notesProblem}
@@ -1985,17 +2005,24 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
         />
       )}
     </div>
+    {fix && <AskFix request={fix.request} people={people} askable={props.askable} off={readOnly ?? off}
+      stale={reports.get(fix.request.id)?.key !== fix.request.key || !!reports.get(fix.request.id)?.draft}
+      onClose={() => { askFix(undefined) }}
+      onNote={(on, body, who) => {
+        const spot = { change: fix.change, mark: { box: boxOn(fix.shape, on) }, on: [on] }
+        return props.onNote({ pin: { canvas: { canvas: canvas.id, spot } }, body, for_who: who, picture: null })
+      }} />}
     {preview !== null && <Preview locate={preview.locate} canvas={canvas} parent={props.parent} thing={comparing} shape={comparing && byN.get(comparing.n)}
       targets={targets} trail={preview.trail} before={things.find(({ n }) => n === preview.trail?.at(-2))?.name}
       onTravel={(trail) => { setPreview({ ...preview, trail }) }}
-      problem={comparing && broken.get(comparing.id)} onAgain={() => { setTries(tries + 1) }}
+      problem={comparing && broken.get(comparing.id)} onAgain={() => { if (comparing) retryCheck(comparing.id) }}
       screen={comparing && shownScreens.get(comparing.id)} look={props.look} notes={notes} readOnly={readOnly ?? previewOff}
       onNote={(on) => {
         const shape = byN.get(on.thing)
         if (!shape) return
         placeNote({ box: boxOn(shape, on) }, null, false, false, [on])
       }}
-      returnTo={preview.fromMore ? backToMore : () => ground.current?.querySelector<HTMLElement>(`[data-screen="${String(preview.start)}"] button[aria-haspopup]`) ?? ground.current?.querySelector<HTMLElement>('.excalidraw')}
+      returnTo={preview.locate ? () => backToCheck.current?.isConnected ? backToCheck.current : panel.current : preview.fromMore ? backToMore : () => ground.current?.querySelector<HTMLElement>(`[data-screen="${String(preview.start)}"] button[aria-haspopup]`) ?? ground.current?.querySelector<HTMLElement>('.excalidraw')}
       onClose={() => { if (place) dropNote(); setPreview(null) }}>
       {noteForm}
     </Preview>}

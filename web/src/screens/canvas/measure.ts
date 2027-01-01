@@ -7,7 +7,7 @@ import type { Shape } from './sync.ts'
 import type { ScreenView } from '../../wire/ScreenView.ts'
 import type { ProjectLook } from '../../wire/ProjectLook.ts'
 import type { targetsOf } from './called.ts'
-import { cssOf, inFrame, isPhone, linkOf, pathOf, uniqueNames } from './frames.ts'
+import { areaOfPart, cssOf, elementOf, inFrame, isPhone, linkOf, pathOf, uniqueNames } from './frames.ts'
 
 // What is hard to read or to press on a screen, by what its frame says of itself. Nothing in the frame runs for
 // it. What can't be known, such as the colors of a picture below a text, is counted and never called wrong.
@@ -73,20 +73,36 @@ export function checkScreen(page: ScreenView, look: ProjectLook | null | undefin
     await Promise.all([doc.fonts.ready, ...[...doc.images].map((one) => one.decode().catch(() => undefined))])
     signal.throwIfAborted()
     const stamps: Promise<string>[] = []
+    const sources: string[] = []
+    const missing = new Map<number, string>()
     const uncertain = new Set<string | undefined>()
-    const result = measure(doc, parts, page.version, w, h, dark, { targets, look, uncertain, identify(el, what) {
+    const tested = new Map<string, Set<string>>()
+    const names = uniqueNames(doc)
+    const appearance = await fingerprint(JSON.stringify(look ?? null))
+    const context = [Math.round(w), dark, appearance]
+    const identity = (node: Element) => {
+      const name = node.getAttribute('data-name')
+      return name && names.get(name) === node ? ['name', name] : ['path', pathOf(node)]
+    }
+    const result = measure(doc, parts, page.version, w, h, dark, { targets, names, look, uncertain, tested, identify(el, what, other) {
       const at = el ?? doc.body
       const style = doc.defaultView?.getComputedStyle(at)
-      const name = at.getAttribute('data-name')
-      stamps.push(fingerprint(JSON.stringify([name ?? pathOf(at), at.outerHTML, what,
+      const source = JSON.stringify([identity(at), other && identity(other)])
+      sources.push(source)
+      stamps.push(fingerprint(JSON.stringify([context, source, at.outerHTML, other?.outerHTML, what,
         style?.color, style?.backgroundColor, style?.fontFamily, style?.fontSize, style?.width, style?.height])))
     } })
     for (const name of page.missing_links ?? []) {
-      result.findings.push({ part: page.parts.find((part) => part.name === name) ?? null, what: { link: {} } })
-      stamps.push(fingerprint(JSON.stringify(['missing', name])))
+      if (result.findings.some((one) => 'link' in one.what && one.part?.name === name)) continue
+      const candidate = current.find((part) => part.name === name)
+      const at = candidate && names.get(name) === elementOf(doc, candidate.path) && areaOfPart(doc, candidate.path)
+      missing.set(result.total, name)
+      result.findings.push({ part: candidate && at ? { ...candidate, at } : null, what: { link: {} } })
+      sources.push(JSON.stringify(['missing', name]))
+      stamps.push(fingerprint(JSON.stringify([context, 'missing', name, page.version])))
       result.total++
     }
-    return { measured: result, uncertain, stamps: await Promise.all(stamps) }
+    return { measured: result, uncertain, tested, appearance, missing, sources, stamps: await Promise.all(stamps) }
   }, patience)
 }
 
@@ -97,13 +113,15 @@ const around = (all: readonly Box[]): Box => all.reduce((one, other) => ({ left:
 const scrolls = (way: string) => way === 'auto' || way === 'scroll'
 
 /** No element: it is about the screen as a whole. */
-type Found = { el: Element | null; what: ScreenFault }
+type Found = { el: Element | null; what: ScreenFault; other: Element | undefined }
 /** How much of a box is left in what it is cut off by. */
 const shown = (from: number, to: number, start: number, end: number) => Math.min(to, end) - Math.max(from, start)
 
-export function measure(doc: Document, parts: ReadonlyMap<string, ScreenPart>, version: number, w: number, h: number, dark: boolean, { targets, identify, look, uncertain }: {
+export function measure(doc: Document, parts: ReadonlyMap<string, ScreenPart>, version: number, w: number, h: number, dark: boolean, { targets, names, identify, look, uncertain, tested }: {
+  names?: ReturnType<typeof uniqueNames>
+  tested?: Map<string, Set<string>>
   targets?: ReturnType<typeof targetsOf>
-  identify?: (el: Element | null, what: ScreenFault) => void
+  identify?: (el: Element | null, what: ScreenFault, other: Element | undefined) => void
   look?: ProjectLook | null | undefined
   uncertain?: Set<string | undefined>
 } = {}): Measured {
@@ -127,7 +145,15 @@ export function measure(doc: Document, parts: ReadonlyMap<string, ScreenPart>, v
 
   const found: Found[] = []
   const unknown: Element[] = []
-  const add = (el: Element | null, what: ScreenFault) => { found.push({ el, what }) }
+  const add = (el: Element | null, what: ScreenFault, other?: Element) => { found.push({ el, what, other }) }
+  // Absence from the findings is evidence only for a check that actually ran here.
+  const saw = (el: Element, ...kinds: string[]) => {
+    if (!tested) return
+    const path = pathOf(el)
+    const checks = tested.get(path) ?? new Set<string>()
+    for (const kind of kinds) checks.add(kind)
+    tested.set(path, checks)
+  }
 
   // ---- The screen as a whole ----
 
@@ -140,8 +166,9 @@ export function measure(doc: Document, parts: ReadonlyMap<string, ScreenPart>, v
 
   type Cut = ScreenFault | 'gone' | null
   /** `is`: what is missing, or `gone` if something around it hides all of it. `left`: where the rest of it shows. */
-  const cutOff = (el: Element, box: Box, slack: number): { is: Cut; left: Box } => {
+  const cutOff = (el: Element, box: Box, slack: number): { is: Cut; left: Box; content: Box } => {
     let left = box
+    let clipped: Cut = null
     /** It goes past what is around it, up to what it is placed by. */
     let goesBy: 'absolute' | 'fixed' | null = null
     const check = (by: Box, x: boolean, y: boolean): Cut => {
@@ -165,17 +192,20 @@ export function measure(doc: Document, parts: ReadonlyMap<string, ScreenPart>, v
         const at = boxOf(one.getBoundingClientRect())
         const [x, y] = [style.overflowX, style.overflowY]
         const no = check(at, x !== 'visible' && !scrolls(x), y !== 'visible' && !scrolls(y))
-        if (no) return { is: no, left }
+        if (no === 'gone') return { is: no, left, content: left }
+        // A farther ancestor can still hide the whole part.
+        clipped ??= no
         // Somebody can scroll to the rest of it, as far as what scrolls shows itself.
         if (scrolls(x)) left = { ...left, left: Math.max(left.left, at.left), right: Math.min(left.right, at.right) }
         if (scrolls(y)) left = { ...left, top: Math.max(left.top, at.top), bottom: Math.min(left.bottom, at.bottom) }
-        if (left.right <= left.left || left.bottom <= left.top) return { is: null, left }
+        if (left.right <= left.left || left.bottom <= left.top) return { is: null, left, content: left }
       }
       if (style.position === 'absolute' || style.position === 'fixed') goesBy = style.position
     }
+    const content = left
     const no = check({ left: 0, top: 0, right: w, bottom: h }, true, true)
     // What lies outside of the screen is told once, for the screen.
-    return { is: no === 'gone' ? null : no, left }
+    return { is: clipped ?? (no === 'gone' ? null : no), left, content }
   }
 
   // ---- What a text stands on ----
@@ -255,22 +285,29 @@ export function measure(doc: Document, parts: ReadonlyMap<string, ScreenPart>, v
   }
   const styles = look && (look.colors.length || look.fonts.length || look.sizes.length)
     ? projectStyles(look, dark, parseFloat(styleOf(root).fontSize)) : null
-  const names = targets && uniqueNames(doc)
+  if (targets) names ??= uniqueNames(doc)
   const occupied: { el: Element; box: Box }[] = []
   for (const el of [doc.body, ...doc.body.querySelectorAll('*')]) {
     const boxes = texts.get(el)
     const isPressed = el.matches(PRESSED)
     let isCut = false
     const picture = el.matches('img,svg,[role=img]')
-    const link = el.matches('a,[role=link],[data-go]')
+    const link = el.matches('a,[role=link],[data-go]:not([data-go=""])')
     if ((!boxes && !isPressed && !picture && !link && !styles) || !isSeen(el)) continue
     const style = styleOf(el)
     if (styles && el.getClientRects().length > 0) {
       const suggest = (look: Suggestion | undefined) => { if (look) add(el, { look }) }
       const ground = style.backgroundImage === 'none' && inkOf(style.backgroundColor)
+      const box = cutOff(el, boxOf(el.getBoundingClientRect()), 2)
+      const visible = box.is !== 'gone' && box.left.right > box.left.left && box.left.bottom > box.left.top
+      if (visible && ground) saw(el, 'look-background')
       if (ground) suggest(styles.color('background', ground))
       if (boxes) {
         const ink = inkOf(style.color)
+        if (visible) {
+          if (ink) saw(el, 'look-color')
+          saw(el, 'look-font-family', 'look-font-size')
+        }
         if (ink) suggest(styles.color('color', ink))
         suggest(styles.font(style.fontFamily))
         suggest(styles.size(style.fontSize, parseFloat(styleOf(el.parentElement ?? root).fontSize)))
@@ -279,9 +316,15 @@ export function measure(doc: Document, parts: ReadonlyMap<string, ScreenPart>, v
     if (picture || link || isPressed) {
       const bounds = el.getBoundingClientRect()
       if (bounds.width > 1 && bounds.height > 1) {
-        const { is, left } = cutOff(el, boxOf(bounds), 2)
+        const { is, left, content } = cutOff(el, boxOf(bounds), 2)
         if (is !== 'gone') {
-          if (picture && !el.closest('[aria-hidden=true],[role=none],[role=presentation]') &&
+          if (left.right > left.left && left.bottom > left.top) {
+            if (picture) saw(el, 'picture')
+            if (picture || isPressed) saw(el, 'overlap')
+            if (isPressed) saw(el, 'small', 'cut')
+            if (link || isPressed) saw(el, 'link')
+          }
+          if (picture && !(el.localName === 'img' && el.getAttribute('alt') === '') && !el.closest('[aria-hidden=true],[role=none],[role=presentation]') &&
             !el.getAttribute('alt')?.trim() && !el.getAttribute('aria-label')?.trim() &&
             !el.getAttribute('aria-labelledby')?.split(/\s+/).some((id) => doc.getElementById(id)?.textContent.trim()) &&
             !el.querySelector('title')?.textContent.trim()) add(el, { picture: {} })
@@ -292,22 +335,23 @@ export function measure(doc: Document, parts: ReadonlyMap<string, ScreenPart>, v
             const local = !go && href?.startsWith('#') && doc.getElementById(href.slice(1))
             if (!local && (!to || to === 'name')) add(el, { link: {} })
           }
-          if (picture || isPressed) occupied.push({ el, box: left })
+          if (picture || isPressed) occupied.push({ el, box: content })
         }
       }
     }
     const size = parseFloat(style.fontSize)
     if (boxes) {
       // Letters stand out of a tight line by a little, and nothing of them is lost.
-      const { is: cut, left } = cutOff(el, around(boxes), size / 4)
+      const { is: cut, left, content } = cutOff(el, around(boxes), size / 4)
       const isShort = style.overflowX !== 'visible' && !scrolls(style.overflowX) && style.textOverflow === 'ellipsis' && el.scrollWidth > el.clientWidth + 1
       if (cut !== 'gone') {
+        if (left.right > left.left && left.bottom > left.top) saw(el, 'cut', 'overlap')
         const no: ScreenFault | null = isShort ? { cut_off: { side: 'width', shows: el.clientWidth, needs: el.scrollWidth } } : cut
         if (no) add(el, no)
         if (!isPressed && el !== doc.body) {
           for (const box of boxes) occupied.push({ el, box: {
-            left: Math.max(box.left, left.left), top: Math.max(box.top, left.top),
-            right: Math.min(box.right, left.right), bottom: Math.min(box.bottom, left.bottom),
+            left: Math.max(box.left, content.left), top: Math.max(box.top, content.top),
+            right: Math.min(box.right, content.right), bottom: Math.min(box.bottom, content.bottom),
           } })
         }
         isCut = no !== null
@@ -318,7 +362,10 @@ export function measure(doc: Document, parts: ReadonlyMap<string, ScreenPart>, v
           const is = contrastOf(el, style, line.right > line.left && line.bottom > line.top ? line : left)
           const needs = size >= 24 || (size >= 18.66 && Number(style.fontWeight) >= 700) ? 3 : 4.5
           if (is === null) unknown.push(el)
-          else if (is < needs) add(el, { contrast: { is, needs } })
+          else {
+            saw(el, 'contrast')
+            if (is < needs) add(el, { contrast: { is, needs } })
+          }
         }
       }
     }
@@ -353,7 +400,10 @@ export function measure(doc: Document, parts: ReadonlyMap<string, ScreenPart>, v
       const met = pairs.get(el) ?? new Set<Element>()
       met.add(other)
       pairs.set(el, met)
-      add(el, { overlap: { w, h } })
+      // The order can reverse after an edit. Only one finding is listed,
+      // but a note on either part must stay open while they still overlap.
+      saw(other, 'overlap-partner')
+      add(el, { overlap: { w, h } }, other)
     }
     active.push(here)
   }
@@ -368,7 +418,7 @@ export function measure(doc: Document, parts: ReadonlyMap<string, ScreenPart>, v
     }
     return null
   }
-  if (identify) for (const { el, what } of found) identify(el, what)
+  if (identify) for (const { el, what, other } of found) identify(el, what, other)
   if (uncertain) for (const el of unknown) uncertain.add(partOf(el)?.path)
   // Somebody can have pulled a frame to any size, and the server takes only whole ones from 0 on.
   const whole = (side: number) => Math.min(Math.max(Math.round(side), 0), 2 ** 32 - 1)
