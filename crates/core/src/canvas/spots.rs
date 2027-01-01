@@ -81,6 +81,15 @@ pub(crate) fn check(
             .ok_or_else(|| {
                 CoreError::Invalid("The shape changed. Check the spot and try again.".into())
             })?;
+        if let Some(preview) = &on.preview
+            && (preview.width == 0
+                || screens::html_of(&item) != on.html.map(|id| (id, preview.version))
+                || on.html.is_none())
+        {
+            return Err(CoreError::Invalid(
+                "This preview changed. Reopen the screen and check where the note belongs.".into(),
+            ));
+        }
         // The words of the part are those on the screen, whatever came with the note.
         if let Some(said) = &on.part {
             let (html, parts) = screens::parts_now(conn, &item)?.ok_or_else(|| {

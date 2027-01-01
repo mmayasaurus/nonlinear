@@ -113,6 +113,9 @@ fn on_canvas(show: &Show, note: &NoteView, canvas: i64, spot: &Spot, state: &str
     let mut text = format!("Note {} on canvas {canvas}, {state}", note.id);
     for on in &spot.on {
         text.push_str(&format!(" on #{}", on.thing));
+        if let Some(preview) = &on.preview {
+            text.push_str(&format!(" at {} px", preview.width));
+        }
     }
     let part = spot.on.iter().find_map(|on| on.part.as_ref());
     match (note.found, part) {
@@ -782,6 +785,7 @@ impl Ready {
                     h: 0.,
                 },
                 part: part.as_deref().map(ScreenPart::named),
+                preview: None,
                 html: None,
             });
         }
