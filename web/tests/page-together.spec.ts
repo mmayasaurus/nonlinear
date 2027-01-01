@@ -387,6 +387,6 @@ test('the last line stays above the editing bar at phone width', async ({ nonlin
   const preferences = await openWindow({ path: '/preferences/docs' })
   const count = preferences.getByRole('switch', { name: setting })
   await expect(count).not.toBeChecked()
-  await count.click()
+  await count.press('Space')
   await expect(bar.getByRole('button', { name: '93 words' })).toBeVisible()
 })
