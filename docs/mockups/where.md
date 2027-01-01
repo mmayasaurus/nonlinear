@@ -784,17 +784,17 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `ShareDetail` | Single share detail page with Stop sharing | not built | | |
 | `HeldBack` | Secret held back notice in Inbox and issue | not built | | |
 | `Tools`, `ToolsDark`, `ToolsSmall` | Tools and skills tab with connected tools | replaced | | Replaced by `ToolsUpdated` |
-| `ToolsMore` | Tools tab with folded More options open | not built | | |
+| `ToolsMore` | Tools tab with folded More options open | begun | `/crew/tools` (tools.tsx) | Past grouping answers, folder-only entries and unknown lists. Hub settings remain. |
 | `ToolOpen` | Opened tool detail with three permission groups | replaced | | Replaced by `ToolOpenTwoGroups` |
 | `ToolEverywhere` | Signing into one tool across all accounts | not built | | |
-| `ToolEverywhereEach` | Tool sign-in showing separate-account option open | not built | | |
+| `ToolEverywhereEach` | Tool sign-in showing separate-account option open | begun | `/crew/tools` (tools.tsx) | Per-account instructions only. No sign-in or installation action. |
 | `ToolKey` | Adding a tool with a manually pasted key | not built | | |
 | `ToolAdd` | Suggested tool preview before adding | replaced | | Replaced by `ToolAddChecked` |
-| `SkillsFirst` | First-look Skills screen importing from accounts | not built | | |
+| `SkillsFirst` | First-look Skills screen importing from accounts | begun | `/crew/tools` (tools.tsx) | Skills found in accounts, with origin and agents. Import is missing. |
 | `Skills` | Skills library list with per-skill controls | not built | | |
 | `SkillsMore` | Skills library with folded max-per-run option open | not built | | |
 | `IssueSkills` | Skills used and opened by an issue run | not built | | |
-| `ToolsUpdated`, `ToolsUpdatedSmall` | Updated Tools tab with same-tool check, app sign-ins | not built | | |
+| `ToolsUpdated`, `ToolsUpdatedSmall` | Updated Tools tab with same-tool check, app sign-ins | begun | `/crew/tools` (tools.tsx) | Local inventory and grouping questions. No live checks, borrowed sign-ins or hub. |
 | `ToolStore`, `ToolStoreDark`, `ToolStoreSmall` | Find more in Tools and skills | not built | | Suggestions and the Registry switch move here from `ToolsUpdated`. GitHub is already set up through `gh`. Oak Reports needs a key. |
 | `ToolStoreOpen` | Setting up a database tool | not built | | One sign-in for three AIs, with a choice of where to use it. |
 | `ToolStoreSteps` | Setting up a Claude Code plug-in | not built | | Paste the key in Nonlinear’s own panel. Import both skills into Codex. |

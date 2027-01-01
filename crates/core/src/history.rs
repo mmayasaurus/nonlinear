@@ -840,6 +840,14 @@ fn words(
         }),
         "pull.change" | "pull.new" | "pull.verdict" => about_a_pull(conn, side)?,
         "repo.name" => text("name"),
+        "owner.tools" => Some(
+            match side["same"].as_bool() {
+                Some(true) => "Same tool",
+                Some(false) => "Separate tools",
+                None => "No answer",
+            }
+            .into(),
+        ),
         // The level that applied, which isn't always one of its own.
         "issue.proof_level" => text("proof_level"),
         "issue.not_related" => text("name"),

@@ -42,6 +42,9 @@ const MOST: usize = 64 * 1024;
 /// How long a version can be.
 const VERSION: usize = 40;
 
+/// How large a file of settings is that anybody looks into.
+pub(crate) const SETTINGS_BYTES: u64 = 4 * 1024 * 1024;
+
 /// How many programs run at the same time.
 const AT_ONCE: usize = 4;
 
