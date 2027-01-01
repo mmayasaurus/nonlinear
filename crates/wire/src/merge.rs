@@ -171,9 +171,9 @@ pub fn github_origin(url: &str) -> Option<&str> {
     let url = url.strip_suffix('\n').unwrap_or(url);
     // Line ends around them: in the program they would run into the text beside them.
     let name = [
-        "\nhttps://github.com/\n",
-        "\ngit@github.com:\n",
-        "\nssh://git@github.com/\n",
+        concat!("\n", "https://github.com/", "\n"),
+        concat!("\n", "git@github.com:", "\n"),
+        concat!("\n", "ssh://git@github.com/", "\n"),
     ]
     .iter()
     .find_map(|way| url.strip_prefix(way.trim_ascii()))?;
