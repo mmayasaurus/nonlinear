@@ -1,6 +1,6 @@
 use super::{companies::Auth, http, service};
 use crate::{App, refusal::Refusal};
-use nonlinear_wire::{KeyModel, KeyModels, ModelPrice};
+use nonlinear_wire::{KeyModel, KeyModelFee, KeyModels, ModelPrice};
 use serde_json::{Value, json};
 
 pub(super) fn list(app: &App, id: i64, refresh: bool) -> Result<Value, Refusal> {
@@ -63,13 +63,30 @@ pub(super) fn list(app: &App, id: i64, refresh: bool) -> Result<Value, Refusal> 
                             .or_else(|| value.as_str()?.parse::<f64>().ok())
                     };
                     let rate = |field: &str| {
-                        quoted(field)
-                            .filter(|n| *n >= 0. && *n < 9000.)
-                            .map(|n| (n * 1e12).round() as u64)
+                        quoted(field).filter(|n| *n >= 0. && *n < 9000.).map(|n| {
+                            if n == 0. {
+                                0
+                            } else {
+                                ((n * 1e12).round() as u64).max(1)
+                            }
+                        })
                     };
+                    let fees: Vec<_> = [
+                        ("request", KeyModelFee::Request),
+                        ("image", KeyModelFee::Image),
+                        ("web_search", KeyModelFee::WebSearch),
+                        ("internal_reasoning", KeyModelFee::InternalReasoning),
+                    ]
+                    .into_iter()
+                    .filter_map(|(field, fee)| {
+                        (is_from && quoted(field).is_some_and(|n| n.is_finite() && n != 0.))
+                            .then_some(fee)
+                    })
+                    .collect();
                     let price = if is_from {
                         rate("prompt")
                             .zip(rate("completion"))
+                            .filter(|rates| *rates != (0, 0) || fees.is_empty())
                             .map(|(input, output)| ModelPrice { input, output })
                     } else {
                         super::price(&key.row.settings, name)
@@ -87,6 +104,7 @@ pub(super) fn list(app: &App, id: i64, refresh: bool) -> Result<Value, Refusal> 
                             .as_array()
                             .map(|a| a.iter().any(|v| v == "tools")),
                         price,
+                        fees,
                         variable_price: is_from
                             && (quoted("prompt") == Some(-1.) || quoted("completion") == Some(-1.)),
                         is_from: is_from

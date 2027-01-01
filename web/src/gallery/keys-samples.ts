@@ -157,11 +157,11 @@ export const sampleModels: KeyModels = {
   as_of: ago(5),
   problem: null,
   models: [
-    { name: 'model-a', title: 'Model Alpha', reads: 200_000, pictures: true, tools: true, price: { input: 600_000, output: 2_400_000 }, variable_price: false, is_from: false },
-    { name: 'model-free', title: 'Model Free', reads: 128_000, pictures: false, tools: true, price: { input: 0, output: 0 }, variable_price: false, is_from: false },
-    { name: 'model-from', title: 'Model Multi-Host', reads: 1_000_000, pictures: true, tools: true, price: { input: 1_250_000, output: 10_000_000 }, variable_price: false, is_from: true },
-    { name: 'model-unpriced', title: 'Model Unpriced', reads: 64_000, pictures: null, tools: null, price: null, variable_price: false, is_from: false },
-    { name: 'model-router', title: 'Auto Router', reads: null, pictures: null, tools: null, price: null, variable_price: true, is_from: true },
+    { name: 'model-a', title: 'Model Alpha', reads: 200_000, pictures: true, tools: true, price: { input: 600_000, output: 2_400_000 }, fees: [], variable_price: false, is_from: false },
+    { name: 'model-free', title: 'Model Free', reads: 128_000, pictures: false, tools: true, price: { input: 0, output: 0 }, fees: [], variable_price: false, is_from: false },
+    { name: 'model-from', title: 'Model Multi-Host', reads: 1_000_000, pictures: true, tools: true, price: { input: 1_250_000, output: 10_000_000 }, fees: ['image'], variable_price: false, is_from: true },
+    { name: 'model-unpriced', title: 'Model Unpriced', reads: 64_000, pictures: null, tools: null, price: null, fees: [], variable_price: false, is_from: false },
+    { name: 'model-router', title: 'Auto Router', reads: null, pictures: null, tools: null, price: null, fees: [], variable_price: true, is_from: true },
   ],
 }
 
@@ -180,7 +180,7 @@ export const sampleModels420: KeyModels = {
     pictures: i % 3 === 0 ? true : i % 3 === 1 ? false : null,
     tools: i % 2 === 0 ? true : null,
     price: i % 10 === 0 ? { input: 0, output: 0 } : i % 7 === 0 ? null : { input: (i + 1) * 10_000, output: (i + 1) * 30_000 },
-    variable_price: false, is_from: i % 4 === 0,
+    fees: [], variable_price: false, is_from: i % 4 === 0,
   })),
 }
 

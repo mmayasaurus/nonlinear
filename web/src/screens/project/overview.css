@@ -224,9 +224,6 @@
       font-family: inherit;
       font-weight: 600;
     }
-    .refused[data-empty] {
-      display: none;
-    }
   }
   .update-head {
     display: flex;

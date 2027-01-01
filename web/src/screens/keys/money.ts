@@ -1,8 +1,10 @@
+import { listed } from '../../parts/listed.ts'
 import { readNumber } from '../../parts/number.ts'
 import type { ChatSaid } from '../../wire/ChatSaid.ts'
 import type { Company } from '../../wire/Company.ts'
 import type { KeyCost } from '../../wire/KeyCost.ts'
 import type { KeyLimit } from '../../wire/KeyLimit.ts'
+import type { KeyModelFee } from '../../wire/KeyModelFee.ts'
 import type { KeyRow } from '../../wire/KeyRow.ts'
 import type { KeyState } from '../../wire/KeyState.ts'
 import type { ModelPrice } from '../../wire/ModelPrice.ts'
@@ -72,8 +74,8 @@ export function isKnownPrice(price: ModelPrice | null): price is ModelPrice {
 }
 
 /** True only when both input and output prices are explicitly reported as zero. Never true for missing prices. */
-export function isFreePrice(price: ModelPrice | null): boolean {
-  return isKnownPrice(price) && price.input === 0 && price.output === 0
+export function isFreePrice(price: ModelPrice | null, fees: readonly KeyModelFee[] = []): boolean {
+  return fees.length === 0 && isKnownPrice(price) && price.input === 0 && price.output === 0
 }
 
 function formatRate(microsPerMillion: number): string {
@@ -96,26 +98,22 @@ function centsInWords(cents: number): string {
   return `$${(cents / 100).toFixed(2)}`
 }
 
+const feeUnits = { request: 'request', image: 'picture', web_search: 'web search', internal_reasoning: 'reasoning token' }
+
 /** Plain-language summary of a model price (page estimate + exact rate per million tokens). */
-export function formatModelPrice(price: ModelPrice | null, isFrom = false, variable = false): { main: string; exact?: string; isFree: boolean; isUnknown: boolean } {
-  if (variable) return { main: 'Depends on the model it picks', isFree: false, isUnknown: true }
-  if (!isKnownPrice(price)) {
-    return { main: 'Price not reported', isFree: false, isUnknown: true }
-  }
-  if (price.input === 0 && price.output === 0) {
-    return {
-      main: 'Free',
-      isFree: true,
-      isUnknown: false,
-    }
-  }
+export function formatModelPrice(price: ModelPrice | null, isFrom = false, variable = false, fees: readonly KeyModelFee[] = []): { main: string; exact?: string; isFree: boolean; isUnknown: boolean } {
+  const extra = fees.length ? `Also costs something for each ${listed(fees.map((fee) => feeUnits[fee]))}.` : ''
+  const suffix = extra ? `. ${extra}` : ''
+  if (variable) return { main: 'Depends on the model it picks' + suffix, isFree: false, isUnknown: true }
+  if (!isKnownPrice(price)) return { main: extra || 'Price not reported', isFree: false, isUnknown: !extra }
+  if (isFreePrice(price)) return { main: extra || 'Free', isFree: !extra, isUnknown: false }
   const read100Cents = (price.input * 100 * TOKENS_PER_PAGE) / MICROS_PER_DOLLAR / 10_000
   const write10Cents = (price.output * 10 * TOKENS_PER_PAGE) / MICROS_PER_DOLLAR / 10_000
   const lead = isFrom ? 'From about' : 'About'
   const exactLead = isFrom ? 'from ' : ''
   return {
-    main: `${lead} ${centsInWords(read100Cents)} to read 100 pages, ${centsInWords(write10Cents)} to write 10.`,
-    exact: `${exactLead}${formatRate(price.input)} in · ${formatRate(price.output)} out`,
+    main: `${lead} ${centsInWords(read100Cents)} to read 100 pages, ${centsInWords(write10Cents)} to write 10${suffix || '.'}`,
+    exact: `${exactLead}${formatRate(price.input)} in · ${formatRate(price.output)} out${extra ? ' · ' + extra : ''}`,
     isFree: false,
     isUnknown: false,
   }

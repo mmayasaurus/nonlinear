@@ -110,7 +110,7 @@ test('a text is changed where it stands, is saved when it is left, and shows at 
   await expect(shape(page).locator('.template-hole').first()).toHaveText('what')
   await expect(page.locator('.template-picks')).toContainText('High')
   await expect(sent(page)).toHaveCount(2)
-  await expect(page.locator('.template .refused:not(:empty)')).toHaveCount(0)
+  await expect(page.locator('.template .refused:not([data-empty])')).toHaveCount(0)
 })
 
 test('lines are written below each other, and a sub-issue that stays keeps what it had', async ({ page }) => {
@@ -713,7 +713,7 @@ test('a second change to the same template after looking at another one waits fo
   await answered(page)
   await expect(sent(page)).toHaveCount(2)
   await expect(page.locator('.template-title')).toHaveText('Mine, and more')
-  await expect(page.locator('.template .refused:not(:empty)')).toHaveCount(0)
+  await expect(page.locator('.template .refused:not([data-empty])')).toHaveCount(0)
   await expect(messages(page)).toHaveCount(0)
 })
 
@@ -794,7 +794,7 @@ test('a third title edit queued after the first succeeds rebases onto the second
   await answered(page)
   await expect(sent(page)).toHaveCount(3)
   await expect(page.locator('.template-title')).toHaveText('Third edit')
-  await expect(page.locator('.template .refused:not(:empty)')).toHaveCount(0)
+  await expect(page.locator('.template .refused:not([data-empty])')).toHaveCount(0)
   await expect(messages(page)).toHaveCount(0)
 })
 

@@ -6,7 +6,7 @@ import type { KeyModel } from '../../wire/KeyModel.ts'
 import type { ModelView } from '../../wire/ModelView.ts'
 import { companyNameOf, formatModelPrice } from './money.ts'
 
-export type KeyModelPriceInfo = Pick<KeyModel, 'price' | 'is_from' | 'variable_price'> & { as_of: number | null }
+export type KeyModelPriceInfo = Pick<KeyModel, 'price' | 'is_from' | 'variable_price' | 'fees'> & { as_of: number | null }
 /** Keyed by `"<keyId>:<modelName>"`. */
 export type KeyModelPrices = ReadonlyMap<string, KeyModelPriceInfo>
 
@@ -79,7 +79,9 @@ export function keyPickerSection(
 
     const cached = prices?.get(priceLookupKey(keyId, model.name))
     const listed = cached && cached.as_of === row?.models_at ? cached : undefined
-    const price = formatModelPrice(listed?.price ?? row?.settings.service?.price ?? null, listed?.is_from, listed?.variable_price)
+    const price = row?.settings.service
+      ? formatModelPrice(row.settings.service.price)
+      : formatModelPrice(listed?.price ?? null, listed?.is_from, listed?.variable_price, listed?.fees)
     pickedModels.push({ model, keyRow: row, keyName, companyName, price, listed: !!listed })
   }
 

@@ -14,7 +14,7 @@ import type { Company } from '../../wire/Company.ts'
 import type { KeyModel } from '../../wire/KeyModel.ts'
 import type { KeyModels } from '../../wire/KeyModels.ts'
 import type { KeyRow } from '../../wire/KeyRow.ts'
-import { PriceHeading, PriceNote } from './model-price.tsx'
+import { modelPage, PriceHeading, PriceNote, useModelMenu } from './model-price.tsx'
 import { formatModelPrice, formatReads, isFreePrice } from './money.ts'
 import './keys.css'
 
@@ -54,6 +54,7 @@ export function KeyModelsDialog({
   off,
   onClose,
 }: KeyModelsDialogProps) {
+  const menu = useModelMenu()
   const [typed, setTyped] = useState('')
   const [onlyStarred, setOnlyStarred] = useState(false)
   const [onlyFree, setOnlyFree] = useState(false)
@@ -61,10 +62,14 @@ export function KeyModelsDialog({
   const [onlyTools, setOnlyTools] = useState(false)
 
   const starredSet = useMemo(() => new Set(starred), [starred])
-  const allModels = useMemo(() => data?.models ?? [], [data?.models])
+  const service = row.settings.service
+  const allModels = useMemo(() => {
+    const models = data?.models ?? []
+    return service ? models.map((model) => ({ ...model, price: service.price })) : models
+  }, [data?.models, service])
   const listsModels = company?.lists_models ?? allModels.length > 0
   const showStarred = onlyStarred || starred.length > 0
-  const hasFree = useMemo(() => allModels.some((one) => isFreePrice(one.price)), [allModels])
+  const hasFree = useMemo(() => allModels.some((one) => isFreePrice(one.price, one.fees)), [allModels])
   const hasPictures = useMemo(() => allModels.some((one) => one.pictures === true), [allModels])
   const hasTools = useMemo(() => allModels.some((one) => one.tools === true), [allModels])
 
@@ -75,7 +80,7 @@ export function KeyModelsDialog({
     const query = typed.trim()
     const matching = allModels.filter((model) => {
       if (onlyStarred && !starredSet.has(model.name)) return false
-      if (onlyFree && !isFreePrice(model.price)) return false
+      if (onlyFree && !isFreePrice(model.price, model.fees)) return false
       if (onlyPictures && model.pictures !== true) return false
       if (onlyTools && model.tools !== true) return false
       if (query === '') return true
@@ -84,7 +89,7 @@ export function KeyModelsDialog({
         model.title ?? '',
         model.pictures === true ? 'pictures vision images' : '',
         model.tools === true ? 'tools' : '',
-        isFreePrice(model.price) ? 'free' : '',
+        isFreePrice(model.price, model.fees) ? 'free' : '',
       ].join(' ')
       return hasWords(searchable, query)
     })
@@ -126,7 +131,8 @@ export function KeyModelsDialog({
       close="Close models"
       onClose={onClose}
     >
-      <div className="models-dialog">
+      <div className="models-dialog" {...menu.events}>
+        {menu.menu}
         <div className="models-top">
           <span className="models-updated">{updatedText}</span>
           {(allModels.length > 0 || showDirectPick) && <PriceHeading />}
@@ -171,7 +177,7 @@ export function KeyModelsDialog({
         )}
 
         {showDirectPick && (
-          <div className="models-typed" onFocusCapture={() => { mark(null) }} onPointerEnter={() => { mark(null) }}>
+          <div className="models-typed" onFocusCapture={() => { mark(null) }}>
             <span>
               Use exact model ID <strong><Words>{trimmed}</Words></strong>
             </span>
@@ -200,14 +206,13 @@ export function KeyModelsDialog({
             <div
               className="models-list-wrap"
               onFocusCapture={(event) => { markRow(event.target) }}
-              onPointerMove={(event) => { markRow(event.target) }}
             >
               <Virtualizer layout={ListLayout} layoutOptions={{ estimatedRowSize: 68 }} shouldObserveItemSize>
                 <GridList
                   aria-label={`Models for ${row.settings.name}`}
                   className="models-list"
                   items={filtered}
-                  dependencies={[starredSet, isPicking, off, pickVerb]}
+                  dependencies={[starredSet, isPicking, off, pickVerb, row.settings.company]}
                   selectionMode="single"
                   disallowEmptySelection
                   selectedKeys={highlighted ? [highlighted.name] : []}
@@ -219,6 +224,7 @@ export function KeyModelsDialog({
                   {(model) => (
                     <ModelGridRow
                       model={model}
+                      page={modelPage(row.settings.company, model.name)}
                       isStarred={starredSet.has(model.name)}
                       isPicking={isPicking}
                       pickVerb={pickVerb}
@@ -248,7 +254,7 @@ export function KeyModelsDialog({
         {showDirectPick && !highlighted && <PriceNote words={formatModelPrice(row.settings.service?.price ?? null).main} />}
         {highlighted && (
           <PriceNote
-            words={formatModelPrice(highlighted.price, highlighted.is_from, highlighted.variable_price).main}
+            words={formatModelPrice(highlighted.price, highlighted.is_from, highlighted.variable_price, highlighted.fees).main}
             company={row.settings.company}
             listed={highlighted.name}
           />
@@ -260,6 +266,7 @@ export function KeyModelsDialog({
 
 function ModelGridRow({
   model,
+  page,
   isStarred,
   isPicking,
   pickVerb,
@@ -268,6 +275,7 @@ function ModelGridRow({
   onPick,
 }: {
   model: KeyModel
+  page: string | undefined
   isStarred: boolean
   isPicking: boolean
   pickVerb: string
@@ -277,7 +285,7 @@ function ModelGridRow({
 }) {
   const displayName = model.title?.trim() || model.name
   const showId = displayName !== model.name
-  const price = formatModelPrice(model.price, model.is_from, model.variable_price)
+  const price = formatModelPrice(model.price, model.is_from, model.variable_price, model.fees)
   const caps = [
     formatReads(model.reads),
     model.tools === true ? 'Uses tools' : null,
@@ -289,6 +297,7 @@ function ModelGridRow({
       id={model.name}
       className="model-row"
       data-model={model.name}
+      data-model-page={page}
       textValue={`${displayName} ${model.name} ${price.main}`}
     >
       <span className="model-star" data-starred={isStarred || undefined}>

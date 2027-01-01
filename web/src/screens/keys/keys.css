@@ -542,6 +542,7 @@
     background: var(--card);
     --ko: var(--card);
 
+    &[data-hovered],
     &[data-selected] {
       background: var(--well);
       --ko: var(--well);

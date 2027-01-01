@@ -214,7 +214,8 @@ export function LiveKeyModelsDialog({
   const store = useStore()
   const off = useNotNow()
   const { answer: keys } = useCompanyKeys()
-  const removed = keys?.keys.some((one) => one.id === row.id && one.state === 'removed')
+  const current = keys?.keys.find((one) => one.id === row.id) ?? row
+  const removed = current.state === 'removed'
   useEffect(() => {
     if (removed) onClose()
   }, [removed, onClose])
@@ -287,7 +288,7 @@ export function LiveKeyModelsDialog({
 
   return (
     <KeyModelsDialog
-      row={row}
+      row={current}
       company={company}
       data={mergedData}
       isLoading={mergedData === undefined}

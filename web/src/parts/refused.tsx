@@ -17,12 +17,13 @@ interface RefusedProps {
     into something that it knows already. */
 export function Refused({ what = 'Not sent.', isKept = false, children }: RefusedProps) {
   const words = useRef<HTMLSpanElement>(null)
+  const empty = children == null || children === false || children === ''
   return (
-    <p className="refused" data-empty={children === undefined || undefined} role={children === undefined ? 'presentation' : undefined}>
+    <p className="refused" data-empty={empty || undefined} role={empty ? 'presentation' : undefined}>
       <span ref={words} role="status">
-        {children !== undefined && <><strong>{what}</strong> <AnyWords>{children}</AnyWords>{isKept && ' What you wrote is still here.'}</>}
+        {!empty && <><strong>{what}</strong> <AnyWords>{children}</AnyWords>{isKept && ' What you wrote is still here.'}</>}
       </span>
-      {children !== undefined && <> <CopyError message={() => words.current?.textContent ?? ''} /></>}
+      {!empty && <> <CopyError message={() => words.current?.textContent ?? ''} /></>}
     </p>
   )
 }

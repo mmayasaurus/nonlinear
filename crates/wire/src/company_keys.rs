@@ -142,6 +142,16 @@ pub struct CompanyKeys {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum KeyModelFee {
+    Request,
+    Image,
+    WebSearch,
+    InternalReasoning,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct KeyModel {
     pub name: String,
     pub title: Option<String>,
@@ -153,6 +163,8 @@ pub struct KeyModel {
     // The router quotes no rate until it chooses a model.
     #[serde(default)]
     pub variable_price: bool,
+    #[serde(default)]
+    pub fees: Vec<KeyModelFee>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

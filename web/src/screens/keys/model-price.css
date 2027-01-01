@@ -1,4 +1,10 @@
 @layer screens {
+  .price-note .link {
+    display: inline-block;
+    padding-block: 3px;
+    min-height: 24px;
+  }
+
   .price-heading,
   .price-note {
     font-size: 13px;

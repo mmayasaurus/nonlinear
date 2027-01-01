@@ -284,6 +284,7 @@ test('models list handles 420 items and shows refresh errors beside cached data'
   )
   const customWords = words(customHtml)
   expect(customWords).not.toContain('Refresh')
+  expect(customWords).not.toContain('Couldn’t refresh models.')
   expect(customWords).toContain('This service doesn’t list models.')
 
   // 420 models list renders cleanly under Virtualizer and counts all 420 items.

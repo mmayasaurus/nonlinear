@@ -14,7 +14,7 @@ const FIRST = 3
 interface Fold { at: number; length: number }
 
 // The draft always holds the whole message. Losing the folds just opens the text.
-function foldsOf(writing: ChatWriting, text: string): Fold[] {
+function foldsOf(writing: ChatWriting, text: string, editingEmpty: number | undefined): Fold[] {
   const saved = writing.drafts[WORDS]?.from
   if (!saved) return []
   try {
@@ -26,7 +26,8 @@ function foldsOf(writing: ChatWriting, text: string): Fold[] {
       if (!Array.isArray(line)) return []
       const [at, length] = line as number[]
       if (at === undefined || length === undefined || !Number.isSafeInteger(at) || !Number.isSafeInteger(length) || at < end || length < 0 || at + length > text.length) return []
-      folds.push({ at, length })
+      // An empty paste only belongs to the editor that just cleared it.
+      if (length > 0 || folds.length === editingEmpty) folds.push({ at, length })
       end = at + length
     }
     return folds
@@ -37,9 +38,9 @@ function foldsOf(writing: ChatWriting, text: string): Fold[] {
 
 export function useMessage(writing: ChatWriting, field: RefObject<HTMLTextAreaElement | null>, said: readonly ChatSaid[]) {
   const text = textOf(writing, WORDS)
-  const folds = offToWrite(use(AllOff)) ? [] : foldsOf(writing, text)
-  const [show, setShow] = useState<number | null>(null)
-  if (show !== null && show >= folds.length) setShow(null)
+  const [show, setShow] = useState<{ index: number; empty: boolean } | null>(null)
+  const folds = offToWrite(use(AllOff)) ? [] : foldsOf(writing, text, show?.empty ? show.index : undefined)
+  if (show && show.index >= folds.length) setShow(null)
   const [limit, setLimit] = useState(FIRST)
   const list = useRef<HTMLUListElement>(null)
   if (limit > FIRST && folds.length <= FIRST) setLimit(FIRST)
@@ -144,16 +145,17 @@ export function useMessage(writing: ChatWriting, field: RefObject<HTMLTextAreaEl
             return (
               <li key={i}>
                 {lines === 1 ? '1 line' : `${String(lines)} lines`} pasted
-                <Button look="text" size="small" onPress={() => { setShow(i) }}>Show</Button>
+                <Button look="text" size="small" onPress={() => { setShow({ index: i, empty: false }) }}>Show</Button>
                 <Button look="text" size="small" onPress={() => {
                   keep(text, folds.filter((_, index) => index !== i))
                   const start = at - folds.slice(0, i).reduce((n, piece) => n + piece.length, 0)
                   field.current?.focus()
                   requestAnimationFrame(() => field.current?.setSelectionRange(start, start + length))
                 }}>Put it into the text</Button>
-                {show === i && (
+                {show?.index === i && (
                   <Dialog title="Pasted text" isOpen onClose={() => { if (!length) keep(text, folds.filter((_, index) => index !== i)); setShow(null) }} returnTo={() => field.current} close="Close and keep changes">
                     <Field label="Pasted text" hideLabel lines={10} autoFocus value={value} onChange={(next) => {
+                      if (show.empty !== (next === '')) setShow({ index: i, empty: next === '' })
                       const delta = next.length - length
                       keep(text.slice(0, at) + next + text.slice(at + length), folds.map((piece, index) =>
                         index < i ? piece : index === i ? { at, length: next.length } : { ...piece, at: piece.at + delta },

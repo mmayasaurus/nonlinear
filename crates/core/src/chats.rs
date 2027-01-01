@@ -308,12 +308,19 @@ impl Store {
         for_model: bool,
     ) -> Result<ChatPage, CoreError> {
         self.read(|conn| {
-            let chat = there(conn, id)?;
+            let mut chat = there(conn, id)?;
             if for_model {
                 check_lead(conn, &chat.row)?;
             }
             let (mut said, more) = said_before(conn, id, before, for_model)?;
             if !for_model && chat.row.lead_project.is_some() {
+                // A chat opened by link can be older than the list and its question older than this page.
+                chat.row.has_open_ask = conn.query_row(
+                    &format!("SELECT {ASKS} FROM chats WHERE id = ?1"),
+                    [id],
+                    |r| r.get(0),
+                )?;
+                check_question(conn, &mut chat.row)?;
                 for one in &mut said {
                     if one.by == crate::SaidBy::Model
                         && let Some((prose, block)) = crate::plan_chat::block(&one.words)
@@ -508,15 +515,22 @@ fn with_questions(
     mut chats: Vec<ChatRow>,
     in_trash: u32,
 ) -> Result<ChatList, CoreError> {
+    for row in &mut chats {
+        check_question(conn, row)?;
+    }
+    Ok(ChatList { chats, in_trash })
+}
+
+fn check_question(conn: &Connection, row: &mut ChatRow) -> Result<(), CoreError> {
     // A former orchestrator's questions stay in the conversation, but can't be answered.
-    for row in chats.iter_mut().filter(|row| row.has_open_ask) {
+    if row.has_open_ask {
         match crate::orchestrator::chat_project(conn, row.id) {
             Ok(_) => {}
             Err(CoreError::Forbidden(_)) => row.has_open_ask = false,
             Err(error) => return Err(error),
         }
     }
-    Ok(ChatList { chats, in_trash })
+    Ok(())
 }
 
 /// The chats that aren't in the trash, whichever was used last first, `?1` of them at most.

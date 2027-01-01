@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { paste, sayHeld } from './gallery.ts'
+import { expectBigEnough } from './well-made.ts'
 
 const field = (page: Page) => page.getByRole('textbox', { name: /^Write to/ })
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' })
@@ -144,6 +145,10 @@ test('chat shortcuts work from the field, including a question in a hidden tab',
   await expect(picker).toHaveCount(0)
   await line.press('Meta+Alt+n')
   await expect(page.getByRole('dialog', { name: 'New chat' })).toBeVisible()
+
+  await page.goto(`http://127.0.0.1:${process.env['GALLERY_PORT'] ?? ''}/gallery.html?only=keys&show=models`)
+  await expect(page.locator('.price-note').getByRole('link', { name: /More on OpenRouter/ })).toBeVisible()
+  expect(await expectBigEnough(page, '.price-note')).toBe(1)
 })
 
 test('Copy includes the error detail and leaves the recovery buttons out', async ({ page }) => {

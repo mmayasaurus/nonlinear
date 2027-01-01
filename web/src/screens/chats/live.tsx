@@ -192,7 +192,7 @@ export function useSharedChatsData() {
         if (cancelled) return
         const next = new Map<string, KeyModelPriceInfo>()
         for (const { id, models: list, as_of } of results) {
-          for (const one of list) next.set(priceLookupKey(id, one.name), { price: one.price, is_from: one.is_from, variable_price: one.variable_price, as_of })
+          for (const one of list) next.set(priceLookupKey(id, one.name), { ...one, as_of })
         }
         setKeyPrices(next)
       })
@@ -909,7 +909,7 @@ export function ChatsScreen() {
   const valid = /^[1-9]\d*$/.test(linked) && Number.isSafeInteger(id)
   const standing = useStanding()
   // LiveChat watches this same answer once the pane opens.
-  const { answer: target, isGone, problem: trouble } = useAnswer(valid ? openChat(id) : undefined, BY_CHATS)
+  const { answer: target, isGone, problem: trouble } = useAnswer(valid ? openChat(id) : undefined, BY_LIST)
 
   // The list can be a step behind a new chat or too short to include an older one.
   const [unlisted, setUnlisted] = useState<{ data: number; rows: Readonly<Record<number, ChatRow>> }>({
