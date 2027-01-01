@@ -16,6 +16,7 @@ use crate::edit::{Purpose, edit_in};
 use crate::issues::{Found, clean_title, find_issue, fits_description};
 use crate::orchestrator::chat_project;
 use crate::people::person;
+use crate::sizes::{AT_ONCE, with_commas};
 use crate::store::newest_event;
 use crate::teams::first_status;
 use crate::trash::{Binned, nobody_works_there, put_in};
@@ -23,6 +24,13 @@ use crate::undo_rules::{Verdict, events_of_step, step_of, why_not_in_history};
 use crate::{Change, CoreError, Ctx, Edit, Field, Ms, NewIssue, Store, TrashKind, Tx, What};
 
 const DAY: Ms = 24 * 60 * 60 * 1000;
+
+pub(crate) fn too_many(proposal: &Proposal) -> Option<usize> {
+    match proposal {
+        Proposal::Issues(lines) if lines.len() > AT_ONCE => Some(lines.len()),
+        _ => None,
+    }
+}
 
 /// A bad suggestion doesn't cost the owner the answer. Both are saved in
 /// the transaction that finishes it, under the same chat.answer event.
@@ -46,6 +54,18 @@ pub(crate) fn propose(
     else {
         return Ok(false);
     };
+    if let Some(count) = too_many(&proposal) {
+        crate::chat_says::add_note(
+            tx,
+            chat,
+            &format!(
+                "This proposal has {} issues. At most {} can be created at once. Ask for them in parts.",
+                with_commas(count),
+                with_commas(AT_ONCE)
+            ),
+        )?;
+        return Ok(true);
+    }
     let (issue, event) = match &proposal {
         Proposal::Issues(lines) => {
             if !from_owner(conn, chat, asked, lines)? {
@@ -109,7 +129,7 @@ fn from_owner(
         {
             return Ok(false);
         }
-        missing.insert(line.sentence.as_str());
+        missing.insert(nonlinear_wire::normalized_lines(&line.sentence));
     }
     let mut messages = conn.prepare(
         "SELECT id, words, plan_notes FROM chat_said WHERE chat_id=?1 AND id<=?2
@@ -118,7 +138,8 @@ fn from_owner(
     let mut rows = messages.query((chat, asked))?;
     while let Some(row) = rows.next()? {
         let text: String = row.get(1)?;
-        missing.retain(|sentence| !text.contains(*sentence));
+        let text = nonlinear_wire::normalized_lines(&text);
+        missing.retain(|sentence| !text.contains(sentence));
         // An import is about this exact text, even in an old conversation.
         if missing.is_empty() || (row.get::<_, bool>(2)? && row.get::<_, i64>(0)? == asked) {
             return Ok(missing.is_empty());

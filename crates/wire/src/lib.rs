@@ -112,8 +112,8 @@ pub use process::{ChildProcess, Process};
 pub use programs::{AiProgram, ChatEngine, Facts, HookFormat, LOCAL_BIN, OTHER_BINS};
 pub use pulls::*;
 pub use quote::{
-    FROM_A_FILE, OUTSIDE, breaks_line, by_an_agent, lines_by_agents, lines_called, quoted,
-    quoted_by, quoted_choice, quoted_code, quoted_from,
+    FROM_A_FILE, OUTSIDE, breaks_line, by_an_agent, lines_by_agents, lines_called,
+    normalized_lines, quoted, quoted_by, quoted_choice, quoted_code, quoted_from,
 };
 pub use reads::{BrainPage, CanGoBack, FactAsk, FactView, HistoryBy, HowMany, InSettings, Spent};
 pub use rooms::*;

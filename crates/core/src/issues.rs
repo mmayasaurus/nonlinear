@@ -826,6 +826,7 @@ impl Destination {
 /// The owner already saw the likely duplicates. Only titles and their original
 /// sentences come from the notes, with no files, labels, parents or paths.
 pub(crate) fn from_notes(tx: &Tx, issues: &[NewIssue]) -> Result<Vec<String>, CoreError> {
+    changed_at_once(issues.len())?;
     let under = vec![None; issues.len()];
     let places = destinations(tx.conn, tx.ctx, issues, &under)?;
     let given = issues

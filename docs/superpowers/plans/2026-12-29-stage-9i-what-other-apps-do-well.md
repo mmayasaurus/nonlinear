@@ -214,7 +214,7 @@ last              25 look around, and a watched first run (6a, 9b) · 27 small t
 **Files:** Create: `crates/core/src/fill.rs`, `web/src/screens/chats/Fill.tsx`, `NNNN_chat_fill.sql`. Modify: `talk/mod.rs`, `chats.rs`, `Write.tsx`, 1b's strip of an agent. Test: `crates/server/tests/fill.rs`, `web/tests/chat-fill.spec.ts`. **Waits for:** 12a's Tasks 3 and 6; the summary for 9h's Task 17. **Interfaces. Produces:** `Heard::Fill(Fill { used: Option<u32>, of: Option<u32>, parts: Vec<(FillPart, u32)>, shortened: u32 })`; `enum FillPart { Instructions, Tools, Talk, Pictures, Files, OursAdded }`; `chats.answers_as`, the model that an answer names; `cold(chat, now) -> Option<Cold { quiet_minutes, tokens }>`.
 
 - [ ] **Step 1: The trial, with 12a's:** what does each program say about how full a conversation is, when it shortened it, and for how long a quiet one stays cheap? Where it says nothing: "Not known", never a guess. And before chats work in projects: the same ten small jobs once in a company's own program and once through Nonlinear, with the use of both written down and kept as a test.
-- [ ] **Step 2: Write the failing tests:** a small mark beside the text box, in words too: "Half full", "Nearly full. It will soon forget the beginning."; a press shows what fills it, with what Nonlinear itself added as a line of its own; a line in the chat when the program shortened it; "Go on fresh with a summary" begins a new chat with a summary whose lines each name a message (9h's `summary::check`, which has to take the numbers of a chat's messages too); before a message goes into a chat that was quiet for longer than its program keeps it cheap: "Quiet for 3 hours. It reads about 180,000 tokens again, on account 2.", with "Send", "Go on fresh with a summary" and "Don't tell me again"; `the_model_that_answers_isnt_the_one_that_was_picked` is marked at the answer; each run says in one line what Nonlinear added to it.
+- [ ] **Step 2: Write the failing tests:** a small mark beside the text box, in words too: "50% context used", "Nearly full. It will soon forget the beginning."; a press shows what fills it, with what Nonlinear itself added as a line of its own; a line in the chat when the program shortened it; "Go on fresh with a summary" begins a new chat with a summary whose lines each name a message (9h's `summary::check`, which has to take the numbers of a chat's messages too); before a message goes into a chat that was quiet for longer than its program keeps it cheap: "Quiet for 3 hours. It reads about 180,000 tokens again, on account 2.", with "Send", "Go on fresh with a summary" and "Don't tell me again"; `the_model_that_answers_isnt_the_one_that_was_picked` is marked at the answer; each run says in one line what Nonlinear added to it.
 - [ ] **Step 3: Run, implement as drawn, run. Commit.** `git commit -m "core, web: show how full a chat is, and with what"`
 
 ### Task 8: In an answer: reply to a marked passage, and see what it drew
@@ -475,11 +475,11 @@ The first 24 are about apps for coding agents, the others about apps for documen
 
 ## Later, by name
 
-The 31 next in line of the comparison, in its order. No task builds them.
+The 31 next in line of the comparison, in its order. No task builds them, except those that say "Planned since".
 
 | | What | Where it would fit |
 |---|---|---|
-| 1 | Find your place in a long chat | 12, Task 6 |
+| 1 | Find your place in a long chat | Planned since: 12, Task 7b |
 | 2 | A web address for the app you are building, while it runs | 11, Task 12, with Where it runs |
 | 3 | Look through the whole code for security holes, as a list | 9c, as a kind of review |
 | 4 | Black out a secret in a text and in its older versions | 7, Task 4, with the trash |
@@ -491,21 +491,21 @@ The 31 next in line of the comparison, in its order. No task builds them.
 | 10 | Pages close to what you are reading | Finding things, Task 6 |
 | 11 | Put a page away with a reason, while its links work | 7, Task 5 |
 | 12 | Words inside pictures can be found | Finding things, Task 5 |
-| 13 | Choose your own keys, and press a key to see what it does | 4, with `keys.ts` |
+| 13 | Choose your own keys, and press a key to see what it does | Planned since: 12, Task 7b, second half |
 | 14 | A goal that is a number | 6, Task 10 |
-| 15 | Fix an old message, and bring back what you typed | Task 4 here |
+| 15 | Fix an old message, and bring back what you typed | Task 4 here. Bringing back is planned since: 12, Task 7b |
 | 16 | Watch whether a change works after it went out | 9b, releases |
 | 17 | Automations that end on a day | 9b, Task 6 |
 | 18 | Sounds for done and waiting | 1b's notices |
 | 19 | All open boxes from all pages in one list | 7, Task 12 |
 | 20 | Say how finished a page is | Task 22 here, as a field |
-| 21 | Pieces of text to use again | 9a, Task 3 |
+| 21 | Pieces of text to use again | 9a, Task 3. In chats planned since: 12, Task 7b, second half |
 | 22 | Tidy up the shared brain by itself, with undo | 1b, Task 13 |
 | 23 | Hide private things while the screen is shared | 9f |
-| 24 | Named arrangements of the window | 4, Task 14 |
+| 24 | Named arrangements of the window | Planned since: 4, Task 14b |
 | 25 | Many pages as a public website | 9d, Task 16 |
 | 26 | Take over the browser for one step, then hand it back | Planned since, with the Browser: [Watching agents](2026-12-29-watching-agents.md), Task 4 |
-| 27 | Mark as unread again, and a line where the new begins | 1b's Inbox |
+| 27 | Mark as unread again, and a line where the new begins | 1b's Inbox. In chats planned since: 12, Task 7b |
 | 28 | A page as a well laid out PDF | 7, Task 10 |
 | 29 | Cut a page in two, or make two pages one | 7, Task 5 |
 | 30 | Filters that mean "me" and "the page I stand on" | 9h, Task 5 |

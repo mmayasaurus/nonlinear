@@ -316,11 +316,14 @@ impl Store {
             if !for_model && chat.row.lead_project.is_some() {
                 for one in &mut said {
                     if one.by == crate::SaidBy::Model
-                        && let Some((prose, _)) = crate::plan_chat::block(&one.words)
+                        && let Some((prose, block)) = crate::plan_chat::block(&one.words)
                         && (one.ask.is_some()
                             || conn
                                 .prepare_cached("SELECT 1 FROM chat_offers WHERE answer=?1")?
-                                .exists([one.id])?)
+                                .exists([one.id])?
+                            // The owner sees the limit notice in place of this list.
+                            || one.state == crate::SaidState::Whole && serde_json::from_str(block)
+                                .is_ok_and(|proposal| crate::offers::too_many(&proposal).is_some()))
                     {
                         one.words.truncate(prose.len());
                     }

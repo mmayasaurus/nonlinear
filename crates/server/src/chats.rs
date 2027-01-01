@@ -493,12 +493,8 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
             let was = current.map(|id| store.chat_to_run(id)).transpose()?;
             let chat = store.lead_chat(ctx, project, crew, model, new.as_ref(), &tuning)?;
             if let Some(new) = new {
-                talks.book().remember(chat, new.place);
-                if let Some(was) = was
-                    && was != store.chat_to_run(chat)?
-                {
-                    changed(app, chat);
-                }
+                let different = was.is_some() && was != Some(store.chat_to_run(chat)?);
+                chose_model(app, chat, new.place, different);
             }
             json!(chat)
         }
@@ -609,26 +605,7 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
             };
             store.chat_set_model_from_list(ctx, chat, model, new.as_ref())?;
             if let Some(new) = new {
-                let mut book = talks.book();
-                book.remember(chat, new.place);
-                if let Some(who) = book.running.get(&chat).and_then(|run| run.account)
-                    && let Some(answer) = book.answers.get_mut(&chat)
-                {
-                    let original = ChatPlace::Account {
-                        program: who.program,
-                        account: who.id,
-                    };
-                    answer.other_account = original != new.place;
-                }
-                if different
-                    && matches!(book.state(chat), ChatState::Waits(_))
-                    && !book.answers.contains_key(&chat)
-                {
-                    book.set(app, chat, ChatState::Quiet);
-                }
-            }
-            if different {
-                changed(app, chat);
+                chose_model(app, chat, new.place, different);
             }
             Value::Null
         }
@@ -958,6 +935,31 @@ fn end_quietly(app: &Arc<App>, run: Running) {
     if let Err(error) = give.send(run) {
         end_program(app, error.0);
         app.live.name(Part::Chats);
+    }
+}
+
+fn chose_model(app: &App, chat: i64, place: ChatPlace, different: bool) {
+    {
+        let mut book = app.talks.book();
+        book.remember(chat, place);
+        if let Some(who) = book.running.get(&chat).and_then(|run| run.account)
+            && let Some(answer) = book.answers.get_mut(&chat)
+        {
+            let original = ChatPlace::Account {
+                program: who.program,
+                account: who.id,
+            };
+            answer.other_account = original != place;
+        }
+        if different
+            && matches!(book.state(chat), ChatState::Waits(_))
+            && !book.answers.contains_key(&chat)
+        {
+            book.set(app, chat, ChatState::Quiet);
+        }
+    }
+    if different {
+        changed(app, chat);
     }
 }
 
@@ -1368,7 +1370,13 @@ fn send(app: &Arc<App>, chat: i64, request: Request, run: ChatToRun) -> Result<(
     // All chat providers receive the same project snapshot. It goes to this
     // turn only, never into the chat, a brief or the shared brain.
     if run.project_chat {
-        let context = store.plan_context(chat, owner.id).map_err(|_| problem())?;
+        let limit = match run.place {
+            ChatPlace::Mac { model } => app.own.context_limit(store, model),
+            _ => None,
+        };
+        let context = store
+            .plan_context(chat, owner.id, limit)
+            .map_err(|_| problem())?;
         words = format!("{context}\n\n{words}");
     }
     if !app.talks.book().current(app, chat) {
@@ -1379,7 +1387,13 @@ fn send(app: &Arc<App>, chat: i64, request: Request, run: ChatToRun) -> Result<(
             .chat_take(said)
             .map_err(|_| problem())?
             .ok_or_else(problem)?,
-        Request::Again { answer, .. } => answer,
+        Request::Again { answer, .. } => {
+            // Ask again and Go on already have an answer, so chat_take won't check the role.
+            if run.project_chat {
+                store.chat_to_run(chat).map_err(|_| problem())?;
+            }
+            answer
+        }
         Request::Begin => unreachable!(),
     };
     let said = Said {

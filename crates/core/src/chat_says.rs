@@ -1085,18 +1085,17 @@ fn so_far(conn: &Connection, chat: i64, before: i64, most: usize) -> Result<Stri
             .query_row([id], |row| {
                 Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
             })?;
-        let words = if notes {
-            crate::plan_chat::quoted_notes(&words)
-        } else {
-            words
-        };
+        let quoted = notes.then(|| crate::plan_chat::quoted_notes(&words));
         let who = match (&*by, &*state) {
             ("owner", _) => "The owner",
             (_, "whole") => "The model",
             (_, "failed") => "The model, whose answer failed here",
             _ => "The model, which was stopped here",
         };
-        let block = format!("{who}:\n{}", indented(&words, usize::MAX));
+        let block = format!(
+            "{who}:\n{}",
+            indented(quoted.as_deref().unwrap_or(&words), usize::MAX)
+        );
         // Two line breaks stand between two of them.
         let cost = block.chars().count() + if blocks.is_empty() { 0 } else { 2 };
         if long + cost <= most {
@@ -1107,7 +1106,28 @@ fn so_far(conn: &Connection, chat: i64, before: i64, most: usize) -> Result<Stri
         if blocks.is_empty() {
             let label = format!("{who}, and the beginning of it is left out:\n");
             let room = most.saturating_sub(label.chars().count());
-            blocks.push(format!("{label}{}", indented(&words, room)));
+            if notes {
+                // Keep the label and the first quote. Each extra line starts with "  > ".
+                let header = indented(&crate::plan_chat::quoted_notes(""), usize::MAX);
+                let Some(mut left) = room.checked_sub(header.chars().count()) else {
+                    break;
+                };
+                let text = nonlinear_wire::normalized_lines(&words);
+                let text = text.trim_end_matches('\n');
+                let mut start = text.len();
+                for (at, c) in text.char_indices().rev() {
+                    let cost = if c == '\n' { 5 } else { 1 };
+                    if left < cost {
+                        break;
+                    }
+                    left -= cost;
+                    start = at;
+                }
+                let quoted = crate::plan_chat::quoted_notes(&text[start..]);
+                blocks.push(format!("{label}{}", indented(&quoted, usize::MAX)));
+            } else {
+                blocks.push(format!("{label}{}", indented(&words, room)));
+            }
         }
         break;
     }

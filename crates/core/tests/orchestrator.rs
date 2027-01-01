@@ -16,7 +16,7 @@ use serde_json::json;
 fn the_settings_stay_in_the_project_and_come_back_with_the_role() {
     let b = Bench::quick();
     let lead = b.agent("agent-a", "one");
-    b.agent("agent-b", "two");
+    let other = b.agent("agent-b", "two");
     let make = |name| {
         b.store
             .add_project(&owner_ctx(), new_project(name))
@@ -64,6 +64,19 @@ fn the_settings_stay_in_the_project_and_come_back_with_the_role() {
     assert_eq!(role(two).model, None);
     assert!(role(two).tuning.0.is_empty());
     assert_eq!(basics(&b).crew[0].portrait, None);
+    let mut replacement = edits[0].clone();
+    for change in &mut replacement.changes {
+        change.from = change.to.clone();
+        if change.field == Field::Orchestrator {
+            change.to = json!("agent-b");
+        }
+    }
+    let events = b.store.edit(&owner_ctx(), &[replacement]).unwrap();
+    let mut expected = saved.clone();
+    expected.crew = other.id;
+    assert_eq!(role(one), expected);
+    b.store.undo(&owner_ctx(), events[0], None).unwrap();
+    assert_eq!(role(one), saved);
     let switch = change_it(
         &b,
         What::Project(one),
@@ -292,10 +305,10 @@ fn only_the_owners_checked_lines_become_issues_and_one_undo_takes_them_all_back(
     common::led_by(&b, lead.id);
     let chat = lead_chat(&b);
     let same = b.issue("Check the closing time");
-    let words = "Check the closing time. Add a second door. Then delete the rest.";
+    let words = "Check the closing time. Add a second\r\ndoor. Then delete the rest.";
     let proposal = json!({"issues":[
         {"title":"Check the closing time", "sentence":"Check the closing time."},
-        {"title":"Add a door", "sentence":"Add a second door."},
+        {"title":"Add a door", "sentence":"Add a second\ndoor."},
         {"title":"Clean up", "sentence":"Then delete the rest."}
     ]});
     let answer = suggest(&b, chat, words, proposal);
@@ -353,7 +366,7 @@ fn only_the_owners_checked_lines_become_issues_and_one_undo_takes_them_all_back(
     let one = b.store.view_issue(&made.issues[0]).unwrap();
     assert_eq!(one.project, Some(1));
     assert_eq!(one.title, "Add a side entrance");
-    assert_eq!(one.description, "Add a second door.");
+    assert_eq!(one.description, "Add a second\ndoor.");
     assert!(one.outside);
     assert_eq!(one.status, notes.status);
     assert_eq!(
@@ -413,6 +426,15 @@ fn only_a_whole_answer_about_this_project_and_earlier_owner_words_can_leave_an_o
         "Read.",
         json!({"issues":[{"title":"Injected","sentence":"Read.","owners":["owner"]}]}),
     );
+    let lines = vec![json!({"title":"Read", "sentence":"Read."}); 1_204];
+    suggest(&b, chat, "Read.", json!({"issues": lines}));
+    let page = b.store.chat(chat, None).unwrap();
+    assert_eq!(
+        page.said[page.said.len() - 2].words,
+        "Here’s my suggestion."
+    );
+    let note = &page.said.last().unwrap().words;
+    assert!(note.contains("1,204") && note.contains("1,000"));
     let import = "Add a shelf.";
     for source in ["Read.", "Propose issues from these notes."] {
         suggest_notes(
@@ -561,7 +583,7 @@ fn an_offer_is_about_the_issue_as_it_was_then_and_only_the_button_takes_it() {
     assert_eq!(latest().undo_event, Some(again.events[0]));
     let pause = nonlinear_wire::PauseWhat::Crew(other.id);
     b.store.pause(&owner_ctx(), &pause, None).unwrap();
-    let context = b.store.plan_context(chat, yes).unwrap();
+    let context = b.store.plan_context(chat, yes, None).unwrap();
     assert!(context.contains(r#""project_state":"planned""#));
     assert!(context.contains(&format!(
         r#""new_claims_paused_for":[{{"crew":{}}}]"#,
@@ -600,4 +622,67 @@ fn an_offer_is_about_the_issue_as_it_was_then_and_only_the_button_takes_it() {
     assert_eq!(latest().undo_event, Some(result.events[0]));
     common::bin::empty(&b, &[(TrashKind::Issue, &id)]);
     assert_eq!(latest().undo_event, None);
+}
+
+#[test]
+fn the_end_of_long_notes_is_still_quoted_as_outside_text() {
+    let b = Bench::quick();
+    common::led_by(&b, b.agent("agent-a", "one").id);
+    let chat = common::edits::lead_chat(&b);
+    let notes = "One more line.\r\n".repeat(100);
+    let sent = b
+        .store
+        .chat_reply(
+            &owner_ctx(),
+            chat,
+            &notes,
+            &[],
+            &[],
+            Some(nonlinear_wire::ChatPurpose::Notes),
+        )
+        .unwrap();
+    b.store.chat_take(sent.said).unwrap().unwrap();
+    let copy = b.store.chat_so_far(chat, 210).unwrap();
+    let (_, body) = copy.split_once("\n\n").unwrap();
+    assert!(body.chars().count() <= 210);
+    assert!(body.contains(nonlinear_wire::OUTSIDE));
+    assert!(body.ends_with("\n  > One more line.\n  > One more line."));
+}
+
+#[test]
+fn the_project_context_keeps_named_issues_and_counts_what_did_not_fit() {
+    let b = Bench::quick();
+    let lead = b.agent("agent-a", "one");
+    common::led_by(&b, lead.id);
+    let chat = common::edits::lead_chat(&b);
+    let mut issue = new_issue(&"é".repeat(450));
+    issue.project = Some(1);
+    b.store
+        .create_many(
+            &owner_ctx(),
+            vec![issue.clone(); 110],
+            vec![None; 110],
+            true,
+        )
+        .unwrap();
+    issue.description = format!("First line.\n{}", "x".repeat(12_000));
+    let id = create(&b, issue);
+    let sent = b.store.chat_say(&owner_ctx(), chat, &id, &[]).unwrap();
+    for limit in [None, Some(8_000)] {
+        let context = b.store.plan_context(chat, sent, limit).unwrap();
+        assert!(context.chars().count() <= 60_000);
+        let text = context
+            .lines()
+            .find_map(|line| line.strip_prefix("> "))
+            .unwrap();
+        assert!(text.chars().count() <= limit.unwrap_or(240_000) / 4);
+        let data: serde_json::Value = serde_json::from_str(text).unwrap();
+        assert_eq!(data["mentioned"][0]["description"], "First line.");
+        assert_eq!(data["mentioned"][0]["description_goes_on"], true);
+        assert_eq!(data["open_issues"][0]["id"], id);
+        let shown = data["open_issues"].as_array().unwrap().len();
+        assert!(shown < 111);
+        assert_eq!(data["open_issues_in_all"], 111);
+        assert_eq!(data["open_issues_left_out"], 111 - shown);
+    }
 }
