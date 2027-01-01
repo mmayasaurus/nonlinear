@@ -44,6 +44,8 @@ pub const OWNER_FILE: &str = "owner.key";
 pub const LATELY_FILE: &str = "lately.json";
 /// The open pages of each window.
 pub const TABS_FILE: &str = "tabs.json";
+/// The arrangement of those pages. Older readers reject unknown fields in tabs.json.
+pub const PANES_FILE: &str = "tab-panes.json";
 
 /// Where the everyday data folder is in a person's home.
 #[cfg(target_os = "macos")]

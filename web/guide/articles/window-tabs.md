@@ -8,7 +8,7 @@ checked: 2026-12-31 de45b9f589
 tried: not yet
 related: [favorites, shortcuts, command-menu]
 ---
-Keep several pages open in one window. Each tab has its own Back and Forward history. Nonlinear opens your tabs again the next time it starts.
+Keep several pages open in one window. Each tab has its own Back and Forward history. When you reopen Nonlinear, your tabs and panes come back where you left them, including the conversations inside Chats.
 
 ## Steps
 
@@ -21,6 +21,7 @@ Keep several pages open in one window. Each tab has its own Back and Forward his
 
 ## Good to know
 
+- Choose `button:Open beside` to see two pages at once. Drag the line between them to change their widths. If the window gets too small, panes go back into the tab row until there’s room again.
 - `button:Pin to sidebar` adds a [link under Pinned](guide:favorites). It stays there even if you close the tab.
 - `button:Close other tabs` leaves pinned tabs open.
 - In a browser, use the backquote key instead of Tab to cycle through tabs. Press `key:shortcuts` to see the shortcuts in your window.

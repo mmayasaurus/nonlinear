@@ -105,7 +105,7 @@ function split(along: Split['along'], parts: readonly { is: Place; share: number
 }
 
 /** What is left without these. */
-function without(place: Place | null, isGone: (chat: number) => boolean): Place | null {
+export function without(place: Place | null, isGone: (chat: number) => boolean): Place | null {
   if (place === null) return null
   if (!isSplit(place)) return isGone(place) ? null : place
   return split(place.along, place.parts.flatMap(({ is, share }) => {
@@ -139,7 +139,7 @@ function besides(place: Place, of: readonly number[], chat: number, side: Side):
 }
 
 /** What the server is given. */
-export function saves({ tabs, places, floats, windows, fills, now, last }: Page): JsonValue {
+export function saves({ tabs, places, floats, windows, fills, now, last }: Page): Record<string, JsonValue> {
   const short = (place: Place): JsonValue =>
     isSplit(place) ? { along: place.along, parts: place.parts.map(({ is, share }) => ({ is: short(is), share: Math.round(share * 10_000) / 10_000 })) } : place
   return {

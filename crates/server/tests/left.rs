@@ -71,6 +71,7 @@ fn everything_that_a_real_one_makes_says_that_there_was_a_database() {
         .ok();
     window
         .asks(&json!({"keep_tabs": {"window": 0, "layout": {"active": 1,
+        "revision": [1, 1], "panes": {"v": 1, "places": 1},
         "tabs": [{"id": 1, "entries": ["/waiting"], "at": 0, "pinned": false}]}}}))
         .ok();
     let data = window.store.dir().to_owned();
@@ -119,6 +120,7 @@ fn everything_that_a_real_one_makes_says_that_there_was_a_database() {
         "keys.json",
         "lately.json",
         "tabs.json",
+        "tab-panes.json",
         "owner.key",
         "read.key",
         SERVER_FILE,

@@ -1,6 +1,6 @@
 import { normalizeAddress } from '../command/lately.ts'
 import type { Layout } from './layouts.ts'
-import { bringUp, closeTab, empty, leaves, putAt, readPage, saves, type Change, type Page, type Place, type Target } from '../../parts/panes/layout.ts'
+import { bringUp, closeTab, empty, leaves, putAt, readPage, saves, without, type Change, type Page, type Place, type Target } from '../../parts/panes/layout.ts'
 import { moveTabOrder, nextTabId } from '../../parts/side-tabs/tab-row.ts'
 import type { WindowTab } from '../../wire/WindowTab.ts'
 import type { WindowTabs } from '../../wire/WindowTabs.ts'
@@ -13,7 +13,7 @@ export interface Resume {
   tab: WindowTab
   tabs?: ResumeTab[]
   revision: Revision
-  panes?: ReturnType<typeof saves>
+  panes?: WindowTabs['panes']
 }
 
 export function later([page, save]: Revision, [other, last]: Revision) {
@@ -37,13 +37,12 @@ export type Step = { layout: Layout } | { arrange: Change } | { open: string; be
   | { pin: number } | { move: number; to: number } | { push: string } | { replace: string } | { by: number }
 
 export function begin(href: string, kept?: WindowTabs | null, resume?: Resume): Row {
-  let panes = empty
+  let tree = kept?.panes
   let { active, tabs } = kept ?? { active: 1, tabs: [{ id: 1, entries: [href], at: 0, pinned: false }] }
   // A reload can beat a queued save. The browser knows which tabs were still open.
   if (resume && !(kept?.revision && later(kept.revision, resume.revision))) {
     const { tab } = resume
-    const read = readPage(resume.panes)
-    if (!read.isBroken && !read.page.windows.length && !read.page.floats.length) panes = read.page
+    tree = resume.panes
     const here = { ...tab, entries: tab.entries.with(tab.at, href) }
     active = tab.id
     if (resume.tabs) {
@@ -65,10 +64,23 @@ export function begin(href: string, kept?: WindowTabs | null, resume?: Resume): 
     }
   }
   const ids = tabs.map(({ id }) => id)
-  const standing = leaves(panes.places)
-  if (!standing.includes(active) || standing.some((id) => !ids.includes(id))) panes = { ...empty, places: active }
+  const { page, isBroken } = readPage(tree)
+  const available = new Set(ids)
+  const left = isBroken || page.windows.length || page.floats.length ? null : without(page.places, (id) => !available.has(id))
+  const standing = new Set(leaves(left))
+  if (!available.has(active) || (page.now !== null && !available.has(page.now) && !standing.has(active))) {
+    active = [...standing][0] ?? ids[0] ?? active
+  }
+  const places = standing.has(active) ? left : active
+  const fills = standing.size > 1 && standing.has(active) && page.fills === active ? active : null
+  // On a small screen the most recently used panes get the available room first.
+  const order = tree && typeof tree === 'object' && !Array.isArray(tree) && tree['recent']
+  const recent = new Set([active])
+  if (Array.isArray(order) && places === left) {
+    for (const id of order) if (typeof id === 'number' && standing.has(id)) recent.add(id)
+  }
   return {
-    panes: { ...panes, tabs: ids, now: active, fills: panes.fills === active ? active : null }, recent: [active],
+    panes: { ...empty, places, tabs: ids, now: active, fills }, recent: [...recent],
     active, closed: [], next: tabs.reduce((n, { id }) => Math.max(n, id + 1), 1),
     tabs: tabs.map((tab) => {
       // An older file can have more places. Keep the one that was in front.
@@ -79,8 +91,15 @@ export function begin(href: string, kept?: WindowTabs | null, resume?: Resume): 
   }
 }
 
-export function saved({ active, tabs }: Row): WindowTabs {
-  return { active, tabs: tabs.map(({ id, entries, at, pinned }) => ({ id, entries, at, pinned })) }
+function arrangement({ panes, recent }: Row) {
+  if (panes.places === null || typeof panes.places === 'number') return {}
+  // The window already keeps the full tab row. Only the split belongs here.
+  const page = saves({ ...panes, tabs: leaves(panes.places) })
+  return { panes: { ...page, recent: [...recent] } }
+}
+
+export function saved(row: Row): WindowTabs {
+  return { active: row.active, tabs: row.tabs.map(({ id, entries, at, pinned }) => ({ id, entries, at, pinned })), ...arrangement(row) }
 }
 
 /** Keep every tab's place and order. Limit the extra history copied into each
@@ -96,7 +115,7 @@ export function snapshot(row: Row, revision: Revision): Resume {
     left -= size
     return { id: one.id, at: one.at, pinned: one.pinned, entries: one.entries }
   })
-  return { tab, tabs, revision, ...(typeof row.panes.places === 'object' && { panes: saves(row.panes) }) }
+  return { tab, tabs, revision, ...arrangement(row) }
 }
 
 export function current(row: Row): Tab {

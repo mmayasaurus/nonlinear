@@ -82,6 +82,10 @@ pub struct WindowTabs {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "types", ts(optional))]
     pub revision: Option<(u32, u32)>,
+    // The window's versioned pane tree. The server keeps it alongside the tab file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub panes: Option<Value>,
     pub active: u32,
     pub tabs: Vec<WindowTab>,
 }

@@ -151,6 +151,30 @@ async function beside(page: Page) {
   await menu(page, 'Open beside').press('Enter')
 }
 
+test('a window opens again with both pages beside each other and the line where it was left', async ({ openWindow, nonlinear }) => {
+  const line = (page: Page) => page.getByRole('separator', { name: 'Make bigger or smaller' })
+  const page = await openWindow({ ...shell, givenWindow: 0, path: '/waiting' })
+  await entry(page, 'Inbox').click({ button: 'right' })
+  await menu(page, 'Open beside').click()
+  await expect(line(page)).toHaveAttribute('aria-valuenow', '50')
+  await line(page).press('ArrowRight')
+  await expect(line(page)).toHaveAttribute('aria-valuenow', '55')
+  // Quit waits for the last save. A new window has no browser history to recover from.
+  const revision = await page.evaluate(() => (history.state as { resume: { revision: number[] } }).resume.revision)
+  await expect.poll(async () => (await nonlinear.call({ window: { tabs: { window: 0 } } })).layout?.revision).toEqual(revision)
+  await page.close()
+  await nonlinear.stop()
+  await nonlinear.startAgain()
+  const back = await openWindow({ ...shell, givenWindow: 0 })
+  await expect(tabs(back)).toHaveCount(2)
+  await expect(panes(back)).toHaveCount(2)
+  await expect(panes(back).first().getByRole('heading', { name: 'Waiting on you', exact: true })).toBeVisible()
+  await expect(panes(back).last().getByRole('heading', { name: 'Inbox', exact: true })).toBeVisible()
+  await expect(back).toHaveURL(/inbox$/)
+  await expect(line(back)).toHaveAttribute('aria-orientation', 'vertical')
+  await expect(line(back)).toHaveAttribute('aria-valuenow', '55')
+})
+
 test('a tab can be dragged beside another, resized, put away and brought back with keys', async ({ openWindow }) => {
   const page = await openWindow({ ...shell, path: '/waiting' })
   await page.setViewportSize({ width: 1440, height: 900 })

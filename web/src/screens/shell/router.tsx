@@ -132,12 +132,7 @@ export function Router({ children, preview = false }: { children: ReactNode; pre
         const focus = closes ? row.active : undefined
         if (same && entryOfTab(current(before)) === entryOfTab(current(row))) {
           setNavigation((now) => now && { ...now, row, focusTab: focus })
-          // A divider moved. The browser keeps the arrangement, but nothing in
-          // tabs.json changed, and no server request is needed.
-          if (row.tabs === before.tabs) {
-            if (!preview) keepInEntry('resume', snapshot(row, revision))
-            return
-          }
+          // A divider or Fill the page can change the arrangement without changing any address.
           revision = [page, ++writes]
           if (!preview) keepInEntry('resume', snapshot(row, revision))
           save?.(row, revision)
