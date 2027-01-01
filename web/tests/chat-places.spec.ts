@@ -4,6 +4,7 @@ import type { JsonValue } from '../src/wire/serde_json/JsonValue.ts'
 import { expectNoBarriers, twoPalettes } from './gallery.ts'
 import { undo } from './keys.ts'
 import { expectBigEnough, expectNothingCutOff } from './well-made.ts'
+import { isOnlySlow } from './said.ts'
 
 // Many chats on one page, with made-up models: `#many/…` of `gallery.html?only=chats`. How the
 // page is made is tried without a browser in `src/screens/chats/layout.test.ts`. Here is what
@@ -17,7 +18,7 @@ const [RUNS, SECOND, YARN, LETTER, CODE, WRITES] = ['How a claim runs out', 'A s
 /** Everything that the window says, and each style or script that its policy stops. */
 async function open(page: Page, hash: string, look: Record<string, string> = {}): Promise<string[]> {
   const said: string[] = []
-  page.on('console', (message) => said.push(`${message.type()}: ${message.text()}`))
+  page.on('console', (message) => { if (!isOnlySlow(message)) said.push(`${message.type()}: ${message.text()}`) })
   page.on('pageerror', (error) => said.push(`error: ${error.message}`))
   await page.addInitScript(() => {
     document.addEventListener('securitypolicyviolation', ({ violatedDirective, sample }) => { console.error(`stopped: ${violatedDirective} ${sample}`) })

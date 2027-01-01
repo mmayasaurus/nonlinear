@@ -121,7 +121,7 @@ export interface CanvasProps {
   links: readonly LinkRow[]
   onTakeOff: (link: CanvasLink) => Promise<unknown>
   /** The HTML of a screen as it is now, with its parts and versions. */
-  getScreen: (thing: number) => Promise<ScreenView>
+  getScreen: (thing: number, isToSave?: boolean) => Promise<ScreenView>
   /** How the screens of its project look, and whose look that is. Without a project there is none. */
   look: ProjectLook | null
   project: string | undefined
@@ -754,7 +754,8 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
 
   const screens = {
     things, look: props.look,
-    getScreen: (thing: CanvasThing) => {
+    getScreen: (thing: CanvasThing, isToSave = false) => {
+      if (isToSave) return props.getScreen(thing.n, true)
       const shown = shownScreens.get(thing.id)
       return shown && shown.html === thing.screen?.html ? Promise.resolve(shown.view) : props.getScreen(thing.n)
     },
