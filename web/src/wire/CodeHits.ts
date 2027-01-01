@@ -9,4 +9,4 @@ total: number | null,
 /**
  * Stop asking for the next part to cancel a search.
  */
-next: string | null, counted: number, };
+next: string | null, counted: number, restarted: boolean, };

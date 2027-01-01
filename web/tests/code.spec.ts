@@ -84,7 +84,7 @@ test('a saved file shows at once, whoever reads keeps their place, and a file wi
 
 test('find unchanged code, recover a draft, join another write and resolve a conflict before saving', async ({ nonlinear, openWindow }) => {
   const { id, save, cwd } = await worktree(nonlinear)
-  save('many.txt', 'marker\n'.repeat(110))
+  save('many.txt', 'marker\n'.repeat(350))
   save('z-marker.txt', 'a file name')
   const disk = () => readFileSync(join(cwd, 'unchanged.txt'), 'utf8')
   const page = await openWindow({ path: `/issue/${id}?view=code`, causes: [/^failed: \/v1\/(changes|call)$/] })
@@ -98,8 +98,28 @@ test('find unchanged code, recover a draft, join another write and resolve a con
       const items = dialog.getByRole('menuitem')
       await expect(items).toHaveCount(100)
       await expect(items.first()).toContainText('z-marker.txt')
-      await dialog.getByRole('menu').evaluate((menu) => { menu.scrollTop = menu.scrollHeight })
-      await expect(items.last()).toContainText('Line 110')
+      const menu = dialog.getByRole('menu')
+      for (const last of [199, 299, 350]) {
+        await menu.evaluate((list) => { list.scrollTop = list.scrollHeight })
+        await expect(items.last()).toContainText(`Line ${String(last)}`)
+      }
+      // The old search expired while the folder shrank. Give the next
+      // request an unknown cursor instead of waiting for the timeout.
+      save('many.txt', 'marker\n'.repeat(49))
+      let expire = true
+      await page.route('**/v1/call', (route) => {
+        const body = route.request().postDataJSON() as { op: { window?: { code_find?: { next: string | null } } } }
+        const search = body.op.window?.code_find
+        if (!expire || !search?.next) return route.fallback()
+        expire = false
+        search.next = crypto.randomUUID()
+        return route.fallback({ postData: JSON.stringify(body) })
+      })
+      await menu.evaluate((list) => { list.scrollTop = 0 })
+      await expect(items).toHaveCount(50)
+      await expect(items.first()).toContainText('z-marker.txt')
+      await expect(items.last()).toContainText('Line 49')
+      await expect(dialog.getByText(/^50 results\./)).toBeVisible()
     }
     await dialog.getByRole('searchbox').fill('second')
     await expect(dialog.getByRole('menuitem')).toHaveCount(1)

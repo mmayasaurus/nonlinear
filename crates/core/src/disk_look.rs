@@ -57,7 +57,16 @@ pub fn ask_disk<T: Send + 'static>(
     about: &Path,
     question: impl FnOnce() -> T + Send + 'static,
 ) -> Option<T> {
-    ask(about, SHORT, question, drop)
+    ask_disk_for(about, SHORT, question)
+}
+
+/// For a disk query whose caller already has its own deadline.
+pub fn ask_disk_for<T: Send + 'static>(
+    about: &Path,
+    patience: Duration,
+    question: impl FnOnce() -> T + Send + 'static,
+) -> Option<T> {
+    ask(about, patience, question, drop)
 }
 
 /// The same for a question that makes something. `too_late` gets an answer that nobody waits

@@ -112,6 +112,8 @@ pub struct CodeDraft {
     pub path: String,
     pub edit: CodeEdit,
     pub place: u32,
+    #[serde(default)]
+    pub interrupted: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -200,4 +202,5 @@ pub struct CodeHits {
     /// Stop asking for the next part to cancel a search.
     pub next: Option<uuid::Uuid>,
     pub counted: usize,
+    pub restarted: bool,
 }

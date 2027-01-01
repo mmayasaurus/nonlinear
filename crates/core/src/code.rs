@@ -18,7 +18,7 @@ mod lines;
 mod saves;
 pub use find::CodePattern;
 pub use lines::{find_lines, may_be_quoted, quote, side};
-pub use saves::{CodeSave, join_code};
+pub use saves::{CodeSave, PendingCode, join_code};
 
 impl Store {
     /// Where an issue was worked on, the newest work first.
@@ -139,6 +139,25 @@ pub(crate) fn volume(_: &Path) -> Option<String> {
 }
 
 impl Fenced {
+    /// Reopen only a directory recorded at save time, without following links.
+    /// An absent name counts as gone only while its disk is still there.
+    pub fn recorded_directory(path: &Path, identity: (u64, u64)) -> io::Result<Option<File>> {
+        match Self::docs(path, identity, None) {
+            Ok(root) => Ok(Some(root.dir)),
+            Err(why) if why.kind() == io::ErrorKind::NotFound => {
+                for parent in path.ancestors().skip(1) {
+                    match parent.symlink_metadata() {
+                        Ok(info) if info.is_dir() && info.dev() == identity.0 => return Ok(None),
+                        Err(err) if err.kind() == io::ErrorKind::NotFound => continue,
+                        _ => break,
+                    }
+                }
+                Err(why)
+            }
+            Err(why) => Err(why),
+        }
+    }
+
     pub(crate) fn docs(
         path: &Path,
         identity: (u64, u64),

@@ -176,7 +176,7 @@ pub use clock::{Clock, GAP, Limits, QUIET, QUIET_UNSEEN, SystemClock};
 pub use crew::{SignOn, Spot};
 pub use cut_off::{Found, LastLog, from_when};
 pub use disk::wait_for_the_disk;
-pub use disk_look::ask_disk;
+pub use disk_look::{ask_disk, ask_disk_for};
 pub use error::{CoreError, StandDownCode, UNKNOWN_KEY, given_back, without_path};
 pub use events::{Actor, Ctx};
 pub use files::{BlobAt, file_name};

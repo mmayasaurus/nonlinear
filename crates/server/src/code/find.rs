@@ -54,9 +54,10 @@ impl Searches {
             pending.retain(|_, s| s.last.elapsed() < Duration::from_secs(30));
             next.and_then(|token| pending.remove(&token))
         };
+        let scrolling = offset.is_some();
         let offset = offset.or_else(|| resumed.as_ref().map(|s| s.sent));
-        // A pause, or a long scroll back, can outlive the cache. Start
-        // counting again at the same query, without retaining skipped hits.
+        let mut restarted = false;
+        // A pause or a long scroll back can outlive the cache.
         let mut search = match resumed {
             Some(one) if one.id != id || one.folder != n || one.query != query => {
                 return Err(unavailable());
@@ -72,10 +73,23 @@ impl Searches {
                     "This search ended. Type what you want to find again.",
                 ));
             }
-            _ => Search::new(app, id, n, query)?,
+            _ => {
+                restarted = next.is_some() || offset.unwrap_or_default() > 0;
+                Search::new(app, id, n, query)?
+            }
         };
-        let mut page = search.read(offset.unwrap_or_default())?;
-        if page.total.is_none() || search.sent < search.found {
+        // A rebuilt search has a new ordering. Begin at its first hit so
+        // the window can find its old top line, even if the list shrank.
+        let mut page = search.read(if restarted {
+            0
+        } else {
+            offset.unwrap_or_default()
+        })?;
+        page.restarted = restarted;
+        // A window can scroll back after reaching the end. A sequential
+        // reader without offsets still stops on a null next token.
+        if page.total.is_none() || search.sent < search.found || (scrolling && search.found > PAGE)
+        {
             let token = Uuid::new_v4();
             page.next = Some(token);
             search.last = Instant::now();
@@ -247,6 +261,7 @@ impl Search {
             hits,
             hidden: self.hidden,
             counted: self.found,
+            restarted: false,
             total: (self.paths.is_empty() && self.file.is_none()).then_some(self.found),
             next: None,
         })

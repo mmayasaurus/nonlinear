@@ -4,6 +4,8 @@ import { useStanding, useStore } from '../../store/hooks.tsx'
 import type { Store } from '../../store/store.ts'
 import type { CodeDraft } from '../../wire/CodeDraft.ts'
 
+export const interrupted = 'This text was being saved when Nonlinear stopped or lost track of the file.'
+
 // The revision the editor actually opened. A later refresh of the list
 // must never authorize a write over that other window’s unseen changes.
 interface OpenDraft {

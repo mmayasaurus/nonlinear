@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { isComposing } from '../../parts/composing.ts'
-import { MOVES } from '../../parts/hanging.ts'
+import { lineOf, MOVES } from '../../parts/hanging.ts'
 import { useVirtualLines } from '../../parts/lines.ts'
 import { Dialog } from '../../parts/dialog.tsx'
 import { Field } from '../../parts/field.tsx'
@@ -39,6 +39,15 @@ const empty: Results = { hits: [], start: 0, counted: 0, hidden: 0, more: true, 
 const pageSize = 100
 const keep = 3 * pageSize
 
+const keyOf = (hit: CodeHit) => JSON.stringify([hit.path, hit.line])
+
+function topHit(menu: HTMLElement) {
+  const top = menu.getBoundingClientRect().top
+  const row = Array.from(menu.querySelectorAll('.pop-line')).find((one) => one.getBoundingClientRect().bottom > top)
+  const key = lineOf(row)
+  return row && key ? { key, top: row.getBoundingClientRect().top - top } : undefined
+}
+
 function count({ start, hits, total, counted }: Results) {
   const through = start + hits.length
   const shown = start ? `${number(start + 1)} to ${number(through)}` : number(through)
@@ -64,7 +73,8 @@ export function Find({ id, folder, onClose, open }: {
   const results = shown.list === list ? shown : empty
   const { hits, more, hidden, problem } = results
   const scroll = useRef<((menu: HTMLElement) => void) | undefined>(undefined)
-  const anchor = useRef<{ menu: HTMLElement; row: Element; top: number } | undefined>(undefined)
+  const box = useRef<HTMLDivElement>(null)
+  const anchor = useRef<ReturnType<typeof topHit>>(undefined)
   const waiting = useRef<CodeQuery | undefined>(undefined)
   const [went, go] = useState(false)
   const update = (part: Partial<CodeQuery>) => {
@@ -78,7 +88,15 @@ export function Find({ id, folder, onClose, open }: {
   useLayoutEffect(() => {
     const was = anchor.current
     anchor.current = undefined
-    if (was?.row.isConnected) was.menu.scrollTop += was.row.getBoundingClientRect().top - was.top
+    if (!was) return
+    // React Aria may replace the menu as the search starts over.
+    const frame = requestAnimationFrame(() => {
+      const menu = box.current?.querySelector<HTMLElement>('.pop-lines')
+      if (!menu) return
+      const row = Array.from(menu.querySelectorAll('.pop-line')).find((one) => lineOf(one) === was.key)
+      if (row) menu.scrollTop += row.getBoundingClientRect().top - menu.getBoundingClientRect().top - was.top
+    })
+    return () => { cancelAnimationFrame(frame) }
   }, [hits])
   useEffect(() => {
     let current = empty
@@ -87,32 +105,57 @@ export function Find({ id, folder, onClose, open }: {
     const load = (back: boolean, menu?: HTMLElement) => {
       if (busy || (back ? !current.start : !current.more)) return
       busy = true
-      const start = back ? current.start - pageSize : current.start + current.hits.length
+      let start = back ? current.start - pageSize : current.start + current.hits.length
+      let seek: ReturnType<typeof topHit>
       const batch: CodeHit[] = []
+      const restart = () => {
+        if (menu && !seek) seek = topHit(menu)
+        current = empty
+        batch.length = 0
+        start = 0
+        back = false
+        show(empty)
+      }
       const read = () => {
         const offset = start + batch.length
         void store.call({ window: { code_find: { id, folder, query, next, offset } } }).then((page) => {
           if (scroll.current !== onScroll) return
           next = page.next
+          if (page.restarted) restart()
           batch.push(...page.hits)
-          const loading = !!next && batch.length < pageSize
+          const end = start + batch.length
+          const loading = batch.length < pageSize && (page.total === null || end < page.total)
           // Publish the first hit immediately for an Enter already pressed.
-          if (loading && (offset !== 0 || !batch.length || back)) {
+          if (loading && (offset !== 0 || !batch.length || back || seek)) {
             read()
             return
           }
           const rows = back ? [...batch, ...current.hits] : [...current.hits, ...batch]
           const from = back ? start : current.start + (rows.length > keep ? pageSize : 0)
-          if (menu && from !== current.start) {
-            const top = menu.getBoundingClientRect().top
-            const row = Array.from(menu.querySelectorAll('.pop-line')).find((one) => one.getBoundingClientRect().bottom > top)
-            if (row) anchor.current = { menu, row, top: row.getBoundingClientRect().top }
-          }
           const hits = back ? rows.slice(0, keep) : rows.slice(from - current.start)
+          // Never splice two orderings, even across a server upgrade.
+          if ((back && batch.length !== pageSize) || (current.total !== null && current.total !== page.total)
+            || (page.total !== null && from + hits.length > page.total) || new Set(rows.map(keyOf)).size !== rows.length) {
+            restart()
+            next = null
+            read()
+            return
+          }
           const answer = {
             list, hits, start: from, counted: page.counted, hidden: page.hidden, total: page.total,
             more: page.total === null || from + hits.length < page.total,
           }
+          // A new search starts at zero. Look for the same hit, retaining
+          // only the usual three pages, even when the old offset is gone.
+          if (seek && answer.more && !hits.some((hit) => keyOf(hit) === seek?.key)) {
+            current = answer
+            start = end
+            batch.length = 0
+            read()
+            return
+          }
+          if (seek) anchor.current = seek
+          else if (menu && from !== current.start) anchor.current = topHit(menu)
           show(answer)
           if (loading) read()
           else {
@@ -134,7 +177,6 @@ export function Find({ id, folder, onClose, open }: {
     return () => { scroll.current = undefined; clearTimeout(timer) }
   }, [id, folder, store, query, list])
   const first = hits[0]
-  const keyOf = (hit: CodeHit) => JSON.stringify([hit.path, hit.line])
   const marks = useVirtualLines(list, hits.map(keyOf), !more)
   const take = (hit: CodeHit) => {
     waiting.current = undefined
@@ -161,7 +203,7 @@ export function Find({ id, folder, onClose, open }: {
     </MenuSection>
   }
   return <Dialog isOpen label="Find files and code" width={800} close={null} onClose={onClose}>
-    <div className="code-find" data-enter-opens={query.words && !went ? true : undefined}
+    <div ref={box} className="code-find" data-enter-opens={query.words && !went ? true : undefined}
       onScrollCapture={({ target }) => {
         if (target instanceof HTMLElement && target.matches('.pop-lines')) scroll.current?.(target)
       }}

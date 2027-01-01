@@ -1455,6 +1455,7 @@ async fn worktree_saves_join_without_overwriting_and_remember_both_versions() {
         revision: uuid::Uuid::new_v4(),
         folder: code.folder.as_str().unwrap().into(),
         path: "lines".into(),
+        interrupted: false,
         place: 0,
         edit: nonlinear_wire::CodeEdit {
             stamp: opened["stamp"].as_str().unwrap().into(),
@@ -1516,8 +1517,9 @@ async fn worktree_saves_join_without_overwriting_and_remember_both_versions() {
             })
             .unwrap()
     };
-    sql("CREATE TRIGGER no_history BEFORE INSERT ON code_saves
-         BEGIN SELECT RAISE(ABORT, 'interrupted'); END");
+    let interrupt = "CREATE TRIGGER no_history BEFORE INSERT ON code_saves
+         BEGIN SELECT RAISE(ABORT, 'interrupted'); END";
+    sql(interrupt);
     let failed = code
         .s
         .call(&code.window, op("code_save", json!({"edit":draft.edit})))
@@ -1543,6 +1545,45 @@ async fn worktree_saves_join_without_overwriting_and_remember_both_versions() {
             .code_drafts(&code.id, 0)
             .unwrap()
             .drafts
+            .is_empty()
+    );
+    // If somebody removes the private name before we can finish history,
+    // even a later edit on disk must leave the exact saved text copyable.
+    sql(interrupt);
+    let mut lost = draft.edit.clone();
+    lost.from = fs::read_to_string(&path).unwrap();
+    lost.to = "only in the recovery draft".into();
+    let failed = code
+        .s
+        .call(&code.window, op("code_save", json!({"edit":lost})))
+        .await;
+    assert_ne!(failed.status, 200);
+    sql("DROP TRIGGER no_history");
+    let recovery = store.interrupted_code(&code.id, &lost.stamp).unwrap();
+    let [(copy, _)] = recovery.as_slice() else {
+        panic!("expected one interrupted save")
+    };
+    fs::rename(
+        Path::new(&git_dir).join(format!(".non-save-{}", copy.key)),
+        work.join("moved-copy"),
+    )
+    .unwrap();
+    fs::write(&path, "another edit").unwrap();
+    read().await.ok();
+    let drafts = code
+        .s
+        .call(
+            &code.window,
+            json!({"window":{"code_drafts":{"id":code.id,"offset":0}}}),
+        )
+        .await
+        .ok();
+    assert_eq!(drafts["drafts"][0]["edit"], json!(lost));
+    assert_eq!(drafts["drafts"][0]["interrupted"], true);
+    assert!(
+        store
+            .interrupted_code(&code.id, &lost.stamp)
+            .unwrap()
             .is_empty()
     );
     git(&work, &["switch", "-qc", "another"]);

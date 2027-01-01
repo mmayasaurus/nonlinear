@@ -13,7 +13,7 @@ import { asOneLine } from '../said/folders.ts'
 import { copyLater } from '../copying.ts'
 import { Editor, type Writing } from './writing.tsx'
 import { Find } from './Find.tsx'
-import { useCodeDrafts } from './drafts.ts'
+import { interrupted, useCodeDrafts } from './drafts.ts'
 import { useKept, useScreenKeys } from '../shell/around.ts'
 import type { Side } from './changes.tsx'
 import { CodeTab, NoFolder, OpenFile, type OpenFileProps } from './code.tsx'
@@ -44,7 +44,7 @@ export default function Code({ id }: { id: string }) {
 function DraftPicker({ drafts, label, choose }: { drafts: readonly CodeDraft[]; label: string; choose: (draft: CodeDraft) => void }) {
   if (!drafts.length) return null
   return <Picker label="Code drafts" search={drafts.length > 12 ? 'Find a draft' : undefined} none={`${label} (${String(drafts.length)})`} caret value={null}
-    choices={drafts.map((draft) => ({ id: draft.key, name: asOneLine(draft.path) }))}
+    choices={drafts.map((draft) => ({ id: draft.key, name: asOneLine(draft.path), ...(draft.interrupted && { note: interrupted }) }))}
     onChange={(key) => {
       const draft = drafts.find((item) => item.key === key)
       if (draft) choose(draft)
@@ -102,7 +102,7 @@ function Work({ id, folder, against, ...rest }: WorkProps) {
     open(there.path)
   }
   const begin = (to: string, line?: number, key?: string) => {
-    const draft = drafts.find((item) => key ? item.key === key : item.folder === folder.n && item.path === to)
+    const draft = drafts.find((item) => key ? item.key === key : !item.interrupted && item.folder === folder.n && item.path === to)
     const n = draft?.folder ?? folder.n
     follow(false)
     if (n !== folder.n && rest.folders.some((item) => item.n === n)) {

@@ -4,4 +4,4 @@ import type { CodeEdit } from "./CodeEdit.ts";
 /**
  * Each window keeps a separate draft. A revision can only replace the one it saw.
  */
-export type CodeDraft = { key: string, revision: string, folder: string, path: string, edit: CodeEdit, place: number, };
+export type CodeDraft = { key: string, revision: string, folder: string, path: string, edit: CodeEdit, place: number, interrupted: boolean, };

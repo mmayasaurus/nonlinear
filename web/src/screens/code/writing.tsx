@@ -17,7 +17,7 @@ import { AsNamed } from '../said/folder-name.tsx'
 import { Both, chosen, type Choices } from './Both.tsx'
 import { Changes, type Side } from './changes.tsx'
 import { linesOf } from './compare.ts'
-import { message, type Drafts } from './drafts.ts'
+import { interrupted, message, type Drafts } from './drafts.ts'
 import { openText, type TextEditor } from './editor.ts'
 import './editor.css'
 
@@ -63,7 +63,9 @@ export function Editor({ id, writing, book, look, close, saveRef }: {
   saveRef: Ref<() => void>
 }) {
   const { key, folder, path, line, draft } = writing
-  const [open] = useState(() => book.open(draft?.key ?? key, draft?.revision ?? null))
+  // Keep the recovered pair intact. Further edits belong to a new draft.
+  const [recovering, recover] = useState(!!draft?.interrupted)
+  const [open] = useState(() => draft?.interrupted ? book.open(key, null) : book.open(draft?.key ?? key, draft?.revision ?? null))
   const store = useStore()
   const off = useNotNow()
   const section = useGoesAway<HTMLElement>()
@@ -105,7 +107,7 @@ export function Editor({ id, writing, book, look, close, saveRef }: {
     place.current = at
     showEdit(next)
     book.write(open, next.to === next.from ? null : {
-      key: open.key, revision: crypto.randomUUID(), folder, path, edit: next, place: at,
+      key: open.key, revision: crypto.randomUUID(), folder, path, edit: next, place: at, interrupted: false,
     })
   }
   const typed = useEffectEvent((text: string, at: number) => {
@@ -188,7 +190,7 @@ export function Editor({ id, writing, book, look, close, saveRef }: {
       receive(answer, sent, false)
     }, (why: unknown) => { if (ticket === request.current) tell(message(why)) })
   })
-  useEffect(() => { read() }, [look, retry, off])
+  useEffect(() => { if (!recovering) read() }, [look, retry, off, recovering])
 
   const selected = conflict && chosen(conflict, choices)
   const canSave = (dirty || !!conflict) && enabled && !readOnly && !review && !versions && (!conflict || selected !== undefined)
@@ -222,6 +224,7 @@ export function Editor({ id, writing, book, look, close, saveRef }: {
       if (ticket !== request.current) return
       saving.current = false
       setBusy(false)
+      book.load()
       tell(message(why))
     })
   }
@@ -312,6 +315,10 @@ export function Editor({ id, writing, book, look, close, saveRef }: {
         }}>Close</Button>
       </div>
     </div>
+    {recovering && <div className="code-notice" role="status">
+      {interrupted}
+      <Button size="snug" onPress={() => { stay(); recover(false) }}>Continue editing</Button>
+    </div>}
     {problem && <div role="alert" className="code-message">{problem} <Button size="snug" onPress={() => { stay(); again((n) => n + 1) }}>Check again</Button></div>}
     {buffer?.read_only && <p className="code-message">{buffer.read_only}</p>}
     {!edit && !problem && <p className="code-message" role="status">Opening file…</p>}
@@ -360,7 +367,7 @@ export function Editor({ id, writing, book, look, close, saveRef }: {
     <div className="code-writing" ref={host} hidden={away || !enabled} />
     {edit && <div className="code-tools">
       <span role="status" className="code-title">{dirty ? book.state(open) : saved ? 'Saved' : null}</span>
-      {(dirty || problem) && <Button size="snug" look="quiet" onPress={() => { copyLater('the draft', Promise.resolve(edit.to)) }}>Copy draft</Button>}
+      {(recovering || dirty || problem) && <Button size="snug" look="quiet" onPress={() => { copyLater('the draft', Promise.resolve(edit.to)) }}>Copy draft</Button>}
       {!away && last && <Button size="snug" look="quiet" onPress={() => { stay(); list({ shown: buffer.versions, count: buffer.version_count, first: buffer.versions.length }) }}>Earlier versions</Button>}
     </div>}
   </section>

@@ -32,7 +32,11 @@ pub(crate) fn only_our_handle(program: &Path, path: &Path) -> bool {
         .args(["-nP", "-w", "-Fp", "--"])
         .arg(path)
         .env_clear();
-    let Ok(said) = ask(command, PATIENCE, &AtomicBool::new(false)) else {
+    // A hanging network disk can hold up lsof even for a local file,
+    // including while it exits. After ten seconds treat the copy as in use.
+    let Some(Ok(said)) = nonlinear_core::ask_disk_for(path, PATIENCE, move || {
+        ask(command, PATIENCE, &AtomicBool::new(false))
+    }) else {
         return false;
     };
     // Even with -Fp, some versions include each open file descriptor

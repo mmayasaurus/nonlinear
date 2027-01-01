@@ -126,6 +126,7 @@ fn number(file: &File) -> io::Result<(u64, u64)> {
 /// checked the reverse link. Its parent must be this repository's worktrees.
 struct Place {
     git: File,
+    git_path: PathBuf,
     branch: String,
     stamp: String,
     main: bool,
@@ -159,6 +160,7 @@ impl Place {
         )));
         Ok(Self {
             git,
+            git_path: dir,
             branch,
             stamp,
             main,
@@ -213,28 +215,51 @@ fn copy_attributes(old: &File, next: &File) -> io::Result<()> {
 // An inaccessible directory or a replacement at that name proves nothing.
 enum CopyAt {
     Missing,
-    Original(File),
-    Staged(File, usize),
+    Original(File, File),
+    Staged(File, File),
 }
 
-fn private_copy<'a>(
-    place: &'a Place,
-    parent: &'a File,
-    kept: &'a str,
-) -> Option<(&'a File, &'a str, CopyAt)> {
-    let mut parts = kept.split(':');
-    let dir = match parts.next()? {
-        "git" => &place.git,
-        "beside" => parent,
+struct Copies<'a> {
+    stamp: &'a str,
+    git: Option<&'a File>,
+    parent: Option<&'a File>,
+}
+
+fn private_copy<'a>(at: &Copies<'_>, kept: &'a str) -> Option<(&'a str, CopyAt)> {
+    // New records also bind the directory by device and inode. Its path
+    // can contain colons. Old records require the original worktree fence.
+    let mut parts = kept.splitn(8, ':');
+    let here = match parts.next()? {
+        "git" => at.git,
+        "beside" => at.parent,
         _ => return None,
     };
     let name = parts.next()?;
     Uuid::parse_str(name.strip_prefix(".non-save-")?).ok()?;
     let original = parts.next()?.parse::<u64>().ok()?;
-    // Older copies recorded only the original inode.
     let device = parts.next().map(str::parse::<u64>).transpose().ok()?;
-    let file = match openat(dir, name, READ, Mode::empty()) {
-        Err(rustix::io::Errno::NOENT) => return Some((dir, name, CopyAt::Missing)),
+    let staged = parts.next().map(str::parse::<u64>).transpose().ok()?;
+    parts.next(); // Earlier records included the size of the finished write.
+    let dir = if let Some(ino) = parts.next() {
+        let identity = (device?, ino.parse().ok()?);
+        if let Some(dir) = here.filter(|dir| number(dir).ok() == Some(identity)) {
+            dir.try_clone().ok()?
+        } else {
+            let path = PathBuf::from(parts.next()?);
+            let Some(dir) = nonlinear_core::ask_disk(&path.clone(), move || {
+                Fenced::recorded_directory(&path, identity)
+            })?
+            .ok()?
+            else {
+                return Some((name, CopyAt::Missing));
+            };
+            dir
+        }
+    } else {
+        here?.try_clone().ok()?
+    };
+    let file = match openat(&dir, name, READ, Mode::empty()) {
+        Err(rustix::io::Errno::NOENT) => return Some((name, CopyAt::Missing)),
         result => File::from(result.ok()?),
     };
     let info = file.metadata().ok()?;
@@ -242,13 +267,13 @@ fn private_copy<'a>(
         return None;
     }
     let copy = if info.ino() == original {
-        CopyAt::Original(file)
-    } else if parts.next()?.parse::<u64>().ok()? == info.ino() {
-        CopyAt::Staged(file, parts.next()?.parse().ok()?)
+        CopyAt::Original(dir, file)
+    } else if staged == Some(info.ino()) {
+        CopyAt::Staged(dir, file)
     } else {
         return None;
     };
-    Some((dir, name, copy))
+    Some((name, copy))
 }
 
 // Keep the file open while checking that its private name still points to it.
@@ -307,22 +332,21 @@ pub(crate) fn resume(app: &App) {
     let Ok(pending) = app.store.pending_code() else {
         return;
     };
-    for (id, n, path) in pending {
+    for item in pending {
         if app.live.is_over() || app.in_place().is_err() {
             break;
         }
         let work = Work {
             app,
-            id: &id,
-            n: &n,
-            path: &path,
+            id: &item.id,
+            n: &item.folder,
+            path: &item.path,
         };
-        // Don't create a save or try to put anything back on disk.
-        let _ = work.buffer(None, None);
+        let _ = work.resume(&item.stamp);
     }
 }
 
-fn late(work: &Work<'_>, place: &Place, parent: &File, buffer: &mut CodeBuffer) {
+fn late(work: &Work<'_>, at: &Copies<'_>, buffer: &mut CodeBuffer, startup: bool) {
     let Work { app, path, .. } = *work;
     #[cfg(target_os = "macos")]
     let mut check = app
@@ -331,11 +355,11 @@ fn late(work: &Work<'_>, place: &Place, parent: &File, buffer: &mut CodeBuffer) 
         .as_ref()
         .is_some_and(|w| w.copy == nonlinear_wire::CopyKind::Everyday);
     for version in &buffer.versions {
-        let Some((dir, name, copy)) = private_copy(place, parent, &version.kept) else {
+        let Some((name, copy)) = private_copy(at, &version.kept) else {
             continue;
         };
-        let old = match copy {
-            CopyAt::Original(file) => file,
+        let (dir, old) = match copy {
+            CopyAt::Original(dir, file) => (dir, file),
             CopyAt::Missing => {
                 let _ = app.store.released_code_copy(&version.kept);
                 continue;
@@ -349,10 +373,14 @@ fn late(work: &Work<'_>, place: &Place, parent: &File, buffer: &mut CodeBuffer) 
         };
         let unchanged = hex(&Sha256::digest(words.as_bytes())) == version.before;
         #[cfg(target_os = "macos")]
-        if unchanged && check && app.store.blob_path(&version.before).is_ok() {
-            // Ask at most once per look, even if the Mac stopped answering.
-            check = false;
-            if let Some(last) = finish_copy(Path::new("/usr/sbin/lsof"), dir, name, &old, &words) {
+        if unchanged
+            && check
+            && app.store.blob_path(&version.before).is_ok()
+            && app.store.blob_path(&version.after).is_ok()
+        {
+            // One check per interactive look. Startup visits every copy.
+            check = startup;
+            if let Some(last) = finish_copy(Path::new("/usr/sbin/lsof"), &dir, name, &old, &words) {
                 if last == words {
                     // Failure to clear the marker can only cause an extra check.
                     let _ = app.store.released_code_copy(&version.kept);
@@ -363,9 +391,10 @@ fn late(work: &Work<'_>, place: &Place, parent: &File, buffer: &mut CodeBuffer) 
                     revision: Uuid::new_v4(),
                     folder: work.n.into(),
                     path: path.into(),
+                    interrupted: false,
                     place: 0,
                     edit: CodeEdit {
-                        stamp: place.stamp.clone(),
+                        stamp: at.stamp.to_owned(),
                         from: words.clone(),
                         to: last.clone(),
                     },
@@ -389,7 +418,7 @@ fn late(work: &Work<'_>, place: &Place, parent: &File, buffer: &mut CodeBuffer) 
                 });
             }
         }
-        if !unchanged && words != buffer.text {
+        if !startup && !unchanged && words != buffer.text {
             // The owner may already have taken the later lines together with
             // other edits. Don't keep offering the same change on every look.
             if let Ok(before) = app.store.blob_path(&version.before)
@@ -436,16 +465,62 @@ impl Work<'_> {
         }
     }
 
-    // A stop after the exchange leaves the original inode at the recorded
-    // name. A stop before it leaves the new inode there. Never write the
-    // worktree during recovery, and never infer a save from equal text alone.
-    fn recover(&self, root: &Fenced, place: &Place, parent: &File) -> Result<(), Refusal> {
+    // Startup is already off the serving thread. No file listing or
+    // working text is needed, even if the branch or repository has gone.
+    fn resume(&self, stamp: &str) -> Result<(), Refusal> {
         let Self { app, id, n, path } = *self;
-        for (draft, kept) in app.store.interrupted_code(id, &place.stamp)? {
+        let folders = app.store.code_folders(id)?;
+        let root_name = folders
+            .iter()
+            .find(|f| f.n == n)
+            .map_or("", |f| f.path.as_str());
+        let (_, mut versions) = app.store.code_versions(id, n, path, stamp, None)?;
+        let drafts = app.store.interrupted_code(id, stamp)?;
+        let recovering = !drafts.is_empty();
+        // Only older copies need a live repository to locate their directory.
+        let legacy = versions
+            .iter()
+            .map(|v| &v.kept)
+            .chain(drafts.iter().map(|(_, k)| k))
+            .any(|k| !k.is_empty() && k.splitn(8, ':').count() < 8);
+        drop(drafts);
+        let root = legacy.then(|| folder(app, id, n).ok()).flatten();
+        let place = root
+            .as_ref()
+            .and_then(|r| Place::at(&Folder::at(app, r).ok()?, path).ok())
+            .filter(|p| p.stamp == stamp);
+        let parent = root.as_ref().filter(|_| place.is_some()).and_then(|r| {
+            r.directory(path.rsplit_once('/').map_or("", |(above, _)| above))
+                .ok()
+        });
+        let at = Copies {
+            stamp,
+            git: place.as_ref().map(|p| &p.git),
+            parent: parent.as_ref(),
+        };
+        if recovering && let Ok(_turn) = app.busy.with("code save") {
+            self.recover(root_name, &at)?;
+            versions = app.store.code_versions(id, n, path, stamp, None)?.1;
+        }
+        let mut buffer = CodeBuffer {
+            versions,
+            ..Default::default()
+        };
+        late(self, &at, &mut buffer, true);
+        Ok(())
+    }
+
+    // An exchange puts the original at the private name. A stop before
+    // that leaves our own, possibly partial write. Equal text is not proof.
+    fn recover(&self, root: &str, at: &Copies<'_>) -> Result<(), Refusal> {
+        let Self { app, id, n, path } = *self;
+        // Read again under the save guard. A live save can finish between
+        // the startup inventory and this check.
+        for (mut draft, kept) in app.store.interrupted_code(id, at.stamp)? {
             if draft.folder != n || draft.path != path {
                 continue;
             }
-            let Some((dir, name, copy)) = private_copy(place, parent, &kept) else {
+            let Some((name, copy)) = private_copy(at, &kept) else {
                 continue;
             };
             if name != format!(".non-save-{}", draft.key) {
@@ -456,35 +531,36 @@ impl Work<'_> {
                 session: None,
                 request_id: Some(draft.key),
             };
-            if !matches!(copy, CopyAt::Original(_)) {
-                // A failed exchange or a swap back leaves our new file here.
-                // Cleanup may also have stopped between unlink and commit.
-                if let CopyAt::Staged(made, size) = copy {
-                    // A disk could have filled up partway through a character.
-                    let Some(expected) = draft.edit.to.as_bytes().get(..size) else {
-                        continue;
-                    };
+            if !matches!(copy, CopyAt::Original(..)) {
+                if let CopyAt::Staged(dir, made) = copy {
+                    // A disk can fill up partway through a character.
+                    let expected = draft.edit.to.as_bytes();
                     let mut bytes = Vec::new();
                     if (&made)
-                        .take(size as u64 + 1)
+                        .take(expected.len() as u64 + 1)
                         .read_to_end(&mut bytes)
                         .is_err()
-                        || bytes != expected
+                        || !expected.starts_with(&bytes)
                     {
                         continue;
                     }
-                    discard(dir, name, &made)?;
+                    discard(&dir, name, &made)?;
                 }
+                // Even a verified partial write needn't have another durable
+                // draft. Never infer that both texts made it into history.
+                let seen = draft.revision;
+                draft.revision = Uuid::new_v4();
+                draft.interrupted = true;
                 app.store
-                    .code_draft(&ctx, id, draft.key, Some(draft.revision), None, None)?;
+                    .code_draft(&ctx, id, draft.key, Some(seen), Some(&draft), None)?;
                 continue;
             }
             let save = CodeSave {
                 id,
                 folder: n,
-                root: root.path().to_str().ok_or_else(unavailable)?,
+                root,
                 path,
-                stamp: &place.stamp,
+                stamp: at.stamp,
                 kept: &kept,
                 before: &draft.edit.from,
                 after: &draft.edit.to,
@@ -509,12 +585,21 @@ impl Work<'_> {
         let here = Folder::at(app, &root)?;
         let place = Place::at(&here, path)?;
         let (above, name) = path.rsplit_once('/').unwrap_or(("", path));
-        let parent = root.directory(above).map_err(|_| missing())?;
-        if saving.is_some() {
-            self.recover(&root, &place, &parent)?;
-        } else if let Ok(_turn) = app.busy.with("code save") {
-            self.recover(&root, &place, &parent)?;
+        let parent = root.directory(above).ok();
+        let at = Copies {
+            stamp: &place.stamp,
+            git: Some(&place.git),
+            parent: parent.as_ref(),
+        };
+        let turn = saving
+            .is_none()
+            .then(|| app.busy.with("code save").ok())
+            .flatten();
+        if saving.is_some() || turn.is_some() {
+            self.recover(root.path().to_str().ok_or_else(unavailable)?, &at)?;
         }
+        drop(turn);
+        let parent = parent.as_ref().ok_or_else(missing)?;
         let names = here.names(&["--cached", "--others", "--", path])?;
         if !paths(&names).any(|name| name == path) {
             return Err(missing());
@@ -549,7 +634,7 @@ impl Work<'_> {
             )
         } else if !writable(&info)
             || rustix::fs::accessat(
-                &parent,
+                parent,
                 ".",
                 Access::WRITE_OK | Access::EXEC_OK,
                 AtFlags::empty(),
@@ -595,6 +680,7 @@ impl Work<'_> {
                     revision: Uuid::new_v4(),
                     folder: n.into(),
                     path: path.into(),
+                    interrupted: true,
                     place: 0,
                     edit: CodeEdit {
                         stamp: buffer.stamp.clone(),
@@ -603,7 +689,7 @@ impl Work<'_> {
                     },
                 };
                 let in_git = number(&place.git).map_err(cannot_save)?.0 == info.dev();
-                let dir = if in_git { &place.git } else { &parent };
+                let dir = if in_git { &place.git } else { parent };
                 let scratch = format!(".non-save-{key}");
                 let mut next = File::from(
                     openat(
@@ -621,25 +707,46 @@ impl Work<'_> {
                 let same = || -> Result<bool, Refusal> {
                     Ok(number(&root.directory(above).map_err(|_| missing())?)
                         .map_err(cannot_save)?
-                        == number(&parent).map_err(cannot_save)?)
+                        == number(parent).map_err(cannot_save)?)
                 };
                 let swap = || {
-                    renameat_with(dir, scratch.as_str(), &parent, name, RenameFlags::EXCHANGE)
+                    renameat_with(dir, scratch.as_str(), parent, name, RenameFlags::EXCHANGE)
                         .map_err(cannot_save)
                 };
-                let record = |file: &File| -> Result<_, Refusal> {
-                    let made = file.metadata().map_err(cannot_save)?;
+                // Name the empty file durably before its first byte. A stop
+                // anywhere in preparation can then account for a short write.
+                let record = || -> Result<_, Refusal> {
+                    let made = next.metadata().map_err(cannot_save)?;
                     let where_at = if in_git { "git" } else { "beside" };
+                    let directory = if in_git {
+                        place.git_path.clone()
+                    } else {
+                        root.path().join(above)
+                    };
                     let kept = format!(
-                        "{where_at}:{scratch}:{}:{}:{}:{}",
+                        "{where_at}:{scratch}:{}:{}:{}:0:{}:{}",
                         info.ino(),
                         made.dev(),
                         made.ino(),
-                        made.len()
+                        number(dir).map_err(cannot_save)?.1,
+                        directory.display()
                     );
                     app.store
                         .code_draft(ctx, id, key, None, Some(&draft), Some(&kept))?;
                     Ok(kept)
+                };
+                let kept = match record() {
+                    Ok(kept) => kept,
+                    Err(why) => {
+                        discard(dir, &scratch, &next)?;
+                        return Err(why);
+                    }
+                };
+                let undo = |made: &File| -> Result<(), Refusal> {
+                    discard(dir, &scratch, made)?;
+                    app.store
+                        .code_draft(ctx, id, key, Some(draft.revision), None, None)?;
+                    Ok(())
                 };
                 let mut prepare = || -> Result<_, Refusal> {
                     next.write_all(buffer.tail.as_bytes())
@@ -666,33 +773,18 @@ impl Work<'_> {
                     }
 
                     place.check()?;
-                    // A restore can interrupt preparation, but not the exchange
-                    // between recording the two identities and saving history.
                     let exchange = app.busy.with(EXCHANGE)?;
-                    Ok((exchange, record(&next)?))
+                    app.store.takes_changes()?;
+                    swap()?;
+                    Ok(exchange)
                 };
-                let (_exchange, kept) = match prepare() {
-                    Ok(pair) => pair,
+                let _exchange = match prepare() {
+                    Ok(exchange) => exchange,
                     Err(why) => {
-                        if let Err(cleanup) = discard(dir, &scratch, &next) {
-                            // Even a partial write needs a name for the next start
-                            // if the folder refused to remove it.
-                            record(&next)?;
-                            return Err(cleanup);
-                        }
+                        undo(&next)?;
                         return Err(why);
                     }
                 };
-                let undo = || -> Result<(), Refusal> {
-                    discard(dir, &scratch, &next)?;
-                    app.store
-                        .code_draft(ctx, id, key, Some(draft.revision), None, None)?;
-                    Ok(())
-                };
-                if let Err(why) = swap() {
-                    undo()?;
-                    return Err(why);
-                }
                 let found = || -> Result<bool, Refusal> {
                     let out = File::from(
                         openat(dir, scratch.as_str(), READ, Mode::empty()).map_err(cannot_save)?,
@@ -711,9 +803,10 @@ impl Work<'_> {
                         && let Ok(identity) = number(&next)
                         && number(&ours).is_ok_and(|found| found == identity)
                         && text(&ours, path).is_ok_and(|written| written == buffer.tail)
+                        && matches!(private_copy(&at, &kept), Some((_, CopyAt::Original(..))))
+                        && swap().is_ok()
                     {
-                        swap()?;
-                        undo()?;
+                        undo(&next)?;
                         return Err(changed());
                     }
                     return Err(Refusal::invalid(
@@ -740,7 +833,7 @@ impl Work<'_> {
                     app.store.code_versions(id, n, path, &place.stamp, None)?;
             }
         }
-        late(self, &place, &parent, &mut buffer);
+        late(self, &at, &mut buffer, false);
         buffer.versions.truncate(15);
         Ok(buffer)
     }

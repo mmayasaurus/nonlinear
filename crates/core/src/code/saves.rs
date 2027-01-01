@@ -82,6 +82,13 @@ fn changed(before: &str, after: &str) -> String {
     }
 }
 
+pub struct PendingCode {
+    pub id: String,
+    pub folder: String,
+    pub path: String,
+    pub stamp: String,
+}
+
 pub struct CodeSave<'a> {
     pub id: &'a str,
     pub folder: &'a str,
@@ -106,19 +113,21 @@ fn owner(ctx: &Ctx) -> Result<(), CoreError> {
 impl Store {
     /// Only revisit files that might have an interrupted save or a writer
     /// still holding the old file. The server rechecks the folder and fence.
-    pub fn pending_code(&self) -> Result<Vec<(String, String, String)>, CoreError> {
+    pub fn pending_code(&self) -> Result<Vec<PendingCode>, CoreError> {
         self.read(|conn| {
             let mut list = conn.prepare(
-                "WITH pending(issue_id, folder, path) AS (
-                   SELECT issue_id, folder, path FROM code_saves WHERE kept <> ''
-                   UNION SELECT issue_id, draft ->> '$.folder', draft ->> '$.path'
+                "WITH pending(issue_id, folder, path, stamp) AS (
+                   SELECT issue_id, folder, path, stamp FROM code_saves WHERE kept <> ''
+                   UNION SELECT issue_id, draft ->> '$.folder', draft ->> '$.path', draft ->> '$.edit.stamp'
                          FROM code_drafts WHERE kept IS NOT NULL
                  )
-                 SELECT t.prefix || '-' || i.number, p.folder, p.path
+                 SELECT t.prefix || '-' || i.number, p.folder, p.path, p.stamp
                  FROM pending p JOIN issues i ON i.id=p.issue_id JOIN teams t ON t.id=i.team_id
                  WHERE i.trashed_at IS NULL AND t.trashed_at IS NULL",
             )?;
-            let rows = list.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+            let rows = list.query_map([], |r| Ok(PendingCode {
+                id: r.get(0)?, folder: r.get(1)?, path: r.get(2)?, stamp: r.get(3)?,
+            }))?;
             Ok(rows.collect::<Result<_, _>>()?)
         })
     }
@@ -143,10 +152,16 @@ impl Store {
             let issue = find_issue(conn, id)?;
             let total = conn.query_row("SELECT count(*) FROM code_drafts WHERE issue_id=?1", [issue.id], |row| row.get::<_, u32>(0))? as usize;
             let mut list = conn.prepare(
-                "SELECT draft FROM code_drafts WHERE issue_id=?1 ORDER BY at DESC, key LIMIT 15 OFFSET ?2"
+                "SELECT draft, kept IS NOT NULL FROM code_drafts WHERE issue_id=?1
+                 ORDER BY (kept IS NOT NULL OR coalesce(draft ->> '$.interrupted', 0)) DESC, at DESC, key LIMIT 15 OFFSET ?2"
             )?;
-            let rows = list.query_map(params![issue.id, i64::try_from(offset).unwrap_or(i64::MAX)], |row| row.get::<_, String>(0))?;
-            let drafts = rows.map(|row| Ok(serde_json::from_str(&row?)?)).collect::<Result<_, CoreError>>()?;
+            let rows = list.query_map(params![issue.id, i64::try_from(offset).unwrap_or(i64::MAX)], |row| Ok((row.get::<_, String>(0)?, row.get::<_, bool>(1)?)))?;
+            let drafts = rows.map(|row| {
+                let (text, pending) = row?;
+                let mut draft: CodeDraft = serde_json::from_str(&text)?;
+                draft.interrupted |= pending;
+                Ok(draft)
+            }).collect::<Result<_, CoreError>>()?;
             Ok(nonlinear_wire::CodeDrafts { drafts, total })
         })
     }
@@ -352,9 +367,17 @@ mod tests {
         };
         let hashes = store.keep_code(&ctx, save.before, save.after).unwrap();
         store.saved_code(&ctx, save, &hashes).unwrap();
+        let pending = store.pending_code().unwrap();
+        assert_eq!(pending.len(), 1);
+        let one = &pending[0];
         assert_eq!(
-            store.pending_code().unwrap(),
-            [(id.clone(), "work".into(), "lines".into())]
+            (
+                &one.id,
+                one.folder.as_str(),
+                one.path.as_str(),
+                one.stamp.as_str()
+            ),
+            (&id, "work", "lines", "branch")
         );
         store.released_code_copy("git:private").unwrap();
         assert!(store.pending_code().unwrap().is_empty());
@@ -389,6 +412,7 @@ mod tests {
                 from: "one".into(),
                 to: "".into(),
             },
+            interrupted: false,
             place: 0,
         };
         let before = store.newest().unwrap();

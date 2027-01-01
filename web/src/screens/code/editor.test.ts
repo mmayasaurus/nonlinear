@@ -36,7 +36,7 @@ test('typing after a lost draft reply waits for that exact revision to be confir
   }
   const book = new Drafts(store as unknown as Store, 'TST-1')
   const draft = (to: string) => ({
-    key: 'one', revision: to, path: 'lines', folder: 'work', place: 0,
+    key: 'one', revision: to, path: 'lines', folder: 'work', place: 0, interrupted: false,
     edit: { stamp: 'branch', from: 'before', to },
   })
   const open = book.open('one', null)
@@ -56,7 +56,7 @@ test('typing after a lost draft reply waits for that exact revision to be confir
 
 test('two windows resuming the same draft keep both revisions, including after a refresh', async () => {
   const draft = (to: string) => ({
-    key: 'one', revision: to, path: 'lines', folder: 'work', place: 0,
+    key: 'one', revision: to, path: 'lines', folder: 'work', place: 0, interrupted: false,
     edit: { stamp: 'branch', from: 'before', to },
   })
   const sent: { seen: string | null; draft: CodeDraft }[] = []

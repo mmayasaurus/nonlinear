@@ -8,7 +8,7 @@ import { gotoLine, highlightSelectionMatches, openSearchPanel, search, searchKey
 import { Compartment, EditorState, Transaction, type ChangeSpec } from '@codemirror/state'
 import { drawSelection, EditorView, highlightActiveLine, highlightSpecialChars, keymap, lineNumbers, rectangularSelection } from '@codemirror/view'
 import { diffArrays } from 'diff'
-import { letterOf } from '../../keys.ts'
+import { isKeyFor } from '../../keys.ts'
 import { linesOf } from './compare.ts'
 import { nameOf } from './files.ts'
 
@@ -117,8 +117,9 @@ export function openText(element: HTMLElement, path: string, initial: string, li
     if (!closed) view.dispatch({ effects: language.reconfigure(support) })
   }).catch(() => { if (!closed) onProblem('Couldn’t load syntax colors. You can still edit the file.') })
   // Outside the shadow root a key would appear to come from a plain div.
+  const through = ['save-code', 'find-code', 'command', 'guide'] as const
   const local = (event: Event) => {
-    if (event instanceof KeyboardEvent && !(event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey && ['S', 'P', 'K'].includes(letterOf(event)))) event.stopPropagation()
+    if (event instanceof KeyboardEvent && !through.some((id) => isKeyFor(id, event, { repeats: true }))) event.stopPropagation()
   }
   root.addEventListener('keydown', local)
   const doc = view.state.doc

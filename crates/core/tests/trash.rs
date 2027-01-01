@@ -2409,6 +2409,7 @@ fn every_column_with_a_text_is_thought_of() {
         revision: uuid::Uuid::new_v4(),
         folder: "work".into(),
         path: "lines".into(),
+        interrupted: false,
         place: 0,
         edit: nonlinear_wire::CodeEdit {
             stamp: "branch".into(),
