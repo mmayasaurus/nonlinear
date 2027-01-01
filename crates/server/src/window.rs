@@ -120,6 +120,7 @@ pub(crate) async fn answer(
                 | WindowOp::HouseRules
                 | WindowOp::HouseRuleVersions { .. }
                 | WindowOp::RulesOf { .. }
+                | WindowOp::Bell(_)
                 | WindowOp::SavedViews
                 | WindowOp::Favorites
                 | WindowOp::Snoozed
@@ -376,6 +377,7 @@ pub(crate) async fn answer(
         WindowOp::RulesOf { crew, project } => {
             at_the_store(app, move |app| value(app.store.rules_of(crew, project))).await
         }
+        WindowOp::Bell(what) => at_the_store(app, move |app| value(app.store.bell(&what))).await,
         WindowOp::SavedViews => at_the_store(app, move |app| value(app.store.saved_views())).await,
         WindowOp::Favorites => at_the_store(app, move |app| value(app.store.favorites())).await,
         WindowOp::Snoozed => at_the_store(app, move |app| value(app.store.snoozed())).await,

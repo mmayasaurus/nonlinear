@@ -121,7 +121,9 @@ fn seen_by(op: &Op) -> fn() {
         Op::EditIssue { .. } => an_issue_and_what_it_waits_for,
         Op::Relate { .. } | Op::Unrelate { .. } => how_issues_are_tied,
         Op::Owner(op) => match op {
-            OwnerOp::SaveView(_)
+            OwnerOp::Follow { .. }
+            | OwnerOp::ViewBell { .. }
+            | OwnerOp::SaveView(_)
             | OwnerOp::SetFavorites(_)
             | OwnerOp::Snooze(_)
             | OwnerOp::SaveAutomation { .. }
@@ -193,6 +195,7 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::RulesOf { .. } => what_agents_have_to_follow,
             WindowOp::AutomationRuns { .. }
             | WindowOp::TryAutomation(_)
+            | WindowOp::Bell(_)
             | WindowOp::SavedViews
             | WindowOp::Favorites
             | WindowOp::Snoozed => what_the_owner_is_told,
@@ -3376,6 +3379,34 @@ async fn what_the_owner_is_told() {
     let views: Vec<nonlinear_wire::SavedView> =
         ask(&s, &window, Op::Window(WindowOp::SavedViews)).await;
     assert_eq!(views[0].id, view);
+    let _: Vec<i64> = ask(
+        &s,
+        &window,
+        Op::Owner(OwnerOp::Follow {
+            what: nonlinear_wire::BellTarget::Issue(ids[0].clone()),
+            level: nonlinear_wire::Bell::Default,
+        }),
+    )
+    .await;
+    // Each window sends only the switch its owner changed.
+    let begins = json!({"owner":{"view_bell":{"view":view,"begins":true}}});
+    let finished = json!({"owner":{"view_bell":{"view":view,"finished":true}}});
+    let (one, two) = tokio::join!(s.call(&window, begins), s.call(&window, finished));
+    one.ok();
+    two.ok();
+    let shown: nonlinear_wire::Bell = ask(
+        &s,
+        &window,
+        Op::Window(WindowOp::Bell(nonlinear_wire::BellTarget::View(view))),
+    )
+    .await;
+    assert_eq!(
+        shown,
+        nonlinear_wire::Bell::View {
+            begins: true,
+            finished: true
+        }
+    );
     let favorite = nonlinear_wire::FavoriteItem {
         id: 1,
         name: String::new(),

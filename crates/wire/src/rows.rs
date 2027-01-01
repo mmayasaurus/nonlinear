@@ -615,7 +615,7 @@ pub struct HistoryLine {
     pub undo_reason: Option<UndoReason>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub more_text: bool,
-    // Only HistoryTexts needs the title or name beside the two versions.
+    // The title for a comparison, or the project or view named in a notification.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub about: Option<String>,
 }

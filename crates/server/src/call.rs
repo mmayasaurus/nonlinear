@@ -210,6 +210,8 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Owner(OwnerOp::AddProject(_)) => ("add project", Owner),
         Op::Owner(OwnerOp::NotRelated { .. }) => ("not related", Owner),
         Op::Owner(OwnerOp::AddStatus { .. }) => ("add status", Owner),
+        Op::Owner(OwnerOp::Follow { .. }) => ("follow", Owner),
+        Op::Owner(OwnerOp::ViewBell { .. }) => ("view bell", Owner),
         Op::Owner(OwnerOp::SaveView(_)) => ("save view", Owner),
         Op::Owner(OwnerOp::SetFavorites(_)) => ("set favorites", Owner),
         Op::Owner(OwnerOp::Snooze(_)) => ("snooze", Owner),
@@ -283,6 +285,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::SeenRoom { .. }) => ("seen room", Stores),
         Op::Window(WindowOp::ListRoom { .. }) => ("list room", Stores),
         Op::Window(WindowOp::Rows(_)) => ("rows", Shows),
+        Op::Window(WindowOp::Bell(_)) => ("bell", Shows),
         Op::Window(WindowOp::SavedViews) => ("saved views", Shows),
         Op::Window(WindowOp::Favorites) => ("favorites", Shows),
         Op::Window(WindowOp::Snoozed) => ("snoozed", Shows),
@@ -1822,6 +1825,12 @@ impl Asked<'_> {
             OwnerOp::AddStatus { team, name, kind } => {
                 value(store.add_status(ctx, &team, &name, &kind))
             }
+            OwnerOp::Follow { what, level } => value(store.set_bell(ctx, &what, level)),
+            OwnerOp::ViewBell {
+                view,
+                begins,
+                finished,
+            } => value(store.set_view_bell(ctx, view, begins, finished)),
             OwnerOp::SaveView(change) => value(store.save_view(ctx, change)),
             OwnerOp::SetFavorites(change) => {
                 for address in change.to.iter().filter_map(|one| one.href.as_deref()) {

@@ -615,6 +615,19 @@ impl<'de> Deserialize<'de> for EmptyTrash {
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum OwnerOp {
+    Follow {
+        what: crate::BellTarget,
+        level: crate::Bell,
+    },
+    ViewBell {
+        view: i64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "types", ts(optional))]
+        begins: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "types", ts(optional))]
+        finished: Option<bool>,
+    },
     SaveView(crate::SavedView),
     SetFavorites(crate::SetFavorites),
     Snooze(crate::Snooze),

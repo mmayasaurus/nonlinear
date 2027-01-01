@@ -36,7 +36,7 @@ test('the lines of the Inbox', () => {
   const line = (kind: NewsLine['kind']): NewsLine => ({ id: 1, at: now, kind, issue: 'TST-1', by: 'agent-a', text: null, pull: 27, checked: false, count: 1, read_at: null })
   expect(sayNews(line('answered_you'))).toBe('agent-a answered you')
   expect(sayNews(line('pull_merged'))).toBe('Pull request 27 was merged')
-  expect(sayWell([line('finished'), line('finished'), line('pull_merged')])).toBe('2 finished, 1 pull request merged')
+  expect(sayWell([line('finished'), line('finished'), line('pull_merged')])).toBe('2 completed, 1 pull request merged')
   expect(sayWell([line('pull_merged'), line('pull_merged')])).toBe('2 pull requests merged')
 })
 

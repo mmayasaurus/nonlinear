@@ -352,6 +352,13 @@ fn some_of_everything(place: &Place) -> (Running, Made) {
     let project = store
         .add_project(&owner_ctx(), serde_json::from_value(project).unwrap())
         .unwrap();
+    store
+        .set_bell(
+            &owner_ctx(),
+            &nonlinear_wire::BellTarget::Project(project),
+            nonlinear_wire::Bell::Everything,
+        )
+        .unwrap();
     let next = json!({ "team": "TST", "name": "The next project" });
     let next = store
         .add_project(&owner_ctx(), serde_json::from_value(next).unwrap())

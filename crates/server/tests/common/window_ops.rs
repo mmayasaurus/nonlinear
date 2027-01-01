@@ -92,6 +92,7 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             crew: 1,
             project: None,
         },
+        WindowOp::Bell(nonlinear_wire::BellTarget::Project(1)),
         WindowOp::SavedViews,
         WindowOp::AutomationRuns { team: "TST".into() },
         WindowOp::TryAutomation(automation(word)),

@@ -181,6 +181,7 @@ pub(crate) fn note(
     close_offers(&tx, None)?;
     // A pending second copy from the backup's day is not under way after this restore.
     Lacking::clear_pending(&tx)?;
+    crate::bells::after_restore(&tx)?;
     ReadParts::forget(&tx)?;
     // Leave backup's removed account folders alone immediately so `removed::once_more` can't
     // touch them even if `settle` fails at start.
@@ -460,6 +461,7 @@ pub(crate) struct Settled {
 ///   the history, GitHub's restore mark is set, and finally `settings['put_back']` is cleared.
 pub(crate) fn leave_that_day(tx: &Tx, way: Way<'_>) -> Result<Settled, CoreError> {
     crate::automations::after_restore(tx, None)?;
+    crate::bells::after_restore(tx.conn)?;
     if matches!(way, Way::GoBack { .. }) {
         finding_off(tx.conn, tx.now, true)?;
     }

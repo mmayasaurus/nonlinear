@@ -151,8 +151,21 @@ fn save(tx: &Tx, mut next: SavedView) -> Result<i64, CoreError> {
         json!(old)
     };
     next.revision += 1;
-    tx.conn.execute("UPDATE saved_views SET name=?1, icon=?2, team_id=?3, project_id=?4, view=?5, columns=?6, revision=?7 WHERE id=?8",
-        params![next.name,next.icon,next.team,next.project,next.view.to_string(),next.table.to_string(),next.revision,next.id])?;
+    tx.conn.execute(
+        "UPDATE saved_views SET name=?1, icon=?2, team_id=?3, project_id=?4,
+        bell_matches=CASE WHEN view=?5 AND team_id IS ?3 AND project_id IS ?4 THEN bell_matches END,
+        view=?5, columns=?6, revision=?7 WHERE id=?8",
+        params![
+            next.name,
+            next.icon,
+            next.team,
+            next.project,
+            next.view.to_string(),
+            next.table.to_string(),
+            next.revision,
+            next.id
+        ],
+    )?;
     tx.event(
         "view.save",
         None,
@@ -222,6 +235,17 @@ pub(crate) fn matching(
     view: &SavedView,
     now: i64,
     quiet_before: i64,
+    on_match: impl FnMut(i64, &nonlinear_wire::IssueRow),
+) -> Result<std::collections::HashSet<i64>, CoreError> {
+    matching_in(conn, view, now, quiet_before, None, on_match)
+}
+
+pub(crate) fn matching_in(
+    conn: &Connection,
+    view: &SavedView,
+    now: i64,
+    quiet_before: i64,
+    changed_issues: Option<&str>,
     mut on_match: impl FnMut(i64, &nonlinear_wire::IssueRow),
 ) -> Result<std::collections::HashSet<i64>, CoreError> {
     let zone = jiff::tz::TimeZone::system();
@@ -233,11 +257,12 @@ pub(crate) fn matching(
         &format!(
             "{} AND (?1 IS NULL OR i.team_id=?1) AND (?2 IS NULL OR i.project_id=?2) AND (NOT ?3 OR NOT s.hidden)
              AND (?4 OR ?5 = EXISTS(SELECT 1 FROM snoozed z
-                WHERE z.whose='owner' AND z.issue_id=i.id AND z.woke_at IS NULL))",
-            crate::teams::open_condition("s.kind")
+                WHERE z.whose='owner' AND z.issue_id=i.id AND z.woke_at IS NULL)) AND {}",
+            crate::teams::open_condition("s.kind"),
+            if changed_issues.is_some() { "i.id IN (SELECT value FROM json_each(?6))" } else { "?6 IS NULL" }
         ),
         params![view.team, view.project, view.view["layout"] == "board",
-            view.view["snoozed"] == "show", view.view["snoozed"] == "only"],
+            view.view["snoozed"] == "show", view.view["snoozed"] == "only", changed_issues],
         quiet_before,
     )?;
     let filter = view.view["filter"].as_array().ok_or_else(changed)?;
