@@ -1,6 +1,6 @@
 //! Opening and upgrading the database, and the one way to write to it.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::fs::{self, File};
 use std::io;
 use std::path::Path;
@@ -39,6 +39,8 @@ const ONCE_MORE: Duration = Duration::from_secs(3);
 
 /// How many can look at the same time.
 const LOOKS: usize = 4;
+/// So many of these places agents leave free.
+const FOR_WINDOWS: usize = 1;
 
 /// How many pages the log holds when SQLite puts it into the database by itself after a
 /// save. This is SQLite's usual number (sqlite.org: c3ref/wal_autocheckpoint.html).
@@ -1088,6 +1090,23 @@ impl Store {
     }
 }
 
+thread_local! {
+    static FOR_AGENT: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Runs work for somebody who isn't a window. Its looks leave `FOR_WINDOWS` places free, so
+/// that no window ever waits until the long looks of agents are over.
+pub fn for_agent<T>(work: impl FnOnce() -> T) -> T {
+    struct Before(bool);
+    impl Drop for Before {
+        fn drop(&mut self) {
+            FOR_AGENT.set(self.0);
+        }
+    }
+    let _before = Before(FOR_AGENT.replace(true));
+    work()
+}
+
 /// The connections that look, all of them opened read-only, so looking can't
 /// change anything. Each one is lent to one look at a time.
 struct Readers {
@@ -1095,6 +1114,9 @@ struct Readers {
     /// The numbers of those that nobody has, the one that is lent next at the end.
     free: Mutex<Vec<usize>>,
     one_is_free: Condvar,
+    /// The same for what runs in `for_agent`. One of each is woken, or an agent that can't
+    /// take the last place could be the only one to hear of it.
+    agents_too: Condvar,
 }
 
 impl Readers {
@@ -1105,17 +1127,24 @@ impl Readers {
             free: Mutex::new((0..all.len()).collect()),
             all,
             one_is_free: Condvar::new(),
+            agents_too: Condvar::new(),
         })
     }
 
     /// Waits for the first one that is free, if none is.
     fn take(&self) -> Taken<'_> {
+        let (left, news) = match FOR_AGENT.get() {
+            true => (FOR_WINDOWS, &self.agents_too),
+            false => (0, &self.one_is_free),
+        };
         let mut free = self.free.lock().unwrap_or_else(PoisonError::into_inner);
         loop {
-            if let Some(number) = free.pop() {
+            if free.len() > left
+                && let Some(number) = free.pop()
+            {
                 return Taken { of: self, number };
             }
-            let woken = self.one_is_free.wait(free);
+            let woken = news.wait(free);
             free = woken.unwrap_or_else(PoisonError::into_inner);
         }
     }
@@ -1143,6 +1172,7 @@ impl Drop for Taken<'_> {
         let mut free = self.of.free.lock().unwrap_or_else(PoisonError::into_inner);
         free.push(self.number);
         self.of.one_is_free.notify_one();
+        self.of.agents_too.notify_one();
     }
 }
 

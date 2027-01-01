@@ -20,6 +20,7 @@ use tokio::time::{Instant, sleep, timeout};
 use tower::ServiceExt;
 
 use super::{AGAIN, CONNECTIONS, Few, Link, Patience, SILENT, Watched, YOUNG, listen};
+use crate::auth::Caller;
 use crate::{App, Log, Settings};
 
 #[tokio::test]
@@ -70,7 +71,7 @@ async fn who_makes_way_and_who_does_not() {
         (link.facts().came, link.facts().moved) = (ago(came), ago(moved));
         let _answering = answering.then(|| link.answering());
         if known {
-            link.has_good_key();
+            link.is_from(Some(Caller::Crew(1)));
         }
         let what = (came, moved, answering, known);
         assert_eq!(link.makes_way(), goes, "{what:?}");
@@ -94,9 +95,11 @@ async fn whoever_goes_on_asking_without_a_key_is_young_for_twelve_answers() {
         );
         drop(working);
     }
-    // Whoever shows a key after that is known all the same.
-    link.has_good_key();
+    // Whoever shows a key after that is known all the same, until one is refused.
+    link.is_from(Some(Caller::Crew(1)));
     assert!(!link.makes_way());
+    link.is_from(None);
+    assert!(link.makes_way());
 }
 
 #[test]
@@ -116,13 +119,13 @@ fn a_window_gives_up_only_the_connections_that_it_does_not_use() {
     ] {
         let link = Link::default();
         (link.facts().came, link.facts().moved) = (ago(2000), ago(moved));
-        link.has_good_key();
-        if window {
-            link.is_a_window();
-        }
+        link.is_from(Some(if window {
+            Caller::Window
+        } else {
+            Caller::Crew(1)
+        }));
         let _answering = answering.then(|| link.answering());
         let what = (moved, answering, window);
-        assert_eq!(link.facts().can_go(false), goes, "{what:?}");
         // Never before those that nobody knows.
         assert!(!link.makes_way(), "{what:?}");
         assert_eq!(link.is_spare(), goes, "{what:?}");

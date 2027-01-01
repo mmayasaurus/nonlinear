@@ -201,6 +201,20 @@ pub(crate) fn take_back(tx: &Tx, event: &crate::undo::Event) -> Result<String, C
     Ok("Restored the template.".into())
 }
 
+/// The template of that name, or the one that the owner chose for what agents file.
+pub(crate) fn choose(
+    conn: &Connection,
+    team: i64,
+    name: Option<&str>,
+) -> Result<Option<IssueTemplate>, CoreError> {
+    Ok(list(conn, Some(team), None)?
+        .into_iter()
+        .find(|one| match name {
+            Some(name) => name_key(name) == name_key(&one.name),
+            None => matches!(one.shape.default_for, DefaultFor::Agents | DefaultFor::Both),
+        }))
+}
+
 /// The window already has the owner's choices in its draft. Only an agent needs
 /// the default filled here. A team's own template comes before one for all teams.
 pub(crate) fn fill(
@@ -220,13 +234,7 @@ pub(crate) fn fill(
         return Ok((None, false));
     }
     let team = crate::issues::team_for(tx.conn, tx.ctx.actor, new)?;
-    let chosen = list(tx.conn, Some(team), None)?
-        .into_iter()
-        .find(|one| match name {
-            Some(name) => name_key(name) == name_key(&one.name),
-            None => matches!(one.shape.default_for, DefaultFor::Agents | DefaultFor::Both),
-        });
-    let Some(one) = chosen else {
+    let Some(one) = choose(tx.conn, team, name)? else {
         if name.is_some() {
             return Err(CoreError::NotFound(
                 "Run non templates to find a template for this team.".into(),
@@ -234,7 +242,7 @@ pub(crate) fn fill(
         }
         return Ok((None, false));
     };
-    apply(tx, team, new, one)
+    apply(tx.conn, team, new, one)
 }
 
 pub(crate) fn scheduled(
@@ -252,17 +260,17 @@ pub(crate) fn scheduled(
         .into_iter()
         .find(|one| one.id == id)
         .ok_or_else(missing)?;
-    let (chosen, incomplete) = apply(tx, team, new, one)?;
+    let (chosen, incomplete) = apply(tx.conn, team, new, one)?;
     chosen.filter(|_| !incomplete).ok_or_else(missing)
 }
 
-fn apply(
-    tx: &Tx,
+pub(crate) fn apply(
+    conn: &Connection,
     team: i64,
     new: &mut NewIssue,
     mut one: IssueTemplate,
 ) -> Result<(Option<IssueTemplate>, bool), CoreError> {
-    show_owner(tx.conn, &mut one)?;
+    show_owner(conn, &mut one)?;
     let shape = &mut one.shape;
     let mut missing = false;
     if new.title.trim().is_empty() {
@@ -280,7 +288,7 @@ fn apply(
     if new.project.is_none()
         && let Some(project) = shape.project
     {
-        match crate::projects::in_this_team(tx.conn, project, Some(team), "this issue") {
+        match crate::projects::in_this_team(conn, project, Some(team), "this issue") {
             Ok(()) => new.project = Some(project),
             Err(CoreError::Invalid(_) | CoreError::NotFound(_)) => missing = true,
             Err(why) => return Err(why),
@@ -289,7 +297,7 @@ fn apply(
     // Filing an unknown label normally creates it. A template must never
     // bring back a label that the owner took away.
     if new.labels.is_empty() && !shape.labels.is_empty() {
-        let labels = crate::labels::Labels::of_team(tx.conn, team)?;
+        let labels = crate::labels::Labels::of_team(conn, team)?;
         for label in parse_labels(&shape.labels)? {
             if labels.known.contains_key(&label.key) {
                 new.labels.push(label.written.into());
@@ -301,9 +309,9 @@ fn apply(
     if new.owners.is_empty()
         && let Some(owner) = &shape.owner
     {
-        let available = match crate::people::person(tx.conn, &json!(owner)) {
+        let available = match crate::people::person(conn, &json!(owner)) {
             Ok(person) if !person.retired => match person.crew {
-                Some(id) => crate::claims::may_work_in(tx.conn, id, team)?,
+                Some(id) => crate::claims::may_work_in(conn, id, team)?,
                 None => true,
             },
             Ok(_) | Err(CoreError::Invalid(_)) => false,
