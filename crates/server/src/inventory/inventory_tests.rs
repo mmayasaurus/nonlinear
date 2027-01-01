@@ -189,11 +189,22 @@ fn versions_and_keys_do_not_change_a_destination_but_arguments_and_projects_do()
     let a = read(r#"{"command":"npx","args":["-y","@tools/db@1.2","--token","first","one"]}"#);
     let b = read(r#"{"command":"npx","args":["-y","@tools/db@2.0","--token","second","one"]}"#);
     let c = read(r#"{"command":"npx","args":["-y","@tools/db@2.0","--token","second","two"]}"#);
-    for place in ["./data", "--db=data.sqlite", "."] {
-        let one = format!(r#"{{"command":"npx","args":["-y","@tools/db@1.2","{place}"]}}"#);
-        assert!(read(&one).is_from_here, "{place}");
+    for args in [
+        r#""-y","@tools/db@1.2","./data""#,
+        r#""-y","@tools/db","--db=data.sqlite""#,
+        r#""-y","@tools/db",".""#,
+        r#""-y","@tools/db","--dir=fixtures/sub""#,
+        r#""-y","@tools/db","--data-dir","fixtures""#,
+        r#""--prefix","project","-y","@tools/db""#,
+        r#""--prefix=./project","-y","@tools/db""#,
+    ] {
+        let one = read(&format!(r#"{{"command":"npx","args":[{args}]}}"#));
+        assert!(one.is_from_here && one.package == a.package, "{args}");
     }
-    assert!(!a.is_from_here);
+    let far = read(
+        r#"{"command":"npx","args":["-y","@tools/db","--root","/all","--url=https://a.test/b"]}"#,
+    );
+    assert!(!a.is_from_here && !far.is_from_here);
     assert_eq!(a.mark, b.mark);
     assert_ne!(a.version, b.version);
     assert_eq!(a.package, c.package);

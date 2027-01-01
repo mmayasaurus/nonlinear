@@ -100,6 +100,30 @@ fn is_from_here(part: &str) -> bool {
                 }))
 }
 
+/// An option whose value is a place even without a dot or a slash, as in `--root src`.
+fn names_a_place(option: &str) -> bool {
+    let name = option.trim_start_matches('-').to_ascii_lowercase();
+    let last = name.rsplit(['-', '_']).next().unwrap_or_default();
+    [
+        "dir",
+        "directory",
+        "folder",
+        "path",
+        "root",
+        "cwd",
+        "prefix",
+        "workspace",
+        "file",
+        "config",
+        "data",
+    ]
+    .contains(&last)
+}
+
+fn is_relative(place: &str) -> bool {
+    !place.is_empty() && !place.starts_with(['/', '~']) && !place.contains("://")
+}
+
 pub(super) struct Target {
     pub at: SeenWhere,
     /// Whoever lists it adds the place it is set up in.
@@ -180,6 +204,7 @@ pub(super) struct Arguments {
     package_hash: Sha256,
     secret: bool,
     skip: bool,
+    place_next: bool,
     is_from_here: bool,
     /// The same without the name of the package, which comes from elsewhere.
     rest_is_from_here: bool,
@@ -188,6 +213,7 @@ pub(super) struct Arguments {
 
 impl Arguments {
     pub fn push(&mut self, part: &str) {
+        let is_place = std::mem::take(&mut self.place_next) && !part.starts_with('-');
         if self.skip {
             self.skip = false;
             return;
@@ -205,8 +231,18 @@ impl Arguments {
             return;
         }
         self.hash.update(mark(&[part]));
-        self.is_from_here |= is_from_here(part);
-        if self.package.is_none() && !part.starts_with('-') {
+        let here = is_from_here(part)
+            || match part.split_once('=') {
+                Some((key, value)) => {
+                    key.starts_with('-')
+                        && is_relative(value)
+                        && (value.contains('/') || names_a_place(key))
+                }
+                None => is_place && is_relative(part),
+            };
+        self.place_next = part.starts_with('-') && !part.contains('=') && names_a_place(part);
+        self.is_from_here |= here;
+        if self.package.is_none() && !is_place && !part.starts_with('-') {
             let (name, version) = part
                 .rsplit_once('@')
                 .filter(|(name, _)| !name.is_empty())
@@ -228,7 +264,7 @@ impl Arguments {
                 return;
             }
         }
-        self.rest_is_from_here |= is_from_here(part);
+        self.rest_is_from_here |= here;
         self.package_hash.update(mark(&[part]));
     }
 }
