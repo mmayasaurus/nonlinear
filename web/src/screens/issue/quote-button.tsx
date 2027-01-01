@@ -1,3 +1,4 @@
+import { usePaneActive } from '../../parts/panes/active.ts'
 import { createPortal } from 'react-dom'
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { Button } from '../../parts/button.tsx'
@@ -23,6 +24,7 @@ interface Chosen {
     selection, never covers the selected words, and disappears when nothing is chosen or nothing
     can be written. */
 export function QuoteInComment({ container, field, disabled, onQuote }: QuoteInCommentProps) {
+  const active = usePaneActive()
   const [chosen, setChosen] = useState<Chosen | null>(null)
   const box = useRef<HTMLDivElement>(null)
   const isDragging = useRef(false)
@@ -31,7 +33,7 @@ export function QuoteInComment({ container, field, disabled, onQuote }: QuoteInC
     latestOnQuote.current = onQuote
   })
 
-  if (disabled && chosen !== null) setChosen(null)
+  if ((!active || disabled) && chosen !== null) setChosen(null)
 
   const refresh = useEffectEvent(() => {
     if (disabled) {
@@ -56,7 +58,7 @@ export function QuoteInComment({ container, field, disabled, onQuote }: QuoteInC
   })
 
   useEffect(() => {
-    if (disabled) return
+    if (!active || disabled) return
     const stopReader = registerQuoteReader(() => {
       const found = readQuotableSelection(container.current, field.current)
       if (!found) return undefined
@@ -101,7 +103,7 @@ export function QuoteInComment({ container, field, disabled, onQuote }: QuoteInC
       window.removeEventListener('resize', onMove)
       scroller?.removeEventListener('scroll', onMove)
     }
-  }, [disabled, container, field])
+  }, [active, disabled, container, field])
 
   // Position the portal directly before paint so it never flickers or shows an old spot.
   useLayoutEffect(() => {

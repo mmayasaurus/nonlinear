@@ -79,7 +79,7 @@ function Parent({ parent, statuses, to, writing, onUntie }: Pick<TiesProps, 'sta
   /** Whether it was taken away from here. Then the keys go on at once. */
   const { did, isMine } = useOwnDoing(writing)
   // It goes with its menu. The title below it is the nearest thing that stays.
-  const title = () => document.querySelector<HTMLElement>('.issue-title-words, .issue-title input')
+  const title = () => document.querySelector<HTMLElement>('.issue-title-words:not([data-background] *), .issue-title input:not([data-background] *)')
   const box = useGoesAway<HTMLDivElement>(title, () => isMine(keyOf(parent)))
   return (
     <div ref={box} className="issue-parent">

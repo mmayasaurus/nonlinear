@@ -1,0 +1,16 @@
+import { createContext, use } from 'react'
+import type { Room } from './layout.ts'
+
+/** Only the screen with the frame may register shortcuts and commands for the window.
+    A screen on its own (including in the gallery) always has them. */
+export const PaneActive = createContext(true)
+export const usePaneActive = () => use(PaneActive)
+
+/** The window makes room in its tab strip for the saved Chats layout. */
+export const ChatStrip = createContext<HTMLElement | null | undefined>(undefined)
+
+export const PaneSize = createContext<Room | undefined>(undefined)
+export const usePaneSize = () => use(PaneSize)
+
+/** A gallery or standalone screen has just the one main. */
+export const activeMain = () => document.querySelector<HTMLElement>('main#content') ?? document.querySelector('main')

@@ -1,3 +1,4 @@
+import { ChatTabLabel } from '../chats/tabs.tsx'
 import { offer } from '../../parts/actions/offer.tsx'
 import { TabLines } from '../../parts/actions/tabs.tsx'
 import { useLayoutEffect, useRef, useState } from 'react'
@@ -15,6 +16,7 @@ import type { Built } from '../shell/screen.ts'
 import { FavoriteMark } from '../yours/favorites-list.tsx'
 import type { Favorite } from '../yours/made-of.ts'
 import { addressOfTab } from './history.ts'
+import { usePanes } from './panes.tsx'
 import './tabs.css'
 
 interface Props {
@@ -33,9 +35,8 @@ export function WindowTabs({ tabs: { row, act, focusTab }, beside, screens, name
   const waiting = useWaiting()
   const list = useRef<HTMLDivElement>(null)
   const anchor = useRef<HTMLElement>(null)
-  const dragging = useRef<number | undefined>(undefined)
+  const panes = usePanes()
   const [asked, ask] = useState<number>()
-  const [said, say] = useState('')
   const target = row.tabs.find((one) => one.id === asked)
   const href = target && addressOfTab(target)
   const tabOf = (id: number) => list.current?.querySelector<HTMLElement>(`[data-window-tab="${String(id)}"]`)
@@ -64,26 +65,20 @@ export function WindowTabs({ tabs: { row, act, focusTab }, beside, screens, name
   useLayoutEffect(() => {
     if (focusTab !== undefined) tabOf(focusTab)?.focus()
   }, [focusTab, row.tabs])
-  const move = (id: number, to: number) => {
-    const at = row.tabs[to]
-    if (!at || at.id === id || at.pinned !== row.tabs.find((one) => one.id === id)?.pinned) return
-    act({ move: id, to })
-    say(`Tab moved to position ${String(to + 1)} of ${String(row.tabs.length)}.`)
-    requestAnimationFrame(() => { tabOf(id)?.focus() })
-  }
   const menu = (id: number, at: HTMLElement) => {
     at.focus({ preventScroll: true })
     anchor.current = at
     ask(id)
   }
   return (
-    <nav aria-label="Tabs" className="window-tabs">
+    <nav ref={panes?.strip} aria-label="Tabs" className="window-tabs">
       <div role="tablist" aria-label="Window tabs" ref={list}>
         {row.tabs.map((tab, index) => {
           const { id, pinned } = tab
           const page = names[index]
           if (!page) return null
-          const { path } = splitAddress(page.href)
+          const { path, choices } = splitAddress(addressOfTab(tab))
+          const chat = path === '/chats' && Number(new URLSearchParams(choices).get('chat'))
           const issue = page.kind === 'issue' && path.split('/')[2]
           const flags = issue ? store.row(store.calledNow(issue))?.flags : undefined
           const waits = flags?.includes('waiting_on_you') || flags?.includes('needs_your_check')
@@ -91,9 +86,9 @@ export function WindowTabs({ tabs: { row, act, focusTab }, beside, screens, name
           const count = selected && path !== '/waiting' && screens.find((line) => line.address === path)?.useCount
           const select = () => { act({ select: id }) }
           return (
-            <div key={id} role="tab" aria-selected={selected} aria-controls="content" tabIndex={selected ? 0 : -1}
+            <div key={id} role="tab" aria-selected={selected} aria-controls={selected ? 'content' : panes?.view.rects.has(id) ? `pane-${String(id)}` : undefined} tabIndex={selected ? 0 : -1}
               data-offer ref={offer(page.name, <TabLines target={tab} href={addressOfTab(tab)} {...{ row, act, onClose }} />)}
-              className="window-tab" data-window-tab={id} data-kept={pinned || undefined} title={page.name}
+              className="window-tab" data-shown={panes?.view.rects.has(id) || undefined} data-window-tab={id} data-kept={pinned || undefined} title={page.name}
               aria-keyshortcuts={pinned ? 'Shift+F10 Alt+ArrowLeft Alt+ArrowRight' : 'Shift+F10 Delete Alt+ArrowLeft Alt+ArrowRight'}
               onClick={(event) => {
                 const part = event.target instanceof Element && event.target.closest('[data-takes-press]')
@@ -107,7 +102,7 @@ export function WindowTabs({ tabs: { row, act, focusTab }, beside, screens, name
                 const by = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0
                 const n = row.tabs.length
                 if (event.shiftKey && !event.altKey && event.key === 'F10') menu(id, event.currentTarget)
-                else if (by && event.altKey && !event.shiftKey) move(id, index + by)
+                else if (by && event.altKey && !event.shiftKey) panes?.move(id, index + by)
                 else if (event.shiftKey || event.altKey) return
                 else if (event.key === 'Enter' || event.key === ' ') select()
                 else if (!pinned && (event.key === 'Delete' || event.key === 'Backspace')) onClose(id)
@@ -118,22 +113,13 @@ export function WindowTabs({ tabs: { row, act, focusTab }, beside, screens, name
                 event.preventDefault()
                 event.stopPropagation()
               }}
-              draggable onDragStart={(event) => {
-                dragging.current = id
-                event.dataTransfer.setData('application/x-nonlinear-tab', String(id))
-                event.dataTransfer.effectAllowed = 'move'
-              }}
-              onDragOver={(event) => { if (dragging.current !== undefined) event.preventDefault() }}
-              onDrop={(event) => {
-                if (dragging.current === undefined) return
-                event.preventDefault()
-                const from = dragging.current
-                dragging.current = undefined
-                move(from, index)
-              }}
-              onDragEnd={() => { dragging.current = undefined }}>
-              <FavoriteMark favorite={page} />
-              {pinned ? <span className="unseen"><Words>{page.name}</Words>, pinned</span> : <Title lines={1}>{page.name}</Title>}
+              onPointerDown={(event) => {
+                if (!(event.target instanceof Element && event.target.closest('[data-takes-press]'))) panes?.begin(id, event, 'tab')
+              }}>
+              {chat && Number.isSafeInteger(chat) ? <ChatTabLabel id={chat} pinned={pinned} fallback={page.name} /> : <>
+                <FavoriteMark favorite={page} />
+                {pinned ? <span className="unseen"><Words>{page.name}</Words>, pinned</span> : <Title lines={1}>{page.name}</Title>}
+              </>}
               {waits && <Icon name="waiting" size={14} color="ask" label="Waiting on you" />}
               {path === '/waiting' && <NumberWaiting count={waiting} />}
               {count && <Broke key={path} as="piece" name={`The number beside “${page.name}”`}><Waiting useCount={count} /></Broke>}
@@ -145,8 +131,8 @@ export function WindowTabs({ tabs: { row, act, focusTab }, beside, screens, name
           )
         })}
       </div>
+      <div className="window-chats" ref={panes?.setChatStrip} />
       <IconButton label="New tab" icon="plus" size={28} onPress={() => { onNew() }} />
-      <span className="unseen" role="status">{said}</span>
       {target && href && (
         <Menu anchor={anchor} isOpen label="Tab actions" width={315} returnTo={() => tabOf(target.id) ?? list.current?.querySelector<HTMLElement>('[aria-selected="true"]')}
           onOpenChange={(open) => { if (!open) ask(undefined) }}>

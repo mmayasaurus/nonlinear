@@ -1142,3 +1142,40 @@
     }
   }
 }
+
+@layer screens {
+  @container issue (width < 640px) {
+    .issue-head {
+      flex-wrap: wrap;
+      height: auto;
+      min-height: 48px;
+      padding-block: 6px;
+      padding-left: 10px;
+      gap: 4px;
+    }
+    .issue-tabs {
+      order: 1;
+      max-width: 100%;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .issue-head-more {
+      gap: 3px;
+    }
+    .issue-both {
+      flex-direction: column;
+      overflow-y: auto;
+    }
+    .issue-main, .issue-page, .issue-aside {
+      flex: none;
+      overflow: visible;
+    }
+    .issue-page, .issue-foot {
+      padding: 14px;
+    }
+    .issue-aside {
+      border-top: 1px solid var(--line);
+      border-left: 0;
+    }
+  }
+}

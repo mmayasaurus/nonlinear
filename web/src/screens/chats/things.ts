@@ -4,7 +4,7 @@ import type { Command, CommandGroup } from '../command/commands.tsx'
 import {
   closeTab, directly, dockAgain, fillPage, floatAt, inTabs, leaves, moveFloat, putAt, putAway, stepped, targetHere, targetsFor, whereItStands,
   type Box, type Change, type Room, type Side, type Target, type View,
-} from './layout.ts'
+} from '../../parts/panes/layout.ts'
 
 // What can be done with a chat's place, as lines: "Arrange", the menu of a chat and the command
 // menu all have them from here, with the same words. Dockview's own way to move something by the

@@ -1,3 +1,4 @@
+import { activeMain } from './panes/active.ts'
 import { use, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type ReactElement, type RefObject } from 'react'
 import { isComposing } from './composing.ts'
 import { AllOff, type CanBeOff } from './off.tsx'
@@ -415,7 +416,7 @@ export function focusOnceFree(to: HTMLElement) {
     if (to.isConnected && to.closest('[inert]')) return
     stop()
     // It may have gone or been hidden meanwhile.
-    ;(ifShown(to) ?? document.querySelector('main'))?.focus()
+    ;(ifShown(to) ?? activeMain())?.focus()
   })
   // Whoever goes somewhere else meanwhile stays there. It can also be the next window, which opened
   // in the place of this one, and knows by itself where the focus goes from there.
@@ -470,7 +471,7 @@ export function focusAfter(returnTo: ReturnTo | undefined, had: () => HTMLElemen
     const beside = defaultTarget instanceof HTMLElement ? defaultTarget : null
     const open = openWindow()
     const next = ifShown(returnTo ? returnTo() : beside)
-    const to = had() ?? (open && next && !open.contains(next) ? null : next) ?? open ?? document.querySelector('main')
+    const to = had() ?? (open && next && !open.contains(next) ? null : next) ?? open ?? activeMain()
     // To a line of a list React Aria doesn't give it at once. It tells the list, and that takes it
     // when it is drawn next, also from another line that somebody has gone to by then. A line that
     // has the focus now loses it as usual when somebody goes on.
@@ -507,7 +508,7 @@ export function useGoesAway<E extends HTMLElement>(returnTo?: ReturnTo, isOwn?: 
         if (it.isConnected) return
         if (!isTheirs && !hasLeft) restKeys()
         const has = document.activeElement
-        if (!has || has === document.body) (ifShown(where()) ?? document.querySelector('main'))?.focus()
+        if (!has || has === document.body) (ifShown(where()) ?? activeMain())?.focus()
       })
     }
   }, [])

@@ -1,3 +1,4 @@
+import { usePaneSize } from '../../parts/panes/active.ts'
 import { LongList } from '../../parts/long-list.tsx'
 import { Actions } from '../../parts/actions/actions.tsx'
 import { createElement, useEffectEvent, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ComponentProps, type ComponentType, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
@@ -41,7 +42,9 @@ function onSmallWindow(tell: () => void) {
 }
 
 export function useSmallWindow(): boolean {
-  return useSyncExternalStore(onSmallWindow, () => window.matchMedia(SMALL_WINDOW).matches, () => false)
+  const pane = usePaneSize()
+  const small = useSyncExternalStore(onSmallWindow, () => window.matchMedia(SMALL_WINDOW).matches, () => false)
+  return pane ? pane.width <= 1100 || pane.height <= 700 : small
 }
 
 export type SideFold = [folded: boolean, setFolded: (folded: boolean) => void]

@@ -1,6 +1,7 @@
 import { useBasics, useStore } from '../../store/hooks.tsx'
 import type { OpenTabs } from '../../screens/shell/router.tsx'
 import type { Tab } from '../../screens/tabs/history.ts'
+import { PaneLines } from '../../screens/tabs/panes.tsx'
 import { Keys } from '../keys.tsx'
 import { MenuItem, MenuRule } from './offer.tsx'
 import { toast } from '../toast.tsx'
@@ -14,7 +15,8 @@ export function TabLines({ target, href, row, act, onClose }: Pick<OpenTabs, 'ro
   const store = useStore()
   const { copy } = useBasics()
   return <>
-    <Destinations href={href} />
+    <Destinations href={href} existing={target.id} />
+    <PaneLines id={target.id} />
     <MenuRule />
     <MenuItem icon="sidepanel" onAction={() => { act({ pin: target.id }) }}>{target.pinned ? 'Unpin tab' : 'Pin tab'}</MenuItem>
     <MenuItem icon="window" off={typeof copy === 'object' ? 'You can only open one window for this copy.' : undefined} onAction={() => {

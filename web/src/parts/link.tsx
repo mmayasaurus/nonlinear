@@ -52,6 +52,11 @@ export function whereTo(address: string): { page?: string; outside?: URL } {
   return outside ? { outside } : {}
 }
 
+/** A link into this window, shared by tab gestures and the link menu. */
+export function internalHref(link: HTMLAnchorElement) {
+  return link.origin === window.location.origin ? link.pathname + link.search : undefined
+}
+
 /** Only the app can handle a request that isn't a page in this window. */
 export function pageAddress(event: Event) {
   const address: unknown = event instanceof CustomEvent ? event.detail : undefined

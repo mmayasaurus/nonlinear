@@ -1,3 +1,5 @@
+import { keepLayout, readLayout } from './layouts.ts'
+import { dockAgain, fillPage, putAt, putAway, viewOf } from '../../parts/panes/layout.ts'
 import { readFileSync } from 'node:fs'
 import { expect, test } from 'vitest'
 import { addressOfTab, begin, change, current, mirror, saved, snapshot } from './history.ts'
@@ -82,4 +84,58 @@ test('a reload keeps the whole tab row ahead of a slow save without replacing a 
   expect(saved(begin('/crew/hooks', saved(many), small))).toEqual(saved(moved))
   const newer = change(old, { push: '/waiting' })
   expect(saved(begin('/crew/hooks', { ...saved(newer), revision: [2, 1] }, entry))).toEqual(saved(newer))
+})
+
+test('folding, filling, moving and closing panes keep the visits and the unabridged layout', () => {
+  let row = begin('/waiting')
+  const first = row.active
+  row = change(row, { push: '/inbox' })
+  row = change(row, { open: '/chats?chat=1', beside: { side: 'right', of: [first] } })
+  const second = row.active
+  row = change(row, { open: '/issue/TST-1', beside: { side: 'below', of: [second] } })
+  const third = row.active
+  const view = (width: number, height: number) => viewOf(row.panes, undefined, { width, height }, row.recent)
+  const full = () => [...view(649, 609).rects.keys()]
+  expect(full()).toEqual([first, second, third])
+  expect([...view(648, 300).rects.keys()]).toEqual([third])
+  row = change(row, { select: first })
+  expect([...view(320, 300).rects.keys()]).toEqual([first])
+  row = change(row, { by: -1 })
+  expect(addressOfTab(current(row))).toBe('/waiting')
+  row = begin('/waiting', saved(row), snapshot(row, [2, 1]))
+  expect(full()).toEqual([first, second, third])
+  row = change(row, { arrange: fillPage(second) })
+  expect(full()).toEqual([second])
+  row = change(row, { arrange: dockAgain(second) })
+  row = change(row, { arrange: putAt(first, { side: 'right', of: [second, third] }) })
+  expect(full()).toEqual([second, third, first])
+  row = change(row, { arrange: putAway(first) })
+  expect(full()).toEqual([second, third])
+  expect(row.active).not.toBe(first)
+  row = change(row, { close: row.active })
+  expect(full()).toEqual([row.active])
+  expect(row.active).not.toBe(first)
+  row = change(row, { select: first })
+  expect(addressOfTab(current(change(row, { by: 1 })))).toBe('/inbox')
+  row = change(row, 'reopen')
+  expect(row.active).not.toBe(first)
+  expect(full()).toEqual([row.active])
+})
+
+test('saved layouts match addresses once each and never take over an unrelated tab with an old number', () => {
+  let row = begin('/docs?doc=1')
+  row = change(row, { open: '/docs?doc=1', beside: { side: 'right', of: [row.active] } })
+  row = change(row, { open: '/issue/TST-1', beside: { side: 'below', of: [row.active] } })
+  const kept = keepLayout(row, 'A pair')
+  const layout = readLayout(kept)
+  if (!layout) throw new Error('Could not read the saved arrangement.')
+  const other = change(begin('/inbox'), { open: '/docs?doc=1' })
+  const restored = change(other, { layout })
+  expect(restored.tabs.map(addressOfTab)).toEqual(['/inbox', '/docs?doc=1', '/docs?doc=1', '/issue/TST-1'])
+  expect(restored.tabs[1]).toBe(other.tabs[1])
+  expect([...viewOf(restored.panes, undefined, { width: 1200, height: 800 }, restored.recent).rects.keys()]).toEqual([2, 3, 4])
+  expect(addressOfTab(current(restored))).toBe('/issue/TST-1')
+  expect(change(restored, { layout }).tabs).toHaveLength(4)
+  if (!kept || typeof kept !== 'object' || Array.isArray(kept)) throw new Error('No layout.')
+  expect(readLayout({ ...kept, addresses: ['//bad', '/docs', '/inbox'] })).toBeUndefined()
 })

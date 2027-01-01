@@ -1,3 +1,4 @@
+import { usePaneActive, usePaneSize } from '../../parts/panes/active.ts'
 import { memo, useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type CSSProperties, type DragEvent, type KeyboardEvent, type PointerEvent, type ReactNode, type WheelEvent } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { useClock } from '../../parts/ago.tsx'
@@ -230,7 +231,9 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
   const [isMarking, setIsMarking] = useState(false)
   const [marking, setMarking] = useState<Marking>('spot')
   const [side, setSide] = useState<Side>('notes')
-  const [hasSide, setHasSide] = useState(() => window.innerWidth >= 1100)
+  const pane = usePaneSize()
+  const [chosenSide, setHasSide] = useState<boolean>()
+  const hasSide = chosenSide ?? (pane?.width ?? window.innerWidth) >= 1100
   const [openNote, setOpenNote] = useState<number | null>(null)
   /** What the list of things or the pointer is on. */
   const [pointed, setPointed] = useState<string | null>(null)
@@ -959,7 +962,9 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
   }
   /** Excalidraw takes something only while its drawing has the focus and lies right below the pointer. On an empty
       canvas the cards lie there, and ⌘V would do nothing, without a word. */
+  const paneActive = usePaneActive()
   const lets = useEffectEvent(() => {
+    if (!paneActive) return
     const [on, active] = [ground.current, document.activeElement]
     if (!on || !canDraw || !isThere || (active !== document.body && !on.contains(active)) || active?.matches('input, textarea, [contenteditable]') === true) return
     focusDrawing()

@@ -5,7 +5,7 @@ import { PAUSE } from '../../parts/hanging.ts'
 import type { ChatRow } from '../../wire/ChatRow.ts'
 import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
 import type { ModelView } from '../../wire/ModelView.ts'
-import { beside, bringUp, closeTab, empty, fillPage, putAway, readPage, saves, type Change, type View } from './layout.ts'
+import { beside, bringUp, closeTab, empty, fillPage, putAway, readPage, saves, type Change, type View } from '../../parts/panes/layout.ts'
 import { ManyChats } from './many.tsx'
 
 let roomBox: HTMLElement | null = null
@@ -19,7 +19,9 @@ vi.mock('../../parts/toast.tsx', () => ({
   },
 }))
 
-vi.mock('./places.tsx', () => ({
+vi.mock('../../parts/panes/places.tsx', () => ({
+  LandsHere: () => null,
+  HeldTab: ({ children }: { children: string }) => <span>{children}</span>,
   useRoom: () => [(box: HTMLElement | null) => { roomBox = box }, { box: roomBox, room: stage.room }] as const,
   Places: ({ view, children }: { view: View; children: (chat: number) => ReactNode }) => (
     <div className="chats-places">

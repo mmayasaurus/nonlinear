@@ -643,7 +643,7 @@
     gap: 8px 14px;
   }
 
-  @media (max-width: 720px) {
+  @container pane (max-width: 720px) {
     .keys-section {
       margin-top: 24px;
       padding-top: 20px;

@@ -3,7 +3,7 @@ import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
 import {
   asTab, beside, bringUp, closeTab, directly, dockAgain, empty, fillPage, floatAt, GAP, inTabs, intoWindow, leaves, LEAST, mended, moveFloat, nextOf,
   putAt, putAway, readPage, saves, setLine, standsNow, staying, targetHere, targetsFor, viewOf, whereItStands, type Page, type Room, type View,
-} from './layout.ts'
+} from '../../parts/panes/layout.ts'
 
 const BIG: Room = { width: 1194, height: 830 }
 const SMALL: Room = { width: 728, height: 572 }

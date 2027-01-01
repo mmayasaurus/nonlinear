@@ -726,7 +726,7 @@
     }
   }
 
-  @media (max-width: 680px) {
+  @container pane (max-width: 680px) {
     .automation-head {
       h2 {
         flex-basis: 45%;

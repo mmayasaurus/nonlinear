@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef } from 'react'
     there, or only who is nowhere any more. */
 type Takes = 'always' | 'from the top' | 'from nowhere'
 
-const lineOf = (chat: number) => document.querySelector<HTMLElement>(`[data-stand="${String(chat)}"] .chat-write textarea`)
+const lineOf = (chat: number) => document.querySelector<HTMLElement>(`[data-stand="${String(chat)}"]:not([data-background] *) .chat-write textarea`)
 
 /** Whether nothing has the keyboard but the page itself, or something that nobody sees any more. */
 export function isNowhere(): boolean {
@@ -16,7 +16,7 @@ export function hasKeyboard(chat: number): boolean {
   const has = document.activeElement
   return has?.closest(`[data-stand="${String(chat)}"]`) != null && !isNowhere()
 }
-const newChat = () => document.querySelector<HTMLElement>('.chats-head .button-primary')
+const newChat = () => document.querySelector<HTMLElement>('.chats-head:not([data-background] *) .button-primary')
 
 /** Gives the keyboard to the line of a chat, once it is on the page. That can take a few
     pictures: Dockview shows a chat only with the next one, and a menu that closes gives the

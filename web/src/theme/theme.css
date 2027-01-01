@@ -12,6 +12,11 @@
     box-sizing: border-box;
   }
 
+  /* Gallery screens stand on their own, outside the window’s panes. */
+  .gallery-window {
+    container: pane / inline-size;
+  }
+
   body {
     margin: 0;
     background: var(--side);

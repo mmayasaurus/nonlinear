@@ -1,4 +1,4 @@
-import { createContext, use, useEffect, useState, type ReactNode } from 'react'
+import { createContext, use, useCallback, useEffect, useState, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { canKeepAddress, normalizeAddress } from '../../screens/command/lately.ts'
 import { copyLater } from '../../screens/copying.ts'
@@ -16,20 +16,21 @@ export function isNotice(href: string) {
 }
 
 /** Keep the exact link for opening and copying. A pin leaves out one-time choices. */
-export function destinations(href: string, tabs?: OpenTabs, pin?: FavoriteAction, onCopy?: () => void) {
+export function destinations(href: string, tabs?: OpenTabs, pin?: FavoriteAction, onCopy?: () => void, existing?: number) {
   const off = !pin?.isOn && !canKeepAddress(href) ? 'This page can’t be pinned to the sidebar' : pin ? pin.off : 'Sidebar pins aren’t available here'
   const notice = isNotice(href)
   return [
     { id: `tab ${href}`, words: 'Open in new tab', icon: 'plus', off: !tabs ? 'Tabs aren’t available here' : !canKeepAddress(href) ? 'This address isn’t available' : undefined, onDo: () => { tabs?.act({ open: href }) } },
+    ...(tabs?.beside ? [{ id: `beside ${href}`, words: 'Open beside', icon: 'beside', off: canKeepAddress(href) ? tabs.beside.off : 'This address isn’t available', onDo: () => { tabs.beside?.open(href, existing) } } as const] : []),
     ...((notice && !pin?.isOn) ? [] : [{ id: `pin ${href} ${String(pin?.isOn)}`, words: pin?.isOn ? 'Unpin from sidebar' : 'Pin to sidebar', icon: 'pin', off, ...(pin && { changes: true as const }), onDo: () => { pin?.toggle() } } as const]),
     { id: `link ${href}`, words: 'Copy link', icon: 'link', onDo: onCopy ?? (() => { copyLater('the link', Promise.resolve(href)) }) },
   ] as const
 }
 
-export function Destinations({ href, onCopy, pin: own }: { href: string; pin?: FavoriteAction | undefined; onCopy?: (() => void) | undefined }) {
+export function Destinations({ href, onCopy, pin: own, existing }: { href: string; existing?: number; pin?: FavoriteAction | undefined; onCopy?: (() => void) | undefined }) {
   const tabs = useTabs()
   const pin = own ?? use(Around)?.favoriteFor?.(normalizeAddress(href))
-  const lines = destinations(href, tabs, pin, onCopy)
+  const lines = destinations(href, tabs, pin, onCopy, existing)
   return <>{lines.map((line) => (
     <MenuItem key={line.id} icon={line.icon} off={'off' in line ? line.off : undefined} onAction={line.onDo}>{line.words}</MenuItem>
   ))}</>
@@ -49,6 +50,7 @@ interface ActionsProps {
 }
 
 interface Open {
+  link?: string
   at: HTMLElement
   back: ReturnTo
   closed: () => void
@@ -57,9 +59,13 @@ const Show = createContext<(open: Open) => void>(() => undefined)
 
 /** Keep the menu outside the scrolling list. A line can disappear while the menu is open. */
 export function ActionHost({ children }: { children: ReactNode }) {
-  useActionKeys()
   const [open, setOpen] = useState<Open>()
-  const source = useOffer(open?.at)
+  const openLink = useCallback((at: HTMLAnchorElement, link: string) => {
+    at.focus({ preventScroll: true })
+    setOpen({ at, link, back: () => at, closed: () => undefined })
+  }, [])
+  useActionKeys(openLink)
+  const source = useOffer(open?.at) ?? (open?.link ? { name: 'Link actions', lines: <Destinations href={open.link} /> } : undefined)
   useEffect(() => open?.closed, [open])
   if (open && !source) setOpen(undefined)
   return <Show value={setOpen}>

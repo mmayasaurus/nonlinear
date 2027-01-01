@@ -1,3 +1,4 @@
+import { activeMain } from '../../parts/panes/active.ts'
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import { articleById, articles, type Article as Written } from '../../guide/articles.ts'
 import { chapters } from '../../guide/chapters.ts'
@@ -47,7 +48,7 @@ export function Panel({ guide, at, canOpen, off, onSearchEverything }: PanelProp
       queueMicrotask(() => {
         if (it.isConnected) return
         const now = document.activeElement
-        if (!now || now === document.body) (restore() ?? document.querySelector('main'))?.focus()
+        if (!now || now === document.body) (restore() ?? activeMain())?.focus()
       })
     }
   }, [panel])

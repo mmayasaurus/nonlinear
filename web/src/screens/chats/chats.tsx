@@ -1,3 +1,4 @@
+import { usePaneActive } from '../../parts/panes/active.ts'
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
 import { isKeyFor } from '../../keys.ts'
 import { isComposing } from '../../parts/composing.ts'
@@ -77,7 +78,9 @@ export function Chats(props: ChatsProps) {
   }, [startNew, off])
   const box = useRef<HTMLDivElement>(null)
   const close = () => { setShows(null) }
+  const paneActive = usePaneActive()
   const onKey = useEffectEvent((event: KeyboardEvent) => {
+    if (!paneActive) return
     if (!event.metaKey || !event.altKey || isComposing(event) || event.defaultPrevented || document.querySelector('.veil, .pop, .picture-editor')) return
     if (!box.current?.contains(event.target as Node) && !box.current?.closest('main')?.matches(':focus') && event.target !== document.body) return
     if (isKeyFor('new-chat', event) && !off) setShows('new')
@@ -90,7 +93,7 @@ export function Chats(props: ChatsProps) {
     window.addEventListener('keydown', hear)
     return () => { window.removeEventListener('keydown', hear) }
   }, [])
-  const goTo = useGoTo(open, shows)
+  const goTo = useGoTo(open, shows, box)
   const last = list.chats[0]
   const hasTabs = tabs !== undefined
   const newButton = () => box.current?.querySelector<HTMLElement>('.chats-head .button-primary')
@@ -166,7 +169,7 @@ export function Chats(props: ChatsProps) {
 
 /** Leads into the line of a chat that was begun or opened from here, once it is on the page, and
     takes the focus from nobody: only from the button that led there, or if nothing has it. */
-function useGoTo(open: ReadonlySet<number>, shows: 'new' | 'find' | null) {
+function useGoTo(open: ReadonlySet<number>, shows: 'new' | 'find' | null, box: { current: HTMLElement | null }) {
   const to = useRef<{ chat: number } | { not: ReadonlySet<number>; isLeft: boolean } | null>(null)
   const now = useRef({ open, shows })
   useEffect(() => {
@@ -174,12 +177,12 @@ function useGoTo(open: ReadonlySet<number>, shows: 'new' | 'find' | null) {
     const goes = to.current
     if (!goes || shows !== null) return
     const chat = 'chat' in goes ? goes.chat : [...open].find((id) => !goes.not.has(id))
-    const line = chat === undefined ? null : document.querySelector<HTMLElement>(`[data-chat="${String(chat)}"] .chat-write textarea`)
+    const line = chat === undefined ? null : box.current?.querySelector<HTMLElement>(`[data-chat="${String(chat)}"] .chat-write textarea`)
     if (!line) return
     to.current = null
     const has = document.activeElement
     const isFree = !has || has === document.body || has.matches('main') || (!('isLeft' in goes && goes.isLeft) && has.closest('.chats-head') !== null)
-    if (isFree) line.focus()
+    if (isFree && !line.closest('[data-background]')) line.focus()
   })
   return {
     the: (chat: number) => { to.current = { chat } },

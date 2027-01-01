@@ -20,6 +20,7 @@ export interface FavoriteAction {
 
 export interface AroundAScreen {
   favorite?: ReactNode
+  pageActions?: ReactNode
   /** The same action as the pin, for a page that isn't open. */
   favoriteFor?: (href: string) => FavoriteAction
   favoriteFolders?: {
@@ -30,6 +31,7 @@ export interface AroundAScreen {
   guide?: { isOpen: boolean; toggle: () => void; dialog?: boolean } | undefined
   /** The name of the entry of the history that is shown. */
   entry: string
+  choices?: string
   /** The same entry got another name, as when somebody chose a view. */
   instead: boolean
   /** Takes the keys for a screen, and gives back what lets go of them. */

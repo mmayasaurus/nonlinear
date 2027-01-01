@@ -1358,3 +1358,24 @@
     color: var(--mut);
   }
 }
+
+@layer screens {
+  @container screen (width < 580px) {
+    .docs-page-scroll {
+      padding: 14px 12px 30px 38px;
+    }
+    .docs-page[data-about] {
+      position: relative;
+      .docs-about {
+        position: absolute;
+        inset: 0;
+        z-index: 1;
+        background: var(--panel);
+        --ko: var(--panel);
+      }
+      .docs-page-scroll {
+        visibility: hidden;
+      }
+    }
+  }
+}

@@ -1,3 +1,4 @@
+import { internalHref } from '../link.tsx'
 import { useEffect } from 'react'
 import { useHold } from './hold.ts'
 import { isWrittenIn } from '../hanging.ts'
@@ -9,6 +10,10 @@ function rowOf(at: EventTarget | null) {
   const selection = window.getSelection()
   if (selection && !selection.isCollapsed && selection.containsNode(at, true)) return
   const row = at.closest<HTMLElement>(targets)
+  if (!row || row.matches('header, .page-head, [role=banner]')) {
+    const link = at.closest('a[href]')
+    if (link instanceof HTMLAnchorElement && internalHref(link)) return link
+  }
   if (row?.matches('header, .page-head, [role=banner]') && at.closest('a[href], button') && !at.closest('[data-action-button]')) return
   return row
 }
@@ -28,13 +33,18 @@ export function lineOf(row: HTMLElement) {
 }
 
 /** Rows with their own selection or drag rules handle contextmenu themselves. */
-export function useActionKeys() {
+export function useActionKeys(openLink: (at: HTMLAnchorElement, href: string) => void) {
   useHold(rowOf, (row) => !document.querySelector('.pop, .veil') && show(row))
   useEffect(() => {
     const context = (event: MouseEvent) => {
       if (event.defaultPrevented) return
       const row = rowOf(event.target)
-      if (row?.hasAttribute('data-actions')) {
+      if (row instanceof HTMLAnchorElement && !row.hasAttribute('data-actions')) {
+        const href = internalHref(row)
+        if (!href) return
+        event.preventDefault()
+        openLink(row, href)
+      } else if (row?.hasAttribute('data-actions')) {
         const button = row.matches('[data-action-button]') ? row : row.querySelector<HTMLElement>('[data-action-button]')
         if (!button || button.closest(targets) !== row) return
         event.preventDefault()
@@ -70,5 +80,5 @@ export function useActionKeys() {
       window.removeEventListener('contextmenu', context)
       window.removeEventListener('keydown', key, true)
     }
-  }, [])
+  }, [openLink])
 }

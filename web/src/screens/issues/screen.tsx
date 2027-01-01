@@ -1,3 +1,4 @@
+import { activeMain } from '../../parts/panes/active.ts'
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { capsFor, issueViews } from '../../keys.ts'
 import { Keys } from '../../parts/keys.tsx'
@@ -182,7 +183,7 @@ export function Place({ place, label, kept, team, project, cycle, saved, include
   }
   useLayoutEffect(() => {
     if (!focusAfterSwitch.current) return
-    const main = document.querySelector('main')
+    const main = activeMain()
     const selected = focusAfterSwitch.current === 'segment' && main?.querySelector<HTMLElement>(`${switcher} .segment[data-selected]`)
     focusAfterSwitch.current = null
     ;(selected || main)?.focus({ preventScroll: true })

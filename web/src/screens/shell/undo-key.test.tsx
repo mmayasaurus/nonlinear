@@ -7,6 +7,7 @@ import { Listed } from '../../store/listed.ts'
 import { Store } from '../../store/store.ts'
 import { words } from '../../store/words.ts'
 import type { ScreenKeys } from './around.ts'
+import { begin } from '../tabs/history.ts'
 import { Shell } from './shell.tsx'
 import { UndoingProvider, useLastChange, useUndoing, type Undoing } from './undoing.tsx'
 
@@ -20,10 +21,17 @@ vi.mock('../../parts/toast.tsx', async (original) => ({
 const address = { path: '/mine', entry: 'one', choices: '', came: 'new' }
 vi.mock('./router.tsx', async (original) => ({
   ...await original<typeof import('./router.tsx')>(),
+  InTab: ({ children }: { children: ReactNode }) => children,
   Router: ({ children }: { children: ReactNode }) => children,
   useGo: () => ({}),
+  useTabs: () => ({ row: begin(address.path), act: vi.fn() }),
   useAddress: () => address,
   readEntry: () => undefined,
+}))
+// No DOM for Dockview in the server renderer. Show the only tab at the test address.
+vi.mock('../../parts/panes/places.tsx', () => ({
+  useRoom: () => [undefined, {}],
+  Places: ({ children }: { children: (id: number) => ReactNode }) => children(1),
 }))
 let press: ScreenKeys['act']
 vi.mock('../shortcuts/use-shortcuts.ts', () => ({

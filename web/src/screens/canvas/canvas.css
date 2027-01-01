@@ -1180,7 +1180,7 @@
     }
   }
 
-  @media (width < 1100px) {
+  @container pane (width < 1100px) {
     .canvas-side {
       position: absolute;
       top: 0;

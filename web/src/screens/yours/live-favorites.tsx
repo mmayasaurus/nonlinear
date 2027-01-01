@@ -1,3 +1,5 @@
+import { layoutKey, readLayout } from '../tabs/layouts.ts'
+import { openLayout } from '../tabs/save-layout.tsx'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { isNotice } from '../../parts/actions/actions.tsx'
 import { useClock } from '../../parts/ago.tsx'
@@ -14,7 +16,7 @@ import { byRoom } from '../rooms/live.tsx'
 import { useOlder } from '../history/titles.ts'
 import { fitsView, rowsBySnooze } from '../issues/arrange.ts'
 import { newerView, viewFrom } from '../issues/kept-view.ts'
-import { useGo } from '../shell/router.tsx'
+import { useGo, useTabs } from '../shell/router.tsx'
 import { nameOf, type Built } from '../shell/screen.ts'
 import { addressOfTab, current, type Row } from '../tabs/history.ts'
 import { useUndoing } from '../shell/undoing.tsx'
@@ -33,6 +35,7 @@ export function useFavorites(built: readonly Built[], views: SavedView[] | undef
   const store = useStore()
   const off = useNotNow()
   const go = useGo()
+  const tabs = useTabs()
   const undoing = useUndoing()
   const sending = useSend(undoing.sent)
   useEffect(() => {
@@ -107,6 +110,11 @@ export function useFavorites(built: readonly Built[], views: SavedView[] | undef
     const rowOf = (id: string) => store.row(id) ?? older.rows.get(id)
     return places.map(({ item, path, doc, room, canvas, folder, milestone, cycle }) => {
       const unavailable = { ...item, kind: 'view' as const, name: item.id === -1 ? 'Nothing here' : 'Page unavailable. Check Trash.' }
+      const key = layoutKey(item.href)
+      if (key) {
+        const layout = readLayout(store.pref(key))
+        return { ...item, kind: 'view', name: layout?.name ?? 'Layout unavailable', icon: 'beside' }
+      }
       const loading = { ...unavailable, name: 'Loading…' }
       const missing = (kind: string, id: string) => {
         const gone = trash?.items.find((one) => one.kind === kind && one.id === id)
@@ -260,7 +268,7 @@ export function useFavorites(built: readonly Built[], views: SavedView[] | undef
   const favorite = favoriteFor(here)
   const show = answer && name && canKeepAddress(here) && (favorite.isOn || !isNotice(here))
   useOwnKey({ place: 'KeyF' }, show && !off ? () => {
-    if (document.querySelector('.favorite-star')) return false
+    if (document.querySelector('main:not([data-background]) .favorite-star')) return false
     favorite.toggle()
     return true
   } : undefined)
@@ -270,7 +278,12 @@ export function useFavorites(built: readonly Built[], views: SavedView[] | undef
     <Favorites {...{ favorites, folders, closed, here, off }} onMove={move} onRemove={remove}
       renameOff={sending.isSaving || folderForm.isSaving ? 'Saving sidebar pins…' : undefined}
       onOpen={(href) => {
-        if (canKeepAddress(href)) go.to(href)
+        const key = layoutKey(href)
+        if (key) {
+          const layout = readLayout(store.pref(key))
+          if (layout && tabs) openLayout(tabs.act, layout)
+          else toast({ text: 'This layout is unavailable. Try another saved layout.', wrong: true })
+        } else if (canKeepAddress(href)) go.to(href)
         else toast({ text: 'This page is unavailable.' })
       }}
       onFold={(id, close) => { const next = new Set(closed); if (close) next.add(id); else next.delete(id); fold(next) }}

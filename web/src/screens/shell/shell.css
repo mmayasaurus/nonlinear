@@ -20,13 +20,13 @@
       grid-template-columns: auto minmax(0, 1fr);
       grid-template-rows: var(--tools-height) minmax(0, 1fr);
 
-      > .screen-frame {
+      > .window-panes {
         grid-area: 2 / 2 / 3 / 3;
       }
     }
 
     &[data-sidebar-hidden] {
-      > .screen-frame {
+      > .window-panes {
         grid-column: 1 / -1;
       }
 
@@ -34,7 +34,7 @@
       .side-frame {
         display: none;
       }
-      .screen-frame {
+      .window-panes {
         min-height: 0;
         margin-left: 8px;
       }

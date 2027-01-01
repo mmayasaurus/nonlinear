@@ -2,7 +2,7 @@ import { useEffect, useEffectEvent } from 'react'
 import { letterOf, tabDigit } from '../../keys.ts'
 import { undoNewest } from '../../parts/toast.tsx'
 import { current } from '../tabs/history.ts'
-import { pageAddress } from '../../parts/link.tsx'
+import { internalHref, pageAddress } from '../../parts/link.tsx'
 import { addressOf } from './screen.ts'
 import type { Going, OpenTabs } from './router.tsx'
 import { lastChange } from './undoing.tsx'
@@ -26,7 +26,7 @@ export function writesAt(at: EventTarget | null): boolean {
 function ownLink(at: EventTarget | null): string | undefined {
   if (!(at instanceof Element)) return undefined
   const link = at.closest('a[href]')
-  if (link instanceof HTMLAnchorElement) return link.origin === window.location.origin ? link.pathname + link.search : undefined
+  if (link instanceof HTMLAnchorElement) return internalHref(link)
   if (at.closest('button, input, textarea, [contenteditable]')) return undefined
   const row = at.closest<HTMLElement>('[data-tab-href], [data-issue], [data-project-id]')?.dataset
   if (row?.['issue']) return addressOf('/issue/:issue', { issue: row['issue'] })

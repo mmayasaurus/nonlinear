@@ -112,7 +112,7 @@ export function useOwnDoing({ saving }: Pick<Writing, 'saving'>) {
 }
 
 /** The menu of the whole issue: what an action leads back to if its own place has gone. */
-export const issueMenu = () => document.querySelector<HTMLElement>('.issue-head-menu button')
+export const issueMenu = () => document.querySelector<HTMLElement>('.issue-head-menu button:not([data-background] *)')
 
 /** Somebody's words inside a sentence of ours. A list or a title would look odd in quotes. */
 export function quotedText(text: string): string {

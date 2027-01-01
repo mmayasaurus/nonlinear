@@ -74,7 +74,7 @@ function OneIssue(props: IssuePageProps) {
     if (props.question && /^\d+$/.test(props.question)) {
       const line = all.current?.querySelector<HTMLElement>(`[data-key="ask ${props.question}"]`)
       line?.scrollIntoView({ block: 'center' })
-      line?.focus({ preventScroll: true })
+      if (!line?.closest('[data-background]')) line?.focus({ preventScroll: true })
     }
   }, [props.question, all])
   const pendingCaret = useRef<{ text: string; caret: number } | null>(null)
@@ -203,7 +203,7 @@ function OneIssue(props: IssuePageProps) {
               }}
             >
             <Beside panel={props.panel && <AllOff value={undefined}>{props.panel}</AllOff>}>
-              <div className="issue-both">
+              <div className="issue-both" data-place="issue-stack">
                 <div className="issue-main">
                   <article ref={page} className="issue-page" data-place="issue" aria-label={issue.id}>
                     <div className="issue-top" ref={top}>

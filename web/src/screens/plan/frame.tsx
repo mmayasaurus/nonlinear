@@ -1,3 +1,4 @@
+import { activeMain } from '../../parts/panes/active.ts'
 import { useEffect, useEffectEvent, type ReactNode } from 'react'
 import { Portrait } from '../../icons/portraits.tsx'
 import { Button } from '../../parts/button.tsx'
@@ -86,7 +87,7 @@ export const toTheTop = () =>
 /** Where the focus goes when the chat of the plan goes out of sight, or the button that leads to it:
     to that button if it is there, else to the title of the page, else to the page itself. */
 export const toTalk = () =>
-  [...document.querySelectorAll<HTMLElement>('.lead-top-talk button')].find(isShown) ?? toTheTop() ?? document.querySelector<HTMLElement>('main')
+  [...document.querySelectorAll<HTMLElement>('.lead-top-talk button')].find(isShown) ?? toTheTop() ?? activeMain()
 
 /** `no`: a `Refused`. It stands above the bar, because red words can't be read well on its ground. */
 export function Bar({ children, actions, no }: { children: ReactNode; actions: ReactNode; no: ReactNode }) {

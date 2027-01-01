@@ -1,15 +1,12 @@
-import { few } from '../../parts/listed.ts'
+import { few } from '../listed.ts'
 import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
 
-// How the chats stand on the page, as plain data: nothing in here knows the page, React or
-// Dockview. Everything that somebody can do with a chat's place is a function from one page to
-// the next, so the pointer, the keys, a menu and another window all do the same.
-//
-// `Page` is what is kept, as the preference `chats.page`. `View` is what a window of a certain
-// size shows of it. What a small window has no room for is in the tabs there, and nothing of
-// that is ever saved.
+// A Page holds the full arrangement. A View shows only what fits in one window.
+// Both the window and Chats give panes numeric IDs. The name "chat" in the model
+// and on disk keeps existing version 1 chats.page preferences readable. Every
+// operation below works on IDs alone, from a drag, a menu or the keyboard.
 
-/** No chat gets smaller, in pixels, and so wide is the line between two of them. */
+/** No pane gets smaller, in pixels, and so wide is the line between two of them. */
 export const LEAST = { width: 320, height: 300 }
 export const GAP = 9
 

@@ -1,3 +1,4 @@
+import { layoutKey } from '../tabs/layouts.ts'
 import type { FavoriteAction } from '../shell/around.ts'
 import { Actions } from '../../parts/actions/actions.tsx'
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
@@ -218,6 +219,7 @@ interface LineProps {
 
 function Line({ id, line, unpin, editor, folderMenu, isHere, canMove, portraitOf }: LineProps) {
   const name = line.is === 'folder' ? line.folder.name : line.favorite.name
+  const layout = line.is === 'favorite' && layoutKey(line.favorite.href)
   const count = line.is === 'favorite' ? line.favorite.count : undefined
   const said =
     line.is === 'folder'
@@ -229,7 +231,7 @@ function Line({ id, line, unpin, editor, folderMenu, isHere, canMove, portraitOf
       textValue={said}
       className="favorite"
       data-actions
-      data-tab-href={line.is === 'favorite' ? line.favorite.href : undefined}
+      data-tab-href={line.is === 'favorite' && !layout ? line.favorite.href : undefined}
       data-inside={(line.is === 'favorite' && line.inside !== null) || undefined}
       data-here={isHere || undefined}
       data-folder={line.is === 'folder' || undefined}
@@ -247,7 +249,9 @@ function Line({ id, line, unpin, editor, folderMenu, isHere, canMove, portraitOf
           {line.is === 'folder' && <span className="favorite-fold" data-open={line.isOpen || undefined}><Icon name="chevron" size={13} color="mut" /></span>}
           {count !== undefined && <span className="side-count">{count}</span>}
           {canMove && folderMenu}
-          {line.is === 'favorite' && <Actions name={name} href={line.favorite.href} pin={unpin} />}
+          {line.is === 'favorite' && (layout
+            ? <Actions name={name}><MenuItem icon="pin" off={unpin?.off} onAction={unpin?.toggle}>Unpin from sidebar</MenuItem></Actions>
+            : <Actions name={name} href={line.favorite.href} pin={unpin} />)}
           {isDropTarget && <span className="favorite-into" aria-hidden="true">Into “<Words>{name}</Words>”</span>}
         </>
       )}

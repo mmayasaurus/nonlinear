@@ -37,9 +37,10 @@ interface PageHeadProps<K extends string> {
 /** The head of a screen: its name, its pages as tabs, and what stands at the right. The tab of
     the page that is open says so, to VoiceOver too. */
 export function PageHead<K extends string>({ title, behind, tabs = [], page, label, children, actions }: PageHeadProps<K>) {
-  const favorite = use(Around)?.favorite
+  const { favorite, pageActions } = use(Around) ?? {}
+  const menu = actions === undefined && pageActions
   return (
-    <header className="page-head" data-actions={actions || undefined}>
+    <header className="page-head" data-actions={actions || !!menu || undefined}>
       {behind && (
         <nav className="page-behind" aria-label="Previous page">
           <Leads href={behind.href} className="page-behind-link">
@@ -62,10 +63,11 @@ export function PageHead<K extends string>({ title, behind, tabs = [], page, lab
           ))}
         </nav>
       )}
-      {(children !== undefined || favorite) && (
+      {(children !== undefined || favorite || menu) && (
         <div className="page-head-right">
           <AnyWords inRow>{children}</AnyWords>
           {favorite}
+          {menu}
         </div>
       )}
       <GuideButton />

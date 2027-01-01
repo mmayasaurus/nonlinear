@@ -1,3 +1,5 @@
+import type { Layout } from './layouts.ts'
+import { bringUp, closeTab, empty, leaves, putAt, readPage, saves, type Change, type Page, type Place, type Target } from '../../parts/panes/layout.ts'
 import { moveTabOrder, nextTabId } from '../../parts/side-tabs/tab-row.ts'
 import type { WindowTab } from '../../wire/WindowTab.ts'
 import type { WindowTabs } from '../../wire/WindowTabs.ts'
@@ -10,6 +12,7 @@ export interface Resume {
   tab: WindowTab
   tabs?: ResumeTab[]
   revision: Revision
+  panes?: ReturnType<typeof saves>
 }
 
 export function later([page, save]: Revision, [other, last]: Revision) {
@@ -25,16 +28,21 @@ export interface Row {
   active: number
   closed: { tab: Tab; index: number }[]
   next: number
+  panes: Page
+  recent: readonly number[]
 }
 
-export type Step = { open: string } | { select: number } | { close: number } | { others: number } | 'reopen'
+export type Step = { layout: Layout } | { arrange: Change } | { open: string; beside?: Target } | { select: number } | { close: number } | { others: number } | 'reopen'
   | { pin: number } | { move: number; to: number } | { push: string } | { replace: string } | { by: number }
 
 export function begin(href: string, kept?: WindowTabs | null, resume?: Resume): Row {
+  let panes = empty
   let { active, tabs } = kept ?? { active: 1, tabs: [{ id: 1, entries: [href], at: 0, pinned: false }] }
   // A reload can beat a queued save. The browser knows which tabs were still open.
   if (resume && !(kept?.revision && later(kept.revision, resume.revision))) {
     const { tab } = resume
+    const read = readPage(resume.panes)
+    if (!read.isBroken && !read.page.windows.length && !read.page.floats.length) panes = read.page
     const here = { ...tab, entries: tab.entries.with(tab.at, href) }
     active = tab.id
     if (resume.tabs) {
@@ -55,7 +63,11 @@ export function begin(href: string, kept?: WindowTabs | null, resume?: Resume): 
       tabs.sort((a, b) => Number(b.pinned) - Number(a.pinned))
     }
   }
+  const ids = tabs.map(({ id }) => id)
+  const standing = leaves(panes.places)
+  if (!standing.includes(active) || standing.some((id) => !ids.includes(id))) panes = { ...empty, places: active }
   return {
+    panes: { ...panes, tabs: ids, now: active, fills: panes.fills === active ? active : null }, recent: [active],
     active, closed: [], next: tabs.reduce((n, { id }) => Math.max(n, id + 1), 1),
     tabs: tabs.map((tab) => {
       // An older file can have more places. Keep the one that was in front.
@@ -83,7 +95,7 @@ export function snapshot(row: Row, revision: Revision): Resume {
     left -= size
     return { id: one.id, at: one.at, pinned: one.pinned, entries: one.entries }
   })
-  return { tab, tabs, revision }
+  return { tab, tabs, revision, ...(typeof row.panes.places === 'object' && { panes: saves(row.panes) }) }
 }
 
 export function current(row: Row): Tab {
@@ -95,7 +107,65 @@ export function current(row: Row): Tab {
 export const addressOfTab = (tab: Tab) => tab.entries[tab.at] ?? '/'
 export const entryOfTab = (tab: Tab) => tab.keys[tab.at] ?? 'default'
 
+/** The row owns the histories. The layout only ever names tabs in that row. Keep the
+    unabridged tree through a resize, even when only the active tab is in sight. */
 export function change(row: Row, step: Step): Row {
+  if (step !== 'reopen' && 'layout' in step) return restore(row, step.layout)
+  if (step !== 'reopen' && 'arrange' in step) {
+    const panes = step.arrange(row.panes)
+    return arranged(row, panes, panes.now ?? row.active)
+  }
+  const next = stepInRow(row, step)
+  if (next === row || next.tabs === row.tabs && next.active === row.active) return next
+  let panes = row.panes
+  if (step !== 'reopen' && ('close' in step || 'others' in step)) {
+    const kept = new Set(next.tabs.map(({ id }) => id))
+    panes = { ...panes, tabs: next.tabs.map(({ id }) => id) }
+    for (const id of leaves(panes.places)) if (!kept.has(id)) panes = closeTab(id)(panes)
+    if (panes.places === null) panes = { ...panes, places: next.active }
+    if ('close' in step && step.close === row.active && leaves(row.panes.places).length > 1) {
+      return arranged(next, panes, row.active)
+    }
+  }
+  if (step !== 'reopen' && 'open' in step && step.beside) panes = putAt(next.active, step.beside)(panes)
+  else if (next.active !== row.active || !leaves(panes.places).includes(next.active)) panes = bringUp(next.active, row.active)(panes)
+  return arranged(next, panes, next.active)
+}
+
+function arranged(row: Row, panes: Page, wanted: number): Row {
+  const tabs = row.tabs.map(({ id }) => id)
+  const standing = leaves(panes.places)
+  const active = [wanted, ...row.recent, ...standing].find((id) => standing.includes(id) && tabs.includes(id))
+  if (active === undefined || standing.some((id) => !tabs.includes(id))) return row
+  const recent = [active, ...row.recent.filter((id) => id !== active && standing.includes(id))]
+  return { ...row, active, panes: { ...panes, tabs, now: active }, recent }
+}
+
+/** Match by address, never by an old tab number. A saved pair of views of the same
+    page still needs two tabs. Unrelated tabs, their drafts and their histories stay. */
+function restore(row: Row, layout: Layout): Row {
+  const used = new Set<number>()
+  const ids = new Map<number, number>()
+  let next = row
+  for (const [id, href] of layout.at) {
+    const match = row.tabs.find((tab) => !used.has(tab.id) && addressOfTab(tab) === href)
+    if (!match) next = stepInRow(next, { open: href })
+    const here = match?.id ?? next.active
+    ids.set(id, here)
+    used.add(here)
+  }
+  const map = (place: Place): Place => {
+    if (typeof place !== 'number') return { ...place, parts: place.parts.map(({ is, share }) => ({ is: map(is), share })) }
+    const id = ids.get(place)
+    if (id === undefined) throw new Error('A tab is missing from the saved layout.')
+    return id
+  }
+  const { places, now } = layout.page
+  if (places === null) return row
+  return arranged(next, { ...empty, places: map(places) }, now === null ? next.active : ids.get(now) ?? next.active)
+}
+
+function stepInRow(row: Row, step: Exclude<Step, { arrange: Change } | { layout: Layout }>): Row {
   const { tabs, active, next, closed } = row
   const left = tabs.filter((tab) => tab.pinned).length
   if (step === 'reopen') {

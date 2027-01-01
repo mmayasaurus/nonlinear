@@ -1,3 +1,4 @@
+import { letterTime } from './typing.ts'
 import { expect, test, type Page } from '@playwright/test'
 import { expectNoBarriers, heldIn, palettes, sayHeld, twoPalettes, until } from './gallery.ts'
 import { toEndOfText } from './keys.ts'
@@ -1453,25 +1454,15 @@ test('beside something else the talk is 320 pixels wide', async ({ page }) => {
     took, and a letter. */
 async function measure(page: Page, count: number, more: Record<string, string> = {}): Promise<{ opens: number; letter: number }> {
   await open(page, 'TST-21', { many: String(count), first: String(count), ...more })
-  const took = await page.evaluate(async (many) => {
+  const elapsed = await page.evaluate(async (many) => {
     const drawn = () => new Promise((done) => requestAnimationFrame(() => setTimeout(done)))
     const began = performance.now()
     window.location.hash = 'room-everyone'
     while (!document.querySelector('.room-lines')?.textContent.includes(`Message ${String(many)}.`)) await drawn()
     const opens = performance.now() - began
-    const one = document.querySelector<HTMLTextAreaElement>('.room-write textarea')
-    const all: number[] = []
-    for (const text of ['H', 'He', 'Hel', 'Hell', 'Hello']) {
-      const letter = performance.now()
-      // Past React, which notes what it has set itself, as a real letter is.
-      if (one) Reflect.set(HTMLTextAreaElement.prototype, 'value', text, one)
-      one?.dispatchEvent(new Event('input', { bubbles: true }))
-      await drawn()
-      all.push(performance.now() - letter)
-    }
-    // The middle one: something else on a busy computer can come in between.
-    return { opens: Math.round(opens), letter: Math.round(all.toSorted((a, b) => a - b)[2] ?? Infinity) }
+    return Math.round(opens)
   }, count)
+  const took = { opens: elapsed, letter: await letterTime(page.locator('.room-write textarea')) }
   await expect(field(page)).toHaveValue('Hello')
   test.info().annotations.push({ type: `milliseconds with ${String(count)}`, description: JSON.stringify(took) })
   return took

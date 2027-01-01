@@ -1,3 +1,4 @@
+import { usePaneActive } from '../../parts/panes/active.ts'
 import { useEffect, useEffectEvent, useState, type DragEvent, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { toast } from '../../parts/toast.tsx'
@@ -67,7 +68,9 @@ export function DropFiles({ issue, children, onAttach, off }: DropFilesProps) {
     if (mayAttach(files, folders, off)) onAttach(pasted ? pastedFiles(files) : files)
   }
 
+  const paneActive = usePaneActive()
   const paste = useEffectEvent((event: ClipboardEvent) => {
+    if (!paneActive) return
     const data = event.clipboardData
     if (!data || event.defaultPrevented) return
     if (inSmallWindow(event.target) || isTextPaste(event.target, data)) return

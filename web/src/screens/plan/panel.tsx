@@ -1,3 +1,4 @@
+import { activeMain } from '../../parts/panes/active.ts'
 import { createContext, use, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Button } from '../../parts/button.tsx'
 import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
@@ -69,7 +70,7 @@ export function useLeadPanel(path: string, choices: string, hidden: boolean, clo
       pending.current = undefined
       return issue
     },
-    open: (id, issue, returnTo = () => document.querySelector<HTMLElement>('main')) => {
+    open: (id, issue, returnTo = () => activeMain()) => {
       if (!projects.some((one) => one.id === id && activeLead(one, crew))) return
       const target = planHref(id)
       closeGuide?.()

@@ -67,7 +67,7 @@ const Code = lazy(() => import('../code/screen.tsx'))
 
 function IssueTabs({ id, code }: { id: string; code: boolean }) {
   const href = addressOf('/issue/:issue', { issue: id })
-  const tabs = useGoesAway<HTMLElement>(() => document.querySelector<HTMLElement>('.issue-tabs [aria-current="page"]'))
+  const tabs = useGoesAway<HTMLElement>(() => document.querySelector<HTMLElement>('.issue-tabs [aria-current="page"]:not([data-background] *)'))
   return (
     <nav ref={tabs} className="issue-tabs" aria-label="Pages of the issue">
       <Leads className="page-tab" href={href} current={!code}>Issue</Leads>

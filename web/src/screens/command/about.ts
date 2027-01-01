@@ -1,3 +1,4 @@
+import { activeMain } from '../../parts/panes/active.ts'
 import { selectedNow, type Selected } from './selected.ts'
 
 /** What the command menu is about when it opens: the issues that are selected, the one that
@@ -26,13 +27,13 @@ export function anchorFor(ids: readonly string[]) {
         the card of an issue that went to another column. A list of React Aria doesn't take the
         focus back to a line that it is told, so this gives it. Nothing if none is on the page. */
     line: (): HTMLElement | null => {
-      const its = ids.map((id) => document.querySelector<HTMLElement>(`main [data-issue="${CSS.escape(id)}"]`)).find((one) => one !== null) ?? null
+      const its = ids.map((id) => document.querySelector<HTMLElement>(`main:not([data-background]) [data-issue="${CSS.escape(id)}"]`)).find((one) => one !== null) ?? null
       its?.focus()
       return its
     },
     get current(): Element | null {
       if (isIt(last)) return last
-      const main = document.querySelector('main')
+      const main = activeMain()
       const lines = ids.flatMap((id) => [...(main?.querySelectorAll(`[data-issue="${CSS.escape(id)}"]`) ?? [])])
       const isInSight = (one: Element) => {
         const { top, bottom } = one.getBoundingClientRect()
