@@ -123,7 +123,8 @@ function AddModel({ list, close, refresh, returnTo }: { returnTo: () => HTMLButt
   </Dialog>
 }
 
-const credential = /(?:key|password|passwd|secret|credential|token|bearer)(?:[\s=:"']|$)|:\/\/[^/\s]*@/i
+// An option that is named after a secret and has a value. `--served-model-name token` is none.
+const credential = /(?:^|[-_\s"'])(?:api)?(?:key|password|passwd|secret|credentials?|token)[\s=:"']+[^\s-]|bearer\s+\S|:\/\/[^/\s]*@/i
 
 /** Keep only startup fields offered by this model. A free line can contain a credential
     even though the program would refuse the option on Save. */
@@ -208,8 +209,8 @@ function ModelLine({ row, engine, refresh, active }: { active: () => void; row: 
         changed={tuning} onChanged={edit} saving={settings} off={off} back="/crew/models"
         onBack={close}
         onReset={(usual) => {
-          if (draft) writing.throwAway(name)
-          setTuning(usual)
+          // Only what the saved settings have otherwise still waits to be saved.
+          edit(Object.fromEntries(Object.entries(usual).filter(([key, value]) => key in row.start && row.start[key] !== value)))
         }}
         helper={engine?.kind === 'llama_cpp' && <ExtraFile row={row} refresh={refresh} />}
         onSave={(again) => {

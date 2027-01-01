@@ -60,7 +60,8 @@ test('a model draft keeps its startup edits and leaves out credentials', () => {
   const row = { can_start: [words('more'), words('password'), words('api_key'), { number: { name: 'context', label: '', says: '', from: 0, to: 100, usual: 0 } }] }
   const edits = { more: '--thinking-token-budget 500', context: 0 }
   expect(modelEdits(row, { ...edits, password: 'example', api_key: 'example', removed: true })).toEqual(edits)
-  for (const more of ['--api-key example', '--password=example']) {
+  for (const more of ['--served-model-name token', '--max-tokens 4000']) expect(modelEdits(row, { more })).toEqual({ more })
+  for (const more of ['--api-key example', '--password=example', 'HF_TOKEN=example']) {
     expect(modelEdits(row, { more, context: '-' })).toEqual({ context: '-' })
   }
 })
