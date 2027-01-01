@@ -131,6 +131,14 @@ pub(super) fn read(text: &str) -> Option<(List, Options)> {
                 _ => {}
             }
         }
+        if let [group, name, part] = table.as_slice()
+            && group == "mcp_servers"
+            && part == "env"
+        {
+            let value = Zeroizing::new(string(&value)?);
+            list.mcp_servers.get_mut(name)?.env.push(key, &value);
+            continue;
+        }
         let [group, name] = table.as_slice() else {
             if table.is_empty() && matches!(key, "mcp_servers" | "plugins" | "compat" | "skills") {
                 return None;
@@ -161,8 +169,23 @@ pub(super) fn read(text: &str) -> Option<(List, Options)> {
             "url" => tool.url = Some(Address(Target::address(&Zeroizing::new(string(&value)?)))),
             "command" => tool.command = Some(Command::new(&Zeroizing::new(string(&value)?))),
             "args" => array(&value, |arg| tool.args.push(arg))?,
-            "env"
-            | "env_vars"
+            "env" => {
+                let mut rest = value.strip_prefix('{')?.strip_suffix('}')?.trim();
+                while !rest.is_empty() {
+                    let (name, tail) = rest.split_once('=')?;
+                    let name = self::parts(name)?;
+                    let [name] = name.as_slice() else {
+                        return None;
+                    };
+                    let (one, tail) = quoted(tail.trim())?;
+                    tool.env.push(name, &Zeroizing::new(string(one)?));
+                    rest = tail.trim();
+                    if !rest.is_empty() {
+                        rest = rest.strip_prefix(',')?.trim();
+                    }
+                }
+            }
+            "env_vars"
             | "bearer_token_env_var"
             | "http_headers"
             | "env_http_headers"

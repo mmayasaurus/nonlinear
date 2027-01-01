@@ -198,6 +198,15 @@ fn versions_and_keys_do_not_change_a_destination_but_arguments_and_projects_do()
     let other = read(r#"{"command":"db","args":["--database","token"],"env":{"A":"b"}}"#);
     assert_ne!(one.mark, other.mark);
     assert!(!one.secret && other.secret);
+    // Two databases by way of the environment. Who signs in there, and a key, make no difference.
+    let env = |text: &str| read(&format!(r#"{{"command":"db","env":{text}}}"#)).mark;
+    let first = env(r#"{"DB_URL":"postgres://a:b@one/x","API_KEY":"c"}"#);
+    assert_eq!(
+        first,
+        env(r#"{"API_KEY":"e","DB_URL":"postgres://a:d@one/x?password=e"}"#)
+    );
+    assert_ne!(first, env(r#"{"DB_URL":"postgres://a:b@two/x"}"#));
+    assert_ne!(env(r#"{"PLACE":"one"}"#), env(r#"{"PLACE":"two"}"#));
     let a = read(r#"{"url":"https://localhost/one?project=a&key=first"}"#);
     let b = read(r#"{"url":"https://localhost:443/one?project=a&key=second"}"#);
     assert_eq!(a.mark, b.mark);
@@ -219,6 +228,54 @@ fn versions_and_keys_do_not_change_a_destination_but_arguments_and_projects_do()
     assert!(a.secret);
     assert_eq!(a.mark, with_key(&rotated, "one").mark);
     assert_ne!(a.mark, with_key(&key, "two").mark);
+}
+
+#[test]
+fn a_program_beside_its_settings_is_another_one_in_another_place() {
+    let home = TempDir::new().unwrap();
+    let root = home.path();
+    let b = Bench::quick();
+    b.agent("one", "Claude");
+    let here = r#"{"mcpServers":{"here":{"command":"./server"},"all":{"command":"/bin/all"}}}"#;
+    put(
+        root,
+        ".claude.json",
+        &format!(r#"{{"projects":{{"/a":{here},"/b":{here}}}}}"#),
+    );
+    let plugin =
+        r#"{"mcpServers":{"its":{"command":"node","args":["${CLAUDE_PLUGIN_ROOT}/index.js"]}}}"#;
+    let mut enabled = Vec::new();
+    for name in ["first", "second"] {
+        put(
+            root,
+            &format!(".claude/plugins/cache/store/{name}/1/.mcp.json"),
+            plugin,
+        );
+        enabled.push(format!(r#""{name}@store":true"#));
+    }
+    put(
+        root,
+        ".claude/settings.json",
+        &format!(r#"{{"enabledPlugins":{{{}}}}}"#, enabled.join(",")),
+    );
+    let places = Places::under(root);
+    let found = super::inventory(&b.store, Some(&places)).unwrap();
+    let count = |name: &str| found.rows.iter().filter(|r| r.name == name).count();
+    assert_eq!((count("here"), count("all"), count("its")), (2, 1, 2));
+}
+
+#[test]
+fn of_an_endless_folder_only_a_part_is_read_and_it_says_so() {
+    let home = TempDir::new().unwrap();
+    for i in 0..=super::files::MANY {
+        fs::create_dir(home.path().join(i.to_string())).unwrap();
+    }
+    let (names, incomplete) = super::files::Folder::open(home.path())
+        .unwrap()
+        .folders()
+        .unwrap();
+    assert!(incomplete);
+    assert_eq!(names.len(), super::files::MANY);
 }
 
 #[test]
@@ -246,6 +303,9 @@ args = [
 ]
 [mcp_servers.example.env]
 command = "private"
+[mcp_servers.other]
+command = "local"
+env = { A = "b", "C" = 'd, e' }
 "#;
     let (list, _) = super::tables::read(text).unwrap();
     let tool = list

@@ -11,6 +11,10 @@ use zeroize::Zeroizing;
 
 use crate::programs::SETTINGS_BYTES as MOST;
 
+/// Of one folder with skills or plug-ins. Nobody has that many, and a folder that
+/// was named by mistake can hold anything.
+pub(super) const MANY: usize = 5_000;
+
 const READ: OFlags = OFlags::RDONLY
     .union(OFlags::CLOEXEC)
     .union(OFlags::NOFOLLOW)
@@ -92,12 +96,14 @@ impl Folder {
     }
 
     pub(super) fn folders(&self) -> io::Result<(Vec<String>, bool)> {
-        let entries = self.entries(false, usize::MAX)?;
-        let incomplete = entries
-            .iter()
-            .any(|(_, kind)| kind.is_symlink() || *kind == FileType::Unknown);
+        let entries = self.entries(false, MANY + 1)?;
+        let incomplete = entries.len() > MANY
+            || entries
+                .iter()
+                .any(|(_, kind)| kind.is_symlink() || *kind == FileType::Unknown);
         let folders = entries
             .into_iter()
+            .take(MANY)
             .filter(|(_, kind)| kind.is_dir())
             .map(|(name, _)| name)
             .collect();

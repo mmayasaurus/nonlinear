@@ -11,7 +11,7 @@ for (const { name, ...how } of looks) {
     mkdirSync(join(home, '.gemini/config'), { recursive: true })
     writeFileSync(join(guide, 'SKILL.md'), 'xylophone')
     writeFileSync(join(home, '.claude.json'), JSON.stringify({
-      mcpServers: { notes: { command: 'notes-list', args: ['--token', 'xylophone'], env: { PRIVATE: 'xylophone' } } },
+      mcpServers: { notes: { command: 'notes-list', args: ['--token', 'xylophone'], env: { PRIVATE_TOKEN: 'xylophone' } } },
     }))
     const config = join(home, '.codex/config.toml')
     const server = '[mcp_servers.memo]\ncommand = "notes-list"\n'

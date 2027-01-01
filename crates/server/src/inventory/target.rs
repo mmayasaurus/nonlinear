@@ -80,8 +80,25 @@ fn private(key: &str) -> bool {
         || key.ends_with("_password")
 }
 
+/// Starts something that lies in the folder it is set up in: `./server`, `node index.js`, or
+/// a plug-in's own place. The same words mean another program in another folder.
+fn is_from_here(part: &str) -> bool {
+    part.contains("${")
+        || part.starts_with("./")
+        || part.starts_with("../")
+        || (!part.starts_with(['/', '~', '-', '@'])
+            && Path::new(part)
+                .extension()
+                .and_then(|end| end.to_str())
+                .is_some_and(|end| {
+                    ["js", "mjs", "cjs", "ts", "py", "rb", "sh", "jar"].contains(&end)
+                }))
+}
+
 pub(super) struct Target {
     pub at: SeenWhere,
+    /// Whoever lists it adds the place it is set up in.
+    pub is_from_here: bool,
     pub mark: String,
     pub package: Option<String>,
     pub secret: bool,
@@ -143,6 +160,7 @@ impl Target {
         };
         Some(Self {
             at,
+            is_from_here: false,
             mark: hex(&hash.finalize()),
             secret,
             version: None,
@@ -157,6 +175,7 @@ pub(super) struct Arguments {
     package_hash: Sha256,
     secret: bool,
     skip: bool,
+    is_from_here: bool,
     package: Option<(String, Option<String>)>,
 }
 
@@ -179,6 +198,7 @@ impl Arguments {
             return;
         }
         self.hash.update(mark(&[part]));
+        self.is_from_here |= is_from_here(part);
         if self.package.is_none() && !part.starts_with('-') {
             let (name, version) = part
                 .rsplit_once('@')
@@ -228,6 +248,7 @@ impl<'de> Deserialize<'de> for Arguments {
 pub(super) struct Command {
     file: Option<String>,
     mark: String,
+    is_from_here: bool,
 }
 
 impl Command {
@@ -243,6 +264,8 @@ impl Command {
         Self {
             file,
             mark: mark(&["command", hidden.as_deref().map_or(line, String::as_str)]),
+            is_from_here: is_from_here(line)
+                || (line.contains('/') && !line.starts_with(['/', '~'])),
         }
     }
 }
@@ -314,6 +337,72 @@ impl<'de> Deserialize<'de> for Filled {
     }
 }
 
+/// What a program is told besides its arguments. An address or a database there makes it
+/// another tool. What could be a key is left out, name and all: only that it is there counts.
+#[derive(Default)]
+pub(super) struct Env {
+    is_filled: bool,
+    marks: Vec<String>,
+}
+
+impl Env {
+    pub fn push(&mut self, name: &str, value: &str) {
+        self.is_filled = true;
+        let secret = |text: &str| {
+            let text = text.to_ascii_lowercase();
+            text == "pat"
+                || text.ends_with("_pat")
+                || [
+                    "key", "token", "secret", "pass", "pwd", "auth", "cred", "cookie", "session",
+                ]
+                .iter()
+                .any(|word| text.contains(word))
+        };
+        // The same on every Mac, or of no weight for where it leads.
+        if matches!(name, "PATH" | "HOME" | "NODE_ENV" | "DEBUG" | "LOG_LEVEL") || secret(name) {
+            return;
+        }
+        let place = match value.split_once("://") {
+            Some((scheme, rest)) => {
+                // Who signs in there, and what follows a question mark, can hold a password.
+                let rest = rest.split(['?', '#']).next().unwrap_or_default();
+                let (host, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
+                let host = host.rsplit_once('@').map_or(host, |(_, host)| host);
+                if !keys_only(&format!("{host}{path}")).is_empty() {
+                    return;
+                }
+                mark(&["env", name, scheme, host, path])
+            }
+            None if secret(value) || !keys_only(value).is_empty() => return,
+            None => mark(&["env", name, value]),
+        };
+        self.marks.push(place);
+    }
+}
+
+impl<'de> Deserialize<'de> for Env {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct Read;
+        impl<'de> Visitor<'de> for Read {
+            type Value = Env;
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("names with their values")
+            }
+            fn visit_map<M: MapAccess<'de>>(self, mut map: M) -> Result<Env, M::Error> {
+                let mut env = Env::default();
+                while let Some((name, value)) = map.next_entry::<String, String>()? {
+                    env.push(&name, &Zeroizing::new(value));
+                }
+                Ok(env)
+            }
+            fn visit_unit<E>(self) -> Result<Env, E> {
+                Ok(Env::default())
+            }
+        }
+        d.deserialize_any(Read)
+    }
+}
+
 #[derive(Default, Deserialize)]
 #[serde(default)]
 pub(super) struct Tool {
@@ -325,7 +414,7 @@ pub(super) struct Tool {
     pub disabled: bool,
     #[serde(alias = "http_headers")]
     headers: Filled,
-    env: Filled,
+    pub env: Env,
     #[serde(alias = "bearer_token_env_var", alias = "bearerTokenEnvVar")]
     token: Filled,
     #[serde(alias = "apiKey")]
@@ -339,7 +428,7 @@ pub(super) struct Tool {
 }
 
 impl Tool {
-    pub fn target(self) -> Option<Target> {
+    pub fn target(mut self) -> Option<Target> {
         let mut target = match (self.url, self.command) {
             (Some(Address(url)), None) => url?,
             (None, Some(command)) => {
@@ -358,8 +447,14 @@ impl Tool {
                     Some(file) => SeenWhere::Program { file },
                     None => SeenWhere::NotSaid,
                 };
+                self.env.marks.sort();
+                let args = hex(&hash.finalize());
+                let mut marks = vec![command.mark.as_str(), args.as_str()];
+                marks.extend(self.env.marks.iter().map(String::as_str));
                 Target {
-                    mark: mark(&[&command.mark, &hex(&hash.finalize())]),
+                    mark: mark(&marks),
+                    is_from_here: package.is_none()
+                        && (command.is_from_here || self.args.is_from_here),
                     package,
                     secret: self.args.secret || matches!(at, SeenWhere::NotSaid),
                     at,
@@ -369,8 +464,8 @@ impl Tool {
             _ => return None,
         };
         target.secret |= self.secret
+            || self.env.is_filled
             || [
-                self.env,
                 self.headers,
                 self.token,
                 self.api_key,

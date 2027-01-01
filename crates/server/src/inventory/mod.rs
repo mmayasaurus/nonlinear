@@ -20,7 +20,8 @@ use nonlinear_wire::{
     AiProgram, SeenFrom, SeenKind, SeenOn, SeenState, SeenWhere, ToolAccount, ToolInventory,
 };
 use serde::Deserialize;
-use serde::de::{Deserializer, IgnoredAny, MapAccess, Visitor};
+use serde::de::{Deserializer, MapAccess, Visitor};
+use zeroize::Zeroizing;
 
 use crate::programs::Places;
 use files::Folder;
@@ -93,9 +94,12 @@ struct List {
 struct Project {
     #[serde(default, rename = "mcpServers")]
     tools: BTreeMap<String, Tool>,
+    #[serde(skip)]
+    mark: String,
 }
 
-// Paths can contain secrets. Even the name of the project is of no use here.
+// Paths can contain secrets, and even the name of the project is of no use here. Its
+// fingerprint tells the `./server` of one project from that of another.
 fn projects<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Project>, D::Error> {
     struct Read;
     impl<'de> Visitor<'de> for Read {
@@ -105,8 +109,10 @@ fn projects<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Project>, D::Error> {
         }
         fn visit_map<M: MapAccess<'de>>(self, mut map: M) -> Result<Vec<Project>, M::Error> {
             let mut projects = Vec::new();
-            while map.next_key::<IgnoredAny>()?.is_some() {
-                projects.push(map.next_value()?);
+            while let Some(path) = map.next_key::<String>()? {
+                let mut project: Project = map.next_value()?;
+                project.mark = mark(&["project", &Zeroizing::new(path)]);
+                projects.push(project);
             }
             Ok(projects)
         }
@@ -261,8 +267,9 @@ impl Look<'_> {
     }
 
     fn list(&mut self, list: List, root: Option<&Folder>, plugin: Option<&str>, enabled: bool) {
-        let projects = list.projects.into_iter().map(|p| (p.tools, true));
-        for (tools, in_folder) in [(list.mcp_servers, false)].into_iter().chain(projects) {
+        let projects = list.projects.into_iter().map(|p| (p.tools, Some(p.mark)));
+        for (tools, project) in [(list.mcp_servers, None)].into_iter().chain(projects) {
+            let here = project.as_deref().or(plugin);
             for (name, tool) in tools {
                 let on = enabled && !tool.disabled && tool.enabled.unwrap_or(true);
                 let Some(target) = tool.target().filter(|_| displayable(&name)) else {
@@ -270,7 +277,10 @@ impl Look<'_> {
                     continue;
                 };
                 self.seen.push(Seen {
-                    mark: target.mark,
+                    mark: match here.filter(|_| target.is_from_here) {
+                        Some(here) => mark(&["here", here, &target.mark]),
+                        None => target.mark,
+                    },
                     package: target.package,
                     kind: SeenKind::Tool,
                     on: SeenOn {
@@ -278,7 +288,7 @@ impl Look<'_> {
                         name,
                         at: target.at,
                         from: self.from,
-                        in_folder,
+                        in_folder: project.is_some(),
                         state: self.state(on, plugin.is_some()),
                         plugin: plugin.map(str::to_owned),
                         has_secret: target.secret,
