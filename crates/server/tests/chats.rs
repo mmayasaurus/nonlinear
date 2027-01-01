@@ -1029,6 +1029,7 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                     ChatOp::New { .. }
                     | ChatOp::Say { .. }
                     | ChatOp::GoOn { .. }
+                    | ChatOp::Refresh { .. }
                     | ChatOp::AskAgain { .. } => "starts",
                     ChatOp::Models => "asks",
                     // Starts one of the owner's own models, and sends it nothing. The tests

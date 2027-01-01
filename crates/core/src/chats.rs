@@ -353,6 +353,24 @@ impl Store {
                 }
             }
             Ok(ChatPage {
+                can_go_back: if !for_model
+                    && crate::handoff::previous(conn, id)?.is_some_and(|old| {
+                        old.is_some() || !matches!(chat.row.place, ChatPlace::Account { .. })
+                    }) {
+                    Some(true)
+                } else {
+                    None
+                },
+                refresh: if for_model {
+                    None
+                } else {
+                    crate::handoff::pending(conn, id)?
+                },
+                boundary: if for_model {
+                    None
+                } else {
+                    crate::handoff::boundary(conn, id)?
+                },
                 fill: if for_model {
                     None
                 } else {
@@ -433,6 +451,11 @@ fn change_model(
         }
         return Ok(());
     }
+    crate::handoff::cancel(tx, chat)?;
+    tx.conn.execute(
+        "UPDATE chat_said SET previous=NULL WHERE chat_id=?1 AND previous IS NOT NULL",
+        [chat],
+    )?;
     let tuning = as_text(&tuning)?;
     let (program, account, mac_model) = columns_of(place);
     tx.conn.execute(
@@ -533,7 +556,7 @@ pub(crate) fn said_of(tx: &Tx, kind: &str, chat: i64) -> Result<(), CoreError> {
 const SHOWN: &str =
     "id, name, program, account, mac_model, model, used_at, lead_project, lead_crew";
 
-const OPEN_ASK: &str = "plan_question IS NOT NULL AND plan_reply IS NULL";
+pub(crate) const OPEN_ASK: &str = "plan_question IS NOT NULL AND plan_reply IS NULL";
 
 fn with_questions(
     conn: &Connection,

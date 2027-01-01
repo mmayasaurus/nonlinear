@@ -277,6 +277,26 @@ fn an_engine_that_runs_already_answers_and_nothing_is_started() {
         (&tokens["engine"], &tokens["input"]),
         (&json!(2), &json!(7))
     );
+    // A stateless session begins with the corrected handoff, with no
+    // second request for confirmation and no replay of earlier turns.
+    let current = || b.s.store.chat(chat, None).unwrap();
+    let line = json!({"source":current().said[0].id,"text":"Hello?"});
+    let answer = json!({"aim":line,"requests":[line],"decisions":line,"done":line,
+        "open":line,"failed":line,"next":line});
+    b.answers(200, &events(Form::Chat, &[&answer.to_string()]).concat());
+    b.ask(json!({"refresh":{"chat":chat,"last":current().said[1].id,"action":"now"}}));
+    until("the handoff", || {
+        current().refresh.is_none_or(|r| r.handoff.is_some())
+    });
+    let note = current().refresh.unwrap().note;
+    b.ask(json!({"refresh":{"chat":chat,"last":note,"action":{"accept":"Keep both."}}}));
+    until("the boundary", || current().boundary == Some(note));
+    b.answers(200, &events(Form::Chat, &[ANSWER]).concat());
+    assert_eq!(b.hears(chat, "Go ahead."), whole());
+    let sent = b.played.asked();
+    assert_eq!(sent.len(), 3);
+    assert_eq!(sent[2]["body"]["messages"].as_array().unwrap().len(), 1);
+    assert!(sent[2]["body"].to_string().contains("Keep both."));
     // It can't be started from here, and it says so.
     let start = json!({ "chats": { "mac_start": { "model": 1 } } });
     let refused = b.s.asks(&start).refused(400);
@@ -292,7 +312,7 @@ fn an_engine_that_runs_already_answers_and_nothing_is_started() {
     b.another.change(|says| says.port = Some(port));
     let why = failed(b.hears(chat, "And now?"));
     assert_eq!(why, "Tern doesn't answer. Open it, then ask again.");
-    assert_eq!(b.played.asked().len(), 1);
+    assert_eq!(b.played.asked().len(), sent.len());
 }
 
 #[test]

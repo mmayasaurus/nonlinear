@@ -2,6 +2,7 @@
 import type { AskView } from "./AskView.ts";
 import type { ChatBill } from "./ChatBill.ts";
 import type { ChatFile } from "./ChatFile.ts";
+import type { ChatHandoff } from "./ChatHandoff.ts";
 import type { SaidBy } from "./SaidBy.ts";
 import type { SaidState } from "./SaidState.ts";
 import type { TurnUse } from "./TurnUse.ts";
@@ -17,4 +18,4 @@ model: string | null, at: number, bill?: ChatBill, memory?: string,
 /**
  * A private question. Its answer goes only to this chat.
  */
-ask?: AskView, turn_use?: TurnUse, };
+ask?: AskView, turn_use?: TurnUse, handoff?: ChatHandoff, };

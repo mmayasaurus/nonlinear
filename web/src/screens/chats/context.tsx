@@ -84,7 +84,7 @@ export function LongChat({ level = {}, fill, program }: { level?: Level; fill?: 
   const about = level.chat !== undefined ? `chat-${String(level.chat)}` : level.agent !== undefined ? `crew-${String(level.agent)}` :
     level.project !== undefined ? `project-${String(level.project)}` : 'owner'
   const writing = useDrafts(about)
-  return <Reminder raw={layer.raw} parent={layer === all ? undefined : parent} {...{ save, off, refused, writing, fill, program }} />
+  return <Reminder reportsShortening={level.program !== undefined} raw={layer.raw} parent={layer === all ? undefined : parent} {...{ save, off, refused, writing, fill, program }} />
 }
 
 function useSetting({ level, works, field }: SettingProps) {

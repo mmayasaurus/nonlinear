@@ -73,7 +73,7 @@ pub(crate) struct Own {
     /// isn't here hasn't been asked yet.
     forms: Mutex<BTreeMap<i64, Option<Form>>>,
     /// Which chats are with which model.
-    chats: Mutex<BTreeMap<i64, i64>>,
+    chats: Mutex<BTreeMap<(i64, i64), usize>>,
     /// Permission to load a model, tied to the engine the owner saw.
     allowed: Mutex<BTreeMap<i64, i64>>,
     /// A compatible server gives no load state. Warn before its first use, not on every turn.
@@ -221,8 +221,10 @@ impl Own {
 
     pub(crate) fn chats_with(&self, model: i64) -> Vec<i64> {
         let chats = lock(&self.chats);
-        let with = chats.iter().filter(|(_, with)| **with == model);
-        with.map(|(chat, _)| *chat).collect()
+        chats
+            .keys()
+            .filter_map(|&(chat, with)| (with == model).then_some(chat))
+            .collect()
     }
 
     /// What the picker offers. One that was put away isn't there, and neither is one that
@@ -464,7 +466,8 @@ impl Own {
                 }
             }
         }
-        lock(&self.chats).insert(chat, model.id);
+        // A text-only handoff may be in flight alongside the quiet conversation.
+        *lock(&self.chats).entry((chat, model.id)).or_default() += 1;
         Ok(Box::new(Conversation {
             own: Arc::clone(self),
             chat,
@@ -612,7 +615,14 @@ impl Talk for Conversation {
 impl Drop for Conversation {
     fn drop(&mut self) {
         self.stop();
-        lock(&self.own.chats).remove(&self.chat);
+        let mut chats = lock(&self.own.chats);
+        let key = (self.chat, self.model);
+        if let Some(n) = chats.get_mut(&key) {
+            *n -= 1;
+            if *n == 0 {
+                chats.remove(&key);
+            }
+        }
     }
 }
 

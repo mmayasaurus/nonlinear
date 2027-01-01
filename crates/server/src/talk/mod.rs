@@ -145,11 +145,15 @@ pub struct ReplyTo {
     pub(crate) chat: i64,
     pub(crate) said: i64,
     pub(crate) app: Weak<crate::App>,
+    pub(crate) handoff: Option<std::sync::mpsc::Sender<Heard>>,
 }
 
 impl ReplyTo {
     /// Only for the thread reading a program. False once the server has gone.
     pub fn send(&self, heard: Heard) -> bool {
+        if let Some(to) = &self.handoff {
+            return to.send(heard).is_ok();
+        }
         self.app
             .upgrade()
             .is_some_and(|app| crate::chats::heard(&app, self.chat, self.said, heard))

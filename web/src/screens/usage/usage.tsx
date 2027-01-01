@@ -28,6 +28,7 @@ export function UsageFrame({ page, plansHref, workHref, children, amounts }: Usa
 }
 
 export interface UsageProps extends UsageLinks, Omit<PlansProps, 'accounts'>, Omit<TokensProps, 'shownAbove'> {
+  longChat?: ReactNode
   spent?: Counted['spent']
   problem?: string | undefined
   /** Nothing while they come. */
@@ -44,6 +45,7 @@ export function Usage(props: UsageProps) {
       {accounts ? <Plans {...props} accounts={accounts} /> : !props.problem && <NotYet off={off} />}
       {/* Only of a program whose limits stand above does the part below say so. */}
       <Tokens {...props} shownAbove={(accounts ?? []).filter(({ answer }) => answer.kind === 'limits').map(({ program }) => program)} />
+      {props.longChat}
     </UsageFrame>
   )
 }

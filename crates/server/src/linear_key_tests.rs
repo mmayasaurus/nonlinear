@@ -466,6 +466,25 @@ async fn company_keys_only_send_the_selected_chat_and_keep_partial_answers() {
             if matches!(name, "broken" | "stop" | "plain") {
                 assert_eq!(message["bill"]["cost"]["reported"], 3000);
             }
+            if name == "plain" {
+                // A malformed handoff still costs one request on this key.
+                ok(json!({"chats":{"refresh":{"chat":chat,"last":message["id"],"action":"now"}}}))
+                    .await;
+                let page = tokio::time::timeout(Duration::from_secs(10), async {
+                    loop {
+                        let page = ok(json!({"chats":{"open":{"chat":chat,"before":null}}})).await;
+                        if page["refresh"].is_null() {
+                            break page;
+                        }
+                        tokio::time::sleep(Duration::from_millis(10)).await;
+                    }
+                })
+                .await
+                .unwrap();
+                assert!(page["boundary"].is_null());
+                assert_eq!(page["said"][2]["bill"]["key_id"], id);
+                assert_eq!(std::mem::take(&mut *sent.lock().unwrap()).len(), 1);
+            }
             match name {
                 "broken" => assert!(message["state"]["failed"].is_string()),
                 "stop" | "forget" => assert_eq!(message["state"], "stopped"),

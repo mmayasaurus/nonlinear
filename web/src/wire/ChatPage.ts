@@ -3,6 +3,7 @@ import type { ChatRow } from "./ChatRow.ts";
 import type { ChatSaid } from "./ChatSaid.ts";
 import type { Fill } from "./Fill.ts";
 import type { LimitView } from "./LimitView.ts";
+import type { Refresh } from "./Refresh.ts";
 import type { Tuning } from "./Tuning.ts";
 
 /**
@@ -16,4 +17,4 @@ instructions: string, said: Array<ChatSaid>,
 /**
  * There are older messages. Ask for them with the number of the first one here.
  */
-more: boolean, limit: LimitView | null, limit_at?: number, fill?: Fill, };
+more: boolean, limit: LimitView | null, limit_at?: number, fill?: Fill, refresh?: Refresh, boundary?: number, can_go_back?: boolean, };

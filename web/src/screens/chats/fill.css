@@ -32,6 +32,13 @@
     }
   }
 
+  .long-when {
+    display: grid;
+    margin-top: 12px;
+    gap: 12px;
+  }
+
+  .long-count,
   .long-choice,
   .long-at {
     display: flex;
@@ -57,21 +64,20 @@
       margin-bottom: 14px;
     }
 
-    .long-choice,
-    .long-at {
-      margin: 0;
+    .long-options {
       padding: 12px 14px;
       border: 1px solid var(--line);
       border-radius: 10px;
     }
 
-    .long-choice:has(+ .long-at) {
-      border-radius: 10px 10px 0 0;
+    .long-when, .more-options {
+      padding-top: 12px;
+      border-top: 1px solid var(--line);
     }
+  }
 
-    .long-at {
-      border-top: 0;
-      border-radius: 0 0 10px 10px;
-    }
+  .long-choice .segments {
+    max-width: 100%;
+    flex-wrap: wrap;
   }
 }

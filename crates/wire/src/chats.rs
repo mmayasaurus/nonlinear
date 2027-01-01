@@ -143,6 +143,63 @@ pub enum ChatWait {
     Problem(String),
 }
 
+/// A source is always a message in this chat, never a model-supplied link.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(deny_unknown_fields)]
+pub struct HandoffLine {
+    pub source: i64,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(deny_unknown_fields)]
+pub struct ChatHandoff {
+    pub aim: HandoffLine,
+    pub requests: Vec<HandoffLine>,
+    pub decisions: HandoffLine,
+    pub done: HandoffLine,
+    pub open: HandoffLine,
+    pub failed: HandoffLine,
+    pub next: HandoffLine,
+    #[serde(default)]
+    pub added: Vec<HandoffLine>,
+    #[serde(default)]
+    pub corrections: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum RefreshStage {
+    Waiting,
+    Writing,
+    Review,
+    Taking,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct Refresh {
+    pub note: i64,
+    pub stage: RefreshStage,
+    pub preview: bool,
+    pub automatic: bool,
+    pub handoff: Option<ChatHandoff>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum RefreshAction {
+    Now,
+    Skip,
+    Accept(String),
+    Correct { revision: u32, words: String },
+    GoBack { boundary: i64 },
+}
+
 /// One message.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
@@ -169,6 +226,9 @@ pub struct ChatSaid {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "types", ts(optional))]
     pub turn_use: Option<TurnUse>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub handoff: Option<ChatHandoff>,
 }
 
 /// Who said something.
@@ -246,6 +306,15 @@ pub struct ChatPage {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "types", ts(optional))]
     pub fill: Option<Fill>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub refresh: Option<Refresh>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub boundary: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub can_go_back: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -483,6 +552,11 @@ pub enum ChatOp {
     },
     MacDismiss {
         picked: u32,
+    },
+    Refresh {
+        chat: i64,
+        last: i64,
+        action: RefreshAction,
     },
 }
 

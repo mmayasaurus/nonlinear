@@ -145,7 +145,9 @@ fn bring_one(
     if let Some(program) = native
         && !talk.their_id.is_empty()
         && tx.conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM chats WHERE program=?1 AND their_id=?2 AND emptied_at IS NULL)",
+            "SELECT EXISTS(SELECT 1 FROM chats WHERE program=?1 AND emptied_at IS NULL AND
+             (their_id=?2 OR EXISTS(SELECT 1 FROM chat_said WHERE chat_id=chats.id AND
+              previous IS NOT NULL AND json_extract(previous,'$.session')=?2)))",
             (crate::chat_tuning::program_name(program), &talk.their_id),
             |r| r.get::<_, bool>(0),
         )?
@@ -351,7 +353,7 @@ fn prefix(tx: &Tx, chat: i64, talk: &OldTalk) -> Result<Option<usize>, CoreError
 // become permanent later. Nobody can shorten its life by importing it again.
 const ELIGIBLE: &str = "
     FROM chats c LEFT JOIN other_talks t ON c.id = t.chat_id
-    WHERE c.trashed_at IS NULL AND t.brought_at IS NULL AND (t.kept_at IS NOT NULL OR ?1)
+    WHERE c.trashed_at IS NULL AND c.refresh IS NULL AND t.brought_at IS NULL AND (t.kept_at IS NOT NULL OR ?1)
     AND NOT EXISTS(SELECT 1 FROM prefs WHERE key GLOB 'draft.chat-' || c.id || '.*')
     AND NOT EXISTS(SELECT 1 FROM canvas_links WHERE to_kind='chat' AND to_ref=c.id)
     AND NOT EXISTS(SELECT 1 FROM chat_said WHERE chat_id=c.id AND state IN ('coming','waits'))";

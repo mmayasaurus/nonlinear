@@ -347,7 +347,7 @@ fn draft_of(conn: &Connection, key: &str) -> Result<Subject, CoreError> {
     }
     if matches!(
         without_copy_number(field),
-        "long chat tokens" | "long chat percent"
+        "long chat tokens" | "long chat percent" | "long chat after"
     ) {
         if about == "owner" {
             return Ok(Absent);

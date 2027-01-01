@@ -43,6 +43,7 @@ import { useTuner } from './tuner.ts'
 import { Where } from './where.tsx'
 import { chatName, FREE, whereItRuns, isBusy, issueFrom, modelOf, noWork, placeIcon, placeName, plainSetting, WORK_NOTICE } from './words.ts'
 import { useWish } from './wish.ts'
+import { useHandoff } from './handoff.tsx'
 import { ContextUsed } from './fill.tsx'
 import { TEXT_ONLY, whyHeld, Write } from './write.tsx'
 import './chat.css'
@@ -80,6 +81,7 @@ function One({ page, contextSettings, projectName, afterMessage, projectFoot, se
   // A saved turn has no record of where its model ran. Only label replies we saw finish here.
   const free = 'mac' in chat.place && whereItRuns(chat.place, about?.runs).costs === FREE
   const { box, ...tools } = useChatTools({ page, does, off, saving, sendOff, projectName }, setOpens, free)
+  const handoff = useHandoff({ page, does, saving, writing, off: modelOff, box, reveal: tools.reveal })
   const leaving = use(ChatLeaving)
   // To the trash, for example: then the page has the focus.
   const section = useGoesAway<HTMLElement>(leaving?.returnTo, () => (saving.trash?.isSaving ?? false) || (leaving?.isOwn?.() ?? false))
@@ -228,6 +230,7 @@ function One({ page, contextSettings, projectName, afterMessage, projectFoot, se
               {writing.drafts[NAME] ? 'Go on renaming' : 'Rename'}
             </MenuItem>}
             {tools.menu}
+            {!copy && does.onRefresh && <MenuItem off={handoff.off} onAction={handoff.now}>Refresh context now</MenuItem>}
             {!copy && does.onAskToo && <MenuItem icon="comment" off={modelOff} onAction={() => { setOpens('too') }}>Ask another model too…</MenuItem>}
             {!copy && <MenuItem icon="todo" onAction={() => { does.onMakeIssue(issueFrom(page)) }}>Make an issue from this</MenuItem>}
             {!copy && !('mac' in chat.place) && <MenuItem
@@ -255,11 +258,11 @@ function One({ page, contextSettings, projectName, afterMessage, projectFoot, se
             </>
           )}
           <ol>
-            {said.flatMap((one, i) => [
+            {said.flatMap((one, i) => page.refresh?.note === one.id && one.by === 'note' ? [] : [
               tools.day(i, one.at),
               <Said
                 key={one.id}
-                one={one} {...tools.message(one.id)}
+                one={one} {...tools.message(one.id)} onHandoff={handoff.open}
                 outside={copy}
                 model={chat.model}
                 waitsFor={waitsFor(page, moreOfChat, isAway ? place : undefined)}
@@ -293,6 +296,7 @@ function One({ page, contextSettings, projectName, afterMessage, projectFoot, se
       {/* Right above the line to write in, so it is seen wherever one reads. */}
       <div className="chat-nos">
         {tools.workQuestion}
+        {handoff.notice}
         {nos.map(([what, no], i) => <Refused key={i} what={what}>{no}</Refused>)}
       </div>
 
@@ -319,7 +323,7 @@ function One({ page, contextSettings, projectName, afterMessage, projectFoot, se
           }
           foot={
             <>
-              <ContextUsed page={page} />
+              <ContextUsed page={page} off={handoff.off} onRefresh={does.onRefresh && handoff.now} />
               {projectFoot}
               {tools.workFoot ?? ('key' in chat.place ? (
                 <KeyChatFoot place={chat.place} said={page.said} more={page.more} companyKeys={companyKeys} />
@@ -366,6 +370,7 @@ function One({ page, contextSettings, projectName, afterMessage, projectFoot, se
         if (mayAttach(dropped, folders, textOnly ? TEXT_ONLY : modelOff)) does.onAddFiles(dropped)
       }}
     >
+      <div className="handoff-layout">
       {!copy && sidebar ? (
         <SideLayout
           controller={sidebar.controller}
@@ -387,6 +392,8 @@ function One({ page, contextSettings, projectName, afterMessage, projectFoot, se
         talkColumn
       )}
 
+      {handoff.panel}
+      </div>
       {opens === 'work' && (
         <Dialog
           isOpen

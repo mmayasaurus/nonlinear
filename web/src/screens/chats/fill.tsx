@@ -1,5 +1,9 @@
 import { useRef } from 'react'
 import { whileAway } from '../../parts/away.ts'
+import { Choices } from '../../parts/choices.tsx'
+import { Switch } from '../../parts/tick.tsx'
+import { MoreOptions } from '../team/step.tsx'
+import { StaysHere } from './handoff.tsx'
 import { Button } from '../../parts/button.tsx'
 import type { Drafting } from '../../parts/drafts.ts'
 import { Field } from '../../parts/field.tsx'
@@ -34,7 +38,7 @@ export function added(turn: TurnUse) {
   return `Added by Nonlinear · ${text.join(', ') || 'No extra text or files'}`
 }
 
-export function ContextUsed({ page }: { page: ChatPage }) {
+export function ContextUsed({ page, off, onRefresh }: { page: ChatPage; off?: string | undefined; onRefresh?: (() => void) | undefined }) {
   const { used, of, parts: rows = [], shortened } = page.fill ?? {}
   const turn = page.said.findLast((one) => one.by === 'model' && one.state !== 'coming')?.turn_use
   const percent = used != null && of ? Math.floor(used * 100 / of) : null
@@ -47,6 +51,7 @@ export function ContextUsed({ page }: { page: ChatPage }) {
         <div className="fill-details">
           <strong>{used == null ? 'Context used · Not known' : of ? `${number(used)} of ${many(of, 'token')}` : label}</strong>
           {used != null && 'account' in page.chat.place && page.chat.place.account.program === 'claude' && <p>Claude Code estimates what’s in context.</p>}
+          {onRefresh && <Button look="quiet" size="snug" off={off} onPress={onRefresh}>Refresh context now</Button>}
           {percent !== null && percent >= 80 && <p>Nearly full. It will soon forget the beginning.</p>}
           {rows.map(([part, n]) => <p key={part}>{parts[part]} · {number(n)}</p>)}
           {other > 0 && <p>Not known · {number(other)}</p>}
@@ -70,13 +75,18 @@ export function ContextUsed({ page }: { page: ChatPage }) {
 
 export const longLabel = 'When a conversation gets long'
 type At = { percent: number } | { tokens: number }
-type Choice = At | 'off'
+type Automatic = { automatic: At; after: number; preview: boolean }
+type Choice = At | Automatic | 'off'
 const first: At = { percent: 80 }
 const units = [{ id: 'percent', name: '% full' }, { id: 'tokens', name: 'tokens' }] as const
 
 function asChoice(value: JsonValue): Choice | undefined {
   if (value === 'off') return value
   if (value && typeof value === 'object' && !Array.isArray(value)) {
+    if (typeof value['after'] === 'number' && typeof value['preview'] === 'boolean') {
+      const level = asChoice(value['automatic'] ?? null)
+      if (level && level !== 'off' && !('automatic' in level)) return { automatic: level, after: value['after'], preview: value['preview'] }
+    }
     if (typeof value['percent'] === 'number') return { percent: value['percent'] }
     if (typeof value['tokens'] === 'number') return { tokens: value['tokens'] }
   }
@@ -91,13 +101,15 @@ interface ReminderProps {
   off?: string | undefined
   refused?: string | undefined
   fill?: Fill | undefined
+  reportsShortening?: boolean | undefined
   program?: string | undefined
 }
 
-export function Reminder({ raw, parent, writing, save, off, refused, fill, program }: ReminderProps) {
+export function Reminder({ raw, parent, writing, save, off, refused, fill, program, reportsShortening }: ReminderProps) {
   const explicit = asChoice(raw)
   const current = explicit ?? asChoice(parent?.raw ?? null) ?? first
-  const at = current === 'off' ? first : current
+  const auto = current !== 'off' && 'automatic' in current ? current : undefined
+  const at = current === 'off' ? first : 'automatic' in current ? current.automatic : current
   const savedUnit = 'percent' in at ? 'percent' : 'tokens'
   const saved = 'percent' in at ? at.percent : at.tokens
   const inherited = parent !== undefined && !explicit
@@ -113,30 +125,41 @@ export function Reminder({ raw, parent, writing, save, off, refused, fill, progr
   const changed = draft && draft.from !== JSON.stringify(raw)
   const of = fill?.of
   const equivalent = of && !invalid ? (percent ? many(Math.ceil(n * of / 100), 'token') : `${number(Math.round(n * 100 / of))}% full`) : null
-  const choices = [{ id: 'remind', name: 'Remind me' }, { id: 'off', name: 'Do nothing' }] as const
-  const selection = current === 'off' ? 'off' : 'remind'
+  const choices = [{ id: 'remind', name: 'Remind me' }, { id: 'auto', name: 'Refresh context automatically' }, { id: 'off', name: 'Do nothing' }] as const
+  const selection = current === 'off' ? 'off' : auto ? 'auto' : 'remind'
+  const times = 'long chat after'
+  const pending = writing.drafts[times]
+  const amount = pending?.text ?? number(auto?.after || 2)
+  const count = readNumber(amount)
+  const after = 'value' in count ? count.value : 0
+  const wrong = !Number.isSafeInteger(after) || after <= 0 || after > 4294967295
+  const stale = pending && pending.from !== JSON.stringify(raw)
   const unavailable = program && (fill?.used == null || (percent && !of))
   const apply = () => {
-    const to = { [unit]: n }
+    const level = { [unit]: n }
+    const to = auto ? { ...auto, automatic: level } : level
     if (draft && !invalid && !changed && !off) save(to, raw, () => { writing.putAway(name, text, JSON.stringify(to)) })
   }
   const opened = useRef(raw)
   const onOpenChange = (open: boolean) => { if (open) opened.current = raw }
   const pick = (id: string) => {
-    save(id === 'above' || id === 'off' ? id : at, parent ? opened.current : raw)
+    const active = id === 'auto' ? auto ?? { automatic: at, after: 0, preview: false } : at
+    save(id === 'above' || id === 'off' ? id : active, parent ? opened.current : raw)
   }
-  const finish = draft ? 'Save the number or cancel your edit first.' : off
+  const finish = draft || pending ? 'Save the number or cancel your edit first.' : off
   return (
     <section className="long-chat" data-setting="long-chat">
       <h3>{longLabel}</h3>
+      <div className="long-options">
       <div className="long-choice">
         {parent
           ? <Picker label={longLabel} choices={[{ id: 'above', name: `Default from ${parent.source}` }, ...choices]}
               value={inherited ? 'above' : selection} caret off={finish} onOpenChange={onOpenChange} onChange={pick} none="Default" />
           : <Segments label={longLabel} choices={choices} value={selection} off={finish} onChange={pick} />}
-        {inherited && <span>{current === 'off' ? 'Do nothing' : `Remind me at ${savedUnit === 'percent' ? `${number(saved)}% full` : many(saved, 'token')}`}
+        {inherited && <span>{current === 'off' ? 'Do nothing' : `${auto ? 'Refresh context automatically' : 'Remind me'} at ${savedUnit === 'percent' ? `${number(saved)}% full` : many(saved, 'token')}`}
           {current !== 'off' && equivalent && !draft && ` (${equivalent})`}</span>}
       </div>
+      {auto && <><p><StaysHere /></p><p>Writing a handoff uses one more answer. After that, each message is smaller.</p></>}
       {((!inherited && current !== 'off') || draft) && (
         <div className="long-at">
           <strong>At</strong>
@@ -159,11 +182,36 @@ export function Reminder({ raw, parent, writing, save, off, refused, fill, progr
           {changed && <p role="alert">The setting changed while you were typing. Cancel to see the current setting.</p>}
         </div>
       )}
+      {auto && !inherited && <div className="long-when">
+        <Choices look="lines" hideLabel label="When to refresh" off={finish} value={auto.after ? 'after' : 'now'}
+          onChange={(id) => { save({ ...auto, after: id === 'after' ? 2 : 0 }, raw) }}
+          choices={[
+            { id: 'now', name: 'When it gets there' },
+            { id: 'after', name: 'After it was shortened', end: <div className="long-count">
+              <Field label="Number of shortenings" hideLabel inputMode="numeric" look="medium" width={68} off={whileAway(off)}
+                value={amount} onChange={(next) => { writing.write(times, next, JSON.stringify(raw)) }} />
+              times
+            </div> },
+          ]} />
+        {pending && <div className="long-at">
+          <Button size="snug" off={off ?? (wrong || stale ? 'Check the number first.' : undefined)}
+            onPress={() => { save({ ...auto, after }, raw, () => { writing.putAway(times, amount) }) }}>Save</Button>
+          <Button size="snug" look="quiet" onPress={() => { writing.throwAway(times) }}>Cancel</Button>
+          {wrong && <p role="alert">Enter a positive whole number.</p>}
+          {stale && <p role="alert">The setting changed in another window. Cancel to see it.</p>}
+        </div>}
+        <MoreOptions count={1} about="">
+          <Switch label="Show me the handoff first" isSelected={auto.preview} off={finish}
+            onChange={(preview) => { save({ ...auto, preview }, raw) }} />
+        </MoreOptions>
+      </div>}
       {current !== 'off' && !invalid && (percent ? n < 20 : of && n < of / 5) && <p>This will happen often.</p>}
+      {!!auto?.after && !unavailable && program && reportsShortening === false && <p>“After it was shortened” isn’t available with <Words>{program}</Words>. Choose “When it gets there”.</p>}
       {current !== 'off' && unavailable && (fill === undefined
-        ? <p>Context used · Not known</p>
+        ? <p>Not available with <Words>{program}</Words> until it reports context use.</p>
         : <p>Not available with <Words>{program}</Words>. {fill.used == null ? 'Context used is not known.' : 'Choose tokens instead.'}</p>)}
       {current !== 'off' && program && !!fill?.cutoff && <p><Words>{program}</Words> shortens at about {many(fill.cutoff, 'token')}.</p>}
+      </div>
       <Refused what="Not changed.">{refused}</Refused>
     </section>
   )

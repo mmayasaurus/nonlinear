@@ -733,6 +733,7 @@ export function LiveChat({ onCopy, chat, takeProject, isLoading, modelProblem, f
   const stopSend = useSend()
   const goOnSend = useSend()
   const askAgainSend = useSend()
+  const refresh = useSend()
   const olderSend = useSend()
   const renameSend = useSend()
   const trashSend = useSend(undoing.sent)
@@ -796,6 +797,7 @@ export function LiveChat({ onCopy, chat, takeProject, isLoading, modelProblem, f
     stop: stopSend,
     go_on: goOnSend,
     ask_again: askAgainSend,
+    refresh,
     older: olderSend,
     rename: renameSend,
     trash: trashSend,
@@ -810,6 +812,9 @@ export function LiveChat({ onCopy, chat, takeProject, isLoading, modelProblem, f
   }
 
   const does: ChatDoes = {
+    onRefresh: (last, action, then) => {
+      refresh.send({ window: { chats: { refresh: { chat, last, action } } } }, () => { then?.() })
+    },
     onWork: openWork,
     onSaveMarkdown: (words) => {
       saveMarkdown(store, chat, words).catch((error: unknown) => {

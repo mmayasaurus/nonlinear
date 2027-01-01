@@ -173,8 +173,21 @@ for line in sys.stdin:
         item = dict(type="configuration_update", reasoning=dict(effort="low"))
         if p["input"][0]["text"] == "unsafe": item["other"] = True
         tell("rawResponseItem/completed", item=item, **ids)
-        tell("item/agentMessage/delta", delta="reply", itemId="1", **ids)
-        tell("item/completed", item=dict(id="1",type="agentMessage",text="reply"), **ids)
+        text = p["input"][0]["text"]
+        answer = "reply"
+        if text.startswith("Write a handoff for this conversation."):
+            messages = json.loads(text.splitlines()[-1])
+            owner = next(m for m in messages if m["by"] == "owner")
+            line = dict(source=owner["source"], text=owner["text"])
+            answer = json.dumps(dict(aim=line, requests=[line], decisions=line, done=line, open=line, failed=line, next=line))
+        if text.startswith("Receive this handoff."):
+            answer = "RECEIVED"
+            (home / ("received-" + ids["threadId"])).write_text(text)
+        if text == "Continue here":
+            received = (home / ("received-" + ids["threadId"])).read_text()
+            answer = "Kept the correction" if "Keep both files." in received else "Kept the handoff"
+        tell("item/agentMessage/delta", delta=answer, itemId="1", **ids)
+        tell("item/completed", item=dict(id="1",type="agentMessage",text=answer), **ids)
         status = "failed" if p["input"][0]["text"] == "failure" else "completed"
         tell("turn/completed",threadId=p["threadId"],turn=dict(id=ids["turnId"],status=status))
     elif method == "turn/interrupt":

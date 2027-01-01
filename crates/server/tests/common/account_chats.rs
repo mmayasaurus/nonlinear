@@ -489,6 +489,24 @@ async fn only_the_mac_can_give_this_chat_this_folder_and_this_command() {
         );
         assert!(s.store.chat_to_run(chat).unwrap().their_id.is_none());
     }
+    // The existing command grant survives the refresh. A different tool
+    // still asks. Ending access below must still drop this grant.
+    let original = page_of(&s, &page, chat).await["chat"]["work"].clone();
+    refresh_context(&s, &page, chat).await;
+    assert_eq!(page_of(&s, &page, chat).await["chat"]["work"], original);
+    s.call(&page, say(chat, "again")).await.ok();
+    ended(&s, chat).await;
+    assert_eq!(
+        s.store
+            .chat(chat, None)
+            .unwrap()
+            .said
+            .iter()
+            .rfind(|m| m.by == nonlinear_wire::SaidBy::Model)
+            .unwrap()
+            .words,
+        "allowed"
+    );
     s.call(&page, say(chat, "write")).await.ok();
     may_i(&s, &page, chat).await;
     next.lock().unwrap().push_back(WorkChoice::Deny);
@@ -1111,5 +1129,48 @@ async fn the_model_that_answers_isnt_the_one_that_was_picked() {
         let after = page_of(&s, &page, chat).await;
         assert!(after["fill"]["used"].is_null());
         assert_eq!(after["fill"]["shortened"], 1);
+        let previous = s.store.chat_to_run(chat).unwrap().their_id;
+        refresh_context(&s, &page, chat).await;
+        assert_ne!(s.store.chat_to_run(chat).unwrap().their_id, previous);
+        s.call(&page, say(chat, "Continue here")).await.ok();
+        ended(&s, chat).await;
+        let expected = if program == "codex" {
+            "Kept the correction"
+        } else {
+            "resumed"
+        };
+        assert_eq!(
+            s.store.chat(chat, None).unwrap().said.last().unwrap().words,
+            expected
+        );
     }
+}
+
+async fn refresh_context(s: &Server, page: &Agent, chat: i64) {
+    let last = s.store.chat(chat, None).unwrap().said.last().unwrap().id;
+    s.call(
+        page,
+        chats(json!({"refresh":{"chat":chat,"last":last,"action":"now"}})),
+    )
+    .await
+    .ok();
+    let current = || s.store.chat(chat, None).unwrap();
+    until(|| {
+        current()
+            .refresh
+            .is_none_or(|r| r.stage == nonlinear_wire::RefreshStage::Review)
+    })
+    .await;
+    let note = current()
+        .refresh
+        .unwrap_or_else(|| panic!("{:?}", current().said.last()))
+        .note;
+    s.call(
+        page,
+        chats(json!({"refresh":{"chat":chat,"last":note,"action":{"accept":"Keep both files."}}})),
+    )
+    .await
+    .ok();
+    until(|| current().refresh.is_none()).await;
+    assert_eq!(current().boundary, Some(note));
 }

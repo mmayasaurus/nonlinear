@@ -73,6 +73,10 @@ for line in sys.stdin:
     if text == "another session": session = str(uuid.uuid4())
     send(type="keep_alive")
     if working:
+        receipt = home / "received"
+        if receipt.exists() and receipt.read_text():
+            assert receipt.read_text() == session and text == "again"
+            receipt.write_text("")
         send(type="system", subtype="init", model="model-1", apiKeySource="none",
              permissionMode="auto" if text == "wrong mode" else "default",
              cwd=os.getcwd(),tools=["Read","Edit","Write","Bash"],mcp_servers=[])
@@ -157,6 +161,14 @@ for line in sys.stdin:
     send(type="rate_limit_event", rate_limit_info=dict(status="allowed_warning", utilization=1.0))
     reply = "resumed" if "--resume" in args else "hello"
     if "claudeMdExcludes" in settings: reply = "read only"
+    if text.startswith("Write a handoff for this conversation."):
+        messages = json.loads(text.splitlines()[-1])
+        owner = next(m for m in messages if m["by"] == "owner")
+        line = dict(source=owner["source"], text=owner["text"])
+        reply = json.dumps(dict(aim=line, requests=[line], decisions=line, done=line, open=line, failed=line, next=line))
+    if text.startswith("Receive this handoff."):
+        (home / "received").write_text(session)
+        reply = "RECEIVED"
     send(type="stream_event",event=dict(type="content_block_delta",delta=dict(type="text_delta",text=reply)))
     if text == "broken": print("{"); continue
     if text == "oversized": print(" " * (4 << 20)); continue

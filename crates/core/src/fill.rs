@@ -1,6 +1,6 @@
 //! How much of this conversation is in front of the model right now.
 //! A context reading can shrink. It is never added to a usage total.
-use nonlinear_wire::{Fill, TurnTokens, TurnUse, hex};
+use nonlinear_wire::{Fill, Refresh, RefreshStage, TurnTokens, TurnUse, hex};
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -16,12 +16,105 @@ enum At {
     Off,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+enum Choice {
+    Automatic {
+        automatic: At,
+        after: u32,
+        preview: bool,
+    },
+    Remind(At),
+}
+
+impl Choice {
+    fn level(self) -> At {
+        match self {
+            Self::Remind(at) | Self::Automatic { automatic: at, .. } => at,
+        }
+    }
+
+    // Changing the preview while above the same threshold isn't a crossing.
+    fn trigger(self) -> Self {
+        match self {
+            Self::Automatic {
+                automatic, after, ..
+            } => Self::Automatic {
+                automatic,
+                after,
+                preview: false,
+            },
+            remind => remind,
+        }
+    }
+
+    fn waiting(self, said: i64, shortened: u32) -> Option<Refresh> {
+        let Self::Automatic { after, preview, .. } = self else {
+            return None;
+        };
+        (shortened >= after).then_some(Refresh {
+            stage: RefreshStage::Waiting,
+            note: said,
+            automatic: true,
+            preview,
+            handoff: None,
+        })
+    }
+}
+
 pub(crate) fn valid(value: &Value) -> bool {
     value == "off"
-        || matches!(
-            serde_json::from_value(value.clone()),
-            Ok(At::Percent(1..=100) | At::Tokens(1..=9_007_199_254_740_991))
-        )
+        || serde_json::from_value::<Choice>(value.clone()).is_ok_and(|v| {
+            matches!(
+                v.level(),
+                At::Percent(1..=100) | At::Tokens(1..=9_007_199_254_740_991)
+            )
+        })
+}
+
+fn choice(conn: &Connection, chat: i64, project: Option<i64>) -> Result<Choice, CoreError> {
+    let row = kept(conn, chat)?.row;
+    Ok(
+        if let Some(scopes) = chat_context::scopes(conn, &row, project)? {
+            chat_context::nearest(conn, &scopes, "long", "at")?
+                .and_then(|v| serde_json::from_value(v).ok())
+                .unwrap_or(Choice::Remind(At::Percent(80)))
+        } else {
+            Choice::Remind(At::Off)
+        },
+    )
+}
+
+pub(crate) fn still_due(
+    conn: &Connection,
+    chat: i64,
+    project: Option<i64>,
+) -> Result<bool, CoreError> {
+    let selected = choice(conn, chat, project)?;
+    Ok(matches!(selected, Choice::Automatic { .. })
+        && session(conn, chat)?.and_then(|s| s.above) == Some(selected))
+}
+
+fn reminder(at: At, used: u32, of: Option<u32>) -> String {
+    match (at, of.filter(|n| *n > 0)) {
+        (At::Percent(_), Some(of)) => format!(
+            "This chat is {}% full.",
+            u64::from(used) * 100 / u64::from(of)
+        ),
+        _ => format!("This chat uses {}.", tokens(used.into())),
+    }
+}
+
+pub(crate) fn fallback(conn: &Connection, chat: i64) -> Result<String, CoreError> {
+    if let Some(state) = session(conn, chat)?
+        && let (Some(selected), Some(used)) = (state.above, state.fill.used)
+    {
+        return Ok(format!(
+            "{} Automatic refresh isn’t available. Keep going here or check your model.",
+            reminder(selected.level(), used, state.fill.of)
+        ));
+    }
+    Ok("This chat is getting long. Check your model to refresh context.".into())
 }
 
 fn tokens(n: u64) -> String {
@@ -35,6 +128,26 @@ fn tokens(n: u64) -> String {
 }
 
 pub(crate) fn describe(value: &Value, all: bool) -> String {
+    if let Ok(Choice::Automatic {
+        automatic,
+        after,
+        preview,
+    }) = serde_json::from_value(value.clone())
+    {
+        let level = match automatic {
+            At::Percent(n) => format!("{n}% full"),
+            At::Tokens(n) => tokens(n),
+            At::Off => return "Do nothing".into(),
+        };
+        let mut words = format!("Refresh context automatically at {level}");
+        if after > 0 {
+            words.push_str(&format!(" after {after} shortenings"));
+        }
+        if preview {
+            words.push_str(" · Show me the handoff first");
+        }
+        return words;
+    }
     match serde_json::from_value(value.clone()) {
         Ok(At::Percent(n)) => format!("Remind me at {n}% full"),
         Ok(At::Tokens(n)) => format!("Remind me at {}", tokens(n)),
@@ -62,6 +175,7 @@ pub struct Report {
     pub usage: TurnUse,
     pub session: Option<String>,
     pub resumed: bool,
+    pub skip_refresh: bool,
     pub thread_total: Option<TurnTokens>,
     pub readings: Vec<Reading>,
     pub answered_as: Option<String>,
@@ -78,7 +192,7 @@ struct Session {
     id: Option<String>,
     boundaries: Vec<String>,
     fill: Fill,
-    above: Option<At>,
+    above: Option<Choice>,
     thread_total: Option<TurnTokens>,
 }
 
@@ -105,7 +219,7 @@ fn since(now: TurnTokens, previous: TurnTokens) -> Option<TurnTokens> {
 
 // In the answer's closing transaction. Retrying it cannot add a second note or
 // charge a thread's lifetime total to each of its answers.
-pub(crate) fn finish(tx: &Tx, said: i64, report: &Report) -> Result<(), CoreError> {
+pub(crate) fn finish(tx: &Tx, said: i64, report: &Report, whole: bool) -> Result<(), CoreError> {
     let chat = tx
         .conn
         .query_row("SELECT chat_id FROM chat_said WHERE id=?1", [said], |r| {
@@ -143,13 +257,66 @@ pub(crate) fn finish(tx: &Tx, said: i64, report: &Report) -> Result<(), CoreErro
     let mut state = old.unwrap_or_default();
     state.id = id;
     state.thread_total = report.thread_total;
-    let at = if let Some(scopes) = chat_context::scopes(tx.conn, &row, usage.project)? {
-        chat_context::nearest(tx.conn, &scopes, "long", "at")?
-            .and_then(|v| serde_json::from_value(v).ok())
-            .unwrap_or(At::Percent(80))
-    } else {
-        At::Off
-    };
+    let selected = choice(tx.conn, chat, usage.project)?;
+    let mut waiting = None;
+    let notes = measure(&mut state, selected, said, report, &mut waiting);
+    for words in notes {
+        add_note(tx, chat, &words)?;
+    }
+    if whole
+        && !report.skip_refresh
+        && let Some(job) = waiting
+        && crate::handoff::pending(tx.conn, chat)?.is_none()
+    {
+        crate::handoff::save(tx, chat, &job)?;
+    }
+    tx.conn.execute(
+        "UPDATE chats SET fill=?1 WHERE id=?2",
+        (serde_json::to_string(&state)?, chat),
+    )?;
+    Ok(())
+}
+
+impl crate::Store {
+    pub fn refresh_soon(
+        &self,
+        chat: i64,
+        said: i64,
+        report: &Report,
+    ) -> Result<Option<Refresh>, CoreError> {
+        if report.skip_refresh {
+            return Ok(None);
+        }
+        self.read(|c| {
+            let id = report
+                .session
+                .as_ref()
+                .map(|s| hex(&Sha256::digest(s.as_bytes())));
+            let mut state = session(c, chat)?.filter(|s| s.id == id).unwrap_or_default();
+            let mut job = None;
+            measure(
+                &mut state,
+                choice(c, chat, report.usage.project)?,
+                said,
+                report,
+                &mut job,
+            );
+            Ok(job)
+        })
+    }
+}
+
+// The live hint and the closing transaction use the same crossing and
+// de-duplication rules. Only the latter can schedule work.
+fn measure(
+    state: &mut Session,
+    selected: Choice,
+    said: i64,
+    report: &Report,
+    waiting: &mut Option<Refresh>,
+) -> Vec<String> {
+    let mut notes = Vec::new();
+    let at = selected.level();
     // A silent turn isn't evidence of either a crossing or a return below the level.
     state.fill.used = None;
     state.fill.parts.clear();
@@ -174,35 +341,35 @@ pub(crate) fn finish(tx: &Tx, said: i64, report: &Report) -> Result<(), CoreErro
                         )
                     },
                 );
-                add_note(tx, chat, &note)?;
+                notes.push(note);
             }
             Reading::Current(fill) => {
                 state.fill = Fill {
                     shortened: state.fill.shortened,
                     ..fill.clone()
                 };
-                if let Some(above) = at.reached(fill) {
+                if let Some(mut above) = at.reached(fill) {
+                    let auto = selected.waiting(said, state.fill.shortened);
+                    if matches!(selected, Choice::Automatic { .. }) && auto.is_none() {
+                        above = false
+                    }
                     if above
-                        && state.above != Some(at)
+                        && state.above.map(Choice::trigger) != Some(selected.trigger())
                         && let Some(used) = fill.used
                     {
-                        let words = match (at, fill.of.filter(|n| *n > 0)) {
-                            (At::Percent(_), Some(of)) => format!(
-                                "This chat is {}% full.",
-                                u64::from(used) * 100 / u64::from(of)
-                            ),
-                            _ => format!("This chat uses {}.", tokens(used.into())),
-                        };
-                        add_note(tx, chat, &words)?;
+                        if auto.is_some() {
+                            *waiting = auto
+                        } else {
+                            notes.push(reminder(at, used, fill.of))
+                        }
                     }
-                    state.above = above.then_some(at);
+                    if !above {
+                        *waiting = None;
+                    }
+                    state.above = above.then_some(selected);
                 }
             }
         }
     }
-    tx.conn.execute(
-        "UPDATE chats SET fill=?1 WHERE id=?2",
-        (serde_json::to_string(&state)?, chat),
-    )?;
-    Ok(())
+    notes
 }

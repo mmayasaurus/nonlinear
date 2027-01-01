@@ -3904,7 +3904,10 @@ fn sets_something(op: &WindowOp) -> bool {
             | ChatOp::Plan { .. }
             | ChatOp::Offers { .. }
             | ChatOp::MacKey { .. } => false,
-            ChatOp::Lead { .. } | ChatOp::TakeOffer { .. } | ChatOp::LeaveOffer { .. } => true,
+            ChatOp::Refresh { .. }
+            | ChatOp::Lead { .. }
+            | ChatOp::TakeOffer { .. }
+            | ChatOp::LeaveOffer { .. } => true,
             ChatOp::New { .. }
             | ChatOp::Say { .. }
             | ChatOp::GoOn { .. }

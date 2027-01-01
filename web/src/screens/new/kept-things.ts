@@ -196,8 +196,8 @@ export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begin
   if (name === 'view-name' && /^saved-\d+$/.test(about)) {
     return { title: 'A saved view', words, at: { screen: '/view/:view', parts: { view: about.slice(6) } } }
   }
-  if (name === 'long chat tokens' || name === 'long chat percent') {
-    const title = name === 'long chat tokens' ? 'Chat reminder in tokens' : 'Chat reminder in percent'
+  if (name === 'long chat tokens' || name === 'long chat percent' || name === 'long chat after') {
+    const title = name === 'long chat after' ? 'Number of shortenings' : name === 'long chat tokens' ? 'Context in tokens' : 'Context in percent'
     if (about === 'owner') return { title, words, at: { screen: '/preferences/:page?', parts: { page: 'chats' } } }
     if (about.startsWith('crew-')) return { title, words, at: { screen: '/crew/:page?', choices: { agent: about.slice(5) } } }
     if (about.startsWith('chat-')) return { title, words, at: { screen: '/chats', choices: { chat: about.slice(5) } } }

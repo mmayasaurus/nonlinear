@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import type { Drafting, Sending } from '../../parts/drafts.ts'
 import type { TalkSidebar } from '../../parts/side-tabs/talk-sidebar.ts'
+import type { RefreshAction } from '../../wire/RefreshAction.ts'
 import type { ChatFile } from '../../wire/ChatFile.ts'
 import type { ChatPage } from '../../wire/ChatPage.ts'
 import type { ChatPlace } from '../../wire/ChatPlace.ts'
@@ -48,13 +49,14 @@ export interface GoingAlong {
     another one, and a no stands beside its button. Once an answer begins, let go of a no to
     `stop`, `go_on` and `ask_again`: their buttons come again with the next answer. */
 export type ChatPlaceOfNo =
-  | 'say' | 'stop' | 'go_on' | 'ask_again' | 'older' | 'rename' | 'trash'
+  | 'refresh' | 'say' | 'stop' | 'go_on' | 'ask_again' | 'older' | 'rename' | 'trash'
   | 'tune' | 'usual' | 'money' | 'model' | 'ask_too' | 'start_model' | 'work_pane'
 export type ChatSaving = Partial<Record<ChatPlaceOfNo, Sending>>
 
 /** What somebody does in a chat. `then` is called once the server has it, and not before: it
     puts the words away that were sent. */
 export interface ChatDoes {
+  onRefresh?: (last: number, action: RefreshAction, then?: () => void) => void
   onWork?: (project: number | null) => void
   onSaveMarkdown?: (words: string) => void
   onChatsKey?: (action: 'new' | 'next') => void
