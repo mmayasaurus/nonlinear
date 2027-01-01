@@ -21,7 +21,7 @@
     min-height: 0;
 
     /* The same buttons stay under the pointer when the sidebar goes away. */
-    &:has(> .window-tools) {
+    &:has(> .window-bar) {
       --tools-height: 42px;
       display: grid;
       grid-template-columns: auto minmax(0, 1fr);
@@ -110,6 +110,12 @@
 
   /* ---- The sidebar ---- */
 
+  /* The toolbar still needs all its buttons when the rail is only icons. */
+  .window-bar {
+    grid-area: 1 / 1 / 2 / -1;
+    display: flex;
+    min-width: 0;
+  }
   .window-tools {
     display: flex;
     flex: none;
@@ -161,7 +167,7 @@
     min-width: 0;
     min-height: 0;
 
-    .window-tools ~ & > :is(.side, .set-side) {
+    .window-bar ~ & > :is(.side, .set-side) {
       padding-top: 4px;
     }
   }
@@ -190,7 +196,7 @@
     box-shadow: var(--shadow-menu);
   }
   .window-body[data-sidebar-hidden] > .side-reveal:hover + .side-frame,
-  .window-body[data-sidebar-hidden] > .side-reveal + .side-frame:is(:hover, :focus-within, :has(.row-actions[data-open])) {
+  .window-body[data-sidebar-hidden] > .side-reveal + .side-frame:is(:hover, :focus-within, :has([data-offer][data-open])) {
     display: flex;
   }
 
@@ -201,12 +207,12 @@
     overflow: hidden;
     background: var(--side);
 
-    &:is(:hover, :focus-within, :has(.row-actions[data-open])) {
+    &:is(:hover, :focus-within, :has([data-offer][data-open])) {
       z-index: 3;
       width: 236px;
       box-shadow: var(--shadow-menu);
     }
-    &:not(:hover, :focus-within, :has(.row-actions[data-open])) {
+    &:not(:hover, :focus-within, :has([data-offer][data-open])) {
       :is(.side-head, .side-foot, .side-scroll) {
         min-width: 236px;
       }

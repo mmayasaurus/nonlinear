@@ -113,7 +113,13 @@ test('a section can pass Projects and its draft, icons and hidden edge stay usab
   await expect(headings.first()).toHaveText(/Daily/)
   const edge = page.getByRole('separator', { name: 'Sidebar width' })
   await edge.press('Home')
-  await edge.press('ArrowLeft')
+  await expect(edge).toHaveAttribute('aria-valuenow', '58')
+  await edge.press('Home')
+  const frame = page.locator('.window-body > .screen-frame')
+  expect(await frame.evaluate((node) => node.getBoundingClientRect().left)).toBe(await side(page).evaluate((nav) => nav.getBoundingClientRect().right))
+  const tools = page.getByRole('region', { name: 'Window', exact: true })
+  expect(await tools.evaluate((node) => node.getBoundingClientRect().right)).toBeLessThanOrEqual(
+    await page.getByRole('navigation', { name: 'Tabs' }).evaluate((node) => node.getBoundingClientRect().left))
   await expect(edge).toHaveAttribute('aria-valuetext', 'Icons only')
   await waiting.press('Shift+F10')
   await expect(action(page, 'Move down')).toBeVisible()
@@ -125,4 +131,57 @@ test('a section can pass Projects and its draft, icons and hidden edge stay usab
   await expect(waiting).toBeVisible()
   await page.mouse.move(520, 200)
   await expect(side(page)).toBeHidden()
+})
+
+test('naming a new section cannot take a pin moved in another window', async ({ openWindow, nonlinear }) => {
+  await nonlinear.call({ owner: { set_favorites: { from: [], to: [
+    { id: 1, position: 1, name: 'Daily', href: null, folder: null },
+    { id: 2, position: 2, name: '', href: '/docs', folder: null },
+  ] } } })
+  const page = await openWindow({ path: '/waiting' })
+  const other = await openWindow({ path: '/inbox' })
+  await pinned(page, '/docs').press('Shift+F10')
+  await action(page, 'Move to section').click()
+  await page.getByRole('menu', { name: 'Move to section' }).getByRole('menuitem', { name: 'New section' }).click()
+  const name = page.getByRole('textbox', { name: 'Section name' })
+  await name.fill('Reading')
+  await pinned(other, '/docs').press('Shift+F10')
+  await action(other, 'Move to section').click()
+  await action(other, 'Daily').click()
+  await expect(page.locator('.favorite[data-inside][data-tab-href="/docs"]')).toHaveCount(1)
+  await name.press('Enter')
+  await expect(page.getByRole('dialog', { name: 'New section' })).toContainText('another window')
+  await expect(name).toHaveValue('Reading')
+  await expect(folder(other, 'Reading')).toHaveCount(0)
+})
+
+test('a rename draft stays with the original section', async ({ openWindow }) => {
+  const page = await openWindow({ path: '/waiting' })
+  const name = page.getByRole('textbox', { name: 'Section name' })
+  const create = async () => {
+    await place(page, '/waiting').press('Shift+F10')
+    await action(page, 'New section').click()
+    await name.fill('Daily')
+    await name.press('Enter')
+    await expect(folder(page, 'Daily')).toBeVisible()
+  }
+  const rename = async () => {
+    await folder(page, 'Daily').press('Shift+F10')
+    await action(page, 'Rename').click()
+  }
+  await create()
+  await rename()
+  await name.fill('Unfinished')
+  await page.keyboard.press('Escape')
+  await expect(name).toHaveCount(0)
+  await rename()
+  await expect(name).toHaveValue('Unfinished')
+  await page.keyboard.press('Escape')
+  await expect(name).toHaveCount(0)
+  await folder(page, 'Daily').press('Shift+F10')
+  await action(page, 'Remove section').click()
+  await expect(folder(page, 'Daily')).toHaveCount(0)
+  await create()
+  await rename()
+  await expect(name).toHaveValue('Daily')
 })

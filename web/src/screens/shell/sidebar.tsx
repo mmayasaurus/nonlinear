@@ -332,13 +332,14 @@ export function Edge({ width, isUsual, onWidth, icons }: Pick<SidebarProps, 'wid
   /** Where the pointer was when it took hold, and how wide the sidebar was then. */
   const held = useRef<{ x: number; width: number }>(undefined)
   const [isHeld, setHeld] = useState(false)
+  const minimum = icons ? ICONS : NARROWEST
   const within = (wide: number) => icons && wide < NARROWEST - 32 ? ICONS : Math.round(Math.min(WIDEST, Math.max(NARROWEST, wide)))
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const to =
       event.key === 'ArrowLeft' ? icons && width === NARROWEST ? ICONS : within(width - STEP)
       : event.key === 'ArrowRight' ? within(Math.max(NARROWEST, width + STEP))
-      : event.key === 'Home' ? NARROWEST
+      : event.key === 'Home' ? minimum
       : event.key === 'End' ? WIDEST
       : event.key === 'Enter' ? undefined
       : null
@@ -372,7 +373,7 @@ export function Edge({ width, isUsual, onWidth, icons }: Pick<SidebarProps, 'wid
       aria-orientation="vertical"
       aria-label="Sidebar width"
       aria-controls="sidebar"
-      aria-valuemin={icons ? ICONS : NARROWEST}
+      aria-valuemin={minimum}
       aria-valuemax={WIDEST}
       aria-valuenow={width}
       aria-valuetext={width === ICONS ? 'Icons only' : isUsual ? `${String(width)} pixels, the usual width` : `${String(width)} pixels`}

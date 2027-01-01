@@ -1366,7 +1366,9 @@ test('in the smallest window nothing is cut off, however wide the sidebar is', a
   // As the drawing of the smallest window has it.
   expect(await side.evaluate((nav) => nav.getBoundingClientRect().width)).toBe(224)
   await edge.focus()
-  for (const [key, wide] of [['Home', 212], ['End', 380]] as const) {
+  await keys(page, 'Home')
+  await expect(edge).toHaveAttribute('aria-valuenow', '58')
+  for (const [key, wide] of [['ArrowRight', 212], ['End', 380]] as const) {
     await keys(page, key)
     expect(await side.evaluate((nav) => nav.getBoundingClientRect().width)).toBe(wide)
     await expectNothingCutOff(page, key)
