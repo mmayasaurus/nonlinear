@@ -3859,6 +3859,9 @@ async fn the_window_key_opens_everything_the_owner_may_do() {
                 | ChatOp::MacKey { .. },
             ) => 404,
             WindowOp::Chats(ChatOp::MacAdd { .. }) => 400,
+            // A window still needs this project’s current orchestrator.
+            WindowOp::Chats(ChatOp::Lead { .. }) => 403,
+            WindowOp::Chats(ChatOp::TakeOffer { .. } | ChatOp::LeaveOffer { .. }) => 400,
             // Nobody has seen the file that this one is about.
             WindowOp::ChangeHooks { .. } => 409,
             _ => 200,
@@ -3883,7 +3886,10 @@ fn sets_something(op: &WindowOp) -> bool {
             | ChatOp::MacEngines
             | ChatOp::MacModels
             | ChatOp::MacBefore { .. }
+            | ChatOp::Plan { .. }
+            | ChatOp::Offers { .. }
             | ChatOp::MacKey { .. } => false,
+            ChatOp::Lead { .. } | ChatOp::TakeOffer { .. } | ChatOp::LeaveOffer { .. } => true,
             ChatOp::New { .. }
             | ChatOp::Say { .. }
             | ChatOp::GoOn { .. }
@@ -4295,7 +4301,7 @@ async fn a_copy_that_can_only_be_looked_at_changes_nothing() {
             | WindowOp::BeforeJoin { .. }
             | WindowOp::HistoryTexts { .. }
             | WindowOp::Chats(
-                ChatOp::Open { .. } | ChatOp::MacBefore { .. } | ChatOp::MacKey { .. },
+                ChatOp::Open { .. } | ChatOp::MacBefore { .. } | ChatOp::MacKey { .. } | ChatOp::Offers { .. },
             ) => 404,
             _ => 200,
         };

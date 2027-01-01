@@ -67,7 +67,7 @@ The first choice is in bold. A number can be any other number, or "Never" or "No
 | What gets a new copy ready | **Ask me for each new line** / Run what the file says | "A line in that file runs on your Mac." | A repository's page, in sight. 14 |
 | Agents write on GitHub as | **You** / A second account of yours / An app of yours | "You open it, and you answer for it." | A repository's page, folded. 18 |
 | Keep what was asked and not found | **Yes** / No | "The list holds what your agents asked." | Finding, folded. 21 |
-| What agents may do with a page, in "Share…" (stage 7) | Can write, at first / Can read it / Can't see it, and new here: Can suggest | "A suggestion waits until you look." | The window "Share…", under "Your agents", in sight. Task 22 |
+| What agents may do with a page, in "Share…" (stage 7) | Can read / Can suggest / Can write (default for the page) / Can't see it | "A suggestion waits until you look." | The window "Share…", under "Your agents", in sight. Task 22b |
 | A list job | **10 at once, after a try on 3** / a number / No end | "Many starts use a plan quickly." | At the job. 24 |
 | "What would you do next?" by the clock | **Never** / Each morning / a number | "It uses your plan while nobody looks." | The orchestrator's page, folded. 25 |
 | I'm away | **Off** / Until a time / Until I'm back. Two choices in it, both off at first: *Tell other people* (there once you share with somebody, 9f) and *Let agents go on with small questions* after **30 minutes** / a number | "Your agents go on with their own choice. You read it afterwards." | One and the same from the menu bar icon, from Crew and from your profile. 26 |
@@ -143,7 +143,7 @@ now, on main      2 states ▸ 3 going back · 5 and 6, the parts that only read
 after 12a         7 how full a chat is · 8 a marked passage, and what an answer drew (7a, 8)
 after 12b         4 the way back in a chat (our 3) · 5 the last stop · 9 ask first · 11 the clock · 12 ports for each copy, and a note on the running app (Watching agents 8, 11b) · 16 an idea without a repository (our 2) · 24 a list job
 after 3           6 keys before a push · 14 the ready file · 18 a name on GitHub · 19 pages and changed code (and 7a)
-after 7a          20 beside a page · 21 asked and not found (Finding things) · 22 templates, fields, suggestions (9a) · 23 small things in pages
+after 7a          20 beside a page · 21 asked and not found (Finding things) · 22 templates and fields (9a) · 22b page suggestions · 23 small things in pages
 last              25 look around, and a watched first run (6a, 9b) · 27 small things (2, 12b) ▸ 29
 ```
 
@@ -163,7 +163,7 @@ last              25 look around, and a watched first run (6a, 9b) · 27 small t
 | 3. A chat | How full it is, opened, with what fills it (7) · "Nearly full" and "Go on fresh with a summary" (7) · the line before a quiet, long chat is woken (7) · two marked passages above the text box (8) · "Ask me first", one question with its choices (9) · a diagram and a small page in an answer (8) |
 | 4. Waiting and waking | "No new work: 7 things wait for you" (10) · an appointment with "Now" and "Stop" (11) · "Go on when the limit is over" (11) · "I'm away", on, and what was decided meanwhile (26) |
 | 5. This Mac and a project | What runs where, with Open and Stop (12) · "Only 6 GB left", with who uses most (13) · the ready file and "Let an agent find out" (14) · how fit a project is, point by point (15) · an idea without a repository, and "Make it a project" (16) · versions of the AI programs (17) |
-| 6. Pages | The outline and a folded part (20) · "What does this mean here?" (20) · asked and not found (21) · "To tidy up" (21) · a page whose code changed (19) · a suggestion beside a page (22) · a note on the running app (12) |
+| 6. Pages | The outline and a folded part (20) · "What does this mean here?" (20) · asked and not found (21) · "To tidy up" (21) · a page whose code changed (19) · a suggestion beside a page (22b) · a note on the running app (12) |
 
 - [ ] **Step 3: Commit.** `git commit -m "docs: draw what other apps do well"`
 
@@ -196,7 +196,7 @@ last              25 look around, and a watched first run (6a, 9b) · 27 small t
 
 **Files:** Create: `crates/server/src/{big_removal,would_hit}.rs`. Modify: 12b's `web/pane/`, `pane.rs`, `may_i.rs`, 6d's `moments.rs` and `Protections`. Test: `crates/server/tests/{big_removal,would_hit}.rs`, `web/tests/may-i.spec.ts`. **Waits for:** nothing for the two that read; the question for 12b's Task 15; agents that the owner opens for 6d's Task 47. **Interfaces. Produces:** `big_removal(command: &str, folder: &Path, known: &Known) -> Option<Hit { what: HitWhat, paths: Vec<PathBuf> }>`, pure; `enum HitWhat { Home, Disk, System, MainCopy, OurData, Backups, AddedFolder, ManyOutside(u32) }`; `would_hit(command, folder) -> Option<Hits { files: u32, bytes: u64, made_again: bool, commits: Vec<String> }>`; `in_plain_words(ask: &PermissionAsk) -> Plain { risk: Option<String>, does: String }`; `Protections.last_stop: LastStop`, with `enum LastStop { Off, On { above: Option<u32> } }`, at first `On { above: Some(100) }`. `above: None` is "No end": the number of files alone never stops anything, the other seven kinds still do.
 
-- [ ] **Step 1: The trial, with 12b's:** at "Go ahead" a program is started so that nothing asks. For each program: which way still holds one command? Its own question answered by us in the same second, its hook before a tool (which ends within 2 seconds with 0 and only answers "ask"), or its fence. Where none does, the choice says: "The last stop can't hold this program."
+- [ ] **Step 1: The trial, with 12b's:** at "Go ahead" new websites and the enabled last stop for dangerous removals still ask. For each program: which way still holds one command? Its own question answered by us in the same second, its hook before a tool (which ends within 2 seconds with 0 and only answers "ask"), or its fence. Where none does, the choice says: "The last stop can't hold this program."
 - [ ] **Step 2: Write the failing tests:** `each_usual_way_to_remove_is_known` (a table of 60: `rm -rf ~`, `git clean -fdx`, `find … -delete`, `rsync --delete`, a disk tool, through `sudo`, `xargs` and `sh -c`); `the_word_inside_a_string_or_a_comment_is_nothing`; `inside_its_own_worktree_it_is_quiet`; `it_asks_at_everything_and_after_an_always`; `it_names_what_would_go` ("214 files in dist. All of them can be built again."); `a_script_passes_and_the_page_says_so`; `off_means_no_question_and_one_line_in_the_history`; `the_folder_counts_by_its_place_in_the_project`, so one yes holds in every copy; `a_yes_for_a_kind_of_command_names_the_kind`; `an_always_asks_again_when_the_file_that_the_command_runs_changed`; `a_question_puts_the_risky_part_first_and_the_agents_reason_beside_it`, as the four drawings of stage 11 have it; `a_branch_overwritten_names_its_commits`.
 - [ ] **Step 3: Run, implement, run. It is attacked. Commit.** `git commit -m "server, app: ask before a big deletion, and say what a command would hit"`
 
@@ -211,11 +211,56 @@ last              25 look around, and a watched first run (6a, 9b) · 27 small t
 
 ### Task 7: How full a chat is
 
+In Preferences > Chats (`ChatAroundSet`), "When to suggest a new chat" starts at 80% context used. Token use reads and writes this same threshold. In Task 7b test `both_pages_change_the_same_reminder`.
+
+In a new numbered migration with its own `FROZEN` entry, keep the program’s exact total for each turn or run alongside its attributed counts. Keep these counts separate from the current context reading. For each turn count the text Nonlinear added for rules and memory, tools, files and pages, and room messages. Use reported output for thinking and answers. Assign the remainder to conversation so far only for reported rereads, otherwise to "Not known". Count a helper or review run once as a whole instead of splitting it again. Keep the run, turn, time and scope so retries of the same reading never add to the sum. Test `parts_reconcile_to_reported_totals_without_counting_helpers_or_reviews_twice`. Test summaries after 9h/17.
+
 **Files:** Create: `crates/core/src/fill.rs`, `web/src/screens/chats/Fill.tsx`, `NNNN_chat_fill.sql`. Modify: `talk/mod.rs`, `chats.rs`, `Write.tsx`, 1b's strip of an agent. Test: `crates/server/tests/fill.rs`, `web/tests/chat-fill.spec.ts`. **Waits for:** 12a's Tasks 3 and 6; the summary for 9h's Task 17. **Interfaces. Produces:** `Heard::Fill(Fill { used: Option<u32>, of: Option<u32>, parts: Vec<(FillPart, u32)>, shortened: u32 })`; `enum FillPart { Instructions, Tools, Talk, Pictures, Files, OursAdded }`; `chats.answers_as`, the model that an answer names; `cold(chat, now) -> Option<Cold { quiet_minutes, tokens }>`.
 
 - [ ] **Step 1: The trial, with 12a's:** what does each program say about how full a conversation is, when it shortened it, and for how long a quiet one stays cheap? Where it says nothing: "Not known", never a guess. And before chats work in projects: the same ten small jobs once in a company's own program and once through Nonlinear, with the use of both written down and kept as a test.
-- [ ] **Step 2: Write the failing tests:** a small mark beside the text box, in words too: "Half full", "Nearly full. It will soon forget the beginning."; a press shows what fills it, with what Nonlinear itself added as a line of its own; a line in the chat when the program shortened it; "Go on fresh with a summary" begins a new chat with a summary whose lines each name a message (9h's `summary::check`, which has to take the numbers of a chat's messages too); before a message goes into a chat that was quiet for longer than its program keeps it cheap: "Quiet for 3 hours. It reads about 180,000 tokens again, on account 2.", with "Send", "Go on fresh with a summary" and "Don't tell me again"; `the_model_that_answers_isnt_the_one_that_was_picked` is marked at the answer; each run says in one line what Nonlinear added to it.
+- [ ] **Step 2: Write the failing tests:** suggest a new chat at 80% context used by default (Task 7b), without starting one automatically. Show a small mark beside the text box, in words too: "50% context used", "Nearly full. It will soon forget the beginning."; a press shows what fills it, with what Nonlinear itself added as a line of its own; a line in the chat when the program shortened it; "Go on fresh with a summary" begins a new chat with a summary whose lines each name a message (9h's `summary::check`, which has to take the numbers of a chat's messages too); before a message goes into a chat that was quiet for longer than its program keeps it cheap: "Quiet for 3 hours. It reads about 180,000 tokens again, on account 2.", with "Send", "Go on fresh with a summary" and "Don't tell me again"; `the_model_that_answers_isnt_the_one_that_was_picked` is marked at the answer; each run says in one line what Nonlinear added to it.
 - [ ] **Step 3: Run, implement as drawn, run. Commit.** `git commit -m "core, web: show how full a chat is, and with what"`
+
+### Task 7b: Token use in Preferences
+
+**Using fewer tokens** *(the owner, on 2026-12-31: "is there anything that we can do to increase token efficiency within the whole app thingy? And/or, like, a "token efficiency" section in the settings where users can toggle on/off certain things that may contribute to heavier/lighter token use? Thoughts?" Shown to the owner the same evening and approved: "I like your plan re: tokens!!!")*
+
+**Waits for:** Task 7. **Files:** `web/src/screens/preferences/TokenUse.tsx`, `crates/core/src/fill.rs`, `web/tests/token-use.spec.ts`. **Drawings:** `TokenUse`, `TokenUseDark`, `TokenUseSmall`, `TokenUseLess`, `TokenUseCustom`, `TokenUseAtPrices`.
+
+- [ ] **Step 1. Count what this Mac reports.** In Preferences below "By AI" (below Permissions with one AI), show "Last 7 days" for all chats, an AI, a team, a project or one chat. Use Task 7’s saved counts. Say "about" for the parts, never the reported sum. For the first day show "Counted since …". Beside "Tokens", the little i says "Pieces of text that an AI reads and writes. Your plan or key pays for them." Show the conversation so far, files and pages, "Thinking and answers" (the AI’s own output, also shown under Effort), tools, rules and memory, helpers, reviews and room messages, largest first, with bars, counts and shares of the known total. Count each token once. Show "Not known" for a program that doesn't report usage. Once at least ten issues have finished, also show tokens per finished issue for that selection and period. Test `known_shares_add_up_and_the_tenth_issue_shows_the_average`.
+Use the same "Tokens / At API prices" control and dated numbers as Usage and stats (1b, Task 18b) for the selected scope and seven days. Change the total, source bars, shares, per-issue average and setting amounts together. Link to "Usage and stats". In `TokenUseAtPrices` keep the tokens for a source without a price, name it at the sum and leave it out of dollar totals and shares. Keep key charges separate. Test `token_use_matches_usage_and_stats_in_both_units`.
+
+- [ ] **Step 2. Use the original settings.** This page keeps no setting of its own. Each control reads and changes the same setting as at its original location. A change in either place shows in both. Show Effort, Helpers (including Ultracode), Reviewers, Tools described at the start, Memory, Rule files, Room messages and When to suggest a new chat. Give each its approximate use over those seven days, one line about what changes if you turn it down and a link such as "Also in Tuning". Show the biggest first, keeping changes and anything needing attention visible. "Show N more" opens the rest in place, up to 100 at a time, with "Show fewer" and keyboard scrolling. Only include settings supported here, even in presets and "Apply to all…". Reset removes just this override. Undo restores exactly the previous value or absence here. Use the usual overrides, "Changed for this project · Reset" or "Changed for this chat · Reset", and "Apply to all…" with a preview and Undo. Test `the_same_setting_changes_from_either_page`.
+| Setting | Where it can change |
+|---|---|
+| Effort | All chats, AI, project, chat |
+| Helpers, including Ultracode | All chats, AI, project, chat |
+| Number of reviews | All chats, team, project |
+| When to suggest a new chat | All chats, AI, project, chat |
+| Room messages | All chats, project |
+| Tools described at the start | All chats, AI, team, project, chat |
+| Memory | All chats, AI, project, chat |
+| Rule files | All chats, AI, project, chat |
+
+Test `unsupported_settings_are_absent_and_undo_restores_the_exact_scope`, including an AI and a single chat with no review count.
+
+- [ ] **Step 3. Offer three choices.** "Balanced" restores exactly the first settings of a new Nonlinear. Set these defaults at the original controls, including the 80% reminder in Task 7. These are the only six settings a choice can change.
+
+| Setting | Use less | Balanced | Best results |
+|---|---|---|---|
+| Effort | One step lower | Model default | High |
+| Helpers, including Ultracode | Off | As in its own app, Ultracode off | On, including Ultracode where available |
+| Number of reviews | 1 | 1 | 3 |
+| Suggest a new chat at | 70% context used | 80% context used | 90% context used |
+| Room messages with a mention or question | Only the message itself | With 2 earlier ones | With 5 earlier ones |
+| Tools described at the start | Up to 5 | Up to 20 | All |
+
+Keep the program’s own loading where it can find tools itself. The description limit applies where Nonlinear chooses when to use `find_tool`. Lower effort by one step on the chosen model’s scale, stopping at its lowest step. Keep the rules for which helpers can run and the exceptions for chats that only talk. Changing the count never turns reviews on or off.
+
+Before applying a choice, list every change with the old and new values. From Balanced, "Use less" offers "Change 5 settings" and "Cancel". Undo restores every change. A manual change shows "Custom". No choice changes permissions, memory, rule files or models. Test `balanced_matches_a_new_install_and_undo_restores_every_override`.
+
+- [ ] **Step 4. Suggest only what this Mac’s numbers support.** Show at most three suggestions, never suggest a model. For example, "Sentry was on in 14 chats and used in none. Turn it off for new chats?" Offer "Turn off for new chats", "Not now" and a way to dismiss it for good. Near a limit, offer "Use less" once. Never change anything automatically. Keep page formatting and headings, keep normal answers and always say what was omitted and how to read it all. No single score and no prediction of savings. Test `a_limit_never_changes_a_setting_and_a_dismissed_tip_stays_gone`.
+- [ ] **Step 5. Compare the results.** Repeat the ten small jobs from Task 7, Step 1, once in the company’s program and once through Nonlinear, with both "Use less" and "Best results". Compare with the original runs. For each job and run record tokens, whether it finished and how many tries it took.
 
 ### Task 8: In an answer: reply to a marked passage, and see what it drew
 
@@ -250,7 +295,7 @@ last              25 look around, and a watched first run (6a, 9b) · 27 small t
 
 *The list of what runs, its lines and `StopRunning` are built by [Watching agents](2026-12-29-watching-agents.md), Tasks 7 to 9. This task gives each copy its ports, puts them on those lines, and adds the note.*
 
-**Files:** Create: `NNNN_ports.sql`. Modify: `crates/server/src/running.rs`, `web/src/screens/crew/running.tsx` and `web_view.rs` of that plan, 12b's `runner.rs`, 11b's `runs.rs`, 9h's `non app`, stage 3's `start.rs`, 5's crew page, stage 8's `notes.rs`. Test: `crates/server/tests/running.rs`, `crates/app/src/web_view_tests.rs`, `web/tests/app-note.spec.ts`. **Waits for:** Task 8 of that plan; the ports for 11b's Task 12 and stage 3's Task 5; the note for stage 8's Task 3 and 9h's Task 18. **Interfaces. Consumes:** `running::of`, `Running.port`. **Produces:** `ports(clone_id, folder, first)`, ten numbers for each worktree; `NONLINEAR_PORT` and `NONLINEAR_PORT_1` to `_9` for its commands; `PinnedTo::AppSpot { run, address, mark: Mark, picture: ProofFile, words: String }`.
+**Files:** Create: `NNNN_ports.sql`. Modify: `crates/server/src/running.rs`, `web/src/screens/crew/running.tsx` and `web_view.rs` of that plan, 12b's `runner.rs`, 11b's `runs.rs`, 9h's `non app`, stage 3's `start.rs`, 5's crew page, stage 8's `notes.rs`. Test: `crates/server/tests/running.rs`, `crates/app/src/web_view_tests.rs`, `web/tests/app-note.spec.ts`. **Waits for:** Task 8 of that plan; the ports for 11b's Task 12 and stage 3's Task 5; the note for stage 8's Task 3 and 9h's Task 18. Test the running app after 9h/24. **Interfaces. Consumes:** `running::of`, `Running.port`. **Produces:** `ports(clone_id, folder, first)`, ten numbers for each worktree; `NONLINEAR_PORT` and `NONLINEAR_PORT_1` to `_9` for its commands; `PinnedTo::AppSpot { run, address, mark: Mark, picture: ProofFile, words: String }`.
 
 - [ ] **Step 1: Write the failing tests:** `two_worktrees_never_get_the_same_numbers`, also after a restart; `a_number_that_something_else_holds_is_passed_over`; `a_project_that_doesnt_read_the_variable_is_named`; a line with a port has "Open", which shows it in the Browser; `non app` answers from the list.
 - [ ] **Step 2: The note.** A press on the running app, with "Note" switched on, takes a picture and pins a note to that spot, with the words that stand there; `whoever_has_the_issue_hears_it_at_the_next_action`; `the_picture_is_an_attachment_and_in_the_next_backup`; `a_newer_commit_says_that_the_spot_may_have_moved`; `the_app_itself_gets_no_press_while_note_is_on`; `a_page_from_elsewhere_cant_be_noted_on`.
@@ -325,12 +370,37 @@ last              25 look around, and a watched first run (6a, 9b) · 27 small t
 - [ ] **Step 1: Write the failing tests:** `a_search_with_nothing_or_only_far_hits_is_counted`; `alike_questions_are_one_line` ("Asked 6 times by 3 agents: how do we name branches?"); `what_the_asker_couldnt_see_never_shows_through_the_list`; "Write it", "Let an agent draft it" and "Not needed"; `off_keeps_nothing`. "Look for what no longer fits", on a press: `an_agent_gets_only_pairs_that_are_close`; `each_finding_stands_beside_its_text_and_changes_nothing`; `it_says_what_it_will_use_before`. **"To tidy up"** in Docs: never checked, overdue, linked from nowhere, dead links, files that no page uses, each with a press for several at once.
 - [ ] **Step 2: Run, implement as drawn, run. Commit.** `git commit -m "core, web: list what was asked and not found, and what no longer fits"`
 
-### Task 22: Templates, fields and suggestions for pages
+### Task 22: Templates and fields for pages
 
-**Files:** Create: `crates/core/src/page_templates.rs`. Modify: 9a's `templates.rs`, 7a's `pages.rs`, `write.rs` and live block, `crates/non/src/pages.rs`. Test: `crates/core/tests/{page_templates,page_fields,page_suggest}.rs`. **Waits for:** 9a's Task 3; 7a's Tasks 4, 5, 8 and 12; the kinds of field from stage 4's Task 4. **Interfaces. Produces:** `TemplateKind::Page`, with places to fill in; `non page new --template decision`; the live block `pages`, with lines such as `state: accepted`; the choice "Can suggest" in "Share…", under "Your agents" (`agents_may` of 7a's Task 5, which has the word already); `PageSuggested { page, by, new_text, at }`.
+**Files:** Create: `crates/core/src/page_templates.rs`. Modify: 9a's `templates.rs`, 7a's `pages.rs`, `write.rs` and live block, `crates/non/src/pages.rs`. Test: `crates/core/tests/{page_templates,page_fields}.rs`. **Waits for:** 9a's Task 3; 7a's Tasks 4, 5, 8 and 12; the kinds of field from stage 4's Task 4. **Interfaces. Produces:** `TemplateKind::Page`, with places to fill in; `non page new --template decision`; the live block `pages`, with lines such as `state: accepted`.
 
-- [ ] **Step 1: Write the failing tests:** `a_template_says_what_a_good_decision_looks_like`, to people and agents alike; `a_place_that_wasnt_filled_in_is_named`; `no_script_runs_from_a_template`; `a_pages_properties_are_its_fields_and_stay_as_written`; `a_list_of_pages_by_a_field` (all accepted decisions about billing), for the owner and by `non`; `with_can_suggest_a_write_becomes_a_text_beside_the_page`, with the look and the three answers of every suggestion ("Take it", "Change it", "Leave it"; 9a, Task 7) and a line in the Inbox under "Suggested"; `a_refused_big_rewrite_waits_there_too`; `it_is_a_choice_for_one_page_and_not_how_things_begin`.
-- [ ] **Step 2: Run, implement, run. Commit.** `git commit -m "core, non: templates, fields and suggestions for pages"`
+- [ ] **Step 1: Write the failing tests:** `a_template_says_what_a_good_decision_looks_like`, to people and agents alike; `a_place_that_wasnt_filled_in_is_named`; `no_script_runs_from_a_template`; `a_pages_properties_are_its_fields_and_stay_as_written`; `a_list_of_pages_by_a_field` (all accepted decisions about billing), for the owner and by `non`.
+- [ ] **Step 2: Run, implement, run. Commit.** `git commit -m "core, non: templates and fields for pages"`
+
+### Task 22b: Suggest changes to a page
+
+Prove the sharing controls from 7/6 and 9f/11b here. Test `each_agent_or_person_can_only_suggest_or_decide_as_allowed` through the window, `non` and MCP. An explicitly authorized agent uses `non suggestion NUMBER --accept --version N` or `non suggestion NUMBER --decline --why "…" --version N` and one MCP tool `decide_suggestion` with the same fields. Require the version read. Refuse a stale decision with the new text, and any decision on work the agent wrote or helped with. Record who decided in history.
+
+Authors can withdraw pending suggestions. Trash and restore them with the page. Recheck access on each answer and Undo, even in an open Inbox. If decision rights lapse, replace the text with "You can't answer this any more". Shared reports and guides allow comments only, never suggestions. Test `withdraw_trash_restore_and_loss_of_rights_in_an_open_inbox`.
+
+**Suggesting changes to a page** *(the owner, on 2026-12-31: "for the "can read/can suggest/can write"--do we have a "suggest" functionality for docs pages and whatnot, where agents/users can propose changes that the page owner chooses whether to approve? Or is there some other way that "suggest" works? Or is it not a feature yet and needs to be built in?")*
+
+**Waits for:** Task 22, 7/22 for notes and 7/6 for access. Test the owner and agents first. The proof for other people also needs 9f/11b. **Files:** `crates/core/src/page_suggest.rs`, `crates/non/src/pages.rs`, `web/src/parts/Suggested.tsx`, the page editor and Inbox. Test in `crates/core/tests/page_suggest.rs` and `web/tests/page-suggest.spec.ts`.
+**Drawings:** `PageSuggest` (also Dark and Small), `PageSuggestMode`, `PageSuggestChanged`, `PageSuggestBig`, `PageSuggestAgents` and `InboxSuggested` (also Dark and Small).
+
+- [ ] **Step 1. Keep suggestions separate from the page.** Give each passage a suggestion with its original version and text, proposed text, author, time, one line explaining why, replies and decision. Keep changes that only make sense together, such as a rename in six places, under one decision. Test `one_rename_is_one_suggestion_but_unrelated_passages_are_separate`.
+- [ ] **Step 2. Use the same rights for agents and people.** "Can read", "Can suggest" (including notes and replies), "Can write", or "Can't see it". With "Can suggest", ordinary agent writes through `non` and MCP become suggestions. Ask for the reason and tell the agent what happened. Writers can choose to suggest. People, including the owner, can switch between "Editing" and "Suggesting". Lock the latter for someone who can only suggest. Test `with_can_suggest_a_write_becomes_a_text_beside_the_page` and `it_is_a_choice_for_one_page_and_not_how_things_begin`.
+- [ ] **Step 3. Review in place.** Underline additions and strike through deletions, including headings, pictures and table cells. Keep the colors. Use “added” and “removed” for screen readers, with no visible plus or minus signs. A card shows who, when, why, replies and "Accept", "Edit", "Decline". Show the count, "Next", "Accept all", "Decline all" and "Hide suggestions". Compare a rewrite of more than half the page side by side, section by section. Test `a_refused_big_rewrite_waits_there_too`.
+- [ ] **Step 4. Check each decision, even in a batch.** The page owner and people who can write decide. An agent needs the owner’s explicit tick for this page, off by default, and can never decide a suggestion it wrote or helped with. Follow the passage with the same merge used on save. If it changed, show "This part has changed since" with both texts and wait for review. Never drop it or accept it blindly. Test `accept_all_skips_changed_passages_and_an_agents_own_suggestions`.
+- [ ] **Step 5. Keep the history.** Acceptance makes a version naming both the author and the person or agent who accepted it. Undo restores the page and the suggestion. Keep declined changes under "Past suggestions". Tell the author the outcome and any reason so the agent can avoid repeating it. Test `undo_restores_the_passage_and_its_suggestion`.
+- [ ] **Step 6. Show what is true.** Search, passages and `non page` give the current text and a count such as "3 suggestions are waiting". `--suggestions` shows the proposals. The Inbox lists every proposal under "Suggested" with the passage and the same actions. Decisions show in both places. Suggestions never block an agent or go to "Waiting on you". Test `pending_words_stay_out_of_search_and_an_inbox_decision_updates_the_page`.
+- [ ] **Step 7. Notify the right people.** **The owner hears about it** *(the owner, the same evening: "should edit suggestions also send a notification to the owner of the page, so they can decide whether or not to accept? And yes I love having that work beyond docs as well!!")*.
+
+  - The page owner and people who can write on the page and follow it always get a counted notice in Inbox > Suggested. Bundle unanswered changes by page and author. Further suggestions from the same author join the notice. Show the passage and let recipients decide it there. The first decision counts for everyone. Clear that suggestion for the others, keeping any unanswered ones. Test `one_notice_per_page_and_author_and_the_first_answer_counts_for_all`.
+  - Preferences > Notices has "Suggested changes", with "From people" on at first and "From agents" off. These switches affect only Mac notifications. Offer "Open", never "Accept". Test `mac_notice_settings_never_hide_inbox_suggestions`.
+  - Send decisions and reasons back to the author, to a person’s Inbox or in one line with all answers on an agent’s next turn. Never block work. Apply the same notice rules to issues, goals, decisions, rules and canvases. Test `answers_reach_people_in_the_inbox_and_agents_together_next_turn`. See `SettingsNotices` and `InboxSuggested`.
+
+- [ ] **Step 8. Reuse the same part** for issue descriptions, "Done means", project goals and decisions, alongside the existing rule and issue field suggestions. On a canvas keep the two versions side by side with "Use this one" or "Remove".
 
 ### Task 23: Small things that people miss in pages
 
@@ -346,7 +416,9 @@ last              25 look around, and a watched first run (6a, 9b) · 27 small t
 
 ### Task 24: The same small job over a long list
 
-**Files:** Create: `crates/server/src/list_job.rs`, `NNNN_list_jobs.sql`. Modify: 12b's helpers, 6c's jobs. Test: `crates/server/tests/list_job.rs`, with stand-ins. **Waits for:** 12b's Task 15b; 6's Task 15 for the limits. **Interfaces. Produces:** `list_jobs(id, question, form, of_kind, made_by)`, `list_lines(job_id, item, state, answer, account)`; `OwnerOp::{TryListJob { job, first: u32 }, RunListJob { job }}`; `form::check(answer, form) -> Result<Row, BadRow>`, pure.
+Choose issues, pages or files and press "Do this for each…", or open an agent’s suggestion in the Inbox. In `LongJobNew` check the inputs, instructions, answer format, worker and limit. Only the owner can create the job with those inputs and try the first three. Show their answers and ask before doing the rest. Test the limit separately once 6/15 is in. Under Automations > Long jobs (`LongJobs`) show all jobs, progress, what remains and Stop or Resume. Test `a_suggestion_starts_nothing_and_resume_skips_the_trial_and_finished_items`.
+
+**Files:** Create: `crates/server/src/list_job.rs`, `NNNN_list_jobs.sql`. Modify: 12b's helpers, 6c's jobs. Test: `crates/server/tests/list_job.rs`, with stand-ins. **Waits for:** 12b's Task 15b; 6's Task 15 for the limits. **Interfaces. Produces:** `list_jobs(id, question, form, of_kind, made_by, worker, run_limit, state)`, `list_lines(job_id, item, state, answer, account)`; `Op::SuggestListJob(ListJobDraft)`, `OwnerOp::{NewListJob { draft: ListJobDraft, suggestion: Option<i64> }, TryListJob { job, first: u32 }, RunListJob { job }, StopListJob { job }, ResumeListJob { job }}`; `form::check(answer, form) -> Result<Row, BadRow>`, pure.
 
 - [ ] **Step 1: Write the failing tests:** `a_list_of_files_issues_pages_or_lines`; `every_answer_has_the_same_form_or_is_asked_once_more`; `it_tries_three_first_and_shows_them`; `the_number_of_starts_and_the_share_of_each_plan_stand_there_before`; `what_is_finished_is_kept_and_only_the_rest_runs_again`; `it_spreads_over_accounts_as_who_does_what_says`; `ten_at_once_at_first`; `a_used_up_plan_rests_it`; the result is one table, as CSV too; an agent can only suggest one.
 - [ ] **Step 2: Run, implement, run. Commit.** `git commit -m "server: ask the same small thing over a long list"`
@@ -401,7 +473,7 @@ last              25 look around, and a watched first run (6a, 9b) · 27 small t
 
 - **Its 25 missing ideas, in its order:** 1 in Tasks 2 to 4 · 2 in 7 · 3 in 11 · 4 in 9 · 5 in 5 · 6 in 6 · 7 in 16 · 8 in 19 · 9 in 8 · 10 in 10 · 11 in 12 · 12 in 14 · 13 in 12 · 14 in 13 · 15 in 17 · 16 in 5 · 17 in 15 · 18 in 25 · 19 in 21 · 20 in 18 · 21 in 21 · 22 in 24 · 23 in 20 · 24 in 25 · 25 in 20.
 - **The ten that our plans had, but smaller:** tell me when it is done, going on after a limit, awake while agents work, and keeping at a pull request in 11 · the warning before a cold chat in 7 · what an agent decided without asking, and "I'm away", in 26 · one file that gets every copy ready in 14 · a question in plain words in 5 · drawings and small pages in an answer in 8.
-- **The five that a plan named and nobody built:** a note on the running app in 12 · templates for pages, fields on pages, and "suggest in place of change" in 22 · asking right where you are in 20.
+- **The five that a plan named and nobody built:** a note on the running app in 12 · templates and fields for pages in 22 · suggestions in 22b · asking right where you are in 20.
 
 ## Already there
 
@@ -465,7 +537,7 @@ The first 24 are about apps for coding agents, the others about apps for documen
 | 39 | Updates break the start | A phone one version behind still works; one first choice for looking | Task 27, Step 4; Task 28, Step 4 |
 | 40 | Hidden limits run out | A word at 70 percent of a free day | "Where it runs", Task 8 |
 | 41 | Add-ons and tricked agents | FileVault is looked at; agents that read and also open addresses are named | Task 28, Step 4 |
-| 42 | Who may see what | "Share…", "Your agents": "Can suggest" | Task 22 |
+| 42 | Who may see what | "Share…", "Your agents": "Can suggest" | Task 22b |
 | 43 | No reminders | Nothing new: 9h has them, and an issue can repeat (9a). One can stand at a line of a page | Task 28, Step 5 |
 | 44 | Needs a connection | Awake while any agent works | Task 11 |
 | 45 | Old pages pile up | "To tidy up" | Task 21 |
@@ -475,11 +547,11 @@ The first 24 are about apps for coding agents, the others about apps for documen
 
 ## Later, by name
 
-The 31 next in line of the comparison, in its order. No task builds them.
+The 31 next in line of the comparison, in its order. No task builds them, except those that say "Planned since".
 
 | | What | Where it would fit |
 |---|---|---|
-| 1 | Find your place in a long chat | 12, Task 6 |
+| 1 | Find your place in a long chat | Planned since: 12, Task 7b |
 | 2 | A web address for the app you are building, while it runs | 11, Task 12, with Where it runs |
 | 3 | Look through the whole code for security holes, as a list | 9c, as a kind of review |
 | 4 | Black out a secret in a text and in its older versions | 7, Task 4, with the trash |
@@ -491,21 +563,21 @@ The 31 next in line of the comparison, in its order. No task builds them.
 | 10 | Pages close to what you are reading | Finding things, Task 6 |
 | 11 | Put a page away with a reason, while its links work | 7, Task 5 |
 | 12 | Words inside pictures can be found | Finding things, Task 5 |
-| 13 | Choose your own keys, and press a key to see what it does | 4, with `keys.ts` |
+| 13 | Choose your own keys, and press a key to see what it does | Planned since: 12, Task 7b, second half |
 | 14 | A goal that is a number | 6, Task 10 |
-| 15 | Fix an old message, and bring back what you typed | Task 4 here |
+| 15 | Fix an old message, and bring back what you typed | Task 4 here. Bringing back is planned since: 12, Task 7b |
 | 16 | Watch whether a change works after it went out | 9b, releases |
 | 17 | Automations that end on a day | 9b, Task 6 |
 | 18 | Sounds for done and waiting | 1b's notices |
 | 19 | All open boxes from all pages in one list | 7, Task 12 |
 | 20 | Say how finished a page is | Task 22 here, as a field |
-| 21 | Pieces of text to use again | 9a, Task 3 |
+| 21 | Pieces of text to use again | 9a, Task 3. In chats planned since: 12, Task 7b, second half |
 | 22 | Tidy up the shared brain by itself, with undo | 1b, Task 13 |
 | 23 | Hide private things while the screen is shared | 9f |
-| 24 | Named arrangements of the window | 4, Task 14 |
+| 24 | Named arrangements of the window | Planned since: 4, Task 14b |
 | 25 | Many pages as a public website | 9d, Task 16 |
 | 26 | Take over the browser for one step, then hand it back | Planned since, with the Browser: [Watching agents](2026-12-29-watching-agents.md), Task 4 |
-| 27 | Mark as unread again, and a line where the new begins | 1b's Inbox |
+| 27 | Mark as unread again, and a line where the new begins | 1b's Inbox. In chats planned since: 12, Task 7b |
 | 28 | A page as a well laid out PDF | 7, Task 10 |
 | 29 | Cut a page in two, or make two pages one | 7, Task 5 |
 | 30 | Filters that mean "me" and "the page I stand on" | 9h, Task 5 |

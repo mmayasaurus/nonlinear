@@ -131,22 +131,36 @@ pub(crate) fn retired(name: &str) -> Failed {
 pub(crate) const SPELLING: &str =
     "Check how it is spelled, or ask the owner to add it to the crew.";
 
-/// Repeat a name that the next command can't get from its surroundings.
-/// Keep a full path from the app's instructions, too.
-pub(crate) fn non_for(agent: Option<&str>) -> String {
+/// Keep a full path from the app's instructions, before quoting it for the shell.
+pub(crate) fn non_word() -> String {
     let path = crate::hooks::this_non();
     let here = std::path::Path::new(&path);
-    let non = if std::env::args_os().next().is_some_and(|word| word != "non")
+    if std::env::args_os().next().is_some_and(|word| word != "non")
         && (here.ends_with("Contents/MacOS/non") || here.ends_with(".local/bin/non"))
     {
-        for_a_shell(&path)
+        path
     } else {
         "non".into()
-    };
+    }
+}
+
+/// Repeat a name that the next command can't get from its surroundings.
+pub(crate) fn non_for(agent: Option<&str>) -> String {
+    let non = for_a_shell(&non_word());
     match agent {
         Some(name) => format!("{non} --agent={}", for_a_shell(name)),
         None => non,
     }
+}
+
+/// A copied command must go to the same board, even outside the practice window.
+pub(crate) fn command_for(named: Option<&Named>, practice: bool) -> String {
+    let explicit = named.filter(|n| n.source == Source::Option);
+    let mut non = non_for(explicit.map(|n| n.name.as_str()));
+    if practice {
+        non.push_str(" --practice");
+    }
+    non
 }
 
 /// Adds an option to a command that somebody may copy.
@@ -161,13 +175,13 @@ pub(crate) fn with_option(command: &mut String, name: &str, value: Option<&str>)
 }
 
 /// Options must come before the -- that protects a file name beginning with a dash.
-pub(crate) fn attach_line(id: &str, path: &std::path::Path, options: &str) -> String {
+pub(crate) fn attach_line(non: &str, id: &str, path: &std::path::Path, options: &str) -> String {
     let path = path.to_string_lossy();
     let file = for_a_shell(&path);
     if path.starts_with('-') {
-        format!("non attach {id}{options} -- {file}")
+        format!("{non} attach {id}{options} -- {file}")
     } else {
-        format!("non attach {id} {file}{options}")
+        format!("{non} attach {id} {file}{options}")
     }
 }
 
@@ -680,14 +694,27 @@ pub(crate) fn failed_for(non: &str, error: ClientError, command: &Command) -> Fa
             }
             failed
         }
-        ClientError::Refused(body) => Failed {
-            stand_down: body.stand_down.map(Into::into),
-            nothing_done: body.nothing_done,
-            message: body.message,
-            detail: body.detail,
-            notice: body.notice.map(Box::new),
-            hint: None,
-        },
+        ClientError::Refused(mut body) => {
+            // For sign-off elsewhere, still_on_shift puts the command in the refusal itself.
+            // Leave the name before it and the quoted folder below it alone.
+            if non != "non"
+                && matches!(command, Command::SignOff)
+                && body.stand_down.as_deref() == Some("name_in_use")
+                && body.detail["same_place"] == false
+                && let Some((line, folder)) = body.message.split_once('\n')
+                && let Some((before, after)) = line.rsplit_once("`non sign-on --take-over`")
+            {
+                body.message = format!("{before}`{non} sign-on --take-over`{after}\n{folder}");
+            }
+            Failed {
+                stand_down: body.stand_down.map(Into::into),
+                nothing_done: body.nothing_done,
+                message: body.message,
+                detail: body.detail,
+                notice: body.notice.map(Box::new),
+                hint: None,
+            }
+        }
     }
 }
 

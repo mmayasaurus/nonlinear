@@ -24,12 +24,14 @@ const has = (place: string, words: string) => hasWords(issue, { place, words, at
 
 test('words that were sent are found where they went, and only there', () => {
   for (const [place, words] of [
-    ['title', 'Dye it twice'], ['description', 'With indigo.'], ['comment', 'It smells. '], ['check 1700000000000', 'It smells.'], ['new line 2', 'It is blue'],
+    ['title', 'Dye it twice'], ['description', 'With indigo.\n'], ['comment', 'It smells. '], ['check 1700000000000', 'It smells.'], ['new line 2', 'It is blue'],
     ['line 4', 'It is blue'], ['tick 5', 'I felt it.'], ['comment 1', 'It smells.'], ['answer 6', 'Dark'],
   ] as const) {
     expect(has(place, words), place).toBe(true)
     expect(has(place, 'Something else'), place).toBe(false)
   }
+  expect(has('description', 'With indigo.')).toBe(false)
+  expect(has('comment 1', '    It smells.')).toBe(false)
 })
 
 test('the same words from before, by somebody else or in another line don’t count', () => {
@@ -82,11 +84,11 @@ const isThere = () => ({ comments: [comment(1, 'It smells.', { at: Date.now() })
 const draftOf = (store: Store, id: string, place: string) => store.drafts(id).drafts[place]?.text
 
 /** Send from the issue page, and let the test decide when the answer comes. */
-async function post(comments: typeof issue.comments = []) {
+async function post(comments: typeof issue.comments = [], written = 'It smells.') {
   const { opens } = await page()
   const id = 'TST-1'
-  const body = 'It smells.'
-  const { server, store } = await opens(id, 'comment', body, () => ({ comments }))
+  const body = written.trim()
+  const { server, store } = await opens(id, 'comment', written, () => ({ comments }))
   server.byHand.add('comment')
   const { StoreProvider } = await import('../../store/hooks.tsx')
   const { useSendsFrom } = await import('./sent.ts')
@@ -140,6 +142,17 @@ test('if the window loses its answer, the next page can still find the saved com
   expect(draftOf(store, 'TST-1', 'comment')).toBeUndefined()
 })
 
+test('a reload after sending a comment leaves only what was written next', async () => {
+  const kept = session()
+  const written = '  It smells.  '
+  await post([], written)
+  const { takeOutSaved, opens } = await page()
+  const { store } = await opens('TST-1', 'comment', `${written}\nIt is blue.`, isThere)
+  takeOutSaved(store)
+  await waitFor(() => { expect(kept()).toBe('') })
+  expect(draftOf(store, 'TST-1', 'comment')).toBe('It is blue.')
+})
+
 test('words that got there are taken out of their field after a load', async () => {
   const kept = session()
   ;(await page()).noteWords('TST-1', 'comment', 'It smells.')
@@ -149,6 +162,16 @@ test('words that got there are taken out of their field after a load', async () 
   takeOutSaved(store)
   await waitFor(() => { expect(draftOf(store, 'TST-1', 'comment')).toBeUndefined() })
   expect(kept()).toBe('')
+})
+
+test('indentation added to a description while saving survives a reload', async () => {
+  const kept = session()
+  ;(await page()).noteWords('TST-1', 'description', 'With indigo.')
+  const { takeOutSaved, opens } = await page()
+  const { store } = await opens('TST-1', 'description', '    With indigo.', () => ({ description: 'With indigo.' }))
+  takeOutSaved(store)
+  await waitFor(() => { expect(kept()).toBe('') })
+  expect(draftOf(store, 'TST-1', 'description')).toBe('    With indigo.')
 })
 
 test('if nobody answers whether they got there, that isn’t forgotten, and it is asked once somebody does', async () => {

@@ -71,6 +71,10 @@ test('a rule for one agent stands under it, and the page says what that agent ge
   const { text } = await (await nonlinear.asAgent('agent-a')).call('rules')
   await expect(page.getByRole('region', { name: 'Word for word' }).locator('.house-exact')).toHaveText(text)
   expect((await (await nonlinear.asAgent('agent-b')).call('rules')).text).toBe('')
+  const crew = await openWindow({ path: '/crew' })
+  await crew.getByRole('button', { name: 'More about agent-a' }).press('Enter')
+  await crew.getByRole('menuitem', { name: 'View rules' }).press('Enter')
+  await expect(crew.getByRole('region', { name: 'Word for word' }).locator('.house-exact')).toHaveText(text)
 })
 
 for (const { name, ...look } of looks) {

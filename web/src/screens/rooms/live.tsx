@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { textOf } from '../../parts/drafts.ts'
 import { AllOff } from '../../parts/off.tsx'
 import { anId } from '../../parts/pieces.ts'
@@ -23,11 +23,14 @@ import { allEmoji, marksOn, Reactions } from '../yours/reactions.tsx'
 import { useMedia } from '../appearance/wear.ts'
 import { copyLater } from '../copying.ts'
 import { Beside, useMembers } from '../crew/live-crew.tsx'
+import { doingNow } from '../crew/words.ts'
+import { FactInFull } from '../find/fact.tsx'
 import { toIssue } from '../files/live.ts'
 import { onTheirWay } from '../files/on-their-way.ts'
 import { useOlder, useOlderRows } from '../history/titles.ts'
 import { Screen } from '../panes/panes.tsx'
 import { Problem } from '../panes/sending.tsx'
+import { useIsBuilt } from '../shell/around.ts'
 import { ProjectPlace } from '../project/place.tsx'
 import { useGo, useWords } from '../shell/router.tsx'
 import { addressOf } from '../shell/screen.ts'
@@ -119,7 +122,16 @@ function usePage(room: RoomId, sameRoom: string) {
     for (const line of latest.lines) if (!('said' in line)) lines.push(line)
     return { unread: latest.unread, participants: latest.participants, lines: lines.sort((a, b) => lineAt(a) - lineAt(b)), more: now.hasMore }
   }, [now])
-  return { page, isLoading: now.isLoading, problem: now.problem, onEarlier: () => { if (!now.problem) show(count + STEP) } }
+  const onEarlier = (byHand = false) => {
+    if (now.problem === undefined) show(count + STEP)
+    // A jump can ask again after every render. Only a press retries a failed page.
+    else if (byHand) for (const part of now.parts) {
+      if (store.answered(part).problem !== undefined) store.askAgain(part).catch(() => {
+        // The page shows the error.
+      })
+    }
+  }
+  return { page, isLoading: now.isLoading, problem: now.problem, onEarlier }
 }
 
 function CommentReactions({ issue, comment }: { issue: IssueView; comment: number }) {
@@ -129,6 +141,10 @@ function CommentReactions({ issue, comment }: { issue: IssueView; comment: numbe
   }
   return <Reactions about={`comment c${String(comment)}`} marks={marksOn(issue.reactions, comment, () => sending.isSaving)}
     all={allEmoji} onReact={react(true)} onTakeBack={react(false)} refused={sending.refused} />
+}
+
+export function useRoomSidebar(room: RoomId, open: boolean, tasks: boolean) {
+  return useSidebarState(`room-${roomKey(room)}`, { open, width: 340 }, tasks)
 }
 
 function useRoom({ room, name }: Pick<RoomView, 'room' | 'name'>) {
@@ -144,12 +160,8 @@ function useRoom({ room, name }: Pick<RoomView, 'room' | 'name'>) {
   const oneAgentId = typeof room === 'object' && 'one' in room ? room.one : undefined
   const oneMember = oneAgentId !== undefined ? members.find((m) => m.crew.id === oneAgentId) : undefined
   const who = oneAgentId !== undefined ? { agent: oneAgentId } : id ? { issue: id } : undefined
-  const sidebarController = useSidebarState(
-    `room-${key}`,
-    { open: !isSmall, width: 340 },
-    who !== undefined,
-  )
-  const running = useRunningNow(who, sidebarController.state)
+  const sidebarController = useRoomSidebar(room, !isSmall, who !== undefined)
+  const running = useRunningNow(who)
   const { answer: detail } = useAnswer(id ? { view: { id } } : undefined, { issues: id ? [id] : [] })
   const availableFiles = useMemo<AvailableFile[]>(() => detail?.attachments.map((file) => ({
     issue: detail.id, fileId: file.id, name: file.name, version: file.versions[0]?.version,
@@ -241,6 +253,7 @@ function useRoom({ room, name }: Pick<RoomView, 'room' | 'name'>) {
     !team || teams.includes(team) || project?.partner_teams?.some((other) => teams.includes(other)) === true || teams.length + teams_in_trash.length === 0 || name === row?.claim?.crew)
   const all = available.map(({ crew, work }): AgentNow => ({
     id: crew.id, name: crew.name, family: crew.family, portrait: crew.portrait,
+    doing: { ...doingNow(work, crew.on_shift), questions: work.waiting_on_you },
     shift: !crew.on_shift ? 'off' : work.has.length ? { working: work.has.map(({ id }) => id) } : 'free',
     waiting_on_you: work.waiting_on_you > 0, checks: work.checks[0]?.id ?? null,
     leads: projects.find(({ lead }) => lead === crew.name)?.name ?? null,
@@ -273,7 +286,9 @@ function useRoom({ room, name }: Pick<RoomView, 'room' | 'name'>) {
       return
     }
     // The issue page can open before the upload finishes. Keep Send off there too.
-    const waiting = `waiting ${bytes.name}`
+    // On returning to the room the owner can remove this upload and choose another file
+    // with the same name before the first one arrives.
+    const waiting = `waiting-${crypto.randomUUID()} ${bytes.name}`
     setUpload(bytes.name)
     writing.write('room file', waiting)
     onTheirWay(store).addOne(bytes, toIssue(id)).then((added) => {
@@ -299,10 +314,16 @@ function useRoom({ room, name }: Pick<RoomView, 'room' | 'name'>) {
   } } } : undefined, byRoom)
   const found = loaded || probe.answer?.lines.some((line) => 'said' in line && saidKey(line.said.id) === post)
   const linked = useMemo(() => found ? { key: post } : undefined, [post, found])
-  const [result, setMatch] = useState<{ key: string }>()
+  // Closing a search leaves the reader at its match. A new link in the same room
+  // takes precedence over the old search, even before the new message has loaded.
+  const [search, setSearch] = useState<{ post: string; hit: { key: string } | undefined }>()
+  const setMatch = useCallback((hit: { key: string } | undefined) => {
+    setSearch((last) => hit || last?.post === post ? { post, hit } : undefined)
+  }, [post])
   const [making, decide] = useState<SaidView>()
   const saving = useSend()
-  const dialog = making && (
+  const [decision, showDecision] = useState<number>()
+  const dialog = decision !== undefined ? <FactInFull hit={{ id: String(decision) }} onClose={() => { showDecision(undefined) }} /> : making && (
     <Become kind="decision" said={making} face={all.find((agent) => agent.name === making.by)?.portrait}
       owner={owner_name ?? 'You'} project={project?.id ?? row?.project ?? null}
       projects={projects} decisions={[]} writing={writing} saving={saving} off={off}
@@ -323,8 +344,8 @@ function useRoom({ room, name }: Pick<RoomView, 'room' | 'name'>) {
   const newest = useMemo(() => page?.lines.reduce<SaidView | undefined>((last, line) =>
     'said' in line && (!last || numberOf(line.said) > numberOf(last)) ? line.said : last, undefined), [page])
   const props: RoomProps = {
-    jump: result ?? linked, markedAll: markedThrough > 0, onDecide: decide, hidesSettled,
-    tools: <RoomTools room={room} href={roomHref} off={off} onJump={setMatch}
+    jump: search?.post === post ? search.hit : linked, markedAll: markedThrough > 0, onDecide: decide, onOpenDecision: showDecision, hidesSettled,
+    tools: <RoomTools key={post} room={room} href={roomHref} off={off} onJump={setMatch}
       hidesSettled={hidesSettled} onSettled={anySettled ? () => { hideSettled(!hidesSettled) } : undefined}
       onMark={newest && page?.unread ? () => {
         listing.send({ window: { seen_room: { room, upto: newest.id } } }, () => { mark(numberOf(newest)) })
@@ -344,7 +365,7 @@ function useRoom({ room, name }: Pick<RoomView, 'room' | 'name'>) {
       const files = chosen ? [{ id: chosen.id, version: chosen.version }] : []
       return saying.send({ say: { ...say, files } }, () => {
         if (chosen) writing.putAway('room file', chosen.key)
-        then()
+        then(textOf(store.drafts(key), WORDS))
       })
     },
     onTrash: (post) => {
@@ -361,7 +382,7 @@ function useRoom({ room, name }: Pick<RoomView, 'room' | 'name'>) {
     fileHref: ({ id: file, version }) => `${addressOf('/issue/:issue/file/:file', { issue: key, file })}?version=${String(version)}`,
     files: attached ? [{ key: attached.key, name: attached.name, state: 'here' }]
       : upload ? [{ key: upload, name: upload, state: 'sending' }]
-      : file ? [{ key: file, name: file.replace(/^waiting /, ''), state: { refused: 'Wait for the upload or remove the file and attach it again.' } }] : [],
+      : file ? [{ key: file, name: file.replace(/^waiting(?:-[a-f0-9-]+)? /, ''), state: { refused: 'Wait for the upload or remove the file and attach it again.' } }] : [],
     ...(id && !file && !upload && { onAddFiles: attach }),
     ...(file && !upload && { onLeaveOut: () => { writing.putAway('room file', file) } }),
     circle: null, settling: {}, leaving: { isSaving: false, refused: undefined },
@@ -400,6 +421,7 @@ export function RoomDraft({ about }: { about: string }) {
 }
 
 export function LiveRooms() {
+  const isBuilt = useIsBuilt()
   const [key] = useWords('room')
   const { answer, problem } = useAnswer('rooms', byRoom)
   const called = useCalledNow(key)
@@ -419,10 +441,14 @@ export function LiveRooms() {
   const go = useGo()
   const listing = useSend()
   const [search, setSearch] = useState('')
+  const [name, onName] = useState('')
+  const [unread, onUnread] = useState(false)
   const typed = search.trim().toLowerCase()
   if (!answer) return <Screen title="Rooms"><Problem>{problem}</Problem></Screen>
   const list: RoomsProps = {
     rooms: answer, open: selected?.room ?? null, crew, hrefOf: roomHref, off,
+    filter: { name, unread, onName, onUnread },
+    ...(isBuilt('/chats') && { chatsHref: addressOf('/chats') }),
     projectColor: (id) => projects.find((p) => p.id === id)?.color ?? null,
     statusOf: (id) => store.row(id)?.status_kind,
     found: rows.filter((row) => `${row.id} ${row.title}`.toLowerCase().includes(typed)).slice(0, 30),

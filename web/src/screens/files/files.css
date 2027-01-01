@@ -313,12 +313,16 @@
     nav,
     .file-project,
     .file-does {
-      flex: none;
+      min-width: 0;
       display: flex;
       align-items: center;
       gap: 8px;
     }
+    nav {
+      max-width: 40%;
+    }
     .file-does {
+      flex: none;
       gap: 6px;
     }
     .file-does .button {
@@ -338,6 +342,9 @@
   .file-way {
     color: var(--mut);
     line-height: 24px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 
     &[data-hovered] {
       color: var(--ink);

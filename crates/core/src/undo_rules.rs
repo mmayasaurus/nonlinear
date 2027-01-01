@@ -46,6 +46,7 @@ pub(crate) enum Way {
     SaveField,
     Fill,
     Pause,
+    OfferChoice,
     WaitsForMe,
     /// The window looks as it did before.
     Wear,
@@ -79,6 +80,9 @@ impl Way {
         matches!(self, Way::PutBack | Way::Trash)
     }
 }
+
+const END_CLAIM: &str = "The end of a claim can't be undone, because an agent has already acted on it. Give \
+     the issue to somebody instead.";
 
 /// The calls whose changes can be taken back, and for all others why they can't.
 const CALLS: &[(&str, Result<(), &str>)] = &[
@@ -161,6 +165,8 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     // Only by the owner who has just filed it, see `why_not_in_history`.
     ("create_issue", Ok(())),
     ("create_many", Ok(())),
+    ("take_offer", Ok(())),
+    ("leave_offer", Ok(())),
     ("edit", Ok(())),
     ("move_to_team", Ok(())),
     ("move_crew", Ok(())),
@@ -205,13 +211,7 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
              Give the issue another status instead.",
         ),
     ),
-    (
-        "end_claim",
-        Err(
-            "The end of a claim can't be undone, because an agent has already acted on it. Give \
-             the issue to somebody instead.",
-        ),
-    ),
+    ("end_claim", Err(END_CLAIM)),
     (
         "handoff",
         Err("A handoff can't be undone, because an agent has already acted on it."),
@@ -313,6 +313,10 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("all_keys_limit", Err(SETTING)),
     ("pick_key_model", Err(SETTING)),
     ("chat_new", Err(NEW)),
+    (
+        "chat_lead",
+        Err("To change the orchestrator’s chat, open the project’s plan."),
+    ),
     (
         "chat_say",
         Err(
@@ -460,6 +464,7 @@ pub(crate) fn way(kind: &str) -> Way {
         "milestone.put_back" => Way::Trash,
         "team.triage" => Way::Triage,
         "owner.pause" => Way::Pause,
+        "chat.offer_choice" => Way::OfferChoice,
         "owner.waits_for_me" => Way::WaitsForMe,
         "look.wear" => Way::Wear,
         "font.name" | "look.name" => Way::Renamed,
@@ -498,7 +503,7 @@ pub(crate) fn way(kind: &str) -> Way {
         // write for an issue went with it to another team, and goes back with it: the move
         // itself does that.
         "attachment.add" | "board.renumber" | "canvas.issue" | "claim.end" | "draft.set"
-        | "label.create" | "note.issue" | "session.end" => Way::None,
+        | "label.create" | "note.issue" | "session.end" | "chat.took_offer" => Way::None,
         _ => Way::Never,
     }
 }
@@ -647,6 +652,9 @@ impl Verdict {
                         Some(Refusal::Other("Starting a cycle early can’t be undone."))
                     }
                     Some(("remove_account", _)) => Some(Refusal::Account),
+                    Some(("take_offer", _)) if kind == "claim.end" => {
+                        Some(Refusal::Other(END_CLAIM))
+                    }
                     Some((_, Err(why))) => Some(Refusal::Other(why)),
                     Some(("check", _)) if way == Way::Never => Some(Refusal::Other(CHECKED)),
                     Some(_) if way == Way::Never => Some(Refusal::Other(UNKNOWN)),
@@ -662,7 +670,7 @@ impl Verdict {
             issues.extend(issue);
             if kind == "issue.create" {
                 // A list answers only with IDs. Its one Undo lives in the history.
-                list = op.as_deref() == Some("create_many");
+                list = matches!(op.as_deref(), Some("create_many" | "take_offer"));
                 filed = !list;
                 // What somebody else filed isn't the owner's to take back like this.
                 if !row.get::<_, bool>(7)? {
@@ -738,7 +746,8 @@ impl Verdict {
             && undone_by.is_none()
             && let Some(first) = original_step(conn, step)?
             && conn.query_row(
-                "SELECT op IN ('create_issue', 'create_many') FROM events WHERE id = ?1",
+                "SELECT op IN ('create_issue', 'create_many') OR (op='take_offer' AND kind='issue.create')
+                 FROM events WHERE id = ?1",
                 [first],
                 |r| r.get::<_, bool>(0),
             )?

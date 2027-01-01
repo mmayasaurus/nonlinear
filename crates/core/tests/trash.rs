@@ -2209,6 +2209,9 @@ fn every_column_with_a_text_is_thought_of() {
         ("file_senders", "sha sender"),
         // Who said it and how far it came, and with which program a chat was.
         ("chat_said", "said_by state"),
+        // A fixed choice and a receipt with only issue IDs and event numbers.
+        // The proposal itself must go with the words of the chat.
+        ("chat_offers", "state taken"),
         // The identities of writers and readers, access settings and version keys.
         (
             "pages",
@@ -2436,8 +2439,10 @@ fn every_column_with_a_text_is_thought_of() {
         .keep_code(&owner_ctx(), save.before, save.after)
         .unwrap();
     b.store.saved_code(&owner_ctx(), save, &hashes).unwrap();
-    // And a chat, with a file and an answer that failed.
-    let chat = b.store.chat_new(&owner_ctx(), &a_chat()).unwrap();
+    // And a chat, with a suggestion, a file and an answer that failed.
+    let chat = common::edits::lead_chat(&b);
+    let proposal = json!({"issues":[{"title":WORD,"sentence":WORD}]});
+    common::edits::suggest(&b, chat, WORD, proposal);
     let (sha, _) = b.store.save_blob(&owner_ctx(), &b"2"[..]).unwrap();
     let file = nonlinear_core::NewChatFile {
         name: "b.csv".into(),

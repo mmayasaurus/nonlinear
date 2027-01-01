@@ -12,6 +12,7 @@ import { toast } from '../../parts/toast.tsx'
 import type { Edit } from '../../wire/Edit.ts'
 import type { Op } from '../../wire/Op.ts'
 import { NoMatches, useViewSearch, ViewSearch, type SearchHere } from '../issues/view-search.tsx'
+import { leavingHere, useRowMenu, type RowActions } from '../issues/row-menu.tsx'
 import { ChangeMenu } from '../issues/change-menu.tsx'
 import { ClaimQuestion } from '../issues/claim-question.tsx'
 import { FilterBar, FilterMenu } from '../issues/filter.tsx'
@@ -39,7 +40,7 @@ import './map.css'
 /** What the map sends, in the server's own words. Each is one step, so one undo takes it back. */
 export type MapOp = Extract<Op, { edit: unknown } | { relate: unknown } | { unrelate: unknown }>
 
-export interface IssueMapProps extends SearchHere {
+export interface IssueMapProps extends RowActions, SearchHere {
   /** All that the place has. The view decides which of them show. */
   rows: readonly LinkedRow[]
   /** All issues that the window knows, those of the place too. A chain goes through any of them. */
@@ -59,6 +60,7 @@ export interface IssueMapProps extends SearchHere {
   onLongestBy: (measure: Measure) => void
   /** The other ways to look at the same issues, at the left of the bar. */
   ways?: ReactNode
+  saveView?: ReactNode
   onOpen: (id: string) => void
   /** Every change goes out here. The map sends nothing by itself: whoever shows it does, and tells
       ⌘Z of it (`undoing.sent`). */
@@ -359,6 +361,8 @@ export function IssueMap(props: IssueMapProps) {
   // ---------- The keys ----------
 
   const boxRows = useMemo(() => order.flatMap((id) => byId.get(id) ?? []), [order, byId])
+  const shown = useMemo(() => [...boxRows, ...beside], [boxRows, beside])
+  const menu = useRowMenu({ ...props, ...leavingHere(props, own.noteTrashed), known, shown, line, returnTo, isDragging: from !== null })
   const { around: keys } = useRows({
     known, today, show: view.show, onEdit: (edits: Edit[]) => { handOn({ edit: edits }) }, onOpen,
     groups: useMemo(() => [{ id: 'map', of: { by: 'nothing' as const }, rows: boxRows }], [boxRows]),
@@ -559,7 +563,7 @@ export function IssueMap(props: IssueMapProps) {
   const button = () => opener.current?.querySelector('button') ?? returnTo()
   const single = open !== null && 'id' in open && open.what !== 'lines' && open.what !== 'pick' ? { what: open.what, row: byId.get(open.id) } : null
   return (
-    <ClaimQuestion {...{ rows: all, shown: boxRows, known, returnTo, off }} onEdit={(edits) => { handOn({ edit: edits }) }}>
+    <ClaimQuestion {...{ rows: all, shown, known, returnTo, off }} onEdit={(edits) => { handOn({ edit: edits }) }}>
       <div className="issues map" ref={around}>
         <div className="issues-bar">
           {ways}
@@ -579,9 +583,9 @@ export function IssueMap(props: IssueMapProps) {
             </Popup>
           </span>
         </div>
-        <FilterBar {...filtering} found={count} of={inPlace} />
+        <FilterBar {...filtering} saveView={props.saveView} found={count} of={inPlace} />
         {note}
-        <div className="issues-place" ref={ground}>
+        <div className="issues-place" ref={ground} {...menu.events}>
           {instead ? <div className="issues-empty">{instead}</div> : (
             <div
               className="map-ground"
@@ -609,7 +613,9 @@ export function IssueMap(props: IssueMapProps) {
               }}
             >
               <p id="map-how" className="unseen">The arrow to the right goes to what waits, and the one to the left to what holds it up. Down and up go through all of them.</p>
-              {map && (
+              {map && (map.measure !== longestBy ? (
+                <section className="map-note" role="status"><h2>Finding the longest chain…</h2></section>
+              ) : (
                 <Note
                   map={map}
                   first={byId.get(map.begins?.id ?? '')}
@@ -632,7 +638,7 @@ export function IssueMap(props: IssueMapProps) {
                     if (target !== null) setLanding({ id: target })
                   }}
                 />
-              )}
+              ))}
               {!map && <p className="map-wait">Working out the map…</p>}
               {map && (
                 <Around value={boxes}>
@@ -707,6 +713,7 @@ export function IssueMap(props: IssueMapProps) {
           <span ref={spot} className="map-spot" style={spotAt} />
         </div>
         <p className="unseen" role="status"><span key={said.at}>{said.text}</span></p>
+        {menu.menu}
         {open?.what === 'lines' && map && (
           <LinesMenu
             {...hung}

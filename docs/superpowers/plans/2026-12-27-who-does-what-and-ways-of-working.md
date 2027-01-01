@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** The owner says who does which kind of work, or lets their main agent pick. They write rules for every agent or for some. And every piece of work goes through the steps that the owner chose for it, such as three rounds of adversarial review before a pull request.
+**Goal:** The owner says who does which kind of work, or lets their main agent pick. They write rules for every agent or for some. And every piece of work goes through the steps that the owner chose for it, such as three rounds of review before a pull request.
 
 **Architecture:** Two new parts of [stage 6](2026-12-26-stage-6-the-orchestrator.md). **6c, who does what, and the page "Rules",** is this file. **6d, ways of working, and how rules are kept,** is [the second file](2026-12-27-ways-of-working-and-rules.md). Both add to stage 6's driver and make no second one. Everything that starts still goes through stage 6's `covered`, inside of the owner's yes. Why it is done this way, and what others do, is in [the background](../../notes/who-and-ways-background.md).
 
@@ -16,7 +16,7 @@ This part is about both files.
 
 ### What you get
 
-**Who does what.** You choose one main agent. It is the one you talk with. Below it stands a list of jobs: plan, build, adversarial review, check that it works, look things up, and so on. For each job you say who does it: somebody of your crew, or an account with a model. Or you leave it open. One switch at the top says how much your main agent may pick by itself. At first it picks nothing.
+**Who does what.** You choose one main agent. It is the one you talk with. Below it stands a list of jobs: plan, build, review, check that it works, look things up, and so on. For Review before a pull request, choose the reviewers in Team settings > Proof. For open pull requests and other jobs you say who does the work: somebody of your crew, or an account with a model. Or you leave it open. One switch at the top says how much your main agent may pick by itself. At first it picks nothing.
 
 **Rules.** Everything that your agents have to follow is a line on one page. It has two parts: "For every agent", and "For some agents", where you pick an agent, a kind of work, a model, a company or a project and see what goes for it. In the box on top you write a new line in your own words. The same box is there as "Custom instructions" where you pick a model: when you begin a conversation, and when you make an agent. At a model or a company you can also change what the company itself tells it, or leave that out. One view shows what an agent really gets, piece by piece.
 
@@ -42,19 +42,19 @@ In every other chat you can pick "Automatic" in the list of models. Nonlinear th
 
 ### How a way of working runs: one example
 
-The issue is TST-12, "Let people change their email address". It goes the way Careful, with three rounds of adversarial review.
+The issue is TST-12, "Let people change their email address". It goes the way Careful, with three rounds of review.
 
 1. **Plan.** agent-a reads the code and writes half a page about how it will be built. It isn't big, so you aren't asked.
 2. **Build.** agent-b writes the tests first, then the rest.
 3. **Your commands.** Nonlinear runs the tests and the style check that you chose. One fails. agent-b gets the message, mends it, and they run again. Now both pass.
 4. **Round 1.** agent-c tries to prove that the work is wrong. It gets the issue and the change, and not what agent-b says about it. It finds two important things, each with a test that fails, and a small one. All goes back to agent-b, which mends them.
 5. **Round 2.** agent-d is somebody new. It looks on its own first. Then it is shown the two from round 1 and says: both mended. But it finds something important that is new: pressing twice changes the address twice. Back to agent-b.
-6. **Round 3, the last one.** Nobody is left who is new. So agent-c looks again, in a new conversation, and the page says so. The double press is mended on the Mac, but not on the phone. That is still open, and there is no round left.
-7. **Now you are asked.** "Waiting on you" shows in one sentence what is open and what was tried, with four buttons: "Mend it and look once more", "Somebody else builds it", "Go on, and write it into the pull request", "I'll look myself". You press the first. agent-b mends it, and agent-c looks at this one thing only: mended.
+6. **Round 3, the last one.** The third reviewer on the list looks at the fixed change. The double press is mended on the Mac, but not on the phone. That is still open, and there is no round left.
+7. **Now you are asked.** "Waiting on you" shows in one sentence what is open and what was tried, with four buttons: "Mend it and look once more", "Somebody else builds it", "Go on, and write it into the pull request", "I'll look myself". You press the first. agent-b mends it, and the last reviewer looks at this one thing only: mended.
 8. **A second opinion.** agent-d, whose model is of another family than agent-b's, is asked one question: is anything wrong here? It has to show something that can be checked. It finds nothing.
 9. **The pull request.** Only now does Nonlinear open it. Then it waits for the comments there, somebody else tries whether it works, and it is merged in the way you chose.
 
-You can watch all of this on the issue: "Adversarial review, round 2 of 3: 1 important finding, being mended".
+You can watch all of this on the issue: "Review, round 2 of 3: 1 important finding, being mended".
 
 If round 1 finds nothing important, rounds 2 and 3 don't happen. You can turn that off.
 
@@ -253,7 +253,7 @@ For the pages of both files, as the approved drawings have it. At most about fiv
 |---|---|---|
 | **Who does what:** your main agent | Who it is, on what, and what happens if that rests | |
 | Who picks | The switch, with one sentence | "Now and then give small work to somebody else" |
-| The jobs | Those that somebody is named for. At the beginning Build, Adversarial review and Check | The other jobs, in one line with who does them |
+| The jobs | Those that somebody is named for. At the beginning Build, Review and Check | The other jobs, in one line with who does them |
 | One job | Who does it, and how firmly | What it needs, and what each model is made for |
 | **Rules:** the page | "What should be different?"; the lines for every agent; "For some agents" with its list; what protects you; what agents may change here | "More options": the numbers |
 | One agent, model or company, picked there | Its lines; what it hears besides; what an agent really gets; "Nonlinear's own part: Left out" where you set that | At a model or a company, "What the company tells it by itself": Revise it, Use mine |
@@ -444,7 +444,7 @@ pub fn rank(wanted: &Wanted, all: &[Could], now: Ms) -> Ranked;
 pub struct CountsAs { pub enough: u32, pub well: u8, pub well_tries: f32, pub badly: u8, pub badly_tries: f32 }     // 10, 80, 1.5, 50, 2 at first
 pub fn went(passed_first: u32, finished: u32, tries: u32, counts: &CountsAs) -> Went;         // under `enough` finished: Mixed. Well: 80 % and at most 1.5 tries each. Badly: under 50 % or over 2 tries each. For a reviewer: findings that were right, important ones, and no tries
 ```
-A choice with several names keeps their order. `Because` is the line in which the first one differs from the second. `LooksForTheFirstTime` stands right after the owner's choice for reviews with `new_each`: who never reviewed this piece, then who did so longest ago. `tenth` is a fact that the caller counts, so nothing here is left to chance. `by_itself` and `moves_by_itself` come from the owner's choices (`WorksByItself` with "Quiet hours", and `MovesByItself`), `private_too` from the key (`PrivateProjects`). `rank` calls stage 1b's `may_begin(&could.allowances, &could.candidate.pick.model, &could.family, could.free, wanted.share, could.paid_on, now)` (and excludes a candidate whose `unnamed_limit` is true for this model until a reading names it). **First**, every covering `AllowanceHolds::Together` allowance must pass `share` by itself (an empty `AllowanceHolds::After` allowance never blocks included ones; if included fails and a covering paid `After` allowance has room, `paid_on: false` gives `WouldCost` and `paid_on: true` lets it through). **Only then**, for line 5 (`MostRoom`), included candidates come before paid fallback (`costs_money: true`), and each account is ordered by its `score` (the lowest `room_for_time_left` among its passing covering allowances, never an average). `MayBegin::NotTold` stays in `can` after allowances with known room; `MayBegin::NoAnswer` gives `RoomNotKnown` unless `without_a_reading` is on. Somebody who is out only for `OnlyWhatYouStart` (either "Only what I start and follow", or `until: Some(ms)` during quiet hours) or `StaysOnItsAccount` can be taken by a press of the owner's.
+Before a pull request, the order in Proof decides who reviews next (6d, Task 49). Ranking checks eligibility without reordering that list. For other work, a choice with several names keeps their order. `Because` is the line in which the first one differs from the second. `LooksForTheFirstTime` stands right after the owner's choice for reviews with `new_each`: who never reviewed this piece, then who did so longest ago. `tenth` is a fact that the caller counts, so nothing here is left to chance. `by_itself` and `moves_by_itself` come from the owner's choices (`WorksByItself` with "Quiet hours", and `MovesByItself`), `private_too` from the key (`PrivateProjects`). `rank` calls stage 1b's `may_begin(&could.allowances, &could.candidate.pick.model, &could.family, could.free, wanted.share, could.paid_on, now)` (and excludes a candidate whose `unnamed_limit` is true for this model until a reading names it). **First**, every covering `AllowanceHolds::Together` allowance must pass `share` by itself (an empty `AllowanceHolds::After` allowance never blocks included ones; if included fails and a covering paid `After` allowance has room, `paid_on: false` gives `WouldCost` and `paid_on: true` lets it through). **Only then**, for line 5 (`MostRoom`), included candidates come before paid fallback (`costs_money: true`), and each account is ordered by its `score` (the lowest `room_for_time_left` among its passing covering allowances, never an average). `MayBegin::NotTold` stays in `can` after allowances with known room; `MayBegin::NoAnswer` gives `RoomNotKnown` unless `without_a_reading` is on. Somebody who is out only for `OnlyWhatYouStart` (either "Only what I start and follow", or `until: Some(ms)` during quiet hours) or `StaysOnItsAccount` can be taken by a press of the owner's.
 
 - [ ] **Step 1: Write the failing test** `the_table()`. Each row begins with three candidates that differ in nothing: `agent-a`, `agent-b`, `agent-c`, on `account-a`, `-b`, `-c`, of three families, ticked for all, one weekly `Allowance` with 80 % left (20 % used) and `starts_anew` in 5 days, `paid_on: false`, a usual model, nothing finished, nothing to do. The work: Build, needs usual, `MineFirst`, open, private, plan only.
 
@@ -846,7 +846,7 @@ pub enum AccountsToo { No, Plans, PlansAndKeys }
 Store::{may_ask_accounts(crew: i64) -> AccountsToo, set_may_ask_accounts(crew: i64, to: AccountsToo)}     // beside its `may_ask_helper`. Only the owner sets it. `No` for everybody at first
 ChatSaid { .., pub handed: Option<i64> }                                                         // the pick behind this answer
 ```
-`OfferWork` starts nothing. Its button brings up the pane (`Desk::show_pane` with stage 6's `Yes { goal }`), and there is the press. Where "What agents may do without asking" (made by 12b) says "Go ahead" for this project, the press on the button is enough. So stage 6's test that no `Offered` starts anything stays as it is. The words on the button are ours.
+`OfferWork` starts nothing. Its button brings up the pane (`Desk::show_pane` with stage 6's `Yes { goal }`), and there is the press. Where "What agents can do without asking" (made by 12b) says "Go ahead" for this project, the press on the button is enough. So stage 6's test that no `Offered` starts anything stays as it is. The words on the button are ours.
 
 - [ ] **Step 1: Write the failing tests for handing on:**
 ```rust
@@ -879,6 +879,8 @@ whoever_helped_had_a_part_in_it()                     // and is no reviewer, no 
 
 ### Task 41: Web: the page "Who does what"
 
+For Who does what, show the price beside each model and the highlighted model’s details and link with `formatModelPrice` from [The list](2026-12-27-openrouter-and-other-services.md#the-list), Task 3.
+
 *(Which helpers work right now stands beside a chat and in Crew, by [Watching agents](2026-12-29-watching-agents.md). Here it is said who may start them, and how many.)*
 
 *(Updated on 2026-12-28, see [One page, several plans](2026-12-28-one-page-several-plans.md): `Who does what` sits under **Crew** in Crew and accounts' grouped left list once it passes six sections, waiting for the owner. It is also the single place for **Helpers of agents**: a switch `Agents may start helpers of their own` (`Off` / `On`) with a number that can also be `No limit`; Project settings and `Plan > Permissions` only link here.)*
@@ -887,7 +889,7 @@ whoever_helped_had_a_part_in_it()                     // and is no reviewer, no 
 
 **Waits for:** Tasks 37 to 40.
 
-- [ ] **Step 1: Write the failing tests:** as drawn, and in sight or folded as in "Easy first"; the page says in one sentence what it is for; the main agent as one card, and all accounts are in the list, some with a sentence beside them; only one that isn't signed in, or one of the owner's own models that may not lead yet, is gray, with the reason and a way to the setting; the switch with one sentence for what is chosen; ten jobs without crowding, each with its sentence, who, and "Always" or "Usually"; "Not used right now" where the switch makes it so; adversarial review says "Tries to prove that the work is wrong", and in its window "Somebody who didn't build it, and another family of models if there is one", with a way to the setting; a job's window has one line that leads to the rules for it; an account that isn't ticked shows its two ticks right there; the second of two accounts of one company shows "Moves by itself"; a sentence about a rule as in Task 28; the question when the switch leaves "I choose" for the first time, and its button says what it does; each allowance of each account with what is left (or "Not known") and the age of the reading; "Runs on" at a project and an issue with its three choices, the limit, how long it waits with "Don't wait" beside it, and one honest sentence; in a chat and on an issue one quiet line and "Why?"; "Always for this kind of work" fills in the job and can be taken back; "Give it to somebody else", and "Go on with somebody else now" while it runs, say whether they need the pane; "Too few to say" under ten; nobody of the crew uses an account: a button to add somebody; none of the words that never stand on a page; keyboard, VoiceOver, 960 by 640, every theme.
+- [ ] **Step 1: Write the failing tests:** as drawn, and in sight or folded as in "Easy first"; the page says in one sentence what it is for; the main agent as one card, and all accounts are in the list, some with a sentence beside them; only one that isn't signed in, or one of the owner's own models that may not lead yet, is gray, with the reason and a way to the setting; the switch with one sentence for what is chosen; ten jobs without crowding, each with its sentence, who, and "Always" or "Usually"; "Not used right now" where the switch makes it so; review says "Tries to prove that the work is wrong", and in its window "Somebody who didn't build it, and another family of models if there is one", with a way to the setting; a job's window has one line that leads to the rules for it; an account that isn't ticked shows its two ticks right there; the second of two accounts of one company shows "Moves by itself"; a sentence about a rule as in Task 28; the question when the switch leaves "I choose" for the first time, and its button says what it does; each allowance of each account with what is left (or "Not known") and the age of the reading; "Runs on" at a project and an issue with its three choices, the limit, how long it waits with "Don't wait" beside it, and one honest sentence; in a chat and on an issue one quiet line and "Why?"; "Always for this kind of work" fills in the job and can be taken back; "Give it to somebody else", and "Go on with somebody else now" while it runs, say whether they need the pane; "Too few to say" under ten; nobody of the crew uses an account: a button to add somebody; none of the words that never stand on a page; keyboard, VoiceOver, 960 by 640, every theme.
 - [ ] **Step 2: Run, implement, run. Step 3: Commit.** `git commit -m "web: choose who does what, and see why"`
 
 ### Task 42: Attack it, prove it, and ask

@@ -5278,8 +5278,7 @@ async fn a_damaged_file_can_still_be_fetched_as_it_is_by_the_owner_only() {
     let live = s.store.blob_path(&sha).unwrap();
     fs::write(&live, b"corrupt!").unwrap();
 
-    // The owner hears that it is damaged and what happens next. That it can be had as it is
-    // isn't said, because no page has a button for that yet.
+    // The owner can save or reveal a damaged copy. The page never offers to open it.
     let first = s
         .send(
             request(Method::GET, &format!("/v1/blobs/{sha}"), Some(&window.key))
@@ -5293,8 +5292,9 @@ async fn a_damaged_file_can_still_be_fetched_as_it_is_by_the_owner_only() {
     assert!(
         message.contains("damaged")
             && message.contains("next backup")
-            && message.contains("stays as it is")
-            && !message.contains("open or save")
+            && message.contains("save a copy as it is")
+            && message.contains("show it in Finder")
+            && !message.contains("open")
             && !message.contains("Tell the owner"),
         "{message}"
     );
@@ -5509,6 +5509,7 @@ async fn what_is_said_in_a_chat() {
         words: "How many?".into(),
         files: Vec::new(),
         drawings: None,
+        purpose: None,
     };
     let said: nonlinear_wire::ChatSent = ask(&s, &window, chats(say)).await;
     started().await;

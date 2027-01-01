@@ -303,7 +303,7 @@ def _scope_dropdown(p):
         + opt(p.av("Shetland", 19), "Shetland", "Claude, account 2", 1)
         + quiet_more("5 other agents · 0 rules")
         + grp_h("Kinds of work")
-        + opt(p.ic("list", 15, MUT), "Adversarial review", "", 2)
+        + opt(p.ic("list", 15, MUT), "Review", "", 2)
         + opt(p.ic("docs", 15, MUT), "Write docs", "", 1)
         + quiet_more("7 other kinds of work · 0 rules")
         + grp_h("Models")
@@ -393,7 +393,7 @@ def RulePageFirst():
 
 # ------------------------------------------------ 4. RulePageNew
 def RulePageNew():
-    """Writing a new rule for two targets at once (Madder + Adversarial review), with how Nonlinear will keep it."""
+    """Writing a new rule for two targets at once (Madder + Review), with how Nonlinear will keep it."""
     p = Page()
     def chip(lead, name):
         return (
@@ -414,7 +414,7 @@ def RulePageNew():
         f'<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 7px; padding: 2px 15px 11px">'
         f'<span style="{SMALL}; {B}; {MUT}">For:</span>'
         f'{chip(p.av("Madder", 18), "Madder")}'
-        f'{chip(p.ic("list", 14, MUT), "Adversarial review")}'
+        f'{chip(p.ic("list", 14, MUT), "Review")}'
         f'<button aria-haspopup="listbox" style="{SEC}; height: 28px; padding: 0 9px; {SMALL}; font-weight: 500">'
         f'{p.ic("plus", 13)}Add another…</button>'
         f'<span style="margin-left: auto; {SMALL}; {MUT}">Shows under both, so you only write it once.</span></div>'

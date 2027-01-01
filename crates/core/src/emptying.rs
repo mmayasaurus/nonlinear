@@ -1167,7 +1167,7 @@ const BLANK: &[(TrashKind, &str)] = &[
     ),
     (
         TrashKind::Project,
-        "UPDATE project_roles SET shown_name = NULL
+        "UPDATE project_roles SET shown_name = NULL, face = NULL, model = NULL, tuning = '{}'
          WHERE project_id IN (SELECT value FROM json_each(:these))",
     ),
     (
@@ -2446,10 +2446,11 @@ fn blank_the_history(tx: &Tx, going: &Going) -> Result<(), CoreError> {
 /// Saved replies are only copies, for a request that is repeated. Nobody can tell which of
 /// them has something of this in it, so all go that have any words. A filing keeps only
 /// the issue ID, event and template numbers and whether it went into Triage.
+/// Taking an offer keeps only issue IDs and event numbers.
 fn blank_the_replies(conn: &Connection) -> Result<(), CoreError> {
     conn.execute(
         "UPDATE requests SET reply = ?1 WHERE reply <> ?1 AND json_type(reply) IN ('object', 'array')
-             AND op NOT IN ('create_issue', 'create_many')
+             AND op NOT IN ('create_issue', 'create_many', 'take_offer')
              AND EXISTS(SELECT 1 FROM json_tree(reply) WHERE type = 'text')",
         [GONE],
     )?;

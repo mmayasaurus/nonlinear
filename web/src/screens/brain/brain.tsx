@@ -33,6 +33,7 @@ export interface BrainProps extends Pick<FromStore, 'useSend' | 'useUnsaved' | '
   /** `agreement` of it is "How to work here". */
   project: ProjectView
   lines: readonly BrainLine[]
+  found?: string
   /** The numbers of all lines that there are, of every project. For new words whose line isn't
       among `lines`: only by this it is known that it has gone. Nothing as long as nobody knows. */
   everywhere?: ReadonlySet<number> | undefined
@@ -66,8 +67,25 @@ function Inside(props: BrainProps) {
   const [rules, decisions, learned] = (['rule', 'decision', 'learned'] as const).map((kind) => linesOf(lines, kind))
   // If the project goes while somebody writes here, the page has the focus, and the keys rest.
   const box = useGoesAway<HTMLDivElement>()
+  const reached = useRef<string | undefined>(undefined)
+  const stayHere = () => { reached.current = props.found }
+  useLayoutEffect(() => { reached.current = undefined }, [props.found])
+  const hasMatch = props.found !== undefined && lines.some(({ id }) => String(id) === props.found)
+  useLayoutEffect(() => {
+    if (!hasMatch || reached.current === props.found) return
+    const frame = requestAnimationFrame(() => {
+      // A late answer must leave somebody who has started working here alone.
+      if (reached.current === props.found) return
+      reached.current = props.found
+      if (document.activeElement !== document.body && document.activeElement !== box.current?.closest('main')) return
+      const line = box.current?.querySelector<HTMLElement>('.brain-lines > [data-match]')
+      line?.scrollIntoView({ block: 'center' })
+      line?.focus({ preventScroll: true })
+    })
+    return () => { cancelAnimationFrame(frame) }
+  }, [box, props.found, hasMatch])
   return (
-    <div ref={box} className="brain-around">
+    <div ref={box} className="brain-around" onPointerDownCapture={stayHere} onKeyDownCapture={stayHere} onWheelCapture={stayHere}>
       <Scroller label="Shared brain" className="brain" place="brain">
         <Lost {...props} />
         <div className="brain-columns">
@@ -94,8 +112,15 @@ function Inside(props: BrainProps) {
             <Lines {...props} lines={decisions ?? []} nothing="No decisions yet. Your answers to agents are saved here." />
           </section>
           <section>
-            <div className="brain-head"><h2>What agents have learned</h2></div>
-            <p className="brain-sub">One agent’s notes are available to all.</p>
+            <Adding
+              {...props}
+              there={learned ?? []}
+              kind="learned"
+              head={<h2>What agents have learned</h2>}
+              words="Add a fact"
+              does="Agents can find this fact when they work on a related issue."
+              sub="Everyone on this project can use these facts."
+            />
             <Lines {...props} lines={learned ?? []} nothing="No notes yet." />
           </section>
         </div>
@@ -268,7 +293,7 @@ function Agreement({ project, off, useField }: All) {
 interface AddingProps extends All {
   /** Those that there are already. */
   there: readonly BrainLine[]
-  kind: 'rule' | 'decision'
+  kind: BrainLine['kind']
   head: ReactNode
   sub?: string
   words: string
@@ -379,8 +404,9 @@ const kinds: Record<BrainLine['kind'], string> = { rule: 'This rule', decision: 
 /** Who checked a line, as an edit names it: a name, `owner`, or nobody. */
 const checkedBy = (line: BrainLine) => (line.checked_at === null ? null : (line.checked_by ?? 'owner'))
 
-function Line({ project, line, crew, today, off, hrefOf, useField, edit, onTrash }: All & { line: BrainLine }) {
+function Line({ project, line, found, crew, today, off, hrefOf, useField, edit, onTrash }: All & { line: BrainLine }) {
   const what = { fact: line.id }
+  const scope = line.project !== null || line.team === undefined ? undefined : line.team === null ? 'the whole workspace' : `the whole ${line.team} team`
   const writing = useField(what, 'text', line.text, textIn(project.id))
   const [isOpen, setOpen] = useState(false)
   const [isPicking, setPicking] = useState(false)
@@ -408,7 +434,7 @@ function Line({ project, line, crew, today, off, hrefOf, useField, edit, onTrash
           onChange={writing.onChange}
           lines={2}
           press="Save"
-          does="Future briefs will include your edits."
+          does={scope ? `Your edits apply to ${scope}.` : 'Future briefs will include your edits.'}
           why={writing.value.trim() === '' ? 'Enter text or move this entry to Trash.' : undefined}
           isSame={writing.value.trim() === line.text.trim()}
           onSave={(closes) => {
@@ -426,13 +452,16 @@ function Line({ project, line, crew, today, off, hrefOf, useField, edit, onTrash
     )
   }
   return (
-    <li data-key={line.id} tabIndex={-1}>
+    <li data-key={line.id} data-match={found === String(line.id) || undefined} tabIndex={-1}>
       {line.kind === 'learned' && line.author !== null && (
         <Portrait name={line.author} face={crew.find(({ name }) => name === line.author)?.portrait} size={28} silent />
       )}
       <div className="brain-line">
         <div className={line.kind === 'learned' ? 'brain-text' : 'brain-text brain-text-ours'}>{line.outside && <FromOutside />}<Markdown text={shortText(line)} outside={line.outside ?? false} /></div>
-        <div className="brain-by"><By line={line} hrefOf={hrefOf} /></div>
+        <div className="brain-by">
+          {scope && <strong>Applies to {scope}. </strong>}
+          <By line={line} hrefOf={hrefOf} />
+        </div>
         <Checked line={line} today={today} />
         {writing.isWritten && <p className="brain-state">Your edits haven’t been saved yet.</p>}
         <Refused what="It is still here.">{refused}</Refused>
@@ -452,6 +481,7 @@ function Line({ project, line, crew, today, off, hrefOf, useField, edit, onTrash
               <MenuRule />
               <MenuItem
                 icon="trash"
+                note={scope && `This affects ${scope}.`}
                 off={off}
                 onAction={() => {
                   setRefused(undefined)

@@ -999,7 +999,11 @@ test('only the last question counts, however quickly they come', async ({ page }
   /** Everything that the head of the map said meanwhile. */
   const seen = await page.evaluate(async () => {
     const seen = new Set<string>()
-    const look = () => { seen.add(document.querySelector('.map-note h2')?.textContent ?? '') }
+    const look = () => {
+      const heading = document.querySelector('.map-note h2')?.textContent ?? ''
+      if (days?.getAttribute('aria-checked') === 'true' && heading.endsWith(' steps')) seen.add('Stale steps')
+      if (!document.querySelector('.map-note[role=status]')) seen.add(heading)
+    }
     const watching = new MutationObserver(look)
     watching.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true })
     const [steps, days] = document.querySelectorAll<HTMLElement>('.map-longest [role=radio]')
@@ -1019,6 +1023,7 @@ test('only the last question counts, however quickly they come', async ({ page }
   })
   await expect(page.locator('.map-ground[aria-busy=true]')).toHaveCount(0)
   await expect(note(page).locator('h2')).toHaveText(/ days$/)
+  await expect(note(page)).toContainText('counts as 1 day.')
 })
 
 test('while issues stream in, a new map comes at least once a second', async ({ page }) => {

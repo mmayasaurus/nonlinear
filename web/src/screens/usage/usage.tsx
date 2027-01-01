@@ -37,7 +37,7 @@ export function Usage(props: UsageProps) {
   return (
     <UsageFrame page="plans" plansHref={props.plansHref} workHref={props.workHref}>
       {props.problem && <Refused>{props.problem}</Refused>}
-      {accounts ? <Plans {...props} accounts={accounts} /> : <NotYet off={off} />}
+      {accounts ? <Plans {...props} accounts={accounts} /> : !props.problem && <NotYet off={off} />}
       {/* Only of a program whose limits stand above does the part below say so. */}
       <Tokens {...props} shownAbove={(accounts ?? []).filter(({ answer }) => answer.kind === 'limits').map(({ program }) => program)} />
     </UsageFrame>

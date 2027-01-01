@@ -48,6 +48,7 @@ export interface ChatsProps {
   accountsHref?: string | undefined
   /** Models or accounts are still loading for the first time. */
   isLoading?: boolean | undefined
+  modelProblem?: string | undefined
   off?: string | undefined
   /** The tabs of the open chats, and how they stand. For whoever puts several beside each other. */
   tabs?: ReactNode
@@ -61,7 +62,7 @@ export interface ChatsProps {
 
 /** The page of the chats: what is open, finding any other, and a new one. */
 export function Chats(props: ChatsProps) {
-  const { list, models, accounts, companyKeys, keyPrices, more, onNew, starting, onSearch, found, noSearch, open, onOpen, onSignIn, onAddKey, onBrowseKeyModels, onManageKeys, trash, accountsHref, isLoading, off, tabs, arrange, isOwn, children } = props
+  const { list, models, accounts, companyKeys, keyPrices, more, onNew, starting, onSearch, found, noSearch, open, onOpen, onSignIn, onAddKey, onBrowseKeyModels, onManageKeys, trash, accountsHref, isLoading, modelProblem, off, tabs, arrange, isOwn, children } = props
   const [shows, setShows] = useState<'new' | 'find' | null>(null)
   const box = useRef<HTMLDivElement>(null)
   const close = () => { setShows(null) }
@@ -97,7 +98,7 @@ export function Chats(props: ChatsProps) {
         {isNone && (
           <FirstChat
             onAddKey={onAddKey ? () => { onAddKey() } : undefined}
-            {...{ models, accounts, companyKeys, more, last, accountsHref, isLoading, off }}
+            {...{ models, accounts, companyKeys, more, last, accountsHref, isLoading, modelProblem, off }}
             isPending={starting.isSaving}
             onStart={(model, then) => { start(model, null, false, then) }}
             onEvery={() => { setShows('new') }}
@@ -108,7 +109,7 @@ export function Chats(props: ChatsProps) {
       </div>
       {shows === 'new' && (
         <NewChat
-          {...{ models, accounts, companyKeys, keyPrices, more, last, isLoading, off, hasTabs, onSignIn, onManageKeys, onAddKey }}
+          {...{ models, accounts, companyKeys, keyPrices, more, last, isLoading, modelProblem, off, hasTabs, onSignIn, onManageKeys, onAddKey }}
           isPending={starting.isSaving}
           refused={starting.refused}
           onBrowseKeyModels={

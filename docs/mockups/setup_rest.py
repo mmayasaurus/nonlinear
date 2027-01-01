@@ -1464,8 +1464,8 @@ def SetupWordInfo():
         f'<span>Way of working</span>{info("Way of working")}<span>for new issues</span></h2>'
         f'<div role="radiogroup" aria-label="Way of working for new issues" style="display: flex; flex-direction: column; gap: 8px">'
         f'{way_opt(False, "Quick", "Build, run your commands, open a pull request, and merge.")}'
-        f'{way_opt(True, f"Usual{first_tag}", "Adds one adversarial review and a check that it works before merging the pull request.")}'
-        f'{way_opt(False, "Careful", "Plans first, runs three adversarial reviews and a second opinion before merging.")}'
+        f'{way_opt(True, f"Usual{first_tag}", "Adds one review and a check that it works before merging the pull request.")}'
+        f'{way_opt(False, "Careful", "Plans first, runs three reviews and a second opinion before merging.")}'
         f'</div></section>'
     )
 

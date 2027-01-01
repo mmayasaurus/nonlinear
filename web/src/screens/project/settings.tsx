@@ -4,6 +4,7 @@ import { Day } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
 import { DayRange } from '../../parts/day-pick.tsx'
 import { useGoesAway } from '../../parts/hanging.ts'
+import { TextLink } from '../../parts/link.tsx'
 import { Picker } from '../../parts/picker.tsx'
 import { Segments } from '../../parts/segments.tsx'
 import { Settings, SettingsLine } from '../../parts/settings.tsx'
@@ -17,6 +18,7 @@ import { useGoesOn } from '../panes/goes-on.ts'
 import { Screen } from '../panes/panes.tsx'
 import { SavedText } from '../panes/saved-text.tsx'
 import type { FromStore } from '../panes/store.ts'
+import { addressOf } from '../shell/screen.ts'
 import { LeadPick, MarkPick } from './pieces.tsx'
 
 export interface ProjectSettingsProps extends Pick<FromStore, 'useField' | 'edit' | 'useUnsaved'> {
@@ -103,12 +105,13 @@ function Inside({ project, crew, labels, today, onTrash, off, useField, edit, us
   return (
     <Screen
       title={`${project.name} settings`}
-      right={
+      right={<>
+        <TextLink href={addressOf('/project/:project/:page?', { project: project.id })}>Back to project</TextLink>
         <p role="status" className="project-saved">
           {says === 'Everything is saved' && <Icon name="check" size={15} />}
           {says}
         </p>
-      }
+      </>}
     >
       <div ref={box} className="project-settings">
         <YouWereWriting

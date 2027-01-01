@@ -4,6 +4,7 @@ import type { Draw } from '../../wire/Draw.ts'
 import type { Drawn } from '../../wire/Drawn.ts'
 import type { Overtaken } from '../../wire/Overtaken.ts'
 import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
+import { nameKey } from '../files/kinds.ts'
 import { saidOf } from './said.ts'
 
 // What was drawn here goes to the server, and what others drew comes from there. Nothing drawn here is
@@ -70,8 +71,6 @@ interface Known {
 
 /** How long somebody stops typing before their words are saved. */
 export const TYPING = 1_000
-/** The words in a box that an agent wrote in short are a shape of their own only in the window. */
-export const labelOf = (id: string) => `${id}:label`
 /** The shapes that the server takes. Whatever else is pasted doesn't come in. */
 const types: ReadonlySet<string> = new Set(['rectangle', 'ellipse', 'diamond', 'text', 'line', 'arrow', 'frame', 'freedraw', 'image'])
 export const isKnown = (type: string) => types.has(type)
@@ -189,7 +188,7 @@ export class Sync {
   /** The drawing goes away. What was drawn still gets saved. */
   close() {
     // A canvas moved to Trash during a drag won't get a pointerup.
-    this.#flush()
+    this.flush()
     this.#board = null
   }
 
@@ -206,17 +205,14 @@ export class Sync {
     this.flush()
   }
 
-  /** Saves what is there now, also in the middle of a text. */
+  /** The window can close in the middle of a text, a stroke or a drag.
+      Save what is there, but don't move anything under the hand. */
   readonly flush = () => {
-    if (this.#board?.busy() !== 'hand') this.#flush()
-  }
-
-  #flush() {
     if (!this.#board) return
     clearTimeout(this.#typing)
     this.#typing = undefined
     if (this.#look()) this.#refused = null
-    this.#takeWaiting()
+    if (this.#board.busy() !== 'hand') this.#takeWaiting()
     this.#send()
     this.#say()
   }
@@ -326,8 +322,19 @@ export class Sync {
     const there = new Map(board.shapes().map((shape) => [shape.id, shape]))
     const [gone, here] = [things.filter((one) => one.gone), things.filter((one) => !one.gone)]
     const removed = new Set(gone.map(({ id }) => id))
-    const away = gone.flatMap(({ id }) => [there.get(id), there.get(labelOf(id))]).filter((one) => one !== undefined && !one.isDeleted && !mine.has(one.id)) as Shape[]
+    const away = board.shapes().filter(({ id, containerId, isDeleted }) => !isDeleted && !mine.has(id) &&
+      (removed.has(id) || (typeof containerId === 'string' && removed.has(containerId) && !this.#things.has(id))))
     const changed = new Set(things.map(({ id }) => id))
+    // A new shape may take the temporary ID of a box's words. Lay them out again under a free ID.
+    for (const { id } of here) {
+      const box = there.get(id)?.['containerId']
+      if (typeof box !== 'string' || changed.has(box) || mine.has(box) || this.#known.get(id)?.change !== 0) continue
+      const parent = this.#things.get(box)
+      if (parent && !parent.gone) {
+        here.push(parent)
+        changed.add(box)
+      }
+    }
     // Bring the saved text along when its box changes, disappears or comes back.
     for (const thing of this.#things.values()) {
       const box = (thing.body as { containerId?: string }).containerId
@@ -378,16 +385,16 @@ export class Sync {
     for (const shape of changed) {
       const { id, containerId } = shape
       const short = this.#known.get(id)?.isShort === true
-      const label = short ? inside.get(id) ?? byId.get(labelOf(id)) : undefined
+      const label = short ? inside.get(id) : undefined
       if (label) all.set(label.id, label)
       const box = typeof containerId === 'string' ? byId.get(containerId) : undefined
       if (box && this.#known.get(box.id)?.isShort === true) all.set(box.id, box)
     }
-    const names = new Map(this.things().map(({ id, name }) => [name.trim().toLowerCase(), id]))
+    const names = new Map(this.things().map(({ id, name }) => [nameKey(name), id]))
     // What the server doesn't have yet has its name as well.
     for (const [id, step] of [...(this.#going ?? []), ...this.#next]) {
       const name = 'whole' in step ? (step.whole as { name?: string }).name : undefined
-      if (name !== undefined) names.set(name.trim().toLowerCase(), id)
+      if (name !== undefined) names.set(nameKey(name), id)
     }
     for (const [id, shape] of all) {
       const known = this.#known.get(id)
@@ -398,12 +405,13 @@ export class Sync {
       } else {
         const body = kept(shape)
         const name = shape.type === 'frame' ? (typeof body['name'] === 'string' ? body['name'] : '') : (this.#names.get(id) ?? this.#things.get(id)?.name ?? '')
-        const taken = names.get(name.trim().toLowerCase())
+        const key = nameKey(name)
+        const taken = names.get(key)
         // A copy has the name of what it was made from, and a name is there once.
         if (name === '' || (taken !== undefined && taken !== id)) delete body['name']
         else {
           body['name'] = name
-          names.set(name.trim().toLowerCase(), id)
+          names.set(key, id)
         }
         this.#next.set(id, { whole: body as JsonValue })
       }
@@ -484,7 +492,13 @@ export class Sync {
         (why: unknown) => {
           this.#going = null
           this.#next = new Map([...going, ...this.#next])
-          this.#refused = why instanceof Error ? why.message : String(why)
+          // A new shape was deleted while its first save was on the way. There is
+          // nothing to remove, and asking would block every other step on retry.
+          for (const id of going.keys()) {
+            const step = this.#next.get(id)
+            if (step && 'remove' in step && !this.#things.has(id)) this.#next.delete(id)
+          }
+          this.#refused = this.#next.size === 0 ? null : why instanceof Error ? why.message : String(why)
         },
       )
       .then(this.#say, this.#say)

@@ -244,6 +244,39 @@ fn active(conn: &Connection, now: Ms) -> Result<Vec<PauseView>, CoreError> {
     Ok(pauses)
 }
 
+/// For a proposed assignment there is no session yet. Use the crew's current
+/// accounts and tell the model only which crew members a paused account affects.
+pub(crate) fn for_project(
+    conn: &Connection,
+    now: Ms,
+    project: i64,
+    team: i64,
+    members: &[(i64, Option<String>)],
+) -> Result<Vec<PauseWhat>, CoreError> {
+    use nonlinear_wire::name_key;
+    let mut paused = Vec::new();
+    for pause in active(conn, now)? {
+        match &pause.what {
+            PauseWhat::All => {}
+            PauseWhat::Team(prefix) if *prefix == crate::claims::team_prefix(conn, team)? => {}
+            PauseWhat::Project(id) if *id == project => {}
+            PauseWhat::Crew(id) if members.iter().any(|(n, _)| n == id) => {}
+            PauseWhat::Account(label) => {
+                let key = name_key(label);
+                for (id, account) in members {
+                    if account.as_ref().is_some_and(|a| name_key(a) == key) {
+                        paused.push(PauseWhat::Crew(*id));
+                    }
+                }
+                continue;
+            }
+            _ => continue,
+        }
+        paused.push(pause.what);
+    }
+    Ok(paused)
+}
+
 pub(crate) fn for_agent(
     conn: &Connection,
     now: Ms,

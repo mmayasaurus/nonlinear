@@ -1,4 +1,4 @@
-import { useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
+import { use, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import { Link } from 'react-aria-components/Link'
 import { Icon } from '../../icons/icon.tsx'
 import { Button, IconButton } from '../../parts/button.tsx'
@@ -11,8 +11,10 @@ import { useAnswer, useBasics, useDrafts, useNotNow, useSend } from '../../store
 import { same } from '../../store/shown.ts'
 import type { SavedView } from '../../wire/SavedView.ts'
 import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
-import { viewFrom } from '../issues/kept-view.ts'
-import { usualView, type View } from '../issues/view.ts'
+import { copyLater } from '../copying.ts'
+import { newerView, viewFrom } from '../issues/kept-view.ts'
+import type { View } from '../issues/view.ts'
+import { Around } from '../shell/around.ts'
 import { useGo } from '../shell/router.tsx'
 import { addressOf } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
@@ -53,6 +55,10 @@ interface Props {
 
 export function ViewActions({ reload, copy, place, saved, view, table, team, project, saving, setSaving }: Props) {
   const { teams } = useBasics()
+  const favorites = use(Around)?.favoriteFolders
+  const [folder, setFolder] = useState<number | 'skip' | 'top'>('skip')
+  const missingFolder = typeof folder === 'number' && !favorites?.folders.some(({ id }) => id === folder)
+  const folderOff = missingFolder ? 'Choose another Favorites folder.' : undefined
   const go = useGo()
   const undoing = useUndoing()
   const sending = useSend(undoing.sent)
@@ -76,11 +82,11 @@ export function ViewActions({ reload, copy, place, saved, view, table, team, pro
     setScope(saved.team ?? 0)
     setRestored(saved)
   }
-  const later = base?.view && typeof base.view === 'object' && !Array.isArray(base.view) && base.view['v']
-  const blocked = typeof later === 'number' && later > usualView.v ? 'Open this view in a newer version.' :
+  const blocked = base && newerView(base.view) ? 'Open this view in a newer version.' :
     saved && saved.revision !== base?.revision ? 'This view changed in another window. Reopen it or save a new view.' : undefined
   const close = () => {
     sending.forget()
+    setFolder('skip')
     setIcon(viewIcon(base?.icon ?? view.layout))
     setScope(base ? base.team ?? 0 : team ?? 0)
     setSaving(false)
@@ -96,6 +102,9 @@ export function ViewActions({ reload, copy, place, saved, view, table, team, pro
       if (!reply) return
       const [id, events] = reply
       undoing.noted(events, [], 'Saved view')
+      // Only the saved view has an address. Favorites can change separately in another window.
+      if (folder !== 'skip') favorites?.putIn(viewAddress(id), folder === 'top' ? null : folder)
+      setFolder('skip')
       if (old) setBase({ ...next, revision: next.revision + 1 })
       else go.to(viewAddress(id))
     })
@@ -111,13 +120,15 @@ export function ViewActions({ reload, copy, place, saved, view, table, team, pro
     <>
       {dirty || blocked
         ? <Button ref={trigger} onPress={() => { setSaving(true) }}>{dirty ? 'Unsaved changes' : 'View changed'}</Button>
-        : <IconButton ref={trigger} icon="more" label={saved ? 'Edit saved view' : 'Save view'} onPress={() => { setSaving(true) }} />}
+        : saved
+          ? <IconButton ref={trigger} icon="more" label="Edit saved view" onPress={() => { setSaving(true) }} />
+          : <Button ref={trigger} look="text" icon="star" onPress={() => { setSaving(true) }}>Save as a view</Button>}
       <Dialog isOpen={saving} returnTo={() => trigger.current} title={base ? 'Edit saved view' : 'Save view'} onClose={close} actions={
         <>
           {base && <Button off={off} onPress={() => { trash(base.id) }}>Move to Trash</Button>}
           <Button onPress={close}>Cancel</Button>
-          {base && <Button off={off} isDisabled={!name.trim()} onPress={() => { save() }}>Save as new</Button>}
-          <Button look="primary" off={off ?? blocked} isDisabled={!name.trim()} isPending={sending.isSaving} onPress={() => { save(base) }}>Save</Button>
+          {base && <Button off={off ?? folderOff} isDisabled={!name.trim()} onPress={() => { save() }}>Save as new</Button>}
+          <Button look="primary" off={off ?? blocked ?? folderOff} isDisabled={!name.trim()} isPending={sending.isSaving} onPress={() => { save(base) }}>Save</Button>
         </>
       }>
         <Field label="View name" value={name} onChange={(value) => { writing.write('view-name', value); sending.changed() }} off={off} />
@@ -125,7 +136,21 @@ export function ViewActions({ reload, copy, place, saved, view, table, team, pro
           choices={icons.map((id) => ({ id, icon: id, name: id.charAt(0).toUpperCase() + id.slice(1) }))} />
         {project === null && <Picker label="Team" showLabel none="All teams" value={scope} onChange={setScope}
           choices={[{ id: 0, name: 'All teams' }, ...teams.map(({ id, name }) => ({ id, name }))]} />}
+        {favorites && <Picker<number | 'skip' | 'top'> label="Favorites folder" showLabel none="Choose a folder" caret
+          value={folder} onChange={setFolder} error={folderOff}
+          choices={[
+            { id: 'skip', name: base ? 'Leave Favorites unchanged' : 'Don’t add to Favorites' },
+            { id: 'top', name: 'Favorites', icon: 'star' },
+            ...favorites.folders.map(({ id, name }) => ({ id, name, icon: 'folder' as const })),
+          ]} />}
+        {base && <Button icon="link" onPress={() => { copyLater('the view link', Promise.resolve(viewAddress(base.id))) }}>Copy link</Button>}
         <Button onPress={copy}>Copy issues as Markdown</Button>
+        {saved && dirty && !blocked && (
+          <Button isDisabled={sending.isSaving} onPress={() => {
+            reload(saved)
+            close()
+          }}>Revert to saved view</Button>
+        )}
         {blocked && <p>{blocked}</p>}
         <Refused what="View not saved." isKept>{sending.refused}</Refused>
       </Dialog>

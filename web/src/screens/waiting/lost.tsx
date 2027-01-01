@@ -15,6 +15,7 @@ export interface LostProps extends Pick<FromStore, 'useUnsaved' | 'useAllDrafts'
   /** Whether `asks` and `checks` have everything there is. Until then nothing says of a question
       or a check that it is over: it may only not be here yet. */
   knowsAll: boolean
+  isSnoozed?: (issue: string) => boolean
   /** The question that is being answered once more. */
   again?: number | null
 }
@@ -33,7 +34,7 @@ const lostKey = (about: string, name: string) => JSON.stringify([about, name])
 /** Every answer and every word about a check whose place isn't on the page any more: the
     question was answered by somebody else or is gone, the check is over. A draft is only ever
     shown by its own field, so without this nobody could read such words again. */
-export function Lost({ asks, checks, knowsAll, again = null, useAllDrafts, useUnsaved, write }: LostProps) {
+export function Lost({ asks, checks, knowsAll, isSnoozed, again = null, useAllDrafts, useUnsaved, write }: LostProps) {
   const all = useAllDrafts()
   const unsaved = useUnsaved()
   /** The words are saved: they are the answer. The page was loaded anew before it could put the
@@ -48,7 +49,7 @@ export function Lost({ asks, checks, knowsAll, again = null, useAllDrafts, useUn
     for (const [about = '', name = ''] of JSON.parse(said) as string[][]) write(about, name, null)
   }, [said, write])
   const gone = (about: string, name: string, { text }: Draft) => {
-    if (!knowsAll) return null
+    if (!knowsAll || isSnoozed?.(about)) return null
     const id = askOfDraft(name)
     if (id !== null) {
       if (isSaid(name, text)) return null

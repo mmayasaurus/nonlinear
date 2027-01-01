@@ -12,7 +12,7 @@ vi.mock('../../store/hooks.tsx', () => ({
   useNotNow: () => undefined,
   useDrafts: vi.fn(), useAllDrafts: vi.fn(),
 }))
-vi.mock('../shell/around.ts', () => ({ useKept: () => [null], useScreenKeys: vi.fn() }))
+vi.mock('../shell/around.ts', () => ({ useKept: () => [null], useScreenKeys: vi.fn(), useTeamShown: () => undefined }))
 vi.mock('../shell/noted.ts', () => ({ useSaidEdit: vi.fn() }))
 vi.mock('../shell/undoing.tsx', () => ({ useUndoing: vi.fn() }))
 vi.mock('./triage.tsx', () => ({

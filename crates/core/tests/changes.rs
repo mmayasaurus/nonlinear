@@ -2232,6 +2232,29 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
     configure(json!(null), settings.clone());
     b.clock.sleep(8 * 86_400_000);
     record(&|| b.store.tick().unwrap());
+    let chat = common::edits::lead_chat(b);
+    for leave in [true, false] {
+        let note = "Check the closing time.";
+        let proposal = json!({"issues":[{"title":"Check closing time", "sentence":note}]});
+        let answer = common::edits::suggest(b, chat, note, proposal);
+        let offered = b.store.offers(&owner(), chat).unwrap().pop().unwrap();
+        assert_eq!(offered.answer, answer);
+        record(&|| {
+            if leave {
+                b.store
+                    .leave_offer(&owner(), answer, &offered.seal)
+                    .unwrap();
+            } else {
+                let take = nonlinear_wire::NoteTaken {
+                    key: "0".into(),
+                    title: note.into(),
+                };
+                b.store
+                    .take_offer(&owner(), answer, &offered.seal, vec![take])
+                    .unwrap();
+            }
+        });
+    }
     let mut visible = all_kinds();
     assert!(visible.remove("draft.set"));
     assert_eq!(seen, visible, "each visible kind was seen");

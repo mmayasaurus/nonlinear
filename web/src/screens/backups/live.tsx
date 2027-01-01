@@ -5,6 +5,7 @@ import { Refused } from '../../store/carrier.ts'
 import { useAnswer, useBasics, useNotNow, useStanding, useStore } from '../../store/hooks.tsx'
 import type { BackupsView } from '../../wire/BackupsView.ts'
 import type { Snapshot } from '../../wire/Snapshot.ts'
+import { anything } from '../history/anything.ts'
 import { Problem, useSending } from '../panes/sending.tsx'
 import { PreferencesColumn, PreferencesHead } from '../preferences/head.tsx'
 import { useIsBuilt } from '../shell/around.ts'
@@ -13,6 +14,7 @@ import { addressOf } from '../shell/screen.ts'
 import { Backups } from './backups.tsx'
 import { filesFound, secondOf, sinceOf, whyOf } from './from-server.ts'
 import { GoBack, type GoBackProps } from './go-back.tsx'
+import { backupAt } from './groups.ts'
 import { failed, wordsOf } from './says.ts'
 import { sayStopped, useChooseSecond } from './second-folder.ts'
 
@@ -44,18 +46,19 @@ function useBackups() {
   const [looked, setLooked] = useState<{ after: BackupsView | undefined; view: BackupsView }>()
   // What came by itself since then is newer.
   const view = looked !== undefined && looked.after === answer ? looked.view : answer
-  const look = useCallback(
-    () =>
-      store.call({ window: 'backups' }).then(
-        (now) => {
-          setLooked({ after: answer, view: now })
-          return now
-        },
-        // Then the page goes on saying what it said, and the window says who doesn't answer.
-        () => undefined,
-      ),
-    [store, answer],
-  )
+  const turn = useRef(0)
+  const look = useCallback(() => {
+    // A slow disk can answer an earlier focus check after the next one.
+    const mine = ++turn.current
+    return store.call({ window: 'backups' }).then(
+      (now) => {
+        if (turn.current === mine) setLooked({ after: answer, view: now })
+        return now
+      },
+      // Then the page goes on saying what it said, and the window says who doesn't answer.
+      () => undefined,
+    )
+  }, [store, answer])
   const lookNow = useEffectEvent(() => { look().catch(() => undefined) })
   useEffect(() => {
     if (!isHere) return
@@ -65,10 +68,11 @@ function useBackups() {
   }, [isHere])
   // One that is under way ends without a word if it changed nothing, as when it failed once more.
   const minute = useClock((now) => Math.floor(now / 60_000))
-  const isRunning = view?.is_running === true
+  // A preview can also close without a change to the data.
+  const watch = view?.is_running === true || view?.is_looked_into === true
   useEffect(() => {
-    if (isHere && isRunning) lookNow()
-  }, [isHere, isRunning, minute])
+    if (isHere && watch) lookNow()
+  }, [isHere, watch, minute])
   return { view, problem, look }
 }
 
@@ -128,14 +132,22 @@ function Real() {
     store
       .call({ window: { look_inside: { backup: one.dir } } })
       .catch(failed('The backup wasn’t opened.'))
+      // Keep other previews off until the server says whether one is open.
+      .then(() => look())
       .finally(() => {
         setOpening(null)
       })
+      .catch(failed('Couldn’t check the backup preview. Reopen Backups.'))
   }
   return (
     <>
       <Backups
         snapshots={view.snapshots}
+        before={view.before}
+        onShowBefore={(name) => {
+          store.call({ window: { show_from_before: { name } } }).catch(failed('The Finder didn’t open.'))
+        }}
+        previewOpen={view.is_looked_into}
         bytes={view.bytes}
         failed={whyOf(view.failed)}
         unread={view.cant_be_read}
@@ -168,15 +180,19 @@ function Real() {
     backup opens this page with the time of that backup, see `GO_BACK_PAGE` in crates/wire. */
 function Asked({ view: { snapshots, cant_be_read } }: { view: BackupsView }) {
   const [asked, setAsked] = useWords('go_back')
-  const backup = snapshots.find(({ at }) => String(at) === asked)
+  const match = backupAt(snapshots, asked)
+  const several = match === 'several'
+  const backup = several ? undefined : match
   // While the folder can't be read, nobody knows whether it is there.
   const isGone = asked !== '' && backup === undefined && cant_be_read === null
   const close = useEffectEvent(() => { setAsked('') })
   useEffect(() => {
     if (!isGone) return
-    toast({ text: 'This backup is no longer available.', note: 'Preview another backup.', wrong: true })
+    toast(several
+      ? { text: 'More than one backup was made at this time.', note: 'Preview a backup from a different time.', wrong: true }
+      : { text: 'This backup is no longer available.', note: 'Preview another backup.', wrong: true })
     close()
-  }, [isGone])
+  }, [isGone, several])
   // A question that is open stays while the folder can't be read for a moment.
   const [open, setOpen] = useState(backup)
   if (backup !== undefined && backup.dir !== open?.dir) setOpen(backup)
@@ -184,14 +200,14 @@ function Asked({ view: { snapshots, cant_be_read } }: { view: BackupsView }) {
   return shown && <Question key={shown.dir} backup={shown} onClose={() => { setAsked('') }} />
 }
 
-/** Everything that can change what the question counts. */
-const anything = ['asks', 'brain', 'chats', 'crew', 'labels', 'projects', 'teams', 'trash'] as const
+// The count includes draft saves too, even though History leaves them out.
+const counted = [...anything, 'drafts'] as const
 
 function Question({ backup: { at, dir }, onClose }: { backup: Snapshot; onClose: () => void }) {
   const store = useStore()
   const off = useNotNow()
   const standing = useStanding()
-  const { answer, problem } = useAnswer({ window: { before_going_back: { backup: dir } } }, { anyIssue: true, parts: anything })
+  const { answer, problem } = useAnswer({ window: { before_going_back: { backup: dir } } }, { anyIssue: true, parts: counted })
   const [state, setState] = useState<GoBackProps['state']>('asks')
   // The server has said yes, and then the app asks every window once more. If one has something that
   // isn't saved, nothing comes of it: the app says so, and tells each window that it stays.
@@ -220,10 +236,10 @@ function Question({ backup: { at, dir }, onClose }: { backup: Snapshot; onClose:
       // Another start has the data by now, and what isn't saved in this window has to be reached.
       isOpen={standing.is !== 'over'}
       to={at}
-      since={answer ? sinceOf(answer) : null}
+      since={answer && problem === undefined ? sinceOf(answer) : null}
       keptAs={answer?.kept_as ?? null}
-      notCounted={answer === undefined ? problem : undefined}
-      working={answer ? answer.working : problem === undefined ? 0 : null}
+      notCounted={problem}
+      working={problem === undefined ? (answer ? answer.working : 0) : null}
       state={state}
       onClose={onClose}
       onGoBack={goBack}

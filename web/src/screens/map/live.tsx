@@ -1,13 +1,12 @@
-import { useBasics, useRows, useStore } from '../../store/hooks.tsx'
+import { useBasics, useStore } from '../../store/hooks.tsx'
 import { useViewPref } from '../issues/kept-view.ts'
 import type { IssuesProps } from '../issues/issues.tsx'
 import { useUndoing } from '../shell/undoing.tsx'
 import { IssueMap, type MapOp } from './map.tsx'
 
-export function LiveMap({ place, ...props }: IssuesProps & { place: string }) {
+export function LiveMap({ place, ...props }: IssuesProps & { place: string; all: IssuesProps['rows'] }) {
   const store = useStore()
   const undoing = useUndoing()
-  const all = useRows()
   const acrossTeams = useBasics()
   const [measure, keep] = useViewPref(`map.longest.${place}`, (value) => value === 'days' ? value : 'steps')
   const onSend = (op: MapOp) => {
@@ -20,5 +19,5 @@ export function LiveMap({ place, ...props }: IssuesProps & { place: string }) {
       undoing.changed('relate' in op ? `${from} now blocks ${to}.` : `${from} no longer blocks ${to}.`, events ?? [], [from, to])
     }).answer)
   }
-  return <IssueMap {...props} all={all} acrossTeams={acrossTeams} longestBy={measure} onLongestBy={keep} onSend={onSend} />
+  return <IssueMap {...props} acrossTeams={acrossTeams} longestBy={measure} onLongestBy={keep} onSend={onSend} />
 }

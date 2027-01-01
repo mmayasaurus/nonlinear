@@ -109,6 +109,27 @@ test('what is written is kept from the first letter, and another window begins w
   expect(later.its.draft(id).template).toBeUndefined()
 })
 
+test('filing feedback keeps its project and puts away just the words that became an issue', async () => {
+  const server = one()
+  server.byHand.add('file_issue')
+  const { its, store } = await open(server)
+  for (const edit of [false, true]) {
+    const title = edit ? '📆'.repeat(500) : 'Check the date'
+    const words = title + (edit ? ' later\non the page' : '\non the page')
+    store.write('page-4', 'wrong', words)
+    its.begin(words, { team: 'TST', project: 7, priority: 0, parent: null }, '', 4)
+    const draft = its.draft(its.now().open)
+    expect(draft).toMatchObject({ project: 7, title, description: edit ? 'later\non the page' : 'on the page', feedback: { page: 4, words } })
+    its.create(false)
+    const held = await waiting(server)
+    expect(store.drafts('page-4').drafts['wrong']?.text).toBe(words)
+    if (edit) store.write('page-4', 'wrong', 'Another note')
+    held.answer()
+    await until('the end', () => its.now().creating === undefined)
+    expect(store.drafts('page-4').drafts['wrong']?.text).toBe(edit ? 'Another note' : undefined)
+  }
+})
+
 test('it is filed once however often somebody presses, and then the draft goes', async () => {
   const server = one()
   server.byHand.add('file_issue')
@@ -981,6 +1002,26 @@ async function withParent() {
   return { server, ...(await open(server)) }
 }
 
+test('ordinary New issue drops untouched column, day and milestone choices but keeps a written draft', async () => {
+  const { its } = await withParent()
+  const place = { team: 'TST', project: 7 }
+  for (const choice of [{ status: 2 }, { dueOn: '2026-12-28' }, { milestone: 3 }]) {
+    its.beginAt({ ...place, ...choice })
+    its.opens()
+    expect(its.draft(its.now().open)).toMatchObject(choice)
+    its.opens(null, 'milestone' in choice ? place : undefined)
+    const draft = its.draft(its.now().open)
+    expect(draft).toMatchObject({ status: null, dueOn: null })
+    expect(draft.milestone).toBeUndefined()
+    if ('milestone' in choice) expect(draft.project).toBe(7)
+  }
+  its.beginAt({ ...place, status: 2 })
+  its.opens()
+  write(its, 'Keep this')
+  its.opens()
+  expect(its.draft(its.now().open)).toMatchObject({ title: 'Keep this', status: 2 })
+})
+
 test('"New issue" belongs to nothing after a sub-issue in which nobody wrote', async () => {
   const { its } = await withParent()
   its.opens('TST-1')
@@ -1282,6 +1323,22 @@ const inBetween: [string, (now: Pasted) => Promise<AtTheEnd>, number, number, 'a
     return other
   }, 2, 2, 'already'],
 ]
+
+test('a second Add confirms only the lines that were refused', async () => {
+  const { server, id, first, lines, made, press, answered } = await pasted()
+  server.change('TST-1', { title: 'Alpha' })
+  first.its.change({ ...first.its.draft(id), listTicks: ticksToSaved(lines, [true, false]) })
+  press(first)
+  await answered(first)
+  expect(first.its.now().refused[id]).toMatch(/choose Add again/)
+  server.change('TST-1', { title: 'Beta' })
+  first.its.change({ ...first.its.draft(id), listTicks: ticksToSaved(lines, [false, true]) })
+  expect(first.its.now().refused[id]).toBeUndefined()
+  press(first)
+  await answered(first)
+  expect(made).toEqual([])
+  expect(first.its.now().refused[id]).toMatch(/choose Add again/)
+})
 
 test.each(inBetween)('a pasted list is added once: %s', async (_name, happens, made, there, says) => {
   const now = await pasted()

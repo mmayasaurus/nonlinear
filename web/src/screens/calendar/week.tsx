@@ -11,20 +11,20 @@ import type { useRows } from '../issues/rows.ts'
 import type { Known } from '../issues/view.ts'
 import { Face, issues as counted, rowSaid, statusOf, whoName } from '../issues/words.tsx'
 import type { OneDay } from './by-day.ts'
-import { markOf, TakeIt, useDragging, useTaking, type Dragging } from './day.tsx'
+import { DayNumber, type NewOnDay, markOf, TakeIt, useDragging, useTaking, type Dragging } from './day.tsx'
 import { daysLate } from './side.tsx'
 
 const inUtc = (weekday: 'long' | 'short') => new Intl.DateTimeFormat('en-US', { weekday, timeZone: 'UTC' })
 const [long, short] = [inUtc('long'), inUtc('short')]
 
 /** The days of a week by number and name, above their columns. */
-export function WeekHeads({ days, today, isNarrow }: { days: readonly string[]; today: string; isNarrow: boolean }) {
+export function WeekHeads({ days, today, isNarrow, ...adding }: NewOnDay & { days: readonly string[]; today: string; isNarrow: boolean }) {
   return (
-    <div className="calendar-week-heads" aria-hidden="true" data-narrow={isNarrow || undefined}>
+    <div className="calendar-week-heads" aria-hidden={!adding.onNewDay || undefined} data-narrow={isNarrow || undefined}>
       {days.map((day) => (
         <span key={day} data-over={day < today || undefined} data-now={day === today || undefined}>
-          <strong>{Number(day.slice(8))}</strong>
-          <span>{(isNarrow ? short : long).format(Date.parse(`${day}T12:00Z`))}</span>
+          <DayNumber {...adding} day={day} today={today}>{Number(day.slice(8))}</DayNumber>
+          <span aria-hidden="true">{(isNarrow ? short : long).format(Date.parse(`${day}T12:00Z`))}</span>
         </span>
       ))}
     </div>

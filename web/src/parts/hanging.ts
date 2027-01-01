@@ -98,7 +98,7 @@ function isMove({ key, altKey, target }: KeyboardEvent): boolean {
   if (altKey || !(target instanceof Element)) return false
   // A link can leave with its sheet while the reader is still scrolling.
   if (target.closest('.pdf-pages')) return MOVES.includes(key) || (key === ' ' && target.matches('.pdf-pages'))
-  return MOVES.includes(key) && target.closest('[role=grid], [role=treegrid], a[data-agent-id], a[data-setting-nav], button[data-more], .map-box, .map-box-lines, .map-more, .map-onward') !== null
+  return MOVES.includes(key) && target.closest('[role=grid], [role=treegrid], a[data-agent-id], a[data-setting-nav], button[data-more], button[data-new-day], .map-box, .map-box-lines, .map-more, .map-onward') !== null
 }
 
 /** Where somebody gave an answer in this very turn: pressed something with the pointer, or
@@ -485,10 +485,11 @@ export function focusAfter(returnTo: ReturnTo | undefined, had: () => HTMLElemen
     rest: the rest of a word would be keys of the page otherwise.
 
     `isOwn` is for a part that knows better whose doing it was: one that sent something
-    knows whether the server took it. It is asked in the moment in which the part goes.
+    knows whether the server took it. It is asked in the moment in which the part goes. With
+    `undefined` it leaves the answer to the last press.
 
     It gives back the `ref` for what goes away. */
-export function useGoesAway<E extends HTMLElement>(returnTo?: ReturnTo, isOwn?: () => boolean): RefObject<E | null> {
+export function useGoesAway<E extends HTMLElement>(returnTo?: ReturnTo, isOwn?: () => boolean | undefined): RefObject<E | null> {
   const given = useRef(isOwn)
   useLayoutEffect(() => {
     given.current = isOwn
@@ -499,7 +500,7 @@ export function useGoesAway<E extends HTMLElement>(returnTo?: ReturnTo, isOwn?: 
     const it = box.current
     return () => {
       if (!it?.contains(document.activeElement)) return
-      const isTheirs = given.current ? given.current() : wasPressedIn(it)
+      const isTheirs = given.current?.() ?? wasPressedIn(it)
       // Only now it is known whether it went: React's strict mode only tries this out.
       queueMicrotask(() => {
         if (it.isConnected) return

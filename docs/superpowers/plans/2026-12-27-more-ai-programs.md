@@ -500,6 +500,8 @@ Accounts are still one JSON setting. Keep `WhichAccount`, the existing numbers, 
 
 ### Task 3: Where an account is at risk, the choices, and the form for nine companies
 
+For the agent’s Runs on picker, show the price beside each model and the highlighted model’s details and link with `formatModelPrice` from [The list](2026-12-27-openrouter-and-other-services.md#the-list), Task 3.
+
 **First pass.** The drawings are in `docs/mockups/companies.py`. The existing `account-add.tsx` chooses the company and method. It opens `LiveAddKeyDialog` for that company only. The first start, account list, agent picker, usage and hooks use the same program names. The existing account and pause choices work on account labels. Automatic moves, unattended work, sign-in on your behalf and Task 8b are separate work.
 
 *Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 17 says which version of each program last worked, and shows the maker's own command.*

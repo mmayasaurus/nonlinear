@@ -78,7 +78,8 @@ export function Tune(props: TuneProps) {
   const button = useRef<HTMLButtonElement>(null)
   const words = model ? tuningWords(byMoney(model, more).free, tuner.tuning, more?.sets) : ''
   const paid = paidNow(model, more, page.tuning).join(', ')
-  const all = [words, paid].filter((one) => one !== '').join(', ')
+  const hasInstructions = tuner.instructions.trim() !== ''
+  const all = [words, paid, hasInstructions ? 'Instructions on' : ''].filter((one) => one !== '').join(', ')
   return (
     <Popup
       label="Model and how it is set"
@@ -92,6 +93,11 @@ export function Tune(props: TuneProps) {
       button={
         <Button size="snug" off={off} label={`Model: ${page.chat.model}${all === '' ? '' : `, ${all}`}`}>
           <span className="tune-button">
+            {hasInstructions && (
+              <span className="tune-instructions" title="Instructions for this chat are on">
+                <Icon name="write" size={13} />
+              </span>
+            )}
             <span className="tune-button-words">
               <strong>
                 <Words>{page.chat.model}</Words>
@@ -237,8 +243,7 @@ interface MoneyProps {
   noYes?: string
 }
 
-/** What costs money beyond the plan, or may: `isSure`. It is off at first, and in sight also while it is off. The
-    Mac asks in a window of its own before anything changes. */
+/** What costs money beyond the plan, or may: `isSure`. Where it can't be changed, show how it is set. */
 export function Money({ settings, isSure, tuning, onMoney, asking, noYes }: MoneyProps) {
   const isAsking = asking?.isSaving ?? false
   const says = isSure ? REAL_MONEY : MAY_BE_MONEY
@@ -250,22 +255,24 @@ export function Money({ settings, isSure, tuning, onMoney, asking, noYes }: Mone
             <h3><Words>{setting.label}</Words></h3>
             {'says' in setting && setting.says !== '' && <p className="tune-says"><Words>{setting.says}</Words></p>}
           </div>
-          <Switch
-            label={`${setting.label}. ${says}`}
-            isSelected={valueOf(setting, tuning) === true}
-            {...(valueOf(setting, tuning) !== true && { off: noYes })}
-            onChange={(isOn) => {
-              // One question at a time.
-              if (!isAsking) onMoney(setting.name, isOn)
-            }}
-          >
-            {''}
-          </Switch>
+          {onMoney ? (
+            <Switch
+              label={`${setting.label}. ${says}`}
+              isSelected={valueOf(setting, tuning) === true}
+              {...(valueOf(setting, tuning) !== true && { off: noYes })}
+              onChange={(isOn) => {
+                // One question at a time.
+                if (!isAsking) onMoney(setting.name, isOn)
+              }}
+            >
+              {''}
+            </Switch>
+          ) : <span>{valueOf(setting, tuning) === true ? 'On' : 'Off'}</span>}
         </div>
       ))}
       <p>
         <Icon name="key" size={16} />
-        <strong>{says}</strong>
+        <span><strong>{says}</strong>{!onMoney && ' You can’t change these settings in Chats.'}</span>
       </p>
       <span role="status" className={isAsking ? 'tune-says' : 'unseen'}>
         {isAsking && 'Say yes in the small window of the Mac. Nothing changes before that.'}

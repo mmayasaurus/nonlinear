@@ -220,6 +220,7 @@ export function AllKeysLimitDialog({
     >
       <form
         id={formId}
+        inert={isSaving}
         className="key-form"
         onSubmit={(event) => {
           event.preventDefault()

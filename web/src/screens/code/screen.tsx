@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '../../parts/button.tsx'
 import { Empty } from '../../parts/empty.tsx'
+import { useThrowAway } from '../../parts/thrown-away.ts'
 import { Refused } from '../../store/carrier.ts'
-import { useAnswer, useBasics, useIssue, useLast, useNotNow, usePref, useSameIssue, useSend, useStanding, useStore, useWhichData } from '../../store/hooks.tsx'
+import { useAnswer, useBasics, useDrafts, useIssue, useLast, useNotNow, usePref, useSameIssue, useSend, useStanding, useStore, useWhichData } from '../../store/hooks.tsx'
 import type { Against } from '../../wire/Against.ts'
 import type { CodeDraft } from '../../wire/CodeDraft.ts'
 import type { CodeFile } from '../../wire/CodeFile.ts'
@@ -19,7 +20,7 @@ import { useKept, useScreenKeys } from '../shell/around.ts'
 import type { Side } from './changes.tsx'
 import { CodeTab, NoFolder, OpenFile, type OpenFileProps } from './code.tsx'
 import { first, inOrder } from './files.ts'
-import { useCodeNotes, type CodeNotes } from './use-notes.tsx'
+import { UnplacedNote, useCodeNotes, type CodeNotes } from './use-notes.tsx'
 
 // The Code tab of an issue, with what the store has.
 
@@ -28,16 +29,21 @@ export function useCodeFolders(id: string) {
 }
 
 export default function Code({ id }: { id: string }) {
-  const key = JSON.stringify([useWhichData(), useSameIssue(id)])
+  return <CodeOf key={JSON.stringify([useWhichData(), useSameIssue(id)])} id={id} />
+}
+
+function CodeOf({ id }: { id: string }) {
   const { answer: folders, problem } = useCodeFolders(id)
-  const answer = useLast(folders, key)
+  const answer = useLast(folders)
+  // The Undo of a discarded draft stays when the first work folder comes, or the last one goes.
+  const drop = useThrowAway(useDrafts(id))
   const [chosen, choose] = useKept<string | undefined>('code-folder', undefined)
   const [against, compare] = useKept<Against>('code-against', 'start')
   const folder = answer?.find(({ n }) => n === chosen) ?? answer?.[0]
-  if (!answer) return problem === undefined ? null : <WithoutFolder key={key} id={id} problem={problem} />
-  if (!folder) return <WithoutFolder key={key} id={id} />
+  if (!answer || (!folders && problem !== undefined)) return problem === undefined ? null : <WithoutFolder id={id} problem={problem} />
+  if (!folder) return <><div className="pane-lost"><UnplacedNote id={id} drop={drop} /></div><WithoutFolder id={id} /></>
   return (
-    <Work key={key} {...{ id, folder, against }}
+    <Work {...{ id, folder, against, drop }}
       folders={answer} onFolder={choose} onAgainst={compare} />
   )
 }
@@ -77,9 +83,10 @@ interface WorkProps {
   onFolder: (n: string) => void
   against: Against
   onAgainst: (against: Against) => void
+  drop: (name: string) => void
 }
 
-function Work({ id, folder, against, ...rest }: WorkProps) {
+function Work({ id, folder, against, drop, ...rest }: WorkProps) {
   const { crew } = useBasics()
   const { drafts, book, discard } = useCodeDrafts(id)
   const [writing, write] = useState<Writing>()
@@ -122,7 +129,7 @@ function Work({ id, folder, against, ...rest }: WorkProps) {
     write({ key: crypto.randomUUID(), folder: n, path: to, line, draft })
   }
   const notes = useCodeNotes({
-    id, issue, folder, look,
+    id, issue, folder, folders: rest.folders, look, path: follows ? undefined : path, drop,
     goTo: (to, n) => {
       write(undefined)
       follow(false)

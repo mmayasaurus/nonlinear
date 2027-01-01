@@ -72,8 +72,26 @@ fn practice_never_falls_back_to_the_real_board() {
     let on = try_it(&["sign-on"]);
     assert_eq!(on.code, Some(0), "{}", on.err);
     assert!(on.out.starts_with("Practice"));
+    assert!(on.out.contains("non --practice next"));
+    let mut elsewhere = non(&s.home, &s.folder("elsewhere"));
+    elsewhere.args(["--agent=agent-a", "--practice", "sign-off"]);
+    let off = run(elsewhere, None);
+    assert!(
+        off.err
+            .contains("`non --agent=agent-a --practice sign-on --take-over`")
+    );
     let created = try_it(&["create", "Practice issue"]);
     assert_eq!(created.code, Some(0), "{}", created.err);
+    assert!(created.out.contains("non --practice claim TST-1"));
+    let comments = try_it(&["--agent=agent-a", "comments", "TST-1"]);
+    assert!(
+        comments
+            .out
+            .contains("non --agent=agent-a --practice comment TST-1")
+    );
+    let note = folder.join(nonlinear_wire::PRACTICE_NOTE);
+    let refused = try_it(&["attach", "TST-1", note.to_str().unwrap(), "--anyway"]);
+    assert!(refused.err.contains("Nonlinear's own data folder"));
     let missing = try_it(&["view", "TST-999"]);
     assert!(missing.err.starts_with("Practice"), "{}", missing.err);
     assert!(copy.close());

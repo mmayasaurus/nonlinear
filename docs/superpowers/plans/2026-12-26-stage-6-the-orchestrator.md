@@ -140,7 +140,7 @@ The first choice is in bold. Money and rights are in sight, on or off; the rest 
 |---|---|---|---|
 | May Nonlinear begin work by itself? | **No, I start it** / What an automation of mine says (9b, Task 19) / Whatever is ready and unclaimed | "It uses your plans while you aren't looking." | A project's settings, "Agents here", in sight. Tasks 11 and 14. The third is a yes without an end, with this table's numbers and the accounts that it names, and "Stop" ends it |
 | My yes in the chat counts | **No** / Yes | "Whoever can type in this window can then start agents." | The same place. Task 11 |
-| What agents may do without asking | **Ask me before anything** / Ask me for the risky things / Go ahead | "It can then remove files and send things out, and nobody is asked first." | Made in 12b, Task 15. A goal's yes can say something else for this goal |
+| What agents can do without asking | **Ask me before anything** / Ask me for the risky things / Go ahead | "It can then remove files and send things out, and nobody is asked first." | Made in 12b, Task 15. A goal's yes can say something else for this goal |
 | Workers may start helpers of their own | **Off** / On, with a number that can also be **No limit** | "Nobody sees beforehand how many there are, and each one uses your plan." | **Updated on 2026-12-28 (see [One page, several plans](2026-12-28-one-page-several-plans.md)):** moved to one place under `Crew and accounts > Who does what`. Project settings and `Plan > Permissions` (`LeadMay`) only link there. Task 13 reads it |
 | Workers use your sign-in at GitHub | **No, Nonlinear does it for them** / Yes | "A worker can then merge, and write there in your name." | The same place, in sight. Task 13 |
 | Files that start programs by themselves | **Ask me before the merge** / Merge them too | "The next agent runs what is in them." | Team, GitHub, "Merging", in sight. Task 19 |
@@ -379,6 +379,8 @@ offers::words(&Offered, conn) -> OfferWords { button: String, says: String }    
 - [ ] **Step 2: Run, implement, run. Step 3: Commit.** `git commit -m "core, web: the orchestrator offers, the owner presses"`
 
 ### Task 5: Web: the Plan page with its chat
+
+For the orchestrator form, show the price beside each model and the highlighted model’s details and link with `formatModelPrice` from [The list](2026-12-27-openrouter-and-other-services.md#the-list), Task 3.
 
 *Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 20 hands the numbers of a list to this chat ("Ask about these 14").*
 

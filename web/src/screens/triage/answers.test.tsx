@@ -4,7 +4,9 @@ import { known } from '../../gallery/made-up.ts'
 import type { TeamView } from '../../wire/TeamView.ts'
 import type { InTriage } from './made-of.ts'
 import type { ShownProps } from './shown.tsx'
+import { QUESTION } from './sort.ts'
 import { TAKE, takingIn } from './taking.ts'
+import { Triage } from './triage.tsx'
 
 const pickers: { label: string; value: unknown; onChange: (picked: number) => void }[] = []
 vi.mock('../../parts/picker.tsx', () => ({
@@ -69,6 +71,13 @@ function propsFor(team: TeamView, drafts: Record<string, { from: string; text: s
   }
   return { props, written, thrown }
 }
+
+test('a draft stays in sight after the last issue leaves a team with Triage turned off', () => {
+  const { props } = propsFor(baseTeam)
+  const drafts = [{ about: issue.id, name: QUESTION, from: '', text: 'Which one?' }]
+  const page = renderToStaticMarkup(<Triage {...props} teams={[]} waiting={[]} useAllDrafts={() => drafts} onEdit={() => Promise.resolve()} />)
+  expect(page).toContain('Which one?')
+})
 
 test('choosing a second todo status keeps that status in the draft instead of falling back to the first', () => {
   const team: TeamView = {

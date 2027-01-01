@@ -368,7 +368,7 @@ def SettingsGeneral(small=False, mode="Light"):
 
 # ------------------------------------------------ 2. SettingsNotices
 def SettingsNotices():
-    """Section 1.3: Notices on this Mac, with the off bar in sight, 3 main switches, 6 quieter folded, and link to Phones."""
+    """Section 1.3: Notices on this Mac, with the off bar in sight, suggestion notices by author, 6 quieter folded, and link to Phones."""
     p = Page()
     off_bar = (
         f'<section role="status" style="display: flex; align-items: center; gap: 14px; margin-bottom: 18px; '
@@ -383,7 +383,7 @@ def SettingsNotices():
         f'<button style="{SEC}; flex: none">Open System Settings…</button>'
         f'</section>'
     )
-    lead = intro("Choose what this Mac tells you when Nonlinear isn’t in front. Inbox and Waiting on you show all of it in any case.").replace("margin: 0 0 18px", "margin: 0 0 14px")
+    lead = intro("Choose what this Mac tells you when Nonlinear isn’t in front. You’ll still see suggestions in your Inbox.").replace("margin: 0 0 18px", "margin: 0 0 14px")
 
     main_notices = [
         ("An agent asks a question", True),
@@ -398,6 +398,15 @@ def SettingsNotices():
         f'<span style="flex: none; margin-right: -6px">{flip(on_, name)}</span></li>'
         for i, (name, on_) in enumerate(main_notices)
     ]
+    sources = "".join(
+        f'<div style="display: flex; align-items: center; padding: 0 8px 0 36px; min-height: 36px">'
+        f'<span style="flex: 1">{name}</span>{flip(on_, name)}</div>'
+        for name, on_ in (("From people", True), ("From agents", False)))
+    rows.append(
+        f'<li style="border-top: 1px solid var(--line); padding-bottom: 9px">'
+        f'<div style="display: flex; align-items: center; min-height: 46px; padding: 0 8px 0 16px">'
+        f'<strong style="flex: 1; font-size: 15px; {B}">Suggested changes</strong>{flip(True, "Suggested changes")}</div>'
+        f'{sources}</li>')
     quieter_says = "A check failed, a run was cut off, a plan is nearly full, a pull request was merged, a goal finished, target near or missed."
     rows.append(
         f'<li style="border-top: 1px solid var(--line)">'

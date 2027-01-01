@@ -12,16 +12,28 @@ const drew: Record<string, string> = {
 }
 
 const bodyOf = ({ body }: CanvasThing) => (typeof body === 'object' && body !== null && !Array.isArray(body) ? body : {})
+/** Half a letter at the cut would make the server refuse the whole request. */
+export const beginningOf = (text: string, most: number) => text.slice(0, most).replace(/[\ud800-\udbff]$/, '')
 const cut = (text: string, most = 60) => {
   const line = text.replace(/\s+/g, ' ').trim()
-  return line.length > most ? `${line.slice(0, most - 1).trimEnd()}…` : line
+  return line.length > most ? `${beginningOf(line, most - 1).trimEnd()}…` : line
 }
 
+export const textIn = (label: unknown): { text: string } | undefined => {
+  if (typeof label === 'string') return { text: label }
+  return typeof label === 'object' && label !== null && 'text' in label && typeof label.text === 'string' ? { ...label, text: label.text } : undefined
+}
+/** An agent's label replaces the separate text inside a box only until somebody edits that text. */
+export function labelIn(thing: CanvasThing, words?: CanvasThing) {
+  if (words && words.change > thing.change) return undefined
+  const { text, label } = bodyOf(thing)
+  return textIn(label) ?? (typeof text === 'string' && !thing.whole ? { text } : undefined)
+}
 /** What it says: its own words, or those that an agent wrote into it. */
 export function wordsOf(thing: CanvasThing): string {
-  const { text, label } = bodyOf(thing)
-  const inside = typeof label === 'object' && label !== null && !Array.isArray(label) ? label['text'] : label
-  return [text, inside].find((one) => typeof one === 'string' && one.trim() !== '') as string | undefined ?? ''
+  const { text, label, type } = bodyOf(thing)
+  const words = type === 'text' ? text : textIn(label)?.text ?? text
+  return typeof words === 'string' && words.trim() !== '' ? words : ''
 }
 export const typeOf = (thing: CanvasThing): string => {
   const { type } = bodyOf(thing)
@@ -30,28 +42,29 @@ export const typeOf = (thing: CanvasThing): string => {
 export const kindOf = (thing: CanvasThing): string => kinds[typeOf(thing)] ?? 'shape'
 
 /** Its name, else what it says, else what it is. `inside`: the words of a box that are a thing of their own. */
-export function nameOf(thing: CanvasThing, inside = '', quote = true): { name: string; isNamed: boolean } {
+export function nameOf(thing: CanvasThing, inside?: string, quote = true): { name: string; isNamed: boolean } {
   if (thing.name.trim() !== '') return { name: cut(thing.name), isNamed: true }
-  const words = wordsOf(thing) || inside
-  if (words !== '') return { name: quote ? `“${cut(words)}”` : cut(words), isNamed: true }
+  const words = inside ?? wordsOf(thing)
+  if (words.trim() !== '') return { name: quote ? `“${cut(words)}”` : cut(words), isNamed: true }
   const kind = kindOf(thing)
   return { name: `${kind.charAt(0).toUpperCase()}${kind.slice(1)} ${String(thing.n)}`, isNamed: false }
 }
 
 /** The words of each box, by the box: they are a thing of their own, or were written with it. */
 export function insideOf(things: readonly CanvasThing[]): Map<string, string> {
+  const boxes = new Map(things.map((thing) => [thing.id, thing]))
   const inside = new Map<string, string>()
   for (const thing of things) {
-    const box = boxOf(thing)
-    if (box !== undefined) inside.set(box, wordsOf(thing))
+    const id = boxOf(thing)
+    const box = id === undefined ? undefined : boxes.get(id)
+    if (box) inside.set(box.id, labelIn(box, thing)?.text ?? wordsOf(thing))
   }
   return inside
 }
 /** The box that these words stand in. */
 export function boxOf(thing: CanvasThing): string | undefined {
   const { containerId } = bodyOf(thing)
-  if (typeof containerId === 'string') return containerId
-  return thing.id.endsWith(':label') ? thing.id.slice(0, -':label'.length) : undefined
+  return typeof containerId === 'string' ? containerId : undefined
 }
 /** What it is and what it is called: "Box “yes”", or only "Drawing 4". */
 export function titled(thing: CanvasThing, inside?: string): string {

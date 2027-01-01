@@ -21,7 +21,6 @@ import type { WrittenUpdate } from './updates.tsx'
 
 interface UpdateProps {
   today: string
-  /** The project hasn't begun, so nobody asks for one. */
   isPlanned: boolean
   update: ProjectUpdate | null
   crew: readonly CrewView[]
@@ -32,20 +31,12 @@ interface UpdateProps {
 
 /** The three parts never mix: what somebody said about it, the words, and what was counted. */
 export function Update({ ref, today, isPlanned, update, crew, onShowIssues, onWrite, off }: UpdateProps & { ref?: Ref<HTMLElement> }) {
-  if (isPlanned && !update) {
-    return (
-      <section ref={ref} tabIndex={-1} aria-label="Latest update" className="update">
-        <h2>No updates yet</h2>
-        <p className="update-later">Update requests start when the project starts.</p>
-      </section>
-    )
-  }
   return (
     <section ref={ref} tabIndex={-1} aria-label="Latest update" className="update">
       <div className="update-head"><h2>Latest update</h2>{update && <span className="plan-quiet"><When at={update.at} form="day" /></span>}</div>
       {update
         ? <Said update={update} {...{ today, crew, onShowIssues }} />
-        : <p className="plan-quiet">No updates yet. Describe how the project is going. Nonlinear adds the numbers.</p>}
+        : <p className="plan-quiet">No updates yet. {isPlanned ? 'Describe what you plan to do.' : 'Describe how the project is going.'} Nonlinear adds the issue counts.</p>}
       {/* One button for both, so that it keeps the focus. */}
       <WhileHere returnTo={(section) => section}>
         <Button off={off} onPress={onWrite}>Write update…</Button>

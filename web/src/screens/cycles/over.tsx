@@ -15,6 +15,7 @@ import { useGoesToItsLine } from '../../parts/to-its-line.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import { Issues } from '../issues/issues.tsx'
 import { statusOf } from '../issues/words.tsx'
+import { Quiet } from '../panes/panes.tsx'
 import { Course, TableButton } from '../planning/course.tsx'
 import type { Cycle, Flow } from '../planning/made-of.ts'
 import { Counting, Progress, type OnShow, type OnShowIssues } from '../planning/pieces.tsx'
@@ -58,13 +59,13 @@ export interface CycleOverProps extends CycleHrefs {
 }
 
 /** The finished cycles: how one of them went, and what moved on. */
-export function CycleOver(props: CycleOverProps) {
+export function CycleOver(props: CycleOverProps | (CycleHrefs & Pick<CycleOverProps, 'running' | 'next'> & { cycle: null })) {
   const { cycle, running, next } = props
   return (
     <CycleFrame page="over" tabs={cycleTabs(props, running, next)}>
       {cycle
         ? <Inside key={cycle.id} {...props} cycle={cycle} />
-        : <div className="cycle-none"><Empty title="No finished cycles yet" icon="calendar">After three cycles with open or completed issues, you’ll see how many issues you usually finish.</Empty></div>}
+        : <Quiet><Empty title="No finished cycles yet" icon="calendar">After three cycles with open or completed issues, you’ll see how many issues you usually finish.</Empty></Quiet>}
     </CycleFrame>
   )
 }

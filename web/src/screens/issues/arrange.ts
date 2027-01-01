@@ -52,11 +52,7 @@ export function arrange(rows: readonly IssueRow[], view: View, today: string, kn
   const statuses = statusGroups(known, view.layout)
   const isBoard = view.layout === 'board'
   const goesFirst = view.groupBy === 'nothing' ? noGroups : groupsBy(view.groupBy, known, statuses)
-  const isIn = (row: IssueRow) =>
-    isRecent(row, view.finished, today) &&
-    // A team that hides a status wants it on no board.
-    !(isBoard && statuses.hidden.has(row.status)) &&
-    view.filter.every((condition) => holds(row, condition, today))
+  const isIn = fitsView(view, today, statuses.hidden)
 
   const found = new Map<string, Ranked>()
   const add = (group: Ranked) => {
@@ -83,6 +79,14 @@ export function arrange(rows: readonly IssueRow[], view: View, today: string, kn
 }
 
 // ---------- What shows ----------
+
+export function fitsView(view: View, today: string, hidden: ReadonlySet<number>) {
+  return (row: IssueRow) =>
+    isRecent(row, view.finished, today) &&
+    // A team that hides a status wants it on no board.
+    !(view.layout === 'board' && hidden.has(row.status)) &&
+    view.filter.every((condition) => holds(row, condition, today))
+}
 
 /** Whether an issue shows at all, as far as it is finished. */
 export function isRecent({ status_kind, finished_at }: IssueRow, finished: View['finished'], today: string): boolean {
@@ -236,7 +240,7 @@ function groupsBy(
   if (isOwn(by)) return (row) => {
     const [value] = ownValues(row, by)
     const name = value === undefined ? 'No value' : ownName(known, by, value)
-    return { id: `${by} ${String(value)}`, of: { by: 'own', name }, rank: [value ?? LAST] }
+    return { id: value === undefined ? by : `${by} ${String(value)}`, of: { by: 'own', name }, rank: [value ?? LAST] }
   }
   /** Its name says where it stands, and those without one are at the end. */
   const place = (of: GroupOf, value: string | number | null, name: string | null = null): Place => ({

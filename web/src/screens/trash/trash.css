@@ -1,6 +1,7 @@
 /* The trash, and emptying it. */
 @layer screens {
   .thrown {
+    container: screen / inline-size;
     flex: 1;
     display: flex;
     flex-direction: column;
@@ -43,11 +44,6 @@
     }
   }
 
-  /* "The trash is empty" stands in the page, not in its corner. */
-  .thrown > .empty {
-    margin: 48px 40px;
-  }
-
   .thrown-scroll {
     flex: 1;
     min-height: 0;
@@ -64,7 +60,7 @@
     > .mark {
       flex: none;
     }
-    > div {
+    > div:not(.tick-field) {
       flex: 1;
       min-width: 0;
       overflow-wrap: anywhere;
@@ -85,7 +81,7 @@
   .thrown-when {
     flex: 0 1 auto;
     min-width: 0;
-    max-width: 40%;
+    max-width: 30%;
     color: var(--mut);
     font-size: 13px;
     text-align: right;

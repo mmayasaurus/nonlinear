@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, type RefObject } from 'react'
 import type { Edit } from '../../wire/Edit.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import { isAllAsSent, isOnlyAsSent } from './edits.ts'
@@ -45,8 +45,12 @@ export function useOwnChanges(rows: readonly IssueRow[]) {
         sent.set(id, its)
       }
     },
-    noteTrashed: (ids: readonly string[]) => {
-      for (const id of ids) mine.current.trashed.set(id, Date.now())
-    },
+    noteTrashed: useNoteTrashed(mine),
+  }
+}
+
+export function useNoteTrashed(mine: RefObject<{ trashed: Map<string, number> }>) {
+  return (ids: readonly string[]) => {
+    for (const id of ids) mine.current.trashed.set(id, Date.now())
   }
 }

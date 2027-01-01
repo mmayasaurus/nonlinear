@@ -128,6 +128,8 @@ interface WhoProps extends Pick<ProofProps, 'team' | 'off' | 'edit'> {
   levelOf: (kind: string) => string
 }
 
+const pullChoices = [{ id: 'same', name: 'Same as issues' }, ...whoChoices] as const
+
 /** The one setting, on this page and nowhere else: the team's choice, and below it every project
     and type of work that has another one. */
 function WhoChecksHere({ team, projects, ofTeam, types, levelOf, off, edit }: WhoProps) {
@@ -138,11 +140,11 @@ function WhoChecksHere({ team, projects, ofTeam, types, levelOf, off, edit }: Wh
   const own = lineNow(lines, { project: null, type: null })
   const others = lines.filter(({ project, type }) => project !== null || type !== null)
   /** One line gets another choice, or goes with `null`. What it expects to find is what the page shows. */
-  const set = (place: Place, issues: WhoChecks | null) => {
+  const set = (place: Place, issues: WhoChecks | null, pulls?: WhoChecks | null) => {
     const from = lineNow(lines, place)
-    if (off !== undefined || from.issues === issues) return
-    // What is chosen for pull requests stays with its line. It goes with the line.
-    const to = { ...from, issues, pulls: issues === null ? null : from.pulls }
+    // Changing the issue reviewer keeps the pull request choice. Removing the line removes both.
+    const to = { ...from, issues, pulls: issues === null ? null : pulls === undefined ? from.pulls : pulls }
+    if (off !== undefined || (from.issues === issues && from.pulls === to.pulls)) return
     edit([{ what: { team: team.prefix }, changes: [{ field: 'who_checks', from: { ...from }, to }] }]).catch(quietly)
   }
   const nameOf = (place: Place) => {
@@ -162,6 +164,17 @@ function WhoChecksHere({ team, projects, ofTeam, types, levelOf, off, edit }: Wh
           ? '“Done” then only means that an agent said so.'
           : 'By default, an agent using a different kind of model reviews the work. If none is on shift, any other agent can review it. With “No review”, “Done” means only that an agent marked the work complete.'}
       </p>
+      <div className="who-checks-pulls">
+        <strong>Pull requests</strong>
+        <Segments<WhoChecks | 'same'>
+          label="Who checks pull requests"
+          choices={pullChoices}
+          value={own.pulls ?? 'same'}
+          off={off}
+          onChange={(to) => { set(own, own.issues, to === 'same' ? null : to) }}
+        />
+      </div>
+      <p className="who-checks-note">Nonlinear saves this choice. It doesn’t start a review.</p>
       <div className="who-checks-head who-checks-else">
         <div>
           <h2 id={more}>{ELSE}</h2>
@@ -179,7 +192,7 @@ function WhoChecksHere({ team, projects, ofTeam, types, levelOf, off, edit }: Wh
             color={projects.find(({ id }) => id === line.project)?.color}
             level={line.type === null ? undefined : ways.find(({ id }) => id === levelOf(line.type ?? OTHERS))}
             off={off}
-            onChange={(issues) => { set(line, issues) }}
+            onChange={(issues, pulls) => { set(line, issues, pulls) }}
           />
         ))}
         {others.length === 0 && <li className="team-list-none">No exceptions yet. All projects and types of work use the setting above.</li>}
@@ -205,7 +218,7 @@ interface OtherProps {
   /** The level of proof that its type has by the rules above, if the line is about one type. */
   level: (typeof ways)[number] | undefined
   off: string | undefined
-  onChange: (issues: WhoChecks | null) => void
+  onChange: (issues: WhoChecks | null, pulls?: WhoChecks | null) => void
 }
 
 /** One project or type of work that has another choice than its team. */
@@ -224,18 +237,19 @@ function Other({ line, name, color, level, canChange, off, onChange }: OtherProp
         )}
         {level?.id === 'owner' && <span>Doesn’t count now: this type is at “You”.</span>}
       </span>
-      <Picker
-        label={`Who checks: ${name}`}
-        look="pill"
-        caret
-        none="Who checks"
-        choices={whoChoices}
-        value={line.issues}
-        isDisabled={!canChange}
-        off={off}
-        side="bottom end"
-        onChange={onChange}
-      />
+      <div className="who-reviewers">
+        <div>
+          <span aria-hidden="true">Finished issues</span>
+          <Picker label={`Who checks: ${name}`} caret none="Who checks" choices={whoChoices} value={line.issues}
+            isDisabled={!canChange} off={off} side="bottom end" onChange={(issues) => { onChange(issues) }} />
+        </div>
+        <div>
+          <span aria-hidden="true">Pull requests</span>
+          <Picker<WhoChecks | 'same'> label={`Who checks pull requests: ${name}`} caret none="Who checks" choices={pullChoices}
+            value={line.pulls ?? 'same'} isDisabled={!canChange} off={off} side="bottom end"
+            onChange={(to) => { onChange(line.issues, to === 'same' ? null : to) }} />
+        </div>
+      </div>
       <Button look="quiet" off={off} label={`Remove: ${name}`} onPress={() => { onChange(null) }}>Remove</Button>
     </li>
   )

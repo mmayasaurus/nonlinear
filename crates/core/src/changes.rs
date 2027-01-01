@@ -220,6 +220,9 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         | "project.look"
         | "project.name"
         | "project.orchestrator"
+        | "project.orchestrator_face"
+        | "project.orchestrator_model"
+        | "project.orchestrator_tuning"
         | "project.priority"
         | "project.shown_name"
         | "project.starts_on"
@@ -310,8 +313,9 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         // written: only its end is an event. ----
         "company_key.change" | "company_key.limit" | "company_key.pick" | "chat.again"
         | "chat.answer" | "chat.model" | "chat.name" | "chat.new" | "chat.say" | "chat.tune"
-        | "mac_engine.change" | "mac_model.add" | "mac_model.away" | "mac_model.back"
-        | "mac_model.change" | "mac_model.open" | "tuning.usual" => (&[Part::Chats], Others::None),
+        | "chat.offer_choice" | "chat.took_offer" | "mac_engine.change" | "mac_model.add"
+        | "mac_model.away" | "mac_model.back" | "mac_model.change" | "mac_model.open"
+        | "tuning.usual" => (&[Part::Chats], Others::None),
         "issue.reaction" => (&[Part::Inbox], Others::None),
         "own_field.save" | "own_field.trash" | "own_field.put_back" => {
             (&[Part::Fields, Part::Trash], Others::OfField)

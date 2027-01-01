@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { use, useEffect, useMemo, useState } from 'react'
 import type { IconName } from '../../icons/icons.ts'
 import { capsFor, issueViews, mineViews } from '../../keys.ts'
 import { ProjectMark, StatusMark } from '../../icons/marks.tsx'
@@ -9,26 +9,27 @@ import { useBasics, useNotNow, useRows, useStore } from '../../store/hooks.tsx'
 import type { Edit } from '../../wire/Edit.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import { chatCommandsNow } from '../chats/live.tsx'
-import { copyLater } from '../copying.ts'
-import { plainName } from '../files/kinds.ts'
+import { useIssueCopies } from '../issues/live-actions.tsx'
 import { useLook, useSettled } from '../find/look.ts'
 import { leadsTo, pageHref, searchFor } from '../find/leads.ts'
 import { toFlagged } from '../issues/edits.ts'
 import { lookNow } from '../issues/look.tsx'
 import { quoteNow, type ActiveQuote } from '../issue/quote.ts'
 import { useNewIssues } from '../new/live.tsx'
-import { counted } from '../said/said.ts'
-import { useIsBuilt } from '../shell/around.ts'
+import { useIsBuilt, useTeamShown } from '../shell/around.ts'
+import { activeLead } from '../plan/lead-set.tsx'
+import { LeadPanel } from '../plan/panel.tsx'
 import { useSaidEdit } from '../shell/noted.ts'
 import { find, useAddress, useGo } from '../shell/router.tsx'
 import { addressOf, lookUp, type AlwaysProps } from '../shell/screen.ts'
 import { LivePause } from '../crew/live-pause.tsx'
 import { useLastChange, useUndoing } from '../shell/undoing.tsx'
 import { aboutNow, issueAt, type About } from './about.ts'
+import { settingCommands } from './settings.ts'
 import { CommandMenu } from './command-menu.tsx'
 import { anywhereAmong, onIssue, onSeveral, type Command, type CommandGroup, type OnIssue, type OnSeveral, type Reached } from './commands.tsx'
 import { Doing, type Do } from './doing.tsx'
-import { latelyIds, resolveLately, useLatelyFiles, useLatelyPageFiles, type LatelyIcon, type LatelyPlace } from './lately.ts'
+import { latelyIds, pageFileNames, resolveLately, useLatelyFiles, useLatelyPageFiles, type LatelyIcon } from './lately.ts'
 
 /** So many issues at most stand in the menu. For the others there is Search. */
 const MOST = 30
@@ -43,7 +44,7 @@ function latelyIcon(icon: LatelyIcon): Command['icon'] {
 }
 
 /** The command menu, with what the screen that is open is about, and all that can be reached. */
-export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately, openGuide }: AlwaysProps) {
+export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately, openGuide, chooseSetting, sidebarAction, onTeam }: AlwaysProps) {
   const store = useStore()
   const basics = useBasics()
   const { crew } = basics
@@ -51,6 +52,7 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
   const go = useGo()
   const { path } = useAddress()
   const isBuilt = useIsBuilt()
+  const team = useTeamShown()
   const undoing = useUndoing()
   const newIssues = useNewIssues()
 
@@ -96,6 +98,22 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
   const asked = useLook(older.length === 0 ? undefined : { window: { rows: { these: older } } }, { issues: older })?.answer
   const rowOf = (id: string) => store.row(id) ?? asked?.rows.find((row) => row.id === id)
   const rows = ids.flatMap((id) => rowOf(id) ?? [])
+  const lead = use(LeadPanel)
+  const current = here ? rowOf(here)?.project : place?.to === 'screen' ? place.at.project?.id : undefined
+  const conversations: CommandGroup[] = []
+  if (isOpen && lead && !isSettingUp && reach.length && isBuilt('/chats')) {
+    const led = basics.projects.filter((one) => activeLead(one, crew)).sort((a, b) => Number(b.id === current) - Number(a.id === current))
+    if (led.length) conversations.push({
+      title: 'Orchestrators',
+      commands: led.map(({ id, name }) => ({
+        id: 'orchestrator ' + String(id),
+        icon: 'comment',
+        words: `Ask the orchestrator of ${name}`,
+        note: id === current ? here ?? 'This project' : undefined,
+        onDo: () => { lead.open(id, id === current ? here ?? null : null) },
+      })),
+    })
+  }
 
   // Its lines stay as they were when it opened, and none comes in under somebody's hands. So it
   // waits for them. Not for long: the rest of the menu is there without them.
@@ -121,10 +139,7 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
   const save = useSaidEdit()
   // The window says what isn't saved, and why.
   const edit = (edits: Edit[]) => { save(edits).catch(() => undefined) }
-  const copy = (these: readonly string[]) => {
-    const text = Promise.all(these.map((id) => store.call({ window: { as_text: { id } } }))).then((each) => each.join('\n\n---\n\n'))
-    copyLater(these.length === 1 ? (these[0] ?? '') : counted(these.length, 'issue'), text)
-  }
+  const { onCopy: copy, onCopyBranch } = useIssueCopies()
   const withOne = (row: IssueRow) => (does: OnIssue) => {
     switch (does.what) {
       case 'look':
@@ -137,7 +152,7 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
         copy([row.id])
         return
       case 'branch':
-        copyLater('Branch name', store.call({ view: { id: row.id } }).then(({ branch_name: name }) => name))
+        onCopyBranch(row.id)
         return
       case 'flag':
         edit(toFlagged([row], does.on))
@@ -177,6 +192,25 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
     name, address, icon: line.icon ?? icons[line.address] ?? 'point', key: line.key, makes: line.makes === true, isSearch: line.key === 'search',
   }))
   // From a screen that stands alone, such as a chat in its own window, only the screen leads on.
+  const teams: Command[] = []
+  if (isOpen && !isSettingUp && reach.length > 0 && team) {
+    const settings = offered?.find(({ is }) => is === 'team-settings')
+    if (settings) teams.push({
+      id: `team settings ${team}`, words: 'Team settings', icon: 'display',
+      onDo: () => { go.to(addressOf(settings.address, { team })) },
+    })
+    for (const { prefix, name } of basics.teams) {
+      if (prefix !== team) teams.push({ id: `switch team ${prefix}`, words: `Switch to ${name}`, icon: 'crew', note: prefix, onDo: () => { onTeam(prefix) } })
+    }
+  }
+  if (isOpen && !isSettingUp && reach.length > 0 && isBuilt('/project/:project/:page?')) {
+    for (const { id, name, color, team } of basics.projects) {
+      places.push({
+        name, address: addressOf('/project/:project/:page?', { project: id }), icon: <ProjectMark color={color} />,
+        note: basics.teams.find(({ prefix }) => prefix === team)?.name ?? team, onlyTyped: true, makes: false, isSearch: false,
+      })
+    }
+  }
   if (reach.length > 0 && isBuilt('/preferences/:page?', 'practice') && (typeof basics.copy !== 'object' || 'practice' in basics.copy)) {
     places.push({
       name: typeof basics.copy === 'object' ? 'Compare 20 in Practice' : 'Practice from Linear',
@@ -192,15 +226,12 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
 
   const latelyGroup: CommandGroup[] = useMemo(() => {
     if (isSettingUp || !isOpen || !lately || !offered || lately.addresses.length === 0) return []
-    const named = new Map<string, Pick<LatelyPlace, 'words' | 'icon' | 'note'>>()
+    const named = pageFileNames(pageAnswers)
     for (const { name, address, line } of reach) {
       if (line.address === '/view/:view') named.set(address, { words: name, icon: line.icon ?? 'list' })
     }
     for (const page of docs ?? []) {
       named.set(pageHref(page), { words: page.name, icon: 'docs', note: basics.projects.find(({ id }) => id === page.project)?.name ?? 'Docs' })
-    }
-    for (const [id, { answer, isGone }] of pageAnswers) {
-      if (answer && !isGone) named.set(addressOf('/file/:file', { file: id }), { words: plainName(answer.file.name), icon: 'file', note: answer.name })
     }
     const items = resolveLately(lately.addresses, lately.current, {
       named,
@@ -269,7 +300,13 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
             })),
           }] : []),
           ...(chat ? [chat] : []),
-          ...anywhereAmong({ makes: places.filter(({ makes }) => makes), search, places: places.filter((one) => !one.makes && !one.isSearch) }, (does) => {
+          ...conversations,
+          ...anywhereAmong({
+            makes: places.filter(({ makes }) => makes), search, places: places.filter((one) => !one.makes && !one.isSearch), teams,
+            sidebar: sidebarAction === undefined ? undefined : {
+              id: sidebarAction, words: sidebarAction, icon: 'sidepanel', caps: capsFor('main-sidebar'), onDo: () => { press('main-sidebar') },
+            },
+          }, (does) => {
             if (does.what === 'go' && does.address === '/quick') {
               store.call({ window: { quick: 'show' } }).catch((why: unknown) => {
                 toast({ text: 'Quick Add didn’t open.', note: why instanceof Error ? why.message : 'Try again.', wrong: true })
@@ -282,7 +319,10 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
           }, last, off, none),
         ]}
         onSearch={setTyped}
-        found={{ words: typed, issues, pages: isSettingUp ? undefined : pages }}
+        found={{
+          words: typed, issues, pages: isSettingUp ? undefined : pages,
+          settings: isOpen && !isSettingUp && reach.length > 0 && offered && chooseSetting ? settingCommands(offered, typed, chooseSetting) : [],
+        }}
         crew={crew}
         onOpenIssue={(issue) => { go.to(addressOf('/issue/:issue', { issue })) }}
         onSearchEverything={search ? (words) => { go.to(searchFor(words)) } : undefined}

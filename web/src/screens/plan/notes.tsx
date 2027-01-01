@@ -48,15 +48,17 @@ function List({ notes, lead, face, project, writing, sending, off, onMake, onNot
   const isBusy = (sending?.isSaving ?? false) || isMade
   const make = () => {
     if (count === 0 || isBusy || off !== undefined) return
-    const typed = taken.flatMap(({ key }) => {
-      const name = noteDraft(offer, 'title', key)
+    // Only what this window sent can go. Somebody else can still be choosing in another window.
+    const typed = [
+      ...taken.map(({ key }) => noteDraft(offer, 'title', key)),
+      ...found.map(({ key }) => noteDraft(offer, 'tick', key)),
+    ].flatMap((name) => {
       const text = writing.drafts[name]?.text
       return text === undefined ? [] : [[name, text] as const]
     })
     onMake(taken.map((one) => ({ key: one.key, title: titleOf(one) })), () => {
       setMade(true)
       for (const [name, text] of typed) writing.putAway(name, text)
-      for (const { key } of found) writing.throwAway(noteDraft(offer, 'tick', key))
     })
   }
   return (
@@ -95,8 +97,8 @@ function List({ notes, lead, face, project, writing, sending, off, onMake, onNot
             title={textOf(writing, noteDraft(offer, 'title', one.key), one.title)}
             off={off}
             isBusy={isBusy}
-            onTick={(isOn) => { writing.write(noteDraft(offer, 'tick', one.key), isOn ? 'yes' : 'no') }}
-            onTitle={(text) => { writing.write(noteDraft(offer, 'title', one.key), oneLine(text)) }}
+            onTick={(isOn) => { sending?.changed?.(); writing.write(noteDraft(offer, 'tick', one.key), isOn ? 'yes' : 'no', '', 'choice') }}
+            onTitle={(text) => { sending?.changed?.(); writing.write(noteDraft(offer, 'title', one.key), oneLine(text)) }}
           />
         ))}
       </ul>

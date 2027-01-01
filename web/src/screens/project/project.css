@@ -1,6 +1,20 @@
 @layer screens {
+  @container screen (min-width: 861px) {
+    .project-screen .page-head {
+      flex-wrap: nowrap;
+
+      .page-head-right {
+        flex: none;
+        margin-left: auto;
+      }
+    }
+  }
   .project-screen .page-head h1 {
     min-width: 0;
+
+    @container screen (min-width: 861px) {
+      min-width: 120px;
+    }
     /* The ground of the button in it goes that much further out than its words. */
     margin-right: -5px;
     padding-right: 5px;
@@ -8,13 +22,17 @@
     .button {
       gap: 4px;
       height: 30px;
-      max-width: 340px;
+      /* As far as it goes out at the left, too. */
+      max-width: calc(100% + 7px);
       margin: 0 0 0 -7px;
       padding: 0 5px 0 7px;
       font-family: var(--font-head);
       font-size: 17px;
       font-weight: 700;
 
+      @container screen (max-width: 860px) {
+        max-width: min(340px, calc(100% + 7px));
+      }
       > span:first-child {
         overflow: hidden;
         text-overflow: ellipsis;
@@ -35,6 +53,11 @@
     padding: 4px;
     overflow-x: auto;
     scrollbar-width: none;
+
+    @container screen (min-width: 861px) {
+      min-width: min(25%, 260px);
+      max-width: 50%;
+    }
   }
   /* The plus says it where there is no room for the words. VoiceOver still reads them. */
   .project-new-issue {
@@ -134,6 +157,16 @@
 
     .settings-words > :not(h2) {
       margin-top: 7px;
+    }
+  }
+  .page-head:has(.project-saved) {
+    h1 {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .page-head-right {
+      flex-basis: auto;
     }
   }
   .project-saved {

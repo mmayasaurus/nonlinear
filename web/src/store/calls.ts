@@ -33,6 +33,8 @@ import type { ScreensAsked } from '../wire/ScreensAsked.ts'
 import type { NoteView } from '../wire/NoteView.ts'
 import type { Changes } from '../wire/Changes.ts'
 import type { ChatList } from '../wire/ChatList.ts'
+import type { ChatOffer } from '../wire/ChatOffer.ts'
+import type { OfferTaken } from '../wire/OfferTaken.ts'
 import type { ChatOp } from '../wire/ChatOp.ts'
 import type { ChatPage } from '../wire/ChatPage.ts'
 import type { ChatSent } from '../wire/ChatSent.ts'
@@ -310,6 +312,11 @@ interface ChatAnswers extends Record<Name<ChatOp>, unknown> {
   mac_stop: null
   mac_before: MacWarning[]
   mac_key: string
+  plan: number | null
+  lead: number
+  offers: ChatOffer[]
+  take_offer: OfferTaken
+  leave_offer: number
 }
 
 interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
@@ -675,6 +682,11 @@ const windowKinds = {
     mac_stop: 'once',
     mac_before: 'looks',
     mac_key: 'looks',
+    plan: 'looks',
+    lead: 'changes',
+    offers: 'looks',
+    take_offer: 'changes',
+    leave_offer: 'changes',
   },
   decide_from: 'changes',
   find_in_rooms: 'looks',

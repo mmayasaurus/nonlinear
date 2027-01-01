@@ -5,12 +5,12 @@ import type { IconName } from '../../icons/icons.ts'
 import { Flag, FlagMark, FromOutside, LabelDot, PriorityMark, ProjectMark, StatusMark, type FlagKind } from '../../icons/marks.tsx'
 import { PullBadge } from '../issue/pulls.tsx'
 import { Day, Lasting, When } from '../../parts/ago.tsx'
-import { Button } from '../../parts/button.tsx'
+import { Button, IconButton } from '../../parts/button.tsx'
 import { Found } from '../../parts/found.tsx'
 import type { ReturnTo } from '../../parts/hanging.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Popup } from '../../parts/popup.tsx'
-import { TickBox } from '../../parts/tick.tsx'
+import { Tick, TickBox } from '../../parts/tick.tsx'
 import { Title } from '../../parts/title.tsx'
 import type { Edit } from '../../wire/Edit.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
@@ -22,7 +22,7 @@ import { ordinal } from '../planning/words.ts'
 import { flagsOf } from './flags.ts'
 import { marksIn } from './search.ts'
 import { nothingKnown, type Known, type Show } from './view.ts'
-import { Face, FlagWords, flagWhy, statusOf, waited, waitedSaid, whoName } from './words.tsx'
+import { Face, FlagWords, flagWhy, listed, statusOf, waited, waitedSaid, whoName } from './words.tsx'
 
 /** What all rows and cards of a list have in common. It comes to them past the list, so a
     change here draws only those that are in sight. */
@@ -55,6 +55,8 @@ export interface RowsLook {
   /** Where the focus goes after something that hung on a row, if the row is gone: from
       `useLines`. */
   returnTo?: ReturnTo | undefined
+  /** Opens the one menu beside the list or board. */
+  onMore?: ((button: Element) => void) | undefined
   /** What is put away, and what wakes it. */
   snoozing?: Snoozing | undefined
 }
@@ -68,15 +70,28 @@ interface InsideProps {
   isChosen: boolean
 }
 
+function Select({ row, isChosen }: InsideProps) {
+  const { isChoosing, onMore } = use(Look)
+  return onMore ? <Tick slot="selection" hideLabel label={`Select ${row.id}`} /> : isChoosing && <TickBox on={isChosen} />
+}
+
+function More({ id, onMore }: { id: string; onMore: (button: Element) => void }) {
+  return (
+    <span className="issue-more">
+      <IconButton icon="more" label={`Actions for ${id}`} size={26} aria-haspopup="menu" onPress={({ target }) => { onMore(target) }} />
+    </span>
+  )
+}
+
 /** One issue in a list. */
 export function RowInside({ row, isChosen }: InsideProps) {
-  const { show, isChoosing, known, showsProject, snoozing, estimates, off } = use(Look)
+  const { show, onMore, known, showsProject, snoozing, estimates, off } = use(Look)
   const size = estimates?.of.get(row.id)
   const project = known.projects.find(({ id }) => id === row.project)
   const snoozed = snoozing?.of.get(row.id)
   return (
     <>
-      {isChoosing && <TickBox on={isChosen} />}
+      <Select row={row} isChosen={isChosen} />
       {show.includes('priority') && <PriorityMark level={row.priority} />}
       {show.includes('number') && <span className="issue-number"><Key row={row} /></span>}
       <StatusMark kind={row.status_kind} name={statusOf(row, known)} />
@@ -104,6 +119,7 @@ export function RowInside({ row, isChosen }: InsideProps) {
           <When at={row.updated_at} form="day" />
         </span>
       )}
+      {onMore && <More id={row.id} onMore={onMore} />}
     </>
   )
 }
@@ -122,7 +138,7 @@ function Waited({ row }: { row: IssueRow }) {
     at the same height in the column beside it. Everything that `CardInside` draws in a line
     of its own or in a line that can break, and only what the view shows. Labels and the project
     go by their names, because another window can change those. No times and no signs of life. */
-export function cardLook(row: IssueRow, { show, known, showsProject, movedOn }: Pick<RowsLook, 'show' | 'known' | 'showsProject' | 'movedOn'>): string {
+export function cardLook(row: IssueRow, { show, known, showsProject, movedOn }: Pick<RowsLook, 'show' | 'known' | 'showsProject' | 'movedOn'>, asleep?: Snoozing['of']): string {
   const shown = (what: Show, its: unknown) => (show.includes(what) ? its : null)
   const { title, claim, due_on, done_means, files, comments, outside, flags, pulls, pulls_in_all } = row
   const project = showsProject ? known.projects.find(({ id }) => id === row.project)?.name : undefined
@@ -131,7 +147,7 @@ export function cardLook(row: IssueRow, { show, known, showsProject, movedOn }: 
     title, project, shown('who', [claim?.crew, claim?.kind]), shown('labels', [labels.slice(0, LABELS), labels.length]), shown('due', due_on),
     shown('done_means', done_means), shown('files', files), shown('comments', comments),
     pulls[0] ? [pulls[0].number, pulls_in_all, pulls[0].state, pulls[0].status?.verdict, pulls[0].status?.total, pulls[0].status?.reasons] : null, outside, flags,
-    movedWords(movedOn?.get(row.id)),
+    movedWords(movedOn?.get(row.id)), shown('owner', row.owners), asleep?.get(row.id),
   ])
 }
 
@@ -142,23 +158,27 @@ function movedWords(times = 0): string | null {
 
 /** One issue on a board. */
 export function CardInside({ row, isChosen }: InsideProps) {
-  const { show, isChoosing, known, showsProject } = use(Look)
+  const { show, isChoosing, onMore, known, showsProject, snoozing, off } = use(Look)
+  const snoozed = snoozing?.of.get(row.id)
   const project = showsProject ? known.projects.find(({ id }) => id === row.project) : undefined
+  const details = show.includes('number') || show.includes('priority') || show.includes('in_status')
+  const title = <span className="issue-card-title"><TitleOf row={row} lines={3} /></span>
   return (
     <>
-      {(isChoosing || show.includes('number') || show.includes('priority') || show.includes('in_status')) && (
+      {(onMore || isChoosing || details) && (
         <span className="issue-card-top">
-          {isChoosing && <TickBox on={isChosen} />}
-          <span className="issue-card-number">
-            {show.includes('number') && <Key row={row} />}
-            {show.includes('in_status') && <Waited row={row} />}
-          </span>
+          <Select row={row} isChosen={isChosen} />
+          {details ? (
+            <span className="issue-card-number">
+              {show.includes('number') && <Key row={row} />}
+              {show.includes('in_status') && <Waited row={row} />}
+            </span>
+          ) : title}
           {show.includes('priority') && <PriorityMark level={row.priority} />}
+          {onMore && <More id={row.id} onMore={onMore} />}
         </span>
       )}
-      <span className="issue-card-title">
-        <TitleOf row={row} lines={3} />
-      </span>
+      {(details || (!onMore && !isChoosing)) && title}
       {project && (
         <span className="issue-fact"><ProjectMark color={project.color} size={15} /><span><Words>{project.name}</Words></span></span>
       )}
@@ -171,6 +191,11 @@ export function CardInside({ row, isChosen }: InsideProps) {
       )}
       <Facts row={row} tinted={isChosen} isCard />
       <Flags row={row} isTinted={isChosen} />
+      {snoozed && snoozing && (
+        <span className="issue-card-snooze">
+          <SnoozedUntil id={row.id} snoozed={snoozed} snoozing={snoozing} off={off} />
+        </span>
+      )}
     </>
   )
 }
@@ -245,7 +270,17 @@ function Facts({ row, tinted, isCard = false }: { row: IssueRow; tinted: boolean
   const others = labels.slice(LABELS)
   const [firstPull] = row.pulls
   const extraPulls = Math.max(0, row.pulls_in_all - 1)
+  const [owner, ...othersOnIt] = show.includes('owner') ? row.owners : []
   const facts = [
+    owner !== undefined && (
+      <span key="owner" className="issue-fact" title={listed(row.owners.map(whoName))}>
+        <Icon name="person" size={15} label="Owner" />
+        <span><Words>{whoName(owner)}</Words>{othersOnIt.length > 0 && <>
+          <span aria-hidden="true"> +{othersOnIt.length}</span>
+          <span className="unseen"> and {listed(othersOnIt.map(whoName))}</span>
+        </>}</span>
+      </span>
+    ),
     ...labels.slice(0, LABELS).map(({ id, name, color }) => (
       <span key={`label ${String(id)}`} className="issue-fact"><LabelDot color={color} /><span><Words>{name}</Words></span></span>
     )),

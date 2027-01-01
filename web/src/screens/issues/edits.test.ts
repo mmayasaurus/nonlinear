@@ -3,7 +3,7 @@ import { known, madeUp } from '../../gallery/made-up.ts'
 import { flagKind, flagKinds, type FlagKind } from '../../icons/marks.tsx'
 import type { Flag } from '../../wire/Flag.ts'
 import { confirmed, endings, endsClaim } from './ends.ts'
-import { isAllAsSent, isAsSent, isOnlyAsSent, toFlagged, toLabel, toOwner, toPriority, toProject, toStatus } from './edits.ts'
+import { fromSeen, isAllAsSent, isAsSent, isOnlyAsSent, toFlagged, toLabel, toOwner, toPriority, toProject, toStatus } from './edits.ts'
 import { ownEdit, type OwnValues } from '../table/own.ts'
 
 function row(id: string) {
@@ -18,6 +18,11 @@ test('each edit says what was there, and what is so already is left out', () => 
     { what: { issue: 'TST-21' }, changes: [{ field: 'priority', from: 2, to: 1 }] },
   ])
   expect(toProject([free], null)).toEqual([{ what: { issue: 'TST-17' }, changes: [{ field: 'project', from: 1, to: null }] }])
+  // An agent changes the priority and another issue leaves the selection while the menu is open.
+  const now = [{ ...busy, priority: 4 }]
+  expect(fromSeen(toPriority(now, 1), [stuck, busy])).toEqual([
+    { what: { issue: busy.id }, changes: [{ field: 'priority', from: 1, to: 1 }] },
+  ])
   expect(toFlagged([stuck, busy], true)).toEqual([
     { what: { issue: 'TST-14' }, changes: [{ field: 'flagged', from: false, to: true }] },
   ])
@@ -35,6 +40,9 @@ test('a question asked again sends the claim the owner said yes to', () => {
   const claim = { crew: 'agent-a', since: 9, kind: 'work', last_heard: 10, ends_at: 100, running_quiet: false }
   const now = [{ ...busy, claim }, free]
   expect(confirmed(edits, endings(now, edits, known))).toEqual(toStatus(now, [7], known))
+  // Saying yes to ending the claim doesn't say yes to overwriting another status.
+  const moved = [{ ...busy, status: 5, status_kind: 'review', claim }, free]
+  expect(confirmed(edits, endings(moved, edits, known))).toEqual(toStatus(now, [7], known))
 })
 
 test('a status is that of its own team', () => {
@@ -83,6 +91,8 @@ test('of a group with only one label the other one goes', () => {
     { add: [2], remove: [1] }, { add: [2], remove: [] },
   ])
   expect(toLabel([busy], 3, true, known)[0]?.changes[0]?.to).toEqual({ add: [3], remove: [] })
+  // "Bug" came while the menu was open. It isn't taken off unasked: the core sees it, and refuses.
+  expect(toLabel([busy], 2, true, known, [{ ...busy, labels: [4] }])[0]?.changes[0]).toEqual({ field: 'labels', from: { add: [4], remove: [] }, to: { add: [2], remove: [] } })
   expect(toLabel([busy, free], 1, false, known)).toEqual([
     { what: { issue: 'TST-14' }, changes: [{ field: 'labels', from: { add: [1, 4], remove: [] }, to: { add: [], remove: [1] } }] },
   ])

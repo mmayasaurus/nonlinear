@@ -34,6 +34,7 @@ export interface KeptThing {
 function formOf({ about, name }: Kept): string | undefined {
   if (/^canvas-\d+$/.test(about) && ['note', 'note for', 'note place'].includes(name)) return 'note'
   if ((about.startsWith('room-') || isIssue(about)) && (name === WORDS || Object.hasOwn(roomExtras, name))) return WORDS
+  if (isIssue(about) && name === 'link title') return 'web link'
   if (isIssue(about)) return name.startsWith('code note') ? 'code note' : undefined
   if (about === 'welcome' && name === 'prefix') return 'team'
   if (about === 'add-team') return 'team'
@@ -99,6 +100,7 @@ type Known = Pick<SharedBasics, 'teams' | 'projects' | 'labels' | 'crew' | 'reti
     whether the issue page has a place to show the words (its own field, or "You were writing"
     once that place is gone). Without it "Copy it" stays in Drafts. */
 const ofIssue: [RegExp, string, boolean][] = [
+  [/^(web link|link title)$/, 'A web link on', true],
   [/^comment$/, 'A comment on', true],
   [/^comment \d+$/, 'A change to a comment on', true],
   [/^answer \d+$/, 'An answer to a question about', true],
@@ -266,7 +268,7 @@ export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begin
     const canGo = shownIssueFields.includes(name) || matched?.[2] === true
     return {
       title: ofField ?? `${matched?.[1] ?? 'Something about'} ${about}`,
-      words,
+      words: name === 'web link' || name === 'link title' ? all(['link title', 'web link']) : words,
       ...(canGo && { at: { screen: '/issue/:issue', parts: { issue: about } } }),
     }
   }
@@ -287,7 +289,7 @@ export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begin
       ...((!its || (milestone?.startsWith('milestone ') === true && !its.milestones?.some(({ id }) => milestone === `milestone ${String(id)} `))) && { isGone: true }),
     }
     const at: Said['at'] =
-      name === 'agreement' || name === 'new rule' || name === 'new decision'
+      name === 'agreement' || kind !== undefined
         ? { screen: '/project/:project/:page?', parts: { project: what.project, page: 'brain' } }
         : name === 'name' || name === 'goal' || name === 'shown_name'
           ? { screen: '/project/:project/settings', parts: { project: what.project } }

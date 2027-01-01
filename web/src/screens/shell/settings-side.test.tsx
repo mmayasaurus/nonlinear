@@ -334,6 +334,7 @@ test('only pages that save preferences show the saving state', () => {
 test('a setting that is present but cannot take focus is reported as missing', () => {
   const setting = { matches: () => true, focus: () => undefined, scrollIntoView: () => undefined }
   const frame = {
+    closest: () => null,
     contains: () => true,
     querySelector: (selector: string) => selector === '[data-setting="retired"]' ? setting : null,
     querySelectorAll: () => [],

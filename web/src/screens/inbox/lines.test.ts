@@ -10,8 +10,8 @@ const ids = (lines: NewsLine[]) => lines.map(({ id }) => id)
 
 test('what may need a look comes first, and only what was read before this visit stands below', () => {
   const lines = [line(1, 'finished', { read_at: 2 }), line(2, 'finished'), line(5, 'stuck', { read_at: 6 }), line(6, 'pull_merged'), line(7, 'sent_back'), line(8, 'finished'), line(9, 'needs_somebody')]
-  const { look, well, before } = sortInbox(lines, 5)
-  expect(ids(look)).toEqual([9, 7, 5])
+  const { look, well, before } = sortInbox([...lines, line(10, 'woke'), line(11, 'reaction')], 5)
+  expect(ids(look)).toEqual([11, 10, 9, 7, 5])
   expect(ids(well)).toEqual([8, 6, 2])
   expect(ids(before)).toEqual([1])
 })
