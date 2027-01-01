@@ -7,15 +7,21 @@ function isSelected(at: Node) {
   return now !== null && !now.isCollapsed && now.containsNode(at, true)
 }
 
-window.addEventListener('pointerdown', ({ target, button, ctrlKey }) => {
-  before = (button === 2 || ctrlKey) && target instanceof Node ? isSelected(target) : undefined
-}, true)
-window.addEventListener('contextmenu', () => { setTimeout(() => { before = undefined }) }, true)
+if (typeof window !== 'undefined') {
+  const ends = () => { before = undefined }
+  window.addEventListener('pointerdown', ({ target, button, ctrlKey }) => {
+    before = (button === 2 || ctrlKey) && target instanceof Node ? isSelected(target) : undefined
+  }, true)
+  window.addEventListener('contextmenu', () => { setTimeout(ends) }, true)
+  // A right-click that asked for no menu. What is selected after it counts again.
+  window.addEventListener('keydown', ends, true)
+}
 
 /** Somebody chose text here, so a right-click is about that text and not about the line. A word that
     only the right-click itself selected is let go of. */
 export function hasChosenText(at: Element) {
-  if (before === undefined) return isSelected(at)
-  if (!before) window.getSelection()?.removeAllRanges()
-  return before
+  const now = isSelected(at)
+  if (before === undefined || before) return now
+  if (now) window.getSelection()?.removeAllRanges()
+  return false
 }
