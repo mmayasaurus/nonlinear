@@ -641,9 +641,10 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             tuning: Tuning::default(),
         }),
         WindowOp::Chats(ChatOp::Offers { chat: 1 }),
+        // Say, its answer, Go on with its note, and Ask again.
         WindowOp::Chats(ChatOp::Refresh {
             chat: 1,
-            last: 1,
+            last: 5,
             action: RefreshAction::Now,
         }),
         WindowOp::Chats(ChatOp::TakeOffer {

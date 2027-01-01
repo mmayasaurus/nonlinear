@@ -6,6 +6,7 @@ import { Goes } from './keeps-focus.tsx'
 import { When } from '../../parts/ago.tsx'
 import { Button, IconButton } from '../../parts/button.tsx'
 import { Field } from '../../parts/field.tsx'
+import { LongList } from '../../parts/long-list.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Refused } from '../../parts/refused.tsx'
 import type { ChatHandoff } from '../../wire/ChatHandoff.ts'
@@ -46,12 +47,13 @@ export function Boundary({ at, open, restore }: { at: number; open: () => void; 
 }
 
 interface Here extends Pick<ChatProps, 'page' | 'writing' | 'does' | 'saving' | 'off'> {
+  drop: (name: string) => void
   returnTo: ReturnTo
   box: RefObject<HTMLDivElement | null>
   reveal: (one: HTMLElement) => void
 }
 
-export function useHandoff({ page, does, saving, writing, off, box, reveal, returnTo }: Here) {
+export function useHandoff({ page, does, saving, writing, drop, off, box, reveal, returnTo }: Here) {
   const review = useRef<HTMLButtonElement>(null)
   const [opened, open] = useState<number>()
   const [hidden, hide] = useState<number>()
@@ -102,18 +104,18 @@ export function useHandoff({ page, does, saving, writing, off, box, reveal, retu
       </div></Goes>}
       {correction && !showing && job?.stage !== 'taking' && <Goes returnTo={returnTo}><div className="chat-refresh">
         <span>Unsent correction · <Words>{correction.text}</Words></span>
-        <Button size="snug" look="quiet" onPress={() => { writing.throwAway('handoff correction') }}>Discard</Button>
+        <Button size="snug" look="quiet" onPress={() => { drop('handoff correction') }}>Discard</Button>
       </div></Goes>}
       {!showing && <Refused what="Context unchanged.">{saving?.refresh?.refused}</Refused>}
     </>,
     panel: selected && document && <Panel key={selected} note={selected} handoff={document}
       preview={preview?.note === selected} editable={page.boundary === selected && !job}
       returnTo={() => box.current?.querySelector<HTMLElement>(`[data-said="${String(selected)}"] .chat-boundary button`) ?? review.current ?? returnTo()}
-      {...{ writing, saving, does, off, close, follow, page, restore }} />,
+      {...{ writing, drop, saving, does, off, close, follow, page, restore }} />,
   }
 }
 
-interface PanelProps extends Pick<Here, 'page' | 'writing' | 'does' | 'saving' | 'off'> {
+interface PanelProps extends Pick<Here, 'page' | 'writing' | 'drop' | 'does' | 'saving' | 'off'> {
   returnTo: ReturnTo
   restore: (() => void) | undefined
   note: number
@@ -124,13 +126,14 @@ interface PanelProps extends Pick<Here, 'page' | 'writing' | 'does' | 'saving' |
   follow: (id: number) => void
 }
 
-function Panel({ note, handoff: h, preview, editable, close, follow, writing, page, does, off, saving, returnTo, restore }: PanelProps) {
+function Panel({ note, handoff: h, preview, editable, close, follow, writing, drop, page, does, off, saving, returnTo, restore }: PanelProps) {
   const pane = useGoesAway<HTMLElement>(returnTo)
   const add = useRef<HTMLButtonElement>(null)
   const input = useRef<HTMLTextAreaElement>(null)
   const name = 'handoff correction'
   const draft = writing.drafts[name]
-  const [editing, edit] = useState(draft?.from === String(note))
+  const [adding, edit] = useState(false)
+  const editing = adding || draft?.from === String(note)
   const focusEdit = useRef(false)
   useLayoutEffect(() => {
     if (editing && focusEdit.current) {
@@ -141,12 +144,18 @@ function Panel({ note, handoff: h, preview, editable, close, follow, writing, pa
   const words = editing ? draft?.text ?? '' : ''
   const show = ({ text, source }: HandoffLine, i: number) => {
     const at = page.said.find((s) => s.id === source)?.at
-    return <p key={i}><Words>{text}</Words>{' '}
+    return <p key={i} data-key={i}><Words>{text}</Words>{' '}
       <Button size="tiny" look="text" onPress={(event) => { const pane = event.target.closest('aside'); if (pane && getComputedStyle(pane).position === 'absolute') close(); follow(source) }}>
         {at === undefined ? 'Show message' : <><span className="unseen">Show message at </span><When at={at} form="time" /></>}
       </Button>
     </p>
   }
+  const lines = (label: string, rows: HandoffLine[], latestFirst = false) => (
+    <LongList label={label} rows={rows.map((line, id) => ({ line, id }))} first={10}
+      keep={({ id }) => latestFirst && rows.length > 10 && id === rows.length - 1}>
+      {(shown) => shown.map(({ line, id }) => show(line, id))}
+    </LongList>
+  )
   const save = () => {
     does.onRefresh?.(note, preview ? { accept: words } : { correct: { revision: h.corrections.length, words } }, () => {
       if (words && !preview) writing.putAway(name, words, String(note))
@@ -162,20 +171,28 @@ function Panel({ note, handoff: h, preview, editable, close, follow, writing, pa
     </header>
     <div>
       <h3>What you asked for</h3>
-      {h.requests.map(show)}
+      {lines('What you asked for', h.requests, true)}
       <h3>From the agent</h3>
       {([['Why', h.aim], ['Decided', h.decisions], ['Done', h.done], ['What didn’t work', h.failed], ['Still open', h.open], ['Next', h.next]] as const)
         .map(([label, line]) => <section key={label}><h4>{label}</h4>{show(line, 0)}</section>)}
       <div className="handoff-added">
         <h3>Added by Nonlinear</h3>
-        {h.added.map(show)}
+        {lines('Added by Nonlinear', h.added)}
       </div>
-      {h.corrections.length > 0 && <h3>Your corrections</h3>}
-      {h.corrections.map((text, i) => <p key={i}><Words>{text}</Words></p>)}
+      {h.corrections.length > 0 && <>
+        <h3>Your corrections</h3>
+        <LongList label="Your corrections" rows={h.corrections.map((text, id) => ({ text, id })).reverse()} first={10}>
+          {(shown) => shown.map(({ text, id }) => <p key={id} data-key={id}><Words>{text}</Words></p>)}
+        </LongList>
+      </>}
       {editing && draft && draft.from !== String(note) && <p>This draft is from an earlier handoff. Check it before saving.</p>}
       {editing && (preview || editable) && <Field inputRef={input} label="Your correction" lines={3} value={words}
         hint={preview ? 'Your correction takes priority.' : 'Your correction goes with your next message.'}
-        onChange={(text) => { if (text) writing.write(name, text, String(note), 'message'); else writing.throwAway(name) }} />}
+        onChange={(text) => {
+          edit(true)
+          if (text) writing.write(name, text, String(note), 'message')
+          else writing.throwAway(name)
+        }} />}
     </div>
     {saving?.refresh?.refused && <footer><Refused what="Context unchanged.">{saving.refresh.refused}</Refused></footer>}
     {saving?.older?.refused && <footer><Refused what="Not shown.">{saving.older.refused}</Refused></footer>}
@@ -187,7 +204,7 @@ function Panel({ note, handoff: h, preview, editable, close, follow, writing, pa
       <Button size="snug" look="primary" off={off ?? (!preview && !words.trim() ? 'Write your correction first.' : undefined)}
         isPending={saving?.refresh?.isSaving ?? false} onPress={save}>{preview ? 'Refresh context now' : 'Save correction'}</Button>
       {editing && <Goes returnTo={() => add.current ?? returnTo()}>
-        <Button look="quiet" size="snug" onPress={() => { writing.throwAway(name); edit(false) }}>{draft ? 'Discard' : 'Cancel'}</Button>
+        <Button look="quiet" size="snug" onPress={() => { if (draft) drop(name); edit(false) }}>{draft ? 'Discard' : 'Cancel'}</Button>
       </Goes>}
       {preview && <Button look="quiet" size="snug" off={off} onPress={() => { does.onRefresh?.(note, 'skip') }}>Not now</Button>}
     </footer>}

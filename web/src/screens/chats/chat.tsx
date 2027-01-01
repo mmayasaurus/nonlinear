@@ -94,11 +94,11 @@ function One({ page, found, contextSettings, projectName, afterMessage, projectF
   const quotes = opens === 'sees' ? readQuotesDraft(writing) : []
   const along = composeWithQuotes(quotes, words)
   const field = () => section.current?.querySelector<HTMLElement>('.chat-write textarea')
-  const handoff = useHandoff({ page, does, saving, writing, off: modelOff, box, reveal: tools.reveal, returnTo: field })
+  const drop = useThrowAway(writing)
+  const handoff = useHandoff({ page, does, saving, writing, drop, off: modelOff, box, reveal: tools.reveal, returnTo: field })
   const other = useWish(aModel, model, String(chat.id), saving.model, does.onOtherModel)
   /** Another model that the server doesn't have yet. */
   const chosen = other.open
-  const drop = useThrowAway(writing)
   const tuner = useTuner({ page, writing, drop, saving: saving.tune, onTune: does.onTune })
   const paid = paidSays(model, about, page.tuning)
   /** Answers to closed questions and settings this model no longer has. */

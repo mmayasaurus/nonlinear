@@ -115,7 +115,8 @@ function One(props: TalkProps | Panel) {
     const line = field()
     return line && isShown(line) ? line : toTalk()
   }
-  const handoff = useHandoff({ page, does, saving, writing, off: off ?? props.chat.sendOff, box, reveal: tools.reveal, returnTo: toLine })
+  const drop = useThrowAway(writing)
+  const handoff = useHandoff({ page, does, saving, writing, drop, off: off ?? props.chat.sendOff, box, reveal: tools.reveal, returnTo: toLine })
   const menu = <>
     {tools.menu}
     {does.onRefresh && <MenuItem off={handoff.off} onAction={handoff.now}>Refresh context…</MenuItem>}
@@ -124,7 +125,6 @@ function One(props: TalkProps | Panel) {
   const other = useWish(aModel, model, String(chat.id), saving.model, does.onOtherModel)
   /** Another model that the server doesn't have yet. */
   const chosen = other.open
-  const drop = useThrowAway(writing)
   const tuner = useTuner({ page, writing, drop, saving: saving.tune, onTune: does.onTune })
   const paid = paidSays(model, about, page.tuning)
   /** What was typed for a question that is over, or for a setting that this model doesn't have. */

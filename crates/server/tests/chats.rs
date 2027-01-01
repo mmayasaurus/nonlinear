@@ -1067,8 +1067,9 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                     ChatOp::New { .. }
                     | ChatOp::Say { .. }
                     | ChatOp::GoOn { .. }
-                    | ChatOp::Refresh { .. }
                     | ChatOp::AskAgain { .. } => "starts",
+                    // A separate program writes the handoff without changing the live session.
+                    ChatOp::Refresh { .. } => "starts",
                     ChatOp::Models => "asks",
                     // Starts one of the owner's own models, and sends it nothing. The tests
                     // in `talk_splash.rs` see that no other call starts one.
@@ -1160,7 +1161,7 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
     }
     ended(&s, 1).await;
     assert_eq!(fake.sent().len(), sent, "after the last one");
-    assert_eq!(starts, ["new", "say", "go_on", "ask_again"]);
+    assert_eq!(starts, ["new", "say", "go_on", "ask_again", "refresh"]);
     assert_eq!(asks, ["models"]);
 }
 

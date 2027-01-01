@@ -630,7 +630,12 @@ test('automatic refresh previews one handoff in two windows and continues in pla
   await otherPanel.getByRole('button', { name: /^Show message/ }).first().click()
   await expect(said(other).locator('.said-owner')).toBeFocused()
   await panel.getByRole('button', { name: 'Add a correction' }).click()
-  await panel.getByLabel('Your correction').fill('Keep both files.')
+  const correction = panel.getByLabel('Your correction')
+  await correction.fill('Keep both files.')
+  await panel.getByRole('button', { name: 'Discard' }).click()
+  await expect(correction).toHaveCount(0)
+  await button(page, 'Undo').click()
+  await expect(correction).toHaveValue('Keep both files.')
   await panel.getByRole('button', { name: 'Refresh context now' }).click()
   for (const view of [page, other]) {
     await expect(view.locator('.chat-boundary')).toHaveCount(1)

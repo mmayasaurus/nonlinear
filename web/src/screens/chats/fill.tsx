@@ -133,7 +133,10 @@ export function Reminder({ raw, parent, writing, save, off, refused, fill, progr
   const selection = current === 'off' ? 'off' : auto ? 'auto' : 'remind'
   const times = 'long chat after'
   const pending = writing.drafts[times]
-  const amount = pending?.text ?? number(auto?.after || 2)
+  const ownTiming = auto !== undefined && !inherited
+  const showTiming = ownTiming || pending !== undefined
+  const timesWhenEnabled = auto && auto.after !== 0 ? auto.after : 2
+  const amount = pending?.text ?? number(timesWhenEnabled)
   const count = readNumber(amount)
   const after = 'value' in count ? count.value : 0
   const wrong = !Number.isSafeInteger(after) || after <= 0 || after > 4294967295
@@ -190,8 +193,8 @@ export function Reminder({ raw, parent, writing, save, off, refused, fill, progr
           {changed && <p role="alert">The setting changed while you were typing. Cancel to see the current setting.</p>}
         </div>
       )}
-      {((auto && !inherited) || pending) && <div className="long-when">
-        {auto && !inherited && <Choices look="lines" hideLabel label="When to refresh" off={finish} value={auto.after ? 'after' : 'now'}
+      {showTiming && <div className="long-when">
+        {ownTiming && <Choices look="lines" hideLabel label="When to refresh" off={finish} value={auto.after ? 'after' : 'now'}
           onChange={(id) => { save({ ...auto, after: id === 'after' ? 2 : 0 }, raw) }}
           choices={[
             { id: 'now', name: 'As soon as it’s that full' },
@@ -202,8 +205,8 @@ export function Reminder({ raw, parent, writing, save, off, refused, fill, progr
             </div> },
           ]} />}
         {pending && <Goes returnTo={() => timesField.current ?? mode()}><div className="long-at">
-          {(!auto || inherited) && <span>Times the context must be shortened · <Words>{amount}</Words></span>}
-          {auto && !inherited && <Button size="snug" off={off ?? (wrong || stale ? 'Check the number first.' : undefined)}
+          {!ownTiming && <span>Times the context must be shortened · <Words>{amount}</Words></span>}
+          {ownTiming && <Button size="snug" off={off ?? (wrong || stale ? 'Check the number first.' : undefined)}
             onPress={() => {
               const to = { ...auto, after }
               save(to, raw, () => { writing.putAway(times, amount, JSON.stringify(to)) })
@@ -212,7 +215,7 @@ export function Reminder({ raw, parent, writing, save, off, refused, fill, progr
           {wrong && <p role="alert">Enter a positive whole number.</p>}
           {stale && <p role="alert">The setting changed in another window. Cancel to see it.</p>}
         </div></Goes>}
-        {auto && !inherited && <MoreOptions count={1} about="">
+        {ownTiming && <MoreOptions count={1} about="">
           <Switch label="Show me the handoff first" isSelected={auto.preview} off={finish}
             onChange={(preview) => { save({ ...auto, preview }, raw) }} />
         </MoreOptions>}
