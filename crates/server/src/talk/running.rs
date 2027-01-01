@@ -443,6 +443,9 @@ impl Engine for Running {
         Err(EngineError::Silent)
     }
     fn is_loaded(&self, model: &MacModel) -> Option<bool> {
+        if self.0 == EngineKind::Address {
+            return None;
+        }
         self.current(model).ok().map(|(one, _)| one.is_loaded)
     }
     fn runs(&self, model: &MacModel) -> RunsWhere {

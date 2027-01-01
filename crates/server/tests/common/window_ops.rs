@@ -354,7 +354,11 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
         }),
         // ---- Usage and stats ----
         WindowOp::Limits,
-        WindowOp::Tokens { days: Some(7) },
+        WindowOp::Tokens {
+            days: Some(7),
+            range: None,
+            issues: None,
+        },
         WindowOp::SessionFolders,
         WindowOp::CountTokens { on: true },
         WindowOp::WorkStats { days: Some(7) },
@@ -557,6 +561,7 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             model: None,
         }),
         WindowOp::Chats(ChatOp::MacModels),
+        WindowOp::Chats(ChatOp::MacRefresh),
         WindowOp::Chats(ChatOp::MacDismiss { picked: 0 }),
         WindowOp::Chats(ChatOp::MacPick {
             engine: 1,
@@ -615,6 +620,20 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             address: format!("/{word}"),
         },
         WindowOp::Lately,
+        WindowOp::Tabs { window: Some(0) },
+        WindowOp::KeepTabs {
+            window: 0,
+            layout: nonlinear_wire::WindowTabs {
+                revision: None,
+                active: 1,
+                tabs: vec![nonlinear_wire::WindowTab {
+                    id: 1,
+                    entries: vec!["/waiting".into()],
+                    at: 0,
+                    pinned: false,
+                }],
+            },
+        },
         WindowOp::Tools,
         WindowOp::SetChatContext {
             key: "chat-context.work.ask.all".into(),

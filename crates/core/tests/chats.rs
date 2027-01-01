@@ -2361,9 +2361,12 @@ fn reconnecting_a_model_does_not_trust_the_new_program_for_other_chats() {
     };
     let one = connect("first", "model-a", None).unwrap();
     let two = connect("first", "model-b", None).unwrap();
+    let other = connect("second", "model-a", None).unwrap();
+    assert_eq!(connect("second", "model-a", None).unwrap(), other);
     let old = b.store.mac_model(one).unwrap().engine.id;
     let chat = chat_with(&b, ChatPlace::Mac { model: one }, "model-a");
     assert_eq!(connect("second", "model-a", Some((one, old))).unwrap(), one);
+    assert!(connect("second", "model-a", Some((one, old))).is_err());
     assert!(connect("third", "model-a", Some((one, old))).is_err());
     assert_eq!(
         page(&b.store, chat).chat.place,

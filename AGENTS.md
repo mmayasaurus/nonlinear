@@ -29,7 +29,8 @@ Read these before you change anything. The project owner is "the owner".
   keeps of an attached file once no backup, no other copy of the database and the
   database itself needs it any more. That is set aside in the backup folder first, in `set-aside`, and goes a
   day later, together with the `._` file that the Mac puts beside it on some
-  disks. Every start also clears what was left unfinished in `before-start/`. When a backup replaces
+  disks. Every start also clears what was left unfinished in `before-start/`, and in `scratch/` the
+  folders with our note that names them, but nothing in them that isn’t ours (`crates/core/src/scratch.rs`). When a backup replaces
   a damaged attached file in `files/`, the old file is kept in `files/damaged/` and is never
   cleared by itself; emptying the trash takes away the copies in `files/damaged/` of what it
   removes, and only of that. The file viewer’s “Save as it is…” asks the server
@@ -123,7 +124,8 @@ Read these before you change anything. The project owner is "the owner".
   on GitHub that nobody is shown, such as the newest commit of a pull
   request, how far back a change on GitHub can move
   an issue after going back, the word for names in the Keychain if a database
-  has none, the name of a key there, the models a provider offers and the estimated
+  has none, the name of a key there, the models a provider offers, when the public price list
+  was requested and the rates it gave (price_checks and public_prices), and the estimated
   and reported cost of each request, cached shapes for drawing a canvas,
   that it took a message of a chat to send it, what an AI
   program calls its own copy of a chat, which model answers there, and with which model a

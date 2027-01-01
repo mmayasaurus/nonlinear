@@ -1,11 +1,11 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { expectNoBarriers } from './gallery.ts'
+import { expectNoBarriers, inLooks } from './gallery.ts'
 import { expectFocusKept, expectKeysInIt, expectSent, openYours, others, ZONE } from './yours.ts'
 
 // All favorites have to be in sight: whatever is below the edge can't be dragged to.
 test.use({ timezoneId: ZONE, viewport: { width: 1280, height: 900 } })
 
-const list = (page: Page) => page.getByRole('grid', { name: 'Favorites' })
+const list = (page: Page) => page.getByRole('grid', { name: 'Pinned' })
 const line = (page: Page, key: string) => list(page).locator(`[data-key="${key}"]`)
 const keys = (page: Page) => list(page).locator('[data-key]').evaluateAll((all) => all.map((one) => one.getAttribute('data-key')))
 const heard = (page: Page) => page.locator('.favorites > [role=status]')
@@ -142,7 +142,7 @@ test('a line that goes in another window leaves the focus on the next one', asyn
   await expect.poll(() => keys(page)).toContain('favorite 3')
   await expectFocusKept(page)
   await others(page, 'empty')
-  await expect(page.getByText('Select the star at the top of a page to add it here.')).toBeVisible()
+  await expect(page.getByText('To add a page here, choose “Pin to sidebar” from its menu.')).toBeVisible()
   await expectFocusKept(page)
 })
 
@@ -167,12 +167,12 @@ test('a folder is renamed from the menu beside the list, and the menu goes with 
   await expectFocusKept(page)
 })
 
-test('the star and ⌥F put a page here', async ({ page }) => {
+test('the pin and ⌥F put a page here', async ({ page }) => {
   await openYours(page, 'favorites')
-  const star = page.getByRole('button', { name: 'Remove from Favorites', exact: true })
+  const star = page.getByRole('button', { name: 'Unpin from sidebar', exact: true })
   await expect(star).toHaveAttribute('aria-pressed', 'true')
   await star.click()
-  await expect(page.getByRole('button', { name: 'Add to Favorites', exact: true })).toHaveAttribute('aria-pressed', 'false')
+  await expect(page.getByRole('button', { name: 'Pin to sidebar', exact: true })).toHaveAttribute('aria-pressed', 'false')
   await page.keyboard.press('Alt+KeyF')
   await expect(star).toHaveAttribute('aria-pressed', 'true')
   await expectSent(page, ['star', false], ['star', true])
@@ -196,7 +196,7 @@ test('while the server is away, everything can be opened and nothing can be move
   await expectSent(page, ['open', '/favorite/3'])
 })
 
-for (const look of [{ mode: 'light' }, { mode: 'dark' }, { mode: 'light', icons: 'stamp', theme: 'madder' }] as Record<string, string>[]) {
+for (const look of inLooks([{ mode: 'light' }, { mode: 'dark' }, { mode: 'light', icons: 'stamp', theme: 'madder' }] as Record<string, string>[])) {
   test(`it can be read: ${Object.values(look).join(', ')}`, async ({ page }) => {
     await openYours(page, 'favorites', { open: '1', theme: 'fleece', ...look })
     await expect(list(page)).toBeVisible()

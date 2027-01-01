@@ -508,6 +508,7 @@ export function writtenIn(op: Op): Written[] {
       return draft ? [{ key: 'text', text: draft.edit.to }] : []
     }
     if ('write_page' in op) return []
+    if ('canvas_picture' in op) return textsIn('say', op.canvas_picture.say, picked)
     if ('window' in op && typeof op.window === 'object' && ('same_tool' in op.window || 'set_chat_context' in op.window)) return []
     // The lines of a file or the spot on a canvas were marked, and only the note was written.
     if ('add_note' in op) return textsIn('body', op.add_note.body, picked)

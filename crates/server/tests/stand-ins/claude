@@ -22,7 +22,9 @@ assert settings["disableAllHooks"] and settings["crossSessionInbound"] == "refus
 assert "private words" not in str(args)
 if working:
     import re
-    memory = home.resolve() / ".claude" / "projects" / re.sub("[^a-zA-Z0-9]", "-", str(home.resolve())) / "memory"
+    # The notes belong to the repository that this folder is a worktree of.
+    repo = pathlib.Path(pathlib.Path(".git").read_text().split("gitdir: ")[1].split("/.git/worktrees/")[0]).resolve()
+    memory = home.resolve() / ".claude" / "projects" / re.sub("[^a-zA-Z0-9]", "-", str(repo)) / "memory"
     assert "--tools=Read,Glob,Grep,Write,Edit,Bash" in args
     assert args[args.index("--permission-mode")+1] == "default"
     assert args[args.index("--permission-prompt-tool")+1] == "stdio"

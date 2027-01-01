@@ -1,8 +1,10 @@
+import { LongList } from '../../parts/long-list.tsx'
+import { MilestoneLines } from '../../parts/actions/lines.tsx'
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import { GridList, GridListItem } from 'react-aria-components/GridList'
 import { StatusMark } from '../../icons/marks.tsx'
 import { offToWrite, whileAway } from '../../parts/away.ts'
-import { Button, IconButton } from '../../parts/button.tsx'
+import { Button } from '../../parts/button.tsx'
 import { DayPick } from '../../parts/day-pick.tsx'
 import { endOfMonth } from '../../parts/days.ts'
 import { textOf, type Drafting } from '../../parts/drafts.ts'
@@ -12,7 +14,7 @@ import { useGoesAway, useSentIt, type ReturnTo } from '../../parts/hanging.ts'
 import { lettersAreShortcuts } from '../../parts/lines.ts'
 import { listed } from '../../parts/listed.ts'
 import { Words } from '../../parts/long-words.tsx'
-import { Menu, MenuItem, MenuRule } from '../../parts/menu.tsx'
+import { Actions } from '../../parts/actions/actions.tsx'
 import { number } from '../../parts/number.ts'
 import { Opens } from '../../parts/numbers.tsx'
 import { Refused } from '../../parts/refused.tsx'
@@ -65,30 +67,34 @@ const quietly = () => {
 export function Milestones(props: MilestonesProps & { ref: RefObject<HTMLElement | null> }) {
   const { ref, milestones, today, onMove, writing, off } = props
   const [open, setOpen] = useState<number | 'new' | null>(null)
+  const chosen = typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('milestone')
+  useEffect(() => {
+    const id = chosen
+    if (id && milestones.some((one) => String(one.id) === id)) {
+      box.current?.querySelector<HTMLElement>(`[data-key="${id}"]`)?.scrollIntoView({ block: 'nearest' })
+    }
+  }, [milestones, chosen])
   /** The present one is the first that isn't finished. */
   const here = milestones.find((one) => !isFinished(one))?.id
+  const [dropped, keep] = useState<number>()
   const box = useRef<HTMLDivElement>(null)
   const settling = useRef<ReturnType<typeof setTimeout>>(undefined)
   useEffect(() => () => { clearTimeout(settling.current) }, [])
-  const moving = useMoving({
-    isDisabled: off !== undefined,
-    keys: milestones.map(({ id }) => String(id)),
-    nameOf: (key) => milestones.find(({ id }) => id === Number(key))?.name ?? '',
-    onMove: ([key], to, place) => {
-      const moved = milestones.find(({ id }) => id === Number(key))
-      const others = milestones.filter((one) => one !== moved)
-      const at = others.findIndex(({ id }) => id === Number(to))
-      if (!moved || at < 0 || off !== undefined) return
-      const before = others[place === 'before' ? at : at + 1]?.id ?? null
-      if (before === (milestones[milestones.indexOf(moved) + 1]?.id ?? null)) return
-      // As in the statuses of a team: until the line is drawn at its new place, nothing may have the focus.
-      clearTimeout(settling.current)
-      settling.current = setTimeout(() => {
-        if (document.activeElement === document.body) box.current?.querySelector<HTMLElement>(`[data-key="${String(moved.id)}"]`)?.focus()
-      }, 150)
-      onMove(moved, before).catch(quietly)
-    },
-  })
+  const move: Parameters<typeof useMoving>[0]['onMove'] = ([key], to, place) => {
+    const moved = milestones.find(({ id }) => id === Number(key))
+    const others = milestones.filter((one) => one !== moved)
+    const at = others.findIndex(({ id }) => id === Number(to))
+    if (!moved || at < 0 || off !== undefined) return
+    const before = others[place === 'before' ? at : at + 1]?.id ?? null
+    if (before === (milestones[milestones.indexOf(moved) + 1]?.id ?? null)) return
+    // As in the statuses of a team: until the line is drawn at its new place, nothing may have the focus.
+    clearTimeout(settling.current)
+    settling.current = setTimeout(() => {
+      if (document.activeElement === document.body) box.current?.querySelector<HTMLElement>(`[data-key="${String(moved.id)}"]`)?.focus()
+    }, 150)
+    keep(moved.id)
+    onMove(moved, before).catch(quietly)
+  }
   const close = () => { setOpen(null) }
   const drop = useThrowAway({
     ...writing,
@@ -136,20 +142,39 @@ export function Milestones(props: MilestonesProps & { ref: RefObject<HTMLElement
       )}
       {milestones.length > 0 && (
         <div ref={box}>
-          <GridList {...moving} {...lettersAreShortcuts} aria-label="Milestones" className="plan-steps" items={milestones} dependencies={[milestones, today, here, open, writing, off]}>
-            {(one) => (
-              <GridListItem key={one.id} id={one.id} textValue={one.name} className="step">
-                {open === one.id
-                  ? <MilestoneForms {...props} onDiscard={() => { discard(one.id) }} from={one} onClose={close} returnTo={() => box.current?.querySelector<HTMLElement>(`[data-key="${String(one.id)}"]`) ?? ref.current} />
-                  : <Row {...props} one={one} onDiscard={() => { discard(one.id) }} isHere={one.id === here} onEdit={() => { setOpen(one.id) }} />}
-              </GridListItem>
-            )}
-          </GridList>
+          <LongList label="Milestones" rows={milestones} first={8}
+            chosen={({ id }) => id === dropped || id === open || id === here || String(id) === chosen || hasDraft(writing, id)}>
+            {(shown) => <Steps shown={shown} off={off} move={move} dependencies={[milestones, today, here, open, writing, off]}>
+              {(one) => (
+                <GridListItem key={one.id} id={one.id} textValue={one.name} data-actions className="step">
+                  {open === one.id
+                    ? <MilestoneForms {...props} onDiscard={() => { discard(one.id) }} from={one} onClose={close} returnTo={() => box.current?.querySelector<HTMLElement>(`[data-key="${String(one.id)}"]`) ?? ref.current} />
+                    : <Row {...props} one={one} onDiscard={() => { discard(one.id) }} isHere={one.id === here} onEdit={() => { setOpen(one.id) }} />}
+                </GridListItem>
+              )}
+            </Steps>}
+          </LongList>
         </div>
       )}
       {open === 'new' && <div className="step-new"><MilestoneForms {...props} onDiscard={() => { discard(null) }} from={null} onClose={close} returnTo={() => ref.current} /></div>}
     </>
   )
+}
+
+function Steps({ shown, off, move, dependencies, children }: {
+  shown: readonly Milestone[]
+  off: string | undefined
+  move: Parameters<typeof useMoving>[0]['onMove']
+  dependencies: unknown[]
+  children: (one: Milestone) => React.ReactElement
+}) {
+  const moving = useMoving({
+    isDisabled: off !== undefined,
+    keys: shown.map(({ id }) => String(id)),
+    nameOf: (key) => shown.find(({ id }) => id === Number(key))?.name ?? '',
+    onMove: move,
+  })
+  return <GridList {...moving} {...lettersAreShortcuts} aria-label="Milestones" className="plan-steps" items={shown} dependencies={dependencies}>{children}</GridList>
 }
 
 function Row({ one, onNewIssue, today, isHere, onShow, onTrash, onEdit, onDiscard, writing, off }: MilestonesProps & { one: Milestone; isHere: boolean; onEdit: () => void; onDiscard: () => void }) {
@@ -174,13 +199,11 @@ function Row({ one, onNewIssue, today, isHere, onShow, onTrash, onEdit, onDiscar
           </>
         )}
       </div>
-      <Menu label={name} width={200} button={<IconButton icon="more" label={`More about ${name}`} size={28} iconSize={17} />}>
-        {onNewIssue && <MenuItem icon="plus" off={off} onAction={() => { onNewIssue(id) }}>New issue…</MenuItem>}
-        <MenuItem icon="write" off={offToWrite(off)} onAction={onEdit}>{isBegun ? 'Continue editing' : 'Edit'}</MenuItem>
-        {isBegun && <MenuItem onAction={onDiscard}>Discard draft</MenuItem>}
-        <MenuRule />
-        <MenuItem icon="trash" off={off} onAction={() => { onTrash(one) }}>Move to Trash</MenuItem>
-      </Menu>
+      <Actions name={name} label={`More about ${name}`}>
+        <MilestoneLines href={`/project/${String(one.project)}?milestone=${String(id)}`}
+          add={onNewIssue && (() => { onNewIssue(id) })} edit={onEdit} discard={isBegun ? onDiscard : undefined}
+          trash={() => { onTrash(one) }} off={off} />
+      </Actions>
     </>
   )
 }

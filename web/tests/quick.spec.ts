@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { expectNoBarriers } from './gallery.ts'
+import { expectNoBarriers, inLooks } from './gallery.ts'
 import { expectFocusKept, expectKeysInIt, expectSent, openYours, others, sent, ZONE } from './yours.ts'
 
 test.use({ timezoneId: ZONE, viewport: { width: 960, height: 640 } })
@@ -178,7 +178,7 @@ test.describe('the small window', () => {
     expect(await page.evaluate(() => (window as unknown as { kept: string[] }).kept)).toEqual(['A card jumps'])
   })
 
-  for (const mode of ['light', 'dark']) {
+  for (const mode of inLooks(['light', 'dark'])) {
     test(`nothing is cut off with long words and a wide font, in the ${mode}`, async ({ page }) => {
       await page.setViewportSize({ width: 480, height: 640 })
       await openYours(page, 'quick', { words: `tracker ${'a long title '.repeat(12)}`, font: 'lexend', mode, theme: 'marigold' })
@@ -383,8 +383,11 @@ test('"Try again" for the keys is sent once, and the focus is where they are pre
   await page.clock.pauseAt(new Date('2026-12-16T15:00:00+01:00'))
   await page.keyboard.press('Shift+Control+KeyJ')
   await others(page, 'says', 'waiting')
-  await page.clock.runFor(15_100)
-  await expect(box).toContainText('Shortcut not detected')
+  // The page begins to wait once it has drawn that. Time that passes before doesn't count.
+  await expect(async () => {
+    await page.clock.runFor(15_100)
+    await expect(box).toContainText('Shortcut not detected', { timeout: 500 })
+  }).toPass()
   await button(page, 'Try again').focus()
   await page.keyboard.press('Enter')
   // The Mac hasn’t answered yet. What it said the last time isn’t the answer to this one.

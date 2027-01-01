@@ -19,6 +19,7 @@ export interface PageTab<K extends string = string> {
 interface PageHeadProps<K extends string> {
   /** The name of the screen, such as "Usage and stats". More than words, such as a project's
       name with its menu, is given as it is to be shown. */
+  actions?: boolean
   title: string | ReactElement
   /** The page that this one stands behind, by its name and where it is. It stands before the
       title, as the way back: "Crew ›". */
@@ -35,10 +36,10 @@ interface PageHeadProps<K extends string> {
 
 /** The head of a screen: its name, its pages as tabs, and what stands at the right. The tab of
     the page that is open says so, to VoiceOver too. */
-export function PageHead<K extends string>({ title, behind, tabs = [], page, label, children }: PageHeadProps<K>) {
+export function PageHead<K extends string>({ title, behind, tabs = [], page, label, children, actions }: PageHeadProps<K>) {
   const favorite = use(Around)?.favorite
   return (
-    <header className="page-head">
+    <header className="page-head" data-actions={actions || undefined}>
       {behind && (
         <nav className="page-behind" aria-label="Previous page">
           <Leads href={behind.href} className="page-behind-link">

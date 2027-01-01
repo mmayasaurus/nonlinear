@@ -46,6 +46,7 @@ struct Says {
     runs: RunsWhere,
     settings: Vec<&'static str>,
     loaded: Vec<EngineModel>,
+    lists: usize,
     is_loaded: Option<bool>,
     /// How long it is silent before it says where it is.
     silent: Duration,
@@ -75,6 +76,7 @@ impl Engine for Another {
         }
     }
     fn models(&self, _: &MacEngine) -> Result<Vec<EngineModel>, EngineError> {
+        self.change(|says| says.lists += 1);
         Ok(self.now().loaded)
     }
     fn is_loaded(&self, _: &MacModel) -> Option<bool> {
@@ -135,6 +137,7 @@ fn bench() -> Bench {
         runs: RunsWhere::ThisMac,
         settings: Vec::new(),
         loaded: Vec::new(),
+        lists: 0,
         is_loaded: None,
         silent: Duration::ZERO,
     })));
@@ -894,6 +897,60 @@ fn a_silent_engine_holds_up_no_stop() {
     b.another.change(|says| says.silent = Duration::ZERO);
     assert_eq!(b.hears(chat, "And now?"), whole());
     assert!(since.elapsed() < Duration::from_secs(60));
+}
+
+fn pin(b: &Bench) {
+    b.s.store
+        .write(&owner_ctx(), "seed", &(), |tx| {
+            tx.conn
+                .execute("UPDATE mac_engines SET listens='first' WHERE id=2", [])?;
+            tx.event("mac_engine.change", None, Value::Null, json!({}))
+        })
+        .unwrap();
+}
+
+#[test]
+fn a_program_that_does_not_report_loading_needs_no_second_start() {
+    let b = bench();
+    pin(&b);
+    b.another.change(|says| {
+        says.is_loaded = Some(false);
+        says.loaded = vec![EngineModel {
+            name: "their/model".into(),
+            ..EngineModel::default()
+        }];
+    });
+    let chat = b.chat();
+    b.ask(json!({"mac_start":{"model":1}}));
+    assert_eq!(b.hears(chat, "First"), whole());
+    b.say(chat, "Second");
+    until("the next answer", || {
+        let state = b.ask(json!({"open":{"chat":chat,"before":null}}));
+        assert_ne!(state["chat"]["state"]["waits"]["start"]["model"], 1);
+        b.played.asked().len() == 2 && b.last(chat) == whole()
+    });
+}
+
+#[test]
+fn chat_updates_share_a_recent_list_but_a_start_checks_again() {
+    let b = bench();
+    b.another.change(|says| {
+        says.loaded = vec![EngineModel {
+            name: "their/model".into(),
+            size: Some(100),
+            ..EngineModel::default()
+        }]
+    });
+    pin(&b);
+    assert_eq!(b.model(1)["size"], 100);
+    b.ask(json!("mac_engines"));
+    assert_eq!(b.model(1)["size"], 100);
+    assert_eq!(b.another.now().lists, 1);
+    b.ask(json!({"mac_before":{"model":1}}));
+    assert_eq!(b.another.now().lists, 2);
+    b.ask(json!("mac_refresh"));
+    b.model(1);
+    assert_eq!(b.another.now().lists, 3);
 }
 
 #[test]

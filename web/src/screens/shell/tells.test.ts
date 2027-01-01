@@ -39,22 +39,24 @@ test('the list of what can be taken back is found in the core', () => {
   expect(canGoBack).not.toContain('comment')
 })
 
+const screens = join(import.meta.dirname, '..')
+const sources = ['.', '../parts/actions'].flatMap((folder) =>
+  readdirSync(join(screens, folder), { recursive: true, encoding: 'utf8' })
+    .filter((path) => /\.tsx?$/.test(path) && !/\.test\.|made-up/.test(path))
+    .map((path) => ({ path: join(folder, path), source: readFileSync(join(screens, folder, path), 'utf8') })))
+
 test('no screen changes something without telling ⌘Z', () => {
-  const screens = join(import.meta.dirname, '..')
-  const files = readdirSync(screens, { recursive: true, encoding: 'utf8' })
-    .filter((path) => /\.tsx?$/.test(path) && !/\.test\.|made-up/.test(path) && !helpers.includes(path))
+  const files = sources.filter(({ path }) => !helpers.includes(path))
   expect(files.length).toBeGreaterThan(100)
-  const silent = files.flatMap((path) => silentIn(readFileSync(join(screens, path), 'utf8')).map((line) => `${path}: ${line}`))
+  const silent = files.flatMap(({ path, source }) => silentIn(source).map((line) => `${path}: ${line}`))
   expect(silent).toEqual([])
   expect(silentIn('sending.send({ window: { chats: { leave_offer: { id, seal } } } })')).toHaveLength(1)
 })
 
 test('⌘Z is told what was saved by whatever stays with the change, and not by its first answer', () => {
-  const screens = join(import.meta.dirname, '..')
   // The first answer is over with a no, and "Save it again" can still come. `then` of the store hears of that too.
   const byFirst = /\b(?:answer|sent)\.then\((?:(?!\n {0,4}\S)[\s\S]){0,300}?undoing\.(?:noted|changed)\(|undoing\.(?:noted|changed)\([^\n]*\bawait\b/
-  const found = readdirSync(screens, { recursive: true, encoding: 'utf8' })
-    .filter((path) => /\.tsx?$/.test(path) && !/\.test\.|made-up/.test(path) && byFirst.test(readFileSync(join(screens, path), 'utf8')))
+  const found = sources.filter(({ source }) => byFirst.test(source)).map(({ path }) => path)
   expect(found).toEqual([])
   expect("answer.then(\n      (events) => {\n        undoing.noted(events, [])").toMatch(byFirst)
 })
@@ -105,9 +107,7 @@ test('⌘Z knows of each call whether the core takes it back, and says no more t
 
 test('“Move it to Trash instead” is said only where this window can do that', () => {
   const kinds = { add_docs_folder: 'docs_folder', new_page: 'page', duplicate_page: 'page', canvas_new: 'canvas', add_note: 'note', comment: 'comment', decide_from: 'fact', learn: 'fact', attach: 'file', add_team: 'team', add_project: 'project', add_label_to_team: 'label', add_crew: 'crew', 'chat new': 'chat' } as const
-  const screens = join(import.meta.dirname, '..')
-  const sources = readdirSync(screens, { recursive: true, encoding: 'utf8' }).filter((path) => /\.tsx?$/.test(path) && !/\.test\.|made-up/.test(path)).map((path) => readFileSync(join(screens, path), 'utf8'))
-  const can = (kind: string) => sources.some((source) => new RegExp(String.raw`(?:\btrash: \[|\bwhat=\{)\{ kind: '${kind}'`).test(source))
+  const can = (kind: string) => sources.some(({ source }) => new RegExp(String.raw`(?:\btrash: \[|\bwhat=\{)\{ kind: '${kind}'`).test(source))
   for (const [call, kind] of Object.entries(kinds)) {
     const way = waysBack[call as keyof typeof kinds]
     expect([call, typeof way === 'object' && way.instead !== undefined]).toEqual([call, can(kind)])

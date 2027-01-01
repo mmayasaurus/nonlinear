@@ -21,6 +21,7 @@ export interface MacModelProps {
       a look at something else. */
   changed: Tuning
   onChanged: (changed: Tuning) => void
+  onReset?: (usual: Tuning) => void
   /** `again`: the model is started again at once. Otherwise it counts from its next start. */
   onSave: (again: boolean) => void
   saving: Sending
@@ -33,7 +34,7 @@ export interface MacModelProps {
 }
 
 /** How a model on this Mac is set for its next start. */
-export function MacModel({ model, changed, onChanged, onSave, saving, back, onBack, helper, numbersOnly = false, off }: MacModelProps) {
+export function MacModel({ model, changed, onChanged, onReset = onChanged, onSave, saving, back, onBack, helper, numbersOnly = false, off }: MacModelProps) {
   const { name, runningFor, groups, values, wouldWait, always } = model
   const isRunning = runningFor !== null
   const now = { ...values, ...changed }
@@ -91,7 +92,7 @@ export function MacModel({ model, changed, onChanged, onSave, saving, back, onBa
             <Button onPress={() => {
               setAnew(anew + 1)
               for (const key of Object.keys(drafts)) drop(key)
-              onChanged(usualOf(model))
+              onReset(usualOf(model))
             }}>Back to the usual</Button>
             <span ref={buttons} className="mac-model-save">
               {isRunning && (
@@ -124,6 +125,7 @@ export function MacModel({ model, changed, onChanged, onSave, saving, back, onBa
                     setting={setting}
                     tuning={now}
                     onChange={(key, value) => { onChanged(besidesSame({ ...changed, [key]: value })) }}
+                    onUnfinished={onBack && ((text) => { onChanged({ ...changed, [setting.name]: text }) })}
                     onTyping={(key, isTyping) => { setTyping((before) => [...before.filter((one) => one !== key), ...(isTyping ? [key] : [])]) }}
                   />
                 ))}

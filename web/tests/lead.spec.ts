@@ -1,7 +1,8 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import type { Others } from '../src/gallery/lead.tsx'
-import { expectNoBarriers, paste, pointAt, twice, twoPalettes } from './gallery.ts'
+import { expectNoBarriers, inLooks, paste, pointAt, twice, twoPalettes } from './gallery.ts'
 import { expectBigEnough, expectNothingCutOff } from './well-made.ts'
+import { isOnlySlow } from './said.ts'
 
 // A project's orchestrator with made-up data and no server: `gallery.html?only=lead`. Everything is
 // done with the keys alone, unless a test is about the pointer.
@@ -22,7 +23,7 @@ async function open(page: Page, show: string, more: Record<string, string> = {},
   if (doesTimeGo) await page.clock.install({ time: NOW })
   else await page.clock.setFixedTime(NOW)
   const said: string[] = []
-  page.on('console', (message) => said.push(`${message.type()}: ${message.text()}`))
+  page.on('console', (message) => { if (!isOnlySlow(message)) said.push(`${message.type()}: ${message.text()}`) })
   page.on('pageerror', (error) => said.push(`error: ${error.message}`))
   const query = new URLSearchParams({ only: 'lead', show, mode: 'light', ...more })
   await page.goto(`http://127.0.0.1:${process.env['GALLERY_PORT'] ?? ''}/gallery.html?${query.toString()}`)
@@ -2528,7 +2529,7 @@ test('every no can be read, light and dark', async ({ page }) => {
 })
 
 test('the window for the lead is well made, wide and narrow', async ({ page }) => {
-  for (const [size, look] of [[BIG, { mode: 'light' }], [SMALL, { mode: 'dark', theme: 'black-sheep' }], [SMALL, { font: 'lexend' }]] as const) {
+  for (const [size, look] of inLooks([[BIG, { mode: 'light' }], [SMALL, { mode: 'dark', theme: 'black-sheep' }], [SMALL, { font: 'lexend' }]] as const, 2)) {
     await page.setViewportSize(size)
     await open(page, 'none', look)
     await press(page, 'Choose orchestrator…')
@@ -2555,7 +2556,7 @@ for (const show of everything) {
     }
   })
   test(`${show}: nothing is cut off, and all of it can be pressed`, async ({ page }) => {
-    for (const [size, font] of [[BIG, 'atkinson'], [SMALL, 'atkinson'], [SMALL, 'lexend']] as const) {
+    for (const [size, font] of inLooks([[BIG, 'atkinson'], [SMALL, 'atkinson'], [SMALL, 'lexend']] as const, 2)) {
       await page.setViewportSize(size)
       await open(page, show, { font })
       if (show === 'issue') await expect.poll(() => page.locator('.issue-page').evaluate((one) => one.scrollWidth - one.clientWidth)).toBeLessThanOrEqual(0)

@@ -42,6 +42,8 @@ pub const OWNER_FILE: &str = "owner.key";
 
 /// The file there with the addresses that were open lately.
 pub const LATELY_FILE: &str = "lately.json";
+/// The open pages of each window.
+pub const TABS_FILE: &str = "tabs.json";
 
 /// Where the everyday data folder is in a person's home.
 #[cfg(target_os = "macos")]

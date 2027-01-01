@@ -23,7 +23,7 @@ test('a key opens a menu on a card, and the keys work from the first moment', as
   const menu = page.getByRole('menu', { name: 'TST-2' })
   await expect(menu.getByRole('menuitemradio', { name: 'To do' })).toBeFocused()
   await keys(page, 'ArrowDown', 'ArrowDown')
-  await expect(menu.getByRole('menuitem', { name: 'Flag it' })).toBeFocused()
+  await expect(menu.getByRole('menuitem', { name: 'Flag issue' })).toBeFocused()
   await keys(page, 'Enter')
   await expect(status(page)).toHaveText('Flagged TST-2')
   await expect(page.getByRole('menu')).toHaveCount(0)
@@ -41,7 +41,7 @@ test('a key opens a menu on a card, and the keys work from the first moment', as
 
   // By the pointer as well.
   await keys(page, 's')
-  await menu.getByRole('menuitem', { name: 'Flag it' }).click()
+  await menu.getByRole('menuitem', { name: 'Flag issue' }).click()
   await expect(page.getByRole('menu')).toHaveCount(0)
 })
 

@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import type { Locator, Page } from '@playwright/test'
 import type { Had } from '../src/wire/Had.ts'
 import type { IssueRow } from '../src/wire/IssueRow.ts'
-import { pointAt, press } from './gallery.ts'
+import { inLooks, pointAt, press } from './gallery.ts'
 import { expect, expectBigEnough, expectNoBarriers, expectNothingCutOff, expectWellMade, looks, picture, test, type Nonlinear } from './nonlinear.ts'
 
 // The window around every screen, tried with screens that are made up:
@@ -81,6 +81,10 @@ for (const { name, ...look } of looks) {
         - button "Forward" [disabled]
         - button "Hide main sidebar" [expanded]
         - button "Shortcuts"
+      - navigation "Tabs":
+        - tablist "Window tabs":
+          - tab /Waiting on you.*waiting/ [selected]
+        - button "New tab"
       - navigation "Main":
         - button "Test, go to another team": Test
         - link "New issue"
@@ -508,7 +512,8 @@ test('whoever stood a little above the end of a list that lost a few lines has t
   await expect(page.getByRole('row').first()).toBeVisible()
   // The opened line is the uppermost in sight each time. The list can only stand at its end then,
   // and the line is a little above what is in sight there: once it isn't drawn, and once it is.
-  for (const [id, above, gone] of [['TST-37', 96, issuesFrom(2, 6)], ['TST-36', 132, issuesFrom(7, 16)]] as const) {
+  // The tab strip leaves 42 fewer pixels for the list. Start that much farther from its end.
+  for (const [id, above, gone] of [['TST-37', 138, issuesFrom(2, 6)], ['TST-36', 174, issuesFrom(7, 16)]] as const) {
     await openAtTheEnd(page, id, above)
     await trashMeanwhile(page, nonlinear, gone)
     await keys(page, 'Meta+[')
@@ -806,6 +811,7 @@ test('an issue that comes back from the trash has its name again', async ({ nonl
   await nonlinear.call({ owner: { trash: [{ kind: 'issue', id: 'TST-7', held_by }] } })
   await expect(page.getByRole('heading', { name: 'TST-7 is in Trash' })).toBeVisible()
   await expect(page).toHaveTitle('Nothing here')
+  await expect(page.getByRole('tab', { name: /TST-7.*in Trash/ })).toBeVisible()
   await nonlinear.call({ owner: { put_back: [{ kind: 'issue', id: 'TST-7' }] } })
   await expect(heading(page, 'TST-7')).toBeVisible()
   await expect(page).toHaveTitle(/^TST-7, /)
@@ -1074,7 +1080,7 @@ test('Tab begins with a way past the sidebar, and reaches everything in it', asy
   await page.getByRole('list', { name: 'Agents on shift' }).waitFor()
   await skip.focus()
   const reached: string[] = []
-  for (let at = 0; at < 21; at++) {
+  for (let at = 0; at < 23; at++) {
     await keys(page, 'Tab')
     reached.push((await focused(page)).replace(/\d+$/, ''))
   }
@@ -1083,6 +1089,8 @@ test('Tab begins with a way past the sidebar, and reaches everything in it', asy
     'Forward',
     'Hide main sidebar',
     'Shortcuts',
+    expect.stringMatching(/^Waiting on you/),
+    'New tab',
     'Test, go to another team',
     'New issue',
     'Waiting on you',
@@ -1324,12 +1332,13 @@ test('the window is drawn while the browser tells sizes, and the place of the me
   const page = await openWindow({ ...shell, path: '/waiting' })
   const edge = page.getByRole('separator', { name: 'Sidebar width' })
   await expect(edge).toHaveAttribute('aria-valuenow', '236')
-  // Something deep in the page gets another size, and whoever hears it makes the window draw at
-  // once, as React Aria's long lists do.
+  // Something in the page gets another size, and whoever hears it makes the window draw at once, as
+  // React Aria's long lists do. It lies less deep than the lists of a screen: the browser still tells
+  // those in the same round.
   await edge.evaluate(async (line) => {
     const deep = document.createElement('div')
     deep.style.cssText = 'position: fixed; width: 10px; height: 10px'
-    line.parentElement?.querySelector('.side-entry')?.append(deep)
+    line.parentElement?.append(deep)
     const picture = () => new Promise((done) => requestAnimationFrame(() => setTimeout(done)))
     let isReady = false
     const drawn = new Promise<void>((done) => {
@@ -1375,7 +1384,7 @@ test('in the smallest window all of the sidebar is in sight without scrolling, a
   for (const name of [`${long}, one`, `${long}, two`, 'Short']) {
     await nonlinear.call({ owner: { add_project: { team: 'LONG', name, goal: '', color: null, state: null, priority: 0, lead: null, starts_on: null, due_on: null } } })
   }
-  for (const colorScheme of ['light', 'dark'] as const) {
+  for (const colorScheme of inLooks(['light', 'dark'] as const)) {
     const page = await openWindow({ ...shell, path: '/team/LONG/issues', size: 'least', font: 'lexend', colorScheme })
     await expect(page.locator('.side-project')).toHaveCount(3)
     for (const name of ['Crew and accounts', 'Trash', 'Preferences']) await expect(entry(page, name)).toBeInViewport({ ratio: 1 })
@@ -1579,50 +1588,6 @@ test('whoever goes on while an address is put right stays where they went', asyn
   await lead(page, '/issue/tst-3')
   await expect(heading(page, 'TST-3')).toBeVisible()
   await expect.poll(() => path(page)).toBe('/issue/TST-3')
-})
-
-// ---- A second window ----
-
-test('a link pressed with ⌘, or with the middle button, opens the same screen in a second window', async ({ openWindow }) => {
-  const page = await openWindow({ ...shell, path: '/waiting' })
-  const asked = () =>
-    page.waitForRequest((request) => request.url().endsWith('/v1/call') && (request.postData() ?? '').includes('new_window'))
-  for (const how of [{ modifiers: ['Meta' as const] }, { button: 'middle' as const }]) {
-    const [request] = await Promise.all([asked(), entry(page, 'Preferences').click(how)])
-    expect((request.postDataJSON() as { op: unknown }).op).toEqual({ window: { new_window: { address: '/preferences' } } })
-    // The server takes one of these at a time and refuses a second one meanwhile, so the next
-    // press waits for the answer to this one.
-    expect((await request.response())?.ok()).toBe(true)
-  }
-  // With what is behind the `?`.
-  await lead(page, '/inbox')
-  const [withChoice] = await Promise.all([asked(), page.getByRole('link', { name: 'The board' }).click({ modifiers: ['Meta'] })])
-  expect((withChoice.postDataJSON() as { op: unknown }).op).toEqual({ window: { new_window: { address: '/team/TST/issues?view=board' } } })
-  expect((await withChoice.response())?.ok()).toBe(true)
-  await lead(page, '/waiting')
-  await page.getByRole('main').focus()
-  // This window stays where it is.
-  await expect(heading(page, 'Waiting on you')).toBeVisible()
-  expect(path(page)).toBe('/waiting')
-  // A plain press goes there in this window, and asks for none.
-  let more = 0
-  page.on('request', (request) => {
-    if ((request.postData() ?? '').includes('new_window')) more += 1
-  })
-  await entry(page, 'Preferences').click()
-  await expect(heading(page, 'General')).toBeVisible()
-  expect(more).toBe(0)
-
-  // What the server answers if the app opens no window is said.
-  const refusal = { stand_down: null, message: 'There are 8 more windows already. Close one of them, then try again.', detail: null, notice: null }
-  const again = await openWindow({ ...shell, path: '/waiting', mayComplain: true })
-  await again.route('**/v1/call', async (route) => {
-    if (!(route.request().postData() ?? '').includes('new_window')) return route.fallback()
-    await route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify(refusal) })
-  })
-  await again.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Inbox' }).click({ modifiers: ['Meta'] })
-  await expect(again.getByRole('region', { name: 'Messages' })).toContainText('No new window was opened.')
-  await expect(again.getByRole('region', { name: 'Messages' })).toContainText('There are 8 more windows already.')
 })
 
 test('where the app leads the window, it goes without loading anew', async ({ openWindow }) => {

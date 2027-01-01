@@ -1,3 +1,4 @@
+import { Actions } from '../../parts/actions/actions.tsx'
 import { useMemo, useRef, useState } from 'react'
 import { Button } from 'react-aria-components/Button'
 import { Collection } from 'react-aria-components/Collection'
@@ -18,6 +19,7 @@ export type Seen = Readonly<Record<string, readonly FolderEntry[]>>
 
 interface FolderTreeProps {
   name: string
+  hrefOf?: (path: string) => string
   seen: Seen
   /** Asks for what is in a folder. It comes with `seen`. */
   onLook: (path: string) => void
@@ -46,7 +48,7 @@ function shownIn(seen: Seen, unfolded: ReadonlySet<string>, at = ''): string[] {
 /** The folder at the left, opened step by step. The arrow to the right unfolds a folder, the one to
     the left folds it or leads to the one around it, and Enter opens what the line stands for. It
     draws only what is in sight. */
-export function FolderTree({ name, seen, onLook, onUnfold, open, isFile, onOpen, isSearching, found: hits, refused, isOwn }: FolderTreeProps) {
+export function FolderTree({ name, hrefOf, seen, onLook, onUnfold, open, isFile, onOpen, isSearching, found: hits, refused, isOwn }: FolderTreeProps) {
   const found = useMemo(() => (isSearching ? (hits ?? []) : undefined), [isSearching, hits])
   const around = useRef<HTMLDivElement>(null)
   const [opened, setUnfolded] = useState<ReadonlySet<string>>(() => new Set(isFile ? waysTo(open) : []))
@@ -68,7 +70,7 @@ export function FolderTree({ name, seen, onLook, onUnfold, open, isFile, onOpen,
     const isFolder = kind === 'folder' && !found
     return (
       <TreeItem
-        id={path}
+        id={path} data-actions={kind === 'folder' || undefined}
         textValue={kind === 'keys' ? `${entry.name}, may hold passwords` : entry.name}
         hasChildItems={isFolder}
         className="docs-line folder-line"
@@ -87,6 +89,7 @@ export function FolderTree({ name, seen, onLook, onUnfold, open, isFile, onOpen,
             <Title>{entry.name}</Title>
             {found && folderOf(path) !== '' && <small><Words>{plainName(folderOf(path))}</Words></small>}
           </span>
+          {hrefOf && kind === 'folder' && <Actions name={entry.name} href={hrefOf(path)} />}
         </TreeItemContent>
         {isFolder && <Collection items={Object.hasOwn(seen, path) ? seen[path] ?? [] : []} dependencies={[open, unfolded, seen]}>{draw}</Collection>}
       </TreeItem>

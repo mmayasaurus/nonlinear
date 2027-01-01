@@ -107,7 +107,7 @@ mod pause;
 mod people;
 mod plan_chat;
 mod prefs;
-mod prices;
+pub mod prices;
 mod project_lines;
 mod projects;
 pub mod proof;
@@ -129,6 +129,7 @@ mod room;
 mod rooms;
 mod rows;
 mod runs;
+mod scratch;
 mod search;
 mod sent;
 mod shape;
@@ -207,10 +208,11 @@ pub use mac_models::{MacEngine, MacModel, MacModelChange, ModelAt, NewMacModel};
 pub use moved::Moved;
 pub use nonlinear_wire::{
     AccountLimits, AccountTokens, Agent, AgentStats, AgentTokens, Allowance, AllowanceHolds,
-    AllowanceLeft, Behind, Checks, Counts, FilesRead, ForModels, HowLong, IssueTokens,
+    AllowanceLeft, Behind, Checks, Counts, FilesRead, ForModels, HowLong, IssueTokens, KeySpend,
     KnownAllowances, KnownLimits, Lasted, Limit, LimitView, MayBegin, ModelTokens, NoIssueTokens,
-    NotKnownWhy, OtherTokens, ProgramTokens, ProjectStats, Reading, SessionFolder, StuckTimes,
-    TokenDay, Tokens, Took, WorkDay, WorkStats, WouldCost, may_begin, room_for_time_left, runs_out,
+    NotKnownWhy, OtherTokens, ProgramTokens, ProjectStats, ProjectTokens, Reading, SessionFolder,
+    StuckTimes, TokenDay, TokenPrice, Tokens, Took, WorkDay, WorkStats, WouldCost, may_begin,
+    room_for_time_left, runs_out,
 };
 pub use nonlinear_wire::{
     AccountMove, AccountRemoved, AccountView, Accounts, AgentWork, AiProgram, AskView, AtWorkOn,
@@ -260,6 +262,7 @@ pub use prices::{
 pub use remains::{ENGINES, FOR_OTHERS, PROJECT_RULES, Remains, what_remains};
 pub use restore::{Restored, restore_into};
 pub use runs::{Launched, Nameless, Thinks, ToldBy};
+pub use scratch::{Scratch, clear_scratch, folder_for_terminal, scratch_folder};
 pub use store::{Store, Tx, for_agent};
 pub use to_tell::{Kept, ToTell};
 pub use tokens::{

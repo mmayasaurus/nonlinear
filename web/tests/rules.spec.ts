@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
-import { expectNoBarriers, pointAt, sayHeld, twoPalettes } from './gallery.ts'
+import { expectNoBarriers, inLooks, pointAt, sayHeld, twoPalettes } from './gallery.ts'
 import { expectBigEnough, expectNothingCutOff } from './well-made.ts'
+import { isOnlySlow } from './said.ts'
 
 // The rules of a team for what comes into Triage, in the gallery.
 
@@ -9,7 +10,7 @@ const AT = new Date('2026-12-16T14:00:00') // a Wednesday
 async function open(page: Page, only = 'TriageRules', look: Record<string, string> = {}): Promise<string[]> {
   const said: string[] = []
   await sayHeld(page)
-  page.on('console', (message) => said.push(`${message.type()}: ${message.text()}`))
+  page.on('console', (message) => { if (!isOnlySlow(message)) said.push(`${message.type()}: ${message.text()}`) })
   page.on('pageerror', (error) => said.push(`error: ${error.message}`))
   const query = new URLSearchParams({ only, ...look })
   await page.goto(`http://127.0.0.1:${process.env['GALLERY_PORT'] ?? ''}/gallery.html?${query.toString()}`)
@@ -55,7 +56,7 @@ for (const [name, size, look] of [
   test(`${name}: nothing is cut off, and everything can be hit`, async ({ page }) => {
     test.slow()
     await page.setViewportSize(size)
-    for (const mode of ['light', 'dark']) {
+    for (const mode of inLooks(['light', 'dark'])) {
       await open(page, 'TriageRules', { mode, ...look })
       await button(page, /^More options/).click()
       await expectNothingCutOff(page)

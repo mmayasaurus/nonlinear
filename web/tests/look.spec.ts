@@ -2,7 +2,7 @@ import { readdirSync, statSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import { contrast } from '../src/theme/contrast.ts'
-import { enter, expectNoBarriers, openGallery, palettes, twoPalettes, wear } from './gallery.ts'
+import { enter, expectNoBarriers, inLooks, openGallery, palettes, twoPalettes, wear } from './gallery.ts'
 import { expectBigEnough, expectNothingCutOff } from './well-made.ts'
 
 /** A color as the browser gives it back, as `#rrggbb`. */
@@ -14,7 +14,7 @@ type Palettes = typeof palettes
 /** One test for the light side of every theme and one for the dark, so that two computers can share
     them on GitHub. */
 function inEveryTheme(what: string, look: (page: Page, all: Palettes) => Promise<void>) {
-  for (const side of ['light', 'dark'] as const) {
+  for (const side of inLooks(['light', 'dark'] as const)) {
     test(`every theme, ${side}: ${what}`, async ({ page }) => {
       test.slow() // axe looks at each of six
       await look(page, palettes.filter(({ mode }) => mode === side))
@@ -142,7 +142,7 @@ async function walk(page: Page, themeNames: readonly string[]) {
   const places: { name: string; rings: { palette: string; ring: string | null; ground: string }[] }[] = []
   // The three plain lists at the top belong to the gallery, not to us.
   await page.locator('.gallery-top select').last().focus()
-  for (let i = 0; i < 200; i++) {
+  for (let i = 0; i < 500; i++) {
     await page.keyboard.press('Tab')
     const place = await page.evaluate((allThemes) => {
       const at = document.activeElement

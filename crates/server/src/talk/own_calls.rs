@@ -265,6 +265,16 @@ const LINE: usize = 800;
 pub(super) const SIGNS: usize = 1500;
 const LINES: usize = 30;
 
+/// Merge edits before both the native question and the write under the settings lock.
+fn change_start(model: &mut MacModel, change: &MacChange) -> Tuning {
+    let next = match change {
+        MacChange::Start(all) => all.clone(),
+        MacChange::EditStart(edit) => model.start.changed(edit),
+        _ => unreachable!(),
+    };
+    std::mem::replace(&mut model.start, next)
+}
+
 /// Keep what the change was based on, also when there is nothing new to ask about.
 pub(crate) fn question(app: &App, ctx: &Ctx, op: &ChatOp) -> Result<Option<Question>, Refusal> {
     // Whoever repeats a call gets what it gave the first time.
@@ -287,10 +297,10 @@ pub(crate) fn question(app: &App, ctx: &Ctx, op: &ChatOp) -> Result<Option<Quest
         },
         ChatOp::MacChange {
             model,
-            change: MacChange::Start(start),
+            change: change @ (MacChange::Start(_) | MacChange::EditStart(_)),
         } => {
             let mut model = app.store.mac_model(*model)?;
-            let was = std::mem::replace(&mut model.start, start.clone());
+            let was = change_start(&mut model, change);
             // A start finishing or a change to new chats leaves this question the same.
             model.last_start_secs = None;
             model.usual = Tuning::default();
@@ -657,6 +667,10 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
             Ok(json!(engines(app)?))
         }
         ChatOp::MacModels => Ok(json!(models(app)?)),
+        ChatOp::MacRefresh => {
+            app.own.clear_lists();
+            Ok(Value::Null)
+        }
         ChatOp::MacDismiss { picked } => {
             app.picks.dismiss(picked);
             Ok(Value::Null)
@@ -687,6 +701,7 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
                     let id = store.mac_running(ctx, &op, &engine, &model, reconnect)?;
                     app.picks.dismiss(picked);
                     app.own.forget_connection(id);
+                    app.own.clear_lists();
                     json!(id)
                 }
                 Ok(Picked::Engine { engine, at }) => {
@@ -754,12 +769,12 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
                         MacModelChange::Helper(path)
                     }
                 }
-                MacChange::Start(start) => {
+                MacChange::Start(_) | MacChange::EditStart(_) => {
                     let mut now = store.mac_model(model)?;
-                    let was = std::mem::replace(&mut now.start, start.clone());
+                    let was = change_start(&mut now, change);
                     let (opens, _) = opened_by(app, &now, &was)?;
                     MacModelChange::Start {
-                        start,
+                        start: now.start,
                         opens: in_words(opens.iter()),
                     }
                 }
@@ -841,6 +856,7 @@ pub(crate) fn unload(app: &App, ctx: &Ctx, row: MacModel) -> Result<Value, Refus
         super::engine::EngineError::Says(why) => Refusal::invalid(why),
         _ => Refusal::invalid("Nonlinear couldn’t confirm the model was unloaded. Check the program before trying again."),
     })?;
+    app.own.clear_lists();
     app.live.name(Part::Chats);
     Ok(remember(app, ctx, Value::Null))
 }
@@ -887,6 +903,7 @@ pub(crate) fn discover(
         super::engine::EngineError::Says(why) => Refusal::invalid(why),
         _ => Refusal::invalid("This program didn’t give a model list. Check its server settings."),
     })?;
+    app.own.clear_lists();
     let (exposed, web_access) = super::running::access(&row);
     let known = app.store.mac_models()?;
     let mut choices = app.picks.choices();
@@ -984,17 +1001,12 @@ fn models(app: &App) -> Result<MacModels, Refusal> {
     let mut lists = BTreeMap::new();
     let all = store.mac_models()?.into_iter().map(|model| {
         let known = if let ModelAt::Named(name) = &model.model
-            && model.engine.listens.is_some()
+            && let Some(listens) = &model.engine.listens
             && !model.is_away
         {
             lists
                 .entry(model.engine.id)
-                .or_insert_with(|| {
-                    app.own
-                        .engine(&model.engine)
-                        .and_then(|engine| engine.models(&model.engine).ok())
-                        .unwrap_or_default()
-                })
+                .or_insert_with(|| app.own.display_list(&model.engine, listens))
                 .iter()
                 .find(|one| one.name == *name)
         } else {
