@@ -1,4 +1,5 @@
 import type { ComponentType } from 'react'
+import type { SettingHit } from './settings-find.ts'
 import type { LatelyState } from '../command/lately.ts'
 import type { IconName } from '../../icons/icons.ts'
 import { anId } from '../../parts/pieces.ts'
@@ -94,6 +95,9 @@ export interface AlwaysProps {
   onClose: () => void
   /** Does what this key does while nothing is open, and says whether it did. */
   press: (does: Does) => boolean
+  /** Absent when the main sidebar isn't available, including in Settings. */
+  sidebarAction?: string | undefined
+  onTeam: (prefix: string) => void
   /** The screens that somebody can go to from anywhere now, in the order of the list: those that
       are built, and need nothing in their address but a team. */
   reach: readonly Reach[]
@@ -101,6 +105,7 @@ export interface AlwaysProps {
   openGuide: (id?: string) => void
   /** The screens that are built and offered in this window. */
   offered?: readonly Built[] | undefined
+  chooseSetting?: (hit: SettingHit) => void
   /** The pages opened lately in this data folder, newest first. */
   lately?: LatelyState | undefined
 }

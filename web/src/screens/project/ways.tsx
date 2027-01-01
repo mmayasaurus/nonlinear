@@ -1,9 +1,10 @@
 import { Ways, type Way } from '../planning/pieces.tsx'
 
-export type PlanWay = 'overview' | 'goal' | 'updates'
+export type PlanWay = 'overview' | 'goal' | 'orchestrator' | 'updates'
 const everyWay: readonly Way<PlanWay>[] = [
   { id: 'overview', name: 'Overview', icon: 'stats' },
   { id: 'goal', name: 'Goal', icon: 'goal' },
+  { id: 'orchestrator', name: 'Orchestrator', icon: 'comment' },
   { id: 'updates', name: 'Updates', icon: 'text' },
 ]
 

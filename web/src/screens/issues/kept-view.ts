@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react'
+import { useLayoutEffect, useMemo, useState } from 'react'
 import { issueViews } from '../../keys.ts'
-import { useNotNow, usePref, useStore } from '../../store/hooks.tsx'
+import { useNotNow, usePref, useWhichData } from '../../store/hooks.tsx'
 import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
 import { useChoice } from '../shell/router.tsx'
 import { isOwn, dues, shows, sorts, usualView, type Condition, type FilterBy, type GroupBy, type View } from './view.ts'
@@ -40,6 +40,11 @@ function groupOf(value: unknown): GroupBy | undefined {
   return labels === null || typeof labels === 'string' ? { labels } : oneOf(groups, value)
 }
 
+export function newerView(kept: JsonValue) {
+  const { v } = named(kept)
+  return typeof v === 'number' && v > usualView.v
+}
+
 /** A view as it was kept. Whatever in it this version can't read is as usual: a view that an
     older or a newer version kept never keeps a list from opening. */
 export function viewFrom(kept: JsonValue, usual: View = usualView): View {
@@ -60,38 +65,56 @@ export function viewFrom(kept: JsonValue, usual: View = usualView): View {
 const isAnything = (value: JsonValue): value is JsonValue => value !== null
 
 /** The views of this window, by their place. `data`: as `whichData()` has it. A restored backup has views of its own. */
-const mine = { data: 0, views: new Map<string, unknown>() }
+const mine = { data: 0, loaded: 0, views: new Map<string, unknown>(), unfold: '' }
+
+function viewsFor(data: number) {
+  if (mine.data !== data) {
+    mine.views.clear()
+    mine.unfold = ''
+    mine.data = data
+  }
+  return mine.views
+}
 
 export function useViewPref<T>(key: string, read: (value: JsonValue) => T, snapshot?: JsonValue): [T, (next: T) => void] {
   const [kept, keep] = usePref<JsonValue>(key, null, isAnything)
   const notNow = useNotNow()
-  const data = useStore().whichData()
+  const data = useWhichData()
   // After a backup was restored its settings come a little later, and the window is away until then.
-  const isLoaded = mine.data === data || notNow === undefined
+  const isLoaded = mine.loaded === data || notNow === undefined
+  const chosen = mine.data === data && mine.views.has(key)
+  // Open the groups for this visit alone. Keep the window's folds for the next ordinary visit.
+  const unfold = mine.data === data && mine.unfold === key
+  useLayoutEffect(() => {
+    if (unfold) mine.unfold = ''
+  }, [unfold])
   const begin = (): { data: number | undefined; value: T } => {
+    if (unfold) return { data, value: read([]) }
     if (snapshot !== undefined) return { data, value: read(snapshot) }
+    if (chosen) return { data, value: mine.views.get(key) as T }
     if (!isLoaded) return { data: undefined, value: read(kept) }
-    if (mine.data !== data) Object.assign(mine, { data, views: new Map() })
-    if (!mine.views.has(key)) mine.views.set(key, read(kept))
-    return { data, value: mine.views.get(key) as T }
+    const value = read(kept)
+    viewsFor(data).set(key, value)
+    mine.loaded = data
+    return { data, value }
   }
   const [had, setHad] = useState(begin)
-  const now = had.data !== data && isLoaded ? begin() : had
+  const now = had.data !== data && (isLoaded || chosen) ? begin() : had
   if (now !== had) setHad(now)
   const own = now.value
   return [own, (next) => {
     setHad({ data, value: next })
     if (snapshot !== undefined) return
-    mine.views.set(key, next)
-    const { v } = named(kept)
-    if (notNow === undefined && (typeof v !== 'number' || v <= usualView.v)) keep(next as JsonValue)
+    viewsFor(data).set(key, next)
+    if (notNow === undefined && !newerView(kept)) keep(next as JsonValue)
   }]
 }
 
 /** For a link that leads to some of the issues of a place: this window shows them there from now on. What was
     kept for the next window stays as it is, until somebody changes the view themselves. */
-export function showThere(place: string, view: View) {
-  mine.views.set(`view.${place}`, view)
+export function showThere(place: string, view: View, data: number) {
+  viewsFor(data).set(`view.${place}`, view)
+  mine.unfold = `${view.layout}.folded.${place}`
 }
 
 /** `place` is a name that stays, such as `team-3`. */

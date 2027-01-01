@@ -1,11 +1,13 @@
-// What the core and the server will give for a project's orchestrator, in the forms that the plan of
-// stage 6 names, and written as `web/src/wire/` writes them. Once `crates/wire/` has the same, its
-// types take the place of these, and nothing else in this folder has to change.
+// The live project chat uses the wire types. The gallery also shows later stages of the plan.
 
 import type { AskView } from '../../wire/AskView.ts'
 import type { HistoryLine } from '../../wire/HistoryLine.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
-import type { NewIssue } from '../../wire/NewIssue.ts'
+import type { FoundInNotes as Found } from '../../wire/FoundInNotes.ts'
+import type { NotesView as List } from '../../wire/NotesView.ts'
+import type { NoteTaken } from '../../wire/NoteTaken.ts'
+import type { Offered as Suggestion } from '../../wire/Offered.ts'
+import type { OfferView as Card } from '../../wire/OfferView.ts'
 import type { Tuning } from '../../wire/Tuning.ts'
 
 /** Who leads a project. `shown_name`: what it is called in this project only. */
@@ -78,64 +80,13 @@ export type BelowAll = Readonly<Record<number, Below>>
 
 // ---------------------------------------------------------------- What it offers
 
-/** A closed list. Nothing in it starts anybody. */
-export type Offered =
-  | { trash: { issue: string } }
-  | { give_to: { issue: string; crew: number } }
-  | { end_claim: { issue: string } }
-  | { mark_done: { issue: string } }
-  | { make_issues: { issues: NewIssue[] } }
-  | { new_goal: { text: string; done_means: string[] } }
-
-/** Nonlinear writes these, never the model. */
-export interface OfferWords {
-  button: string
-  says: string
-}
-
-export type OfferState =
-  | 'open'
-  | 'taken'
-  | 'left'
-  /** Why it is over: another one came, its time has gone, or its thing has. */
-  | { over: string }
-
-export interface OfferView {
-  id: number
-  what: Offered
-  /** The title of the issue, if it is about one. */
-  title: string | null
-  words: OfferWords
-  /** The orchestrator's own words. */
-  why: string
-  state: OfferState
-}
-
-/** One thing to do that was found in the owner's notes. */
-export interface FoundInNotes {
-  key: string
-  /** The orchestrator's proposal. The owner can write another one. */
-  title: string
-  /** The sentence that it comes from, as the owner wrote it. */
-  sentence: string
-  /** Issues that say the same, the likeliest first. */
-  like: readonly { id: string; href: string }[]
-  /** Its sentence was an order. Nothing of that is done: it only becomes an issue. */
-  was_order: 'delete' | 'else' | null
-}
-
-/** An `Offered::MakeIssues` with what the page needs to show it. */
-export interface NotesView {
-  offer: number
-  found: readonly FoundInNotes[]
-  /** So many more were found than the setting allows. */
-  left_out: number
-  /** What the status is called in which they begin. */
-  status: string
-}
-
-/** What the owner made of the list: only what is ticked, with the titles as they are now. */
-export type NotesTaken = readonly { key: string; title: string }[]
+export type { OfferState } from '../../wire/OfferState.ts'
+export type { OfferWords } from '../../wire/OfferWords.ts'
+export type Offered = Suggestion | { new_goal: { text: string; done_means: string[] } }
+export type OfferView = Omit<Card, 'what'> & { what: Offered }
+export type FoundInNotes = Omit<Found, 'like'> & { like: Readonly<Found['like']> }
+export type NotesView = Omit<List, 'found'> & { found: readonly FoundInNotes[] }
+export type NotesTaken = readonly NoteTaken[]
 
 // ---------------------------------------------------------------- A goal and its plan
 

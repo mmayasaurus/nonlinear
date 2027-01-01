@@ -1491,6 +1491,27 @@ fn so_far(b: &Bench, chat: i64, most: usize) -> String {
 }
 
 #[test]
+fn a_queued_question_hears_the_answer_to_the_one_before_it() {
+    let b = Bench::quick();
+    let chat = new_chat(&b);
+    let first = say(&b, chat, "One?");
+    let second = say(&b, chat, "Two?");
+    let reply = take(&b, first);
+    add(&b.store, &[(reply, "First answer.")]);
+    assert!(b.store.chat_said(reply, SaidState::Whole).unwrap());
+    take(&b, second);
+
+    let turns = b.store.chat_turns_before(chat, second).unwrap();
+    assert_eq!(
+        turns.iter().map(|s| s.id).collect::<Vec<_>>(),
+        [first, reply]
+    );
+    let copy = b.store.chat_before(chat, second, 1000).unwrap();
+    assert!(copy.ends_with("The model:\n  First answer."));
+    assert!(so_far(&b, chat, 1000).ends_with("First answer.\n\nThe owner:\n  Two?"));
+}
+
+#[test]
 fn so_far_says_when_an_answer_failed_without_giving_the_reason() {
     let b = Bench::quick();
     let chat = new_chat(&b);
@@ -2851,6 +2872,24 @@ fn a_backup_has_the_chats_and_the_models_of_this_mac_but_no_key() {
     fs::write(folder.join("left-by-the-program"), "x").unwrap();
     let before = page(&b.store, chat);
 
+    let agent = b.agent("agent-a", "one");
+    common::led_by(&b, agent.id);
+    let plan = common::edits::lead_chat(&b);
+    let propose = || {
+        common::edits::suggest(
+            &b,
+            plan,
+            "Keep drafts.",
+            json!({"issues":[{"title":"Drafts","sentence":"Keep drafts."}]}),
+        )
+    };
+    let first = propose();
+    let offered = b.store.offers(&owner_ctx(), plan).unwrap();
+    b.store
+        .leave_offer(&owner_ctx(), first, &offered[0].seal)
+        .unwrap();
+    propose();
+
     let snapshot = b.store.back_up().unwrap();
     let all_backups = snapshot.dir.parent().unwrap();
     assert!(!snapshot.dir.join("chats").exists());
@@ -2860,6 +2899,18 @@ fn a_backup_has_the_chats_and_the_models_of_this_mac_but_no_key() {
     let restored = restore_into(&snapshot.dir, &home).unwrap();
     assert_eq!(restored.missing, [""; 0]);
     let store = open(&home);
+    assert!(
+        store
+            .offers(&owner_ctx(), plan)
+            .unwrap()
+            .iter()
+            .all(|one| matches!(one.offer.state, nonlinear_wire::OfferState::Over(_)))
+    );
+    store.after_going_back().unwrap();
+    let offers = store.offers(&owner_ctx(), plan).unwrap();
+    assert!(offers.len() == 2 && offers.iter().all(|one|
+        matches!(&one.offer.state, nonlinear_wire::OfferState::Over(why) if why.contains("backup"))
+    ));
     assert_eq!(page(&store, chat), before);
     assert_eq!(
         fs::read(store.blob_path(&sha).unwrap()).unwrap(),
@@ -2908,12 +2959,24 @@ fn a_backup_has_the_chats_and_the_models_of_this_mac_but_no_key() {
             "chat_files.said_id",
             "chat_files.sha",
             "chat_files.size",
+            "chat_offers.answer",
+            "chat_offers.chat_id",
+            "chat_offers.choice_event",
+            "chat_offers.issue_event",
+            "chat_offers.issue_id",
+            "chat_offers.offered_at",
+            "chat_offers.proposal",
+            "chat_offers.state",
+            "chat_offers.taken",
             "chat_said.answers",
             "chat_said.at",
             "chat_said.chat_id",
             "chat_said.failed",
             "chat_said.id",
             "chat_said.model",
+            "chat_said.plan_notes",
+            "chat_said.plan_question",
+            "chat_said.plan_reply",
             "chat_said.said_by",
             "chat_said.state",
             "chat_said.words",
@@ -2923,6 +2986,8 @@ fn a_backup_has_the_chats_and_the_models_of_this_mac_but_no_key() {
             "chats.emptied_at",
             "chats.id",
             "chats.instructions",
+            "chats.lead_crew",
+            "chats.lead_project",
             "chats.mac_model",
             "chats.model",
             "chats.name",

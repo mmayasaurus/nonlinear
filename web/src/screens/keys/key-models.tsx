@@ -92,7 +92,9 @@ export function KeyModelsDialog({
 
   const trimmed = typed.trim()
   const exactListed = trimmed !== '' && filtered.some((one) => one.name === trimmed)
-  const showDirectPick = trimmed !== '' && !exactListed
+  // A typed ID can't bypass a filter. In particular, a missing price never means free.
+  const filtering = onlyStarred || onlyFree || onlyPictures || onlyTools
+  const showDirectPick = trimmed !== '' && !exactListed && !filtering
   const canRefresh = listsModels && onRefresh !== undefined
 
   const updatedText =
@@ -140,10 +142,9 @@ export function KeyModelsDialog({
             value={typed}
             onChange={setTyped}
             onKeyDown={(event) => {
-              if (event.key === 'Enter' && trimmed !== '' && !isPicking && off === undefined) {
+              if (event.key === 'Enter' && (exactListed || showDirectPick) && !isPicking && off === undefined) {
                 event.preventDefault()
-                const exact = allModels.find((one) => one.name === trimmed)
-                onPick(exact ? exact.name : trimmed)
+                onPick(trimmed)
               }
             }}
             autoFocus
@@ -182,7 +183,7 @@ export function KeyModelsDialog({
           filtered.length === 0 ? (
             <div className="models-list-wrap">
               <p className="models-empty" role="status">
-                {trimmed === ''
+                {!showDirectPick
                   ? 'No listed model matches these filters.'
                   : <>No listed model matches “<Words>{trimmed}</Words>”. You can still use the exact model ID above.</>}
               </p>

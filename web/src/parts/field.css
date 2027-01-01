@@ -39,9 +39,12 @@
       height: 38px;
     }
     textarea {
-      padding: 9px 0;
+      --field-lines: 1;
+      --field-padding: 9px;
+      padding: var(--field-padding) 0;
       resize: none;
-      /* It grows with the text. */
+      /* Content sizing ignores rows. Keep the requested writing space as it grows. */
+      min-height: min(60vh, var(--field-lines) * 1lh + 2 * var(--field-padding));
       field-sizing: content;
       max-height: 60vh;
       font-family: var(--font-docs);
@@ -69,7 +72,7 @@
     }
     textarea {
       align-self: stretch;
-      padding: 6px 0;
+      --field-padding: 6px;
     }
   }
 
@@ -82,7 +85,7 @@
       height: 32px;
     }
     textarea {
-      padding: 6px 0;
+      --field-padding: 6px;
     }
   }
 
@@ -102,6 +105,7 @@
     }
     input,
     textarea {
+      --field-padding: 0px;
       height: auto;
       padding: 0;
       font-family: inherit;

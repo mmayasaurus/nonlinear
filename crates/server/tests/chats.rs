@@ -1036,7 +1036,12 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                     | ChatOp::MacChange { .. }
                     | ChatOp::MacStop { .. }
                     | ChatOp::MacBefore { .. }
-                    | ChatOp::MacKey { .. } => "nothing",
+                    | ChatOp::MacKey { .. }
+                    | ChatOp::Plan { .. }
+                    | ChatOp::Lead { .. }
+                    | ChatOp::Offers { .. }
+                    | ChatOp::TakeOffer { .. }
+                    | ChatOp::LeaveOffer { .. } => "nothing",
                 },
             },
         }
@@ -4110,3 +4115,127 @@ fn go_on_waits_for_a_cancelled_start_of_the_same_chat_to_end() {
 
 #[path = "common/account_chats.rs"]
 mod account_chats;
+
+#[tokio::test]
+async fn a_project_chat_proposes_only_from_the_owners_words_and_stops_with_the_role() {
+    let (s, page, fake) = talking();
+    let agent = s.agent("agent-a").await;
+    let crew: i64 = s.one("SELECT id FROM crew");
+    let project = s
+        .call(
+            &page,
+            json!({"owner":{"add_project":{
+                "name":"First", "team":"TST", "goal":"Keep every draft."
+            }}}),
+        )
+        .await
+        .ok();
+    let choose = |from: Value, to: Value| {
+        json!({"edit":[{
+            "what":{"project":project},
+            "changes":[{"field":"orchestrator","from":from,"to":to}]
+        }]})
+    };
+    s.call(&page, choose(Value::Null, json!(crew))).await.ok();
+    let outside = s.issue("private-to-another-project").await;
+    s.call(&page, json!({"create":{"issue":{"title":"Check the spelling","project":project,"description":"Only this issue’s details.","outside":true},"anyway":true}})).await.ok();
+    s.store
+        .relate(&owner_ctx(), &outside, "blocks", "TST-2")
+        .unwrap();
+    let models = s.call(&page, chats(json!("models"))).await.ok();
+    let open =
+        chats(json!({"lead":{"project":project,"crew":crew,"model":models[0]["id"],"tuning":{}}}));
+    let chat = s.call(&page, open.clone()).await.ok().as_i64().unwrap();
+    assert_eq!(s.call(&page, open).await.ok(), chat);
+    let plan = chats(json!({"plan":{"project":project}}));
+    assert_eq!(s.call(&page, plan.clone()).await.ok(), chat);
+    assert!(fake.begun().is_empty());
+    let offer = chats(json!({"offers":{"chat":chat}}));
+    s.call(&agent, offer.clone()).await.refused(403);
+    let notes = "Keep the text.";
+    fake.prepare(vec![
+        Heard::Words("Please review.\n```non".into()),
+        Heard::Words("linear\n{\"issues\":[{\"title\":\"Keep drafts\",\"sentence\":\"Keep the text.\"}]}\n```".into()),
+        Heard::TurnEnded,
+    ]);
+    s.call(
+        &page,
+        chats(json!({"say":{"chat":chat,"words":notes,"files":[],"purpose":"notes"}})),
+    )
+    .await
+    .ok();
+    ended(&s, chat).await;
+    let sent = &fake.sent()[0].words;
+    assert!(sent.contains("Check the spelling") && sent.contains("Written by someone outside"));
+    assert!(!sent.contains("private-to-another-project"));
+    assert!(!sent.contains(&outside));
+    assert!(sent.ends_with("> Keep the text."));
+    assert!(!sent.contains("Only this issue’s details."));
+    let answer = page_of(&s, &page, chat).await;
+    assert_eq!(answer["chat"]["lead_project"], project);
+    assert_eq!(answer["said"][0]["words"], notes);
+    assert_eq!(answer["said"][1]["words"], "Please review.");
+    let offers = s.call(&page, offer.clone()).await.ok();
+    let one = &offers[0];
+    assert_eq!(one["notes"]["found"][0]["sentence"], "Keep the text.");
+    fake.prepare(vec![Heard::Words("OK".into()), Heard::TurnEnded]);
+    s.call(&page, say(chat, "yes")).await.ok();
+    ended(&s, chat).await;
+    assert_eq!(s.one::<i64>("SELECT count(*) FROM issues"), 2);
+    let accept = chats(json!({"take_offer":{"id":one["answer"],"seal":one["seal"],
+        "taken":[{"key":"0","title":"Keep my drafts"}]}}));
+    s.call(&agent, accept.clone()).await.refused(403);
+    let saved = s.call(&page, accept).await.ok();
+    assert_eq!(saved["issues"], json!(["TST-3"]));
+    assert_eq!(
+        s.one::<String>("SELECT title FROM issues WHERE number=3"),
+        "Keep my drafts"
+    );
+    fake.prepare(vec![
+        Heard::Words("Choose a direction.\n```nonlinear\n{\"question\":\"Which size?\",\"choices\":[\"Short\",\"Long\"]}\n```".into()),
+        Heard::TurnEnded,
+    ]);
+    s.call(&page, say(chat, "TST-2 Ask me about size."))
+        .await
+        .ok();
+    ended(&s, chat).await;
+    let ask = page_of(&s, &page, chat).await["said"]
+        .as_array()
+        .unwrap()
+        .last()
+        .unwrap()["ask"]
+        .clone();
+    assert_eq!(ask["question"], "Which size?");
+    assert!(
+        fake.sent()
+            .last()
+            .unwrap()
+            .words
+            .contains("Only this issue’s details.")
+    );
+    let reply = chats(
+        json!({"say":{"chat":chat,"words":"Short","files":[],"purpose":{"answer_to":ask["id"]}}}),
+    );
+    fake.prepare(vec![Heard::Words("OK".into()), Heard::TurnEnded]);
+    s.call(&page, reply.clone()).await.ok();
+    ended(&s, chat).await;
+    assert!(fake.sent().last().unwrap().words.contains("Which size?"));
+    s.call(&page, reply).await.refused(400);
+    assert_eq!(s.one::<i64>("SELECT count(*) FROM issues"), 3);
+    assert!(
+        page_of(&s, &page, chat).await["said"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["ask"]["answer"] == "Short")
+    );
+    assert_eq!(s.sessions(), 0);
+    assert_eq!(s.one::<i64>("SELECT count(*) FROM claims"), 0);
+    s.call(&page, choose(json!("agent-a"), Value::Null))
+        .await
+        .ok();
+    assert_eq!(s.call(&page, plan).await.ok(), Value::Null);
+    s.call(&page, say(chat, "more")).await.refused(403);
+    assert_eq!(fake.ended(), [chat]);
+    assert_eq!(page_of(&s, &page, chat).await["said"][0]["words"], notes);
+}

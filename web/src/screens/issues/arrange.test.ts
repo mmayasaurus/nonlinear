@@ -205,6 +205,7 @@ test.each<[string, View['groupBy'], Partial<IssueRow>[], (string | number)[][]]>
   ['project', 'project', [{ project: 1 }, {}, { project: 2 }], [['project 2', 3], ['project 1', 1], ['project', 2]]],
   ['priority', 'priority', [{ priority: 4 }, {}, { priority: 1 }], [['priority 1', 3], ['priority 4', 1], ['priority 0', 2]]],
   ['area', 'area', [{ area: 'web' }, {}, { area: 'core' }], [['area core', 3], ['area web', 1], ['area', 2]]],
+  ['a text field', 'own 1', [{ fields: { '1': 'undefined' } }, {}, { fields: { '1': 'a' } }], [['own 1 a', 3], ['own 1 undefined', 1], ['own 1', 2]]],
   ['parent', 'parent', [{ parent: 'TST-10' }, {}, { parent: 'TST-9' }], [['parent TST-9', 3], ['parent TST-10', 1], ['parent', 2]]],
   ['one group of labels', { labels: 'Kind' }, [{ labels: [2, 3] }, { labels: [3] }, { labels: [1, 2] }], [['labels 1', 3], ['labels 2', 1], ['labels', 2]]],
   ['any label', { labels: null }, [{ labels: [2] }, {}, { labels: [3] }], [['labels 2', 1], ['labels 3', 3], ['labels', 2]]],

@@ -1,14 +1,12 @@
-import { useEffectEvent, useLayoutEffect, useRef, useState, type ReactElement } from 'react'
+import { useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import { Toolbar } from 'react-aria-components/Toolbar'
-import type { IconName } from '../../icons/icons.ts'
-import { PriorityMark, ProjectMark, StatusMark } from '../../icons/marks.tsx'
 import { Button, IconButton } from '../../parts/button.tsx'
 import type { ReturnTo } from '../../parts/hanging.ts'
 import { Keys } from '../../parts/keys.tsx'
 import { Menu, MenuItem } from '../../parts/menu.tsx'
 import { useBelowToasts } from '../../parts/toast.tsx'
 import type { IssueRow } from '../../wire/IssueRow.ts'
-import { ChangeMenu } from './change-menu.tsx'
+import { ChangeMenu, rowChanges } from './change-menu.tsx'
 import { useAsked } from './claim-question.tsx'
 import { toFlagged } from './edits.ts'
 import type { Changing } from './rows.ts'
@@ -35,16 +33,6 @@ interface SeveralProps {
   onOpen: (what: Changing | null) => void
   off?: string | undefined
 }
-
-const changes: { what: Changing; name: string; icon: IconName | ReactElement; key?: string }[] = [
-  { what: 'status', name: 'Status', icon: <StatusMark kind="progress" size={16} silent />, key: 'S' },
-  { what: 'priority', name: 'Priority', icon: <PriorityMark level={2} size={15} silent />, key: 'P' },
-  { what: 'labels', name: 'Label', icon: 'tag', key: 'L' },
-  { what: 'cycle', name: 'Cycle', icon: 'cycle', key: '⇧C' },
-  { what: 'project', name: 'Project', icon: <ProjectMark color={null} /> },
-  { what: 'owners', name: 'Owner', icon: 'person', key: 'A' },
-]
-
 
 /** The bar over several issues that are chosen. It says who has one of them before anything
     changes, and that it is asked first. So it stands in a `ClaimQuestion`. */
@@ -98,7 +86,7 @@ function Bar({ rows, known, onTrash, onMove, onCopy, onNone, onGone, returnTo, o
         <div className="issue-several-line">
           <span className="issue-several-count" role="status">{ids.length} selected</span>
           <span className="issue-several-rule" />
-          {changes.filter(({ what }) => what !== 'cycle' || known.teams.some((team) => team.cycles && rows.every((row) => row.team === team.prefix))).map(({ what, name, icon, key }) => (
+          {rowChanges(rows, known).map(({ what, name, icon, caps }) => (
             <ChangeMenu
               key={what}
               what={what}
@@ -113,7 +101,7 @@ function Bar({ rows, known, onTrash, onMove, onCopy, onNone, onGone, returnTo, o
               button={
                 <Button look="plain" size="tall" icon={icon} off={off}>
                   {name}
-                  {key && <span className="where-wide" aria-hidden="true"><Keys press={[key]} /></span>}
+                  {caps && <span className="where-wide" aria-hidden="true"><Keys press={caps} /></span>}
                 </Button>
               }
             />

@@ -33,6 +33,7 @@ test('unknown or negative model prices are never treated as free', () => {
   expect(formatModelPrice({ input: -1, output: -1 })).toEqual({ main: 'Price not reported', isFree: false, isUnknown: true })
   expect(formatCompactPrice(null)).toBe('Price not reported')
   expect(formatCompactPrice({ input: 0, output: 0 })).toBe('Free')
+  expect(formatCompactPrice({ input: 1, output: 10_001 })).toBe('$0.000001 / $0.010001 per 1M')
   expect(formatModelPrice({ input: 600_000, output: 2_400_000 })).toEqual({
     main: 'About 4 cents to read 100 pages, 2 cents to write 10',
     exact: '$0.60 in / $2.40 out per 1M tokens',
@@ -48,11 +49,15 @@ test('dollar limit and token price parsers reject zero/invalid limits and handle
   expect(parseDollarCents('$20')).toBe(2000)
   expect(parseDollarCents('2.50')).toBe(250)
   expect(parseDollarCents('1,250.05')).toBe(125_005)
+  expect(parseDollarCents('1,50')).toBe(150)
+  expect(parseDollarCents('1,2,3')).toBeNull()
+  expect(parseDollarCents('0.001')).toBeNull()
   expect(parseDollarCents('0')).toBeNull()
   expect(parseDollarCents('-5')).toBeNull()
   expect(parseDollarCents('abc')).toBeNull()
   expect(parsePricePerMillion('0')).toBe(0)
   expect(parsePricePerMillion('$0.50')).toBe(500_000)
+  expect(parsePricePerMillion('0,05')).toBe(50_000)
   expect(parsePricePerMillion('2')).toBe(2_000_000)
   expect(parsePricePerMillion('-1')).toBeNull()
 })

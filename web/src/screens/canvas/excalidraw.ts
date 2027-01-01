@@ -3,11 +3,12 @@ import '@excalidraw/excalidraw/index.css'
 import type { AppState, BinaryFileData, BinaryFiles, ExcalidrawImperativeAPI, ExcalidrawProps } from '@excalidraw/excalidraw/types'
 import type { Area } from '../../wire/Area.ts'
 import type { CanvasThing } from '../../wire/CanvasThing.ts'
+import { nameKey } from '../files/kinds.ts'
 import { anew } from './copies.ts'
 import { recolorForDark } from './picture/pixels.ts'
-import { isKnown, labelOf, type Board, type Shape } from './sync.ts'
+import { isKnown, type Board, type Shape } from './sync.ts'
 import { isDark, pictureOfScreen, standalone, type ScreensToSave } from './screen-picture.ts'
-import { screensOf } from './said.ts'
+import { beginningOf, labelIn, screensOf, textIn } from './said.ts'
 
 // The only file that calls Excalidraw, because its next version changes these calls. It is loaded once a
 // canvas opens: `import type` from anywhere else is fine, and nothing more.
@@ -48,10 +49,6 @@ const asShapes = (elements: Elements) => elements as unknown as readonly Shape[]
 /** A number that is always the same for the same thing: how the lines of a shape shake. */
 const seedOf = (id: string) => Array.from({ length: id.length }, (_, i) => id.charCodeAt(i)).reduce((sum, code) => (Math.imul(sum, 31) + code) >>> 1, 7) || 1
 const bodyOf = ({ body }: CanvasThing) => ({ ...(body as Record<string, unknown>) })
-const textIn = (label: unknown): { text: string } | undefined => {
-  if (typeof label === 'string') return { text: label }
-  return typeof label === 'object' && label !== null && 'text' in label && typeof label.text === 'string' ? { ...label, text: label.text } : undefined
-}
 /** The boxes that words can stand in. */
 const boxes = new Set(['rectangle', 'ellipse', 'diamond', 'arrow'])
 
@@ -62,21 +59,33 @@ export function toWhole(things: readonly CanvasThing[], around: readonly Shape[]
   const given = new Map(things.map((thing) => [thing.id, thing]))
   const there = new Map(around.filter((shape) => !shape.isDeleted).map((shape) => [shape.id, shape]))
   const names = new Map<string, string>()
+  const ids = new Set<string>()
   for (const { id, n, name, gone } of all) {
+    ids.add(id)
     if (gone) continue
     names.set(`#${String(n)}`, id)
-    if (name !== '') names.set(name.trim().toLowerCase(), id)
+    if (name !== '') names.set(nameKey(name), id)
+  }
+  // The words may later be saved as a shape of their own. Its ID has to
+  // fit in 256 bytes and can't take another shape's ID or name.
+  const taken = (id: string) => ids.has(id) || given.has(id) || names.has(nameKey(id))
+  const labelOf = ({ id, n }: CanvasThing) => {
+    let key = `${id}:label`
+    if (new TextEncoder().encode(key).length <= 256 && !taken(key)) return key
+    let i = 0
+    do { key = `label:${String(n)}:${String(i++)}` } while (taken(key))
+    return key
   }
   const aroundWords = new Map(around.flatMap((shape) => {
     const box = shape['containerId']
-    return !shape.isDeleted && typeof box === 'string' ? [[box, shape] as const] : []
+    return !shape.isDeleted && !given.has(shape.id) && typeof box === 'string' ? [[box, shape] as const] : []
   }))
   /** What an agent calls a thing: by its ID, by `#3` or by its name. */
   const idOf = (named: unknown): string | undefined => {
     const name = typeof named === 'object' && named !== null && 'id' in named ? named.id : named
     if (typeof name !== 'string') return undefined
     if (given.has(name) || there.has(name)) return name
-    return names.get(name.trim().toLowerCase())
+    return names.get(nameKey(name))
   }
   /** The words that are things of their own, by the box that they stand in. */
   const wordsIn = new Map(things.flatMap((thing) => {
@@ -85,10 +94,12 @@ export function toWhole(things: readonly CanvasThing[], around: readonly Shape[]
   }))
   /** Words that are laid out anew, instead of as the server has them. */
   const anew = new Set<string>()
+  const cleared: Shape[] = []
   const whole: Shape[] = []
   const short: Record<string, unknown>[] = []
   for (const thing of things) {
-    const { version, label: said, start, end, ...body } = bodyOf(thing)
+    const { version, start, end, ...body } = bodyOf(thing)
+    delete body['label']
     delete body['name']
     // An agent can remove just the box. Its separate text stays editable.
     const box = body['containerId']
@@ -97,10 +108,10 @@ export function toWhole(things: readonly CanvasThing[], around: readonly Shape[]
     const base = { ...body, id: thing.id, seed: body['seed'] ?? seedOf(thing.id), ...(type === 'frame' && { name: thing.name === '' ? null : thing.name }) }
     const isBox = boxes.has(type)
     // On anything but a text, an agent means the words inside of it.
-    const label = isBox && (wordsIn.get(thing.id)?.change ?? 0) <= thing.change ? textIn(said) ?? (typeof body['text'] === 'string' && !thing.whole ? { text: body['text'] } : undefined) : undefined
-    /** An agent that moves a box says nothing of its words. So they go along, unless they are as new as the box. */
     const its = wordsIn.get(thing.id)
-    const words = its ? ({ ...bodyOf(its), id: its.id } as unknown as Shape) : aroundWords.get(thing.id)
+    const label = isBox ? labelIn(thing, its) : undefined
+    /** An agent that moves a box says nothing of its words. So they go along, unless they are as new as the box. */
+    const words = its ? ({ version: 1, ...bodyOf(its), id: its.id } as unknown as Shape) : aroundWords.get(thing.id)
     const areOld = words !== undefined && (!its || its.change < thing.change)
     if (thing.whole && label === undefined) {
       whole.push({ boundElements: null, isDeleted: false, ...base, version: Number(version ?? 1) } as unknown as Shape)
@@ -114,6 +125,9 @@ export function toWhole(things: readonly CanvasThing[], around: readonly Shape[]
     if (isBox) delete bare['text']
     if (label && words) {
       anew.add(words.id)
+      // The drawing keeps every shape that an update leaves out. An empty label
+      // has no replacement text, so take the previous words off the drawing.
+      if (label.text.trim() === '') cleared.push({ ...words, isDeleted: true })
       if (Array.isArray(bare['boundElements'])) bare['boundElements'] = bare['boundElements'].filter((one: { type: string }) => one.type !== 'text')
     }
     const [from, to] = [idOf(start), idOf(end)]
@@ -121,7 +135,7 @@ export function toWhole(things: readonly CanvasThing[], around: readonly Shape[]
       ...bare,
       // Excalidraw makes a frame only around shapes that it is given with it. So it is made as a box.
       ...(type === 'frame' && { type: 'rectangle', customData: { ...(body['customData'] as object | undefined), frame: thing.name } }),
-      ...(label && label.text.trim() !== '' && { label: { ...label, id: words?.id ?? labelOf(thing.id) } }),
+      ...(label && label.text.trim() !== '' && { label: { ...label, id: words?.id ?? labelOf(thing) } }),
       ...(from !== undefined && { start: { id: from } }),
       ...(to !== undefined && { end: { id: to } }),
     })
@@ -143,7 +157,7 @@ export function toWhole(things: readonly CanvasThing[], around: readonly Shape[]
     return { ...was, boundElements: [...new Map(its.map((one) => [one.id, one])).values()] } as unknown as Shape
   })
   const isBound = new Set(bound.map(({ id }) => id))
-  return [...whole.filter(({ id }) => !isBound.has(id) && !anew.has(id)), ...bound, ...added.map(asFrame)]
+  return [...whole.filter(({ id }) => !isBound.has(id) && !anew.has(id)), ...bound, ...added.map(asFrame), ...cleared]
 }
 function asFrame(shape: Shape): Shape {
   const { customData, ...rest } = shape
@@ -403,7 +417,7 @@ export async function fileOf(all: readonly Shape[], ids: readonly string[] | nul
     images.push({ ...image, frameId: frame.id })
   }
   if (how.as === 'html') throw new Error('Select a screen with HTML and try again.')
-  const words = text.length === 0 ? '' : `Screen text\n> ${text.join('\n\n').slice(0, 4000).replaceAll('\n', '\n> ')}`
+  const words = text.length === 0 ? '' : `Screen text\n> ${beginningOf(text.join('\n\n'), 4000).replaceAll('\n', '\n> ')}`
   const elements = [...images, ...chosen]
   if (chosen.length === 0) throw new Error('There’s nothing here to save. Draw something first.')
   if (how.as === 'excalidraw') {

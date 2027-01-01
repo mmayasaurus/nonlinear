@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import { OpenNote } from '../../parts/notes/open-note.tsx'
 import type { People } from '../../parts/notes/notes.tsx'
 import { isOnCode, type CodeNote } from '../../parts/notes/said.ts'
+import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import { useAllDrafts, useAnswer, useBasics, useDrafts, useNotNow, useStore } from '../../store/hooks.tsx'
 import type { CodeChange } from '../../wire/CodeChange.ts'
 import type { CodeFile } from '../../wire/CodeFile.ts'
@@ -15,7 +16,7 @@ import { useSaidHere } from '../panes/said-here.ts'
 import { useKept } from '../shell/around.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import { LostAmongAll } from '../waiting/lost.tsx'
-import { OpenThread, type Marked, type NotesHere } from './changes.tsx'
+import { WithoutLines, type Marked, type NotesHere } from './changes.tsx'
 import { linesOf } from './compare.ts'
 import { Boxes } from './note-box.tsx'
 import { AsWritten, Became, LineSign, LostNotes, NotesAside, whereOf, Writing } from './notes.tsx'
@@ -26,6 +27,12 @@ const none: readonly CodeNote[] = []
 
 /** The draft of a new note. They are drafts of the issue, so they go along when its ID changes. */
 const [TEXT, PLACE, TO] = ['code note', 'code note place', 'code note for']
+
+/** A draft must stay with its work folder, even if only another folder is left. */
+export function UnplacedNote({ id, drop, isGone = true }: { id: string; drop: (name: string) => void; isGone?: boolean }) {
+  const drafting = useDrafts(id)
+  return <YouWereWriting {...drafting} drop={drop} gone={(name) => (isGone && name === TEXT ? 'on lines of code that are no longer here' : null)} />
+}
 
 type Draft = Pick<CodeSpot, 'folder' | 'path'> & Marked
 
@@ -71,13 +78,17 @@ function useNotesOf(id: string, look: CodeLook | undefined) {
   return { notes, problem, isLoading: answer === undefined && problem === undefined }
 }
 
-export function useCodeNotes({ id, issue, folder, look, goTo }: {
+export function useCodeNotes({ id, issue, folder, folders, look, path, goTo, drop }: {
   id: string
   issue: Pick<IssueView, 'claim' | 'team'> | undefined
   folder: CodeFolder
+  folders: readonly CodeFolder[]
+  path: string | undefined
   look: CodeLook | undefined
   /** Opens a file, in another work folder too. */
   goTo: (path: string, folder: string) => void
+  /** Discards a draft. The page above holds its Undo. */
+  drop: (name: string) => void
 }) {
   const store = useStore()
   const { crew, owner_name: owner } = useBasics()
@@ -119,8 +130,10 @@ export function useCodeNotes({ id, issue, folder, look, goTo }: {
   const text = drafting.drafts[TEXT]?.text ?? ''
   const placeText = drafting.drafts[PLACE]?.text
   const place = useMemo(() => readPlace(placeText), [placeText])
+  const hasPlace = place !== null && folders.some(({ n }) => n === place.folder)
   const holder = issue?.claim?.kind === 'work' ? issue.claim.crew : undefined
-  const to = [drafting.drafts[TO]?.text, holder, ...folder.crew].find((name) => askable.some((one) => one.name === name)) ?? null
+  const chosen = drafting.drafts[TO]?.text
+  const to = [chosen, holder, ...folder.crew].find((name) => askable.some((one) => one.name === name)) ?? null
 
   const show = (note: CodeNote) => {
     pause(true)
@@ -143,7 +156,6 @@ export function useCodeNotes({ id, issue, folder, look, goTo }: {
         // What was written since keeps its lines, or nobody could find it again.
         if (!isSame) return
         drafting.putAway(PLACE, placeText)
-        const chosen = drafts[TO]?.text
         if (chosen !== undefined) drafting.putAway(TO, chosen)
       })
     })
@@ -169,13 +181,32 @@ export function useCodeNotes({ id, issue, folder, look, goTo }: {
   )
   const opened = notes.find((note) => note.id === open)
 
-  const writingHere = (change: CodeChange | undefined) => !isPaused && placing === null && noteOnFile(place, folder.n, change)
+  const writingHere = (change: CodeChange | undefined) => !isPaused && placing === null &&
+    (change ? noteOnFile(place, folder.n, change) : place?.folder === folder.n && place.path === path)
   const resume = () => {
     if (!place) return
     write()
-    const file = look?.files.find((change) => noteOnFile(place, folder.n, change))
-    goTo(file?.path ?? place.path, place.folder)
+    goTo(place.path, place.folder)
   }
+  const writing = (change: CodeChange | undefined) => place && writingHere(change) ? {
+    spot: place,
+    form: (
+      <Writing
+        {...{ spot: place, text, to, askable, people, off }}
+        onWrite={(words) => { drafting.write(TEXT, words) }}
+        onTo={(name) => { drafting.write(TO, name, undefined, 'choice') }}
+        onSend={add}
+        onCancel={() => {
+          if (text === '') for (const name of [PLACE, TO]) drafting.throwAway(name)
+          else pause(true)
+        }}
+        isSending={stateOf('new').isSending}
+        problem={stateOf('new').problem}
+      />
+    ),
+  } : null
+  const belongs = (lines: CodeSpot, change: CodeChange) => noteOnFile(lines, folder.n, change) ||
+    (!folders.some(({ n }) => n === lines.folder) && isFile(lines.path, change))
   const forFile = (change: CodeChange, file: CodeFile | undefined): NotesHere => {
     const byId = new Map(notes.map((note) => [note.id, note]))
     // The places came with the text, so they fit it whatever the list of notes says by now.
@@ -194,27 +225,11 @@ export function useCodeNotes({ id, issue, folder, look, goTo }: {
       },
       open: its ? { note: its.note.id, thread: threadOf(its.note, its.at.side === 'now' && <Became note={its.note} now={now} />) }
         // The server gives no place in what is no text, or can't be read now.
-        : opened && isFile(opened.pin.lines.path, change) ? { note: opened.id, thread: threadOf(opened, <AsWritten note={opened} />) } : null,
+        : opened && belongs(opened.pin.lines, change) ? { note: opened.id, thread: threadOf(opened, <AsWritten note={opened} />) } : null,
       lost: all.some(({ at }) => at.found === 'lost') && (
         <LostNotes notes={all.flatMap(({ at, note }) => at.found === 'lost' ? [note] : [])} open={open} onOpen={openIt} />
       ),
-      writing: place && writingHere(change) ? {
-        spot: place,
-        form: (
-          <Writing
-            {...{ spot: place, text, to, askable, people, off }}
-            onWrite={(words) => { drafting.write(TEXT, words) }}
-            onTo={(name) => { drafting.write(TO, name, undefined, 'choice') }}
-            onSend={add}
-            onCancel={() => {
-              if (text === '') for (const name of [PLACE, TO]) drafting.throwAway(name)
-              else pause(true)
-            }}
-            isSending={stateOf('new').isSending}
-            problem={stateOf('new').problem}
-          />
-        ),
-      } : null,
+      writing: writing(change),
       boxes,
       act: placing === null ? 'Add note' : `Move note ${String(placing)} here`,
       onMark: (marked) => {
@@ -235,21 +250,22 @@ export function useCodeNotes({ id, issue, folder, look, goTo }: {
   return {
     forFile,
     count: openNotes.length,
-    countIn: (change: CodeChange) => openNotes.filter(({ pin: { lines } }) => isFile(lines.path, change)).length,
+    countIn: (change: CodeChange) => openNotes.filter(({ pin: { lines } }) => belongs(lines, change)).length,
     isListed,
     list,
-    lost: (
+    lost: <>
+      <UnplacedNote id={id} drop={drop} isGone={!hasPlace} />
       <LostAmongAll useAllDrafts={useAllDrafts} write={store.write} gone={(about, name) => {
         if (isLoading || problem !== undefined || name !== 'answer' || !about.startsWith('note-')) return null
         const note = Number(about.slice(5))
         if (!threads.includes(note) || notes.some((one) => one.id === note)) return null
         return `a reply to note ${String(note)}, which is no longer here`
       }} />
-    ),
+    </>,
     /** What stands above the file: a note that waits for its text, or for its place. */
     waits: (current: CodeChange | undefined) => placing !== null
       ? { says: `Select the lines for note ${String(placing)}, then press N.`, act: 'Cancel', does: () => { setPlacing(null) } }
-      : place !== null && text !== '' && !writingHere(current)
+      : hasPlace && text !== '' && !writingHere(current)
         ? { says: 'You have an unsent note.', act: 'Continue writing', does: resume }
         : null,
     aside: isListed ? (
@@ -262,8 +278,8 @@ export function useCodeNotes({ id, issue, folder, look, goTo }: {
         stateOf={(note) => stateOf(`note ${String(note.id)}`)}
       />
     ) : undefined,
-    /** The open note, for a page that shows no file it could stand in. */
-    loose: opened && <OpenThread notes={{ open: { note: opened.id, thread: threadOf(opened, <AsWritten note={opened} />) }, boxes }} />,
+    /** Keep drafts and replies reachable even when the file leaves the comparison. */
+    loose: <WithoutLines notes={{ open: opened ? { note: opened.id, thread: threadOf(opened, <AsWritten note={opened} />) } : null, boxes, writing: writing(undefined) }} />,
   }
 }
 

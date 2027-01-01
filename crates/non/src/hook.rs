@@ -68,6 +68,10 @@ pub(crate) fn asks_for_help(given: &[OsString]) -> bool {
 pub(crate) fn run(given: &[OsString]) -> u8 {
     // A crash has nothing to say either.
     panic::set_hook(Box::new(|_| {}));
+    // This shortcut skips the usual refusal. Hooks only talk to the real board.
+    if given.iter().any(|word| word == "--practice") {
+        return 0;
+    }
     let most = longest(LONGEST, "NON_TEST_LONGEST");
     let given = given.to_vec();
     within(most, move || {
@@ -379,8 +383,9 @@ fn work(program: Option<Program>, agent: Option<&str>, most: Duration) -> Option
             let who = if names.len() == 2 { "Two" } else { "Several" };
             let mut text =
                 format!("{who} agents have signed on here. To see your issues, use your name:");
+            let non = crate::words::non_for(None);
             for name in names {
-                text.push_str("\nnon mine");
+                text.push_str(&format!("\n{non} mine"));
                 crate::words::with_option(&mut text, "--agent", Some(&name));
             }
             (Some(text), None)

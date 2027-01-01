@@ -102,7 +102,7 @@ const fields: { id: TriageNeed; name: string }[] = [
 
 export function RequiredFields({ off, ...of }: LineProps<TriageRule>) {
   const { now, set, no } = useSet(of)
-  return <section>
+  return <section className="team-required">
     <h2>Triage</h2>
     <Picker label="Required before moving to To do" showLabel look="field" several none="No required fields"
       choices={fields} value={now.needs} off={off} onChange={(needs) => { set({ needs }) }} />
@@ -117,7 +117,7 @@ export function TriageLine({ crew, off, unavailable, ...of }: LineProps<TeamTria
   return (
     <SettingsLine name="Triage">
       <div role="group" aria-label="Triage">
-        <Row><Switch label="On" off={off} isSelected={on} onChange={(to) => { set({ on: to }) }} /></Row>
+        <Row><Switch label="Triage" off={off} isSelected={on} onChange={(to) => { set({ on: to }) }}>{on ? 'On' : 'Off'}</Switch></Row>
         {on && (
           <>
             <OnlyWhileOn row><Switch label="What agents find waits there first" off={off} isSelected={agents_wait} onChange={(to) => { set({ agents_wait: to }) }} /></OnlyWhileOn>
@@ -241,7 +241,7 @@ export function CyclesLine({ off, ...of }: LineProps<CycleSettings>) {
   return (
     <SettingsLine name="Cycles" beside={<AboutCycles />}>
       <div role="group" aria-label="Cycles">
-        <Row><Switch label="On" off={off} isSelected={now.on} onChange={(on) => { set(on ? { ...lastOn, on } : { on }) }} /></Row>
+        <Row><Switch label="Cycles" off={off} isSelected={now.on} onChange={(on) => { set(on ? { ...lastOn, on } : { on }) }}>{now.on ? 'On' : 'Off'}</Switch></Row>
         {now.on && (
           <OnlyWhileOn row>{(back) => (<>
             <span>Cycle length</span>

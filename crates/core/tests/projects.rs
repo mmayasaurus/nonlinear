@@ -482,6 +482,23 @@ fn an_agent_learns_nothing_of_teams_that_it_may_not_see() {
     .unwrap();
     let a = agent_in(&b, "agent-a", &["TST"]);
     let plan = || b.store.project_plan(&a.ctx(), "Shared");
+    let give = |id| {
+        change_it(
+            &b,
+            What::Project(id),
+            Field::Orchestrator,
+            json!(null),
+            json!(a.id),
+        )
+    };
+    assert!(give(theirs).is_err());
+    give(shared).unwrap();
+    let priority = |id: &str| {
+        let edit = common::edits::edit(What::Issue(id.into()), Field::Priority, json!(0), json!(1));
+        b.store.edit(&a.ctx(), &[edit])
+    };
+    priority(&ours).unwrap();
+    assert!(priority(&hidden).is_err());
     let seen = plan().unwrap();
     assert_eq!(
         (&seen.since.added, seen.since.unseen),
@@ -513,6 +530,7 @@ fn an_agent_learns_nothing_of_teams_that_it_may_not_see() {
 
     // What lies in the trash counts nowhere, and gives nobody a way in.
     trash(&b, TrashKind::Team, "TST");
+    assert!(b.store.orchestrator(shared).unwrap().is_none());
     assert!(matches!(plan(), Err(CoreError::NotFound(_))));
     let all = b.store.project_plan(&owner_ctx(), "Shared").unwrap();
     assert_eq!((all.planned.all, all.since.added.len()), (1, 1));
@@ -709,7 +727,16 @@ fn a_notice_of_a_restored_project_stays_unread_until_somebody_saw_it() {
     b.store
         .draft_update(&a.ctx(), "Shop", None, fine, "It goes on.")
         .unwrap();
+    let number = id.to_string();
+    b.store
+        .add_project(&owner_ctx(), new_project(&number))
+        .unwrap();
     trash(&b, TrashKind::Project, id);
+    // A late save by number must not become a draft on the namesake.
+    let late = b
+        .store
+        .draft_update(&owner_ctx(), &number, None, fine, "Still going.");
+    assert!(matches!(late, Err(CoreError::NotFound(_))));
     let page = b.store.inbox(InboxFilter::Happened, None, 9).unwrap();
     put_back(&b, TrashKind::Project, id);
     let all = |page_at| nonlinear_wire::ReadLines::All { page_at };

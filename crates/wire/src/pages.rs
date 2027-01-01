@@ -213,6 +213,9 @@ pub struct PageNamedIn {
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct PageCompare {
     pub version: u32,
+    /// The checksum of the present text in it. Putting the older one back goes by this, so
+    /// that nothing newer is written over unseen.
+    pub sha: String,
     pub stretches: Vec<PageStretch>,
 }
 

@@ -34,7 +34,7 @@ test('the command menu has every line that the menu of an issue has, in the same
   for (const isFlagged of [false, true]) {
     for (const [claim, off] of [[null, undefined], [held, undefined], [null, 'Not now']] as const) {
       const lines = onIssue({ ...row, claim, flags: isFlagged ? ['flagged'] : [] }, [], nothing, off).commands.map((one) => one.words + (one.off === undefined ? '' : ' (off)'))
-      expect(onItsPage(isFlagged, claim !== null, off)).toHaveLength(6)
+      expect(onItsPage(isFlagged, claim !== null, off)).toHaveLength(8)
       expect(lines).toEqual(expect.arrayContaining(onItsPage(isFlagged, claim !== null, off)))
     }
   }

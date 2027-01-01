@@ -11,6 +11,7 @@ import { Refused } from '../../parts/refused.tsx'
 import type { MadeLike } from '../../wire/MadeLike.ts'
 import type { Op } from '../../wire/Op.ts'
 import type { TeamView } from '../../wire/TeamView.ts'
+import { useStillSays } from '../panes/still-says.ts'
 import type { FromStore } from '../panes/store.ts'
 import { isPrefix, prefixFrom } from '../welcome/prefix.ts'
 import './settings.css'
@@ -20,7 +21,7 @@ export interface TeamNewProps extends Pick<FromStore, 'useSend' | 'useUnsaved' |
       like one of them. */
   teams: readonly Pick<TeamView, 'prefix' | 'name'>[]
   /** The server has it. `made` is given when the team was started like another. */
-  onMade: (prefix: string, name: string, made?: MadeLike) => void
+  onMade: (prefix: string, name: string, made: MadeLike | undefined, visit: boolean) => void
   /** It is made, and the window doesn't know the new team yet. */
   isMade: boolean
   onClose: () => void
@@ -48,8 +49,9 @@ export function TeamNew({ teams, onMade, isMade, onClose, off, useSend, useUnsav
   // Until somebody writes one, it goes by the name.
   const own = writing.drafts[PREFIX]?.text
   const prefix = own ?? prefixFrom(name)
-  const chosenLike = textOf(writing, LIKE)
-  const like = teams.some(({ prefix: existing }) => existing === chosenLike) ? chosenLike : NONE
+  const like = textOf(writing, LIKE)
+  const missingSource = like !== NONE && !teams.some(({ prefix: existing }) => existing === like)
+  const isUnchanged = useStillSays(JSON.stringify([name, own, like]))
   const taken = teams.map(({ prefix: existing }) => existing)
   const begins = useRef<HTMLInputElement>(null)
   const op: Op = like !== NONE
@@ -61,16 +63,17 @@ export function TeamNew({ teams, onMade, isMade, onClose, off, useSend, useUnsav
   const isOdd = prefix !== '' && !isPrefix(prefix)
   // A name without Latin letters gives nothing to begin with.
   const isMissing = prefix === '' && name.trim() !== ''
-  const canAdd = name.trim() !== '' && isPrefix(prefix) && !isTaken
+  const canAdd = name.trim() !== '' && isPrefix(prefix) && !isTaken && !missingSource
   const add = () => {
     if (!canAdd || isBusy || off !== undefined) return
     const trimmed = name.trim()
     sending.send(op, (answer) => {
+      const visit = isUnchanged()
       writing.putAway(NAME, name)
       if (own !== undefined) writing.putAway(PREFIX, own)
-      if (chosenLike !== NONE) writing.putAway(LIKE, chosenLike)
+      if (like !== NONE) writing.putAway(LIKE, like)
       const made = typeof answer === 'object' && answer !== null && 'took' in answer ? (answer as MadeLike) : undefined
-      onMade(prefix, trimmed, made)
+      onMade(prefix, trimmed, made, visit)
     })
   }
   return (
@@ -106,7 +109,7 @@ export function TeamNew({ teams, onMade, isMade, onClose, off, useSend, useUnsav
             writing.write(NAME, text)
           }}
         />
-        {teams.length > 0 && (
+        {(teams.length > 0 || missingSource) && (
           <div className="team-new-like">
             <div className="team-new-like-pick">
               <Picker
@@ -115,6 +118,7 @@ export function TeamNew({ teams, onMade, isMade, onClose, off, useSend, useUnsav
                 look="field"
                 size="medium"
                 none="None (default statuses)"
+                error={missingSource ? 'That team is no longer available. Choose another team or select None.' : undefined}
                 off={offToWrite(off)}
                 choices={[
                   { id: NONE, name: 'None (default statuses)' },
@@ -127,7 +131,7 @@ export function TeamNew({ teams, onMade, isMade, onClose, off, useSend, useUnsav
                 }}
               />
             </div>
-            {like !== NONE && <p className="team-new-like-note">{LIKE_NOTE}</p>}
+            {like !== NONE && !missingSource && <p className="team-new-like-note">{LIKE_NOTE}</p>}
           </div>
         )}
         <Field

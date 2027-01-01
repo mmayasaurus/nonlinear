@@ -3,7 +3,6 @@ import type { Running } from '../../wire/Running.ts'
 import type { RunningFor } from '../../wire/RunningFor.ts'
 import type { RunningNow } from '../../wire/RunningNow.ts'
 import { mayHoldPasswords } from './code-quote.ts'
-import type { SidebarState } from './state.ts'
 
 export type { Running, RunningNow }
 
@@ -28,10 +27,9 @@ export interface RunningSource {
   onAskAgentToStop?: ((item: Running) => void) | undefined
 }
 
-// The badge follows the same list even when the sidebar is hidden. Closing the tab ends the watch.
-export function useRunningNow(who: RunningFor | undefined, state: SidebarState): RunningSource {
-  const open = state.tabs.some((tab) => tab.kind === 'tasks')
-  const { answer, problem } = useAnswer(open && who ? { window: { running: who } } : undefined, {
+// The badge needs the list before the owner opens Tasks. Only an open task reads output.
+export function useRunningNow(who: RunningFor | undefined): RunningSource {
+  const { answer, problem } = useAnswer(who ? { window: { running: who } } : undefined, {
     parts: ['running', 'crew'],
     issues: who && 'issue' in who ? [who.issue] : [],
   })

@@ -72,6 +72,7 @@ const all = [
       // While somebody types, this is the field's own: it takes back what was typed.
       { words: 'Undo last change', does: [{ id: 'undo', area: 'anywhere', keys: ['⌘Z'] }] },
       { words: 'Show shortcuts', does: [{ id: 'shortcuts', area: 'anywhere', keys: ['?'] }] },
+      { words: 'Show or hide the main sidebar', does: [{ id: 'main-sidebar', area: 'anywhere', keys: ['⌃⌘S'], typing: true }] },
       { words: 'Open guide for this screen', does: [{ id: 'guide', area: 'anywhere', keys: ['⌘?'], typing: true }] },
       { words: 'Close or go back', does: [{ id: 'back', area: 'anywhere', keys: ['Esc'], typing: true }] },
     ],
@@ -84,6 +85,7 @@ const all = [
       { words: 'Inbox', does: [{ id: 'inbox', area: 'go', keys: ['I'] }] },
       { words: 'My issues', does: [{ id: 'mine', area: 'go', keys: ['M'] }] },
       { words: 'All issues', does: [{ id: 'all', area: 'go', keys: ['A'] }] },
+      { words: 'Projects', does: [{ id: 'projects', area: 'go', keys: ['P'] }] },
       { words: 'Chats', does: [{ id: 'chats', area: 'go', keys: ['H'] }] },
       { words: 'Crew and accounts', does: [{ id: 'crew', area: 'go', keys: ['C'] }] },
     ],

@@ -12,6 +12,7 @@ import type { IssueView } from '../../wire/IssueView.ts'
 import type { NamedIn } from '../../wire/NamedIn.ts'
 import type { Link } from '../../wire/Link.ts'
 import type { StatusView } from '../../wire/StatusView.ts'
+import { useAsked } from '../issues/claim-question.tsx'
 import { FoundLine, foundMark } from './found-line.tsx'
 import { Face, Goes, Part, useNeighbor, useOwnDoing, type People } from './pieces.tsx'
 import type { FoundIssue, IssuePageProps, TieKind, To, Writing } from './props.ts'
@@ -22,6 +23,7 @@ const ties: readonly { kind: TieKind; name: string; note: string }[] = [
   { kind: 'blocks', name: 'Blocks', note: 'Finish this issue before starting the other one.' },
   { kind: 'blocked_by', name: 'Blocked by', note: 'Finish the other issue before starting this one.' },
   { kind: 'parent', name: 'Sub-issue of', note: 'It is a part of the other one, as a sub-issue.' },
+  { kind: 'child', name: 'Parent of', note: 'Add an existing issue as a sub-issue of this one.' },
   { kind: 'duplicate_of', name: 'Duplicate of', note: 'One of the two is enough.' },
   { kind: 'related', name: 'Related to', note: 'Whoever works on one should know the other.' },
 ]
@@ -32,13 +34,13 @@ const tiedAs: Record<string, string> = {
   blocks: 'Blocked by this issue',
   blocked_by: 'Blocks this issue',
   related: 'Related to this issue',
-  duplicate_of: 'Duplicate of this issue',
+  duplicate_of: 'Duplicated by this issue',
   duplicated_by: 'Duplicate of this issue',
 }
 const sameTie = (has: string, how: TieKind | null) => has === how || (has === 'duplicated_by' && how === 'duplicate_of')
 
 const tieName = (kind: string) =>
-  ties.find((one) => one.kind === (kind === 'duplicated_by' ? 'duplicate_of' : kind))?.name ?? 'Related to'
+  kind === 'duplicated_by' ? 'Duplicated by' : ties.find((one) => one.kind === kind)?.name ?? 'Related to'
 
 interface TiesProps {
   issue: IssueView
@@ -49,7 +51,8 @@ interface TiesProps {
   writing: Writing
   found: readonly FoundIssue[] | null
   onSearch: (typed: string) => void
-  onTie: (kind: TieKind, other: string) => void
+  onTie: IssuePageProps['onTie']
+  onDuplicate?: IssuePageProps['onDuplicate']
   onUntie: (link: Link) => void
   onNotRelated: (from: string) => void
   onAllMentions?: (() => void) | undefined
@@ -283,12 +286,20 @@ function Row({ name, link, named, statuses, people, claimedBy, to, onChange }: P
 }
 
 /** First how the two belong together, then which one it is. */
-function Tie({ issue, writing, found, onSearch, onTie, children }: TiesProps & { children: string }) {
+function Tie({ issue, statuses, writing, found, onSearch, onTie, onDuplicate, children }: TiesProps & { children: string }) {
+  const ask = useAsked()
+  const from = statuses.find((one) => one.name === issue.status)?.id
+  const duplicate = statuses.find((one) => one.kind === 'duplicate' && !one.hidden)
+  const [isClosing, setClosing] = useState(false)
   const [how, setHow] = useState<TieKind | null>(null)
   const [isChoosing, setChoosing] = useState(false)
   const [typed, setTyped] = useState('')
   const at = useRef<HTMLSpanElement>(null)
-  const tied = new Map(issue.links.map((link) => [link.issue, link.kind]))
+  const tied = new Map<string, string>()
+  for (const { issue: id, kind } of issue.links) {
+    // Two issues can be linked in several ways. Show the one being chosen if it exists.
+    if (!tied.has(id) || sameTie(kind, how)) tied.set(id, kind)
+  }
   const parent = issue.links.find(({ kind }) => kind === 'parent')
   const button = () => at.current?.querySelector('button')
   return (
@@ -311,12 +322,22 @@ function Tie({ issue, writing, found, onSearch, onTie, children }: TiesProps & {
               note={note}
               onAction={() => {
                 setTyped('')
+                setClosing(false)
                 setHow(kind)
               }}
             >
               {name}
             </MenuItem>
           ))}
+          {onDuplicate && duplicate && from !== undefined && issue.finished_at === null && (
+            <MenuItem note={`Link the original issue and close ${issue.id}.`} onAction={() => {
+              setTyped('')
+              setClosing(true)
+              setHow('duplicate_of')
+            }}>
+              Mark as duplicate and close…
+            </MenuItem>
+          )}
         </MenuSection>
       </Menu>
       <Menu
@@ -343,6 +364,7 @@ function Tie({ issue, writing, found, onSearch, onTie, children }: TiesProps & {
               />
             </span>
             <strong>{`${issue.id} ${how ? tieName(how).toLowerCase() : ''}…`}</strong>
+            {isClosing && <span className="issue-note">Choosing an issue closes {issue.id} as a duplicate.</span>}
             {/* An issue belongs to one other issue only. So this is said before one is chosen. */}
             {how === 'parent' && parent && <span className="issue-note">{`The current parent is ${parent.issue}. Choose another issue to replace it.`}</span>}
           </div>
@@ -363,23 +385,34 @@ function Tie({ issue, writing, found, onSearch, onTie, children }: TiesProps & {
             // Tied in this way already, it can't be tied so again. Tied in another way, it can:
             // a sub-issue can also block it.
             const isSame = has !== undefined && sameTie(has, how)
+            const alreadyUnder = how === 'child' && !isSame && one.parent
             const words = isSame ? 'Already linked' : has === undefined ? null : (tiedAs[has] ?? 'Already linked')
             return (
             <MenuItem
               key={one.id}
               text={`${one.id} ${one.title}`}
               icon={foundMark(one)}
-              isDisabled={isSame}
+              // Linked to its original already, it can still be closed as a duplicate.
+              isDisabled={(isSame && !isClosing) || !!alreadyUnder}
               right={
-                words === null && !one.outside ? undefined : (
+                !alreadyUnder && words === null && !one.outside ? undefined : (
                   <>
-                    {words}
+                    {alreadyUnder ? `Sub-issue of ${alreadyUnder}` : words}
                     {one.outside && <FromOutside />}
                   </>
                 )
               }
               onAction={() => {
-                if (how) onTie(how, one.id)
+                if (isClosing) {
+                  if (!onDuplicate || !duplicate || from === undefined || issue.finished_at !== null) return
+                  ask([{ what: { issue: issue.id }, changes: [{ field: 'status', from, to: duplicate.id }] }], at, {
+                    returnTo: button,
+                    send: ([edit]) => {
+                      const status = edit?.changes[0]
+                      if (status) onDuplicate(one.id, status)
+                    },
+                  })
+                } else if (how) onTie(how, one.id)
               }}
             >
               <FoundLine issue={one} typed={typed} />

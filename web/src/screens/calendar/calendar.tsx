@@ -22,6 +22,7 @@ import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { ProjectView } from '../../wire/ProjectView.ts'
 import { useSelected } from '../command/selected.ts'
 import { NoMatches, useViewSearch, ViewSearch, type SearchHere } from '../issues/view-search.tsx'
+import { leavingHere, useRowMenu, type RowActions } from '../issues/row-menu.tsx'
 import { ChangeMenu } from '../issues/change-menu.tsx'
 import { ClaimQuestion } from '../issues/claim-question.tsx'
 import { DisplayMenu } from '../issues/display.tsx'
@@ -38,7 +39,7 @@ import { spanSaid } from '../timeline/bars.ts'
 import '../issues/issues.css'
 import { bandsIn, type Band } from './bands.ts'
 import { byDay, monthShown, SHOWN, weekShown, type Begins, type CalendarZoom } from './by-day.ts'
-import { Day, type Dragging } from './day.tsx'
+import { Day, type Dragging, type NewOnDay } from './day.tsx'
 import { idOfKey, isMoreKey, lateKey, moreKey } from './keys.ts'
 import { changedMeanwhile, moveSaid, toDay, type Move, type PlannedRow } from './moves.ts'
 import { FEW, Side, useLoose } from './side.tsx'
@@ -46,7 +47,7 @@ import { Turner } from './turner.tsx'
 import { WeekDay, WeekHeads } from './week.tsx'
 import './calendar.css'
 
-export interface CalendarProps extends SearchHere, Omit<RowsLook, 'show' | 'words' | 'returnTo' | 'onWho' | 'whoIsOpen' | 'why'> {
+export interface CalendarProps extends Pick<NewOnDay, 'onNewDay'>, RowActions, SearchHere, Omit<RowsLook, 'show' | 'words' | 'returnTo' | 'onWho' | 'whoIsOpen' | 'why'> {
   /** All that the place has, with their planned starts if there are any. The view decides which
       of them show. */
   rows: readonly PlannedRow[]
@@ -60,6 +61,7 @@ export interface CalendarProps extends SearchHere, Omit<RowsLook, 'show' | 'word
   kept: string
   /** The other ways to look at the same issues, at the left of the bar. */
   ways?: ReactNode
+  saveView?: ReactNode
   /** The day that a week begins with. Without it, it is as in the Mac's region. */
   begins?: Begins | undefined
   onBegins?: ((begins: Begins | undefined) => void) | undefined
@@ -72,8 +74,6 @@ export interface CalendarProps extends SearchHere, Omit<RowsLook, 'show' | 'word
   onOpen: (id: string) => void
   /** They go into the trash, all at once. It was asked already. */
   onTrash: (ids: string[]) => void
-  onMove?: ((ids: string[]) => void) | undefined
-  onCopy?: ((ids: string[]) => void) | undefined
   /** Instead of the month, if the place has no issue and no project with dates: an `Empty`. */
   empty: ReactNode
 }
@@ -458,6 +458,8 @@ export function Calendar(props: CalendarProps) {
   const [open, setOpen] = useState<{ what: Changing; on: string | null } | null>(null)
   const single = open?.on == null ? undefined : shown.find(({ id }) => id === open.on)
   if (open && open.on !== null && !single) setOpen(null)
+  const leaving = leavingHere(props, own.noteTrashed)
+  const menu = useRowMenu({ ...props, ...leaving, shown, picked, line, returnTo, isDragging })
   const looks = {
     known, today, off, chosen, onOpen, onEdit: send, returnTo, show: view.show, showsProject,
     onChoose: (ids: ReadonlySet<string>) => {
@@ -473,6 +475,9 @@ export function Calendar(props: CalendarProps) {
 
   // ---------- The way through the month ----------
 
+  const [newDay, setNewDay] = useState<string>()
+  const newStop = days.find(({ day }) => day === newDay)?.day ?? days.find(({ day }) => day >= today)?.day ?? days[0]?.day
+  const adding = { onNewDay: props.onNewDay, off, newStop }
   const [stop, setStop] = useState<string | null>(null)
   const full = days.filter(({ issues, more }) => issues.length + more > 0)
   const stopDay = full.some(({ day }) => day === stop) ? stop : ((full.find(({ day }) => day >= today && (isWeek || day.startsWith(month.slice(0, 7)))) ?? full[0])?.day ?? null)
@@ -525,7 +530,7 @@ export function Calendar(props: CalendarProps) {
             />
           </span>
         </div>
-        <FilterBar {...filtering} found={count} of={inPlace} />
+        <FilterBar {...filtering} saveView={props.saveView} found={count} of={inPlace} />
         {note}
         {hasDays && (
           <Turner
@@ -544,6 +549,7 @@ export function Calendar(props: CalendarProps) {
             <div
               className="calendar-place issues-place"
               ref={place}
+              {...menu.events}
               onKeyDown={onDate}
               // Before React Aria hears of it. If something came down somewhere, that was before.
               onDragStartCapture={() => { isByPointer.current = true }}
@@ -574,13 +580,14 @@ export function Calendar(props: CalendarProps) {
                     if (!toOtherDay(event)) around.onKeyDownCapture(event)
                   }}
                   onFocusCapture={({ target }) => {
+                    if (target instanceof HTMLElement && target.dataset['newDay']) setNewDay(target.dataset['newDay'])
                     const day = target.closest<HTMLElement>('[data-day]')?.dataset['day']
                     if (day !== undefined && target.closest('[data-key]')) setStop(day)
                   }}
                 >
                   {isWeek ? (
                     <>
-                      <WeekHeads days={days.map(({ day }) => day)} today={today} isNarrow={isNarrow} />
+                      <WeekHeads {...adding} days={days.map(({ day }) => day)} today={today} isNarrow={isNarrow} />
                       {weeks.map((week) => (
                         <div className="calendar-one-week" key={from} data-narrow={isNarrow || undefined} style={{ '--lanes': week.lanes } as CSSProperties}>
                           <Bands week={week} />
@@ -610,6 +617,7 @@ export function Calendar(props: CalendarProps) {
                         <Bands week={week} />
                         {week.days.map((one) => (
                           <Day
+                            {...adding}
                             key={one.day}
                             {...{ one, today, known, chosen, list, onOpen, returnTo }}
                             isFar={!one.day.startsWith(month.slice(0, 7))}
@@ -659,10 +667,7 @@ export function Calendar(props: CalendarProps) {
               <SeveralBar
                 rows={picked}
                 {...{ known, onMove, onCopy, off, returnTo }}
-                onTrash={(ids) => {
-                  own.noteTrashed(ids)
-                  props.onTrash(ids)
-                }}
+                onTrash={leaving.onTrash}
                 onNone={() => { choose(new Set()) }}
                 onGone={() => { focusBack() }}
                 open={open?.on === null ? open.what : null}
@@ -670,6 +675,7 @@ export function Calendar(props: CalendarProps) {
               />
             </div>
         <p className="unseen" role="status"><span key={said.at}>{said.text}</span></p>
+        {menu.menu}
         {open && single && (
           <ChangeMenu what={open.what} rows={[single]} {...{ known, off, returnTo }} anchor={line} isOpen onOpenChange={() => { setOpen(null) }} />
         )}
@@ -872,6 +878,16 @@ function useSize(box: RefObject<HTMLElement | null>, isThere: boolean, first: { 
 function toOtherDay(event: KeyboardEvent<HTMLElement>): boolean {
   const { key, target, currentTarget, metaKey, ctrlKey, altKey, shiftKey } = event
   if (metaKey || ctrlKey || altKey || shiftKey) return false
+  if (target instanceof HTMLElement && target.dataset['newDay']) {
+    const step = { ArrowLeft: -1, ArrowRight: 1, ArrowDown: 7, ArrowUp: -7 }[key]
+    if (!step) return false
+    const dates = [...currentTarget.querySelectorAll<HTMLElement>('[data-new-day]')]
+    const at = dates.indexOf(target)
+    event.preventDefault()
+    event.stopPropagation()
+    dates[at + step]?.focus()
+    return true
+  }
   // Issues, and "2 more" below them. The buttons inside of an issue keep their keys.
   if (!(target instanceof HTMLElement) || target.dataset['key'] === undefined) return false
   const days = [...currentTarget.querySelectorAll<HTMLElement>('[data-day]')]

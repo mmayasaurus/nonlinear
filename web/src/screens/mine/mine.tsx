@@ -17,6 +17,8 @@ import { InPlace, IssuesStrip } from '../issues/issues.tsx'
 import { LookPanel, LookSaid, useLooking, type Looks } from '../issues/look.tsx'
 import { Look, RowInside, type RowsLook } from '../issues/row.tsx'
 import { SnoozeRow } from '../yours/snoozed-row.tsx'
+import { useNoteTrashed } from '../issues/own-changes.ts'
+import { leavingHere, useRowMenu, type RowActions } from '../issues/row-menu.tsx'
 import { useRows, type RowKey } from '../issues/rows.ts'
 import { SeveralBar } from '../issues/several.tsx'
 import type { Known, Show } from '../issues/view.ts'
@@ -25,13 +27,14 @@ import '../issues/issues.css'
 import { Quiet, Screen } from '../panes/panes.tsx'
 import './mine.css'
 
-export interface MyIssuesProps extends Pick<RowsLook, 'snoozing' | 'onWho' | 'whoIsOpen' | 'why'> {
+export interface MyIssuesProps extends RowActions, Pick<RowsLook, 'snoozing' | 'onWho' | 'whoIsOpen' | 'why'> {
   beside?: ReactNode
   /** `groupMine` makes these. */
   own: readonly IssueRow[]
   flagged: readonly IssueRow[]
   filed: readonly IssueRow[]
   done: readonly IssueRow[]
+  allDone?: boolean
   /** The teams, projects, labels and crew that a row names. */
   known: Known
   /** Like "2026-12-26": for what is overdue. */
@@ -48,15 +51,12 @@ export interface MyIssuesProps extends Pick<RowsLook, 'snoozing' | 'onWho' | 'wh
   onNew?: (() => void) | undefined
   /** They go in one call. If it gives a promise, that breaks when the server says no. */
   onEdit: (edits: Edit[], then?: () => void) => unknown
-  /** They go into the trash, all at once. It was asked already. */
-  onTrash?: ((ids: string[]) => void) | undefined
-  /** Opens the question to which team. Without it the bar doesn't offer that. */
-  onMove?: ((ids: string[]) => void) | undefined
-  onCopy?: ((ids: string[]) => void) | undefined
   /** What shows an issue in a look at it, for Space on a row: `LiveLook`. */
   looks?: Looks | undefined
   /** The bar with the filter. */
   bar?: ReactNode
+  /** From the search to the first row in the order shown here. */
+  focusFirst?: Ref<() => void> | undefined
   /** Instead of the rows, if there are some and the filter lets none of them through. */
   filtered?: ReactNode
   off?: string | undefined
@@ -86,31 +86,31 @@ const nothing = () => undefined
 /** "My issues": what the owner owns, flagged or filed. The rows are those of every list of
     issues. The heads of the groups are lines of the same list, so an issue that goes to
     another group stays the same line, and keeps the focus. */
-export function MyIssues({ own, flagged, filed, done, known, today, show = defaultShow, words, why, hrefOf, onOpen, onNew, onEdit, onTrash, onMove, onCopy, looks, bar, filtered, off, snoozing, onWho, whoIsOpen, beside }: MyIssuesProps) {
+export function MyIssues({ own, flagged, filed, done, allDone, known, today, show = defaultShow, words, why, hrefOf, onOpen, onNew, onEdit, onTrash, onMove, onCopy, onCopyBranch, looks, bar, focusFirst, filtered, off, snoozing, onWho, whoIsOpen, beside }: MyIssuesProps) {
   const lines = useMemo(
     () =>
       [
         { key: 'own', name: 'Owned by you', mark: <Icon name="person" size={17} />, rows: own },
         { key: 'flagged', name: 'Flagged by you', mark: <Icon name="flag" size={17} />, rows: flagged },
         { key: 'filed', name: 'Created by you', mark: <Icon name="write" size={17} />, rows: filed },
-        { key: 'done', name: 'Completed in the last 2 weeks', mark: <StatusMark kind="done" silent />, rows: done },
+        { key: 'done', name: allDone ? 'Completed' : 'Completed in the last 2 weeks', mark: <StatusMark kind="done" silent />, rows: done },
       ].flatMap(({ rows, ...head }): (Head | IssueRow)[] => (rows.length === 0 ? [] : [{ ...head, count: rows.length }, ...rows])),
-    [own, flagged, filed, done],
+    [own, flagged, filed, done, allDone],
   )
   const make = onNew && <Button look="primary" icon="plus" off={off} onPress={onNew}>New issue</Button>
   const back = useRef<ReturnTo>(null)
   return (
     <Screen title="My issues" sub="Issues you own, flag, or create" right={make}>
-      {(filtered !== undefined || lines.length > 0) && bar}
+      {bar}
       <div className="issues-beside">
         {filtered !== undefined ? <InPlace className="screen-quiet" returnTo={() => back.current?.()}>{filtered}</InPlace> : lines.length === 0 ? (
           <Quiet>
             <Empty icon="person" title="No issues yet">
-              Issues you own, flag, or create appear here, including those completed in the last 2 weeks.
+              Issues you own, flag, or create appear here.
             </Empty>
           </Quiet>
         ) : (
-          <Lines ref={back} {...{ lines, known, today, show, words, why, hrefOf, onOpen, onEdit, onTrash, onMove, onCopy, looks, off, snoozing, onWho, whoIsOpen }} />
+          <Lines ref={back} {...{ lines, focusFirst, known, today, show, words, why, hrefOf, onOpen, onEdit, onTrash, onMove, onCopy, onCopyBranch, looks, off, snoozing, onWho, whoIsOpen }} />
         )}
         {beside && <IssuesStrip returnTo={() => back.current?.()}>{beside}</IssuesStrip>}
       </div>
@@ -121,8 +121,8 @@ export function MyIssues({ own, flagged, filed, done, known, today, show = defau
 /** A part of its own, because `useLines` begins to listen when the list is there: not before
     the first issue is. */
 function Lines({
-  lines, known, today, show, words, why, hrefOf, onOpen, onEdit, onTrash, onMove, onCopy, looks, off, snoozing, onWho, whoIsOpen, ref,
-}: Pick<MyIssuesProps, 'known' | 'today' | 'words' | 'why' | 'hrefOf' | 'onOpen' | 'onEdit' | 'onTrash' | 'onMove' | 'onCopy' | 'looks' | 'off' | 'snoozing' | 'onWho' | 'whoIsOpen'> & { show: readonly Show[]; lines: readonly (Head | IssueRow)[]; ref: Ref<ReturnTo> }) {
+  lines, known, today, show, words, why, hrefOf, onOpen, onEdit, onTrash, onMove, onCopy, onCopyBranch, looks, off, snoozing, onWho, whoIsOpen, focusFirst, ref,
+}: Pick<MyIssuesProps, 'known' | 'today' | 'words' | 'why' | 'hrefOf' | 'onOpen' | 'onEdit' | 'onTrash' | 'onMove' | 'onCopy' | 'onCopyBranch' | 'looks' | 'off' | 'snoozing' | 'onWho' | 'whoIsOpen' | 'focusFirst'> & { show: readonly Show[]; lines: readonly (Head | IssueRow)[]; ref: Ref<ReturnTo> }) {
   const place = useRef<HTMLDivElement>(null)
   const [open, setOpen] = useState<{ what: RowKey; on: string | null } | null>(null)
   const rows = useMemo(() => lines.filter((line): line is IssueRow => !('count' in line)), [lines])
@@ -141,8 +141,11 @@ function Lines({
     }
     return its !== undefined && isOnlyAsSent(its.before, row, lately)
   }
-  const { line, returnTo, focusBack, stayInSight } = useLines({ around: place, shown, isOwn })
+  const { line, returnTo, focusBack, focusOn, stayInSight } = useLines({ around: place, shown, isOwn })
   useImperativeHandle(ref, () => returnTo)
+  useImperativeHandle(focusFirst, () => () => {
+    if (rows[0]) focusOn(rows[0].id)
+  })
   useEffect(() => {
     const { sent, trashed } = mine.current
     for (const [id, { edits }] of sent) {
@@ -195,6 +198,11 @@ function Lines({
   })
 
   const looking = useLooking({ looks, rows })
+  const { onTrash: trash, snoozing: asleep } = leavingHere({ onTrash, snoozing }, useNoteTrashed(mine))
+  const menu = useRowMenu({
+    shown: rows, picked, known, off, line, returnTo, onOpen, onMove, onCopy, onCopyBranch,
+    onTrash: trash, snoozing: asleep, snoozeKey: chosen.size === 0, onPreview: looks && looking.panel.onGo,
+  })
   const { around, list } = useRows({
     groups: [{ id: 'mine', of: { by: 'nothing' }, rows }],
     known, today, show, showsProject: true, off, returnTo, snoozing,
@@ -216,12 +224,9 @@ function Lines({
 
   return (
     <ClaimQuestion rows={rows} shown={rows} known={known} onEdit={send} returnTo={returnTo} off={off}>
-      <div className="issues-place" ref={place}>
+      <div className="issues-place" ref={place} {...menu.events}>
         <Look value={{ known, today, show, words, why, showsProject: true, onWho, whoIsOpen, onEdit: send, off, returnTo, isChoosing: chosen.size > 0,
-          snoozing: snoozing && { ...snoozing, onWake: (id) => {
-            mine.current.trashed.set(id, Date.now())
-            snoozing.onWake(id)
-          } },
+          snoozing: asleep, onMore: menu.onMore,
         }}>
           <div className="issue-list-around" {...around}>
             <GridList
@@ -250,15 +255,12 @@ function Lines({
             </GridList>
           </div>
           {looks && <LookSaid>{looking.said}</LookSaid>}
-          {looks && looking.row && <LookPanel {...{ looks, known, today, line, returnTo }} around={place} {...looking.panel} row={looking.row} />}
+          {looks && looking.row && <LookPanel {...{ looks, known, today, line, returnTo, onOpen }} around={place} {...looking.panel} row={looking.row} />}
         </Look>
         <SeveralBar
           rows={picked}
           {...{ known, onMove, onCopy, off, returnTo }}
-          onTrash={onTrash && ((ids) => {
-            for (const id of ids) mine.current.trashed.set(id, Date.now())
-            onTrash(ids)
-          })}
+          onTrash={trash}
           onNone={() => {
             choose(new Set())
           }}
@@ -271,12 +273,10 @@ function Lines({
           }}
         />
       </div>
-      {open?.what === 'snooze' && single && snoozing && (
-        <SnoozeRow row={single} anchor={line} {...{ known, off, returnTo, snoozing }}
-          onSnooze={(op) => {
-            mine.current.trashed.set(single.id, Date.now())
-            snoozing.onSnooze(single.id, op)
-          }}
+      {menu.menu}
+      {open?.what === 'snooze' && single && asleep && (
+        <SnoozeRow row={single} anchor={line} {...{ known, off, returnTo }} snoozing={asleep}
+          onSnooze={(op) => { asleep.onSnooze(single.id, op) }}
           onClose={() => { setOpen(null) }}
         />
       )}

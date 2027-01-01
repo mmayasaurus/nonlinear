@@ -23,6 +23,9 @@ export function KeyChatFoot({
   const company = row ? companyNameOf(row.settings.company, companyKeys?.companies ?? []) : undefined
   const summary = sumChatBills(said)
   const spendText = formatChatSpend(summary, more)
+  const dayCap = row && row.settings.limits.day !== 'no'
+    ? `${formatMoney(row.today)} of ${formatLimit(row.settings.limits.day)} today`
+    : null
   const monthCap = row && row.settings.limits.month !== 'no'
     ? `${formatMoney(row.spent)} of ${formatLimit(row.settings.limits.month)} this month`
     : null
@@ -38,6 +41,7 @@ export function KeyChatFoot({
         </span>
       )}
       <span>{spendText}.</span>
+      {dayCap !== null && <span>({dayCap})</span>}
       {monthCap !== null && <span>({monthCap})</span>}
     </div>
   )

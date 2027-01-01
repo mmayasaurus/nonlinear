@@ -45,6 +45,7 @@ export const Said = memo(function Said({ one, model, waitsFor, isLast, pictureOf
           <MessageQuoteTags quotes={parsed.quotes} onOpen={onOpenQuote} />
           <AsWritten text={parsed.rest} />
         </div>
+        {words !== '' && <Copy text={words} label="Copy your message" />}
         {state === 'waits' && <p className="said-state">{waitsFor}</p>}
       </li>
     )
@@ -54,7 +55,7 @@ export const Said = memo(function Said({ one, model, waitsFor, isLast, pictureOf
     <li className="said-model" aria-busy={state === 'coming' || undefined}>
       <span className="unseen"><Words>{name}</Words>:</span>
       <Answer text={words} isComing={state === 'coming'} />
-      {state !== 'coming' && words !== '' && <Copy text={words} />}
+      {state !== 'coming' && words !== '' && <Copy text={words} label="Copy reply" />}
       {state !== 'coming' && one.bill !== undefined && <ReplyBill bill={one.bill} />}
       {!isLast && (state === 'stopped' || typeof state === 'object') && <p className="said-state">Stopped here</p>}
     </li>
@@ -149,13 +150,13 @@ function Along({ file: { name, size }, src }: { file: ChatFile; src: string | un
   )
 }
 
-/** Copies the answer as it was written, with its signs for bold, code and tables. */
-function Copy({ text }: { text: string }) {
+/** Copies the words as written, including the signs for bold, code and tables. */
+function Copy({ text, label }: { text: string; label: string }) {
   return (
     <span className="said-copy">
       <IconButton
         icon="docs"
-        label="Copy the answer"
+        label={label}
         size={26}
         onPress={() => {
           copyHere(text).then(

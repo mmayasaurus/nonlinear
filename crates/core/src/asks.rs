@@ -488,7 +488,7 @@ fn clean_choice(given: &str) -> Option<String> {
 
 /// The choices trimmed, in the order given, each of them there once. Two are the same if
 /// their first lines are, whatever explains them.
-fn clean_choices(given: &[String]) -> Result<Vec<String>, CoreError> {
+pub(crate) fn clean_choices(given: &[String]) -> Result<Vec<String>, CoreError> {
     let mut choices = Vec::new();
     let mut seen = HashSet::new();
     for choice in given {

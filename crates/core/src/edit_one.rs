@@ -43,8 +43,12 @@ impl Store {
             )?;
             let since = newest_event(tx.conn)?;
             let issue = crate::access::find_to_change(tx, id)?;
-            if outside {
+            // A project role can change the order or labels alone. It never
+            // gives extra rights to change an issue's links or mark its text.
+            if outside || links.iter().any(|(on, off)| !on.is_empty() || !off.is_empty()) {
                 crate::access::may_change(tx, &issue)?;
+            }
+            if outside {
                 if !changes
                     .iter()
                     .any(|change| matches!(change.field, Field::Title | Field::Description))

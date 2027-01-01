@@ -30,6 +30,7 @@ test('what got done in the last 2 weeks stands apart, the newest first', () => {
   ]
   const mine = groupMine(rows, { you: 'owner', isFiled: () => false, now })
   expect(ids(mine.done)).toEqual(['TST-2', 'TST-1'])
+  expect(ids(groupMine(rows, { you: 'owner', isFiled: () => false, now, allDone: true }).done)).toEqual(['TST-2', 'TST-1', 'TST-3'])
   expect(mine.own).toEqual([])
 })
 

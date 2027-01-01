@@ -124,6 +124,9 @@ for (const [name, { open, list, line, above }] of Object.entries(kinds)) {
       const there = await its.evaluate(async (one, sel) => {
         one.querySelectorAll<HTMLElement>(sel)[2]?.focus()
         await new Promise(requestAnimationFrame)
+        // Not within that very picture: the box and the menu of the line show up in it, and WebKit
+        // puts back what a page scrolls while it draws that. A hand comes later.
+        await new Promise((resolve) => { setTimeout(resolve, 8) })
         one.scrollTop = one.scrollHeight
         return Math.round(one.scrollTop)
       }, line)

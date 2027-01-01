@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
 import { ColorArea } from 'react-aria-components/ColorArea'
 import { ColorField } from 'react-aria-components/ColorField'
 import { parseColor, type Color as Picked } from 'react-aria-components/ColorPicker'
@@ -10,6 +10,7 @@ import { ToggleButtonGroup } from 'react-aria-components/ToggleButtonGroup'
 import { Icon } from '../../icons/icon.tsx'
 import { StatusMark } from '../../icons/marks.tsx'
 import { Button } from '../../parts/button.tsx'
+import { Dialog } from '../../parts/dialog.tsx'
 import { useOff } from '../../parts/off.tsx'
 import { Popup } from '../../parts/popup.tsx'
 import { Segments } from '../../parts/segments.tsx'
@@ -59,11 +60,23 @@ interface OwnColorsProps {
   onNotes: (notes: Notes) => void
   /** There is no room beside the colors, so the picker hangs on the one that is pressed. */
   isSmall: boolean
+  preview: ReactNode
   off?: string | undefined
 }
 
+function SmallPreview({ side, children }: { side: Side; children: ReactNode }) {
+  const [open, setOpen] = useState(false)
+  const label = `Preview in ${side} mode`
+  return (
+    <>
+      <Button look="quiet" label={label} icon={side === 'dark' ? 'moon' : 'sun'} onPress={() => { setOpen(true) }}>Preview</Button>
+      <Dialog title={label} isOpen={open} onClose={() => { setOpen(false) }} close="Close preview">{children}</Dialog>
+    </>
+  )
+}
+
 /** Nine colors of one's own, for the light side of a theme and for its dark one. */
-export function OwnColors({ look, name, shown, side, onSide, onMove, onLook, onPlain, notes, onNotes, isSmall, off }: OwnColorsProps) {
+export function OwnColors({ look, name, shown, side, onSide, onMove, onLook, onPlain, notes, onNotes, isSmall, preview, off }: OwnColorsProps) {
   const [at, setAt] = useState<Color>('acc')
   const [isOpen, setOpen] = useState(false)
   const well = useRef<HTMLDivElement>(null)
@@ -92,7 +105,7 @@ export function OwnColors({ look, name, shown, side, onSide, onMove, onLook, onP
       return well.current?.querySelector(`[data-well=${at}]`) ?? null
     },
   }
-  const says = isSmall
+  const says = isSmall && side === shown
     ? 'Press a color to change it.'
     : side === shown
       ? `Editing ${name} in ${side} mode. ${capital(other(side))} mode has separate colors.`
@@ -158,6 +171,7 @@ export function OwnColors({ look, name, shown, side, onSide, onMove, onLook, onP
           >
             Reset to theme
           </Button>
+          {isSmall && <SmallPreview side={side}>{preview}</SmallPreview>}
         </div>
         {!isSmall && picker}
         {isSmall && (
@@ -196,7 +210,8 @@ function Picker({ name, value, says, onPick, off }: PickerProps) {
   const { isOff, whileOff, why } = useOff(off)
   /** What was typed as a number and not sent yet. If the page goes while the field has the focus, nobody hears of it. */
   const typed = useRef('')
-  useNotSaved(() => (typed.current.toLowerCase() === value ? null : { words: typed.current, why: off === undefined ? 'You left before pressing Enter.' : `${off}.` }))
+  useNotSaved(() => (typed.current.toLowerCase() === value ? null : { words: typed.current, why: off === undefined ? 'You left before pressing Enter.' : `${off}.` }),
+    'Press Enter in the hex color field or clear it.')
   const done = (to: Picked) => {
     // What was typed when the server went away comes when the field is left. Then it waits, as a color that is moved.
     onPick(asHex(to), !isOff)

@@ -2,6 +2,7 @@ import { renderHooks, resetHooks, runEffects, runLayouts } from '../../../script
 import type { ReactElement } from 'react'
 import { afterEach, expect, test } from 'vitest'
 import type { OpenPage, PageLine, PageView } from './made-of.ts'
+import { NewPageButtons } from './home.tsx'
 import { Pages, type PagesProps } from './pages.tsx'
 
 afterEach(() => {
@@ -44,7 +45,7 @@ function findAll(node: unknown, match: (el: ElementLike) => boolean, out: Elemen
   return findAll(el.props['children'], match, out)
 }
 
-function makeHarness(initial: { open: number | null; onNew?: (name: string) => Promise<number> }) {
+function makeHarness(initial: { open: number | null; onNew?: PagesProps['onNew'] }) {
   const pages: PageLine[] = [pageLine(1, 'First'), pageLine(4, 'Fourth')]
   let open: number | null = initial.open
   let isVersionsOpen = false
@@ -66,6 +67,7 @@ function makeHarness(initial: { open: number | null; onNew?: (name: string) => P
     isAboutOpen: false,
     onAbout: nothing,
     onNew: initial.onNew ?? (() => Promise.resolve(13)),
+    canChoose: true,
     isVersionsOpen,
     onVersions: (isOn) => { isVersionsOpen = isOn },
     usePageVersions: () => ({ versions: undefined, compare: undefined }),
@@ -106,13 +108,15 @@ function makeHarness(initial: { open: number | null; onNew?: (name: string) => P
     const pane = findAll(tree, (el) => el.props['className'] === 'docs-open')[0]
     const opened = findAll(tree, (el) => typeof el.props['onList'] === 'function')[0]
     const pageTree = findAll(tree, (el) => Array.isArray(el.props['tree']) && typeof el.props['onOpen'] === 'function')[0]
-    const newButton = findAll(tree, (el) => el.props['children'] === 'New page' && typeof el.props['onPress'] === 'function')[0]
+    const buttons = findAll(tree, (el) => el.type === NewPageButtons)[0]
     return {
       listBehind: list?.props['data-behind'],
       openBehind: pane?.props['data-behind'],
       goList: opened?.props['onList'] as (() => void) | undefined,
       openFromTree: pageTree?.props['onOpen'] as ((id: number) => void) | undefined,
-      pressNew: newButton?.props['onPress'] as (() => void) | undefined,
+      pressNew: buttons?.props['onMake'] as (() => void) | undefined,
+      pressPrivate: buttons?.props['onPrivate'] as (() => void) | undefined,
+      privateInside: opened?.props['onPrivateInside'] as (() => void) | undefined,
     }
   }
 
@@ -123,6 +127,19 @@ function makeHarness(initial: { open: number | null; onNew?: (name: string) => P
     set versions(value: boolean) { isVersionsOpen = value },
   }
 }
+
+test.each([null, 4])('a private page is private in the creation request itself (parent %s)', async (parent) => {
+  const sent: Parameters<PagesProps['onNew']>[1][] = []
+  const h = makeHarness({ open: 4, onNew: (_, choices) => {
+    sent.push(choices)
+    return Promise.resolve(13)
+  } })
+  h.draw()
+  if (parent === null) h.panes().pressPrivate?.()
+  else h.panes().privateInside?.()
+  await Promise.resolve()
+  expect(sent).toEqual([{ parent, private: true }])
+})
 
 test('opening versions and closing them does not leave the page hidden behind the list', () => {
   const h = makeHarness({ open: 4 })

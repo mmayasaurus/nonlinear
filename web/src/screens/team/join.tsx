@@ -6,6 +6,7 @@ import type { ReturnTo } from '../../parts/hanging.ts'
 import { Words } from '../../parts/long-words.tsx'
 import type { Joining } from '../../wire/Joining.ts'
 import type { LabelView } from '../../wire/LabelView.ts'
+import { useRestsForNewWords } from '../crew/rests.ts'
 import { Refused } from '../said/refused.tsx'
 import { counted } from '../said/said.ts'
 
@@ -19,6 +20,7 @@ interface LabelJoinProps {
   onChoose: (label: number) => void
   /** What joining it with the chosen one would do. Nothing until the server has said it. */
   before: Joining | undefined
+  problem: string | undefined
   onJoin: (before: Joining) => void
   onClose: () => void
   returnTo?: ReturnTo | undefined
@@ -30,8 +32,9 @@ interface LabelJoinProps {
 const called = ({ group, name }: LabelView) => (group === null ? name : `${group}, ${name}`)
 
 /** Which label another one is joined with, and what becomes of their issues. */
-export function LabelJoin({ label, others, issuesOf, chosen, onChoose, before, onJoin, onClose, returnTo, isSaving, refused, off }: LabelJoinProps) {
+export function LabelJoin({ label, others, issuesOf, chosen, onChoose, before, problem, onJoin, onClose, returnTo, isSaving, refused, off }: LabelJoinProps) {
   const into = others.find(({ id }) => id === chosen)
+  const { begins, isStill } = useRestsForNewWords(before && (before.lose_issues > 0 || before.lose_projects > 0) ? before.mark : '')
   return (
     <Dialog
       title={`Merge ${label.name} with another label`}
@@ -44,7 +47,7 @@ export function LabelJoin({ label, others, issuesOf, chosen, onChoose, before, o
       actions={
         <>
           <Button onPress={onClose}>{isSaving ? 'Close' : 'Cancel'}</Button>
-          <Button look="primary" isDisabled={!into || !before} isPending={isSaving} off={off} onPress={() => { if (before) onJoin(before) }}>Merge labels</Button>
+          <Button look="primary" isDisabled={!into || !before} isPending={isSaving} off={off} onPressStart={begins} onPress={() => { if (before && isStill()) onJoin(before) }}>Merge labels</Button>
         </>
       }
     >
@@ -52,6 +55,7 @@ export function LabelJoin({ label, others, issuesOf, chosen, onChoose, before, o
         {others.length === 0 ? <p>No other labels can merge with this one.</p> : (
           <Choices
             label="The other label"
+            off={isSaving ? 'Merging labels…' : undefined}
             hideLabel
             look="lines"
             value={chosen === null ? null : String(chosen)}
@@ -60,6 +64,7 @@ export function LabelJoin({ label, others, issuesOf, chosen, onChoose, before, o
           />
         )}
         {into && before && <p role="status"><Words>{inWords(before, into)}</Words></p>}
+        {problem && <Refused what="Couldn’t check the merge. Choose a label and try again.">{problem}</Refused>}
         {refused !== undefined && <Refused what="No labels were merged.">{refused}</Refused>}
       </div>
     </Dialog>

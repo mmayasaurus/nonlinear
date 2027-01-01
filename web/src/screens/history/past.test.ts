@@ -103,6 +103,7 @@ test('a check that came with an import is said as one, and other imported lines 
 test('a description stands below its line, and a title in it', () => {
   expect(isLong(line('issue.description', { after: 'Short.' }))).toBe(true)
   expect(isLong(line('issue.title', { after: 'Short' }))).toBe(false)
+  expect(isLong(line('ask.new', { after: 'Which one?\n- First\n- Second' }))).toBe(true)
   expect(isLong(line('issue.description', { before: 'Gone' }))).toBe(false)
 })
 

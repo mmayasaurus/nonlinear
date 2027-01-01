@@ -27,10 +27,10 @@ test('pressed once it stays, held it goes with the key, and every key of the row
   await shows(page, 'TST-21')
   await expect(look(page, 'TST-21')).toContainText('Keep trying, or hand it over?')
   await expect(look(page, 'TST-21')).toContainText('It stops after the first page every time.')
-  // It takes no focus, chooses nothing, and has nothing to write in.
+  // It takes no focus, chooses nothing, and has nothing to write in. The mouse can open and close it.
   await hasFocus(page, 'TST-21')
   await expect(page.getByRole('toolbar')).toHaveCount(0)
-  await expect(anyLook(page).locator('button, input, textarea, [contenteditable]')).toHaveCount(0)
+  await expect(anyLook(page).locator('input, textarea, [contenteditable]')).toHaveCount(0)
 
   await page.keyboard.press('ArrowDown')
   await shows(page, 'TST-14')

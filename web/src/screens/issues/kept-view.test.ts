@@ -2,7 +2,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, test, vi } from 'vitest'
 import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
-import { useViewPref, viewFrom } from './kept-view.ts'
+import { showThere, useViewPref, viewFrom } from './kept-view.ts'
 import { usualView, type View } from './view.ts'
 
 const chosen: View = {
@@ -13,20 +13,24 @@ const chosen: View = {
 
 const there = vi.hoisted(() => ({ data: 0, kept: 'before', away: undefined as string | undefined }))
 vi.mock('../../store/hooks.tsx', () => ({
-  usePref: () => [there.kept, () => undefined], useNotNow: () => there.away, useStore: () => ({ whichData: () => there.data }),
+  usePref: () => [there.kept, () => undefined], useNotNow: () => there.away, useWhichData: () => there.data,
 }))
 
 test('after a backup was restored its own views count, and only once its settings are here', () => {
   const Shows = () => useViewPref('view.team-1', (kept) => (typeof kept === 'string' ? kept : ''))[0]
   const shows = () => renderToStaticMarkup(createElement(Shows))
+  const Picked = () => useViewPref('view.team-2', viewFrom)[0].layout
   expect(shows()).toBe('before')
   // Another window chose something else. This one keeps its own.
   there.kept = 'elsewhere'
   expect(shows()).toBe('before')
   Object.assign(there, { data: 1, away: 'Starting…' })
+  showThere('team-2', chosen, there.data)
+  expect(renderToStaticMarkup(createElement(Picked))).toBe('board')
   shows()
   Object.assign(there, { kept: 'of the backup', away: undefined })
   expect(shows()).toBe('of the backup')
+  expect(renderToStaticMarkup(createElement(Picked))).toBe('board')
 })
 
 const asKept = (view: View) => JSON.parse(JSON.stringify(view)) as Record<string, JsonValue>

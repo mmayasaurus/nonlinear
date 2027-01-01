@@ -11,6 +11,7 @@ import { useLeaving } from '../issue/in-place.tsx'
 import { MANY, NONE, TickSections, type Choice } from '../issues/choices.tsx'
 import type { Known } from '../issues/view.ts'
 import { issues } from '../issues/words.tsx'
+import { AreaAsk } from '../issues/area.tsx'
 import type { Changes, ShownColumn } from './columns.ts'
 import type { Way } from './order.ts'
 import type { OwnField } from './own.ts'
@@ -40,6 +41,8 @@ interface EditorProps {
     table and not in its row, so it doesn't go when the table draws other rows. */
 export function Editor({ row, rows, all, column, known, today, off, find, returnTo, onSave, onClose, onAddChoice }: EditorProps) {
   const [anchor] = useState(() => anchorOf(find))
+  const [addingArea, setAddingArea] = useState(false)
+  const intoArea = useRef(false)
   const { change } = column
   const how = useRef<{ way?: Way; gaveUp?: boolean; saved?: Saved; isOver?: boolean; turned: ReadonlyMap<string, boolean> }>({ turned: new Map() })
   const [turned, setTurned] = useState<ReadonlyMap<string, boolean>>(new Map())
@@ -71,18 +74,23 @@ export function Editor({ row, rows, all, column, known, today, off, find, return
   })
   // Nothing can be changed any more.
   useEffect(() => {
-    if (isOff) leave()
-  }, [isOff])
+    if (isOff && !addingArea) leave()
+  }, [isOff, addingArea])
   if (!change) return null
   const hung = {
     anchor, isOpen: true, returnTo: () => find() ?? returnTo(),
     onOpenChange: (isOpen: boolean, byItself = false) => {
-      if (!isOpen) close(byItself)
+      if (!isOpen && !intoArea.current) close(byItself)
     },
   }
   const pick = (choice: Choice | undefined) => {
     if (choice && change.as === 'one') how.current.saved = onSave((its) => change.edits(its, choice, known), choice.name, { seen })
   }
+  if (addingArea) return (
+    <AreaAsk anchor={anchor} returnTo={() => find() ?? returnTo() ?? null} off={off}
+      onChoose={(area) => { pick({ id: area, name: area, values: [area], icon: 'folder' }) }}
+      onClose={() => { close() }} />
+  )
   const isSearched = choices.length >= MANY
   const onKeyDownCapture = (event: KeyboardEvent) => {
     const { key, shiftKey, metaKey, ctrlKey, altKey } = event
@@ -104,7 +112,7 @@ export function Editor({ row, rows, all, column, known, today, off, find, return
       }
       for (const type of ['keydown', 'keyup']) has?.dispatchEvent(new globalThis.KeyboardEvent(type, { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true }))
       // No line was marked. Then there is nothing to save, and it goes on all the same.
-      if (change.as !== 'day') setTimeout(close)
+      if (change.as !== 'day' && !intoArea.current) setTimeout(close)
       return
     }
     if (change.as === 'one' && !isSearched && /^[1-9]$/.test(key) && choices[Number(key) - 1]) {
@@ -129,7 +137,14 @@ export function Editor({ row, rows, all, column, known, today, off, find, return
         />
       )
     }
-    const add = onAddChoice && column.own && (
+    const add = column.id === 'area' && rows.every((one) => !one.outside) ? (
+      <MenuItem icon="plus" onAction={() => {
+        // The menu closes as the field opens. Keep this editor and the values it saw.
+        intoArea.current = true
+        delete how.current.way
+        setAddingArea(true)
+      }}>New area…</MenuItem>
+    ) : onAddChoice && column.own && (
       <>
         <MenuRule />
         <MenuItem icon="plus" onAction={() => { if (column.own) onAddChoice(column.own) }}>Add choice…</MenuItem>

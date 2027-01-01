@@ -121,6 +121,7 @@ const others: Record<string, string> = {
   due_on: 'due date', parent: 'parent issue', waits_for: 'dependencies', proof_level: 'proof it needs', touches: 'affected files',
   done_means: 'requirements under “Done means”', order: 'place in the column', position: 'place', starts_on: 'start date',
   shown_name: 'name', rename: 'name', repos: 'repositories', portrait: 'face', family: 'AI', text: 'words',
+  orchestrator_face: 'orchestrator’s face', orchestrator_model: 'orchestrator’s model', orchestrator_tuning: 'orchestrator’s model settings',
   body: 'words', agreement: 'text “How to work here”',
 }
 
@@ -257,6 +258,8 @@ const deeds: Record<string, string> = {
   'note.place': 'confirmed where a note belongs',
   'note.seen': 'received a note or reply',
   'chat.new': 'began a chat',
+  'chat.took_offer': 'accepted a proposal in a chat',
+  'chat.offer_choice': 'changed a decision about a proposal in a chat',
   'room.say': 'sent a message in Rooms',
   'room.read': 'read messages in Rooms',
   'room.told': 'delivered a message notification',
@@ -295,6 +298,7 @@ const deeds: Record<string, string> = {
 const settingNames: Record<string, string> = {
   'look.theme': 'the theme', 'look.mode': 'whether the window is light or dark', 'look.font': 'the font',
   'look.rows': 'row height', 'shell.sidebar': 'the width of the sidebar', 'shell.team': 'which team the sidebar shows',
+  'shell.sidebar.hidden': 'whether the main sidebar is hidden',
   'shell.projects.folded': 'whether Projects is folded', 'shell.shift.folded': 'whether On shift now is folded',
 }
 const settingOf = (key: string) => settingNames[key] ?? (key.startsWith('view.') ? 'how a list of issues is shown' : 'a setting')
@@ -364,7 +368,7 @@ export function hasValues({ what, before, after }: Pick<PastLine, 'what' | 'befo
 /** Texts of several sentences. They stand below their line, and not in it. */
 export function isLong({ what, after, imported }: PastLine): boolean {
   const deed = what.split('.')[1] ?? (imported ? what : '')
-  return after !== null && (['description', 'body', 'goal', 'agreement', 'text'].includes(deed) || after.length > 120)
+  return after !== null && (['description', 'body', 'goal', 'agreement', 'text'].includes(deed) || after.length > 120 || /[\r\n]/.test(after))
 }
 
 const wentOn = 'You can’t undo claims, answers, final checks, or proof because an agent has continued the work.'

@@ -18,7 +18,7 @@ export { few }
     `send`: what is done with them after the yes, if that isn't an edit, such as a card that was
     dragged. It gets them with whom the question named. `then` comes once the question is over,
     whatever the answer was: the table keeps the row in place until then. */
-export type ChangeAsked = (edits: Edit[], on: RefObject<Element | null>, also?: { send?: (edits: Edit[]) => void; then?: () => void }) => void
+export type ChangeAsked = (edits: Edit[], on: RefObject<Element | null>, also?: { returnTo?: ReturnTo; send?: (edits: Edit[]) => void; then?: () => void }) => void
 
 const Asked = createContext<ChangeAsked | null>(null)
 
@@ -49,7 +49,7 @@ interface QuestionProps {
     them by now, or one of them can't be seen any more, it asks anew about what is left. If
     nobody has any of those, it goes and says so. */
 export function ClaimQuestion({ rows, shown, known, onEdit, returnTo, off, children }: QuestionProps & { children: ReactNode }) {
-  const [asked, setAsked] = useState<{ edits: Edit[]; on: RefObject<Element | null>; send: ((edits: Edit[]) => void) | undefined; who: string; then: (() => void) | undefined } | null>(null)
+  const [asked, setAsked] = useState<{ edits: Edit[]; on: RefObject<Element | null>; returnTo: ReturnTo | undefined; send: ((edits: Edit[]) => void) | undefined; who: string; then: (() => void) | undefined } | null>(null)
   const seen = useMemo(() => new Set(shown.map(({ id }) => id)), [shown])
   const edits = asked ? asked.edits.filter(({ what }) => !('issue' in what) || seen.has(what.issue)) : []
   const ends = asked ? endings(rows, edits, known) : []
@@ -74,9 +74,9 @@ export function ClaimQuestion({ rows, shown, known, onEdit, returnTo, off, child
   const then = asked?.then
   useEffect(() => then, [then])
 
-  const change: ChangeAsked = (edits, on, { send, then } = {}) => {
+  const change: ChangeAsked = (edits, on, { send, then, returnTo: back } = {}) => {
     const now = endings(rows, edits, known)
-    if (now.length > 0) setAsked({ edits, on, send, who: whoHas(now, edits), then })
+    if (now.length > 0) setAsked({ edits, on, send, returnTo: back, who: whoHas(now, edits), then })
     else if (edits.length > 0) (send ?? onEdit)(edits)
   }
   return (
@@ -85,7 +85,8 @@ export function ClaimQuestion({ rows, shown, known, onEdit, returnTo, off, child
       {asked && ends.length > 0 && (
         <Question
           key={asked.who}
-          {...{ ends, known, returnTo, off }}
+          {...{ ends, known, off }}
+          returnTo={asked.returnTo ?? returnTo}
           count={asked.edits.length}
           on={asked.on}
           onAnswer={(isYes) => {

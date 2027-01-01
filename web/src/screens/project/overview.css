@@ -306,12 +306,6 @@
     }
   }
 
-  .update .update-later {
-    margin-top: 4px;
-    color: var(--mut);
-    line-height: 1.5;
-  }
-
   /* In a small window it is one line. */
   .update-short {
     display: flex;

@@ -6,7 +6,8 @@ export function Keys({ press, silent = false }: { press: readonly string[]; sile
   return (
     <span className="keys" aria-hidden={silent || undefined}>
       {press.map((key) => (
-        <kbd key={key}><AnyWords>{key}</AnyWords></kbd>
+        // As a decoration they are drawn only. The button they stand on has a name of its own.
+        silent ? <kbd key={key} data-cap={key} /> : <kbd key={key}><AnyWords>{key}</AnyWords></kbd>
       ))}
     </span>
   )

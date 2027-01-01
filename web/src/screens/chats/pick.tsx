@@ -35,6 +35,7 @@ import './settings.css'
 
 interface PickProps {
   isLoading?: boolean | undefined
+  modelProblem?: string | undefined
   models: readonly ModelView[]
   accounts: readonly ChatAccount[]
   companyKeys?: CompanyKeys | undefined
@@ -55,7 +56,7 @@ interface PickProps {
 }
 
 interface NewChatProps extends PickProps {
-  /** `change`: only what was set here, or `null` for nothing. `isTab`: by Shift and Enter. */
+  /** `change`: only what was set here, or `null` for nothing. */
   onStart: (model: ModelView, change: Tuning | null, isTab: boolean) => void
   /** Chats can stand beside each other here, so it says how one becomes a tab. */
   hasTabs?: boolean
@@ -95,7 +96,7 @@ export function NewChat({ onStart, hasTabs = false, ...pick }: NewChatProps) {
         const paid = money.filter((one) => valueOf(plainSetting(one), model.usual) === true)
         return (
           <>
-          {paid.length > 0 && <Money settings={paid} isSure={saysMoney(model, about)} tuning={tuning} onMoney={change} noYes="It can be turned on in the chat. The Mac asks there" />}
+          {paid.length > 0 && <Money settings={paid} isSure={saysMoney(model, about)} tuning={tuning} onMoney={change} noYes="You can’t turn this back on while starting a chat." />}
           {small.length > 0 && <Popup
             label={`How ${model.name} is set`}
             side="top end"
@@ -194,7 +195,7 @@ interface AnyPickProps extends PickProps {
   settings?: (model: ModelView, more: MoreOfModel | undefined) => ReactNode
 }
 
-const whyWords: Record<NoTalk, { state: string; does?: string }> = {
+export const whyWords: Record<NoTalk, { state: string; does?: string }> = {
   sign_in: { state: 'Not signed in', does: 'Sign in…' },
   paid_key: { state: 'Uses a paid key. Sign in with your plan to use this account.', does: 'Sign in…' },
   own_key: { state: 'This plan key only works in the program. Add an API key for chats.' },
@@ -216,10 +217,10 @@ function Pick(props: AnyPickProps) {
 /** The key of a line in the list. An account that is off has a line of its own. */
 const keyOf = (model: ModelView) => `model ${String(model.id)}`
 
-function Inside({ onAddKey, models, accounts, isLoading, companyKeys, keyPrices, more = {}, last, onSignIn, onBrowseKeyModels, onManageKeys, isPending = false, refused, off, verb, onPick, lastIs = 'Used last', beginsOn, whyNot, noteOf, keys = false, above, settings, onClose }: AnyPickProps) {
+function Inside({ onAddKey, models, accounts, isLoading, modelProblem, companyKeys, keyPrices, more = {}, last, onSignIn, onBrowseKeyModels, onManageKeys, isPending = false, refused, off, verb, onPick, lastIs = 'Used last', beginsOn, whyNot, noteOf, keys = false, above, settings, onClose }: AnyPickProps) {
   const [typed, setTyped] = useState('')
   const [went, setWent] = useState<string | null>(null)
-  const { groups, off: offs } = inPicker(models, accounts, more, typed, isLoading)
+  const { groups, off: offs } = inPicker(models, accounts, more, typed, isLoading || !!modelProblem)
   const keySection = keyPickerSection(models, companyKeys, keyPrices, typed)
   const hasKeyItems = keySection.models.length > 0 || keySection.browse.length > 0
   const available = onAddKey ? companyKeys?.companies.filter((company) =>
@@ -318,7 +319,7 @@ function Inside({ onAddKey, models, accounts, isLoading, companyKeys, keyPrices,
           <div className="pick-left">
             {lines.length === 0 ? (
               <p className="pick-nothing" role="status">
-                {isLoading ? 'Looking for your models…' : models.length + accounts.length + (companyKeys?.keys.filter(({ state }) => state !== 'removed').length ?? 0) === 0
+                {modelProblem ? <Words>{modelProblem}</Words> : isLoading ? 'Looking for your models…' : models.length + accounts.length + (companyKeys?.keys.filter(({ state }) => state !== 'removed').length ?? 0) === 0
                   ? 'There is no model yet. Sign in to an AI account or add an API key under AI accounts.'
                   : <>No model is found for “<Words>{typed}</Words>”.</>}
               </p>
@@ -488,9 +489,12 @@ function Inside({ onAddKey, models, accounts, isLoading, companyKeys, keyPrices,
             >
               <Words>{model ? verb(model) : browseItem ? 'Choose a model…' : add ? 'Add a key…' : 'Choose a model'}</Words>
             </Button>
-            {keys && (
+            {keys && model && (
               <p className="pick-keys">
-                <Keys press={['⏎']} /> beside the others, <Keys press={['⇧', '⏎']} /> as a tab
+                <Keys press={['⏎']} /> side by side
+                <Button look="text" size="small" label="Start chat in a tab" off={offNow} isPending={isPending} onPress={() => { act(true) }}>
+                  <Keys press={['⇧', '⏎']} silent /> in a tab
+                </Button>
               </p>
             )}
           </div>

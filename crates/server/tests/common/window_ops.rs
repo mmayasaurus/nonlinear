@@ -421,6 +421,7 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             words: word.into(),
             files: Vec::new(),
             drawings: None,
+            purpose: None,
         }),
         WindowOp::Chats(ChatOp::GoOn { chat: 1 }),
         WindowOp::Chats(ChatOp::AskAgain { chat: 1 }),
@@ -480,6 +481,23 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
         WindowOp::Chats(ChatOp::MacStop { model: 1 }),
         WindowOp::Chats(ChatOp::MacBefore { model: 1 }),
         WindowOp::Chats(ChatOp::MacKey { model: 1 }),
+        WindowOp::Chats(ChatOp::Plan { project: 1 }),
+        WindowOp::Chats(ChatOp::Lead {
+            project: 1,
+            crew: 1,
+            model: 1,
+            tuning: Tuning::default(),
+        }),
+        WindowOp::Chats(ChatOp::Offers { chat: 1 }),
+        WindowOp::Chats(ChatOp::TakeOffer {
+            id: 1,
+            seal: word.into(),
+            taken: vec![],
+        }),
+        WindowOp::Chats(ChatOp::LeaveOffer {
+            id: 1,
+            seal: word.into(),
+        }),
         WindowOp::WaitingOnYou,
         WindowOp::ReadList {
             team: "TST".into(),

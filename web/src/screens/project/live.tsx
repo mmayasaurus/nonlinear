@@ -4,12 +4,13 @@ import { Dialog } from '../../parts/dialog.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { toast } from '../../parts/toast.tsx'
 import { useBasics, useDrafts, useNotNow, useSend, useStore, useUnsaved } from '../../store/hooks.tsx'
+import type { ProjectView } from '../../wire/ProjectView.ts'
 import type { NewProject as NewProjectOf } from '../../wire/NewProject.ts'
 import { ProjectRoom } from '../rooms/live.tsx'
 import { ProjectBrain } from '../brain/live.tsx'
 import { NewProjectCanvas, ProjectCanvases } from '../canvas/live.tsx'
 import { useToday } from '../brain/today.ts'
-import { ProjectPages } from '../docs/live.tsx'
+import { ProjectPages, useDocs } from '../docs/live.tsx'
 import { ProjectFolders } from '../folders/live.tsx'
 import { ProjectIssues } from '../issues/screen.tsx'
 import { useIsBuilt, useTeamShown } from '../shell/around.ts'
@@ -28,12 +29,22 @@ import { ProjectSettings } from './settings.tsx'
 export function Project(props: ScreenProps) {
   const { project, page } = props
   if (!project) return null
-  if (page === 'pages') return <ProjectPlace project={project} page="pages"><ProjectFolders project={project.id} /><ProjectPages project={project.id} /></ProjectPlace>
+  if (page === 'pages') return <PagesOfProject project={project} />
   if (page === 'canvases') return <ProjectPlace project={project} page="canvases" action={<NewProjectCanvas project={project} />}><ProjectCanvases project={project} /></ProjectPlace>
   if (page === 'room') return <ProjectRoom project={project} />
   if (page === 'issues') return <ProjectIssues {...props} />
   if (page === 'brain') return <ProjectPlace project={project} page="brain"><ProjectBrain project={project} /></ProjectPlace>
   return <ProjectPlace project={project} page="plan"><LivePlan project={project} /></ProjectPlace>
+}
+
+function PagesOfProject({ project }: { project: ProjectView }) {
+  const docs = useDocs(project.id)
+  return (
+    <ProjectPlace project={project} page="pages" isQuiet={docs.pages?.length === 0 && !docs.files?.length}>
+      <ProjectFolders project={project.id} />
+      <ProjectPages project={project.id} docs={docs} />
+    </ProjectPlace>
+  )
 }
 
 export function SettingsOfProject({ project }: ScreenProps) {

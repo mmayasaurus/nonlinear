@@ -1,4 +1,7 @@
 import type { ScreenPart } from '../../wire/ScreenPart.ts'
+import { addressOf } from '../shell/screen.ts'
+
+export const canvasHref = (id: number) => addressOf('/canvas/:canvas', { canvas: String(id) })
 
 // What a part of a screen is called, on the drawing, in the list and in a note.
 
@@ -12,6 +15,9 @@ export const chosenOf = (line: string): Chosen | null => {
   const at = line.lastIndexOf('|')
   return at < 0 ? null : { id: line.slice(0, at), path: line.slice(at + 1) }
 }
+/** In the list and under the pointer, a shape ID may itself contain "|". None starts with "#". */
+export const partKey = (part: Chosen) => `#${lineOf(part)}`
+export const partAtKey = (key: string) => key.startsWith('#') ? chosenOf(key.slice(1)) : null
 
 const roles: Record<string, string> = { box: 'area', section: 'area', main: 'area', aside: 'area', article: 'area', figure: 'picture' }
 export const roleOf = ({ role }: ScreenPart) => roles[role] ?? role

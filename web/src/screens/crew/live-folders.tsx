@@ -20,7 +20,7 @@ const FOLDERS = { window: 'name_folders' } as const satisfies Look
 /** An answer is a change of a question, and the switch one of the settings. The names are those of
     the crew. */
 const byFolders: GoesBy = { parts: ['asks', 'prefs', 'crew'] }
-const byAsks: GoesBy = { parts: ['asks', 'crew'] }
+export const byAsks: GoesBy = { parts: ['asks', 'crew'] }
 
 const pageOfCrew = (page?: string) => addressOf('/crew/:page?', page === undefined ? {} : { page })
 

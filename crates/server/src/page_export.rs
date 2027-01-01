@@ -3,7 +3,7 @@ use std::collections::{HashMap, HashSet};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-use nonlinear_core::{Actor, PageForExport, Store, file_addresses};
+use nonlinear_core::{Actor, FileIn, PageForExport, Store, file_addresses};
 use nonlinear_wire::name_key;
 use serde_json::{Value, json};
 
@@ -119,6 +119,10 @@ fn copy_files(
         while !used.insert(name_key(&name)) {
             number += 1;
             name = format!("{stem} {number}{ending}");
+            // The original can already be as long as the disk takes.
+            if nonlinear_core::file_name(&name).is_err() {
+                name = FileIn::numbered_name(&whole, number);
+            }
         }
         let copied = kept
             .get(&file.id)
@@ -209,5 +213,18 @@ mod tests {
             "![](../files/a%20b%202.png#width=50)"
         );
         assert_eq!(read("files/a b.png") + &read("files/a b 2.png"), "oneone");
+
+        let long = format!("{}.png", "a".repeat(251));
+        let mut pages = vec![page(1, None, "One", 1), page(2, None, "Two", 2)];
+        for one in &mut pages {
+            one.files[0].name = long.clone();
+        }
+        let root = write(top.path(), pages, &kept).unwrap();
+        let second = FileIn::numbered_name(&long, 2);
+        assert_eq!(
+            std::fs::read_to_string(root.join("Two.md")).unwrap(),
+            format!("![](files/{second}#width=50)")
+        );
+        assert!(root.join("files").join(second).is_file());
     }
 }

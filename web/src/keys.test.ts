@@ -65,13 +65,14 @@ test('behind an open dialog or menu no key does anything', () => {
   expect(readKey(macGuide, at('dialog'))).toEqual({})
 })
 
-test('while somebody types, only ⌘K, ⌘?, ⌘Enter and Esc are ours', () => {
+test('while somebody types, only ⌘K, ⌃⌘S, ⌘?, ⌘Enter and Esc are ours', () => {
   const typing = at('issue', { isTyping: true })
   const everyKey = ['a', 'c', 'g', 'i', 'j', 'k', 'l', 'm', 'p', 's', 'w', 'x', '/', '?', ' ', 'Enter', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', '⌘z', '⌘a']
   for (const where of ['page', 'list', 'issue'] as const) {
     for (const key of everyKey) expect(readKey(press(key), { ...typing, where }), `${where} ${key}`).toEqual({})
   }
   expect(does('⌘k', typing)).toBe('command')
+  expect(does('⌃⌘s', typing)).toBe('main-sidebar')
   expect(readKey(macGuide, typing).does).toBe('guide')
   expect(does('⌘?', typing)).toBe('guide')
   expect(does('⇧⌘?', typing)).toBe('guide')
@@ -89,8 +90,9 @@ test('G and then a letter goes somewhere, and that letter means nothing else', (
   expect(after('m')).toEqual({ does: 'mine', took: true })
   expect(after('a')).toEqual({ does: 'all', took: true })
   expect(after('c')).toEqual({ does: 'crew', took: true })
+  expect(after('p')).toEqual({ does: 'projects', took: true })
   // Not "select it", and not "status".
-  for (const key of ['x', 's', 'p', 'j', '/', 'Escape']) expect(after(key), key).toEqual({ took: true })
+  for (const key of ['x', 's', 'j', '/', 'Escape']) expect(after(key), key).toEqual({ took: true })
   // A second G begins anew.
   expect(after('g')).toEqual({ begun: 1_300 })
   // With ⌘ it is a shortcut of its own.

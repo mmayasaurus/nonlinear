@@ -1,29 +1,28 @@
 ---
-title: API keys
+title: API keys and spending limits
 chapter: Working with agents
 related: [ai-accounts, chats]
 words: [api key, spending limit, models, cost, keychain, custom service]
-files: [web/src/screens/keys/keys-section.tsx, web/src/screens/keys/key-form.tsx, web/src/screens/keys/key-dialogs.tsx, web/src/screens/keys/key-models.tsx, web/src/screens/keys/live-keys.tsx]
+files: [web/src/screens/keys/, crates/core/src/company_keys.rs, web/src/screens/chats/pick.tsx, crates/server/src/talk/keyed.rs]
 gallery: [keys]
-checked: 2026-12-30 c89564273
+checked: 2026-12-31 c2a2120e79
 tried: not yet
 ---
-Use an API key to chat with models from a supported AI company or a compatible service of your own. Your key stays in your Mac’s Keychain, and Nonlinear shows only the last four characters. The provider may charge you for each request.
+An API key lets you chat with a provider that may charge you for each request.
 
 ## Steps
 
-1. Open `screen:/crew/accounts` and press `button:Add a key` under **API keys**.
-2. Pick a company from the list, or choose **Another service** to enter a base URL, API format, authentication choice, and optional token prices.
-3. Enter a name and choose a dollar cap or `button:No limit` for both the daily limit and the monthly limit.
-4. Press `button:Save and enter key…`, then paste your key in the Mac’s password window. If you chose **No key needed** for a custom service, press `button:Add service` instead.
-5. Open the key’s three-dots menu and choose `button:Models…` to search models, star favorites, or type any model ID to start a chat in `screen:/chats`.
+1. In `screen:/crew/accounts`, under **API keys**, choose `button:Add a key…`. Pick a company and enter a name.
+2. For **Another service**, enter the **Base URL** and choose **API format** and **Authentication**. You can enter prices per million tokens.
+3. For **Daily limit** and **Monthly limit**, choose **Set a limit** and enter a dollar amount, or choose **No limit**. Check **Monthly reset**.
+4. Choose `button:Save and enter key…`. Paste your key in the Mac’s password window. It goes directly to Keychain. If you chose **No key needed**, choose `button:Add service` instead.
+5. In the key’s three-dot menu, choose `button:Models…`. Search or enter a model ID. The star keeps a listed model at the top. Choose `button:Start chat` to begin.
+6. To cap spending across keys each calendar month, choose `button:Set all-keys limit…` or `button:Change limit…`.
 
 ## Good to know
 
-- Nonlinear never picks an API key for you automatically. In `screen:/chats`, open `button:New chat` or `button:Every model…` and choose a model under **API keys**.
-- In chats that use an API key, look below the message box for a reminder that the chat costs real money and a running total.
-- If a company doesn’t report a model’s price, Nonlinear shows “Price not reported”. It never assumes the model is free. Press `button:Refresh` in the model list to fetch updated prices and models.
-- You can set a shared calendar-month spending limit across all keys on `screen:/crew/accounts`. Spending totals are estimates, not your official bill.
-- If a provider rejects the reply limit and doesn’t report thinking tokens, it can still charge for them and put you over your spending limit.
-- Restoring from a backup pauses API keys until you confirm or re-enter them, because spending since the backup is not in Nonlinear’s count.
-- Open a key’s three-dots menu to `button:Edit…`, `button:Replace the key…`, or `button:Remove…`. Removing a key deletes it from Keychain and keeps its spending history. The key still works at the company until you revoke it there.
+- Nonlinear never chooses an API key for you. In `screen:/chats`, choose `button:New chat` or `button:Every model…`, then a model under **API keys**. Look below the message box for the running cost.
+- The first limit you reach stops new messages. If a provider rejects the reply limit and doesn’t report thinking tokens, it can still charge for them. **You can spend more than your limit.** Totals are estimates. Check the provider’s bill.
+- **Price not reported** doesn’t mean free. With a limit, you need a price. Choose `button:Refresh` in the model list or pick a priced model. For **Another service**, enter the prices under `button:Edit…`.
+- Restoring a backup pauses keys. Check spending since the backup before choosing `button:Re-enter key…` or `button:Use again`. Those charges are missing from the totals.
+- The three-dot menu also has `button:Edit…`, `button:Replace the key…` and `button:Remove…`. Removing a key clears it from Keychain and keeps spending history. It still works at the provider until you revoke it there.
