@@ -296,7 +296,7 @@ pub(crate) fn take_back(tx: &Tx, event: &crate::undo::Event) -> Result<String, C
     let after: Time = serde_json::from_value(event.after.clone())?;
     if saved(tx.conn)? != after {
         return Err(CoreError::Invalid(
-            "The time limit changed. Check Keep conversations before changing it again.".into(),
+            "The time limit changed. Check Chat history before changing it again.".into(),
         ));
     }
     // An old, shorter time must not silently move other conversations.
@@ -306,7 +306,7 @@ pub(crate) fn take_back(tx: &Tx, event: &crate::undo::Event) -> Result<String, C
     }
     set_time(tx, before.days, before.also_here, pause)?;
     Ok(if pause {
-        "Restored the previous time limit. Check it in Keep conversations before it starts again."
+        "Restored the previous time limit. Check it in Chat history before it starts again."
     } else {
         "Restored the previous time limit for conversations."
     }
