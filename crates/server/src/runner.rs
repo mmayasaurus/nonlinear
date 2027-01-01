@@ -310,7 +310,7 @@ fn memory_notice(mode: &str, context: ChatContext) -> &'static str {
         return "";
     }
     match (mode, context.ask) {
-        (GO, MemoryAsk::Always) => ". Saving memories still asks.",
+        (GO, MemoryAsk::Always) => ". You’ll still be asked before a memory is saved.",
         (ASK, MemoryAsk::Never) => ". Memories are saved without asking.",
         _ => "",
     }
@@ -852,7 +852,7 @@ impl Work {
         } else if context.read_only {
             "Read only"
         } else if self.codex() {
-            "As in its own app. Codex saves memories without telling Nonlinear first. You can turn its memory off instead."
+            "As in its own app. Nonlinear can’t ask before Codex saves a memory. You can turn off memory for Codex."
         } else {
             match context.ask {
                 MemoryAsk::Always => "As in its own app. Always ask before saving memories.",
@@ -1259,7 +1259,7 @@ impl Work {
         }
         let shown = match (memory, command) {
             (Some(preview), _) => format!(
-                "Claude will use this in your later sessions in {}.\n\n{}\n\nTool · {tool}{}\n{}\n\n{}",
+                "Claude can use this in future sessions in {}.\n\n{}\n\nTool · {tool}{}\n{}\n\n{}",
                 visible(
                     self.folder
                         .repository

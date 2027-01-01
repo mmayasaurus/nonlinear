@@ -95,7 +95,7 @@ export function ContextControl({ level: { project, chat, program }, works, field
   const choices: { id: Choice; name: string }[] = []
   const effective = (value: Choice) => value === 'read' && !canRead ? 'off' : value
   if (inherited) {
-    choices.push({ id: 'above', name: `Default: ${names[effective(inherited.value)].toLowerCase()}, from ${inherited.source}` })
+    choices.push({ id: 'above', name: `Default from ${inherited.source} · ${names[effective(inherited.value)]}` })
   }
   if (field === 'ask') {
     for (const id of ['follow', 'always', 'never'] as const) choices.push({ id, name: names[id] })
@@ -110,7 +110,7 @@ export function ContextControl({ level: { project, chat, program }, works, field
     <>
       <div className="context-setting">
         <span>{label}{memory && project === undefined && chat === undefined && program !== 'codex' && (
-          <About what="Whose memory is this?">{program === 'claude' ? claude : `${claude} ${codex}`}</About>
+          <About what="How memory is shared">{program === 'claude' ? claude : `${claude} ${codex}`}</About>
         )}</span>
         <Picker label={chat === undefined ? `${label}, ${mode}` : label} none="Choose" width={320} choices={choices} value={effective(current)} off={off} caret onChange={change} {...(onOpenChange && { onOpenChange })} />
         <Refused what="Not changed.">{refused}</Refused>
@@ -125,8 +125,8 @@ export function ContextControl({ level: { project, chat, program }, works, field
 }
 
 function Saving({ program, value, children }: { program: AiProgram | undefined; value: Choice; children: ReactNode }) {
-  if (program === 'codex') return <p>Codex saves memories without telling Nonlinear first. You can turn its memory off instead.</p>
-  if (value !== 'app') return <p>Ask before saving memories is off. {value === 'read' ? 'Memory is read only.' : 'Memory is off.'}</p>
+  if (program === 'codex') return <p>Nonlinear can’t ask before Codex saves a memory. You can turn off memory for Codex.</p>
+  if (value !== 'app') return <p>You won’t be asked to save memories. {value === 'read' ? 'Memory is read only.' : 'Memory is off.'}</p>
   return children
 }
 
@@ -148,22 +148,22 @@ function SharedMemory() {
 
 /** Defaults for working chats and for chats without a project stay separate. */
 export function ContextDefaults({ control, ...level }: Level & { control?: ComponentType<SettingProps> | undefined }) {
-  if (level.program && level.program !== 'claude' && level.program !== 'codex') return <p>Memory and rule files · Not in Nonlinear yet</p>
+  if (level.program && level.program !== 'claude' && level.program !== 'codex') return <p>Memory and rule files aren’t available for this model in Nonlinear.</p>
   return (
     <div className="chat-context">
       <h3>Work in a project</h3>
       <Pair level={level} works control={control} />
-      {level.program === undefined && <p>Read only in a project works with Codex. Other programs leave memory off. Only Claude Code can ask before saving.</p>}
+      {level.program === undefined && <p>In project chats, only Codex supports read-only memory. Other programs turn memory off if you choose Read only. Only Claude Code can ask before saving memories.</p>}
       {level.project !== undefined && <p>{claude}</p>}
       {(level.project !== undefined || level.program === 'codex') && <SharedMemory />}
-      {level.agent !== undefined && <p>When you choose Default, a project’s own setting comes before All agents.</p>}
+      {level.agent !== undefined && <p>Default uses the project’s setting, if there is one. Otherwise, it uses the setting for all agents.</p>}
       {level.project === undefined && (
         <>
           <h3>Just talk</h3>
           <Pair level={level} works={false} control={control} />
         </>
       )}
-      <p>Changes apply to the next message. In a working chat, approve more access under Memory and rule files in the Mac pane.</p>
+      <p>Changes take effect with your next message. To grant more access in a project chat, choose Project access…, then Memory and rule files… on your Mac.</p>
     </div>
   )
 }
@@ -186,7 +186,7 @@ export function ChatContext({ row }: { row: ChatRow }) {
   const missing = which !== 0 && agent === undefined
   const { change, onOpenChange, off, refused } = useChange(key, raw)
   const program = 'account' in row.place ? row.place.account.program : undefined
-  if (program !== 'claude' && program !== 'codex') return <p>Memory and rule files · Not in Nonlinear yet</p>
+  if (program !== 'claude' && program !== 'codex') return <p>Memory and rule files aren’t available for this model in Nonlinear.</p>
   return (
     <section aria-label="Memory and rules" className="chat-context">
       {(crew.length > 0 || missing) && (
@@ -197,11 +197,11 @@ export function ChatContext({ row }: { row: ChatRow }) {
           <Refused what="Not changed.">{refused}</Refused>
         </div>
       )}
-      {missing ? <p>Memory and rule files are off. Choose another agent or No agent to change them.</p> :
+      {missing ? <p>This agent is no longer available. Memory and rule files are off. Choose another agent or No agent to change these settings.</p> :
         <Pair level={{ project: row.work?.project, agent, chat: row.id, program }} works={!!row.work} />}
       {program === 'claude' && <p>{claude}</p>}
       {program === 'codex' && <><SharedMemory /><p>Memories stay off until you turn them on in Codex.</p></>}
-      <p>Changes apply to your next message. They can’t remove words already in the chat.</p>
+      <p>Changes take effect with your next message. Anything already in the chat stays there.</p>
       {row.work && <p>To allow more, open the mode below the message box and choose Memory and rule files.</p>}
       <h3>What it can do</h3>
       <p>Helpers, skills, MCP servers and hooks · Not in Nonlinear yet</p>

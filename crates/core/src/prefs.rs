@@ -23,7 +23,7 @@ impl Store {
     pub fn set_pref(&self, ctx: &Ctx, key: &str, value: Value) -> Result<(), CoreError> {
         if key.starts_with("chat-context.") {
             return Err(CoreError::Invalid(
-                "Open Memory and rules and choose the setting again.".into(),
+                "Open Memory and rules, then choose the setting again.".into(),
             ));
         }
         if key.starts_with(DRAFT) {

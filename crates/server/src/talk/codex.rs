@@ -434,7 +434,7 @@ impl Servers {
             let path = Path::new(source.as_str().ok_or_else(version)?);
             if own.iter().any(|file| file == path) {
                 if !run.context.rules {
-                    return Err(TalkError::Says("Codex loaded this account’s rule file even with Rule files off. Move AGENTS.md or AGENTS.override.md out of the account folder, or turn on Rule files in the chat and try again.".into()));
+                    return Err(TalkError::Says("Codex loaded this account’s rule file even though Rule files is off. Move AGENTS.md or AGENTS.override.md out of the account folder, or turn on Rule files for this chat. Then try again.".into()));
                 }
                 continue;
             }

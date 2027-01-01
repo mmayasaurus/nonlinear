@@ -184,7 +184,7 @@ fn set(tx: &Tx, key: &str, from: &Value, to: &Value) -> Result<bool, CoreError> 
     let side = |value: &Value| json!({"key":key, "value":value});
     if &now != from {
         return Err(CoreError::Invalid(format!(
-            "Another window changed this setting. Kept “{}”. You chose “{}”. Check both and choose again.",
+            "Another window changed this setting to “{}”. You chose “{}”. Review both and choose again.",
             describe(&side(&now)),
             describe(&side(to))
         )));
@@ -249,7 +249,7 @@ pub(crate) fn take_back(tx: &Tx, event: &Event) -> Result<String, CoreError> {
     let key = event.after["key"].as_str().unwrap_or_default();
     if !set(tx, key, &event.after["value"], &event.before["value"])? {
         return Err(CoreError::Invalid(
-            "The previous setting is already in place.".into(),
+            "This setting already has its previous value.".into(),
         ));
     }
     Ok("Restored your previous chat setting.".into())

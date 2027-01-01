@@ -373,7 +373,7 @@ async fn only_the_mac_can_give_this_chat_this_folder_and_this_command() {
                 );
                 assert!(
                     pane.text
-                        .starts_with("Claude will use this in your later sessions in /")
+                        .starts_with("Claude can use this in future sessions in /")
                 );
                 assert!(pane.text.contains("MEMORY.md\n  | A note for later"));
             }
@@ -513,7 +513,7 @@ async fn only_the_mac_can_give_this_chat_this_folder_and_this_command() {
     s.call(&page, pane(None)).await.ok();
     assert_eq!(
         page_of(&s, &page, chat).await["chat"]["work"]["mode"],
-        "Go ahead. Saving memories still asks."
+        "Go ahead. You’ll still be asked before a memory is saved."
     );
     let memory = format!("chat-context.work.memory.chat.{chat}");
     for (decision, switched_off) in [
