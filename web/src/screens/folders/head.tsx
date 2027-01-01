@@ -15,7 +15,7 @@ interface FolderHeadProps {
 export function FolderHead({ steps, children }: FolderHeadProps) {
   const last = steps.at(-1)?.name ?? ''
   return (
-    <header className="folder-head">
+    <header className="folder-head" data-actions={children ? true : undefined}>
       <nav aria-label="Where you are">
         {steps.slice(0, -1).map(({ name, href }, i) => (
           <span key={i} className="folder-step">

@@ -1,3 +1,5 @@
+import { Actions } from '../../parts/actions/actions.tsx'
+import { NoticeActions } from '../../parts/actions/lines.tsx'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { sendKeyCaps, sendKeyHint, sendsHere } from '../../keys.ts'
 import { whileAway } from '../../parts/away.ts'
@@ -146,7 +148,16 @@ export function Inbox(props: InboxProps) {
   const group = (key: string, title: string, some: readonly NewsLine[], more: Partial<PaneGroup>): PaneGroup[] =>
     some.length === 0
       ? []
-      : [{ key, title, note: some.length, ...more, items: some.map((line) => ({ key: String(line.id), said: lineSaid(line, props), content: <Line line={line} row={rowOf(line, props)} projects={props.projects} /> })) }]
+      : [{ key, title, note: some.length, ...more, items: some.map((line) => {
+          const said = lineSaid(line, props)
+          const issue = rowOf(line, props)
+          return {
+            key: String(line.id), said, content: <Line line={line} row={issue} projects={props.projects} />,
+            actions: <Actions inside name={said} href={`/inbox?open=${String(line.id)}`}>
+              <NoticeActions issue={issue && props.hrefOf(issue.id)} read={() => { read([line.id]) }} off={off ?? (line.read_at === null ? undefined : 'Already read')} />
+            </Actions>,
+          }
+        }) }]
   // A line that nobody read yet can be older than that.
   const isSince = since !== null && [...look, ...well].every(({ at }) => at >= since)
   const awayPart = <>While you were away{isSince && <small>Since <When at={since} /></small>}</>

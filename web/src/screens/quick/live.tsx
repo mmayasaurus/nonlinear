@@ -8,11 +8,15 @@ import { isEmpty } from '../new/draft.ts'
 import { newIssuesOf } from '../new/filing.ts'
 import { aboutNew, draftIn, textsIn } from '../new/kept.ts'
 import { useAlike } from '../new/live.tsx'
+import { entryNow, useGo } from '../shell/router.tsx'
+import { addressOf, type ScreenProps } from '../shell/screen.ts'
 import { AwayBar } from '../shell/bars.tsx'
 import { QuickAdd, type QuickAddProps } from './quick-add.tsx'
 
-/** A window of its own. It doesn't ask for the sidebar, history or other pages' commands. */
-export function LiveQuick() {
+/** Only the small window itself asks the Mac to resize or hide it. */
+export function LiveQuick({ close }: Partial<Pick<ScreenProps, 'close'>>) {
+  const go = useGo()
+  const Frame = close ? 'section' : 'main'
   const store = useStore()
   const basics = useBasics()
   const standing = useStanding()
@@ -32,13 +36,18 @@ export function LiveQuick() {
   const box = useRef<HTMLElement>(null)
 
   const leave = useCallback((issue?: string) => {
+    if (close) {
+      if (issue) go.to(addressOf('/issue/:issue', { issue }))
+      else close()
+      return
+    }
     // The Mac can hide this window even if its server has stopped.
     if (!issue && !window.dispatchEvent(new Event('nonlinear:hide-quick', { cancelable: true }))) return
     store.call({ window: { quick: issue ? { open: { issue } } : 'hide' } }).catch((why: unknown) => {
       setAdded(null)
       toast({ text: issue ? `Open ${issue} in Nonlinear.` : 'Quick Add couldn’t close.', note: why instanceof Error ? why.message : 'Try again.', wrong: true })
     })
-  }, [store])
+  }, [store, close, go])
 
   useLayoutEffect(() => {
     if (hasTeam) {
@@ -54,8 +63,9 @@ export function LiveQuick() {
 
   useLayoutEffect(() => {
     document.title = 'Quick Add'
+    const entry = entryNow()
     const saved = its.shows((one) => {
-      if (!one) return
+      if (!one || entryNow() !== entry) return
       if (opens.current) leave(one.id)
       else setAdded(one)
     })
@@ -89,7 +99,7 @@ export function LiveQuick() {
 
   useLayoutEffect(() => {
     const main = box.current
-    if (!main) return
+    if (!main || close) return
     let pending: number | undefined
     let fitting = false
     const fit = () => {
@@ -117,11 +127,11 @@ export function LiveQuick() {
       pending = undefined
       size.disconnect()
     }
-  }, [store])
+  }, [store, close])
 
   return (
     <>
-      <main className="quick-window" ref={box}>
+      <Frame className="quick-window" ref={box}>
         <h1 className="unseen">Quick Add</h1>
         <AwayBar standing={standing} onTryNow={store.tryNow} />
         {!hasTeam ? (
@@ -153,8 +163,8 @@ export function LiveQuick() {
             onClose={() => { leave() }}
           />
         )}
-      </main>
-      <Toasts><NotSaved /></Toasts>
+      </Frame>
+      {!close && <Toasts><NotSaved /></Toasts>}
     </>
   )
 }

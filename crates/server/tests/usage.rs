@@ -215,7 +215,13 @@ fn counts(read: i64, written: i64, read_again: i64, sessions: i64) -> Counts {
         written,
         read_again,
         sessions,
+        would_have_cost: None,
     }
+}
+
+fn priced(mut counts: Counts, micros: i64, partial: bool) -> Counts {
+    counts.would_have_cost = Some(nonlinear_core::TokenPrice { micros, partial });
+    counts
 }
 
 const RUN: &str = "0b6f3c1e-52a7-4a53-9d53-7d1f2b0c8e11";
@@ -941,7 +947,8 @@ fn the_price_of_an_answer_goes_by_all_of_it_and_by_its_parts() {
             "beside-fast geo-us 20 0 0",
             "fast tier-priority geo-us 1 0 0",
             "standard geo-us 20 0 0",
-            "standard tier-priority geo-us 120002 0 0",
+            "standard tier-priority geo-us 1 0 0",
+            "standard tier-priority geo-us over-32k 120001 0 0",
             "standard tier-priority geo-us over-some 300006 0 0",
             "tier-priority 30 0 0",
         ]
@@ -1198,13 +1205,19 @@ fn codex_says_the_sum_and_what_the_last_request_took() {
         ],
     );
     w.look();
-    assert_eq!(w.of(AiProgram::Codex), counts(1800, 80, 1200, 1));
+    assert_eq!(
+        w.of(AiProgram::Codex),
+        priced(counts(1800, 80, 1200, 1), 12000, false)
+    );
     // It goes by what came before, also in the next look.
     write(&one, &[w.count([3500, 1500, 90], [500, 300, 10])]);
     let look = w.look();
     assert_eq!(look.files, 1);
     assert!(look.bytes < 1000);
-    assert_eq!(w.of(AiProgram::Codex), counts(2000, 90, 1500, 1));
+    assert_eq!(
+        w.of(AiProgram::Codex),
+        priced(counts(2000, 90, 1500, 1), 13450, false)
+    );
     assert_eq!(w.not_understood(1), 0);
     assert_eq!(w.tokens().models[0].name.as_deref(), Some("gpt-5.5"));
 }
@@ -1328,7 +1341,10 @@ fn what_doesnt_add_up_in_a_file_of_codex_isnt_counted() {
     // Nobody says whose this is.
     write(&w.codex("two.jsonl"), &[w.count([7, 0, 0], [7, 0, 0])]);
     w.look();
-    assert_eq!(w.of(AiProgram::Codex), counts(200, 20, 0, 1));
+    assert_eq!(
+        w.of(AiProgram::Codex),
+        priced(counts(200, 20, 0, 1), 1600, false)
+    );
     assert_eq!(w.not_understood(1), 5);
 }
 
@@ -1351,7 +1367,10 @@ fn a_copied_session_of_codex_counts_only_what_is_its_own() {
         &[turn(Some(T4)), w.count([2300, 0, 230], [300, 0, 30])],
     );
     w.look();
-    assert_eq!(w.of(AiProgram::Codex), counts(2300, 230, 0, 2));
+    assert_eq!(
+        w.of(AiProgram::Codex),
+        priced(counts(2300, 230, 0, 2), 18400, false)
+    );
     assert_eq!(w.not_understood(1), 0);
 
     // The first one is gone, or was never there. The copy still has only its own.
@@ -1365,7 +1384,10 @@ fn a_copied_session_of_codex_counts_only_what_is_its_own() {
         &[turn(Some(T4)), w.count([2300, 0, 230], [300, 0, 30])],
     );
     w.look();
-    assert_eq!(w.of(AiProgram::Codex), counts(300, 30, 0, 1));
+    assert_eq!(
+        w.of(AiProgram::Codex),
+        priced(counts(300, 30, 0, 1), 2400, false)
+    );
 }
 
 #[test]
@@ -1429,17 +1451,26 @@ fn an_answer_of_codex_with_a_name_counts_by_that_and_not_by_the_sum_too() {
         ],
     );
     w.look();
-    assert_eq!(w.of(AiProgram::Codex), counts(5257, 531, 50, 1));
+    assert_eq!(
+        w.of(AiProgram::Codex),
+        priced(counts(5257, 531, 50, 1), 800, true)
+    );
     // Also if the sum comes only in the next look.
     write(&one, &[w.count([307, 50, 31], [7, 0, 1])]);
     w.look();
-    assert_eq!(w.of(AiProgram::Codex), counts(5257, 531, 50, 1));
+    assert_eq!(
+        w.of(AiProgram::Codex),
+        priced(counts(5257, 531, 50, 1), 800, true)
+    );
     let mini = || ("gpt-5.5-mini".to_owned(), [5157, 521, 50]);
     assert_eq!(by_model(&w), [("gpt-5.5".into(), [100, 10, 0]), mini()]);
     // One without a name before it counts as it did, also if it took as much as another one.
     write(&one, &[w.count([314, 50, 32], [7, 0, 1])]);
     w.look();
-    assert_eq!(w.of(AiProgram::Codex), counts(5264, 532, 50, 1));
+    assert_eq!(
+        w.of(AiProgram::Codex),
+        priced(counts(5264, 532, 50, 1), 865, true)
+    );
     assert_eq!(w.not_understood(1), 0);
 
     let mut nobody = record(&w, T1, "resp_4", [1, 0, 1], [1, 0, 1]);
@@ -1450,7 +1481,10 @@ fn an_answer_of_codex_with_a_name_counts_by_that_and_not_by_the_sum_too() {
     let nothing = record(&w, T1, "resp_6", [0, 0, 0], [0, 0, 0]);
     write(&one, &[nobody, nameless, broken, nothing]);
     w.look();
-    assert_eq!(w.of(AiProgram::Codex), counts(5264, 532, 50, 1));
+    assert_eq!(
+        w.of(AiProgram::Codex),
+        priced(counts(5264, 532, 50, 1), 865, true)
+    );
     assert_eq!(w.not_understood(1), 3);
 }
 
@@ -1848,13 +1882,19 @@ fn a_session_of_codex_goes_on_after_its_window_was_full() {
         ],
     );
     w.look();
-    assert_eq!(w.of(AiProgram::Codex), counts(125, 13, 0, 1));
+    assert_eq!(
+        w.of(AiProgram::Codex),
+        priced(counts(125, 13, 0, 1), 1015, false)
+    );
     assert_eq!(w.not_understood(1), 0);
     // The new sum reaches the same numbers as before the window filled up.
     let same = after([100, 0, 10], [75, 0, 7]);
     write(&w.codex("one.jsonl"), &[same.clone(), same]);
     w.look();
-    assert_eq!(w.of(AiProgram::Codex), counts(200, 20, 0, 1));
+    assert_eq!(
+        w.of(AiProgram::Codex),
+        priced(counts(200, 20, 0, 1), 1600, false)
+    );
     assert_eq!(w.not_understood(1), 0);
 
     // A name still waiting in the old window can't take the first sum of the new one.
@@ -1870,7 +1910,10 @@ fn a_session_of_codex_goes_on_after_its_window_was_full() {
     w.look();
     write(&w.codex("two.jsonl"), &[full, first.clone(), first]);
     w.look();
-    assert_eq!(w.of(AiProgram::Codex), counts(400, 40, 0, 2));
+    assert_eq!(
+        w.of(AiProgram::Codex),
+        priced(counts(400, 40, 0, 2), 1600, true)
+    );
     assert_eq!(w.not_understood(1), 0);
 }
 
@@ -1925,7 +1968,10 @@ fn a_session_that_was_put_away_counts_once_and_a_packed_one_says_so() {
     fs::rename(w.codex("two.jsonl"), w.codex("two.jsonl.zst")).unwrap();
     w.look();
     w.look();
-    assert_eq!(w.of(AiProgram::Codex), counts(20, 2, 0, 2));
+    assert_eq!(
+        w.of(AiProgram::Codex),
+        priced(counts(20, 2, 0, 2), 160, false)
+    );
     assert_eq!(w.tokens().programs[1].not_read, 1);
     assert_eq!(w.skipped(AiProgram::Codex), ["The file is packed."]);
     // One that was packed before anybody counted it.
@@ -1937,7 +1983,10 @@ fn a_session_that_was_put_away_counts_once_and_a_packed_one_says_so() {
 
     fs::rename(w.codex("two.jsonl.zst"), w.codex("two.jsonl")).unwrap();
     w.look();
-    assert_eq!(w.of(AiProgram::Codex), counts(40, 4, 0, 2));
+    assert_eq!(
+        w.of(AiProgram::Codex),
+        priced(counts(40, 4, 0, 2), 320, false)
+    );
     assert_eq!(w.tokens().programs[1].not_read, 1);
 }
 
@@ -2144,7 +2193,7 @@ fn cut_off_anywhere_it_comes_to_the_same() {
     fill(&whole);
     whole.look();
     let of = |w: &World| (w.of(AiProgram::Claude), w.of(AiProgram::Codex));
-    assert_eq!(of(&whole).1, counts(190, 19, 0, 1));
+    assert_eq!(of(&whole).1, priced(counts(190, 19, 0, 1), 1520, false));
 
     for patience in [0, 1, 2, 7] {
         let w = World::new();

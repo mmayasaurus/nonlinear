@@ -19,6 +19,9 @@ pub const GUIDE: &str = "nonlinear:guide";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Entry {
     Open,
+    NewTab,
+    CloseTab,
+    CloseWindow,
     NewIssue,
     QuickAdd,
     Waiting,
@@ -30,7 +33,10 @@ pub enum Entry {
 
 impl Entry {
     #[cfg(test)]
-    const ALL: [Entry; 8] = [
+    const ALL: [Entry; 11] = [
+        Entry::NewTab,
+        Entry::CloseTab,
+        Entry::CloseWindow,
         Entry::Open,
         Entry::NewIssue,
         Entry::QuickAdd,
@@ -43,6 +49,9 @@ impl Entry {
 
     pub fn id(self) -> &'static str {
         match self {
+            Entry::NewTab => "new-tab",
+            Entry::CloseTab => "close-tab",
+            Entry::CloseWindow => "close-window",
             Entry::Open => "open",
             Entry::QuickAdd => "quick-add",
             Entry::NewIssue => "new-issue",
@@ -56,6 +65,9 @@ impl Entry {
 
     pub fn of(id: &str) -> Option<Entry> {
         Some(match id {
+            "new-tab" => Entry::NewTab,
+            "close-tab" => Entry::CloseTab,
+            "close-window" => Entry::CloseWindow,
             "open" => Entry::Open,
             "quick-add" => Entry::QuickAdd,
             "new-issue" => Entry::NewIssue,
@@ -124,7 +136,21 @@ pub fn of_the_app(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         .text(Entry::NewIssue.id(), "New issue")
         .text(Entry::QuickAdd.id(), "Quick Add")
         .separator()
-        .close_window_with_text("Close window")
+        .item(&MenuItem::with_id(
+            app,
+            Entry::NewTab.id(),
+            "New tab",
+            true,
+            Some("CmdOrCtrl+T"),
+        )?)
+        .item(&MenuItem::with_id(
+            app,
+            Entry::CloseTab.id(),
+            "Close tab",
+            true,
+            Some("CmdOrCtrl+W"),
+        )?)
+        .text(Entry::CloseWindow.id(), "Close window")
         .build()?;
     let edit = SubmenuBuilder::new(app, "Edit")
         .undo_with_text("Undo")

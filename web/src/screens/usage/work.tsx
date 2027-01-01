@@ -52,7 +52,7 @@ export function UsageWork({ now, stats: given, trouble, projectHref, span, onSpa
         <div className="usage-head">
           <h2>{name}</h2>
           <p className="usage-sub">{stats && !isNothing && pile(stats.open_before, stats.open_now)}</p>
-          <Segments label="How far back" choices={spans} value={span} onChange={onSpan} />
+          <Segments label="Date range" choices={spans} value={span} onChange={onSpan} />
         </div>
         {trouble && <WhileHere className="work-trouble" returnTo={(section) => section.querySelector<HTMLElement>('[aria-checked=true]')}>
           <Refused what={stats ? 'Couldn’t refresh work statistics.' : 'Couldn’t load work statistics.'}>{trouble.message}</Refused>

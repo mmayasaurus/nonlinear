@@ -22,11 +22,13 @@ interface ListProps<T> {
   /** For a reader such as inParts, ask for this many lines in all. */
   total?: number
   onMore?: ((count: number) => void) | undefined
+  /** When the server also totals the hidden rows, let it choose the slice on collapse too. */
+  onFewer?: (() => void) | undefined
   isLoading?: boolean
   problem?: string | undefined
 }
 
-export function LongList<T>({ label, rows, first = 5, step = 100, keep, active, chosen, children, total, onMore, isLoading, problem }: ListProps<T>) {
+export function LongList<T>({ label, rows, first = 5, step = 100, keep, active, chosen, children, total, onMore, onFewer, isLoading, problem }: ListProps<T>) {
   const needsMore = (total ?? rows.length) > first || !!onMore
   const [long, setLong] = useState(needsMore)
   if (!long && needsMore) setLong(true)
@@ -46,9 +48,9 @@ export function LongList<T>({ label, rows, first = 5, step = 100, keep, active, 
   }
   const least = Math.max(first, required.length)
   const ordered = keep || active ? [...required, ...inUse, ...rest] : rows
-  const end = least + extra
+  const end = onFewer ? rows.length : least + extra
   const shown = chosen ? ordered.filter((row, i) => i < end || chosen(row)) : ordered.slice(0, end)
-  const open = extra > 0 && shown.length > least
+  const open = (onFewer !== undefined || extra > 0) && shown.length > least
   const all = total ?? rows.length
   const next = Math.min(100, Math.max(1, step), all - shown.length)
   const unknown = onMore && total === undefined && next <= 0
@@ -58,7 +60,7 @@ export function LongList<T>({ label, rows, first = 5, step = 100, keep, active, 
     wasOpen.current = open
   }, [open])
   useLayoutEffect(() => {
-    if (closing.current) {
+    if (closing.current && !open) {
       closing.current = false
       box.current?.querySelector('.long-scroll')?.scrollTo(0, 0)
       box.current?.querySelector<HTMLButtonElement>('.long-controls button')?.focus()
@@ -76,7 +78,7 @@ export function LongList<T>({ label, rows, first = 5, step = 100, keep, active, 
       if (!line.hasAttribute('tabindex')) line.tabIndex = -1
       const target = line.querySelector<HTMLElement>('input[type=checkbox]:enabled') ?? line
       target.focus()
-    } else if (!onMore || finished || (isLoading === undefined && old.asked && old.asked !== rows)) {
+    } else if (!onMore || finished || (isLoading === undefined && old.asked && (onFewer ? old.asked.length !== rows.length : old.asked !== rows))) {
       // A later change to the list isn't an answer to this press.
       before.current = null
     } else {
@@ -118,6 +120,7 @@ export function LongList<T>({ label, rows, first = 5, step = 100, keep, active, 
           before.current = null
           closing.current = true
           setExtra(0)
+          onFewer?.()
         }}>Show fewer</Button>}
       </div>}
       {problem && <p role="alert"><Words>{problem}</Words></p>}

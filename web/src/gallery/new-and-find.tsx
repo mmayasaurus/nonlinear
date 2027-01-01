@@ -14,6 +14,7 @@ import { NewIssue, type ReadListAnswer } from '../screens/new/new-issue.tsx'
 import { countedIssues } from '../screens/new/several.ts'
 import { Shortcuts } from '../screens/shortcuts/shortcuts.tsx'
 import { useShortcuts } from '../screens/shortcuts/use-shortcuts.ts'
+import { begin } from '../screens/tabs/history.ts'
 import { useLook } from '../theme/look.ts'
 import type { IssueRow } from '../wire/IssueRow.ts'
 import { asked as look } from './asked.ts'
@@ -385,7 +386,10 @@ export function NewAndFind() {
                   onIssue({ ...issue, ...tried.row }, basics.crew, (does) => {
                     const more = does.what === 'end-claim' ? ` of ${does.whose}` : does.what === 'flag' ? (does.on ? ' on' : ' off') : ''
                     toast({ text: `It would do this with ${does.issue}: ${does.what}${more}` })
-                  }, off),
+                  }, off, {
+                    tabs: { row: begin('/'), act: () => { toast({ text: 'It would open a tab' }) } },
+                    pin: { isOn: false, toggle: () => { toast({ text: 'It would be pinned' }) }, off: undefined },
+                  }),
                 )),
           ...anywhere((does) => {
             if (does.what === 'new') openNew()
