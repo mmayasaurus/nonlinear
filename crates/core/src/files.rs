@@ -1698,6 +1698,8 @@ pub(crate) enum FileTable {
 
 /// The first version of the database that has fonts: the number of the table file that makes them.
 pub(crate) const FONTS_SINCE: i64 = 6;
+/// The same for versions of code. Whoever gives that table file another number changes this too.
+const CODE_SINCE: i64 = 31;
 
 impl FileTable {
     pub(crate) fn names(self) -> (&'static str, &'static str) {
@@ -1731,7 +1733,7 @@ pub(crate) fn file_tables(
             |row| row.get::<_, bool>(0),
         )
     };
-    if version >= 30 || has(FileTable::Code)? {
+    if version >= CODE_SINCE || has(FileTable::Code)? {
         return Ok(FILE_TABLES);
     }
     if version >= FONTS_SINCE || has(FileTable::Fonts)? {
