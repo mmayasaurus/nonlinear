@@ -279,6 +279,9 @@ impl App {
                 nonlinear_wire::CopyKind::Backup { .. } | nonlinear_wire::CopyKind::Practice { .. }
             )
         ) {
+            if store.prepare_stop_file().is_err() {
+                settings.log.line("Nonlinear couldn’t prepare the stop file. Check the data folder and available space.");
+            }
             let kept = &store.found().kept_chat_folders;
             if !kept.is_empty() {
                 let numbers = kept

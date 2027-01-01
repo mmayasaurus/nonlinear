@@ -92,7 +92,7 @@ const states: [name: string, hash: string, look: Record<string, string>, does?: 
     await pick(page, 'Until a specific time')
     await page.getByRole('textbox', { name: 'Time' }).fill('later')
   }],
-  ['stopping', 'who', {}, (page) => button(page, 'Stop everything').click()],
+  ['stopping', 'who', {}, (page) => button(page, 'Stop everything…').click()],
   ['taking back', 'who', {}, async (page) => {
     await choose(page, 1, 'Undo changes since…')
     await expect(dialog(page)).toContainText('Will undo, 5')
@@ -607,7 +607,7 @@ test.describe('taking back', () => {
 test.describe('stopping everything', () => {
   test('it says who stops and who can only be asked, and then what became of each', async ({ page }) => {
     await open(page)
-    await enter(page, 'Stop everything')
+    await enter(page, 'Stop everything…')
     const says = dialog(page)
     await expect(says).toContainText('3 agents stop')
     await expect(says).toContainText('They run in the Claude app. Nonlinear tells them at their next step. To be sure, close them there.')
@@ -618,16 +618,16 @@ test.describe('stopping everything', () => {
     await expect(sent(page)).toHaveText([JSON.stringify({ stop: 'now' })])
     await expect(page.locator('.stopped-bar').getByRole('status')).toContainText('You stopped everything at 2:55 PM.')
     await expect(heads(page)).toHaveText(['Stopped, 3', 'Asked to stop, 3', 'Weren’t working, 3'])
-    await expect(line(page, 2)).toContainText(/Stop request pending.*In the Claude app.*Close it there/)
+    await expect(line(page, 2)).toContainText(/Hasn’t heard it yet.*Close it in the Claude app/)
     // What opened the window is gone, so the page has the focus.
-    await expect(button(page, 'Stop everything')).toHaveCount(0)
+    await expect(button(page, 'Stop everything…')).toHaveCount(0)
     await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).not.toBe('BODY')
   })
 
   test('the other way lets each finish its step', async ({ page }) => {
     await open(page)
-    await button(page, 'Stop everything').click()
-    await enter(page, 'Let agents finish this step')
+    await button(page, 'Stop everything…').click()
+    await enter(page, 'Let them finish their step first')
     await expect(sent(page)).toHaveText([JSON.stringify({ stop: 'after_step' })])
   })
 
@@ -637,7 +637,7 @@ test.describe('stopping everything', () => {
     await expect(sent(page).last()).toHaveText(JSON.stringify({ start: 'agent-c' }))
     await expect(button(page, 'Start again: agent-c')).toHaveCount(0)
     await expect(row(page, 3)).toBeFocused()
-    await enter(page, 'Resume work…')
+    await enter(page, 'Resume work')
     await expect(heads(page).first()).toHaveText('On shift, 6')
     await expect(page.locator('.stopped-bar').getByRole('status')).toBeEmpty()
     await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).not.toBe('BODY')
@@ -661,7 +661,7 @@ test('the second half of a double press never sends a second time, nor presses w
   await double('Undo 5 changes')
   await expect(dialog(page)).toHaveCount(0)
   await expect(sent(page).filter({ hasText: 'take_back' })).toHaveCount(1)
-  await button(page, 'Stop everything').click()
+  await button(page, 'Stop everything…').click()
   await expect(button(page, 'Stop everything now')).toBeEnabled()
   await double('Stop everything now')
   await expect(dialog(page)).toHaveCount(0)
@@ -823,7 +823,7 @@ test.describe('talk between agents', () => {
 test('while Nonlinear doesn’t answer, nothing is sent, and every button says why', async ({ page }) => {
   const AWAY = 'Unavailable while Nonlinear isn’t responding'
   await open(page, 'who', { away: '1', paused: '1', nearly: '1' })
-  for (const name of ['Pause new work…', 'Stop everything', 'Resume new work for agent-h', 'Leave it with agent-c', 'Choose another agent…']) {
+  for (const name of ['Pause new work…', 'Stop everything…', 'Resume new work for agent-h', 'Leave it with agent-c', 'Choose another agent…']) {
     await button(page, name).focus()
     await expect(button(page, name)).toHaveAccessibleDescription(AWAY)
     await page.keyboard.press('Enter')

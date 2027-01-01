@@ -3,7 +3,7 @@
 //!
 //! **A conversation here isn't the engine.** Ten quiet minutes, a Stop or another setting end
 //! the conversation, and the model stays in the memory. It ends by "Stop" at the model, when
-//! another one takes its place, or with the server.
+//! another one takes its place, with Stop everything, or with the server.
 //!
 //! No tool is ever sent. A chat has none because none is built here.
 
@@ -704,7 +704,11 @@ impl Answer {
             // A queued request or a second form can be much later. Check
             // the current catalog just before sending any words.
             let still_chosen = || -> Result<(), Ended> {
-                let current = self.app()?.store.mac_model(self.model)?;
+                let app = self.app()?;
+                if app.store.work_stopped() {
+                    return Err(Ended::Stopped);
+                }
+                let current = app.store.mac_model(self.model)?;
                 if current.is_away {
                     return Err(Ended::Says(AWAY.into()));
                 }

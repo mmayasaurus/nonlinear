@@ -58,6 +58,7 @@ export interface WhoIsThereProps extends CrewPageProps, Pick<CanPause, 'projects
   startingAgain?: Readonly<Record<number, Sending>>
   /** Asks first who goes on. */
   onLetGoOn: () => void
+  resumeOff?: string | undefined
   onSeeOpen?: () => void
 }
 
@@ -84,7 +85,7 @@ export function WhoIsThere(props: PageProps) {
           {!stopped && props.onPause && (
             <>
               <Button icon="pause" off={off} onPress={() => { props.onPause?.() }}>Pause new work…</Button>
-              {props.onStop && <Button icon={<StopMark />} off={off} onPress={props.onStop}>Stop everything</Button>}
+              {props.onStop && <Button icon={<StopMark />} off={off} onPress={props.onStop}>Stop everything…</Button>}
             </>
           )}
           <AddAgent writing={writing} onAdd={onAdd} off={off} />
@@ -92,7 +93,7 @@ export function WhoIsThere(props: PageProps) {
       }
     >
       <PaidKey names={crew.filter(isPaid).map(({ name }) => name)} href={links.accounts} />
-      {props.onLetGoOn && <StoppedBar stopped={stopped} onLetGoOn={props.onLetGoOn} onSeeOpen={props.onSeeOpen} off={off} />}
+      {props.onLetGoOn && <StoppedBar stopped={stopped} onLetGoOn={props.onLetGoOn} onSeeOpen={props.onSeeOpen} off={off ?? props.resumeOff} />}
       <div className="crew-body">
         <section className="crew-list" aria-label="Crew" ref={list} tabIndex={-1} data-place="crew" data-plain-list
           onKeyDown={(event) => {
@@ -203,7 +204,7 @@ function Row(props: GroupsProps & { row: There; group: GroupId }) {
   const place = useRef<HTMLLIElement>(null)
   const running = props.running?.get(crew.id)
   const isChosen = crew.id === chosen
-  const one = stopped?.agents.find((agent) => agent.crew === crew.id)
+  const [one, ...others] = stopped?.agents.filter((agent) => agent.crew === crew.id) ?? []
   const after = stopped ? whatStopped(row, one, now) : null
   const { words, color, waits } = after ?? (props.askedToStop?.includes(crew.id)
     ? { words: 'Stop requested', color: 'prog', waits: [] }
@@ -251,6 +252,9 @@ function Row(props: GroupsProps & { row: There; group: GroupId }) {
         </span>
       )}
       {waits.length > 1 && waits.map((issue) => <div className="crew-tasks" key={issue}>{issue} {giveIssue(issue)}</div>)}
+      {others.map((other, index) => <div className="crew-tasks" key={index}>
+        <Words>{[other.where, whatStopped(row, other, now).words].filter(Boolean).join(' · ')}</Words>
+      </div>)}
       {selection.tick(crew)}
       <span className="there-does">
         <span className="there-more">

@@ -1,4 +1,4 @@
-//! Only new claims stop. Deadlines use the wall clock even when claims get extra time after sleep.
+//! An ordinary pause stops only new claims. A stop holds every scope until the owner resumes. Deadlines use the wall clock even when claims get extra time after sleep.
 use nonlinear_wire::{PauseView, PauseWhat, Times};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
@@ -92,7 +92,7 @@ fn target(conn: &Connection, what: &PauseWhat) -> Result<(PauseWhat, String), Co
     Ok((key, words))
 }
 
-fn owner(ctx: &Ctx) -> Result<(), CoreError> {
+pub(crate) fn owner(ctx: &Ctx) -> Result<(), CoreError> {
     if ctx.actor != Actor::Owner {
         return Err(CoreError::Forbidden(
             "Only the owner can pause or resume new work.".into(),
@@ -173,6 +173,15 @@ fn current(tx: &Tx, scope: &str) -> Result<State, CoreError> {
 }
 
 fn set(tx: &Tx, what: &PauseWhat, after: State) -> Result<Vec<i64>, CoreError> {
+    if tx.work_stopped() {
+        return Err(CoreError::Invalid(
+            "Everything is stopped. Resume work in Crew before changing a pause.".into(),
+        ));
+    }
+    save(tx, what, after)
+}
+
+fn save(tx: &Tx, what: &PauseWhat, after: State) -> Result<Vec<i64>, CoreError> {
     let key = serde_json::to_string(what)?;
     let before = current(tx, &key)?;
     if before == after {
@@ -188,7 +197,7 @@ fn set(tx: &Tx, what: &PauseWhat, after: State) -> Result<Vec<i64>, CoreError> {
 }
 
 pub(crate) fn removed_account(tx: &Tx, key: String) -> Result<(), CoreError> {
-    set(tx, &PauseWhat::Account(key), (None, None)).map(drop)
+    save(tx, &PauseWhat::Account(key), (None, None)).map(drop)
 }
 
 pub(crate) fn take_back(tx: &Tx, event: &Event) -> Result<String, CoreError> {
@@ -340,6 +349,9 @@ pub(crate) fn check(
     session: &str,
     issue: &crate::issues::Found,
 ) -> Result<(), CoreError> {
+    if tx.work_stopped() {
+        return Err(crate::stop_all::held());
+    }
     let pauses = for_agent(tx.conn, tx.now, crew, session)?;
     if pauses.is_empty() {
         return Ok(());

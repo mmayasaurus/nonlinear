@@ -822,6 +822,13 @@ pub enum WindowOp {
         id: String,
     },
     Pauses,
+    WorkStop,
+    StopAll {
+        after_step: bool,
+    },
+    ResumeAll {
+        event: i64,
+    },
     PreviewUndo {
         crew: i64,
         since: crate::Ms,

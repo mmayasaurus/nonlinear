@@ -145,6 +145,15 @@ fn waiting_messages(conn: &Connection, chat: i64) -> Result<Vec<i64>, CoreError>
         .collect::<Result<_, _>>()?)
 }
 
+fn can_send(tx: &Tx) -> Result<(), CoreError> {
+    if tx.work_stopped() {
+        return Err(CoreError::Invalid(
+            "Everything is stopped. Resume work in Crew before sending a message.".into(),
+        ));
+    }
+    Ok(())
+}
+
 impl Store {
     /// Saves a message of the owner's, with the files that go along. It waits until the
     /// server takes it. Gives back its number. Owner only.
@@ -188,6 +197,7 @@ impl Store {
         let hashes: Vec<_> = all.clone().map(|file| file.sha.as_str()).collect();
         let looked: Vec<_> = all.map(|file| self.checked(&file.sha)).collect();
         let save = |tx: &Tx| {
+            can_send(tx)?;
             let row = there(tx.conn, chat)?.row;
             check_lead(tx.conn, &row)?;
             let notes = purpose == Some(nonlinear_wire::ChatPurpose::Notes);
@@ -289,6 +299,9 @@ impl Store {
         // The message has its line in the history, and the end of the answer gets one.
         self.without_history(|tx| {
             self.takes_changes()?;
+            if tx.work_stopped() {
+                return Ok(None);
+            }
             let took = tx.conn.execute(
                 "UPDATE chat_said SET state = 'whole'
                  WHERE id = ?1 AND said_by = 'owner' AND state = 'waits'
@@ -365,6 +378,7 @@ impl Store {
         // Keep the same receipt. Replaying it must never fill the queue again.
         let mut waiting = Vec::new();
         let chosen = self.write(ctx, "chat_again", &(chat, resume), |tx| {
+            can_send(tx)?;
             let sql = "SELECT model FROM chats
                        WHERE id = ?1 AND trashed_at IS NULL AND emptied_at IS NULL";
             let model: Option<String> = tx.conn.query_row(sql, [chat], |r| r.get(0)).optional()?;
@@ -791,10 +805,22 @@ pub(crate) fn says_nothing(words: &str) -> bool {
 pub(crate) fn first_words(conn: &Connection, chat: i64) -> Result<String, CoreError> {
     let sql = "SELECT id, words FROM chat_said WHERE chat_id = ?1 AND said_by = 'owner'
                ORDER BY id LIMIT 1";
-    let first: Option<(i64, String)> = conn
+    message_name(conn, chat, sql)
+}
+
+/// Name the request being answered, even when the owner has queued another one.
+pub(crate) fn answering(conn: &Connection, chat: i64) -> Result<String, CoreError> {
+    let sql = "SELECT id, words FROM chat_said WHERE id = (
+                   SELECT answers FROM chat_said WHERE chat_id = ?1 AND said_by = 'model'
+                   ORDER BY id DESC LIMIT 1)";
+    message_name(conn, chat, sql)
+}
+
+fn message_name(conn: &Connection, chat: i64, sql: &str) -> Result<String, CoreError> {
+    let message: Option<(i64, String)> = conn
         .query_row(sql, [chat], |r| Ok((r.get(0)?, r.get(1)?)))
         .optional()?;
-    let Some((said, words)) = first else {
+    let Some((said, words)) = message else {
         return Ok(String::new());
     };
     // The beginning is enough for a name, unless nothing of it shows.

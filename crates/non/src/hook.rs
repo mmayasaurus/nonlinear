@@ -288,7 +288,15 @@ fn work(program: Option<Program>, agent: Option<&str>, most: Duration) -> Option
     // seldom. Most sessions on a Mac are none of an agent of ours, and they ask no more
     // often than this whose they are.
     let tasks = event.tasks(program);
-    let due = report != Report::Working || once(heard).is_due(EVERY);
+    // A stop must reach the next step, even one a moment after the last hook.
+    // Only the server knows whether this shift still has something to hear.
+    let due = report != Report::Working
+        || once(heard).is_due(EVERY)
+        || (heard
+            && home
+                .join(nonlinear_wire::STOP_FILE)
+                .symlink_metadata()
+                .is_ok_and(|file| file.len() != nonlinear_wire::WORK_ALLOWED.len() as u64));
     // A sign of life can wait. A new helper, its end or a whole list cannot.
     if !due && tasks.is_none() {
         return None;

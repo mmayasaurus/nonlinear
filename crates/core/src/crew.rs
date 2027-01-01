@@ -1689,7 +1689,7 @@ enum Whose {
 }
 
 /// The issues that a session has, by their IDs.
-fn held_ids(conn: &Connection, session: &str) -> Result<Vec<String>, CoreError> {
+pub(crate) fn held_ids(conn: &Connection, session: &str) -> Result<Vec<String>, CoreError> {
     let held = claims::held_by(conn, session)?;
     let ids = held.iter().map(|claim| issue_name(conn, claim.issue));
     ids.collect()

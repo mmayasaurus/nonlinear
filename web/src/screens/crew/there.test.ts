@@ -109,9 +109,9 @@ describe('after everything was stopped', () => {
     expect(said({}, { was: 'TST-21' })).toEqual(['Was at TST-21', null])
   })
   it('says who has heard it', () => {
-    expect(said({}, { how: 'asked', heard_at: now })).toEqual(['Received stop request at 2:55 PM', ''])
-    expect(said({ waiting_on_you: true }, { how: 'asked' })).toEqual(['Waiting on you', 'Does nothing now'])
-    expect(said({}, { how: 'asked' })).toEqual(['Stop request pending', 'Close it there'])
+    expect(said({}, { how: 'asked', heard_at: now })).toEqual(['Heard it at 2:55 PM', ''])
+    expect(said({ waiting_on_you: true }, { how: 'asked' })).toEqual(['Hasn’t heard it yet. Close it in the other program if it can’t wait.', ''])
+    expect(said({}, { how: 'asked' })).toEqual(['Hasn’t heard it yet. Close it in the other program if it can’t wait.', ''])
   })
   it('says who comes back, and when', () => {
     expect(said({ shift: { resting: { until: now + HOUR, holds: ['TST-33'] } } })).toEqual(['Resting. Has TST-33', 'Back at 3:55 PM'])

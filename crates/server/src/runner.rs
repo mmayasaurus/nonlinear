@@ -509,6 +509,20 @@ impl Work {
             .map(|(_, id)| id.clone())
     }
 
+    pub(super) fn deny_step(&self) {
+        if let Some(q) = &lock(&self.here).question {
+            q.answered.store(true, Ordering::SeqCst);
+            let _ = q.answer.try_send(WorkAnswer {
+                choice: if self.codex() {
+                    WorkChoice::Decline
+                } else {
+                    WorkChoice::Deny
+                },
+                reason: "The owner stopped everything.".into(),
+            });
+        }
+    }
+
     pub(super) fn end_question(&self) {
         lock(&self.here).question = None;
     }
@@ -1224,6 +1238,9 @@ impl Work {
             if !self.live(&book, to.said) || ended() {
                 return Err(TalkError::Failed);
             }
+            if app.store.work_stopped() {
+                return Ok(Err("The owner stopped everything.".into()));
+            }
             if self.allowed(&book.rights, command, ordinary) {
                 return Ok(Ok(()));
             }
@@ -1257,6 +1274,9 @@ impl Work {
         let mut book = app.talks.book();
         if ended() || !self.live(&book, to.said) {
             return Err(TalkError::Failed);
+        }
+        if app.store.work_stopped() {
+            return Ok(Err("The owner stopped everything.".into()));
         }
         match decision.choice {
             Deny | Decline => {

@@ -31,7 +31,7 @@ export interface StopAllProps {
 }
 
 function Faces({ agents }: { agents: readonly Agent[] }) {
-  return <span className="stop-faces">{agents.map(({ id, name, portrait }) => <Portrait key={id} name={name} face={portrait} size={26} />)}</span>
+  return <span className="stop-faces">{agents.map(({ id, name, portrait }, index) => <Portrait key={`${String(id)}-${String(index)}`} name={name} face={portrait} size={26} />)}</span>
 }
 
 /** Where those run that can only be asked: "They run in the Claude app." */
@@ -45,7 +45,7 @@ function whereSaid(asks: StopAllProps['asks']): string {
 /** The question before everything is stopped, with what becomes of whom. */
 export function StopAll({ ends, asks, saving: { isSaving, refused }, onStop, onClose, returnTo, off }: StopAllProps) {
   // Whoever says yes has read who is stopped. If that changes, the same button means something else.
-  const { begins, isStill } = useRestsForNewWords(JSON.stringify([ends.map(({ id }) => id), asks.map(({ id }) => id)]))
+  const { begins, isStill } = useRestsForNewWords(JSON.stringify([ends, asks]))
   const close = () => {
     if (!isSaving || off !== undefined) onClose()
   }
@@ -68,7 +68,7 @@ export function StopAll({ ends, asks, saving: { isSaving, refused }, onStop, onC
       }
       actions={
         <>
-          <Button {...answer('after_step')}>Let agents finish this step</Button>
+          <Button {...answer('after_step')}>Let them finish their step first</Button>
           <Button look="danger" {...answer('now')}>Stop everything now</Button>
         </>
       }
@@ -79,6 +79,7 @@ export function StopAll({ ends, asks, saving: { isSaving, refused }, onStop, onC
             <span><StopMark size={14} /></span>
             <div>
               <strong>{ends.length === 1 ? '1 agent stops' : `${String(ends.length)} agents stop`}</strong>
+              <p><Words>{listed(ends.map(({ name }) => name))}</Words></p>
               <p>{ends.length === 1 ? 'Nonlinear can stop the agent it started. Files the agent wrote stay in its folder.' : 'Nonlinear can stop the agents it started. Files they wrote stay in their folders.'}</p>
             </div>
             <Faces agents={ends} />
@@ -89,6 +90,7 @@ export function StopAll({ ends, asks, saving: { isSaving, refused }, onStop, onC
             <span><Icon name="away" size={19} color="mut" /></span>
             <div>
               <strong>{one ? '1 is asked to stop' : `${String(asks.length)} are asked to stop`}</strong>
+              <p><Words>{listed(asks.map(({ name, where }) => where ? `${name} (${where})` : name))}</Words></p>
               <p><Words>{`${whereSaid(asks)} Nonlinear tells ${one ? 'it at its' : 'them at their'} next step. To be sure, close ${one ? 'it' : 'them'} there.`}</Words></p>
             </div>
             <Faces agents={asks} />
@@ -105,7 +107,7 @@ export function StopAll({ ends, asks, saving: { isSaving, refused }, onStop, onC
           <span><Icon name="check" size={19} color="done" /></span>
           <div>
             <strong>Nothing is lost</strong>
-            <p>Agents keep their claims. The plan, rooms and your answers stay as they are.</p>
+            <p>Agents keep their claims. Your chats, files and answers stay where they are.</p>
           </div>
         </li>
       </ul>
@@ -144,7 +146,7 @@ export function StoppedBar({ stopped, onLetGoOn, onSeeOpen, off }: StoppedBarPro
       {stopped && (
         <BarDoes>
           {onSeeOpen && <Button onPress={onSeeOpen}>See what was open</Button>}
-          <Button look="primary" icon="start" off={off} onPress={onLetGoOn}>Resume work…</Button>
+          <Button look="primary" icon="start" off={off} onPress={onLetGoOn}>Resume work</Button>
         </BarDoes>
       )}
     </div>

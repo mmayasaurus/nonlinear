@@ -321,6 +321,10 @@ impl Store {
             }),
             Report::Working => self.is_there(&ctx, crew, at, Sign::Hook),
             Report::Running => self.is_there(&ctx, crew, at, Sign::Running),
+            Report::Stopping if self.work_stopped() => Ok(Reported {
+                known: false,
+                issues: Vec::new(),
+            }),
             Report::Stopping => self.stopping(&ctx, crew, at),
             Report::Cleared => self.cleared(&ctx, crew, at),
             Report::Ended => self.ended(&ctx, crew, at),

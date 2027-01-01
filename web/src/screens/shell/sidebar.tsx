@@ -1,3 +1,4 @@
+import { StoppedLink } from '../crew/live-stop.tsx'
 import { LongList } from '../../parts/long-list.tsx'
 import { Actions } from '../../parts/actions/actions.tsx'
 import { createElement, useEffectEvent, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ComponentProps, type ComponentType, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
@@ -411,12 +412,14 @@ export function nextAgentAfter(
   return now[Math.min(at, now.length - 1)]?.id
 }
 
-export function ShiftGroup({ agents, fold, isRow, returnTo }: {
+export function ShiftGroup({ agents, fold, isRow, returnTo, stopped }: {
+  stopped?: boolean
   agents: readonly OnShiftAgent[]
   fold: SideFold
   isRow: boolean
   returnTo: ReturnTo
 }) {
+  if (stopped) return <StoppedLink />
   return (
     <>
       {agents.length > 0 && <SideHeading name="On shift now" fold={fold} count={agents.length} returnTo={returnTo} />}

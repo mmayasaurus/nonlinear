@@ -241,6 +241,9 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Owner(OwnerOp::UndoSince { .. }) => ("undo since", Owner),
         Op::Window(WindowOp::CrewTalk) => ("crew talk", Shows),
         Op::Window(WindowOp::SetCrewTalk { .. }) => ("set crew talk", Stores),
+        Op::Window(WindowOp::WorkStop) => ("work stop", Shows),
+        Op::Window(WindowOp::StopAll { .. }) => ("stop all", Sets),
+        Op::Window(WindowOp::ResumeAll { .. }) => ("resume all", Sets),
         Op::Window(WindowOp::Pauses) => ("pauses", Shows),
         Op::Window(WindowOp::PreviewUndo { .. }) => ("preview undo", Sets),
         Op::Owner(OwnerOp::Undo { .. }) => ("undo", Owner),
@@ -1828,6 +1831,9 @@ impl Asked<'_> {
             Op::Told { notice } => {
                 let who = self.visitor.as_ref().ok_or_else(not_an_agent)?;
                 store.told_in(who.crew, Some(&who.spot), &notice)?;
+                if notice.stop.is_some() {
+                    self.app.live.name(nonlinear_core::Part::Crew);
+                }
                 if !notice.pulls.is_empty() {
                     self.app.live.name(nonlinear_core::Part::Pulls);
                 }

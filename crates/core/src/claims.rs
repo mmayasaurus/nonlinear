@@ -554,6 +554,19 @@ pub(crate) fn catch_up(tx: &Tx) -> Result<(), CoreError> {
         return Ok(());
     };
     let passed = tx.now - last;
+    // Freeze both sides of a claim together. A long gap or a clock change
+    // still gets the ordinary wake-up treatment below.
+    if tx.work_stopped() && passed > 0 && passed <= tx.limits.gap {
+        for (table, _) in TIMED {
+            tx.conn.execute(
+                &format!(
+                    "UPDATE {table} SET expires_at=expires_at+?1, last_moved=min(last_moved+?1,?2)
+                 WHERE ended_at IS NULL AND expires_at>=?3"
+                ),
+                [passed, tx.now, last],
+            )?;
+        }
+    }
     // Keep the age of a wrapper's end at the last tick. Otherwise a delayed hook
     // could revive it at once, or a real continuation could wait for the clock to catch up.
     if passed < -crate::clock::SMALL_CORRECTION {
@@ -1437,6 +1450,9 @@ pub(crate) fn note_place(tx: &Tx, session: &str, issue: Option<i64>) -> Result<(
 /// claim to work on it moves it to in progress if it was earlier. Gives back the
 /// claim's number.
 fn start(tx: &Tx, issue: i64, session: &str, check: bool) -> Result<i64, CoreError> {
+    if tx.work_stopped() {
+        return Err(crate::stop_all::held());
+    }
     let expires = tx.now + limit_of(tx, session)?;
     // Its agent has to hear of a claim that it didn't take itself.
     let given = (tx.ctx.actor == Actor::Owner).then_some(0);

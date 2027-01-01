@@ -935,6 +935,9 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | WindowOp::CrewTalk
                 | WindowOp::SetCrewTalk { .. }
                 | WindowOp::Pauses
+                | WindowOp::WorkStop
+                | WindowOp::StopAll { .. }
+                | WindowOp::ResumeAll { .. }
                 | WindowOp::PreviewUndo { .. }
                 | WindowOp::CanGoBack { .. }
                 | WindowOp::HistoryTexts { .. }
@@ -4295,4 +4298,166 @@ async fn a_project_chat_proposes_only_from_the_owners_words_and_stops_with_the_r
     s.call(&page, say(chat, "more")).await.refused(403);
     assert_eq!(fake.ended(), [chat]);
     assert_eq!(page_of(&s, &page, chat).await["said"][0]["words"], notes);
+}
+
+fn stop_all(after_step: bool) -> Value {
+    json!({"window":{"stop_all":{"after_step":after_step}}})
+}
+
+#[tokio::test]
+async fn stop_all_keeps_claims_and_the_previous_pause_and_asks_only_once() {
+    let (s, page, fake) = talking();
+    let agent = s.agent("agent-a").await;
+    let issue = s.issue("one").await;
+    s.call(&agent, json!({"claim":{"id":issue}})).await.ok();
+    let all = nonlinear_wire::PauseWhat::All;
+    s.store.pause(&owner_ctx(), &all, None).unwrap();
+    let before = s.store.pauses().unwrap();
+    let chat = begin(&s, &page).await;
+    s.store.chat_rename(&owner_ctx(), chat, "Notes").unwrap();
+    fake.prepare(vec![Heard::Words("part".into())]);
+    s.call(&page, say(chat, "one")).await.ok();
+    until(|| !fake.sent().is_empty()).await;
+    s.call(&page, say(chat, "two")).await.ok();
+    let status = json!({"window":"work_stop"});
+    let first = s.call(&page, status.clone()).await.ok();
+    assert_eq!(first["asked"][0]["issues"], json!([issue]));
+    assert_eq!(first["chats"][0]["chat"], chat);
+    s.call(&agent, stop_all(false)).await.refused(403);
+    s.call(&s.owner(), stop_all(false)).await.refused(403);
+    assert!(!s.store.work_stopped());
+    s.call(&page, stop_all(true)).await.ok();
+    assert!(s.store.go_on(&owner_ctx(), &all).is_err());
+    fake.reply(chat, Heard::TurnEnded);
+    until(|| !fake.ended().is_empty()).await;
+    assert_eq!(fake.sent().len(), 1);
+    assert_eq!(
+        s.store.chat(chat, None).unwrap().said[1].state,
+        SaidState::Whole
+    );
+    let event = s.call(&page, status.clone()).await.ok()["event"].clone();
+    assert!(event.is_number());
+    let resume = json!({"window":{"resume_all":{"event":event}}});
+    let (one, two) = tokio::join!(
+        s.call(&agent, json!("whoami")),
+        s.call(&agent, json!("whoami"))
+    );
+    let notices: Vec<_> = [one, two]
+        .into_iter()
+        .filter(|a| a.notice().is_some())
+        .collect();
+    assert_eq!(notices.len(), 1);
+    assert!(notices[0].notice().unwrap().contains("Stop now"));
+    s.call(&agent, json!({"told":{"notice":notices[0].body["notice"]}}))
+        .await
+        .ok();
+    s.call(&page, stop_all(false)).await.ok();
+    assert_eq!(s.call(&agent, json!("whoami")).await.notice(), None);
+    let stopped = s.call(&page, status).await.ok();
+    assert!(stopped["asked"][0]["heard_at"].is_number());
+    assert_eq!(stopped["chats"][0]["name"], "Notes · one");
+    assert_eq!(stopped["event"], event);
+    s.call(&agent, resume.clone()).await.refused(403);
+    s.pass(3 * 60 * 60_000);
+    s.call(&page, resume).await.ok();
+    assert_eq!(s.store.pauses().unwrap(), before);
+    assert_eq!(
+        s.one::<i64>("SELECT count(*) FROM claims WHERE ended_at IS NULL"),
+        1
+    );
+    assert_eq!(fake.sent().len(), 1);
+}
+
+#[tokio::test]
+async fn stop_all_during_two_hundred_starts() {
+    let (s, page, fake) = talking();
+    let mut seed = 19u32;
+    for round in 0..200 {
+        let chat = kept(&s);
+        fake.prepare(vec![]);
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        let halt = async {
+            if round % 4 != 0 {
+                tokio::time::sleep(Duration::from_micros((seed % 8000).into())).await;
+            }
+            let at = Instant::now();
+            s.call(&page, stop_all(false)).await.ok();
+            at
+        };
+        let (_, at) = tokio::join!(s.call(&page, say(chat, "begin")), halt);
+        let stopped = s.call(&page, json!({"window":"work_stop"})).await.ok();
+        assert!(stopped["event"].is_number());
+        until(|| fake.begun().len() == fake.ended().len()).await;
+        let count = fake.begun().len();
+        assert_ne!(s.call(&page, say(chat, "again")).await.status, 200);
+        assert!(at.elapsed() < Duration::from_secs(5));
+        if round == 0 {
+            let agent = s.agent("agent-a").await;
+            let id = s.issue("Waiting").await;
+            assert_eq!(
+                s.call(&agent, json!({"claim":{"id":id}}))
+                    .await
+                    .stand_down(),
+                Some("paused")
+            );
+        }
+        if round == 199 {
+            tokio::time::sleep(Duration::from_secs(5)).await;
+        }
+        assert_eq!(fake.begun().len(), count);
+        assert_eq!(fake.ended().len(), count);
+        s.call(
+            &page,
+            json!({"window":{"resume_all":{"event":stopped["event"]}}}),
+        )
+        .await
+        .ok();
+    }
+    assert!(!fake.sent().is_empty());
+}
+
+#[tokio::test]
+async fn stop_all_ends_a_stubborn_program_and_its_child_while_the_writer_is_locked() {
+    let home = tempfile::TempDir::new().unwrap();
+    let path = home.path().join("chat-stand-in");
+    stand_in(
+        &path,
+        r#"
+        IFS= read -r line || exit 1
+        trap '' TERM
+        sleep 60 &
+        echo "$$ $!" > "$HOME/pids"
+        echo 'words part'
+        wait
+    "#,
+    );
+    let window = Window::new(Arc::new(StandIn::default()), CopyKind::Test).unwrap();
+    let key = window.key.clone();
+    let s = Server::with(|settings| {
+        settings.window = Some(window);
+        settings.talk_with = Some(Arc::new(Prepared::program(home.path(), &path)));
+    });
+    let page = Agent { key, ..s.owner() };
+    let chat = begin(&s, &page).await;
+    s.call(&page, say(chat, "one")).await.ok();
+    until(|| home.path().join("pids").exists()).await;
+    let db = rusqlite::Connection::open(s.file("nonlinear.db")).unwrap();
+    db.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let locked = async {
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        assert!(s.store.work_stopped());
+        assert_ne!(s.read("stopped").as_bytes(), nonlinear_wire::WORK_ALLOWED);
+        for pid in fs::read_to_string(home.path().join("pids"))
+            .unwrap()
+            .split_whitespace()
+        {
+            common::ai::is_gone(pid.parse().unwrap());
+        }
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        db.execute_batch("ROLLBACK").unwrap();
+    };
+    let (reply, ()) = tokio::join!(s.call(&page, stop_all(false)), locked);
+    reply.ok();
+    s.store.housekeeping().unwrap();
+    assert!(s.call(&page, json!({"window":"work_stop"})).await.ok()["event"].is_number());
 }

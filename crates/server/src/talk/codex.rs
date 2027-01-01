@@ -569,6 +569,9 @@ impl Talk for Chat {
                     // Even after Stop, collect the turn ID to interrupt a late start.
                     // end() releases its listener immediately for the next press.
                     let result = (|| {
+                        if to.stopped() {
+                            return Ok(super::STOPPED);
+                        }
                         let answer = request(&link, "turn/start", params, &AtomicBool::new(false))?;
                         let turn = answer["turn"]["id"].as_str().ok_or_else(version)?;
                         *active.turn.lock().unwrap_or_else(PoisonError::into_inner) =

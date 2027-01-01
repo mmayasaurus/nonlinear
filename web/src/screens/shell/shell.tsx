@@ -1,3 +1,4 @@
+import { StoppedLink, useStopped } from '../crew/live-stop.tsx'
 import { Tooltip, TooltipTrigger } from 'react-aria-components/Tooltip'
 import { createPortal, flushSync } from 'react-dom'
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
@@ -878,6 +879,7 @@ function useOnShift(offered: readonly Built[], team: string | undefined) {
 
 function LiveOnShift({ compact, offered, team, shiftFold, isSmall, returnTo }: Pick<LiveSettingsSideProps, 'offered' | 'team' | 'shiftFold'> & { compact: boolean; isSmall: boolean; returnTo: () => HTMLElement | null }) {
   const agents = useOnShift(offered, team)
+  if (useStopped()) return <StoppedLink />
   if (compact) return <OnShiftLine agents={agents} />
   return (
     <section className={agents.length ? 'side-group' : undefined} hidden={agents.length === 0}>
@@ -889,6 +891,7 @@ function LiveOnShift({ compact, offered, team, shiftFold, isSmall, returnTo }: P
 /** Connects SettingsSide to the store's live crew and "Waiting on you" count while in settings. */
 function LiveSettingsSide({ offered, team, shiftFold, current, onBack, onChoose, width, isUsual, onWidth }: LiveSettingsSideProps) {
   const agents = useOnShift(offered, team)
+  const stopped = useStopped()
   const groups = useMemo(() => buildSettingsGroups(offered), [offered])
   const waitingLine = offered.find(({ address }) => address === '/waiting')
   const waitingHref = waitingLine && entryOf(waitingLine, team)
@@ -899,7 +902,7 @@ function LiveSettingsSide({ offered, team, shiftFold, current, onBack, onChoose,
       onBack={onBack}
       onChoose={onChoose}
       waiting={waitingHref !== undefined ? { href: waitingHref, useCount: waitingLine?.useCount } : undefined}
-      onShift={{ agents, fold: shiftFold }}
+      onShift={{ agents, fold: shiftFold, stopped }}
       width={width}
       isUsual={isUsual}
       onWidth={onWidth}

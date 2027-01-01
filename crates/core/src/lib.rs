@@ -116,6 +116,7 @@ mod projects;
 pub mod proof;
 mod pull_ids;
 mod pull_moves;
+mod stop_all;
 pub use git_work::{WorkClone, WorkPull};
 mod merged;
 pub use merged::SeenWork;

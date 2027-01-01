@@ -141,6 +141,7 @@ pub(crate) async fn answer(
                 | WindowOp::History { .. }
                 | WindowOp::CrewTalk
                 | WindowOp::Pauses
+                | WindowOp::WorkStop
                 | WindowOp::PreviewUndo { .. }
                 | WindowOp::CanGoBack { .. }
                 | WindowOp::HistoryTexts { .. }
@@ -512,6 +513,15 @@ pub(crate) async fn answer(
         WindowOp::SetCrewTalk { from, to } => {
             at_the_store(app, move |app| value(app.store.set_crew_talk(&ctx, from, to))).await
         }
+        WindowOp::WorkStop => blocking(move || value(app.work_stop())).await?,
+        WindowOp::StopAll { after_step } => {
+            takes_its_time(link);
+            blocking(move || { app.stop_all(&ctx, after_step)?; Ok(Value::Null) }).await?
+        }
+        WindowOp::ResumeAll { event } => blocking(move || {
+            app.resume_all(&ctx, event)?;
+            Ok(Value::Null)
+        }).await?,
         WindowOp::Pauses => at_the_store(app, move |app| value(app.store.pauses())).await,
         WindowOp::PreviewUndo {
             crew,

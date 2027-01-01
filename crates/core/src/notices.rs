@@ -66,6 +66,12 @@ impl Store {
         if self.is_going_back() {
             return Ok(None);
         }
+        if self.work_stopped()
+            && let Some(at) = spot
+            && let Some(stop) = self.stop_notice(crew, at, None)?
+        {
+            return Ok(Some(stop));
+        }
         // Most replies have nothing new to note. Check in the same snapshot as the
         // answer, so that an assignment can't slip in between the two.
         let when = (self.now(), self.limits());
@@ -128,6 +134,14 @@ impl Store {
         spot: Option<&Spot>,
         notice: &Notice,
     ) -> Result<(), CoreError> {
+        if let Some(event) = notice.stop {
+            if self.work_stopped()
+                && let Some(at) = spot
+            {
+                self.stop_notice(crew, at, Some(event))?;
+            }
+            return Ok(());
+        }
         let mut asks: BTreeMap<(i64, Ms), &NoticeAsk> = BTreeMap::new();
         for about in &notice.asks {
             asks.insert((about.ask, about.changed_at), about);
@@ -600,6 +614,7 @@ fn notice(
         parts.insert(0, rules.line);
     }
     Ok(Some(Notice {
+        stop: None,
         screens,
         overlaps,
         votes,

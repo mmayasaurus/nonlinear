@@ -9,6 +9,7 @@ import type { UndoAll } from '../../wire/UndoAll.ts'
 import { useNow } from '../rooms/use-now.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import { ACCOUNTS, byCrew, useClosesWithItsData } from './live-asks.ts'
+import { useStopped } from './live-stop.tsx'
 import { PausedBar, PauseNew } from './pause.tsx'
 import { TakeBack } from './take-back.tsx'
 import { sinceChoices } from './times.ts'
@@ -19,8 +20,9 @@ export function LivePause({ start = 'all', fixed = false, onClose, returnTo }: {
   const undoing = useUndoing()
   const saving = useSend(undoing.sent)
   useClosesWithItsData(true, onClose)
+  const stopped = useStopped()
   return <PauseNew {...{ teams, projects, crew, start, onClose, returnTo }} accounts={answer?.accounts ?? []} isFixed={fixed}
-    saving={{ ...saving, refused: saving.refused ?? problem }} off={useNotNow()}
+    saving={{ ...saving, refused: saving.refused ?? problem }} off={useNotNow() ?? (stopped ? 'Everything is stopped. Resume work in Crew first.' : undefined)}
     onPause={(what, until) => {
       saving.send({ owner: { pause: { what, until } } }, (events) => {
         undoing.changed('Paused new claims.', events ?? [], [])
@@ -49,6 +51,7 @@ export function PauseAbove({ team, project }: { team: string | undefined; projec
   const { pauses, resume, saving, id, off } = usePauses()
   const now = useNow()
   const [another, setAnother] = useState<PauseWhat>()
+  if (useStopped()) return null
   const here = pauses.filter(({ until }) => until === null || until > now)
   const pause = here.find(({ what }) => what !== 'all' && 'project' in what && what.project === project)
     ?? here.find(({ what }) => what !== 'all' && 'team' in what && what.team === team)
