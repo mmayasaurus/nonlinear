@@ -59,7 +59,8 @@ export interface UpdatesProps {
   onItsWay?: 'publish' | 'keep' | 'discard' | undefined
   /** Both give back what ends with the server's answer, with a yes or a no. */
   onPublish: (update: WrittenUpdate) => Promise<unknown>
-  onDiscard?: (draft: number) => Promise<unknown>
+  /** `unsaved`: what stands in the fields and isn't in the draft yet. It goes into it first, so Undo brings that back too. */
+  onDiscard?: (draft: number, unsaved: { health: Health; text: string } | null) => Promise<unknown>
   onKeep: (update: WrittenUpdate) => Promise<unknown>
   /** Puts it where ⌘V finds it, and says so. */
   onCopy: (markdown: string) => void
@@ -136,7 +137,8 @@ function Inside(props: UpdatesProps) {
     setSending('discard')
     setRefused(null)
     const finish = onSent(null)
-    props.onDiscard(draft.id).then(() => {
+    const unsaved = health !== null && text.trim() !== '' && (text !== draft.text || health !== draft.health) ? { health, text } : null
+    props.onDiscard(draft.id, unsaved).then(() => {
       if (document.activeElement === discardButton.current) field.current?.focus()
       writing.putAway(WORDS, text, '')
       writing.putAway(HEALTH, written ?? '', '')
@@ -201,7 +203,7 @@ function Inside(props: UpdatesProps) {
                 else writing.writeOver(WORDS, to, shown)
               }}
             />
-            <p role="status" className="update-anew">{anew !== null && <Words>{anew}</Words>}</p>
+            <p role="status" className="update-anew">{anew !== null && going !== 'discard' && <Words>{anew}</Words>}</p>
             {isOther && draft && <Changed draft={draft} crew={crew} writing={writing} shown={shown} onSeen={onSeen} onDrop={() => { drop([WORDS, HEALTH]) }} returnTo={() => field.current} />}
             {isOther && !draft && (
               <WhileHere role="status" className="update-changed" returnTo={() => field.current}>
