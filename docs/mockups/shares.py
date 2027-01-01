@@ -421,7 +421,7 @@ def SealBroken(mode="Light"):
     )
     acts = (
         f'<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 14px">'
-        f'<a href="LookInside.dc.html" style="{PRIM}">Look inside a backup…</a>'
+        f'<a href="LookInside.dc.html" style="{PRIM}">Preview backup</a>'
         f'<button style="{SEC}">Export log as it is…</button>'
         f'{_red_sec("Close everything but this window…", "CloseAllDoors.dc.html")}'
         f'</div>'
@@ -547,7 +547,7 @@ def ShareOne(small=False, mode="Light"):
     """One Share… window with both parts: Your agents, then Other people (with Who can see this first)."""
     p = Page()
     # Part 1: Your agents
-    agents_bar = rad(p, "Your agents", "Can write", "Can’t see it", "Can read it", "Can suggest", "Can write", pad=7 if small else 9)
+    agents_bar = rad(p, "Your agents", "Can write", "Can’t see it", "Can read", "Can suggest", "Can write", pad=7 if small else 9)
     agents_part = (
         f'<section aria-label="Your agents" style="padding: {"8px 12px" if small else "10px 14px"}; '
         f'border: 1px solid var(--line); border-radius: 9px; background: var(--card); --ko: var(--card)">'
@@ -594,7 +594,7 @@ def ShareOne(small=False, mode="Light"):
     row_whom = f'<div style="{line_grid}"><span style="padding-top: 6px; {B}">With whom</span><div>{whom_box}{sugs}</div></div>'
     row_may = (
         f'<div style="{line_grid}"><span style="padding-top: 5px; {B}">What they may do</span>'
-        f'<div>{rad(p, "What they may do", "Can look", "Can look", "Can comment", "Can change", pad=9 if small else 11)}'
+        f'<div>{rad(p, "What they may do", "Can read", "Can read", "Can suggest", "Can write", pad=9 if small else 11)}'
         f'{"" if small else f"<p style=\"margin: 4px 0 0; {SMALL}; {MUT}\">Can read NON-14, its sub-issues, comments and files. Can’t comment or change anything.</p>"}'
         f'</div></div>'
     )
@@ -682,7 +682,7 @@ def ShareLookThrough(mode="Light"):
         f'<span style="{MUT}">Merino</span>{step}'
         f'<h1 style="margin: 0; font-size: 15px; font-weight: 700">Look through before sharing with Yuki</h1>'
         f'<span style="margin-left: auto; display: inline-flex; align-items: center; gap: 8px; {SMALL}; {MUT}">'
-        f'{pic(p, "Yuki", 20)}<span>Yuki · Can look · Up to now (14 messages)</span></span></header>'
+        f'{pic(p, "Yuki", 20)}<span>Yuki · Can read · Up to now (14 messages)</span></span></header>'
     )
 
     banner = (
@@ -818,7 +818,7 @@ def ShareLookThrough(mode="Light"):
 
 # ------------------------------------------------ 9. ShareChat (sharing a conversation)
 def ShareChat():
-    """Sharing a conversation: Up to now vs From now on, too; unticked tool results and files; Can look vs Can write."""
+    """Sharing a conversation: Up to now vs From now on, too; unticked tool results and files; Can read vs Can write."""
     p = Page()
     chats_bg = sidebar(p, "chats") + main(tabs(p, ("merino", "second", "wool"), "merino") + panes(merino(p), second(p), wool(p)))
 
@@ -860,8 +860,8 @@ def ShareChat():
         f'<div style="padding: 10px 14px; border: 1px solid var(--line); border-radius: 9px; background: var(--card); --ko: var(--card)">'
         f'<div style="display: flex; align-items: center; justify-content: space-between; gap: 10px">'
         f'<span style="{B}">What Yuki may do</span>'
-        f'{rad(p, "What Yuki may do", "Can look", "Can look", "Can write in it, too", pad=11)}</div>'
-        f'<p style="margin: 6px 0 0; {SMALL}; line-height: 1.44; {MUT}">With <strong>Can look</strong>, Yuki can read this and start their own copy on their own account with “Go on from here”. '
+        f'{rad(p, "What Yuki may do", "Can read", "Can read", "Can write in it, too", pad=11)}</div>'
+        f'<p style="margin: 6px 0 0; {SMALL}; line-height: 1.44; {MUT}">With <strong>Can read</strong>, Yuki can read this and start their own copy on their own account with “Go on from here”. '
         f'With <strong>Can write in it, too</strong>, what they write is an order for your agent and uses your plan.</p>'
         f'</div>'
     )
@@ -937,12 +937,12 @@ def AllShares():
 
     rows = [
         hdr,
-        share_row(wave("--prog", 19), "Claims and status", "Project with its room", ["Nora", "Tomas", "Emeka"], "Change, comment, look", f'<span style="display: block; font-weight: 600; color: var(--prog)">1 item held back</span><span style="{MUT}">No end</span>', "HeldBack.dc.html"),
-        share_row(wave("--rev", 19), "Phone app", "Project with its room", ["Nora"], "Can change", f'<span style="display: block; font-weight: 600; color: var(--prog)">1 item held back</span><span style="{MUT}">No end</span>', "HeldBack.dc.html"),
-        share_row(p.ic("docs", 18, MUT), "How claims work", "Page · Claims and status", ["Ines", "Ravi", "Hana"], "Comment, look", f'<span>Looked yesterday</span><br><span style="{MUT}">Good until January 23</span>', "ShareDetail.dc.html"),
-        share_row(p.ic("mock", 18, MUT), "Answer from the lock screen", "Canvas · Phone app", ["Ines"], "Can change", f'<span>Looked today, 11:05 AM</span><br><span style="{MUT}">No end</span>'),
-        share_row(p.ic("comment", 18, MUT), "Merino, double claims", "Conversation · Up to now", ["Yuki"], "Can look", f'<span>Looked Monday</span><br><span style="{MUT}">No end</span>'),
-        share_row(p.ic("file", 18, MUT), "4 files on NON-14", "Files · Claims and status", ["Luca"], "Can look", f'<span>Looked December 12</span><br><span style="{MUT}">Good until December 31</span>'),
+        share_row(wave("--prog", 19), "Claims and status", "Project with its room", ["Nora", "Tomas", "Emeka"], "Write, suggest, read", f'<span style="display: block; font-weight: 600; color: var(--prog)">1 item held back</span><span style="{MUT}">No end</span>', "HeldBack.dc.html"),
+        share_row(wave("--rev", 19), "Phone app", "Project with its room", ["Nora"], "Can write", f'<span style="display: block; font-weight: 600; color: var(--prog)">1 item held back</span><span style="{MUT}">No end</span>', "HeldBack.dc.html"),
+        share_row(p.ic("docs", 18, MUT), "How claims work", "Page · Claims and status", ["Ines", "Ravi", "Hana"], "Suggest, read", f'<span>Looked yesterday</span><br><span style="{MUT}">Good until January 23</span>', "ShareDetail.dc.html"),
+        share_row(p.ic("mock", 18, MUT), "Answer from the lock screen", "Canvas · Phone app", ["Ines"], "Can write", f'<span>Looked today, 11:05 AM</span><br><span style="{MUT}">No end</span>'),
+        share_row(p.ic("comment", 18, MUT), "Merino, double claims", "Conversation · Up to now", ["Yuki"], "Can read", f'<span>Looked Monday</span><br><span style="{MUT}">No end</span>'),
+        share_row(p.ic("file", 18, MUT), "4 files on NON-14", "Files · Claims and status", ["Luca"], "Can read", f'<span>Looked December 12</span><br><span style="{MUT}">Good until December 31</span>'),
     ]
     foot = (
         f'<p style="margin: 10px 2px 0; {SMALL}; line-height: 1.45; {MUT}">'
@@ -990,7 +990,7 @@ def ShareDetail():
         f'<span style="padding: 4px 9px; border-radius: 7px; background: var(--soft); --ko: var(--soft); {SMALL}; {B}; white-space: nowrap">Good until January 23</span>'
     )
     settings_card = card([
-        set_row(True, "What Ines may do", "Can read this page and leave notes on it. Can’t edit the text.", rad(p, "What Ines may do", "Can comment", "Can look", "Can comment", "Can change", pad=10)),
+        set_row(True, "What Ines may do", "Ines can suggest changes, leave notes and reply.", rad(p, "What Ines may do", "Can suggest", "Can read", "Can suggest", "Can write", pad=10)),
         set_row(False, "Until when", "Ends after that day, or as soon as this Mac wakes.", until_ctrl),
         set_row(False, "Later changes", "What the look-through finds waits for you in Inbox while the rest goes on.", rad(p, "Later changes", "Go, if nothing is found", "Go, if nothing is found", "Wait for me", "Go without being looked through", pad=8)),
         set_row(False, "May pass it on", "Then others come in whom you didn’t choose.", f'<span style="margin-right: -6px">{flip(False, "May pass it on")}</span>'),

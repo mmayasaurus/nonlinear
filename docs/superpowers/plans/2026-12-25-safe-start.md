@@ -33,10 +33,10 @@
 
 **Files:**
 - Create: `crates/core/src/before_start.rs`, `crates/core/tests/before_start.rs`, `crates/server/tests/cut_off.rs`
-- Modify: `crates/core/src/store.rs` (`open_with`, `nobody_goes_by_a_lost_log`), `crates/core/src/home.rs`, `crates/core/src/troubles.rs` or a file beside it for the notice, `crates/server/src/lib.rs` (after `start_worked`)
+- Modify: `crates/core/src/store.rs` (`open_with`), `crates/core/src/before_start.rs` (`goes_by_its_own_log`, `lacks_its_log`), `crates/core/src/home.rs`, `crates/core/src/troubles.rs` or a file beside it for the notice, `crates/server/src/lib.rs` (after `start_worked`)
 
 **Interfaces:**
-- Consumes: `Home` (`database()`, `lost_its_log()`), `backup_make::is_sound`, `backup_notices::raise`, `files::opened_after_clearing`, `store::rename_in`, `store::sync_folder`, `Store::start_worked`.
+- Consumes: `Home` (`database()`), `before_start::lacks_its_log`, `backup_make::is_sound`, `backup_notices::raise`, `files::opened_after_clearing`, `store::rename_in`, `store::sync_folder`, `Store::start_worked`.
 - Produces:
   - `pub enum CutOff { No, Kept(String), NotKept, LogGone }` in the core: what a start found. `Kept` has the copy's name in the data folder, for example `before-start/7`.
   - `pub fn Store::cut_off(&self) -> &CutOff`
@@ -47,7 +47,7 @@
 
 1. Read the sizes, whether `server.json` is there, and the two numbers from `nonlinear.db-shm`, before any connection is open.
 2. The log is gone or empty and `mxFrame > nBackfill`: refuse at once. Don't ask whether somebody has the database open: asking makes a new log and clears the numbers, and the next start would see nothing any more.
-3. The log is gone, or it is empty and `mxFrame` isn't 0: ask as `nobody_goes_by_a_lost_log` does now.
+3. The log is gone, or it is empty and `mxFrame` isn't 0: ask as `goes_by_its_own_log` does now.
 4. If a check is due: open with folding in switched off (both ways, as `open_database` does), refuse a newer version as today, then `is_sound`. An error that SQLite calls damaged or not a database counts as damaged. Any other error is told as what it is. Close it.
 5. If the log has something in it: copy into `before-start/partial`, the log first; sync both files and the folder; rename to the next number; sync `before-start`; then take away what is older than the newest 20. Only folders whose name is a plain number count and are ever taken away.
 

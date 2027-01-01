@@ -252,7 +252,7 @@ def FavoriteFolder():
     side = side.replace(into, into.replace('style="', 'style="background: var(--soft); --ko: var(--soft); box-shadow: inset 0 0 0 2px var(--acc); ', 1), 1)
     held = f'<div style="position: absolute; z-index: 3; left: 88px; top: 462px; display: flex; align-items: center; gap: 9px; height: 34px; padding: 0 13px 0 10px; border: 1px solid var(--acc); border-radius: 8px; background: var(--card); --ko: var(--card); box-shadow: 0 12px 28px rgba(10, 14, 20, .26); font-weight: 500; transform: rotate(-2deg)">{p.ic("docs", 17, "color: var(--rev)")}How claims work</div>'
     note = f'<div role="status" style="position: absolute; z-index: 3; left: 88px; top: 506px; padding: 6px 11px; border-radius: 7px; background: var(--ink); color: var(--card); {SMALL}; font-weight: 600">Into “Ideas for later”</div>'
-    return screen("Favorites, one goes into another folder", p, side + main(viewpage(p, False)) + held + note)
+    return screen("Pinned, moving an item to another folder", p, side + main(viewpage(p, False)) + held + note)
 
 # ------------------------------------------------ Fields of one's own
 # icon, name, kind, what it can be, on how many issues, agents may fill it in
@@ -353,7 +353,7 @@ VW = [
  [("MapBig", "Map: a piece that is too big, and an issue of another team", MapBig, False), ("MapBigDark", "Map: a piece that is too big, dark", lambda: MapBig("Dark"), False), ("MapSmall", "Map, smallest window", MapSmall, True)],
  [("ViewsEmpty", "Table, calendar, timeline and map while they are empty", ViewsEmpty, False)],
  [("Snooze", "Snoozing an issue: until when", Snooze, False), ("Snoozed", "An issue that is snoozed", Snoozed, False), ("SnoozedList", "All that is snoozed", SnoozedList, False), ("SnoozeDark", "Snoozing an issue, dark", lambda: Snooze("Dark"), False), ("SnoozeSmall", "Snoozing an issue that an agent has, smallest window", SnoozeSmall, True)],
- [("Reactions", "Reactions: six at once, all others by name", Reactions, False), ("FavoriteFolder", "Favorites: one goes into another folder", FavoriteFolder, False), ("TabsSmall", "Tabs, two of them pinned, smallest window", TabsSmall, True)],
+ [("Reactions", "Reactions: six at once, all others by name", Reactions, False), ("FavoriteFolder", "Pinned, moving an item to another folder", FavoriteFolder, False), ("TabsSmall", "Tabs, two of them pinned, smallest window", TabsSmall, True)],
  [("TeamFields", "A team’s own fields", TeamFields, False), ("IssueFields", "Own fields on an issue", IssueFields, False), ("IssueFieldsDark", "Own fields on an issue, dark", lambda: IssueFields("Dark"), False)],
  [("QuickStates", "The small window from any app: empty, finding, added, not saved", QuickStates, False), ("KeysChoose", "Choosing the keys for the small window", KeysChoose, False), ("KeysAnswers", "What it says to the keys", _told(KeysAnswers), False), ("QuickStatesDark", "The small window from any app, dark", lambda: QuickStates("Dark"), False)],
 ]

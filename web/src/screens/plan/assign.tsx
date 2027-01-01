@@ -68,7 +68,8 @@ export function Assign({ project, chat, returnTo, close }: { project: ProjectVie
               { field: 'orchestrator_model', from: project.orchestrator_model ?? null, to: model },
               { field: 'orchestrator_tuning', from: project.orchestrator_tuning ?? {}, to: tuning },
             ]
-            const changes = fields.filter(({ from, to }) => !same(from, to))
+            // Replacing the role clears all its settings, even the ones we chose again.
+            const changes = project.orchestrator !== name ? fields : fields.filter(({ from, to }) => !same(from, to))
             const start = () => {
               if (store.whichData() !== data) return
               const finish = () => {

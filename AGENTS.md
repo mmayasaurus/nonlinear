@@ -1066,6 +1066,22 @@ made-up data. `web/tests/real.spec.ts` tries the real ones, in the window, on a 
   other, made from the lines as they are then. Never send the list as the page shows it.
 - **A long list that is read in parts** goes through `inParts` from `web/src/store/in-parts.ts`, as the
   history and the Inbox do.
+- **Long lists, everywhere the same** *(the owner, on 31 December 2026)*. Nobody meets a wall of lines, and
+  nobody misses a line without knowing it:
+  - *A list inside something else* (a small window, a card, a group on a settings page, a section of the
+    sidebar) shows its first few and then "Show 15 more", with the number. First come those that
+    need the owner, then those that were changed or are in use, then the others in their usual order.
+    It opens in place, 100 more at most with each press, and "Show fewer" closes it. An opened list scrolls
+    inside its frame: head and foot stay, and a small window is never higher than the window it is in.
+  - *A list that is the page itself* (all issues, Inbox, Docs, History) has no such button. It scrolls,
+    gets the next part by itself before somebody arrives there, and says at its head how many there are.
+    No page numbers: with them one has to know on which page something is.
+  - *A picker or a menu* scrolls. With more than twelve entries it has a field to find one, and that looks
+    through all of them, also those that aren't loaded.
+  - *What is cut says so,* with how many there are and a way to all of them. "The first 1,000" without a way
+    to the others isn't enough. A line that needs somebody, is chosen or has an error never hides behind
+    "Show more".
+  - *The server and `non`* answer a list that can grow in parts, and say how many there are in all.
 - **A bar with buttons at the bottom:** `useBelowToasts(ref)`, or messages lie on top of it.
 - **To copy a text that has to be asked for:** `copyLater` from `web/src/screens/copying.ts`. WebKit
   lets a page write to the clipboard only in the moment of the press.

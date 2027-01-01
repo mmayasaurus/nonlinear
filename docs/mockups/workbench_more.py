@@ -71,12 +71,17 @@ def AskSend(small=False):
     right = about(("Who wants it", wants(p, "Merino", "Merino, for NON-14", "" if small else "I want to show what I have so far.")), ("Where it runs", FOLDER), ("If you say no", "Nothing is saved and nothing is sent. Merino is told, and looks for another way."), wide=212 if small else 340, small=small)
     acts = P1("Don’t allow") + S1("Allow once", not small) + ("" if small else beside_("Tick the part that sends first. Sending is asked every time."))
     return asks("Before a command that sends something out", p, question(p, 386 if small else 452, "Merino waits." if small else "Merino waits for your answer.", "Send work to GitHub, for everybody to read?", left, right, acts, KEYS, small), small)
-def AskUnknown():
+def AskUnknown(another=False):
     """Nonlinear says that it doesn't know. What the agent says is shown as what the agent says."""
     p = Page()
     left = cmd("./tools/tidy --all") + words(f'“tidy” is a program in this folder. Merino wrote it 3 minutes ago, and nobody has looked at it yet. It has 210 lines. <button style="{LINK}; font-size: 15px">Show the file</button>') + tiles(p, ("odd", "Not known"), ("odd", "Not known"), ("odd", "Not known")) + words("<strong>Think of it as if it could do everything that you can:</strong> read your files, delete them, and send them away.")
     right = about(("Who wants it", wants(p, "Merino", "Merino, for NON-14", "It only tidies up old test files.", "Merino says so. Nonlinear can’t check it.")), ("Where it starts", "In the work folder of NON-14. From there it could reach anything."), ("If you say no", "Merino is told. It can try with commands that Nonlinear knows."))
-    acts = P1("Don’t allow") + S1("Ask for another way") + Q1("Allow once all the same…")
+    acts = P1("Don’t allow") + ' <a href="AskAnotherWay.dc.html" style="' + SEC + '">Ask for another way</a>' + Q1("Allow once all the same…")
+    if another:
+        left = (cmd("./tools/tidy --all") + words("This command stays refused. Merino will read:") +
+                words("<strong>Do it another way:</strong>") +
+                '<textarea aria-label="Reason" style="padding: 10px; border: 1px solid var(--acc); border-radius: 7px; background: var(--card)">List the old test files first. Leave them where they are.</textarea>')
+        acts = P1("Refuse and send") + beside_("Any new command needs a new answer.")
     return asks("Before a command that Nonlinear can’t explain", p, question(p, 392, "Merino waits for your answer.", "Nonlinear can’t tell what this does", left, right, acts, KEYS))
 def AskChanged():
     """A command that was allowed before, but an agent changed what stands behind it."""

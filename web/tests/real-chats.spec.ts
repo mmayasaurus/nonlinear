@@ -266,11 +266,15 @@ test('the project, its issue and Chats share one private conversation and one re
   await page.getByRole('radio', { name: 'Crew member' }).click()
   await button(page, /Who is it\?/).click()
   await page.getByRole('option', { name: 'agent-a' }).click()
-  await nonlinear.call({ edit: [{ what: { project }, changes: [{ field: 'orchestrator', from: null, to: 'agent-b' }] }] })
+  await nonlinear.call({ edit: [{ what: { project }, changes: [
+    { field: 'orchestrator', from: null, to: 'agent-b' },
+    { field: 'orchestrator_model', from: null, to: 'picked' },
+  ] }] })
   await expect(page.getByRole('dialog').getByRole('alert')).toContainText('orchestrator settings changed')
   await button(page, 'Assign orchestrator').click()
   const panel = page.getByRole('complementary', { name: 'Talk with your orchestrator' })
   await expect(panel).toBeVisible()
+  expect((await nonlinear.call({ window: 'basics' })).projects.find((one) => one.id === project)?.orchestrator_model).toBe('picked')
   const id = await nonlinear.call({ window: { chats: { plan: { project } } } })
   if (!id) throw new Error('Opening Plan should have kept the chat number.')
   const askAgain = async () => {
