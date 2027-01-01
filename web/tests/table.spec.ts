@@ -4,7 +4,7 @@ import type { OwnField, OwnValues } from '../src/screens/table/own.ts'
 import type { View } from '../src/screens/issues/view.ts'
 import type { Edit } from '../src/wire/Edit.ts'
 import type { IssueRow } from '../src/wire/IssueRow.ts'
-import { expectNoBarriers, isCI, MOST, openGallery, openStill, twoPalettes, until } from './gallery.ts'
+import { expectNoBarriers, inLooks, isCI, MOST, openGallery, openStill, twoPalettes, until } from './gallery.ts'
 import { selectAll } from './keys.ts'
 import { expectBigEnough } from './well-made.ts'
 
@@ -2077,7 +2077,7 @@ const dialog = (page: Page) => page.getByRole('dialog', { name: 'New custom fiel
 const choices = (page: Page) => dialog(page).getByRole('textbox', { name: 'Choice name' })
 const named = (page: Page) => choices(page).evaluateAll((all) => all.map((one) => (one as HTMLInputElement).value))
 
-for (const mode of ['light', 'dark']) {
+for (const mode of inLooks(['light', 'dark'])) {
   test(`a field of one’s own can be read, ${mode}`, async ({ page }) => {
     const said = await open(page, { field: '', mode })
     await dialog(page).getByRole('radio', { name: 'One choice' }).click()
