@@ -17,6 +17,7 @@ mod docs_folders;
 mod door;
 mod downloaded;
 mod far_picture;
+mod find;
 pub mod fit;
 mod gh;
 mod git;
@@ -84,6 +85,7 @@ pub use door::{App, Settings};
 pub use downloaded::mark_as_downloaded;
 pub use github::Asking;
 // A second server in this program, for a backup or for Practice.
+pub use find::read_pdf;
 pub use inside::{Looked, open as look_into};
 pub use inventory::skills;
 pub use jobs::{Folder, Jobs};
@@ -258,6 +260,8 @@ pub async fn serve_until(
     let chats = Arc::clone(&app);
     let ending_chats = task::spawn_blocking(move || {
         // The owner's own models take the same time to end as the chats do.
+        chats.store.pause_pdfs();
+        chats.finder.stop();
         chats.own.runs.begin_the_end();
         let ended = chats.stop_chats();
         chats.own.runs.wait_for_the_end();

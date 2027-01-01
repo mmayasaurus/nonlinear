@@ -119,7 +119,7 @@ test('find unchanged code, recover a draft, join another write and resolve a con
       await expect(items).toHaveCount(50)
       await expect(items.first()).toContainText('z-marker.txt')
       await expect(items.last()).toContainText('Line 49')
-      await expect(dialog.getByText(/^50 results\./)).toBeVisible()
+      await expect(dialog.getByText(/^This work folder · 50 results\./)).toBeVisible()
     }
     await dialog.getByRole('searchbox').fill('second')
     await expect(dialog.getByRole('menuitem')).toHaveCount(1)

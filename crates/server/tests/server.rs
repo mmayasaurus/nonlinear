@@ -1422,6 +1422,22 @@ fn agent_ops() -> Vec<(Op, bool)> {
             false,
         ),
         (Op::Links { id: id() }, true),
+        (
+            Op::Find {
+                words: text(),
+                limit: Some(5),
+                how: nonlinear_wire::How::Best,
+                expand: false,
+            },
+            true,
+        ),
+        (
+            Op::Map {
+                name: None,
+                all: false,
+            },
+            true,
+        ),
     ]
 }
 
@@ -4016,6 +4032,7 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::ListRoom { .. }
         | WindowOp::SeenRoom { .. }
         | WindowOp::PreviewUndo { .. }
+        | WindowOp::ChangeFinding(_)
         | WindowOp::KeepTabs { .. }
         | WindowOp::KeepLately { .. } => true,
         WindowOp::CanvasSince { .. }
@@ -4043,6 +4060,7 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::NamedIn { .. }
         | WindowOp::PageCompare { .. }
         | WindowOp::PageFile { .. }
+        | WindowOp::Finding
         | WindowOp::PagesMap { .. }
         | WindowOp::IssuesLines { .. }
         | WindowOp::FarPicture { .. }

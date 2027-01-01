@@ -126,12 +126,16 @@ pub struct Store {
     /// Held from the note about a file that was sent until the file has its name. Always
     /// taken before the writer, never after it.
     pub(crate) naming: Mutex<()>,
+    /// Only a writer of the derived search file and the last step of emptying share this.
+    pub(crate) finding_round: Mutex<u64>,
+    pub(crate) word_index: crate::find::Index,
+    pub(crate) pdfs: crate::find::Pdfs,
     pub(crate) refreshed_marks: Mutex<crate::file_states::Refreshed>,
     /// True only while `commit` is committing. SQLite can end a
     /// transaction by itself, and whatever ran next would be saved in pieces.
     may_commit: Arc<AtomicBool>,
     /// Nothing is saved any more. Looked at by whoever has just got the writer.
-    stopping: AtomicBool,
+    pub(crate) stopping: AtomicBool,
     /// Nonlinear is going back to a backup, and takes no changes but its own. Looked at by
     /// whoever has just got the writer, too.
     no_changes: Arc<AtomicBool>,
@@ -364,6 +368,9 @@ impl Store {
             key_reader: Mutex::new(key_reader),
             writer: Mutex::new(writer),
             naming: Mutex::default(),
+            finding_round: Mutex::default(),
+            word_index: crate::find::Index::default(),
+            pdfs: crate::find::Pdfs::default(),
             refreshed_marks: Mutex::default(),
             may_commit,
             pauses: Mutex::default(),

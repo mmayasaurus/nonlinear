@@ -461,20 +461,32 @@ Example:
         #[arg(long, value_name = "PATH")]
         file: Option<PathBuf>,
     },
-    /// Search issues, comments, filenames, notes, decisions and facts
+    /// Search by words or meaning
     #[command(
         visible_alias = "find",
         after_help = "Example:\n  non search microphone permission"
     )]
     Search {
-        /// All search terms must match
+        /// Ask in your own words
         #[arg(value_name = "WORD", required = true)]
         words: Vec<String>,
+        /// Search by words only
+        #[arg(long = "words")]
+        words_only: bool,
         /// 0 for all results
-        #[arg(long, value_name = "NUMBER", default_value_t = 20)]
-        limit: usize,
+        #[arg(long, value_name = "NUMBER")]
+        limit: Option<usize>,
     },
-    /// Everything needed to start on an issue, in about a page
+    /// Page tree and first sentences, from a title or number
+    #[command(after_help = "Example:\n  non map \"Return policy\"")]
+    Map {
+        /// Start at this page title or number
+        name: Option<String>,
+        /// Show the whole tree
+        #[arg(long)]
+        all: bool,
+    },
+    /// Issue brief or one full part
     #[command(after_help = "Example:\n  non brief ABC-12 --part handoff")]
     Brief {
         /// The issue
@@ -1318,7 +1330,7 @@ Example:
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum NoteCommand {
-    /// Add a note to a canvas or to lines of code
+    /// Add a note to a canvas or code lines
     #[command(
         after_help = "Example:\n  non note new --issue ABC-12 --file src/a.rs:40-42 \"Why twice?\""
     )]

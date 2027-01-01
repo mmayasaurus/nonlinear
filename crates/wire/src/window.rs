@@ -587,9 +587,9 @@ pub enum WindowOp {
         since: crate::Ms,
     },
     /// Linear's address for a local issue such as TST-1, or null.
+    /// `since` identifies the copy that the report belongs to. Omitted inside the copy itself.
     PracticeIssueUrl {
         id: String,
-        /// The copy that the report belongs to. Omitted inside the copy itself.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "types", ts(optional))]
         since: Option<crate::Ms>,
@@ -635,15 +635,14 @@ pub enum WindowOp {
         folder: String,
         against: crate::Against,
     },
+    /// `was` is what the list says the file was called before. Without it, git would have to
+    /// go through everything again for each file. `anyway` means the owner said "Show it anyway".
     CodeFile {
         id: String,
         folder: String,
         against: crate::Against,
         path: String,
-        /// What it was called before, as the list says. Without it, git would have to go through
-        /// everything again for each file.
         was: Option<String>,
-        /// The owner said "Show it anyway".
         anyway: bool,
     },
     CodeTree {
@@ -857,6 +856,8 @@ pub enum WindowOp {
         #[serde(deserialize_with = "Option::deserialize")]
         same: Option<bool>,
     },
+    Finding,
+    ChangeFinding(crate::FindingAction),
 }
 
 /// All the page may see of a saved key. Both names are outside text.

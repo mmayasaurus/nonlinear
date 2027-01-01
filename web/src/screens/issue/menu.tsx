@@ -21,6 +21,7 @@ export type IssueMenuProps = Pick<IssuePageProps, 'off' | 'onSaveTemplate' | 'on
   row?: {
     anchor: Anchor; returnTo: ReturnTo; onClose: () => void; crossOffset: number; ids: string[]; snoozeKey: boolean
     rows: readonly IssueRow[]; known: Known; caps: boolean
+    href?: string | undefined
     onOpen: ((id: string) => void) | undefined
     onPreview: ((id: string) => void) | undefined
     due: () => void

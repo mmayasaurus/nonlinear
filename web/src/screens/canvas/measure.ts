@@ -1,5 +1,5 @@
 import { contrast, hexOf } from '../../theme/contrast.ts'
-import type { Finds } from '../../wire/Finds.ts'
+import type { ScreenFault } from '../../wire/ScreenFault.ts'
 import type { Measured } from '../../wire/Measured.ts'
 import type { ScreenPart } from '../../wire/ScreenPart.ts'
 import { isPhone, pathOf } from './frames.ts'
@@ -58,7 +58,7 @@ const around = (all: readonly Box[]): Box => all.reduce((one, other) => ({ left:
 const scrolls = (way: string) => way === 'auto' || way === 'scroll'
 
 /** No element: it is about the screen as a whole. */
-type Found = { el: Element | null; what: Finds }
+type Found = { el: Element | null; what: ScreenFault }
 /** How much of a box is left in what it is cut off by. */
 const shown = (from: number, to: number, start: number, end: number) => Math.min(to, end) - Math.max(from, start)
 
@@ -83,7 +83,7 @@ export function measure(doc: Document, parts: ReadonlyMap<string, ScreenPart>, v
 
   const found: Found[] = []
   let unknown = 0
-  const add = (el: Element | null, what: Finds) => { found.push({ el, what }) }
+  const add = (el: Element | null, what: ScreenFault) => { found.push({ el, what }) }
 
   // ---- The screen as a whole ----
 
@@ -94,7 +94,7 @@ export function measure(doc: Document, parts: ReadonlyMap<string, ScreenPart>, v
 
   // ---- What cuts something off ----
 
-  type Cut = Finds | 'gone' | null
+  type Cut = ScreenFault | 'gone' | null
   /** `is`: what is missing, or `gone` if something around it hides all of it. `left`: where the rest of it shows. */
   const cutOff = (el: Element, box: Box, slack: number): { is: Cut; left: Box } => {
     let left = box
@@ -221,7 +221,7 @@ export function measure(doc: Document, parts: ReadonlyMap<string, ScreenPart>, v
       const { is: cut, left } = cutOff(el, around(boxes), size / 4)
       const isShort = style.overflowX !== 'visible' && !scrolls(style.overflowX) && style.textOverflow === 'ellipsis' && el.scrollWidth > el.clientWidth + 1
       if (cut !== 'gone') {
-        const no: Finds | null = isShort ? { cut_off: { side: 'width', shows: el.clientWidth, needs: el.scrollWidth } } : cut
+        const no: ScreenFault | null = isShort ? { cut_off: { side: 'width', shows: el.clientWidth, needs: el.scrollWidth } } : cut
         if (no) add(el, no)
         isCut = no !== null
         if (!el.closest(':disabled,[aria-disabled=true]')) {

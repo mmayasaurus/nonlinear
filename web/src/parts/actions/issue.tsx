@@ -36,7 +36,7 @@ export function IssueLines({ id, history, isFlagged, onFlag, onSnooze, onWake, o
     {onCopyBranch && <MenuItem icon="pr" onAction={onCopyBranch}>Copy branch name</MenuItem>}
   </>
   return <>
-    {!several && <Destinations href={addressOf('/issue/:issue', { issue: id })} />}
+    {!several && <Destinations href={row?.href ?? addressOf('/issue/:issue', { issue: id })} />}
     {!several && <MenuRule />}
     {row && <MenuSection title={several ? `${String(ids.length)} selected` : id}>
       {changes(true)}

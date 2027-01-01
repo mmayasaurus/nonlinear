@@ -6,7 +6,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use nonlinear_wire::{
-    AskView, Attached, AttachedFile, CommentView, HeldForOwner, Hit, IssueView, ListFilter, Me,
+    AskView, Attached, AttachedFile, CommentView, HeldForOwner, IssueView, ListFilter, Me,
     NameCounts, NewAsk, NewHandoff, NewIssue, NextItem, NotesOf, Notice, Op, Place, ProjectLine,
     ProofFile, Reply, Saved, VoteTaken, VotesPage, for_a_shell, quoted, quoted_from,
 };
@@ -52,6 +52,7 @@ pub(crate) fn run(given: &[OsString], json: bool) -> u8 {
     let mut command = read.cli.command;
     let changes = changes(&command);
     let mut ending = Ending::new(json, changes);
+    ending.search = matches!(command, Command::Search { .. });
     let agent = read.cli.agent.as_deref();
     let practice = read.cli.practice;
     ending.practice = practice;
@@ -186,6 +187,7 @@ pub(crate) fn changes(command: &Command) -> bool {
         | Command::Rooms
         | Command::Comments { .. }
         | Command::Search { .. }
+        | Command::Map { .. }
         | Command::Brief { .. }
         | Command::Save { .. }
         | Command::Ask {
@@ -580,7 +582,7 @@ impl Ready {
 
     /// The same for a list. It asks for one more than it shows, which says whether
     /// there are more. `all` is the command that shows them all.
-    fn look_at_some<T: DeserializeOwned>(
+    pub(crate) fn look_at_some<T: DeserializeOwned>(
         &mut self,
         command: &Command,
         (limit, all): (usize, String),
@@ -1235,24 +1237,12 @@ impl Ready {
                     show.comments(&comments)
                 })
             }
-            Command::Search { words, limit } => {
-                let mut again: Vec<String> = words.iter().map(|word| for_a_shell(word)).collect();
-                if words.iter().any(|word| word.starts_with('-')) {
-                    again.insert(0, "--".into());
-                }
-                let all = format!("{non} search --limit 0 {}", again.join(" "));
-                let op = |limit| Op::Search {
-                    words: words.join(" "),
-                    limit,
-                };
-                self.look_at_some(command, (*limit, all), op, |show, hits: Vec<Hit>, _| {
-                    if hits.is_empty() {
-                        return "No matches. All words must match. Try fewer or different words."
-                            .into();
-                    }
-                    show.hits(&hits)
-                })
-            }
+            Command::Search { words, words_only, limit } => self.find(command, words, *words_only, *limit),
+            Command::Map { name, all } => self.look(
+                command,
+                Op::Map { name: name.clone(), all: *all },
+                |show, map| show.page_map(&map),
+            ),
             Command::Brief { id, part } => {
                 let op = Op::Brief {
                     id: id.clone(),
