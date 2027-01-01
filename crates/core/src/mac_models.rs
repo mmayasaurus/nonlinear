@@ -160,7 +160,6 @@ impl Store {
         owner_only(ctx)?;
         self.write(ctx, "mac_model_add", input, |tx| {
             let kind = word(&row.kind)?;
-            let name = name_of(model)?;
             let program = name_of(&row.name)?;
             places(&ModelAt::Named(model.into()))?;
             let sql = "SELECT id FROM mac_engines
@@ -179,15 +178,6 @@ impl Store {
                 )?;
                 tx.conn.last_insert_rowid()
             };
-            let sql = "SELECT id FROM mac_models WHERE engine=?1 AND their_name=?2
-                       AND emptied_at IS NULL AND trashed_at IS NULL";
-            if let Some(id) = tx
-                .conn
-                .query_row(sql, params![engine, model], |r| r.get(0))
-                .optional()?
-            {
-                return Ok(id);
-            }
             // A press on Reconnect only changes this model. Other models and
             // their chats keep using the identity the owner chose for them.
             if let Some((id, previous)) = reconnect {
@@ -212,6 +202,16 @@ impl Store {
                 said_of(tx, "mac_model.change", id)?;
                 return Ok(id);
             }
+            let sql = "SELECT id FROM mac_models WHERE engine=?1 AND their_name=?2
+                       AND emptied_at IS NULL AND trashed_at IS NULL";
+            if let Some(id) = tx
+                .conn
+                .query_row(sql, params![engine, model], |r| r.get(0))
+                .optional()?
+            {
+                return Ok(id);
+            }
+            let name = name_of(&model.trim().chars().take(NAME).collect::<String>())?;
             tx.conn.execute(
                 "INSERT INTO mac_models(engine, name, their_name, added_at) VALUES(?1, ?2, ?3, ?4)",
                 params![engine, name, model, tx.now],

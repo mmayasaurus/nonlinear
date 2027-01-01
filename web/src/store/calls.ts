@@ -310,6 +310,7 @@ interface ChatAnswers extends Record<Name<ChatOp>, unknown> {
   mac_discover: MacCatalog
   mac_dismiss: null
   mac_models: MacModels
+  mac_refresh: null
   mac_pick: MacPicked | null
   /** The number of the model, or nothing if it was the program itself. */
   mac_add: number | null
@@ -687,6 +688,7 @@ const windowKinds = {
     mac_discover: 'once',
     mac_dismiss: 'once',
     mac_models: 'looks',
+    mac_refresh: 'looks',
     // It opens a window of the Mac.
     mac_pick: 'once',
     mac_add: 'changes',

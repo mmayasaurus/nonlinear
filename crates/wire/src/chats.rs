@@ -355,6 +355,8 @@ pub enum ChatOp {
     MacEngines,
     /// Answers `MacModels`.
     MacModels,
+    /// Forget recent model lists before the owner looks again.
+    MacRefresh,
     /// Lets the owner choose something in the Mac's own window. Answers `MacPicked`, or
     /// `null` if they didn't.
     MacPick {

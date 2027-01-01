@@ -61,6 +61,32 @@ fn splash_is_there_from_the_beginning_and_a_model_without_an_engine_is_its_own()
 }
 
 #[test]
+fn only_the_display_name_of_a_running_model_is_shortened() {
+    let b = Bench::quick();
+    let engine = nonlinear_core::MacEngine {
+        id: 0,
+        name: "program".into(),
+        kind: EngineKind::Address,
+        address: Some("127.0.0.1:7777".into()),
+        listens: Some("first".into()),
+    };
+    let name = "界".repeat(nonlinear_core::MODEL_NAME_LENGTH);
+    let id = b
+        .store
+        .mac_running(
+            &owner_ctx(),
+            &nonlinear_wire::ChatOp::MacAdd { picked: 1 },
+            &engine,
+            &name,
+            None,
+        )
+        .unwrap();
+    let row = b.store.mac_model(id).unwrap();
+    assert_eq!(row.name.chars().count(), 100);
+    assert_eq!(row.model, ModelAt::Named(name));
+}
+
+#[test]
 fn a_model_is_added_changed_and_put_away() {
     let b = Bench::quick();
     let places = [

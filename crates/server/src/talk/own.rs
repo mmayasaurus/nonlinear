@@ -7,9 +7,9 @@
 //!
 //! No tool is ever sent. A chat has none because none is built here.
 
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, VecDeque};
 use std::path::Path;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 use std::{fs, thread};
 
@@ -27,7 +27,7 @@ use tokio::sync::watch;
 use tokio::time::{Instant, sleep_until, timeout};
 
 use super::engine::{
-    Engine, EngineCan, EngineError, Opens, Reach, takes_this_macs_memory, where_line,
+    Engine, EngineCan, EngineError, EngineModel, Opens, Reach, takes_this_macs_memory, where_line,
 };
 use super::forms::{self, End, Form, Picture, Piece, Question, Turn};
 use super::line::{self, Asks, Line};
@@ -53,10 +53,18 @@ const NOT_SAID: &str = "This Mac didn't say which program answers at the port of
 const LONGEST: &str =
     "The reply reached its length limit. Press \"Continue\" or increase the reply limit.";
 
+/// Only for display. Concurrent windows share the same lookup without holding
+/// the map lock while the program answers.
+#[derive(Default)]
+struct DisplayList {
+    answer: OnceLock<(Instant, Arc<[EngineModel]>)>,
+}
+
 /// The owner's own models, for as long as the server runs.
 pub(crate) struct Own {
     engines: Vec<Arc<dyn Engine>>,
     pub(crate) runs: Runs,
+    lists: Mutex<BTreeMap<(i64, String), Arc<DisplayList>>>,
     pub(crate) setting: Mutex<()>,
     /// A pick is good only in this server. Its name and settings stay out of receipts.
     pub(crate) replies: Mutex<VecDeque<(uuid::Uuid, Value)>>,
@@ -66,9 +74,10 @@ pub(crate) struct Own {
     forms: Mutex<BTreeMap<i64, Option<Form>>>,
     /// Which chats are with which model.
     chats: Mutex<BTreeMap<i64, i64>>,
-    /// Models of a program that runs already, which the owner said may be loaded. For one
-    /// conversation each.
-    allowed: Mutex<BTreeSet<i64>>,
+    /// Permission to load a model, tied to the engine the owner saw.
+    allowed: Mutex<BTreeMap<i64, i64>>,
+    /// A compatible server gives no load state. Warn before its first use, not on every turn.
+    used: Mutex<BTreeMap<i64, i64>>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -92,18 +101,48 @@ pub(super) fn check_files(model: &MacModel) -> Result<(), String> {
     Ok(())
 }
 
+fn unknown_load(model: &MacModel) -> bool {
+    model.engine.kind == nonlinear_wire::EngineKind::Address && model.engine.listens.is_some()
+}
+
 impl Own {
     pub(crate) fn new(engines: Vec<Arc<dyn Engine>>) -> Own {
         Own {
             engines,
             runs: Runs::default(),
+            lists: Mutex::default(),
             setting: Mutex::new(()),
             replies: Mutex::default(),
             line: Arc::default(),
             forms: Mutex::default(),
             chats: Mutex::default(),
             allowed: Mutex::default(),
+            used: Mutex::default(),
         }
+    }
+
+    pub(super) fn clear_lists(&self) {
+        lock(&self.lists).clear();
+    }
+
+    pub(super) fn display_list(&self, row: &MacEngine, listens: &str) -> Arc<[EngineModel]> {
+        let list = {
+            let mut lists = lock(&self.lists);
+            lists.retain(|_, list| {
+                list.answer
+                    .get()
+                    .is_none_or(|(at, _)| at.elapsed() < Duration::from_secs(5))
+            });
+            Arc::clone(lists.entry((row.id, listens.to_owned())).or_default())
+        };
+        let (_, models) = list.answer.get_or_init(|| {
+            let models = self
+                .engine(row)
+                .and_then(|engine| engine.models(row).ok())
+                .unwrap_or_default();
+            (Instant::now(), models.into())
+        });
+        Arc::clone(models)
     }
 
     /// Whoever had none of the forms is asked again. An update can have brought one.
@@ -116,6 +155,7 @@ impl Own {
     pub(crate) fn forget_connection(&self, model: i64) {
         lock(&self.forms).remove(&model);
         lock(&self.allowed).remove(&model);
+        lock(&self.used).remove(&model);
     }
 
     /// Context limits are in tokens. Use at most one character per token when
@@ -129,6 +169,9 @@ impl Own {
             return usize::try_from(tokens).ok().filter(|n| *n > 0);
         }
         let (model, _, _) = as_it_runs(model, self.runs.of(id).as_deref());
+        if model.engine.kind == nonlinear_wire::EngineKind::LlamaCpp {
+            return super::llama::context_limit(&model.start);
+        }
         let options = super::splash_options::look(&model.start).ok()?;
         let value = options.after("--max-context")?;
         let (digits, scale) = if let Some(n) = value.strip_suffix(['k', 'K']) {
@@ -338,8 +381,8 @@ impl Own {
         if model.is_away {
             return Err(AWAY.into());
         }
-        if engine.ours().is_none() && engine.is_loaded(model).is_some() {
-            lock(&self.allowed).insert(model.id);
+        if engine.ours().is_none() && (unknown_load(model) || engine.is_loaded(model).is_some()) {
+            lock(&self.allowed).insert(model.id, model.engine.id);
             return Ok(());
         }
         let at_once = at_once(&app.store).map_err(|error| error.to_string())?;
@@ -366,7 +409,7 @@ impl Own {
             return Err(TalkError::NoProgram);
         }
         let engine = self.engine(&model.engine).ok_or(TalkError::NoProgram)?;
-        let approved = lock(&self.allowed).remove(&model.id);
+        let approved = lock(&self.allowed).remove(&model.id) == Some(model.engine.id);
         let starts = match engine.ours() {
             Some(ours) => {
                 let starts = !self.runs.is_up(model.id);
@@ -374,6 +417,10 @@ impl Own {
                     return Err(TalkError::NoProgram);
                 }
                 starts
+            }
+            None if unknown_load(&model) => {
+                engine.runs(&model) == RunsWhere::ThisMac
+                    && lock(&self.used).get(&model.id) != Some(&model.engine.id)
             }
             // Only where it is known that this Mac's memory is what it takes.
             None if engine.runs(&model) == RunsWhere::ThisMac => {
@@ -403,6 +450,9 @@ impl Own {
             if engine.ours().is_some() {
                 self.launch(app, &model).map_err(TalkError::Says)?;
             } else {
+                if unknown_load(&model) {
+                    lock(&self.used).insert(model.id, model.engine.id);
+                }
                 let limit = at_once(&app.store).map_err(|_| TalkError::Failed)?;
                 for other in self.runs.in_the_way(model.id, limit) {
                     other.ask_to_end();

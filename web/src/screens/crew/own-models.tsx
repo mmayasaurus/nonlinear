@@ -50,7 +50,9 @@ export function OwnModels() {
   return <CrewScreen page="models" isLoading={loading} action={<Button data-setting="add-model" ref={trigger} off={list.answer ? off : list.problem ?? 'Checking the programs…'} onPress={() => { setAdding(true) }}>Add a model</Button>}>
     <Settings label="On this Mac" place="models" intro="On this Mac, you choose what runs each model. Nonlinear downloads nothing." foot={<>
       <Refused what="Couldn’t show the models.">{list.problem ?? rows.problem ?? problem}</Refused>
-      <Button onPress={refresh}>Look again</Button>
+      <Button onPress={() => {
+        store.call({ window: { chats: 'mac_refresh' } }).then(refresh, () => { setProblem('Couldn’t check the models. Try again.') })
+      }}>Look again</Button>
       <ModelLimit />
     </>}>
       {ordered.length > 0 && <li>
@@ -162,7 +164,7 @@ function ModelLine({ row, engine, refresh, active }: { active: () => void; row: 
         onBack={() => { if (!settings.isSaving) { settings.forget(); setTuning(undefined) } }}
         helper={engine?.kind === 'llama_cpp' && <ExtraFile row={row} refresh={refresh} />}
         onSave={(again) => {
-          settings.send({ window: { chats: { mac_change: { model: row.id, change: { start: { ...row.start, ...tuning } } } } } }, () => {
+          settings.send({ window: { chats: { mac_change: { model: row.id, change: { edit_start: tuning } } } } }, () => {
             setTuning(undefined)
             refresh()
             if (again) change.send({ window: { chats: { mac_stop: { model: row.id } } } }, () => { setStart(true) })

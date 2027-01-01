@@ -3892,6 +3892,7 @@ fn sets_something(op: &WindowOp) -> bool {
             | ChatOp::WhoWorks
             | ChatOp::MacEngines
             | ChatOp::MacModels
+            | ChatOp::MacRefresh
             | ChatOp::MacBefore { .. }
             | ChatOp::Plan { .. }
             | ChatOp::Offers { .. }

@@ -444,6 +444,7 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
         | ChatOp::Model { chat, .. } => *chat,
         ChatOp::MacEngines
         | ChatOp::MacModels
+        | ChatOp::MacRefresh
         | ChatOp::MacPick { .. }
         | ChatOp::MacAdd { .. }
         | ChatOp::MacChange { .. }

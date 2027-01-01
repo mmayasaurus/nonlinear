@@ -244,7 +244,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
             ChatOp::List(_) => ("list chats", Shows),
             ChatOp::WhoWorks => ("chat programs", Shows),
             ChatOp::MacEngines => ("own engines", Shows),
-            ChatOp::MacModels => ("own models", Shows),
+            ChatOp::MacModels | ChatOp::MacRefresh => ("own models", Shows),
             ChatOp::MacBefore { .. } => ("before own model", Shows),
             ChatOp::MacKey { .. } => ("key of own model", Shows),
             ChatOp::WorkPane { .. } => ("chat work pane", Sets),

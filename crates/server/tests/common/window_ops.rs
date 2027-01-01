@@ -522,6 +522,7 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             model: None,
         }),
         WindowOp::Chats(ChatOp::MacModels),
+        WindowOp::Chats(ChatOp::MacRefresh),
         WindowOp::Chats(ChatOp::MacDismiss { picked: 0 }),
         WindowOp::Chats(ChatOp::MacPick {
             engine: 1,
