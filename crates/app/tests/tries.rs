@@ -3603,7 +3603,8 @@ fn a_notice_comes_while_nobody_looks_and_several_are_one() {
             "text": "TST-1, Some issue", "address": "/issue/TST-1",
         })
     );
-    assert_eq!(told(2, "asked"), "with_others");
+    // A question leads to another page, so it would be a notice of its own.
+    assert_eq!(told(2, "stuck"), "with_others");
     let one = app.hear("one for both", |line| {
         let notice = &line["asked"]["notice"];
         (notice["lines"] == json!([1, 2])).then(|| notice.clone())
