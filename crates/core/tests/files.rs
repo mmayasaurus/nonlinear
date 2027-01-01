@@ -2475,7 +2475,7 @@ fn a_folder_grant_cannot_be_revoked_in_the_middle_of_an_exchange() {
     };
     let (in_place, at) = mpsc::channel();
     let (resume, wait) = mpsc::channel();
-    *b.store.before_docs_exchange.lock().unwrap() = Some(Box::new(move || {
+    *b.store.before_docs_exchange.lock().unwrap() = Some(Box::new(move |_| {
         in_place.send(()).unwrap();
         wait.recv_timeout(Duration::from_secs(5)).unwrap();
     }));
@@ -2541,11 +2541,11 @@ fn a_folder_save_needs_its_copy_and_never_repeats_an_unconfirmed_swap() {
     seed(&b, "DROP TRIGGER refuse;
         CREATE TEMP TRIGGER refuse BEFORE UPDATE ON docs_changes BEGIN SELECT RAISE(ABORT,'no space'); END;");
     let ask = owner_ctx();
-    assert!(
+    assert!(matches!(
         b.store
-            .write_docs_text(&ask, id, 0, &edit, |_| unreachable!())
-            .is_err()
-    );
+            .write_docs_text(&ask, id, 0, &edit, |_| unreachable!()),
+        Err(CoreError::DocsUncertain)
+    ));
     assert_eq!(fs::read_to_string(&file).unwrap(), "after");
     let changes = b.store.docs_changes(&owner_ctx(), id, None).unwrap();
     assert_eq!(changes.len(), 1);
