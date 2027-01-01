@@ -1,8 +1,16 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { Response } from '@playwright/test'
+import type { Locator, Response } from '@playwright/test'
 import type { Call } from '../src/wire/Call.ts'
 import { expect, test } from './nonlinear.ts'
+
+/** The keys rest for a moment after a dialog closes, so the first press can come too early. */
+async function tick(box: Locator) {
+  await expect(async () => {
+    if (!(await box.isChecked())) await box.press('Space')
+    await expect(box).toBeChecked({ timeout: 300 })
+  }).toPass()
+}
 
 test('showing a protected file lasts only for that view in that window', async ({ nonlinear, openWindow }) => {
   const picked = join(nonlinear.folder, '../picked')
@@ -162,7 +170,7 @@ test('a folder edit keeps a draft across navigation, joins an outside save and r
   await expect(both).toContainText('Another program wrote here.')
   await both.getByRole('button', { name: 'Cancel' }).click()
   await page.getByRole('button', { name: 'Back to changes' }).click()
-  await page.getByRole('checkbox', { name: /one.txt/ }).first().press('Space')
+  await tick(page.getByRole('checkbox', { name: /one.txt/ }).first())
   await page.getByRole('button', { name: 'Restore 1 file' }).click()
   await expect.poll(() => readFileSync(file, 'utf8')).toBe('one\r\ntwo\r\nTHREE\r\n')
 
@@ -213,7 +221,7 @@ test('a folder edit keeps a draft across navigation, joins an outside save and r
   await dialog.getByRole('button', { name: 'Move to Trash' }).click()
   await expect.poll(() => existsSync(join(nonlinear.folder, '../test-trash/three.txt'))).toBe(true)
   await page.getByRole('link', { name: 'Changes by Nonlinear' }).click()
-  await page.getByRole('checkbox', { name: /three.txt.*Trash/ }).press('Space')
+  await tick(page.getByRole('checkbox', { name: /three.txt.*Trash/ }))
   await page.getByRole('button', { name: 'Restore 1 file' }).click()
   await expect.poll(() => existsSync(join(picked, 'three.txt'))).toBe(true)
   expect(readFileSync(file, 'utf8')).toBe('ONE\r\ntwo\r\nTHREE\r\n')
