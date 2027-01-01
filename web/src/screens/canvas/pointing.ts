@@ -40,7 +40,7 @@ export function usePointing(point: Points | undefined, on: readonly On[]): void 
   // The red button only hides the first window, and its page stays as it is. What is selected there is over all the
   // same, until somebody is back in it.
   useEffect(() => {
-    if (!point || now === '[]') return
+    if (!point) return
     const say = (its: string) => {
       if (its === said.current) return
       said.current = its
