@@ -1,4 +1,4 @@
-import { StoppedLink, useStopped } from '../crew/live-stop.tsx'
+import { StoppedLink, useStop, useStopped } from '../crew/live-stop.tsx'
 import { Tooltip, TooltipTrigger } from 'react-aria-components/Tooltip'
 import { createPortal, flushSync } from 'react-dom'
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
@@ -903,16 +903,23 @@ function useOnShift(offered: readonly Built[], team: string | undefined) {
   const { answer: crew } = useAnswer(CREW, byWork)
   const crewLine = offered.find(({ address }) => address === '/crew/:page?')
   const crewHref = crewLine && entryOf(crewLine, team)
-  return useMemo(() => (crew && crewHref !== undefined ? onShiftFrom(crew, crewHref) : []), [crew, crewHref])
+  const stop = useStop()
+  return useMemo(() => {
+    const agents = crew && crewHref !== undefined ? onShiftFrom(crew, crewHref) : []
+    if (!stop) return agents
+    // Who hasn't heard it yet still works, and says so.
+    const heard = new Set(stop.asked.filter(({ heard_at }) => heard_at !== null).map((one) => one.crew))
+    return agents.map((agent) => (heard.has(agent.id) && agent.color !== 'ask' ? { ...agent, state: 'Stopped', color: 'mut' as const, loud: false } : agent))
+  }, [crew, crewHref, stop])
 }
 
 function LiveOnShift({ compact, offered, team, shiftFold, isSmall, returnTo }: Pick<LiveSettingsSideProps, 'offered' | 'team' | 'shiftFold'> & { compact: boolean; isSmall: boolean; returnTo: () => HTMLElement | null }) {
   const agents = useOnShift(offered, team)
-  if (useStopped()) return <StoppedLink />
-  if (compact) return <OnShiftLine agents={agents} />
+  const stopped = useStopped()
+  if (compact) return stopped ? <StoppedLink /> : <OnShiftLine agents={agents} />
   return (
-    <section className={agents.length ? 'side-group' : undefined} hidden={agents.length === 0}>
-      <ShiftGroup agents={agents} fold={shiftFold} isRow={isSmall} returnTo={returnTo} />
+    <section className={agents.length || stopped ? 'side-group' : undefined} hidden={agents.length === 0 && !stopped}>
+      <ShiftGroup agents={agents} fold={shiftFold} isRow={isSmall} returnTo={returnTo} stopped={stopped} />
     </section>
   )
 }

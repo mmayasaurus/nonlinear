@@ -213,7 +213,8 @@ test.describe('the crew', () => {
     const id = await file(nonlinear.call, 'Dye the wool')
     const agent = await nonlinear.asAgent('agent-a')
     await claim(agent, id)
-    const page = await openWindow({ path: '/crew' })
+    // A reload breaks off whatever the window is still asking.
+    const page = await openWindow({ path: '/crew', causes: [/^failed: \/v1\/(changes|call|words)$/] })
     await button(page, 'Stop everything…').click()
     await expect(dialog(page)).toContainText('agent-a')
     await button(page, 'Cancel').click()
@@ -229,6 +230,8 @@ test.describe('the crew', () => {
     await expect(row(page, 'agent-a')).toContainText(id)
     await page.reload()
     await expect(page.getByText('Everything is stopped', { exact: true })).toBeVisible()
+    // The sidebar keeps its agents. This one hasn't heard it yet.
+    await expect(page.getByRole('list', { name: 'Agents on shift' }).getByRole('link', { name: /agent-a/ })).toHaveAccessibleName(/Working/)
     await button(page, 'Resume work').click()
     await expect(button(page, 'Stop everything…')).toBeVisible()
     await expect(row(page, 'agent-a')).toContainText(id)

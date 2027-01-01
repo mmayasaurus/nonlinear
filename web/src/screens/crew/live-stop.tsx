@@ -14,8 +14,14 @@ import { StopMark } from './stop-mark.tsx'
 
 const question = { window: 'work_stop' } as const
 
+/** Everything that was stopped, or nothing while work goes on. */
+export function useStop() {
+  const { answer } = useAnswer(question, { parts: ['crew'] })
+  return answer?.at == null ? undefined : answer
+}
+
 export function useStopped() {
-  return useAnswer(question, { parts: ['crew'] }).answer?.at != null
+  return useStop() !== undefined
 }
 
 export function StoppedLink() {

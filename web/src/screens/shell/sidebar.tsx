@@ -438,9 +438,9 @@ export function ShiftGroup({ agents, fold, isRow, returnTo, stopped }: {
   isRow: boolean
   returnTo: ReturnTo
 }) {
-  if (stopped) return <StoppedLink />
   return (
     <>
+      {stopped && <StoppedLink />}
       {agents.length > 0 && <SideHeading name="On shift now" fold={fold} count={agents.length} returnTo={returnTo} />}
       {/* Keep the list mounted when the last agent leaves so it can hand the focus back. */}
       {!fold[0] && <AgentsOnShift agents={agents} isRow={isRow} returnTo={returnTo} />}
