@@ -400,11 +400,17 @@ impl Store {
 // A section or a historical version never replaces the full text a writer knows.
 pub(super) fn remember(tx: &Tx, ctx: &Ctx, page: i64, version: u32) -> Result<(), CoreError> {
     if let (Actor::Crew(_), Some(session)) = (ctx.actor, &ctx.session) {
-        tx.conn.execute(
+        let reads = tx.conn.execute(
             "INSERT INTO page_reads(session_id,page_id,version,at) VALUES(?1,?2,?3,?4)
              ON CONFLICT(session_id,page_id) DO UPDATE SET version=max(version,excluded.version),at=excluded.at",
             params![session, page, version, tx.now],
         )?;
+        // A write matching the current text may only advance this reading.
+        // Count just the row reported by this statement, never other changes.
+        if let Some(call) = tx.call {
+            call.without_event
+                .set(call.without_event.get() + reads as u64);
+        }
     }
     Ok(())
 }

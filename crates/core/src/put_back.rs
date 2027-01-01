@@ -440,7 +440,7 @@ pub(crate) fn leave_that_day(tx: &Tx, way: Way<'_>) -> Result<Settled, CoreError
         [],
     )?;
     let mut settled = Settled::default();
-    let rolled_back = std::cell::Cell::new(0);
+    let without_event = std::cell::Cell::new(0);
     let (claim_note, step_call) = match &way {
         Way::GoBack { to, replaced, .. } => {
             // Only `GoBack` has the database being replaced to read earlier numbers and
@@ -459,7 +459,7 @@ pub(crate) fn leave_that_day(tx: &Tx, way: Way<'_>) -> Result<Settled, CoreError
                 op: "go_back",
                 step: newest_event(tx.conn)? + 1,
                 undoes: None,
-                rolled_back: &rolled_back,
+                without_event: &without_event,
             };
             (note, Some(call))
         }
@@ -823,16 +823,29 @@ impl Replaced {
     }
 }
 
-/// From which number on a new team with this prefix files its issues: the first one, unless
-/// there was such a team before Nonlinear went back to a backup that doesn't have it. For the
-/// change that makes the team. What was kept goes.
+/// A renamed team leaves its prefix free, but not its numbers.
+pub(crate) fn keep_number(tx: &Tx, prefix: &str, next: i64) -> Result<(), CoreError> {
+    let mut missing = next_of_the_missing(tx.conn)?;
+    let kept = missing.entry(prefix.to_owned()).or_default();
+    *kept = next.max(*kept);
+    keep_next(tx, &missing)
+}
+
+/// A new team starts above both the old IDs that still lead to issues and the
+/// numbers kept for this prefix after a rename or a restore.
 pub(crate) fn first_number(tx: &Tx, prefix: &str) -> Result<i64, CoreError> {
     let mut missing = next_of_the_missing(tx.conn)?;
-    let Some(next) = missing.remove(prefix) else {
-        return Ok(1);
-    };
-    keep_next(tx, &missing)?;
-    Ok(next)
+    let next = missing.remove(prefix);
+    if next.is_some() {
+        keep_next(tx, &missing)?;
+    }
+    let highest: i64 = tx.conn.query_row(
+        "SELECT coalesce(max(CAST(substr(old, instr(old, '-') + 1) AS INTEGER)), 0)
+         FROM issue_aliases WHERE old GLOB ?1",
+        [format!("{prefix}-*")],
+        |r| r.get(0),
+    )?;
+    Ok(next.unwrap_or(1).max(highest.saturating_add(1)))
 }
 
 fn next_of_the_missing(conn: &Connection) -> rusqlite::Result<BTreeMap<String, i64>> {

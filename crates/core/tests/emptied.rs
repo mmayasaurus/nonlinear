@@ -886,6 +886,35 @@ fn a_project_color_and_spaces_are_no_words_to_lose() {
 }
 
 #[test]
+fn an_unpublished_update_needs_the_owners_answer_too() {
+    for by_owner in [true, false] {
+        let b = Bench::quick();
+        let agent = b.agent("agent-a", "one");
+        let writer = if by_owner { owner_ctx() } else { agent.ctx() };
+        let project = b
+            .store
+            .add_project(&owner_ctx(), new_project("Progress"))
+            .unwrap();
+        b.store
+            .draft_update(
+                &writer,
+                &project.to_string(),
+                None,
+                nonlinear_wire::ProjectHealth::OnTrack,
+                "Only copy",
+            )
+            .unwrap();
+        trash(&b, TrashKind::Project, project);
+        let seen = shown(&b.store, &these(&[(TrashKind::Project, &project)]));
+        let err = b.store.empty_trash(&owner_ctx(), &seen).unwrap_err();
+        assert!(
+            matches!(err, CoreError::Unsent { ref message, .. } if message.contains("Progress")),
+            "{err:?}"
+        );
+    }
+}
+
+#[test]
 fn a_late_draft_needs_another_look_before_removing_it() {
     let b = Bench::quick();
     let id = b.issue("One");
