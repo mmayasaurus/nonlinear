@@ -257,6 +257,19 @@ test('with foot and edge: arrows walk list and agents, Tab takes five stops to t
   expect(insideMain).toBe(true)
 })
 
+test('Tools and skills: a long list goes on while it scrolls, and a list that can’t be read says so above it', async ({ page }) => {
+  const said = await openGallery(page, { view: 'crew', more: '250' })
+  await nav(page).getByRole('link', { name: 'Tools and skills', exact: true }).click()
+  await page.getByRole('radio', { name: 'Skills', exact: true }).press('Space')
+  const list = page.getByRole('list', { name: 'Skills', exact: true })
+  await expect(page.getByText('251 skills in')).toBeVisible()
+  await expect(list.locator(':scope > li').first()).toContainText('Not known')
+  await expect(list).not.toContainText('Guide 0250')
+  for (const guide of ['Guide 0099', 'Guide 0199', 'Guide 0250']) await list.getByRole('heading', { name: new RegExp(guide) }).scrollIntoViewIfNeeded()
+  await expect(list.getByRole('heading', { name: /Guide/ })).toHaveCount(250)
+  expect(said).toEqual([])
+})
+
 // ---- Real Shell (`shell.tsx`) with real stage 1 pages ----
 
 test('in the real Shell: Tab + Enter (80 ms), pointer click, everyday words, dimmed list Enter, and first-page titles', async ({ openWindow }) => {

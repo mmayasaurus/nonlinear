@@ -5,7 +5,7 @@ use std::path::Path;
 use axum::http::Uri;
 use nonlinear_core::look_through::keys_only;
 use nonlinear_wire::{SeenWhere, hex, is_readable_line};
-use serde::de::{IgnoredAny, SeqAccess, Visitor};
+use serde::de::{IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer};
 use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
@@ -166,7 +166,13 @@ impl Arguments {
             self.skip = false;
             return;
         }
-        let key = part.split_once('=').map_or(part, |(key, _)| key);
+        // Only an option or an assignment names what it holds. A database that is
+        // called "token" is a place of its own.
+        let key = match part.split_once('=') {
+            Some((key, _)) => key,
+            None if part.starts_with('-') => part,
+            None => "",
+        };
         if private(key) || key == "-H" || !keys_only(part).is_empty() {
             self.secret = true;
             self.skip = part.starts_with('-') && !part.contains('=');
@@ -258,6 +264,56 @@ impl<'de> Deserialize<'de> for Address {
     }
 }
 
+/// Whether something stands there. Claude Code writes an empty `env` for each of its
+/// servers, and that hides nothing.
+#[derive(Default)]
+struct Filled(bool);
+
+impl<'de> Deserialize<'de> for Filled {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct Read;
+        impl<'de> Visitor<'de> for Read {
+            type Value = Filled;
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a setting")
+            }
+            fn visit_map<M: MapAccess<'de>>(self, mut map: M) -> Result<Filled, M::Error> {
+                let mut any = false;
+                while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {
+                    any = true;
+                }
+                Ok(Filled(any))
+            }
+            fn visit_seq<S: SeqAccess<'de>>(self, mut seq: S) -> Result<Filled, S::Error> {
+                let mut any = false;
+                while seq.next_element::<IgnoredAny>()?.is_some() {
+                    any = true;
+                }
+                Ok(Filled(any))
+            }
+            fn visit_str<E>(self, text: &str) -> Result<Filled, E> {
+                Ok(Filled(!text.is_empty()))
+            }
+            fn visit_unit<E>(self) -> Result<Filled, E> {
+                Ok(Filled(false))
+            }
+            fn visit_bool<E>(self, _: bool) -> Result<Filled, E> {
+                Ok(Filled(true))
+            }
+            fn visit_u64<E>(self, _: u64) -> Result<Filled, E> {
+                Ok(Filled(true))
+            }
+            fn visit_i64<E>(self, _: i64) -> Result<Filled, E> {
+                Ok(Filled(true))
+            }
+            fn visit_f64<E>(self, _: f64) -> Result<Filled, E> {
+                Ok(Filled(true))
+            }
+        }
+        d.deserialize_any(Read)
+    }
+}
+
 #[derive(Default, Deserialize)]
 #[serde(default)]
 pub(super) struct Tool {
@@ -268,16 +324,16 @@ pub(super) struct Tool {
     pub enabled: Option<bool>,
     pub disabled: bool,
     #[serde(alias = "http_headers")]
-    headers: Option<IgnoredAny>,
-    env: Option<IgnoredAny>,
+    headers: Filled,
+    env: Filled,
     #[serde(alias = "bearer_token_env_var", alias = "bearerTokenEnvVar")]
-    token: Option<IgnoredAny>,
+    token: Filled,
     #[serde(alias = "apiKey")]
-    api_key: Option<IgnoredAny>,
+    api_key: Filled,
     #[serde(rename = "secret")]
-    other_secret: Option<IgnoredAny>,
-    variables: Option<IgnoredAny>,
-    oauth: Option<IgnoredAny>,
+    other_secret: Filled,
+    variables: Filled,
+    oauth: Filled,
     #[serde(skip)]
     pub secret: bool,
 }
@@ -313,13 +369,17 @@ impl Tool {
             _ => return None,
         };
         target.secret |= self.secret
-            || self.env.is_some()
-            || self.headers.is_some()
-            || self.token.is_some()
-            || self.api_key.is_some()
-            || self.variables.is_some()
-            || self.oauth.is_some()
-            || self.other_secret.is_some();
+            || [
+                self.env,
+                self.headers,
+                self.token,
+                self.api_key,
+                self.variables,
+                self.oauth,
+                self.other_secret,
+            ]
+            .iter()
+            .any(|Filled(it)| *it);
         Some(target)
     }
 }

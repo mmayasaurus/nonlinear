@@ -172,10 +172,11 @@ pub fn rows(
             if !account.unknown.contains(&row.kind)
                 && !row.on.iter().any(|on| on.account == id)
                 && (row.kind != SeenKind::PlugIn
-                    || row
-                        .on
-                        .iter()
-                        .any(|on| accounts[on.account as usize].program == account.program))
+                    || row.on.iter().any(|on| {
+                        accounts
+                            .get(on.account as usize)
+                            .is_some_and(|its| its.program == account.program)
+                    }))
             {
                 row.missing.push(id);
             }

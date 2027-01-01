@@ -193,6 +193,11 @@ fn versions_and_keys_do_not_change_a_destination_but_arguments_and_projects_do()
     assert_ne!(a.version, b.version);
     assert_eq!(a.package, c.package);
     assert_ne!(a.mark, c.mark);
+    // Only an option names a key: these are two databases.
+    let one = read(r#"{"command":"db","args":["--database","auth"],"env":{},"headers":[]}"#);
+    let other = read(r#"{"command":"db","args":["--database","token"],"env":{"A":"b"}}"#);
+    assert_ne!(one.mark, other.mark);
+    assert!(!one.secret && other.secret);
     let a = read(r#"{"url":"https://localhost/one?project=a&key=first"}"#);
     let b = read(r#"{"url":"https://localhost:443/one?project=a&key=second"}"#);
     assert_eq!(a.mark, b.mark);
@@ -224,6 +229,14 @@ command = "example"
 """
 "#;
     assert!(super::tables::read(text).is_none());
+    // A table in one line isn't read, so nothing may be said about the whole list.
+    for text in [
+        r#"mcp_servers.foo = { command = "npx" }"#,
+        "plugins.foo = { enabled = false }",
+        "[plugins]\nfoo = { enabled = false }",
+    ] {
+        assert!(super::tables::read(text).is_none(), "{text}");
+    }
     let text = r#"
 [mcp_servers.example]
 command = 'local'

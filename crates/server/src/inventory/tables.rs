@@ -166,7 +166,11 @@ pub(super) fn read(text: &str) -> Option<(List, Options)> {
             | "bearer_token_env_var"
             | "http_headers"
             | "env_http_headers"
-            | "headers" => tool.secret = true,
+            | "headers" => {
+                tool.secret |= value
+                    .chars()
+                    .any(|c| !c.is_whitespace() && !"{}[]\"'".contains(c));
+            }
             _ => {}
         }
     }

@@ -65,7 +65,8 @@ fn the_limit_keeps_every_always_and_all_keeps_only_matches_in_a_stable_order() {
     let mut file = guide(12, WhenItFits);
     file.patterns.push(Pattern::new("src/**/*.rs").unwrap());
     let mut common = guide(13, WhenItFits);
-    common.description = "Writing a report".into();
+    // One word in common, and "a", which every sentence has.
+    common.description = "Writing a page".into();
     all.extend([file, guide(10, WhenItFits), common, project]);
     let facts = FitFacts {
         project: Some(7),

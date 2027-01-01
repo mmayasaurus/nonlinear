@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useCallback, useState, type ReactNode } from 'react'
 import { StatusMark } from '../../icons/marks.tsx'
 import { Ago } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
@@ -10,12 +10,12 @@ import { Settings, SettingsLine } from '../../parts/settings.tsx'
 import type { SeenOn } from '../../wire/SeenOn.ts'
 import type { ToolAccount } from '../../wire/ToolAccount.ts'
 import type { ToolInventory } from '../../wire/ToolInventory.ts'
-import type { ToolPair } from '../../wire/ToolPair.ts'
 import type { ToolQuestion } from '../../wire/ToolQuestion.ts'
 import type { ToolRow } from '../../wire/ToolRow.ts'
 import { CrewScreen } from '../crew/head.tsx'
 import { programs } from '../crew/words.ts'
 import { AsNamed } from '../said/folder-name.tsx'
+import { counted } from '../said/said.ts'
 import { MoreOptions } from '../team/step.tsx'
 import './tools.css'
 
@@ -81,7 +81,8 @@ function SetUp({ account, off, returnTo }: { account: ToolAccount; off: boolean;
   )
 }
 
-function SetupHelp({ accounts, add, off, returnTo }: {
+function SetupHelp({ name, accounts, add, off, returnTo }: {
+  name: string
   accounts: ToolAccount[]
   add: Set<number>
   off: Set<number>
@@ -90,7 +91,7 @@ function SetupHelp({ accounts, add, off, returnTo }: {
   const [help, setHelp] = useState(false)
   return (
     <div ref={useGoesAway<HTMLDivElement>(returnTo)}>
-      <Button size="small" look="text" aria-expanded={help} onPress={() => { setHelp(!help) }}>Use it everywhere</Button>
+      <Button size="small" look="text" label={`Use it everywhere: ${name}`} aria-expanded={help} onPress={() => { setHelp(!help) }}>Use it everywhere</Button>
       {help && <>
         <p>Set up each account separately, then choose Check now here.</p>
         {accounts.map((account, id) => (add.has(id) || off.has(id)) && (
@@ -165,7 +166,7 @@ function Entry({ row, accounts }: { row: ToolRow; accounts: ToolAccount[] }) {
             )
           })}
           {missing && row.kind === 'tool' && (
-            <SetupHelp accounts={accounts} add={add} off={off} returnTo={() => button.current} />
+            <SetupHelp name={row.name} accounts={accounts} add={add} off={off} returnTo={() => button.current} />
           )}
         </div>
       )}
@@ -173,21 +174,20 @@ function Entry({ row, accounts }: { row: ToolRow; accounts: ToolAccount[] }) {
   )
 }
 
-export function Answers({ pair, missing, refused, saving, off, onAnswer, isOwn }: {
-  pair: ToolPair
+export function Answers({ question: { pair, first, second }, refused, saving, off, onAnswer, isOwn }: {
+  question: ToolQuestion
   refused: string | undefined
   saving: boolean
   off: string | undefined
-  missing?: boolean
   isOwn?: () => boolean
   onAnswer: (same: boolean | null) => void
 }) {
+  const change = !first || !second ? 'Clear answer' : pair.same ? 'No, two tools' : 'Yes, same'
+  const named = (words: string) => `${words}: ${[first, second].flatMap((one) => one?.name ?? []).join(' and ') || 'two tools not found'}`
   return (
     <span className="tools-answers" ref={useGoesAway<HTMLSpanElement>(undefined, isOwn)}>
-      <Button size="small" off={off} isPending={saving} onPress={() => { onAnswer(missing ? null : !pair.same) }}>
-        {missing ? 'Clear answer' : pair.same ? 'No, two tools' : 'Yes, same'}
-      </Button>
-      {pair.same === null && <Button size="small" off={off} isPending={saving} onPress={() => { onAnswer(false) }}>No, two tools</Button>}
+      <Button size="small" label={named(change)} off={off} isPending={saving} onPress={() => { onAnswer(change === 'Clear answer' ? null : !pair.same) }}>{change}</Button>
+      {pair.same === null && <Button size="small" label={named('No, two tools')} off={off} isPending={saving} onPress={() => { onAnswer(false) }}>No, two tools</Button>}
       {refused !== undefined && <span role="alert">{refused}</span>}
     </span>
   )
@@ -212,6 +212,24 @@ function Comparison({ question, accounts, answers }: { question: ToolQuestion; a
   )
 }
 
+const PART = 100
+
+/** All of them, a hundred at a time: the next ones come before somebody gets to the end. */
+function Entries({ rows, accounts }: { rows: readonly ToolRow[]; accounts: ToolAccount[] }) {
+  const [many, setMany] = useState(PART)
+  const watch = useCallback((end: HTMLLIElement) => {
+    const near = new IntersectionObserver(([it]) => { if (it?.isIntersecting) setMany((now) => now + PART) }, { root: end.closest('.settings'), rootMargin: '800px' })
+    near.observe(end)
+    return () => { near.disconnect() }
+  }, [])
+  return (
+    <>
+      {rows.slice(0, many).map((row) => <Entry key={row.id} row={row} accounts={accounts} />)}
+      {many < rows.length && <li key={many} ref={watch} aria-hidden="true" />}
+    </>
+  )
+}
+
 function AccountActions({ children }: { children: ReactNode }) {
   return <div className="tools-actions" ref={useGoesAway<HTMLDivElement>()}>{children}</div>
 }
@@ -230,14 +248,13 @@ export function ToolsPage({ inventory, accountsHref, tab, onTab, checking, onChe
     for (const row of folder) main.push(row)
     folder.length = 0
   }
-  const haveSkills = new Set(shown.flatMap((row) => row.on.map((on) => on.account))).size
+  const have = new Set(shown.flatMap((row) => row.on.map((on) => on.account))).size
   const concern = (row: ToolRow) => row.on.some((on) => on.state !== 'on') ? 0 : row.missing.length ? 1 : 2
   main.sort((a, b) => concern(a) - concern(b) || a.name.localeCompare(b.name))
   const unknown = accounts.filter((account) => account.unknown.some((k) => skills ? k === 'skill' : k === 'tool' || k === 'plug_in'))
   const pending = skills ? [] : questions.filter(({ pair }) => pair.same === null)
   const answered = skills ? [] : questions.filter(({ pair }) => pair.same !== null)
-  const more = answered.length + folder.length + unknown.length
-  const row = (one: ToolRow) => <Entry key={one.id} row={one} accounts={accounts} />
+  const more = answered.length + folder.length
   const compare = (one: ToolQuestion) => <Comparison key={one.pair.one + one.pair.other} question={one} accounts={accounts} answers={answers} />
   const action = accounts.length > 0 && (
     <AccountActions>
@@ -250,7 +267,7 @@ export function ToolsPage({ inventory, accountsHref, tab, onTab, checking, onChe
       <Settings
         label={skills ? 'Skills' : 'Tools and plug-ins'} place={tab}
         intro={accounts.length > 0 && <>
-          {skills && shown.length > 0 && <>{shown.length} {shown.length === 1 ? 'skill' : 'skills'} in {haveSkills} {haveSkills === 1 ? 'account' : 'accounts'}. </>}
+          {shown.length > 0 && <>{skills ? counted(shown.length, 'skill') : counted(shown.length, 'tool or plug-in', 'tools and plug-ins')} in {counted(have, 'account')}. </>}
           {skills ? 'Skills stay in their accounts. They’re grouped here by folder name, so the guides may differ.' : 'Tools are also called MCP servers. A plug-in can include tools and skills.'}
           {' '}Check now reads local settings again. It starts nothing and doesn’t check sign-ins.
         </>}
@@ -264,21 +281,21 @@ export function ToolsPage({ inventory, accountsHref, tab, onTab, checking, onChe
           />
         )}
         {accounts.length > 0 && shown.length === 0 && (
-          <SettingsLine name={skills ? 'No skills found' : 'No tools or plug-ins found'} state={unknown.length ? 'Some lists couldn’t be read. Check More options below.' : 'Check your AI program’s settings, then choose Check now.'} />
+          <SettingsLine name={skills ? 'No skills found' : 'No tools or plug-ins found'} state={unknown.length ? 'Some lists couldn’t be read.' : 'Check your AI program’s settings, then choose Check now.'} />
         )}
+        {unknown.map((account) => (
+          <SettingsLine key={account.label} name={account.label} state={`Not known · ${account.unknown.filter((k) => skills ? k === 'skill' : k === 'tool' || k === 'plug_in').map((k) => kind[k]).join(', ')}`}>
+            <p>Check in <Words>{programs[account.program].title}</Words>. Nonlinear couldn’t read the whole list here.</p>
+          </SettingsLine>
+        ))}
         {pending.map(compare)}
-        {main.map(row)}
+        <Entries key={tab} rows={main} accounts={accounts} />
         {more > 0 && (
           <li className="tools-more">
-            <MoreOptions key={tab} count={more} about={[answered.length > 0 && 'Your answers', folder.length > 0 && 'In one folder', unknown.length > 0 && 'Unknown lists'].filter(Boolean).join(' · ')}>
+            <MoreOptions key={tab} count={more} about={[answered.length > 0 && 'Your answers', folder.length > 0 && 'In one folder'].filter(Boolean).join(' · ')}>
               <ul>
                 {answered.map(compare)}
-                {folder.map(row)}
-                {unknown.map((account) => (
-                  <SettingsLine key={account.label} name={account.label} state={`Not known · ${account.unknown.filter((k) => skills ? k === 'skill' : k === 'tool' || k === 'plug_in').map((k) => kind[k]).join(', ')}`}>
-                    <p>Check in <Words>{programs[account.program].title}</Words>. Nonlinear couldn’t read the whole list here.</p>
-                  </SettingsLine>
-                ))}
+                <Entries rows={folder} accounts={accounts} />
               </ul>
             </MoreOptions>
           </li>

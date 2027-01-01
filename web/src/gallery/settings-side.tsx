@@ -331,7 +331,7 @@ export function SettingsSideGallery() {
         />
       )
     }
-    if (where === '/crew/tools') return <ToolsInSettings />
+    if (where === '/crew/tools') return <ToolsInSettings more={Number(asked.get('more') ?? 0)} />
     const found = groups.flatMap((group) => group.pages).find((page) => page.href === where)
     const heading = found?.name ?? 'Settings'
     return (

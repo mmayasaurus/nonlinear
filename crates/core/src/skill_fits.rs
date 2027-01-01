@@ -111,6 +111,14 @@ impl SkillFacts {
     }
 }
 
+// In nearly every sentence, and in most descriptions of a guide ("Use this when ...").
+const SAY_NOTHING: [&str; 48] = [
+    "a", "all", "an", "and", "any", "are", "as", "at", "be", "by", "can", "do", "for", "from",
+    "has", "have", "how", "if", "in", "into", "is", "it", "its", "no", "not", "of", "on", "or",
+    "so", "that", "the", "them", "then", "there", "this", "to", "up", "use", "used", "using",
+    "was", "what", "when", "where", "which", "will", "with", "you",
+];
+
 /// `words` contains description hits from the core's text search, with the
 /// lower BM25 score first. One shared word by itself doesn't select a guide.
 /// `most` counts Always guides, but never takes one away. None means all.
@@ -129,6 +137,7 @@ pub fn fits(
         .chain(&facts.kind)
         .chain(&facts.labels)
         .flat_map(|s| search::words(s))
+        .filter(|word| !SAY_NOTHING.contains(&word.to_lowercase().as_str()))
         .map(|word| (name_key(&word), word))
         .collect();
     let files: Vec<_> = facts

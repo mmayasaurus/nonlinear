@@ -3,7 +3,7 @@ import { Empty } from '../../parts/empty.tsx'
 import { useSentIt } from '../../parts/hanging.ts'
 import { useAnswer, useNotNow, useSend, useStore } from '../../store/hooks.tsx'
 import type { ToolInventory } from '../../wire/ToolInventory.ts'
-import type { ToolPair } from '../../wire/ToolPair.ts'
+import type { ToolQuestion } from '../../wire/ToolQuestion.ts'
 import { CrewScreen } from '../crew/head.tsx'
 import { useAskedOnReturn, useCrewLinks } from '../crew/live-asks.ts'
 import { useChoice } from '../shell/router.tsx'
@@ -37,17 +37,17 @@ export function LiveTools() {
     <ToolsPage
       inventory={answer} accountsHref={accounts} tab={tab} onTab={setTab} off={off}
       checking={asking} onCheck={check} problem={problem}
-      answers={(question) => <LiveAnswers pair={question.pair} missing={!question.first || !question.second} inventory={answer} problem={problem} />}
+      answers={(question) => <LiveAnswers question={question} inventory={answer} problem={problem} />}
     />
   )
 }
 
-function LiveAnswers({ pair, missing, inventory, problem }: {
-  pair: ToolPair
-  missing: boolean
+function LiveAnswers({ question, inventory, problem }: {
+  question: ToolQuestion
   inventory: ToolInventory
   problem: string | undefined
 }) {
+  const { pair } = question
   const undoing = useUndoing()
   const { send, refused, isSaving, forget } = useSend(undoing.sent)
   // A saved answer can arrive before the next check of the settings files.
@@ -63,7 +63,7 @@ function LiveAnswers({ pair, missing, inventory, problem }: {
   const off = useNotNow()
   return (
     <Answers
-      pair={pair} missing={missing} refused={stale ? undefined : refused} saving={saving} off={off} isOwn={sent.isOwn}
+      question={question} refused={stale ? undefined : refused} saving={saving} off={off} isOwn={sent.isOwn}
       onAnswer={(same) => {
         if (saving) return
         setFrom(pair.same)
