@@ -8042,10 +8042,10 @@ Each task has a heading of its own. The first answer is the pick.
 
 ### watching/4b
 
-- For: whoever signs in to a website in the built-in browser with a passkey, such as at "Sign in with Apple".
-- Done: the page's request opens a QR code in the protected pane; an iPhone that scans it signs the owner in.
-- Done: no page can ask in another website's name, and no agent can start it or see the code.
-- Done: without Bluetooth it says what is off, and "Open in your browser" stays.
+- For: Whoever signs in to a website in the built-in browser with a passkey, such as at "Sign in with Apple".
+- Done: The page's request opens a QR code in the protected pane; an iPhone that scans it signs the owner in.
+- Done: No page can ask in another website's name, and no agent can start it or see the code.
+- Done: Without Bluetooth it says what is off, and "Open in your browser" stays.
 
 ### watching/6
 
