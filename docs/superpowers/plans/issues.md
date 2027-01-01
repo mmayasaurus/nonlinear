@@ -5983,7 +5983,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 12/9b
 
 - For: What the owner has talked about elsewhere can be read and searched here.
-- Done: Imported chats start private. One question at import and a switch in each project control access for its agents in search, reading and the shared brain.
+- Done: Imported chats start private. A yes at import counts for exactly the chats chosen there, never for earlier or later ones. Each project shows how many of its imported chats its agents can search, read and use in the shared brain, and lets the owner choose them one by one.
 - Done: A link to a shared conversation is fetched only after a sentence about that and a press.
 - Done: The files of ChatGPT, Claude and the other companies that the plan names are read, each in its own form.
 - Done: From which company a file comes is known by what is in it, and not by its name.

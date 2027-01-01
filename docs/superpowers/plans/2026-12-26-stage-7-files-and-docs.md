@@ -442,7 +442,7 @@ Checked until 2027-01-23.
 - For all pages: in a project, in Docs, private ones, notes in a folder of the Mac. A file that was changed by another program says "Edited December 18 outside Nonlinear", without a name, since nobody can know it.
 - An accepted suggestion names who wrote it ("by Merino"); who accepted it stands in "Versions".
 - Only a change of the text or the name counts. Sharing, moving or "Checked" doesn't.
-- The data is there: `PageLine.writer` and `PageLine.at`. No new operation.
+- For the text the data is there: `PageLine.writer` and `PageLine.at` name who made the newest version and when. **A rename isn't among them today:** `PageAction::Rename` changes only the name. So that the line stays true, a rename is kept with the page's history, too: who, when, and the old name. "Versions" shows it in its place in time as "Renamed from …", without a comparison of the text, and "Put it back" there changes only the name. The line below the title takes the newer of the two. Renames from before that aren't known, and nothing is made up for them.
 - In a narrow window the line breaks; nothing of it is cut.
 
 **A quiet bar at the foot of a page that is being edited** *(the owner, on 2026-12-31: "while a doc page is being edited, can we maybe have at the bottom of the screen a little bottom bar that shows the plus/minus for text added/removed, plus the total number of characters on the page? And maybe like what it would cost a model to read in tokens? Although that maybe wouldn't be accurate because of the various ways that agents can read docs, so maybe nix that part" The answer below, with the tokens one press away, was approved: "I really like your pick for the tokens too!")*
