@@ -287,13 +287,20 @@ test('three live widths share a version and a tablet note stays on its part', as
       await expect.poll(() => frame.evaluate((el) => el.clientWidth)).toBe(pixels)
     }
   }
+  const row = page.locator('.canvas-widths')
+  await page.locator('.canvas-over').evaluate((el) => { el.style.width = '520px' })
+  await expect.poll(() => columns.evaluateAll((all) => Math.min(...all.map((el) => el.clientWidth)))).toBeGreaterThanOrEqual(200)
+  await row.press('ArrowRight')
+  await expect.poll(() => row.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0)
+  await page.locator('.canvas-over').evaluate((el) => { el.style.width = '' })
   const tablet = columns.nth(1)
   await tablet.getByRole('button', { name: /Add a note/ }).click()
   await page.getByRole('menuitem', { name: /Keep them/ }).click()
-  await page.getByRole('textbox', { name: 'What do you think?' }).fill('Keep this on one line.')
+  await page.getByRole('textbox', { name: 'What do you think?' }).fill('Keep **this** on [one line](https://example.com).')
   await page.keyboard.press('Meta+Enter')
-  await expect(tablet.getByText('Keep this on one line.')).toBeInViewport()
-  await expect(columns.nth(0).getByText('Keep this on one line.')).toHaveCount(0)
+  await expect(tablet.locator('article .markdown strong')).toHaveText('this')
+  await expect(tablet.getByRole('link', { name: /one line/ })).toBeInViewport()
+  await expect(columns.nth(0).getByRole('article')).toHaveCount(0)
   await page.getByRole('button', { name: 'Done', exact: true }).click()
   const [one] = await notes(page)
   expect(one?.pin.canvas.spot.on[0]).toMatchObject({ thing: 1, preview: { width: 768, version: 1 }, part: { name: 'keep' } })
@@ -301,10 +308,40 @@ test('three live widths share a version and a tablet note stays on its part', as
   await expect(page.getByRole('button', { name: /^Note 1:/ })).toBeVisible()
 })
 
+test('width notes keep the measured part when it moves or disappears at canvas width', async ({ page }) => {
+  await open(page)
+  await page.evaluate(() => {
+    window.canvased.server.putScreen('agent-a', 'Two big buttons',
+      `<style>button{position:absolute;top:60px;left:12px;width:100px;height:40px}
+      @media(min-width:700px){button{left:350px}}#extra{top:140px}@media(max-width:500px){#extra{display:none}}</style>
+      <button data-name="move">Move</button><button id="extra" data-name="extra">Extra</button>`,
+      [{ path: '0', role: 'button', name: 'move', text: 'Move' }, { path: '1', role: 'button', name: 'extra', text: 'Extra' }])
+  })
+  await expect(inside(page, 0).getByText('Move')).toBeVisible()
+  await expect(inside(page, 0).getByText('Extra')).toBeHidden()
+  await page.getByRole('button', { name: 'More about Two big buttons' }).click()
+  await page.getByRole('menuitem', { name: 'Compare widths' }).click()
+  const tablet = page.locator('.canvas-column').nth(1)
+  for (const [label, y] of [['Move', 60], ['Extra', 140]] as const) {
+    await tablet.getByRole('button', { name: /Add a note/ }).click()
+    await page.getByRole('menuitem', { name: new RegExp(label) }).click()
+    await page.getByRole('textbox', { name: 'What do you think?' }).fill(label)
+    await page.keyboard.press('Meta+Enter')
+    await expect(tablet.getByRole('article').filter({ hasText: label })).toBeVisible()
+    expect((await notes(page)).at(-1)?.pin.canvas.spot.on[0]).toMatchObject({
+      preview: { width: 768 }, part: { name: label.toLowerCase(), at: { x: 350, y, w: 100, h: 40 } },
+    })
+  }
+})
+
 test('Play follows hand and agent links, scrolls, and leaves a note on the screen that was showing', async ({ page }) => {
   await open(page)
   await page.evaluate(() => {
-    window.canvased.server.putScreen('agent-b', 'Calm',
+    const { server } = window.canvased
+    const screen = server.screen.bind(server)
+    const wait = new Promise<void>((resolve) => { window.addEventListener('show-calm', () => { resolve() }, { once: true }) })
+    server.screen = (n, version) => n === 2 ? wait.then(() => screen(n, version)) : screen(n, version)
+    server.putScreen('agent-b', 'Calm',
       '<button data-name="gone" data-go="Missing">Where?</button><button data-name="shared" data-go="Two big buttons">Wrong</button><div data-name="shared" style="height:1100px"></div><button data-name="back" data-go="Two big buttons">Again</button>',
       [{ path: '0', role: 'button', name: 'gone', text: 'Where?' }, { path: '1', role: 'button', name: 'shared', text: 'Wrong' }, { path: '3', role: 'button', name: 'back', text: 'Again' }])
   })
@@ -329,6 +366,8 @@ test('Play follows hand and agent links, scrolls, and leaves a note on the scree
   await play.locator('.canvas-scroll').press('Tab')
   await expect(first).toBeFocused()
   await page.keyboard.press('Space')
+  await expect(play.getByText('Loading screen…')).toBeVisible()
+  await page.evaluate(() => window.dispatchEvent(new Event('show-calm')))
   await expect(play.locator('.canvas-path').filter({ hasText: 'Two big buttons › Calm' })).toBeVisible()
   await expect(play.getByText(/can’t open “Missing”/)).toBeVisible()
   await expect(play.getByRole('button', { name: /go to Missing/ })).toHaveCount(0)

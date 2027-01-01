@@ -3,7 +3,7 @@ import { Button, IconButton } from '../../parts/button.tsx'
 import { useGoesAway } from '../../parts/hanging.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Menu, MenuItem } from '../../parts/menu.tsx'
-import { NoteSign } from '../../parts/notes/notes.tsx'
+import { NoteBody, NoteSign } from '../../parts/notes/notes.tsx'
 import type { CanvasNote } from '../../parts/notes/said.ts'
 import { PageHead } from '../../parts/page-head.tsx'
 import type { CanvasThing } from '../../wire/CanvasThing.ts'
@@ -32,6 +32,8 @@ interface Props {
   thing: CanvasThing | undefined
   shape: Shape | undefined
   screen: Shown | undefined
+  problem: string | undefined
+  onAgain: () => void
   look: ProjectLook | null
   notes: readonly CanvasNote[]
   readOnly: string | undefined
@@ -55,7 +57,7 @@ function coverOutside(preview: HTMLElement | null) {
   return () => { for (const sibling of covered) sibling.inert = false }
 }
 
-export function Preview({ canvas, parent, thing, shape, screen, onClose, returnTo, children, trail, before, onTravel, ...rest }: Props) {
+export function Preview({ canvas, parent, thing, shape, screen, problem, onAgain, onClose, returnTo, children, trail, before, onTravel, ...rest }: Props) {
   const own = useGoesAway<HTMLDivElement>(returnTo)
   const [full, setFull] = useState(false)
   useLayoutEffect(() => full ? coverOutside(own.current) : undefined, [full, own])
@@ -91,10 +93,14 @@ export function Preview({ canvas, parent, thing, shape, screen, onClose, returnT
               <Viewport key={`${String(screen.html)}-${String(length)}-${String(again)}`}
                 {...{ name, w: Math.round(placeOf(shape).w), thing, screen, shape, ...rest }}
                 before={before} play={(n) => { if (!writing) onTravel([...trail, n]) }} />
-            </div> : <div className="canvas-widths">
+            </div> : <div className="canvas-widths" role="region" aria-label="Screen widths" tabIndex={0}>
               {widths.map(({ name, w }) => <Viewport key={`${String(screen.html)}-${name}`} {...{ name, w, thing, screen, shape, ...rest }} />)}
             </div>
-          : <p role="status">This screen isn’t available. Return to the canvas and check the latest version.</p>}
+          : thing && shape && typeof thing.screen?.html === 'number'
+            ? problem !== undefined
+              ? <div role="status"><p>This screen didn’t load. <Words>{problem}</Words></p><Button onPress={onAgain}>Try again</Button></div>
+              : <p role="status">Loading screen…</p>
+            : <p role="status">This screen isn’t available. Return to the canvas and check the latest version.</p>}
         {trail && <span className="unseen" role="status" aria-live="polite" aria-atomic="true"><Words>{name}</Words></span>}
         {children}
       </div>
@@ -147,7 +153,7 @@ function Viewport({ name, w, thing, screen, shape, notes, onNote, look, readOnly
   }, [doc, view, css, dark, w])
   const label = `${name} · ${String(w)} px`
   const note = (part?: ScreenPart) => {
-    if (readOnly || !doc) return
+    if ((readOnly !== undefined && readOnly !== '') || doc === undefined) return
     const at = part && areaOfPart(doc, part.path)
     if (part && !at) return
     mark(false)
@@ -198,7 +204,7 @@ function Viewport({ name, w, thing, screen, shape, notes, onNote, look, readOnly
       </header>
       <div className="canvas-scroll" data-takes-press ref={box} tabIndex={0} role="region" aria-label={`Preview at ${label}`}
         style={{ height: tall }} onScroll={({ currentTarget }) => {
-          if (!doc) return
+          if (!doc || scale === 0) return
           const y = currentTarget.scrollTop
           doc.documentElement.scrollTo({ top: y / scale, behavior: 'instant' })
         }}
@@ -241,15 +247,15 @@ function Viewport({ name, w, thing, screen, shape, notes, onNote, look, readOnly
         </div>
       </div>
       {marking && <p role="status">Choose a part, or use the note menu.</p>}
-      {play && (view.missing_links?.length || links.problems.length) ? <div className="canvas-broken" role="status">
-        {view.missing_links?.map((part) => <p key={part}><Words>{`The link on “${part}” is off. That part is missing or its name is used twice.`}</Words></p>)}
+      {play && ((view.missing_links?.length ?? 0) > 0 || links.problems.length > 0) ? <div className="canvas-broken" role="status">
+        {view.missing_links?.map((part) => <p key={part}><Words>{`The link on “${part}” is off. Check the part’s name and set or clear its destination.`}</Words></p>)}
         {links.problems.map((problem, i) => <p key={i}><Words>{problem}</Words></p>)}
       </div> : null}
       {here.length > 0 && <div className="canvas-width-notes">{here.map((one) => {
         const part = one.pin.canvas.spot.on[0]?.part
         return <article key={one.id}>
           <header><NoteSign number={one.id} state={one.state} found={one.found} /><strong><Words>{part ? titledPart(part) : view.name}</Words></strong><span><Words>{label}</Words></span></header>
-          <Words>{one.body}</Words>
+          <NoteBody note={one.id} text={one.body} />
         </article>
       })}</div>}
     </section>

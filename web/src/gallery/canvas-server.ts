@@ -168,7 +168,10 @@ export class CanvasServer {
       const value = (el: Element) => {
         if ('text' in to) return textOn(el)
         if ('picture' in to) return el.getAttribute('src')
-        if ('go' in to) return el.getAttribute('data-go') || null
+        if ('go' in to) {
+          const go = el.getAttribute('data-go')
+          return go === '' ? null : go
+        }
         const property = 'style' in to ? to.style.property : 'hidden' in to ? 'display' : 'background' in to ? 'background' : 'color'
         const { style } = el as HTMLElement
         return Array.from(style).filter((key) => key === property || key.startsWith(property + '-'))

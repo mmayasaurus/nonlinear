@@ -419,7 +419,8 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
   // ---- Screens that are HTML ----
 
   const places = useMemo(() => screensIn(things, byN), [things, byN])
-  const targets = useMemo(() => targetsOf(places.map(({ thing }) => thing)), [places])
+  const designs = useMemo(() => places.flatMap(({ thing }) => thing.screen ? [thing] : []), [places])
+  const targets = useMemo(() => targetsOf(designs), [designs])
   const onShown = useCallback((id: string, now: Shown | null, problem?: string) => {
     setBroken((was) => {
       if (problem === undefined && !was.has(id)) return was
@@ -1368,8 +1369,8 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
             <span ref={more} className="canvas-into-button">
               <Menu label="More about this canvas" width={250} button={<IconButton data-action-button icon="more" label="More" />}>
                 {lastScreen && <PreviewLines canvas={canvas.id} thing={lastScreen} previewOff={previewOff} onPreview={openPreview} fromMore />}
-                {places.length > 1 && <MenuItem icon="beside" off={readOnly ?? off ?? previewOff} onAction={() => {
-                  if (api && its) { its.tidy(api); its.show(api) }
+                {designs.length > 1 && <MenuItem icon="beside" off={readOnly ?? off ?? previewOff} onAction={() => {
+                  if (api && its) { its.tidy(api, new Set(designs.map(({ id }) => id))); its.show(api) }
                 }}>Tidy up in rows</MenuItem>}
                 {selection.length > 0 && selection.every((one) => !one.screen) && <MenuItem icon="comment" off={readOnly} onAction={() => {
                   const marks = selection.map((one) => one.id)
@@ -1915,14 +1916,15 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
     {preview !== null && <Preview canvas={canvas} parent={props.parent} thing={comparing} shape={comparing && byN.get(comparing.n)}
       targets={targets} trail={preview.trail} before={things.find(({ n }) => n === preview.trail?.at(-2))?.name}
       onTravel={(trail) => { setPreview({ ...preview, trail }) }}
+      problem={comparing && broken.get(comparing.id)} onAgain={() => { setTries(tries + 1) }}
       screen={comparing && shownScreens.get(comparing.id)} look={props.look} notes={notes} readOnly={readOnly}
       onNote={(on) => {
         const shape = byN.get(on.thing)
         if (!shape) return
         const area = placeOf(shape)
-        const at = on.part && partOn(on.thing, on.part.path, on.part.name, on.html)
+        const at = on.part?.at
         const box = at ? { ...at, x: area.x + at.x, y: area.y + at.y } : area
-        placeNote({ box }, null, false, false, [{ ...on, ...(on.part && { part: { ...on.part, at: at ?? { x: 0, y: 0, w: area.w, h: area.h } } }) }])
+        placeNote({ box }, null, false, false, [on])
       }}
       returnTo={preview.fromMore ? backToMore : () => ground.current?.querySelector<HTMLElement>(`[data-screen="${String(preview.start)}"] button[aria-haspopup]`) ?? ground.current?.querySelector<HTMLElement>('.excalidraw')}
       onClose={() => { if (place) dropNote(); setPreview(null) }}>

@@ -102,10 +102,15 @@
   }
   .canvas-widths {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.47fr) minmax(0, 2.06fr);
+    grid-template-columns: minmax(200px, 1fr) minmax(200px, 1.47fr) minmax(200px, 2.06fr);
     align-items: start;
     gap: clamp(12px, 2cqw, 24px);
     width: 100cqw;
+
+    @container (width < 625px) {
+      overflow-x: auto;
+      padding-block: 12px;
+    }
   }
   .canvas-column {
     min-width: 0;

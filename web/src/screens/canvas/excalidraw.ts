@@ -291,8 +291,10 @@ export function change(api: Api, ids: readonly string[], to: (shape: Shape, pare
 /** Read rows from the drawing, independent of which frame was brought to the front.
     Every screen in a row crosses a common horizontal line. A tall screen alone
     can't join two rows. Move the marks with their frames in a single undo. */
-export function tidy(api: Api): void {
-  const frames = api.getSceneElements().filter((one) => one.type === 'frame').sort((a, b) => a.y - b.y)
+export function tidy(api: Api, screens: ReadonlySet<string>): void {
+  const all = api.getSceneElements().filter((one) => one.type === 'frame')
+  const fixed = all.filter((one) => !screens.has(one.id)).sort((a, b) => a.x - b.x)
+  const frames = all.filter((one) => screens.has(one.id)).sort((a, b) => a.y - b.y)
   const first = frames[0]
   if (!first || frames.length < 2) return
   const rows: (typeof frames)[] = []
@@ -315,6 +317,11 @@ export function tidy(api: Api): void {
     let x = left
     let height = 0
     for (const frame of row.sort((a, b) => a.x - b.x)) {
+      // Skip ordinary frames from left to right so a shift cannot hit an earlier one.
+      for (const other of fixed) {
+        if (other.x >= x + frame.width) break
+        if (x < other.x + other.width && y < other.y + other.height && other.y < y + frame.height) x = other.x + other.width + 80
+      }
       move.set(frame.id, { x: x - frame.x, y: y - frame.y })
       x += frame.width + 80
       height = Math.max(height, frame.height)

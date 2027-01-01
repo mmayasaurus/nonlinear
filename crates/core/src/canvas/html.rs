@@ -911,7 +911,12 @@ fn keep_links(
 ) -> (Vec<String>, bool) {
     let mut missing: Vec<_> = missing_links
         .iter()
-        .filter(|name| after.one(name).is_err())
+        // An absent attribute means “keep”. An empty one explicitly clears the link.
+        .filter(|name| {
+            !after
+                .one(name)
+                .is_ok_and(|(node, _)| node.has_attr("data-go"))
+        })
         .cloned()
         .collect();
     let mut changed = false;
@@ -938,7 +943,7 @@ fn keep_links(
 fn report_links(new: &mut Page, missing: Vec<String>) {
     if !missing.is_empty() {
         new.left_out.push(format!(
-            "{} without a unique part",
+            "{} without a unique part or destination",
             counted(missing.len(), "screen link")
         ));
     }
@@ -1138,13 +1143,10 @@ pub(super) fn edited(
         apply(node, &edit.to)?;
     }
     let mut done = finished(target.doc, Vec::new())?;
-    if done.html == if separate { &base.html } else { &current.html }.as_str() {
-        return Ok(None);
-    }
     let source = if separate { base } else { current };
     // A hand can remove a whole container of linked parts. Never put a
     // destination back after the owner explicitly cleared it.
-    if edits
+    let mut missing = if edits
         .iter()
         .any(|edit| matches!(edit.to, PartTo::Arrange(ArrangePart::Remove)))
     {
@@ -1155,10 +1157,21 @@ pub(super) fn edited(
             &source.missing_links,
             false,
         );
-        report_links(&mut done, missing);
+        missing
     } else {
-        done.missing_links.clone_from(&source.missing_links);
+        source.missing_links.clone()
+    };
+    // Clearing a missing link changes the warning even when there was no attribute to remove.
+    missing.retain(|name| {
+        removed.contains(name)
+            || !edits
+                .iter()
+                .any(|e| &e.name == name && matches!(e.to, PartTo::Go(_)))
+    });
+    if done.html == source.html && missing == source.missing_links {
+        return Ok(None);
     }
+    report_links(&mut done, missing);
     carry(source, &mut done);
     for edit in edits {
         if matches!(edit.to, PartTo::Arrange(ArrangePart::Remove)) {

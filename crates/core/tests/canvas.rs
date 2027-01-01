@@ -1522,6 +1522,22 @@ fn play_links_follow_only_one_exact_name_and_undo_with_the_screen() {
     assert_eq!(read().missing_links.unwrap(), ["next"]);
     put("<button data-name=other>Open</button>", Some(read().change)).unwrap();
     assert_eq!(read().missing_links.unwrap(), ["next"]);
+    // A name alone brings back neither the link nor the decision to clear it.
+    put("<button data-name=next>Open</button>", Some(read().change)).unwrap();
+    assert_eq!(read().missing_links.as_deref().unwrap(), ["next"]);
+    let cleared = edit(read().version, Value::Null).unwrap().unwrap();
+    assert!(read().missing_links.is_none());
+    s.undo(&owner_ctx(), cleared.event, None).unwrap();
+    assert_eq!(read().missing_links.as_deref().unwrap(), ["next"]);
+    let set = edit(read().version, json!("Second")).unwrap().unwrap();
+    assert!(read().missing_links.is_none());
+    s.undo(&owner_ctx(), set.event, None).unwrap();
+    put(
+        "<button data-name=next data-go=''>Open</button>",
+        Some(read().change),
+    )
+    .unwrap();
+    assert!(read().missing_links.is_none());
     let back = s.screen_back(&owner_ctx(), id, 1, changed.version).unwrap();
     assert!(
         put(
