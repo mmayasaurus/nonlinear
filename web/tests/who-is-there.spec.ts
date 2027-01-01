@@ -271,7 +271,7 @@ test.describe('pausing', () => {
     await expect(dialog(page)).toContainText('agent-a can’t claim new issues.')
     await page.keyboard.press('Escape')
     await expect(dialog(page)).toHaveCount(0)
-    await expect(row(page, 1).getByRole('button', { name: /^More about/ })).toBeFocused()
+    await expect(row(page, 1).locator('.crew-line')).toBeFocused()
   })
 
   test('two quick presses pause once, a no stays in the window, and Esc doesn’t lose what is on its way', async ({ page }) => {
@@ -431,7 +431,7 @@ test.describe('taking back', () => {
     await enter(page, 'Undo 5 changes')
     await expect(says).toHaveCount(0)
     await expect(back(page)).toHaveText([JSON.stringify({ take_back: [501, 502, 503, 504, 505], since })])
-    await expect(row(page, 1).getByRole('button', { name: /^More about/ })).toBeFocused()
+    await expect(row(page, 1).locator('.crew-line')).toBeFocused()
   })
 
   test('what somebody has changed since goes back only if one says so, and is counted then', async ({ page }) => {
