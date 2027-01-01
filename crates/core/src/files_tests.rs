@@ -888,9 +888,14 @@ fn checking_old_copies_stops_at_the_deadline() {
     let files = [(sha.as_str(), size)];
     let mut bytes = 0;
     assert!(
-        super::missing_from(dir.path(), files.into_iter(), &mut bytes, None)
-            .unwrap()
-            .is_empty()
+        super::missing_from(
+            dir.path(),
+            files.into_iter(),
+            &mut bytes,
+            Default::default()
+        )
+        .unwrap()
+        .is_empty()
     );
     assert_eq!(bytes, size);
     assert!(
@@ -898,7 +903,10 @@ fn checking_old_copies_stops_at_the_deadline() {
             dir.path(),
             files.into_iter(),
             &mut bytes,
-            Some(std::time::Instant::now())
+            crate::file_states::SaveLimit {
+                until: Some(std::time::Instant::now()),
+                stop: None
+            }
         )
         .is_err()
     );

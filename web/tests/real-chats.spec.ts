@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
+import type { ModelView } from '../src/wire/ModelView.ts'
 import { expect, test, type Nonlinear } from './nonlinear.ts'
 import { file, noPlan } from './real-parts.ts'
 
@@ -244,6 +245,20 @@ test('the chat names the account and stops before using paid credits', async ({ 
   await button(page, 'Send').click()
   await expect(page.getByText('reply', { exact: true })).toBeVisible()
   await expect(page.locator('.chat-foot')).toContainText('Codex · 5 hours · 64% left')
+  await button(page, /^Model: model-1/).click()
+  const context = page.getByRole('region', { name: 'Memory and rules' })
+  await expect(context).toContainText('Not in Nonlinear yet')
+  await expect(context).toContainText('Memories stay off until you turn them on in Codex.')
+  const memory = context.getByRole('button', { name: / Memory$/ })
+  await expect(memory).toHaveAccessibleName('Default: off Memory')
+  await memory.click()
+  await expect(page.getByRole('option', { name: 'As in its own app' })).toHaveCount(0)
+  await page.getByRole('option', { name: 'Read only' }).click()
+  await expect(memory).toHaveAccessibleName('Read only Memory')
+  await expect(context.getByRole('button', { name: / Rule files$/ })).toHaveCount(0)
+  // While the list is still closing, Esc belongs to it.
+  await expect(page.getByRole('listbox')).toHaveCount(0)
+  await page.keyboard.press('Escape')
   writeFileSync(join(nonlinear.home, 'full'), '')
   await field(page).fill('Another question')
   // "Send" came back under the resting pointer, and takes no press until that has moved.
@@ -252,6 +267,41 @@ test('the chat names the account and stops before using paid credits', async ({ 
   await expect(page.getByText('You’ve reached the limit for Codex')).toBeVisible()
   await expect(page.getByText('Another question')).toBeVisible()
   expect(readFileSync(join(nonlinear.home, 'sent'), 'utf8').trim().split('\n')).toHaveLength(1)
+})
+
+test('choosing a project cannot give a chat access without the Mac pane', async ({ nonlinear, openWindow }) => {
+  nonlinear.program('codex', readFileSync(new URL('../../crates/server/tests/stand-ins/codex', import.meta.url), 'utf8'))
+  const project = await nonlinear.call({ owner: { add_project: { team: 'TST', name: 'Wool', goal: '', color: null, state: null, priority: 0, lead: null, starts_on: null, due_on: null } } })
+  const page = await openWindow({ mayComplain: true })
+  // Show the choice as in the Mac trial. The real server has no native pane.
+  await page.route('**/v1/call', async (route) => {
+    const { op } = route.request().postDataJSON() as { op: { window?: { chats?: unknown } } }
+    if (op.window?.chats !== 'models') return route.fallback()
+    const response = await route.fetch()
+    const answer = await response.json() as { ok: ModelView[] }
+    return route.fulfill({ response, json: { ...answer, ok: answer.ok.map((model) => ({ ...model, can_work: true })) } })
+  })
+  await page.getByRole('link', { name: 'Chats', exact: true }).click()
+  await expect(button(page, /^model-1\b/)).toBeVisible()
+  await button(page, 'New chat').click()
+  const dialog = page.getByRole('dialog', { name: 'New chat' })
+  await dialog.getByRole('radio', { name: /Work in a project/ }).click({ force: true })
+  await expect(dialog).not.toContainText('Text messages only.')
+  const choose = button(page, 'Choose folder…')
+  await expect(choose).toBeDisabled()
+  await dialog.getByRole('button', { name: /Project/ }).click()
+  await page.getByRole('option', { name: 'Wool' }).click()
+  const request = page.waitForRequest((req) => req.url().endsWith('/v1/call') && !!req.postData()?.includes('work_pane'))
+  await expect(choose).toBeEnabled()
+  await expect(dialog).not.toContainText('as a tab')
+  await dialog.getByRole('searchbox').press('Shift+Enter')
+  await expect(field(page)).toBeVisible()
+  const chat = Number(await page.locator('.chat[data-chat]').getAttribute('data-chat'))
+  expect((await request).postDataJSON()).toMatchObject({ op: { window: { chats: { work_pane: { chat, project } } } } })
+  await expect(page.locator('.chat-nos')).toContainText(/Access unchanged\.\s*This model can only talk here\./)
+  await field(page).fill('Hello')
+  await button(page, 'Send').click()
+  await expect(page.getByText('reply', { exact: true })).toBeVisible()
 })
 
 test('the project, its issue and Chats share one private conversation and one review of the notes', async ({ nonlinear, openWindow }) => {

@@ -1301,7 +1301,39 @@ fn a_removed_relative_folder_still_has_a_size() {
 fn stopping_refuses_both_an_unchanged_scan_and_a_new_copy() {
     let f = Folder::new();
     f.write("one", "one");
-    f.keep();
+    let original = f.keep();
+    // A chat can stop a confirmed copy even while Git has yet to answer.
+    f.write("one", "changed");
+    f.write(".git", "");
+    let stop = std::sync::atomic::AtomicBool::new(false);
+    let mut options = Options {
+        stop: Some(&stop),
+        confirmed: true,
+        wait: None,
+        ..Options::default()
+    };
+    options.watching.git = f.top.path().join("git");
+    let asked = f.top.path().join("asked");
+    stand_in(
+        &options.watching.git,
+        &format!(": > '{}'\nexec sleep 30", asked.display()),
+    );
+    std::thread::scope(|scope| {
+        let keeping = scope
+            .spawn(|| states::keep_with(&f.store, &f.path, Why::Before, Look::ByMarks, &options));
+        let start = Instant::now();
+        while !asked.exists() {
+            assert!(start.elapsed() < Duration::from_secs(10));
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        stop.store(true, std::sync::atomic::Ordering::SeqCst);
+        assert!(matches!(
+            keeping.join().unwrap(),
+            Err(nonlinear_core::CoreError::Stopping)
+        ));
+    });
+    assert_eq!(states::room(&f.store, &f.path).unwrap().states, 1);
+    assert_eq!(f.bytes(original.state, "one"), b"one");
     f.store.stop_saving().unwrap();
     let skipped = states::keep(&f.store, &f.path, Why::Before, Look::ByMarks);
     let copied = f.store.start_state(None).keep_file(
