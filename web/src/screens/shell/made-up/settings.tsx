@@ -94,6 +94,7 @@ function useLoaded(delay: number, key: string): boolean {
 
 export function MadeUpPreferences({ page }: ScreenProps) {
   const mode = useSettingsMode()
+  const chatPreferences = useSampleChatPreferences()
   const pageId = page === 'look' || page === 'chats' || page === 'backups' || page === 'practice' || page === 'finding' || page === 'docs' ? page : 'general'
   const isLoaded = useLoaded(useSettingsDelay(), pageId)
   const [name, setName] = useState('Owner')
