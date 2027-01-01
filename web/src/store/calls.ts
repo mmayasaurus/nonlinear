@@ -547,6 +547,7 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   code_find: CodeHits
   tools: ToolInventory
   same_tool: number[]
+  set_chat_context: number[]
 }
 
 /** What a call answers. */
@@ -969,6 +970,7 @@ const windowKinds = {
   code_find: 'looks',
   tools: 'looks',
   same_tool: 'changes',
+  set_chat_context: 'changes',
 } as const satisfies {
   [K in Name<WindowOp>]: K extends 'chats' ? Record<Name<ChatOp>, Kind> : Kind
 }

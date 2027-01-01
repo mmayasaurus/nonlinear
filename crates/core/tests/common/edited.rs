@@ -511,6 +511,26 @@ pub fn the_rest_is_edited(b: &Bench, crew: i64, says: Says) {
             "1 sidebar pin",
         )],
     );
+    says(
+        &|| {
+            drop(
+                b.store
+                    .set_chat_context(
+                        &owner(),
+                        "chat-context.work.memory.all",
+                        &Value::Null,
+                        &json!("off"),
+                    )
+                    .unwrap(),
+            )
+        },
+        &[(
+            "owner",
+            "owner.chat_context",
+            "Memory · Work in a project · All agents · As in its own app",
+            "Memory · Work in a project · All agents · Off",
+        )],
+    );
     let sidebar = SetFavorites {
         from: list.to.clone(),
         to: list.to.clone(),

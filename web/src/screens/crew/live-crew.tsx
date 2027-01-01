@@ -3,7 +3,7 @@ import { TextLink } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Empty } from '../../parts/empty.tsx'
 import type { Drafting } from '../../parts/drafts.ts'
-import { restKeys, useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
+import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
 import { useThrowAway } from '../../parts/thrown-away.ts'
 import { isOnItsWay } from '../../parts/on-its-way.ts'
 import { Button } from '../../parts/button.tsx'
@@ -31,14 +31,13 @@ import { AgentSignOn, type AgentSignOnProps } from './agent-sign-on.tsx'
 import { useBringingBack, useRetiredOnce } from './bringing-back.ts'
 import { agentLine, lineOrNext } from './crew-page.tsx'
 import { LiveShift } from './live-shift.tsx'
-import { Dialog } from '../../parts/dialog.tsx'
 import { ContextDefaults, CrewContext } from '../chats/context.tsx'
 import { CrewScreen } from './head.tsx'
 import { ACCOUNTS, askAgain, byCrew, byWork, CREW, useAfterYes, useClosesWithItsData, useClosesWithYes, useCrewLinks, useForgets } from './live-asks.ts'
 import { byAsks, useFoldersCard } from './live-folders.tsx'
 import { LivePause, LiveTakeBack } from './live-pause.tsx'
 import { Profile } from './profile.tsx'
-import { runningAs } from './words.ts'
+import { programIds, programs, runningAs } from './words.ts'
 import { WorkStrip } from './work-strip.tsx'
 
 // The page "Crew" with what the store has.
@@ -50,7 +49,6 @@ interface SignOn {
   returnTo?: ReturnTo
 }
 type Open =
-  | { what: 'context'; crew: CrewView; returnTo: ReturnTo }
   | { what: 'pause'; crew: CrewView | undefined; returnTo: ReturnTo | undefined }
   | { what: 'undo'; crew: CrewView; returnTo: ReturnTo }
   | { what: 'add' }
@@ -144,13 +142,6 @@ export function LiveCrew() {
   useClosesWithItsData(open !== null, close)
   // A newly added agent can be missing from the list for a moment. A retired one can't sign on.
   if (open?.what === 'sign-on' && retired.some(({ id }) => id === open.crew.id)) setOpen(null)
-  const editing = open?.what === 'context' ? crew.find((one) => one.id === open.crew.id) : undefined
-  useLayoutEffect(() => {
-    if (open?.what !== 'context' || editing) return
-    restKeys()
-    queueMicrotask(close)
-  })
-
   if (!answer) {
     if (problem === undefined) return <CrewScreen page="crew" isLoading />
     return (
@@ -167,6 +158,8 @@ export function LiveCrew() {
     )
   }
   const member = members.find((one) => String(one.crew.id) === chosen)
+  const account = accounts?.find((one) => one.label === member?.crew.account)
+  const program = account?.program ?? programIds.find((id) => programs[id].family === member?.crew.family)
   const form = { onAskAgain, crew, retired, accounts, teams, accountsHref: links.accounts, writing, drop, off, onClose: close }
   return (
     <>
@@ -174,6 +167,7 @@ export function LiveCrew() {
       {open?.what === 'undo' && <LiveTakeBack returnTo={open.returnTo} crew={open.crew} onClose={close} />}
       {member ? (
         <Profile key={member.crew.id} crew={runningAs(member)}
+          contextSettings={<ContextDefaults agent={member.crew.id} program={program} />}
           onPause={() => { setOpen({ what: 'pause', crew: member.crew, returnTo: undefined }) }}
           onSignOn={() => { setOpen({ what: 'sign-on', crew: member.crew }) }}
         >
@@ -202,7 +196,7 @@ export function LiveCrew() {
         accounts={accounts ?? []}
         links={links}
         contextSettings={<CrewContext />}
-        onContext={(one) => { setOpen({ what: 'context', crew: one, returnTo: lineOrNext(one.id) }) }}
+        onContext={(one) => { choose(String(one.id)) }}
         folders={folders}
         off={off}
         writing={writing}
@@ -214,11 +208,6 @@ export function LiveCrew() {
         onBringBack={({ id }) => { bringBack(id) }}
         bringingBack={bringingBack}
       />}
-      {open?.what === 'context' && editing && (
-        <Dialog isOpen title={`Memory and rules for ${editing.name}`} close="Close" onClose={close} returnTo={open.returnTo}>
-          <ContextDefaults agent={editing.id} />
-        </Dialog>
-      )}
       {open?.what === 'add' && (
         <Adding
           form={form}

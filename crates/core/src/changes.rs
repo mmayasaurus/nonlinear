@@ -312,6 +312,8 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         // A team shows who checks the work of each of its projects that isn't in the trash.
         "project.put_back" | "project.trash" => (
             &[
+                Part::Prefs,
+                Part::Chats,
                 Part::Trash,
                 Part::Projects,
                 Part::Brain,
@@ -323,9 +325,16 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         ),
         // Whoever is limited to it can work nowhere.
         "team.put_back" | "team.trash" => (&Part::ALL, Others::OfTeam),
-        "crew.bring_back" | "crew.retire" => {
-            (&[Part::Crew, Part::Inbox, Part::Names], Others::None)
-        }
+        "crew.bring_back" | "crew.retire" => (
+            &[
+                Part::Crew,
+                Part::Inbox,
+                Part::Names,
+                Part::Prefs,
+                Part::Chats,
+            ],
+            Others::None,
+        ),
         // ---- Chats with AI models. The words of an answer come another way as they are
         // written: only its end is an event. ----
         "company_key.change" | "company_key.limit" | "company_key.pick" | "chat.again"
@@ -342,6 +351,7 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
             (&[Part::Inbox, Part::Asks, Part::Snooze], Others::None)
         }
         "owner.favorites" | "owner.sidebar" => (&[Part::Views], Others::None),
+        "owner.chat_context" => (&[Part::Prefs, Part::Chats], Others::None),
         "owner.tools" => (&[Part::Prefs], Others::None),
         "view.save" | "view.trash" | "view.put_back" => {
             (&[Part::Views, Part::Trash, Part::Inbox], Others::None)
