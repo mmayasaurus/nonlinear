@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use nonlinear_wire::{
     AskView, Attached, AttachedFile, CommentView, HeldForOwner, IssueView, ListFilter, Me,
     NameCounts, NewAsk, NewHandoff, NewIssue, NextItem, NotesOf, Notice, Op, Place, ProjectLine,
-    ProofFile, Reply, Saved, VoteTaken, VotesPage, for_a_shell, quoted, quoted_from,
+    ProofFile, Reply, Saved, VoteTaken, VotesPage, quoted, quoted_from,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
