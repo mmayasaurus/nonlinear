@@ -97,7 +97,10 @@ export function Waiting(props: WaitingProps) {
   const sorted = props.sorted ?? sortWaiting(asks, checks)
   const all = order.flatMap((kind) => sorted[kind])
   // What was open and isn't there any more doesn't make room for another one by itself.
-  const isOpen = useStaysOpen(open, all[0]?.key)
+  // What is closed opens only if somebody chooses it. An answer stays in sight where it was given; a
+  // notice has nothing more to say.
+  const isOpen = useStaysOpen(open, all.find(({ kind }) => kind !== 'over')?.key, (key) =>
+    sorted.over.some((one) => one.key === key && one.kind === 'over' && (one.ask.issue !== null || isAboutFolder(one.ask))))
   const shown = all.find(({ key }) => key === isOpen)
   // The list and the count can arrive on opposite sides of a change.
   const agrees = props.knowsAll && summary?.waiting === countWaiting(asks, checks)
@@ -167,6 +170,11 @@ export function Waiting(props: WaitingProps) {
   const stayOrGoOn: ReturnTo = () => (now.current.some(({ key }) => key === shown?.key) ? stay() : goOn())
 
   const empty = all.length === 0 && agrees
+  const nothing = (
+    <Empty icon="check" color="done" title="Nothing needs your attention" actions={props.boardHref !== undefined && <Button href={props.boardHref}>Go to the board</Button>}>
+      Questions from agents and requests for your review appear here. Your Mac also notifies you if you’ve enabled these alerts.
+    </Empty>
+  )
   const pending = sorted.notice.length + sorted.question.length + sorted.check.length
   const sub = summary && props.filtered && agrees && summary.waiting > 0 && !onHold(summary)
     ? `${String(pending)} of ${String(summary.waiting)} pending`
@@ -190,11 +198,7 @@ export function Waiting(props: WaitingProps) {
         <Quiet><Empty title="No matching items">Choose All items to see the full list.</Empty></Quiet>
       )}
       {empty && !props.filtered && (
-        <Quiet>
-          <Empty icon="check" color="done" title="Nothing needs your attention" actions={props.boardHref !== undefined && <Button href={props.boardHref}>Go to the board</Button>}>
-            Questions from agents and requests for your review appear here. Your Mac also notifies you if you’ve enabled these alerts.
-          </Empty>
-        </Quiet>
+        <Quiet>{nothing}</Quiet>
       )}
       {all.length > 0 && (
         <Panes>
@@ -203,7 +207,8 @@ export function Waiting(props: WaitingProps) {
             onOpen(key)
           }} />
           {shown ? <Shown {...props} key={shown.key} thing={shown} returnTo={goOn} onTaken={onTaken} ownLine={stay} stayOrGoOn={stayOrGoOn} isAgain={isAgain} setAgain={setAgain} />
-            : props.filtered ? <Quiet><Empty title="Choose an item from the list" /></Quiet> : <Gone />}
+            : props.filtered ? <Quiet><Empty title="Choose an item from the list" /></Quiet>
+              : open === null && sorted.over.length === all.length ? <Quiet>{nothing}</Quiet> : <Gone />}
         </Panes>
       )}
     </Screen>
