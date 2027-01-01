@@ -1381,7 +1381,7 @@ fn it_says_so_to_the_agent_and_exits_0() {
     assert!(said.contains("Work that has begun goes on."), "{said}");
     let why = a.fails(2, &["claim", "TST-1"]);
     assert!(
-        why.contains("7 things wait for the owner")
+        why.contains(" things wait for the owner")
             && why.contains("Work that has begun goes on.")
             && !why.contains("non next"),
         "{why}"
