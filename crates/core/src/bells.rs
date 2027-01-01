@@ -348,6 +348,23 @@ fn already_told(conn: &Connection, issue: i64, since: i64) -> Result<bool, CoreE
         params![issue,since], |r| r.get(0))?)
 }
 
+// A sign of activity ends a quiet spell without an event. Ask the clock to
+// check again while we can still tell which claims were quiet.
+pub(crate) fn before_activity(tx: &Tx, session: &str) -> Result<(), CoreError> {
+    tx.conn.execute(
+        "UPDATE saved_views SET bell_due=?1 WHERE bell IS NOT NULL AND whose='owner'
+         AND trashed_at IS NULL AND EXISTS(
+             SELECT 1 FROM claims c JOIN issues i ON i.id=c.issue_id
+             WHERE c.session_id=?2 AND c.ended_at IS NULL AND c.last_moved<?3
+               AND (saved_views.team_id IS NULL OR saved_views.team_id=i.team_id)
+               AND (saved_views.project_id IS NULL OR saved_views.project_id=i.project_id))
+         AND EXISTS(SELECT 1 FROM json_each(view,'$.filter') f, json_each(f.value,'$.any') a
+             WHERE f.type='object' AND f.value->>'by'='flag' AND (a.value='running_quiet' OR a.value IS NULL))",
+        params![tx.now, session, tx.now - tx.limits.unseen],
+    )?;
+    Ok(())
+}
+
 pub(crate) fn clock(tx: &Tx) -> Result<(), CoreError> {
     if listening(tx.conn)? {
         refresh(tx, None, false)?;
@@ -388,7 +405,7 @@ fn refresh(
 ) -> Result<(), CoreError> {
     let day = crate::snooze::today(tx.now)?;
     let mut query = tx.conn.prepare(
-        "SELECT id,bell,bell_matches,bell_day IS NOT ?2 FROM saved_views WHERE bell IS NOT NULL AND whose='owner'
+        "SELECT id,bell,bell_matches,bell_day IS NOT ?2,bell_due FROM saved_views WHERE bell IS NOT NULL AND whose='owner'
          AND trashed_at IS NULL AND (?1 OR bell_day IS NOT ?2 OR bell_due<=?3) ORDER BY id",
     )?;
     let rows = query
@@ -398,6 +415,7 @@ fn refresh(
                 row.get(1)?,
                 row.get::<_, Option<String>>(2)?,
                 row.get::<_, bool>(3)?,
+                row.get::<_, Option<Ms>>(4)?,
             ))
         })?
         .collect::<Result<Vec<_>, _>>()?;
@@ -410,7 +428,8 @@ fn refresh(
     let views = crate::views_saved::saved(tx.conn)?;
     let mut told = BTreeSet::new();
     let quiet = crate::claims::quiet_before(tx.conn, tx.now, tx.limits)?;
-    for (id, bell, prior, new_day) in rows {
+    let mut quiet_times = None;
+    for (id, bell, prior, new_day, old_due) in rows {
         let Bell::View { begins, finished } = read(bell)? else {
             continue;
         };
@@ -489,6 +508,38 @@ fn refresh(
                 }
             }
         }
+        // A running claim goes quiet just after its limit, without an event.
+        // Read the live claims once, and only for views that need them.
+        let timed = watches("running_quiet");
+        if timed && quiet_times.is_none() {
+            let mut q = tx.conn.prepare(
+                "SELECT c.issue_id, c.last_moved, i.team_id, i.project_id
+                 FROM claims c JOIN issues i ON i.id=c.issue_id
+                 WHERE c.ended_at IS NULL AND i.trashed_at IS NULL",
+            )?;
+            let live = q.query_map([], |r| {
+                let moved: Ms = r.get(1)?;
+                let at = moved.saturating_add(tx.limits.unseen).saturating_add(1);
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    (at, r.get::<_, i64>(2)?, r.get::<_, Option<i64>>(3)?),
+                ))
+            })?;
+            quiet_times = Some(live.collect::<Result<BTreeMap<_, _>, _>>()?);
+        }
+        let times = quiet_times.as_ref().filter(|_| timed);
+        // The first tick can come partway through the minute.
+        let midnight = if new_day
+            && change.is_none()
+            && (watches("overdue")
+                || filters
+                    .iter()
+                    .any(|f| f["by"] == "due" || f["by"] == "in_status"))
+        {
+            crate::days::last_days(1, tx.now, &jiff::tz::TimeZone::system())
+        } else {
+            None
+        };
         let mut batch = Vec::new();
         for issue in fits {
             let old = matches.remove(&issue);
@@ -509,8 +560,17 @@ fn refresh(
                 };
                 match cause {
                     Some((since, event)) if event == 0 || !already_told(tx.conn, issue, since)? => {
+                        let began = if event == 0 {
+                            let at = times
+                                .and_then(|all| all.get(&issue))
+                                .map(|t| t.0)
+                                .filter(|&at| at <= tx.now);
+                            at.max(midnight).unwrap_or(tx.now)
+                        } else {
+                            tx.now
+                        };
                         Some(Pending {
-                            due: tx.now.saturating_add(60_000),
+                            due: began.saturating_add(60_000),
                             event,
                         })
                     }
@@ -578,16 +638,34 @@ fn refresh(
         if !batch.is_empty() {
             arrived(tx, view, &batch)?;
         }
+        let next_quiet =
+            times
+                .into_iter()
+                .flat_map(|all| all.values())
+                .filter_map(|&(at, team, project)| {
+                    (at > tx.now
+                        && view.team.is_none_or(|t| t == team)
+                        && view.project.is_none_or(|p| Some(p) == project))
+                    .then_some(at)
+                });
+        let due = now
+            .values()
+            .flatten()
+            .map(|p| p.due)
+            .chain(next_quiet)
+            // An expired claim can refresh just its own issue before the clock
+            // gets to check the rest of the view in this same round.
+            .chain(old_due.filter(|&at| timed && only.is_some() && at <= tx.now))
+            .min();
         if !dirty && matches.is_empty() {
-            if new_day && change.is_none() {
+            if due != old_due || (new_day && change.is_none()) {
                 tx.conn.execute(
-                    "UPDATE saved_views SET bell_day=?1 WHERE id=?2",
-                    params![day, id],
+                    "UPDATE saved_views SET bell_due=?1,bell_day=iif(?2,?3,bell_day) WHERE id=?4",
+                    params![due, change.is_none(), day, id],
                 )?;
             }
             continue;
         }
-        let due = now.values().flatten().map(|p| p.due).min();
         let kept = serde_json::to_string(&now)?;
         tx.conn.execute(
             "UPDATE saved_views SET bell_matches=?1,bell_day=iif(?5,?2,bell_day),bell_due=?3 WHERE id=?4",

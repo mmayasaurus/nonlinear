@@ -3,6 +3,7 @@ import { Button } from './button.tsx'
 import { useGoesAway, type ReturnTo } from './hanging.ts'
 import { Words } from './long-words.tsx'
 import { number } from './number.ts'
+import { lineOf } from './press.ts'
 import { Scroller } from './scroller.tsx'
 import { useGoesToItsLine } from './to-its-line.ts'
 import './long-list.css'
@@ -10,6 +11,8 @@ import './long-list.css'
 interface ListProps<T> {
   label: string
   rows: readonly T[]
+  /** The data-key when it differs from the row’s id or the value itself. */
+  keyOf?: (row: T) => string | number
   first?: number
   step?: number
   /** Requests, errors and drafts come first, even if there are more than first. */
@@ -26,7 +29,7 @@ interface ListProps<T> {
   problem?: string | undefined
 }
 
-export function LongList<T>({ label, rows, first = 5, step = 100, keep, active, chosen, children, total, onMore, isLoading, problem }: ListProps<T>) {
+export function LongList<T>({ label, rows, keyOf, first = 5, step = 100, keep, active, chosen, children, total, onMore, isLoading, problem }: ListProps<T>) {
   const needsMore = (total ?? rows.length) > first || !!onMore
   const [long, setLong] = useState(needsMore)
   if (!long && needsMore) setLong(true)
@@ -36,18 +39,23 @@ export function LongList<T>({ label, rows, first = 5, step = 100, keep, active, 
   const closing = useRef(false)
   const loading = useRef(false)
   const wasOpen = useRef(false)
+  const [focus, setFocus] = useState<{ key: string; kept: boolean } | null>(null)
+  const key = (row: T) => String(keyOf ? keyOf(row) : row && typeof row === 'object' && 'id' in row ? row.id : row)
+  const focused = focus && rows.find((row) => key(row) === focus.key)
   const required: T[] = []
   const inUse: T[] = []
   const rest: T[] = []
   for (const row of rows) {
-    if (keep?.(row)) required.push(row)
+    // Unchecking a switch must leave it in place until focus leaves its line.
+    if (keep?.(row) || (focus?.kept && row === focused)) required.push(row)
     else if (active?.(row)) inUse.push(row)
     else rest.push(row)
   }
   const least = Math.max(first, required.length)
   const ordered = keep || active ? [...required, ...inUse, ...rest] : rows
   const end = least + extra
-  const shown = chosen ? ordered.filter((row, i) => i < end || chosen(row)) : ordered.slice(0, end)
+  const visible = (row: T) => row === focused || chosen?.(row)
+  const shown = chosen || focus ? ordered.filter((row, i) => i < end || visible(row)) : ordered.slice(0, end)
   const open = extra > 0 && shown.length > least
   const all = total ?? rows.length
   const next = Math.min(100, Math.max(1, step), all - shown.length)
@@ -93,10 +101,10 @@ export function LongList<T>({ label, rows, first = 5, step = 100, keep, active, 
     before.current = { keys: new Set(lines().map((one) => one.dataset['key'])), button, ...(count > rows.length && { asked: rows }) }
     // A chosen line beyond the cutoff was already visible. It doesn't count as a new line.
     let limit = count
-    if (chosen && count < rows.length) {
+    if ((chosen || focus) && count < rows.length) {
       let left = next
       for (const [i, row] of ordered.entries()) {
-        if (i < end || chosen(row)) continue
+        if (i < end || visible(row)) continue
         if (--left === 0) {
           limit = i + 1
           break
@@ -107,7 +115,15 @@ export function LongList<T>({ label, rows, first = 5, step = 100, keep, active, 
     if (count > rows.length) onMore?.(count)
   }
   return (
-    <div className={long ? 'long-list' : undefined} ref={box}>
+    <div className={long ? 'long-list' : undefined} ref={box}
+      onFocusCapture={({ target }) => {
+        const here = lineOf(target)
+        if (here !== null && here !== focus?.key) setFocus({ key: here, kept: required.some((row) => key(row) === here) })
+      }}
+      onBlurCapture={({ relatedTarget }) => {
+        if (focus && lineOf(relatedTarget) !== focus.key) setFocus(null)
+      }}
+    >
       <Scroller className={long ? 'long-scroll' : ''} label={label}>{children(long ? shown : rows)}</Scroller>
       {long && <div className="long-controls">
         <span role="status" className="long-count"><span className="unseen"><Words>{label}</Words>, </span>{number(shown.length)} of {number(all)}{onMore && total === undefined ? ' loaded' : ''}</span>

@@ -460,11 +460,20 @@ test.describe('Preferences', () => {
   })
 
   test('which notices the Mac shows is kept, and a no of the Mac leads to its settings', async ({ nonlinear, openWindow }) => {
+    await nonlinear.call({ window: { set_pref: { key: 'mac_notices.update_drafted', value: true } } })
     const page = await openWindow({ mayComplain: true, path: '/preferences' })
     let says = 'unasked'
     await macSays(page, 'mac_shows', () => says)
     await macSays(page, 'ask_for_notices', () => says)
     await page.reload()
+    const drafts = page.getByRole('switch', { name: 'Project update drafts' })
+    await drafts.press('Space')
+    await pref(nonlinear, 'mac_notices.update_drafted').toBe(false)
+    await expect(drafts).toBeFocused()
+    await drafts.press('Tab')
+    await expect(page.getByRole('button', { name: 'About Project update drafts' })).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(drafts).toHaveCount(0)
     const finished = page.getByRole('switch', { name: 'Issue completed' })
     await expect(page.getByRole('switch', { name: 'Agent stuck' })).toBeChecked()
     await expect(finished).not.toBeChecked()

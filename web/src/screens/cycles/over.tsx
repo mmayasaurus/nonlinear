@@ -203,7 +203,7 @@ function Past({ cycle, past, cycleHref }: CycleOverProps & { cycle: Cycle }) {
   return (
     <section aria-label="Finished cycles" className="cycle-part">
       <h3>Finished cycles</h3>
-      <LongList key={cycle.id} label="Finished cycles" rows={past} first={FIRST} chosen={(one) => one.cycle.id === cycle.id}>
+      <LongList key={cycle.id} label="Finished cycles" rows={past} keyOf={(one) => one.cycle.id} first={FIRST} chosen={(one) => one.cycle.id === cycle.id}>
         {(shown) => <ul className="cycle-past" ref={list}>
           {shown.map(({ cycle: one, all, done }) => (
             <li key={one.id} data-key={one.id}>

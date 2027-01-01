@@ -2666,6 +2666,71 @@ fn an_unreadable_view_cannot_stop_an_issue_change() {
 }
 
 #[test]
+fn a_view_counts_the_minute_from_the_change_not_the_next_tick() {
+    let b = Bench::quick();
+    let midnight = jiff::civil::date(2024, 1, 16)
+        .to_zoned_datetime(jiff::tz::TimeZone::system())
+        .unwrap()
+        .timestamp()
+        .as_millisecond();
+    b.clock.set(midnight - MINUTE);
+    let mut issue = new_issue("Due today");
+    issue.due_on = Some("2024-01-15".into());
+    let due = create(&b, issue);
+    watching(
+        &b,
+        json!({"v":2,"filter":[{"by":"flag","is":true,"any":["overdue"]},
+        {"by":"in_status","is":true,"any":[0]}]}),
+    );
+    b.clock.advance(MINUTE + 15_000);
+    b.store.tick().unwrap();
+    b.pass(45_000);
+    assert_eq!(
+        lines(&b, HAPPENED)
+            .first()
+            .and_then(|line| line.issue.as_ref()),
+        Some(&due)
+    );
+
+    use nonlinear_core::{QUIET_UNSEEN, Sign};
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let id = b.issue("Working");
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    watching(
+        &b,
+        json!({"v":2,"filter":[{"by":"flag","is":true,"any":["running_quiet"]}]}),
+    );
+    let news = || {
+        lines(&b, HAPPENED)
+            .iter()
+            .filter(|line| line.kind == InboxKind::InView)
+            .count()
+    };
+    for count in 1..=2 {
+        for part in 0..QUIET_UNSEEN / (5 * MINUTE) {
+            if count == 2 && part * 5 * MINUTE == QUIET_UNSEEN - nonlinear_core::QUIET {
+                // The same tick that marks this claim quiet ends another one.
+                let other = b.agent("agent-b", "two");
+                b.store
+                    .claim(&other.ctx(), &b.issue("Another"), false, &[])
+                    .unwrap();
+            }
+            b.pass(5 * MINUTE);
+            b.store.heard(&a.session, Sign::Running).unwrap();
+        }
+        // The server can first look a little after the claim goes quiet.
+        b.pass(15_001);
+        assert!(row(&b, &id).flags.contains(&Flag::RunningQuiet));
+        b.pass(MINUTE - 15_001);
+        assert_eq!(news(), count - 1);
+        b.pass(1);
+        assert_eq!(news(), count);
+        b.store.heard(&a.session, Sign::FileChange).unwrap();
+    }
+}
+
+#[test]
 fn showing_a_status_is_not_news_tomorrow() {
     let b = Bench::quick();
     let id = b.issue("One");
