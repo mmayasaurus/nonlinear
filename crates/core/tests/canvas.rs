@@ -303,6 +303,47 @@ fn pins_follow_the_drawing_and_an_old_receipt_cannot_hide_a_reply() {
 }
 
 #[test]
+fn the_first_picture_and_its_canvas_are_one_change() {
+    let b = Bench::quick();
+    let s = &b.store;
+    let issue = b.issue("Sketch");
+    let image = s.save_blob(&owner_ctx(), &b"photo"[..]).unwrap().0;
+    let add = |sha: &str| {
+        s.put_picture(
+            &owner_ctx(),
+            serde_json::from_value(json!({
+                "canvas":{"issue":issue},"name":"Sketch.png","sha":sha,"size":[120,90]
+            }))
+            .unwrap(),
+        )
+    };
+    let list = || {
+        s.canvases(Actor::Owner, CanvasOf::Issue(issue.clone()))
+            .unwrap()
+    };
+    assert!(add(&"0".repeat(64)).is_err());
+    assert!(list().is_empty());
+    let (canvas, event) = add(&image).unwrap().created.unwrap();
+    assert_eq!(list()[0].id, canvas);
+    assert_eq!(list()[0].things, 1);
+    let back = s.undo(&owner_ctx(), event, None).unwrap();
+    assert!(list().is_empty());
+    s.undo(&owner_ctx(), back.events[0], None).unwrap();
+    assert_eq!(list()[0].things, 1);
+
+    let (more, event) = add(&image).unwrap().created.unwrap();
+    let a = b.agent("agent-a", "test");
+    let shape = json!([{"add":{"type":"rectangle","name":"Box","x":1,"y":2}}]);
+    s.draw(&a.ctx(), drawing(more, 1, shape)).unwrap();
+    let Err(CoreError::ChangedSince { shown, .. }) = s.undo(&owner_ctx(), event, None) else {
+        panic!("Undo should ask before moving the new drawing to Trash")
+    };
+    assert_eq!(list().len(), 2);
+    s.undo(&owner_ctx(), event, Some(&shown)).unwrap();
+    assert_eq!(list().len(), 1);
+}
+
+#[test]
 fn the_last_copy_of_a_picture_can_be_in_a_removed_shape_or_a_note() {
     use nonlinear_core::{Home, Store, restore_into, testing::shown};
     use nonlinear_wire::{Change, Edit, Field, NotesOf, TrashId, TrashKind, What};

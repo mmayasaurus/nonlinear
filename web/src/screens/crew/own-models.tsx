@@ -7,8 +7,9 @@ import { Picker } from '../../parts/picker.tsx'
 import type { MacCatalog } from '../../wire/MacCatalog.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Refused } from '../../parts/refused.tsx'
+import { mayHoldPasswords } from '../../parts/side-tabs/code-quote.ts'
 import { Settings, SettingsLine } from '../../parts/settings.tsx'
-import { useAnswer, useNotNow, usePref, useSend, useStore } from '../../store/hooks.tsx'
+import { useAnswer, useDrafts, useNotNow, usePref, useSend, useStore } from '../../store/hooks.tsx'
 import type { EngineView } from '../../wire/EngineView.ts'
 import type { MacModelView } from '../../wire/MacModelView.ts'
 import type { MacPick } from '../../wire/MacPick.ts'
@@ -17,6 +18,7 @@ import { Goes } from '../chats/keeps-focus.tsx'
 import { useNextPart } from '../chats/list.ts'
 import { LongList } from '../../parts/long-list.tsx'
 import { StartModel } from '../chats/big-start.tsx'
+import { plainSetting, usualValue } from '../chats/words.ts'
 import { MacModel } from '../chats/mac-model.tsx'
 import { sizeInWords } from '../said/said.ts'
 import { CrewScreen } from './head.tsx'
@@ -41,7 +43,7 @@ export function OwnModels() {
     if (row.id === active || (typeof row.state === 'object' && 'failed' in row.state)) return 0
     if (row.is_away) return 3
     if (row.loaded === undefined && list.answer?.some((one) => one.id === row.engine && !one.is_ours)) return 0
-    return row.loaded || row.chats.length || typeof row.state === 'object' ? 1 : 2
+    return row.loaded === true || row.chats.length > 0 || typeof row.state === 'object' ? 1 : 2
   }
   const ordered = (rows.answer?.models ?? []).toSorted((a, b) => priority(a) - priority(b))
 
@@ -50,7 +52,9 @@ export function OwnModels() {
   return <CrewScreen page="models" isLoading={loading} action={<Button data-setting="add-model" ref={trigger} off={list.answer ? off : list.problem ?? 'Checking the programs…'} onPress={() => { setAdding(true) }}>Add a model</Button>}>
     <Settings label="On this Mac" place="models" intro="On this Mac, you choose what runs each model. Nonlinear downloads nothing." foot={<>
       <Refused what="Couldn’t show the models.">{list.problem ?? rows.problem ?? problem}</Refused>
-      <Button onPress={refresh}>Look again</Button>
+      <Button onPress={() => {
+        store.call({ window: { chats: 'mac_refresh' } }).then(refresh, () => { setProblem('Couldn’t check the models. Try again.') })
+      }}>Look again</Button>
       <ModelLimit />
     </>}>
       {ordered.length > 0 && <li>
@@ -119,6 +123,28 @@ function AddModel({ list, close, refresh, returnTo }: { returnTo: () => HTMLButt
   </Dialog>
 }
 
+// An option that is named after a secret and has a value. `--served-model-name token` is none.
+const credential = /(?:^|[-_\s"'])(?:api)?(?:key|password|passwd|secret|credentials?|token)[\s=:"']+[^\s-]|bearer\s+\S|:\/\/[^/\s]*@/i
+
+/** Keep only startup fields offered by this model. A free line can contain a credential
+    even though the program would refuse the option on Save. */
+export function modelEdits(row: Pick<MacModelView, 'can_start'>, edits: unknown): Tuning {
+  if (!edits || typeof edits !== 'object') return {}
+  const kept: Tuning = {}
+  const fields = new Map<string, unknown>(Object.entries(edits))
+  for (const setting of row.can_start.map(plainSetting)) {
+    const { name } = setting
+    const value = fields.get(name)
+    const unfinished = setting.kind === 'number' && typeof value === 'string'
+    if (!unfinished && typeof value !== typeof usualValue(setting)) continue
+    if (typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'boolean') continue
+    if (/key|password|passwd|secret|credential|token/i.test(name)) continue
+    if (typeof value === 'string' && (mayHoldPasswords('', value) || credential.test(value))) continue
+    kept[name] = value
+  }
+  return kept
+}
+
 function ModelLine({ row, engine, refresh, active }: { active: () => void; row: MacModelView; engine: EngineView | undefined; refresh: () => void }) {
   const off = useNotNow()
   const change = useSend()
@@ -126,6 +152,28 @@ function ModelLine({ row, engine, refresh, active }: { active: () => void; row: 
   const toggle = useRef<HTMLButtonElement>(null)
   const [start, setStart] = useState(false)
   const [tuning, setTuning] = useState<Tuning>()
+  const writing = useDrafts('crew')
+  const name = `model ${String(row.id)}`
+  const draft = writing.drafts[name]
+  const open = () => {
+    active()
+    try {
+      setTuning(draft ? modelEdits(row, JSON.parse(draft.text)) : {})
+    } catch {
+      setTuning({})
+    }
+  }
+  const close = () => {
+    if (settings.isSaving) return
+    settings.forget()
+    setTuning(undefined)
+  }
+  const edit = (next: Tuning) => {
+    setTuning(next)
+    const kept = modelEdits(row, next)
+    if (Object.keys(kept).length) writing.write(name, JSON.stringify(kept), row.name, 'choice')
+    else if (draft) writing.throwAway(name)
+  }
   const state = row.state
   const running = typeof state === 'object' && ('running' in state || 'starting' in state)
   const canUnload = row.runs === 'this_mac' && row.loaded && (engine?.kind === 'ollama' || engine?.kind === 'lm_studio')
@@ -151,21 +199,27 @@ function ModelLine({ row, engine, refresh, active }: { active: () => void; row: 
     {engine?.is_ours === false && !row.is_away && row.loaded === undefined && <p>Open the program and check its port. If it restarted, choose Add a model and reconnect it.</p>}
     {row.size === null ? <p>Its size isn’t known.</p> : <p>Files on disk take {sizeInWords(row.size)}. Memory use may differ.</p>}
     {!row.is_away && <>
-      {row.can_start.length > 0 && <Button off={off} look="quiet" onPress={() => { active(); setTuning({}) }}>More options</Button>}
+      {row.can_start.length > 0 && <Button off={off} look="quiet" onPress={open}>{draft ? 'Continue editing' : 'More options'}</Button>}
       <Goes returnTo={() => toggle.current}><Button ref={toggle} off={off} look="quiet" onPress={away}>Put away</Button></Goes>
     </>}
     <Refused what="Couldn’t change this model.">{change.refused}</Refused>
     {start && <StartModel model={row.id} onClose={() => { setStart(false) }} onStarted={refresh} />}
-    {tuning && <Dialog label="Model settings" width={860} isOpen close="Close" stays={Object.keys(tuning).length > 0} onClose={() => { if (!settings.isSaving) { settings.forget(); setTuning(undefined) } }}>
+    {tuning && <Dialog label="Model settings" width={860} isOpen close="Close" stays={Object.keys(tuning).length > 0} onClose={close}>
       <MacModel numbersOnly={engine?.kind === 'llama_cpp'} model={{ name: row.name, runningFor: running ? row.chats.length : null, groups: [{ title: 'At startup', settings: row.can_start }], values: row.start, wouldWait: [] }}
-        changed={tuning} onChanged={setTuning} saving={settings} off={off} back="/crew/models"
-        onBack={() => { if (!settings.isSaving) { settings.forget(); setTuning(undefined) } }}
+        changed={tuning} onChanged={edit} saving={settings} off={off} back="/crew/models"
+        onBack={close}
+        onReset={(usual) => {
+          // Only what the saved settings have otherwise still waits to be saved.
+          edit(Object.fromEntries(Object.entries(usual).filter(([key, value]) => key in row.start && row.start[key] !== value)))
+        }}
         helper={engine?.kind === 'llama_cpp' && <>
           <ExtraFile row={row} refresh={refresh} picture />
           <ExtraFile row={row} refresh={refresh} />
         </>}
         onSave={(again) => {
-          settings.send({ window: { chats: { mac_change: { model: row.id, change: { start: { ...row.start, ...tuning } } } } } }, () => {
+          const sent = JSON.stringify(modelEdits(row, tuning))
+          settings.send({ window: { chats: { mac_change: { model: row.id, change: { edit_start: tuning } } } } }, () => {
+            writing.putAway(name, sent, row.name)
             setTuning(undefined)
             refresh()
             if (again) change.send({ window: { chats: { mac_stop: { model: row.id } } } }, () => { setStart(true) })

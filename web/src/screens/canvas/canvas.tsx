@@ -9,7 +9,7 @@ import { Field } from '../../parts/field.tsx'
 import { useFocusBack, useGoesAway } from '../../parts/hanging.ts'
 import { TextLink } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
-import { Menu, MenuItem, MenuRule, MenuSection } from '../../parts/menu.tsx'
+import { Menu, MenuItem, MenuSection } from '../../parts/menu.tsx'
 import { NoteList, NoteSign, Face, type People } from '../../parts/notes/notes.tsx'
 import { OpenNote } from '../../parts/notes/open-note.tsx'
 import { PageHead } from '../../parts/page-head.tsx'
@@ -35,14 +35,14 @@ import type { Overtaken } from '../../wire/Overtaken.ts'
 import type { PartTo } from '../../wire/PartTo.ts'
 import type { ScreenPart } from '../../wire/ScreenPart.ts'
 import type { ScreenView } from '../../wire/ScreenView.ts'
-import { copyLater } from '../copying.ts'
+import { CanvasLines, type CanvasAction } from '../../parts/actions/canvas.tsx'
 import { nameKey } from '../files/kinds.ts'
 import { Quiet } from '../panes/panes.tsx'
 import { Problem, useSending, useSendingTold } from '../panes/sending.tsx'
 import { counted } from '../said/said.ts'
 import { copyHere } from '../../parts/copy.ts'
 import { AskOpinions, AskVersions } from './ask.tsx'
-import { canvasHref, chosenOf, lineOf, lower, partAtKey, partKey, titledPart, type Chosen } from './called.ts'
+import { chosenOf, lineOf, lower, partAtKey, partKey, titledPart, type Chosen } from './called.ts'
 import { Changes } from './changes.tsx'
 import type { Api, ExcalidrawProps, HowToSave } from './excalidraw.ts'
 import { IntoIssues, type Wanted } from './into-issues.tsx'
@@ -69,6 +69,7 @@ import { Tools, Zoom, type Marking, type ScreenSize, type Tool } from './tools.t
 import './canvas.css'
 
 export interface CanvasProps {
+  panel?: string
   resumeNote?: number
   onResumed?: () => void
   canvas: CanvasRow
@@ -237,8 +238,9 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
   const [picking, setPicking] = useState<CanvasThing | null>(null)
   const [isMaking, setIsMaking] = useState(false)
   /** What is being saved, sent or linked, and of which part it began. */
-  const [taking, setTaking] = useState<{ what: 'save' | 'send' | 'links'; from?: string; isLinking?: true } | null>(null)
-  const [isNaming, setIsNaming] = useState(props.title.isWritten)
+  const start = readOnly && props.panel !== 'look' ? undefined : props.panel
+  const [taking, setTaking] = useState<{ what: 'save' | 'send' | 'links'; from?: string; isLinking?: true } | null>(start === 'save' || start === 'send' || start === 'links' ? { what: start } : null)
+  const [isNaming, setIsNaming] = useState(props.title.isWritten || start === 'rename')
   /** The picture that is being touched up, as it was when that began. It can change or go meanwhile. */
   const [touching, setTouching] = useState<Shape | null>(null)
   const [findPlace, setFindPlace] = useState('')
@@ -253,7 +255,12 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
   const [chosen, setChosen] = useState<Chosen | null>(null)
   const [hasPartMenu, setHasPartMenu] = useState(false)
   const [asks, setAsks] = useState<Asks | null>(null)
-  const [hasLook, setHasLook] = useState(false)
+  const [hasLook, setHasLook] = useState(start === 'look' && !!props.project)
+  const openPanel = (what: CanvasAction) => {
+    if (what === 'rename') setIsNaming(true)
+    else if (what === 'look') setHasLook(true)
+    else setTaking({ what })
+  }
   /** The next note asks for a change, so its field says so. */
   const [isChange, setIsChange] = useState(false)
   /** Where a press on the drawing began. */
@@ -1049,7 +1056,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
           return shown?.html === html && !shown.parts.has(part.path) ? 'in a part of the screen that was removed' : null
         }} />
       </div>
-      <PageHead title={<CanvasTitle title={props.title} isOpen={isNaming} onOpen={setIsNaming} off={readOnly} />} {...(props.parent && { behind: props.parent })}>
+      <PageHead actions title={<CanvasTitle title={props.title} isOpen={isNaming} onOpen={setIsNaming} off={readOnly} />} {...(props.parent && { behind: props.parent })}>
         {paused && canDraw && draftPlace && <Button size="small" onPress={resumeNote}>Resume note</Button>}
         <span className="canvas-saved" role="status" data-waits={unsaved > 0 || undefined}>
           {saving.refused !== null ? 'Not saved' : unsaved === 0 ? 'Saved' : off === undefined ? 'Saving…' : `${counted(unsaved, 'change')} not saved yet`}
@@ -1060,15 +1067,8 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
           <>
             <span ref={maker} className="canvas-into-button"><Button icon="mine" off={readOnly ?? off} onPress={() => { setIsMaking(true) }}>Turn into issues…</Button></span>
             <span ref={more} className="canvas-into-button">
-              <Menu label="More about this canvas" button={<IconButton icon="more" label="More" />}>
-                <MenuItem icon="text" off={readOnly} onAction={() => { setIsNaming(true) }}>Rename</MenuItem>
-                <MenuItem icon="file" off={readOnly ?? off} onAction={() => { setTaking({ what: 'save' }) }}>Save as…</MenuItem>
-                <MenuItem icon="send" off={readOnly ?? off} onAction={() => { setTaking({ what: 'send' }) }}>Send to…</MenuItem>
-                <MenuItem icon="link" onAction={() => { copyLater('the canvas link', Promise.resolve(canvasHref(canvas.id))) }}>Copy link</MenuItem>
-                <MenuItem icon="link" off={readOnly ?? off} right={props.links.length > 0 && String(props.links.length)} onAction={() => { setTaking({ what: 'links' }) }}>Linked places…</MenuItem>
-                    <MenuItem icon="brush" off={props.project === undefined ? 'This canvas isn’t in a project.' : undefined} onAction={() => { setHasLook(true) }}>Colors and fonts…</MenuItem>
-                <MenuRule />
-                <MenuItem icon="trash" off={readOnly ?? off} onAction={props.onTrash}>Move to Trash</MenuItem>
+              <Menu label="More about this canvas" width={250} button={<IconButton data-action-button icon="more" label="More" />}>
+                <CanvasLines canvas={canvas} act={openPanel} readOnly={readOnly} off={readOnly ?? off} links={props.links.length} hasProject={props.project !== undefined} onTrash={props.onTrash} />
               </Menu>
             </span>
             <IconButton icon="beside" label={hasSide ? 'Hide the side panel' : 'Show the side panel'} aria-expanded={hasSide} onPress={() => { setHasSide(!hasSide); setPointed(null) }} />

@@ -243,6 +243,8 @@ pub enum MacChange {
     /// All settings of its start. What opens something needs the Mac's own yes, and so does an
     /// option that nobody has looked at.
     Start(Tuning),
+    /// Only the startup settings edited in this window.
+    EditStart(Tuning),
     /// The second model that makes it quicker, as it was picked, or `null` for none.
     QuickerBy(Option<u32>),
     Projector(Option<u32>),

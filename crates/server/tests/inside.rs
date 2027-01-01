@@ -155,10 +155,7 @@ fn nothing_in_a_backup_that_is_looked_into_can_be_changed() {
     // Another window would show the same address in the Nonlinear of every day.
     let why = page.asks(&json!({ "new_window": { "address": "/issues/TST-1" } }));
     let why = why.refused(400);
-    assert!(
-        why.starts_with("Backup previews use a single window"),
-        "{why}"
-    );
+    assert!(why.starts_with("You can only open one window"), "{why}");
     assert_eq!(count(&folder, "events"), events);
     assert_eq!(count(&folder, "issues"), issues);
     // No regular job changes it either, and no backup of it is made.

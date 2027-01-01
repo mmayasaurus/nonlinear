@@ -52,6 +52,18 @@ fn a_yes_counts_only_for_exactly_what_was_shown() {
     let refused = set(&app, &owner_ctx(), opens(""), Some(&approved)).unwrap_err();
     assert!(refused.message.contains("changed"), "{}", refused.message);
     assert_eq!(store.mac_model(model).unwrap().start, other);
+    // The second window opened before the first saved its context length.
+    let edit = ChatOp::MacChange {
+        model,
+        change: MacChange::EditStart(
+            serde_json::from_value(json!({"--max-concurrent-requests":2})).unwrap(),
+        ),
+    };
+    let shown = asks(&edit);
+    set(&app, &owner_ctx(), edit, Some(&shown)).unwrap();
+    let other = store.mac_model(model).unwrap().start;
+    assert_eq!(other.0.get("--max-context"), Some(&json!("48K")));
+    assert_eq!(other.0["--max-concurrent-requests"], 2);
     let approved = asks(&opens(""));
     // While the window was open, the same model got another file into its line.
     let helper = MacModelChange::Helper(Some("/somewhere/else".into()));
@@ -220,4 +232,30 @@ fn closing_a_model_list_discards_its_key_and_every_pick_from_that_list() {
             .id,
         model.engine.id
     );
+}
+
+#[test]
+fn a_llama_project_uses_the_context_chosen_at_startup() {
+    let b = Bench::new();
+    let settings = crate::Settings {
+        places: Some(crate::Places::under(b.store.dir())),
+        ..crate::Settings::default()
+    };
+    let app = App::new(Arc::new(b.store), 1, settings).unwrap();
+    let engine = app.store.mac_llama(&owner_ctx()).unwrap();
+    let model = app
+        .store
+        .mac_model_add(
+            &owner_ctx(),
+            &NewMacModel {
+                engine,
+                name: "model-a".into(),
+                model: ModelAt::File(app.store.dir().join("model.gguf")),
+                helper: None,
+                start: serde_json::from_value(json!({"context":4096,"parallel":2})).unwrap(),
+                opens: Vec::new(),
+            },
+        )
+        .unwrap();
+    assert_eq!(app.own.context_limit(&app.store, model), Some(2048));
 }

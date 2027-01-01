@@ -294,6 +294,7 @@ impl Request {
                 .settle(hold, bill)
                 .map_err(|_| "Couldn't save the cost. The estimate still counts.")?;
             app.live.name(Part::Chats);
+            app.live.name(Part::Usage);
         }
         result
     }

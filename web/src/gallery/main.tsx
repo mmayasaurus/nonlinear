@@ -1,4 +1,5 @@
 import '../theme/theme.css'
+import { ActionHost } from '../parts/actions/actions.tsx'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { IconsProvider } from '../icons/ink.tsx'
@@ -11,7 +12,7 @@ createRoot(root).render(
   <StrictMode>
     {/* Nobody can choose a set in the window yet. Here it is in the address: `?icons=stamp`. */}
     <IconsProvider set={from.get('icons') ?? 'pencil'}>
-      <Page only={from.get('only')} />
+      <ActionHost><Page only={from.get('only')} /></ActionHost>
     </IconsProvider>
   </StrictMode>,
 )

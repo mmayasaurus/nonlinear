@@ -1,9 +1,9 @@
-import { useEffectEvent, useLayoutEffect, useState } from 'react'
+import { useEffectEvent, useLayoutEffect, useState, type ReactNode } from 'react'
 import { Icon } from '../../../icons/icon.tsx'
 import { PriorityMark, priorities, priorityName, StatusMark } from '../../../icons/marks.tsx'
 import { dayInWords, useClock } from '../../../parts/ago.tsx'
 import { dayAt } from '../../../parts/days.ts'
-import { restKeys, useFocusBack } from '../../../parts/hanging.ts'
+import { restKeys, useFocusBack, type ReturnTo } from '../../../parts/hanging.ts'
 import { Words } from '../../../parts/long-words.tsx'
 import { afterTheEnd } from '../../../screens/issue/end-claim.tsx'
 import type { Choices } from '../../../screens/issue/props.ts'
@@ -44,22 +44,27 @@ const titles: Record<Exclude<ChangePage, 'menu' | 'end' | 'trash'>, string> = {
   status: 'Status', priority: 'Priority', due: 'Due', labels: 'Labels', project: 'Project', tell: 'Notifications',
 }
 
-interface ChangeSheetProps {
-  issue: IssueView
+export interface IssueActions {
+  issue: Pick<IssueView, 'id' | 'title' | 'status' | 'status_kind' | 'priority' | 'due_on' | 'labels' | 'project' | 'claim'>
   choices: Choices
   tell: Hears
-  /** What is open. `null`: nothing. A press on a value opens its own page at once. */
-  page: ChangePage | null
-  onPage: (page: ChangePage | null) => void
   onChange: (change: IssueChange) => void
 }
 
+interface ChangeSheetProps extends IssueActions {
+  /** What is open. `null`: nothing. A press on a value opens its own page at once. */
+  page: ChangePage | null
+  onPage: (page: ChangePage | null) => void
+  returnTo?: ReturnTo
+  children?: ReactNode
+}
+
 /** What one can do with an issue. Each choice counts at once, and two are asked about first. */
-export function ChangeSheet({ issue, choices, tell, page, onPage, onChange }: ChangeSheetProps) {
+export function ChangeSheet({ issue, choices, tell, page, onPage, onChange, returnTo: opener, children }: ChangeSheetProps) {
   const [isFromMenu, setFromMenu] = useState(false)
   const today = useClock(dayAt)
   // Each page is a sheet of its own. Whichever is closed, the focus goes to what opened the first.
-  const had = useFocusBack(page !== null, undefined)
+  const had = useFocusBack(page !== null, opener)
   const returnTo = () => had({ defaultTarget: null })
   const close = () => { setFromMenu(false); onPage(null) }
   const go = (to: ChangePage) => { setFromMenu(true); onPage(to) }
@@ -90,6 +95,7 @@ export function ChangeSheet({ issue, choices, tell, page, onPage, onChange }: Ch
     return (
       <Sheet key="menu" title={issue.title} about={id} isOpen onClose={close} returnTo={returnTo}>
         <ul className="lines">
+          {children}
           <li><Line icon={<StatusMark kind={issue.status_kind} size={23} silent />} now={issue.status} onPress={() => { go('status') }}>Status</Line></li>
           <li><Line icon={<PriorityMark level={issue.priority} size={22} silent />} now={priorityName(issue.priority)} onPress={() => { go('priority') }}>Priority</Line></li>
           <li><Line icon="calendar" now={issue.due_on === null ? 'No date' : dayInWords(issue.due_on, today, 'plain')} onPress={() => { go('due') }}>Due</Line></li>

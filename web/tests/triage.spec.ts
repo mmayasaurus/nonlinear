@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { expectNoBarriers, heldIn, pointAt, press, sayHeld, twoPalettes } from './gallery.ts'
+import { expectNoBarriers, heldIn, inLooks, pointAt, press, sayHeld, twoPalettes } from './gallery.ts'
 import { expectBigEnough, expectNothingCutOff } from './well-made.ts'
 import { isOnlySlow } from './said.ts'
 
@@ -99,23 +99,22 @@ for (const { theme, mode } of twoPalettes) {
   })
 }
 
-for (const [name, size, look] of [
+for (const [name, size, look] of inLooks([
   ['usual', { width: 1440, height: 900 }, {}],
   ['least', { width: 960, height: 640 }, { font: 'lexend' }],
   ['small', { width: 960, height: 640 }, {}],
-] as const) {
+] as const, 1)) {
   test(`${name}: nothing is cut off, and everything can be hit`, async ({ page }) => {
     test.slow()
     await page.setViewportSize(size)
     for (const only of all) {
-      await open(page, only, { mode: 'light', ...look })
-      await expect(page.locator('.pane-item, .empty').first()).toBeVisible()
-      await expectNothingCutOff(page, only)
-      await picture(page, `${only}-${name}`)
-      await expectBigEnough(page, '.screen')
-      await open(page, only, { mode: 'dark', ...look })
-      await expect(page.locator('.pane-item, .empty').first()).toBeVisible()
-      await picture(page, `${only}-${name}-dark`)
+      for (const mode of inLooks(['light', 'dark'])) {
+        await open(page, only, { mode, ...look })
+        await expect(page.locator('.pane-item, .empty').first()).toBeVisible()
+        if (mode === 'light') await expectNothingCutOff(page, only)
+        await picture(page, `${only}-${name}${mode === 'light' ? '' : '-dark'}`)
+        if (mode === 'light') await expectBigEnough(page, '.screen')
+      }
     }
     // What opens for an answer has room there, too.
     await open(page, 'Triage', { mode: 'light', needs: 'priority,type,done_means', ...look })

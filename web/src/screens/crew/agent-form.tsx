@@ -4,6 +4,7 @@ import { faceName, faceNames, Portrait, type FaceName } from '../../icons/portra
 import { BothValues } from '../../parts/both-values.tsx'
 import { Button } from '../../parts/button.tsx'
 import { Swatches } from '../../parts/choices.tsx'
+import { agentLine } from './crew-page.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
 import type { Drafting } from '../../parts/drafts.ts'
 import { Field } from '../../parts/field.tsx'
@@ -197,6 +198,7 @@ function Form(props: AgentFormProps) {
       isOpen
       stays
       onClose={close}
+      {...(was && { returnTo: () => agentLine(was.id) })}
       title={was ? `Change ${was.name}` : 'Add an agent'}
       note={says}
       actions={

@@ -128,6 +128,7 @@ import type { Waiting } from '../wire/Waiting.ts'
 import type { WaitingOnYou } from '../wire/WaitingOnYou.ts'
 import type { WebLink } from '../wire/WebLink.ts'
 import type { QuickReply } from '../wire/QuickReply.ts'
+import type { WindowTabs } from '../wire/WindowTabs.ts'
 import type { WindowOp } from '../wire/WindowOp.ts'
 import type { WorkStats } from '../wire/WorkStats.ts'
 import type { ToolInventory } from '../wire/ToolInventory.ts'
@@ -319,6 +320,7 @@ interface ChatAnswers extends Record<Name<ChatOp>, unknown> {
   mac_discover: MacCatalog
   mac_dismiss: null
   mac_models: MacModels
+  mac_refresh: null
   mac_pick: MacPicked | null
   /** The number of the model, or nothing if it was the program itself. */
   mac_add: number | null
@@ -438,6 +440,8 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   open_file: null
   show_in_finder: null
   quick: QuickReply
+  tabs: { window: number; layout: WindowTabs | null; broken: boolean }
+  keep_tabs: null
   new_window: null
   ask_linear_key: LinearKey | null
   linear_key: LinearKey | null
@@ -702,6 +706,7 @@ const windowKinds = {
     mac_discover: 'once',
     mac_dismiss: 'once',
     mac_models: 'looks',
+    mac_refresh: 'looks',
     // It opens a window of the Mac.
     mac_pick: 'once',
     mac_add: 'changes',
@@ -814,6 +819,8 @@ const windowKinds = {
   open_file: 'once',
   show_in_finder: 'once',
   quick: 'once',
+  tabs: 'looks',
+  keep_tabs: 'once',
   new_window: 'once',
   ask_linear_key: 'once',
   linear_key: 'looks',

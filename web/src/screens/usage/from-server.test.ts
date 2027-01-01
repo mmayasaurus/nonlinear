@@ -28,6 +28,7 @@ test('an account that never said how full it is has no number, and no zero', () 
 })
 
 const said: Tokens = {
+  previous: [], projects: [{ id: null, name: null, counts: counts(30) }], earlier_prices: [], spent: { reported: 0, estimated: 0, unknown: 0 }, sources: [],
   is_counting: true, from: 0, to: 1, days: [{ day: '2026-12-28', tokens: 30 }], agents: [], no_agent: counts(30),
   programs: [
     { program: 'claude', counts: counts(30), since: '2026-12-28', not_understood: 0, not_read: 2,
@@ -49,11 +50,12 @@ test('every number is the server’s own, also of what was removed and of what n
   expect(page.accounts.map(({ name, counts }) => [name, counts?.read])).toEqual([['Claude', 20], ['For work', 0], ['Removed account', 10], ['Gemini', undefined]])
   expect(page.programs.map(({ name, counts }) => [name, counts?.read])).toEqual([['Claude', 30], ['Codex', 0], [plansOf(limits, [], [])[2]?.program, undefined]])
   expect(page.models).toEqual([{ name: 'Unknown', counts: counts(30) }])
+  expect(page.projects[0]?.name).toBe('No project')
   expect(page.no_issue).toEqual({ tokens: 30, sessions: 1 })
   expect(page.missing).toEqual([{ program: 'Claude', not_read: 2, not_understood: 0 }])
   // Without a price nothing is said about money.
   expect([page.would_have_cost, page.paid_in_span]).toEqual([null, null])
-  const priced = tokensOf({ ...said, would_have_cost: { micros: 2_500_000, without: ['model-b', null] } }, of)
+  const priced = tokensOf({ ...said, would_have_cost: { micros: 2_500_000, partial: true, without: ['model-b', null] } }, of)
   expect(priced).toMatchObject({ would_have_cost: { dollars: 2.5, without: ['model-b', 'a model that isn’t named'] } })
 })
 

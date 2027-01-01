@@ -475,6 +475,7 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
         } => return Ok(json!(store.kept_chats(*days, *also_begun_here)?)),
         ChatOp::MacEngines
         | ChatOp::MacModels
+        | ChatOp::MacRefresh
         | ChatOp::MacPick { .. }
         | ChatOp::MacAdd { .. }
         | ChatOp::MacChange { .. }

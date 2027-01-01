@@ -365,8 +365,8 @@ export class NewIssues {
     const { open } = this.#now
     const draft = this.draft(open)
     const { parent: its } = draft
-    const { cycle: fromCycle, status, dueOn, milestone } = this.#now.begins
-    const leftUntouched = this.#openingAt !== open && (status != null || dueOn != null || milestone != null) && this.#isAsBegun(its)
+    const { cycle: fromCycle, status, dueOn, milestone, owners } = this.#now.begins
+    const leftUntouched = this.#openingAt !== open && (status != null || dueOn != null || milestone != null || !!owners?.length) && this.#isAsBegun(its)
     this.#openingAt = undefined
     const isSent = this.#sent.some(({ id }) => id === open)
     if (parent !== null) {

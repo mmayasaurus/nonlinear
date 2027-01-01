@@ -33,7 +33,7 @@ import { Screen } from '../panes/panes.tsx'
 import { Problem } from '../panes/sending.tsx'
 import { useIsBuilt } from '../shell/around.ts'
 import { ProjectPlace } from '../project/place.tsx'
-import { useGo, useWords } from '../shell/router.tsx'
+import { entryNow, useGo, useWords } from '../shell/router.tsx'
 import { addressOf } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import { Asking } from '../waiting/waiting.tsx'
@@ -42,7 +42,7 @@ import { RoomTools } from './find.tsx'
 import type { AgentNow, Line, RoomId, RoomPage, RoomView, SaidId, SaidView } from './made-of.ts'
 import type { RoomsProps } from './props.ts'
 import { Room, Rooms, type RoomProps } from './rooms.tsx'
-import { hasSettled, lineAt, roomKey, saidKey } from './words.ts'
+import { hasSettled, lineAt, roomHref, roomKey, saidKey } from './words.ts'
 import { readGiven } from './naming.ts'
 import { keepMessage, NAMES, WORDS } from './write.tsx'
 
@@ -51,7 +51,7 @@ const LiveDiffTab = lazy(() => import('../../parts/side-tabs/code-tabs.tsx').the
 const LiveFileTab = lazy(() => import('../../parts/side-tabs/file-tab.tsx').then(({ LiveFileTab }) => ({ default: LiveFileTab })))
 
 export const byRoom: GoesBy = { parts: ['rooms', 'names', 'teams', 'projects', 'trash'] }
-export const roomHref = (room: RoomId, post?: SaidId) => `${addressOf('/rooms')}?room=${encodeURIComponent(roomKey(room))}${post ? `&post=${saidKey(post)}` : ''}`
+export { roomHref } from './words.ts'
 
 export function useUnreadRooms() {
   return useAnswer('rooms', byRoom).answer?.reduce((count, room) => count + room.new, 0)
@@ -338,16 +338,22 @@ function useRoom({ room, name }: Pick<RoomView, 'room' | 'name'>) {
   if (markedThrough && page?.unread && numberOf({ id: page.unread[0] }) > markedThrough) mark(0)
   const newest = useMemo(() => page?.lines.reduce<SaidView | undefined>((last, line) =>
     'said' in line && (!last || numberOf(line.said) > numberOf(last)) ? line.said : last, undefined), [page])
+  const controls = {
+    hidesSettled,
+    onSettled: anySettled ? () => { hideSettled(!hidesSettled) } : undefined,
+    onMark: newest && page?.unread ? () => {
+      listing.send({ window: { seen_room: { room, upto: newest.id } } }, () => { mark(numberOf(newest)) })
+    } : undefined,
+    onHide: id ? () => {
+      const entry = entryNow()
+      listing.send({ window: { list_room: { issue: id, hide: true } } }, () => { if (entryNow() === entry) go.to(addressOf('/rooms')) })
+    } : undefined,
+  }
   const props: RoomProps = {
+    controls,
     jump: search?.post === post ? search.hit : linked, markedAll: markedThrough > 0, onDecide: decide, onOpenDecision: showDecision, hidesSettled,
     tools: <RoomTools key={post} room={room} href={roomHref} off={off} onJump={setMatch}
-      hidesSettled={hidesSettled} onSettled={anySettled ? () => { hideSettled(!hidesSettled) } : undefined}
-      onMark={newest && page?.unread ? () => {
-        listing.send({ window: { seen_room: { room, upto: newest.id } } }, () => { mark(numberOf(newest)) })
-      } : undefined}
-      onHide={id ? () => {
-        listing.send({ window: { list_room: { issue: id, hide: true } } }, () => { go.to(addressOf('/rooms')) })
-      } : undefined}
+      {...controls}
     />,
     onCopyLink: (post) => { copyLater('The message link', Promise.resolve(roomHref(room, post))) },
     underComment: (comment) => detail && <AllOff value={off}><CommentReactions key={comment} issue={detail} comment={comment} /></AllOff>,
@@ -449,7 +455,10 @@ export function LiveRooms() {
     statusOf: (id) => store.row(id)?.status_kind,
     found: rows.filter((row) => `${row.id} ${row.title}`.toLowerCase().includes(typed)).slice(0, 30),
     onSearch: setSearch,
-    onListRoom: (issue) => listing.send({ window: { list_room: { issue, hide: false } } }, () => { go.to(roomHref({ issue })) }),
+    onListRoom: (issue) => {
+      const entry = entryNow()
+      return listing.send({ window: { list_room: { issue, hide: false } } }, () => { if (entryNow() === entry) go.to(roomHref({ issue })) })
+    },
   }
   if (!current) return <>
     <Problem>{listing.refused ?? older.problem ?? (older.isLoading ? undefined : 'This room is unavailable. Choose another room or check Trash.')}</Problem>

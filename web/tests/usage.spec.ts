@@ -22,15 +22,13 @@ for (const [theme, mode, size] of [['fleece', 'light', large], ['black-sheep', '
   test(`${theme}, ${mode}, ${String(size.width)} wide: every state can be read, and fits`, async ({ page }) => {
     test.slow() // axe looks at nine pages
     await page.setViewportSize(size)
-    for (const show of ['Usage', 'UsageTrouble', 'UsageMixed', 'UsageEmpty', 'UsageOdd', 'UsageLong', 'UsageNobody', 'UsageWork', 'UsageWorkNothing']) {
+    for (const show of ['Usage', 'UsageTrouble', 'UsageMixed', 'UsageEmpty', 'UsageOdd', 'UsageAtPrices', 'UsageAtPricesMonth', 'UsageLong', 'UsageNobody', 'UsageWork', 'UsageWorkNothing']) {
       const complaints = await open(page, show, { theme, mode })
       await expectNoBarriers(page)
       const wide = await page.locator('.usage-body').evaluate((box) => box.scrollWidth - box.clientWidth)
       expect(wide, `${show} is wider than its place`).toBe(0)
       expect(complaints, show).toEqual([])
-      // What it would have cost, and who paid, is the last line. It is in sight without scrolling.
-      const isAllShown = size === large && ['Usage', 'UsageTrouble', 'UsageMixed', 'UsageOdd'].includes(show)
-      if (isAllShown) await expect(page.locator('.tokens-all > .usage-foot'), show).toBeInViewport({ ratio: 1 })
+      if (show === 'UsageAtPrices') await expect(page.locator('.usage-amounts')).toBeInViewport()
     }
   })
 }
@@ -65,7 +63,7 @@ test('an account without an answer says what to do, and never shows a number as 
   await page.keyboard.press('Enter')
   await expect(second.locator('.limit')).toHaveCount(1)
   expect(await called(page)).toEqual(['onAsk'])
-  await expect(tokens(page)).toContainText('Codex ran on a paid key in this time, so that part was paid. The rest is in your plans.')
+  await expect(tokens(page)).toContainText('Codex used a paid API key during this period. Your plans covered the remaining usage.')
 
   await open(page, 'UsageOdd')
   const first = page.locator('.plan').first()
@@ -115,7 +113,8 @@ test('what isn’t known says so: a limit over 100, one that began again, a pric
   await expect(over).toContainText('Reset time unknown')
   await expect(again).toContainText('Unknown')
   await expect(again.locator('rect')).toHaveCount(0)
-  await expect(tokens(page)).not.toContainText('$')
+  // Only the account that used nothing has an amount.
+  await expect(tokens(page)).not.toContainText(/\$(?!0\.00)/)
   // Three years, with days on which nothing was counted. The sum says how many days it is of.
   await expect(tokens(page).locator('.usage-sub')).toContainText('on the 914 days that were counted, of 1,096')
   // A bar for each week. A week that wasn't counted has a mark, which a week with nothing hasn't.
@@ -134,22 +133,33 @@ test('what isn’t known says so: a limit over 100, one that began again, a pric
   await expect(table.getByRole('row', { name: /, on \d of 7 days/ }).first()).toBeAttached()
 })
 
-test('what it would have cost is small, and says that nothing was paid', async ({ page }) => {
+test('the comparison is separate from the plan and the explanation says what it means', async ({ page }) => {
   await open(page, 'Usage')
   const foot = tokens(page).locator('> .usage-foot')
-  await expect(foot).toContainText('At the prices for paid keys this would have been $198. Your plans covered this usage. You didn’t pay extra.')
+  await expect(page.locator('.usage-amounts')).toContainText('Estimated API cost: $198')
+  await button(page, 'Estimated API cost').click()
+  await expect(page.getByRole('dialog', { name: 'Estimated API cost' })).toContainText('This estimate shows what your usage would have cost at API rates.')
+  await page.keyboard.press('Escape')
   await expect(foot).toHaveCSS('font-size', '13px')
 })
 
 test('the chart says each day, with the pointer and with the keys', async ({ page }) => {
   await open(page, 'Usage')
   const chart = page.getByRole('slider', { name: 'Tokens read and written per day' })
+  // Account rows can put the chart below the visible part of the page.
+  await chart.scrollIntoViewIfNeeded()
+  await expect(chart).toBeInViewport({ ratio: 0.99 })
   const box = await chart.boundingBox()
   if (!box) throw new Error('There is no chart.')
-  await page.mouse.move(box.x + (box.width * 13.5) / 30, box.y + 20)
+  const x = box.x + (box.width * 13.5) / 30
+  const y = box.y + 20
+  expect(await chart.evaluate((plot, point) => plot.contains(document.elementFromPoint(point.x, point.y)), { x, y })).toBe(true)
+  await page.mouse.move(x, y)
   const says = page.locator('.day-chart-says')
   await expect(says).toContainText('781K tokens')
   await expect(says).toContainText('Thursday, December 10')
+  await chart.dispatchEvent('pointercancel')
+  await expect(says).toHaveCount(0)
   // At both ends it stays on the page.
   for (const at of [0.2, 29.8]) {
     await page.mouse.move(box.x + (box.width * at) / 30, box.y + 20)
@@ -204,13 +214,15 @@ test('the table has the same numbers as the chart', async ({ page }) => {
 
 test('tokens by agent, program, model and issue; agents stand in the crew’s order', async ({ page }) => {
   await open(page, 'Usage')
-  const table = tokens(page).getByRole('table')
+  const table = tokens(page).locator('.by-what table')
   await expect(table.getByRole('rowheader')).toHaveText('abcdefghi'.split('').map((letter) => `agent-${letter}`))
   await expect(page.getByRole('row', { name: /agent-g/ })).toContainText('Not counted')
   await page.getByRole('radio', { name: 'By program' }).click()
   await expect(page.getByRole('row', { name: /Gemini/ })).toContainText('Not counted')
   await page.getByRole('radio', { name: 'By model' }).click()
   await expect(table.getByRole('rowheader')).toHaveText(['Opus', 'Sonnet', 'GPT'])
+  await page.getByRole('radio', { name: 'By project' }).click()
+  await expect(table.getByRole('rowheader')).toHaveText(['No project'])
   await page.getByRole('radio', { name: 'By issue' }).click()
   await expect(page.getByRole('link', { name: /TST-14/ })).toHaveAttribute('href', '#TST-14')
   await expect(page.getByRole('row', { name: /37 other issues/ })).toContainText('6.0M')
@@ -261,14 +273,14 @@ test('counting is off until the owner turns it on, and the page says what is rea
   // Its button goes when the numbers come. Then the part itself has the focus, not the page.
   await button(page, 'Turn on token counting').focus()
   await page.keyboard.press('Enter')
-  await expect(tokens(page).getByRole('table')).toBeVisible()
+  await expect(tokens(page).getByRole('table', { name: 'Tokens, by agent' })).toBeVisible()
   await expect(tokens(page)).toBeFocused()
   // It can be turned off again, where it says what is read. What was counted stays.
   await expect(tokens(page).locator('.by-what .usage-foot')).toContainText('the files of Claude and Codex are read.')
   await button(page, 'Stop counting').focus()
   await page.keyboard.press('Enter')
   await expect(tokens(page)).toContainText('Counting is off')
-  await expect(tokens(page)).toContainText('Previous counts are saved and will reappear when you turn counting back on.')
+  await expect(tokens(page)).toContainText('Previous counts will reappear when you turn counting back on.')
   await expect(tokens(page)).toBeFocused()
   expect(await called(page)).toEqual(['onCount 0', 'onStopCounting'])
 
@@ -384,4 +396,29 @@ test('nothing done yet says so in words, not with empty charts', async ({ page }
   await expect(page.locator('.work')).toContainText('No issues created or finished in this period')
   await expect(page.getByRole('slider')).toHaveCount(0)
   await expect(page.getByRole('row', { name: /agent-a/ })).toContainText('Unknown')
+})
+
+
+test('plan prices, key charges and unknown models stay separate in both units', async ({ page }) => {
+  await open(page, 'UsageAtPrices')
+  const amounts = page.locator('.usage-amounts')
+  await expect(amounts).toContainText('Estimated API cost: $1,200. This is a comparison, not a bill. API key spending: $118.40 (includes $2.80 in estimated charges).')
+  await expect(page.locator('.usage-summary')).toContainText('20% higher than the previous 30 days’ estimated API cost of $1,000')
+  await button(page, 'Add plan price… for Claude, account 2').click()
+  const dialog = page.getByRole('dialog', { name: 'How much do you pay per month?' })
+  await dialog.getByRole('textbox', { name: 'Monthly price' }).fill('100')
+  await dialog.getByRole('button', { name: 'Save' }).click()
+  await expect(button(page, 'Edit monthly plan price for Claude, account 2, currently $100 a month')).toContainText('$100 a month')
+  await page.getByRole('radio', { name: 'By issue' }).click()
+  await button(page, 'Show as a table').click()
+  await expect(page.getByRole('table', { name: 'Estimated API cost per day' }).locator('tbody tr').first()).toContainText('$60')
+  await page.getByRole('radio', { name: 'Tokens', exact: true }).click()
+  await expect(page.locator('.usage-summary')).toContainText('120M tokens')
+  await expect(page.getByRole('table', { name: 'Tokens, by issue' })).toContainText('$200')
+  await page.getByRole('radio', { name: 'Last month' }).click()
+  await page.getByRole('radio', { name: 'By model' }).click()
+  await expect(amounts).toContainText('$900 (some prices unavailable). This is a comparison, not a bill. API key spending: $60.00')
+  await expect(page.locator('.usage-summary')).toContainText('Haiku is excluded from the estimate because its price is unavailable.')
+  await expect(page.getByRole('row', { name: /^Haiku/ })).toContainText('Price unavailable')
+  await expect(tokens(page)).toContainText('GPT pricing from OpenRouter')
 })

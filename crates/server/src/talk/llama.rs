@@ -1,4 +1,4 @@
-//! Single-file llama.cpp chats. Only the foreground server is started. See the
+//! Local llama.cpp chats. Only the foreground server is started. See the
 //! maker's tools/server/README.md for the socket, sleep and health protocols.
 use std::io;
 use std::path::{Path, PathBuf};
@@ -61,10 +61,13 @@ impl Engine for Llama {
         let ModelAt::File(file) = &model.model else {
             return None;
         };
-        let mut bytes = file.metadata().ok()?.len();
-        for extra in [&model.helper, &model.projector].into_iter().flatten() {
-            if let Ok(info) = extra.metadata() {
-                bytes = bytes.saturating_add(info.len());
+        let mut bytes = 0u64;
+        for first in std::iter::once(file)
+            .chain(&model.helper)
+            .chain(&model.projector)
+        {
+            for (_, size) in model_files(first).ok()? {
+                bytes = bytes.saturating_add(size);
             }
         }
         Some(bytes)
@@ -111,6 +114,14 @@ fn options(start: &Tuning) -> Result<Options, String> {
     Ok(opt)
 }
 
+pub(super) fn context_limit(start: &Tuning) -> Option<usize> {
+    // llama-server divides its context among the chats that it answers at once.
+    let Options {
+        context, parallel, ..
+    } = options(start).ok()?;
+    (context > 0).then_some((context / parallel.max(1)) as usize)
+}
+
 impl Started for Llama {
     fn program(&self, engine: &MacEngine) -> Option<PathBuf> {
         let file = match &engine.address {
@@ -136,7 +147,7 @@ impl Started for Llama {
             number(
                 "context",
                 "Context length",
-                "In tokens. Use 0 for the model’s own length.",
+                "In tokens, divided among the chats at once. Use 0 for the model’s own length.",
                 0.,
                 max,
                 0.,
@@ -199,13 +210,12 @@ impl Started for Llama {
         let ModelAt::File(file) = &model.model else {
             return Err("Choose a local GGUF file.".into());
         };
-        if !file.is_file()
-            || [&model.helper, &model.projector]
-                .into_iter()
-                .flatten()
-                .any(|path| !path.is_file())
+        if std::iter::once(file)
+            .chain(&model.helper)
+            .chain(&model.projector)
+            .any(|first| model_files(first).is_err())
         {
-            return Err("A model file is missing. Choose it again.".into());
+            return Err("A model file is missing or a later part is a link. Choose the complete model again.".into());
         }
         let opt = options(&model.start)?;
         let mut args: Vec<std::ffi::OsString> =
@@ -288,6 +298,29 @@ fn parts(first: &Path) -> Vec<std::path::PathBuf> {
     all().unwrap_or_else(|| vec![first.to_path_buf()])
 }
 
+/// Only the first file was picked. Pin the directory once and never resolve a
+/// later part through a link, even between checking it and building the profile.
+fn model_files(first: &Path) -> io::Result<Vec<(PathBuf, u64)>> {
+    let folder = first
+        .parent()
+        .ok_or(io::ErrorKind::InvalidInput)?
+        .canonicalize()?;
+    let mut files = Vec::new();
+    for (index, part) in parts(first).into_iter().enumerate() {
+        let file = if index == 0 {
+            part.canonicalize()?
+        } else {
+            folder.join(part.file_name().ok_or(io::ErrorKind::InvalidInput)?)
+        };
+        let info = file.symlink_metadata()?;
+        if !info.is_file() {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        files.push((file, info.len()));
+    }
+    Ok(files)
+}
+
 /// Parameters are separate arguments. A file name is never read as sandbox code.
 pub(super) fn confine(line: &StartLine) -> io::Result<Vec<std::ffi::OsString>> {
     let program = line.program.canonicalize()?;
@@ -335,15 +368,18 @@ pub(super) fn confine(line: &StartLine) -> io::Result<Vec<std::ffi::OsString>> {
     (literal "/dev/null") (literal "/dev/urandom") (literal "/dev/random"))
 "#,
     );
-    let mut parameter = |name: &str, file: &Path| {
+    let mut literal = |name: &str, file: &Path| {
         let mut arg = std::ffi::OsString::from(format!("{name}="));
+        arg.push(file);
+        args.extend(["-D".into(), arg]);
+    };
+    let mut parameter = |name: &str, file: &Path| {
         // The socket doesn't exist yet. Resolve its private folder too (e.g. /var on a Mac).
         let path = file
             .canonicalize()
             .ok()
             .or_else(|| Some(file.parent()?.canonicalize().ok()?.join(file.file_name()?)));
-        arg.push(path.as_deref().unwrap_or(file));
-        args.extend(["-D".into(), arg]);
+        literal(name, path.as_deref().unwrap_or(file));
     };
     parameter("PROGRAM", &program);
     parameter("PROGRAM_DIR", folder);
@@ -361,17 +397,6 @@ pub(super) fn confine(line: &StartLine) -> io::Result<Vec<std::ffi::OsString>> {
 "#,
         );
     }
-    for (index, pair) in line.args.windows(2).enumerate() {
-        if pair[0] == "--model" || pair[0] == "--spec-draft-model" || pair[0] == "--mmproj" {
-            for (part, file) in parts(Path::new(&pair[1])).iter().enumerate() {
-                let name = format!("FILE{index}_{part}");
-                parameter(&name, file);
-                profile.push_str(&format!(
-                    "(allow file-read* (literal (param \"{name}\")))\n"
-                ));
-            }
-        }
-    }
     match &line.door {
         Door::Socket(file) => {
             parameter("SOCKET", file);
@@ -384,6 +409,17 @@ pub(super) fn confine(line: &StartLine) -> io::Result<Vec<std::ffi::OsString>> {
             at.port()
         )),
     }
+    for (index, pair) in line.args.windows(2).enumerate() {
+        if pair[0] == "--model" || pair[0] == "--spec-draft-model" || pair[0] == "--mmproj" {
+            for (part, (file, _)) in model_files(Path::new(&pair[1]))?.iter().enumerate() {
+                let name = format!("FILE{index}_{part}");
+                literal(&name, file);
+                profile.push_str(&format!(
+                    "(allow file-read* (literal (param \"{name}\")))\n"
+                ));
+            }
+        }
+    }
     args.extend(["-p".into(), profile.into(), program.into()]);
     Ok(args)
 }
@@ -394,6 +430,25 @@ mod tests {
     use super::*;
     use nonlinear_core::testing::stand_in;
     use serde_json::json;
+
+    #[test]
+    fn a_link_in_place_of_a_later_part_cannot_give_away_another_file() {
+        let home = tempfile::tempdir().unwrap();
+        let first = home.path().join("main-00001-of-00002.gguf");
+        let other = home.path().join("other");
+        std::fs::write(&first, [0; 10]).unwrap();
+        std::fs::write(&other, [0; 10]).unwrap();
+        std::os::unix::fs::symlink(&other, home.path().join("main-00002-of-00002.gguf")).unwrap();
+        let line = StartLine {
+            program: home.path().join("llama-server"),
+            args: vec!["--model".into(), first.into()],
+            door: Door::Socket(home.path().join("a.sock")),
+            key_name: "LLAMA_API_KEY",
+            ends_in: Duration::from_secs(5),
+        };
+        stand_in(&line.program, "exit 1");
+        assert!(confine(&line).is_err());
+    }
 
     #[test]
     fn only_the_picked_file_and_reviewed_switches_reach_the_server() {
@@ -456,6 +511,27 @@ mod tests {
                 .any(|pair| pair[0] == "--mmproj" && pair[1] == picture)
         );
         assert_eq!(llama.size(&model), Some(36));
+        model.projector = None;
+        let split = home.path().join("main-00001-of-00003.gguf");
+        let helper = home.path().join("draft-00001-of-00002.gguf");
+        for part in [
+            &split,
+            &helper,
+            &home.path().join("main-00002-of-00003.gguf"),
+            &home.path().join("main-00003-of-00003.gguf"),
+            &home.path().join("draft-00002-of-00002.gguf"),
+        ] {
+            std::fs::write(part, [0; 10]).unwrap();
+        }
+        model.model = ModelAt::File(split);
+        model.helper = Some(helper);
+        assert_eq!(llama.size(&model), Some(50));
+        model.helper = Some(home.path().join("other-00001-of-00002.gguf"));
+        std::fs::write(home.path().join("other-00001-of-00002.gguf"), [0; 10]).unwrap();
+        assert_eq!(llama.size(&model), None);
+        assert!(llama.line(&model, &socket, 42).is_err());
+        model.model = ModelAt::File(file);
+        model.helper = None;
         model
             .start
             .0

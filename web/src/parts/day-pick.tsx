@@ -127,6 +127,8 @@ type DayRangeProps = Common & {
   begin?: End
   /** No day before this one can be picked. */
   least?: string
+  most?: string
+  maxDays?: number
   /** It always has both days: neither can be taken away. A beginning after the end moves the end along. */
   isWhole?: boolean
   fixedStart?: boolean
@@ -134,11 +136,11 @@ type DayRangeProps = Common & {
 
 /** Two days that belong together: when something begins, and when it ends. It hangs on its
     button, and closes when the end is picked. */
-export function DayRange({ label, from, to, onChange, today, begin, least, fixedStart = false, isWhole = false, ...hung }: DayRangeProps) {
+export function DayRange({ label, from, to, onChange, today, begin, least, most, maxDays, fixedStart = false, isWhole = false, ...hung }: DayRangeProps) {
   return (
     <Popup side="right top" {...hung} label={label} width={300}>
       {(close) => (
-        <TwoDays from={known(from)} to={known(to)} today={today} begin={fixedStart ? 'to' : begin} fixedStart={fixedStart} least={least} isWhole={isWhole} onChange={onChange} onEnd={close} />
+        <TwoDays from={known(from)} to={known(to)} today={today} begin={fixedStart ? 'to' : begin} fixedStart={fixedStart} least={least} most={most} maxDays={maxDays} isWhole={isWhole} onChange={onChange} onEnd={close} />
       )}
     </Popup>
   )
@@ -148,6 +150,8 @@ interface TwoDaysProps extends Pick<DayRangeProps, 'from' | 'to' | 'onChange'> {
   today: string | undefined
   begin: End | undefined
   least: string | undefined
+  most: string | undefined
+  maxDays: number | undefined
   isWhole: boolean
   fixedStart: boolean
   onEnd: () => void
@@ -155,7 +159,7 @@ interface TwoDaysProps extends Pick<DayRangeProps, 'from' | 'to' | 'onChange'> {
 
 type End = 'from' | 'to'
 
-function TwoDays({ from, to, today: given, begin, least, isWhole, fixedStart, onChange, onEnd }: TwoDaysProps) {
+function TwoDays({ from, to, today: given, begin, least, most: limit, maxDays, isWhole, fixedStart, onChange, onEnd }: TwoDaysProps) {
   const today = useToday(given)
   const region = useLocale().locale
   const order = orderIn(region)
@@ -166,24 +170,28 @@ function TwoDays({ from, to, today: given, begin, least, isWhole, fixedStart, on
   /** The one that is being chosen. */
   const [end, setEnd] = useState<End>(begin ?? (from === null ? 'from' : 'to'))
   const value = end === 'to' ? to : from
+  const last = (day: string) => later(day, { days: (maxDays ?? 1) - 1 })
+  const until = end === 'to' && from && maxDays ? last(from) : undefined
+  const most = limit && until ? earliest(limit, until) : limit ?? until
 
   const isLate = (day: string | null | undefined) => typeof day !== 'string' || from === null || day >= from
   const isEarly = (day: string | null | undefined) => typeof day === 'string' && least !== undefined && day < least
+  const tooLate = (day: string | null | undefined) => typeof day === 'string' && most !== undefined && day > most
   /** Neither a day that can't be picked, nor none if there has to be one. */
-  const isThere = ({ day }: Choice) => !isEarly(day) && !(isWhole && day === null)
+  const isThere = ({ day }: Choice) => !isEarly(day) && !tooLate(day) && !(isWhole && day === null)
   // An end comes after its beginning.
   const readEnd = (text: string) => typedDay(text, { today, order, since: latest(today, from) })
   const typings = {
     // A beginning may well lie behind us.
     from: useTyping(starts(today).filter(isThere), (text) => {
       const day = typedDay(text, { today, order, since: least ?? later(today, { months: -6 }) })
-      return isEarly(day) ? undefined : day
+      return isEarly(day) || tooLate(day) ? undefined : day
     }),
     to: useTyping(
       ends(today).filter((one) => isLate(one.day) && isThere(one)),
       (text) => {
         const day = readEnd(text)
-        return isLate(day) ? day : undefined
+        return isLate(day) && !tooLate(day) ? day : undefined
       },
     ),
   }
@@ -208,8 +216,11 @@ function TwoDays({ from, to, today: given, begin, least, isWhole, fixedStart, on
 
   /** What becomes of the end with this beginning. */
   const endAfter = (day: string | null) => {
-    if (day === null || to === null || to >= day) return to
-    return isWhole && from !== null ? later(day, { days: daysTo(to, from) }) : null
+    if (day === null || to === null) return to
+    if (to >= day) return maxDays ? earliest(to, last(day)) : to
+    if (!isWhole || from === null) return null
+    const next = later(day, { days: daysTo(to, from) })
+    return most ? earliest(most, next) : next
   }
   const take = (day: string | null) => {
     press.rest()
@@ -247,8 +258,9 @@ function TwoDays({ from, to, today: given, begin, least, isWhole, fixedStart, on
   }
   const field = (which: End) => {
     const { isOdd, asked, said, text, write } = typings[which]
-    const isTooEarly = which === 'to' && readEnd(said) !== undefined
-    const what = isTooEarly ? 'That’s before the start date.' : 'Enter a valid date.'
+    const date = readEnd(said)
+    const isTooEarly = which === 'to' && !isLate(date)
+    const what = isTooEarly ? 'That’s before the start date.' : tooLate(date) && most ? `Choose ${plainly(most, today)} or earlier.` : 'Enter a valid date.'
     return (
       <Autocomplete
         inputValue={text ?? plainly(which === 'from' ? from : to, today)}
@@ -312,6 +324,7 @@ function TwoDays({ from, to, today: given, begin, least, isWhole, fixedStart, on
         at={at}
         onAt={turn}
         elsewhere={typing.day}
+        most={most}
         least={end === 'to' ? (from ?? undefined) : least}
         band={between}
         onPick={pick}

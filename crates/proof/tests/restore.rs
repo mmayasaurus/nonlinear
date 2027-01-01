@@ -213,6 +213,21 @@ fn what_nobody_asks_for_yet(place: &Place) {
     };
     store.ask_about_folders(&owner, true).unwrap();
     store.count_tokens(&owner, true).unwrap();
+    let day = store.begin_price_check().unwrap().unwrap();
+    store
+        .keep_public_prices(
+            &day,
+            &[nonlinear_core::prices::PublicRate {
+                model: "model-a".into(),
+                rate: nonlinear_wire::ModelPrice {
+                    input: 1,
+                    output: 2,
+                },
+                cached: None,
+                long: vec![],
+            }],
+        )
+        .unwrap();
     let programs = place.top.join("sessions of the programs");
     let sources = [Source {
         program: AiProgram::Claude,

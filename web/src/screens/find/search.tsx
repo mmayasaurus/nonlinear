@@ -25,6 +25,7 @@ import { useRowMenu, type RowActions } from '../issues/row-menu.tsx'
 import { nothingKnown } from '../issues/view.ts'
 import { flagsOf } from '../issues/flags.ts'
 import { FlagWords } from '../issues/words.tsx'
+import { leadsTo } from './leads.ts'
 import { aboutFile, countOf, hitChoices, inGroups, MOST, nameOf, saidBy, titleOf, whatShows, whoOf, type Found as FoundHits, type HitChoice, type SearchHit } from './hits.ts'
 import './search.css'
 
@@ -158,6 +159,7 @@ export function Search({ words, onWords, found, problem, marked, onMark, crew, o
                     key={key}
                     id={key}
                     className="search-hit"
+                    data-tab-href={leadsTo(hit, () => true)}
                     data-issue={issues && hit.kind === 'issue' ? hit.row?.id : undefined}
                     textValue={titleOf(hit)}
                     onAction={() => {

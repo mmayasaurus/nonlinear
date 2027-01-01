@@ -475,7 +475,7 @@ fn confined_llama_reads_only_the_model_and_cannot_connect() {
         assert!(std::env::var_os("LLAMA_ARG_HOST").is_none());
         let file = Path::new(&file);
         let at = fs::read_to_string(file).unwrap();
-        // The second part of the same model, which is a link.
+        // The second part of the same model.
         let second = file.with_file_name("model-00002-of-00002.gguf");
         assert_eq!(fs::read_to_string(second).unwrap(), "more");
         assert_eq!(
@@ -505,8 +505,7 @@ fn confined_llama_reads_only_the_model_and_cannot_connect() {
     let dir = TempDir::new().unwrap();
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
     let model = dir.path().join("model-00001-of-00002.gguf");
-    fs::write(dir.path().join("elsewhere"), "more").unwrap();
-    std::os::unix::fs::symlink("elsewhere", dir.path().join("model-00002-of-00002.gguf")).unwrap();
+    fs::write(dir.path().join("model-00002-of-00002.gguf"), "more").unwrap();
     fs::write(&model, listener.local_addr().unwrap().to_string()).unwrap();
     fs::write(dir.path().join("private"), "private").unwrap();
     let link = dir.path().join("llama-server");

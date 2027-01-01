@@ -55,6 +55,7 @@ test('keeps newest first without duplicates up to 50 and merges pending in visit
   // Addresses exceeding 2,000 encoded chars (such as 240×糸) are never kept or offered.
   const longSearch = normalizeAddress(`/search?words=${'糸'.repeat(240)}`)
   expect(canKeepAddress(longSearch)).toBe(false)
+  expect(['/a.b', '/v1/call', '/assets/a', '/frame', '/bad//path', '/%2f'].some(canKeepAddress)).toBe(false)
   expect(canKeepAddress(normalizeAddress('/search?words=糸'))).toBe(true)
   expect(normalizeAddress('/rooms?room=TST-1&post=c7')).toBe('/rooms?room=TST-1')
   expect(normalizeAddress('/issue/TST-1?view=code&line=31')).toBe('/issue/TST-1?view=code')

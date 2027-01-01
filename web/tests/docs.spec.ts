@@ -98,7 +98,7 @@ test.describe('the list', () => {
     await page.keyboard.press('ArrowRight')
     await expect(pagesOf(page)).toHaveCount(6)
     // Its sign does the same, and opens nothing.
-    await above.getByRole('button').click()
+    await above.getByRole('button', { name: /^Collapse/ }).click()
     await expect(pagesOf(page)).toHaveCount(4)
     await expect(title(page, 'Writing a good brief')).toBeVisible()
     // A page that is opened from somewhere else shows where it lies.
@@ -551,7 +551,7 @@ test.describe('as text', () => {
       if (by === 'mouse') await more(page, 'Show as text')
       else {
         await enter(page, 'More about this page')
-        await page.keyboard.press('Enter')
+        await page.getByRole('menuitem', { name: 'Show as text' }).press('Enter')
       }
       await page.keyboard.type('Now ')
       await expect(asText(page)).toBeFocused()
@@ -573,7 +573,7 @@ test.describe('as text', () => {
     await expect(button(page, 'More about this page')).toBeFocused()
     await meanwhile(page, 'writes')
     await enter(page, 'More about this page')
-    await page.keyboard.press('Enter')
+    await page.getByRole('menuitem', { name: 'Show as text' }).press('Enter')
     await page.keyboard.type('Zz ')
     await expect(asText(page)).toBeFocused()
     await expect(asText(page)).toHaveValue('Zz Only my words')
