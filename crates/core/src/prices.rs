@@ -445,7 +445,7 @@ struct List {
 macro_rules! list {
     ($company:literal, $page:literal, $since:literal, $rates:expr) => {
         List {
-            company: $company,
+            company: concat!("\n", $company, "\n").trim_ascii(),
             page: concat!("\n", $page, "\n").trim_ascii(),
             since: $since,
             rates: $rates,
