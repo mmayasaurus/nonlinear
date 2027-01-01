@@ -1,15 +1,15 @@
 import { useEffect } from 'react'
 import { useHold } from './hold.ts'
+import { hasChosenText } from '../chosen-text.ts'
 import { isWrittenIn } from '../hanging.ts'
 
 const show = (at: Element) => !at.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
 const targets = '[data-actions], [data-window-tab], [data-project-id], [data-issue]'
 function rowOf(at: EventTarget | null) {
   if (!(at instanceof Element) || isWrittenIn(at, '') || at.closest('[contenteditable], .pop, .veil, .picture-editor')) return
-  const selection = window.getSelection()
-  if (selection && !selection.isCollapsed && selection.containsNode(at, true)) return
   const row = at.closest<HTMLElement>(targets)
-  if (row?.matches('header, .page-head, [role=banner]') && at.closest('a[href], button') && !at.closest('[data-action-button]')) return
+  if (!row || hasChosenText(at)) return
+  if (row.matches('header, .page-head, [role=banner]') && at.closest('a[href], button') && !at.closest('[data-action-button]')) return
   return row
 }
 

@@ -1,4 +1,5 @@
 import { use, useLayoutEffect, useState, type KeyboardEvent, type MouseEvent } from 'react'
+import { hasChosenText } from '../../parts/chosen-text.ts'
 import { isWrittenIn, restKeys, type Anchor, type ReturnTo } from '../../parts/hanging.ts'
 import { activeRow } from '../../parts/actions/keys.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
@@ -96,8 +97,7 @@ export function useRowMenu(props: RowMenuProps) {
     const at = !props.line && 'key' in event && event.target instanceof Element ? activeRow(event.target) : event.target
     if (!(at instanceof Element) || !event.currentTarget.contains(at) || event.defaultPrevented) return
     if (isWrittenIn(at, '') || at.closest('a[href], [contenteditable], [data-dragging]')) return
-    const selection = window.getSelection()
-    if (selection && !selection.isCollapsed && selection.containsNode(at, true)) return
+    if (!at.closest('[data-issue]') || hasChosenText(at)) return
     if (!open(at, 'clientX' in event && event.button === 2 ? event.clientX : undefined)) return
     event.preventDefault()
     event.stopPropagation()
