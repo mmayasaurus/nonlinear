@@ -141,7 +141,10 @@ impl Talks {
             !book.paused
                 && !app.asked.is_over()
                 && match chat {
-                    Some((run, _)) => book.model_of(run).is_err(),
+                    Some((run, _)) => {
+                        book.model_of(run).is_err()
+                            || (is_an_own(&run.place) && book.looked_at.is_none())
+                    }
                     None => {
                         book.models.is_empty()
                             || book
@@ -446,7 +449,11 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
         | ChatOp::MacChange { .. }
         | ChatOp::MacStart { .. }
         | ChatOp::MacStop { .. }
+        | ChatOp::MacUnload { .. }
         | ChatOp::MacBefore { .. }
+        | ChatOp::MacDismiss { .. }
+        | ChatOp::MacDiscover { .. }
+        | ChatOp::MacLlama
         | ChatOp::MacKey { .. } => return own_calls::answer(app, ctx, op),
     };
     let before = store.before_pause();

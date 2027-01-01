@@ -184,6 +184,7 @@ function Says({ children }: { children: string }) {
 // ---------------------------------------------------------------- In the big one
 
 type RowProps = OneProps & {
+  numbersOnly?: boolean
   /** Whether a number stands in its field that can be used, or can't, and isn't the value yet. */
   onTyping?: ((name: string, isTyping: boolean) => void) | undefined
   /** What is typed into free lines, where a change goes out at once. Without it each letter is a
@@ -252,7 +253,7 @@ function StepsRow(props: Of<'steps'>) {
   )
 }
 
-function NumberRow({ setting, tuning, onChange, onTyping }: Of<'number'> & Pick<RowProps, 'onTyping'>) {
+function NumberRow({ setting, tuning, onChange, onTyping, numbersOnly }: Of<'number'> & Pick<RowProps, 'onTyping' | 'numbersOnly'>) {
   const { name, label, says, from, to } = setting
   const { now, ...drag } = useDragged(Number(valueOf(setting, tuning)), (value) => { onChange(name, value) })
   /** What is typed and isn't a value yet. */
@@ -284,7 +285,7 @@ function NumberRow({ setting, tuning, onChange, onTyping }: Of<'number'> & Pick<
   }
   return (
     <Row name={label} says={says}>
-      <Slider
+      {!numbersOnly && <Slider
         {...drag}
         onChange={(value) => {
           setTyped(null)
@@ -296,14 +297,15 @@ function NumberRow({ setting, tuning, onChange, onTyping }: Of<'number'> & Pick<
         from={from}
         to={to}
         step={stepOf(setting)}
-      />
-      <div className="fine-number">
+      />}
+      <div className={numbersOnly ? "fine-wide" : "fine-number"}>
         <Field
           label={`${label}, as a number`}
           hideLabel
           look="medium"
           inputMode="decimal"
-          value={typed ?? inNumbers(now)}
+          {...(numbersOnly && { placeholder: 'As in the program' })}
+          value={typed ?? (numbersOnly && tuning[name] === undefined ? '' : inNumbers(now))}
           onChange={(text) => {
             if (typed === null) setBegan(now)
             setTyped(text)

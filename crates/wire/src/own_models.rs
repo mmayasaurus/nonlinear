@@ -127,6 +127,19 @@ pub struct MacModelView {
     pub crew_in: Vec<AiProgram>,
     /// The owner put it away. It starts no more, and its chats stay.
     pub is_away: bool,
+    // For a program that manages its own models. Absent if it didn't answer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub loaded: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub pictures: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub context: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub tools: Option<bool>,
 }
 
 /// What `MacModels` answers.
@@ -140,6 +153,10 @@ pub struct MacModels {
     pub models: Vec<MacModelView>,
     /// What was counted in the last 30 days.
     pub tokens: Vec<OwnTokens>,
+    // For a nonblocking warning when the program may run the model elsewhere.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub free: Option<u64>,
 }
 
 /// Something to think about before a model of this Mac starts.
@@ -147,12 +164,25 @@ pub struct MacModels {
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case")]
 pub enum MacWarning {
+    UnknownSize,
     /// Its files are bigger than half of the memory. Both in bytes.
-    Big { size: u64, memory: u64 },
+    Big {
+        size: u64,
+        memory: u64,
+    },
+    /// The files alone are larger than the memory available now.
+    ShortOfMemory {
+        size: u64,
+        free: u64,
+    },
     /// So many agents are working, and what they build may get slow.
-    AgentsWork { agents: u32 },
+    AgentsWork {
+        agents: u32,
+    },
     /// Less than 8 GB would be left for them. In bytes.
-    LittleLeft { left: u64 },
+    LittleLeft {
+        left: u64,
+    },
     /// This one stops, because only so many run at once. Its chats can go on later.
     Stops {
         model: i64,
@@ -162,6 +192,10 @@ pub enum MacWarning {
     /// Another program holds this one in the memory. `size` in bytes, or `null` if that isn't
     /// known.
     Held {
+        // Only a model the owner chose on this Mac.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "types", ts(optional))]
+        model: Option<i64>,
         engine: String,
         name: String,
         size: Option<u64>,
@@ -232,4 +266,29 @@ pub struct OwnTokens {
     pub what: OwnUse,
     pub input: i64,
     pub output: i64,
+}
+
+/// A list from a program already open. Only the pick, never its address, can add one.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct MacCatalog {
+    pub total: usize,
+    pub models: Vec<MacOffer>,
+    pub hidden: usize,
+    // The program accepted a browser preflight from an unknown origin.
+    pub web_access: bool,
+    pub exposed: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct MacOffer {
+    pub name: String,
+    pub picked: u32,
+    pub reconnect: bool,
+    pub size: Option<u64>,
+    pub loaded: bool,
+    pub context: Option<u64>,
+    pub pictures: Option<bool>,
+    pub tools: Option<bool>,
 }

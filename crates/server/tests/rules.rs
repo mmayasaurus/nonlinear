@@ -513,7 +513,7 @@ fn only_these_files_start_programs() {
             PROGRAMS,
             ACCOUNTS,
             PIPE,
-            // `Asked::start` starts Splash for the owner's own models.
+            // `Asked::start` starts Splash or sandboxed llama-server. vm_stat reports free memory.
             "crates/server/src/talk/run.rs",
             // Splash gives its version through `ask`.
             "crates/server/src/talk/splash.rs",

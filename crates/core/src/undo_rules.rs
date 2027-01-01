@@ -321,6 +321,7 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
         "chat_lead",
         Err("To change the orchestrator’s chat, open the project’s plan."),
     ),
+    ("mac_llama", Err(SETTING)),
     (
         "chat_say",
         Err(

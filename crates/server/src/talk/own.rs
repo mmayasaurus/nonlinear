@@ -75,6 +75,23 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+const AWAY: &str = "This model was put away. Bring it back under Your own models.";
+
+/// A missing model cannot start. Asking about its size would hide the problem.
+pub(super) fn check_files(model: &MacModel) -> Result<(), String> {
+    use nonlinear_core::ModelAt;
+    if let ModelAt::Folder(path) | ModelAt::File(path) = &model.model
+        && !path.exists()
+    {
+        return Err(
+            "The model files are missing from their original location. Restore them or add \
+                    the model again."
+                .into(),
+        );
+    }
+    Ok(())
+}
+
 impl Own {
     pub(crate) fn new(engines: Vec<Arc<dyn Engine>>) -> Own {
         Own {
@@ -92,6 +109,13 @@ impl Own {
     /// Whoever had none of the forms is asked again. An update can have brought one.
     pub(crate) fn look_again(&self) {
         lock(&self.forms).retain(|_, form| form.is_some());
+    }
+
+    /// A different program may have taken the same port. It inherits no
+    /// permission to start and no assumptions about its protocol.
+    pub(crate) fn forget_connection(&self, model: i64) {
+        lock(&self.forms).remove(&model);
+        lock(&self.allowed).remove(&model);
     }
 
     /// Context limits are in tokens. Use at most one character per token when
@@ -182,19 +206,52 @@ impl Own {
     /// What to think about before it starts, over all programs on this Mac. Nothing for one
     /// that runs elsewhere.
     pub(crate) fn before(&self, app: &App, model: &MacModel) -> Result<Vec<MacWarning>, CoreError> {
+        if model.is_away {
+            return Err(CoreError::Invalid(AWAY.into()));
+        }
         let mut all = Vec::new();
         let Some(engine) = self.engine(&model.engine) else {
             return Ok(all);
         };
-        let is_there = match engine.ours() {
-            Some(_) => self.runs.is_up(model.id),
-            None => engine.is_loaded(model) == Some(true),
-        };
-        if is_there || !takes_this_macs_memory(&engine.runs(model)) {
+        if !takes_this_macs_memory(&engine.runs(model)) {
             return Ok(all);
         }
+        // Use one answer for the load state, the size and the other models
+        // held by this server. A second request could give a different list.
+        let mut current = None;
+        let size = if let nonlinear_core::ModelAt::Named(name) = &model.model
+            && model.engine.listens.is_some()
+        {
+            let list = engine.models(&model.engine).unwrap_or_default();
+            let selected = list.iter().find(|one| one.name == *name);
+            if selected.is_some_and(|one| one.is_loaded) {
+                return Ok(all);
+            }
+            let size = selected.and_then(|one| one.size);
+            current = Some(list);
+            size
+        } else {
+            let is_there = match engine.ours() {
+                Some(_) => self.runs.is_up(model.id),
+                None => engine.is_loaded(model) == Some(true),
+            };
+            if is_there {
+                return Ok(all);
+            }
+            engine.size(model)
+        };
+        if size.is_none() {
+            check_files(model).map_err(CoreError::Invalid)?;
+            all.push(MacWarning::UnknownSize);
+        }
         let agents = app.store.agents_at_work()?;
-        if let (Some(size), Some(memory)) = (engine.size(model), (app.settings.memory)()) {
+        if let Some(size) = size
+            && let Some(free) = (app.settings.free_memory)()
+            && size > free
+        {
+            all.push(MacWarning::ShortOfMemory { size, free });
+        }
+        if let (Some(size), Some(memory)) = (size, (app.settings.memory)()) {
             if size.saturating_mul(2) > memory {
                 all.push(MacWarning::Big { size, memory });
             }
@@ -207,7 +264,8 @@ impl Own {
             all.push(MacWarning::AgentsWork { agents });
         }
         let models = app.store.mac_models()?;
-        for other in self.runs.in_the_way(model.id, at_once(&app.store)?) {
+        let stopping = self.runs.in_the_way(model.id, at_once(&app.store)?);
+        for other in &stopping {
             let name = models.iter().find(|one| one.id == other.model);
             let chats = self.chats_with(other.model);
             // One that nobody is with only gives its place back.
@@ -219,14 +277,49 @@ impl Own {
                 });
             }
         }
+        for other in &models {
+            if other.id != model.id
+                && !other.is_away
+                && self.runs.is_up(other.id)
+                && !stopping.iter().any(|run| run.model == other.id)
+                && let Some(engine) = self.engine(&other.engine)
+            {
+                let (running, _, _) = as_it_runs(other.clone(), self.runs.of(other.id).as_deref());
+                all.push(MacWarning::Held {
+                    model: None,
+                    engine: other.engine.name.clone(),
+                    name: other.name.clone(),
+                    size: engine.size(&running),
+                });
+            }
+        }
         for held in app.store.mac_engines()? {
             let Some(engine) = self.engine(&held).filter(|one| one.ours().is_none()) else {
                 continue;
             };
             // One that doesn't answer holds nothing that anybody could name.
-            let loaded = engine.models(&held).unwrap_or_default();
+            if held.listens.is_some()
+                && !models
+                    .iter()
+                    .any(|one| !one.is_away && one.engine.id == held.id)
+            {
+                continue;
+            }
+            let loaded = if held.id == model.engine.id {
+                current.take()
+            } else {
+                None
+            }
+            .unwrap_or_else(|| engine.models(&held).unwrap_or_default());
             for one in loaded.into_iter().filter(|one| one.is_loaded) {
+                let chosen = models.iter().find(|row| {
+                    !row.is_away
+                        && row.engine.id == held.id
+                        && matches!(&row.model, nonlinear_core::ModelAt::Named(name) if name == &one.name)
+                        && super::running::can_unload(&row.engine)
+                });
                 all.push(MacWarning::Held {
+                    model: chosen.map(|row| row.id),
                     engine: held.name.clone(),
                     name: one.name,
                     size: one.memory.or(one.size),
@@ -243,7 +336,7 @@ impl Own {
             .engine(&model.engine)
             .ok_or("Nonlinear can't use this program yet.")?;
         if model.is_away {
-            return Err("This model was put away. Take it back first.".into());
+            return Err(AWAY.into());
         }
         if engine.ours().is_none() && engine.is_loaded(model).is_some() {
             lock(&self.allowed).insert(model.id);
@@ -269,7 +362,11 @@ impl Own {
             .store
             .mac_model(model)
             .map_err(|_| TalkError::NoProgram)?;
+        if model.is_away {
+            return Err(TalkError::NoProgram);
+        }
         let engine = self.engine(&model.engine).ok_or(TalkError::NoProgram)?;
+        let approved = lock(&self.allowed).remove(&model.id);
         let starts = match engine.ours() {
             Some(ours) => {
                 let starts = !self.runs.is_up(model.id);
@@ -279,19 +376,38 @@ impl Own {
                 starts
             }
             // Only where it is known that this Mac's memory is what it takes.
-            None => {
-                engine.runs(&model) == RunsWhere::ThisMac
-                    && engine.is_loaded(&model) == Some(false)
-                    && !lock(&self.allowed).remove(&model.id)
+            None if engine.runs(&model) == RunsWhere::ThisMac => {
+                let loaded = engine.is_loaded(&model);
+                if loaded.is_none() && model.engine.listens.is_some() {
+                    return Err(TalkError::Says(
+                        "Couldn’t find this model. Open its program and check Your own models."
+                            .into(),
+                    ));
+                }
+                loaded == Some(false)
             }
+            None => false,
         };
         if starts {
-            let before = self.before(app, &model).map_err(|_| TalkError::Failed)?;
-            if !before.is_empty() {
+            if !approved
+                && !self
+                    .before(app, &model)
+                    .map_err(|error| match error {
+                        CoreError::Invalid(says) => TalkError::Says(says),
+                        _ => TalkError::Failed,
+                    })?
+                    .is_empty()
+            {
                 return Err(TalkError::AskFirst { model: model.id });
             }
             if engine.ours().is_some() {
                 self.launch(app, &model).map_err(TalkError::Says)?;
+            } else {
+                let limit = at_once(&app.store).map_err(|_| TalkError::Failed)?;
+                for other in self.runs.in_the_way(model.id, limit) {
+                    other.ask_to_end();
+                    other.wait();
+                }
             }
         }
         lock(&self.chats).insert(chat, model.id);
@@ -300,6 +416,7 @@ impl Own {
             chat,
             model: model.id,
             is_ours: engine.ours().is_some(),
+            check_each_turn: model.engine.listens.is_some(),
             run: run.clone(),
             stop: None,
         }))
@@ -391,6 +508,8 @@ struct Conversation {
     chat: i64,
     model: i64,
     is_ours: bool,
+    // A separate program can unload its model between any two messages.
+    check_each_turn: bool,
     run: ChatToRun,
     /// Stops the answer that is coming.
     stop: Option<watch::Sender<bool>>,
@@ -427,7 +546,7 @@ impl Talk for Conversation {
 
     /// The model was stopped, or it failed. The next message begins anew, and starts it.
     fn has_ended(&self) -> bool {
-        self.is_ours && !self.own.runs.is_up(self.model)
+        self.check_each_turn || (self.is_ours && !self.own.runs.is_up(self.model))
     }
 
     fn end(mut self: Box<Self>) {
@@ -504,8 +623,15 @@ impl Answer {
 
     async fn answer(&self) -> Result<(), Ended> {
         let model = self.app()?.store.mac_model(self.model)?;
+        if model.is_away {
+            return Err(Ended::Says(AWAY.into()));
+        }
         let engine = self.own.engine(&model.engine).ok_or(Ended::BrokeOff)?;
-        let reach = self.reach(engine, &model).await?;
+        let reach = if engine.ours().is_some() {
+            Some(self.reach(engine, &model).await?)
+        } else {
+            None
+        };
         let (model, _, _) = as_it_runs(model, self.own.runs.of(self.model).as_deref());
         let can = engine.can(&model);
         let place = line::ask(
@@ -525,13 +651,34 @@ impl Answer {
         let mut forms = forms.into_iter().peekable();
         while let Some(&form) = forms.peek() {
             let body = form.body(&question);
-            let asked = reach::send(&reach, Method::POST, form.path(), Some(&body)).await;
+            // A queued request or a second form can be much later. Check
+            // the current catalog just before sending any words.
+            let still_chosen = || -> Result<(), Ended> {
+                let current = self.app()?.store.mac_model(self.model)?;
+                if current.is_away {
+                    return Err(Ended::Says(AWAY.into()));
+                }
+                if current.engine != model.engine {
+                    return Err(Ended::Says(super::running::RECONNECT.into()));
+                }
+                Ok(())
+            };
+            still_chosen()?;
+            let door = match &reach {
+                Some(door) => door,
+                None => &self.reach(engine, &model).await?,
+            };
+            still_chosen()?;
+            let asked = reach::send(door, Method::POST, form.path(), Some(&body)).await;
             let answer = asked.map_err(|error| match error {
                 NoReach::NotThere => Ended::Says(format!(
                     "{} doesn't answer. Open it, then ask again.",
                     model.engine.name
                 )),
                 NoReach::BrokeOff => Ended::BrokeOff,
+                NoReach::SomebodyElse if model.engine.listens.is_some() => {
+                    Ended::Says(super::running::RECONNECT.into())
+                }
                 NoReach::SomebodyElse => Ended::Says(SOMEBODY_ELSE.into()),
                 NoReach::NotSaid => Ended::Says(NOT_SAID.into()),
             })?;
@@ -561,6 +708,12 @@ impl Answer {
             if matches!(status, 404 | 405 | 501) && !has_no_such_model {
                 forms.next();
                 continue;
+            }
+            // An authenticated third-party server can echo its request headers in an error.
+            if model.engine.listens.is_some() && door.key.is_some() {
+                return Err(Ended::Says(format!(
+                    "The program refused the message ({status}). Check the model and its key."
+                )));
             }
             return Err(Ended::Says(refused(&model.engine.name, status, &said)));
         }

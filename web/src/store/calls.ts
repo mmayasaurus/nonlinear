@@ -65,6 +65,7 @@ import type { Joining } from '../wire/Joining.ts'
 import type { KeptCopies } from '../wire/KeptCopies.ts'
 import type { KeyModels } from '../wire/KeyModels.ts'
 import type { MacModels } from '../wire/MacModels.ts'
+import type { MacCatalog } from '../wire/MacCatalog.ts'
 import type { MacPicked } from '../wire/MacPicked.ts'
 import type { ListPreview } from '../wire/ListPreview.ts'
 import type { MadeIssue } from '../wire/MadeIssue.ts'
@@ -305,6 +306,9 @@ interface ChatAnswers extends Record<Name<ChatOp>, unknown> {
   usual: null
   who_works: number[]
   mac_engines: EngineView[]
+  mac_llama: number
+  mac_discover: MacCatalog
+  mac_dismiss: null
   mac_models: MacModels
   mac_pick: MacPicked | null
   /** The number of the model, or nothing if it was the program itself. */
@@ -312,6 +316,7 @@ interface ChatAnswers extends Record<Name<ChatOp>, unknown> {
   mac_change: null
   mac_start: null
   mac_stop: null
+  mac_unload: null
   mac_before: MacWarning[]
   mac_key: string
   work_pane: null
@@ -678,6 +683,9 @@ const windowKinds = {
     usual: 'changes',
     who_works: 'looks',
     mac_engines: 'looks',
+    mac_llama: 'changes',
+    mac_discover: 'once',
+    mac_dismiss: 'once',
     mac_models: 'looks',
     // It opens a window of the Mac.
     mac_pick: 'once',
@@ -686,6 +694,7 @@ const windowKinds = {
     // A second one could start again what was stopped meanwhile, or stop what was started.
     mac_start: 'once',
     mac_stop: 'once',
+    mac_unload: 'once',
     mac_before: 'looks',
     mac_key: 'looks',
     work_pane: 'once',
@@ -865,7 +874,7 @@ export type Look = Looks<Exclude<Op, { owner: OwnerOp } | { window: WindowOp }>,
 /** Those that only the owner can finish, in a dialog of the Mac. They take as long as that. */
 const dialogs: ReadonlySet<string> = new Set<Name<WindowOp> | Name<ChatOp>>([
   'show_docs_item', 'pick_docs_folder', 'code_save',
-  'ask_company_key', 'forget_company_key', 'ask_linear_key', 'export_pages', 'open_tool', 'pick_folder', 'save_as', 'save_made', 'practice_save_report', 'mac_pick', 'link_non', 'work_pane',
+  'ask_company_key', 'forget_company_key', 'ask_linear_key', 'export_pages', 'open_tool', 'pick_folder', 'save_as', 'save_made', 'practice_save_report', 'mac_pick', 'mac_discover', 'mac_unload', 'link_non', 'work_pane',
 ])
 
 /** Those that copy a whole backup before they answer. */
@@ -948,6 +957,9 @@ export const takesMinutes = (op: Op): boolean => longOnes.has(callName(op))
 export function dialogFor(op: Op): 'always' | 'maybe' | undefined {
   const chats = chatOf(op)
   const name = chats === undefined ? callName(op) : nameOf(chats)
+  if (typeof chats === 'object') {
+    if ('mac_discover' in chats && chats.mac_discover.more) return undefined
+  }
   if (dialogs.has(name)) return 'always'
   if (name === 'add_docs_folder' || name === 'change_docs_folder' || name === 'save_company_key' || name === 'all_keys_limit') return 'maybe'
   if (typeof chats !== 'object') return undefined

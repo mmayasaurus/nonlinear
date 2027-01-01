@@ -251,10 +251,14 @@ fn rule(op: &Op) -> (&'static str, Needs) {
             // What is chosen is kept for the next call, so not from a backup that is only
             // looked into.
             ChatOp::MacPick { .. } => ("pick own model", Sets),
+            ChatOp::MacDismiss { .. } => ("close the list of local models", Sets),
+            ChatOp::MacDiscover { .. } => ("look at local models", Sets),
+            ChatOp::MacLlama => ("add llama.cpp", Sets),
             ChatOp::MacAdd { .. } => ("add own model", Sets),
             ChatOp::MacChange { .. } => ("change own model", Sets),
             ChatOp::MacStart { .. } => ("start own model", Sets),
             ChatOp::MacStop { .. } => ("stop own model", Sets),
+            ChatOp::MacUnload { .. } => ("unload a local model", Sets),
             ChatOp::New { .. } => ("new chat", Sets),
             ChatOp::Say { .. } => ("send message", Sets),
             ChatOp::GoOn { .. } => ("go on", Sets),

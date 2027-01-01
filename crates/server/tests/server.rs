@@ -3858,10 +3858,11 @@ async fn the_window_key_opens_everything_the_owner_may_do() {
                 ChatOp::MacChange { .. }
                 | ChatOp::MacStart { .. }
                 | ChatOp::MacStop { .. }
+                | ChatOp::MacUnload { .. }
                 | ChatOp::MacBefore { .. }
                 | ChatOp::MacKey { .. },
             ) => 404,
-            WindowOp::Chats(ChatOp::MacAdd { .. }) => 400,
+            WindowOp::Chats(ChatOp::MacAdd { .. } | ChatOp::MacDiscover { .. }) => 400,
             // A window key alone cannot give a test server a native permission pane.
             WindowOp::Chats(ChatOp::WorkPane { .. }) => 403,
             // A window still needs this project’s current orchestrator.
@@ -3904,11 +3905,15 @@ fn sets_something(op: &WindowOp) -> bool {
             | ChatOp::Model { .. }
             | ChatOp::Rename { .. }
             | ChatOp::Usual { .. }
+            | ChatOp::MacDiscover { .. }
+            | ChatOp::MacDismiss { .. }
+            | ChatOp::MacLlama
             | ChatOp::MacPick { .. }
             | ChatOp::MacAdd { .. }
             | ChatOp::MacChange { .. }
             | ChatOp::MacStart { .. }
             | ChatOp::MacStop { .. }
+            | ChatOp::MacUnload { .. }
             | ChatOp::WorkPane { .. } => true,
         },
         WindowOp::CodeDraft { .. }

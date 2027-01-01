@@ -698,7 +698,8 @@ fn where_it_runs_changes_what_is_said_and_never_what_it_may_do() {
         );
         // Another computer's memory is its own business.
         let is_here = matches!(runs, RunsWhere::ThisMac | RunsWhere::MaybeElsewhere);
-        let held = json!([{ "held": { "engine": "Tern", "name": "big", "size": null } }]);
+        let held =
+            json!(["unknown_size", { "held": { "engine": "Tern", "name": "big", "size": null } }]);
         let expected = if is_here { held } else { json!([]) };
         let before = json!({ "mac_before": { "model": 1 } });
         assert_eq!(b.ask(before), expected);
@@ -1009,7 +1010,7 @@ impl Engine for Second {
         None
     }
     fn size(&self, _: &MacModel) -> Option<u64> {
-        None
+        Some(1)
     }
     fn ours(&self) -> Option<&dyn Started> {
         Some(self)
@@ -1073,7 +1074,8 @@ fn a_second_program_that_is_started_gets_what_was_picked_for_it() {
     let played = as_splash(home.path());
     let file = home.path().join("model.gguf");
     fs::write(&file, "x").unwrap();
-    let program = home.path().join(".local/bin/splash");
+    let program = home.path().join(".local/bin/llama-server");
+    std::os::unix::fs::symlink("splash", &program).unwrap();
     let (places, second) = (Places::under(home.path()), Second(program.clone()));
     let s = Open::with(|settings| {
         // Splash is there beside it.
@@ -1105,6 +1107,8 @@ fn a_second_program_that_is_started_gets_what_was_picked_for_it() {
     pick("engine", &program);
     let at = |nth: usize| s.store.mac_engines().unwrap()[nth].address.clone();
     assert_eq!((at(0), at(1)), (None, program.to_str().map(str::to_owned)));
+    // This shell stand-in needs to run the test executable and write its log.
+    ask(json!({"mac_change":{"model":model,"change":{"start":{"outside":true}}}}));
     // It starts with its own line, and answers.
     let all = ask(json!("models"));
     let place = json!({ "mac": { "model": model } });
@@ -1114,7 +1118,9 @@ fn a_second_program_that_is_started_gets_what_was_picked_for_it() {
     ask(json!({ "say": { "chat": chat, "words": "Hello?", "files": [] } }));
     until("the answer", || {
         let said = s.store.chat(chat, None).unwrap().said;
-        said.last().unwrap().state == SaidState::Whole
+        let state = &said.last().unwrap().state;
+        assert!(!matches!(state, SaidState::Failed(_)), "{state:?}");
+        state == &SaidState::Whole
     });
     assert_eq!(played.args()[..2], ["--second", file.to_str().unwrap()]);
 }

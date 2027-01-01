@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Button } from '../../parts/button.tsx'
 import type { Sending } from '../../parts/drafts.ts'
@@ -26,11 +26,14 @@ export interface MacModelProps {
   saving: Sending
   /** The page with all models of this Mac. */
   back: string
+  onBack?: () => void
+  numbersOnly?: boolean
+  helper?: ReactNode
   off?: string | undefined
 }
 
 /** How a model on this Mac is set for its next start. */
-export function MacModel({ model, changed, onChanged, onSave, saving, back, off }: MacModelProps) {
+export function MacModel({ model, changed, onChanged, onSave, saving, back, onBack, helper, numbersOnly = false, off }: MacModelProps) {
   const { name, runningFor, groups, values, wouldWait, always } = model
   const isRunning = runningFor !== null
   const now = { ...values, ...changed }
@@ -80,7 +83,8 @@ export function MacModel({ model, changed, onChanged, onSave, saving, back, off 
         <div>
           <header>
             <div>
-              <Leads href={back} className="mac-model-back">Your own models</Leads>
+              {onBack ? <Button look="text" onPress={onBack}>Your own models</Button> :
+                <Leads href={back} className="mac-model-back">Your own models</Leads>}
               <h1 ref={head} tabIndex={-1}><Words>{name}</Words></h1>
               <p>{state} What you change counts from its next start.</p>
             </div>
@@ -116,6 +120,7 @@ export function MacModel({ model, changed, onChanged, onSave, saving, back, off 
                 {settings.map(plainSetting).map((setting) => (
                   <SettingRow
                     key={`${setting.name} ${String(anew)}`}
+                    numbersOnly={numbersOnly}
                     setting={setting}
                     tuning={now}
                     onChange={(key, value) => { onChanged(besidesSame({ ...changed, [key]: value })) }}
@@ -125,6 +130,7 @@ export function MacModel({ model, changed, onChanged, onSave, saving, back, off 
               </ul>
             </section>
           ))}
+          {helper}
           {always !== undefined && (
             <p className="mac-model-always">
               <Icon name="key" size={17} color="mut" />

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { StartModel } from './big-start.tsx'
 import { Button } from '../../parts/button.tsx'
 import type { Sending } from '../../parts/drafts.ts'
 import { CODE_QUOTES_DRAFT } from '../../parts/side-tabs/code-quote.ts'
@@ -47,6 +48,7 @@ import { limitOf } from '../usage/from-server.ts'
 import { Chat } from './chat.tsx'
 import { saveMarkdown } from './transcript.tsx'
 import type { KeptPage } from './keeping.ts'
+import { sizeInWords } from '../said/said.ts'
 import { ManyChats, type ManyChatsRef, type Standing } from './many.tsx'
 import type { MoreOfChat, MoreOfModel, MoreOfModels, RunsAt } from './not-in-wire.ts'
 import { OwnWindow } from './own-window.tsx'
@@ -123,7 +125,7 @@ function macStateNote(mac: MacModelView, engine: EngineView | undefined): string
       : typeof mac.state === 'object' && 'starting' in mac.state
         ? 'Starting'
         : undefined
-  const text = [engine?.name, state].filter(Boolean).join(' · ')
+  const text = [engine?.name, mac.loaded ? 'Loaded' : state].filter(Boolean).join(' · ')
   return text === '' ? undefined : text
 }
 
@@ -231,8 +233,16 @@ export function useSharedChatsData() {
       const engine = engineById.get(mac.engine)
       const runs = runsAtOf(mac, engine)
       const note = macStateNote(mac, engine)
-      if (runs !== undefined || note !== undefined) {
-        built[model.id] = { ...(runs !== undefined && { runs }), ...(note !== undefined && { note }) }
+      const free = macModelsAnswer?.free
+      const size = mac.size
+      const mightLoad = runs?.is === 'maybe_elsewhere' && mac.loaded !== true
+      const large = mightLoad && free !== undefined && size !== null && size > free
+      built[model.id] = {
+        ...(runs !== undefined && { runs }),
+        ...(note !== undefined && { note }),
+        ...(mac.pictures !== undefined && { pictures: mac.pictures }),
+        ...(mightLoad && size === null && { memoryWarning: 'Its size isn’t known. Check the available memory if it loads here.' }),
+        ...(large && { memoryWarning: `If it loads here, there may not be enough memory. The files take ${sizeInWords(size)}. This Mac has ${sizeInWords(free)} free.` }),
       }
       if (mac.last_start_secs !== null) took.set(mac.id, mac.last_start_secs)
     }
@@ -681,7 +691,7 @@ export function LiveChat({ chat, takeProject, isLoading, modelProblem, fallback,
   const renameSend = useSend()
   const trashSend = useSend(undoing.sent)
   const usualSend = useSend()
-  const startModelSend = useSend()
+  const [start, setStart] = useState<number>()
   const tuneQueued = useQueuedSend()
   const modelQueued = useQueuedSend()
 
@@ -691,7 +701,6 @@ export function LiveChat({ chat, takeProject, isLoading, modelProblem, fallback,
     stopSend.forget()
     goOnSend.forget()
     askAgainSend.forget()
-    startModelSend.forget()
   }
   const onWritingStart = useEffectEvent(clearTurnNos)
   useEffect(() => {
@@ -745,7 +754,6 @@ export function LiveChat({ chat, takeProject, isLoading, modelProblem, fallback,
     tune: tuneQueued.sending,
     usual: usualSend,
     model: modelQueued.sending,
-    start_model: startModelSend,
     work_pane: workPane,
   }
 
@@ -883,8 +891,20 @@ export function LiveChat({ chat, takeProject, isLoading, modelProblem, fallback,
       })
     },
     onSignIn,
-    onStartModel: (model) => {
-      startModelSend.send({ window: { chats: { mac_start: { model } } } }, () => {
+    onStartModel: setStart,
+  }
+
+  const props: ChatProps = {
+    contextSettings: <ChatContext row={page.chat} />,
+    projectName: projects.find(({ id }) => id === page.chat.work?.project)?.name,
+    isLoading, modelProblem, textOnly: 'account' in page.chat.place, sidebar, page, models, accounts, companyKeys, keyPrices,
+    accountsHref, onBrowseKeyModels, onManageKeys, onAddKey, more, moreOfChat, writing, files, saving, does, off, ...standing,
+  }
+  return (
+    <>
+      <ChatBody {...props}>{children}</ChatBody>
+      {start !== undefined && <StartModel key={start} model={start} onClose={() => { setStart(undefined) }} onStarted={() => {
+        const model = start
         // A start can take long enough for another window to switch to a paid
         // model or send the waiting message. Only resume the turn that was here.
         if (store.whichData() !== data || !page.said.length) return
@@ -895,17 +915,9 @@ export function LiveChat({ chat, takeProject, isLoading, modelProblem, fallback,
               store.unsaved().some(({ op }) => sendsOrChangesModel(op, chat))) return
           goOnSend.send({ window: { chats: { go_on: { chat } } } })
         })
-      })
-    },
-  }
-
-  const props: ChatProps = {
-    contextSettings: <ChatContext row={page.chat} />,
-    projectName: projects.find(({ id }) => id === page.chat.work?.project)?.name,
-    isLoading, modelProblem, textOnly: 'account' in page.chat.place, sidebar, page, models, accounts, companyKeys, keyPrices,
-    accountsHref, onBrowseKeyModels, onManageKeys, onAddKey, more, moreOfChat, writing, files, saving, does, off, ...standing,
-  }
-  return <ChatBody {...props}>{children}</ChatBody>
+      }} />}
+    </>
+  )
 }
 
 function ChatBody({ children, ...props }: ChatProps & Pick<LiveChatProps, 'children'>) {

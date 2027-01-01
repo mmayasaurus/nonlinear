@@ -166,6 +166,7 @@ pub(crate) fn note(
         [],
     )?;
     // Revoke before agents can sign on. A later retry must leave new grants alone.
+    pause_chats(&tx)?;
     tx.execute("UPDATE docs_folders SET agents=0 WHERE agents<>0", [])?;
     // The program's conversation can go further than the backup. Clear `their_id` before any
     // post-start chat can set a new one.
@@ -356,6 +357,16 @@ fn highest_in_db(conn: &Connection, table: &str) -> rusqlite::Result<i64> {
         .unwrap_or_default())
 }
 
+fn pause_chats(conn: &Connection) -> rusqlite::Result<()> {
+    // A listener, and any permission to send its key, belonged to that
+    // particular running program. The owner can reconnect it explicitly.
+    conn.execute(
+        "UPDATE mac_engines SET listens=NULL WHERE listens IS NOT NULL",
+        [],
+    )?;
+    Ok(())
+}
+
 fn raise_number(conn: &Connection, table: &str, last: i64) -> rusqlite::Result<()> {
     let raised = conn.execute(
         "UPDATE sqlite_sequence SET seq = max(seq, ?2) WHERE name = ?1",
@@ -514,6 +525,7 @@ pub(crate) fn leave_that_day(tx: &Tx, way: Way<'_>) -> Result<Settled, CoreError
     chat_says::end_coming_through(&step_tx, chat_through)?;
     close_offers(step_tx.conn, chat_through)?;
     if clear_global {
+        pause_chats(step_tx.conn)?;
         step_tx
             .conn
             .execute("UPDATE docs_folders SET agents=0 WHERE agents<>0", [])?;
