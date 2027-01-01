@@ -29,7 +29,8 @@ Read these before you change anything. The project owner is "the owner".
   keeps of an attached file once no backup, no other copy of the database and the
   database itself needs it any more. That is set aside in the backup folder first, in `set-aside`, and goes a
   day later, together with the `._` file that the Mac puts beside it on some
-  disks. Every start also clears what was left unfinished in `before-start/`. When a backup replaces
+  disks. Every start also clears what was left unfinished in `before-start/`, and in `scratch/` the
+  folders with our note that names them, but nothing in them that isn’t ours (`crates/core/src/scratch.rs`). When a backup replaces
   a damaged attached file in `files/`, the old file is kept in `files/damaged/` and is never
   cleared by itself; emptying the trash takes away the copies in `files/damaged/` of what it
   removes, and only of that. The file viewer’s “Save as it is…” asks the server

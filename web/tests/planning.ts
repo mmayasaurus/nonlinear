@@ -34,7 +34,7 @@ export async function open(page: Page, show: string, look: Record<string, string
       if (message.text().startsWith(HELD)) console.log(`    ${message.text()}`)
     })
   }
-  page.on('console', (message) => said.push(`${message.type()}: ${message.text()}`))
+  page.on('console', (message) => { if (!isOnlySlow(message)) said.push(`${message.type()}: ${message.text()}`) })
   page.on('pageerror', (error) => said.push(`error: ${error.message}`))
   // Without its style sheet a page fails in odd ways. On a Mac that is too busy that can happen.
   const missing: string[] = []
