@@ -93,6 +93,7 @@ pub(crate) const MIGRATIONS: &[TableFile] = &[
         crate::tokens::new_rates,
     ),
     TableFile::new(include_str!("migrations/0034_other_talks.sql")),
+    TableFile::new(include_str!("migrations/0043_chat_fill.sql")),
 ];
 
 /// Who Nonlinear's own doings are recorded as.

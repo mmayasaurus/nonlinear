@@ -80,8 +80,8 @@ pub use call::{
 pub use canvas::*;
 pub use chats::{
     BY_ITSELF, ChatFile, ChatFind, ChatList, ChatNews, ChatOp, ChatPage, ChatPlace, ChatPurpose,
-    ChatRow, ChatSaid, ChatSent, ChatSetting, ChatState, ChatStep, ChatWait, ChatWork, ModelView,
-    NewChat, NewChatFile, SaidBy, SaidState, Tuning,
+    ChatRow, ChatSaid, ChatSent, ChatSetting, ChatState, ChatStep, ChatWait, ChatWork, Fill,
+    FillPart, ModelView, NewChat, NewChatFile, SaidBy, SaidState, Tuning, TurnTokens, TurnUse,
 };
 pub use code::{
     Against, CodeBuffer, CodeChange, CodeConflict, CodeDraft, CodeDrafts, CodeEdit, CodeFile,

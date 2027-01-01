@@ -944,7 +944,7 @@ export function LiveChat({ onCopy, chat, takeProject, isLoading, modelProblem, f
   }
 
   const props: ChatProps = {
-    contextSettings: <ChatContext row={page.chat} />,
+    contextSettings: <ChatContext row={page.chat} fill={page.fill} />,
     projectName: projects.find(({ id }) => id === page.chat.work?.project)?.name,
     isLoading, modelProblem, textOnly: 'account' in page.chat.place, sidebar, page, models, accounts, companyKeys, keyPrices,
     accountsHref, onBrowseKeyModels, onManageKeys, onAddKey, more, moreOfChat, writing, files, saving, does, off, ...standing,

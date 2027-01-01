@@ -19,7 +19,7 @@ fn answer(form: Form) -> String {
             json!({"choices":[{"delta":{"content":"Two "},"finish_reason":null}],"new":{"x":1}}),
             json!({"choices":[{"delta":{"content":"words"},"finish_reason":null}]}),
             json!({"choices":[{"delta":{},"finish_reason":"stop"}],"timings":{}}),
-            json!({"choices":[],"usage":{"prompt_tokens":7,"completion_tokens":2}}),
+            json!({"choices":[],"usage":{"prompt_tokens":7,"completion_tokens":2,"total_tokens":9,"prompt_tokens_details":{"cached_tokens":3}}}),
         ],
         Form::Messages => vec![
             json!({"type":"message_start","message":{"model":"m","usage":{"input_tokens":7,"output_tokens":1}}}),
@@ -79,11 +79,19 @@ fn the_same_answer_comes_out_the_same_in_every_form_and_in_pieces_of_any_size() 
         let text = answer(form);
         for size in [1, 2, 7, 64, text.len()] {
             let mut reader = form.reader();
+            let mut count = crate::keys::count::Count::default();
             let pieces: Vec<Piece> = text
                 .as_bytes()
                 .chunks(size)
-                .flat_map(|piece| reader.read(piece))
+                .flat_map(|piece| {
+                    reader.read_with_usage(piece, |usage| {
+                        count.hear(form, usage);
+                    })
+                })
                 .collect();
+            let tokens = count.tokens(form).unwrap();
+            assert_eq!((tokens.total, tokens.output), (9, Some(2)));
+            assert_eq!(tokens.reread, (form == Form::Chat).then_some(3));
             assert_eq!(
                 heard(&pieces),
                 (

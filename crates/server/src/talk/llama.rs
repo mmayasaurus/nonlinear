@@ -37,7 +37,7 @@ impl Engine for Llama {
     fn models(&self, _: &MacEngine) -> Result<Vec<EngineModel>, EngineError> {
         Ok(Vec::new())
     }
-    fn reach(&self, _: &MacModel) -> Result<Reach, EngineError> {
+    fn reach(&self, _: &MacModel) -> Result<(Reach, Option<u64>), EngineError> {
         Err(EngineError::NotRunning)
     }
     fn runs(&self, _: &MacModel) -> RunsWhere {

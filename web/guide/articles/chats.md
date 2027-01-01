@@ -1,25 +1,26 @@
 ---
 title: Chats
 chapter: Working with agents
-screens: [/chats, /chat/:chat, /crew/models, /crew/conversations]
+screens: [/chats, /chat/:chat, /crew/models, /crew/conversations, /preferences/chats]
 related: [ai-accounts, rooms, code-tab]
-words: [conversation, models, bring in, keep conversations, llama.cpp, Ollama, LM Studio, prompt, streaming, side by side, tabs, sidebar, quote, code]
-files: [web/src/screens/chats/live.tsx, web/src/screens/crew/own-models.tsx, web/src/screens/chats/bring-in.tsx, web/src/screens/chats/keep.tsx, web/src/screens/chats/many.tsx, web/src/screens/chats/chat.tsx, web/src/screens/chats/write.tsx, web/src/screens/chats/said.tsx, web/src/parts/side-tabs/live-chat-sidebar.tsx, crates/wire/src/chats.rs, crates/server/src/chats.rs]
+words: [context used, reminder, conversation, models, bring in, keep conversations, llama.cpp, Ollama, LM Studio, prompt, streaming, side by side, tabs, sidebar, quote, code]
+files: [web/src/screens/chats/fill.tsx, crates/core/src/fill.rs, web/src/screens/chats/live.tsx, web/src/screens/crew/own-models.tsx, web/src/screens/chats/bring-in.tsx, web/src/screens/chats/keep.tsx, web/src/screens/chats/many.tsx, web/src/screens/chats/chat.tsx, web/src/screens/chats/write.tsx, web/src/screens/chats/said.tsx, web/src/parts/side-tabs/live-chat-sidebar.tsx, crates/wire/src/chats.rs, crates/server/src/chats.rs]
 gallery: [chats, chats?show=overview, chats?show=changes, chats?show=file, chats?show=tasks, chats?show=many, chats?show=empty]
 keys: [chat]
 checked: 2026-12-30 2ffbd22b4
 tried: not yet
 ---
-Open `screen:/chats` from the sidebar, with `key:chats`, or through `key:command`. Choose a model from a signed-in AI account, an [API key](guide:api-keys), or your Mac. Replies appear as the model writes them, and Nonlinear saves each conversation.
+Open `screen:/chats` from the sidebar, `key:chats` or `key:command`. Choose a model from your AI account, an [API key](guide:api-keys) or your Mac. Nonlinear saves replies as they appear.
 
 ## Good to know
 
+- In `screen:/preferences/chats`, **Remind me** starts at 80% full. Choose a percentage, tokens or **Do nothing**. Press the context reading beside your message to see what takes up space.
 - Nonlinear asks programs to answer without tools. **Work in a project** comes later.
 - In `screen:/crew/models`, choose `button:Add a model` for Splash, llama.cpp or a running program like Ollama or LM Studio. Local models have no memory of their own.
 - Choose `button:Bring in conversations…` and select copies from a file or pasted text. Originals stay untouched. Choose `button:Go on from here…` in a copy to start a new draft.
 - Set a time limit in `screen:/crew/conversations`. Review how many copies would move to [Trash](guide:trash). You can include chats begun here too.
 - Pick a model on the start screen or choose `button:New chat` or `button:Every model…`. If your program doesn’t support chats, choose **Connect with an API key**. Check prices and spending limits first.
-- Use the settings beside the message box to adjust effort and instructions. Choose `button:Go on with another model…` to switch models during a chat.
+- Beside the message box, adjust effort and instructions or choose `button:Go on with another model…`.
 - Unsent messages, quotes and files stay in [Drafts](guide:drafts). Choose `button:Stop` to keep the reply so far, then `button:Continue` or `button:Ask again`.
 - Use `button:Arrange`, `key:command` or `key:fill-page` to work in tabs, side by side, in floating panes or in separate windows.
 - Search with `button:All chats`. Open a chat’s menu to `button:Rename` it, `button:Make an issue from this` or `button:Move to Trash`. Press `key:undo` or restore it from [Trash](guide:trash).

@@ -15,6 +15,7 @@ import type { ChatSaid } from '../../wire/ChatSaid.ts'
 import { plainSize } from '../files/kinds.ts'
 import { ReplyBill } from '../keys/chat-spend.tsx'
 import { ownerInCopy } from './words.ts'
+import { added } from './fill.tsx'
 import { inBlocks, inPieces, wholeInPieces } from './in-pieces.ts'
 
 interface SaidProps {
@@ -73,6 +74,8 @@ export const Said = memo(function Said({ one, free, outside = false, ended, foun
         {time}
       </div>
       {state !== 'coming' && words !== '' && <Copy text={words} label="Copy reply" />}
+      {one.turn_use && name !== one.turn_use.requested && <p className="said-state">Answered by <Words>{name}</Words> instead of <Words>{one.turn_use.requested}</Words>.</p>}
+      {one.turn_use && (one.turn_use.earlier + one.turn_use.instructions + one.turn_use.project_text + one.turn_use.files > 0) && <p className="said-bill">{added(one.turn_use)}</p>}
       {state !== 'coming' && one.bill !== undefined && <ReplyBill bill={one.bill} />}
       {state === 'whole' && !one.bill && free && <p className="said-bill">Free</p>}
       {!isLast && (state === 'stopped' || typeof state === 'object') && <p className="said-state">Stopped here</p>}

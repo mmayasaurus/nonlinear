@@ -3178,11 +3178,13 @@ fn a_backup_has_the_chats_and_the_models_of_this_mac_but_no_key() {
             "chat_said.plan_reply",
             "chat_said.said_by",
             "chat_said.state",
+            "chat_said.turn_use",
             "chat_said.words",
             "chats.account",
             "chats.copies",
             "chats.created_at",
             "chats.emptied_at",
+            "chats.fill",
             "chats.id",
             "chats.instructions",
             "chats.lead_crew",
@@ -3493,4 +3495,113 @@ fn bringing_in_cannot_send_a_line_overwrite_a_copy_or_expire_a_permanent_one() {
     assert!(!seen.due.contains(&queued));
     assert!(!s.kept_chats(Some(30), false).unwrap().due.contains(&plain));
     forbidden(s.keep_conversations(&agent.ctx(), &seen));
+}
+
+#[test]
+fn a_reminder_follows_the_nearest_choice_once_per_crossing() {
+    use nonlinear_core::fill::{Reading, Report};
+    use nonlinear_wire::{Fill, TurnTokens, TurnUse};
+    let b = Bench::quick();
+    let chat = new_chat(&b);
+    let agent = b.agent("agent-a", "one").id;
+    let project = b
+        .store
+        .add_project(&owner_ctx(), common::edits::new_project("One"))
+        .unwrap();
+    let set = |key: &str, to: Value| {
+        let key = format!("chat-context.{key}");
+        let from = b.store.pref(&key).unwrap().unwrap_or(Value::Null);
+        b.store
+            .set_chat_context(&owner_ctx(), &key, &from, &to)
+            .unwrap()
+    };
+    let read = |used, total| {
+        let id = take(&b, say(&b, chat, "Go on"));
+        let report = Report {
+            session: Some("same".into()),
+            resumed: false,
+            thread_total: Some(TurnTokens {
+                total,
+                output: Some(total / 10),
+                reread: Some(total / 2),
+            }),
+            answered_as: None,
+            usage: TurnUse {
+                place: ON_AN_ACCOUNT,
+                project: Some(project),
+                agent: None,
+                requested: "model-a".into(),
+                instructions: 0,
+                project_text: 0,
+                earlier: 0,
+                files: 0,
+                file_text: 0,
+                tokens: None,
+            },
+            readings: vec![
+                Reading::Current(Fill {
+                    used: Some(used),
+                    of: Some(1000),
+                    ..Fill::default()
+                });
+                2
+            ],
+        };
+        let finish = || {
+            b.store
+                .chat_said_with_report(id, SaidState::Whole, "Yes".into(), None, Some(&report))
+                .unwrap()
+        };
+        assert!(finish());
+        assert!(!finish());
+        let page = page(&b.store, chat);
+        let usage = page
+            .said
+            .iter()
+            .find(|one| one.id == id)
+            .unwrap()
+            .turn_use
+            .as_ref()
+            .unwrap();
+        assert_eq!(usage.tokens.unwrap().total, 100);
+        page.said
+            .iter()
+            .filter(|one| one.by == SaidBy::Note)
+            .count()
+    };
+    assert_eq!(read(799, 100), 0);
+    assert_eq!(read(800, 200), 1);
+    assert_eq!(read(870, 300), 1);
+    assert_eq!(read(799, 400), 1);
+    assert_eq!(read(850, 500), 2);
+    set("long.at.all", json!("off"));
+    assert_eq!(read(999, 600), 2);
+    set(&format!("long.at.project.{project}"), json!({"tokens":500}));
+    assert_eq!(read(500, 700), 3);
+    set(&format!("agent.{chat}"), json!(agent));
+    set(&format!("long.at.agent.{agent}"), json!("off"));
+    assert_eq!(read(950, 800), 3);
+    let key = format!("long.at.chat.{chat}");
+    let change = set(&key, json!({"percent":90}))[0];
+    assert_eq!(read(900, 900), 4);
+    assert!(
+        b.store
+            .set_chat_context(
+                &owner_ctx(),
+                &format!("chat-context.{key}"),
+                &Value::Null,
+                &json!("off")
+            )
+            .is_err()
+    );
+    assert!(!b.store.chat_so_far(chat, 2000).unwrap().contains("full"));
+    b.store.undo(&owner_ctx(), change, None).unwrap();
+    assert_eq!(read(999, 1000), 4);
+    take(&b, say(&b, chat, "Go on"));
+    assert_eq!(b.store.chats_were_cut_off().unwrap(), 1);
+    assert_eq!(page(&b.store, chat).fill.unwrap().used, None);
+    b.store
+        .chat_set_model(&owner_ctx(), chat, &ON_AN_ACCOUNT, "model-b")
+        .unwrap();
+    assert!(page(&b.store, chat).fill.is_none());
 }

@@ -461,6 +461,8 @@ async fn company_keys_only_send_the_selected_chat_and_keep_partial_answers() {
             );
             assert_eq!(message["bill"]["input"], 7, "{message}");
             assert_eq!(message["bill"]["output"], 2);
+            assert_eq!(message["turn_use"]["tokens"]["total"], 9, "{message}");
+            assert_eq!(message["turn_use"]["tokens"]["output"], 2);
             if matches!(name, "broken" | "stop" | "plain") {
                 assert_eq!(message["bill"]["cost"]["reported"], 3000);
             }

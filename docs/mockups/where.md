@@ -429,8 +429,8 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `ChatChapters` | Chapter lines and the list beside the chat | not built | `/chats` | Jump to a chapter, rename it or remove it. |
 | `ChatChanged`, `ChatChangedDark` | File changes in one reply | not built | `/chats` | Open one file or all files, or choose “Undo these changes…” |
 | `ChatAround`, `ChatAroundSmall` | Suggestions, commands and steps | not built | write.tsx | A suggestion’s menu can hide it here or everywhere. |
-| `ChatAroundSet` | Preferences, Chats, Around the text field | not built | Preferences | “When a conversation gets long” starts at “Remind me at 80% full”. Move or hide controls above and below the field, including “Context used.” Go ahead always shows. |
-| `LongChatSet`, `LongChatSetSmall` | Preferences, Chats, When a conversation gets long | not built | Preferences | “Refresh context automatically” keeps the same chat. Use a percent or tokens, immediately or after a chosen number of shortenings. Token use shares this setting. |
+| `ChatAroundSet` | Preferences, Chats, Around the text field | begun | /preferences/chats | Only the reminder and context reading are built. “When a conversation gets long” starts at “Remind me at 80% full”. Move or hide controls above and below the field, including “Context used.” Go ahead always shows. |
+| `LongChatSet`, `LongChatSetSmall` | Preferences, Chats, When a conversation gets long | begun | /preferences/chats | Remind me and Do nothing are built. Automatic refresh after a level or a number of shortenings, and the shared setting in Token use, are missing. |
 | `ChatFreshSoon` | Refreshes context after this answer | not built | `/chats` | “Not now” skips this time. |
 | `ChatFresh`, `ChatFreshDark` | Context refreshed at 9:40 PM | not built | `/chats` | Both parts stay in the chat. The handoff opens beside it. |
 | `ChatHandoff` | Edit the handoff beside the chat | not built | `/chats` | The owner’s exact words, the agent’s account and what Nonlinear added. Corrections go with the next message. |

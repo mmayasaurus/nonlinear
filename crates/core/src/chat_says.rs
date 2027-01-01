@@ -537,8 +537,19 @@ impl Store {
         &self,
         said: i64,
         state: SaidState,
+        last: String,
+        note: Option<&str>,
+    ) -> Result<bool, CoreError> {
+        self.chat_said_with_report(said, state, last, note, None)
+    }
+
+    pub fn chat_said_with_report(
+        &self,
+        said: i64,
+        state: SaidState,
         mut last: String,
         note: Option<&str>,
+        report: Option<&crate::fill::Report>,
     ) -> Result<bool, CoreError> {
         last.retain(|c| c != '\0');
         let (state, why) = match state {
@@ -563,6 +574,9 @@ impl Store {
                 taken.save(tx.conn, tx.now, Some(said))?;
                 if !last.is_empty() {
                     add_words(tx.conn, &BTreeMap::from([(said, last)]))?;
+                }
+                if let Some(report) = report {
+                    crate::fill::finish(tx, said, report)?;
                 }
                 end_answer(tx, said, state, why.as_deref(), false, note)
             })
@@ -907,7 +921,11 @@ fn end_answer(
         add_note(tx, chat, words)?;
     }
     // A start is nothing that was said.
-    if !cut_off {
+    if cut_off {
+        // The next cumulative report may include this unfinished answer.
+        // Keep the crossing and shortening history, never charge its tokens twice.
+        tx.conn.execute("UPDATE chats SET fill=json_set(fill,'$.thread_total',NULL,'$.fill.used',NULL,'$.fill.parts',json('[]')) WHERE id=?1 AND fill IS NOT NULL", [chat])?;
+    } else {
         used(tx, chat)?;
     }
     let about = json!({ "chat": chat, "said": said, "state": state });
@@ -925,7 +943,7 @@ pub(crate) fn said_before(
 ) -> Result<(Vec<ChatSaid>, bool), CoreError> {
     let mut statement = conn.prepare(
         "SELECT s.id,s.said_by,s.state,s.failed,s.model,s.at,s.words,h.key_id,h.input,h.output,h.cost,h.reported,
-                s.plan_question,r.words,r.at,s.plan_notes
+                s.plan_question,r.words,r.at,s.plan_notes,s.turn_use
          FROM chat_said s LEFT JOIN key_holds h ON h.said=s.id AND h.settled=1
          LEFT JOIN chat_said r ON r.id=s.plan_reply AND r.chat_id=s.chat_id
          WHERE s.chat_id = ?1 AND s.id < ?2 ORDER BY s.id DESC",
@@ -965,6 +983,14 @@ pub(crate) fn said_before(
             None
         };
         said.push(ChatSaid {
+            turn_use: if for_model {
+                None
+            } else {
+                row.get::<_, Option<String>>(16)?
+                    .as_deref()
+                    .map(serde_json::from_str)
+                    .transpose()?
+            },
             memory: None,
             ask,
             bill: if let Some(key_id) = row.get(7)? {

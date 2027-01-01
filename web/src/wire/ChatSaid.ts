@@ -4,6 +4,7 @@ import type { ChatBill } from "./ChatBill.ts";
 import type { ChatFile } from "./ChatFile.ts";
 import type { SaidBy } from "./SaidBy.ts";
 import type { SaidState } from "./SaidState.ts";
+import type { TurnUse } from "./TurnUse.ts";
 
 /**
  * One message.
@@ -16,4 +17,4 @@ model: string | null, at: number, bill?: ChatBill, memory?: string,
 /**
  * A private question. Its answer goes only to this chat.
  */
-ask?: AskView, };
+ask?: AskView, turn_use?: TurnUse, };

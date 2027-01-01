@@ -59,6 +59,7 @@ mod favorites;
 pub mod file_attributes;
 pub mod file_states;
 mod files;
+pub mod fill;
 pub mod find;
 mod fonts;
 mod go_back;

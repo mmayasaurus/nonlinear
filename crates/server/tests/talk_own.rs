@@ -82,14 +82,17 @@ impl Engine for Another {
     fn is_loaded(&self, _: &MacModel) -> Option<bool> {
         self.now().is_loaded
     }
-    fn reach(&self, _: &MacModel) -> Result<Reach, EngineError> {
+    fn reach(&self, _: &MacModel) -> Result<(Reach, Option<u64>), EngineError> {
         std::thread::sleep(self.now().silent);
         let port = self.now().port.ok_or(EngineError::NotRunning)?;
-        Ok(Reach {
-            door: Door::at([127, 0, 0, 1].into(), port),
-            key: None,
-            only: Some(Arc::new(Begun::here())),
-        })
+        Ok((
+            Reach {
+                door: Door::at([127, 0, 0, 1].into(), port),
+                key: None,
+                only: Some(Arc::new(Begun::here())),
+            },
+            None,
+        ))
     }
     fn runs(&self, _: &MacModel) -> RunsWhere {
         self.now().runs
@@ -308,6 +311,18 @@ fn words_the_end_and_the_tokens_come_out_the_same_in_each_form() {
         assert_eq!(
             (asked.len(), &asked[nth]["path"]),
             (nth + 1, &json!(form.path()))
+        );
+        let page = b.s.store.chat(chat, None).unwrap();
+        assert_eq!(page.fill.unwrap().used, Some(9));
+        assert_eq!(
+            page.said[1]
+                .turn_use
+                .as_ref()
+                .unwrap()
+                .tokens
+                .unwrap()
+                .total,
+            9
         );
         let tokens = b.ask(json!("mac_models"))["tokens"][0].clone();
         assert_eq!(tokens["input"], 7 * (nth + 1));
@@ -1051,7 +1066,7 @@ impl Engine for Second {
     fn models(&self, _: &MacEngine) -> Result<Vec<EngineModel>, EngineError> {
         Ok(Vec::new())
     }
-    fn reach(&self, _: &MacModel) -> Result<Reach, EngineError> {
+    fn reach(&self, _: &MacModel) -> Result<(Reach, Option<u64>), EngineError> {
         Err(EngineError::NotRunning)
     }
     fn runs(&self, _: &MacModel) -> RunsWhere {

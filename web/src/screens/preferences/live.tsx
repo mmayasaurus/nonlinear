@@ -3,6 +3,8 @@ import { isSendWith, SEND_WITH_PREF, type SendWith } from '../../keys.ts'
 import { useNotNow, usePref, useStanding, useStore, useUnsaved } from '../../store/hooks.tsx'
 import { asKept, isDraftKey, prefOf } from '../../store/ops.ts'
 import { LiveAppearance } from '../appearance/live.tsx'
+import { LongChat } from '../chats/context.tsx'
+import { ChatPreferences } from './chat-preferences.tsx'
 import { LiveBackups } from '../backups/live.tsx'
 import { LeftForLater } from '../welcome/left.tsx'
 import { LivePractice, LivePracticeSetting } from '../practice/live.tsx'
@@ -18,6 +20,7 @@ import { tellings, type Telling } from './telling.ts'
 // Preferences, with what the store has.
 
 export function PreferencesScreen({ page }: ScreenProps) {
+  if (page === 'chats') return <ChatPreferences><LongChat /></ChatPreferences>
   if (page === 'practice') return <LivePractice />
   return page === 'look' ? <Appearance /> : page === 'backups' ? <LiveBackups /> : <General />
 }

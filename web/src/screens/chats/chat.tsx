@@ -43,6 +43,7 @@ import { useTuner } from './tuner.ts'
 import { Where } from './where.tsx'
 import { chatName, FREE, whereItRuns, isBusy, issueFrom, modelOf, noWork, placeIcon, placeName, plainSetting, WORK_NOTICE } from './words.ts'
 import { useWish } from './wish.ts'
+import { ContextUsed } from './fill.tsx'
 import { TEXT_ONLY, whyHeld, Write } from './write.tsx'
 import './chat.css'
 
@@ -318,6 +319,7 @@ function One({ page, contextSettings, projectName, afterMessage, projectFoot, se
           }
           foot={
             <>
+              <ContextUsed page={page} />
               {projectFoot}
               {tools.workFoot ?? ('key' in chat.place ? (
                 <KeyChatFoot place={chat.place} said={page.said} more={page.more} companyKeys={companyKeys} />

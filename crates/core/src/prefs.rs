@@ -345,6 +345,17 @@ fn draft_of(conn: &Connection, key: &str) -> Result<Subject, CoreError> {
     {
         return Ok(Absent);
     }
+    if matches!(
+        without_copy_number(field),
+        "long chat tokens" | "long chat percent"
+    ) {
+        if about == "owner" {
+            return Ok(Absent);
+        }
+        if let Some(crew) = about.strip_prefix("crew-") {
+            return Ok(crew.parse().map_or(Unknown, |id| Item(TrashKind::Crew, id)));
+        }
+    }
     if about == "chat" {
         return Ok(without_copy_number(field)
             .parse()
@@ -617,6 +628,8 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
         (
             Item(Project, 2),
             &[
+                "draft.project-2.long chat percent",
+                "draft.project-2.long chat tokens",
                 "draft.project-2.view-name",
                 "draft.project-2.name",
                 "draft.project-2.goal",
@@ -651,6 +664,13 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
                 "draft.room-project-2.become m41",
             ],
         ),
+        (
+            Item(Crew, 4),
+            &[
+                "draft.crew-4.long chat percent",
+                "draft.crew-4.long chat tokens",
+            ],
+        ),
         (Item(View, 2), &["draft.saved-2.view-name"]),
         (Item(Fact, 3), &["draft.fact-3.text", "draft.fact-3.text.2"]),
         (Item(Label, 4), &["draft.label-4.name"]),
@@ -659,6 +679,8 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
             &[
                 "draft.chat.5",
                 "draft.chat.5-2",
+                "draft.chat-5.long chat percent",
+                "draft.chat-5.long chat tokens",
                 "draft.chat-5.words",
                 "draft.chat-5.about",
                 "draft.chat-5.answer 3",
@@ -697,6 +719,8 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
                 "draft.TST-1.comment 99",
                 "draft.TST-1.become c99",
                 "draft.ask-8.answer 8",
+                "draft.owner.long chat percent",
+                "draft.owner.long chat tokens",
                 "draft.owner.name",
                 "draft.owner.name-2",
                 "draft.owner.name-2-3",

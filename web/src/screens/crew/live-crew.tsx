@@ -30,7 +30,7 @@ import { AgentRetire } from './agent-retire.tsx'
 import { AgentSignOn, type AgentSignOnProps } from './agent-sign-on.tsx'
 import { useBringingBack, useRetiredOnce } from './bringing-back.ts'
 import { agentLine, CrewPage, lineOrNext } from './crew-page.tsx'
-import { ContextDefaults, CrewContext } from '../chats/context.tsx'
+import { ContextDefaults, CrewContext, LongChat } from '../chats/context.tsx'
 import { CrewScreen } from './head.tsx'
 import { ACCOUNTS, askAgain, byCrew, byWork, CREW, useAfterYes, useClosesWithItsData, useClosesWithYes, useCrewLinks, useForgets } from './live-asks.ts'
 import { byAsks, useFoldersCard } from './live-folders.tsx'
@@ -165,7 +165,7 @@ export function LiveCrew() {
       {open?.what === 'undo' && <LiveTakeBack returnTo={open.returnTo} crew={open.crew} onClose={close} />}
       {member ? (
         <Profile key={member.crew.id} crew={member.crew}
-          contextSettings={<ContextDefaults agent={member.crew.id} program={program} />}
+          contextSettings={<><ContextDefaults agent={member.crew.id} program={program} /><LongChat level={{ agent: member.crew.id }} /></>}
           onPause={() => { setOpen({ what: 'pause', crew: member.crew, returnTo: undefined }) }}
           onSignOn={() => { setOpen({ what: 'sign-on', crew: member.crew }) }}
         >

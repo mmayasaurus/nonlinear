@@ -1,0 +1,77 @@
+@layer screens {
+  .chat-fill {
+    float: right;
+    margin-inline-start: 8px;
+    font-weight: 600;
+  }
+
+  .fill-details {
+    display: grid;
+    gap: 6px;
+    padding: 12px;
+    font-size: 13px;
+  }
+
+  .long-chat {
+    margin-block: 12px;
+    font-size: 13px;
+
+    h3 {
+      margin: 0 0 10px;
+      font-size: 14px;
+    }
+
+    p,
+    .long-at > span,
+    .long-choice > span {
+      color: var(--mut);
+    }
+
+    p {
+      flex-basis: 100%;
+    }
+  }
+
+  .long-choice,
+  .long-at {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+  }
+
+  .long-at {
+    margin-top: 8px;
+
+    input {
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+    }
+  }
+
+  .prefs .long-chat {
+    margin: 0;
+
+    h3 {
+      font-size: 17px;
+      margin-bottom: 14px;
+    }
+
+    .long-choice,
+    .long-at {
+      margin: 0;
+      padding: 12px 14px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+    }
+
+    .long-choice:has(+ .long-at) {
+      border-radius: 10px 10px 0 0;
+    }
+
+    .long-at {
+      border-top: 0;
+      border-radius: 0 0 10px 10px;
+    }
+  }
+}

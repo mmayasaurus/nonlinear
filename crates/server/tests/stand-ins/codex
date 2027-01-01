@@ -161,6 +161,15 @@ for line in sys.stdin:
         with (home / "sent").open("a") as f: print(os.getpid(), file=f)
         ids = dict(threadId=p["threadId"],turnId=str(request["id"]))
         reply(turn=dict(id=ids["turnId"],status="inProgress",items=[]))
+        if p["input"][0]["text"] == "measure":
+            item = dict(id="boundary",type="contextCompaction")
+            tell("item/started",item=item,**ids)
+            for _ in range(2):
+                tell("item/completed",item=item,**ids)
+                tell("thread/tokenUsage/updated",tokenUsage=dict(
+                     last=dict(totalTokens=800),modelContextWindow=1000,
+                     total=dict(totalTokens=5000,outputTokens=100,cachedInputTokens=3000)),**ids)
+            tell("model/rerouted",fromModel="model-1",toModel="model-2",**ids)
         item = dict(type="configuration_update", reasoning=dict(effort="low"))
         if p["input"][0]["text"] == "unsafe": item["other"] = True
         tell("rawResponseItem/completed", item=item, **ids)

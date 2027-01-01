@@ -1070,3 +1070,46 @@ async fn codex_needs_its_own_workspace_choice_and_answers_one_request_at_a_time(
             .is_some_and(|row| row["words"] == "inside")
     );
 }
+
+#[tokio::test]
+async fn the_model_that_answers_isnt_the_one_that_was_picked() {
+    for (program, script) in [
+        ("codex", include_str!("../stand-ins/codex")),
+        ("claude", include_str!("../stand-ins/claude")),
+    ] {
+        let (s, page, _home) = with_program(program, script, 1);
+        let chat = begin(&s, &page).await;
+        s.call(&page, say(chat, "measure")).await.ok();
+        ended(&s, chat).await;
+        let open = page_of(&s, &page, chat).await;
+        assert_eq!(open["fill"]["shortened"], 1, "{open}");
+        assert_eq!(open["fill"]["of"], 1000);
+        let reply = &open["said"][1];
+        let turn = &reply["turn_use"];
+        assert_eq!(turn["requested"], "model-1");
+        if program == "codex" {
+            assert_eq!(reply["model"], "model-2");
+            assert_eq!(open["fill"]["used"], 800);
+            assert_eq!(turn["tokens"]["total"], 5000);
+            assert_eq!(open["said"][3]["words"], "This chat is 80% full.");
+            assert_eq!(open["said"].as_array().unwrap().len(), 4);
+        } else {
+            assert_eq!(open["fill"]["used"], 750);
+            assert_eq!(open["fill"]["cutoff"], 900);
+            assert_eq!(open["fill"]["parts"], json!([["talk", 500]]));
+            assert_eq!(
+                turn["tokens"],
+                json!({"total":160,"output":10,"reread":100})
+            );
+            assert_eq!(open["said"].as_array().unwrap().len(), 3);
+        }
+        // Two windows see one note. Neither reading the page nor asking
+        // the program again without a reading repeats the reminder.
+        assert_eq!(open["said"], page_of(&s, &page, chat).await["said"]);
+        s.call(&page, say(chat, "hello")).await.ok();
+        ended(&s, chat).await;
+        let after = page_of(&s, &page, chat).await;
+        assert!(after["fill"]["used"].is_null());
+        assert_eq!(after["fill"]["shortened"], 1);
+    }
+}

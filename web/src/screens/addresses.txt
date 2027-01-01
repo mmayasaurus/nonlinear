@@ -28,6 +28,7 @@
 /new
 /preferences
 /preferences/backups
+/preferences/chats
 /preferences/general
 /preferences/look
 /preferences/practice

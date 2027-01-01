@@ -5,6 +5,7 @@ mod accounts;
 mod again;
 mod claude;
 mod codex;
+mod fill;
 #[cfg(test)]
 mod guard_tests;
 mod pipe;
@@ -165,6 +166,18 @@ pub enum Heard {
     Words(String),
     /// A reading alone never ends an accepted turn.
     Reading(LimitView),
+    Fill(nonlinear_wire::Fill),
+    Shortened {
+        id: String,
+        before: Option<u32>,
+    },
+    TurnTokens(nonlinear_wire::TurnTokens),
+    Included {
+        earlier: u32,
+        file_text: u32,
+    },
+    ThreadTokens(nonlinear_wire::TurnTokens),
+    AnsweredAs(String),
     Limit(LimitView),
     /// What the chat is doing until its first word comes, such as waiting for its turn.
     Now(ChatState),

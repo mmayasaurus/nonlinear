@@ -22,6 +22,10 @@ import type { CrewLinks } from '../../crew/types.ts'
 import { HouseRulesPage } from '../../house-rules/house-rules.tsx'
 import { KeysSection } from '../../keys/keys-section.tsx'
 import { Preferences } from '../../preferences/general.tsx'
+import { ChatPreferences } from '../../preferences/chat-preferences.tsx'
+import { Reminder } from '../../chats/fill.tsx'
+import { useMadeUpDrafts } from '../../../gallery/lead-server.ts'
+import type { JsonValue } from '../../../wire/serde_json/JsonValue.ts'
 import { PreferencesHead } from '../../preferences/head.tsx'
 import { Appearance, type AppearancePart } from '../../appearance/appearance.tsx'
 import { usualWhole } from '../../appearance/wear.ts'
@@ -92,7 +96,9 @@ function useLoaded(delay: number, key: string): boolean {
 
 export function MadeUpPreferences({ page }: ScreenProps) {
   const mode = useSettingsMode()
-  const pageId = page === 'look' || page === 'backups' || page === 'practice' ? page : 'general'
+  const [reminder, setReminder] = useState<JsonValue>(null)
+  const writing = useMadeUpDrafts()
+  const pageId = page === 'chats' || page === 'look' || page === 'backups' || page === 'practice' ? page : 'general'
   const isLoaded = useLoaded(useSettingsDelay(), pageId)
   const [name, setName] = useState('Owner')
   const [draft, setDraft] = useState<string | null>(null)
@@ -110,6 +116,7 @@ export function MadeUpPreferences({ page }: ScreenProps) {
     )
   }
 
+  if (page === 'chats') return <ChatPreferences><Reminder raw={reminder} writing={writing} save={(to, _from, then) => { setReminder(to); then?.() }} /></ChatPreferences>
   if (page === 'practice') return <PracticeExample page="Key" off={undefined} />
   if (page === 'look') {
     return (

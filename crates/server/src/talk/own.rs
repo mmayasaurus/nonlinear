@@ -169,6 +169,10 @@ impl Own {
             return usize::try_from(tokens).ok().filter(|n| *n > 0);
         }
         let (model, _, _) = as_it_runs(model, self.runs.of(id).as_deref());
+        Self::start_limit(&model)
+    }
+
+    fn start_limit(model: &MacModel) -> Option<usize> {
         if model.engine.kind == nonlinear_wire::EngineKind::LlamaCpp {
             return super::llama::context_limit(&model.start);
         }
@@ -715,7 +719,7 @@ impl Answer {
                 Ok(())
             };
             still_chosen()?;
-            let door = match &reach {
+            let (door, window) = match &reach {
                 Some(door) => door,
                 None => &self.reach(engine, &model).await?,
             };
@@ -736,7 +740,8 @@ impl Answer {
             let status = answer.status().as_u16();
             if answer.status().is_success() {
                 self.own.settle(model.id, Some(form));
-                return self.listen(form, answer.into_body()).await;
+                super::fill::included(&self.said, &question);
+                return self.listen(form, answer.into_body(), door, *window).await;
             }
             let said = timeout(LAST, reach::whole(answer)).await;
             let said = said.unwrap_or_default();
@@ -773,7 +778,11 @@ impl Answer {
     }
 
     /// The door of the model, once it is open.
-    async fn reach(&self, engine: &Arc<dyn Engine>, model: &MacModel) -> Result<Reach, Ended> {
+    async fn reach(
+        &self,
+        engine: &Arc<dyn Engine>,
+        model: &MacModel,
+    ) -> Result<(Reach, Option<u64>), Ended> {
         if engine.ours().is_none() {
             // It may ask the program, so it does that beside this. Stop counts meanwhile, too.
             let (asked, about) = (Arc::clone(engine), model.clone());
@@ -795,16 +804,29 @@ impl Answer {
         }
         let is = is.wait_for(|is| !starting(is)).await;
         match is.map(|is| is.clone()) {
-            Ok(Is::Ready) => Ok(run.reach.clone()),
+            Ok(Is::Ready) => {
+                let (running, _, _) = as_it_runs(model.clone(), Some(&run));
+                Ok((
+                    run.reach.clone(),
+                    Own::start_limit(&running).map(|n| n as u64),
+                ))
+            }
             Ok(Is::Failed { says, .. }) => Err(Ended::Says(says)),
             Ok(Is::Waiting | Is::Starting | Is::Ended) | Err(_) => Err(Ended::BrokeOff),
         }
     }
 
-    async fn listen(&self, form: Form, mut body: hyper::body::Incoming) -> Result<(), Ended> {
+    async fn listen(
+        &self,
+        form: Form,
+        mut body: hyper::body::Incoming,
+        door: &Reach,
+        window: Option<u64>,
+    ) -> Result<(), Ended> {
         let answer = &self.said.answer;
         let mut reader = form.reader();
         let (mut end, mut used) = (None, (0, 0));
+        let mut count = crate::keys::count::Count::default();
         // Once it has said how it ended, only its tokens are waited for. It needn't close.
         let mut until: Option<Instant> = None;
         while !reader.is_over() {
@@ -816,9 +838,19 @@ impl Answer {
             let Some(bytes) = frame.data_ref() else {
                 continue;
             };
-            for piece in reader.read(bytes) {
+            for piece in reader.read_with_usage(bytes, |usage| {
+                count.hear(form, usage);
+            }) {
                 let heard = match piece {
-                    Piece::Model(_) => continue,
+                    Piece::Model(name) => {
+                        if let Some(key) = &door.key
+                            && let Ok(word) = std::str::from_utf8(key.open())
+                            && name.contains(word)
+                        {
+                            continue;
+                        }
+                        Heard::AnsweredAs(name)
+                    }
                     Piece::Thinks => Heard::Thinks,
                     // Words after an end would belong to nothing.
                     Piece::Words(words) if end.is_none() => Heard::Words(words),
@@ -841,6 +873,10 @@ impl Answer {
                     return Err(Ended::Stopped);
                 }
             }
+        }
+        if let Some(tokens) = count.tokens(form) {
+            let of = window.and_then(|n| n.try_into().ok());
+            super::fill::sent(answer, tokens, of);
         }
         if used != (0, 0) {
             let app = self.app()?;

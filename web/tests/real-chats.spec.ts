@@ -237,6 +237,42 @@ test('renaming, moving to trash with undo, and reopening after reload work end t
   await expect.poll(() => new URL(page.url()).searchParams.has('chat')).toBe(false)
 })
 
+test('two windows share a long chat reminder and keep one line per crossing', async ({ nonlinear, openWindow }) => {
+  await installStandInModel(nonlinear)
+  const prefs = await openWindow({ path: '/preferences/chats' })
+  const at = prefs.getByRole('textbox', { name: 'At', exact: true })
+  await expect(at).toHaveValue('80')
+  await button(prefs, /Measure by/).click()
+  await prefs.getByRole('option', { name: 'tokens' }).click()
+  await at.fill('10')
+  await button(prefs, 'Save').click()
+  await expect(button(prefs, 'Save')).toHaveCount(0)
+  await prefs.reload()
+  await expect(at).toHaveValue('10')
+
+  const page = await openWindow({ path: '/chats' })
+  await standInOffer(page).click()
+  await expect(field(page)).toBeVisible()
+  const id = await page.locator('.chat[data-chat]').getAttribute('data-chat')
+  if (!id) throw new Error('The chat number is missing.')
+  const other = await openWindow({ path: `/chat/${id}` })
+  for (const words of ['First question', 'Second question']) {
+    await field(page).fill(words)
+    await page.mouse.move(0, 0)
+    await button(page, 'Send').click()
+    for (const view of [page, other]) {
+      await expect(said(view).getByText(words)).toBeVisible()
+      await expect(said(view).getByText('second piece.')).toHaveCount(words === 'First question' ? 1 : 2)
+      await expect(button(view, '11 tokens used')).toBeVisible()
+      await expect(said(view).getByText('This chat uses 11 tokens.')).toHaveCount(1)
+    }
+  }
+  await other.reload()
+  await button(other, '11 tokens used').click()
+  await expect(other.getByRole('dialog', { name: 'Context used' })).toContainText('Total · 11 tokens')
+  await expect(said(other).getByText('This chat uses 11 tokens.')).toHaveCount(1)
+})
+
 test('the chat names the account and stops before using paid credits', async ({ nonlinear, openWindow }) => {
   nonlinear.program('codex', readFileSync(new URL('../../crates/server/tests/stand-ins/codex', import.meta.url), 'utf8'))
   const page = await openWindow({ path: '/chats' })

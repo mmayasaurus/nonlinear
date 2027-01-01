@@ -190,6 +190,8 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | 9h/11 | begun | #162, #222 | `OwnerOp::AddTeamLike` in the core and the "Like" choice on Add a team are built. Copying templates and automations is missing. |
 | 9i/2 | begun | #199 | Keeping work-folder states in the core and server, with the trial note, is built. Wiring into hooks, the chat runner, showing changed files in a chat and the Code screen are missing. |
 | 9i/6 | begun | #203 | Scanning text for about 220 key forms, private keys and passwords is built in the core. The `not_a_key` table, stopping pushes in `non pr`, 6d checks and the repository page are missing. |
+| 9i/7 | begun | #0 | Preferences, Chats starts at Remind me at 80%. The chat shows context use, shortening, a different answering model and what Nonlinear added. Turn counts are separate from context readings. The live comparison, quiet-chat warning, helper and review breakdown, Token use and refresh are missing. |
+| 9i/7c | begun | #0 | Remind me and Do nothing share the four settings levels. A reminder follows a crossing in percent or tokens. Automatic and manual refresh, waiting, a checked handoff, session switching and looking up earlier messages are missing. |
 | 9i/10 | begun | #183, #190 | The limit in the core, `non next` and the live Waiting on you page are built. Holding new pieces in the orchestrator driver, Protections (6d) and the setup default (13) are missing. |
 | 9i/15 | begun | #182 | Scanning a repository in the server (`fit.rs` and `WindowOp::Fit`) is built. Showing the points on a repository page with one-press issue creation and before a first goal is missing. |
 

@@ -33,7 +33,8 @@ const LISTED: u32 = 1000;
 /// calls its own copy of the conversation. For the server only. No page gets `their_id`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChatToRun {
-    pub project_chat: bool,
+    pub project_chat: Option<i64>,
+    pub agent: Option<i64>,
     pub place: ChatPlace,
     pub model: String,
     pub tuning: Tuning,
@@ -352,6 +353,11 @@ impl Store {
                 }
             }
             Ok(ChatPage {
+                fill: if for_model {
+                    None
+                } else {
+                    crate::fill::latest(conn, id)?
+                },
                 limit: None,
                 limit_at: None,
                 chat: chat.row,
@@ -375,7 +381,8 @@ impl Store {
             let context = ChatContext::read(conn, &chat.row, project)?;
             Ok(ChatToRun {
                 context,
-                project_chat: chat.row.lead_project.is_some(),
+                agent: crate::chat_context::agent(conn, &chat.row)?,
+                project_chat: chat.row.lead_project,
                 place: chat.row.place,
                 model: chat.row.model,
                 tuning: from_text(&chat.tuning),
@@ -430,7 +437,7 @@ fn change_model(
     let (program, account, mac_model) = columns_of(place);
     tx.conn.execute(
         "UPDATE chats SET program = ?1, account = ?2, mac_model = ?3, model = ?4,
-                     tuning = ?5, their_id = NULL WHERE id = ?6",
+                     tuning = ?5, their_id = NULL, fill = NULL WHERE id = ?6",
         params![program, account, mac_model, model, tuning, chat],
     )?;
     said_of(tx, "chat.model", chat)

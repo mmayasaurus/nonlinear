@@ -58,6 +58,10 @@ for line in sys.stdin:
             if not working and not files and not os.getenv("CLAUDE_CODE_DISABLE_CLAUDE_MDS"):
                 files.append(str(home / ".claude" / "CLAUDE.md"))
             answer = dict(memoryFiles=files,mcpTools=[])
+            if globals().get("text") == "measure":
+                assert q["request"].get("detail") == "summary"
+                answer.update(totalTokens=750,rawMaxTokens=1000,autoCompactThreshold=900,
+                    categories=[dict(name="Messages",kind="used",tokens=500),dict(name="Other",kind="free",tokens=250)])
         else:
             sys.exit(2)
         send(type="control_response",response=dict(request_id=q["request_id"],subtype="success",response=answer))
@@ -156,6 +160,12 @@ for line in sys.stdin:
     send(type="stream_event",event=dict(type="content_block_delta",delta=dict(type="text_delta",text=reply)))
     if text == "broken": print("{"); continue
     if text == "oversized": print(" " * (4 << 20)); continue
+    if text == "measure":
+        for _ in range(2):
+            send(type="system",subtype="compact_boundary",uuid="boundary",compact_metadata=dict(trigger="auto",pre_tokens=900))
+        send(type="result",subtype="success",is_error=False,result=reply,usage=dict(input_tokens=20,
+             cache_read_input_tokens=100,cache_creation_input_tokens=30,output_tokens=10))
+        continue
     send(type="assistant",message=dict(content=[dict(type="text",text=reply)]))
     send(type="result",subtype="success",is_error=False,result=reply)
 ' "$@"
