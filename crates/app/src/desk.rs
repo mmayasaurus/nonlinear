@@ -122,7 +122,10 @@ impl Mac {
             return Err("The app changed. Choose it again.".into());
         }
         if let Some((relative, file)) = item {
-            let same = folder.file(relative).and_then(|f| f.metadata()).ok();
+            let same = folder
+                .file_for_app(relative)
+                .and_then(|f| f.metadata())
+                .ok();
             use std::os::unix::fs::MetadataExt;
             if !same
                 .zip(file.metadata().ok())

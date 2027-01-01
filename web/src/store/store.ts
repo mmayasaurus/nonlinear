@@ -108,7 +108,7 @@ export type Hears = (op: Op, how: 'first' | 'again' | 'taken along') => { sent: 
 export type SavedEdits = (events: readonly number[], saved: readonly Edit[]) => void
 
 /** A change that a screen keeps by itself until it can be sent, or since it was refused. */
-export type Beside = Pick<Unsaved, 'op' | 'state' | 'says' | 'needsYou' | 'canDrop' | 'mayBeDone' | 'again' | 'drop'>
+export type Beside = Pick<Unsaved, 'op' | 'state' | 'says' | 'needsYou' | 'canDrop' | 'mayBeDone' | 'again' | 'drop'> & { canAgain?: boolean }
 /** A text of the owner's that the window put away, because they chose to keep what somebody
     else wrote into the field. */
 export interface PutAway {
@@ -531,7 +531,8 @@ export class Store {
     this.#saveForClose()
     this.#line.send()
     const isDraft = (op: Op) => isDraftKey(prefOf(op)?.key ?? '')
-    return this.#canSend() && this.#line.hasOnItsWay(isDraft) ? 'saving' : 'done'
+    const savingCode = [...this.#beside.values()].some((one) => callName(one.op) === 'code_draft' && !one.needsYou)
+    return this.#canSend() && (savingCode || this.#line.hasOnItsWay(isDraft)) ? 'saving' : 'done'
   }
 
   /** The app asks with an event, and reads the answer from what it gave: a page can't call the
@@ -1940,6 +1941,9 @@ export class Store {
   }
 
   #saveForClose() {
+    for (const one of this.#beside.values()) {
+      if (callName(one.op) === 'code_draft' && one.canAgain && !one.needsYou) one.again()
+    }
     if (this.#previous) this.#finishDrafts()
     else this.saveDrafts()
   }
@@ -2107,7 +2111,7 @@ export class Store {
       is: (one) => {
         if (!one && !this.#beside.has(key)) return
         if (one?.needsYou === true && this.#beside.get(key)?.needsYou !== true) this.#noesBeside++
-        if (one) this.#beside.set(key, { ...one, key, first: key, canAgain: true, answer: () => undefined })
+        if (one) this.#beside.set(key, { canAgain: true, ...one, key, first: key, answer: () => undefined })
         else this.#beside.delete(key)
         this.#draw()
       },

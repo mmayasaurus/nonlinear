@@ -1,4 +1,4 @@
-//! Read-only comparisons. Git supplies names and committed blobs. The only
+//! Worktree comparisons and edits. Git supplies names and committed blobs. The only
 //! working files we read ourselves come through the issue's fence.
 
 use std::collections::{BTreeMap, HashSet};
@@ -35,6 +35,8 @@ fn unavailable() -> Refusal {
         "Couldn’t read the work folder. Check that it’s still there and that Git can open it.",
     )
 }
+
+const LINKED: &str = "This file has more than one name. Saving here would leave the other names pointing to the old version.";
 
 fn missing() -> Refusal {
     Refusal::invalid("This file isn’t available. Choose another file or check the work folder.")
@@ -265,6 +267,12 @@ impl<'a> Folder<'a> {
                 Some(bytes)
             }
             Err(e) if e.kind() == ErrorKind::NotFound && how == CodeHow::Gone => None,
+            Err(e) if e.kind() == ErrorKind::TooManyLinks => {
+                return Err(Refusal {
+                    detail: json!("multiple_links"),
+                    ..Refusal::forbidden(LINKED)
+                });
+            }
             Err(_) => return Err(missing()),
         };
         let text = |side: &Option<Vec<u8>>| holds_passwords(path, side.as_deref().unwrap_or(&[]));
@@ -581,3 +589,6 @@ pub(crate) use notes::{find_all, lines_of};
 
 mod live;
 pub(crate) use live::follow;
+
+pub(crate) mod find;
+pub(crate) mod save;
