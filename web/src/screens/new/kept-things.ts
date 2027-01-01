@@ -1,4 +1,5 @@
 import { nameOfChange } from '../../store/named.ts'
+import { isWhole, readPlace } from '../canvas/marks.ts'
 import type { DraftLine as Kept, SharedBasics } from '../../store/store.ts'
 import type { Field } from '../../wire/Field.ts'
 import type { What } from '../../wire/What.ts'
@@ -17,6 +18,9 @@ import { scheduleDraftWords } from '../repeats/words.ts'
 import { readField } from '../table/field-draft.ts'
 import type { HowFar } from '../welcome/how-far.ts'
 import { isEmpty } from './draft.ts'
+import { scaleOf, sizeName } from '../estimates/scale.ts'
+import { typedSize } from '../estimates/size.tsx'
+import { voteOfDraft } from '../votes/drafts.ts'
 import { draftIn, idOfNew, textsIn, type Begins } from './kept.ts'
 
 // Every draft that the store keeps, as things that somebody was writing: which belong together,
@@ -35,12 +39,13 @@ export interface KeptThing {
 
 /** The form that a draft is a part of. Nothing if it stands for itself. */
 function formOf({ about, name }: Kept): string | undefined {
+  if (/^page-\d+$/.test(about) && name.startsWith('page note ')) return name.replace(/ for$/, '')
   const decision = /^(become [mc]\d+)(?: project)?$/.exec(name)
   if (decision) return decision[1]
   if (/^canvas-\d+$/.test(about) && ['note', 'note for', 'note place'].includes(name)) return 'note'
   if ((about.startsWith('room-') || isIssue(about)) && (name === WORDS || Object.hasOwn(roomExtras, name))) return WORDS
   if (isIssue(about) && name === 'link title') return 'web link'
-  if (isIssue(about)) return name.startsWith('code note') ? 'code note' : undefined
+  if (isIssue(about)) return name.startsWith('code note') ? 'code note' : voteOfDraft(name) ? name.replace(/ \w+$/, '') : undefined
   if (about === 'welcome' && name === 'prefix') return 'team'
   if (about === 'add-team') return 'team'
   if (/^rule-(new|\d+)$/.test(about)) return 'words'
@@ -67,7 +72,10 @@ export function isLeftOut({ id, about, drafts }: KeptThing, creating: string | u
   if (drafts.some(({ name }) => /^become [mc]\d+ project$/.test(name)) &&
       !drafts.some(({ name, text }) => /^become [mc]\d+$/.test(name) && text.trim() !== '')) return true
   // Somebody chose a place for a note and wrote nothing.
-  if (drafts.some((one) => ['note', 'code note'].includes(formOf(one) ?? '')) && !drafts.some(({ name, text }) => (name === 'note' || name === 'code note') && text.trim() !== '')) return true
+  if (drafts.some((one) => ['note', 'code note'].includes(formOf(one) ?? '')) && !drafts.some(({ name, text }) => (name === 'note' || name === 'code note') && text.trim() !== '')) {
+    const place = readPlace(drafts.find((one) => one.name === 'note place')?.text)
+    return !place || (!place.marks && (isWhole(place.mark) || !('strokes' in place.mark)))
+  }
   if (idOfNew(about) === undefined) return drafts.every(({ name, text, from }) =>
     text.trim() === '' && (from.trim() === '' || (name === 'words' && /^chat-\d+$/.test(about))))
   if (id === creating || id in unsure) return true
@@ -120,6 +128,7 @@ const ofIssue: [RegExp, string, boolean][] = [
   [/^(?:line \d+|new line(?: \d+)?)$/, 'A requirement for', true],
   [/^tick \d+$/, 'Proof for', true],
   [/^prove$/, 'Proof for', false],
+  [/^vote \d+ (?:size|why)$/, 'Your vote on', true],
   [/^handoff$/, 'A handoff for', false],
   [/^resolve$/, 'What was found out about', false],
 ]
@@ -143,6 +152,14 @@ function whatOf(about: string): What | undefined {
   const [, kind, name = ''] = /^(project|team|status|label|crew|fact|comment)-(.+)$/.exec(about) ?? []
   if (kind === undefined) return undefined
   return kind === 'team' ? { team: name } : ({ [kind]: Number(name) } as What)
+}
+
+/** "L", and below that the reason. */
+function voteWords(issue: string, drafts: readonly Kept[], known: Known): string {
+  const textOf = (kind: 'size' | 'why') => drafts.find(({ name }) => voteOfDraft(name)?.kind === kind)?.text.trim() ?? ''
+  const size = typedSize(textOf('size'))
+  const scale = scaleOf(known, issue.slice(0, issue.lastIndexOf('-')))
+  return [size !== null && scale ? sizeName(size, scale) : textOf('size'), textOf('why')].filter((text) => text !== '').join('\n')
 }
 
 export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begins, welcome?: HowFar, copy = false): Said {
@@ -205,6 +222,7 @@ export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begin
   }
   if (about === 'owner' && name === 'name') return { title: 'Your name', words, at: { screen: '/preferences/:page?' } }
   if (about === 'owner' && name === 'waits_for_me') return { title: 'The limit on new work', words, at: { screen: '/waiting' } }
+  if (about === 'owner' && name.startsWith('finding.')) return { title: 'Finding settings', words, at: { screen: '/preferences/:page?', parts: { page: 'finding' } } }
   if (about === 'crew' && name.startsWith(KEY_FORM)) {
     const { customName, address } = keptIn(words) ?? {}
     return {
@@ -245,13 +263,24 @@ export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begin
     if (name.startsWith('line ')) return { title: `A setting in a chat (${name.slice(5)})`, words, at }
     return { title: 'Something in a chat', words, at }
   }
+  if (/^folder-\d+$/.test(about)) {
+    const path = name.replace(/^(file|create|rename) /, '')
+    const title = name.startsWith('create ') ? 'New file' : name.startsWith('rename ') ? `Rename ${path}` : path
+    const action = /^(create|rename) /.exec(name)?.[1]
+    return { title, words: first?.text ?? '', at: { screen: '/docs', choices: { folder: about.slice(7), path, ...(action && { draft: action }) } } }
+  }
   if (/^page-\d+$/.test(about)) {
+    if (name.startsWith('page note ')) {
+      const body = drafts.find(({ name }) => !name.endsWith(' for'))
+      return { title: `Note on page ${about.slice(5)}`, words: body?.text ?? '', at: { screen: '/docs', choices: { doc: about.slice(5), note: name.replace(/ for$/, '') } } }
+    }
     const place = name === 'name' ? 'Page name' : name === 'how' || name === 'wrong' ? 'Page review' : 'Page text'
     return { title: `${place} for page ${about.slice(5)}`, words: first?.text ?? '' }
   }
   if (/^canvas-\d+$/.test(about)) {
     const canvas = about.slice(7)
     const at = { screen: '/canvas/:canvas', parts: { canvas } } as const
+    if (name.startsWith('hand ')) return { title: 'Edits to a screen on canvas ' + canvas, words: copy ? textOf(name) : 'Choose Resume edits… on the canvas.', at }
     if (name.startsWith('part ')) return { title: 'Screen text on canvas ' + canvas, words: first?.text ?? '', at }
     return { title: 'Note on canvas ' + canvas, words: textOf('note'), at }
   }
@@ -262,7 +291,9 @@ export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begin
       title: 'Reply to note ' + note, words,
       ...(pin ? { at: 'canvas' in pin
         ? { screen: '/canvas/:canvas', parts: { canvas: pin.canvas.canvas }, choices: { note } }
-        : { screen: '/issue/:issue', parts: { issue: pin.lines.issue }, choices: { view: 'code', note } } }
+        : 'page' in pin
+          ? { screen: '/docs', choices: { doc: String(pin.page.page), note } }
+          : { screen: '/issue/:issue', parts: { issue: pin.lines.issue }, choices: { view: 'code', note } } }
         : known.notes && { isGone: true }),
     }
   }
@@ -320,12 +351,17 @@ export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begin
   /** "The goal of Wool". */
   const ofField = isField ? nameOfChange({ edit: [{ what, changes: [{ field: name as Field, from: null, to: null }] }] }, known) : undefined
   if ('issue' in what) {
+    const attached = /^file (\d+) version (\d+)$/.exec(name)
+    if (attached?.[1] && attached[2]) return {
+      title: `File on ${about}`, words,
+      at: { screen: '/issue/:issue/file/:file', parts: { issue: about, file: attached[1] }, choices: { version: attached[2] } },
+    }
     if (name.startsWith('code note')) return { title: `Code note on ${about}`, words: textOf('code note'), at: { screen: '/issue/:issue', parts: { issue: about }, choices: { view: 'code' } } }
     const matched = ofIssue.find(([one]) => one.test(name))
     const canGo = shownIssueFields.includes(name) || matched?.[2] === true
     return {
       title: ofField ?? `${matched?.[1] ?? 'Something about'} ${about}`,
-      words: name === 'web link' || name === 'link title' ? all(['link title', 'web link']) : words,
+      words: name === 'web link' || name === 'link title' ? all(['link title', 'web link']) : voteOfDraft(name) ? voteWords(about, drafts, known) : words,
       ...(canGo && { at: { screen: '/issue/:issue', parts: { issue: about } } }),
     }
   }

@@ -1,10 +1,11 @@
-import { useCallback, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { StatusMark } from '../../icons/marks.tsx'
 import { Ago } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
 import { copyHere } from '../../parts/copy.ts'
 import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
 import { useNextLine } from '../../parts/lines.ts'
+import { PageRows } from '../../parts/long-list.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Segments } from '../../parts/segments.tsx'
 import { Settings, SettingsLine } from '../../parts/settings.tsx'
@@ -213,22 +214,8 @@ function Comparison({ question, accounts, answers }: { question: ToolQuestion; a
   )
 }
 
-const PART = 100
-
-/** All of them, a hundred at a time: the next ones come before somebody gets to the end. */
 function Entries({ rows, accounts }: { rows: readonly ToolRow[]; accounts: ToolAccount[] }) {
-  const [many, setMany] = useState(PART)
-  const watch = useCallback((end: HTMLLIElement) => {
-    const near = new IntersectionObserver(([it]) => { if (it?.isIntersecting) setMany((now) => now + PART) }, { root: end.closest('.settings'), rootMargin: '800px' })
-    near.observe(end)
-    return () => { near.disconnect() }
-  }, [])
-  return (
-    <>
-      {rows.slice(0, many).map((row) => <Entry key={row.id} row={row} accounts={accounts} />)}
-      {many < rows.length && <li key={many} ref={watch} aria-hidden="true" />}
-    </>
-  )
+  return <PageRows rows={rows} root=".settings">{(row) => <Entry key={row.id} row={row} accounts={accounts} />}</PageRows>
 }
 
 function AccountActions({ children }: { children: ReactNode }) {

@@ -6,8 +6,23 @@ use serde::{Deserialize, Serialize};
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum PinnedTo {
-    Canvas { canvas: i64, spot: Spot },
+    Canvas {
+        canvas: i64,
+        spot: Spot,
+    },
     Lines(CodeSpot),
+    Page {
+        page: i64,
+        version: u32,
+        from: u32,
+        to: u32,
+        // Taken from the named version by the server, never trusted from a caller.
+        #[serde(default)]
+        quote: QuotedCode,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "types", ts(optional))]
+        seen: Option<QuotedCode>,
+    },
 }
 
 /// Lines of a file in a work folder of an issue.
@@ -114,6 +129,10 @@ pub struct ScreenPart {
     /// It was hidden by hand.
     #[serde(default)]
     pub hidden: bool,
+    /// Values the owner set by hand. Keep these when revising this screen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub hand: Option<Vec<String>>,
 }
 
 fn nowhere() -> Area {
@@ -136,6 +155,7 @@ impl ScreenPart {
             path: String::new(),
             at: nowhere(),
             hidden: false,
+            hand: None,
         }
     }
 
@@ -175,6 +195,28 @@ pub enum NotesOf {
     Canvas(i64),
     Issue(String),
     For(String),
+    Page(i64),
+    PagePart {
+        page: i64,
+        before: Option<i64>,
+        limit: u32,
+        selected: Option<i64>,
+    },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct NotesPart {
+    pub total: usize,
+    pub needed: usize,
+    // How far to read to include every note needing attention.
+    #[serde(default)]
+    pub through: usize,
+    // Only the IDs needing attention in this part.
+    #[serde(default)]
+    pub attention: Vec<i64>,
+    pub more: bool,
+    pub lines: Vec<NoteView>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -220,6 +262,14 @@ pub struct NoteView {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[cfg_attr(feature = "types", ts(optional, as = "Option<Vec<u32>>"))]
     pub to_fill: Vec<u32>,
+    /// The width and height of each of them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "types", ts(optional, as = "Option<Vec<(u32, u32)>>"))]
+    pub fill_sizes: Vec<(u32, u32)>,
+    /// The version of its screen that it was written on, and the one that is there now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub versions: Option<(u32, u32)>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub outside: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -243,4 +293,14 @@ pub struct NoteSeen {
     pub who: String,
     pub reply: Option<i64>,
     pub at: Ms,
+}
+
+/// A code note still accepts the same lines. Moving a canvas note also
+/// checks what the window saw so another window’s choice isn’t lost.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(untagged, deny_unknown_fields)]
+pub enum NoteAt {
+    Lines(CodeSpot),
+    Canvas { canvas: i64, from: Spot, spot: Spot },
 }

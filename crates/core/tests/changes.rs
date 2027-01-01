@@ -1169,6 +1169,42 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         },
         &[("owner", "note.add", "", "Note 2")],
     );
+    let screen = json!({"canvas":1,"name":"Choice","html":"<button data-name=go>Yes</button>"});
+    says(
+        &|| {
+            b.store
+                .put_screen(&ctx(0), serde_json::from_value(screen.clone()).unwrap())
+                .unwrap();
+        },
+        &[("agent-a", "canvas.change", "", "Canvas 1")],
+    );
+    let from =
+        serde_json::from_value(json!({"change":0,"mark":{"point":{"x":0,"y":0}},"on":[]})).unwrap();
+    let to = serde_json::from_value(json!({"change":2,"mark":{"box":{"x":0,"y":0,"w":5,"h":6}},"on":[{"thing":2,"within":{"x":0,"y":0,"w":1,"h":1}}]})).unwrap();
+    assert!(b.store.pin_note(&ctx(0), 1, 1, &from, &to).is_err());
+    says(
+        &|| b.store.pin_note(&owner(), 1, 1, &from, &to).unwrap(),
+        &[("owner", "note.pin", "Note 1", "Note 1")],
+    );
+    assert!(b.store.pin_note(&owner(), 1, 1, &from, &to).is_err());
+    let hand = json!({"canvas":1,"thing":2,"version":1,"edits":[{"name":"go","path":"0","to":{"text":"Next"}}]});
+    says(
+        &|| {
+            b.store
+                .change_part(&owner(), serde_json::from_value(hand.clone()).unwrap())
+                .unwrap();
+        },
+        &[("owner", "canvas.change", "", "Canvas 1")],
+    );
+    says(
+        &|| {
+            let mut notice = b.store.notice_for(id(0)).unwrap().unwrap();
+            assert!(notice.line.contains("by hand") && notice.line.contains("Next"));
+            notice.notes.clear();
+            b.store.told(id(0), &notice).unwrap();
+        },
+        &[("system", "canvas.heard", "", "agent-a")],
+    );
     let spot = nonlinear_wire::CodeSpot {
         issue: two.into(),
         folder: "f".into(),
@@ -1447,7 +1483,13 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
                 "system",
                 "pull.change",
                 "",
-                "Pull request 7 of a/b was merged",
+                "Pull request 7 of a/b was merged. Nonlinear hadn’t confirmed that this commit was clean. Check the result on GitHub.",
+            ),
+            (
+                "system",
+                "comment.add",
+                "",
+                "GitHub merged a/b#7. 1 of 1 checks passed. 0 failed. 0 still running.",
             ),
             (
                 "system",
@@ -1931,7 +1973,7 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         &[("owner", "mac_engine.change", "", "Splash")],
     );
 
-    let (_dir, picked) = common::bin::pick_docs_folder(b);
+    let (dir, picked) = common::bin::pick_docs_folder(b);
     let name = picked.name.as_str();
     says(
         &|| {
@@ -1953,6 +1995,54 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
             )
         },
         &[("owner", "docs_folder.change", "", name)],
+    );
+    let folder = b.store.docs_folders(&owner()).unwrap().remove(0);
+    says(
+        &|| {
+            done(
+                b.store
+                    .save_docs_folder(
+                        &owner(),
+                        &folder,
+                        nonlinear_core::docs_folders::DocsSettings {
+                            hidden: true,
+                            write: true,
+                            ..Default::default()
+                        },
+                        false,
+                        &folder.id,
+                    )
+                    .unwrap(),
+            )
+        },
+        &[
+            ("owner", "docs_folder.change", "", name),
+            ("owner", "docs_folder.permission", "", name),
+        ],
+    );
+    fs::write(dir.path().join("one.txt"), "before").unwrap();
+    says(
+        &|| {
+            done(
+                b.store
+                    .write_docs_text(
+                        &owner(),
+                        folder.id,
+                        folder.revision + 1,
+                        &nonlinear_wire::DocsEdit::Text {
+                            path: "one.txt".into(),
+                            base: "before".into(),
+                            text: "after".into(),
+                        },
+                        |_| unreachable!(),
+                    )
+                    .unwrap(),
+            )
+        },
+        &[
+            ("owner", "docs_folder.kept", "", name),
+            ("owner", "docs_folder.written", "", name),
+        ],
     );
     for (kind, name, called) in [
         (
@@ -2181,6 +2271,41 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         common::edits::change_it(b, What::Team("TST".into()), Field::Cycles, from, to).unwrap()
     };
     record(&|| drop(configure(json!(null), settings.clone())));
+    let estimates = |from, to| {
+        let (from, to) = (json!({ "scale": from }), json!({ "scale": to }));
+        common::edits::change_it(b, What::Team("TST".into()), Field::Estimates, from, to).unwrap()
+    };
+    record(&|| drop(estimates("off", "any")));
+    // A vote, from asking for it to making nothing of it.
+    let sized = b.issue("How big?");
+    record(&|| {
+        let who = ["agent-a".to_owned()];
+        drop(
+            b.store
+                .ask_for_vote(&owner(), std::slice::from_ref(&sized), &who, None)
+                .unwrap(),
+        )
+    });
+    let voter = reader.ctx();
+    record(&|| {
+        let notice = b.store.notice_for(1).unwrap().unwrap();
+        b.store.told(1, &notice).unwrap();
+    });
+    record(&|| {
+        assert_eq!(
+            b.store.vote(&voter, &sized, Some(3.0), "").unwrap().voted,
+            1
+        )
+    });
+    let vote = b
+        .store
+        .votes(Actor::Owner, Some(&sized), None, None)
+        .unwrap()
+        .issues
+        .remove(0);
+    let vote = vote.running.unwrap().id;
+    record(&|| b.store.end_vote(&owner(), vote).unwrap());
+    record(&|| drop(b.store.settle_vote(&owner(), vote).unwrap()));
     let cycles = b.store.cycles(Actor::Owner, "TST").unwrap();
     let next = &cycles[1];
     record(&|| {
@@ -2268,6 +2393,25 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
     configure(json!(null), settings.clone());
     b.clock.sleep(8 * 86_400_000);
     record(&|| b.store.tick().unwrap());
+    common::edited::git_choices(b, "a/c", &mut record);
+    let work = b.issue("New working copy");
+    let who = b.unseen(&reader);
+    b.store.claim(&who.ctx(), &work, false, &[]).unwrap();
+    let place = b.dir.path().join("working");
+    record(&|| {
+        b.store
+            .started_work(&who.ctx(), &work, "a/c", "tst-1", &place, true)
+            .unwrap()
+    });
+    assert_eq!(
+        b.store.code_folders(&work).unwrap()[0].path,
+        place.to_str().unwrap()
+    );
+    record(&|| {
+        let mut repo = common::seen_as(b, "a/c", "a/c");
+        repo.facts.as_mut().unwrap().default_branch = "release".into();
+        b.store.saw_pulls(&repo, &[]).unwrap();
+    });
     let chat = common::edits::lead_chat(b);
     for leave in [true, false] {
         let note = "Check the closing time.";
@@ -2291,7 +2435,23 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
             }
         });
     }
+    let view = nonlinear_wire::BellTarget::View(1);
+    let on = nonlinear_wire::Bell::View {
+        begins: true,
+        finished: false,
+    };
+    record(&|| drop(b.store.set_bell(&owner(), &view, on).unwrap()));
+    record(&|| {
+        drop(
+            b.store
+                .create_issue(&agent, new_issue("After the bell"), true)
+                .unwrap(),
+        )
+    });
+    b.clock.advance(60_000);
+    record(&|| b.store.tick().unwrap());
     let mut visible = all_kinds();
+    visible.remove("repo.approve"); // Older approvals did not record the destination.
     assert!(visible.remove("draft.set"));
     assert_eq!(seen, visible, "each visible kind was seen");
 }

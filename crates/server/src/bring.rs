@@ -1,5 +1,6 @@
 //! A preview belongs to the window. The page can name a position in it,
 //! never a path to open. Files are read in place, never extracted or moved.
+use std::collections::VecDeque;
 use std::fs::{File, OpenOptions};
 use std::io::{BufReader, BufWriter, Seek, Write};
 use std::os::unix::fs::OpenOptionsExt;
@@ -22,7 +23,7 @@ const GONE: &str = "That preview is gone. Choose the conversations again.";
 const CANNOT: &str = "Couldn’t read that file. Choose a conversation export or paste the words.";
 
 #[derive(Default)]
-pub(crate) struct Previews(Mutex<Option<Arc<Preview>>>);
+pub(crate) struct Previews(Mutex<VecDeque<Arc<Preview>>>);
 
 struct Preview {
     list: BringPreview,
@@ -40,6 +41,7 @@ pub(crate) enum Source {
 impl Source {
     fn read(
         &self,
+        app: &App,
         allow_archive: impl FnOnce(u64) -> bool,
         mut each: impl FnMut(OldTalk),
     ) -> Result<talks::Report, Refusal> {
@@ -64,8 +66,15 @@ impl Source {
                 if !file.metadata().is_ok_and(|m| m.is_file()) {
                     return Err(Refusal::invalid(CANNOT));
                 }
-                talks::read(file, nonlinear_core::exported_html, allow_archive, visible)
-                    .map_err(Refusal::invalid)
+                let free = (app.settings.free_memory)().or_else(app.settings.memory);
+                talks::read(
+                    file,
+                    nonlinear_core::exported_html,
+                    free,
+                    allow_archive,
+                    visible,
+                )
+                .map_err(Refusal::invalid)
             }
             Self::Paste(words) => {
                 visible(talks::paste(words).map_err(Refusal::invalid)?);
@@ -131,7 +140,7 @@ pub(crate) fn look(app: &App, source: Source, approved: Option<u64>) -> Result<L
         archive_bytes = Some(size);
         size <= approved.unwrap_or(512 << 20)
     };
-    let report = source.read(allow_archive, |mut talk| {
+    let report = source.read(app, allow_archive, |mut talk| {
         let hidden = checked(&mut talk);
         hashes.push(fingerprint(&talk));
         talks.push(ComingTalk {
@@ -167,10 +176,7 @@ pub(crate) fn look(app: &App, source: Source, approved: Option<u64>) -> Result<L
         unreadable: report.unreadable,
     };
     let first = part(&list, 0);
-    *app.previews
-        .0
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(Preview {
+    let preview = Arc::new(Preview {
         list,
         made: Instant::now(),
         source,
@@ -179,7 +185,16 @@ pub(crate) fn look(app: &App, source: Source, approved: Option<u64>) -> Result<L
             .into_iter()
             .collect::<Option<_>>()
             .ok_or_else(|| Refusal::invalid(CANNOT))?,
-    }));
+    });
+    let mut previews = app
+        .previews
+        .0
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    if previews.len() == 4 {
+        previews.pop_front();
+    }
+    previews.push_back(preview);
     Ok(Look::Done(first))
 }
 
@@ -204,9 +219,7 @@ pub(crate) fn forget(app: &App, batch: &str) {
         .0
         .lock()
         .unwrap_or_else(PoisonError::into_inner);
-    if last.as_ref().is_some_and(|one| one.list.batch == batch) {
-        *last = None;
-    }
+    last.retain(|one| one.list.batch != batch);
 }
 
 fn preview_for(app: &App, batch: &str) -> Result<Arc<Preview>, Refusal> {
@@ -214,8 +227,9 @@ fn preview_for(app: &App, batch: &str) -> Result<Arc<Preview>, Refusal> {
         .0
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
-        .clone()
-        .filter(|one| one.list.batch == batch && one.made.elapsed() < Duration::from_secs(3600))
+        .iter()
+        .find(|one| one.list.batch == batch && one.made.elapsed() < Duration::from_secs(3600))
+        .cloned()
         .ok_or_else(|| Refusal::invalid(GONE))
 }
 
@@ -224,14 +238,19 @@ impl Preview {
     // chose. The source can have changed or been replaced after preview.
     fn visit(
         &self,
+        app: &App,
         choices: Option<&[u32]>,
         mut each: impl FnMut(u32, &OldTalk) -> Result<(), Refusal>,
     ) -> Result<(), Refusal> {
         let mut number = 0;
         let mut visited = 0;
         let mut result = Ok(());
-        let approved = |size| self.archive_bytes.is_some_and(|seen| size <= seen);
-        self.source.read(approved, |mut talk| {
+        let mut changed = false;
+        let approved = |size| {
+            changed = self.archive_bytes.is_none_or(|seen| size > seen);
+            !changed
+        };
+        let read = self.source.read(app, approved, |mut talk| {
             if result.is_ok() && choices.is_none_or(|list| list.get(visited) == Some(&number)) {
                 checked(&mut talk);
                 result = match fingerprint(&talk) {
@@ -243,7 +262,11 @@ impl Preview {
                 visited += 1;
             }
             number += 1;
-        })?;
+        });
+        if changed {
+            return Err(Refusal::invalid(CHANGED));
+        }
+        read?;
         result?;
         if visited != choices.map_or(self.hashes.len(), <[u32]>::len) {
             return Err(Refusal::invalid(CHANGED));
@@ -263,7 +286,7 @@ pub(crate) fn find(app: &App, batch: &str, words: &str) -> Result<Value, Refusal
         ));
     }
     let mut matches = Vec::new();
-    preview.visit(None, |number, talk| {
+    preview.visit(app, None, |number, talk| {
         if talk
             .said
             .iter()
@@ -303,7 +326,7 @@ pub(crate) fn bring(
         // Finish reading the outside file before taking the store's write lock.
         let file = tempfile::tempfile_in(app.store.dir()).map_err(|_| Refusal::invalid(DISK))?;
         let mut out = BufWriter::new(file);
-        preview.visit(Some(choices), |_, talk| {
+        preview.visit(app, Some(choices), |_, talk| {
             serde_json::to_writer(&mut out, talk).map_err(|_| Refusal::invalid(DISK))?;
             out.write_all(b"\n").map_err(|_| Refusal::invalid(DISK))
         })?;

@@ -717,9 +717,9 @@ const GOES: &[(TrashKind, &[&str])] = &[
     (
         TrashKind::DocsFolder,
         &[if cfg!(target_os = "macos") {
-            "docs_folders 1: agents device emptied_at inode name path trashed_at volume"
+            "docs_folders 1: agents device emptied_at inode name path revision trashed_at volume"
         } else {
-            "docs_folders 1: agents device emptied_at inode name path trashed_at"
+            "docs_folders 1: agents device emptied_at inode name path revision trashed_at"
         }],
     ),
     (

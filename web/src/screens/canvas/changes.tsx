@@ -7,11 +7,22 @@ import { whoIs } from '../../parts/notes/said.ts'
 import type { CanvasChange } from '../../wire/CanvasChange.ts'
 import { counted } from '../said/said.ts'
 
+function describe(change: CanvasChange, all: readonly CanvasChange[]) {
+  let original = change
+  let undone = false
+  while (original.undoes !== null) {
+    undone = !undone
+    const back = all.find(({ n }) => n === original.undoes)
+    if (!back || back.n >= original.n) return { said: 'Undid an earlier change', undone }
+    original = back
+  }
+  const what = original.say.trim() === '' ? `Changed ${counted(original.things.length, 'thing')}` : original.say
+  return { said: undone ? `Undid: ${what}` : original === change ? what : `Redid: ${what}`, undone }
+}
+
 /** What a change was, in the words of whoever made it. */
-export function changeSaid({ say, undoes, things }: CanvasChange, all: readonly CanvasChange[]): string {
-  const back = undoes === null ? undefined : all.find(({ n }) => n === undoes)
-  if (undoes !== null) return back ? `Undid: ${changeSaid(back, all)}` : 'Undid an earlier change'
-  return say.trim() === '' ? `Changed ${counted(things.length, 'thing')}` : say
+export function changeSaid(change: CanvasChange, all: readonly CanvasChange[]): string {
+  return describe(change, all).said
 }
 
 /** Everything that was done on the canvas, the newest first. Each can be taken back, unless agents went on from it. */
@@ -27,7 +38,8 @@ export function Changes({ changes, people, onTakeBack, onShow, off }: {
   return (
     <ul className="canvas-changes" aria-label="Changes">
       {changes.toReversed().map((change) => {
-        const said = changeSaid(change, changes)
+        const { said, undone } = describe(change, changes)
+        const action = undone ? 'Redo' : 'Undo'
         return (
           <li key={change.n} data-key={change.n}>
             <Face who={change.by} people={people} />
@@ -36,7 +48,7 @@ export function Changes({ changes, people, onTakeBack, onShow, off }: {
               <p><Words>{said}</Words>{change.note !== null && `, for note ${String(change.note)}`}</p>
               {gone.has(change.n) ? <p className="canvas-change-gone">Undone</p> : (
                 <p className="canvas-change-does">
-                  {!change.stays && <Button look="text" size="small" label={`Undo: ${said}`} off={off} onPress={() => { onTakeBack(change) }}>Undo</Button>}
+                  {!change.stays && <Button look="text" size="small" label={`${action}: ${said}`} off={off} onPress={() => { onTakeBack(change) }}>{action}</Button>}
                   <Button look="text" size="small" label={`Show: ${said}`} onPress={() => { onShow(change) }}>Show</Button>
                 </p>
               )}

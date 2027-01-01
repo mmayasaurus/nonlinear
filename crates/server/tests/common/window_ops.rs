@@ -92,6 +92,7 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             crew: 1,
             project: None,
         },
+        WindowOp::Bell(nonlinear_wire::BellTarget::Project(1)),
         WindowOp::SavedViews,
         WindowOp::AutomationRuns { team: "TST".into() },
         WindowOp::TryAutomation(automation(word)),
@@ -115,6 +116,16 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             since: 0,
         },
         WindowOp::WhoWaits { canvas: 0 },
+        WindowOp::CanvasAsks,
+        WindowOp::AnswerCanvasAsk {
+            ask: uuid::Uuid::nil(),
+            answer: nonlinear_wire::CanvasAnswer::No(word.into()),
+        },
+        WindowOp::PointAt(nonlinear_wire::PointAt {
+            canvas: 0,
+            window: uuid::Uuid::nil(),
+            on: vec![],
+        }),
         WindowOp::FinishShapes {
             canvas: 0,
             seen: 0,
@@ -220,6 +231,8 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             pick: word.into(),
             project: None,
             agents: false,
+            agent_write: false,
+            write: false,
             hidden: false,
         },
         WindowOp::ChangeDocsFolder {
@@ -228,7 +241,24 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             id: 1,
             project: None,
             agents: false,
+            agent_write: false,
+            write: false,
             hidden: false,
+        },
+        WindowOp::WriteDocsText {
+            id: 1,
+            revision: 0,
+            edit: nonlinear_wire::DocsEdit::Text {
+                path: word.into(),
+                base: String::new(),
+                text: word.into(),
+            },
+        },
+        WindowOp::DocsChanges {
+            before: None,
+            limit: None,
+            id: 1,
+            change: None,
         },
         WindowOp::ReadDocsFolder {
             visible: vec![],
@@ -316,6 +346,20 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
         }),
         WindowOp::GitHub,
         WindowOp::ReposToChoose,
+        WindowOp::Worktrees,
+        WindowOp::GitWork {
+            team: "TST".into(),
+            page: None,
+        },
+        WindowOp::SharedWork {
+            issue: "TST-1".into(),
+        },
+        WindowOp::WhereItWouldStart {
+            issue: "TST-1".into(),
+        },
+        WindowOp::ShowFolder {
+            issue: "TST-1".into(),
+        },
         WindowOp::MacShows,
         WindowOp::AskForNotices,
         WindowOp::OpenNoticeSettings,
@@ -648,6 +692,8 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             },
             same: Some(false),
         },
+        WindowOp::Finding,
+        WindowOp::ChangeFinding(nonlinear_wire::FindingAction::ReadNew),
     ]);
     ops
 }

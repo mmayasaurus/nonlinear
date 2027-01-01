@@ -27,7 +27,7 @@ export interface FindChatProps {
   onSearch: (words: string) => void
   /** What was found, and for which words. Until the answer to what is typed now is here, the old
       one stays, and it says that it is searching. */
-  found: { words: string; list: ChatList; isLoading?: boolean }
+  found: { words: string; list: ChatList; isLoading?: boolean; more?: (() => void) | undefined; reset?: () => void }
   /** Why the server looks for nothing, and for which words it said that. */
   noSearch?: { words: string; says: string } | undefined
   /** What tells where a chat's model runs. */
@@ -56,7 +56,7 @@ export function FindChat(props: FindChatProps) {
 function Inside({ onSearch, found, noSearch, models, more = {}, open, onOpen, hasTabs = false, trash, onClose }: FindChatProps) {
   const [typed, setTyped] = useState('')
   const [asTab, setAsTab] = useState(false)
-  const { chats, in_trash: inTrash } = found.list
+  const { chats, in_trash: inTrash = 0 } = found.list
   const words = typed.trim()
   /** What stands here isn't what was found for these words. */
   const no = noSearch?.words.trim() === words ? noSearch.says : undefined
@@ -73,11 +73,14 @@ function Inside({ onSearch, found, noSearch, models, more = {}, open, onOpen, ha
     // What was found for other words isn't what somebody is waiting for.
     if (one && !isOld) onOpen(one, isTab)
   }
-  const total = found.list.total
+  const total = found.list.total ?? chats.length
   const count = `${chats.length < total ? String(chats.length) + ' of ' : ''}${String(total)} ${total === 1 ? 'chat' : 'chats'}`
   return (
     <div
       className="chat-pick"
+      onScrollCapture={({ target }) => {
+        if (!isOld && target instanceof HTMLElement && target.scrollHeight - target.scrollTop - target.clientHeight < 600) found.more?.()
+      }}
       onFocusCapture={(event) => {
         lines.onFocusCapture(event)
         const key = event.target instanceof HTMLElement ? event.target.closest<HTMLElement>('[role=option]')?.dataset['key'] : undefined

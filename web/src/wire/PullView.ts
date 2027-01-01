@@ -2,11 +2,12 @@
 import type { PullDetails } from "./PullDetails.ts";
 import type { PullState } from "./PullState.ts";
 import type { PullStatus } from "./PullStatus.ts";
+import type { PullWork } from "./PullWork.ts";
 
 /**
  * A pull request as its issue shows it.
  */
-export type PullView = { repo: string, number: number, state: PullState, from_outside: boolean, status?: PullStatus, 
+export type PullView = { work?: PullWork, repo: string, number: number, state: PullState, from_outside: boolean, status?: PullStatus, 
 /**
  * Always a text from outside.
  */

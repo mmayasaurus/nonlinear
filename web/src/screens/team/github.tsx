@@ -5,6 +5,7 @@ import { Button } from '../../parts/button.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
 import { Empty } from '../../parts/empty.tsx'
 import { Field } from '../../parts/field.tsx'
+import { PageRows } from '../../parts/long-list.tsx'
 import { useNextLine } from '../../parts/lines.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Settings, SettingsLine } from '../../parts/settings.tsx'
@@ -32,6 +33,8 @@ export interface TeamGitHubProps {
   onLookAgain: () => void
   /** The repositories that the team has from now on. */
   onRepos: (repos: string[]) => void
+  /** One step behind this page, for the team and for each repository. */
+  settingHref?: (name: string) => string
   off?: string | undefined
 }
 
@@ -40,7 +43,7 @@ const isSame = (one: string, other: string) => one.toLowerCase() === other.toLow
 
 /** The repositories that a team's pull requests are in, and what is missing for that. */
 export function TeamGitHub(props: TeamGitHubProps) {
-  const { team, now, isChoosing, onChoosing, onSignIn, isSigningIn = false, onLookAgain, onRepos, off } = props
+  const { team, now, isChoosing, onChoosing, onSignIn, isSigningIn = false, onLookAgain, onRepos, off, settingHref } = props
   const list = useNextLine()
   if (!now) return <p className="team-looking" role="status">Checking GitHub…</p>
   if (now.gh === 'not_there') {
@@ -82,23 +85,28 @@ export function TeamGitHub(props: TeamGitHubProps) {
       <Settings
         label={`Repositories of ${team.name}`}
         place="team-github"
-        intro={gh !== 'off' && 'Nonlinear normally checks these repositories once a minute. An open pull request can move a linked issue to In review. Merging into the default branch can move it to Done or Needs a check.'}
+        intro={gh !== 'off' && <>{team.repos.length > 0 && counted(team.repos.length, 'repository', 'repositories') + '. '}Nonlinear normally checks these repositories once a minute. A pull request that finishes an issue can move it to In review. Merging into the default branch can move it to Done or Needs a check.</>}
         foot={`An issue is found by its ID, such as ${team.prefix}-21: in the name of the branch, in the title, or after “Fixes” in the text.`}
       >
         {gh === 'off' && <SettingsLine name="GitHub isn’t asked here" state="This copy of Nonlinear asks GitHub nothing." />}
         {typeof gh === 'object' && 'away' in gh && <SettingsLine name="GitHub isn’t responding" tone="prog" state={<>Not since <When at={gh.away.since} form="at" />. It is tried again by itself.</>} />}
         {typeof gh === 'object' && 'waits' in gh && <SettingsLine name="GitHub paused requests" tone="prog" state={<>It answers again <When at={gh.waits.until} form="at" />. Nothing is lost.</>} />}
         {now.allowance && <Allowance budget={now.allowance} />}
-        {team.repos.map((name) => (
+        {settingHref && (
+          <SettingsLine name="Merging" state="Who may merge, how, and what counts if there are no checks."
+            action={<Button href={settingHref('merging')}>Merging</Button>} />
+        )}
+        <PageRows rows={team.repos} root=".settings">{(name) => (
           <Repo
             key={name}
             name={name}
+            settings={settingHref?.(name)}
             now={now.repos.find((one) => isSame(one.name, name))}
             off={off}
             onChoose={() => { onChoosing(true) }}
             onUnlink={() => { onRepos(team.repos.filter((one) => one !== name)) }}
           />
-        ))}
+        )}</PageRows>
         <li className="team-list-more">
           <Button look="quiet" size="medium" icon="plus" off={off ?? (gh === 'off' ? 'This copy of Nonlinear asks GitHub nothing' : undefined)} onPress={() => { onChoosing(true) }}>Add a repository</Button>
         </li>
@@ -108,7 +116,7 @@ export function TeamGitHub(props: TeamGitHubProps) {
   )
 }
 
-function Repo({ name, now, off, onChoose, onUnlink }: { name: string; now: RepoNow | undefined; off: string | undefined; onChoose: () => void; onUnlink: () => void }) {
+function Repo({ name, now, off, settings, onChoose, onUnlink }: { name: string; now: RepoNow | undefined; off: string | undefined; settings: string | undefined; onChoose: () => void; onUnlink: () => void }) {
   if (now?.gone) {
     return (
       <SettingsLine
@@ -131,7 +139,10 @@ function Repo({ name, now, off, onChoose, onUnlink }: { name: string; now: RepoN
       name={name}
       state={now?.trouble ?? (now?.looked_at ? <>Looked <Ago at={now.looked_at} /></> : 'Not checked yet')}
       {...(now?.trouble != null && { tone: 'prog' as const })}
-      action={<Button look="quiet" off={off} label={`Unlink ${name}`} onPress={onUnlink}>Unlink</Button>}
+      action={<>
+        {settings && <Button href={settings} label={`Settings for ${name}`}>Settings</Button>}
+        <Button look="quiet" off={off} label={`Unlink ${name}`} onPress={onUnlink}>Unlink</Button>
+      </>}
     />
   )
 }

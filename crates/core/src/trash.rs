@@ -434,18 +434,18 @@ impl Binned {
                 return Binned::numbered(conn, TrashKind::Page, id).map(Some);
             }
         }
-        let canvas = if self.kind == TrashKind::Note {
+        let (canvas, page) = if self.kind == TrashKind::Note {
             conn.query_row(
-                "SELECT pin_ref FROM notes WHERE id=?1 AND pin_kind='canvas'",
+                "SELECT CASE WHEN pin_kind='canvas' THEN pin_ref END, CASE WHEN pin_kind='page' THEN pin_ref END FROM notes WHERE id=?1",
                 [self.id],
-                |r| r.get(0),
-            )
-            .optional()?
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?
         } else {
-            None
+            (None, None)
         };
         for (kind, id) in [
             (TrashKind::Canvas, canvas),
+            (TrashKind::Page, page),
             (TrashKind::Issue, self.issue),
             (TrashKind::Project, self.project),
             (TrashKind::Team, self.team),
@@ -538,6 +538,13 @@ impl Binned {
             table(self.kind)
         );
         tx.conn.execute(&sql, params![since, self.id])?;
+        if self.kind == TrashKind::View {
+            // On return, start with what fits then. Nothing waits in the trash.
+            tx.conn.execute(
+                "UPDATE saved_views SET bell_matches=NULL,bell_due=NULL,bell_day=NULL WHERE id=?1",
+                [self.id],
+            )?;
+        }
         if self.kind == TrashKind::OwnField {
             crate::own_fields::refresh(tx.conn, self.id)?;
         }
@@ -698,7 +705,7 @@ pub(crate) fn put_in(tx: &Tx, one: &Binned, again: Option<&Event>) -> Result<(),
             one.mark(tx, Some(tx.now))?;
             crate::chat_context::revoke(tx, "project", one.id)?;
             tx.conn.execute(
-                "UPDATE docs_folders SET agents=0 WHERE project_id=?1 AND agents",
+                "UPDATE docs_folders SET agents=0,write_allowed=0,revision=revision+1 WHERE project_id=?1 AND (agents OR write_allowed)",
                 [one.id],
             )?;
             one.said().save(tx, "project.trash")?;
@@ -707,6 +714,7 @@ pub(crate) fn put_in(tx: &Tx, one: &Binned, again: Option<&Event>) -> Result<(),
                     "UPDATE issues SET trashed_at = ?1, trashed_with = ?2 WHERE id = ?3",
                     params![tx.now, one.id, issue],
                 )?;
+                crate::pulls::issue_link_changed(tx, issue)?;
                 went_along(one.id, issue).save(tx, "issue.trash")?;
             }
             return Ok(());
@@ -720,7 +728,7 @@ pub(crate) fn put_in(tx: &Tx, one: &Binned, again: Option<&Event>) -> Result<(),
             for project in projects.query_map([one.id], |r| r.get(0))? {
                 crate::chat_context::revoke(tx, "project", project?)?;
             }
-            tx.conn.execute("UPDATE docs_folders SET agents=0 WHERE agents AND project_id IN (SELECT id FROM projects WHERE team_id=?1)", [one.id])?;
+            tx.conn.execute("UPDATE docs_folders SET agents=0,write_allowed=0,revision=revision+1 WHERE (agents OR write_allowed) AND project_id IN (SELECT id FROM projects WHERE team_id=?1)", [one.id])?;
         }
         TrashKind::Issue
         | TrashKind::Comment
@@ -747,6 +755,11 @@ pub(crate) fn put_in(tx: &Tx, one: &Binned, again: Option<&Event>) -> Result<(),
         end_in_the_trash(tx, one.id)?;
     }
     one.mark(tx, Some(tx.now))?;
+    match one.kind {
+        TrashKind::Team => crate::pulls::forget_unlinked(tx, one.id, None)?,
+        TrashKind::Issue => crate::pulls::issue_link_changed(tx, one.id)?,
+        _ => {}
+    }
     if let Some(issue) = one.issue {
         touch(tx, issue)?;
     }
@@ -766,8 +779,10 @@ pub(crate) fn put_in(tx: &Tx, one: &Binned, again: Option<&Event>) -> Result<(),
         TrashKind::Message => "message.trash",
         TrashKind::DocsFolder => {
             // Restoring the connection must never restore an old grant to agents.
-            tx.conn
-                .execute("UPDATE docs_folders SET agents=0 WHERE id=?1", [one.id])?;
+            tx.conn.execute(
+                "UPDATE docs_folders SET agents=0,write_allowed=0,revision=revision+1 WHERE id=?1",
+                [one.id],
+            )?;
             "docs_folder.trash"
         }
         TrashKind::Page => "page.trash",
@@ -901,7 +916,10 @@ pub(crate) fn take_out(
     let mut back = Vec::new();
     let mut team = one.team;
     match one.kind {
-        TrashKind::Issue => back.push(On::Issue(one.id)),
+        TrashKind::Issue => {
+            crate::pulls::issue_link_changed(tx, one.id)?;
+            back.push(On::Issue(one.id));
+        }
         TrashKind::Project => {
             back.push(On::Project(one.id));
             for issue in issues_in(conn, one.id, Some(one.id))? {
@@ -909,11 +927,13 @@ pub(crate) fn take_out(
                     "UPDATE issues SET trashed_at = NULL, trashed_with = NULL WHERE id = ?1",
                     [issue],
                 )?;
+                crate::pulls::issue_link_changed(tx, issue)?;
                 went_along(one.id, issue).save(tx, "issue.put_back")?;
                 back.push(On::Issue(issue));
             }
         }
         TrashKind::Team => {
+            crate::git_work::check_team_links(conn, one.id)?;
             team = Some(one.id);
             // The lead could have gone into the trash while every other
             // team was there too. Now there is somebody to take over.

@@ -7,7 +7,7 @@ import { nameKey } from '../files/kinds.ts'
 import { anew } from './copies.ts'
 import { recolorForDark } from './picture/pixels.ts'
 import { isKnown, type Board, type Shape } from './sync.ts'
-import { isDark, pictureOfScreen, standalone, type ScreensToSave } from './screen-picture.ts'
+import { isDark, NotThere, pictureOfScreen, standalone, type ScreensToSave } from './screen-picture.ts'
 import { beginningOf, labelIn, screensOf, textIn } from './said.ts'
 
 // The only file that calls Excalidraw, because its next version changes these calls. It is loaded once a
@@ -303,9 +303,10 @@ export function addPicture(api: Api, picture: { sha: string; type: string; data:
 
 /** A picture of one spot, `margin` around it, with the mark drawn on it. `under` draws the screens, which
     lie below everything else. */
-export async function pictureOf(api: Api, area: Area, margin: number, mark: (on: CanvasRenderingContext2D) => void, under: (on: CanvasRenderingContext2D, area: Area) => Promise<void> = () => Promise.resolve()): Promise<Blob | null> {
+export async function pictureOf(api: Api, area: Area, margin: number, mark: (on: CanvasRenderingContext2D) => void, under: (on: CanvasRenderingContext2D, area: Area) => Promise<void> = () => Promise.resolve(), omit?: readonly string[]): Promise<Blob | null> {
   const [x, y, w, h] = [area.x - margin, area.y - margin, area.w + 2 * margin, area.h + 2 * margin]
   const near = api.getSceneElements().filter((one) => {
+    if (omit?.includes(one.id)) return false
     const [left, top, right, bottom] = getCommonBounds([one])
     return right >= x && left <= x + w && bottom >= y && top <= y + h
   })
@@ -372,7 +373,18 @@ export interface HowToSave {
   scale: 1 | 2
   /** White below it, instead of nothing. */
   hasGround: boolean
+  /** Only this place of the canvas, for a PNG. */
+  within?: Area | null
+  /** Its longer side in pixels, for a PNG that an agent looks at. */
+  most?: number
+  /** How long each screen may take, if that isn't as long as usual. */
+  patience?: number
+  /** Nobody waits for it anymore. */
+  isOver?: AbortSignal
 }
+/** Of a picture with this longer side, an agent's model sees at most this share of a square undiminished: 1.2
+    megapixels for 1,568 pixels. */
+const SHARE = 1_200_000 / 1_568 ** 2
 /** No web view makes a picture that is longer. */
 const LONGEST = 8_192
 /** Around a drawing. A screen fills its picture by itself. */
@@ -392,9 +404,18 @@ function asGiven(all: readonly Shape[], files: BinaryFiles): { shapes: Shape[]; 
   }
 }
 
+/** Those that lie in a place, or only touch it. An arrow can begin at any of its ends, and a shape can be turned. */
+export const near = (shapes: readonly Shape[], { x, y, w, h }: Area): Shape[] => shapes.filter((shape) => {
+  const [left, top, right, bottom] = getCommonBounds(asElements([shape]))
+  return right >= x && left <= x + w && bottom >= y && top <= y + h
+})
+
 /** A file of these shapes. One screen alone is cut off at its edges, with all that lies on it. */
 export async function fileOf(all: readonly Shape[], ids: readonly string[] | null, kept: BinaryFiles, how: HowToSave, screens: ScreensToSave): Promise<{ picture: Blob; words: string }> {
-  const selected = shapesOf(all, ids)
+  const { within, most = LONGEST } = how
+  const those = shapesOf(all, ids)
+  const selected = within ? near(those, within) : those
+  if (within && selected.length === 0) throw new NotThere('That area is empty. Check the coordinates or choose another area.')
   const { shapes: chosen, files } = asGiven(selected, kept)
   const byId = new Map(screens.things.map((thing) => [thing.id, thing]))
   const images: Shape[] = []
@@ -403,13 +424,14 @@ export async function fileOf(all: readonly Shape[], ids: readonly string[] | nul
     if (frame.type !== 'frame') continue
     const thing = byId.get(frame.id)
     if (!thing?.screen?.html) continue
+    how.isOver?.throwIfAborted()
     const isAlone = how.as === 'html' && ids?.length === 1 && ids[0] === frame.id
-    const page = await screens.getScreen(thing, isAlone)
+    const page = await screens.getScreen(thing, { toSave: isAlone })
     if (page.version !== thing.screen.version) throw new Error('This screen changed. Reopen the dialog and try again.')
     if (isAlone) {
       return { picture: standalone(page.html, screens.look, isDark(frame)), words: '' }
     }
-    const { dataURL, words, ...place } = await pictureOfScreen(frame, page, screens.look, how.scale)
+    const { dataURL, words, ...place } = await pictureOfScreen(frame, page, screens.look, how.scale, how.patience, how.isOver)
     if (words) text.push(words)
     const fileId = crypto.randomUUID()
     files[fileId] = { id: fileId, mimeType: 'image/png', created: 0, dataURL } as unknown as BinaryFileData
@@ -436,10 +458,14 @@ export async function fileOf(all: readonly Shape[], ids: readonly string[] | nul
     const drawn = await (exportToSvg as (of: object) => Promise<SVGSVGElement>)(given)
     return { picture: new Blob([new XMLSerializer().serializeToString(drawn)], { type: 'image/svg+xml' }), words }
   }
+  how.isOver?.throwIfAborted()
+  // It cuts a picture off at a frame, and needs only its edges. What lies in another frame would be left out.
+  const edges = within && asShapes(convertToExcalidrawElements([{ type: 'rectangle', x: within.x, y: within.y, width: within.w, height: within.h }]))[0]
   const drawn = await (exportToCanvas as (of: object) => Promise<HTMLCanvasElement>)({
     ...given,
+    ...(edges && { elements: elements.map((one) => ({ ...one, frameId: null })), exportPadding: 0, exportingFrame: edges }),
     getDimensions: (width: number, height: number) => {
-      const scale = Math.min(how.scale, LONGEST / Math.max(width, height))
+      const scale = Math.min(how.scale, LONGEST / Math.max(width, height), most / Math.max(width, height), how.most === undefined ? Infinity : Math.sqrt((most ** 2 * SHARE) / (width * height)))
       return { width: width * scale, height: height * scale, scale }
     },
   })
@@ -449,7 +475,7 @@ export async function fileOf(all: readonly Shape[], ids: readonly string[] | nul
 }
 
 /** The same without an open canvas: what the server has, drawn as somebody would see it. */
-export async function pictureOfThings(screens: ScreensToSave, ids: readonly string[] | null, getPicture: (sha: string) => Promise<{ type: string; data: string }>) {
+export async function pictureOfThings(screens: ScreensToSave, ids: readonly string[] | null, getPicture: (sha: string) => Promise<{ type: string; data: string }>, how: Partial<HowToSave> = {}) {
   const { things } = screens
   await lettersFor(things)
   const files: Record<string, unknown> = {}
@@ -460,7 +486,7 @@ export async function pictureOfThings(screens: ScreensToSave, ids: readonly stri
     const its = await getPicture(id).catch(() => null)
     if (its) files[id] = { id, dataURL: its.data, mimeType: its.type, created: 0 }
   }))
-  return fileOf(toWhole(things, [], things), ids, files as BinaryFiles, { as: 'png', scale: 1, hasGround: true }, screens)
+  return fileOf(toWhole(things, [], things), ids, files as BinaryFiles, { as: 'png', scale: 1, hasGround: true, ...how }, screens)
 }
 
 /** The drawing in a file of Excalidraw's. `null`: it is none. */

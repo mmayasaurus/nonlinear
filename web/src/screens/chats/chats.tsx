@@ -77,7 +77,10 @@ export function Chats(props: ChatsProps) {
     startNew()
   }, [startNew, off])
   const box = useRef<HTMLDivElement>(null)
-  const close = () => { setShows(null) }
+  const close = () => {
+    if (shows === 'find') found.reset?.()
+    setShows(null)
+  }
   const onKey = useEffectEvent((event: KeyboardEvent) => {
     if (!event.metaKey || !event.altKey || isComposing(event) || event.defaultPrevented || document.querySelector('.veil, .pop, .picture-editor')) return
     if (!box.current?.contains(event.target as Node) && !box.current?.closest('main')?.matches(':focus') && event.target !== document.body) return

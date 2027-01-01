@@ -1,6 +1,7 @@
 import type { Area } from '../../wire/Area.ts'
 import type { ProjectLook } from '../../wire/ProjectLook.ts'
 import type { ScreenPart } from '../../wire/ScreenPart.ts'
+import type { Shown } from './screens.tsx'
 import { inMode } from './mode.ts'
 
 // What is done with the page inside of a frame: writing a screen into it, finding the part below a spot, and
@@ -58,6 +59,16 @@ export function elementOf(doc: Document, path: string): Element | null {
   let one: Element | null = doc.body
   for (const step of path === '' ? [] : path.split('/')) one = one?.children[Number(step)] ?? null
   return one
+}
+
+/** A saved path identifies the original node, even when another part has
+    moved into its place in the preview. Unsaved copies have no original. */
+export function previewPart(screen: Pick<Shown, 'parts' | 'originals'>, path: string, name: string | null) {
+  const matches = [...screen.parts.values()].filter((part) => {
+    const saved = screen.originals.get(part)
+    return saved && (name === null ? saved.path === path && saved.name === null : saved.name === name)
+  })
+  return matches.length === 1 ? matches[0] : undefined
 }
 
 /** The part at a spot of the screen, in its own pixels. */
@@ -124,11 +135,11 @@ function addressOf(doc: Document, w: number, h: number): string {
 
 /** One frame at a time: a list of canvases can have many screens. */
 let before: Promise<unknown> = Promise.resolve()
-/** The same for a screen that nobody has opened, for the small pictures. It stands in a frame for a moment, out
-    of sight: only there it looks as it will. `isOver`: nobody waits for it anymore, so it isn't drawn, and the
-    next one takes its turn. */
-export function pictureOfHtml(html: string, css: string, isDark: boolean, w: number, h: number, isOver: AbortSignal, onText?: (text: string) => void): Promise<string> {
-  const next = before.then(() => new Promise<string>((done, fail) => {
+/** Does something with the page of a screen that nobody has opened. It stands in a frame for a moment, out of
+    sight: only there it looks as it will. `isOver`: nobody waits for it anymore, so it isn't drawn, and the
+    next one takes its turn. `patience`: for somebody who waits for nothing else. */
+export function inFrame<T>(html: string, css: string, isDark: boolean, w: number, h: number, isOver: AbortSignal, work: (doc: Document) => T | Promise<T>, patience = PATIENCE): Promise<T> {
+  const next = before.then(() => new Promise<T>((done, fail) => {
     isOver.throwIfAborted()
     const frame = document.createElement('iframe')
     frame.setAttribute('sandbox', 'allow-same-origin')
@@ -142,17 +153,16 @@ export function pictureOfHtml(html: string, css: string, isDark: boolean, w: num
       then()
     }
     const no = () => { end(() => { fail(new Error('The screen didn’t load.')) }) }
-    const late = setTimeout(no, PATIENCE)
+    const late = setTimeout(no, patience)
     isOver.addEventListener('abort', no)
     frame.onerror = no
-    frame.onload = () => {
+    frame.onload = async () => {
       try {
         const doc = frame.contentDocument
         if (!doc) throw new Error('The screen didn’t load.')
         fill(doc, html, css, isDark)
-        onText?.(doc.body.innerText)
-        const address = addressOf(doc, w, h)
-        end(() => { done(address) })
+        const made = await work(doc)
+        end(() => { done(made) })
       } catch {
         no()
       }
@@ -163,18 +173,25 @@ export function pictureOfHtml(html: string, css: string, isDark: boolean, w: num
   before = next.catch(() => undefined)
   return next
 }
+/** The address of a picture of such a screen, for the small pictures and for an agent. */
+export function pictureOfHtml(html: string, css: string, isDark: boolean, w: number, h: number, isOver: AbortSignal, onText?: (text: string) => void, patience?: number): Promise<string> {
+  return inFrame(html, css, isDark, w, h, isOver, (doc) => {
+    onText?.(doc.body.innerText)
+    return addressOf(doc, w, h)
+  }, patience)
+}
 
 /** A picture of a screen as it stands in its frame. Nothing comes back if this screen can't be written that way. */
 export function drawnScreen(doc: Document, w: number, h: number): Promise<HTMLImageElement | null> {
   return imageAt(addressOf(doc, w, h))
 }
 
-export async function imageAt(address: string): Promise<HTMLImageElement | null> {
+export async function imageAt(address: string, patience = PATIENCE): Promise<HTMLImageElement | null> {
   const picture = new Image()
   const isThere = new Promise<boolean>((done) => {
     picture.onload = () => { done(true) }
     picture.onerror = () => { done(false) }
-    setTimeout(() => { done(false) }, PATIENCE)
+    setTimeout(() => { done(false) }, patience)
   })
   picture.src = address
   return (await isThere) ? picture : null

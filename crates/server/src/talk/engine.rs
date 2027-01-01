@@ -53,7 +53,7 @@ impl Begun {
         Self(AtomicI32::new(process.pid.cast_signed()), Some(process))
     }
 
-    pub(super) fn set(&self, pid: i32) {
+    pub(crate) fn set(&self, pid: i32) {
         self.0.store(pid, Ordering::SeqCst);
     }
 

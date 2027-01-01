@@ -19,7 +19,7 @@ pub(crate) fn is_a_name(name: &str) -> bool {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
 }
 
-fn is_a_length(value: &str) -> bool {
+pub(super) fn is_a_length(value: &str) -> bool {
     let number = value.trim_end_matches(|c: char| c.is_ascii_alphabetic() || c == '%');
     let unit = &value[number.len()..];
     number

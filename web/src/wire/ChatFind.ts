@@ -13,4 +13,4 @@ words: string,
 /**
  * How many at most. 0 means 1,000, which is also the most.
  */
-limit: number, after?: number, };
+limit: number, after?: [number, number], };

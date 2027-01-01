@@ -21,6 +21,7 @@ use tokio::time::timeout;
 use uuid::Uuid;
 
 use crate::auth::Caller;
+use crate::canvas_asks::{self, Seen};
 use crate::copies::Copies;
 use crate::door::{App, blocking, without_folder};
 use crate::listen::Link;
@@ -83,6 +84,8 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::CanvasHtml { .. } => ("canvas html", Looks),
         Op::CanvasPicture(_) => ("canvas picture", Works),
         Op::CanvasLook(_) => ("canvas look", Looks),
+        Op::CanvasShot(_) => ("canvas shot", Looks),
+        Op::CanvasCheck(_) => ("canvas check", Looks),
         Op::Owner(OwnerOp::ChangePart(_)) => ("change part", Owner),
         Op::Owner(OwnerOp::ScreenBack { .. }) => ("screen back", Owner),
         Op::Owner(OwnerOp::AskScreens(_)) => ("ask screens", Owner),
@@ -97,6 +100,10 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::CanvasSince { .. }) => ("canvas since", Shows),
         Op::Window(WindowOp::FinishShapes { .. }) => ("finish shapes", Sets),
         Op::Window(WindowOp::WhoWaits { .. }) => ("who waits", Shows),
+        // They change nothing of Nonlinear's: what they say is only in memory.
+        Op::Window(WindowOp::CanvasAsks) => ("canvas asks", Shows),
+        Op::Window(WindowOp::AnswerCanvasAsk { .. }) => ("answer canvas ask", Shows),
+        Op::Window(WindowOp::PointAt(_)) => ("point at", Shows),
         Op::Rooms => ("rooms", Looks),
         Op::Say(_) => ("say", Works),
         Op::ReadNew => ("read new", Works),
@@ -109,6 +116,11 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Roadmap => ("roadmap", Looks),
         Op::Owner(OwnerOp::SaveInitiative { .. }) => ("save initiative", Owner),
         Op::Owner(OwnerOp::CycleDates { .. }) => ("cycle dates", Owner),
+        Op::Votes { .. } => ("votes", Looks),
+        Op::Vote { .. } => ("vote", Works),
+        Op::Owner(OwnerOp::AskForVote { .. }) => ("ask for vote", Owner),
+        Op::Owner(OwnerOp::EndVote { .. }) => ("end vote", Owner),
+        Op::Owner(OwnerOp::SettleVote { .. }) => ("settle vote", Owner),
         Op::Automations { .. } => ("automations", Looks),
         Op::Window(WindowOp::AutomationRuns { .. }) => ("automation runs", Shows),
         Op::Window(WindowOp::TryAutomation(_)) => ("try automation", Shows),
@@ -137,10 +149,13 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Owner(OwnerOp::PublishUpdate { .. }) => ("publish update", Owner),
         Op::Folders => ("folders", Looks),
         Op::Folder { .. } => ("folder", Looks),
+        Op::EditFolder { .. } => ("edit folder", Works),
         Op::Window(WindowOp::ShowDocsItem { .. }) => ("show docs item", Shows),
         Op::Window(WindowOp::PickDocsFolder { .. }) => ("pick docs folder", Shows),
         Op::Window(WindowOp::AddDocsFolder { .. }) => ("add docs folder", Sets),
         Op::Window(WindowOp::ChangeDocsFolder { .. }) => ("change docs folder", Sets),
+        Op::Window(WindowOp::WriteDocsText { .. }) => ("write docs text", Sets),
+        Op::Window(WindowOp::DocsChanges { .. }) => ("docs changes", Shows),
         Op::Window(WindowOp::ReadDocsFolder { .. }) => ("read docs folder", Shows),
         Op::Pages { .. } => ("pages", Looks),
         Op::Page { .. } => ("page", Looks),
@@ -184,6 +199,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Handoff { .. } => ("handoff", Works),
         Op::Attach { .. } => ("attach", Works),
         Op::AttachToPage { .. } => ("attach to page", Works),
+        Op::AttachText { .. } => ("edit attached text", Works),
         Op::Prove { .. } => ("prove", Works),
         Op::Check { .. } => ("check", Works),
         Op::Ask(_) => ("ask", Works),
@@ -203,6 +219,8 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Owner(OwnerOp::AddProject(_)) => ("add project", Owner),
         Op::Owner(OwnerOp::NotRelated { .. }) => ("not related", Owner),
         Op::Owner(OwnerOp::AddStatus { .. }) => ("add status", Owner),
+        Op::Owner(OwnerOp::Follow { .. }) => ("follow", Owner),
+        Op::Owner(OwnerOp::ViewBell { .. }) => ("view bell", Owner),
         Op::Owner(OwnerOp::SaveView(_)) => ("save view", Owner),
         Op::Owner(OwnerOp::SetFavorites(_)) => ("set favorites", Owner),
         Op::Owner(OwnerOp::Snooze(_)) => ("snooze", Owner),
@@ -286,6 +304,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::SeenRoom { .. }) => ("seen room", Stores),
         Op::Window(WindowOp::ListRoom { .. }) => ("list room", Stores),
         Op::Window(WindowOp::Rows(_)) => ("rows", Shows),
+        Op::Window(WindowOp::Bell(_)) => ("bell", Shows),
         Op::Window(WindowOp::SavedViews) => ("saved views", Shows),
         Op::Window(WindowOp::Favorites) => ("favorites", Shows),
         Op::Window(WindowOp::Snoozed) => ("snoozed", Shows),
@@ -324,6 +343,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::DraftsNamed { .. }) => ("drafts named", Shows),
         Op::Window(WindowOp::GitHub) => ("github", Shows),
         Op::Window(WindowOp::ReposToChoose) => ("repos to choose", Shows),
+        Op::Window(WindowOp::Worktrees) => ("worktrees", Shows),
         Op::Window(WindowOp::CodeFolders { .. }) => ("code folders", Shows),
         Op::Window(WindowOp::CodeLook { .. }) => ("code look", Shows),
         Op::Window(WindowOp::CodeFile { .. }) => ("code file", Shows),
@@ -429,6 +449,20 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::KeepTabs { .. }) => ("keep tabs", Sets),
         Op::Window(WindowOp::KeepLately { .. }) => ("keep lately", Sets),
         Op::Window(WindowOp::Lately) => ("lately", Shows),
+        Op::Repo { .. } => ("repo", Looks),
+        Op::Started { .. } => ("started", Works),
+        Op::ToMerge { .. } => ("to merge", Works),
+        Op::Owner(OwnerOp::MergeRules { .. }) => ("merge rules", Owner),
+        Op::Owner(OwnerOp::WorkRepo { .. }) => ("work repo", Owner),
+        Op::Owner(OwnerOp::WorkFolder { .. }) => ("work folder", Owner),
+        Op::Owner(OwnerOp::MayMerge { .. }) => ("may merge", Owner),
+        Op::Owner(OwnerOp::LinkPull { .. }) => ("link pull", Owner),
+        Op::Owner(OwnerOp::TrustAuthor { .. }) => ("trust author", Owner),
+        Op::Window(WindowOp::GitWork { .. }) => ("git work", Shows),
+        Op::Window(WindowOp::WhereItWouldStart { .. }) => ("where it would start", Shows),
+        Op::Window(WindowOp::ShowFolder { .. }) => ("show folder", Shows),
+        Op::Owner(OwnerOp::GoesFirst { .. }) => ("goes first", Owner),
+        Op::Window(WindowOp::SharedWork { .. }) => ("shared work", Shows),
         Op::Window(WindowOp::CodeOpen { .. }) => ("code open", Shows),
         Op::Window(WindowOp::CodeSave { .. }) => ("code save", Sets),
         Op::Window(WindowOp::CodeDrafts { .. }) => ("code drafts", Shows),
@@ -437,6 +471,10 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::Tools) => ("tools", Shows),
         Op::Window(WindowOp::SetChatContext { .. }) => ("set chat context", Stores),
         Op::Window(WindowOp::SameTool { .. }) => ("same tool", Stores),
+        Op::Find { .. } => ("find", Looks),
+        Op::Map { .. } => ("map", Looks),
+        Op::Window(WindowOp::Finding) => ("finding", Shows),
+        Op::Window(WindowOp::ChangeFinding(_)) => ("change finding", Sets),
     }
 }
 
@@ -743,6 +781,13 @@ pub(crate) async fn answer(
             news.await;
         }
     }
+    // Neither must one that waits for a window.
+    let seen = match &call.op {
+        Ok(op) if allowed(caller, call.needs).is_ok() => {
+            canvas_asks::ask(app, caller.actor(), op, link).await
+        }
+        _ => None,
+    };
     // Where it comes from is looked up while nobody waits for it.
     let visitor = visitor(app, caller, &call.place).await;
     if let Ok(Some(who)) = &visitor {
@@ -793,7 +838,7 @@ pub(crate) async fn answer(
     let place = Arc::clone(&app.at_once).acquire_owned().await.ok();
     let app = Arc::clone(app);
     blocking(move || {
-        let answer = work_on(&app, caller, call, visitor);
+        let answer = work_on(&app, caller, call, visitor, seen);
         if let (Some((crew, run, process)), Ok((Value::String(session), ..))) = (launcher, &answer)
         {
             crate::running::signed_on(&app, crew, &run, session, process);
@@ -811,6 +856,7 @@ fn work_on(
     caller: Caller,
     call: Arrived,
     visitor: Result<Option<Visitor>, Refusal>,
+    seen: Option<Result<Seen, Refusal>>,
 ) -> Result<Answered, Refusal> {
     let Arrived { needs, op, .. } = call;
     let writing_page = matches!(&op, Ok(Op::WritePage(_)));
@@ -842,6 +888,7 @@ fn work_on(
             is_there: call.is_there,
             visitor: None,
             is_read: call.is_read,
+            seen,
             ctx: Ctx {
                 actor: caller.actor(),
                 session: None,
@@ -1076,6 +1123,8 @@ struct Asked<'a> {
     is_read: bool,
     /// As in `Call`.
     with: Option<&'a RunsWith>,
+    /// What a window said, for a call that needs one.
+    seen: Option<Result<Seen, Refusal>>,
     ctx: Ctx,
 }
 
@@ -1239,10 +1288,22 @@ impl Asked<'_> {
         newest: &mut Option<Newest>,
         beside: &mut Option<Beside>,
     ) -> Result<Value, Refusal> {
+        let seen = self.seen.take();
         let (store, ctx) = (&self.app.store, &self.ctx);
         match op {
+            Op::CanvasShot(_) | Op::CanvasCheck(_) => {
+                let seen = seen.unwrap_or_else(|| Err(Refusal::crashed()))?;
+                canvas_asks::give(self.app, ctx.actor, &op, &seen)
+            }
             Op::Wait { canvas, after, .. } => value(store.canvas_news(ctx.actor, canvas, after)),
-            Op::Canvas { id, at } => value(store.canvas(ctx.actor, id, at)),
+            Op::Canvas { id, at } => {
+                let mut view = store.canvas(ctx.actor, id, at)?;
+                if at.is_none() && self.caller != Caller::Window {
+                    let on = self.app.live.canvas_asks.pointed(id);
+                    view.pointing = store.pointed(ctx.actor, id, on)?;
+                }
+                value(Ok(view))
+            }
             Op::CanvasList(of) => value(store.canvases(ctx.actor, of)),
             Op::CanvasNew(new) => value(store.add_canvas(ctx, new)),
             Op::CanvasDraw(draw) => {
@@ -1282,6 +1343,9 @@ impl Asked<'_> {
             }
             Op::CanvasLook(canvas) => value(store.canvas_look(ctx.actor, canvas)),
             Op::Notes(of) => {
+                if matches!(of, NotesOf::PagePart { .. }) {
+                    return value(store.notes_part(ctx.actor, of));
+                }
                 // The window only counts all of them. It asks for those of an issue to show them.
                 let counts = self.caller == Caller::Window && matches!(of, NotesOf::All);
                 let mut notes = store.notes(ctx.actor, of)?;
@@ -1378,6 +1442,10 @@ impl Asked<'_> {
             Op::Automations { team } => value(store.automations(ctx.actor, &team)),
             Op::Templates { team } => value(store.templates(ctx.actor, team.as_deref())),
             Op::Rules => value(store.rules_for(ctx)),
+            Op::Votes { id, rounds, after } => {
+                value(store.votes(ctx.actor, id.as_deref(), rounds, after))
+            }
+            Op::Vote { id, size, why } => value(store.vote(ctx, &id, size, &why)),
             Op::Triage { team } => value(store.triage(ctx, team.as_deref())),
             Op::Judge { ids, verdict } => value(store.judge(ctx, &ids, &verdict)),
             Op::Submit {
@@ -1414,6 +1482,12 @@ impl Asked<'_> {
             Op::Folder { name, path, offset } => {
                 crate::docs_folders::for_agent(self.app, ctx, &name, path, offset)
             }
+            Op::EditFolder {
+                name,
+                path,
+                from,
+                text,
+            } => crate::docs_folders::edit_shared(self.app, ctx, &name, path, from, text),
             Op::Pages { project, words } => value(store.pages(ctx, project, &words)),
             Op::Page {
                 page,
@@ -1452,7 +1526,44 @@ impl Asked<'_> {
             Op::View { id } => value(store.view_issue_for(ctx, &id)),
             Op::Links { id } => value(store.links(&id)),
             Op::Comments { id } => value(store.view_issue(&id).map(|issue| issue.comments)),
-            Op::File { id, version } => value(store.attached_file_for(ctx, id, version)),
+            Op::File { id, version } => value(store.read_attachment(ctx, id, version)),
+            Op::Map { name, all } => value(store.page_map(ctx, name.as_deref(), all)),
+            Op::Find {
+                words,
+                limit,
+                how,
+                expand,
+            } => {
+                let window = self.caller == Caller::Window;
+                let private = window || self.caller == Caller::Owner;
+                let prefs = store.finding()?;
+                let limit = limit.unwrap_or(prefs.agent_hits);
+                let meaning = self.app.finder.question(&prefs, how, &words);
+                let mut found = store.find_with(
+                    ctx,
+                    nonlinear_core::find::Search {
+                        words: &words,
+                        limit: Some(limit),
+                        how,
+                        private,
+                        expand,
+                        meaning: meaning.as_ref().map_err(String::as_str),
+                    },
+                )?;
+                if window && found.progress.is_none() {
+                    found.progress = self
+                        .app
+                        .finder
+                        .waiting_progress(found.by_words_only.as_deref());
+                }
+                if matches!(
+                    self.caller,
+                    Caller::Window | Caller::Owner | Caller::Crew(_)
+                ) {
+                    crate::find::add_folders(self.app, ctx, window, &words, limit, &mut found)?;
+                }
+                value(Ok(found))
+            }
             Op::Search { words, limit } => {
                 let mut hits = store.search_for(ctx, &words, limit)?;
                 crate::docs_folders::search(
@@ -1472,7 +1583,59 @@ impl Asked<'_> {
             {
                 value(store.look_at_brief(ctx, &id, part.as_deref()))
             }
-            Op::Brief { id, part } => value(store.brief(ctx, &id, part.as_deref())),
+            Op::Repo { name } => value(store.repo_for_work(ctx, &name)),
+            Op::Started {
+                id,
+                repo,
+                branch,
+                folder,
+                made,
+                on,
+            } => {
+                if on.is_some() {
+                    return Err(Refusal::invalid(
+                        "Start the branch from the default branch.",
+                    ));
+                }
+                if !matches!(self.caller, Caller::Crew(_)) {
+                    return Err(not_an_agent());
+                }
+                crate::worktrees::confirm_worktree(
+                    &self.app.settings.watching,
+                    &folder,
+                    &repo,
+                    &branch,
+                )?;
+                value(store.started_work(ctx, &id, &repo, &branch, &folder, made))
+            }
+            Op::ToMerge {
+                repo,
+                branch,
+                number,
+            } => value(store.to_merge(ctx, &repo, &branch, number)),
+            Op::Brief { id, part } => {
+                let prefs = store.finding()?;
+                if matches!(part.as_deref(), None | Some("pages"))
+                    && prefs.enabled
+                    && prefs.meaning
+                    && prefs.brief_pages == "fit"
+                {
+                    let title = store.issue_title(&id)?;
+                    if let Ok(answer) =
+                        self.app
+                            .finder
+                            .question(&prefs, nonlinear_wire::How::Best, &title)
+                    {
+                        return value(store.brief_with_meaning(
+                            ctx,
+                            &id,
+                            part.as_deref(),
+                            Some((&title, &answer)),
+                        ));
+                    }
+                }
+                value(store.brief(ctx, &id, part.as_deref()))
+            }
             Op::Claim { id, anyway, with } => {
                 let start = self
                     .visitor
@@ -1508,6 +1671,7 @@ impl Asked<'_> {
                     None => store.attach_from(ctx, &issue, &name, &sha, from.as_deref()),
                 })
             }
+            Op::AttachText { file, from, text } => value(store.attach_text(ctx, file, from, &text)),
             Op::AttachToPage {
                 page,
                 name,
@@ -1659,7 +1823,11 @@ impl Asked<'_> {
             }
             Op::Told { notice } => {
                 let who = self.visitor.as_ref().ok_or_else(not_an_agent)?;
-                value(store.told_in(who.crew, Some(&who.spot), &notice))
+                store.told_in(who.crew, Some(&who.spot), &notice)?;
+                if !notice.pulls.is_empty() {
+                    self.app.live.name(nonlinear_core::Part::Pulls);
+                }
+                value(Ok(()))
             }
             Op::AskPause { .. } => Err(Refusal::forbidden(
                 "Confirm this change in the Mac app instead.",
@@ -1674,9 +1842,69 @@ impl Asked<'_> {
         let (store, ctx) = (&self.app.store, &self.ctx);
         let keys = &self.app.keys;
         match op {
+            OwnerOp::MergeRules { team, from, rules } => {
+                value(store.merge_rules(ctx, &team, &from, &rules))
+            }
+            OwnerOp::WorkRepo {
+                repo,
+                was,
+                public_title,
+                trust_push,
+                remove_branch,
+                quiet_hours,
+                disposable,
+                lock_files,
+            } => {
+                let next = nonlinear_wire::WorkRepo {
+                    public_title,
+                    trust_push,
+                    remove_branch,
+                    quiet_hours,
+                    disposable,
+                    lock_files,
+                    ..was.clone()
+                };
+                value(store.work_repo(ctx, &repo, &was, &next))
+            }
+            OwnerOp::WorkFolder { repo, folder, add } => {
+                if add {
+                    crate::worktrees::main_copy(
+                        &self.app.settings.watching,
+                        Path::new(&folder),
+                        &repo,
+                    )?;
+                }
+                value(store.work_folder(ctx, &repo, &folder, add))
+            }
+            OwnerOp::MayMerge {
+                target,
+                pull,
+                commit,
+                default_branch,
+                yes,
+            } => value(store.may_merge(ctx, pull, &commit, &default_branch, &target, yes)),
+            OwnerOp::TrustAuthor {
+                repo,
+                author_id,
+                pull,
+            } => value(store.trust_author(ctx, &repo, &author_id, pull)),
+            OwnerOp::GoesFirst { first, then, pull } => {
+                value(store.goes_first(ctx, &first, &then, pull))
+            }
+            OwnerOp::LinkPull {
+                issue,
+                repo,
+                number,
+                kind,
+            } => value(store.link_pull(ctx, &issue, &repo, number, kind)),
             OwnerOp::SaveInitiative { from, to } => {
                 value(store.save_initiative(ctx, from.as_ref(), &to))
             }
+            OwnerOp::AskForVote { ids, who, until } => {
+                value(store.ask_for_vote(ctx, &ids, &who, until))
+            }
+            OwnerOp::EndVote { vote } => value(store.end_vote(ctx, vote)),
+            OwnerOp::SettleVote { vote } => value(store.settle_vote(ctx, vote)),
             OwnerOp::CycleDates {
                 cycle,
                 starts_on,
@@ -1722,10 +1950,15 @@ impl Asked<'_> {
                 value(store.add_team_like(ctx, &prefix, &name, &like))
             }
             OwnerOp::SettleNote { note, settled } => value(store.settle_note(ctx, note, settled)),
-            OwnerOp::PlaceNote { note, at } => {
-                let spot = crate::code::lines_of(self.app, ctx, &at);
-                value(store.place_note(ctx, note, &at, spot))
-            }
+            OwnerOp::PlaceNote { note, at } => match at {
+                nonlinear_wire::NoteAt::Lines(at) => {
+                    let spot = crate::code::lines_of(self.app, ctx, &at);
+                    value(store.place_note(ctx, note, &at, spot))
+                }
+                nonlinear_wire::NoteAt::Canvas { canvas, from, spot } => {
+                    value(store.pin_note(ctx, note, canvas, &from, &spot))
+                }
+            },
             OwnerOp::ChangePart(change) => value(store.change_part(ctx, change)),
             OwnerOp::ScreenBack {
                 canvas,
@@ -1740,6 +1973,12 @@ impl Asked<'_> {
             OwnerOp::AddStatus { team, name, kind } => {
                 value(store.add_status(ctx, &team, &name, &kind))
             }
+            OwnerOp::Follow { what, level } => value(store.set_bell(ctx, &what, level)),
+            OwnerOp::ViewBell {
+                view,
+                begins,
+                finished,
+            } => value(store.set_view_bell(ctx, view, begins, finished)),
             OwnerOp::SaveView(change) => value(store.save_view(ctx, change)),
             OwnerOp::SetFavorites(change) => {
                 for address in change.to.iter().filter_map(|one| one.href.as_deref()) {

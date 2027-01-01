@@ -17,6 +17,7 @@ import { useKept } from '../shell/around.ts'
 import { useChoice } from '../shell/router.tsx'
 import { addressOf } from '../shell/screen.ts'
 import { roomHref } from '../rooms/live.tsx'
+import { useSavedViews } from '../yours/saved-views.tsx'
 import { Inbox } from './inbox.tsx'
 
 // "Inbox", with what the store has.
@@ -84,13 +85,12 @@ function useVisit(newest: number | undefined, isOff: boolean): { since: number |
 export function WhatHappened() {
   const store = useStore()
   const { crew, teams, projects } = useBasics()
+  const { answer: views } = useSavedViews()
   const off = useNotNow()
   const unreadCount = useHowManyUnread()
   const { answer: members } = useAnswer(CREW, byWork)
   const [count, setCount] = useKept('lines', STEP)
   const { parts, answers, lines, hasMore, isLoading, problem } = useLines(count)
-  const [isMore, setIsMore] = useState(false)
-  if (isMore && !isLoading) setIsMore(false)
   const isThere = answers.length > 0
   // The number of the event that each page is of. What came to a line after that stays new.
   const pageAt = Math.min(...answers.map(({ at }) => at))
@@ -123,7 +123,7 @@ export function WhatHappened() {
   if (!isThere) return <Screen title="Inbox"><Problem>{problem}</Problem></Screen>
   return (
     <Inbox
-      {...{ lines, since, began, crew, teams, projects, row, today, unreadCount, hasMore, off, useSend, useUnsaved, useDrafts, useAllDrafts }}
+      {...{ lines, since, began, crew, teams, projects, views, row, today, unreadCount, hasMore, off, useSend, useUnsaved, useDrafts, useAllDrafts }}
       crewNow={(team) => crewNowOf(crew, members, team)}
       write={store.write}
       messageHref={roomHref}
@@ -149,7 +149,6 @@ export function WhatHappened() {
         )
       }}
       onMore={() => {
-        setIsMore(true)
         // As in the history: what couldn't be read is asked for once more.
         const failed = parts.filter((part) => store.answered(part).problem !== undefined)
         for (const part of failed) store.askAgain(part).catch(() => {
@@ -158,8 +157,8 @@ export function WhatHappened() {
         if (failed.length === 0) setCount(count + STEP)
       }}
       problem={problem}
-      // What comes anew by itself is no loading: the button would wait each time an agent works.
-      isLoading={isLoading && isMore}
+      total={answers[0]?.total}
+      isLoading={isLoading}
       waitingHref={addressOf('/waiting', {})}
     />
   )

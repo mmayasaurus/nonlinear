@@ -34,7 +34,7 @@ fn html_of(item: &CanvasThing) -> Option<(i64, u32)> {
     ))
 }
 /// The author that was asked to fill it, while it is empty.
-fn waits_for(item: &CanvasThing) -> Option<&str> {
+pub(super) fn waits_for(item: &CanvasThing) -> Option<&str> {
     item.body["customData"]["asked"].as_str()
 }
 
@@ -166,25 +166,87 @@ pub(crate) fn designer(conn: &Connection, id: i64) -> Result<Option<String>, Cor
         .optional()?)
 }
 
+/// Its number, with its width and height.
+pub(crate) type Empty = (u32, (u32, u32));
+
 /// The screens under a note that are still empty.
-pub(crate) fn to_fill(conn: &Connection, canvas: i64, spot: &Spot) -> Result<Vec<u32>, CoreError> {
+pub(crate) fn to_fill(
+    conn: &Connection,
+    canvas: i64,
+    spot: &Spot,
+) -> Result<Vec<Empty>, CoreError> {
     let mut empty = Vec::new();
     for on in &spot.on {
         if let Some(item) = thing(conn, canvas, &format!("#{}", on.thing))?
             && !item.gone
             && waits_for(&item).is_some()
         {
-            empty.push(item.n);
+            // Whole pixels, as `PutScreen::size` takes them.
+            let side = |key: &str| item.body[key].as_f64().unwrap_or_default().round() as u32;
+            empty.push((item.n, (side("width"), side("height"))));
         }
     }
     Ok(empty)
 }
 
-struct Kept {
-    id: i64,
+pub(super) fn has_html(item: &CanvasThing) -> bool {
+    html_of(item).is_some()
+}
+
+/// The version that the first screen under a note had when the note was written, and the one it has now.
+pub(crate) fn versions(
+    conn: &Connection,
+    canvas: i64,
+    spot: &Spot,
+) -> Result<Option<(u32, u32)>, CoreError> {
+    for on in &spot.on {
+        let Some(item) = thing(conn, canvas, &format!("#{}", on.thing))?.filter(|item| !item.gone)
+        else {
+            continue;
+        };
+        let Some((_, now)) = html_of(&item) else {
+            continue;
+        };
+        let was = match on.html {
+            // With a part the note says itself which HTML that was.
+            Some(html) => conn
+                .prepare_cached("SELECT version FROM canvas_screens WHERE id=?1")?
+                .query_row([html], |r| r.get(0))
+                .optional()?,
+            // The newest one of that day can have been undone since, or before.
+            None => html_of(&super::undo::thing_at(conn, canvas, item, spot.change)?)
+                .map(|(_, version)| version),
+        };
+        return Ok(was.map(|was| (was, now)));
+    }
+    Ok(None)
+}
+
+pub(super) struct Kept {
+    pub(super) id: i64,
     change: i64,
-    html: String,
-    parts: Vec<ScreenPart>,
+    pub(super) html: String,
+    pub(super) parts: Vec<ScreenPart>,
+    pub(super) removed: Vec<String>,
+}
+
+// Older versions kept the list alone. A removal also needs the names
+// which must stay absent, even when the screen has no parts left.
+#[derive(serde::Deserialize)]
+#[serde(untagged)]
+enum Parts {
+    List(Vec<ScreenPart>),
+    WithRemoved {
+        parts: Vec<ScreenPart>,
+        removed: Vec<String>,
+    },
+}
+
+fn read_parts(text: &str) -> Result<(Vec<ScreenPart>, Vec<String>), CoreError> {
+    Ok(match serde_json::from_str(text)? {
+        Parts::List(parts) => (parts, vec![]),
+        Parts::WithRemoved { parts, removed } => (parts, removed),
+    })
 }
 
 fn kept(conn: &Connection, id: i64) -> Result<Kept, CoreError> {
@@ -192,12 +254,13 @@ fn kept(conn: &Connection, id: i64) -> Result<Kept, CoreError> {
     let (change, html, parts): (_, _, String) = conn
         .prepare_cached(sql)?
         .query_row([id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
-    let parts = serde_json::from_str(&parts)?;
+    let (parts, removed) = read_parts(&parts)?;
     Ok(Kept {
         id,
         change,
         html,
         parts,
+        removed,
     })
 }
 
@@ -212,7 +275,19 @@ pub(super) fn parts_now(
     let parts: String = conn
         .prepare_cached("SELECT parts FROM canvas_screens WHERE id=?1")?
         .query_row([id], |r| r.get(0))?;
-    Ok(Some((id, serde_json::from_str(&parts)?)))
+    Ok(Some((id, read_parts(&parts)?.0)))
+}
+
+pub(super) fn unique(
+    conn: &Connection,
+    id: i64,
+    parts: &[ScreenPart],
+    name: &str,
+) -> Result<bool, CoreError> {
+    let html: String = conn
+        .prepare_cached("SELECT html FROM canvas_screens WHERE id=?1")?
+        .query_row([id], |r| r.get(0))?;
+    html::unique(&html, parts, name)
 }
 
 pub(super) fn meant<'a>(
@@ -227,19 +302,30 @@ pub(super) fn meant<'a>(
     html::meant(parts, by)
 }
 
-fn is_there(conn: &Connection, canvas: i64, said: &str) -> Result<CanvasThing, CoreError> {
+pub(super) fn is_there(
+    conn: &Connection,
+    canvas: i64,
+    said: &str,
+) -> Result<CanvasThing, CoreError> {
     thing(conn, canvas, said)?
         .filter(|item| !item.gone)
         .ok_or_else(|| invalid("That screen isn’t on this canvas. Check its number or name."))
 }
 
-fn screen(conn: &Connection, canvas: i64, said: &str) -> Result<(CanvasThing, Kept), CoreError> {
+pub(super) fn no_html(n: u32) -> CoreError {
+    CoreError::Invalid(format!(
+        "#{n} has no HTML yet. Send it with non canvas screen."
+    ))
+}
+
+pub(super) fn screen(
+    conn: &Connection,
+    canvas: i64,
+    said: &str,
+) -> Result<(CanvasThing, Kept), CoreError> {
     let item = is_there(conn, canvas, said)?;
     let Some((id, _)) = html_of(&item) else {
-        return Err(CoreError::Invalid(format!(
-            "#{} has no HTML yet. Send it with non canvas screen.",
-            item.n
-        )));
+        return Err(no_html(item.n));
     };
     let kept = kept(conn, id)?;
     Ok((item, kept))
@@ -347,9 +433,14 @@ fn put(
         .max(html_of(&item).map(|(_, version)| version))
         .unwrap_or(0)
         + 1;
+    let parts = if page.removed.is_empty() {
+        serde_json::to_string(&page.parts)?
+    } else {
+        json!({"parts":page.parts,"removed":page.removed}).to_string()
+    };
     tx.conn.execute(
         "INSERT INTO canvas_screens(canvas_id,n,version,change_no,author,at,html,parts) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",
-        params![id, item.n, version, canvas.row.change + 1, tx.ctx.actor.author()?, tx.now, page.html, serde_json::to_string(&page.parts)?],
+        params![id, item.n, version, canvas.row.change + 1, tx.ctx.actor.author()?, tx.now, page.html, parts],
     )?;
     if !item.body["customData"].is_object() {
         item.body["customData"] = json!({});
@@ -366,6 +457,7 @@ fn put(
     save.put(old, item)?;
     let drawn = save.finish(say, note, None)?;
     Ok(ScreenSaved {
+        separate: None,
         outside: canvas.row.outside,
         change: drawn.change,
         event: drawn.event,
@@ -467,16 +559,17 @@ impl Store {
                     has_seen(tx, &canvas, item, (&by, change), new.seen)?;
                 }
             }
-            let page;
-            let page = match (&whole, &new.part) {
+            let mut page = match (whole, &new.part) {
                 (Some(whole), _) => whole,
                 (None, part) => {
                     let (_, there) = screen(tx.conn, new.canvas, &new.name)?;
                     let part = html::meant(&there.parts, part.as_deref().unwrap_or_default())?;
-                    page = html::with_part(&there.html, &part.path, &new.html)?;
-                    &page
+                    html::with_part(&there.html, &part.path, &new.html)?
                 }
             };
+            if let Some((id, _)) = old.as_ref().and_then(html_of) {
+                html::keep_hand(&kept(tx.conn, id)?, &mut page, ctx.actor == Actor::Owner)?;
+            }
             let say = if new.say.trim().is_empty() {
                 match (&old, &new.part) {
                     (Some(item), Some(_)) => format!("Changed a part of {}", item.name),
@@ -494,34 +587,67 @@ impl Store {
                 &canvas,
                 old.as_ref(),
                 (&new.name, size),
-                page,
+                &page,
                 (&say, new.note),
             )
         })
     }
 
-    /// One small change by the owner, such as a word or a color.
-    pub fn change_part(&self, ctx: &Ctx, change: ChangePart) -> Result<ScreenSaved, CoreError> {
+    /// One undoable version, or none when the steps cancel each other out.
+    pub fn change_part(
+        &self,
+        ctx: &Ctx,
+        change: ChangePart,
+    ) -> Result<Option<ScreenSaved>, CoreError> {
         only_the_owner(ctx)?;
         self.write(ctx, "change_part", &change, |tx| {
             let canvas = get(tx.conn, ctx.actor, change.canvas)?;
             let (item, there) = screen(tx.conn, change.canvas, &format!("#{}", change.thing))?;
-            if html_of(&item).is_none_or(|(_, version)| version != change.version) {
-                return Err(invalid(
-                    "This screen has changed. Review the new version and try again.",
+            let version = html_of(&item).ok_or_else(|| no_html(item.n))?.1;
+            let original = if version == change.version {
+                None
+            } else {
+                Some(version_of(
+                    tx.conn,
+                    change.canvas,
+                    &item,
+                    Some(change.version),
+                )?)
+            };
+            let Some((page, separate)) =
+                html::edited(original.as_ref().unwrap_or(&there), &there, &change.edits)?
+            else {
+                return Ok(None);
+            };
+            let details = change
+                .edits
+                .iter()
+                .map(html::description)
+                .collect::<Vec<_>>()
+                .join(", ");
+            let mut say = format!(
+                "Changed by hand on #{} · {}",
+                item.n,
+                crate::search::cut(&details, 800)
+            );
+            if separate {
+                say.push_str(&format!(
+                    ". Kept version {version} separately. These edits started on version {}.",
+                    change.version
                 ));
             }
-            let part = html::meant(&there.parts, &change.part)?;
-            let page = html::changed(&there.html, &part.path, &change.to)?;
-            if page.html == there.html {
-                return Err(invalid("This part already has that setting."));
+            let mut saved = put(tx, &canvas, Some(&item), ("", None), &page, (&say, None))?;
+            saved.separate = separate.then_some(version);
+            // Keep only numbers here. The text belongs to the canvas and is
+            // read after checking access again, even for a delayed notice.
+            if let Some(by) = designer(tx.conn, there.id)? {
+                tx.conn.execute(
+                    "INSERT INTO settings(key,value) SELECT ?1 || id,id FROM canvas_screens
+                    WHERE canvas_id=?2 AND n=?3 AND version=?4",
+                    params![format!("hand:{by}:"), change.canvas, item.n, saved.version],
+                )?;
             }
-            let say = format!(
-                "Changed the {} on {}",
-                part.called().replace('"', "'"),
-                item.name
-            );
-            put(tx, &canvas, Some(&item), ("", None), &page, (&say, None))
+            Ok(Some(saved))
         })
     }
 
@@ -538,7 +664,8 @@ impl Store {
             let place = get(tx.conn, ctx.actor, canvas)?;
             let item = is_there(tx.conn, canvas, &format!("#{n}"))?;
             let there = version_of(tx.conn, canvas, &item, Some(version))?;
-            let page = html::read(&there.html)?;
+            let mut page = html::read(&there.html)?;
+            html::carry(&there, &mut page);
             let say = format!("Went back to version {version} of {}", item.name);
             put(tx, &place, Some(&item), ("", None), &page, (&say, None))
         })

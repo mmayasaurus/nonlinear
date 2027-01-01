@@ -19,4 +19,12 @@ issue: string | null, plain?: string,
 /**
  * The screens that it is on and that wait for whoever the note is for.
  */
-to_fill?: Array<number>, outside?: boolean, part_by?: string, };
+to_fill?: Array<number>, 
+/**
+ * The width and height of each of them.
+ */
+fill_sizes?: Array<[number, number]>, 
+/**
+ * The version of its screen that it was written on, and the one that is there now.
+ */
+versions?: [number, number], outside?: boolean, part_by?: string, };

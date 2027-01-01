@@ -123,7 +123,8 @@ test.describe('a yes closes only its own window', () => {
     await of.locator('.choice-line').filter({ hasText: 'Felted' }).click()
     await button(of, 'Merge labels').click()
     await join.isHeld()
-    await of.keyboard.press('Escape')
+    // The page hears that Spun is gone, and the question about it closes by itself. Esc would then leave the page.
+    await expect(dialog(of)).toHaveCount(0)
     await ask('Woven')
     join.go('on')
     await expect(of.locator('.toast').filter({ hasText: 'Merged Spun into Felted.' })).toBeVisible()

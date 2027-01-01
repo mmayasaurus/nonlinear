@@ -27,11 +27,12 @@ function ownLink(at: EventTarget | null): string | undefined {
   if (!(at instanceof Element)) return undefined
   const link = at.closest('a[href]')
   if (link instanceof HTMLAnchorElement) return link.origin === window.location.origin ? link.pathname + link.search : undefined
-  if (at.closest('button, input, textarea, [contenteditable]')) return undefined
+  if (at.closest('button, input, textarea, [contenteditable], [data-action-button]')) return undefined
   const row = at.closest<HTMLElement>('[data-tab-href], [data-issue], [data-project-id]')?.dataset
+  if (row?.['tabHref']) return row['tabHref']
   if (row?.['issue']) return addressOf('/issue/:issue', { issue: row['issue'] })
   if (row?.['projectId']) return addressOf('/project/:project', { project: row['projectId'] })
-  return row?.['tabHref']
+  return undefined
 }
 
 interface Does extends Going {

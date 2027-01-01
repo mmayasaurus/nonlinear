@@ -48,12 +48,13 @@ export interface ManyChatsProps extends Omit<ChatsProps, 'open' | 'onOpen' | 'on
   opening: Sending
   /** Draws a chat, with what it gets from the page. */
   children: (chat: number, standing: Standing) => ReactNode
+  pending?: readonly number[]
   ref?: Ref<ManyChatsRef>
 }
 
 /** The page of the chats, with as many of them as somebody likes: beside each other, floating,
     in the tabs, or in windows of their own. */
-export function ManyChats({ kept, onNew, onOwnWindow, opening, children, ref, ...chats }: ManyChatsProps) {
+export function ManyChats({ kept, pending, onNew, onOwnWindow, opening, children, ref, ...chats }: ManyChatsProps) {
   const { list, more = {}, models, off } = chats
   const saved = useKeptPage(kept)
   // Opening a chat in a backup or while offline mustn't queue a layout change for later.
@@ -77,7 +78,7 @@ export function ManyChats({ kept, onNew, onOwnWindow, opening, children, ref, ..
   const heldName = useRef<{ chat: number; name: string } | null>(null)
 
   const rows = useMemo(() => new Map(list.chats.map((chat) => [chat.id, chat])), [list.chats])
-  const known = useMemo(() => new Set(rows.keys()), [rows])
+  const known = useMemo(() => new Set([...rows.keys(), ...(pending ?? [])]), [rows, pending])
   const nameOf = useCallback((chat: number) => { const row = rows.get(chat); return row ? chatName(row) : 'A chat' }, [rows])
 
   const least = useMemo(() => room ?? { width: 1, height: 1 }, [room])

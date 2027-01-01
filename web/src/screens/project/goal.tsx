@@ -3,6 +3,7 @@ import { offToWrite } from '../../parts/away.ts'
 import { Button } from '../../parts/button.tsx'
 import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
 import { Markdown } from '../../parts/markdown.tsx'
+import { inPageMenu } from '../../parts/page/page-field.tsx'
 import { SavedText } from '../panes/saved-text.tsx'
 import type { Writing } from '../panes/store.ts'
 
@@ -50,10 +51,10 @@ function Written({ writing, isSaving, isOpen, off, onClose, returnTo }: Omit<Goa
       }}
       onBlur={({ currentTarget, relatedTarget }) => {
         // Going to another program isn't leaving the field.
-        if (!currentTarget.contains(relatedTarget) && !currentTarget.contains(document.activeElement)) onClose()
+        if (!inPageMenu(currentTarget, relatedTarget) && !currentTarget.contains(relatedTarget) && !currentTarget.contains(document.activeElement)) onClose()
       }}
     >
-      <SavedText label="Project goal" lines={2} placeholder="What should this project achieve? How will you know it’s done?" autoFocus={isOpen} writing={writing} off={off} isSaving={isSaving} />
+      <SavedText formatted label="Project goal" lines={2} placeholder="What should this project achieve? How will you know it’s done?" autoFocus={isOpen} writing={writing} off={off} isSaving={isSaving} />
     </div>
   )
 }

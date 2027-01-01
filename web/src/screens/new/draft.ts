@@ -31,6 +31,8 @@ export interface IssueDraft {
   /** Each line has an `id` of its own, so that the keyboard stays in it. */
   doneMeans: readonly { id: string; text: string }[]
   cycle?: number | null
+  /** On the scale of its team. */
+  estimate?: number | undefined
   /** The number of a `ProjectView`. */
   project: number | null
   /** The number of one of that project's milestones. */
@@ -120,6 +122,8 @@ export function intoTeam(
     template: undefined,
     area: undefined,
     ...(draft.cycle != null && { cycle: null }),
+    // Another team can have another scale.
+    estimate: undefined,
     project: null,
     milestone: undefined,
     status: statusesOf(team).find((one) => one.kind === kind)?.id ?? null,
@@ -184,6 +188,7 @@ export function toNewIssue(draft: IssueDraft, labels: readonly LabelView[], proj
     area: draft.area ?? null,
     priority: draft.priority,
     ...(draft.cycle && { cycle: draft.cycle }),
+    ...(draft.estimate !== undefined && { estimate: draft.estimate }),
     project: draft.project,
     // One that went to Trash since doesn't show in the form any more, so it isn't sent either.
     ...(projects.find(({ id }) => id === draft.project)?.milestones?.some(({ id }) => id === draft.milestone) && { milestone: draft.milestone }),

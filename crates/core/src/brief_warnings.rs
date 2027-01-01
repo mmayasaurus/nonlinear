@@ -71,6 +71,16 @@ pub(crate) fn warnings(about: &About, overlaps: &[Overlap]) -> Result<Vec<Entry>
             nonlinear_wire::waiting_for_owner(waiting)
         ));
     }
+    if !finished
+        && let Some(size) = view.estimate
+        && let estimates = crate::estimates::of_team(about.conn, about.issue.team)?
+        && estimates.is_too_big(size)
+    {
+        warnings.push(format!(
+            "This issue is estimated at {}. Consider splitting it into sub-issues. You can still claim it.",
+            estimates.name(size)
+        ));
+    }
     if view.waiting {
         warnings.push("Waiting for the owner to answer a question.".into());
     }

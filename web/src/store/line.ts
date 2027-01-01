@@ -183,11 +183,12 @@ const isSaidToBoxes = ({ choice, op }: Waiting) =>
   !prefOf(op) && (choice !== undefined || (typeof op === 'object' && ('comment' in op || 'learn' in op)))
 
 // These must check the value, claim or losses the owner saw against the new data.
-const withExpectations = new Set(['skip_automation', 'undo_automation', 'triage_rule', 'judge', 'edit', 'edit_issue', 'place', 'set_draft', 'move_to_team', 'join_labels', 'done', 'mark_done', 'undo', 'trash', 'put_back', 'empty_trash'])
+const withExpectations = new Set(['skip_automation', 'undo_automation', 'triage_rule', 'judge', 'edit', 'edit_issue', 'place', 'set_draft', 'move_to_team', 'join_labels', 'done', 'mark_done', 'undo', 'trash', 'put_back', 'empty_trash',
+  'work_folder', 'may_merge', 'trust_author', 'goes_first', 'link_pull'])
 
-/** A pasted list has one number of its own, and goes under no other: by that the server knows it,
+/** A pasted list or a batch of hand edits has one number of its own, and goes under no other: by that the server knows it,
     whoever sends it again. A call that was refused has used nothing up. */
-const keepsNumber = (op: Op) => callName(op) === 'create_many'
+const keepsNumber = (op: Op) => ['create_many', 'change_part'].includes(callName(op))
 
 /** It is sent by itself, now or as soon as Nonlinear answers. */
 const isOnItsWay = ({ state, held }: Waiting) => state === 'sending' || (state === 'waiting' && held === undefined)
@@ -503,8 +504,8 @@ export class Line {
   }
 
   #isRefused(one: Waiting, why: Refused) {
-    const { field, now, what, draft, changed, done, answered_at, shown } = (why.detail ?? {}) as {
-      field?: Field; now?: JsonValue; what?: string; draft?: string; changed?: unknown; done?: boolean; answered_at?: number; shown?: unknown
+    const { field, now, what, draft, changed, done, answered_at, shown, uncertain } = (why.detail ?? {}) as {
+      field?: Field; now?: JsonValue; what?: string; draft?: string; changed?: unknown; done?: boolean; answered_at?: number; shown?: unknown; uncertain?: boolean
     }
     if (done === true) {
       this.#isKept(one, why)
@@ -534,7 +535,7 @@ export class Line {
     // A core conflict comes after the check for a saved reply. A 400 can
     // come from an incomplete call, and hooks check the file first.
     if (why.status === 409 && callName(one.op) !== 'change_hooks') delete one.mayBeDone
-    else if (why.status >= 500 || one.unsure) one.mayBeDone = true
+    else if (uncertain === true || why.status >= 500 || one.unsure) one.mayBeDone = true
     one.unsure = false
     one.says = why.message
     // The reason says which answer is there. Whoever saves this one again has read that.
@@ -585,7 +586,7 @@ export class Line {
       next.op = eachChange(next.op, (other, about) => {
         if (other.field !== change.field || !same(about, what) || !follows(other, change)) return other
         // Two successive cycle picks include both changes. Keep the first pick in the final value.
-        return other.field === 'cycles' ? { ...other, from: change.from } : rebase(other, change.from)
+        return other.field === 'cycles' || other.field === 'estimates' ? { ...other, from: change.from } : rebase(other, change.from)
       })
       if (how === 'all or nothing') {
         next.tell.push(...one.tell.splice(0))
@@ -716,9 +717,10 @@ export class Line {
     }
     if (!isOnItsWay(one)) return
     this.#noes += 1
-    one.held = one.unsure || one.state === 'sending' ? words.overUnsure : words.over
+    const uncertain = one.unsure || one.state === 'sending'
+    one.held = uncertain ? words.overUnsure : words.over
     one.state = 'waiting'
-    for (const { broken } of one.tell.splice(0)) broken(new Lost(one.held))
+    for (const { broken } of one.tell.splice(0)) broken(new Lost(one.held, uncertain))
   }
 
   // ---- What somebody decides ----
@@ -1006,7 +1008,7 @@ export class Line {
       : ownerName(op) !== undefined ? this.#around.ownerNow()
       : beside && this.#around.valueNow(beside, clash.field)
     const there = now === undefined ? clash?.now : now
-    const wanted = mine?.change.field === 'cycles' && there !== undefined ? putOnto(mine.change, there) : mine?.change.to
+    const wanted = (mine?.change.field === 'cycles' || mine?.change.field === 'estimates') && there !== undefined ? putOnto(mine.change, there) : mine?.change.to
     return {
       key,
       first: one.first,

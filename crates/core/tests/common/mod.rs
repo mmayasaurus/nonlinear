@@ -96,6 +96,7 @@ pub fn new_issue(title: &str) -> NewIssue {
         status: None,
         owners: Vec::new(),
         cycle: None,
+        estimate: None,
         starts_on: None,
         due_on: None,
         files: Vec::new(),
@@ -272,7 +273,7 @@ pub fn parts(b: &Bench) -> BTreeMap<Part, String> {
             Part::Rules => format!("{:?}", b.store.house_rules().unwrap()),
             Part::Looks => format!("{:?}", b.store.looks().unwrap()),
             // Kept in `lately.json` by the server, not in the database.
-            Part::Lately | Part::Running | Part::Pulls => String::new(),
+            Part::Lately | Part::Running | Part::Pulls | Part::CanvasAsks => String::new(),
         }
     };
     Part::ALL.map(|part| (part, shown(part))).into()
@@ -307,7 +308,7 @@ pub fn link(b: &Bench, team: &str, repos: &[&str]) {
 }
 
 /// What is told at 2000 by GitHub's clock happened after everything else until now.
-fn seen_as(b: &Bench, repo: &str, name: &str) -> RepoSeen {
+pub fn seen_as(b: &Bench, repo: &str, name: &str) -> RepoSeen {
     RepoSeen {
         linked_as: repo.into(),
         answered_at: 1000,
@@ -341,6 +342,12 @@ pub fn seen_pull(repo: &str, number: u32, branch: &str, state: PullState) -> See
         state,
         from: Some(repo.into()),
         by_a_person: true,
+        work: nonlinear_core::SeenWork {
+            viewer: true,
+            author_id: Some("1".into()),
+            checks: Some((1, 0, 0)),
+            ..Default::default()
+        },
         created_at: 2000,
         merged_at: (state == PullState::Merged).then_some(2000),
         closed_at: matches!(state, PullState::Merged | PullState::Closed).then_some(2000),

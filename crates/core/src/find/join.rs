@@ -8,13 +8,7 @@ pub enum Size {
     All,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Why {
-    Words,
-    SomeWords,
-    Meaning,
-    Both,
-}
+pub use nonlinear_wire::FindWhy as Why;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Found {

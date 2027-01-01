@@ -235,16 +235,27 @@ pub(crate) fn go_back(app: &Arc<App>, desk: &Arc<dyn Desk>, backup: &Path) -> Re
     app.store.before_pause()()?;
     // A file exchange must finish recording its history before writes pause.
     let _exchange = app.busy.with(crate::code::save::EXCHANGE)?;
+    let stopped = app.store.pause_pdfs();
+    if !app.finder.stop() || !stopped {
+        app.finder.resume(app);
+        return Err(Refusal::invalid(
+            "Finding is still stopping. Try going back again in a moment.",
+        ));
+    }
     let mut ready = app
         .stop_chats()
         .and_then(|()| app.store.get_ready_to_go_back(backup))
-        .inspect_err(|_| app.allow_chats())?;
+        .inspect_err(|_| {
+            app.allow_chats();
+            app.finder.resume(app);
+        })?;
     // The Mac checks the windows a second time. Don't keep the old server
     // alive while it decides, or it could never let go of the data folder.
     let old = Arc::downgrade(app);
     ready.when_changes_resume(move || {
         if let Some(app) = old.upgrade() {
             app.allow_chats();
+            app.finder.resume(&app);
         }
     });
     // In words of the app's, which may name a folder. So the log doesn't get them.

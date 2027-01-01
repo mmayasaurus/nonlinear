@@ -11,6 +11,9 @@ use axum::http::header::{
 use axum::http::{HeaderName, HeaderValue, StatusCode};
 use axum::response::Response;
 
+use base64::{Engine, engine::general_purpose::STANDARD};
+use sha2::{Digest, Sha256};
+
 use crate::look::Look;
 use crate::refusal::Refusal;
 
@@ -25,9 +28,9 @@ const POLICY: &str = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; 
                       connect-src 'self'; worker-src 'self'; frame-src 'self'; \
                       base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
-/// Where the empty page is that shows a screen of a canvas. It is the one page of ours that may
-/// stand in a frame: every other one says `frame-ancestors 'none'`.
-pub(crate) const FRAME: &str = "/frame";
+/// Only these pages may stand in a frame.
+const DIAGRAM: &str = "/diagram";
+pub(crate) const FRAMES: &[&str] = &["/frame", DIAGRAM];
 
 /// What a screen may do there: look like something, with what is in it. The frame itself has a
 /// `sandbox` without scripts, and the core cleans the HTML and CSS before saving them.
@@ -73,14 +76,36 @@ pub(crate) fn asset(name: &str) -> Result<Response, Refusal> {
 
 /// The window puts a screen into this one, and only there does the policy above count for it: a
 /// page that is written into a frame without an address goes by the policy of ours.
-pub(crate) fn frame() -> Response {
+pub(crate) fn frame(path: &str) -> Result<Response, Refusal> {
+    if path == DIAGRAM {
+        // Only this script from the build runs. No other asset can be
+        // fetched from this sandbox. Diagram text never goes into the HTML.
+        let script = built("diagram.js").ok_or_else(nothing_there)?;
+        let hash = STANDARD.encode(Sha256::digest(&script));
+        let policy = format!(
+            "default-src 'none'; script-src 'sha256-{hash}'; style-src 'unsafe-inline'; base-uri 'none'; \
+             form-action 'none'; frame-ancestors 'self'; sandbox allow-scripts"
+        );
+        let html = [
+            b"<!DOCTYPE html><title>Diagram</title><body><script>".as_slice(),
+            &script,
+            b"</script>",
+        ]
+        .concat();
+        let mut response = file(StatusCode::OK, "text/html; charset=utf-8", html.into());
+        response.headers_mut().insert(
+            CONTENT_SECURITY_POLICY,
+            HeaderValue::from_str(&policy).map_err(|_| nothing_there())?,
+        );
+        return Ok(response);
+    }
     let empty = Cow::Borrowed(&b"<!DOCTYPE html><title>Screen</title>"[..]);
     let mut response = file(StatusCode::OK, "text/html; charset=utf-8", empty);
     let policy = HeaderValue::from_static(FRAME_POLICY);
     response
         .headers_mut()
         .insert(CONTENT_SECURITY_POLICY, policy);
-    response
+    Ok(response)
 }
 
 /// The part of the look that can't stand in the page itself.

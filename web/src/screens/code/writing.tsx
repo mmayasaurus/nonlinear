@@ -101,12 +101,13 @@ export function RecoveryActions({ draft, book, discard, close }: {
   </>
 }
 
-export function Editor({ id, writing, book, discard, look, close, saveRef }: {
+export function Editor({ id, writing, book, discard, look, merged, close, saveRef }: {
   id: string
   writing: Writing
   book: Drafts
   discard: Discard
   look: CodeLook | undefined
+  merged: number | undefined
   close: () => void
   saveRef: Ref<() => void>
 }) {
@@ -372,6 +373,9 @@ export function Editor({ id, writing, book, discard, look, close, saveRef }: {
         }}>Close</Button>
       </div>
     </div>
+    {dirty && merged !== undefined && <div className="code-notice" role="status">
+      Pull request {merged} was merged on GitHub. Your unsaved changes are still here.
+    </div>}
     {recovering && <div className="code-notice" role="status">
       {interrupted}
       <Button size="snug" onPress={() => { stay(); recover(false) }}>Continue editing</Button>

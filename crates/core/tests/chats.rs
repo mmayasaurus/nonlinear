@@ -1198,6 +1198,47 @@ fn a_quote_from_a_chat_is_only_found_in_the_comment_that_shared_it() {
 }
 
 #[test]
+fn a_chat_page_keeps_its_place_when_the_last_chat_moves() {
+    let b = Bench::quick();
+    let older = new_chat(&b);
+    say(&b, older, WORD);
+    let boundary = new_chat(&b);
+    asked(&b, boundary, WORD, "Answer");
+    let newest = new_chat(&b);
+    say(&b, newest, WORD);
+    let page = |words: &str, after| {
+        b.store
+            .chats(&ChatFind {
+                words: words.into(),
+                limit: 2,
+                after,
+            })
+            .unwrap()
+            .chats
+    };
+    let first = page(WORD, None);
+    assert_eq!(first[1].id, boundary);
+    let next = Some((first[1].used_at, first[1].id));
+    b.clock.advance(100);
+    say(&b, boundary, "Changed");
+    let moved = page("", next);
+    trash(&b, TrashKind::Chat, boundary);
+    let after_trash = page(WORD, next);
+    empty(&b, &[(TrashKind::Chat, &boundary)]);
+    let ids =
+        |rows: Vec<nonlinear_wire::ChatRow>| rows.into_iter().map(|row| row.id).collect::<Vec<_>>();
+    assert_eq!(
+        [
+            ids(after_trash),
+            ids(moved),
+            ids(page("", next)),
+            ids(page(WORD, next))
+        ],
+        [vec![older], vec![older], vec![older], vec![older]]
+    );
+}
+
+#[test]
 fn a_chat_is_found_by_its_words_and_an_agent_never_finds_one() {
     let b = Bench::quick();
     let a = b.agent("agent-a", "one");
@@ -1238,7 +1279,7 @@ fn a_chat_is_found_by_its_words_and_an_agent_never_finds_one() {
     let ids: Vec<i64> = found.chats.iter().map(|chat| chat.id).collect();
     // Whichever was used last comes first.
     assert_eq!(ids, [named, answered, asked_it]);
-    assert_eq!(found.in_trash, 1);
+    assert_eq!(found.in_trash, Some(1));
     let snippets: Vec<&str> = found
         .chats
         .iter()
@@ -1266,7 +1307,7 @@ fn a_chat_is_found_by_its_words_and_an_agent_never_finds_one() {
     assert_eq!(ids, [without, named, answered, asked_it]);
     assert!(all.chats.iter().all(|chat| chat.found.is_none()));
     assert!(all.chats.iter().all(|chat| chat.state == ChatState::Quiet));
-    assert_eq!(all.in_trash, 1);
+    assert_eq!(all.in_trash, Some(1));
     let two = ChatFind {
         after: None,
         words: String::new(),
@@ -1277,11 +1318,11 @@ fn a_chat_is_found_by_its_words_and_an_agent_never_finds_one() {
     let rest = b
         .store
         .chats(&ChatFind {
-            after: Some(first.chats[1].id),
+            after: Some((first.chats[1].used_at, first.chats[1].id)),
             ..two
         })
         .unwrap();
-    assert_eq!((first.total, rest.total), (4, 4));
+    assert_eq!((first.total, rest.total), (Some(4), None));
     assert_eq!(rest.chats, all.chats[2..]);
 
     // An agent finds none of it, whatever it asks.
@@ -2137,7 +2178,11 @@ fn a_search_without_a_letter_finds_nothing() {
             limit: 0,
         };
         let found = b.store.chats(&find).unwrap();
-        assert_eq!((found.chats.len(), found.in_trash), (0, 0), "{words:?}");
+        assert_eq!(
+            (found.chats.len(), found.in_trash),
+            (0, Some(0)),
+            "{words:?}"
+        );
     }
     // Without words it is the list of all of them.
     for words in ["", "  ", "\n"] {
@@ -2147,7 +2192,11 @@ fn a_search_without_a_letter_finds_nothing() {
             limit: 0,
         };
         let found = b.store.chats(&find).unwrap();
-        assert_eq!((found.chats.len(), found.in_trash), (1, 1), "{words:?}");
+        assert_eq!(
+            (found.chats.len(), found.in_trash),
+            (1, Some(1)),
+            "{words:?}"
+        );
     }
 }
 
@@ -2961,7 +3010,10 @@ fn emptied_the_words_are_gone() {
     let sql = format!("SELECT count(*) FROM search_chats WHERE search_chats MATCH '{WORD}'");
     assert_eq!(count(&b.store, &sql), 0);
     assert_eq!(find(&b, WORD), [0; 0]);
-    assert_eq!(b.store.chats(&ChatFind::default()).unwrap().in_trash, 0);
+    assert_eq!(
+        b.store.chats(&ChatFind::default()).unwrap().in_trash,
+        Some(0)
+    );
     let gone = "Chat number 1 was permanently removed.";
     assert_eq!(not_found(b.store.chat(chat, None)), gone);
     assert_eq!(
@@ -3472,6 +3524,8 @@ fn bringing_in_cannot_send_a_line_overwrite_a_copy_or_expire_a_permanent_one() {
     assert!(s.chat(third, None).is_err());
     assert!(take(&copy, true).added[0] > third);
 
+    common::led_by(&b, agent.id);
+    let lead = common::edits::lead_chat(&b);
     let draft = new_chat(&b);
     let queued = new_chat(&b);
     let plain = new_chat(&b);
@@ -3493,6 +3547,7 @@ fn bringing_in_cannot_send_a_line_overwrite_a_copy_or_expire_a_permanent_one() {
     assert!(seen.due.contains(&plain));
     assert!(!seen.due.contains(&draft));
     assert!(!seen.due.contains(&queued));
+    assert!(!seen.due.contains(&lead));
     assert!(!s.kept_chats(Some(30), false).unwrap().due.contains(&plain));
     forbidden(s.keep_conversations(&agent.ctx(), &seen));
 }

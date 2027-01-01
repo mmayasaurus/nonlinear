@@ -7,6 +7,26 @@ use serde::{Deserialize, Serialize};
 
 use crate::{AskView, IssueView, Ms};
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum BellTarget {
+    Issue(String),
+    Project(i64),
+    View(i64),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum Bell {
+    Default,
+    Everything,
+    NeedsMe,
+    Nothing,
+    View { begins: bool, finished: bool },
+}
+
 /// What a line is about.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
@@ -41,6 +61,12 @@ pub enum InboxKind {
     Automation,
     /// An agent wrote an update for a project. It waits as a draft.
     UpdateDrafted,
+    /// An agent wrote to the owner in a thread on a page.
+    PageNote,
+    /// A vote on an estimate is over, and the owner didn't end it.
+    VoteEnded,
+    Activity,
+    InView,
     /// Something that this version doesn't know, because a later one wrote it. Who did it,
     /// where and when is known all the same, and it stands in the Inbox like the rest.
     Other,
@@ -48,7 +74,7 @@ pub enum InboxKind {
 
 impl InboxKind {
     /// All that this version knows.
-    pub const ALL: [InboxKind; 17] = [
+    pub const ALL: [InboxKind; 21] = [
         InboxKind::Asked,
         InboxKind::Reported,
         InboxKind::Stuck,
@@ -66,6 +92,10 @@ impl InboxKind {
         InboxKind::Triage,
         InboxKind::Automation,
         InboxKind::UpdateDrafted,
+        InboxKind::PageNote,
+        InboxKind::VoteEnded,
+        InboxKind::Activity,
+        InboxKind::InView,
     ];
 
     /// As it is stored, and as it is written here. `Other` is never stored: the line keeps
@@ -87,7 +117,11 @@ impl InboxKind {
             InboxKind::WentInCircles => "went_in_circles",
             InboxKind::Triage => "triage",
             InboxKind::Automation => "automation",
+            InboxKind::Activity => "activity",
+            InboxKind::InView => "in_view",
             InboxKind::UpdateDrafted => "update_drafted",
+            InboxKind::PageNote => "page_note",
+            InboxKind::VoteEnded => "vote_ended",
             InboxKind::PullMerged => "pull_merged",
             InboxKind::Other => "other",
         }
@@ -116,7 +150,11 @@ impl InboxKind {
             | InboxKind::Woke
             | InboxKind::Reaction
             | InboxKind::Automation
+            | InboxKind::Activity
+            | InboxKind::InView
             | InboxKind::UpdateDrafted
+            | InboxKind::PageNote
+            | InboxKind::VoteEnded
             | InboxKind::Triage
             | InboxKind::PullMerged
             | InboxKind::NamedYou
@@ -141,7 +179,11 @@ impl InboxKind {
             | InboxKind::Woke
             | InboxKind::Reaction
             | InboxKind::Automation
+            | InboxKind::Activity
+            | InboxKind::InView
             | InboxKind::UpdateDrafted
+            | InboxKind::PageNote
+            | InboxKind::VoteEnded
             | InboxKind::Triage
             | InboxKind::PullMerged
             | InboxKind::NamedYou
@@ -151,11 +193,25 @@ impl InboxKind {
     }
 }
 
+/// The current name and location of a thread, even after moving the page.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct PageNoteLink {
+    pub id: i64,
+    pub project: Option<i64>,
+    pub name: String,
+    pub note: i64,
+}
+
 /// One thing that happened. It has no words of its own: `by` and `text` are read from what
 /// it is about, each time. A line about something in the trash isn't given at all.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct InboxLine {
+    /// The bell that brought this line, with the name of today.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub reason: Option<String>,
     /// Where to answer a message. An issue room follows its issue when it moves.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "types", ts(optional))]
@@ -193,6 +249,13 @@ pub struct InboxLine {
     pub read_at: Option<Ms>,
     /// Since when it doesn't wait any more. Only for what waits for the owner.
     pub done_at: Option<Ms>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub page_note: Option<PageNoteLink>,
+    // The saved view to open for a new match.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub view: Option<i64>,
 }
 
 /// Which lines to give.
@@ -229,6 +292,10 @@ pub struct InboxPage {
     pub numbers: Numbers,
     /// The last event that is in here. Give it back as `page_at` to say what was read.
     pub at: i64,
+    /// All visible lines for this filter. Only sent with the first page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub total: Option<u32>,
 }
 
 /// Everything under "Waiting on you".
@@ -268,6 +335,8 @@ pub enum ReadLines {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct WorthNotice {
+    /// An issue, project or saved view already allowed this notice.
+    pub chosen: bool,
     pub ask: Option<i64>,
     /// The number of its line.
     pub line: i64,

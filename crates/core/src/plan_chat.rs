@@ -98,7 +98,13 @@ impl Store {
                 "SELECT plan_question FROM chat_said WHERE chat_id=?1 AND plan_reply=?2",
                 (chat, owner), |r| r.get(0),
             ).optional()?;
-            let frame = |text: &str| format!("{INSTRUCTIONS}\n\n{}\n\nOwner’s message:", quoted_from(text, true));
+            let estimates = crate::estimates::of_team(conn, team)?;
+            let choices = if estimates.scale == nonlinear_wire::Scale::Off {
+                String::new()
+            } else {
+                format!("\nFor each proposed issue you may include a numeric \"estimate\". Choose {}.", estimates.steps_in_words())
+            };
+            let frame = |text: &str| format!("{INSTRUCTIONS}{choices}\n\n{}\n\nOwner’s message:", quoted_from(text, true));
             let budget = PROJECT_CHARS.saturating_sub(frame("").chars().count());
             let budget = model_limit.map_or(budget, |limit| budget.min(limit / 4));
             // Reserve the counts at their widest before adding any entries.
@@ -133,7 +139,8 @@ impl Store {
                 let names: Vec<_> = crate::pull_ids::ids(&message).map(|(_, name)| name.id()).collect();
                 if !names.is_empty() {
                     let mut query = conn.prepare_cached(&format!(
-                        "SELECT t.prefix || '-' || i.number, i.title, i.description, s.kind
+                        "SELECT t.prefix || '-' || i.number, i.title, i.description, s.kind,
+                                iif(t.estimates ->> 'scale' = 'off', NULL, i.estimate)
                          FROM issues i JOIN teams t ON t.id=i.team_id
                          JOIN statuses s ON s.id=i.status_id
                          WHERE i.project_id=?1 AND {VISIBLE_TEAMS}
@@ -147,6 +154,7 @@ impl Store {
                         let description: String = row.get(2)?;
                         let mut entry = json!({
                             "id": id, "title": row.get::<_, String>(1)?, "status": row.get::<_, String>(3)?,
+                            "estimate": row.get::<_, Option<f64>>(4)?,
                         });
                         let mut text = description.as_str();
                         if let Some((end, next)) = text.char_indices().nth(DESCRIPTION_CHARS) {
@@ -203,7 +211,7 @@ impl Store {
                 });
                 let entry = json!({
                     "id": row.id, "title": row.title, "status": row.status_kind,
-                    "priority": row.priority, "owners": row.owners, "due": row.due_on,
+                    "priority": row.priority, "estimate": row.estimate, "owners": row.owners, "due": row.due_on,
                     "claimed_by": row.claim.as_ref().map(|claim| (&claim.crew, claim.since)),
                     "flags": flags,
                     "blocked_by": row.blocked_by.iter().filter(|id| visible.contains(id.as_str())).collect::<Vec<_>>(),

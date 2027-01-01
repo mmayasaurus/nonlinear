@@ -1,7 +1,26 @@
 //! Passages of a text, and the order of hits among those the reader may see.
 
+mod cache;
+pub use cache::{Cache, Cached};
+pub(crate) use cache::{Pdfs, after_backup};
+mod index;
+pub(crate) use index::Index;
 mod join;
+mod map;
+mod meaning;
 mod order;
+mod search;
+mod settings;
+pub(crate) mod sources;
+
+pub use meaning::{Meaning, Numbers, Prepared, WIDTH, Work};
+pub use search::Search;
+pub(crate) use search::brief_pages;
+pub use settings::Finding;
+pub(crate) const ENABLED_PREF: &str = "finding.enabled";
+pub(crate) const MEANING_PREF: &str = "finding.meaning";
+pub const AFTER_BACKUP: &str = "Finding by meaning is off since the backup. Get it ready again.";
+pub(crate) use settings::settings;
 mod passages;
 
 pub use join::{Found, Size, Why, join};
@@ -17,6 +36,9 @@ pub enum Kind {
     Page,
     Note,
     Code,
+    Chat,
+    Fact,
+    CodeNote,
 }
 
 /// The bytes from `from` up to (but not including) `to` in this version.

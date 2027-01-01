@@ -4,7 +4,7 @@ import type { SettingsPageMeta } from '../shell/settings-find.ts'
 import { tellings } from './telling.ts'
 
 /** The pages of Preferences, shared by `all.ts`, the settings list, and each page's head. */
-export const preferencesPages = { general: 'General', look: 'Appearance', chats: 'Chats', backups: 'Backups', practice: 'Practice' } as const
+export const preferencesPages = { general: 'General', look: 'Appearance', chats: 'Chats', backups: 'Backups', practice: 'Practice', finding: 'Finding' } as const
 export type PreferencesPage = keyof typeof preferencesPages
 
 /** Searchable words and settings for each page of Preferences, standing beside its pages so
@@ -88,6 +88,12 @@ export const preferencesSearch: Readonly<Record<PreferencesPage, SettingsPageMet
         words: ['restore', 'look inside', 'hourly', 'daily', 'monthly', 'older', 'go back to an earlier time', 'earlier time', 'preview backup', 'go back to this backup', 'restore this backup'],
         ifMissing: 'No backups to restore yet.',
       },
+    ],
+  },
+  finding: {
+    words: ['search', 'words', 'meaning', 'model', 'map', 'briefing', 'results'],
+    settings: [
+      { id: 'find-by-meaning', name: 'Find by meaning', words: ['download', 'search model', 'get it ready'] },
     ],
   },
 }

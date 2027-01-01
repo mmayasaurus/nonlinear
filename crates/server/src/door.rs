@@ -236,6 +236,7 @@ pub struct App {
     pub(crate) lately: crate::lately::Lately,
     pub(crate) find_code: crate::code::find::Searches,
     pub(crate) code_answers: Mutex<BTreeMap<crate::code::save::Target, bool>>,
+    pub(crate) finder: crate::find::Finder,
 }
 
 /// What the log and the notice need to know about a request.
@@ -369,6 +370,7 @@ impl App {
             lately: crate::lately::Lately::default(),
             find_code: Default::default(),
             code_answers: Default::default(),
+            finder: crate::find::Finder::default(),
         })
     }
 
@@ -514,7 +516,7 @@ impl App {
                 let look = blocking(move || Look::chosen(&store)).await?;
                 Ok(Good::Whole(pages::page(look)))
             }
-            (Address::Frame, _) => Ok(Good::Whole(pages::frame())),
+            (Address::Frame, _) => pages::frame(request.uri.path()).map(Good::Whole),
             // The one file that isn't built: it says how the owner wants the page.
             (Address::Asset("look.css"), _) => {
                 let store = Arc::clone(&self.store);

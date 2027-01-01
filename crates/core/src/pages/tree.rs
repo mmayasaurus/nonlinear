@@ -30,7 +30,7 @@ pub(crate) fn allowed_projects() -> String {
 
 // Rights sort from none through read to write. The lesser of the two wins.
 // Hiding a parent hides its descendants. Each keeps its own access and trash date.
-pub(super) const LIVE: &str = "WITH RECURSIVE visible(id,rights) AS (
+pub(crate) const LIVE: &str = "WITH RECURSIVE visible(id,rights) AS (
     SELECT p.id,p.access FROM pages p LEFT JOIN projects j ON j.id=p.project_id LEFT JOIN teams t ON t.id=j.team_id
     WHERE p.parent_id IS NULL AND p.trashed_at IS NULL AND j.trashed_at IS NULL AND t.trashed_at IS NULL
     UNION ALL
@@ -39,7 +39,13 @@ pub(super) const LIVE: &str = "WITH RECURSIVE visible(id,rights) AS (
 
 fn lines(search: bool) -> String {
     let (body, join) = if search {
-        (",body.text", "JOIN page_texts body USING(sha)")
+        (
+            ",body.text,p.current_version,
+          p.created_by LIKE 'person:%' OR v.author LIKE 'person:%' OR EXISTS (
+            SELECT 1 FROM json_each(v.writers) WHERE value LIKE 'person:%'
+          ),v.author LIKE 'person:%',v.writers,p.created_by",
+            "JOIN page_texts body USING(sha)",
+        )
     } else {
         ("", "")
     };
@@ -95,6 +101,67 @@ fn today(now: i64) -> String {
     days::day_of(now, &TimeZone::system()).map_or_else(String::new, |d| d.to_string())
 }
 
+/// Every use of a page, including its notes, observes its current access and its parents.
+fn with_page<T>(
+    c: &Connection,
+    actor: Actor,
+    id: i64,
+    read: impl FnOnce(&rusqlite::Row) -> Result<T, CoreError>,
+) -> Result<T, CoreError> {
+    let mut statement = c.prepare_cached(&format!("{LIVE} {} AND p.id=?1", lines(false)))?;
+    let mut rows = statement.query(params![id, crew(actor), actor == Actor::Owner])?;
+    read(rows.next()?.ok_or_else(missing)?)
+}
+
+pub(crate) fn for_note(c: &Connection, actor: Actor, id: i64) -> Result<Option<String>, CoreError> {
+    with_page(c, actor, id, |row| Ok(row.get(4)?))
+}
+
+/// Use the same tree and rights as Docs, without recording a read. A caller
+/// with no known team gets only pages that belong to no project.
+pub(crate) fn visit(
+    c: &Connection,
+    ctx: &Ctx,
+    now: i64,
+    each: impl FnMut(PageLine, i64, &str, bool, bool, &str, &str) -> Result<(), CoreError>,
+) -> Result<(), CoreError> {
+    visit_pages(c, ctx, now, None, each)
+}
+
+pub(crate) fn visit_pages(
+    c: &Connection,
+    ctx: &Ctx,
+    now: i64,
+    ids: Option<&[i64]>,
+    mut each: impl FnMut(PageLine, i64, &str, bool, bool, &str, &str) -> Result<(), CoreError>,
+) -> Result<(), CoreError> {
+    let day = today(now);
+    let mut query = c.prepare_cached(&format!(
+        "{LIVE} {} AND (?4 OR p.project_id IS NULL)
+         AND (?1 IS NULL OR p.id IN (SELECT value FROM json_each(?1)))
+         ORDER BY p.project_id,p.position,p.id",
+        lines(true)
+    ))?;
+    let mut rows = query.query(params![
+        ids.map(serde_json::to_string).transpose()?,
+        crew(ctx.actor),
+        ctx.actor == Actor::Owner,
+        matches!(ctx.actor, Actor::Crew(_) | Actor::Owner),
+    ])?;
+    while let Some(row) = rows.next()? {
+        each(
+            line(c, row, &day)?,
+            row.get(15)?,
+            &row.get::<_, String>(14)?,
+            row.get(16)?,
+            row.get(17)?,
+            &row.get::<_, String>(18)?,
+            &row.get::<_, String>(19)?,
+        )?;
+    }
+    Ok(())
+}
+
 pub(super) fn find(
     c: &Connection,
     ctx: &Ctx,
@@ -102,9 +169,7 @@ pub(super) fn find(
     now: i64,
     writing: bool,
 ) -> Result<PageLine, CoreError> {
-    let mut statement = c.prepare_cached(&format!("{LIVE} {} AND p.id=?1", lines(false)))?;
-    let mut rows = statement.query(params![id, crew(ctx.actor), ctx.actor == Actor::Owner])?;
-    let page = line(c, rows.next()?.ok_or_else(missing)?, &today(now))?;
+    let page = with_page(c, ctx.actor, id, |row| line(c, row, &today(now)))?;
     if writing
         && ctx.actor != Actor::Owner
         && (page.only_owner_writes || !matches!(ctx.actor, Actor::Crew(_)))

@@ -29,9 +29,10 @@ impl Store {
             // recorded with that folder before the claim ended. Never guess a parent.
             let mut places = conn.prepare(
                 "SELECT CASE
-                   WHEN c.id IS NOT NULL AND c.ended_at IS NULL THEN coalesce(s.worktree, s.folder)
+                   WHEN c.folder IS NOT NULL AND p.folder = c.folder THEN c.folder
+                   WHEN c.id IS NOT NULL AND c.ended_at IS NULL AND c.folder IS NULL THEN coalesce(s.worktree, s.folder)
                    WHEN p.folder IS NULL THEN NULL
-                   WHEN c.quiet_worktree IS NOT NULL THEN c.quiet_worktree
+                   WHEN c.folder IS NULL AND c.quiet_worktree IS NOT NULL THEN c.quiet_worktree
                    WHEN p.folder = s.folder THEN coalesce(s.worktree, s.folder)
                    ELSE coalesce((SELECT after ->> 'worktree' FROM events
                                   WHERE id <= c.ended_event AND kind IN ('session.start', 'session.continue')
@@ -41,7 +42,8 @@ impl Store {
                  FROM work_places p JOIN sessions s ON s.id = p.session_id
                  JOIN crew a ON a.id = s.crew_id LEFT JOIN claims c ON c.id = p.claim_id
                  WHERE p.issue_id = ?1
-                 ORDER BY c.ended_at IS NULL AND c.id IS NOT NULL DESC, p.id DESC",
+                 ORDER BY c.ended_at IS NULL AND c.id IS NOT NULL DESC,
+                          c.ended_at IS NULL AND c.folder IS NOT NULL AND p.folder = c.folder DESC, p.id DESC",
             )?;
             let mut rows = places.query([issue.id])?;
             let mut folders: Vec<CodeFolder> = Vec::new();
@@ -58,7 +60,7 @@ impl Store {
                         folder.crew.push(who)
                     }
                 } else {
-                    let n = nonlinear_wire::hex(&Sha256::digest(path.as_bytes()));
+                    let n = folder_id(&path);
                     folders.push(CodeFolder {
                         n,
                         path,
@@ -80,6 +82,11 @@ impl Store {
     }
 }
 
+/// The editor and worktree checks use the same key, including after a claim ends.
+pub fn folder_id(path: &str) -> String {
+    nonlinear_wire::hex(&Sha256::digest(path.as_bytes()))
+}
+
 /// The database is already free by the time we ask the disk.
 pub struct CodeRoot(PathBuf);
 
@@ -96,6 +103,12 @@ const READ: OFlags = OFlags::RDONLY
     .union(OFlags::CLOEXEC);
 
 impl CodeRoot {
+    /// A worktree of a repository the owner added. Apply the same checks as for
+    /// a work folder that was found by its issue.
+    pub fn for_worktree(path: PathBuf) -> Self {
+        CodeRoot(path)
+    }
+
     /// Only for a folder chosen in a native dialog. The same checks as an issue’s folder.
     pub fn picked(path: PathBuf) -> Self {
         Self(path)
@@ -362,7 +375,7 @@ pub fn dataless(flags: u32) -> bool {
     flags & 0x4000_0000 != 0
 }
 
-fn folded(part: &str) -> String {
+pub(crate) fn folded(part: &str) -> String {
     name_key(part)
         .nfd()
         .filter(|c| !is_combining_mark(*c))

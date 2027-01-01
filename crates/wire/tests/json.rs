@@ -136,6 +136,11 @@ fn a_call_reads_as_it_is_written() {
 
 #[test]
 fn what_can_be_left_out_means_no() {
+    let folders: Vec<nonlinear_wire::DocsPlace> = from_value(json!([{
+        "id":1, "revision":0, "name":"Notes", "agents":true, "hidden":false
+    }]))
+    .unwrap();
+    assert!(!folders[0].write && !folders[0].agent_write);
     let short = json!({ "claim": { "id": "TST-1" } });
     let Op::Claim { anyway, with, .. } = from_value(short).unwrap() else {
         panic!("a claim");
@@ -425,9 +430,33 @@ fn rows_and_what_they_come_with_look_like_this() {
     assert_eq!(
         to_value(Part::ALL).unwrap(),
         json!([
-            "canvases", "notes", "teams", "projects", "labels", "crew", "names", "brain", "pages",
-            "asks", "inbox", "backups", "prefs", "drafts", "trash", "usage", "chats", "views",
-            "fields", "snooze", "rooms", "lately", "running", "looks", "pulls", "rules"
+            "canvases",
+            "notes",
+            "teams",
+            "projects",
+            "labels",
+            "crew",
+            "names",
+            "brain",
+            "pages",
+            "asks",
+            "inbox",
+            "backups",
+            "prefs",
+            "drafts",
+            "trash",
+            "usage",
+            "chats",
+            "views",
+            "fields",
+            "snooze",
+            "rooms",
+            "lately",
+            "running",
+            "looks",
+            "pulls",
+            "rules",
+            "canvas_asks"
         ])
     );
 }
