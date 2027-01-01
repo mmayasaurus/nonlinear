@@ -120,7 +120,7 @@ pub struct FilePart {
 }
 
 impl Used {
-    fn all(self) -> [i64; 5] {
+    pub(crate) fn all(self) -> [i64; 5] {
         [
             self.input,
             self.output,
@@ -560,7 +560,7 @@ fn add(
 }
 
 /// Adds this to what a row counts.
-fn count(conn: &Connection, row: i64, more: Used) -> Result<(), CoreError> {
+fn count(conn: &Connection, row: i64, more: Used) -> rusqlite::Result<()> {
     let [input, output, cache_read, cache_write, cache_write_long] = more.all();
     conn.prepare_cached(
         "UPDATE token_days SET input = input + ?1, output = output + ?2,
@@ -584,12 +584,42 @@ fn timed_rate(model: &str, at: Ms, mut rate: String) -> String {
     if matches!(model, "deepseek-flash" | "deepseek-v4-pro") {
         let hour = at.div_euclid(3_600_000);
         let weekend = (hour.div_euclid(24) + 3).rem_euclid(7) >= 5;
-        if weekend || !matches!(hour.rem_euclid(24), 1..=3 | 6..=9) {
-            if !rate.is_empty() {
-                rate.push(' ');
+        let peak = if weekend || !matches!(hour.rem_euclid(24), 1..=3 | 6..=9) {
+            false
+        } else {
+            // China's published holiday calendars. Don't guess a weekday price in later years.
+            let Some(date) = day_of(at, &TimeZone::UTC) else {
+                return rate;
+            };
+            let md = (date.month(), date.day());
+            match date.year() {
+                2026 => !matches!(
+                    md,
+                    (1, 1..=3)
+                        | (2, 15..=23)
+                        | (4, 4..=6)
+                        | (5, 1..=5)
+                        | (6, 19..=21)
+                        | (9, 25..=27)
+                        | (10, 1..=7)
+                ),
+                2027 => !matches!(
+                    md,
+                    (1, 1..=3)
+                        | (2, 5..=13)
+                        | (4, 3..=5)
+                        | (5, 1..=5)
+                        | (6, 9)
+                        | (9, 15)
+                        | (10, 1..=7)
+                ),
+                _ => return rate,
             }
-            rate.push_str("off-peak");
+        };
+        if !rate.is_empty() {
+            rate.push(' ');
         }
+        rate.push_str(if peak { "peak" } else { "off-peak" });
     }
     rate
 }
@@ -621,6 +651,10 @@ fn with_its_rate(
     if was == rate && named == *model {
         return Ok(row);
     }
+    Ok(row_at_rate(conn, row, model, &rate)?)
+}
+
+fn row_at_rate(conn: &Connection, row: i64, model: &str, rate: &str) -> rusqlite::Result<i64> {
     conn.prepare_cached(
         "INSERT INTO token_days(program, run, day, account, folder_id, model, crew_id, issue_id,
              rate, input, output, cache_read, cache_write, cache_write_long)
@@ -631,9 +665,8 @@ fn with_its_rate(
     let sql = "SELECT its.id FROM token_days was JOIN token_days its
                    USING(program, run, day, account, folder_id, crew_id, issue_id)
                WHERE was.id = ?1 AND its.rate = ?2 AND its.model = ?3";
-    Ok(conn
-        .prepare_cached(sql)?
-        .query_row(params![row, rate, model], |r| r.get(0))?)
+    conn.prepare_cached(sql)?
+        .query_row(params![row, rate, model], |r| r.get(0))
 }
 
 /// The row that an answer counts in: that of its run, its day, its account and folder, its
@@ -699,4 +732,52 @@ fn whose(conn: &Connection, run: &str, at: Ms) -> Result<(i64, i64), CoreError> 
         .query_row(params![run, at], |r| r.get(0))
         .optional()?;
     Ok((crew.unwrap_or(0), 0))
+}
+
+/// An older total may contain questions on both sides of a new price boundary.
+/// Split only answers for which the original counts are still available.
+pub(crate) fn new_rates(tx: &rusqlite::Transaction) -> rusqlite_migration::HookResult {
+    // Even after individual answers expire, two questions over 128,000 can't total 200,000.
+    tx.execute(
+        "UPDATE token_days SET rate=replace(rate,'over-128k','at-200k')
+         WHERE input+cache_read+cache_write=200000 AND ' '||rate||' ' LIKE '% over-128k %'",
+        [],
+    )?;
+    let mut statement = tx.prepare(
+        "SELECT a.id,a.at,a.counted_in,d.model,d.rate,a.input,a.output,a.cache_read,a.cache_write,a.cache_write_long
+         FROM token_answers a JOIN token_days d ON d.id=a.counted_in
+         WHERE a.input+a.cache_read+a.cache_write BETWEEN 32001 AND 100000
+            OR a.input+a.cache_read+a.cache_write=200000 OR d.model IN ('deepseek-flash','deepseek-v4-pro')")?;
+    let mut rows = statement.query([])?;
+    while let Some(row) = rows.next()? {
+        let id: i64 = row.get(0)?;
+        let at = row.get(1)?;
+        let old = row.get(2)?;
+        let model: String = row.get(3)?;
+        let rate: String = row.get(4)?;
+        let used = Used {
+            input: row.get(5)?,
+            output: row.get(6)?,
+            cache_read: row.get(7)?,
+            cache_write: row.get(8)?,
+            cache_write_long: row.get(9)?,
+        };
+        let updated = crate::prices::new_marks(&rate, &used);
+        let updated = if updated.contains("off-peak") {
+            updated
+        } else {
+            timed_rate(&model, at, updated)
+        };
+        if updated == rate {
+            continue;
+        }
+        let new = row_at_rate(tx, old, &model, &updated)?;
+        count(tx, old, Used::default().without(used))?;
+        count(tx, new, used)?;
+        tx.execute(
+            "UPDATE token_answers SET counted_in=?1 WHERE id=?2",
+            params![new, id],
+        )?;
+    }
+    Ok(())
 }

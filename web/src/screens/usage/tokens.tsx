@@ -5,7 +5,7 @@ import { useClock } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
 import { dayAt } from '../../parts/days.ts'
 import { DayRange } from '../../parts/day-pick.tsx'
-import { AccountPrices, money, priceOf, Sources, Summary, UsageUnits, usageSum, type PlanProps, type PriceField, type Unit, type Units } from './at-prices.tsx'
+import { AccountPrices, maxDays, money, priceOf, Sources, Summary, UsageUnits, usageSum, type PlanProps, type PriceField, type Unit, type Units } from './at-prices.tsx'
 import { LongList } from '../../parts/long-list.tsx'
 import { Leads } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
@@ -36,7 +36,7 @@ export const periods: readonly { id: Period; name: string }[] = [
 ]
 
 /** How the numbers are put together. */
-export type Way = 'agent' | 'program' | 'account' | 'model' | 'issue'
+export type Way = 'agent' | 'program' | 'account' | 'model' | 'project' | 'issue'
 
 export interface TokensProps extends Units {
   Price: PriceField
@@ -101,7 +101,7 @@ export function Tokens({ unit, onUnit, Price, planDrafts, onIssueLimit, dates, o
         if (counted?.accounts.some((account) => account.counts && account.key === name.slice(8))) return
         return `a monthly plan price for ${draft.from || name.slice(8)}`
       }} />}
-      {span === 'custom' && dates && onDates && !notCounting && <DayRange most={today} label="Custom dates" button={<Button>Choose dates…</Button>} {...dates} begin="from" isWhole
+      {span === 'custom' && dates && onDates && !notCounting && <DayRange least={new Date('1970-01-01T00:00').getTime() > 0 ? '1970-01-01' : '1970-01-02'} most={today} maxDays={maxDays} label="Custom dates" button={<Button>Choose dates…</Button>} {...dates} begin="from" isWhole
         onChange={({ from, to }) => { if (from && to) onDates(from, to) }} />}
       <div className="usage-current">
         {counted && <Summary tokens={counted} unit={unit} covered={covered && paid.length === 0} />}
@@ -125,13 +125,13 @@ export function Tokens({ unit, onUnit, Price, planDrafts, onIssueLimit, dates, o
             <ByDay unit={unit} days={counted.days} asTable={asTable} onAsTable={onAsTable} />
             <ByWhat onIssueLimit={onIssueLimit} unit={unit} tokens={counted} by={by} onBy={onBy} issueHref={issueHref} shownAbove={shownAbove} />
           </div>
-          <p className="usage-foot">
+          <div className="usage-foot">
             {unit === 'tokens' && <span className="usage-sub">{inAll(counted)}. </span>}
             Tokens listed under <strong>Read again</strong> have a separate rate and don’t count toward daily token totals.
-            <Sources sources={counted.sources} />
+            <Sources sources={counted.sources} earlier_prices={counted.earlier_prices} />
             {paid?.length ? ` ${listed(paid)} used a paid API key during this period.` : ''}
             {paid?.length && covered ? ' Your plans covered the remaining usage.' : ''}
-          </p>
+          </div>
         </>
       )}
     </section>
@@ -221,6 +221,7 @@ export const ways: readonly { id: Way; name: string }[] = [
   { id: 'program', name: 'By program' },
   { id: 'account', name: 'By account' },
   { id: 'model', name: 'By model' },
+  { id: 'project', name: 'By project' },
   { id: 'issue', name: 'By issue' },
 ]
 
@@ -242,7 +243,7 @@ interface ByWhatProps extends Pick<TokensProps, 'issueHref' | 'unit' | 'onIssueL
 /** What the rows of a table add up to, to hold against the days. */
 function sumOf(tokens: Counted, by: Way): number {
   if (by === 'issue') return tokens.issues.reduce((all, issue) => all + issue.tokens, 0) + (tokens.other_issues?.tokens ?? 0) + (tokens.no_issue?.tokens ?? 0)
-  const rows: { counts: Counts | null }[] = { agent: [...tokens.agents, { counts: tokens.no_agent }], program: tokens.programs, account: tokens.accounts, model: tokens.models }[by]
+  const rows: { counts: Counts | null }[] = { agent: [...tokens.agents, { counts: tokens.no_agent }], program: tokens.programs, account: tokens.accounts, model: tokens.models, project: tokens.projects }[by]
   return rows.reduce((all, { counts }) => all + (counts ? counts.read + counts.written : 0), 0)
 }
 
@@ -257,10 +258,10 @@ function apart(tokens: Counted, by: Way): string {
 
 function ByWhat({ unit, tokens, by, onBy, issueHref, shownAbove, onIssueLimit }: ByWhatProps) {
   const rows: (Counted['agents'][number] | { key?: string; name: string; counts: Counts | null })[] =
-    { agent: tokens.agents, program: tokens.programs, account: tokens.accounts, model: tokens.models, issue: [] }[by]
+    { agent: tokens.agents, program: tokens.programs, account: tokens.accounts, model: tokens.models, project: tokens.projects, issue: [] }[by]
   const isLeftOut = by !== 'issue' && rows.some(({ counts }) => counts === null)
   const name = ways.find(({ id }) => id === by)?.name ?? ''
-  const head = { agent: 'Agent', program: 'Program', account: 'Account', model: 'Model', issue: 'Issue' }[by]
+  const head = { agent: 'Agent', program: 'Program', account: 'Account', model: 'Model', project: 'Project', issue: 'Issue' }[by]
   // Only of a program whose limits really stand above. Of one that can't be asked nothing does.
   const above = tokens.programs.filter(({ name: program, counts }) => counts === null && shownAbove.includes(program)).map(({ name: program }) => program)
   const differs = apart(tokens, by)
@@ -342,8 +343,11 @@ function CountCells({ counts, wide }: { counts: Counts | null; wide: number }) {
 function ByIssue({ unit, tokens, issueHref, onIssueLimit }: Pick<ByWhatProps, 'unit' | 'tokens' | 'issueHref' | 'onIssueLimit'>) {
   const { other_issues, no_issue } = tokens
   const value = (issue: Pick<Counted['issues'][number], 'tokens' | 'would_have_cost'>) => unit === 'tokens' ? issue.tokens : issue.would_have_cost?.micros
-  const issues = [...tokens.issues].sort((a, b) => (value(b) ?? -1) - (value(a) ?? -1))
-  const most = Math.max(1, issues[0] ? value(issues[0]) ?? 0 : 0)
+  const issues = [...tokens.issues].sort((a, b) => {
+    if (unit === 'prices' && a.would_have_cost && b.would_have_cost && a.would_have_cost.partial !== b.would_have_cost.partial) return a.would_have_cost.partial ? 1 : -1
+    return (value(b) ?? -1) - (value(a) ?? -1)
+  })
+  const most = issues.reduce((high, issue) => Math.max(high, value(issue) ?? 0), 1)
   const bar = (amount: number, text: string) => <span className="token-much">
     <svg aria-hidden="true"><rect x="-4" width={`${String(amount / most * 100)}%`} height="8" rx="4" /></svg>
     <span>{text}</span>

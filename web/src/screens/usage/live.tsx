@@ -38,9 +38,8 @@ function useBoth() {
   const [look, setLook] = useChoice('as', 'chart', ['chart', 'table'])
   const [behind, setBehind] = useKept<Behind | null>('behind', null)
   const [by, onBy] = useChoice<Way>('by', 'agent', wayIds)
-  // What was chosen goes along to the other page, and is still so on the way back. The usual ones
-  // aren't written.
-  const chosen = new URLSearchParams({ ...(period !== usual && { days: period }), ...(custom && { dates: custom }), ...(unit !== 'tokens' && { unit }), ...(look !== 'chart' && { as: look }), ...(by !== 'agent' && { by }) }).toString()
+  // Work only offers rolling periods and All. Leave calendar and custom dates on Plans.
+  const chosen = new URLSearchParams({ ...(span !== usual && { days: span }), ...(unit !== 'tokens' && { unit }), ...(look !== 'chart' && { as: look }), ...(by !== 'agent' && { by }) }).toString()
   const more = chosen === '' ? '' : `?${chosen}`
   // Nothing is a link that would lead nowhere: then only its words are left.
   const issueHref = (id: string) => (isBuilt('/issue/:issue') ? addressOf('/issue/:issue', { issue: id }) : '')
@@ -110,8 +109,8 @@ function Plans() {
   // The titles of a few issues are in it, so it goes by those too. One that comes out of the trash
   // isn't among them yet.
   const named = store.answered(tokensOp).answer as { issues?: { id: string }[] } | undefined
-  const { answer: fresh, problem: tokenProblem } = useAnswer(tokensOp, { parts: ['usage', 'crew', 'trash'], issues: (named?.issues ?? []).map(({ id }) => id) })
-  const said = useLast(fresh, period === 'custom' ? custom : period)
+  const { answer: fresh, problem: tokenProblem } = useAnswer(tokensOp, { parts: ['usage', 'crew', 'trash', 'projects'], anyIssue: by === 'project', issues: (named?.issues ?? []).map(({ id }) => id) })
+  const said = useLast(fresh, `${period} ${dates.from} ${dates.to}`)
   const { answer: folders, problem: folderProblem } = useAnswer({ window: 'session_folders' }, { parts: ['usage', 'crew'] })
   const accounts = useMemo(() => (limits ? plansOf(limits, crew, rows) : null), [limits, crew, rows])
   const tokens = useMemo(() => tokensOf(said, { span: period, limits: limits ?? [], folders }), [said, period, limits, folders])

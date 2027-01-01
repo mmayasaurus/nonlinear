@@ -24,6 +24,7 @@ const some: Counted = {
   no_agent: null,
   accounts: [{ key: '1', name: 'Claude', counts: counts(2000, 800) }, { key: '2', name: 'For work', counts: counts(0, 0, 0, 0) }, { key: '3', name: 'Gemini', counts: null }],
   models: [{ name: 'Opus', counts: counts(2000, 800) }],
+  projects: [],
   issues: [],
   other_issues: null,
   no_issue: null,
@@ -47,6 +48,7 @@ const says = (tokens: Counted | NotCounting | null, span: Span = '7', shownAbove
 
 test('the sum says on how many days it was counted, if not on all', () => {
   expect(says(some)).toContain('Read and written by your agents on Claude and Codex: 2.8 million in 7 days')
+  expect(says({ ...some, span: 'all' }, 'all')).toContain('There’s no earlier period to compare with.')
   // Two of seven days were counted. A day that wasn't is no day with nothing.
   const few = { ...some, days: some.days.map((one, i) => (i === 1 || i === 3 ? one : { ...one, tokens: null })) }
   expect(says(few)).toContain(': 600,000 on the 2 days that were counted, of 7')
@@ -74,6 +76,7 @@ test('while Nonlinear doesn’t answer, numbers that aren’t here say so, and t
 
 test('what it would have cost keeps unknown models beside the subtotal', () => {
   const mixed = { ...some, would_have_cost: { dollars: 198, without: ['model-b', 'model-c'] } }
+  expect(says({ ...some, sources: [['Anthropic', '#prices', '2026-12-30', null]], earlier_prices: ['2026-12-30'] })).toContain('Days before')
   expect(says(mixed, '7', [], undefined, 'model', 'prices')).toMatch(/\$198 .*model-b and model-c are excluded from the estimate because their prices are unavailable\./)
   expect(says({ ...some, would_have_cost: { dollars: null, without: ['model-b'] } })).toContain('model-b is excluded from the estimate because its price is unavailable.')
   const empty = { ...some, would_have_cost: null, accounts: [], agents: [], models: [], programs: [] }
@@ -144,6 +147,7 @@ test('switching_units_keeps_every_group_in_step_with_the_days', () => {
     agents: [{ ...group, model: 'model-a', portrait: null }], models: [group], programs: [group], accounts: [{ ...group, key: '1' }],
     no_issue: { tokens: 2_800_000, sessions: 1, would_have_cost: price(28) }, would_have_cost: { dollars: 28, without: [] },
   }
+  expect(says({ ...usage, projects: [{ ...group, name: 'No project' }] }, '7', [], undefined, 'project', 'prices')).toContain('No project')
   for (const by of ['agent', 'program', 'account', 'model', 'issue'] as const) {
     const tokens = says(usage, '7', [], undefined, by)
     expect(tokens).toContain('2.8M tokens')
@@ -163,6 +167,7 @@ test('a_pinned_period_compares_the_same_number_of_days', () => {
   expect(dates).toEqual({ from: '2024-02-29', to: '2024-03-11' })
   expect(periodDates('custom', pinned, '2024-03-01').to).toBe('2024-03-01')
   expect(periodDates('last', '', '2024-03-31')).toEqual({ from: '2024-02-01', to: '2024-02-29' })
+  expect(periodDates('custom', '2000-01-01..2026-12-31', '2026-12-31').from).toBe('2026-12-02')
   const before = Array.from({ length: 12 }, (_, i) => ({ day: later(dates.from, { days: i - 12 }), tokens: 5 }))
   const after = before.map((d) => ({ day: later(d.day, { days: 12 }), tokens: 6 }))
   expect(after.at(-1)?.day).toBe(dates.to)
@@ -180,4 +185,5 @@ test('a_plan_price_is_optional_and_only_the_days_shown_count', () => {
   expect(show).toContain('$200 a month')
   expect(show).toContain('API usage would cost about 3 times as much as your plan')
   expect(show).not.toContain('$196')
+  expect(renderToStaticMarkup(<PlanPrice account={account} months={monthsShown(days)} countedDays={28} cents={20000} onPrice={nothing} />)).not.toContain('as much as your plan')
 })

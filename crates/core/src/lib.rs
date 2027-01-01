@@ -204,8 +204,8 @@ pub use nonlinear_wire::{
     AccountLimits, AccountTokens, Agent, AgentStats, AgentTokens, Allowance, AllowanceHolds,
     AllowanceLeft, Behind, Checks, Counts, FilesRead, ForModels, HowLong, IssueTokens, KeySpend,
     KnownAllowances, KnownLimits, Lasted, Limit, LimitView, MayBegin, ModelTokens, NoIssueTokens,
-    NotKnownWhy, OtherTokens, ProgramTokens, ProjectStats, Reading, SessionFolder, StuckTimes,
-    TokenDay, TokenPrice, Tokens, Took, WorkDay, WorkStats, WouldCost, may_begin,
+    NotKnownWhy, OtherTokens, ProgramTokens, ProjectStats, ProjectTokens, Reading, SessionFolder,
+    StuckTimes, TokenDay, TokenPrice, Tokens, Took, WorkDay, WorkStats, WouldCost, may_begin,
     room_for_time_left, runs_out,
 };
 pub use nonlinear_wire::{

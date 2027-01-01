@@ -825,6 +825,40 @@ fn agents_stand_in_the_crews_order_and_issues_by_how_much() {
     assert_eq!((others.issues, others.tokens, others.sessions), (2, 300, 1));
     adds_up(&all);
 
+    common::seed(
+        &b,
+        "seed",
+        "INSERT INTO projects(id,team_id,name) SELECT 1,team_id,'First' FROM issues LIMIT 1;
+        UPDATE issues SET project_id=1 WHERE number<=2;
+        UPDATE token_days SET model='gpt-6.2-sol' WHERE issue_id IN (1,2,3);
+        UPDATE token_days SET issue_id=2 WHERE issue_id=9",
+    );
+    let heard = common::listen_to_reading(&b);
+    let by_price = b
+        .store
+        .tokens_with_issues(&zone(), now, b.clock.now(), Some((true, 7)))
+        .unwrap();
+
+    // Adding an issue or another row for one model doesn't add a query.
+    let sql = heard.lock().unwrap();
+    for table in ["FROM issues", "FROM public_prices"] {
+        assert_eq!(sql.iter().filter(|s| s.contains(table)).count(), 1);
+    }
+    drop(sql);
+    let project = by_price
+        .projects
+        .iter()
+        .find(|p| p.name.as_deref() == Some("First"))
+        .unwrap();
+    assert_eq!(project.counts.read, 1200);
+    assert!(project.counts.would_have_cost.unwrap().partial);
+    assert_eq!(by_price.projects.len(), 2);
+    assert_eq!(by_price.issues[0].tokens, 300);
+    common::seed(
+        &b,
+        "seed",
+        "UPDATE token_days SET issue_id=9 WHERE input=900",
+    );
     // One in the trash has no name here, and what it took doesn't go away.
     trash(&b, TrashKind::Issue, &all.issues[0].id);
     let after = tokens_from(&b, now);
@@ -1191,9 +1225,11 @@ fn what_has_another_price_stays_apart_and_what_has_none_is_named() {
         assert_eq!(cost(&[odd]), None);
     }
 
-    // The first dated list says nothing about earlier work.
+    // Use the earliest price, but a retired fast mode can still leave the speed unknown.
     let mut early = one(1, "claude-opus-4-6", "", used(million, 0));
     early.at = wall("2026-12-29T09:00");
+    assert_eq!(cost(&[early.clone()]), dollars(500));
+    early.at = wall("2026-06-29T09:00");
     assert_eq!(cost(&[early]), None);
     // What is less than the smallest number is still something.
     let cents = |answers: &[Answer]| cost(answers).map(|(micros, _)| micros);
@@ -1447,7 +1483,7 @@ fn each_group_uses_the_days_prices_including_reads_from_cache() {
     };
     let old = one(1, "gpt-6.2-sol", wall("2026-12-29T09:00"));
     save(&b, "old", &[old]);
-    assert_eq!(tokens(&b).would_have_cost.unwrap().micros, None);
+
     save(&b, "new", &[one(2, "gpt-6.2-sol", now)]);
     use nonlinear_core::prices::PublicRate;
     for (day, input) in [("2026-12-31", 1_000_000), ("2027-01-01", 2_000_000)] {
@@ -1490,15 +1526,12 @@ fn each_group_uses_the_days_prices_including_reads_from_cache() {
     let shown = tokens(&b);
     let price = |p: Option<nonlinear_core::TokenPrice>| p.map_or(0, |p| p.micros);
     let total = shown.would_have_cost.as_ref().unwrap();
-    assert_eq!(total.micros, Some(5_300_000));
-    assert_eq!(
-        total.without,
-        [Some("gpt-6.2-sol".into()), Some("model-b".into())]
-    );
+    assert_eq!(total.micros, Some(9_500_000));
+    assert!(total.without.is_empty());
     assert_eq!(shown.days.last().unwrap().tokens, Some(3_000_000));
     assert_eq!(
         shown.days.last().unwrap().would_have_cost.unwrap().micros,
-        4_200_000
+        6_300_000
     );
     adds_up(&shown);
     for group in [
@@ -1526,9 +1559,11 @@ fn each_group_uses_the_days_prices_including_reads_from_cache() {
         price(shown.no_issue.unwrap().would_have_cost) + price(shown.issues[0].would_have_cost),
         price(shown.agents[0].counts.unwrap().would_have_cost),
     ] {
-        assert_eq!(group, 5_300_000);
+        assert_eq!(group, 9_500_000);
     }
+    // December 30 had no rows, and the folder was never read through.
     assert!(shown.issues[0].would_have_cost.unwrap().partial);
+    assert!(total.partial);
     let today = tokens_from(&b, now - MINUTE);
     assert_eq!(today.previous.len(), 1);
     assert_eq!(today.previous[0].day, "2026-12-31");
@@ -1541,7 +1576,7 @@ fn each_group_uses_the_days_prices_including_reads_from_cache() {
             .would_have_cost
             .unwrap()
             .micros,
-        Some(12_600_000)
+        Some(14_700_000)
     );
 }
 
@@ -1581,4 +1616,117 @@ fn a_day_with_a_gap_has_neither_a_count_nor_a_price() {
     let day = &shown.days[0];
     assert_eq!(day.tokens, None);
     assert_eq!(day.would_have_cost, None);
+    save(
+        &b,
+        "today",
+        &[Answer {
+            model: Some("gpt-6.2-sol".into()),
+            ..answer(3, "run", b.clock.now())
+        }],
+    );
+    let mixed = tokens(&b);
+    assert!(mixed.programs[0].counts.would_have_cost.unwrap().partial);
+    assert!(
+        mixed
+            .models
+            .iter()
+            .filter_map(|m| m.counts.would_have_cost)
+            .all(|p| p.partial)
+    );
+    assert!(mixed.would_have_cost.as_ref().unwrap().partial);
+    assert!(mixed.would_have_cost.unwrap().without.is_empty());
+}
+
+#[test]
+fn public_prices_end_only_when_a_successful_list_omits_the_name() {
+    use nonlinear_core::prices::PublicRate;
+    let b = counting();
+    let p = PublicRate {
+        model: "model-a".into(),
+        rate: nonlinear_wire::ModelPrice {
+            input: 1_000_000,
+            output: 0,
+        },
+        cached: None,
+        long: vec![],
+    };
+    b.store
+        .keep_public_prices("2024-01-13", std::slice::from_ref(&p))
+        .unwrap();
+    let now = b.clock.now();
+    save(
+        &b,
+        "f",
+        &[
+            answer(1, "run", now - 3 * DAY),
+            answer(2, "run", now - DAY),
+            answer(3, "run", now),
+        ],
+    );
+    b.store.keep_public_prices("2024-01-15", &[]).unwrap();
+    let shown = tokens(&b);
+    let bad = PublicRate {
+        model: "model-b".into(),
+        rate: p.rate,
+        cached: Some(u64::MAX),
+        long: vec![],
+    };
+    assert!(b.store.keep_public_prices("2024-01-16", &[bad]).is_err());
+    assert_eq!(shown.days.last().unwrap().would_have_cost, None);
+    assert_eq!(shown.would_have_cost.unwrap().micros, Some(20));
+    assert_eq!(shown.earlier_prices, ["2024-01-13"]);
+}
+
+#[test]
+fn the_next_local_day_can_begin_less_than_a_day_later() {
+    let b = counting();
+    // Start at local noon so even a clock change leaves us on the next day.
+    let at = "2024-01-15T12:00"
+        .parse::<DateTime>()
+        .unwrap()
+        .to_zoned_datetime(TimeZone::system())
+        .unwrap();
+    b.clock
+        .advance(at.timestamp().as_millisecond() - b.clock.now());
+    let day = b.store.begin_price_check().unwrap().unwrap();
+    b.clock.advance(18 * HOUR);
+    let next = b.store.begin_price_check().unwrap().unwrap();
+    assert_ne!(day, next);
+}
+
+#[test]
+fn peak_hours_go_by_the_day_in_utc() {
+    let b = counting();
+    go_to(&b, "2027-01-02T09:00");
+    let lines = ["2026-12-30T21:00", "2026-12-31T21:00", "2027-01-01T21:00"].map(|at| Answer {
+        model: Some("deepseek-flash".into()),
+        used: used(1_000_000, 0),
+        ..answer(wall(at), "run", wall(at))
+    });
+    save(&b, "f", &lines);
+    assert_eq!(
+        tokens(&b)
+            .days
+            .iter()
+            .filter_map(|d| d.would_have_cost.map(|p| p.micros))
+            .collect::<Vec<_>>(),
+        [300_000, 150_000, 150_000]
+    );
+}
+
+#[test]
+fn a_direct_estimate_never_wraps_or_counts_impossible_cache_writes() {
+    use nonlinear_core::prices::message_cost;
+    let cost = |u| message_cost("claude-opus-4-6", &u);
+    assert_eq!(
+        [
+            cost(Used {
+                cache_write_long: 1,
+                ..Used::default()
+            }),
+            cost(used(-1, 0)),
+            cost(used(0, 1_000_000_000_000_000))
+        ],
+        [None, None, Some(25_000_000_000_000_000)]
+    );
 }

@@ -115,6 +115,7 @@ export interface Tokens {
   previous?: Usage['previous']
   spent?: Usage['spent']
   sources?: Usage['sources']
+  earlier_prices?: Usage['earlier_prices']
   /** In the crew's order. `null`: this one isn't counted. */
   agents: (Agent & { model: string | null; counts: Counts | null })[]
   /** What nobody in the crew read and wrote, or nobody that can be told: the owner's own sessions
@@ -124,6 +125,7 @@ export interface Tokens {
   /** In the order in which they are listed, behind them those that were removed. `key` is their
       own: two can have the same name. */
   accounts: { key: string; name: string; program?: string; counts: Counts | null }[]
+  projects: { key?: string; name: string; counts: Counts }[]
   models: { name: string; counts: Counts | null }[]
   /** The ones with the most, the biggest first. */
   issues: TokenIssue[]

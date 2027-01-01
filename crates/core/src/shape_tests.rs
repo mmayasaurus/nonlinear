@@ -498,3 +498,32 @@ fn what_was_chosen_one_by_one_becomes_one_look() {
     assert_eq!(look_after(&odd), look("fleece", "mac", "roomy", json!({})));
     assert_eq!(look_after(&[("list.height", json!("usual"))]), None);
 }
+
+#[test]
+fn the_new_prompt_boundary_separates_answers_already_counted_together() {
+    let dir = TempDir::new().unwrap();
+    drop(open(&dir, &MIGRATIONS[..32]));
+    change(&dir, "INSERT INTO token_folders(id,program,account,key,is_away) VALUES(1,'codex','','f',0);
+      INSERT INTO token_days VALUES(1,'codex','run','2026-12-31','',1,'grok-4.7',0,0,'over-128k',399999,0,0,0,0);
+      INSERT INTO token_days VALUES(2,'codex','old','2026-11-01','',1,'grok-4.7',0,0,'over-128k',200000,0,0,0,0);
+      INSERT INTO token_answers VALUES(1,1,1,1,200000,0,0,0,0),(2,1,1,1,199999,0,0,0,0);");
+    drop(open(&dir, MIGRATIONS));
+    let db = Connection::open(dir.path().join(DATABASE)).unwrap();
+    let rate = |id: i64| {
+        db.query_row(
+            "SELECT rate FROM token_days JOIN token_answers a ON counted_in=token_days.id WHERE a.id=?1",
+            [id],
+            |r| r.get::<_,String>(0),
+        ).unwrap()
+    };
+    assert_eq!(rate(1), "at-200k");
+    assert_eq!(rate(2), "over-128k");
+    let archived: String = db
+        .query_row(
+            "SELECT rate FROM token_days WHERE run='old' AND input=200000",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(archived, "at-200k");
+}

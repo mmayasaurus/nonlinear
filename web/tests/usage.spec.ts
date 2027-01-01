@@ -158,6 +158,8 @@ test('the chart says each day, with the pointer and with the keys', async ({ pag
   const says = page.locator('.day-chart-says')
   await expect(says).toContainText('781K tokens')
   await expect(says).toContainText('Thursday, December 10')
+  await chart.dispatchEvent('pointercancel')
+  await expect(says).toHaveCount(0)
   // At both ends it stays on the page.
   for (const at of [0.2, 29.8]) {
     await page.mouse.move(box.x + (box.width * at) / 30, box.y + 20)
@@ -219,6 +221,8 @@ test('tokens by agent, program, model and issue; agents stand in the crew’s or
   await expect(page.getByRole('row', { name: /Gemini/ })).toContainText('Not counted')
   await page.getByRole('radio', { name: 'By model' }).click()
   await expect(table.getByRole('rowheader')).toHaveText(['Opus', 'Sonnet', 'GPT'])
+  await page.getByRole('radio', { name: 'By project' }).click()
+  await expect(table.getByRole('rowheader')).toHaveText(['No project'])
   await page.getByRole('radio', { name: 'By issue' }).click()
   await expect(page.getByRole('link', { name: /TST-14/ })).toHaveAttribute('href', '#TST-14')
   await expect(page.getByRole('row', { name: /37 other issues/ })).toContainText('6.0M')

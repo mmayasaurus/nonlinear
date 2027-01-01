@@ -3,7 +3,7 @@ import { dayInWords, isDay, useClock } from '../../parts/ago.tsx'
 import { offToWrite } from '../../parts/away.ts'
 import { LongList } from '../../parts/long-list.tsx'
 import { Button } from '../../parts/button.tsx'
-import { dayAt, endOfMonth, later } from '../../parts/days.ts'
+import { dayAt, daysTo, endOfMonth, inFull, later } from '../../parts/days.ts'
 import type { Drafting, Sending } from '../../parts/drafts.ts'
 import { Dialog } from '../../parts/dialog.tsx'
 import { Field } from '../../parts/field.tsx'
@@ -31,17 +31,22 @@ export function UsageUnits({ unit, onUnit }: Units) {
   </>
 }
 
+export const maxDays = 3660
+
 export function periodDates(period: Period, dates: string, today: string) {
   const first = today.slice(0, 8) + '01'
   if (period === 'month') return { from: first, to: today }
   if (period === 'last') return { from: later(first, { months: -1 }), to: later(first, { days: -1 }) }
   const [from, to] = dates.split('..')
-  if (from && to && isDay(from) && isDay(to) && from <= to) return { from: from > today ? today : from, to: to > today ? today : to }
+  if (period === 'custom' && from && to && isDay(from) && isDay(to) && from <= to && new Date(from + 'T00:00').getTime() > 0) {
+    const end = to > today ? today : to
+    if (daysTo(end, from) < maxDays) return { from: from > today ? today : from, to: end }
+  }
   return { from: later(today, { days: -29 }), to: today }
 }
 
 export const money = (micros: number) => micros === 0 ? formatMoney(0) : formatMoney(micros).replace(/\.00$/, '')
-export const priceOf = (price?: TokenPrice) => price ? money(price.micros) + (price.partial ? ' (some prices unavailable)' : '') : 'Price unavailable'
+export const priceOf = (price?: TokenPrice) => price ? money(price.micros) + (price.partial ? ' (partial estimate)' : '') : 'Price unavailable'
 
 export function usageSum(days: Tokens['days'], unit: Unit) {
   return sum(days.map((day) => unit === 'prices' ? day.would_have_cost?.micros ?? null : day.tokens))
@@ -68,16 +73,16 @@ export function compare(days: Tokens['days'], before: Tokens['days'], unit: Unit
 }
 
 function periodPrice({ would_have_cost: price, days }: Tokens) {
-  if (price) return price.dollars === null ? 'Price unavailable' : money(price.dollars * 1e6)
-  return usageSum(days, 'prices') === 0 ? money(0) : 'Not counted'
+  if (price?.dollars === null) return 'Price unavailable'
+  if (!price && usageSum(days, 'prices') === null) return 'Not counted'
+  const amount = money((price?.dollars ?? 0) * 1e6)
+  if (days.some((day) => day.tokens === null)) return amount + ' (some days weren’t counted)'
+  return price?.without.length ? amount + ' (some prices unavailable)' : amount
 }
 
 export function Amounts({ tokens, spent }: { tokens: Tokens | null; spent: Tokens['spent'] }) {
-  const price = tokens?.would_have_cost
-  const amount = price?.dollars
-  const missing = price?.without ?? []
   return <div className="usage-amounts">
-    {tokens && <>Estimated API cost: <strong>{periodPrice(tokens)}</strong>{amount != null && missing.length > 0 && ' (some prices unavailable)'}. This is a comparison, not a bill. </>}
+    {tokens && <>Estimated API cost: <strong>{periodPrice(tokens)}</strong>. This is a comparison, not a bill. </>}
     {spent && <>API key spending: <strong>{spent.unknown && !spent.reported && !spent.estimated ? 'Unknown' : formatMoney(spent.reported + spent.estimated)}</strong>
       {spent.estimated > 0 && ` (includes ${formatMoney(spent.estimated)} in estimated charges)`}.{spent.unknown > 0 && ` The total excludes ${many(spent.unknown, 'reply', 'replies')} with unknown costs.`}</>}
   </div>
@@ -89,7 +94,7 @@ export function Summary({ tokens, unit, covered }: { tokens: Tokens; unit: Unit;
   const first = days[0]?.day
   const last = days.at(-1)?.day
   const count = usageSum(days, 'tokens')
-  const comparison = previous && compare(days, previous, unit)
+  const comparison = tokens.span === 'all' ? 'There’s no earlier period to compare with.' : previous && compare(days, previous, unit)
   const missing = price?.without ?? []
   return <div className="usage-summary">
     <strong>{unit === 'tokens' ? count === null ? 'Not counted' : `${big(count)} tokens` : `Estimated API cost: ${periodPrice(tokens)}`}</strong>
@@ -99,13 +104,18 @@ export function Summary({ tokens, unit, covered }: { tokens: Tokens; unit: Unit;
   </div>
 }
 
-export function Sources({ sources }: Pick<Tokens, 'sources'>) {
+export function Sources({ sources, earlier_prices }: Pick<Tokens, 'sources' | 'earlier_prices'>) {
   const today = useClock(dayAt)
   if (!sources?.length) return null
-  return <> {sources.map(([company, page, day, model], i) => (
+  const links = (shown: Readonly<NonNullable<Tokens['sources']>>) => shown.map(([company, page, day, model], i) => (
     <span key={JSON.stringify([company, page, day, model])}>{i > 0 && ' · '}{model ? <><Words>{model}</Words> pricing from </> : 'Prices from '}
       <TextLink href={page}>{model ? 'OpenRouter' : company}</TextLink>, {dayInWords(day, today, 'plain')}</span>
-  ))}.</>
+  ))
+  return <>
+    {sources.length > 5 ? <LongList label="Price lists" rows={sources}>{links}</LongList> : <> {links(sources)}.</>}
+    {earlier_prices?.length === 1 && earlier_prices[0] ? ` Days before ${inFull(earlier_prices[0])} use the prices of that day.`
+      : !!earlier_prices?.length && ' For days before a model’s first price list, the estimate uses that list.'}
+  </>
 }
 
 type Account = Tokens['accounts'][number]
@@ -162,7 +172,7 @@ export function PlanPrice({ account, months, countedDays, cents, onPrice, off, p
   const draft = writing?.drafts[field]
   const text = draft?.text ?? typedHere
   const price = account.counts?.would_have_cost
-  const ratio = cents && months && price && !price.partial ? price.micros / (10_000 * cents * months) : null
+  const ratio = countedDays === undefined && cents && months && price && !price.partial ? price.micros / (10_000 * cents * months) : null
   const shown = draft && !open ? 'Resume editing' : cents === null ? 'Add plan price…' : `${formatLimit({ cents })} a month`
   const typed = monthly(text)
   const wrong = typed === null && text.trim() !== ''
@@ -198,7 +208,7 @@ export function PlanPrice({ account, months, countedDays, cents, onPrice, off, p
   }
   return <>
     <Button look="text" off={offToWrite(off)} label={cents === null || (draft && !open) ? `${shown} for ${account.name}` : `Edit monthly plan price for ${account.name}, currently ${shown}`} onPress={edit}>{shown}</Button>
-    {ratio !== null && <span className="muted"> · API usage would cost {comparedWithPlan(ratio)}{countedDays !== undefined && `, based on ${many(countedDays, 'day')} of recorded usage`}</span>}
+    {ratio !== null && <span className="muted"> · API usage would cost {comparedWithPlan(ratio)}</span>}
     <Dialog isOpen={open} width={430} title="How much do you pay per month?" sub={account.name} onClose={close}
       note="Enter your monthly price to compare it with the estimated API cost." actions={<>
         {draft && <Button off={offToWrite(off)} isDisabled={sending?.isSaving ?? false} onPress={discard}>Discard draft</Button>}

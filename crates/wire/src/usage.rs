@@ -498,6 +498,14 @@ pub struct AccountTokens {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct ProjectTokens {
+    pub id: Option<i64>,
+    pub name: Option<String>,
+    pub counts: Counts,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct ModelTokens {
     /// As the program writes it. `null`: it didn't say, or not in a way that can be shown.
     pub name: Option<String>,
@@ -555,6 +563,7 @@ pub struct WouldCost {
     /// The models of which some isn't in that, because its price isn't known. `null` is one
     /// whose name nobody said.
     pub without: Vec<Option<String>>,
+    pub partial: bool,
 }
 
 /// How far the first look at the old session files has got.
@@ -607,6 +616,9 @@ pub struct Tokens {
     /// How far that is. `null` if nothing old is being read, or if nobody has looked yet how
     /// many files there are.
     pub files: Option<FilesRead>,
+    pub projects: Vec<ProjectTokens>,
+    // First prices applied to usage before their list was checked.
+    pub earlier_prices: Vec<String>,
 }
 
 // ---- Work ----

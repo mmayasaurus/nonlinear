@@ -126,6 +126,8 @@ test.describe('AI plans', () => {
     await page.keyboard.press('Enter')
     await expect(radio(page, 'By account')).toBeChecked()
     expect(Object.fromEntries(new URL(page.url()).searchParams)).toEqual({ days: '7', by: 'account', as: 'table' })
+    await radio(page, 'Custom').click()
+    await expect(page.getByRole('link', { name: 'Work', exact: true })).not.toHaveAttribute('href', /days=|dates=/)
   })
 
   test('a no from the server stands where the button is, and is said also when the page has gone', async ({ nonlinear, openWindow }) => {

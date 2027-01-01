@@ -1,4 +1,4 @@
-//! What was read and written, put together by day, agent, program, model and issue.
+//! What was read and written, put together by day, agent, program, model, project and issue.
 //!
 //! Each of these comes to the same sum. What nobody can be told to have read and written, and
 //! what was on no issue, stands by itself and is never left out.
@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, params};
 
 use crate::accounts::{self, Account};
 use crate::days::{beginning_of, last_days};
@@ -18,8 +18,8 @@ use crate::stats::{Span, everybody};
 use crate::tokens::is_counting;
 use crate::{
     AccountTokens, Agent, AgentTokens, AiProgram, CoreError, Counts, IssueTokens, KeySpend,
-    ModelTokens, Ms, NoIssueTokens, OtherTokens, ProgramTokens, Store, TokenDay, TokenPrice,
-    Tokens, Used, WouldCost,
+    ModelTokens, Ms, NoIssueTokens, OtherTokens, ProgramTokens, ProjectTokens, Store, TokenDay,
+    TokenPrice, Tokens, Used, WouldCost,
 };
 
 /// The programs whose session files are read, and how people call them.
@@ -58,23 +58,43 @@ impl Store {
             let span = Span::new(zone, (from, to), now, || beginning)?;
             let days: Vec<String> = span.days().map(|day| day.to_string()).collect();
             let (begins, until) = span.whole_days();
-            let previous = if from != 0 && let Some(start) = last_days(days.len() as u32, begins - 1, zone).filter(|n| *n > 0) {
-                let before = Span::new(zone, (start,begins), now, || None)?;
+            let prices = prices::PublicPrices::read(conn)?;
+            let previous = if from != 0
+                && let Some(start) = last_days(days.len() as u32, begins - 1, zone).filter(|n| *n > 0)
+            {
+                let before = Span::new(zone, (start, begins), now, || None)?;
                 let earlier: Vec<_> = before.days().map(|d| d.to_string()).collect();
-                let old = rows(conn, &earlier)?;
+                let old = rows(conn, &prices, &earlier)?;
                 by_day(conn, &before, earlier, &old)?
-            } else { Vec::new() };
-            let rows = rows(conn, &days)?;
+            } else {
+                Vec::new()
+            };
+            let mut rows = rows(conn, &prices, &days)?;
             let days = by_day(conn, &span, days, &rows)?;
-            let (issues, other_issues) = by_issue(conn, &rows, issues)?;
-            let sources: BTreeSet<_> = rows.iter().filter_map(|r|r.source.clone()).collect();
+            // A missing day can have no rows at all. It affects every group, but not the other days.
+            if days.iter().any(|day| day.tokens.is_none()) {
+                for row in &mut rows {
+                    row.incomplete = true;
+                }
+            }
+            let names = issue_names(conn, &rows)?;
+            let projects = by_project(&rows, &names);
+            let (issues, other_issues) = by_issue(conn, &rows, issues, names)?;
+            let earlier_prices: BTreeSet<_> = rows.iter()
+                .filter_map(|r| r.source.as_ref().filter(|s| r.day < s.2).map(|s| s.2.clone()))
+                .collect();
+            let sources: BTreeSet<_> = rows.iter().filter_map(|r| r.source.clone()).collect();
             let spent = conn.query_row(
                 "SELECT coalesce(sum(cost) FILTER(WHERE reported),0),
                     coalesce(sum(cost) FILTER(WHERE NOT reported),0), count(*) FILTER(WHERE cost IS NULL)
                  FROM key_holds WHERE at>=?1 AND at<?2 AND settled=1 AND said IS NOT NULL",
                 params![begins,until], |r| Ok(KeySpend {reported:r.get(0)?,estimated:r.get(1)?,unknown:r.get(2)?}))?;
             Ok(Tokens {
-                spent, previous, sources:sources.into_iter().collect(),
+                projects,
+                earlier_prices: earlier_prices.into_iter().collect(),
+                spent,
+                previous,
+                sources: sources.into_iter().collect(),
                 is_counting: is_counting(conn)?,
                 from: begins,
                 to: until.min(now),
@@ -125,6 +145,7 @@ struct Row {
     read_again: i64,
     // A gap leaves the recorded tokens in their groups, but the day has no price.
     gap: bool,
+    incomplete: bool,
     /// What it would have cost, as `prices::cost` says it.
     cost: Option<i128>,
     source: Option<prices::Source>,
@@ -139,7 +160,11 @@ impl Row {
 /// The rows of these days. Who it was can have become known only after it was counted: whoever
 /// signs on by hand has read something before that. A row without anything is one that its
 /// answers have left for another one.
-fn rows(conn: &Connection, days: &[String]) -> Result<Vec<Row>, CoreError> {
+fn rows(
+    conn: &Connection,
+    prices: &prices::PublicPrices,
+    days: &[String],
+) -> Result<Vec<Row>, CoreError> {
     let mut statement = conn.prepare(
         "SELECT program, run, day, account, model,
              iif(crew_id <> 0, crew_id, coalesce((
@@ -166,10 +191,11 @@ fn rows(conn: &Connection, days: &[String]) -> Result<Vec<Row>, CoreError> {
             let (cost, source) = if gap {
                 (None, None)
             } else {
-                prices::cost(conn, &model, &r.get::<_, String>(12)?, &used, &day)?.unzip()
+                prices::cost(prices, &model, &r.get::<_, String>(12)?, &used, &day).unzip()
             };
             Ok(Row {
                 gap,
+                incomplete: false,
                 cost,
                 source,
                 program: r.get(0)?,
@@ -198,9 +224,8 @@ impl Total {
     fn add(&mut self, row: &Row) {
         if let Some(n) = row.cost {
             *self.known.get_or_insert(0) += n;
-        } else if !row.gap {
-            self.missing = true;
         }
+        self.missing |= row.cost.is_none() || row.incomplete;
     }
 
     fn price(&self) -> Option<TokenPrice> {
@@ -459,9 +484,58 @@ fn would_have_cost(rows: &[Row]) -> Option<WouldCost> {
         return None;
     }
     Some(WouldCost {
+        partial: total.missing,
         micros: total.price().map(|p| p.micros),
         without: without.into_iter().collect(),
     })
+}
+
+struct IssueName {
+    id: String,
+    title: String,
+    status_kind: String,
+    project: Option<(i64, String)>,
+}
+
+fn issue_names(conn: &Connection, rows: &[Row]) -> Result<HashMap<i64, IssueName>, CoreError> {
+    let ids: HashSet<_> = rows.iter().map(|r| r.issue).filter(|id| *id != 0).collect();
+    let mut query = conn.prepare(
+        "SELECT i.id,t.prefix || '-' || i.number,i.title,s.kind,p.id,p.name
+         FROM issues i JOIN teams t ON t.id=i.team_id JOIN statuses s ON s.id=i.status_id
+         LEFT JOIN projects p ON p.id=i.project_id AND p.trashed_at IS NULL
+            AND EXISTS (SELECT 1 FROM teams WHERE id=p.team_id AND trashed_at IS NULL)
+         WHERE i.id IN (SELECT value FROM json_each(?1)) AND i.trashed_at IS NULL AND t.trashed_at IS NULL")?;
+    Ok(query
+        .query_map([serde_json::to_string(&ids)?], |r| {
+            Ok((
+                r.get(0)?,
+                IssueName {
+                    id: r.get(1)?,
+                    title: r.get(2)?,
+                    status_kind: r.get(3)?,
+                    project: r.get::<_, Option<i64>>(4)?.zip(r.get(5)?),
+                },
+            ))
+        })?
+        .collect::<rusqlite::Result<_>>()?)
+}
+
+fn by_project(rows: &[Row], names: &HashMap<i64, IssueName>) -> Vec<ProjectTokens> {
+    let mut groups = BTreeMap::new();
+    for row in rows {
+        let project = names.get(&row.issue).and_then(|i| i.project.as_ref());
+        groups.entry(project).or_insert_with(Vec::new).push(row);
+    }
+    let mut projects: Vec<_> = groups
+        .into_iter()
+        .map(|(project, rows)| ProjectTokens {
+            id: project.map(|p| p.0),
+            name: project.map(|p| p.1.clone()),
+            counts: sum(rows.into_iter()),
+        })
+        .collect();
+    projects.sort_by_key(|p| Reverse(p.counts.read + p.counts.written));
+    projects
 }
 
 /// The issues with the most, and all others together.
@@ -469,6 +543,7 @@ fn by_issue(
     conn: &Connection,
     rows: &[Row],
     listing: Option<(bool, u32)>,
+    mut names: HashMap<i64, IssueName>,
 ) -> Result<(Vec<IssueTokens>, Option<OtherTokens>), CoreError> {
     let mut issues: BTreeMap<i64, Vec<&Row>> = BTreeMap::new();
     for row in rows.iter().filter(|row| row.issue != 0) {
@@ -479,7 +554,11 @@ fn by_issue(
     let (by_price, limit) = listing.unwrap_or((false, LISTED as u32));
     if by_price {
         issues.sort_by_cached_key(|(_, rows)| {
-            Reverse(rows.iter().filter_map(|r| r.cost).reduce(|a, b| a + b))
+            let mut total = Total::default();
+            for row in rows {
+                total.add(row);
+            }
+            (total.missing, Reverse(total.known))
         });
     } else {
         issues.sort_by_cached_key(|(_, rows)| Reverse(much(rows)));
@@ -488,22 +567,21 @@ fn by_issue(
         .into_iter()
         .map(|(agent, _)| agent)
         .collect();
-    let mut statement = conn.prepare(
-        "SELECT prefix || '-' || number, title, kind FROM issues
-         JOIN teams ON teams.id = issues.team_id JOIN statuses ON statuses.id = status_id
-         WHERE issues.id = ?1 AND issues.trashed_at IS NULL AND teams.trashed_at IS NULL",
-    )?;
     let (mut listed, mut others) = (Vec::new(), Vec::new());
     let mut more = 0;
     for (issue, rows) in issues {
-        let shown: Option<(String, String, String)> = statement
-            .query_row([issue], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
-            .optional()?;
+        let shown = names.remove(&issue);
         let full = listed.len() >= limit as usize;
         if full && shown.is_some() {
             more += 1;
         }
-        let Some((id, title, status_kind)) = shown.filter(|_| !full) else {
+        let Some(IssueName {
+            id,
+            title,
+            status_kind,
+            ..
+        }) = shown.filter(|_| !full)
+        else {
             others.push(rows);
             continue;
         };

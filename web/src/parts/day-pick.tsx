@@ -128,6 +128,7 @@ type DayRangeProps = Common & {
   /** No day before this one can be picked. */
   least?: string
   most?: string
+  maxDays?: number
   /** It always has both days: neither can be taken away. A beginning after the end moves the end along. */
   isWhole?: boolean
   fixedStart?: boolean
@@ -135,11 +136,11 @@ type DayRangeProps = Common & {
 
 /** Two days that belong together: when something begins, and when it ends. It hangs on its
     button, and closes when the end is picked. */
-export function DayRange({ label, from, to, onChange, today, begin, least, most, fixedStart = false, isWhole = false, ...hung }: DayRangeProps) {
+export function DayRange({ label, from, to, onChange, today, begin, least, most, maxDays, fixedStart = false, isWhole = false, ...hung }: DayRangeProps) {
   return (
     <Popup side="right top" {...hung} label={label} width={300}>
       {(close) => (
-        <TwoDays from={known(from)} to={known(to)} today={today} begin={fixedStart ? 'to' : begin} fixedStart={fixedStart} least={least} most={most} isWhole={isWhole} onChange={onChange} onEnd={close} />
+        <TwoDays from={known(from)} to={known(to)} today={today} begin={fixedStart ? 'to' : begin} fixedStart={fixedStart} least={least} most={most} maxDays={maxDays} isWhole={isWhole} onChange={onChange} onEnd={close} />
       )}
     </Popup>
   )
@@ -150,6 +151,7 @@ interface TwoDaysProps extends Pick<DayRangeProps, 'from' | 'to' | 'onChange'> {
   begin: End | undefined
   least: string | undefined
   most: string | undefined
+  maxDays: number | undefined
   isWhole: boolean
   fixedStart: boolean
   onEnd: () => void
@@ -157,7 +159,7 @@ interface TwoDaysProps extends Pick<DayRangeProps, 'from' | 'to' | 'onChange'> {
 
 type End = 'from' | 'to'
 
-function TwoDays({ from, to, today: given, begin, least, most, isWhole, fixedStart, onChange, onEnd }: TwoDaysProps) {
+function TwoDays({ from, to, today: given, begin, least, most: limit, maxDays, isWhole, fixedStart, onChange, onEnd }: TwoDaysProps) {
   const today = useToday(given)
   const region = useLocale().locale
   const order = orderIn(region)
@@ -168,6 +170,9 @@ function TwoDays({ from, to, today: given, begin, least, most, isWhole, fixedSta
   /** The one that is being chosen. */
   const [end, setEnd] = useState<End>(begin ?? (from === null ? 'from' : 'to'))
   const value = end === 'to' ? to : from
+  const last = (day: string) => later(day, { days: (maxDays ?? 1) - 1 })
+  const until = end === 'to' && from && maxDays ? last(from) : undefined
+  const most = limit && until ? earliest(limit, until) : limit ?? until
 
   const isLate = (day: string | null | undefined) => typeof day !== 'string' || from === null || day >= from
   const isEarly = (day: string | null | undefined) => typeof day === 'string' && least !== undefined && day < least
@@ -211,7 +216,8 @@ function TwoDays({ from, to, today: given, begin, least, most, isWhole, fixedSta
 
   /** What becomes of the end with this beginning. */
   const endAfter = (day: string | null) => {
-    if (day === null || to === null || to >= day) return to
+    if (day === null || to === null) return to
+    if (to >= day) return maxDays ? earliest(to, last(day)) : to
     if (!isWhole || from === null) return null
     const next = later(day, { days: daysTo(to, from) })
     return most ? earliest(most, next) : next

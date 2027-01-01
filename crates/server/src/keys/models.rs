@@ -166,23 +166,38 @@ fn model_price(pricing: &Value) -> (Option<ModelPrice>, Vec<KeyModelFee>, bool) 
 pub(crate) fn public_prices(
     app: &App,
 ) -> Result<Vec<nonlinear_core::prices::PublicRate>, &'static str> {
-    use nonlinear_core::prices::PublicRate;
     let service = http::Service::public_models(app)?;
     let response = service.get(
         &http::agent(app.here.port),
         service.row.list.ok_or(http::BROKEN)?,
         true,
     )?;
+    quotes(&response)
+}
+
+fn quotes(response: &Value) -> Result<Vec<nonlinear_core::prices::PublicRate>, &'static str> {
+    use nonlinear_core::prices::PublicRate;
     let mut rates = Vec::new();
     let mut aliases = std::collections::BTreeMap::new();
-    for model in response["data"].as_array().ok_or(http::BROKEN)? {
-        let Some(name) = model["id"]
+    let models = response["data"].as_array().ok_or(http::BROKEN)?;
+    if response.get("error").is_some() || models.is_empty() {
+        return Err(http::BROKEN);
+    }
+    'model: for model in models {
+        let name = model["id"]
             .as_str()
-            .filter(|s| nonlinear_core::is_a_models_name(s))
-        else {
+            .filter(|s| !s.is_empty())
+            .ok_or(http::BROKEN)?;
+        let short = name.split_once('/').map(|(_, short)| short);
+        // A second provider makes the short name ambiguous even if its own price is unusable.
+        let unique = short.filter(|short| aliases.insert(*short, None).is_none());
+        if !nonlinear_core::is_a_models_name(name) {
             continue;
-        };
+        }
         let pricing = &model["pricing"];
+        if !pricing["overrides"].is_null() && !pricing["overrides"].is_array() {
+            continue;
+        }
         let (Some(base), _, _) = model_price(pricing) else {
             continue;
         };
@@ -203,19 +218,33 @@ pub(crate) fn public_prices(
                     .as_i64()
                     .filter(|n| {
                         *n > 0
-                            && entry.get("utc_days").is_none()
-                            && entry.get("utc_start").is_none()
-                            && entry.get("utc_end").is_none()
+                            && entry.as_object().is_some_and(|fields| {
+                                fields.keys().all(|key| {
+                                    matches!(
+                                        key.as_str(),
+                                        "min_prompt_tokens"
+                                            | "prompt"
+                                            | "completion"
+                                            | "input_cache_read"
+                                            | "input_cache_write"
+                                            | "input_cache_write_1h"
+                                            | "audio"
+                                            | "input_audio_cache"
+                                    )
+                                })
+                            })
                     })
                     .zip(price("prompt").zip(price("completion")))
                 else {
-                    // A day and a length alone can't select a time-dependent override.
-                    long.clear();
-                    break;
+                    // A time or unit condition could also change the shortest request.
+                    continue 'model;
                 };
                 long.push((min, ModelPrice { input, output }, price("input_cache_read")));
             }
             long.sort_by_key(|(min, ..)| *min);
+            if long.windows(2).any(|pair| pair[0].0 == pair[1].0) {
+                continue;
+            }
         }
         let quote = PublicRate {
             model: name.into(),
@@ -223,12 +252,8 @@ pub(crate) fn public_prices(
             cached: rate(pricing, "input_cache_read"),
             long,
         };
-        // Session files often omit the provider. Never choose between two models of the same name.
-        if let Some((_, short)) = name.split_once('/') {
-            aliases
-                .entry(short)
-                .and_modify(|n| *n = None)
-                .or_insert(Some(rates.len()));
+        if let Some(short) = unique {
+            aliases.insert(short, Some(rates.len()));
         }
         rates.push(quote);
     }
@@ -244,4 +269,24 @@ pub(crate) fn public_prices(
         }
     }
     Ok(rates)
+}
+
+#[test]
+fn only_complete_prompt_schedules_and_unique_short_names_have_prices() {
+    use serde_json::json;
+    let model = |id: &str, overrides: Value| json!({"id":id,"pricing":{"prompt":"0.000001","completion":"0.000002","overrides":overrides}});
+    let prices = quotes(&json!({"data":[
+        model("one/a",json!([{"min_prompt_tokens":32000,"prompt":"0.000003"}])),
+        model("two/a",json!([{"utc_start":"01:00"}])),
+        model("two/b",json!([{"min_prompt_tokens":32000,"min_unit_index":1}])),
+        model("two/c",json!([{"min_prompt_tokens":32000,"utc_days":[1]}])),
+        model("two/d",json!({}))
+    ]}))
+    .unwrap();
+    assert_eq!(
+        prices.iter().map(|p| p.model.as_str()).collect::<Vec<_>>(),
+        ["one/a"]
+    );
+    assert_eq!(prices[0].long[0].1.input, 3_000_000);
+    assert!(quotes(&json!({"data":[{}]})).is_err());
 }

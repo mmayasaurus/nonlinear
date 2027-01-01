@@ -8,6 +8,7 @@ import type { ModelTokens } from "./ModelTokens.ts";
 import type { NoIssueTokens } from "./NoIssueTokens.ts";
 import type { OtherTokens } from "./OtherTokens.ts";
 import type { ProgramTokens } from "./ProgramTokens.ts";
+import type { ProjectTokens } from "./ProjectTokens.ts";
 import type { TokenDay } from "./TokenDay.ts";
 import type { WouldCost } from "./WouldCost.ts";
 
@@ -75,4 +76,4 @@ is_reading: boolean,
  * How far that is. `null` if nothing old is being read, or if nobody has looked yet how
  * many files there are.
  */
-files: FilesRead | null, };
+files: FilesRead | null, projects: Array<ProjectTokens>, earlier_prices: Array<string>, };

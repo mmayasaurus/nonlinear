@@ -12,4 +12,4 @@ micros: number | null,
  * The models of which some isn't in that, because its price isn't known. `null` is one
  * whose name nobody said.
  */
-without: Array<string | null>, };
+without: Array<string | null>, partial: boolean, };

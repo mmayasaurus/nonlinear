@@ -96,6 +96,7 @@ const tokens: Tokens = {
     { key: '5', name: 'An account that you removed', counts: counts(900, 160, 11, 9) },
     { key: '6', name: 'Gemini, in Antigravity', counts: null },
   ],
+  projects: [{ name: 'No project', counts: counts(13_800, 2780, 182, 138) }],
   models: [{ name: 'Opus', counts: counts(8000, 1610, 109, 68) }, { name: 'Sonnet', counts: counts(2700, 550, 35, 31) }, { name: 'GPT', counts: counts(3100, 620, 38, 39) }],
   issues: [
     titled('TST-14', 'Two agents can’t claim the same issue', 'progress', some(1), 2100, 6),
@@ -150,6 +151,10 @@ function atPrices(month: boolean): Tokens {
       const group = rows.filter((r) => r.who === who)
       return { ...person, model: group[0]?.model ?? null, counts: group.length ? together(group) : null }
     }),
+    projects: [
+      { name: 'First project', counts: together(rows.filter((r) => !r.issues.includes(-1))) },
+      { name: 'No project', counts: together(rows.filter((r) => r.issues.includes(-1))) },
+    ],
     models: [...new Set(rows.map((r) => r.model))].map((name) => ({ name, counts: together(rows.filter((r) => r.model === name)) })),
     accounts: tokens.accounts.slice(0, 3).map((account, i) => ({ ...account, counts: together(rows.filter((r) => r.account === i)) })),
     programs: tokens.programs.map((program, i) => i >= 2 ? program : { ...program, counts: together(rows.filter((r) => (r.account === 2) === (i === 1))) }),
