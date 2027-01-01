@@ -41,7 +41,7 @@ test('go_ahead_shows_at_every_width_and_ends_when_it_said, go_ahead_shows_where_
   await foot.getByRole('button', { name: /Ask me before anything/ }).click()
   const dialog = page.getByRole('dialog', { name: 'What your agent can do' })
   await dialog.getByRole('radio', { name: /^Go ahead/ }).click({ force: true })
-  await dialog.getByText('Custom…', { exact: true }).click()
+  await dialog.getByRole('radio', { name: 'Custom…' }).press('Space')
   await dialog.getByRole('textbox', { name: 'Amount' }).fill('20')
   await dialog.getByRole('button', { name: 'Turn on' }).click()
   const setting = key + 'chat.' + String(chat)
