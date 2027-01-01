@@ -81,7 +81,7 @@ def waiting(p):
     return (f'<section style="padding: 14px; border-radius: 9px; background: var(--well); --ko: var(--well)">'
             f'{issue.head("Opinions")}<div role="status">2 of 3 are back</div><ul style="{UL}; margin: 10px 0">{"".join(lines)}</ul>'
             f'<div style="border-top: 1px solid var(--line); padding-top: 10px; {SMALL}; {MUT}">'
-            f'Answers stay private until all three reply or the day ends.</div></section>')
+            f'Answers stay private until all three are in.</div></section>')
 
 
 def summary(p):

@@ -60,6 +60,10 @@ def LongChatSet(small=False):
 
 
 def handoff(p):
+    def at(time, who="your"):
+        # Every line leads back to the message it comes from.
+        return (f' <button aria-label="Go to {who} message of {time} PM" title="Go to this message" '
+                f'style="{LINK}; {SMALL}; {MUT}; white-space: nowrap">{time} PM</button>')
     def part(label, text):
         return (f'<h3 style="margin: 16px 0 4px; font-size: 14px">{label}</h3>'
                 f'<p style="margin: 0; line-height: 1.5">{text}</p>')
@@ -71,13 +75,13 @@ def handoff(p):
              f'Asks before risky actions · Set for this project</div>'
              f'{chat.quiet_button(p.ic("chevron", 12) + "Files, rules, tools and last 4 messages", attrs="aria-expanded=\"false\"")}</section>')
     inner = (f'<article tabindex="0" style="padding: 18px 22px; overflow: auto">{head}'
-             + part("What you asked for", f'“{ASKED}”<br>“{TEST}”')
-             + part("Why", "Two agents could both think they had the same issue.")
-             + part("Decided", "Check and claim in one step. The first agent gets the issue.")
-             + part("Done", "Changed how claims work. With two agents, only one got the issue.")
-             + part("What didn’t work", "Checking first left time for another agent to claim it.")
-             + part("Open", "Do all 199 other agents get the right name?")
-             + part("Next", "Run the test with 200 agents and check every reply.")
+             + part("What you asked for", f'“{ASKED}”{at("9:04")}<br>“{TEST}”{at("9:31")}')
+             + part("Why", "Two agents could both think they had the same issue." + at("8:52"))
+             + part("Decided", "Check and claim in one step. The first agent gets the issue." + at("8:53", "Merino’s"))
+             + part("Done", "Changed how claims work. With two agents, only one got the issue." + at("9:12", "Merino’s"))
+             + part("What didn’t work", "Checking first left time for another agent to claim it." + at("8:53", "Merino’s"))
+             + part("Open", "Do all 199 other agents get the right name?" + at("9:31"))
+             + part("Next", "Run the test with 200 agents and check every reply." + at("9:32", "Merino’s"))
              + added + '</article>')
     return chat.panel(p, "Handoff", inner, 460)
 
