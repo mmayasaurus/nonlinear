@@ -122,7 +122,20 @@ impl Jobs {
         }
         if !app.is_practice() && check().is_ok() && is_due(self.last_docs, now, MINUTE) {
             attempt(&app, "checking old Docs copies", true, |store| {
-                self.docs_before = store.clear_docs_copies(self.docs_before)?;
+                self.docs_before = store.clear_docs_copies(self.docs_before, |path| {
+                    #[cfg(target_os = "macos")]
+                    {
+                        crate::talk::who::only_our_handle(
+                            std::path::Path::new("/usr/sbin/lsof"),
+                            path,
+                        )
+                    }
+                    #[cfg(not(target_os = "macos"))]
+                    {
+                        let _ = path;
+                        false
+                    }
+                })?;
                 self.last_docs = self.docs_before.is_none().then_some(now);
                 Ok(())
             });

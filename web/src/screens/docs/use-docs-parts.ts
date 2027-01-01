@@ -15,7 +15,7 @@ export function useDocsParts<L extends { id: number }>(
   const store = useStore()
   const data = useWhichData()
   const read = useMemo(() => inParts(
-    (part: Look) => store.answered(part) as Answered<{ lines: L[]; total: number; needed?: number }>,
+    (part: Look) => store.answered(part) as Answered<{ lines: L[]; total: number; through?: number; attention?: number[] }>,
     ({ lines }) => lines,
     ({ id }: L) => id,
     100,
@@ -27,5 +27,5 @@ export function useDocsParts<L extends { id: number }>(
     const ends = parts.map((part) => store.watch(part, by))
     return () => { for (const end of ends) end() }
   }, [store, asked])
-  return { ...now, total: now.answers[0]?.total, needed: now.answers[0]?.needed ?? 0 }
+  return { ...now, total: now.answers[0]?.total, through: now.answers[0]?.through ?? 0 }
 }

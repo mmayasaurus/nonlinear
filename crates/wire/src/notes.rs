@@ -204,6 +204,12 @@ pub enum NotesOf {
 pub struct NotesPart {
     pub total: usize,
     pub needed: usize,
+    // How far to read to include every note needing attention.
+    #[serde(default)]
+    pub through: usize,
+    // Only the IDs needing attention in this part.
+    #[serde(default)]
+    pub attention: Vec<i64>,
     pub more: bool,
     pub lines: Vec<NoteView>,
 }

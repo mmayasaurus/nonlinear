@@ -441,6 +441,26 @@ async fn docs_folders_share_only_after_the_mac_says_yes_and_never_share_password
             missing
         );
     }
+    for (path, source, executable) in [
+        ("run.sh", "echo test", false),
+        ("Makefile", "all:", false),
+        ("package.json", "{}", false),
+        ("start.txt", "#!/bin/sh", false),
+        ("run.md", "words", true),
+    ] {
+        use std::os::unix::fs::PermissionsExt;
+        let file = here.join(path);
+        fs::write(&file, source).unwrap();
+        if executable {
+            fs::set_permissions(&file, fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        let from = read("notes", path).unwrap()["file"]["stamp"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        assert!(edit(&agent.ctx(), path, from).is_err(), "{path}");
+        assert_eq!(fs::read_to_string(file).unwrap(), source);
+    }
     let old = stamp();
     fs::write(here.join("three.md"), "new words").unwrap();
     assert!(edit(&agent.ctx(), "three.md", old).is_err());

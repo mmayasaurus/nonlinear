@@ -16,6 +16,7 @@ import { CompareFile } from '../files/compare-file.tsx'
 import { TextView } from '../files/views.tsx'
 import { useSaidHere } from '../panes/said-here.ts'
 import { useSending } from '../panes/sending.tsx'
+import { AsNamed } from '../said/folder-name.tsx'
 import { Refused } from '../said/refused.tsx'
 import { useUndoing } from '../shell/undoing.tsx'
 import { EditText } from './edit-text.tsx'
@@ -187,6 +188,7 @@ export function FolderChanges({ place, hrefOf, readFile }: ChangeProps) {
               {current && old.action !== 'trash' && <Button size="snug" href={hrefOf(current)}>Open current file</Button>}
             </>}
           </div>
+          {old?.oversized_copy && <p>The other program’s copy is over 1 MB, too large to preview. In Finder, press ⇧⌘. to see it beside the file.<br /><AsNamed>{old.oversized_copy}</AsNamed></p>}
           {old?.action === 'edit' && version != null && (
             <Review key={String(old.id) + side} {...{ place, readFile, off, side, label, version }} path={old.path} change={old.id} back={() => { setPreview(null) }} />
           )}

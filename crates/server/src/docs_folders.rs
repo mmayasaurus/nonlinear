@@ -9,7 +9,7 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use nonlinear_core::{
     Ctx, ask_disk,
     code::{Fenced, holds_passwords},
-    docs_folders::{DocsFolder, inside},
+    docs_folders::{DocsFolder, TEXT, inside},
     linked_names, new_key,
 };
 use nonlinear_wire::{
@@ -21,7 +21,6 @@ use serde_json::{Value, json};
 use crate::{App, kinds, refusal::Refusal};
 
 const PAGE: usize = 200;
-const TEXT: u64 = 1024 * 1024;
 const MEDIA: u64 = 16 * TEXT;
 
 pub(crate) fn missing() -> Refusal {

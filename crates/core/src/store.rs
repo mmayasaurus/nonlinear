@@ -125,6 +125,9 @@ pub struct Store {
     /// Held from the note about a file that was sent until the file has its name. Always
     /// taken before the writer, never after it.
     pub(crate) naming: Mutex<()>,
+    docs_writes: Mutex<Vec<std::sync::Weak<crate::docs_folders::Grant>>>,
+    #[cfg(feature = "testing")]
+    pub before_docs_exchange: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     pub(crate) refreshed_marks: Mutex<crate::file_states::Refreshed>,
     /// True only while `commit` is committing. SQLite can end a
     /// transaction by itself, and whatever ran next would be saved in pieces.
@@ -363,6 +366,9 @@ impl Store {
             key_reader: Mutex::new(key_reader),
             writer: Mutex::new(writer),
             naming: Mutex::default(),
+            docs_writes: Mutex::default(),
+            #[cfg(feature = "testing")]
+            before_docs_exchange: Mutex::default(),
             refreshed_marks: Mutex::default(),
             may_commit,
             pauses: Mutex::default(),
@@ -989,6 +995,29 @@ impl Store {
         }
     }
 
+    // Register under the writer lock, but never make the database wait for a disk.
+    // The disk worker owns the grant even when the caller has already timed out.
+    pub(crate) fn hold_docs_grant(
+        &self,
+        grant: crate::docs_folders::Grant,
+    ) -> Result<Arc<crate::docs_folders::Grant>, CoreError> {
+        let writer = self.to_save()?;
+        self.takes_changes()?;
+        if !grant.allowed(&writer)? {
+            return Err(CoreError::Invalid(
+                "The folder’s permissions changed. Open it again.".into(),
+            ));
+        }
+        let grant = Arc::new(grant);
+        let mut writes = self
+            .docs_writes
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        writes.retain(|entry| entry.strong_count() > 0);
+        writes.push(Arc::downgrade(&grant));
+        Ok(grant)
+    }
+
     /// The only way anything is saved. Gives back the number of the newest event, if
     /// there are new ones, for `News::tell` once the writer is free.
     fn commit(
@@ -1066,6 +1095,18 @@ impl Store {
         let mut inner = outer.savepoint()?;
         match change(&Tx::new(&inner, ctx, now, self.limits, &shifts), asked, f) {
             Ok(value) => {
+                // This also covers indirect revocation through Trash or team membership.
+                for grant in self
+                    .docs_writes
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .iter()
+                    .filter_map(std::sync::Weak::upgrade)
+                {
+                    if !grant.allowed(&inner)? {
+                        return Err(CoreError::Invalid("A file in this folder is still being saved. Try again when it finishes.".into()));
+                    }
+                }
                 inner.commit()?;
                 crate::snooze::wake_due(&Tx::new(&outer, &SYSTEM, now, self.limits, &shifts))?;
                 *news = self.commit(outer, shifts.into_inner())?;

@@ -36,12 +36,13 @@ export function PageNotes({ page, at, close, readOnly }: { page: PageView; readO
   const [linked, setLinked] = useWords('note')
   const [open, setOpen] = useState<number | null>(Number(linked) || null)
   const [count, show] = useState(0)
-  const [needed, keep] = useState(0)
-  const first = Math.max(5, needed) + Number(open !== null)
-  const read = useDocsParts<NoteView>(`page ${String(page.id)}`, Math.max(first, count),
+  const [through, keep] = useState(0)
+  const first = 5 + Number(open !== null)
+  const read = useDocsParts<NoteView>(`page ${String(page.id)}`, Math.max(first, count, through),
     (before, limit) => ({ notes: { page_part: { page: page.id, selected: open, before, limit } } }),
     { parts: ['notes', 'pages', 'trash'] })
-  if (read.total !== undefined && needed !== read.needed) keep(read.needed)
+  if (read.total !== undefined && through !== read.through) keep(read.through)
+  const attention = new Set(read.answers.flatMap((part) => part.attention ?? []))
   const { lines: notes, problem, total } = read
   const visible = useRef<HTMLElement>(null)
   const note = notes.find(({ id }) => id === open)
@@ -116,6 +117,7 @@ export function PageNotes({ page, at, close, readOnly }: { page: PageView; readO
       )}
       {notes.length > 0 && total !== undefined && (
         <LongList label="Notes" rows={notes} total={total} first={first} step={15} isLoading={read.isLoading}
+          keep={({ id }) => attention.has(id)} active={(note) => note.state !== 'settled'}
           chosen={({ id }) => id === open} onMore={notes.length < total ? show : undefined}>
           {(shown) => <NoteList notes={shown} where={where} now={open} onOpen={(id) => { finish(); choose(id) }} />}
         </LongList>

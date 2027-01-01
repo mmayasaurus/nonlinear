@@ -638,17 +638,23 @@ impl Store {
             }
             let total = result.len();
             let mut needed = 0;
+            let mut through = 0;
+            let mut attention = Vec::new();
             let mut more = false;
             if let Some((before, limit, selected)) = part {
-                // A moved passage can need review even when the note itself
-                // didn't change. Rank after locating it in today's page.
+                // A reply or a moved passage can change priority between two
+                // requests. Keep the cursor independent of that priority.
                 let needs = |n: &NoteView| n.state != NoteState::Settled
                     && (n.state == NoteState::Did || n.found != nonlinear_wire::Found::Sure
                         || n.for_who.as_deref() == Some("owner")
                         || n.replies.last().is_some_and(|r| r.author != "owner"));
-                needed = result.iter().filter(|n| needs(n)).count();
-                result.sort_by_key(|n| (Some(n.id) != selected, !needs(n), n.state == NoteState::Settled,
-                    std::cmp::Reverse(n.replies.last().map_or(n.at, |r| r.at)), std::cmp::Reverse(n.id)));
+                result.sort_by_key(|n| (Some(n.id) != selected, std::cmp::Reverse(n.id)));
+                for (index, note) in result.iter().enumerate() {
+                    if needs(note) {
+                        needed += 1;
+                        through = index + 1;
+                    }
+                }
                 if let Some(id) = before {
                     let at = result.iter().position(|n| n.id == id).ok_or_else(|| {
                         CoreError::Invalid(format!("Note {id} isn’t on this page any more. Open the page again."))
@@ -657,8 +663,9 @@ impl Store {
                 }
                 more = result.len() > limit as usize;
                 result.truncate(limit as usize);
+                attention.extend(result.iter().filter(|n| needs(n)).map(|n| n.id));
             }
-            Ok(nonlinear_wire::NotesPart { total, needed, more, lines: result })
+            Ok(nonlinear_wire::NotesPart { total, needed, through, attention, more, lines: result })
         })
     }
 
