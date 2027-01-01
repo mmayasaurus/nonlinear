@@ -175,6 +175,12 @@ fields! {
     Orchestrator: "orchestrator",
     /// What the orchestrator is called in this project only, or `null`.
     ShownName: "name used in this project",
+    /// A portrait for this project only, or `null`.
+    OrchestratorFace: "orchestrator's face",
+    /// The name of the model for this project, or `null`.
+    OrchestratorModel: "orchestrator's model",
+    /// The model settings for this project, as in `Tuning`. Use `{}` for none.
+    OrchestratorTuning: "orchestrator's model settings",
     /// `planned`, `started`, `paused`, `completed` or `canceled`.
     State: "state",
     /// Which projects this one waits for: `{"add": [...], "remove": [...]}`, with their numbers.

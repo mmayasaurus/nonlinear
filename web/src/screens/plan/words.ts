@@ -1,3 +1,4 @@
+import type { Basics } from '../../wire/Basics.ts'
 import type { Color } from '../../theme/palettes.ts'
 import { when } from '../../parts/ago.tsx'
 import { flagWords } from '../../parts/flag-words.ts'
@@ -6,6 +7,12 @@ import { statusName } from '../../icons/marks.tsx'
 import { isLong, pastInWords, whoDid } from '../history/past.ts'
 import type { IconName } from '../../icons/icons.ts'
 import type { BelowAll, DidLine, FailedView, FoundInNotes, GoalView, LiveIssue, OfferView, Orchestrator, RunningPiece, RunState } from './made-of.ts'
+
+export const NOTES = 'lead notes'
+
+export function memberName({ crew, retired = [] }: Pick<Basics, 'crew'> & Partial<Pick<Basics, 'retired'>>, number: number) {
+  return [...crew, ...retired].find(({ id }) => id === number)?.name ?? 'somebody else'
+}
 
 // What these pages say, wherever it is more than a fixed sentence.
 
@@ -137,9 +144,9 @@ export const quoted = (text: string) => `“${text.replace(/[“„«»]/g, '‘
 
 /** What an offer is about. What somebody wrote stands in quotation marks, so that a title such as
     "Press here, it’s safe" never looks like words of ours. */
-export function offerTitle({ what, title }: Pick<OfferView, 'what' | 'title'>): string {
+export function offerTitle({ what, title }: Pick<OfferView, 'what' | 'title'>, created?: number): string {
   if ('new_goal' in what) return quoted(cut(what.new_goal.text.trim()))
-  if ('make_issues' in what) return issuesOf(what.make_issues.issues.length)
+  if ('make_issues' in what) return issuesOf(created ?? what.make_issues.issues.length)
   const id = 'trash' in what ? what.trash.issue : 'give_to' in what ? what.give_to.issue : 'end_claim' in what ? what.end_claim.issue : what.mark_done.issue
   return title === null ? id : `${id}, ${quoted(cut(title.trim()))}`
 }
@@ -203,12 +210,14 @@ export function justChanged(said: readonly { id: number }[], below: BelowAll): s
 }
 
 /** Where a draft was written, if that place isn't on the page any more. */
-export function goneFrom(name: string, notes: NotesHere | undefined, goal: GoalView | undefined, failed?: Pick<FailedView, 'issue' | 'tries'>): string | null {
+export function goneFrom(name: string, notes: NotesHere | undefined, goal: GoalView | undefined, failed?: Pick<FailedView, 'issue' | 'tries'>, lists?: readonly NotesHere[]): string | null {
+  if (name === NOTES && lists === undefined && !notes) return 'in notes for a project chat that’s no longer available'
   const [, list, part, key] = /^note (\d+) (tick|title) (.*)$/s.exec(name) ?? []
   if (list !== undefined) {
     if (part !== 'title') return null
-    if (Number(list) !== notes?.offer) return 'in a list from your notes that is over'
-    return notes.found.some((one) => one.key === key) ? null : 'for something in your notes that isn’t in the list any more'
+    const open = Number(list) === notes?.offer ? notes : lists?.find(({ offer }) => offer === Number(list))
+    if (!open) return 'in a list from your notes that is over'
+    return open.found.some((one) => one.key === key) ? null : 'for something in your notes that isn’t in the list any more'
   }
   const [, hinted] = /^failed (\S+) \d+ hint$/.exec(name) ?? []
   if (hinted !== undefined) {

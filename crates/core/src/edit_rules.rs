@@ -76,6 +76,8 @@ impl Kind {
 pub(crate) enum May {
     /// The owner, and an agent on an issue that it may change.
     Agents,
+    /// The owner and the orchestrator of the issue's project.
+    Leads(&'static str),
     /// Only the owner. An agent is told this: who can, and what it can do instead.
     Owner(&'static str),
 }
@@ -179,9 +181,9 @@ const RULES: &[Rule] = &[
         Kind::Issue,
         Field::Owners,
         "issue.owners",
-        May::Owner(
-            "Only the owner decides who owns an issue. Leave a comment if it should be somebody \
-             else.",
+        May::Leads(
+            "Only the owner or the project’s orchestrator can change who owns an issue. \
+             Leave a comment if it should be somebody else.",
         ),
     ),
     rule(Kind::Issue, Field::Labels, "issue.label", May::Agents),
@@ -197,8 +199,9 @@ const RULES: &[Rule] = &[
         Kind::Issue,
         Field::Order,
         "issue.order",
-        May::Owner(
-            "Only the owner can reorder issues. Set the priority instead, or leave a comment.",
+        May::Leads(
+            "Only the owner or the project’s orchestrator can reorder issues. \
+             Set the priority instead, or leave a comment.",
         ),
     ),
     rule(
@@ -248,6 +251,24 @@ const RULES: &[Rule] = &[
         Kind::Project,
         Field::ShownName,
         "project.shown_name",
+        PROJECTS,
+    ),
+    rule(
+        Kind::Project,
+        Field::OrchestratorFace,
+        "project.orchestrator_face",
+        PROJECTS,
+    ),
+    rule(
+        Kind::Project,
+        Field::OrchestratorModel,
+        "project.orchestrator_model",
+        PROJECTS,
+    ),
+    rule(
+        Kind::Project,
+        Field::OrchestratorTuning,
+        "project.orchestrator_tuning",
         PROJECTS,
     ),
     rule(Kind::Project, Field::State, "project.state", PROJECTS),
@@ -318,6 +339,7 @@ pub(crate) fn says_what_agents_may_do(kind: Kind, field: Field) -> bool {
     matches!(
         (kind, field),
         (Kind::Crew, Field::Teams)
+            | (Kind::Project, Field::Orchestrator)
             | (Kind::Team, Field::WhoChecks)
             | (Kind::Team, Field::ProofRules)
     )

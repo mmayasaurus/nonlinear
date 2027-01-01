@@ -224,8 +224,8 @@ fn an_agent_that_says_a_status_or_owners_hears_who_can() {
                 owners: vec!["agent-a".into()],
                 ..new_issue("Mine")
             },
-            "Only the owner decides who owns an issue. Leave a comment if it should be somebody \
-             else.",
+            "Only the owner or the project’s orchestrator can change who owns an issue. \
+             Leave a comment if it should be somebody else.",
         ),
     ] {
         let refused = b.store.create_issue(&a.ctx(), new, false);

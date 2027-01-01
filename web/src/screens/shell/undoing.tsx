@@ -73,6 +73,7 @@ const isUndo = (op: Op) => typeof op === 'object' && 'owner' in op && typeof op.
 
 /** The events that a call gave, whichever way it says them. */
 function eventsIn(answer: JsonValue | undefined): readonly number[] {
+  if (typeof answer === 'number') return [answer]
   if (typeof answer === 'object' && answer !== null && 'event' in answer && typeof answer['event'] === 'number') return [answer['event']]
   const events = typeof answer === 'object' && answer !== null && 'events' in answer ? answer['events'] : answer
   if (Array.isArray(events) && Array.isArray(events[1])) return events[1].filter((event) => typeof event === 'number')
@@ -429,11 +430,13 @@ export function UndoingProvider({ children }: { children: ReactNode }) {
     return {
       sent: (answer) => { waitFor(answer, data) },
       saved: (answer) => {
-        if (way === 'none') {
+        const events = eventsIn(answer)
+        if (way === 'none' || (way === 'after answer' && wayBack(op, events) === 'none')) {
           note({ event: null, issues: [], data, op })
           return
         }
-        const [event] = eventsIn(answer)
+        if (how === 'first') return // The screen reports undoable changes.
+        const [event] = events
         const about = store.basics()
         if (event !== undefined) note({ event, issues: issuesIn(op), data, text: about && `${nameOfChange(op, about, store.calledNow)}.` })
       },

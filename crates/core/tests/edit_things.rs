@@ -127,6 +127,24 @@ fn one_of_each() -> (Bench, Agent, Vec<Case>) {
             json!(null),
             json!("The boss"),
         ),
+        (
+            boss(run),
+            Field::OrchestratorFace,
+            json!(null),
+            json!("cat"),
+        ),
+        (
+            boss(run),
+            Field::OrchestratorModel,
+            json!(null),
+            json!("small"),
+        ),
+        (
+            boss(run),
+            Field::OrchestratorTuning,
+            json!({}),
+            json!({"effort":"high"}),
+        ),
         (project(), Field::State, json!("planned"), json!("started")),
         (project(), Field::Priority, json!(0), json!(3)),
         (project(), Field::Look, json!(null), look("#123")),
@@ -291,6 +309,7 @@ fn other_than(field: Field, value: &Value) -> Value {
         (Field::Look, _) => look("#456"),
         (Field::Picked, _) => pick("Quick."),
         (Field::Orchestrator | Field::CheckedBy, _) => json!("agent-b"),
+        (Field::OrchestratorTuning, _) => json!({"effort":"low"}),
         (Field::State, _) => json!("paused"),
         (Field::Priority | Field::Position, _) => json!(2),
         (Field::Cycles, _) => json!(null),
@@ -353,6 +372,10 @@ fn what_makes_no_sense_is_refused_and_changes_nothing() {
     let at = newest_event(&b);
     for (what, field, from, to) in &cases {
         for odd in &odd {
+            // Each model has its own setting names. An object is well formed.
+            if *field == Field::OrchestratorTuning && odd.is_object() {
+                continue;
+            }
             for (from, to) in [(from, odd), (odd, to)] {
                 let edit = [edit(what.clone(), *field, from.clone(), to.clone())];
                 let error = b.store.edit(&owner_ctx(), &edit).unwrap_err();
