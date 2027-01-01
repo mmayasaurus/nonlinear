@@ -117,7 +117,15 @@ impl WorkPane {
         Ok(desk
             .show_pane(self)
             .map_err(Refusal::invalid)?
-            .filter(|a| self.choices.contains(&a.choice)))
+            .filter(|a| self.choices.contains(&a.choice))
+            .or_else(|| {
+                self.choices
+                    .contains(&WorkChoice::SkipMemory)
+                    .then(|| WorkAnswer {
+                        choice: WorkChoice::SkipMemory,
+                        reason: String::new(),
+                    })
+            }))
     }
 }
 
@@ -159,9 +167,27 @@ struct Folder {
     settings: BTreeMap<&'static str, Vec<u8>>,
 }
 
+#[derive(PartialEq)]
+pub(crate) enum MemoryCheck<'a> {
+    Other,
+    Ask,
+    Note(MemoryWrite<'a>),
+}
+
+impl MemoryCheck<'_> {
+    pub(crate) fn note(&self) -> Option<&MemoryWrite<'_>> {
+        match self {
+            Self::Note(note) => Some(note),
+            _ => None,
+        }
+    }
+}
+
+#[derive(PartialEq)]
 pub(crate) struct MemoryWrite<'a> {
     dir: &'a Path,
-    relative: &'a str,
+    target: PathBuf,
+    exact: bool,
     before: Option<&'a str>,
     text: &'a str,
 }
@@ -179,7 +205,8 @@ impl MemoryWrite<'_> {
             }
             shown
         };
-        let name = visible(self.relative);
+        let relative = self.target.strip_prefix(self.dir).unwrap_or(&self.target);
+        let name = visible(&relative.to_string_lossy());
         match self.before {
             Some(old) => format!("{name}\nBefore\n{}\nAfter\n{}", show(old), show(self.text)),
             None => format!("{name}\n{}", show(self.text)),
@@ -304,6 +331,26 @@ fn verified_memory_target(dir: &Path, path: &Path) -> bool {
         .nth(3)
         .and_then(|home| Some((home, path.strip_prefix(home).ok()?.to_str()?)))
         .is_some_and(|(home, relative)| Fenced::memory_target(home, relative))
+}
+
+// Resolve links before "..". Only strip missing normal names, never a dangling
+// link or a parent traversal that the filesystem couldn't resolve.
+fn destination(path: &Path) -> Option<PathBuf> {
+    for parent in path.ancestors() {
+        match parent.symlink_metadata() {
+            Ok(_) => {
+                let mut resolved = parent.canonicalize().ok()?;
+                let suffix = path.strip_prefix(parent).ok()?;
+                if !suffix.as_os_str().is_empty() {
+                    resolved.push(suffix);
+                }
+                return Some(resolved);
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound && parent.file_name().is_some() => (),
+            Err(_) => return None,
+        }
+    }
+    None
 }
 
 fn memory_notice(mode: &str, context: ChatContext) -> &'static str {
@@ -454,10 +501,48 @@ impl Work {
 
     pub(crate) fn memory_write<'a>(
         &self,
-        dir: &'a Path,
+        dir: Option<&'a Path>,
         tool: &str,
         input: &'a Value,
-    ) -> Option<MemoryWrite<'a>> {
+    ) -> MemoryCheck<'a> {
+        use MemoryCheck::*;
+        if !matches!(tool, "Write" | "Edit") {
+            return Other;
+        }
+        let (Some(dir), Some(file)) = (dir, input["file_path"].as_str()) else {
+            return Ask;
+        };
+        let path = self.path().join(file);
+        let (Some(root), Some(target)) = (destination(dir), destination(&path)) else {
+            return Ask;
+        };
+        let Ok(relative) = target.strip_prefix(&root) else {
+            // A link out of memory or a hard link cannot earn a file exemption.
+            return if path.starts_with(dir) || target.metadata().is_ok_and(|m| m.nlink() > 1) {
+                Ask
+            } else {
+                Other
+            };
+        };
+        let Some((text, before)) = Self::memory_text(tool, input) else {
+            return Ask;
+        };
+        // Resolving a name can only restrict access. Automatic approval still
+        // requires the original absolute spelling and the no-link walk.
+        let exact = Path::new(file).as_os_str() == dir.join(relative).as_os_str()
+            && relative.to_str().is_some_and(nonlinear_core::code::inside)
+            && file.ends_with(".md")
+            && verified_memory_target(dir, &path);
+        Note(MemoryWrite {
+            dir,
+            target,
+            exact,
+            before,
+            text,
+        })
+    }
+
+    fn memory_text<'a>(tool: &str, input: &'a Value) -> Option<(&'a str, Option<&'a str>)> {
         let fields = input.as_object()?;
         let text = match tool {
             "Write" if fields.len() == 2 => input["content"].as_str()?,
@@ -475,29 +560,7 @@ impl Work {
             }
             _ => return None,
         };
-        let path = Path::new(input["file_path"].as_str()?);
-        // Path components erase extra separators and ".". Compare the raw prefix.
-        let relative = path
-            .to_str()?
-            .strip_prefix(dir.to_str()?)?
-            .strip_prefix('/')?;
-        if !path.is_absolute()
-            || !relative.ends_with(".md")
-            || !nonlinear_core::code::inside(relative)
-        {
-            return None;
-        }
-        // Hold the account folder and walk from it without following links.
-        // A missing suffix is normal on the first write to a new project.
-        if !verified_memory_target(dir, path) {
-            return None;
-        }
-        Some(MemoryWrite {
-            dir,
-            relative,
-            before: input["old_string"].as_str(),
-            text,
-        })
+        Some((text, input["old_string"].as_str()))
     }
 
     fn context(&self, app: &App) -> Result<ChatContext, TalkError> {
@@ -573,7 +636,7 @@ impl Work {
         lock(&self.here)
             .session
             .as_ref()
-            .filter(|(was, _)| *was == context)
+            .filter(|(was, _)| was.same_start(context))
             .map(|(_, id)| id.clone())
     }
 
@@ -1253,7 +1316,7 @@ impl Work {
         to: &ReplyTo,
         tool: &str,
         input: &Value,
-        memory: Option<&MemoryWrite<'_>>,
+        check: &MemoryCheck<'_>,
         ended: impl Fn() -> bool,
     ) -> Result<Result<(), String>, TalkError> {
         use WorkChoice::*;
@@ -1269,11 +1332,12 @@ impl Work {
         .then(|| input["command"].as_str())
         .flatten()
         .filter(|cmd| !cmd.trim().is_empty());
+        let memory = check.note();
         let memory_policy = |app: &App| -> Result<Option<MemoryAsk>, TalkError> {
             let context = self.context(app)?;
             Ok((context.memory && !context.read_only).then_some(context.ask))
         };
-        if memory.is_some() {
+        if let Some(note) = memory {
             let Some(policy) = memory_policy(&app)? else {
                 return Ok(Err(
                     "Saving memories is off. Continue without saving this memory.".into(),
@@ -1284,13 +1348,15 @@ impl Work {
             if !self.live(&book, to.said) || ended() {
                 return Err(TalkError::Failed);
             }
-            if policy == MemoryAsk::Never
-                || (policy == MemoryAsk::Follow && self.allowed(&book.rights, None, true))
+            if note.exact
+                && (policy == MemoryAsk::Never
+                    || (policy == MemoryAsk::Follow && self.allowed(&book.rights, None, true)))
             {
                 return Ok(Ok(()));
             }
         }
-        let ordinary = memory.is_none() && !self.codex() && self.ordinary_file(tool, input);
+        let ordinary =
+            matches!(check, MemoryCheck::Other) && !self.codex() && self.ordinary_file(tool, input);
         let (answer, receive) = mpsc::sync_channel(1);
         let mut choices = if memory.is_some() {
             vec![SkipMemory, SaveMemory]
@@ -1351,7 +1417,8 @@ impl Work {
             if !self.live(&book, to.said) || ended() {
                 return Err(TalkError::Failed);
             }
-            if memory.is_none() && self.allowed(&book.rights, command, ordinary) {
+            if matches!(check, MemoryCheck::Other) && self.allowed(&book.rights, command, ordinary)
+            {
                 return Ok(Ok(()));
             }
             lock(&self.here).question = Some(q.clone());
@@ -1379,12 +1446,15 @@ impl Work {
             here.question = None;
         }
         app.live.name(Part::Chats);
+        if decision.is_none() && memory.is_some() {
+            return Ok(Err("Continue without saving this memory.".into()));
+        }
         let decision = decision.ok_or(TalkError::Failed)?;
         self.check(&app)?;
         if let Some(note) = memory
-            && (decision.choice == SkipMemory
+            && (decision.choice != SaveMemory
                 || memory_policy(&app)?.is_none()
-                || self.memory_write(note.dir, tool, input).is_none())
+                || self.memory_write(Some(note.dir), tool, input) != *check)
         {
             return Ok(Err("Continue without saving this memory.".into()));
         }

@@ -289,7 +289,7 @@ impl Store {
         // work it is, so neither the claims nor the history change.
         if matches!(
             report,
-            Report::Working | Report::Stopping | Report::Started(_)
+            Report::Working | Report::OutOfPlan | Report::Stopping | Report::Started(_)
         ) && self.read(|conn| another_agent(conn, crew, at))?
         {
             self.without_history(|tx| {
@@ -309,6 +309,16 @@ impl Store {
         }
         match report {
             Report::Started(start) => self.started(&ctx, crew, program, at, start),
+            Report::OutOfPlan => self.write(&ctx, "run_limit", &(&at.run, &at.program_run), |tx| {
+                let Some(session) = known_run(tx.conn, crew, at)? else {
+                    return Ok(Reported::default());
+                };
+                crate::resting::reported(tx, crew, &session.id)?;
+                Ok(Reported {
+                    known: true,
+                    issues: Vec::new(),
+                })
+            }),
             Report::Working => self.is_there(&ctx, crew, at, Sign::Hook),
             Report::Running => self.is_there(&ctx, crew, at, Sign::Running),
             Report::Stopping => self.stopping(&ctx, crew, at),
@@ -824,7 +834,11 @@ fn another_agent(conn: &Connection, crew: i64, at: &Spot) -> Result<bool, CoreEr
 
 /// The session of exactly this run, and in a run that `non run` named, of exactly
 /// this program.
-fn known_run(conn: &Connection, crew: i64, at: &Spot) -> Result<Option<Session>, CoreError> {
+pub(crate) fn known_run(
+    conn: &Connection,
+    crew: i64,
+    at: &Spot,
+) -> Result<Option<Session>, CoreError> {
     if at.run.is_none() {
         return Ok(None);
     }

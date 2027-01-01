@@ -11,7 +11,7 @@ import { toast } from '../../../parts/toast.tsx'
 import { useBasics, useRows } from '../../../store/hooks.tsx'
 import type { TrashItem } from '../../../wire/TrashItem.ts'
 import { SampleCrewContext } from '../../../gallery/crew-context.tsx'
-import { CrewPage } from '../../crew/crew-page.tsx'
+import { WhoIsThere } from '../../crew/who-is-there.tsx'
 import { Issues } from '../../issues/issues.tsx'
 import { usualView, type View } from '../../issues/view.ts'
 import { Opened, PaneList, Panes, Screen } from '../../panes/panes.tsx'
@@ -88,7 +88,7 @@ function RealPanes() {
 const CREW = '/real/crew'
 function RealCrew() {
   return (
-    <CrewPage
+    <WhoIsThere
       contextSettings={<SampleCrewContext />}
       members={members}
       retired={[]}

@@ -514,6 +514,8 @@ pub struct ClaimReply {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Next {
+    #[serde(default)]
+    pub nearly: bool,
     /// What the agent may claim, in the usual order.
     pub items: Vec<NextItem>,
     pub held: Option<HeldForOwner>,

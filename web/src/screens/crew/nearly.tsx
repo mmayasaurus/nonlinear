@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { when } from '../../parts/ago.tsx'
@@ -9,11 +10,15 @@ import type { Ms, NearlyUsed } from '../rooms/made-of.ts'
 import { useNow } from '../rooms/use-now.ts'
 import { atTime, untilDay } from '../rooms/words.ts'
 import { around, percent } from '../usage/words.ts'
+import { allowanceWords } from './there.ts'
 
 /** Behind "full again" or "waits until": the time for today, and the day for later. */
 const again = (at: Ms, now: Ms) => (when(at, now, 'day') === 'Today' ? atTime(at, now) : `${/^tomorrow/.test(untilDay(at, now)) ? '' : 'on '}${untilDay(at, now)}`)
 
+export type GiveControl = (issue: string, label: string, proposed?: string) => ReactNode
+
 interface NearlyProps {
+  give?: GiveControl | undefined
   one: NearlyUsed
   crew: readonly Pick<CrewView, 'id' | 'name' | 'portrait'>[]
   /** Gives its issue to the one that is proposed. It asks first. */
@@ -25,8 +30,8 @@ interface NearlyProps {
   off: string | undefined
 }
 
-/** "Codex is nearly used up": whose issue would wait, and who could take it over. */
-export function Nearly({ one, crew, onTakeOver, onSomebodyElse, onLeave, off }: NearlyProps) {
+/** Whose issue would wait, and who could take it over. */
+export function Nearly({ one, crew, give, onTakeOver, onSomebodyElse, onLeave, off }: NearlyProps) {
   const now = useNow()
   const card = useGoesAway<HTMLElement>(() => document.querySelector<HTMLElement>('.crew-list'))
   const { account, used, runs_out, full_again, has, could } = one
@@ -37,7 +42,8 @@ export function Nearly({ one, crew, onTakeOver, onSomebodyElse, onLeave, off }: 
     runs_out !== null && runs_out > now ? `At this speed it runs out ${around(runs_out, now)}.` : '',
     full_again === null ? '' : `It is full again ${again(full_again, now)}.`,
   ].filter(Boolean).join(' ')
-  const title = `${account} is nearly used up`
+  const move = other && `Give ${has.issue} to ${other.name}…`
+  const title = allowanceWords(one.allowance, account).nearly
   return (
     <section className="nearly" aria-label={title} ref={card}>
       <header>
@@ -57,7 +63,7 @@ export function Nearly({ one, crew, onTakeOver, onSomebodyElse, onLeave, off }: 
           <div>
             <h3><Words>{`${name} has ${has.issue}, ${has.title}`}</Words></h3>
             <p>
-              <Words>{full_again === null ? `If ${account} runs out first, the issue waits.` : `If ${account} runs out first, the issue waits until ${untilDay(full_again, now)}.`}</Words>
+              <Words>{full_again === null ? `If it runs out first, the issue waits.` : `If it runs out first, the issue waits until ${untilDay(full_again, now)}.`}</Words>
             </p>
           </div>
         </div>
@@ -66,13 +72,13 @@ export function Nearly({ one, crew, onTakeOver, onSomebodyElse, onLeave, off }: 
             <Portrait name={other.name} face={other.portrait} size={34} silent />
             <div>
               <h3><Words>{`${other.name} could take it over`}</Words></h3>
-              <p><Words>{`Is free, and ${could.account} has room: ${percent(could.used)} used.`}</Words></p>
+              <p><Words>{`Is free, and has used ${percent(could.used).toLowerCase()} of ${allowanceWords(could.allowance).share}.`}</Words></p>
             </div>
           </div>
         )}
         <div className="nearly-does">
-          {other && <Button look="primary" off={off} onPress={onTakeOver}>{`Give ${has.issue} to ${other.name}…`}</Button>}
-          <Button off={off} onPress={onSomebodyElse}>Choose another agent…</Button>
+          {other && move && (give ? give(has.issue, move, other.name) : <Button look="primary" off={off} onPress={onTakeOver}>{move}</Button>)}
+          {give ? give(has.issue, 'Choose another agent…') : <Button off={off} onPress={onSomebodyElse}>Choose another agent…</Button>}
           <Button look="quiet" off={off} onPress={onLeave}>{`Leave it with ${name}`}</Button>
         </div>
       </div>

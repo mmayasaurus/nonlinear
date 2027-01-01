@@ -50,6 +50,23 @@ fn profile(places: &Places, account: &Account) -> std::path::PathBuf {
         .unwrap_or_else(|| places.home.join(account.program.facts().home))
 }
 
+fn account_rule(profile: &Path, path: &Path) -> bool {
+    if path.as_os_str() == profile.join("CLAUDE.md").as_os_str() {
+        return true;
+    }
+    // Keep the spelling from the program. Path components hide "." and "//".
+    let Some(relative) = path
+        .to_str()
+        .and_then(|s| s.strip_prefix(profile.to_str()?))
+        .and_then(|s| s.strip_prefix('/'))
+    else {
+        return false;
+    };
+    relative.starts_with("rules/")
+        && relative.ends_with(".md")
+        && nonlinear_core::code::Fenced::profile_file(profile, relative)
+}
+
 fn open(
     places: &Places,
     account: &Account,
@@ -249,8 +266,7 @@ fn start_in(
                 }
                 None => {
                     (run.context.memory && path.ends_with("MEMORY.md"))
-                        || (run.context.rules
-                            && path.as_os_str() == profile.join("CLAUDE.md").as_os_str())
+                        || (run.context.rules && account_rule(&profile, path))
                 }
             }
         })
@@ -674,18 +690,16 @@ fn receive(
                     return Err(invalid());
                 }
                 let ended = || stop.load(Ordering::SeqCst) || link.closed();
-                let preview = memory.and_then(|dir| work.memory_write(dir, name, input));
+                let check = work.memory_write(memory, name, input);
+                let preview = check.note();
                 if preview.is_none() && !to.send(Heard::Step(asks)) {
                     return Err(TalkError::Failed);
                 }
-                let answer = work.permit(to, name, input, preview.as_ref(), ended)?;
+                let answer = work.permit(to, name, input, &check, ended)?;
                 if answer.is_ok()
-                    && let Some(words) = &preview
+                    && let Some(words) = preview
                 {
                     saving.insert(use_id.to_owned(), words.preview(false));
-                }
-                if ended() {
-                    return Err(TalkError::Failed);
                 }
                 let yes = answer.is_ok();
                 let response = match answer {
@@ -706,6 +720,9 @@ fn receive(
                         json!({"behavior":"deny","message":reason})
                     }
                 };
+                if ended() {
+                    return Err(TalkError::Failed);
+                }
                 calls.answer(use_id, yes).ok_or_else(invalid)?;
                 link.send(json!({"type":"control_response","response":{
                     "subtype":"success","request_id":request_id,"response":response

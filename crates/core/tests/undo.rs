@@ -466,6 +466,17 @@ fn every_kind_of_edit_goes_back_and_there_again() {
         };
         b.store.new_page(&owner_ctx(), &new).unwrap()
     };
+    says(
+        &|| {
+            let from = b.store.crew_talk().unwrap().settings;
+            let to = nonlinear_wire::CrewTalk {
+                everybody: true,
+                ..from
+            };
+            drop(b.store.set_crew_talk(&owner_ctx(), from, to).unwrap());
+        },
+        &[],
+    );
     let (upper, lower) = (page("Upper"), page("Lower"));
     says(
         &|| {
@@ -527,7 +538,7 @@ const GO_BACK: &str = "issue.wait_pull issue.release_pull repo.folder team.mergi
     issue.label issue.milestone issue.not_related issue.order issue.outside issue.owners issue.parent issue.priority issue.project
     issue.proof_level issue.relate issue.snooze issue.starts_on issue.status issue.stuck issue.team issue.title
     issue.touches issue.type issue.unrelate vote.settle label.color label.group label.join label.name
-    label.pick_one label.unjoin owner.name owner.pause chat.keep chat.offer_choice owner.waits_for_me look.wear look.name font.name page.move project.agreement project.color project.due_on project.goal project.health project.labels
+    label.pick_one label.unjoin owner.name owner.pause crew.talk chat.keep chat.offer_choice owner.waits_for_me look.wear look.name font.name page.move project.agreement project.color project.due_on project.goal project.health project.labels
     project.lead project.look project.name project.orchestrator project.orchestrator_face
     project.orchestrator_model project.orchestrator_tuning project.priority project.shown_name
     project.starts_on project.state project.waits_for update.discard milestone.save status.hidden status.position status.rename
@@ -547,7 +558,7 @@ const NOT_OFFERED: &str = "issue.create";
 const STAY: &str = "vote.ask vote.end vote.say vote.told claim.started note.pin canvas.new canvas.issue note.add note.answer note.issue note.place note.seen note.settle triage.told account.add account.remove ask.answer ask.new ask.over ask.reopen ask.report ask.told attachment.add
     bell.arrived cycle.end house_rule.told automation.run automation.skip automation.stop automation.tell automation.undo
     import.page import.batch link.add backup.not_copied backup.second_folder board.renumber brain.add check.fail
-    check.pass check.wait claim.ask_handoff claim.end claim.override claim.start claim.told clock.gap comment.add crew.add
+    check.pass check.wait claim.ask_handoff claim.end claim.override claim.rest run.limit claim.start claim.told clock.gap comment.add crew.add
     crew.key look.add font.add draft.set folder.name folders.ask handoff.add hooks.add hooks.take_away inbox.read label.create pref.set project.add
     proof.add pull.change pull.new pull.verdict repo.name repo.default_branch repo.approve room.hide room.list room.read room.say room.told
     requests.forget session.clear session.continue session.end session.lapse session.run

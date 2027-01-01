@@ -55,10 +55,8 @@ for line in sys.stdin:
             assert c["service_tier"] == "default"
             assert c["features.shell_tool"] and not c["features.hooks"] and not c["features.plugins"]
             assert c["approvals_reviewer"] == "user"
-            if case == "memory-off":
-                assert c["features.memories"] is False and c["memories.use_memories"] is False and c["memories.generate_memories"] is False
-            else:
-                assert "features.memories" not in c and "memories.use_memories" not in c and "memories.generate_memories" not in c
+            switches = {k:v for k,v in c.items() if k == "features.memories" or k.startswith("memories.")}
+            (home / "memory-switches").write_text(json.dumps(switches))
             assert "experimentalRawEvents" not in p and "dynamicTools" not in p
             if case == "length" and "model_verbosity" in c:
                 print(json.dumps(dict(id=request["id"],error=dict(param="verbosity",message="unsupported verbosity"))))

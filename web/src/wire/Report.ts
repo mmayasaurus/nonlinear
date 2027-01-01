@@ -6,4 +6,4 @@ import type { Start } from "./Start.ts";
  * program, or by `non run`, which started the program. Only a start is ever about a
  * run that Nonlinear doesn't know yet.
  */
-export type Report = { "started": Start } | "working" | "stopping" | "cleared" | "ended" | "running";
+export type Report = { "started": Start } | "working" | "out_of_plan" | "stopping" | "cleared" | "ended" | "running";

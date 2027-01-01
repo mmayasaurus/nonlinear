@@ -135,7 +135,7 @@ export function ContextControl({ level: { project, chat, program }, works, field
         <Refused what="Not changed.">{refused}</Refused>
       </div>
       {memory && (
-        <Saving program={program} value={effective(current === 'above' ? inherited?.value ?? 'off' : current)}>
+        <Saving program={program} isDefault={works && chat === undefined} value={effective(current === 'above' ? inherited?.value ?? 'off' : current)}>
           {children}
         </Saving>
       )}
@@ -143,8 +143,9 @@ export function ContextControl({ level: { project, chat, program }, works, field
   )
 }
 
-function Saving({ program, value, children }: { program: AiProgram | undefined; value: Choice; children: ReactNode }) {
+function Saving({ program, isDefault, value, children }: { program: AiProgram | undefined; isDefault: boolean; value: Choice; children: ReactNode }) {
   if (program === 'codex') return <p>Nonlinear can’t ask before Codex saves a memory. You can turn off memory for Codex.</p>
+  if (isDefault && value !== 'app') return <>{children}<p>This choice applies when a chat can save memories.</p></>
   if (value !== 'app') return <p>You won’t be asked to save memories. {value === 'read' ? 'Memory is read only.' : 'Memory is off.'}</p>
   return children
 }

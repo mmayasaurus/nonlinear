@@ -57,6 +57,7 @@ for line in sys.stdin:
             files = [index] if "claudeMdExcludes" in settings and (not working or pathlib.Path(index).is_file()) else []
             if not working and not files and not os.getenv("CLAUDE_CODE_DISABLE_CLAUDE_MDS"):
                 files.append(str(home / ".claude" / "CLAUDE.md"))
+                files.extend(str(p) for p in (home / ".claude" / "rules").rglob("*.md"))
             answer = dict(memoryFiles=files,mcpTools=[])
             if globals().get("text") == "measure":
                 assert q["request"].get("detail") == "summary"
@@ -69,7 +70,7 @@ for line in sys.stdin:
     assert q["type"] == "user"
     if (home / "key").exists(): (home / "sent").touch()
     text = q["message"]["content"][0]["text"]
-    if text.endswith("\n  memory"): text = "memory"
+    if "\n  memory" in text: text = text.split("\n  ")[-1]
     if text == "another session": session = str(uuid.uuid4())
     send(type="keep_alive")
     if working:
@@ -77,6 +78,7 @@ for line in sys.stdin:
         if receipt.exists() and receipt.read_text():
             assert receipt.read_text() == session and text == "again"
             receipt.write_text("")
+        (home / "working-session").write_text(session + ":" + str(os.getpid()))
         send(type="system", subtype="init", model="model-1", apiKeySource="none",
              permissionMode="auto" if text == "wrong mode" else "default",
              cwd=os.getcwd(),tools=["Read","Edit","Write","Bash"],mcp_servers=[])
@@ -92,7 +94,7 @@ for line in sys.stdin:
             args_in = dict(file_path=str(pathlib.Path.cwd() / "worked"))
             if tool == "Write": args_in["content"] = "example" * 3000
             if tool == "Edit": args_in.update(old_string="example",new_string="changed")
-        if text in ("memory", "memory link", "memory up", "memory dot", "memory alias"):
+        if text == "memory" or text.startswith("memory "):
             tool = "Write"
             memory.mkdir(parents=True,exist_ok=True)
             target = memory / "MEMORY.md"
@@ -101,6 +103,17 @@ for line in sys.stdin:
                 target.symlink_to(home / "mark-work")
             if text == "memory up": target = memory / ".." / "other.md"
             path = str(target)
+            if text == "memory parent": path = str(memory / ".." / "memory" / "MEMORY.md")
+            if text == "memory double": path = str(memory) + "//MEMORY.md"
+            if text == "memory relative": path = os.path.relpath(target)
+            if text == "memory dangling":
+                link = home / "dangling"
+                if not link.is_symlink(): link.symlink_to(memory / "missing")
+                path = str(link / "MEMORY.md")
+            if text == "memory into":
+                link = home / "into"
+                if not link.is_symlink(): link.symlink_to(memory)
+                path = str(link / "MEMORY.md")
             if text == "memory dot": path = str(memory) + "/./MEMORY.md"
             if text == "memory alias": path = str(memory.parent / "Memory" / "MEMORY.md")
             args_in = dict(file_path=path,content="A note for later")
@@ -125,6 +138,9 @@ for line in sys.stdin:
             continue
         send(type="control_request", request_id=turn, request=dict(
             subtype="can_use_tool",tool_use_id=turn,tool_name=tool,input=args_in))
+        if text == "memory timeout":
+            import select
+            if not select.select([sys.stdin], [], [], 0.5)[0]: sys.exit(0)
         decision = json.loads(next(sys.stdin))
         assert decision["type"]=="control_response" and decision["response"]["request_id"]==turn
         result = decision["response"]["response"]

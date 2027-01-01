@@ -93,6 +93,7 @@ fn the_settings_run_the_hook_at_each_moment_that_matters() {
                 "SessionEnd",
                 "SessionStart",
                 "Stop",
+                "StopFailure",
                 "SubagentStart",
                 "SubagentStop",
                 "UserPromptSubmit",

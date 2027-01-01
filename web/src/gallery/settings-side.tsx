@@ -7,7 +7,7 @@ import { toast, Toasts } from '../parts/toast.tsx'
 import { Backups } from '../screens/backups/backups.tsx'
 import { AccountsPage } from '../screens/crew/accounts-page.tsx'
 import { SampleCrewContext, useSampleChatPreferences } from './crew-context.tsx'
-import { CrewPage } from '../screens/crew/crew-page.tsx'
+import { WhoIsThere } from '../screens/crew/who-is-there.tsx'
 import { HooksPage } from '../screens/crew/hooks-page.tsx'
 import { crewSearch } from '../screens/crew/settings-search.ts'
 import type { CrewLinks } from '../screens/crew/types.ts'
@@ -288,7 +288,7 @@ export function SettingsSideGallery() {
       const agent = new URLSearchParams(where.split('?')[1] ?? '').get('agent')
       const chosen = members.find((one) => String(one.crew.id) === agent)
       return (
-        <CrewPage
+        <WhoIsThere
           contextSettings={<SampleCrewContext />}
           members={members}
           retired={retired}

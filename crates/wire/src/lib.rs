@@ -15,6 +15,7 @@ mod chats;
 mod code;
 mod company_keys;
 mod crew;
+mod crew_state;
 mod edit;
 mod folders;
 mod hooks;
@@ -106,6 +107,7 @@ pub use crew::{
     CrewName, HookChange, HookDoes, HookPlace, HookedPart, Lately, NewAccount, PauseView,
     PauseWhat, RunsOn, SignedIn, UsualSignIn, WhichAccount,
 };
+pub use crew_state::{CrewPlan, CrewTalk, CrewTalkView, PlanLeft, Talk, TalkHeard, TalkNumbers};
 pub use edit::{Change, Edit, Field, Moved, MovedToTeam, NewLabel, NewProject, What};
 pub use folders::{
     DocsAction, DocsChange, DocsChoice, DocsEdit, DocsEntry, DocsKind, DocsPlace, DocsRead,

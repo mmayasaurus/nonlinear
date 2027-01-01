@@ -42,7 +42,7 @@ const EVERYBODY = 'Agents may write to everybody at once'
 /** "Talk between agents": how much they may write to each other, because that uses their plans. */
 export function AgentTalk({ view, crew, backHref, writing, saving, onChange, off }: AgentTalkProps) {
   const { isSaving, refused } = saving
-  const [isOpen, setOpen] = useState(false)
+  const [isOpen, setOpen] = useState(() => numberLines.some(({ id }) => textOf(writing, talkNumberDraft(id)) !== ''))
   const id = useId()
   const about = useId()
   const heard = view.heard.flatMap((one) => {
@@ -54,9 +54,9 @@ export function AgentTalk({ view, crew, backHref, writing, saving, onChange, off
       page="crew"
       title={
         <span className="there-way">
-          <TextLink href={backHref}>Who is there</TextLink>
+          <TextLink href={backHref}>Crew</TextLink>
           <Icon name="chevron" size={13} color="mut" />
-          <span>Agent conversations</span>
+          <span>Talk between agents</span>
         </span>
       }
     >

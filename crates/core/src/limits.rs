@@ -112,6 +112,7 @@ impl Store {
                     tx.now
                 ])?;
             }
+            crate::resting::read(tx, &account, all)?;
             thin_out(tx.conn, &account, tx.now - ALL_KEPT, zone)
         })
     }
