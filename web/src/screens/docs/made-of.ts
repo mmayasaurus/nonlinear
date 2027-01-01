@@ -136,7 +136,14 @@ export interface AboutPage {
 }
 
 /** The page that is open, with what somebody is writing in it. */
+export interface Passage {
+  version: number
+  from: number
+  to: number
+}
+
 export interface OpenPage {
+  notes?: { version: number; panel: ComponentType<{ page: PageView; readOnly: boolean; at: Passage | null; close: () => void }> }
   /** A title can point to a page that has since been renamed. */
   linked?: ((name: string) => string | undefined) | undefined
   pageFiles?: FilesHere | undefined

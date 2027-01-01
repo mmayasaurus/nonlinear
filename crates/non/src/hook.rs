@@ -107,7 +107,10 @@ pub(crate) fn within<T: Send + 'static>(
 ) -> Option<T> {
     let (done, wait) = mpsc::channel();
     let work = move || drop(done.send(work()));
-    thread::Builder::new().spawn(work).ok()?;
+    thread::Builder::new()
+        .stack_size(crate::args::STACK)
+        .spawn(work)
+        .ok()?;
     wait.recv_timeout(most).ok()
 }
 

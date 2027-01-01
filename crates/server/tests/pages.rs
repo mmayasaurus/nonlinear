@@ -39,7 +39,20 @@ fn pages_say_what_they_may_load() {
     let s = open();
     let page = get(&s, "/");
     let mut all = vec![("/".to_owned(), page.clone())];
-    // The one page that may stand in a frame has nothing in it, and runs and loads nothing.
+    // The empty canvas frame runs and loads nothing. Only the diagram frame runs our script.
+    let diagram = get(&s, "/diagram");
+    if cfg!(feature = "pages") {
+        assert_eq!(diagram.status, 200);
+        let policy = &diagram.headers["content-security-policy"];
+        assert!(policy.starts_with("default-src 'none'; script-src 'sha256-"));
+        assert!(policy.contains("style-src 'unsafe-inline';"));
+        assert!(policy.ends_with("frame-ancestors 'self'; sandbox allow-scripts"));
+        let html = String::from_utf8_lossy(&diagram.body);
+        assert_eq!(html.matches("</script>").count(), 1);
+        assert!(!html.contains("givenKey"));
+    } else {
+        assert_eq!(diagram.status, 404);
+    }
     let frame = get(&s, "/frame");
     let policy = &frame.headers["content-security-policy"];
     assert!(policy.contains("default-src 'none'; style-src 'unsafe-inline'"));

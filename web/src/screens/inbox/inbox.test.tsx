@@ -91,6 +91,18 @@ test('Mark all as read turns off when nothing is unread and stays on when unread
   expect(renderInbox({ lines: [{ ...readLine, read_at: null }], unreadCount: 0 })).not.toContain('No unread activity')
 })
 
+test('Send follows the Inbox comment in keyboard order', () => {
+  const html = renderInbox({
+    useDrafts: () => ({
+      drafts: { comment: { from: '', text: 'Reply' } },
+      write: vi.fn(), throwAway: vi.fn(), putAway: vi.fn(),
+    }),
+    useSend: () => ({ send: vi.fn(), forget: vi.fn(), isSaving: false, refused: undefined }),
+    useUnsaved: () => [],
+  })
+  expect(html).toMatch(/<\/textarea>.*Send.*Format text/s)
+})
+
 test('a room reply cannot go out as a plain comment from the Inbox', () => {
   const html = renderInbox({
     messageHref: (room) => room !== 'everyone' && 'issue' in room ? `/rooms?room=${room.issue}` : '/rooms',

@@ -18,6 +18,7 @@ import { pageHref as hrefOf, projectPagesHref as projectHref } from '../find/lea
 import { useKept } from '../shell/around.ts'
 import { addressOf } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
+import { PageNotes } from './page-notes.tsx'
 import { IssuesBlock } from './issues-block.tsx'
 import { PagesMap } from './map.tsx'
 import { usePageFiles } from './page-files.tsx'
@@ -61,6 +62,7 @@ function usePage(page: number, needsAbout: boolean): OpenPage {
       },
     },
     pageFiles: files,
+    ...(answer && { notes: { version: answer.version, panel: PageNotes } }),
     blocks,
     linked: all && ((name) => href(name)),
     problem: answer ? noVersions ?? notNamed ?? noNames : problem,
@@ -149,7 +151,10 @@ export function ProjectPages({ project, docs }: { project: number | null; docs: 
   const store = useStore()
   const data = useWhichData()
   const { entry } = useAddress()
-  const [chosen, select] = useWords('doc')
+  const [chosen, select] = useWords('doc', 'note')
+  const [note] = useWords('note')
+  const hasNote = pageNumber.test(note) || note.startsWith('page note ')
+  const [isAboutOpen, onAbout] = useState(hasNote)
   const [found, setFound] = useWords('found')
   useEffect(() => {
     if (found && readPlace(found)?.id !== Number(chosen)) setFound('')
@@ -159,12 +164,20 @@ export function ProjectPages({ project, docs }: { project: number | null; docs: 
     id: fresh.id,
     seen: () => { if (madeHere.get(store) === fresh) madeHere.delete(store) },
   } : undefined
-  const [isAboutOpen, onAbout] = useState(false)
   // Following a link in the comparison opens the other page itself.
   const [versionsAt, setVersionsAt] = useState<string>()
   const isVersionsOpen = versionsAt === entry
   const onVersions = (open: boolean) => {
     setVersionsAt((at) => open ? entry : at === entry ? undefined : at)
+  }
+  const link = `${chosen}/${note}`
+  const [lastLink, rememberLink] = useState(link)
+  if (lastLink !== link) {
+    rememberLink(link)
+    if (hasNote) {
+      onAbout(true)
+      onVersions(false)
+    }
   }
   const undoing = useUndoing()
   const send = useSaidHere(true)

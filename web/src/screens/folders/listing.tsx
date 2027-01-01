@@ -38,10 +38,8 @@ interface ListingProps {
   onLook: () => void
 }
 
-/** What is in a folder, with what it is and when it was changed. */
-export function Listing({ folder, name, entries, hrefOf, settingsHref, onOpen, onLookAgain, problem, onLook, onMore, total, watch }: ListingProps) {
-  const lines = useNextLine()
-  const nearEnd = useCallback((end: HTMLDivElement | null) => {
+export function useNearEnd(onMore: (() => void) | undefined) {
+  return useCallback((end: HTMLDivElement | null) => {
     if (!end || !onMore) return
     const observer = new IntersectionObserver(([entry]) => {
       if (entry?.isIntersecting && end.isConnected) onMore()
@@ -49,6 +47,12 @@ export function Listing({ folder, name, entries, hrefOf, settingsHref, onOpen, o
     observer.observe(end)
     return () => { observer.disconnect() }
   }, [onMore])
+}
+
+/** What is in a folder, with what it is and when it was changed. */
+export function Listing({ folder, name, entries, hrefOf, settingsHref, onOpen, onLookAgain, problem, onLook, onMore, total, watch }: ListingProps) {
+  const lines = useNextLine()
+  const nearEnd = useNearEnd(onMore)
   const table = (shown: readonly FolderEntry[]) => (
     <div className="folder-card">
       <table>

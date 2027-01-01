@@ -14,6 +14,10 @@ use clap::{Arg, ArgAction, Args, CommandFactory, Parser, Subcommand, ValueEnum};
 use crate::hooks::Program;
 use crate::run;
 
+/// For every thread that reads a command line. With this many commands the usual 2 MiB is
+/// too little in a build for tests. The program’s first thread has 8 as well.
+pub(crate) const STACK: usize = 8 << 20;
+
 #[derive(Debug, Args)]
 #[group(required = true, multiple = false)]
 pub(crate) struct PauseScope {
@@ -164,8 +168,11 @@ pub(crate) enum Command {
         #[arg(required = true, value_name = "NUMBER")]
         id: Option<i64>,
     },
-    /// Read notes on canvases and code, with replies
-    #[command(after_help = "Example:\n  non notes --issue ABC-12")]
+    /// Read page, canvas and code notes with replies
+    #[command(
+        about = "Notes and replies. For pages, before takes a note ID",
+        after_help = "Example:\n  non notes --issue ABC-12"
+    )]
     Notes {
         /// Canvas number
         #[arg(long)]
@@ -173,6 +180,15 @@ pub(crate) enum Command {
         /// Notes on this issue's code and canvases
         #[arg(long, conflicts_with = "canvas")]
         issue: Option<String>,
+        /// Page number
+        #[arg(long, conflicts_with_all = ["canvas", "issue"])]
+        page: Option<i64>,
+        /// Show older page notes after this note ID
+        #[arg(long, requires = "page")]
+        before: Option<i64>,
+        /// How many page notes to show at once
+        #[arg(long, requires = "page", value_parser = clap::value_parser!(u32).range(1..))]
+        limit: Option<u32>,
     },
     /// Reply to a note
     ///
@@ -194,7 +210,7 @@ pub(crate) enum Command {
         /// Mark the work done
         #[arg(long)]
         did: bool,
-        /// Drawing change number
+        /// Drawing change or page version number
         #[arg(long)]
         change: Option<i64>,
     },
@@ -366,6 +382,20 @@ pub(crate) enum Command {
         #[arg(long)]
         offset: Option<u32>,
     },
+    /// Edit an existing file in a Docs folder
+    #[command(after_help = "Example:\n  non edit-folder Notes ideas.md --from STAMP --text -")]
+    EditFolder {
+        /// Name from non folders
+        name: String,
+        /// Path relative to the folder
+        path: String,
+        /// Version printed by non folder
+        #[arg(long)]
+        from: String,
+        /// Complete new text, or - to read it from standard input
+        #[arg(long)]
+        text: String,
+    },
     /// Find pages by title or text
     #[command(after_help = "Example:\n  non pages deadline")]
     Pages {
@@ -377,6 +407,7 @@ pub(crate) enum Command {
     },
     /// Read a page by name or number
     #[command(
+        about = "Read by name or ID. Live lists start at 1. Offset skips matches",
         args_conflicts_with_subcommands = true,
         subcommand_negates_reqs = true,
         after_help = "Example:\n  non page 12"
@@ -1364,6 +1395,7 @@ Example:
 pub(crate) enum NoteCommand {
     /// Add a note to a canvas or code lines
     #[command(
+        about = "Note on a canvas or issue file (src/a.rs:40-42)",
         after_help = "Example:\n  non note new --issue ABC-12 --file src/a.rs:40-42 \"Why twice?\""
     )]
     New {

@@ -296,18 +296,23 @@ impl Tool {
                         | ("canvas_html", "version" | "part" | "name")
                         | ("canvas_shot" | "canvas_check", _)
                         | ("note", "did" | "change")
-                        | ("note_new", "thing")
+                        | ("notes", "page" | "issue" | "before" | "limit")
+                        | ("note_new", "thing" | "issue" | "file")
                         | ("note" | "note_new", "text")
                         | ("set", "field" | "value" | "clear")
                         | ("react", "emoji" | "comment")
                         | ("list", "view")
                         | ("votes", "after")
                         | ("folder", "name" | "path" | "offset")
+                        | ("edit_folder", "name" | "path" | "text" | "from")
                         | ("pages", "words")
                         | ("projects", "name")
                         | ("update", "text")
-                        | ("page", "page" | "section" | "version" | "live")
-                        | ("write_page", "text")
+                        | (
+                            "page",
+                            "page" | "section" | "version" | "live" | "live_list" | "live_offset"
+                        )
+                        | ("write_page", "text" | "page" | "section")
                         | ("comment" | "resolve", "text")
                         | (
                             "create",
