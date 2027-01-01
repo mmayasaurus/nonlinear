@@ -26,7 +26,7 @@ function answers(nonlinear: Nonlinear, count: number, { session = 'session-1', a
   mkdirSync(folder, { recursive: true })
   const line = () => {
     const id = String(next++)
-    const usage = { input_tokens: 1_000, output_tokens: 500, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }
+    const usage = { speed: 'standard', input_tokens: 1_000, output_tokens: 500, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }
     const message = { id: `msg_${id}`, type: 'message', role: 'assistant', model: 'claude-opus-5-6', content: [], usage }
     return `${JSON.stringify({ sessionId: session, type: 'assistant', requestId: `req_${id}`, timestamp: at.toISOString(), message })}\n`
   }

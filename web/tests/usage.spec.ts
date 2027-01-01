@@ -113,7 +113,8 @@ test('what isn’t known says so: a limit over 100, one that began again, a pric
   await expect(over).toContainText('Reset time unknown')
   await expect(again).toContainText('Unknown')
   await expect(again.locator('rect')).toHaveCount(0)
-  await expect(tokens(page)).not.toContainText('$')
+  // Only the account that used nothing has an amount.
+  await expect(tokens(page)).not.toContainText(/\$(?!0\.00)/)
   // Three years, with days on which nothing was counted. The sum says how many days it is of.
   await expect(tokens(page).locator('.usage-sub')).toContainText('on the 914 days that were counted, of 1,096')
   // A bar for each week. A week that wasn't counted has a mark, which a week with nothing hasn't.

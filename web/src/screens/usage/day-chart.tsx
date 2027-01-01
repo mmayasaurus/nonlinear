@@ -196,7 +196,7 @@ function Bar({ at, of, y, long }: { at: number; of: number; y: number; long: num
 /** In the middle over its bar. More than two letters over the last one would stand out at the
     right, so they end there. */
 const nameAt = (i: number, of: number) => (words: string) =>
-  i === of - 1 && words.length > 2 ? { right: 0 } : { left: share(i + 0.5, of), transform: 'translateX(-50%)' }
+  i === of - 1 && words.length > (of > 14 ? 1 : 2) ? { right: 0 } : { left: share(i + 0.5, of), transform: 'translateX(-50%)' }
 
 /** A date under every so many bars, and "Today" under the last. */
 function Dates({ bars }: { bars: readonly DayBar[] }) {
