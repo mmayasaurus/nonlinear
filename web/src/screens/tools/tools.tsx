@@ -284,8 +284,8 @@ export function ToolsPage({ inventory, accountsHref, tab, onTab, checking, onChe
           <SettingsLine name={skills ? 'No skills found' : 'No tools or plug-ins found'} state={unknown.length ? 'Some lists couldn’t be read.' : 'Check your AI program’s settings, then choose Check now.'} />
         )}
         {unknown.map((account) => (
-          <SettingsLine key={account.label} name={account.label} state={`Not known · ${account.unknown.filter((k) => skills ? k === 'skill' : k === 'tool' || k === 'plug_in').map((k) => kind[k]).join(', ')}`}>
-            <p>Check in <Words>{programs[account.program].title}</Words>. Nonlinear couldn’t read the whole list here.</p>
+          <SettingsLine key={account.label} name={account.label} state={`Some ${skills ? 'skills' : account.unknown.flatMap((k) => k === 'tool' ? 'tools' : k === 'plug_in' ? 'plug-ins' : []).join(' or ')} may be missing`}>
+            <p>Nonlinear couldn’t read the whole list. Check it in <Words>{programs[account.program].title}</Words>.</p>
           </SettingsLine>
         ))}
         {pending.map(compare)}

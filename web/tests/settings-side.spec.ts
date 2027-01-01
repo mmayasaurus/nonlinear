@@ -263,7 +263,7 @@ test('Tools and skills: a long list goes on while it scrolls, and a list that ca
   await page.getByRole('radio', { name: 'Skills', exact: true }).press('Space')
   const list = page.getByRole('list', { name: 'Skills', exact: true })
   await expect(page.getByText('251 skills in')).toBeVisible()
-  await expect(list.locator(':scope > li').first()).toContainText('Not known')
+  await expect(list.locator(':scope > li').first()).toContainText('Some skills may be missing')
   await expect(list).not.toContainText('Guide 0250')
   for (const guide of ['Guide 0099', 'Guide 0199', 'Guide 0250']) await list.getByRole('heading', { name: new RegExp(guide) }).scrollIntoViewIfNeeded()
   await expect(list.getByRole('heading', { name: /Guide/ })).toHaveCount(250)
