@@ -202,7 +202,20 @@ impl Ready {
                 };
                 let mut lists = Vec::new();
                 if *live {
-                    let view: PageView = self.before(cmd, op.clone())?;
+                    // The agent hasn't seen this one yet, and may never: what follows can fail. A page
+                    // read by its number of a version doesn't count as read, so a change that somebody
+                    // made meanwhile still stands against what the agent writes next.
+                    let mut first = op.clone();
+                    if let Op::Page {
+                        version: number @ None,
+                        section: None,
+                        ..
+                    } = &mut first
+                    {
+                        let all: Vec<PageVersion> = self.before(cmd, Op::PageVersions { page })?;
+                        *number = all.iter().map(|one| one.version).max();
+                    }
+                    let view: PageView = self.before(cmd, first)?;
                     let blocks = issues_blocks(&view.text);
                     if blocks.len() > 1 && live_offset.is_some() && live_list.is_none() {
                         return Err(Failed::new(
