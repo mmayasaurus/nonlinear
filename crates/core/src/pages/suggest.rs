@@ -173,13 +173,28 @@ pub(super) fn suggests(line: &PageLine, ctx: &Ctx, w: &WritePage) -> Result<bool
     Ok(w.suggest == Some(true) || (ctx.actor != Actor::Owner && line.suggests))
 }
 
-/// A reply in the thread of a suggestion is for whoever can suggest here.
-pub(crate) fn may_reply(c: &Connection, ctx: &Ctx, page: i64, now: i64) -> Result<(), CoreError> {
-    let line = find(c, ctx, page, now, false)?;
-    if may_suggest(&line, ctx.actor) {
-        Ok(())
-    } else {
-        Err(super::tree::only_the_owner_writes(&line))
+/// A reply in the thread of a suggestion is for whoever can suggest here, and about the words that
+/// they have read: `read` is its `revision`.
+pub(crate) fn may_reply(
+    c: &Connection,
+    ctx: &Ctx,
+    id: i64,
+    read: Option<&str>,
+    now: i64,
+) -> Result<(), CoreError> {
+    let of = one(c, id)?;
+    let line = find(c, ctx, of.page, now, false)?;
+    if !may_suggest(&line, ctx.actor) {
+        return Err(super::tree::only_the_owner_writes(&line));
+    }
+    match read {
+        Some(read) if read == of.pin.text.to_string() => Ok(()),
+        Some(_) => Err(CoreError::Invalid(
+            "This suggestion was edited meanwhile. Read it again, then send your reply.".into(),
+        )),
+        None => Err(CoreError::Invalid(
+            "Say which revision of the suggestion you read.".into(),
+        )),
     }
 }
 
@@ -787,7 +802,7 @@ impl Store {
             let (mut done, mut skipped) = (Vec::new(), Vec::new());
             let mut page = None;
             let mut seen = None;
-            for &id in &a.ids {
+            for (at, &id) in a.ids.iter().enumerate() {
                 let of = one(tx.conn, id)?;
                 // Looked up each time. An agent can have lost its access since it read this.
                 let line =
@@ -851,6 +866,11 @@ impl Store {
                     done.push(id);
                     continue;
                 }
+                if a.revisions.len() != a.ids.len() {
+                    return Err(CoreError::Invalid(
+                        "Say which revision of the suggestion you read.".into(),
+                    ));
+                }
                 // By the page before the first of these, because each one makes a new version.
                 let now = version(tx.conn, of.page, None)?;
                 let read = *seen.get_or_insert(now.number);
@@ -859,9 +879,14 @@ impl Store {
                         "Say which version of the page you read.".into(),
                     ));
                 }
-                if a.version != Some(read) {
+                let stays = if a.revisions[at] != of.pin.text {
+                    Some(SuggestionStays::Edited)
+                } else {
+                    (a.version != Some(read)).then_some(SuggestionStays::Stale)
+                };
+                if let Some(stays) = stays {
                     let it = merged(tx.conn, &of, &now)?;
-                    skip(SuggestionStays::Stale, both(&it, &now.text));
+                    skip(stays, both(&it, &now.text));
                     continue;
                 }
                 match &a.answer {
@@ -992,6 +1017,7 @@ fn view(
     };
     Ok(SuggestionView {
         id: of.id,
+        revision: of.pin.text,
         author: shown(c, of.author.clone())?,
         at: of.at,
         why: of.why.clone(),
@@ -1131,5 +1157,52 @@ mod tests {
         // Carried to another place: taken out here without being put in there would lose it.
         let sent = base.replace("Ask first.\n\n", "") + "\nAsk first.\n";
         assert_eq!(split(base, &sent), [sent]);
+    }
+
+    /// Nothing that two texts have in common is counted twice, whatever is at their ends.
+    #[test]
+    fn no_place_ends_before_it_begins() {
+        let same = |old: &str, new: &str| {
+            let (all, ..) = hunks(old, new);
+            let text = with(old, all.iter().map(|h| (&h.was, &new[h.now.clone()])));
+            assert_eq!(text, new, "{old:?}");
+            // Two suggestions: this one, and the same again as far as there is room for it.
+            let put = all
+                .iter()
+                .map(|h| (h.was.clone(), new[h.now.clone()].to_owned()));
+            let twice: Vec<_> = (put.clone().map(|(was, now)| (1, was, now)))
+                .chain(put.rev().map(|(was, now)| (2, was, now)))
+                .collect();
+            assert_eq!(preview(old, twice).0, new, "{old:?}");
+        };
+        let ends = [
+            "",
+            "a",
+            "é",
+            "è",
+            "日",
+            "本",
+            "\n",
+            "\n\n",
+            "a\n",
+            "\na",
+            "\n\u{308}",
+            "\r\n\n",
+            "👍🏽\n",
+            "👍\n",
+        ];
+        for old in ends {
+            for new in ends {
+                same(old, new);
+                same(&format!("{old}{new}"), &format!("{new}{old}"));
+            }
+        }
+        let mut dice = super::super::random_tests::Dice::new("no_place_ends_before_it_begins");
+        for _ in 0..super::super::random_tests::rounds(400) {
+            let (old, new) = (dice.scribble(), dice.scribble());
+            same(&old, &new);
+            same(&old, &format!("{new}{old}"));
+            same(&format!("{old}{new}"), &old);
+        }
     }
 }

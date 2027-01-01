@@ -441,21 +441,42 @@ fn an_agent_can_only_suggest_or_decide_as_allowed() {
         "{shown}"
     );
     assert!(!shown.contains("To decide"), "{shown}");
+    // What was read stands in the command for a reply, and without it nothing is sent.
+    let read = shown.split("--change ").nth(1).unwrap().trim();
+    assert!(
+        b.fails(1, &["note", &number, "Good."])
+            .contains("Say which revision")
+    );
+    b.does(&["note", &number, "Good.", "--change", read]);
 
-    let accept = ["suggestion", &number, "--accept", "--version", "1"];
+    let accept = [
+        "suggestion",
+        &number,
+        "--accept",
+        "--version",
+        "1",
+        "--revision",
+        read,
+    ];
     b.fails(1, &accept);
     change(json!({"deciders":[team.real("agent-b")]}));
     assert!(a.fails(1, &accept).contains("You can’t decide"));
     let mut mcp = Mcp::start(&b);
     let id: i64 = number.parse().unwrap();
-    let old = json!({"folder":here(&b),"id":id,"decline":true,"why":"No.","version":0});
+    let revision: u32 = read.parse().unwrap();
+    let unread = json!({"folder":here(&b),"id":id,"accept":true,"version":1,"revision":revision-1});
+    assert!(
+        mcp.fails("decide_suggestion", unread)
+            .contains("edited this suggestion meanwhile")
+    );
+    let old = json!({"folder":here(&b),"id":id,"decline":true,"why":"No.","version":0,"revision":revision});
     assert!(
         mcp.fails("decide_suggestion", old)
             .contains("nothing was decided")
     );
     mcp.does(
         "decide_suggestion",
-        json!({"folder":here(&b),"id":id,"accept":true,"version":1}),
+        json!({"folder":here(&b),"id":id,"accept":true,"version":1,"revision":revision}),
     );
     assert_eq!(
         b.does(&["page", &named, "--raw"]),

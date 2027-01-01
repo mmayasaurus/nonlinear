@@ -210,7 +210,7 @@ pub(crate) enum Command {
         /// Mark the work done
         #[arg(long)]
         did: bool,
-        /// Drawing change or page version number
+        /// Drawing change, page version or suggestion revision
         #[arg(long)]
         change: Option<i64>,
     },
@@ -440,24 +440,24 @@ pub(crate) enum Command {
         #[arg(long, conflicts_with_all = ["section", "version", "raw", "live"])]
         suggestions: bool,
     },
-    /// Read a suggested change to a page, or answer it
+    /// Read a suggested change to a page, or answer it. A reading shows the numbers for --version and --revision
     ///
     /// The owner chooses which agents can decide on a page. Reply with non note NUMBER.
     #[command(
-        about = "Read, decide or withdraw a suggested page change",
-        after_help = "Example:\n  non suggestion 12 --decline --why \"The limit is 20 minutes.\" --version 7"
+        about = "Read, decide or withdraw a page suggestion",
+        after_help = "Example:\n  non suggestion 12 --decline --why \"The limit is 20 minutes.\" --version 7 --revision 9"
     )]
     Suggestion {
         /// Suggestion number
         #[arg(value_name = "NUMBER")]
         id: i64,
         /// Put it on the page
-        #[arg(long, group = "answer", requires = "version")]
+        #[arg(long, group = "answer", requires_all = ["version", "revision"])]
         accept: bool,
         /// Leave the page as it is
-        #[arg(long, group = "answer", requires_all = ["version", "why"])]
+        #[arg(long, group = "answer", requires_all = ["version", "revision", "why"])]
         decline: bool,
-        /// Take back your own suggestion
+        /// Take back your own
         #[arg(long, group = "answer")]
         withdraw: bool,
         /// Undo your answer
@@ -469,6 +469,9 @@ pub(crate) enum Command {
         /// Page version you read
         #[arg(long, value_name = "N")]
         version: Option<u32>,
+        /// Revision of the suggestion you read
+        #[arg(long, value_name = "N")]
+        revision: Option<u32>,
     },
     /// Show issues you own or claimed, in any team
     #[command(after_help = "Example:\n  non mine")]

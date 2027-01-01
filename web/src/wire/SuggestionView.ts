@@ -5,7 +5,11 @@ import type { PageStretch } from "./PageStretch.ts";
 import type { SuggestedPlace } from "./SuggestedPlace.ts";
 import type { SuggestionDecided } from "./SuggestionDecided.ts";
 
-export type SuggestionView = { id: number, author: string, at: number, 
+export type SuggestionView = { id: number, 
+/**
+ * Which words of it these are. It is another number after each edit.
+ */
+revision: number, author: string, at: number, 
 /**
  * Why. Empty if nobody said.
  */

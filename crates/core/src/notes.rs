@@ -773,20 +773,23 @@ impl Store {
         self.write(ctx, "answer_note", &(note, text, did, change_ref), |tx| {
             let place = place_of(tx.conn, ctx.actor, note)?;
             words(text)?;
-            if let Place::Suggestion(page) = &place {
-                crate::pages::may_reply(tx.conn, ctx, *page, tx.now)?;
-                if did || change_ref.is_some() {
+            let mut change_ref = change_ref;
+            if matches!(place, Place::Suggestion(_)) {
+                if did {
                     return Err(CoreError::Invalid(
-                        "This is a suggestion. Send your reply without a change.".into(),
+                        "This is a suggestion. Nobody marks it as done. Send your reply without that.".into(),
                     ));
                 }
+                // What was read, and no step: nothing is decided by a reply.
+                crate::pages::may_reply(tx.conn, ctx, note, change_ref.take(), tx.now)?;
             }
             if let Some(reference) = change_ref {
                 match &place {
                     Place::Canvas(canvas) if reference.parse::<i64>().is_ok_and(|n| n > 0 && n <= canvas.row.change) => (),
                     Place::Canvas(_) => return Err(CoreError::Invalid("Use a change number from this canvas.".into())),
                     Place::Code(_) => return Err(CoreError::Invalid("Only canvas notes use change numbers. Send your reply without one.".into())),
-                    Place::Page(page) | Place::Suggestion(page) => {
+                    Place::Suggestion(_) => (),
+                    Place::Page(page) => {
                         let number = reference.parse::<u32>().map_err(|_| CoreError::Invalid("Use a version number from this page.".into()))?;
                         crate::pages::note_text(tx.conn, *page, Some(number))?;
                     }

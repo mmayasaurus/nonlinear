@@ -19,12 +19,12 @@ import { addressOf } from '../shell/screen.ts'
 import { SuggestedInInbox } from '../docs/suggestions.tsx'
 import { roomHref } from '../rooms/live.tsx'
 import { useSavedViews } from '../yours/saved-views.tsx'
-import { Inbox } from './inbox.tsx'
+import { Inbox, SUGGESTED } from './inbox.tsx'
 
 // "Inbox", with what the store has.
 
 interface Part {
-  window: { inbox: { filter: 'happened'; before: number | null; limit: number } }
+  window: { inbox: { filter: 'happened' | 'suggested'; before: number | null; limit: number } }
 }
 
 /** How many lines of the Inbox weren't read. The core counts them, for every place that shows it. */
@@ -32,7 +32,7 @@ export function useHowManyUnread(): number | undefined {
   return useAnswer({ window: 'numbers' }, { parts: ['inbox'] }).answer?.unread
 }
 
-function useLines(count: number) {
+function useLines(filter: 'happened' | 'suggested', count: number) {
   const store = useStore()
   const data = useWhichData()
   const read = useMemo(
@@ -40,16 +40,16 @@ function useLines(count: number) {
     [store],
   )
   const now = useSyncExternalStore(store.subscribe, () =>
-    read('happened', data, (before, limit) => ({ window: { inbox: { filter: 'happened', before, limit } } }), count),
+    read(filter, data, (before, limit) => ({ window: { inbox: { filter, before, limit } } }), count),
   )
   const asked = JSON.stringify(now.parts)
   useEffect(() => {
-    // A line says who did it by the name of today.
-    const ends = (JSON.parse(asked) as Part[]).map((part) => store.watch(part, { parts: ['inbox', 'crew'] }))
+    // A line says who did it by the name of today, and on which page.
+    const ends = (JSON.parse(asked) as Part[]).map((part) => store.watch(part, { parts: filter === 'suggested' ? ['inbox', 'crew', 'pages'] : ['inbox', 'crew'] }))
     return () => {
       for (const end of ends) end()
     }
-  }, [store, asked])
+  }, [store, asked, filter])
   return now
 }
 
@@ -91,11 +91,12 @@ export function WhatHappened() {
   const unreadCount = useHowManyUnread()
   const { answer: members } = useAnswer(CREW, byWork)
   const [count, setCount] = useKept('lines', STEP)
-  const { parts, answers: happened, lines: what, hasMore, isLoading, problem } = useLines(count)
+  const { parts, answers: happened, lines: what, hasMore, isLoading, problem } = useLines('happened', count)
   // As long as one waits, its line stands first, however old it is.
-  const { answer: suggested } = useAnswer({ window: { inbox: { filter: 'suggested', before: null, limit: 200 } } }, { parts: ['inbox', 'crew', 'pages'] })
-  const answers = suggested ? [...happened, suggested] : happened
-  const lines = suggested ? [...suggested.lines, ...what] : what
+  const [suggestedCount, setSuggestedCount] = useKept('suggested', SUGGESTED)
+  const suggested = useLines('suggested', suggestedCount)
+  const answers = [...happened, ...suggested.answers]
+  const lines = [...suggested.lines, ...what]
   const isThere = happened.length > 0
   // The number of the event that each page is of. What came to a line after that stays new.
   const pageAt = Math.min(...answers.map(({ at }) => at))
@@ -156,15 +157,17 @@ export function WhatHappened() {
       }}
       onMore={() => {
         // As in the history: what couldn't be read is asked for once more.
-        const failed = parts.filter((part) => store.answered(part).problem !== undefined)
+        const failed = [...parts, ...suggested.parts].filter((part) => store.answered(part).problem !== undefined)
         for (const part of failed) store.askAgain(part).catch(() => {
           // The part says itself what went wrong.
         })
         if (failed.length === 0) setCount(count + STEP)
       }}
-      problem={problem}
-      total={answers[0]?.total}
-      isLoading={isLoading}
+      onMoreSuggested={() => { setSuggestedCount(suggestedCount + SUGGESTED) }}
+      suggestedTotal={suggested.answers[0]?.total ?? undefined}
+      problem={problem ?? suggested.problem}
+      total={happened[0]?.total}
+      isLoading={isLoading || suggested.isLoading}
       waitingHref={addressOf('/waiting', {})}
     />
   )

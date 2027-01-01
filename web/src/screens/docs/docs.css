@@ -562,11 +562,18 @@
     margin-inline-start: auto;
   }
   .docs-suggestions-both {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(240px, 290px);
+    /* The cards stand below the text as soon as it would be narrower than this. */
+    display: flex;
+    flex-wrap: wrap;
     gap: 26px;
 
+    > .page-text {
+      flex: 8 1 320px;
+      min-width: 0;
+    }
     > aside {
+      flex: 1 1 258px;
+      min-width: 0;
       display: grid;
       align-content: start;
       justify-items: start;

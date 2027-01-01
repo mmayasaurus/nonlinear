@@ -1429,6 +1429,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
                 answer: nonlinear_wire::SuggestionAnswer::Withdraw,
                 why: None,
                 version: None,
+                revisions: vec![],
             }),
             false,
         ),

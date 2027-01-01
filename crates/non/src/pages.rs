@@ -168,12 +168,14 @@ fn suggestions(show: &Show, all: &PageSuggestions) -> String {
                 quoted_by(&reply.body, false, show.another(&reply.author))
             ));
         }
+        let read = one.revision;
         if one.may_decide && one.decided.is_none() {
             lines.push(format!(
-                "To decide: {non} suggestion {id} --accept --version {0}, or --decline --why \"…\" --version {0}",
+                "To decide: {non} suggestion {id} --accept --version {0} --revision {read}, or --decline --why \"…\" --version {0} --revision {read}",
                 all.version
             ));
         }
+        lines.push(format!("To reply: {non} note {id} \"…\" --change {read}"));
     }
     lines.join("\n")
 }
@@ -287,6 +289,7 @@ impl Ready {
             undo,
             why,
             version,
+            revision,
         } = cmd
         {
             let answer = match (accept, decline, withdraw, undo) {
@@ -306,6 +309,7 @@ impl Ready {
                 answer: answer.clone(),
                 why: why.clone(),
                 version: *version,
+                revisions: revision.iter().copied().collect(),
             });
             let done = self.change(cmd, op, |show, end: SuggestionsAnswered| {
                 let Some(stays) = end.skipped.first() else {
@@ -320,6 +324,7 @@ impl Ready {
                 let says = match stays.reason {
                     SuggestionStays::Changed => "This part has changed since, so nothing was accepted. Leave it for the owner, or decline it.".into(),
                     SuggestionStays::Stale => format!("The page is at version {} now, so nothing was decided. Read it again, then decide.", end.version),
+                    SuggestionStays::Edited => format!("Somebody edited this suggestion meanwhile, so nothing was decided. Read it again with {} suggestion {id}, then decide.", show.non),
                     SuggestionStays::NotYours => "You can’t decide on this suggestion.".into(),
                     SuggestionStays::Answered => format!("Somebody has already answered it. See {} suggestion {id}.", show.non),
                 };

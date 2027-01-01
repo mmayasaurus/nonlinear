@@ -21,6 +21,8 @@ import { Refused } from '../../parts/refused.tsx'
 import { useSendGuard, useSendWith } from '../../parts/send-with.ts'
 import { TextLink } from '../../parts/link.tsx'
 import { listed } from '../../parts/listed.ts'
+import { More } from '../../parts/long-list.tsx'
+import { number } from '../../parts/number.ts'
 import { Title } from '../../parts/title.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Markdown } from '../../parts/markdown.tsx'
@@ -46,6 +48,9 @@ import { counted } from '../said/said.ts'
 import { viewAddress } from '../yours/saved-views.tsx'
 import { sayInbox, sayNow, sortInbox, type NewsLine } from './lines.ts'
 import './inbox.css'
+
+/** So many suggestions show at first, and with each press. */
+export const SUGGESTED = 15
 
 /** The name of the draft of a comment, among the drafts of its issue. */
 export const COMMENT = 'comment'
@@ -82,6 +87,9 @@ export interface InboxProps extends Pick<FromStore, 'useSend' | 'useUnsaved' | '
   /** There are earlier ones than those in `lines`. */
   hasMore?: boolean
   onMore?: () => void
+  /** How many lines about suggestions there are in all. `lines` has the newest of them. */
+  suggestedTotal?: number | undefined
+  onMoreSuggested?: () => void
   isLoading?: boolean
   /** Why the lines couldn't be read just now. Those that are there stay. */
   problem?: string | undefined
@@ -110,7 +118,8 @@ export function Inbox(props: InboxProps) {
   const all = [...sorted.suggested, ...sorted.look, ...sorted.well, ...sorted.before]
   const unreadOnly = (line: NewsLine) => line.read_at === null
   const unread = all.filter(unreadOnly).map(({ id }) => id)
-  const earlierUnread = hasMore && (unreadCount === undefined || unreadCount > unread.length)
+  const moreSuggested = Math.max(0, (props.suggestedTotal ?? 0) - sorted.suggested.length)
+  const earlierUnread = (hasMore || moreSuggested > 0) && (unreadCount === undefined || unreadCount > unread.length)
   const reading = useRef(new Set<number>())
   const filtering = useRef(false)
   useLayoutEffect(() => {
@@ -131,15 +140,23 @@ export function Inbox(props: InboxProps) {
   const total = onlyUnread ? unreadCount : props.total
   const sub = total === undefined ? 'Recent activity. No reply needed.' : `${counted(total, onlyUnread ? 'unread item' : 'item')}. No reply needed.`
   const lost = <Lost {...props} />
+  /** For the button that goes once all suggestions are there. */
+  const lastSuggested: ReturnTo = () => {
+    const last = sorted.suggested.at(-1)
+    if (last) list.current?.focusOn(String(last.id))
+    const has = document.activeElement
+    return has instanceof HTMLElement && has !== document.body ? has : null
+  }
   const list = useRef<PaneListRef>(null)
   const column = useRef<HTMLDivElement>(null)
   const earlier = onlyUnread ? earlierUnread : hasMore
+  const goFurther = onlyUnread && moreSuggested > 0 ? props.onMoreSuggested : onMore
   useEffect(() => {
     const box = column.current?.querySelector<HTMLElement>('.pane-list')
-    if (!box || !earlier || !onMore || isLoading || problem !== undefined) return
+    if (!box || !earlier || !goFurther || isLoading || problem !== undefined) return
     // An unread page can be shorter than the window, even empty.
     const lookAhead = () => {
-      if (box.clientHeight && box.scrollHeight - box.scrollTop - box.clientHeight < 400) onMore()
+      if (box.clientHeight && box.scrollHeight - box.scrollTop - box.clientHeight < 400) goFurther()
     }
     const size = new ResizeObserver(lookAhead)
     size.observe(box)
@@ -148,7 +165,7 @@ export function Inbox(props: InboxProps) {
       size.disconnect()
       box.removeEventListener('scroll', lookAhead)
     }
-  }, [earlier, isLoading, onMore, problem, lines, onlyUnread])
+  }, [earlier, isLoading, goFurther, problem, lines, onlyUnread])
   // "Leave it" takes its line away. The line after it has the focus then, or the one before.
   const goOn: ReturnTo = () => {
     const at = all.findIndex(({ id }) => id === shown?.id)
@@ -189,12 +206,12 @@ export function Inbox(props: InboxProps) {
   const isSince = since !== null && [...look, ...well].every(({ at }) => at >= since)
   const awayPart = <>While you were away{isSince && <small>Since <When at={since} /></small>}</>
   const groups = [
-    ...group('suggested', 'Suggested', suggested, { isPart: true }),
+    ...group('suggested', 'Suggested', suggested, { isPart: true, ...(moreSuggested > 0 && !onlyUnread && { note: number(suggested.length + moreSuggested) }) }),
     ...group('look', 'Worth a look', look, { part: awayPart }),
     ...group('well', 'Went well', well, look.length === 0 ? { part: awayPart } : {}),
     ...group('before', 'Before that', before, { note: undefined, isPart: true }),
   ]
-  const hasUnread = unread.length > 0 || (unreadCount !== undefined ? unreadCount > 0 : hasMore)
+  const hasUnread = unread.length > 0 || (unreadCount !== undefined ? unreadCount > 0 : hasMore || moreSuggested > 0)
   return (
     <Screen
       title="Inbox"
@@ -241,6 +258,12 @@ export function Inbox(props: InboxProps) {
               read(unread.filter((id) => id === next ? !onlyUnread : id === shown?.id))
             }}
           />
+          {moreSuggested > 0 && props.onMoreSuggested && (
+            <div className="inbox-more inbox-suggested">
+              <span role="status">{number(sorted.suggested.length)} of {number(sorted.suggested.length + moreSuggested)} suggested</span>
+              <More count={Math.min(SUGGESTED, moreSuggested)} isLoading={isLoading} onPress={props.onMoreSuggested} returnTo={lastSuggested} />
+            </div>
+          )}
           {onlyUnread && unread.length === 0 && !problem && (
             <p className="inbox-more" role="status">{earlierUnread ? 'Looking for unread items…' : 'No unread activity.'}</p>
           )}

@@ -203,7 +203,7 @@ const graph = (more: { name?: string; column?: string; what?: string; asTable?: 
 const suggested = (text: string, isOpen: boolean) => (
   <ul>
     <Suggested isOpen={isOpen} showsText onOpen={nothing} people={{ owner: 'You', crew: [] }}
-      one={{ id: 1, author: text, at: 0, why: text, places: [{ was: '', now: text }], changed: [], sections: [], refused: false, helped: [], replies: [], decided: null, may_decide: true }}
+      one={{ id: 1, revision: 1, author: text, at: 0, why: text, places: [{ was: '', now: text }], changed: [], sections: [], refused: false, helped: [], replies: [], decided: null, may_decide: true }}
       useDrafts={() => ({ drafts: {}, write: nothing, putAway: nothing, throwAway: nothing })}
       onAnswer={() => Promise.resolve()} onReply={() => Promise.resolve()} />
   </ul>

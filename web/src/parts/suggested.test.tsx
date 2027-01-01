@@ -4,7 +4,7 @@ import type { SuggestionView } from '../wire/SuggestionView.ts'
 import { Suggested } from './suggested.tsx'
 
 const one: SuggestionView = {
-  id: 4, author: 'agent-a', at: 0, why: 'Clearer.', refused: false, helped: [], sections: [], decided: null, may_decide: true,
+  id: 4, revision: 7, author: 'agent-a', at: 0, why: 'Clearer.', refused: false, helped: [], sections: [], decided: null, may_decide: true,
   places: [{ was: 'It ends.', now: 'It expires.' }, { was: '| The next one |', now: '| The next agent |' }, { was: 'Goes.', now: '' }],
   changed: [], replies: [{ id: 1, author: 'agent-b', body: 'That helps.', change_ref: null, at: 0 }],
 }

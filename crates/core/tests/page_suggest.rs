@@ -94,13 +94,25 @@ impl World {
         answer: Answer,
         why: Option<&str>,
     ) -> Result<SuggestionsAnswered, CoreError> {
-        let a = AnswerSuggestions {
+        let a = self.seen(ids, answer, why);
+        self.b.store.answer_suggestions(ctx, &a)
+    }
+
+    /// An answer by what stands there now.
+    fn seen(&self, ids: &[i64], answer: Answer, why: Option<&str>) -> AnswerSuggestions {
+        AnswerSuggestions {
             ids: ids.into(),
             answer,
             why: why.map(Into::into),
             version: Some(self.all(&owner_ctx()).version),
-        };
-        self.b.store.answer_suggestions(ctx, &a)
+            revisions: ids.iter().map(|&id| self.revision(id)).collect(),
+        }
+    }
+
+    fn revision(&self, id: i64) -> u32 {
+        let of = SuggestionsOf::One(id);
+        let all = self.b.store.suggestions(&owner_ctx(), &of, 50).unwrap();
+        all.waiting.iter().chain(&all.past).next().unwrap().revision
     }
 
     fn notice(&self, agent: &Agent) -> Option<String> {
@@ -240,6 +252,7 @@ fn accept_all_skips_changed_passages_and_an_agents_own_suggestions() {
         answer: Answer::Accept,
         why: None,
         version: Some(1),
+        revisions: vec![w.revision(changed)],
     };
     let stale = s.answer_suggestions(&b.ctx(), &old).unwrap();
     assert_eq!(stale.skipped[0].reason, Stays::Stale);
@@ -490,10 +503,14 @@ fn withdraw_trash_restore_and_loss_of_rights_in_an_open_inbox() {
     assert!(refused(w.answer(&b.ctx(), &[gone], Answer::Withdraw, None)));
     w.answer(&a.ctx(), &[gone], Answer::Withdraw, None).unwrap();
     assert!(w.notice(&a).is_none());
+    let read = w.revision(id).to_string();
     // A note can't be settled around the rights of a suggestion, and nobody replies who only reads.
     assert!(s.settle_note(&owner_ctx(), id, true).is_err());
-    assert!(s.answer_note(&a.ctx(), id, "Done.", true, None).is_err());
-    s.answer_note(&b.ctx(), id, "That helps.", false, None)
+    assert!(
+        s.answer_note(&a.ctx(), id, "Done.", true, Some(&read))
+            .is_err()
+    );
+    s.answer_note(&b.ctx(), id, "That helps.", false, Some(&read))
         .unwrap();
     assert!(w.notice(&a).unwrap().contains("New reply"));
     assert!(
@@ -514,6 +531,7 @@ fn withdraw_trash_restore_and_loss_of_rights_in_an_open_inbox() {
         answer: Answer::Accept,
         why: None,
         version: Some(1),
+        revisions: vec![read.parse().unwrap()],
     };
     for ctx in [owner_ctx(), b.ctx()] {
         assert!(refused(s.answer_suggestions(&ctx, &accept)));
@@ -527,7 +545,7 @@ fn withdraw_trash_restore_and_loss_of_rights_in_an_open_inbox() {
     assert!(!w.all(&b.ctx()).waiting[0].may_decide);
     assert!(refused(w.answer(&b.ctx(), &[id], Answer::Accept, None)));
     assert!(
-        s.answer_note(&a.ctx(), id, "And now?", false, None)
+        s.answer_note(&a.ctx(), id, "And now?", false, Some(&read))
             .is_err()
     );
     w.change(PageAction::Access {
@@ -547,4 +565,157 @@ fn withdraw_trash_restore_and_loss_of_rights_in_an_open_inbox() {
             .is_err()
     );
     assert_eq!(lines(), 0);
+}
+
+#[test]
+fn a_copy_and_a_move_give_nobody_other_rights() {
+    let mut w = World::new();
+    let original = w.page;
+    w.access(false, true);
+    let (a, b) = (w.b.agent("agent-a", "one"), w.b.agent("agent-b", "two"));
+    w.change(PageAction::Deciders(vec!["agent-b".into()]));
+    let s = &w.b.store;
+    let parent = original;
+    w.page = s.duplicate_page(&owner_ctx(), original).unwrap();
+    w.suggest(&a, "Last.", "The end.");
+    assert!(w.all(&b.ctx()).waiting[0].may_decide);
+
+    // In a page that is only read its own right to write rests, and where one can suggest, too.
+    let s = &w.b.store;
+    let new = |name: &str, parent| {
+        let new = NewPage {
+            name: name.into(),
+            text: "Words.\n".into(),
+            parent,
+            ..Default::default()
+        };
+        s.new_page(&owner_ctx(), &new).unwrap()
+    };
+    let read_only = new("Read only", None);
+    let access = |page, only_owner_writes, suggests| {
+        let change = PageAction::Access {
+            private: false,
+            only_owner_writes,
+            suggests,
+        };
+        s.change_page(&owner_ctx(), page, &change).unwrap();
+    };
+    let can = |page| {
+        let line = s.page(&a.ctx(), page, None).unwrap().line;
+        (line.only_owner_writes, line.suggests)
+    };
+    for own in [(false, false), (true, true), (true, false)] {
+        let child = new(&format!("Child {own:?}"), Some(read_only));
+        access(child, own.0, own.1);
+        access(read_only, true, false);
+        assert_eq!(can(child), (true, false));
+        let moved = s
+            .move_page(&owner_ctx(), child, Some(parent), None)
+            .unwrap();
+        assert_eq!(can(child), (true, false), "{own:?}");
+        // Taken back, it has its own right again, for when the page around it has more.
+        s.undo(&owner_ctx(), moved[0], None).unwrap();
+        access(read_only, false, false);
+        assert_eq!(can(child), own, "{own:?}");
+    }
+}
+
+#[test]
+fn a_line_of_two_suggestions_stays_until_both_are_gone() {
+    let w = World::new();
+    w.access(false, true);
+    let a = w.b.agent("agent-a", "one");
+    let first = w.suggest(&a, "Ask who has it.", "Ask for a handoff.");
+    let second = w.suggest(&a, "Last.", "The end.");
+    let waiting = || {
+        let page = w.b.store.inbox(InboxFilter::Suggested, None, 50).unwrap();
+        let its = |line: &nonlinear_wire::InboxLine| line.page_suggested.as_ref().unwrap().waiting;
+        page.lines.iter().map(its).collect::<Vec<_>>()
+    };
+    for (id, left) in [(second, vec![1]), (first, vec![])] {
+        trash(&w.b, TrashKind::Note, id);
+        empty(&w.b, &[(TrashKind::Note, &id)]);
+        assert_eq!(waiting(), left);
+    }
+}
+
+#[test]
+fn the_page_with_the_newest_suggestion_stands_first_in_every_part() {
+    let mut w = World::new();
+    w.access(false, true);
+    let a = w.b.agent("agent-a", "one");
+    let old = w.page;
+    w.suggest(&a, "Last.", "The end.");
+    for name in ["Second", "Third"] {
+        w.b.pass(1000);
+        let new = NewPage {
+            name: name.into(),
+            text: BASE.into(),
+            ..Default::default()
+        };
+        w.page = w.b.store.new_page(&owner_ctx(), &new).unwrap();
+        w.access(false, true);
+        w.suggest(&a, "Last.", "The end.");
+    }
+    w.b.pass(1000);
+    w.page = old;
+    w.suggest(&a, "Ask who has it.", "Ask for a handoff.");
+    let mut names = Vec::new();
+    let mut before = None;
+    for total in [Some(3), None, None] {
+        let part = w.b.store.inbox(InboxFilter::Suggested, before, 1).unwrap();
+        assert_eq!(part.total, total);
+        before = Some(part.lines[0].id);
+        names.push(part.lines[0].page_suggested.clone().unwrap().name);
+    }
+    assert_eq!(names, ["How claims work", "Third", "Second"]);
+}
+
+/// Whoever answers has read certain words, and only those are decided.
+#[test]
+fn nothing_is_decided_about_words_that_nobody_has_read() {
+    let w = World::new();
+    w.access(false, true);
+    let a = w.b.agent("agent-a", "one");
+    let s = &w.b.store;
+    let other = w.suggest(&a, "The notes stay.", "All notes stay.");
+    let id = w.suggest(&a, "Last.", "The end.");
+    let edit = |text: &str| Answer::Edit(vec![text.into()]);
+    for answer in [Answer::Accept, Answer::Decline, edit("The owner's.")] {
+        let read = w.seen(&[id], answer.clone(), None);
+        let text = format!("Meanwhile, before {answer:?}.");
+        let meanwhile = w.answer(&a.ctx(), &[id], edit(&text), None).unwrap();
+        assert_eq!(meanwhile.done, [id]);
+        let said = s.answer_suggestions(&owner_ctx(), &read).unwrap();
+        assert!(said.done.is_empty(), "{answer:?}");
+        let (stays, place) = (said.skipped[0].reason, &said.skipped[0].places[0]);
+        assert_eq!(stays, Stays::Edited);
+        assert_eq!(place.text.as_deref(), Some(text.as_str()));
+        assert_eq!(w.text(), BASE);
+        // A reply to the words before would stand below the new ones.
+        let before = read.revisions[0].to_string();
+        for read in [None, Some(before.as_str())] {
+            assert!(
+                s.answer_note(&owner_ctx(), id, "Yes.", false, read)
+                    .is_err()
+            );
+        }
+    }
+    let now = w.revision(id).to_string();
+    s.answer_note(&owner_ctx(), id, "Yes.", false, Some(&now))
+        .unwrap();
+    // No step, or the author would hear that something was decided.
+    let all = w.all(&owner_ctx());
+    assert_eq!(all.waiting[1].replies.last().unwrap().change_ref, None);
+
+    // Of several only the others are decided, and nobody can leave out what they read.
+    let both = w.seen(&[id, other], Answer::Accept, None);
+    w.answer(&a.ctx(), &[id], edit("Once more."), None).unwrap();
+    let blind = AnswerSuggestions {
+        revisions: vec![],
+        ..both.clone()
+    };
+    assert!(s.answer_suggestions(&owner_ctx(), &blind).is_err());
+    let said = s.answer_suggestions(&owner_ctx(), &both).unwrap();
+    assert_eq!((said.done, said.skipped.len()), (vec![other], 1));
 }

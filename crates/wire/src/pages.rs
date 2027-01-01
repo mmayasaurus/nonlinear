@@ -403,6 +403,8 @@ pub struct SuggestedMark {
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct SuggestionView {
     pub id: i64,
+    /// Which words of it these are. It is another number after each edit.
+    pub revision: u32,
     pub author: String,
     pub at: crate::Ms,
     /// Why. Empty if nobody said.
@@ -461,6 +463,10 @@ pub struct AnswerSuggestions {
     pub why: Option<String>,
     /// The version of the page that was read. Only its author's "withdraw" and "undo" do without.
     pub version: Option<u32>,
+    /// The `revision` of each of `ids` that was read, in their order. Without one where `version`
+    /// is without one.
+    #[serde(default)]
+    pub revisions: Vec<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -504,6 +510,8 @@ pub enum SuggestionStays {
     Changed,
     /// The page has another version than whoever answered had read.
     Stale,
+    /// Somebody gave it other words since.
+    Edited,
     /// Whoever answered wrote it or helped with it, or may not decide.
     NotYours,
     /// Somebody else was first.

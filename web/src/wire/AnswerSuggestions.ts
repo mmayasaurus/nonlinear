@@ -8,4 +8,9 @@ export type AnswerSuggestions = { ids: Array<number>, answer: SuggestionAnswer, 
 /**
  * The version of the page that was read. Only its author's "withdraw" and "undo" do without.
  */
-version: number | null, };
+version: number | null, 
+/**
+ * The `revision` of each of `ids` that was read, in their order. Without one where `version`
+ * is without one.
+ */
+revisions: Array<number>, };

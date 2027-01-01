@@ -17,7 +17,7 @@ async function suggested(nonlinear: Nonlinear) {
   await suggest((was) => was.replaceAll(' ends', ' expires'), 'It is the word in the app.')
   await suggest((was) => was.replace('The next one', 'The next agent'), 'Clarify who reads the handoff.')
   const saved = async () => (await nonlinear.call({ page: { page, version: null, section: null } })).text
-  return { page, saved }
+  return { page, saved, agent }
 }
 
 for (const { name, ...look } of looks) {
@@ -63,6 +63,54 @@ test('an answer takes its words into the page, and Undo takes them out again', a
   // Nothing waits any more, and the page can be written in as before.
   await expect(review).toHaveCount(0)
   await expect(window.getByRole('textbox', { name: 'How claims work, the text' })).toBeVisible()
+})
+
+test('the focus goes on to the next card, and words that changed meanwhile are shown before they are decided', async ({ nonlinear, openWindow }) => {
+  const { page, saved, agent } = await suggested(nonlinear)
+  const window = await openWindow({ path: `/docs?doc=${String(page)}`, size: 'usual' })
+  const review = window.getByRole('region', { name: 'Suggestions', exact: true })
+  const open = review.locator('.suggested[data-open] > section')
+  await review.getByRole('button', { name: 'Accept', exact: true }).press('Enter')
+  await expect(review.getByText('2 suggestions')).toBeVisible()
+  await expect(open).toBeFocused()
+  await review.locator('.suggested:not([data-open]) button').press('Enter')
+  await expect(open).toBeFocused()
+  await expect(open).toContainText('Clarify who reads the handoff.')
+  await review.getByRole('button', { name: 'Edit', exact: true }).press('Enter')
+  const field = review.getByRole('textbox', { name: 'Suggested text' })
+  await expect(field).toBeFocused()
+  await window.keyboard.type('Mine. ')
+  const mine = await field.inputValue()
+
+  // Its author gives it other words in the same moment.
+  const { version, waiting } = await agent.call({ suggestions: { of: { page }, past: 0 } })
+  const one = waiting.find(({ why }) => why.startsWith('Clarify'))
+  if (!one) throw new Error('It waits.')
+  const edit = [one.places.map(({ now }) => now.replace('The next agent', 'Whoever comes next')).join('')]
+  await agent.call({ answer_suggestions: { ids: [one.id], answer: { edit }, why: null, version, revisions: [one.revision] } })
+  await expect(open.getByText('This suggestion changed while you were writing.')).toBeVisible()
+  await expect(open).toContainText('Whoever comes next')
+  await expect(field).toHaveValue(mine)
+  await expect(field).toBeFocused()
+  await review.getByRole('button', { name: 'Cancel' }).press('Enter')
+  await expect(open).toBeFocused()
+  await expect(review.getByRole('button', { name: 'Continue editing' })).toBeVisible()
+  await review.getByRole('button', { name: 'Accept', exact: true }).press('Enter')
+  await expect.poll(saved).toContain('Whoever comes next')
+
+  // With little room the cards stand below the text.
+  const text = review.locator('.docs-suggestions-both > .page-text')
+  const cards = review.getByRole('complementary', { name: 'Suggested changes' })
+  const isBelow = async () => {
+    const [above, below] = [await text.boundingBox(), await cards.boundingBox()]
+    return above !== null && below !== null && below.y >= above.y + above.height
+  }
+  expect(await isBelow()).toBe(false)
+  await window.setViewportSize({ width: 1100, height: 800 })
+  await expect.poll(isBelow).toBe(true)
+  await review.getByRole('button', { name: 'Accept', exact: true }).press('Enter')
+  await expect(review).toHaveCount(0)
+  await expect(window.locator('body')).not.toBeFocused()
 })
 
 test('a page without suggestions looks as before, and what is being written is never taken away', async ({ nonlinear, openWindow }) => {

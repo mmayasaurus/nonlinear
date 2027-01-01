@@ -324,7 +324,7 @@ impl Tool {
                         | ("write_page", "text" | "page" | "section" | "suggest")
                         | (
                             "decide_suggestion",
-                            "id" | "accept" | "decline" | "undo" | "version"
+                            "id" | "accept" | "decline" | "undo" | "version" | "revision"
                         )
                         | ("comment" | "resolve", "text")
                         | (

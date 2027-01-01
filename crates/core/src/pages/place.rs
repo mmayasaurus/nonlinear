@@ -1,5 +1,5 @@
 //! Where a page lies among the others, and the way back from a move.
-use nonlinear_wire::ChangedSince;
+use nonlinear_wire::{ChangedSince, PageLine};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
@@ -109,29 +109,13 @@ pub(super) fn put(
         params![page, parent],
     )?;
     if let Some((_, Some(access))) = was_at {
-        c.execute(
-            "UPDATE pages SET access=?2 WHERE id=?1",
-            params![page, access],
-        )?;
+        has_access(c, page, access)?;
     }
     // A page has never more access than what it lies in. Outside of that it would suddenly have
     // its own, and agents could read what was hidden.
     let now = find(c, tx.ctx, page, tx.now, false)?;
-    let (private, only_owner_writes) = (
-        was.private && !now.private,
-        was.only_owner_writes && !now.only_owner_writes,
-    );
-    if private || only_owner_writes {
-        let kept = if was.private { "none" } else { "read" };
-        c.execute(
-            "UPDATE pages SET access=?2 WHERE id=?1",
-            params![page, kept],
-        )?;
-        if kept == "read" && was.suggests {
-            super::suggest::set(c, &super::suggest::suggest_key(page), Some("1"))?;
-        }
-    } else if now.suggests && was.only_owner_writes && !was.suggests {
-        super::suggest::set(c, &super::suggest::suggest_key(page), None)?;
+    if rights(&now) > rights(&was) {
+        has_access(c, page, rights(&was))?;
     }
     let (position, access) = here(c, page)?;
     let after =
@@ -142,9 +126,31 @@ pub(super) fn put(
     Ok(())
 }
 
+/// What agents can do with it where it is. In this order they can do more and more, as in `LIVE`.
+fn rights(line: &PageLine) -> &'static str {
+    match (line.private, line.only_owner_writes, line.suggests) {
+        (true, ..) => "none",
+        (_, false, _) => "write",
+        (_, _, true) => "suggest",
+        _ => "read",
+    }
+}
+
+fn has_access(c: &Connection, page: i64, access: &str) -> Result<(), CoreError> {
+    let suggests = access == "suggest";
+    c.execute(
+        "UPDATE pages SET access=?2 WHERE id=?1",
+        params![page, if suggests { "read" } else { access }],
+    )?;
+    let key = super::suggest::suggest_key(page);
+    super::suggest::set(c, &key, suggests.then_some("1"))
+}
+
 /// Its position and its own access.
 fn here(c: &Connection, page: i64) -> Result<(i64, String), CoreError> {
-    let sql = "SELECT position,access FROM pages WHERE id=?1";
+    let sql = "SELECT position,CASE WHEN access='read' AND EXISTS(SELECT 1 FROM settings
+            WHERE key='page.suggest.'||pages.id) THEN 'suggest' ELSE access END
+        FROM pages WHERE id=?1";
     Ok(c.query_row(sql, [page], |r| Ok((r.get(0)?, r.get(1)?)))?)
 }
 

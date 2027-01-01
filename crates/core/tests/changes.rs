@@ -1934,6 +1934,7 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         answer: nonlinear_wire::SuggestionAnswer::Decline,
         why: None,
         version: Some(all.version),
+        revisions: vec![all.waiting[0].revision],
     };
     says(
         &|| drop(b.store.answer_suggestions(&owner(), &declines).unwrap()),

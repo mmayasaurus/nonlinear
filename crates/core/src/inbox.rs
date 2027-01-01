@@ -885,12 +885,19 @@ impl Store {
         self.read(|conn| {
             let hidden = hidden_notices();
             let kinds = kinds_of(filter);
-            let sql =
-                format!("{LINES} AND l.event_id NOT IN ({hidden}) AND l.kind {kinds} AND l.id < ?2 ORDER BY l.id DESC LIMIT ?3");
+            // A line about suggestions is new again with each one, and keeps its number.
+            let order = if filter == InboxFilter::Suggested {
+                "(?4 OR (l.at, l.id) < (SELECT at, id FROM inbox WHERE id = ?2)) ORDER BY l.at DESC, l.id DESC"
+            } else {
+                "(?4 OR l.id < ?2) ORDER BY l.id DESC"
+            };
+            let sql = format!(
+                "{LINES} AND l.event_id NOT IN ({hidden}) AND l.kind {kinds} AND {order} LIMIT ?3"
+            );
             let mut statement = conn.prepare(&sql)?;
             // One more character than is given, so that a longer text is known as one.
             let start = i64::try_from(START).unwrap_or(i64::MAX) + 1;
-            let mut rows = statement.query(params![start, before.unwrap_or(i64::MAX), limit])?;
+            let mut rows = statement.query(params![start, before, limit, before.is_none()])?;
             let mut lines = Vec::new();
             while let Some(row) = rows.next()? {
                 lines.push(line(conn, row)?.0);
