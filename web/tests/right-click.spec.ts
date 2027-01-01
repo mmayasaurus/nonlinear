@@ -9,7 +9,8 @@ async function compare(row: Locator, focus: Locator, dots: Locator, first = 'Ope
   let lines: string[] | undefined
   const words = items.locator('.pop-words')
   for (const open of [
-    () => row.dispatchEvent('contextmenu', { button: 2 }),
+    // Pressed for real: a Mac selects the word under the pointer before it asks for the menu.
+    () => focus.click({ button: 'right' }),
     async () => { await row.hover(); await dots.click() },
     () => focus.press('Shift+F10'),
     () => focus.press('ContextMenu'),
