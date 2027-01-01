@@ -1,5 +1,6 @@
 //! What each command asks for, and carrying it out.
 
+use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -619,9 +620,21 @@ impl Ready {
         op: Op,
         words: impl FnOnce(&Show, T) -> String,
     ) -> Result<Done, Failed> {
-        let Reply { ok, notice, .. } = self.call(command, op)?;
+        self.change_with(command, op, |show, came, _| words(show, came))
+    }
+
+    /// The same for a list of issues, with what a template did to them.
+    fn change_with<T: DeserializeOwned>(
+        &mut self,
+        command: &Command,
+        op: Op,
+        words: impl FnOnce(&Show, T, Vec<nonlinear_wire::Filed>) -> String,
+    ) -> Result<Done, Failed> {
+        let Reply {
+            ok, notice, filed, ..
+        } = self.call(command, op)?;
         let text = match shaped(&ok) {
-            Some(came) => words(&self.show, came),
+            Some(came) => words(&self.show, came, filed.unwrap_or_default()),
             // It is no failure that this can't be read.
             None => "That worked. Nonlinear is newer than this `non`, which can't say more about \
                      it. With --json it shows what came."
@@ -809,7 +822,7 @@ impl Ready {
                 },
                 |_, all: Vec<nonlinear_wire::Cycle>| {
                     if all.is_empty() {
-                        return "No cycles for this team.".into();
+                        return "No cycles to show. Only cycles on your teams appear here.".into();
                     }
                     all.into_iter()
                         .map(|c| {
@@ -871,7 +884,7 @@ impl Ready {
                 Op::Automations { team: team.clone() },
                 |_, all: Vec<nonlinear_wire::Automation>| {
                     if all.is_empty() {
-                        return "This team has no automations.".into();
+                        return "No automations to show. Only automations on your teams appear here.".into();
                     }
                     all.into_iter()
                         .map(automation_line)
@@ -1569,7 +1582,9 @@ impl Ready {
                 under,
                 anyway: *anyway,
             };
-            return self.change(command, op, |show, ids: Vec<String>| {
+            return self.change_with(command, op, |show, ids: Vec<String>, filed| {
+                let used: BTreeSet<i64> = filed.iter().filter_map(|one| one.template).collect();
+                let incomplete = filed.iter().any(|one| one.incomplete_template);
                 let mismatch = ids.len() != shown.len();
                 let mut text = if mismatch {
                     format!("Nonlinear sent the wrong number of issue IDs. Check `{} list` before filing again.", show.non)
@@ -1588,6 +1603,12 @@ impl Ready {
                 }
                 if mismatch {
                     return text;
+                }
+                for number in used {
+                    text.push_str(&format!("\nUsed template #{number}."));
+                }
+                if incomplete {
+                    text.push_str("\nSome template choices are no longer available. Review the issues.");
                 }
                 for (id, (depth, title)) in ids.iter().zip(shown) {
                     let indent = "  ".repeat(depth);
