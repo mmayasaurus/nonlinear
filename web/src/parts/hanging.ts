@@ -54,7 +54,7 @@ export function keepBack(event: KeyboardEvent) {
   if (['Shift', 'Alt', 'CapsLock'].includes(event.key)) return
   // Whoever went to a field meanwhile writes there, and changes nothing else. A menu's field sends
   // each key on to its list. Without that copy the field wouldn't take the letter either.
-  if (isWrittenIn(event.target, event.key) || isWrittenIn(document.activeElement, event.key)) return
+  if (isWrittenIn(event.target, event.key) || (event.key !== 'Enter' && isWrittenIn(document.activeElement, event.key))) return
   // Neither does a key that only goes along the lines of a list. Whoever goes through one
   // while agents work would lose keys all the time. It is part of what is typed without
   // looking, though, so the pause begins again with it.
