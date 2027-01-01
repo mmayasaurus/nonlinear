@@ -527,7 +527,18 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             folder: format!("/{word}").into(),
         },
         WindowOp::Chats(ChatOp::MacEngines),
+        WindowOp::Chats(ChatOp::MacLlama),
+        WindowOp::Chats(ChatOp::MacDiscover {
+            more: None,
+            kind: nonlinear_wire::EngineKind::Address,
+            address: String::new(),
+            local: false,
+            with_key: false,
+            model: None,
+        }),
         WindowOp::Chats(ChatOp::MacModels),
+        WindowOp::Chats(ChatOp::MacRefresh),
+        WindowOp::Chats(ChatOp::MacDismiss { picked: 0 }),
         WindowOp::Chats(ChatOp::MacPick {
             engine: 1,
             what: MacPick::Folder,
@@ -539,6 +550,7 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
         }),
         WindowOp::Chats(ChatOp::MacStart { model: 1 }),
         WindowOp::Chats(ChatOp::MacStop { model: 1 }),
+        WindowOp::Chats(ChatOp::MacUnload { model: 1 }),
         WindowOp::Chats(ChatOp::MacBefore { model: 1 }),
         WindowOp::Chats(ChatOp::MacKey { model: 1 }),
         WindowOp::Chats(ChatOp::WorkPane {

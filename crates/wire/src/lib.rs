@@ -115,8 +115,8 @@ pub use looks::{
 pub use notes::*;
 pub use offers::*;
 pub use own_models::{
-    CHATS_AT_ONCE, CHATS_KEEP, EngineKind, EngineView, MODELS_AT_ONCE, MORE, MacChange,
-    MacModelView, MacModels, MacPick, MacPicked, MacState, MacWarning, OwnTokens, OwnUse,
+    CHATS_AT_ONCE, CHATS_KEEP, EngineKind, EngineView, MODELS_AT_ONCE, MORE, MacCatalog, MacChange,
+    MacModelView, MacModels, MacOffer, MacPick, MacPicked, MacState, MacWarning, OwnTokens, OwnUse,
     RunsWhere, UNTIL_QUIT,
 };
 pub use pages::*;

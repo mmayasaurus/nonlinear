@@ -1051,7 +1051,10 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                     // in `talk_splash.rs` see that no other call starts one.
                     ChatOp::MacStart { .. } => "starts a model",
                     // Asks a program for its version, and how it is doing.
-                    ChatOp::MacEngines | ChatOp::MacModels => "asks a model's program",
+                    ChatOp::MacEngines
+                    | ChatOp::MacModels
+                    | ChatOp::MacDiscover { .. }
+                    | ChatOp::MacUnload { .. } => "asks a model's program",
                     ChatOp::List(_)
                     | ChatOp::Open { .. }
                     | ChatOp::Stop { .. }
@@ -1060,6 +1063,9 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                     | ChatOp::Rename { .. }
                     | ChatOp::Usual { .. }
                     | ChatOp::WhoWorks
+                    | ChatOp::MacDismiss { .. }
+                    | ChatOp::MacRefresh
+                    | ChatOp::MacLlama
                     | ChatOp::MacPick { .. }
                     | ChatOp::MacAdd { .. }
                     | ChatOp::MacChange { .. }

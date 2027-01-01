@@ -184,6 +184,7 @@ export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begin
     return { title: 'A new team', words: all(['name', 'prefix']) || 'Something that you chose', at: { screen: '/teams/new' } }
   }
   if (first && about === 'crew') {
+    if (/^model \d+$/.test(name)) return { title: 'Model settings', words: first.from, at: { screen: '/crew/:page?', parts: { page: 'models' } } }
     if (name.startsWith('monthly ')) return {
       title: `Monthly plan price for ${first.from || name.slice(8)}`,
       words: first.text.trim(),

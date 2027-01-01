@@ -26,6 +26,7 @@ pub struct MacEngine {
     pub name: String,
     /// Where the owner said that it is, or answers. Nothing: where it usually is.
     pub address: Option<String>,
+    pub listens: Option<String>,
 }
 
 /// Where a model is. A folder or a file comes from the Mac's own window only.
@@ -83,14 +84,14 @@ pub enum MacModelChange {
 }
 
 const SHOWN: &str = "SELECT m.id, m.name, m.folder, m.file, m.hub, m.their_name, m.helper, m.start,
-        m.usual, m.last_start_secs, m.trashed_at IS NOT NULL, e.id, e.kind, e.name, e.address
+        m.usual, m.last_start_secs, m.trashed_at IS NOT NULL, e.id, e.kind, e.name, e.address, e.listens
     FROM mac_models m JOIN mac_engines e ON e.id = m.engine WHERE m.emptied_at IS NULL";
 
 impl Store {
     /// The programs that run models, but for those that the owner took off the list.
     pub fn mac_engines(&self) -> Result<Vec<MacEngine>, CoreError> {
         self.read(|conn| {
-            let sql = "SELECT id, kind, name, address FROM mac_engines
+            let sql = "SELECT id, kind, name, address, listens FROM mac_engines
                        WHERE gone_at IS NULL ORDER BY id";
             let mut statement = conn.prepare(sql)?;
             let rows = statement.query_map([], |r| engine_of(r, 0))?;
@@ -125,6 +126,99 @@ impl Store {
             Err(CoreError::Invalid(
                 "There is no saved answer. Try again.".into(),
             ))
+        })
+    }
+
+    /// Adding the launcher again (also from another window) uses its existing row.
+    pub fn mac_llama(&self, ctx: &Ctx) -> Result<i64, CoreError> {
+        owner_only(ctx)?;
+        self.write(ctx, "mac_llama", &(), |tx| {
+            let kind = word(&EngineKind::LlamaCpp)?;
+            let existing = tx.conn.query_row(
+                "SELECT id FROM mac_engines WHERE kind = ?1 AND gone_at IS NULL",
+                [&kind], |row| row.get(0),
+            ).optional()?;
+            if let Some(id) = existing { return Ok(id); }
+            let (id, name): (i64, String) = tx.conn.query_row(
+                "INSERT INTO mac_engines(kind, name, added_at) VALUES(?1, 'llama.cpp', ?2) RETURNING id, name",
+                params![kind, tx.now], |row| Ok((row.get(0)?, row.get(1)?)),
+            )?;
+            tx.event("mac_engine.change", None, Value::Null, json!({"engine":name}))?;
+            Ok(id)
+        })
+    }
+
+    /// The identity came from the Mac. Only a temporary pick number came from the page.
+    pub fn mac_running(
+        &self,
+        ctx: &Ctx,
+        input: &ChatOp,
+        row: &MacEngine,
+        model: &str,
+        reconnect: Option<(i64, i64)>,
+    ) -> Result<i64, CoreError> {
+        owner_only(ctx)?;
+        self.write(ctx, "mac_model_add", input, |tx| {
+            let kind = word(&row.kind)?;
+            let program = name_of(&row.name)?;
+            places(&ModelAt::Named(model.into()))?;
+            let sql = "SELECT id FROM mac_engines
+                       WHERE kind=?1 AND address=?2 AND listens=?3 AND gone_at IS NULL";
+            let found: Option<i64> = tx
+                .conn
+                .query_row(sql, params![kind, row.address, row.listens], |r| r.get(0))
+                .optional()?;
+            let engine = if let Some(id) = found {
+                id
+            } else {
+                tx.conn.execute(
+                    "INSERT INTO mac_engines(kind, name, address, listens, added_at)
+                     VALUES(?1, ?2, ?3, ?4, ?5)",
+                    params![kind, program, row.address, row.listens, tx.now],
+                )?;
+                tx.conn.last_insert_rowid()
+            };
+            // A press on Reconnect only changes this model. Other models and
+            // their chats keep using the identity the owner chose for them.
+            if let Some((id, previous)) = reconnect {
+                let old = one(tx.conn, id)?;
+                if old.is_away
+                    || old.engine.id != previous
+                    || old.engine.kind != row.kind
+                    || old.engine.address != row.address
+                    || old.model != ModelAt::Named(model.into())
+                {
+                    return Err(CoreError::Invalid(
+                        "This model changed. Look at the models again before reconnecting.".into(),
+                    ));
+                }
+                tx.conn
+                    .execute("UPDATE mac_models SET engine=?1 WHERE id=?2", (engine, id))?;
+                tx.conn.execute(
+                    "UPDATE mac_engines SET gone_at=?1 WHERE id=?2 AND NOT EXISTS
+                     (SELECT 1 FROM mac_models WHERE engine=?2 AND emptied_at IS NULL)",
+                    (tx.now, previous),
+                )?;
+                said_of(tx, "mac_model.change", id)?;
+                return Ok(id);
+            }
+            let sql = "SELECT id FROM mac_models WHERE engine=?1 AND their_name=?2
+                       AND emptied_at IS NULL AND trashed_at IS NULL";
+            if let Some(id) = tx
+                .conn
+                .query_row(sql, params![engine, model], |r| r.get(0))
+                .optional()?
+            {
+                return Ok(id);
+            }
+            let name = name_of(&model.trim().chars().take(NAME).collect::<String>())?;
+            tx.conn.execute(
+                "INSERT INTO mac_models(engine, name, their_name, added_at) VALUES(?1, ?2, ?3, ?4)",
+                params![engine, name, model, tx.now],
+            )?;
+            let id = tx.conn.last_insert_rowid();
+            said_of(tx, "mac_model.add", id)?;
+            Ok(id)
         })
     }
 
@@ -405,7 +499,7 @@ fn one(conn: &Connection, id: i64) -> Result<MacModel, CoreError> {
 }
 
 fn engine_there(conn: &Connection, id: i64) -> Result<MacEngine, CoreError> {
-    let sql = "SELECT id, kind, name, address FROM mac_engines WHERE id = ?1 AND gone_at IS NULL";
+    let sql = "SELECT id, kind, name, address, listens FROM mac_engines WHERE id = ?1 AND gone_at IS NULL";
     let found = conn.query_row(sql, [id], |r| engine_of(r, 0)).optional()?;
     found.ok_or_else(|| CoreError::NotFound(format!("There is no program number {id} for models.")))
 }
@@ -416,6 +510,7 @@ fn engine_of(row: &Row, at: usize) -> rusqlite::Result<MacEngine> {
         kind: read_word(row, at + 1)?,
         name: row.get(at + 2)?,
         address: row.get(at + 3)?,
+        listens: row.get(at + 4)?,
     })
 }
 

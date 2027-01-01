@@ -52,6 +52,11 @@ fn bench_with(memory: fn() -> Option<u64>) -> Bench {
     let s = Open::with(|settings| {
         settings.places = Some(places);
         settings.memory = memory;
+        settings.free_memory = if memory() == Some(1_000) {
+            || Some(400)
+        } else {
+            || None
+        };
     });
     Bench { s, played, home }
 }
@@ -473,11 +478,46 @@ fn two_at_once_if_the_owner_wants_that() {
     b.s.asks(&many).ok();
     b.start(one);
     let pid = b.played.pid();
-    assert_eq!(b.ask(json!({ "mac_before": { "model": two } })), json!([]));
+    assert_eq!(
+        b.ask(json!({ "mac_before": { "model": two } })),
+        json!([{ "held": { "engine": "Splash", "name": "model-a", "size": 600 } }])
+    );
     b.start(two);
     assert!(is_running(&pid));
     assert_eq!(b.model(one)["state"]["running"]["asleep"], false);
     assert_eq!(b.ask(json!("mac_models"))["at_once"], 1_000_000_000);
+}
+
+#[test]
+fn llama_starts_only_with_the_picked_file_and_the_mac_says_yes_to_leaving_the_box() {
+    let b = bench();
+    // The stand-in writes a record beside the test, outside the sandbox.
+    let program = b.home.path().join(".local/bin/llama-server");
+    nonlinear_core::testing::stand_in(&program, r#"exec "$HOME/.local/bin/splash" "$@""#);
+    let file = b.home.path().join("model-a.gguf");
+    fs::write(&file, [0; 600]).unwrap();
+    let engine = b.ask(json!("mac_llama"));
+    assert_eq!(b.ask(json!("mac_llama")), engine);
+    b.mac(None, Some(file.clone()), false);
+    let pick = b.ask(json!({"mac_pick":{"engine":engine, "what":"file"}}));
+    let model = b
+        .ask(json!({"mac_add":{"picked":pick["picked"]}}))
+        .as_i64()
+        .unwrap();
+    let start = json!({"outside":true});
+    b.mac(None, None, false);
+    b.set_start(model, start.clone()).refused(400);
+    assert!(!b.played.has("starts"));
+    b.mac(None, None, true);
+    b.set_start(model, start).ok();
+    b.start(model);
+    assert_eq!(b.played.after("--model"), file.to_str().unwrap());
+    assert!(b.played.after("--host").ends_with(".sock"));
+    assert!(b.played.read("env").contains("LLAMA_API_KEY="));
+    let chat = b.chat(model);
+    b.say(chat, "hello");
+    b.answered(chat, 1);
+    b.ask(json!({"mac_stop":{"model":model}}));
 }
 
 #[test]
@@ -486,6 +526,7 @@ fn before_a_big_one_the_warnings_are_these() {
     let model = b.add("model-a");
     let before = json!({ "mac_before": { "model": model } });
     let mut expected = vec![
+        json!({ "short_of_memory": { "size": 600, "free": 400 } }),
         json!({ "big": { "size": 600, "memory": 1000 } }),
         json!({ "little_left": { "left": 400 } }),
     ];
@@ -1297,6 +1338,61 @@ fn whoever_takes_the_port_while_it_starts_gets_nothing() {
     assert!(stranger.got().is_empty());
     let reason = b.chat_failure(chat);
     assert!(reason.contains("took port"), "{reason}");
+}
+
+// This listener really is another process, the same stand-in already used
+// for Splash. Only the Mac can identify the program which owns a port.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_replacement_at_a_chosen_listener_gets_neither_key_nor_words() {
+    let b = bench();
+    let first = b.add("model-a");
+    let port = a_free_port();
+    b.mac(None, None, true);
+    b.set_start(first, json!({"port":port.to_string()})).ok();
+    b.start(first);
+    let key = b.ask(json!({"mac_key":{"model":first}}));
+    let secret = key.as_str().unwrap();
+    let look = json!({"mac_discover":{
+        "kind":"lm_studio","address":format!("127.0.0.1:{port}"),"local":true,"with_key":true
+    }});
+    b.mac(None, None, false);
+    b.refused(look.clone());
+    b.mac(None, None, true);
+    b.s.desk
+        .type_secret(nonlinear_server::Secret::new(secret.as_bytes().to_vec()));
+    let list = b.ask(look);
+    assert!(!list.to_string().contains(secret));
+    assert_eq!(list["models"][0]["context"], 8192);
+    let chosen = list["models"][0]["picked"].clone();
+    let second = b
+        .ask(json!({"mac_add":{"picked":chosen}}))
+        .as_i64()
+        .unwrap();
+    let chat = b.chat(second);
+    b.say(chat, "Hello?");
+    b.answered(chat, 1);
+    assert!(!is_in(b.s.store.dir(), secret.as_bytes()));
+    assert!(!b.s.lines.all().join("\n").contains(secret));
+    let unload = json!({"mac_unload":{"model":second}});
+    b.mac(None, None, false);
+    b.refused(unload.clone());
+    assert!(!b.played.has("unloaded"));
+    b.mac(None, None, true);
+    b.ask(unload);
+    assert!(b.played.has("unloaded"));
+    b.played.set("gone", "");
+    until("a free port", || {
+        std::net::TcpStream::connect(("127.0.0.1", port)).is_err()
+    });
+    let stranger = Stranger::at(port);
+    b.say(chat, "MY WORDS");
+    // The check before taking the message already sees the wrong listener.
+    until("the chat to wait", || {
+        b.state(chat)["waits"]["problem"].is_string()
+    });
+    assert_eq!(b.last(chat), ("MY WORDS".into(), SaidState::Waits));
+    assert!(stranger.got().is_empty());
 }
 
 #[test]

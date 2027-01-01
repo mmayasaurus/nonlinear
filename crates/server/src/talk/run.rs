@@ -120,13 +120,13 @@ impl Run {
         !self.stop.load(Ordering::SeqCst) && !self.is.borrow().is_over()
     }
 
-    fn ask_to_end(&self) {
+    pub(super) fn ask_to_end(&self) {
         self.stop.store(true, Ordering::SeqCst);
     }
 
     /// Waits until it and all that it started have ended. By force if need be, so that is
     /// soon.
-    fn wait(&self) {
+    pub(super) fn wait(&self) {
         while !self.is.borrow().is_over() {
             thread::sleep(PAUSE);
         }
@@ -264,6 +264,29 @@ fn in_the_way(all: &BTreeMap<i64, Arc<Run>>, model: i64, at_once: usize) -> Vec<
     others.into_iter().take(too_many).collect()
 }
 
+/// Free pages now, without assuming the system can reclaim other pages.
+pub(crate) fn free_memory() -> Option<u64> {
+    if !cfg!(target_os = "macos") {
+        return None;
+    }
+    let mut command = Command::new("/usr/bin/vm_stat");
+    command.env_clear();
+    let said =
+        crate::programs::ask(command, Duration::from_secs(2), &AtomicBool::new(false)).ok()?;
+    let (header, rows) = said.out.split_once('\n')?;
+    let page: u64 = header
+        .split_once("page size of ")?
+        .1
+        .split_whitespace()
+        .next()?
+        .parse()
+        .ok()?;
+    let free = rows
+        .lines()
+        .find_map(|line| line.strip_prefix("Pages free:"))?;
+    page.checked_mul(free.trim().trim_end_matches('.').parse().ok()?)
+}
+
 /// A number that no other program has at this moment.
 pub(crate) fn a_free_number() -> Result<u16, String> {
     let free = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).and_then(|one| one.local_addr());
@@ -362,8 +385,11 @@ impl Keeper {
             return Is::failed(&why);
         }
         let begun = Instant::now();
-        let Ok(mut program) = Asked::start(self.command(), Stdio::piped(), Stdio::from(input))
-        else {
+        let Ok(command) = self.command() else {
+            note.over();
+            return Is::failed("Couldn’t find the program’s folder. Choose llama-server again.");
+        };
+        let Ok(mut program) = Asked::start(command, Stdio::piped(), Stdio::from(input)) else {
             note.over();
             return Is::failed("The program is there but can't be started. Install it again.");
         };
@@ -521,14 +547,9 @@ impl Keeper {
         }
     }
 
-    fn command(&self) -> Command {
-        let mut command = waiting(&self.line.program);
-        command.args(&self.line.args).env_clear();
-        for name in PASSED_ON {
-            if let Some(value) = std::env::var_os(name) {
-                command.env(name, value);
-            }
-        }
+    fn command(&self) -> io::Result<Command> {
+        let mut command = prepare(&self.line, self.engine.kind(), &self.run.with.0)?;
+        command.args(&self.line.args);
         let app = self.app.upgrade();
         if let Some(places) = app.as_ref().and_then(|app| app.settings.places.as_ref()) {
             command.env("HOME", &places.home);
@@ -539,8 +560,32 @@ impl Keeper {
         }
         // Not the folder that the server happens to be in.
         command.current_dir(self.folder.path());
-        command
+        Ok(command)
     }
+}
+
+fn prepare(
+    line: &StartLine,
+    kind: nonlinear_wire::EngineKind,
+    start: &Tuning,
+) -> io::Result<Command> {
+    let mut command = if cfg!(target_os = "macos")
+        && kind == nonlinear_wire::EngineKind::LlamaCpp
+        && !start.0.get("outside").is_some_and(|value| value == true)
+    {
+        let mut command = waiting(Path::new("/usr/bin/sandbox-exec"));
+        command.args(super::llama::confine(line)?);
+        command
+    } else {
+        waiting(&line.program)
+    };
+    command.env_clear();
+    for name in PASSED_ON {
+        if let Some(value) = std::env::var_os(name) {
+            command.env(name, value);
+        }
+    }
+    Ok(command)
 }
 
 fn set(app: &Weak<App>, run: &Run, is: Is) {

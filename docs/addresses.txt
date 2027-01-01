@@ -194,3 +194,11 @@ http://dummy.test* | only text, never called (urlpattern crate inside nonlinear-
 POOO1G.i1G.iO | only text, never called (Lezer’s Rust parser table in web/dist)
 SOOQO1G.i1G.iO | only text, never called (Lezer’s Java parser table in web/dist)
 vOOQO-E9Y-E9YOOQS1G.i1G.iO | only text, never called (Lezer’s CSS parser table in web/dist)
+
+# Programs the owner chooses under Your own models. The port is editable.
+# The server treats localhost as 127.0.0.1 without asking DNS. Other IPv4
+# ports use the loopback rule above. The program can pass requests on.
+
+127.0.0.1:11434 | The server checks access and lists installed and loaded Ollama models after confirmation. It sends chat messages and attachments on request and asks to unload a model only after another confirmation. Change the port in Your own models.
+127.0.0.1:1234 | The server checks access and lists LM Studio models after confirmation. It sends an optional key the owner entered, chat messages and attachments on request and an unload request only after another confirmation. Change the port in Your own models.
+http://[::1] | The server can use IPv6 for a program the owner confirms in Your own models. It checks access, lists models, sends the optional key and requested chat and attachments, and asks Ollama or LM Studio to unload a model only on confirmation. The owner chooses the port.
