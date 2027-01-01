@@ -13,7 +13,7 @@ import {
 import { HeldTab, LandsHere, Places, useRoom } from '../../parts/panes/places.tsx'
 import { TabsAround, type OpenTabs } from '../shell/router.tsx'
 import type { Favorite } from '../yours/made-of.ts'
-import { addressOfTab, type Tab } from './history.ts'
+import { addressOfTab, current, type Tab } from './history.ts'
 import { splitAddress } from '../command/lately.ts'
 import './panes.css'
 
@@ -83,7 +83,7 @@ function useArrangement({ row, act }: OpenTabs, names: readonly Favorite[], alon
     requestAnimationFrame(() => { strip.current?.querySelector<HTMLElement>(`[data-window-tab="${String(id)}"]`)?.focus() })
   }
   return {
-    box, outside, openAt, saving, setSaving, view, room, row, act, measure, strip, chatStrip, setChatStrip, nameOf, moved, place, away, expand, fills, multiple, carried, begin, byHead, move, said,
+    alone, box, outside, openAt, saving, setSaving, view, room, row, act, measure, strip, chatStrip, setChatStrip, nameOf, moved, place, away, expand, fills, multiple, carried, begin, byHead, move, said,
     beside: { open, off: beside ? undefined : fills !== null ? 'Show the other panes first.' : noRoom },
   }
 }
@@ -120,6 +120,8 @@ export function ScreenPanes({ children }: { children: (tab: Tab, active: boolean
   const panes = usePanes()
   if (!panes) return null
   const { view, room, row, act, measure, moved, nameOf, carried, begin, multiple, expand, away } = panes
+  // Setup has no tabs. Its first field needs focus on mount, while Dockview would still hide it.
+  if (panes.alone) return children(current(row), true, false)
   // Several views of All chats share the same saved layout and just one set of tabs.
   const groups = row.tabs.filter((tab) => {
     if (!view.rects.has(tab.id)) return false

@@ -27,6 +27,7 @@ import { Files } from '../files/files.tsx'
 import { ClaimQuestion } from '../issues/claim-question.tsx'
 import { TrashQuestion } from '../issues/trash-question.tsx'
 import { Beside } from '../plan/beside.tsx'
+import { useNarrow } from '../usage/narrow.ts'
 import { finished } from '../waiting/sort.ts'
 import { useIssueSnooze } from '../yours/issue-snooze.tsx'
 import { Activity, Under } from './activity.tsx'
@@ -61,7 +62,7 @@ function OneIssue(props: IssuePageProps) {
   const { crew, owner, talks, uploads, planning } = props
   const people = useMemo(() => ({ crew, owner }), [crew, owner])
   const days = useMemo(() => whatHappened(issue, history, talks), [issue, history, talks])
-  const { page, top, isDown } = useScrolled()
+  const { both, article, page, stacked, narrow, top, isDown } = useScrolled(!!props.panel)
   // If it goes while somebody types in it, the rest of the word isn't for what comes instead.
   const all = useGoesAway<HTMLDivElement>()
   const throwAway = useThrowAway({
@@ -221,9 +222,9 @@ function OneIssue(props: IssuePageProps) {
               }}
             >
             <Beside panel={props.panel && <AllOff value={undefined}>{props.panel}</AllOff>}>
-              <div className="issue-both" data-place="issue-stack">
+              <div ref={both} className="issue-both" data-place={stacked ? 'issue-stack' : undefined}>
                 <div className="issue-main">
-                  <article ref={page} className="issue-page" data-place="issue" aria-label={issue.id}>
+                  <article ref={article} className="issue-page" data-place={stacked ? undefined : 'issue'} aria-label={issue.id}>
                     <div className="issue-top" ref={top}>
                       <BelongsTo issue={issue} statuses={choices.statuses} to={to} writing={writing} onUntie={props.onUntie} />
                       <TitleInPlace
@@ -337,7 +338,7 @@ function OneIssue(props: IssuePageProps) {
                     </Foot>
                   )}
                 </div>
-                <aside ref={aside} className="issue-aside" data-place="about" aria-label="About it">
+                <aside ref={aside} className="issue-aside" data-place={narrow ? undefined : 'about'} aria-label="About it">
                   {planning?.beside}
                   <Holder issue={issue} people={people} statuses={choices.statuses} writing={writing} findsAgain={snooze.findsAgain} onEndClaim={props.onEndClaim} onGive={props.onGive} start={props.git ? props.git.start : null} />
                   <Facts issue={issue} choices={choices} people={people} spent={props.spent} statusTimes={props.statusTimes} to={to} writing={writing} onEdit={onEdit} snoozed={snooze.fact} yours={props.yours} planned={planning?.facts} openFact={props.openFact} onOpenFact={props.onOpenFact} />
@@ -371,8 +372,14 @@ export function checkedSince(issue: IssueView): number {
 }
 
 /** Whether its title is out of sight above. Then the head of the page says it. */
-function useScrolled() {
-  const page = useRef<HTMLElement>(null)
+function useScrolled(withChat: boolean) {
+  const both = useRef<HTMLDivElement>(null)
+  const article = useRef<HTMLElement>(null)
+  const [narrow, measure] = useNarrow(640)
+  useLayoutEffect(() => measure(both.current), [measure])
+  // With the chat open the aside is hidden at this width. Only the article scrolls.
+  const stacked = narrow && !withChat
+  const page = stacked ? both : article
   const top = useRef<HTMLDivElement>(null)
   const [isDown, setDown] = useState(false)
   useEffect(() => {
@@ -387,8 +394,8 @@ function useScrolled() {
     return () => {
       seen.disconnect()
     }
-  }, [])
-  return { page, top, isDown }
+  }, [page])
+  return { both, article, page, stacked, narrow, top, isDown }
 }
 
 const pullStateNames: Record<PullView['state'], string> = {

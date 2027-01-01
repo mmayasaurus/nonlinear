@@ -115,6 +115,12 @@
         flex-basis: 100%;
         margin: 0;
       }
+      /* A late refusal shares the second row with the count, leaving the title in place. */
+      .page-head-right:has(> .refused:not([data-empty])) > :is(.screen-sub, .refused) {
+        order: 1;
+        flex: 1 1 calc(50% - 2px);
+        min-width: 0;
+      }
       nav:not(.page-behind) {
         overflow: auto hidden;
         scrollbar-width: none;
@@ -130,6 +136,11 @@
           max-width: 100%;
         }
       }
+    }
+    .window-panes:not([data-split]) .page-head h1 {
+      flex-basis: auto;
+      white-space: normal;
+      overflow-wrap: anywhere;
     }
     .window-pane .project-faces:empty {
       display: none;

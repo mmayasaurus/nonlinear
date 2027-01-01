@@ -96,9 +96,11 @@ export function Button({
     return <Link href={rest.href} label={name} className={className}>{mark}{caption}</Link>
   }
   return (
-    <MayBeOff {...rest} aria-label={name} caption={compact ? name : undefined} className={className}>
+    <MayBeOff {...rest} aria-label={keys ? label : name} caption={compact ? name : undefined} className={className}>
       {rest.isPending && rest.off === undefined && !isAllOff ? <Working /> : mark}
       {caption}
+      {/* With a shortcut the words name the button. Keep them for VoiceOver in the icon-only view. */}
+      {compact && keys && !label && <span className="button-compact unseen">{children}</span>}
     </MayBeOff>
   )
 }

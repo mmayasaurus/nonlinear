@@ -378,12 +378,18 @@ function useHasGoneOn(isOpen: boolean): () => boolean {
   const [its, setIts] = useState(() => ({ isOpen: false, since: sinceItClosed() }))
   if (isOpen !== its.isOpen) setIts({ isOpen, since: isOpen ? sinceItClosed() : its.since })
   const { since } = its
+  const hadSelection = useRef(false)
   useLayoutEffect(() => {
     if (!isOpen) return
     since.opens()
-    return since.closes
+    return () => {
+      hadSelection.current = document.getSelection()?.isCollapsed === false
+      since.closes()
+    }
   }, [isOpen, since])
-  return since.hasGoneOn
+  // Selecting text after a menu closes need not move focus. Giving it back a frame
+  // later can clear those words just as somebody right-clicks them.
+  return () => since.hasGoneOn() || (!hadSelection.current && document.getSelection()?.isCollapsed === false)
 }
 
 /** For whatever takes the focus when it opens: gives what React Aria asks where the focus goes

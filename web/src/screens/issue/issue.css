@@ -452,8 +452,8 @@
     }
   }
   .issue-line-text {
-    margin-block: -6px 0;
-    padding-block: 6px 0;
+    margin-block: -8px 0;
+    padding-block: 8px 0;
     font-weight: 600;
 
     &[data-focus-visible] {
@@ -1254,16 +1254,18 @@
     .issue-head-more {
       gap: 3px;
     }
-    .issue-both {
-      flex-direction: column;
-      overflow-y: auto;
+    .issue-page, .issue-foot {
+      padding: 14px;
     }
+  }
+
+  .issue-both[data-place='issue-stack'] {
+    flex-direction: column;
+    overflow-y: auto;
+
     .issue-main, .issue-page, .issue-aside {
       flex: none;
       overflow: visible;
-    }
-    .issue-page, .issue-foot {
-      padding: 14px;
     }
     .issue-aside {
       border-top: 1px solid var(--line);

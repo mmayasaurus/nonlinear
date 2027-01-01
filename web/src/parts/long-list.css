@@ -49,5 +49,10 @@
     display: flex;
     flex-wrap: wrap;
     gap: 4px 12px;
+
+    .button-text {
+      min-height: 28px;
+      margin-block: -2px;
+    }
   }
 }
