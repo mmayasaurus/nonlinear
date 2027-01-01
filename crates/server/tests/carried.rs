@@ -3850,8 +3850,7 @@ async fn a_pasted_list() {
     let answer = s
         .repeat(&window, request, serde_json::to_value(&make).unwrap())
         .await;
-    let filed: Vec<nonlinear_wire::Filed> = serde_json::from_value(answer.ok()).unwrap();
-    let ids: Vec<String> = filed.into_iter().map(|one| one.id).collect();
+    let ids: Vec<String> = serde_json::from_value(answer.ok()).unwrap();
     assert_eq!(ids, ["TST-1", "TST-2"]);
     let made: Vec<MadeIssue> = ask(
         &s,
@@ -3875,6 +3874,22 @@ async fn a_pasted_list() {
     assert_eq!(lines[0]["duplicates"], json!(["TST-1"]));
     assert_eq!(lines[1]["line"]["under"], 0);
     assert_eq!(lines[1]["line"]["ticked"], true);
+    // What a template did stands beside the IDs, so a `non` from before reads them as ever.
+    let a = s.agent("agent-a").await;
+    let form = nonlinear_wire::IssueTemplate {
+        team: Some("TST".into()),
+        name: "Bug".into(),
+        shape: nonlinear_wire::IssueShape {
+            default_for: nonlinear_wire::DefaultFor::Agents,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let form = s.store.save_template(&owner_ctx(), None, &form).unwrap();
+    let list = json!({ "create_many": { "issues": [{ "title": "Third" }], "under": [null] } });
+    let answer = s.call(&a, list).await;
+    assert_eq!(answer.body["ok"], json!(["TST-3"]), "{}", answer.body);
+    assert_eq!(answer.body["filed"][0]["template"], form.id);
 }
 #[tokio::test]
 async fn what_the_screens_read() {

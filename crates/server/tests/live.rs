@@ -482,12 +482,18 @@ fn the_connections_of_a_refused_key_go_before_all_others() {
 /// An agent's programs ask anew as soon as they have an answer, as `non wait` does.
 #[test]
 fn a_hundred_waits_of_one_agent_leave_room_for_a_window() {
+    for many in [9, 100] {
+        waits_of_one_agent(many);
+    }
+}
+
+fn waits_of_one_agent(many: usize) {
     let s = Open::with(|settings| settings.silence = 10 * LONG);
     let wait = json!({ "wait": { "canvas": null, "after": newest(&s.store), "hold_ms": 10_000 } });
     let wait = on_and_on(&s, &s.crew_key(), &wait);
     let (answers, is_over) = (AtomicUsize::new(0), AtomicBool::new(false));
     thread::scope(|scope| {
-        for _ in 0..100 {
+        for _ in 0..many {
             scope.spawn(|| {
                 let mut one = BufReader::new(s.connect());
                 while !is_over.load(Ordering::Relaxed) {
@@ -506,19 +512,52 @@ fn a_hundred_waits_of_one_agent_leave_room_for_a_window() {
                 }
             });
         }
-        thread::sleep(Duration::from_secs(2));
+        thread::sleep(Duration::from_millis(2500));
         let (before, since) = (answers.load(Ordering::Relaxed), Instant::now());
         // The others have to end also if this one gets no answer.
         let asked = panic::catch_unwind(AssertUnwindSafe(|| s.window(&json!("whoami")).ok()));
         let took = since.elapsed();
-        let meanwhile = answers.load(Ordering::Relaxed) - before;
         is_over.store(true, Ordering::Relaxed);
         s.issue("It ends the last of them");
-        println!("{took:?}, {before} answers before and {meanwhile} meanwhile");
         assert!(asked.is_ok() && took < Duration::from_secs(5), "{took:?}");
         // And none of them goes around without a pause.
-        assert!(before < 400, "{before}");
+        assert!(before <= (many - 8) * 4, "{before} of {many}");
     });
+}
+
+/// A connection on which that was asked, and for whether there is an answer yet.
+fn asked(s: &Open, ask: &[u8]) -> std::net::TcpStream {
+    let mut one = s.connect();
+    one.write_all(ask).unwrap();
+    one
+}
+
+fn is_answered(mut one: std::net::TcpStream) -> bool {
+    one.set_nonblocking(true).unwrap();
+    one.read(&mut [0; 1]).is_ok()
+}
+
+#[test]
+fn a_wait_ends_neither_for_somebody_else_nor_for_one_that_has_hung_up() {
+    let s = Open::with(|settings| settings.silence = 10 * LONG);
+    let wait = json!({ "wait": { "canvas": null, "after": newest(&s.store), "hold_ms": 10_000 } });
+    // Many programs look with the same key, and none of them can know of the others.
+    let reader = on_and_on(&s, &s.reader_key(), &wait);
+    let readers: Vec<_> = (0..12).map(|_| asked(&s, &reader)).collect();
+    let agent = on_and_on(&s, &s.crew_key(), &wait);
+    let first = asked(&s, &agent);
+    for _ in 0..8 {
+        let gone = asked(&s, &agent);
+        thread::sleep(Duration::from_millis(50));
+        drop(gone);
+        thread::sleep(Duration::from_millis(50));
+    }
+    thread::sleep(Duration::from_millis(1500));
+    let ended = readers
+        .into_iter()
+        .filter_map(|one| is_answered(one).then_some(()))
+        .count();
+    assert_eq!((ended, is_answered(first)), (0, false));
 }
 
 #[test]

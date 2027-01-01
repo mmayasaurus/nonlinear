@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::future::Future;
 use std::io::{self, ErrorKind};
 use std::net::{Ipv4Addr, SocketAddr};
-use std::pin::Pin;
+use std::pin::{Pin, pin};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::task::{Context, Poll};
 use std::time::Duration;
@@ -19,7 +19,7 @@ use nonlinear_core::CoreError;
 use rustix::net::{RecvFlags, recv};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::{TcpListener, TcpSocket, TcpStream};
-use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore};
 use tokio::time::{Instant, Sleep, sleep, timeout};
 
 use crate::auth::Caller;
@@ -244,6 +244,8 @@ struct Shared {
     facts: Mutex<Facts>,
     /// Wakes whatever drives the connection.
     driver: AtomicWaker,
+    /// Told when nobody waits for an answer any more.
+    gone: Notify,
 }
 
 struct Facts {
@@ -326,6 +328,15 @@ impl Link {
     /// still has to take what comes.
     pub(crate) fn takes_its_time(&self) {
         self.facts().takes_its_time = true;
+    }
+
+    /// Waits until nobody waits for the answer any more: the other end has hung up.
+    pub(crate) async fn has_gone(&self) {
+        let mut gone = pin!(self.0.gone.notified());
+        gone.as_mut().enable();
+        if self.facts().working.is_some() {
+            gone.await;
+        }
     }
 
     /// Notes that the answer that is on its way is the last one here. Whoever waits again
@@ -415,6 +426,8 @@ impl Drop for Working {
             facts.came += took;
             facts.waited += took;
         }
+        drop(facts);
+        self.0.0.gone.notify_waiters();
     }
 }
 

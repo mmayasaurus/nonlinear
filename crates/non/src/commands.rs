@@ -620,9 +620,21 @@ impl Ready {
         op: Op,
         words: impl FnOnce(&Show, T) -> String,
     ) -> Result<Done, Failed> {
-        let Reply { ok, notice, .. } = self.call(command, op)?;
+        self.change_with(command, op, |show, came, _| words(show, came))
+    }
+
+    /// The same for a list of issues, with what a template did to them.
+    fn change_with<T: DeserializeOwned>(
+        &mut self,
+        command: &Command,
+        op: Op,
+        words: impl FnOnce(&Show, T, Vec<nonlinear_wire::Filed>) -> String,
+    ) -> Result<Done, Failed> {
+        let Reply {
+            ok, notice, filed, ..
+        } = self.call(command, op)?;
         let text = match shaped(&ok) {
-            Some(came) => words(&self.show, came),
+            Some(came) => words(&self.show, came, filed.unwrap_or_default()),
             // It is no failure that this can't be read.
             None => "That worked. Nonlinear is newer than this `non`, which can't say more about \
                      it. With --json it shows what came."
@@ -1570,10 +1582,9 @@ impl Ready {
                 under,
                 anyway: *anyway,
             };
-            let mut result = self.change(command, op, |show, filed: Vec<nonlinear_wire::Filed>| {
+            return self.change_with(command, op, |show, ids: Vec<String>, filed| {
                 let used: BTreeSet<i64> = filed.iter().filter_map(|one| one.template).collect();
                 let incomplete = filed.iter().any(|one| one.incomplete_template);
-                let ids: Vec<String> = filed.into_iter().map(|one| one.id).collect();
                 let mismatch = ids.len() != shown.len();
                 let mut text = if mismatch {
                     format!("Nonlinear sent the wrong number of issue IDs. Check `{} list` before filing again.", show.non)
@@ -1604,12 +1615,7 @@ impl Ready {
                     text.push_str(&format!("\n{indent}{id}\n{}", quoted(&indent, &title)));
                 }
                 text
-            })?;
-            // Here too the command's JSON answer has only the IDs.
-            if let Some(filed) = result.ok.as_array() {
-                result.ok = filed.iter().map(|one| one["id"].clone()).collect();
-            }
-            return Ok(result);
+            });
         }
         let op = Op::Submit {
             template: template.clone(),

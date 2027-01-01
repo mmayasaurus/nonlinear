@@ -35,7 +35,7 @@ use tokio::{task, task_local};
 
 use crate::accounts::Asked;
 use crate::auth::{self, Address, Caller, No, Source, judge};
-use crate::call::{Arrived, LookingUp, allowed, can_change};
+use crate::call::{Arrived, Beside, LookingUp, allowed, can_change};
 use crate::copies::{Copies, When};
 use crate::desk::Busy;
 use crate::github::{Asking, GitHub};
@@ -679,7 +679,7 @@ async fn respond(app: &Arc<App>, request: Request, link: Option<&Link>) -> Respo
     let mut trouble = String::new();
     let response = match answer {
         Ok(Good::Whole(response)) => response,
-        Ok(Good::Answer((ok, _, at, held))) => {
+        Ok(Good::Answer((ok, _, at, beside))) => {
             // `non rules` prints them all, and the notice doesn't say them a second time.
             let said = ok["text"].as_str().filter(|_| seen.name == "rules");
             let said = said.map(str::to_owned);
@@ -690,9 +690,15 @@ async fn respond(app: &Arc<App>, request: Request, link: Option<&Link>) -> Respo
                 Some(_) => newest_of(app).await,
                 None => None,
             };
+            let (held, filed) = match beside {
+                Some(Beside::Held(held)) => (Some(held), None),
+                Some(Beside::Filed(filed)) => (None, Some(filed)),
+                None => (None, None),
+            };
             let reply = Reply {
                 ok,
                 held,
+                filed,
                 notice,
                 life,
                 newest,
