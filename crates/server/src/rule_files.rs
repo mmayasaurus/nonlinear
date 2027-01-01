@@ -2,7 +2,7 @@
 //! Project files need a separate decision, tied to this repository and their bytes.
 use super::{
     App, CHANGED, ChatContext, Desk, MOVED, Refusal, TalkError, Work, WorkChoice, WorkPane,
-    current, idle, lock, note, visible, visible_lines,
+    current, idle, lock, note, visible, visible_up_to,
 };
 use nonlinear_core::{PROJECT_RULES, code::Fenced};
 use rustix::fs::{AtFlags, Dir, FileType, Mode, OFlags, open, openat, statat};
@@ -83,89 +83,6 @@ fn named(path: &str) -> bool {
         && (lower.starts_with(".claude/rules/") || lower.contains("/.claude/rules/")))
 }
 
-// Claude Code's memory guide, "Import additional files", excludes Markdown
-// code spans and fenced blocks.
-#[derive(Default)]
-struct Code {
-    fence: Option<(char, usize)>,
-    span: Option<usize>,
-    // A span can cross a line, but an unmatched backtick is ordinary prose.
-    pending: Vec<String>,
-}
-
-impl Code {
-    fn end_paragraph(
-        &mut self,
-        root: &Fenced,
-        from: &str,
-        todo: &mut BTreeSet<String>,
-    ) -> io::Result<()> {
-        self.span = None;
-        for text in self.pending.drain(..) {
-            imports(root, from, &text, todo)?;
-        }
-        Ok(())
-    }
-
-    fn imports(
-        &mut self,
-        root: &Fenced,
-        from: &str,
-        line: &str,
-        todo: &mut BTreeSet<String>,
-    ) -> io::Result<()> {
-        if line.trim().is_empty() {
-            return self.end_paragraph(root, from, todo);
-        }
-        let words = line.trim_start_matches(' ');
-        if line.len() - words.len() <= 3 {
-            if let Some((sign, length)) = self.fence {
-                let tail = words.trim_start_matches(sign);
-                if words.len() - tail.len() >= length && tail.trim().is_empty() {
-                    self.fence = None;
-                }
-                return Ok(());
-            }
-            for sign in ['`', '~'] {
-                let tail = words.trim_start_matches(sign);
-                let length = words.len() - tail.len();
-                if length >= 3 && (sign == '~' || !tail.contains('`')) {
-                    self.fence = Some((sign, length));
-                    return self.end_paragraph(root, from, todo);
-                }
-            }
-        }
-        if self.fence.is_some() {
-            return Ok(());
-        }
-        let mut rest = line;
-        loop {
-            let (part, ticks) = rest.split_at(rest.find('`').unwrap_or(rest.len()));
-            if self.span.is_none() {
-                imports(root, from, part, todo)?;
-            } else if part.contains('@') {
-                self.pending.push(part.into());
-            }
-            if ticks.is_empty() {
-                return Ok(());
-            }
-            rest = ticks.trim_start_matches('`');
-            let mut length = ticks.len() - rest.len();
-            if self.span.is_none() && (part.len() - part.trim_end_matches('\\').len()) % 2 == 1 {
-                length -= 1;
-            }
-            match self.span {
-                None if length > 0 => self.span = Some(length),
-                Some(open) if open == length => {
-                    self.pending.clear();
-                    self.span = None;
-                }
-                _ => (),
-            }
-        }
-    }
-}
-
 struct ReadRule {
     digest: [u8; 32],
     lines: usize,
@@ -188,18 +105,29 @@ fn read_rule(
     let mut cut = false;
     while reader.read_line(&mut line)? != 0 {
         hash.update(line.as_bytes());
-        let text = line.strip_suffix('\n').unwrap_or(&line);
-        let text = text.strip_suffix('\r').unwrap_or(text);
-        visit(text)?;
-        lines += 1;
-        if show && shown < 60 && preview.len() < 8192 && !cut {
-            let left = 8192 - preview.len();
-            let end = text.floor_char_boundary(left);
-            let marked = visible_lines(&text[..end]);
-            cut = end < text.len() || marked.len() > left;
-            preview.push_str(&marked[..marked.floor_char_boundary(left)]);
-            preview.push('\n');
-            shown += 1;
+        // read_line stops only at LF. A lone CR also ends a Markdown line.
+        for part in line.split_inclusive(['\r', '\n']) {
+            if part == "\n" && line.ends_with("\r\n") {
+                continue;
+            }
+            let text = part.trim_end_matches(['\r', '\n']);
+            visit(text)?;
+            lines += 1;
+            if show && shown == lines - 1 && shown < 60 && !cut {
+                let left = 8192 - preview.len();
+                if left <= 4 {
+                    continue;
+                }
+                let (words, complete) = visible_up_to(text, left - 5);
+                if words.is_empty() && !complete {
+                    continue;
+                }
+                preview.push_str("  | ");
+                preview.push_str(&words);
+                preview.push('\n');
+                cut = !complete;
+                shown += 1;
+            }
         }
         line.clear();
     }
@@ -209,7 +137,8 @@ fn read_rule(
         } else {
             ""
         };
-        preview.push_str(&format!("The first {shown} lines of {lines}.{part} Open the file in the project to read it all.\n"));
+        let unit = if shown == 1 { "line" } else { "lines" };
+        preview.push_str(&format!("The first {shown} {unit} of {lines}.{part} Open the file in the project to read it all.\n"));
     }
     Ok(ReadRule {
         digest: hash.finalize().into(),
@@ -272,7 +201,7 @@ fn imports(root: &Fenced, from: &str, text: &str, todo: &mut BTreeSet<String>) -
                 todo.insert(actual(root, &file, relative)?);
             }
             Err(e) if e.kind() == io::ErrorKind::NotFound => (),
-            Err(_) if !name.contains('/') && root.directory(relative).is_ok() => (),
+            Err(_) if root.directory(relative).is_ok() => (),
             Err(e) => return Err(e),
         }
     }
@@ -389,12 +318,20 @@ fn scan(root: &Fenced, stop: Option<&AtomicBool>) -> io::Result<Found> {
             continue;
         }
         let file = root.file(&name)?;
-        let mut code = Code::default();
+        let mut source = String::new();
         let read = read_rule(file, false, |line| {
             check()?;
-            code.imports(root, &name, line, &mut todo)
+            source.push_str(line);
+            source.push('\n');
+            Ok(())
         })?;
-        code.end_paragraph(root, &name, &mut todo)?;
+        if source.contains('@') {
+            let prose = nonlinear_core::code::rule_prose(&source, &|| check().is_err());
+            for line in prose.as_deref().unwrap_or(&source).lines() {
+                check()?;
+                imports(root, &name, line, &mut todo)?;
+            }
+        }
         files.insert(name, read.digest);
     }
     root.check()?;
@@ -764,4 +701,45 @@ impl Work {
             }
         }
     }
+}
+
+#[test]
+fn review_imports_across_markdown_boundaries() -> io::Result<()> {
+    use std::fs;
+    let tree = tempfile::tempdir()?;
+    let top = tree.path().canonicalize()?;
+    fs::create_dir(top.join(".git"))?;
+    fs::write(top.join(".git/HEAD"), "ref: refs/heads/main\n")?;
+    let sub = top.join("sub");
+    fs::create_dir(&sub)?;
+    fs::write(sub.join("extra.md"), "rule")?;
+    let root = nonlinear_core::code::CodeRoot::picked(top).open(None)?;
+    let mut missed = Vec::new();
+    for (case, text) in [
+        (
+            "front matter",
+            "---\npaths: [\"src/**\"]\ndescription: |\n  ```\n---\n@extra.md",
+        ),
+        ("comment", "<!--\n```\n-->\n@extra.md"),
+        ("inline HTML", "<!-- ` --> @extra.md <!-- ` -->"),
+        ("heading", "Note `a\n# Rules\n@extra.md\nEnd `b"),
+        ("CR", "~~~\r~~~\r@extra.md"),
+        ("uncertain fence", "~~~\n@extra.md"),
+        ("list items", "- One `a\n- @extra.md\n- End `b"),
+        ("preformatted HTML", "<pre>\r\n~~~\r\n</pre>\r\n@extra.md"),
+    ] {
+        fs::write(sub.join("CLAUDE.md"), text)?;
+        if !matches!(scan(&root, None)?, Found::Files(files) if files.contains_key("sub/extra.md"))
+        {
+            missed.push(case);
+        }
+    }
+    assert!(missed.is_empty(), "Missing imports in {missed:?}");
+    fs::create_dir_all(sub.join("src/components"))?;
+    fs::write(
+        sub.join("CLAUDE.md"),
+        "See @src/components and `@extra.md`.\r\n~~~\n@extra.md\n~~~\r",
+    )?;
+    assert!(matches!(scan(&root, None)?, Found::Files(files) if files.len() == 1));
+    Ok(())
 }

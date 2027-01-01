@@ -224,14 +224,9 @@ fn start_in(
         context["mcpTools"].as_array(),
         context["memoryFiles"].as_array(),
     ) else {
-        let next = match (work.is_some(), run.context.rules || run.context.memory) {
-            (true, true) => "Try this chat with Rule files and Memory off.",
-            (false, true) => "Try this chat with Memory off.",
-            (_, false) => "Update Claude Code or choose another model.",
-        };
-        return Err(TalkError::Says(format!(
-            "This version of Claude Code doesn’t tell Nonlinear which files it reads or which tools it loads. {next}"
-        )));
+        return Err(TalkError::Says(
+            "This version of Claude Code doesn’t tell Nonlinear which files it reads or which tools it loads. Update Claude Code or choose another model.".into(),
+        ));
     };
     if !tools.is_empty()
         || !files.iter().all(|file| {

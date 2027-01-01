@@ -191,15 +191,25 @@ fn visible_lines(text: &str) -> String {
 }
 
 fn visible(text: &str) -> String {
+    visible_up_to(text, usize::MAX).0
+}
+
+fn visible_up_to(text: &str, limit: usize) -> (String, bool) {
+    let end = text.floor_char_boundary(limit);
     let mut out = String::new();
-    for (c, odd) in hides_in(text) {
+    for (c, odd) in hides_in(&text[..end]) {
+        let before = out.len();
         if c == '\\' || c.is_control() || odd || nonlinear_wire::is_invisible(c) {
             out.extend(c.escape_default());
         } else {
             out.push(c);
         }
+        if out.len() > limit {
+            out.truncate(before);
+            return (out, false);
+        }
     }
-    out
+    (out, end == text.len())
 }
 
 impl Folder {

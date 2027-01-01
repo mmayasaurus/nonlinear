@@ -140,12 +140,13 @@ export function LiveCrew() {
   })
 
   if (!answer) {
+    if (problem === undefined) return <CrewScreen page="crew" isLoading />
     return (
-      <CrewScreen page="crew" isLoading={problem === undefined}>
+      <CrewScreen page="crew">
         <div className="crew-body">
           <div className="crew-list">
             <div className="crew-inside">
-              {problem !== undefined && <div className="crew-empty"><Empty icon="crew" title="The crew can’t be shown now">{problem}</Empty></div>}
+              <div className="crew-empty"><Empty icon="crew" title="The crew can’t be shown now">{problem}</Empty></div>
               <CrewContext />
             </div>
           </div>
