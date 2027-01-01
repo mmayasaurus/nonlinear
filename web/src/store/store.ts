@@ -1881,7 +1881,8 @@ export class Store {
   #finishContinuations() {
     for (const [key, move] of this.#continued) {
       const { to, text, expected } = move
-      if (this.#typing.has(key) || this.#typing.has(to) || this.#line.newestOf(key) || this.#line.newestOf(to)) continue
+      if (this.#typing.has(key) || this.#typing.has(to) ||
+        this.#line.newestOf(key) !== undefined || this.#line.newestOf(to) !== undefined) continue
       // An absent copy or another window’s words do not confirm this move.
       if (textOf(this.#saidDraft(key)) !== text || textOf(this.#saidDraft(to)) !== expected) continue
       this.call({ window: { set_draft: { key, there: text, value: null, ...(expected !== null && { copied_to: [to, expected] }) } } }).then(() => {
