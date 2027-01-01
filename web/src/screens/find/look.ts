@@ -43,7 +43,7 @@ export function useFind(words: string, limit: number, expand = false) {
   })
 }
 
-export const stillReading = (answer?: Finds): answer is Finds => !!answer?.progress && (answer.progress.reading || !!answer.by_words_only)
+export const stillReading = (answer?: Finds): answer is Finds => !!answer?.reading_pdfs || (!!answer?.progress && (answer.progress.reading || !!answer.by_words_only))
 
 const status = { window: 'finding' } as const
 
@@ -61,7 +61,7 @@ export function WhileReading({ words, limit, expand, answer }: { words: string; 
   const last = useRef<string>(undefined)
   // Starting a resting model need not change the reading progress. Retry
   // the question itself until the first answer with meaning.
-  const waiting = !!answer.by_words_only
+  const waiting = !!answer.by_words_only || !!answer.reading_pdfs
   const state = useLook(waiting ? undefined : status, { parts: ['prefs'] })?.answer
   useAskedEvery(waiting ? { find: { words, limit, expand, how: 'best' } } : status, 10_000)
   useEffect(() => {

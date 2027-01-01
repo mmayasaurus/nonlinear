@@ -132,7 +132,7 @@ function Version({ file, found, version, versionHref, content, onSave, onOpen, o
       )}
       {kind === 'pdf' && content.state === 'here' && !failure ? (
         <Suspense fallback={<p role="status">Opening the PDF…</p>}>
-          <Pdf blob={content.blob} name={name} onFailure={setFailure} />
+          <Pdf firstPage={found?.pdf_page} blob={content.blob} name={name} onFailure={setFailure} />
         </Suspense>
       ) : (
         <>

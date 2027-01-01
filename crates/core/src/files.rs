@@ -590,6 +590,18 @@ fn check_hash(sha: &str) -> Result<(), CoreError> {
     Ok(())
 }
 
+/// Verify the open attachment on the reader thread, including a stop between chunks.
+pub(crate) fn for_pdf(dir: &Path, sha: &str, check: BeforePause<'_>) -> Option<File> {
+    let saved = saved(dir, sha).ok()?;
+    let mut file = File::open(&saved.path).ok()?;
+    let (actual, _) = copy_and_hash(dir, &file, &mut io::sink(), MAX_FILE, check).ok()?;
+    if actual != saved.sha {
+        return None;
+    }
+    file.rewind().ok()?;
+    Some(file)
+}
+
 fn saved(dir: &Path, sha: &str) -> Result<Saved, CoreError> {
     // Checked before it becomes part of a path.
     check_hash(sha)?;

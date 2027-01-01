@@ -214,8 +214,11 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
   const { id } = issue
   const [comment] = useWords('comment')
   const [place] = useWords('found')
+  const [line] = useWords('line')
+  const criterion = place === 'done_means' && issue.done_means.find(({ id }) => String(id) === line)
   useMarkResult(/^\d+$/.test(comment) ? `.issue-said[data-key="comment ${comment}"]`
     : place === 'description' ? '.issue-page .issue-text'
+    : criterion ? `.issue-page .issue-line[data-line-id="${String(criterion.id)}"]`
     : place === 'done_means' ? '.issue-page .issue-lines:has([data-line-id])'
     : place === 'title' || place === 'id' ? '.issue-page .issue-title-place' : undefined)
   const store = useStore()

@@ -1,5 +1,5 @@
 //! The Mac chooses the root. Nothing from a caller is ever joined to an absolute path.
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io::Read;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
@@ -559,17 +559,46 @@ pub(crate) fn search(
     let exact = hits
         .first()
         .is_some_and(|hit| hit.id.eq_ignore_ascii_case(words.trim()));
-    let files = matching(app, ctx, window, words)?;
+    let (files, _) = matching(app, ctx, window, words, limit)?;
     merge(hits, files, exact, limit);
     Ok(())
 }
 
 // Only reuse words after opening the same file through the current fence.
 // A renamed file, replacement or edit changes its identity or timestamps.
-type NoteTexts = HashMap<String, (String, Option<Arc<str>>)>;
+const NOTE_BYTES: usize = 32 * 1024 * 1024;
 
 #[derive(Default)]
-pub(crate) struct Notes(Mutex<HashMap<(i64, i64), Arc<NoteTexts>>>);
+struct NoteTexts {
+    files: HashMap<String, (String, Option<Arc<str>>)>,
+    bytes: usize,
+    revision: i64,
+}
+
+#[derive(Default)]
+pub(crate) struct Notes(Mutex<HashMap<i64, Arc<NoteTexts>>>);
+
+impl Notes {
+    fn publish(&self, id: i64, next: NoteTexts) {
+        let mut notes = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if notes
+            .get(&id)
+            .is_some_and(|old| old.revision > next.revision)
+        {
+            return;
+        }
+        notes.remove(&id);
+        let mut room = NOTE_BYTES - next.bytes;
+        notes.retain(|_, old| {
+            if old.bytes > room {
+                return false;
+            }
+            room -= old.bytes;
+            true
+        });
+        notes.insert(id, Arc::new(next));
+    }
+}
 
 fn note_words(
     root: &Fenced,
@@ -579,7 +608,7 @@ fn note_words(
 ) -> Option<Arc<str>> {
     let file = root.file(path).ok()?;
     let stamp = modified(&fstat(&file).ok()?);
-    let body = if let Some((_, body)) = before.get(path).filter(|(old, _)| *old == stamp) {
+    let body = if let Some((_, body)) = before.files.get(path).filter(|(old, _)| *old == stamp) {
         body.clone()
     } else {
         let mut bytes = Vec::new();
@@ -595,7 +624,11 @@ fn note_words(
                 .map(|text| Arc::from(name_key(text)))
         }
     };
-    next.insert(path.to_owned(), (stamp, body.clone()));
+    let bytes = path.len() + stamp.len() + body.as_deref().map_or(0, str::len);
+    if next.bytes + bytes <= NOTE_BYTES {
+        next.bytes += bytes;
+        next.files.insert(path.to_owned(), (stamp, body.clone()));
+    }
     body
 }
 
@@ -605,12 +638,15 @@ pub(crate) fn matching(
     ctx: &Ctx,
     window: bool,
     words: &str,
-) -> Result<Vec<Hit>, Refusal> {
+    limit: usize,
+) -> Result<(Vec<Hit>, usize), Refusal> {
     if words.trim().is_empty() {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), 0));
     }
     let terms: Vec<_> = words.split_whitespace().map(name_key).collect();
-    let mut found = Vec::new();
+    let mut found = BTreeMap::new();
+    let mut total = 0;
+    let asked = name_key(words);
     let until = Instant::now() + Duration::from_secs(2);
     let folders = places(app, ctx)?;
     let notes = &app.finder.notes.0;
@@ -618,13 +654,16 @@ pub(crate) fn matching(
         notes
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .retain(|key, _| folders.iter().any(|f| (f.id, f.revision) == *key));
+            .retain(|id, old| {
+                folders
+                    .iter()
+                    .any(|f| f.id == *id && f.revision <= old.revision)
+            });
     }
     for folder in folders.into_iter().filter(|f| window || f.agents) {
         if Instant::now() >= until {
             break;
         }
-        let id = (folder.id, folder.revision);
         let key = format!("finding.folder.{}", folder.id);
         if app.store.pref(&key)? == Some(Value::Bool(false)) {
             continue;
@@ -632,14 +671,20 @@ pub(crate) fn matching(
         let before = notes
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .get(&id)
+            .get(&folder.id)
+            .filter(|old| old.revision == folder.revision)
             .cloned()
             .unwrap_or_default();
         let here = folder.clone();
         let terms = terms.clone();
+        let asked = asked.clone();
         let add = ask_disk(Path::new(&folder.path), move || {
-            let mut matches = Vec::new();
-            let mut next = NoteTexts::new();
+            let mut matches = BTreeMap::new();
+            let mut number = total;
+            let mut next = NoteTexts {
+                revision: here.revision,
+                ..Default::default()
+            };
             if let Ok(root) = here.open() {
                 walk(&root, here.hidden, |e| {
                     if Instant::now() >= until {
@@ -656,43 +701,52 @@ pub(crate) fn matching(
                         .iter()
                         .all(|term| title.contains(term) || body.contains(term))
                     {
-                        matches.push(Hit {
-                            kind: "folder_note".into(),
-                            place: "folder_note".into(),
-                            id: format!("{}/{}", here.id, e.path),
-                            title: e.name,
-                            at: e.at,
-                            project: here.project,
-                            snippet: format!("{}/{}", here.name, e.path),
-                            by_person: false,
-                            outside: true,
-                            authors: vec![],
-                            by: String::new(),
-                            reported: false,
-                            comment: None,
-                            file: None,
-                            versions: None,
-                        });
+                        // Traversal order breaks ties, just as in the stable sort.
+                        let order = (title != asked, std::cmp::Reverse(e.at), number);
+                        number += 1;
+                        matches.insert(
+                            order,
+                            Hit {
+                                kind: "folder_note".into(),
+                                place: "folder_note".into(),
+                                id: format!("{}/{}", here.id, e.path),
+                                title: e.name,
+                                at: e.at,
+                                project: here.project,
+                                snippet: format!("{}/{}", here.name, e.path),
+                                by_person: false,
+                                outside: true,
+                                authors: vec![],
+                                by: String::new(),
+                                reported: false,
+                                comment: None,
+                                file: None,
+                                versions: None,
+                            },
+                        );
+                        if limit > 0 && matches.len() > limit {
+                            matches.pop_last();
+                        }
                     }
                     true
                 });
             }
-            (matches, next)
+            (matches, next, number)
         });
-        if let Some((add, next)) = add
+        if let Some((add, next, number)) = add
             && places(app, ctx)?.contains(&folder)
             && app.store.pref(&key)? != Some(Value::Bool(false))
         {
-            notes
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .insert(id, Arc::new(next));
-            found.extend(add)
+            app.finder.notes.publish(folder.id, next);
+            total = number;
+            found.extend(add);
+            while limit > 0 && found.len() > limit {
+                found.pop_last();
+            }
         }
     }
-    let title = name_key(words);
-    found.sort_by_cached_key(|h| (name_key(&h.title) != title, std::cmp::Reverse(h.at)));
-    Ok(found)
+    let omitted = total - found.len();
+    Ok((found.into_values().collect(), omitted))
 }
 
 /// Preserve both orders and keep an exact issue ID first, for both generations of non.

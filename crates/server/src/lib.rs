@@ -252,6 +252,7 @@ pub async fn serve_until(
     let chats = Arc::clone(&app);
     let ending_chats = task::spawn_blocking(move || {
         // The owner's own models take the same time to end as the chats do.
+        chats.store.pause_pdfs();
         chats.finder.stop();
         chats.own.runs.begin_the_end();
         let ended = chats.stop_chats();

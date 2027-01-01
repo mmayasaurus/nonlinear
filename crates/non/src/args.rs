@@ -454,7 +454,7 @@ Example:
         #[arg(long)]
         all: bool,
     },
-    /// Everything needed to start on an issue, in about a page
+    /// Issue brief or one full part
     #[command(after_help = "Example:\n  non brief ABC-12 --part handoff")]
     Brief {
         /// The issue

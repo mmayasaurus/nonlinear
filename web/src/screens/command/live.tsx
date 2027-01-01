@@ -12,7 +12,7 @@ import { chatCommandsNow } from '../chats/live.tsx'
 import { useIssueCopies } from '../issues/live-actions.tsx'
 import { useFind, useLook, useSettled, stillReading, WhileReading } from '../find/look.ts'
 import { FactInFull } from '../find/fact.tsx'
-import { aboutFile, keyOf, kindOf, leads, reasons, titleOf, withPlace, type SearchHit } from '../find/hits.ts'
+import { aboutFile, alreadyShown, keyOf, kindOf, leads, reasons, titleOf, withPlace, type SearchHit } from '../find/hits.ts'
 import { isFact, leadsTo, pageHref, searchFor } from '../find/leads.ts'
 import { toFlagged } from '../issues/edits.ts'
 import { lookNow } from '../issues/look.tsx'
@@ -277,7 +277,7 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
   const instant = new Set(issues.map(({ id }) => id))
   const matches = results?.hits.flatMap((match): Command[] => {
     const hit = withPlace(match)
-    if (hit.kind === 'issue' && instant.has(hit.id)) return []
+    if (alreadyShown(hit, instant)) return []
     const href = leadsTo(hit, isBuilt, words)
     if (!href && !isFact(hit)) return []
     const row = hit.kind === 'issue' ? rowOf(hit.id) : undefined

@@ -82,6 +82,9 @@ impl Ready {
 
 fn results(show: &Show, asked: &str, found: &Finds) -> String {
     let mut parts = Vec::new();
+    if found.reading_pdfs == Some(true) {
+        parts.push("PDFs are still being read. Search again in a moment.".into());
+    }
     if let Some(why) = &found.by_words_only {
         parts.push(format!("By words only. {why}"));
     }
@@ -137,7 +140,13 @@ pub(crate) fn as_json(document: &mut Value) {
         }
     }
     document["ok"] = hits;
-    for field in ["by_words_only", "closest", "more_from", "progress"] {
+    for field in [
+        "by_words_only",
+        "closest",
+        "more_from",
+        "progress",
+        "reading_pdfs",
+    ] {
         document[field] = answer[field].take();
     }
 }

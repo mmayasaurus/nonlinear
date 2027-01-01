@@ -23,6 +23,7 @@ pub(super) enum Request {
 
 #[derive(Default)]
 struct Library {
+    pdf_revision: u64,
     at: Option<i64>,
     cache: Option<Cache>,
     ready: Arc<Prepared>,
@@ -40,6 +41,11 @@ impl Library {
         stop: &AtomicBool,
         anew: bool,
     ) -> Result<bool, &'static str> {
+        let revision = app.store.pdf_revision();
+        if self.pdf_revision != revision {
+            self.at = None;
+            self.pdf_revision = revision;
+        }
         if self
             .cache
             .as_ref()

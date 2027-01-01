@@ -60,9 +60,7 @@ fn a_private_parent_takes_its_pages_and_files_out_of_every_count() {
     use std::sync::atomic::{AtomicUsize, Ordering};
     static READS: AtomicUsize = AtomicUsize::new(0);
     s.use_pdf_reader(|file, _| {
-        if READS.fetch_add(1, Ordering::Relaxed) == 0 {
-            return None; // The first attempt ran out of time.
-        }
+        READS.fetch_add(1, Ordering::Relaxed);
         assert_eq!(std::io::read_to_string(file).unwrap(), "%PDF-content");
         Some(Some("Machinery receipts".into()))
     });
@@ -90,8 +88,18 @@ fn a_private_parent_takes_its_pages_and_files_out_of_every_count() {
         .unwrap();
     assert_eq!(found.hit.id, page.to_string());
     assert_eq!(found.hit.place, "page_file");
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    while s
+        .find(&agent, "machinery", 0, How::Words, false)
+        .unwrap()
+        .reading_pdfs
+        == Some(true)
+    {
+        assert!(std::time::Instant::now() < until);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
     assert_eq!(hits(&b, &agent, "machinery")[0].hit.file, Some(pdf.id));
-    assert_eq!(READS.load(Ordering::Relaxed), 2);
+    assert_eq!(READS.load(Ordering::Relaxed), 1);
     access(true);
     assert!(hits(&b, &agent, "machinery").is_empty());
     assert_eq!(answer(), before);
@@ -131,6 +139,8 @@ fn a_file_and_a_note_keep_their_own_numbers_and_follow_the_issue_into_trash() {
     let note = code_note(&b, &id, "rounding");
     let file = attach(&b, &owner_ctx(), &id, "BalanceSheet.md", b"oldest");
     let found = |words: &str| hits(&b, &agent.ctx(), words);
+    assert_eq!(found("ledger")[0].hit.place, "title");
+    assert_eq!(found("ledger confirm")[0].hit.place, "description");
     assert_eq!(found("confirm")[0].hit.place, "description");
     assert_eq!(found("subtotals")[0].hit.place, "done_means");
     assert_eq!(found("quarterly")[0].hit.id, id);
@@ -168,6 +178,78 @@ fn a_file_and_a_note_keep_their_own_numbers_and_follow_the_issue_into_trash() {
     }
     put_back(&b, TrashKind::Issue, &id);
     assert_eq!(found("newest")[0].hit.file, Some(file));
+}
+
+#[test]
+fn a_later_criterion_has_its_own_destination() {
+    let b = Bench::quick();
+    let mut new = common::new_issue("Balance");
+    new.done_means = vec!["Check the figures".into(), "Publish the statement".into()];
+    let id = common::create(&b, new);
+    let line = b
+        .store
+        .view_issue_for(&owner_ctx(), &id)
+        .unwrap()
+        .done_means[1]
+        .id;
+    let hit = &hits(&b, &owner_ctx(), "statement")[0];
+    assert_eq!(hit.hit.place, "done_means");
+    assert_eq!(serde_json::to_value(hit).unwrap()["at"]["line"], line);
+}
+
+#[test]
+fn a_pdf_keeps_the_page_of_the_words_even_after_an_empty_page() {
+    let b = Bench::quick();
+    let id = b.issue("Reports");
+    attach(&b, &owner_ctx(), &id, "report.pdf", b"%PDF-report");
+    b.store
+        .use_pdf_reader(|_, _| Some(Some("Overview\x0c\x0cAppendix".into())));
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    loop {
+        if let Some(hit) = hits(&b, &owner_ctx(), "appendix").first() {
+            assert_eq!(serde_json::to_value(hit).unwrap()["at"]["pdf_page"], 3);
+            assert_eq!(hit.hit.snippet, "Appendix");
+            break;
+        }
+        assert!(std::time::Instant::now() < until);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn a_slow_pdf_does_not_hold_up_unrelated_words() {
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::time::{Duration, Instant};
+    static RELEASE: AtomicBool = AtomicBool::new(false);
+    static READS: AtomicUsize = AtomicUsize::new(0);
+    let b = Bench::quick();
+    let id = b.issue("Reports");
+    b.issue("Invoices");
+    attach(&b, &owner_ctx(), &id, "report.pdf", b"%PDF-report");
+    b.store.use_pdf_reader(|_, stop| {
+        READS.fetch_add(1, Ordering::SeqCst);
+        let until = Instant::now() + Duration::from_secs(2);
+        while !RELEASE.load(Ordering::SeqCst)
+            && !stop.load(Ordering::Acquire)
+            && Instant::now() < until
+        {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        None
+    });
+    let start = Instant::now();
+    let found = hits(&b, &owner_ctx(), "invoices");
+    RELEASE.store(true, Ordering::SeqCst);
+    assert!(start.elapsed() < Duration::from_secs(1));
+    assert_eq!(found.len(), 1);
+    let until = Instant::now() + Duration::from_secs(2);
+    while READS.load(Ordering::SeqCst) == 0 && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    for _ in 0..3 {
+        assert_eq!(hits(&b, &owner_ctx(), "invoices").len(), 1);
+    }
+    assert_eq!(READS.load(Ordering::SeqCst), 1);
 }
 
 #[test]
@@ -213,7 +295,7 @@ fn meaning_is_only_for_the_visible_version_and_exact_words_still_come_first() {
     let b = Bench::quick();
     let s = &b.store;
     let agent = b.agent("agent-a", "one").ctx();
-    let base = "We give money back.";
+    let base = "We give money back.\n\nAllow seven days for the transfer.";
     let page = s
         .new_page(
             &owner_ctx(),
@@ -256,6 +338,22 @@ fn meaning_is_only_for_the_visible_version_and_exact_words_still_come_first() {
     };
     assert!(find(How::Words).hits.is_empty());
     assert_eq!(find(How::Best).hits[0].why, FindWhy::Meaning);
+    let both = s
+        .find_with(
+            &agent,
+            Search {
+                words: "money",
+                how: How::Best,
+                private: false,
+                limit: None,
+                expand: false,
+                meaning: Ok(&meaning),
+            },
+        )
+        .unwrap();
+    assert_eq!(both.hits[0].why, FindWhy::Both);
+    assert_eq!(both.hits[0].at.to as usize, base.len());
+    assert!(both.hits[0].hit.snippet.contains("transfer"));
     b.issue("Refunds");
     let found = find(How::Best);
     assert_eq!(found.hits[0].hit.kind, "issue");

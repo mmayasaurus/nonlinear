@@ -7,6 +7,8 @@ use std::sync::{
     Arc, Mutex, OnceLock, PoisonError,
     atomic::{AtomicBool, Ordering},
 };
+use std::sync::{Weak, mpsc};
+use std::time::{Duration, Instant};
 
 use rusqlite::{Connection, OpenFlags, TransactionBehavior, params};
 
@@ -24,51 +26,181 @@ pub type Cached = (Ref, [u8; 32], Arc<Numbers>);
 // The outer None means no answer yet. Only a completed read (including
 // a file without searchable words) is reusable. No permission is cached.
 type Reader = fn(fs::File, &AtomicBool) -> Option<Option<String>>;
-type Slot = Arc<Mutex<Option<Option<String>>>>;
+const TEXT_BYTES: usize = 32 * 1024 * 1024;
 
 #[derive(Clone, Eq, Hash, PartialEq)]
 pub(super) struct FileKey {
+    pub id: i64,
     pub sha: String,
     pub size: i64,
     pub name: String,
 }
 
-#[derive(Default)]
-pub(super) struct Texts(Mutex<HashMap<FileKey, Slot>>);
+enum Read {
+    Loading(Arc<OnceLock<Option<Option<String>>>>),
+    Pending,
+    Done(Option<String>),
+    Retry(Instant),
+}
 
-impl Texts {
-    pub(super) fn read(
-        &self,
-        key: &FileKey,
-        load: impl FnOnce() -> Option<Option<String>>,
-    ) -> Option<String> {
-        let slot = self
-            .0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .entry(key.clone())
-            .or_default()
-            .clone();
-        let mut answer = slot.lock().unwrap_or_else(PoisonError::into_inner);
-        if answer.is_none() {
-            *answer = load();
+impl Read {
+    fn bytes(&self) -> usize {
+        match self {
+            Self::Done(Some(text)) => text.len(),
+            _ => 0,
         }
-        answer.clone().flatten()
-    }
-
-    pub(super) fn retain(&self, files: &[(usize, FileKey)]) {
-        let live: std::collections::HashSet<_> = files.iter().map(|(_, key)| key).collect();
-        self.0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .retain(|key, _| live.contains(key));
     }
 }
 
 #[derive(Default)]
+struct Files {
+    by_id: HashMap<i64, (FileKey, Read)>,
+    bytes: usize,
+}
+
+impl Files {
+    fn remove(&mut self, id: i64) {
+        if let Some((_, read)) = self.by_id.remove(&id) {
+            self.bytes -= read.bytes();
+        }
+    }
+
+    fn finish(&mut self, key: &FileKey, text: Option<Option<String>>) {
+        if !self.by_id.get(&key.id).is_some_and(|(old, _)| old == key) {
+            return;
+        }
+        self.remove(key.id);
+        let read = text.map_or_else(|| Read::Retry(Instant::now()), Read::Done);
+        while self.bytes + read.bytes() > TEXT_BYTES || self.by_id.len() >= 4096 {
+            let Some(id) = self.by_id.iter().find_map(|(&id, (_, r))| {
+                (!matches!(r, Read::Pending | Read::Loading(_))).then_some(id)
+            }) else {
+                break;
+            };
+            self.remove(id);
+        }
+        self.bytes += read.bytes();
+        self.by_id.insert(key.id, (key.clone(), read));
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Texts {
+    files: Mutex<Files>,
+    changed: std::sync::atomic::AtomicU64,
+}
+
+impl Texts {
+    fn files(&self) -> std::sync::MutexGuard<'_, Files> {
+        self.files.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub(super) fn read(
+        self: &Arc<Self>,
+        store: &Store,
+        key: &FileKey,
+        pdf: bool,
+        load: impl FnOnce() -> Option<Option<String>>,
+    ) -> (Option<String>, bool) {
+        let mut files = self.files();
+        if let Some((old, read)) = files.by_id.get(&key.id)
+            && old == key
+        {
+            match read {
+                Read::Done(text) => return (text.clone(), false),
+                Read::Loading(slot) => {
+                    let slot = slot.clone();
+                    drop(files);
+                    return (slot.get_or_init(load).clone().flatten(), false);
+                }
+                Read::Pending => return (None, true),
+                Read::Retry(at) if at.elapsed() < Duration::from_secs(30) => return (None, false),
+                Read::Retry(_) => {}
+            }
+        }
+        files.remove(key.id);
+        if pdf {
+            let job = Pdf {
+                texts: Arc::downgrade(self),
+                dir: store.dir().to_owned(),
+                key: key.clone(),
+            };
+            return (None, store.pdfs.queue(job, &mut files));
+        }
+        let slot = Arc::new(OnceLock::new());
+        files
+            .by_id
+            .insert(key.id, (key.clone(), Read::Loading(slot.clone())));
+        drop(files);
+        let text = slot.get_or_init(load);
+        self.files().finish(key, text.clone());
+        (text.clone().flatten(), false)
+    }
+
+    pub(super) fn retain(&self, files: &[(usize, FileKey)]) {
+        let live: std::collections::HashSet<_> = files.iter().map(|(_, key)| key).collect();
+        let mut cached = self.files();
+        let Files { by_id, bytes } = &mut *cached;
+        by_id.retain(|_, (key, read)| {
+            if live.contains(key) {
+                return true;
+            }
+            *bytes -= read.bytes();
+            false
+        });
+    }
+}
+
+struct Pdf {
+    texts: Weak<Texts>,
+    dir: std::path::PathBuf,
+    key: FileKey,
+}
+
+impl Pdf {
+    fn read(self, reader: Reader, stop: &AtomicBool) {
+        let Some(texts) = self.texts.upgrade() else {
+            return;
+        };
+        if !texts
+            .files()
+            .by_id
+            .get(&self.key.id)
+            .is_some_and(|(key, _)| key == &self.key)
+        {
+            return;
+        }
+        let text = crate::files::for_pdf(&self.dir, &self.key.sha, &|| {
+            if stop.load(Ordering::Acquire) {
+                Err(CoreError::Stopping)
+            } else {
+                Ok(())
+            }
+        })
+        .and_then(|file| reader(file, stop))
+        .map(|result| result.filter(|text| !crate::code::holds_passwords("", text.as_bytes())));
+        if !stop.load(Ordering::Acquire) {
+            let completed = text.is_some();
+            texts.files().finish(&self.key, text);
+            if completed {
+                texts.changed.fetch_add(1, Ordering::Release);
+            }
+        }
+    }
+}
+
+struct Worker {
+    stop: Arc<AtomicBool>,
+    send: Option<mpsc::SyncSender<Pdf>>,
+    thread: std::thread::JoinHandle<()>,
+}
+
+#[derive(Default)]
 pub(crate) struct Pdfs {
-    pub(super) reader: OnceLock<Reader>,
+    reader: OnceLock<Reader>,
     texts: Mutex<Arc<Texts>>,
+    worker: Mutex<Option<Worker>>,
+    paused: AtomicBool,
 }
 
 impl Pdfs {
@@ -79,8 +211,81 @@ impl Pdfs {
             .clone()
     }
 
+    fn queue(&self, job: Pdf, files: &mut Files) -> bool {
+        let Some(&reader) = self.reader.get() else {
+            return false;
+        };
+        // Never wait on shutdown while holding the files lock the reader needs.
+        let Ok(mut worker) = self.worker.try_lock() else {
+            return true;
+        };
+        if self.paused.load(Ordering::Acquire) {
+            return false;
+        }
+        if worker.as_ref().is_none_or(|w| w.thread.is_finished()) {
+            let (send, receive) = mpsc::sync_channel::<Pdf>(8);
+            let stop = Arc::new(AtomicBool::new(false));
+            let ending = stop.clone();
+            let Ok(thread) = std::thread::Builder::new()
+                .name("reading-pdfs".into())
+                .spawn(move || {
+                    for job in receive {
+                        if ending.load(Ordering::Acquire) {
+                            break;
+                        }
+                        job.read(reader, &ending);
+                    }
+                })
+            else {
+                files
+                    .by_id
+                    .insert(job.key.id, (job.key, Read::Retry(Instant::now())));
+                return false;
+            };
+            *worker = Some(Worker {
+                send: Some(send),
+                thread,
+                stop,
+            });
+        }
+        // A full queue or an old reader still stopping gets another chance
+        // on the next refresh. Only mark jobs actually sent as pending.
+        if let Some(send) = worker.as_ref().and_then(|w| w.send.as_ref()) {
+            let key = job.key.clone();
+            if send.try_send(job).is_ok() {
+                files.by_id.insert(key.id, (key, Read::Pending));
+            }
+        }
+        true
+    }
+
+    fn pause(&self) -> bool {
+        self.paused.store(true, Ordering::Release);
+        let mut worker = self.worker.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(running) = worker.as_mut() else {
+            return true;
+        };
+        running.stop.store(true, Ordering::Release);
+        running.send.take();
+        self.clear();
+        let until = Instant::now() + Duration::from_secs(5);
+        while !running.thread.is_finished() {
+            if Instant::now() >= until {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        worker.take().is_none_or(|w| w.thread.join().is_ok())
+    }
+
     fn clear(&self) {
         *self.texts.lock().unwrap_or_else(PoisonError::into_inner) = Arc::default();
+    }
+}
+
+impl Drop for Pdfs {
+    fn drop(&mut self) {
+        self.pause();
     }
 }
 
@@ -233,6 +438,19 @@ fn place(db: &Connection, at: Ref, print: &[u8; 32]) -> Result<(), CoreError> {
 }
 
 impl Store {
+    /// A PDF can become searchable without a change in the history.
+    pub fn pdf_revision(&self) -> u64 {
+        self.pdfs.snapshot().changed.load(Ordering::Acquire)
+    }
+
+    pub fn pause_pdfs(&self) -> bool {
+        self.pdfs.pause()
+    }
+
+    pub fn resume_pdfs(&self) {
+        self.pdfs.paused.store(false, Ordering::Release);
+    }
+
     pub fn use_pdf_reader(&self, read: Reader) {
         let _ = self.pdfs.reader.set(read);
     }
@@ -245,6 +463,11 @@ impl Store {
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         *round = round.wrapping_add(1);
+        self.pdfs
+            .snapshot()
+            .files()
+            .by_id
+            .retain(|_, (_, r)| !matches!(r, Read::Retry(_)));
         Cache(*round)
     }
 
@@ -350,4 +573,26 @@ impl Store {
         db.execute_batch("VACUUM")?;
         Ok(())
     }
+}
+
+#[test]
+#[allow(clippy::unwrap_used)]
+fn replacements_read_only_by_crew_do_not_accumulate() {
+    use crate::testing::{Bench, owner_ctx};
+    let b = Bench::quick();
+    let agent = b.agent("agent-a", "one").ctx();
+    let id = b.issue("Receipts");
+    for n in 0..4 {
+        let (sha, _) = b
+            .store
+            .save_blob(&owner_ctx(), format!("version {n}").as_bytes())
+            .unwrap();
+        b.store.attach(&owner_ctx(), &id, "list.txt", &sha).unwrap();
+        let answer = b
+            .store
+            .find(&agent, "version", 0, nonlinear_wire::How::Words, true)
+            .unwrap();
+        assert_eq!(answer.hits[0].hit.snippet, format!("version {n}"));
+    }
+    assert_eq!(b.store.pdfs.snapshot().files().by_id.len(), 1);
 }

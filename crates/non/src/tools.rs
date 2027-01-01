@@ -289,6 +289,7 @@ impl Tool {
                         | ("stuck", "clear")
                         | ("search", "words" | "words_only")
                         | ("map", "all" | "name")
+                        | ("brief", "part")
                 )
             {
                 schema["description"] = json!(input.says);

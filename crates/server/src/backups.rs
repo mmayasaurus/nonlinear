@@ -235,7 +235,8 @@ pub(crate) fn go_back(app: &Arc<App>, desk: &Arc<dyn Desk>, backup: &Path) -> Re
     app.store.before_pause()()?;
     // A file exchange must finish recording its history before writes pause.
     let _exchange = app.busy.with(crate::code::save::EXCHANGE)?;
-    if !app.finder.stop() {
+    let stopped = app.store.pause_pdfs();
+    if !app.finder.stop() || !stopped {
         app.finder.resume(app);
         return Err(Refusal::invalid(
             "Finding is still stopping. Try going back again in a moment.",

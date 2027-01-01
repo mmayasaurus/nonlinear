@@ -198,7 +198,7 @@ pub(crate) fn refresh_fact(conn: &Connection, fact: i64) -> Result<(), CoreError
 }
 
 /// The text without its invisible characters.
-fn visible(text: &str) -> String {
+pub(crate) fn visible(text: &str) -> String {
     text.chars().filter(|c| !is_invisible(*c)).collect()
 }
 
@@ -553,7 +553,7 @@ fn in_the_issue(found: [f64; 3]) -> String {
 /// Everybody who wrote some of what the snippet of an issue shows. It is a piece of the
 /// issue's texts, one after the other, and may begin in one and end in the next.
 fn who_wrote(conn: &Connection, issue: i64, hit: &Hit) -> Result<Vec<String>, CoreError> {
-    Ok(authors_of(writings(conn, issue)?, hit))
+    Ok(authors_of(writings(conn, issue)?.parts, hit))
 }
 
 pub(crate) fn authors_of(writings: Vec<(String, String)>, hit: &Hit) -> Vec<String> {

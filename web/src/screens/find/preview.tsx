@@ -22,12 +22,13 @@ import { passageOf } from './passage.ts'
 export function ByWords({ answer, settings }: { answer: Finds; settings: string | undefined }) {
   const progress = answer.progress
   const reading = progress !== null && progress.done < progress.total
-  if (!answer.by_words_only && !progress?.remaining && !progress?.failed) return null
+  if (!answer.reading_pdfs && !answer.by_words_only && !progress?.remaining && !progress?.failed) return null
   return (
     <div className="search-by">
       <Icon name="away" color="mut" />
       <span role="status">
         {answer.by_words_only && <><strong>By words only.</strong> <Words>{answer.by_words_only}</Words> </>}
+        {answer.reading_pdfs && 'Reading PDFs… '}
         {!!progress?.remaining && progressOf(progress)}
         {!!progress?.failed && ` ${failures(progress.failed)}`}
       </span>

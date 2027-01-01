@@ -3,10 +3,10 @@ import type { FindPlace } from '../../wire/FindPlace.ts'
 
 /** A result names only the version and the range, never the words on the page. */
 export function readPlace(value: string): FindPlace | undefined {
-  const match = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(value)
+  const match = /^(\d+)\.(\d+)\.(\d+)\.(\d+)(?:\.(\d+))?$/.exec(value)
   if (!match) return undefined
-  const [, id, version, from, to] = match
-  return { id: Number(id), version: Number(version), from: Number(from), to: Number(to) }
+  const [, id, version, from, to, page] = match
+  return { id: Number(id), version: Number(version), from: Number(from), to: Number(to), ...(page && { pdf_page: Number(page) }) }
 }
 
 /** The server counts UTF-8 bytes. Markdown and the editor count lines from zero. */

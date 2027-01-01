@@ -28,6 +28,12 @@ pub struct FindPlace {
     // Byte offsets in that version. The last byte isn't included.
     pub from: u32,
     pub to: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub line: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub pdf_page: Option<u32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -57,6 +63,9 @@ pub struct FindingProgress {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct Finds {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub reading_pdfs: Option<bool>,
     pub hits: Vec<FindHit>,
     pub by_words_only: Option<String>,
     pub closest: Option<FindHit>,

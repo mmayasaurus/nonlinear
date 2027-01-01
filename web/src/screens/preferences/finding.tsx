@@ -69,7 +69,7 @@ export function Finding({ saving, written }: { saving: Saving | undefined; writt
             {engine !== null ? <Chosen engine={engine} /> : (
               <>
                 <p>The search runs on this Mac. Your words stay here.</p>
-                {!answer.installed && (
+                {(!answer.installed || answer.getting || answer.trouble || sending.problem) && (
                   <>
                     <ul>
                       {answer.files.map((file) => (
@@ -84,7 +84,7 @@ export function Finding({ saving, written }: { saving: Saving | undefined; writt
                       <Action key="download" returnTo={returnTo} look={answer.getting ? 'quiet' : 'primary'}
                         off={off ?? (answer.getting ? undefined : !enabled ? 'Turn on Finding first.' : !answer.supported ? 'Use the Mac app on Apple silicon with your usual data.' : undefined)}
                         onPress={() => { change(answer.getting ? 'stop' : 'get_ready') }}>
-                        {answer.getting ? 'Stop' : `Get it ready · ${answer.files.map((f) => f.size).join(' + ')}`}
+                        {answer.getting ? 'Stop' : `${answer.installed ? 'Repair downloads' : 'Get it ready'} · ${answer.files.map((f) => f.size).join(' + ')}`}
                       </Action>
                       <p>Until then, search goes by words.</p>
                     </div>

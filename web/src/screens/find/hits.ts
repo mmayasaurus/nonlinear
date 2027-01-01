@@ -16,6 +16,9 @@ export interface SearchHit extends Hit {
   row?: IssueRow | undefined
 }
 
+export const alreadyShown = (hit: Hit, instant: ReadonlySet<string>) =>
+  hit.kind === 'issue' && (hit.place === 'title' || hit.place === 'id') && instant.has(hit.id)
+
 export type HitGroup = 'issues' | 'comments' | 'files' | 'brain' | 'pages' | 'chats' | 'notes'
 export type HitChoice = 'all' | HitGroup
 

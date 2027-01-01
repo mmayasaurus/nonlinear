@@ -14,14 +14,33 @@ use crate::search::{all_typed, any_of, cut, words};
 use crate::{CoreError, Ctx, Store, issues, sizes};
 
 pub(super) fn cut_source(source: &Source, size: usize) -> Vec<Passage> {
-    super::passages::including_names(
-        source.kind,
-        source.id,
-        source.version,
-        &source.name,
-        &source.body,
-        size,
-    )
+    let cut = |text: &str| {
+        super::passages::including_names(
+            source.kind,
+            source.id,
+            source.version,
+            &source.name,
+            text,
+            size,
+        )
+    };
+    let Some(breaks) = &source.pdf_breaks else {
+        return cut(&source.body);
+    };
+    let mut out = Vec::new();
+    let mut start = 0;
+    for end in breaks.iter().copied().chain([source.body.len()]) {
+        let page = &source.body[start..end];
+        if !page.trim().is_empty() {
+            for mut passage in cut(page) {
+                passage.at.from += start as u32;
+                passage.at.to += start as u32;
+                out.push(passage);
+            }
+        }
+        start = end + 1;
+    }
+    if out.is_empty() { cut("") } else { out }
 }
 
 struct Question {
@@ -127,9 +146,16 @@ impl Match<'_> {
             version: p.version,
             from: p.from,
             to: p.to,
+            line: None,
+            pdf_page: source
+                .pdf_breaks
+                .as_ref()
+                .map(|breaks| 1 + breaks.partition_point(|&i| i < p.from as usize) as u32),
         };
         let mut text = &source.body[p.from as usize..p.to as usize];
-        if matches!(source.kind, Kind::Page | Kind::File) {
+        if matches!(source.kind, Kind::Page | Kind::File)
+            && matches!(why, Why::Words | Why::SomeWords)
+        {
             let part = q.paragraph(text);
             at.from += part.start as u32;
             at.to = p.from + part.end as u32;
@@ -148,7 +174,7 @@ impl Match<'_> {
         if !text.is_empty() {
             hit.snippet = if text.chars().take(321).count() <= 320 {
                 text.trim().into()
-            } else if why == Why::Meaning || q.typed.is_empty() {
+            } else if matches!(why, Why::Meaning | Why::Both) || q.typed.is_empty() {
                 cut(text.trim(), 320)
             } else {
                 crate::snippets::of_pieces("", text, &q.typed)?
@@ -232,7 +258,7 @@ fn ranked(
                         at,
                         headings: &section.headings,
                         heading_offsets: &section.heading_offsets,
-                        by_title,
+                        by_title: by_title && !body,
                         repeats_name: !first && by_title && !heading && !body,
                         exact,
                     },
@@ -262,7 +288,10 @@ fn ranked(
         Size::First(prefs.depth)
     };
     let joined = join(&exact, &words, &near, prefs.bar, depth, prefs.offset);
-    let mut answer = Finds::default();
+    let mut answer = Finds {
+        reading_pdfs: texts.iter().any(|(s, _)| s.reading_pdf).then_some(true),
+        ..Default::default()
+    };
     let mut shown = Vec::new();
     if joined.is_empty()
         && let Some(first) = by_words(&q.whole, &counted, 0.0).first()

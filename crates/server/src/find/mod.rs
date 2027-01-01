@@ -119,11 +119,44 @@ impl Finder {
     }
 
     pub fn resume(&self, app: &Arc<App>) {
+        app.store.resume_pdfs();
         let mut control = self.control();
         control.paused = false;
-        if control.thread.is_none() {
+        let Some(retiring) = control.thread.as_ref() else {
             drop(control);
             self.refresh(app);
+            return;
+        };
+        // The restore timed out. Leave the handle in place so no caller
+        // can start another worker before this one finishes.
+        let id = retiring.thread().id();
+        let app = Arc::downgrade(app);
+        if std::thread::Builder::new()
+            .name("resume-finding".into())
+            .spawn(move || {
+                loop {
+                    let Some(app) = app.upgrade() else { return };
+                    {
+                        let control = app.finder.control();
+                        let Some(worker) = &control.thread else {
+                            return;
+                        };
+                        if control.paused || worker.thread().id() != id {
+                            return;
+                        }
+                        if worker.is_finished() {
+                            drop(control);
+                            app.finder.refresh(&app);
+                            return;
+                        }
+                    }
+                    drop(app);
+                    std::thread::sleep(Duration::from_millis(25));
+                }
+            })
+            .is_err()
+        {
+            self.lock().trouble = Some(FAILED.into());
         }
     }
 
@@ -362,9 +395,10 @@ pub fn add_folders(
     limit: usize,
     found: &mut Finds,
 ) -> Result<(), Refusal> {
-    let files = crate::docs_folders::matching(app, ctx, window, words)?;
+    let (files, omitted) = crate::docs_folders::matching(app, ctx, window, words, limit)?;
     if !files.is_empty() {
-        found.total += files.len();
+        found.total += files.len() + omitted;
+        found.more += omitted;
         found.closest = None;
         let exact = found.hits.first().is_some_and(|h| h.hit.place == "id");
         let files = files
@@ -375,6 +409,8 @@ pub fn add_folders(
                     version: hit.at,
                     from: 0,
                     to: 0,
+                    line: None,
+                    pdf_page: None,
                 },
                 hit,
                 heading: Vec::new(),
@@ -406,6 +442,34 @@ mod tests {
         );
         assert!(!app.store.dir().join("models").exists());
         assert!(!app.store.dir().join("finding.db").exists());
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn resuming_a_failed_restore_restarts_after_the_worker_leaves() {
+        use nonlinear_core::testing::{Bench, owner_ctx};
+        let b = Bench::new();
+        b.store
+            .set_pref(&owner_ctx(), "finding.meaning", true.into())
+            .unwrap();
+        let app = Arc::new(App::new(Arc::new(b.store), 0, crate::Settings::default()).unwrap());
+        let (finish, wait) = mpsc::channel();
+        // The stop deadline expired. The retiring handle still owns the worker.
+        app.finder.control().paused = true;
+        app.finder.control().thread = Some(std::thread::spawn(move || {
+            let _ = wait.recv();
+        }));
+        app.finder.resume(&app);
+        finish.send(()).unwrap();
+        let until = Instant::now() + Duration::from_secs(2);
+        while app.finder.state(&app).trouble.is_none() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        // There are no downloads in a test copy. A fresh check should say so.
+        assert_eq!(
+            app.finder.state(&app).trouble.as_deref(),
+            Some(downloads::MISSING)
+        );
     }
 
     #[test]

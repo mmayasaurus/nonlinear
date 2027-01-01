@@ -23,6 +23,8 @@ pub(crate) struct Source {
     pub checked: Option<Checked>,
     writers: String,
     pub file_hash: Option<String>,
+    pub pdf_breaks: Option<Vec<usize>>,
+    pub reading_pdf: bool,
 }
 
 impl Source {
@@ -36,6 +38,8 @@ impl Source {
             body,
             checked: None,
             file_hash: None,
+            pdf_breaks: None,
+            reading_pdf: false,
             writers: String::new(),
         }
     }
@@ -92,6 +96,8 @@ pub(crate) fn page_sources(
             hit.by_person = person;
             pages.push(Source {
                 file_hash: None,
+                pdf_breaks: None,
+                reading_pdf: false,
                 writers: writers.into(),
                 hit,
                 kind: Kind::Page,
@@ -161,7 +167,14 @@ pub(super) fn sources(
             return Err(CoreError::Stopping);
         }
         let source = &mut all[index];
-        if let Some(text) = texts.read(&key, || attached_text(store, ctx.actor, &key, stop)) {
+        let (text, pending) = texts.read(store, &key, pdf(&key.name), || {
+            attached_text(store, ctx.actor, &key)
+        });
+        source.reading_pdf = pending;
+        if let Some(text) = text {
+            if pdf(&key.name) {
+                source.pdf_breaks = Some(text.match_indices('\x0c').map(|(i, _)| i).collect());
+            }
             source.body = text;
             source.file_hash = Some(key.sha);
         }
@@ -387,6 +400,7 @@ fn attachments(
             files.push((
                 all.len(),
                 FileKey {
+                    id,
                     sha: r.get(8)?,
                     size: r.get(9)?,
                     name: h.snippet.clone(),
@@ -406,18 +420,9 @@ fn pdf(name: &str) -> bool {
 }
 
 /// The name stays searchable if the newest bytes are unavailable or not text.
-fn attached_text(
-    store: &Store,
-    actor: Actor,
-    key: &FileKey,
-    stop: &AtomicBool,
-) -> Option<Option<String>> {
+fn attached_text(store: &Store, actor: Actor, key: &FileKey) -> Option<Option<String>> {
     let blob = store.blob_for(actor, &key.sha, false).ok()?;
     let file = std::fs::File::open(blob.path).ok()?;
-    if pdf(&key.name) {
-        let text = store.pdfs.reader.get()?(file, stop)?;
-        return Some(text.filter(|text| !crate::code::holds_passwords("", text.as_bytes())));
-    }
     let mut bytes = Vec::new();
     file.take(MAX_TEXT as u64 + 1)
         .read_to_end(&mut bytes)
@@ -525,7 +530,7 @@ pub(super) fn authors(
             return Ok(());
         }
         Kind::Issue => {
-            let parts = writings(conn, source.id)?;
+            let crate::views::Writings { parts, lines } = writings(conn, source.id)?;
             if hit.place == "description" && parts.len() > 1 {
                 // A short excerpt can contain both the description and the
                 // lines below it. Count where the words actually occurred.
@@ -536,12 +541,37 @@ pub(super) fn authors(
                         .filter(|word| asked.contains(word))
                         .count()
                 };
-                let lines = parts[1..]
-                    .iter()
-                    .map(|(text, _)| count(text))
-                    .sum::<usize>();
-                if lines > count(&parts[0].0) {
-                    hit.place = "done_means".into();
+                // The index joins the visible criteria in order, then any custom fields.
+                let body = &source.body;
+                let range = found.at.from as usize..found.at.to as usize;
+                let description = parts[0].0.len();
+                let mut offset = if description == 0 { 0 } else { description + 2 };
+                let mut best = count(
+                    body.get(range.start..range.end.min(description))
+                        .unwrap_or_default(),
+                );
+                for (id, (text, _)) in lines.into_iter().zip(&parts[1..]) {
+                    let text = search::visible(text);
+                    let end = offset + text.len();
+                    if offset >= range.end || body.get(offset..end) != Some(text.as_str()) {
+                        break;
+                    }
+                    let start = offset.max(range.start);
+                    if let Some(part) = body
+                        .get(start..end.min(range.end))
+                        .filter(|s| !s.is_empty())
+                    {
+                        if range.start >= description {
+                            hit.place = "done_means".into();
+                        }
+                        let score = count(part);
+                        if score > best || (range.start >= offset && range.end <= end) {
+                            hit.place = "done_means".into();
+                            found.at.line = Some(id);
+                            best = score;
+                        }
+                    }
+                    offset = end + 1;
                 }
             }
             hit.authors = search::authors_of(parts, hit);

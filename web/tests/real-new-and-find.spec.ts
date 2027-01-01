@@ -814,12 +814,16 @@ test.describe('Search', () => {
   })
 
   test('a comment leads to the right one, and guide articles open in the guide', async ({ nonlinear, openWindow }) => {
-    const id = await file(nonlinear.call, 'Which day?')
+    const id = await file(nonlinear.call, 'Which day?', { done_means: ['Pick a date', 'Send invitations'] })
     await nonlinear.call({ comment: { id, body: 'Try Tuesday.' } })
     await nonlinear.call({ comment: { id, body: 'Try Wednesday.' } })
     const page = await openWindow({ path: '/search?words=Wednesday' })
     await hits(page).filter({ hasText: 'Try Wednesday' }).click()
     await expect(page.locator('.issue-said[data-found-passage]')).toContainText('Try Wednesday.')
+    await page.keyboard.press('Meta+[')
+    await search(page).fill('invitations')
+    await hits(page).filter({ hasText: 'Which day?' }).click()
+    await expect(page.locator('.issue-line[data-found-passage]')).toContainText('Send invitations')
     await page.keyboard.press('Meta+[')
     await search(page).fill('Restore an item from Trash')
     const article = hits(page).filter({ hasText: 'Restore an item from Trash' }).first()

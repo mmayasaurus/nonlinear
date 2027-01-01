@@ -2,7 +2,7 @@
 //! workspace text goes into a request. A partial file is never executable.
 use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::io::{Read, Write};
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::Weak;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -15,7 +15,7 @@ use crate::App;
 
 pub const MODEL: &str = "embeddinggemma-2-Q8_0.gguf";
 pub const ARCHIVE: &str = "llama-b13852-bin-macos-arm64.tar.gz";
-pub const WRONG: &str = "The search files don’t match the published copies. Check the files in the models folder and try again.";
+pub const WRONG: &str = "The search files don’t match the published copies. Repair the downloads in Finding or check the models folder.";
 pub const MISSING: &str = "The search files are missing. Get them again in Finding.";
 const DISK: &str =
     "Nonlinear couldn’t save the search files. Check the models folder and try again.";
@@ -144,6 +144,79 @@ fn open(path: &Path) -> Result<File, &'static str> {
         .map_err(|_| WRONG)
 }
 
+struct Staged {
+    path: PathBuf,
+    part: NamedTempFile,
+    replace: Option<fs::Metadata>,
+}
+
+impl Staged {
+    fn install(self) -> Result<(), &'static str> {
+        use rustix::fs::{CWD, RenameFlags, renameat_with};
+        let Some(old) = self.replace else {
+            self.part.persist_noclobber(self.path).map_err(|_| DISK)?;
+            return Ok(());
+        };
+        let same = |path: &Path| {
+            path.symlink_metadata().is_ok_and(|now| {
+                now.is_file()
+                    && now.nlink() == 1
+                    && now.dev() == old.dev()
+                    && now.ino() == old.ino()
+                    && now.len() == old.len()
+                    && now.mtime() == old.mtime()
+                    && now.mtime_nsec() == old.mtime_nsec()
+            })
+        };
+        if !same(&self.path) {
+            return Err(WRONG);
+        }
+        // Keep the damaged copy beside the good one. A file exchanged
+        // behind our back must never be deleted with the temporary file.
+        let (_, beside) = self.part.keep().map_err(|_| DISK)?;
+        let swap = || {
+            renameat_with(CWD, &beside, CWD, &self.path, RenameFlags::EXCHANGE).map_err(|_| DISK)
+        };
+        swap()?;
+        if !same(&beside) {
+            swap()?;
+            return Err(WRONG);
+        }
+        Ok(())
+    }
+}
+
+fn stage<R: Read>(
+    dir: &Path,
+    f: &Download,
+    stop: &AtomicBool,
+    fetch: impl FnOnce() -> Result<R, &'static str>,
+) -> Result<Option<Staged>, &'static str> {
+    let path = dir.join(f.file);
+    let replace = if path.try_exists().map_err(|_| DISK)? {
+        let file = open(&path)?;
+        let before = file.metadata().map_err(|_| DISK)?;
+        match checked_copy(f, file, std::io::sink(), stop) {
+            Ok(()) => return Ok(None),
+            Err(WRONG) if before.nlink() == 1 => Some(before),
+            Err(error) => return Err(error),
+        }
+    } else {
+        None
+    };
+    let mut part = tempfile::Builder::new()
+        .prefix("finding-copy-")
+        .tempfile_in(dir)
+        .map_err(|_| DISK)?;
+    checked_copy(f, fetch()?, &mut part, stop)?;
+    part.as_file().sync_all().map_err(|_| DISK)?;
+    Ok(Some(Staged {
+        path,
+        part,
+        replace,
+    }))
+}
+
 pub fn get(app: &Weak<App>, stop: &AtomicBool) -> Result<(), &'static str> {
     // A slow or stalled download does not own the data folder or delay shutdown.
     let dir = {
@@ -153,22 +226,24 @@ pub fn get(app: &Weak<App>, stop: &AtomicBool) -> Result<(), &'static str> {
         }
         folder(&app, true)?
     };
+    let folder_id = || {
+        dir.symlink_metadata()
+            .map(|m| (m.dev(), m.ino()))
+            .map_err(|_| DISK)
+    };
+    let original = folder_id()?;
     let client = crate::far_picture::download_agent();
     let mut checked = Vec::new();
     for f in &FILES {
         if stop.load(Ordering::Acquire) {
             return Err(STOPPED);
         }
-        let path = dir.join(f.file);
-        if path.try_exists().map_err(|_| DISK)? {
-            checked_copy(f, open(&path)?, std::io::sink(), stop)?;
-            continue;
+        if let Some(part) = stage(&dir, f, stop, || {
+            let response = client.get(f.url).call().map_err(|_| CONNECTION)?;
+            Ok(response.into_body().into_reader())
+        })? {
+            checked.push(part);
         }
-        let mut part = NamedTempFile::new_in(&dir).map_err(|_| DISK)?;
-        let mut response = client.get(f.url).call().map_err(|_| CONNECTION)?;
-        checked_copy(f, response.body_mut().as_reader(), &mut part, stop)?;
-        part.as_file().sync_all().map_err(|_| DISK)?;
-        checked.push((path, part));
     }
     // Until both pass, Stop or a bad second file leaves no installed first file.
     let app = app.upgrade().ok_or(STOPPED)?;
@@ -179,11 +254,12 @@ pub fn get(app: &Weak<App>, stop: &AtomicBool) -> Result<(), &'static str> {
         || prefs.engine.is_some()
         || !app.store.is_in_place()
         || folder(&app, false)? != dir
+        || folder_id()? != original
     {
         return Err(STOPPED);
     }
-    for (path, part) in checked {
-        part.persist_noclobber(path).map_err(|_| DISK)?;
+    for part in checked {
+        part.install()?;
     }
     Ok(())
 }
@@ -220,7 +296,6 @@ pub fn remove(app: &App) -> Result<(), &'static str> {
         }
     }
     for (path, file) in checked {
-        use std::os::unix::fs::MetadataExt;
         let now = path.symlink_metadata().map_err(|_| WRONG)?;
         let before = file.metadata().map_err(|_| WRONG)?;
         if !app.store.is_in_place() || (now.dev(), now.ino()) != (before.dev(), before.ino()) {
@@ -236,6 +311,7 @@ mod tests {
     use super::*;
 
     #[test]
+    #[allow(clippy::unwrap_used)]
     fn a_changed_or_stopped_copy_is_never_used() {
         let file = Download {
             sha: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
@@ -249,5 +325,23 @@ mod tests {
         assert_eq!(copy(b"ab", false), Err(WRONG));
         assert_eq!(copy(b"abd", false), Err(WRONG));
         assert_eq!(copy(b"abc", true), Err(STOPPED));
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(file.file);
+        let stop = AtomicBool::new(false);
+        fs::write(&path, b"bad").unwrap();
+        let get = || {
+            stage(dir.path(), &file, &stop, || Ok(&b"abc"[..]))
+                .unwrap()
+                .unwrap()
+        };
+        assert!(stage(dir.path(), &file, &stop, || Ok(&b"abcx"[..])).is_err());
+        let first = get();
+        assert_eq!(fs::read(&path).unwrap(), b"bad");
+        fs::rename(&path, dir.path().join("before")).unwrap();
+        fs::write(&path, b"changed").unwrap();
+        assert!(first.install().is_err());
+        assert_eq!(fs::read(&path).unwrap(), b"changed");
+        get().install().unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"abc");
     }
 }

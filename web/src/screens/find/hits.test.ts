@@ -1,6 +1,7 @@
 import { shouldAsk, stillReading } from './look.ts'
 import { expect, test } from 'vitest'
-import { aboutFile, countOf, inGroups, MOST, titleOf, whatShows, whoOf, type SearchHit } from './hits.ts'
+import { leadsTo } from './leads.ts'
+import { aboutFile, alreadyShown, countOf, inGroups, MOST, titleOf, whatShows, whoOf, type SearchHit } from './hits.ts'
 
 const hit = (kind: string, id: string, more: Partial<SearchHit> = {}): SearchHit => ({
   kind, id, title: `Title of ${id}`, snippet: 'the marker', outside: false, by: 'agent-a', by_person: false, authors: ['agent-a'], reported: false, at: 0, place: 'title',
@@ -32,6 +33,21 @@ test('two that say the same on one issue have keys of their own, and keep them w
   expect(new Set(keys(hits)).size).toBe(hits.length)
   const more = [hit('comment', 'TST-2'), ...hits]
   expect(keys(more)).toEqual(expect.arrayContaining(keys(hits)))
+})
+
+test('an instant issue in the command menu still has distinct passage destinations', () => {
+  const instant = new Set(['TST-21'])
+  const places = ['title', 'id', 'description', 'done_means']
+  expect(places.filter((place) => !alreadyShown(hit('issue', 'TST-21', { place }), instant))).toEqual(['description', 'done_means'])
+})
+
+test('an issue line and a later PDF page keep their destinations', () => {
+  const at = { id: 9, version: 2, from: 32, to: 55, line: 57, pdf_page: 3 }
+  const open = (one: SearchHit) => leadsTo({ ...one, match: { hit: one, at, heading: [], why: 'words', checked: null } }, () => true, 'marker')
+  expect([open(hit('issue', 'TST-21', { place: 'done_means' })), open(aFile)]).toEqual([
+    '/issue/TST-21?found=done_means&line=57',
+    '/issue/TST-21/file/9?version=2&found=9.2.32.55.3',
+  ])
 })
 
 test('the first line says what it is', () => {
@@ -95,4 +111,5 @@ test('WhileReading asks once for a new report, even if each search sees another 
   expect(stillReading(cold)).toBe(true)
   expect(stillReading({ ...cold, by_words_only: null })).toBe(false)
   expect(stillReading({ ...cold, progress: null })).toBe(false)
+  expect(stillReading({ ...cold, progress: null, reading_pdfs: true })).toBe(true)
 })

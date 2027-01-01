@@ -2,4 +2,4 @@
 import type { FindHit } from "./FindHit.ts";
 import type { FindingProgress } from "./FindingProgress.ts";
 
-export type Finds = { hits: Array<FindHit>, by_words_only: string | null, closest: FindHit | null, more_from: Array<[string, number]>, more: number, total: number, progress: FindingProgress | null, };
+export type Finds = { reading_pdfs?: boolean, hits: Array<FindHit>, by_words_only: string | null, closest: FindHit | null, more_from: Array<[string, number]>, more: number, total: number, progress: FindingProgress | null, };
