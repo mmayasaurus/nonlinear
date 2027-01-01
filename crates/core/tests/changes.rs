@@ -2152,7 +2152,7 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
     });
     // The second filing in a minute stops this automation.
     record(&|| drop(b.issue("Second filing")));
-    let off = b.store.automations("TST").unwrap().remove(0);
+    let off = b.store.automations(Actor::Owner, "TST").unwrap().remove(0);
     rule.id = off.id;
     rule.then.clear();
     rule.when = nonlinear_wire::When::Clock(nonlinear_wire::Schedule {
@@ -2171,7 +2171,9 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
                 .unwrap(),
         )
     });
-    let at = b.store.automations("TST").unwrap()[0].next_at.unwrap();
+    let at = b.store.automations(Actor::Owner, "TST").unwrap()[0]
+        .next_at
+        .unwrap();
     record(&|| b.store.skip_automation(&owner(), rule.id, at).unwrap());
     record(&|| drop(common::edited::house_rule(b, "Explain new words")));
     let folder = b.dir.path().join("crew-1");

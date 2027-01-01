@@ -2,6 +2,7 @@
 //! which part of the core does it.
 
 use std::collections::BTreeMap;
+use std::future::pending;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -10,8 +11,8 @@ use std::time::Duration;
 use axum::http::StatusCode;
 use nonlinear_core::{CoreError, Ctx, ListFilter, Sign, SignOn, Spot, Store, ToldBy};
 use nonlinear_wire::{
-    BackedUp, Call, HeldForOwner, NameCounts, Newest, NotesOf, Op, OwnerOp, Place, Process, Report,
-    RunsWith, SettingsOf, WindowOp, is_readable_line,
+    BackedUp, Call, Filed, HeldForOwner, NameCounts, Newest, NotesOf, Op, OwnerOp, Place, Process,
+    Report, RunsWith, SettingsOf, WindowOp, is_readable_line,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -538,7 +539,14 @@ impl Arrived {
 
 /// What a call gives back, whether the agent sees the notice beside it, and what else whoever
 /// asked has to hear with it.
-pub(crate) type Answered = (Value, bool, Option<Newest>, Option<HeldForOwner>);
+pub(crate) type Answered = (Value, bool, Option<Newest>, Option<Beside>);
+
+/// What stands beside an answer, so that an older program still reads that as ever.
+#[derive(Debug)]
+pub(crate) enum Beside {
+    Held(HeldForOwner),
+    Filed(Vec<Filed>),
+}
 
 /// Answers a call.
 pub(crate) async fn answer(
@@ -704,12 +712,27 @@ pub(crate) async fn answer(
         && *ms > 0
     {
         let limit = Duration::from_millis(u64::from((*ms).min(10_000)));
-        let _waits = match caller {
-            Caller::Crew(crew) => Some(Waits::begin(&app.live, crew, *canvas)),
-            _ => None,
+        let news = async {
+            // A timeout asks the same question once more, including any pending note.
+            let news = timeout(limit, app.live.after(*at));
+            let has_gone = async {
+                match link {
+                    Some(link) => link.has_gone().await,
+                    None => pending().await,
+                }
+            };
+            tokio::select! { _ = news => (), () = has_gone => () }
         };
-        // A timeout asks the same question once more, including any pending note.
-        let _ = timeout(limit, app.live.after(*at)).await;
+        if let Caller::Crew(crew) = caller {
+            let wait = Waits::begin(&app.live, crew, *canvas);
+            if wait.has_to_end_before(news).await
+                && let Some(link) = link
+            {
+                link.waits_no_longer();
+            }
+        } else {
+            news.await;
+        }
     }
     // Where it comes from is looked up while nobody waits for it.
     let visitor = visitor(app, caller, &call.place).await;
@@ -846,9 +869,9 @@ fn work_on(
             asked.come_on_shift(&op)?;
         }
         let mut newest = None;
-        let mut held = None;
-        let ok = asked.carry_out(op, &mut newest, &mut held)?;
-        Ok((ok, asked.is_read, newest, held))
+        let mut beside = None;
+        let ok = asked.carry_out(op, &mut newest, &mut beside)?;
+        Ok((ok, asked.is_read, newest, beside))
     };
     answer().map_err(|refusal| {
         // Only an agent's changes wait for one another. If the answer was lost,
@@ -1205,7 +1228,7 @@ impl Asked<'_> {
         &mut self,
         op: Op,
         newest: &mut Option<Newest>,
-        held: &mut Option<HeldForOwner>,
+        beside: &mut Option<Beside>,
     ) -> Result<Value, Refusal> {
         let (store, ctx) = (&self.app.store, &self.ctx);
         match op {
@@ -1336,12 +1359,12 @@ impl Asked<'_> {
             }
             Op::Next { area, limit } => {
                 let next = store.next_with_hold(ctx, area.as_deref(), limit)?;
-                *held = next.held;
+                *beside = next.held.map(Beside::Held);
                 value(Ok(next.items))
             }
             Op::Cycles { team, show } => value(store.cycles_showing(ctx.actor, &team, show)),
             Op::Roadmap => value(store.roadmap(ctx.actor)),
-            Op::Automations { team } => value(store.automations(&team)),
+            Op::Automations { team } => value(store.automations(ctx.actor, &team)),
             Op::Templates { team } => value(store.templates(ctx.actor, team.as_deref())),
             Op::Rules => value(store.rules_for(ctx)),
             Op::Triage { team } => value(store.triage(ctx, team.as_deref())),
@@ -1533,7 +1556,13 @@ impl Asked<'_> {
                         store.outside_chats(ctx, &file.sha, true)?;
                     }
                 }
-                value(store.create_many(ctx, issues, under, anyway))
+                let filed = store.file_list(ctx, issues, under, anyway)?;
+                let ids: Vec<&str> = filed.iter().map(|one| one.id.as_str()).collect();
+                let ids = value(Ok(ids));
+                if filed.iter().any(|one| one.template.is_some()) {
+                    *beside = Some(Beside::Filed(filed));
+                }
+                ids
             }
             Op::Edit(edits) => {
                 let events = self.app.keys.edit(store, ctx, &edits)?;
