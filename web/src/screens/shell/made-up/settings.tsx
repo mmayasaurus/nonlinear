@@ -289,6 +289,8 @@ export function MadeUpCrew({ page }: ScreenProps) {
       onRetire={nothing}
       onBringBack={nothing}
       folders={{ ask: true, folders: isEmpty ? 0 : 5, waiting: isEmpty ? 0 : 1, href: '/crew/folders' }}
+      talk="little"
+      talkHref="#talk"
     />
   )
 }

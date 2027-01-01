@@ -173,7 +173,8 @@ test.describe('the crew', () => {
 
   test('a long rest keeps the issue and a change to the threshold goes back with Undo', async ({ nonlinear, openWindow }) => {
     const id = await claimOnPlan(nonlinear, 0)
-    const page = await openWindow({ path: '/crew' })
+    // A reload breaks off whatever the window is still asking.
+    const page = await openWindow({ path: '/crew', causes: [/^failed: \/v1\/(changes|call|words)$/] })
     await nonlinear.call({ window: 'limits' })
     const out = page.getByRole('heading', { name: 'Out of plan, 1' })
     const side = page.getByRole('list', { name: 'Agents on shift' }).getByRole('link', { name: /agent-a/ })
