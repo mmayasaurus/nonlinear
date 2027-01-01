@@ -194,6 +194,8 @@ test('the finished ones stand below each other, three at first, and lead to thei
   await others(page, { cycle: third })
   await expect(past(page).getByRole('link')).toHaveCount(3)
   await expect(past(page).getByRole('link', { name: /^Cycle 3 ?: 10 of 12 done$/ })).toHaveAttribute('aria-current', 'page')
+  // The gallery replaced the focused row from outside. Let the keys rest.
+  await page.waitForTimeout(450)
   await enter(page, 'Show 3 more')
   await expect(past(page).getByRole('link')).toHaveCount(6)
   await enter(page, 'Show fewer')

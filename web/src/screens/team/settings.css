@@ -151,7 +151,8 @@
     background: var(--well);
     --ko: var(--well);
 
-    &:first-child {
+    ul > &:first-child,
+    [role=row][aria-rowindex="1"] & {
       border-radius: 9px 9px 0 0;
     }
     h2 {

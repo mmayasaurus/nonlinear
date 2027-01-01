@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactElement, type ReactNode, type RefObject } from 'react'
+import { useEffect, useRef, useState, type ReactElement, type ReactNode, type RefObject } from 'react'
 import { Button } from 'react-aria-components/Button'
 import { Header } from 'react-aria-components/Header'
 import {
@@ -131,7 +131,11 @@ export function Picker<K extends string | number>(props: PickerProps<K>) {
     if (props.several) props.onChange([...unlisted, ...now])
     else if (now[0] !== undefined) props.onChange(now[0])
   }
-  const automatic = findInLongList(choices.length)
+  // Keep the field and its text while another window changes the choices.
+  const [opened, setOpened] = useState<{ automatic: string | undefined; search: string | undefined }>()
+  if (open.isOpen && !opened) setOpened({ automatic: findInLongList(choices.length), search: props.search })
+  if (!open.isOpen && opened) setOpened(undefined)
+  const automatic = opened?.automatic
   const list = (
     <ListBox
       className="pop-lines"
@@ -222,7 +226,7 @@ export function Picker<K extends string | number>(props: PickerProps<K>) {
           style={look === 'field' ? { minWidth: 'var(--trigger-width, 0px)', width: props.width } : { width }}
         >
           <Searched
-            search={props.search ?? automatic}
+            search={opened?.search ?? automatic}
             searchNote={props.searchNote}
             foot={props.foot}
           >

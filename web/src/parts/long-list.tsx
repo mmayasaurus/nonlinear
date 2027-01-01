@@ -25,10 +25,12 @@ interface ListProps<T> {
 }
 
 export function LongList<T>({ label, rows, first = 5, step = 100, keep, active, children, total, onMore, isLoading, problem }: ListProps<T>) {
+  const [long] = useState((total ?? rows.length) > first || !!onMore)
   const [extra, setExtra] = useState(0)
   const box = useRef<HTMLDivElement>(null)
   const before = useRef<Set<string | undefined> | null>(null)
   const closing = useRef(false)
+  const loading = useRef(false)
   const required: T[] = []
   const inUse: T[] = []
   const rest: T[] = []
@@ -50,6 +52,8 @@ export function LongList<T>({ label, rows, first = 5, step = 100, keep, active, 
       box.current?.querySelector('.long-scroll')?.scrollTo(0, 0)
       box.current?.querySelector<HTMLButtonElement>('.long-controls button')?.focus()
     }
+    const finished = loading.current && !isLoading
+    loading.current = !!isLoading
     const old = before.current
     if (!old) return
     const line = lines().find((one) => !old.has(one.dataset['key']))
@@ -60,6 +64,9 @@ export function LongList<T>({ label, rows, first = 5, step = 100, keep, active, 
       if (!line.hasAttribute('tabindex')) line.tabIndex = -1
       const target = line.querySelector<HTMLElement>('input[type=checkbox]:enabled') ?? line
       target.focus()
+    } else if (!onMore || finished) {
+      // A later change to the list isn't an answer to this press.
+      before.current = null
     }
   })
   const more = () => {
@@ -69,7 +76,7 @@ export function LongList<T>({ label, rows, first = 5, step = 100, keep, active, 
     if (count > rows.length) onMore?.(count)
   }
   const open = extra > 0 && shown.length > least
-  if (all <= first && !onMore && !problem) return children(shown)
+  if (!long) return <>{children(rows)}{problem && <p role="alert"><Words>{problem}</Words></p>}</>
   return (
     <div className="long-list" ref={box}>
       <Scroller className="long-scroll" label={label}>{children(shown)}</Scroller>

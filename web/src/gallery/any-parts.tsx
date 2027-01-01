@@ -258,7 +258,7 @@ export const places: Record<string, Words> = {
   'Graph as a table, a column': (text) => graph({ column: text, asTable: true }),
   'Keys': (text) => <Keys press={[text]} />,
   'LongList': (text) => <LongList label="Lines" rows={[text]} problem={text}>{() => <RestOf names={[text]} />}</LongList>,
-  'Counted': (text) => <Counted label="Lines" count={1} preview={<LongWords>{text}</LongWords>}><More onPress={nothing} /></Counted>,
+  'Counted': (text) => <Counted label="Lines" count={1} preview={text}><More onPress={nothing} /></Counted>,
   'Windowed': (text) => <Windowed label="Lines" place="sample" rows={[text]} className="practice-lines" height={60} keyOf={() => 'one'} textOf={(line) => line}>{(line) => <LongWords>{line}</LongWords>}</Windowed>,
   'MenuItem': (text) => menu(() => <MenuItem>{text}</MenuItem>),
   'MenuItem, note': (text) => menu(() => <MenuItem note={text}>One</MenuItem>),

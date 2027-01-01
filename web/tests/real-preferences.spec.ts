@@ -2028,7 +2028,7 @@ test.describe('the trash', () => {
         await expectBigEnough(page, '[role=dialog]')
         await picture(page, testInfo.outputPath('trash-empty.png'))
         await ask(page).getByRole('checkbox', { name: /^TST-1,/ }).press('Space')
-        await expect(ask(page).getByRole('status')).toContainText('goes only together with it.')
+        await expect(ask(page).getByRole('status', { name: 'Items that go together' })).toContainText('goes only together with it.')
         await expectNoBarriers(page)
         await expectNothingCutOff(page)
         await picture(page, testInfo.outputPath('trash-along.png'))

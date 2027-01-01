@@ -152,6 +152,8 @@ interface AskProps {
       the title. Lists move while somebody reads, so the place alone doesn't tell. `null`
       only if the title names it. */
   about: string | readonly string[] | null
+  /** A list with its own order and lines that must stay visible. */
+  details?: ReactNode
   /** Smaller, below that. */
   note?: ReactNode
   /** Beside the title: a `Portrait`, usually. */
@@ -179,6 +181,7 @@ interface AskProps {
 export function Ask({
   title,
   about: given,
+  details,
   note,
   lead,
   children,
@@ -208,6 +211,7 @@ export function Ask({
             {note && <span className="ask-note"><AnyWords>{note}</AnyWords></span>}
           </Heading>
         </div>
+        {details}
         {given && typeof given !== 'string' && <RestOf names={given} />}
         {children && (
           <Text slot="description" elementType="div" className="ask-text">

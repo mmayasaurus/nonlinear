@@ -196,18 +196,17 @@ function List({ label, children, head, startsAtFirst = false, lines, onClose, ..
   // Some screens make their entries in a component of their own. Count those once
   // React Aria has collected them. Filtering must never take the field away.
   const [many, setMany] = useState(() => findInLongList(entries(children)) !== undefined)
-  const search = searching.search ?? (many ? 'Find' : undefined)
+  const [given] = useState(searching.search)
+  const search = given ?? (many ? 'Find' : undefined)
   useLayoutEffect(() => {
-    const menu = its.current
-    if (search || !menu) return
-    const count = () => {
-      if (findInLongList(menu.querySelectorAll('.pop-line').length)) setMany(true)
-    }
-    const changes = new MutationObserver(count)
-    changes.observe(menu, { childList: true, subtree: true })
-    count()
-    return () => { changes.disconnect() }
-  }, [search, lines])
+    // React Aria fills the collection during the first commit. Count wrappers
+    // once after that, even when the caller supplied a search field.
+    let here = true
+    queueMicrotask(() => {
+      if (here && its.current && findInLongList(its.current.querySelectorAll('.pop-line').length)) setMany(true)
+    })
+    return () => { here = false }
+  }, [])
   const opened = useEffectEvent(() => searching.onSearch?.(''))
   useEffect(() => {
     opened()
@@ -317,6 +316,8 @@ function SearchLine({ words, note }: { words: string; note: ReactNode }) {
       <Icon name="search" size={16} />
       <Input
         placeholder={words}
+        onInput={() => { moved.current = false }}
+        onCompositionStart={() => { moved.current = false }}
         onKeyDownCapture={(event) => {
           // React Aria sends every key on to the list. There, outside of any field, Backspace
           // means "one page back" to WebKit. The list has no use for it.

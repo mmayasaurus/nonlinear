@@ -1000,6 +1000,8 @@ test.describe('the command menu', () => {
     await page.keyboard.press('Meta+k')
     await pick(page, 'Switch to Second')
     await expect(page).toHaveURL(/\/team\/TST2\/issues/)
+    // A fading dialog still holds the shortcuts.
+    await expect(page.locator('.veil, .pop')).toHaveCount(0)
     await page.keyboard.press('Meta+k')
     await pick(page, 'Team settings')
     await expect(page).toHaveURL(/\/team\/TST2\/settings$/)

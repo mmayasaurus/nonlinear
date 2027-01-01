@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { colorName, LabelDot } from '../../icons/marks.tsx'
 import { offToWrite, whileAway } from '../../parts/away.ts'
 import { Button, IconButton } from '../../parts/button.tsx'
@@ -8,7 +8,7 @@ import { letGoOfNo, textOf } from '../../parts/drafts.ts'
 import { Field } from '../../parts/field.tsx'
 import { restKeys, type ReturnTo } from '../../parts/hanging.ts'
 import { Windowed } from '../../parts/windowed.tsx'
-import { useNextLine } from '../../parts/lines.ts'
+import { useNextLine, type useLines } from '../../parts/lines.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Menu, MenuItem, MenuRule, MenuSection, SubMenu } from '../../parts/menu.tsx'
 import { Opens } from '../../parts/numbers.tsx'
@@ -58,11 +58,47 @@ export function Labels(props: LabelsProps) {
   const { team, labels, off } = props
   const [adding, setAdding] = useState<'label' | 'group' | null>(null)
   const list = useNextLine()
-  const groups = groupsOf(labels)
-  const lines = groups.flatMap((group): (LabelGroup | LabelView)[] => [group, ...group.labels])
+  const groups = useMemo(() => groupsOf(labels), [labels])
+  const lines = useMemo(() => groups.flatMap((group): (LabelGroup | LabelView)[] => [group, ...group.labels]), [groups])
+  const [long] = useState(lines.length > 50)
+  const virtual = useRef<Pick<ReturnType<typeof useLines>, 'focusOn' | 'returnTo'>>(null)
+  // A virtual row can go out of sight while its dialog is open. The draft
+  // belongs to the old name, even if another window changes the group.
+  const [naming, setNaming] = useState<string | null>(null)
+  const named = naming === null ? undefined : groups.find(({ name }) => name === naming)
+  if (naming !== null && !named) setNaming(null)
+  const renamed = useRef<string | null>(null)
+  useLayoutEffect(() => {
+    const to = renamed.current
+    if (to === null) return
+    const group = groups.find(({ name }) => name === to)
+    if (!group) return
+    renamed.current = null
+    const has = document.activeElement
+    if (has !== document.body && has?.tagName !== 'MAIN') return
+    const button = buttonOf(to)
+    if (button) button.focus()
+    else virtual.current?.focusOn(keyOf(group))
+  }, [groups])
+  const counts = useMemo(() => new Map(props.counts?.labels.map(({ id, issues }) => [id, issues])), [props.counts])
+  const checked = useMemo(() => new Set(props.counts?.owner_checks), [props.counts])
+  const details = (label: LabelView) => {
+    const isOwnLook = checked.has(label.id)
+    const issues = counts.get(label.id) ?? 0
+    const note = isOwnLook ? 'Only you can say that such an issue is done' : label.team === null ? 'For every team' : ''
+    return { isOwnLook, issues, note }
+  }
+  const said = (line: LabelGroup | LabelView) => {
+    if ('labels' in line) {
+      if (line.name === null) return 'Ungrouped'
+      return `Group ${line.name}. Only one of these on an issue${scopeOf(line, team)}, ${line.pickOne ? 'on' : 'off'}`
+    }
+    const { issues, note } = details(line)
+    return [`Label ${line.name}`, line.group, note, issues > 0 && counted(issues, 'issue')].filter(Boolean).join('. ')
+  }
   const draw = (line: LabelGroup | LabelView, Tag: 'div' | 'li') => 'labels' in line
-    ? <Group key={keyOf(line)} {...props} group={line} Tag={Tag} />
-    : <Row key={line.id} {...props} groups={groups} label={line} Tag={Tag} />
+    ? <Group key={keyOf(line)} {...props} group={line} Tag={Tag} onName={setNaming} />
+    : <Row key={line.id} {...props} {...details(line)} groups={groups} label={line} Tag={Tag} />
   const begun = props.useDrafts(aboutOf({ team: team.prefix }))
   const isGroupBegun = isNewGroup(textOf(begun, GROUP), groups)
   const isLabelBegun = !isGroupBegun && textOf(begun, NAME).trim() !== ''
@@ -85,9 +121,9 @@ export function Labels(props: LabelsProps) {
       <div>
         <p className="settings-intro">{labels.length > 10 && `${counted(labels.length, 'label')}. `}Labels sort your issues any way you like. In a group you can allow only one label on each issue.</p>
         <div className="team-list">
-          {lines.length > 50 ? (
-            <Windowed label={`Labels of ${team.name}`} place="labels" className="team-labels" rows={lines} height={47}
-              keyOf={(line) => 'labels' in line ? keyOf(line) : String(line.id)} textOf={(line) => line.name ?? 'Ungrouped'}>
+          {long ? (
+            <Windowed ref={virtual} label={`Labels of ${team.name}`} place="labels" className="team-labels" rows={lines} height={47}
+              keyOf={lineKey} textOf={said} deps={[team, off, props.counts, props.edit, props.useDrafts, props.useField, props.useUnsaved, props.onIssues, props.onJoin, props.onTrash]}>
               {(line) => draw(line, 'div')}
             </Windowed>
           ) : (
@@ -101,6 +137,20 @@ export function Labels(props: LabelsProps) {
         </div>
         <p className="settings-foot">Merging keeps every issue and replaces the first label with the second.</p>
       </div>
+      {named && naming !== null && (
+        <GroupName
+          name={naming} team={team} off={off} useDrafts={props.useDrafts}
+          onClose={() => { setNaming(null) }}
+          returnTo={() => buttonOf(renamed.current ?? naming) ?? virtual.current?.returnTo()}
+          onSave={(to) => {
+            renamed.current = to
+            return props.edit(renamedGroup(named, to)).catch((why: unknown) => {
+              if (renamed.current === to) renamed.current = null
+              throw why
+            })
+          }}
+        />
+      )}
       {adding && <Adding {...props} groups={groups} isGroup={adding === 'group'} onClose={() => { setAdding(null) }} />}
     </div>
   )
@@ -118,25 +168,23 @@ const buttonOf = (name: string) => document.querySelector<HTMLElement>(`[data-pl
     is in it stays there. */
 const keyOf = ({ name, labels }: LabelGroup) => `group ${name === null ? 'none' : String(Math.min(...labels.map(({ id }) => id)))}`
 
+const lineKey = (line: LabelGroup | LabelView) => 'labels' in line ? keyOf(line) : String(line.id)
+
+// The team can't lift a rule that holds for every team.
+const ruleOf = ({ labels }: LabelGroup, team: TeamView) =>
+  labels.find((label) => label.team === null && label.pick_one) ?? labels.find((label) => label.team === team.prefix) ?? labels[0]
+const scopeOf = (group: LabelGroup, team: TeamView) => ruleOf(group, team)?.team === null ? ' · For every team' : ''
+
 /** The head of a group, with what holds for all of it. Its name is kept at each of its labels. */
-function Group({ Tag, team, group, off, edit, useDrafts }: LabelsProps & { Tag: 'div' | 'li'; group: LabelGroup }) {
-  const { name, labels, pickOne } = group
-  // The window belongs to the name for which it was opened. In another window its first label can go
-  // to another group, or the group gets another name. The words stay a draft of the old one then.
-  const [naming, setNaming] = useState<string | null>(null)
-  if (naming !== null && naming !== name) setNaming(null)
-  const more = useRef<HTMLButtonElement>(null)
+function Group({ Tag, team, group, off, edit, useDrafts, onName }: LabelsProps & {
+  Tag: 'div' | 'li'
+  group: LabelGroup
+  onName: (name: string) => void
+}) {
+  const { name, pickOne } = group
   const isBegun = textOf(useDrafts(aboutOf({ team: team.prefix })), nameDraft(name ?? '')).trim() !== ''
-  // With its new name it can stand somewhere else in the list, and loses the focus by that.
-  const wasNamed = useRef(false)
-  useLayoutEffect(() => {
-    if (!wasNamed.current) return
-    wasNamed.current = false
-    if (document.activeElement === document.body) more.current?.focus()
-  }, [name])
-  // The team can't lift a rule that holds for every team.
-  const at = labels.find((label) => label.team === null && label.pick_one) ?? labels.find((label) => label.team === team.prefix) ?? labels[0]
-  const scope = at?.team === null ? ' · For every team' : ''
+  const at = ruleOf(group, team)
+  const scope = scopeOf(group, team)
   return (
     <Tag className="team-line team-group" data-group={headOf(name)} data-key={Tag === 'li' ? headOf(name) : undefined} tabIndex={-1}>
       <h2><Words>{name ?? 'Ungrouped'}</Words></h2>
@@ -152,22 +200,9 @@ function Group({ Tag, team, group, off, edit, useDrafts }: LabelsProps & { Tag: 
           >
             {`Only one of these on an issue${scope}`}
           </Switch>
-          <Menu label={`The group ${name}`} width={220} button={<IconButton ref={more} icon="more" label={`More about the group ${name}`} size={30} iconSize={18} />}>
-            <MenuItem icon="write" off={offToWrite(off)} onAction={() => { setNaming(name) }}>{isBegun ? 'Resume renaming…' : 'Rename…'}</MenuItem>
+          <Menu label={`The group ${name}`} width={220} button={<IconButton icon="more" label={`More about the group ${name}`} size={30} iconSize={18} />}>
+            <MenuItem icon="write" off={offToWrite(off)} onAction={() => { onName(name) }}>{isBegun ? 'Resume renaming…' : 'Rename…'}</MenuItem>
           </Menu>
-          {naming === name && (
-            <GroupName
-              {...{ name, team, off, useDrafts }}
-              onClose={() => {
-                setNaming(null)
-              }}
-              returnTo={() => buttonOf(name) ?? more.current}
-              onSave={(to) => {
-                wasNamed.current = true
-                return edit(renamedGroup(group, to))
-              }}
-            />
-          )}
         </>
       )}
     </Tag>
@@ -234,14 +269,11 @@ function GroupName({ name, team, off, useDrafts, onClose, onSave, returnTo }: Gr
 /** What stands for "in no group" where one can be chosen. No group has an empty name. */
 const NONE = ''
 
-function Row({ Tag, onIssues, label, groups, counts, off, edit, useField, useUnsaved, onJoin, onTrash }: LabelsProps & { Tag: 'div' | 'li'; label: LabelView; groups: readonly LabelGroup[] }) {
+function Row({ Tag, issues, isOwnLook, note, onIssues, label, groups, counts, off, edit, useField, useUnsaved, onJoin, onTrash }: LabelsProps & { Tag: 'div' | 'li'; issues: number; isOwnLook: boolean; note: string; label: LabelView; groups: readonly LabelGroup[] }) {
   const { id, name, color, group } = label
   const writing = useField({ label: id }, 'name', name)
   const isSaving = isBeingSaved(useUnsaved({ label: id }))
   const [isOpen, setOpen] = useState(false)
-  const issues = counts && (counts.labels.find((one) => one.id === id)?.issues ?? 0)
-  // The server goes by the name of this one, so it keeps it, and can't be joined.
-  const isOwnLook = counts?.owner_checks.includes(id) === true
   const change = (changes: Edit['changes']) => {
     if (off === undefined) edit([{ what: { label: id }, changes }]).catch(quietly)
   }
@@ -252,9 +284,9 @@ function Row({ Tag, onIssues, label, groups, counts, off, edit, useField, useUns
         <NameInPlace label={`Name of ${name}`} {...{ name, writing, isOpen, isSaving, off }} isFixed={isOwnLook} onOpen={setOpen} />
       </span>
       <span className="team-line-note">
-        {isOwnLook ? 'Only you can say that such an issue is done' : label.team === null ? 'For every team' : ''}
+        {note}
       </span>
-      <span className="team-line-count">{issues !== undefined && issues > 0 && (
+      <span className="team-line-count">{issues > 0 && (
         <Opens label={`${counted(issues, 'issue')} with ${name}: show the issues`} onPress={() => { onIssues(label) }}>{counted(issues, 'issue')}</Opens>
       )}</span>
       <Menu label={name} width={248} button={<IconButton icon="more" label={`More about ${name}`} size={30} iconSize={18} />}>

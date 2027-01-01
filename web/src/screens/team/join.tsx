@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { LabelDot } from '../../icons/marks.tsx'
 import { Button } from '../../parts/button.tsx'
 import { Choices } from '../../parts/choices.tsx'
@@ -34,6 +35,7 @@ const called = ({ group, name }: LabelView) => (group === null ? name : `${group
 
 /** Which label another one is joined with, and what becomes of their issues. */
 export function LabelJoin({ label, others, issuesOf, chosen, onChoose, before, problem, onJoin, onClose, returnTo, isSaving, refused, off }: LabelJoinProps) {
+  const [long] = useState(others.length > 12)
   const options = {
     label: 'The other label',
     off: isSaving ? 'Merging labels…' : undefined,
@@ -60,7 +62,7 @@ export function LabelJoin({ label, others, issuesOf, chosen, onChoose, before, p
       }
     >
       <div className="team-new">
-        {others.length === 0 ? <p>No other labels can merge with this one.</p> : others.length > 12 ? (
+        {!long && others.length === 0 ? <p>No other labels can merge with this one.</p> : long ? (
           <Picker {...options} none="Choose a label" look="field" />
         ) : (
           <Choices {...options} hideLabel look="lines" />

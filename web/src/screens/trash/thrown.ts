@@ -116,7 +116,7 @@ export function heldInWords({ kind, holds, on, author, fact, project, shared_pro
     chosen. Only what the list tells is in here: what is on an issue, and the issues of a team.
     That a project, a label or an entry of the shared brain belongs to a team or a project that
     goes, the list doesn't say. Then only the server's own no names it. */
-export function goesOnlyWith(items: readonly TrashItem[], chosen: readonly TrashItem[], onNames?: (names: string[]) => void): string[] {
+export function goesOnlyWith(items: readonly TrashItem[], chosen: readonly TrashItem[], onNames?: (names: string[], key: string, where: string) => void): string[] {
   const selected = new Set(chosen)
   const left = items.filter((item) => !selected.has(item))
   if (left.length === 0) return []
@@ -132,7 +132,7 @@ export function goesOnlyWith(items: readonly TrashItem[], chosen: readonly Trash
     const [is, goes, them] = own.length === 1 ? ['is', 'goes', 'it'] : ['are', 'go', 'them']
     const where = one.kind === 'issue' ? `on ${one.id}` : `in the team ${one.title}`
     const names = own.map(calledInTrash)
-    onNames?.(names)
+    if (names.length > 3) onNames?.(names, keyOf(one), where)
     return `${few(names)} ${is} ${where} and ${goes} only together with it. Tick ${them} too, or put ${them} back first.`
   })
 }

@@ -1,9 +1,11 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import type { IconName } from '../../icons/icons.ts'
 import { FromOutside, ProjectMark, StatusMark } from '../../icons/marks.tsx'
 import { useClock, When, when } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
+import { clockNow } from '../../parts/clock.ts'
+import { dayAt } from '../../parts/days.ts'
 import { useChosen } from '../../parts/chosen.ts'
 import { Dialog } from '../../parts/dialog.tsx'
 import { Empty } from '../../parts/empty.tsx'
@@ -77,23 +79,28 @@ const kinds: Record<TrashKind, string> = {
 /** The trash. Nothing in it is gone. */
 export function Trash({ trash, onPutBack, puttingBack, onEmpty, refused = [], problem, off }: TrashProps) {
   const { items } = trash
-  const busy = new Set(puttingBack.map(keyOf))
+  const [long] = useState(items.length > 50)
+  const busy = useMemo(() => new Set(puttingBack.map(keyOf)), [puttingBack])
+  const today = useClock(dayAt)
+  const now = clockNow()
   const still = stillThere(trash)
   const [search, setSearch] = useState('')
   const [kind, setKind] = useState<TrashKind | 'all'>('all')
   const words = normalize(search)
-  const terms = words.split(' ')
-  const visible = items.filter((item) => (kind === 'all' || item.kind === kind) &&
-    (!words || matches(`${calledInTrash(item)} ${heldInWords(item)} ${whoDid(item.by)}`, terms)))
+  const visible = useMemo(() => {
+    const terms = words.split(' ')
+    return items.filter((item) => (kind === 'all' || item.kind === kind) &&
+      (!words || matches(`${calledInTrash(item)} ${heldInWords(item)} ${whoDid(item.by)}`, terms)))
+  }, [items, kind, words])
   const choices = new Set(items.map((item) => item.kind))
   if (kind !== 'all') choices.add(kind)
-  const { chosen, choose } = useChosen({
-    shown: [{ id: 'trash', keys: visible.map(keyOf) }],
-    isOwn: (key) => busy.has(key) || items.some((item) => keyOf(item) === key),
-  })
+  const isOwn = (key: string) => busy.has(key) || items.some((item) => keyOf(item) === key)
+  const shown = useMemo(() => [{ id: 'trash', keys: visible.map(keyOf) }], [visible])
+  const { chosen, choose } = useChosen({ shown, isOwn })
   const selected = visible.filter((item) => chosen.has(keyOf(item)))
   // When a line goes, the next one has the focus, and never a button in it.
   const list = useNextLine()
+  const noMatches = <Quiet><p role="status">No matches. Try another search or kind.</p></Quiet>
   const line = (item: TrashItem) => <>
     <Tick label={`Select ${calledInTrash(item)}`} hideLabel isSelected={chosen.has(keyOf(item))}
       onChange={(on) => {
@@ -194,9 +201,11 @@ export function Trash({ trash, onPutBack, puttingBack, onEmpty, refused = [], pr
           </Empty>
         </Quiet>
       ) : (
-        visible.length > 50 ? (
+        long ? (
           <Windowed label="Items in Trash" place="trash" className="thrown-scroll" rows={visible} height={58}
-            keyOf={keyOf} textOf={calledInTrash} isOwn={(key) => busy.has(key)}>
+            keyOf={keyOf} isOwn={isOwn} empty={noMatches} deps={[chosen, busy, off, onPutBack, today]}
+            textOf={(item) => [calledInTrash(item), heldInWords(item), item.outside && 'From outside', whoDid(item.by),
+              when(item.at, now, dayAt(item.at) === today ? 'at' : 'on')].filter(Boolean).join('. ')}>
             {(item) => <div className="thrown-line">{line(item)}</div>}
           </Windowed>
         ) : (
@@ -204,7 +213,7 @@ export function Trash({ trash, onPutBack, puttingBack, onEmpty, refused = [], pr
             <ul ref={list} data-plain-list>
               {visible.map((item) => <li key={keyOf(item)} data-key={keyOf(item)} className="thrown-line">{line(item)}</li>)}
             </ul>
-            {visible.length === 0 && <Quiet><p role="status">No matches. Try another search or kind.</p></Quiet>}
+            {visible.length === 0 && noMatches}
           </Scroller>
         )
       )}
@@ -304,7 +313,8 @@ function Emptying({ trash, onClose, onRemove, isRemoving, drafts: asked, error =
   const [typed, setTyped] = useState(asked ? WORD : '')
   const { items, in_backups_until: until, other_copies: copies } = trash
   // Something can be put back meanwhile, in another window. Then it isn't among them any more.
-  const chosen = items.filter((item) => ticked.has(keyOf(item)))
+  const [long] = useState(items.length > 50)
+  const chosen = useMemo(() => items.filter((item) => ticked.has(keyOf(item))), [items, ticked])
   const drafts = draftsFor(chosen, asked)
   // A new line can turn “Deselect all” into “Select all” while the key is down.
   // A restore in another window can also change what would be removed.
@@ -328,6 +338,7 @@ function Emptying({ trash, onClose, onRemove, isRemoving, drafts: asked, error =
   const untilDay = useClock((now) => (until === null ? '' : when(until, now, 'plain')))
   // While it removes, what is ticked is what goes. Nothing can be added to it.
   const busy = off ?? (isRemoving ? 'Not while these are being removed' : undefined)
+  const consequence = (item: TrashItem) => ticked.has(keyOf(item)) ? heldInWords(item) : 'Stays in Trash'
   const line = (item: TrashItem, Tag: 'div' | 'li') => {
     const key = keyOf(item)
     return (
@@ -350,13 +361,16 @@ function Emptying({ trash, onClose, onRemove, isRemoving, drafts: asked, error =
           <Title>{calledInTrash(item)}</Title>
         </span>
         <small>
-          <Words>{ticked.has(key) ? heldInWords(item) : 'Stays in Trash'}</Words>
+          <Words>{consequence(item)}</Words>
         </small>
       </Tag>
     )
   }
-  const together: string[][] = []
-  const along = goesOnlyWith(items, chosen, (names) => { together.push(names) })
+  const { together, along } = useMemo(() => {
+    const together: { names: string[]; key: string; where: string }[] = []
+    const along = goesOnlyWith(items, chosen, (names, key, where) => { together.push({ names, key, where }) })
+    return { together, along: along.join(' ') }
+  }, [items, chosen])
   const list = useNextLine()
   const close = () => {
     if (!isRemoving) onClose()
@@ -444,8 +458,9 @@ function Emptying({ trash, onClose, onRemove, isRemoving, drafts: asked, error =
           {isAll ? 'Deselect all' : 'Select all'}
         </Button>
       </div>
-      {items.length > 50 ? (
-        <Windowed label="Items in Trash" place="empty-trash" className="empty-scroll" rows={items} height={40} keyOf={keyOf} textOf={calledInTrash}>
+      {long ? (
+        <Windowed label="Items in Trash" place="empty-trash" className="empty-scroll" rows={items} height={40} keyOf={keyOf}
+          deps={[ticked, busy, onChange]} textOf={(item) => `${calledInTrash(item)}. ${consequence(item)}`}>
           {(item) => line(item, 'div')}
         </Windowed>
       ) : (
@@ -454,14 +469,8 @@ function Emptying({ trash, onClose, onRemove, isRemoving, drafts: asked, error =
         </Scroller>
       )}
       {/* It is there before it has words, or VoiceOver wouldn't read them when they come. */}
-      <div className="empty-along" role="status">
-        {along.map((sentence, i) => (
-          <div key={i}>
-            <Words>{sentence}</Words>
-            <RestOf label="Items that go together" names={together[i] ?? []} />
-          </div>
-        ))}
-      </div>
+      <div className="empty-along" role="status" aria-label="Items that go together">{along && <Words>{along}</Words>}</div>
+      {together.map(({ key, names, where }) => <RestOf key={key} label={`Items ${where}`} names={names} />)}
       <p className="empty-warning">
         <strong>This can’t be undone.</strong> History still shows who did what and when. The text is gone.{' '}
         {keptElsewhere(until === null ? null : untilDay, copies, hasFiles, trash.backup_folder_unreadable)}

@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { memo, useEffect, useState, type ReactNode } from 'react'
 import { Windowed } from '../../parts/windowed.tsx'
 import { Icon } from '../../icons/icon.tsx'
 import { FromOutside } from '../../icons/marks.tsx'
@@ -11,9 +11,10 @@ import { AsNamed } from '../said/folder-name.tsx'
 import { counted, sizeInWords, typeName } from '../said/said.ts'
 import type { PracticeProps } from './parts.tsx'
 
-export function Report({ report, useMissingUrl }: {
+// Progress is checked on the clock. The report stays the same between copies.
+export const Report = memo(function Report({ report, missingUrl }: {
   report: NonNullable<PracticeProps['report']>
-  useMissingUrl?: PracticeProps['useMissingUrl']
+  missingUrl?: PracticeProps['missingUrl']
 }) {
   // Copies made before the separate counts were saved have only the original text.
   if (!('lines' in report)) return <section className="practice-box">
@@ -41,8 +42,9 @@ export function Report({ report, useMissingUrl }: {
     </section>
     {missing.length > 0 && <section className="practice-box">
       <h3>{counted(missing.length, 'item')} missing</h3>
-      <ReportLines label="Missing items" place="missing" rows={missing} textOf={(item) => item.name || item.id}>
-        {(item) => <Missing item={item} useMissingUrl={useMissingUrl} />}
+      <ReportLines label="Missing items" place="missing" rows={missing} textOf={(item) =>
+        [typeName(item.kind), item.name, item.outside && 'From outside', item.name !== item.id && item.id, item.why].filter(Boolean).join('. ')}>
+        {(item) => <Missing key={item.id} item={item} missingUrl={missingUrl} />}
       </ReportLines>
     </section>}
     {kept.length > 0 && <section className="practice-box">
@@ -52,7 +54,8 @@ export function Report({ report, useMissingUrl }: {
     </section>}
     {odd.length > 0 && <section className="practice-box">
       <h3>Things to check ({number(odd.length)})</h3>
-      <ReportLines label="Things to check" place="odd" rows={odd.toSorted((a, b) => Number(b.incomplete) - Number(a.incomplete))} textOf={(item) => item.what}>
+      <ReportLines label="Things to check" place="odd" rows={odd.toSorted((a, b) => Number(b.incomplete) - Number(a.incomplete))} textOf={(item) =>
+        [typeName(item.kind), item.what, number(item.count), item.outside && 'From outside', item.id, item.incomplete && 'Incomplete', item.why].filter(Boolean).join('. ')}>
         {(item) => <div>
           <strong><AsNamed>{typeName(item.kind)}</AsNamed> · <AsNamed>{item.what}</AsNamed> ({number(item.count)})</strong>
           {item.outside && <FromOutside />}
@@ -75,7 +78,9 @@ export function Report({ report, useMissingUrl }: {
     </div>}
     <p>The count took {took_ms < 1000 ? counted(took_ms, 'millisecond') : counted(Math.round(took_ms / 1000), 'second')}.</p>
   </>
-}
+})
+
+const lineKey = (_: unknown, i: number) => String(i)
 
 function ReportLines<T>({ label, place, rows, textOf, children }: {
   label: string
@@ -84,14 +89,21 @@ function ReportLines<T>({ label, place, rows, textOf, children }: {
   textOf: (row: T) => string
   children: (row: T) => ReactNode
 }) {
-  if (rows.length <= 12) return rows.map((row, i) => <div key={i}>{children(row)}</div>)
+  const [long] = useState(rows.length > 12)
+  if (!long) return rows.map((row, i) => <div key={i}>{children(row)}</div>)
   // A saved report doesn't change, and several lines can name the same issue.
   return <Windowed label={label} place={place} className="practice-lines" rows={rows} height={76}
-    keyOf={(_, i) => String(i)} textOf={textOf}>{children}</Windowed>
+    keyOf={lineKey} textOf={textOf}>{children}</Windowed>
 }
 
-function Missing({ item, useMissingUrl = () => null }: { item: PracticeMissing; useMissingUrl: PracticeProps['useMissingUrl'] }) {
-  const url = useMissingUrl(item.id)
+function Missing({ item, missingUrl }: { item: PracticeMissing; missingUrl: PracticeProps['missingUrl'] }) {
+  const [url, setUrl] = useState<string | null>(null)
+  useEffect(() => {
+    if (!missingUrl || !item.id) return
+    let here = true
+    missingUrl(item.id).then((link) => { if (here) setUrl(link) }, () => { if (here) setUrl(null) })
+    return () => { here = false }
+  }, [item.id, missingUrl])
   return <div className="practice-missing-row">
     <div>
       <strong><AsNamed>{typeName(item.kind)}</AsNamed> · <AsNamed>{item.name || item.id}</AsNamed></strong>

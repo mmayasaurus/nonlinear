@@ -35,6 +35,7 @@ interface MoveTeamProps {
 export function MoveTeam({ rows, known, openIn, onClose, onMove, isSaving, refused, off }: MoveTeamProps) {
   const from = new Set(rows.map(({ team }) => team))
   const others = known.teams.filter(({ prefix }) => from.size > 1 || !from.has(prefix))
+  const [long] = useState(others.length > 12)
   const [chosen, setChosen] = useState<string | null>(others.length === 1 ? (others[0]?.prefix ?? null) : null)
   const team = others.find(({ prefix }) => prefix === chosen)
   const [first] = rows
@@ -66,9 +67,9 @@ export function MoveTeam({ rows, known, openIn, onClose, onMove, isSaving, refus
       }
     >
       <RestOf names={ids} />
-      {others.length === 0 ? (
+      {!long && others.length === 0 ? (
         <p>There is no other team yet.</p>
-      ) : others.length > 12 ? (
+      ) : long ? (
         <Picker label="Team" none="Choose a team" look="field" value={chosen} onChange={setChosen}
           choices={others.map(({ prefix, name }) => ({ id: prefix, name, note: `${prefix} · ${String(openIn(prefix))} open` }))} />
       ) : (

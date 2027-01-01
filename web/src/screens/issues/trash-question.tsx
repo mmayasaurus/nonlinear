@@ -2,6 +2,8 @@ import { useEffect, useEffectEvent, useState } from 'react'
 import { Button } from '../../parts/button.tsx'
 import type { Anchor, ReturnTo } from '../../parts/hanging.ts'
 import { listed } from '../../parts/listed.ts'
+import { LongList } from '../../parts/long-list.tsx'
+import { Words } from '../../parts/long-words.tsx'
 import { Ask } from '../../parts/popup.tsx'
 import { toast } from '../../parts/toast.tsx'
 import { hadOf } from '../../store/ops.ts'
@@ -50,11 +52,21 @@ export function TrashQuestion({ rows, known, onYes, onClose, off, isOpen, ...whe
   const [first, ...others] = rows
   const isOne = others.length === 0
   const them = isOne ? 'it' : 'them'
+  const claims = rows.length > 3 ? rows.filter(({ claim }) => claim !== null) : []
+  const hasClaims = claims.length > 0
+  const ordered = hasClaims ? [...claims, ...rows.filter(({ claim }) => claim === null)] : rows
   return (
     <Ask
       {...where}
       title={`Put ${isOne ? (first?.id ?? 'it') : issues(rows.length)} in the trash?`}
-      about={isOne ? (first?.title ?? '') : rows.map(({ id, claim }) => rows.length > 3 && claim ? `${id} (${whoName(claim.crew)})` : id)}
+      about={isOne ? (first?.title ?? '') : hasClaims ? null : rows.map(({ id }) => id)}
+      details={hasClaims && (
+        <LongList label="Issues" rows={ordered} first={3} keep={({ claim }) => claim !== null}>
+          {(shown) => <ul>{shown.map(({ id, claim }) => (
+            <li key={id} data-key={id}><Words>{claim ? `${id} (${whoName(claim.crew)})` : id}</Words></li>
+          ))}</ul>}
+        </LongList>
+      )}
       width={348}
       isOpen={isOpen}
       onClose={onClose}
@@ -74,7 +86,7 @@ export function TrashQuestion({ rows, known, onYes, onClose, off, isOpen, ...whe
         </>
       }
     >
-      {rows.length > 3 && rows.some(({ claim }) => claim) && <span>All claims on these issues end. Each agent is told at its next step.</span>}
+      {hasClaims && <span>{claims.length === 1 ? 'One claim ends. The agent is told' : `${String(claims.length)} claims end. Each agent is told`} at its next step.</span>}
       {rows.length <= 3 && claimsOf(rows).map(({ crew, ids }) => (
         <span key={crew} className="issue-several-claim">
           <Face name={crew} known={known} size={22} />
