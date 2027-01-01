@@ -15,14 +15,17 @@ async function compare(row: Locator, focus: Locator, dots: Locator, first = 'Ope
     () => focus.press('Shift+F10'),
     () => focus.press('ContextMenu'),
   ]) {
-    await open()
-    await expect(items.first()).toHaveText(first)
-    if (kind === 'inbox' || kind === 'waiting') {
-      await expect(items.nth(1)).toHaveText('Copy link')
-    } else if (first === 'Open in new tab') {
-      await expect(items.nth(1)).toHaveText('Pin to sidebar')
-      await expect(items.nth(2)).toHaveText('Copy link')
-    }
+    // What still arrives on a page can move its lines, and a menu goes when its line moves.
+    await expect(async () => {
+      if (await menu.count() === 0) await open()
+      await expect(items.first()).toHaveText(first, { timeout: 2000 })
+      if (kind === 'inbox' || kind === 'waiting') {
+        await expect(items.nth(1)).toHaveText('Copy link', { timeout: 2000 })
+      } else if (first === 'Open in new tab') {
+        await expect(items.nth(1)).toHaveText('Pin to sidebar', { timeout: 2000 })
+        await expect(items.nth(2)).toHaveText('Copy link', { timeout: 2000 })
+      }
+    }).toPass()
     if (lines) await expect(words).toHaveText(lines)
     else lines = await words.allTextContents()
     await page.keyboard.press('Escape')
