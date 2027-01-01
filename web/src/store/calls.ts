@@ -50,6 +50,7 @@ import type { CodeFolder } from '../wire/CodeFolder.ts'
 import type { CodeLook } from '../wire/CodeLook.ts'
 import type { CommentView } from '../wire/CommentView.ts'
 import type { CompanyKeys } from '../wire/CompanyKeys.ts'
+import type { CrewTalkView } from '../wire/CrewTalkView.ts'
 import type { CrewMember } from '../wire/CrewMember.ts'
 import type { DraftView } from '../wire/DraftView.ts'
 import type { Emptied } from '../wire/Emptied.ts'
@@ -405,6 +406,8 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   project_updates: import('../wire/UpdatesPage.ts').UpdatesPage
   named_in: NamedIn[]
   history: HistoryLine[]
+  crew_talk: CrewTalkView
+  set_crew_talk: number[]
   pauses: PauseView[]
   preview_undo: UndoAll
   can_go_back: CanGoBack
@@ -823,6 +826,8 @@ const windowKinds = {
   project_updates: 'looks',
   named_in: 'looks',
   history: 'looks',
+  crew_talk: 'looks',
+  set_crew_talk: 'changes',
   pauses: 'looks',
   preview_undo: 'looks',
   can_go_back: 'looks',

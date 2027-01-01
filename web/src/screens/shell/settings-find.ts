@@ -4,7 +4,7 @@ import { plain } from '../../parts/plain.ts'
 import type { Color } from '../../theme/palettes.ts'
 import type { CrewMember } from '../../wire/CrewMember.ts'
 import { crewSearch } from '../crew/settings-search.ts'
-import { doingNow } from '../crew/words.ts'
+import { doingFor } from '../crew/words.ts'
 import { preferencesSearch } from '../preferences/settings-search.ts'
 import { addressOf, agentPage, type Built } from './screen.ts'
 
@@ -83,6 +83,7 @@ export interface OnShiftAgent {
   id: number
   name: string
   portrait: string | null
+  strengths?: string
   state: string
   color: Color
   loud: boolean
@@ -264,13 +265,15 @@ export function settingsTarget(
 export function onShiftFrom(members: readonly CrewMember[], crewHref: string): OnShiftAgent[] {
   return members
     .filter(({ crew }) => crew.on_shift)
-    .map(({ crew, work }) => {
-      const { word, color } = doingNow(work, crew.on_shift)
+    .map((member) => {
+      const { crew } = member
+      const { word, color } = doingFor(member)
       const loud = color === 'ask' || color === 'stuck' || color === 'prog'
       return {
         id: crew.id,
         name: crew.name,
         portrait: crew.portrait,
+        ...(crew.strengths && { strengths: crew.strengths }),
         state: word,
         color: loud ? color : 'mut',
         loud,

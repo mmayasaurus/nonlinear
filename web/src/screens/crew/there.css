@@ -88,6 +88,7 @@
     }
   }
 
+  .there-row:has(.crew-select) .there-who { padding-left: 23px; }
   .there-who {
     .there-name > :is(strong, small) {
       display: inline;
@@ -100,6 +101,7 @@
   .there-now-below[data-loud] {
     font-weight: 600;
   }
+  .there-runs small, .there-heard small { display: block; color: var(--mut); }
   .there-heard {
     /* Over the button that nobody sees yet, so nothing stands on the words. A press goes to
        the button all the same. */
@@ -119,7 +121,8 @@
      link. A press on its words is one on the line. */
   .there-give {
     position: absolute;
-    inset: 0 45% 0 calc(24% + 7px);
+    /* Leave the middle of the link clear even with a wide font. */
+    inset: 0 calc(50% + 12px) 0 calc(24% + 7px);
     display: flex;
     align-items: center;
     gap: 9px;
@@ -130,6 +133,7 @@
       overflow-wrap: anywhere;
     }
     .button {
+      flex-shrink: 0;
       pointer-events: auto;
     }
   }

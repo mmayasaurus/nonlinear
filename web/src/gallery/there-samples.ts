@@ -40,8 +40,8 @@ const january9 = () => {
   return new Date(at.getFullYear(), at.getMonth(), at.getDate() + 11, 8).getTime()
 }
 export const nearly: NearlyUsed = {
-  account: 'Codex', used: 91, runs_out: ago(-125), full_again: january9(),
-  has: { crew: 3, issue: 'TST-21', title: 'Bring issues over from another tracker' }, could: { crew: 8, account: 'Claude, account 2', used: 33 },
+  account: 'Codex', allowance: 'This week', used: 91, runs_out: ago(-125), full_again: january9(),
+  has: { crew: 3, issue: 'TST-21', title: 'Bring issues over from another tracker' }, could: { crew: 8, allowance: '5 hours', used: 33 },
 }
 
 const evening = () => new Date(now).setHours(18, 0, 0, 0)

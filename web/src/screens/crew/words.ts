@@ -1,4 +1,5 @@
 import type { Color } from '../../theme/palettes.ts'
+import type { CrewMember } from '../../wire/CrewMember.ts'
 import type { CrewView } from '../../wire/CrewView.ts'
 import programs from '../../wire/programs.json' with { type: 'json' }
 import type { AiProgram } from '../../wire/AiProgram.ts'
@@ -29,6 +30,20 @@ export interface Doing {
   /** In the list: "Working on TST-14". */
   words: string
   color: Color
+}
+
+// Only for display. Editing the agent still changes its next run.
+export function runningAs({ crew, plan }: Pick<CrewMember, 'crew' | 'plan'>): CrewView {
+  return plan ? { ...crew, account: plan.account, family: plan.family } : crew
+}
+
+// A resting agent still holds its issues. They don’t mean it’s working.
+export function doingFor({ work, crew, plan }: CrewMember, isAskedToStop = false): Doing {
+  if (plan?.resting && !isAskedToStop) {
+    const word = plan.out_of_plan ? 'Out of plan' : 'Resting'
+    return { word, words: word, color: plan.out_of_plan ? 'stuck' : 'mut' }
+  }
+  return doingNow(work, crew.on_shift, isAskedToStop)
 }
 
 /** What an agent is doing right now. Whoever isn't on shift isn't working, whatever it still
