@@ -131,6 +131,9 @@
     font-size: 13px;
     pointer-events: none;
   }
+  .calendar-day-head > .row-actions {
+    pointer-events: auto;
+  }
   button.calendar-number {
     min-width: 24px;
     height: 24px;

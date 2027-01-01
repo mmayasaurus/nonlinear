@@ -536,24 +536,6 @@ test('whoever goes somewhere else by the keyboard after an agent moved their car
   await isThere(page, page.getByRole('menu', { name: 'Status of TST-40' }))
 })
 
-test('a key in the moment after a menu was closed by hand, before the focus is back, takes the rest of the word with it', async ({ page }) => {
-  await still(page, { layout: 'board' })
-  await row(page, 'TST-17').focus()
-  await page.keyboard.press('p')
-  await isThere(page, page.getByRole('menuitemradio', { name: 'Low' }))
-  await page.keyboard.press('Escape')
-  await isNowhere(page)
-  // Nothing hears this one. Without its "s", "a" would open the owners of the card.
-  await page.keyboard.press('s')
-  await isFocused(page, 'TST-17')
-  const before = await sent(page)
-  await page.keyboard.type('canceled')
-  await page.keyboard.press('Enter')
-  await page.clock.runFor(100)
-  await expect(page.getByRole('menu')).toHaveCount(0)
-  expect(await sent(page)).toEqual(before)
-})
-
 test('while nothing has the focus and it isn’t on its way, no key is held back', async ({ page }) => {
   await still(page, { rows: '200' })
   await isNowhere(page)
@@ -571,18 +553,18 @@ test('while nothing has the focus and it isn’t on its way, no key is held back
   expect(heard.atPage).toEqual(keys)
 })
 
-test('Esc twice in a row after a menu: the second one makes no key rest', async ({ page }) => {
+test('Esc in a menu gives the focus back at once, and the next key counts, also after a second Esc', async ({ page }) => {
   await still(page, { layout: 'board' })
-  await row(page, 'TST-17').focus()
-  await page.keyboard.press('p')
-  await isThere(page, page.getByRole('menuitemradio', { name: 'Low' }))
-  await page.keyboard.press('Escape')
-  await isNowhere(page)
-  // Nothing hears this one either, but it is no part of a word, and nothing follows from it.
-  await page.keyboard.press('Escape')
-  await isFocused(page, 'TST-17')
-  await page.keyboard.press('s')
-  await isThere(page, page.getByRole('menu', { name: 'Status of TST-17' }))
+  for (const times of [1, 2]) {
+    await row(page, 'TST-17').focus()
+    await page.keyboard.press('p')
+    await isThere(page, page.getByRole('menuitemradio', { name: 'Low' }))
+    for (let i = 0; i < times; i++) await page.keyboard.press('Escape')
+    await expect(row(page, 'TST-17')).toBeFocused()
+    await page.keyboard.press('s')
+    await isThere(page, page.getByRole('menu', { name: 'Status of TST-17' }))
+    await page.keyboard.press('Escape')
+  }
 })
 
 test('Tab from nowhere is no lost key: what is pressed after it works at once', async ({ page }) => {

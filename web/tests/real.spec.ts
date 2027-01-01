@@ -282,7 +282,6 @@ test.describe('the list and the board', () => {
     await seen(page)
     await row(page, id).focus()
     await page.keyboard.press('Meta+k')
-    await page.getByRole('menuitem', { name: 'View', exact: true }).click()
     await page.getByRole('menuitem', { name: /^Preview issue/ }).click()
     const look = page.getByRole('region', { name: `A look at ${id}` })
     await expect(look).toContainText('The first bath is done.')

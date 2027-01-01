@@ -1331,12 +1331,13 @@ test('the window is drawn while the browser tells sizes, and the place of the me
   const page = await openWindow({ ...shell, path: '/waiting' })
   const edge = page.getByRole('separator', { name: 'Sidebar width' })
   await expect(edge).toHaveAttribute('aria-valuenow', '236')
-  // Something deep in the page gets another size, and whoever hears it makes the window draw at
-  // once, as React Aria's long lists do.
+  // Something in the page gets another size, and whoever hears it makes the window draw at once, as
+  // React Aria's long lists do. It lies less deep than the lists of a screen: the browser still tells
+  // those in the same round.
   await edge.evaluate(async (line) => {
     const deep = document.createElement('div')
     deep.style.cssText = 'position: fixed; width: 10px; height: 10px'
-    line.parentElement?.querySelector('.side-entry')?.append(deep)
+    line.parentElement?.append(deep)
     const picture = () => new Promise((done) => requestAnimationFrame(() => setTimeout(done)))
     let isReady = false
     const drawn = new Promise<void>((done) => {
