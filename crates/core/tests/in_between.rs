@@ -1511,6 +1511,76 @@ fn whoever_comes_back_owns_nothing_beside_one_who_was_given_it() {
 
 // ---- What came in since it is back ----
 
+#[test]
+fn undoing_a_restoration_asks_about_a_new_page_file() {
+    use nonlinear_wire::NewPage;
+    let b = Bench::quick();
+    let s = &b.store;
+    let project = s.add_project(&owner_ctx(), new_project("Win")).unwrap();
+    let page = s
+        .new_page(
+            &owner_ctx(),
+            &NewPage {
+                name: "Pictures".into(),
+                project: Some(project),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    trash(&b, TrashKind::Project, project);
+    put_back(&b, TrashKind::Project, project);
+    let back = newest_event(&b);
+    let (sha, _) = s.save_blob(&owner_ctx(), &b"diagram"[..]).unwrap();
+    let file = s
+        .attach_to_page(&owner_ctx(), page, "diagram.png", &sha, None, None)
+        .unwrap();
+    let (over, _) = asked(&b, back);
+    assert!(over[0].now.as_deref().unwrap().contains("diagram.png"));
+    assert!(s.page(&owner_ctx(), page, None).is_ok());
+    assert!(s.page_file(&owner_ctx(), file.id).is_ok());
+
+    // With a second live page the file stays accessible.
+    s.new_page(
+        &owner_ctx(),
+        &NewPage {
+            name: "Elsewhere".into(),
+            text: format!("[diagram](/file/{})", file.id),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    s.undo(&owner_ctx(), back, None).unwrap();
+    assert!(s.page_file(&owner_ctx(), file.id).is_ok());
+}
+
+#[test]
+fn undoing_a_restoration_asks_about_new_project_updates() {
+    let b = Bench::quick();
+    let s = &b.store;
+    let project = s.add_project(&owner_ctx(), new_project("Win")).unwrap();
+    trash(&b, TrashKind::Project, project);
+    put_back(&b, TrashKind::Project, project);
+    let back = newest_event(&b);
+    let fine = nonlinear_wire::ProjectHealth::OnTrack;
+    s.publish_update(&owner_ctx(), project, None, fine, "Published")
+        .unwrap();
+    let draft = s
+        .draft_update(&owner_ctx(), "Win", None, fine, "Draft")
+        .unwrap();
+    let (over, _) = asked(&b, back);
+    let names = over[0].now.as_deref().unwrap();
+    assert_eq!(names.matches("update").count(), 2, "{names}");
+    assert!(names.contains("draft"), "{names}");
+
+    trash(&b, TrashKind::Project, project);
+    put_back(&b, TrashKind::Project, project);
+    let back = newest_event(&b);
+    s.draft_update(&owner_ctx(), "Win", Some(draft), fine, "Revised")
+        .unwrap();
+    let (over, _) = asked(&b, back);
+    assert!(over[0].now.as_deref().unwrap().contains("draft"));
+}
+
 /// Whoever puts a project into the trash by hand sees what goes along. Whoever takes back that
 /// it came out sees only an old line, and an agent can have filed the work of an hour since.
 #[test]
@@ -1532,6 +1602,7 @@ fn a_project_goes_with_what_came_in_since_only_once_the_owner_knows() {
         let project = Some(project);
         b.store.learn(&a.ctx(), "learned", words, None, project)
     };
+    let (_, note) = common::bin::annotated(&b, &was_there);
     let old_fact = learn("The old one").unwrap();
     trash(&b, TrashKind::Issue, &by_itself);
     let goes_and_comes_back = || {
@@ -1597,6 +1668,17 @@ fn a_project_goes_with_what_came_in_since_only_once_the_owner_knows() {
     let undone = b.store.undo(&owner_ctx(), back, None).unwrap();
     assert_eq!(undone.message, "The project \"Win\" is in Trash again.");
     assert!(b.store.view_issue(&was_there).is_err());
+
+    let back = b
+        .store
+        .undo(&owner_ctx(), undone.events[0], None)
+        .unwrap()
+        .events[0];
+    b.store
+        .answer_note(&owner_ctx(), note, "New reply", false, None)
+        .unwrap();
+    let (over, _) = asked(&b, back);
+    assert!(over[0].now.as_deref().unwrap().contains("reply"));
 }
 
 /// Only the team itself is marked then, so nothing says of what is in it that it went along.
