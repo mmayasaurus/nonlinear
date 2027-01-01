@@ -206,7 +206,10 @@ impl Store {
                     return Ok(true);
                 }
             }
-            Ok(!notice.screens.is_empty()
+            Ok((!notice.screens.is_empty()
+                && by_hand(conn, crew)?
+                    .iter()
+                    .any(|(id, _)| notice.screens.contains(id)))
                 || !notice.notes.is_empty()
                 || !notice.rooms.is_empty()
                 || (!notice.code.is_empty()
@@ -359,9 +362,10 @@ fn saved_files(
 
 fn by_hand(conn: &Connection, crew: i64) -> Result<Vec<(i64, String)>, CoreError> {
     let mut query = conn.prepare_cached(
-        "SELECT s.id,s.canvas_id,s.n,s.version,c.say FROM settings k
+        "SELECT s.id,s.canvas_id,s.n,s.version,c.say,e.step FROM settings k
         JOIN canvas_screens s ON s.id=CAST(k.value AS INTEGER)
         JOIN canvas_changes c ON c.canvas_id=s.canvas_id AND c.n=s.change_no
+        JOIN events e ON e.id=c.event
         WHERE k.key GLOB ?1 ORDER BY s.id",
     )?;
     let mut rows = query.query([format!("hand:crew:{crew}:*")])?;
@@ -373,6 +377,11 @@ fn by_hand(conn: &Connection, crew: i64) -> Result<Vec<(i64, String)>, CoreError
             Err(CoreError::NotFound(_)) => continue,
             Err(error) => return Err(error),
         };
+        // An undo can itself be undone. Keep the receipt until the edit
+        // is in force and the designer has actually heard it.
+        if !crate::undo_rules::held_after(conn, row.get(5)?, i64::MAX)? {
+            continue;
+        }
         let what = nonlinear_wire::quoted_by(&row.get::<_, String>(4)?, place.row.outside, None);
         due.push((row.get(0)?, format!("The owner edited screen #{n} on canvas {canvas} by hand in version {version}. Keep these changes. Read the current HTML with `non canvas html {canvas} '#{n}'`.\n{what}")));
         if due.len() == NEWS {

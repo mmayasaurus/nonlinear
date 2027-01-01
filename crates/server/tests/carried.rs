@@ -2971,6 +2971,13 @@ async fn a_drawing_in_two_places() {
     refused(&s, &a, op(json!({"owner":{"change_part":to}}))).await;
     let _: nonlinear_wire::ScreenSaved =
         ask(&s, &window, op(json!({"owner":{"change_part":to}}))).await;
+    // The window can finish a draft whose edits cancel out without recording another version.
+    let reverse = json!({"canvas":canvas,"thing":saved.thing,"version":2,"edits":[
+        {"name":"go","path":"0","to":{"text":"Hi"}},{"name":"go","path":"0","to":{"text":"Hello"}}
+    ]});
+    let same: Option<nonlinear_wire::ScreenSaved> =
+        ask(&s, &window, op(json!({"owner":{"change_part":reverse}}))).await;
+    assert!(same.is_none());
     let back = json!({"owner":{"screen_back":{"canvas":canvas,"thing":saved.thing,"version":1}}});
     let _: nonlinear_wire::ScreenSaved = ask(&s, &window, op(back)).await;
     let read = json!({"canvas_html":{"canvas":canvas,"thing":name}});

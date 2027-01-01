@@ -88,14 +88,14 @@ pub(crate) fn check(
             })?;
             let mut part = screens::meant(&parts, said)?.clone();
             if on.html.is_some_and(|saved| html != saved)
-                || said.name.as_ref().is_some_and(|name| {
-                    part.name.as_ref() != Some(name)
-                        || parts
-                            .iter()
-                            .filter(|p| p.name.as_ref() == Some(name))
-                            .count()
-                            != 1
-                })
+                || said
+                    .name
+                    .as_ref()
+                    .is_some_and(|name| part.name.as_ref() != Some(name))
+                || match &part.name {
+                    Some(name) => !screens::unique(conn, html, &parts, name)?,
+                    None => false,
+                }
             {
                 return Err(CoreError::Invalid("This screen changed or the part’s name isn’t unique. Check where the note belongs and try again.".into()));
             }
@@ -135,7 +135,9 @@ pub(crate) fn locate(conn: &Connection, id: i64, spot: &mut Spot) -> Result<Foun
                             .enumerate()
                             .filter(|(_, p)| p.name.as_ref() == Some(name));
                         match (matches.next(), matches.next()) {
-                            (Some((i, _)), None) => (Some(i), Found::Sure),
+                            (Some((i, _)), None) if screens::unique(conn, html, &parts, name)? => {
+                                (Some(i), Found::Sure)
+                            }
                             _ => (None, Found::Lost),
                         }
                     } else {

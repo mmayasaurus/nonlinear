@@ -155,7 +155,14 @@ test('with the keyboard alone: change the words of a part, and ask two agents fo
   await line.focus()
   // The keys rest for a moment after a line has come.
   await page.waitForTimeout(500)
-  await page.keyboard.press('Enter')
+  const other = page.getByRole('row', { name: /Button “Remove them”/ }).first()
+  await line.press('Shift+Space')
+  await other.press('Shift+Space')
+  await expect(line).toHaveAttribute('aria-selected', 'true')
+  await expect(other).toHaveAttribute('aria-selected', 'true')
+  await other.press('Shift+Space')
+  await expect(other).toHaveAttribute('aria-selected', 'false')
+  await line.press('Enter')
   await page.getByRole('menuitem', { name: 'Edit text…' }).press('Enter')
   // Escape cancels the unfinished label.
   await page.getByRole('textbox', { name: 'Text' }).fill('Yes')
@@ -235,7 +242,16 @@ test('two selected labels use the dark project color together and save as one ve
   await panel.getByRole('radio', { name: 'accent' }).press('Space')
   for (const part of [label, remove]) await expect(part).toHaveCSS('color', 'rgb(143, 176, 255)')
   await expect(page.getByText('2 changes · Version not yet saved')).toBeVisible()
+  // The gallery must also keep an unrelated edit made after the draft started.
+  await page.evaluate(async () => {
+    const { server } = window.canvased
+    const first = await server.screen(1)
+    const parts = first.parts.map((part) => part.name === 'clock' ? { ...part, text: '3:00' } : part)
+    server.putScreen('agent-a', first.name, first.html.replace('2:47', '3:00'), parts)
+  })
   await page.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(page.getByText('Version 2')).toBeVisible()
+  await expect(page.getByText('Version 3')).toBeVisible()
+  await expect(screen.getByText('3:00')).toBeVisible()
+  await expect(label).toBeVisible()
   await expect(inside(page, 1).getByText('Keep them', { exact: true })).toBeVisible()
 })

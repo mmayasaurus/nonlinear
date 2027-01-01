@@ -242,7 +242,7 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
 interface OwnerAnswers extends Record<Name<OwnerOp>, unknown> {
   settle_note: null
   place_note: null
-  change_part: ScreenSaved
+  change_part: ScreenSaved | null
   screen_back: ScreenSaved
   ask_screens: ScreensAsked
   ask_opinions: number[]

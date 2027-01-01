@@ -713,7 +713,9 @@ fn a_new_version_keeps_the_place_the_number_and_the_notes() {
     let to = |to| json!({"canvas":id,"thing":3,"version":1,"edits":[{"name":"keep","path":"0/1","to":to}]});
     let change =
         |one: serde_json::Value| s.change_part(&owner_ctx(), serde_json::from_value(one).unwrap());
-    let by_hand = change(to(json!(PartTo::Text("Sure".into())))).unwrap();
+    let by_hand = change(to(json!(PartTo::Text("Sure".into()))))
+        .unwrap()
+        .unwrap();
     assert_eq!(by_hand.version, 2);
     // It is still the agent's design.
     assert_eq!(
@@ -1054,6 +1056,7 @@ fn hand_edits_are_one_version_of_exactly_the_named_parts() {
             serde_json::from_value(json!({"canvas":id,"thing":1,"version":version,"edits":edits}))
                 .unwrap(),
         )
+        .map(Option::unwrap)
     };
     let page = r##"<!doctype html><html><head><style>main { display: grid; gap: 8px }</style></head>
 <body><main><h1>Notifications</h1>
@@ -1087,13 +1090,23 @@ fn hand_edits_are_one_version_of_exactly_the_named_parts() {
     assert_eq!(read(None).html, expected);
     assert_eq!(read(None).versions.len(), 2);
     assert!(put(page, Some(saved.change)).is_err());
+    let due = || {
+        s.notice_for(a.id)
+            .unwrap()
+            .map(|n| n.screens)
+            .unwrap_or_default()
+    };
+    let receipt = due();
+    assert_eq!(receipt.len(), 1);
     let undo = s
         .canvas_undo(&owner_ctx(), id, Some(saved.change), None)
         .unwrap();
     assert_eq!(read(None).html, before);
+    assert!(due().is_empty());
     s.canvas_undo(&owner_ctx(), id, Some(undo.change), None)
         .unwrap();
     assert_eq!(read(None).html, expected);
+    assert_eq!(due(), receipt);
     // A concurrent edit to another property merges. Overlapping changes stay separate.
     assert_eq!(
         edit(
@@ -1191,6 +1204,7 @@ fn hand_edits_are_one_version_of_exactly_the_named_parts() {
             .unwrap(),
         )
         .unwrap()
+        .unwrap()
     };
     let split = save();
     assert_eq!(split.separate, Some(twins.version));
@@ -1199,5 +1213,220 @@ fn hand_edits_are_one_version_of_exactly_the_named_parts() {
     assert_eq!(
         read(None).html,
         before.replacen("Save changes", "Offline", 1)
+    );
+}
+
+fn design(html: &str) -> (Bench, nonlinear_core::testing::Agent, i64) {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "test");
+    let id = b
+        .store
+        .add_canvas(
+            &owner_ctx(),
+            NewCanvas {
+                of: CanvasOf::Issue(b.issue("Sketch")),
+                title: "Settings".into(),
+            },
+        )
+        .unwrap();
+    send_screen(&b, id, &a.ctx(), html).unwrap();
+    (b, a, id)
+}
+
+fn send_screen(
+    b: &Bench,
+    id: i64,
+    who: &nonlinear_core::Ctx,
+    html: &str,
+) -> Result<nonlinear_wire::ScreenSaved, CoreError> {
+    let seen = b
+        .store
+        .canvas(Actor::Owner, id, None)
+        .unwrap()
+        .canvas
+        .change;
+    b.store.put_screen(
+        who,
+        serde_json::from_value(json!({"canvas":id,"name":"Settings","html":html,"seen":seen}))
+            .unwrap(),
+    )
+}
+
+fn edit_first(b: &Bench, id: i64, edits: Value) -> nonlinear_wire::ScreenSaved {
+    b.store
+        .change_part(
+            &owner_ctx(),
+            serde_json::from_value(json!({"canvas":id,"thing":1,"version":1,"edits":edits}))
+                .unwrap(),
+        )
+        .unwrap()
+        .unwrap()
+}
+
+#[test]
+fn deleting_a_section_supersedes_edits_inside_it() {
+    let (b, _, id) =
+        design("<section data-name=box><p data-name=label>Old</p></section><p>Left</p>");
+    edit_first(
+        &b,
+        id,
+        json!([{"name":"label","path":"0/0","to":{"text":"New"}},{"name":"box","path":"0","to":{"arrange":"remove"}}]),
+    );
+    let saved = b
+        .store
+        .screen_view(Actor::Owner, id, "#1", None, None)
+        .unwrap();
+    assert!(saved.html.contains("Left") && !saved.html.contains("label"));
+}
+
+#[test]
+fn a_removed_section_takes_its_named_children_along() {
+    let (b, a, id) =
+        design("<section data-name=box><p data-name=label>Old</p></section><p>Left</p>");
+    edit_first(
+        &b,
+        id,
+        json!([{"name":"box","path":"0","to":{"arrange":"remove"}}]),
+    );
+    assert!(send_screen(&b, id, &a.ctx(), "<p>Left</p><p data-name=label>Old</p>").is_err());
+}
+
+#[test]
+fn a_later_owner_save_keeps_the_edits_that_still_stand() {
+    let (b, a, id) = design("<p data-name=label>Old</p><p data-name=extra>Extra</p>");
+    edit_first(
+        &b,
+        id,
+        json!([{"name":"label","path":"0","to":{"text":"New"}},{"name":"label","path":"0","to":{"style":{"property":"height","value":"20px"}}},{"name":"extra","path":"1","to":{"arrange":"remove"}}]),
+    );
+    let later = "<p data-name=label style='height:30px'>New</p><hr>";
+    send_screen(&b, id, &owner_ctx(), later).unwrap();
+    let saved = b
+        .store
+        .screen_view(Actor::Owner, id, "#1", None, None)
+        .unwrap();
+    assert_eq!(
+        saved.parts[0].hand.as_deref(),
+        Some(&["text".to_owned()][..])
+    );
+    b.store
+        .put_screen(
+            &owner_ctx(),
+            serde_json::from_value(json!({
+                "canvas":id, "name":"Settings", "seen":saved.change, "part":"label",
+                "html":"<p data-name=label style='height:40px'>New</p>"
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+    assert!(send_screen(&b, id, &a.ctx(), &later.replace("New", "Old")).is_err());
+    assert!(
+        send_screen(
+            &b,
+            id,
+            &a.ctx(),
+            &format!("{later}<p data-name=extra>Extra</p>")
+        )
+        .is_err()
+    );
+    let restored = "<p data-name=label>New</p><p data-name=extra>Restored</p>";
+    send_screen(&b, id, &owner_ctx(), restored).unwrap();
+    send_screen(
+        &b,
+        id,
+        &a.ctx(),
+        &restored.replace("Restored", "Still here"),
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_new_header_does_not_reverse_a_move() {
+    let (b, a, id) = design("<main><p data-name=a>A</p><p data-name=b>B</p></main>");
+    edit_first(
+        &b,
+        id,
+        json!([{"name":"b","path":"0/1","to":{"arrange":"up"}}]),
+    );
+    let new = "<header>New</header><main><p data-name=b>B</p><p data-name=a>A</p></main>";
+    send_screen(&b, id, &a.ctx(), new).unwrap();
+    assert!(
+        send_screen(
+            &b,
+            id,
+            &a.ctx(),
+            "<main><p data-name=a>A</p><p data-name=b>B</p></main>"
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn a_shorthand_must_not_overwrite_a_newer_longhand() {
+    for (css, to) in [
+        ("background-color:red", json!({"background":"#fff"})),
+        (
+            "padding-top:4px",
+            json!({"style":{"property":"padding","value":"8px"}}),
+        ),
+        (
+            "border-left-color:red",
+            json!({"style":{"property":"border","value":"none"}}),
+        ),
+    ] {
+        let (b, a, id) = design("<p data-name=a>A</p>");
+        send_screen(
+            &b,
+            id,
+            &a.ctx(),
+            &format!("<p data-name=a style='{css}'>A</p>"),
+        )
+        .unwrap();
+        assert_eq!(
+            edit_first(&b, id, json!([{"name":"a","path":"0","to":to}])).separate,
+            Some(2),
+            "{css}"
+        );
+    }
+}
+
+#[test]
+fn a_duplicate_beyond_the_parts_list_cannot_inherit_a_note() {
+    let (b, a, id) = design("<button data-name=go>Go</button>");
+    let mut note = json!({"body":"Here","pin":{"canvas":{"canvas":id,"spot":{"change":1,"mark":{"point":{"x":1,"y":1}},"on":[{"thing":1,"within":{"x":0,"y":0,"w":1,"h":1},"part":{"name":"go","id":null,"role":"button","text":"Go","path":"0"}}]}}}});
+    let n = b
+        .store
+        .add_note(&owner_ctx(), serde_json::from_value(note.clone()).unwrap())
+        .unwrap();
+    let repeated = format!(
+        "<button data-name=go>Go</button>{}<button data-name=go>Again</button>",
+        "<p>A</p>".repeat(400)
+    );
+    let saved = send_screen(&b, id, &a.ctx(), &repeated).unwrap();
+    assert_eq!(saved.notes, [(n, nonlinear_wire::Found::Lost)]);
+    note["pin"]["canvas"]["spot"]["change"] = json!(saved.change);
+    assert!(
+        b.store
+            .add_note(&owner_ctx(), serde_json::from_value(note).unwrap())
+            .is_err()
+    );
+}
+
+#[test]
+fn reversing_a_change_finishes_without_another_version() {
+    let (b, _, id) = design("<p data-name=a>A</p>");
+    let change = json!({"canvas":id,"thing":1,"version":1,"edits":[{"name":"a","path":"0","to":{"hidden":true}},{"name":"a","path":"0","to":{"hidden":false}}]});
+    let answer = b
+        .store
+        .change_part(&owner_ctx(), serde_json::from_value(change).unwrap())
+        .unwrap();
+    assert!(answer.is_none());
+    assert_eq!(
+        b.store
+            .screen_view(Actor::Owner, id, "#1", None, None)
+            .unwrap()
+            .versions
+            .len(),
+        1
     );
 }

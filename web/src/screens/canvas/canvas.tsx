@@ -136,7 +136,7 @@ export interface CanvasProps {
   /** Asks agents about one screen: all of them, or nobody. */
   onAskOpinions: (ask: Omit<OpinionsAsked, 'canvas'>) => Promise<unknown>
   /** A small change by hand to a part of a screen. */
-  onPart: (change: Omit<ChangePart, 'canvas'>, request: string, saved: (done: ScreenSaved | undefined) => void) => Promise<unknown>
+  onPart: (change: Omit<ChangePart, 'canvas'>, request: string, saved: (done: Pick<ScreenSaved, 'version' | 'separate'> | null | undefined) => void) => Promise<unknown>
   onScreenBack: (thing: number, version: number) => Promise<unknown>
   /** Where agents changed the same things as somebody here a moment ago. */
   overtaken: { things: readonly Overtaken[]; event: number } | null
@@ -463,7 +463,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
   const editPart = (to: PartTo, typing = false) => {
     if (!chosenScreen || !chosenPart) return
     const reason = 'text' in to ? noText : why
-    if (reason || !allowed(to)) {
+    if (reason !== undefined || !allowed(to)) {
       toast({ text: reason ?? 'Choose a project value or enter a valid color or size.', wrong: true })
       return
     }
@@ -493,11 +493,12 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
   }
   const saveHand = () => {
     const { draft, shown } = hand
-    if (!draft || !shown || !shown.edits.length || busy || pending) return
+    if (draft === null || shown === null || shown.edits.length === 0 || busy !== undefined || (pending !== null && pending !== undefined)) return
     send('hand', { no: 'The screen wasn’t saved.', isKept: true }, () => props.onPart({ thing: draft.thing, version: draft.version, edits: shown.edits }, draft.request, (done) => {
       hand.saved()
       setChosen(null)
-      if (done?.separate !== undefined) toast({ text: `Both versions were kept. Your edits are in version ${String(done.version)}.`, note: `Version ${String(done.separate)} was saved separately. Find it under Restore version in the screen’s menu.`, stays: true })
+      if (done === null) toast({ text: 'Nothing changed.' })
+      else if (done?.separate !== undefined) toast({ text: `Both versions were kept. Your edits are in version ${String(done.version)}.`, note: `Version ${String(done.separate)} was saved separately. Find it under Restore version in the screen’s menu.`, stays: true })
       else toast({ text: 'Saved your changes as one version.' })
     }))
   }
@@ -1210,6 +1211,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
         onPick={(thing) => { if (thing) setPicking(thing); else clearPick.current() }}
         onShow={(id) => { showArea([shapeOf(id)]) }}
         screens={shownScreens}
+        selected={new Set(chosen ? [chosen.path, ...also].map((path) => partKey({ id: chosen.id, path })) : [])}
         onPart={(part, several) => {
           if (several) pickPart(part, true)
           else openPart(part)
@@ -1233,7 +1235,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
         }}
       />
     )
-  }, [api, its, things, notes, people, readOnly, off, canvas.picked, showArea, sync, middle, shownScreens, pickPart, openPart])
+  }, [api, its, things, notes, people, readOnly, off, canvas.picked, showArea, sync, middle, shownScreens, chosen, also, pickPart, openPart])
 
   return (
     <div ref={page} className="canvas-screen" onKeyDown={onPageKey} onPointerDownCapture={(event) => {

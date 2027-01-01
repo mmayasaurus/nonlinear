@@ -4,7 +4,7 @@
 //! kept here as it is.
 //!
 //! A real parser reads it, as a browser would. What it can't mean to a browser isn't kept.
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use dom_query::{Document, NodeRef};
 use nonlinear_wire::{ArrangePart, PartEdit, PartTo, ScreenPart, counted, name_key};
@@ -526,19 +526,38 @@ pub(super) fn with_part(html: &str, path: &str, new: &str) -> Result<Page, CoreE
 fn style(node: &NodeRef, property: &str, value: Option<&str>) -> Option<String> {
     let now = node.attr("style").unwrap_or_default();
     let mut next = now.to_string();
-    let mut was = None;
-    if let Some((line, range)) = css::declaration(&now, property) {
-        was = Some(now[range.clone()].to_owned());
-        if let Some(value) = value {
-            next.replace_range(range, value);
-        } else {
-            let last = line.end == next.len() && !next.ends_with(';');
-            next.replace_range(line, "");
-            if last && next.ends_with(';') {
-                next.pop();
+    let mut lines = css::declarations(&now, property);
+    lines.retain(|line| css::covers(property, &line.name));
+    let was = lines
+        .iter()
+        .rev()
+        .map(|line| &now[line.value.clone()])
+        .find(|v| {
+            v.rsplit_once('!')
+                .is_some_and(|(_, end)| end.trim().eq_ignore_ascii_case("important"))
+        })
+        .or_else(|| lines.last().map(|line| &now[line.value.clone()]))
+        .map(str::to_owned);
+    let mut set = value;
+    for line in lines.into_iter().rev() {
+        if let Some(value) = set.take() {
+            if line.name == property {
+                next.replace_range(line.value, value);
+            } else {
+                next.replace_range(
+                    line.line.start..line.value.end,
+                    &format!("{property}:{value}"),
+                );
             }
+        } else {
+            next.replace_range(line.line, "");
         }
-    } else if let Some(value) = value {
+    }
+    // A separator can still belong to the preceding match until all ranges are removed.
+    if value.is_none() && !now.ends_with(';') && next.ends_with(';') {
+        next.pop();
+    }
+    if let Some(value) = set {
         if !next.is_empty() && !next.trim_end().ends_with(';') {
             next.push(';');
         }
@@ -697,7 +716,7 @@ fn apply(node: &NodeRef, to: &PartTo) -> Result<(), CoreError> {
         PartTo::Background(to) => {
             style(node, "background", color(to)?.as_deref());
         }
-        PartTo::Hidden(true) if node.has_attr("data-hidden") => (),
+        PartTo::Hidden(hidden) if *hidden == node.has_attr("data-hidden") => (),
         PartTo::Hidden(true) => {
             // How it was laid out stands there until it shows again.
             let was = style(node, "display", Some("none !important"));
@@ -735,8 +754,15 @@ fn value(node: &NodeRef, property: &str) -> Option<String> {
         }),
         "picture" => node.attr("src").map(|s| s.to_string()),
         _ => {
-            let style = node.attr("style")?;
-            css::declaration(&style, property).map(|(_, range)| style[range].to_owned())
+            let style = node.attr("style").unwrap_or_default();
+            let lines = css::declarations(&style, property);
+            // Include property names and order. A later longhand can override a shorthand.
+            Some(
+                lines
+                    .into_iter()
+                    .map(|line| format!("{}:{};", line.name, &style[line.value]))
+                    .collect(),
+            )
         }
     }
 }
@@ -820,15 +846,57 @@ impl<'a> Named<'a> {
         };
         a.node_name() == b.node_name()
             && before.role == after.role
-            && (property != "position" || before.path == after.path)
+            && (property != "position" || same_position(&a, &b))
             && (property != "text" || a.text() == b.text())
             && value(&a, property) == value(&b, property)
     }
 }
 
-/// Hand edits follow the version, including through undo and restore. A later
-/// --seen is permission to work on that version, never to undo the owner.
-pub(super) fn keep_hand(old: &super::screens::Kept, new: &mut Page) -> Result<(), CoreError> {
+/// Compare the order of siblings that are still there. Inserting a header
+/// or another part shifts paths without undoing a move.
+fn same_position(a: &NodeRef, b: &NodeRef) -> bool {
+    let parent = |node: &NodeRef| node.ancestors_it(None).find_map(|p| p.attr("data-name"));
+    if parent(a) != parent(b) {
+        return false;
+    }
+    let sides = |node: &NodeRef| {
+        let mut sides = BTreeMap::new();
+        let mut before = true;
+        if let Some(parent) = node.parent() {
+            for child in parent.element_children() {
+                if child.id == node.id {
+                    before = false;
+                    continue;
+                }
+                let key = child
+                    .attr("data-name")
+                    .map(|s| format!("name:{s}"))
+                    .or_else(|| child.attr("id").map(|s| format!("id:{s}")))
+                    .unwrap_or_else(|| child.html().to_string());
+                sides.insert(key, before);
+            }
+        }
+        sides
+    };
+    let after = sides(b);
+    sides(a)
+        .iter()
+        .all(|(key, before)| after.get(key).is_none_or(|now| now == before))
+}
+
+/// A note needs the same proof as a hand edit, even beyond the list of parts.
+pub(super) fn unique(html: &str, parts: &[ScreenPart], name: &str) -> Result<bool, CoreError> {
+    let doc = page(html)?;
+    Ok(Named::new(&doc, parts).one(name).is_ok())
+}
+
+/// The owner can change a protected value or restore a removed part.
+/// Only those decisions release the corresponding marks.
+pub(super) fn keep_hand(
+    old: &super::screens::Kept,
+    new: &mut Page,
+    owner: bool,
+) -> Result<(), CoreError> {
     if old.removed.is_empty() && !old.parts.iter().any(|p| p.hand.is_some()) {
         return Ok(());
     }
@@ -836,27 +904,37 @@ pub(super) fn keep_hand(old: &super::screens::Kept, new: &mut Page) -> Result<()
     let b = page(&new.html)?;
     let before = Named::new(&a, &old.parts);
     let after = Named::new(&b, &new.parts);
-    if old
-        .removed
-        .iter()
-        .any(|name| after.names.contains_key(name))
-    {
-        return Err(invalid(
-            "The owner removed this part. Leave it out or save a separate screen for the owner to compare.",
-        ));
+    for name in &old.removed {
+        if !after.names.contains_key(name) {
+            new.removed.push(name.clone());
+        } else if !owner {
+            return Err(invalid(
+                "The owner removed this part. Leave it out or save a separate screen for the owner to compare.",
+            ));
+        }
     }
+    let mut kept = BTreeMap::new();
     for part in &old.parts {
-        if let (Some(name), Some(fields)) = (&part.name, &part.hand)
-            && !fields
-                .iter()
-                .all(|field| before.unchanged(&after, name, field))
-        {
+        let (Some(name), Some(fields)) = (&part.name, &part.hand) else {
+            continue;
+        };
+        let unchanged: Vec<_> = fields
+            .iter()
+            .filter(|field| before.unchanged(&after, name, field))
+            .cloned()
+            .collect();
+        if !owner && unchanged.len() != fields.len() {
             return Err(invalid(
                 "The owner edited this screen directly. Read the current HTML and preserve the named parts and the owner’s edits. Alternatively, save the screen under another name and ask the owner to choose.",
             ));
         }
+        if !unchanged.is_empty() {
+            kept.insert(name, unchanged);
+        }
     }
-    carry(old, new);
+    for part in &mut new.parts {
+        part.hand = part.name.as_ref().and_then(|name| kept.remove(name));
+    }
     Ok(())
 }
 
@@ -875,7 +953,7 @@ pub(super) fn edited(
     base: &super::screens::Kept,
     current: &super::screens::Kept,
     edits: &[PartEdit],
-) -> Result<(Page, bool), CoreError> {
+) -> Result<Option<(Page, bool)>, CoreError> {
     let initial = page(&base.html)?;
     let before = Named::new(&initial, &base.parts);
     for edit in edits {
@@ -902,19 +980,24 @@ pub(super) fn edited(
         .iter()
         .map(|e| target.one(&e.name).map(|(node, _)| node))
         .collect::<Result<Vec<_>, _>>()?;
+    let mut removed = BTreeSet::new();
     for (node, edit) in nodes.iter().zip(edits) {
+        if matches!(edit.to, PartTo::Arrange(ArrangePart::Remove)) {
+            removed.insert(edit.name.clone());
+            removed.extend(
+                node.descendants_it()
+                    .filter_map(|child| child.attr("data-name").map(|name| words(&name))),
+            );
+        }
         apply(node, &edit.to)?;
     }
     let mut done = finished(target.doc, Vec::new())?;
     if done.html == if separate { &base.html } else { &current.html }.as_str() {
-        return Err(invalid(
-            "This screen already has those values. Check the current version.",
-        ));
+        return Ok(None);
     }
     carry(if separate { base } else { current }, &mut done);
     for edit in edits {
         if matches!(edit.to, PartTo::Arrange(ArrangePart::Remove)) {
-            done.removed.push(edit.name.clone());
             continue;
         }
         let name = if matches!(edit.to, PartTo::Arrange(ArrangePart::Copy)) {
@@ -936,10 +1019,7 @@ pub(super) fn edited(
             .iter_mut()
             .find(|part| part.name.as_ref() == Some(&name))
         else {
-            if edits
-                .iter()
-                .any(|e| e.name == name && matches!(e.to, PartTo::Arrange(ArrangePart::Remove)))
-            {
+            if removed.contains(&name) {
                 continue;
             }
             return Err(invalid(
@@ -952,7 +1032,8 @@ pub(super) fn edited(
             fields.push(key);
         }
     }
-    Ok((done, separate))
+    done.removed.extend(removed);
+    Ok(Some((done, separate)))
 }
 
 #[cfg(test)]
@@ -1071,6 +1152,21 @@ mod tests {
     }
 
     #[test]
+    fn a_fallback_cannot_win_after_setting_or_resetting_a_color() {
+        let repeated = "<p style='width:10px;COLOR:#fff !important;color:#000'>Hi</p>";
+        for color in [Some("#abc"), None] {
+            let saved =
+                changed(repeated, "0", &PartTo::TextColor(color.map(String::from))).unwrap();
+            let end = color.map_or_else(String::new, |c| format!(";color:{c}"));
+            assert!(
+                saved.html.contains(&format!("style=\"width:10px{end}\"")),
+                "{}",
+                saved.html
+            );
+        }
+    }
+
+    #[test]
     fn a_part_can_be_named_found_and_changed_alone() {
         let html = "<main><h1>Hi</h1><button data-name=keep style=\"background:url('data:image/png;base64,A;B');color:red\">\
             <svg></svg>Keep them</button><div><p>One</p><p>Two</p></div></main>";
@@ -1111,6 +1207,10 @@ mod tests {
             page.html
         );
         let flex = read("<p style=\"display:flex\">Hi</p><hr>").unwrap().html;
+        assert_eq!(
+            changed(&flex, "0", &PartTo::Hidden(false)).unwrap().html,
+            flex
+        );
         let hidden = changed(&flex, "0", &PartTo::Hidden(true)).unwrap().html;
         assert!(hidden.contains("display:none") && !hidden.contains("display:flex"));
         let shown = changed(&hidden, "0", &PartTo::Hidden(false)).unwrap().html;

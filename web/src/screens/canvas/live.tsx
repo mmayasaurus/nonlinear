@@ -254,7 +254,7 @@ function There({ id, data, first }: { id: number; data: number; first: CanvasVie
       }}
       onPart={(change, request, saved) => {
         if (store.whichData() !== data) throw new Error('A backup was restored. Reopen the canvas and try again.')
-        const kept = (done: ScreenSaved | undefined) => {
+        const kept = (done: ScreenSaved | null | undefined) => {
           if (store.whichData() !== data) return
           if (done) undoing.noted([done.event], issue === undefined ? [] : [issue], 'Changed a screen by hand.')
           saved(done)

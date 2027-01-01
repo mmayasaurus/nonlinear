@@ -235,7 +235,9 @@ fn marking_what_is_not_due_writes_nothing() {
     let (b, a, z) = two();
     let id = ask(&b, &a, "TST-1", "Which one?");
     owner_says(&b, id, "Yes");
-    let notice = due(&b, &a).unwrap();
+    let mut notice = due(&b, &a).unwrap();
+    // A receipt can also refer to a screen that no longer needs acknowledgment.
+    notice.screens.push(17);
     // Another agent can't mark what it didn't ask.
     let before = (last_tick(&b), history(&b));
     b.sleep(1000);

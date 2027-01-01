@@ -34,6 +34,7 @@ export interface ThingsProps {
   notes: readonly CanvasNote[]
   people: People
   picked: CanvasPick | null
+  selected: ReadonlySet<string>
   onShow: (id: string) => void
   /** The keyboard is on this one now, or on none. */
   onPoint: (id: string | null) => void
@@ -63,7 +64,7 @@ export interface ThingsProps {
 
 const steps: Record<string, readonly [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }
 
-export function Things({ things, notes, people, picked, onShow, onPoint, onPick, onNote, onOpenNote, screens, onPart, onNotePart, onName, onMove, onCopy, onDelete, onTouchUp, onTake, onAdd, off, offline }: ThingsProps) {
+export function Things({ things, notes, people, picked, selected, onShow, onPoint, onPick, onNote, onOpenNote, screens, onPart, onNotePart, onName, onMove, onCopy, onDelete, onTouchUp, onTake, onAdd, off, offline }: ThingsProps) {
   const [find, setFind] = useState('')
   const [open, setOpen] = useState<{ id: string; what: 'menu' | 'name' | 'area' } | null>(null)
   const [adding, setAdding] = useState<'rectangle' | 'text' | null>(null)
@@ -173,10 +174,12 @@ export function Things({ things, notes, people, picked, onShow, onPoint, onPick,
     const text = [titledPart(part), part.name, part.id, part.hidden && 'hidden', its.length > 0 && counted(its.length, 'open note')].filter(Boolean).join(', ')
     const says = calledPart(part)
     return (
-      <TreeItem id={id} aria-label={text} textValue={text} className="canvas-thing" data-key={id} data-hidden={part.hidden || undefined} style={{ paddingLeft: 32 }} onFocus={() => { onPoint(id); setMoving(null) }}>
+      <TreeItem id={id} aria-label={text}
+        render={(line) => <div {...line} aria-selected={selected.has(id)} />} textValue={text} className="canvas-thing" data-key={id} data-hidden={part.hidden || undefined} style={{ paddingLeft: 32 }} onFocus={() => { onPoint(id); setMoving(null) }}>
         <TreeItemContent>
           <span className="canvas-folds" />
           <span className="canvas-thing-name"><strong><Words>{says}</Words></strong> {says !== roleOf(part) && roleOf(part)}{part.id && <Words>{` #${part.id}`}</Words>}{part.hidden && ', hidden'}</span>
+          {selected.has(id) && <Icon name="check" size={16} color="done" />}
           {signs(its)}
         </TreeItemContent>
       </TreeItem>
@@ -217,8 +220,8 @@ export function Things({ things, notes, people, picked, onShow, onPoint, onPick,
           {signs(its)}
           <Face who={maker} people={people} size={20} />
         </TreeItemContent>
-        <Collection items={parts} dependencies={[notes, things, people, picked, moving]}>{drawThing}</Collection>
-        <Collection items={inHtml.map((part) => ({ id: partKey({ id: thing.id, path: part.path }), part }))} dependencies={[notes, screens]}>{({ id, part }) => drawPart(id, thing, part)}</Collection>
+        <Collection items={parts} dependencies={[notes, things, people, picked, moving, selected]}>{drawThing}</Collection>
+        <Collection items={inHtml.map((part) => ({ id: partKey({ id: thing.id, path: part.path }), part }))} dependencies={[notes, screens, selected]}>{({ id, part }) => drawPart(id, thing, part)}</Collection>
       </TreeItem>
     )
   }
@@ -287,9 +290,10 @@ export function Things({ things, notes, people, picked, onShow, onPoint, onPick,
       <Tree
         {...lettersAreShortcuts}
         aria-label="Everything on this canvas"
+        render={(tree) => <div {...tree} aria-multiselectable="true" />}
         className="canvas-things-list"
         items={top}
-        dependencies={[notes, things, people, picked, typed, moving, screens]}
+        dependencies={[notes, things, people, picked, typed, moving, screens, selected]}
         expandedKeys={unfolded}
         onExpandedChange={(open) => { if (typed === '') setFolded(new Set(top.flatMap(({ id }) => (open.has(id) ? [] : [id])))) }}
         onAction={(id) => { show(String(id)) }}

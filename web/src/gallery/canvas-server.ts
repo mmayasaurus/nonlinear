@@ -1,4 +1,5 @@
-import { preview } from '../screens/canvas/hand.ts'
+import { elementOf } from '../screens/canvas/frames.ts'
+import { preview, textOn } from '../screens/canvas/hand.ts'
 import type { CanvasChange } from '../wire/CanvasChange.ts'
 import type { CanvasRow } from '../wire/CanvasRow.ts'
 import type { CanvasThing } from '../wire/CanvasThing.ts'
@@ -124,11 +125,14 @@ export class CanvasServer {
     return change
   }
   screen(thing: number, wanted?: number): Promise<ScreenView> {
+    return Promise.resolve().then(() => this.#screen(thing, wanted))
+  }
+  #screen(thing: number, wanted?: number): ScreenView {
     const its = [...this.things.values()].find(({ n }) => n === thing)
     const page = wanted === undefined ? this.#pages.get(its?.screen?.html ?? 0) : [...this.#pages.values()].find((one) => one.thing === thing && one.version === wanted)
-    if (!its || !page) return Promise.reject(new Error('That screen isn’t on this canvas.'))
+    if (!its || !page) throw new Error('That screen isn’t on this canvas.')
     const versions = [...this.#pages.values()].filter((one) => one.thing === thing).map(({ version, by }) => ({ version, by, at: Date.now() }))
-    return Promise.resolve({ thing, name: its.name, change: this.row.change, version: page.version, html: page.html, parts: page.parts, versions })
+    return { thing, name: its.name, change: this.row.change, version: page.version, html: page.html, parts: page.parts, versions }
   }
   async screenBack(thing: number, version: number) {
     await this.#turn()
@@ -146,11 +150,41 @@ export class CanvasServer {
   }
   async changePart({ thing, version, edits }: Omit<ChangePart, 'canvas'>) {
     await this.#turn()
-    const page = await this.screen(thing, version)
-    const doc = new DOMParser().parseFromString(page.html, 'text/html')
+    // No other save can come between reading the current version and putting the result.
+    const current = this.#screen(thing)
+    const base = version === current.version ? current : this.#screen(thing, version)
+    const parse = (page: ScreenView) => new DOMParser().parseFromString(page.html, 'text/html')
+    const before = parse(base)
+    const latest = version === current.version ? before : parse(current)
+    // Rebind only by a unique name. As in the core, a stale move stays on
+    // its original version rather than crossing a different sibling.
+    const rebound = latest === before ? edits : edits.map((edit) => {
+      const { name, path, to } = edit
+      const [part, twice] = current.parts.filter((one) => one.name === name)
+      if (!part || twice || 'arrange' in to || part.role !== base.parts.find((one) => one.path === path)?.role) return null
+      if ([...latest.querySelectorAll('[data-name]')].filter((el) => el.getAttribute('data-name') === name).length !== 1) return null
+      const a = elementOf(before, path)
+      const b = elementOf(latest, part.path)
+      if (!a || !b || a.localName !== b.localName || [a, b].some((el) => el.getAttribute('data-name') !== name)) return null
+      const value = (el: Element) => {
+        if ('text' in to) return textOn(el)
+        if ('picture' in to) return el.getAttribute('src')
+        const property = 'style' in to ? to.style.property : 'hidden' in to ? 'display' : 'background' in to ? 'background' : 'color'
+        const { style } = el as HTMLElement
+        return Array.from(style).filter((key) => key === property || key.startsWith(property + '-'))
+          .map((key) => [key, style.getPropertyValue(key), style.getPropertyPriority(key)].join(':')).join(';')
+      }
+      return value(a) === value(b) ? { ...edit, path: part.path } : null
+    })
+    const separate = rebound.includes(null)
+    const [page, doc] = separate ? [base, before] : [current, latest]
+    const original = doc.documentElement.outerHTML
     const parts = page.parts.map((part) => ({ ...part }))
-    preview(doc, edits, parts)
-    this.putScreen('owner', page.name, doc.documentElement.outerHTML, parts)
+    preview(doc, separate ? edits : rebound.filter((one) => one !== null), parts)
+    const html = doc.documentElement.outerHTML
+    if (original === html) return null
+    this.putScreen('owner', page.name, html, parts)
+    return { version: current.version + 1, ...(separate && { separate: current.version }) }
   }
   async askScreens({ who, size: [w, h] }: { who: readonly string[]; size: readonly [number, number] }) {
     await this.#turn()

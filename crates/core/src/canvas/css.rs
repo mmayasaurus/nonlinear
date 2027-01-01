@@ -102,15 +102,41 @@ fn read(input: &mut Parser, copy: &mut Copy) -> Result<(), ParseError<()>> {
     }
 }
 
-/// The byte ranges of a declaration and its value. Only top-level semicolons
-/// separate declarations. A quoted string, comment or image can contain its own.
-pub(super) fn declaration(
-    css: &str,
-    property: &str,
-) -> Option<(std::ops::Range<usize>, std::ops::Range<usize>)> {
+pub(super) struct Declaration {
+    pub name: String,
+    pub line: std::ops::Range<usize>,
+    pub value: std::ops::Range<usize>,
+}
+
+/// An inline shorthand also writes its components. Border corners and
+/// spacing are independent of the border itself.
+pub(super) fn covers(property: &str, name: &str) -> bool {
+    if property == name || property == "all" {
+        return true;
+    }
+    match property {
+        "background" => name.starts_with("background-") && name != "background-blend-mode",
+        "padding" | "margin" => name
+            .strip_prefix(property)
+            .is_some_and(|s| s.starts_with('-')),
+        "border" => {
+            name.starts_with("border-")
+                && !name.ends_with("-radius")
+                && !matches!(name, "border-spacing" | "border-collapse")
+        }
+        "border-radius" => name.starts_with("border-") && name.ends_with("-radius"),
+        "gap" => matches!(name, "row-gap" | "column-gap"),
+        "font" => matches!(name, "font-weight" | "font-size"),
+        _ => false,
+    }
+}
+
+/// Only top-level semicolons separate declarations. A quoted string, comment
+/// or image can contain its own. Preserve the order and every fallback.
+pub(super) fn declarations(css: &str, property: &str) -> Vec<Declaration> {
     let mut input = Parser::new(css);
     let mut from = 0;
-    let mut last = None;
+    let mut matches = Vec::new();
     loop {
         let done = match input.next_including_whitespace_and_comments() {
             Ok(Token::Semicolon) => false,
@@ -122,14 +148,22 @@ pub(super) fn declaration(
         let mut read = Parser::new(line);
         read.skip_whitespace();
         let start = from + read.position().byte_index();
-        if read.expect_ident_matching(property).is_ok() && read.expect_colon().is_ok() {
+        if let Ok(name) = read.expect_ident()
+            && let name = name.to_ascii_lowercase()
+            && (covers(property, &name) || covers(&name, property))
+            && read.expect_colon().is_ok()
+        {
             read.skip_whitespace();
             let first = from + read.position().byte_index();
             let to = first.max(from + line.trim_end().len());
-            last = Some((start..end, first..to));
+            matches.push(Declaration {
+                name,
+                line: start..end,
+                value: first..to,
+            });
         }
         if done {
-            return last;
+            return matches;
         }
         from = end;
     }
