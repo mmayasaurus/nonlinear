@@ -85,6 +85,12 @@ export function textOn(element: Element) {
   return label(element)?.textContent ?? element.getAttribute('placeholder') ?? element.getAttribute('value') ?? element.getAttribute('alt') ?? ''
 }
 
+/** A normal component cannot override an important inline shorthand on save. */
+export function lockedStyle(style: CSSStyleDeclaration, property: string) {
+  return style.getPropertyPriority('all') === 'important' ||
+    ((property === 'font-size' || property === 'font-weight') && style.getPropertyPriority('font') === 'important')
+}
+
 /** Preview in the same script-free frame. Never parse what someone typed as HTML or as a CSS rule. */
 export function preview(doc: Document, edits: PartEdit[], parts: ScreenPart[]) {
   if (!edits.length) return
@@ -120,13 +126,23 @@ export function preview(doc: Document, edits: PartEdit[], parts: ScreenPart[]) {
       const style = (element as HTMLElement).style
       if ('hidden' in to) {
         if (to.hidden === part.hidden) continue
-        if (to.hidden) element.setAttribute('data-hidden', style.display)
-        style.setProperty('display', to.hidden ? 'none' : element.getAttribute('data-hidden') ?? '', to.hidden ? 'important' : '')
-        if (!to.hidden) element.removeAttribute('data-hidden')
+        if (to.hidden) {
+          const priority = style.getPropertyPriority('display')
+          element.setAttribute('data-hidden', style.display + (priority ? ' !important' : ''))
+          style.setProperty('display', 'none', 'important')
+        } else {
+          // Let CSS separate the priority, including comments and escaped letters.
+          const stored = element.ownerDocument.createElement('span').style
+          stored.cssText = 'display:' + (element.getAttribute('data-hidden') ?? '')
+          style.setProperty('display', stored.display, stored.getPropertyPriority('display'))
+          element.removeAttribute('data-hidden')
+        }
         part.hidden = to.hidden
-      } else if ('style' in to) style.setProperty(to.style.property, to.style.value)
-      else if ('background' in to) style.setProperty('background', to.background ?? '')
-      else style.setProperty('color', to.text_color ?? '')
+      } else {
+        const property = 'style' in to ? to.style.property : 'background' in to ? 'background' : 'color'
+        if (lockedStyle(style, property)) throw new Error('This style is marked !important. Ask the designer to change it.')
+        style.setProperty(property, 'style' in to ? to.style.value : ('background' in to ? to.background : to.text_color) ?? '')
+      }
     }
   }
   if (moved) {

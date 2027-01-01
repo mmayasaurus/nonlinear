@@ -523,24 +523,35 @@ pub(super) fn with_part(html: &str, path: &str, new: &str) -> Result<Page, CoreE
 }
 
 /// Sets one line of an element's own CSS, or takes it out. Answers what stood there.
-fn style(node: &NodeRef, property: &str, value: Option<&str>) -> Option<String> {
+fn style(node: &NodeRef, property: &str, value: Option<&str>) -> Result<Option<String>, CoreError> {
     let now = node.attr("style").unwrap_or_default();
     let mut next = now.to_string();
     let mut lines = css::declarations(&now, property);
+    // A component must follow its shorthand. A normal value cannot override
+    // an important shorthand, and removing it would reset unrelated components.
+    let append = lines
+        .last()
+        .is_some_and(|line| !css::covers(property, &line.name));
+    if property != "display"
+        && value.is_some()
+        && lines.iter().any(|line| {
+            !css::covers(property, &line.name) && css::important(&now[line.value.clone()])
+        })
+    {
+        return Err(invalid(
+            "This style is marked !important. Ask the designer to change it.",
+        ));
+    }
     lines.retain(|line| css::covers(property, &line.name));
     let was = lines
         .iter()
         .rev()
-        .map(|line| &now[line.value.clone()])
-        .find(|v| {
-            v.rsplit_once('!')
-                .is_some_and(|(_, end)| end.trim().eq_ignore_ascii_case("important"))
-        })
-        .or_else(|| lines.last().map(|line| &now[line.value.clone()]))
-        .map(str::to_owned);
+        .find(|line| css::important(&now[line.value.clone()]))
+        .or_else(|| lines.last())
+        .map(|line| now[line.value.clone()].to_owned());
     let mut set = value;
     for line in lines.into_iter().rev() {
-        if let Some(value) = set.take() {
+        if !append && let Some(value) = set.take() {
             if line.name == property {
                 next.replace_range(line.value, value);
             } else {
@@ -568,7 +579,7 @@ fn style(node: &NodeRef, property: &str, value: Option<&str>) -> Option<String> 
     } else {
         node.set_attr("style", &next);
     }
-    was
+    Ok(was)
 }
 
 pub(super) fn is_a_color(color: &str) -> bool {
@@ -657,7 +668,7 @@ fn apply(node: &NodeRef, to: &PartTo) -> Result<(), CoreError> {
                     "Choose a style from the list or enter a size like 12px.",
                 ));
             }
-            style(node, property, Some(value));
+            style(node, property, Some(value))?;
         }
         PartTo::Picture(data) => {
             if !node.has_name("img")
@@ -711,15 +722,15 @@ fn apply(node: &NodeRef, to: &PartTo) -> Result<(), CoreError> {
             }
         }
         PartTo::TextColor(to) => {
-            style(node, "color", color(to)?.as_deref());
+            style(node, "color", color(to)?.as_deref())?;
         }
         PartTo::Background(to) => {
-            style(node, "background", color(to)?.as_deref());
+            style(node, "background", color(to)?.as_deref())?;
         }
         PartTo::Hidden(hidden) if *hidden == node.has_attr("data-hidden") => (),
         PartTo::Hidden(true) => {
             // How it was laid out stands there until it shows again.
-            let was = style(node, "display", Some("none !important"));
+            let was = style(node, "display", Some("none !important"))?;
             node.set_attr("data-hidden", &was.unwrap_or_default());
         }
         PartTo::Hidden(false) => {
@@ -729,7 +740,7 @@ fn apply(node: &NodeRef, to: &PartTo) -> Result<(), CoreError> {
                 node,
                 "display",
                 Some(&*was).filter(|was| !was.trim().is_empty()),
-            );
+            )?;
         }
     }
     Ok(())
@@ -1189,6 +1200,27 @@ mod tests {
     }
 
     #[test]
+    fn an_important_font_cannot_silently_override_an_edit() {
+        for (property, value) in [("font-size", "20px"), ("font-weight", "700")] {
+            let to = PartTo::Style {
+                property: property.into(),
+                value: value.into(),
+            };
+            for important in ["!important", "! /**/ IMPORTANT"] {
+                let html = format!("<p style='font:14px sans-serif {important}'>Hi</p>");
+                assert!(changed(&html, "0", &to).is_err());
+            }
+            let html = format!("<p style='{property}:initial;font:14px serif'>Hi</p>");
+            let saved = changed(&html, "0", &to).unwrap();
+            assert!(
+                saved
+                    .html
+                    .contains(&format!("font:14px serif;{property}:{value}"))
+            );
+        }
+    }
+
+    #[test]
     fn a_fallback_cannot_win_after_setting_or_resetting_a_color() {
         let repeated = "<p style='width:10px;COLOR:#fff !important;color:#000'>Hi</p>";
         for color in [Some("#abc"), None] {
@@ -1252,6 +1284,14 @@ mod tests {
         assert!(hidden.contains("display:none") && !hidden.contains("display:flex"));
         let shown = changed(&hidden, "0", &PartTo::Hidden(false)).unwrap().html;
         assert_eq!(shown, flex);
+        let important = flex.replace("display:flex", "display:flex!IMPORTANT");
+        let hidden = changed(&important, "0", &PartTo::Hidden(true))
+            .unwrap()
+            .html;
+        assert_eq!(
+            changed(&hidden, "0", &PartTo::Hidden(false)).unwrap().html,
+            important
+        );
         assert!(changed(&flex, "1", &PartTo::Text("x".into())).is_err());
         let new = with_part(
             &page.html,

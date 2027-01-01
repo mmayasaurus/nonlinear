@@ -11,7 +11,7 @@ import { Segments } from '../../parts/segments.tsx'
 import type { ProjectLook } from '../../wire/ProjectLook.ts'
 import type { PartTo } from '../../wire/PartTo.ts'
 import type { ScreenPart } from '../../wire/ScreenPart.ts'
-import { allowed } from './hand.ts'
+import { allowed, lockedStyle } from './hand.ts'
 import { lower, titledPart } from './called.ts'
 import { EXAMPLE, usual } from './palette.ts'
 
@@ -162,6 +162,7 @@ export function HandPanel({ parts, elements, look, dark, more, onMore, onTo, onD
   const styles = elements.flatMap((element) => element.ownerDocument.defaultView?.getComputedStyle(element) ?? [])
   const several = parts.length > 1
   const title = !several && parts[0] ? titledPart(parts[0]) : `${String(parts.length)} parts selected`
+  const available = (property: string) => elements.every((element) => !lockedStyle((element as HTMLElement).style, property))
   const first: Property[] = several ? ['height', 'padding'] : ['padding', 'font-size', 'font-weight', 'border-radius', 'border']
   const shown = more ? [...first, ...(Object.keys(rows) as Property[]).filter((key) => !first.includes(key))] : first
   return (
@@ -169,10 +170,10 @@ export function HandPanel({ parts, elements, look, dark, more, onMore, onTo, onD
       if (event.key === 'Escape' && event.currentTarget.contains(event.target as Node)) { event.stopPropagation(); onDone() }
     }}>
       <div className="canvas-setting"><strong><Words>{title}</Words></strong><IconButton icon="close" label="Close part panel" size={26} iconSize={12} onPress={onDone} /></div>
-      {shown.map((property) => <Setting key={property} {...{ property, styles, look, off, onTo }} />)}
+      {shown.filter(available).map((property) => <Setting key={property} {...{ property, styles, look, off, onTo }} />)}
       {several && <Button onPress={onAsk}>Request a change for all…</Button>}
       {picture}
-      {more && <Colors {...{ look, dark, off, onTo }} />}
+      {more && available('color') && <Colors {...{ look, dark, off, onTo }} />}
       {more && !several && elements[0] && <>
         <div className="canvas-small-row">
           <Button size="small" isDisabled={!elements[0].previousElementSibling} onPress={() => { onTo({ arrange: 'up' }) }}>Move up</Button>

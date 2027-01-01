@@ -101,21 +101,31 @@ const strokesAt = (strokes: Strokes, { x, y, w, h }: Area, shape: Shape) => stro
   return [point.x, point.y]
 }))
 
+type Anchor = { area: Area; shape: Shape } | null
+
+/** Free strokes use canvas coordinates. Between two anchors
+    the same shares keep the drawing in the same place on its new subject. */
+export function storedMark(mark: CanvasMark, to: Anchor, from: Anchor = null): CanvasMark {
+  if (isWhole(mark) || !('strokes' in mark)) return mark
+  if (from) return to ? mark : { strokes: strokesAt(mark.strokes, from.area, from.shape) }
+  return to ? { strokes: strokesOver(mark.strokes, to.area, to.shape) } : mark
+}
+
 /** Where a note stands now. It goes with its things while they are being moved, before the server
     knows. Without any it stays where it was put. `partOn`: where a part of a screen is by now, in the pixels
     of that screen. */
-export function markNow({ pin, found }: CanvasNote, shapes: ReadonlyMap<number, Shape>, partOn: (thing: number, path: string, name: string | null) => Area | null = () => null): CanvasMark {
+export function markNow({ pin, found }: CanvasNote, shapes: ReadonlyMap<number, Shape>, partOn: (thing: number, path: string, name: string | null, html?: number) => Area | null = () => null): CanvasMark {
   return markAt(pin.canvas.spot, shapes, partOn, found)
 }
 
-export function markAt({ mark, on }: { mark: CanvasMark; on: On[] }, shapes: ReadonlyMap<number, Shape>, partOn: (thing: number, path: string, name: string | null) => Area | null, found: CanvasNote['found'] = 'sure'): CanvasMark {
+export function markAt({ mark, on }: { mark: CanvasMark; on: On[] }, shapes: ReadonlyMap<number, Shape>, partOn: (thing: number, path: string, name: string | null, html?: number) => Area | null, found: CanvasNote['found'] = 'sure'): CanvasMark {
   if (isWhole(mark)) return mark
-  const places = on.map(({ thing, within: its, part }) => {
+  const places = on.map(({ thing, within: its, part, html }) => {
     const shape = shapes.get(thing)
     if (!shape || shape.isDeleted) return null
     const at = placeOf(shape)
     if (!part) return { shape, at, its }
-    const now = found === 'lost' ? part.at : partOn(thing, part.path, part.name) ?? part.at
+    const now = found === 'lost' ? part.at : partOn(thing, part.path, part.name, html) ?? part.at
     return { shape, at: { x: at.x + now.x, y: at.y + now.y, w: now.w, h: now.h }, its }
   })
   if ('strokes' in mark) {

@@ -1,4 +1,5 @@
 import { Counted } from '../../parts/counted.tsx'
+import type { Shown } from './screens.tsx'
 import { whereIs } from './marks.ts'
 import { useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import { Button as Folds } from 'react-aria-components/Button'
@@ -43,7 +44,7 @@ export interface ThingsProps {
   onOpenNote: (id: number) => void
   onNote: (thing: CanvasThing, within?: Area) => void
   /** The screens that are HTML, by the ID of their thing: their parts stand below them. */
-  screens: ReadonlyMap<string, { parts: ReadonlyMap<string, ScreenPart> }>
+  screens: ReadonlyMap<string, Shown>
   /** Opens what can be done with a part. */
   onPart: (part: Chosen, several: boolean) => void
   onNotePart: (part: Chosen) => void
@@ -170,7 +171,13 @@ export function Things({ things, notes, people, picked, selected, onShow, onPoin
     show(id)
   }
   const drawPart = (id: string, thing: CanvasThing, part: ScreenPart) => {
-    const its = (notesOn.get(thing.n) ?? []).filter((note) => note.pin.canvas.spot.on.some((one) => one.thing === thing.n && note.found !== 'lost' && (one.part?.name ? one.part.name === part.name : one.part?.path === part.path)))
+    const screen = screens.get(thing.id)
+    const saved = screen?.originals.get(part)
+    const its = (notesOn.get(thing.n) ?? []).filter((note) => note.found !== 'lost' && note.pin.canvas.spot.on.some((one) => {
+      if (!saved || !one.part || one.thing !== thing.n) return false
+      if (one.part.name !== null) return one.part.name === saved.name
+      return saved.name === null && one.part.path === saved.path && (one.html === undefined || one.html === screen?.html)
+    }))
     const text = [titledPart(part), part.name, part.id, part.hidden && 'hidden', its.length > 0 && counted(its.length, 'open note')].filter(Boolean).join(', ')
     const says = calledPart(part)
     return (

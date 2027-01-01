@@ -46,7 +46,7 @@ import { Changes } from './changes.tsx'
 import type { Api, ExcalidrawProps, HowToSave } from './excalidraw.ts'
 import { IntoIssues, type Wanted } from './into-issues.tsx'
 import { Links } from './links.tsx'
-import { areaOf, around, dragged, isWhole, liesOn, markAt, markNow, partAt, partOf, pathOf, placeOf, readPlace, strokesOver, whereIs, within, type NotePlace, type PartAt } from './marks.ts'
+import { areaOf, around, dragged, isWhole, liesOn, markAt, markNow, partAt, partOf, pathOf, placeOf, readPlace, storedMark, whereIs, within, type NotePlace, type PartAt } from './marks.ts'
 import { PictureEditor, type Result } from './picture/editor.tsx'
 import { asPicture, pictures } from './picture/kind.ts'
 import { plain, readTouched, type Touched } from './picture/steps.ts'
@@ -55,7 +55,7 @@ import { usePointing, type Points } from './pointing.ts'
 import { boxOf, nameOf, insideOf, titled } from './said.ts'
 import { SaveAs } from './save-as.tsx'
 import { SendTo, type Destination } from './send-to.tsx'
-import { areaOfPart, drawnScreen, elementOf, partAround, partHolding, partUnder } from './frames.ts'
+import { areaOfPart, drawnScreen, elementOf, partAround, partHolding, partUnder, previewPart } from './frames.ts'
 import { LookDialog } from './look.tsx'
 import { allowed, cannotEdit, sameScreen, textOn, useHand } from './hand.ts'
 import { WRITING } from '../shortcuts/use-shortcuts.ts'
@@ -634,15 +634,16 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
     if (!thing) blocked = 'This item is missing. Restore it or choose another spot.'
     if (!one.part || !thing) { lies.push(one); continue }
     const screen = shownScreens.get(thing.id)
-    const matches = screen && [...screen.parts.values()].filter((p) => one.part?.name ? p.name === one.part.name : screen.html === one.html && p.path === one.part?.path)
-    const part = matches?.length === 1 ? matches[0] : undefined
+    const part = screen && (one.part.name !== null || screen.html === one.html)
+      ? previewPart(screen, one.part.path, one.part.name) : undefined
+    const saved = part && screen?.originals.get(part)
     const at = screen && part && areaOfPart(screen.doc, part.path)
-    if (!screen || screen.html !== thing.screen?.html || !part || !at) {
+    if (!screen || screen.html !== thing.screen?.html || !saved || !at) {
       blocked = 'This part can’t be identified on the current screen. Check its name or choose another spot.'
       lies.push(one)
       continue
     }
-    lies.push({ ...one, html: screen.html, part: { ...part, at } })
+    lies.push({ ...one, html: screen.html, part: { ...saved, at } })
   }
   if (held?.marks?.some((id) => !thingsById.has(id))) blocked = 'A selected mark is missing. Restore it to include it in the pictures.'
   const place = paused || readOnly !== undefined || !held ? null : markAt({ mark: held.mark, on: lies }, byN, () => null, blocked ? 'lost' : 'sure')
@@ -654,7 +655,10 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
   const sendingNote = isSending('note')
   const pin = (note: CanvasNote, mark: CanvasMark, on: On[]) => {
     const from = note.pin.canvas.spot
-    const spot = { change: sync.seen(), mark, on }
+    const drawing = !isWhole(from.mark) && 'strokes' in from.mark
+    const next = drawing && on.length === 0 ? markNow(note, byN, partOn)
+      : drawing ? storedMark(from.mark, baseOf(on), baseOf(from.on)) : storedMark(mark, baseOf(on))
+    const spot = { change: sync.seen(), mark: next, on }
     send('pin', { no: 'The note didn’t move.', isSeen: () => false }, () => props.onPin(note.id, from, spot), () => {
       moveNote(null)
       setIsMarking(false)
@@ -665,7 +669,8 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
     if (readOnly !== undefined || sendingNote) return
     if (movingNote) {
       const next = anchors ?? onOf(mark, on)
-      if (next.length) pin(movingNote, mark, next)
+      const previous = movingNote.pin.canvas.spot.mark
+      if (next.length || (!isWhole(previous) && 'strokes' in previous)) pin(movingNote, mark, next)
       else toast({ text: 'Select an item or part to move this note.' })
       return
     }
@@ -685,10 +690,15 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
     const author = under?.screen?.by ?? under?.by
     const who = props.askable.find(({ name }) => name === author)?.name ?? null
     const base = baseOf(targets)
-    const relative = !isWhole(mark) && 'strokes' in mark && base ? { strokes: strokesOver(mark.strokes, base.area, base.shape) } : mark
+    const drawing = relocating && held && !isWhole(held.mark) && 'strokes' in held.mark ? held.mark : null
+    const previous = drawing && lies.length > 0 ? baseOf(lies) ?? base : null
+    if (drawing && lies.length && !previous && !base) {
+      toast({ text: 'This item is missing. Restore it or choose another spot.', wrong: true })
+      return
+    }
     const keep = (relocating || continuing) && held
     const next: NotePlace = {
-      mark: relocating && held && !isWhole(held.mark) && 'strokes' in held.mark ? held.mark : relative,
+      mark: storedMark(drawing ?? mark, base, previous),
       on: targets, change: keep ? held.change : change, who: keep ? held.who : who,
       ...(marks && { marks }),
     }
@@ -722,14 +732,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
     if (place === null || draftPlace === undefined || draftPlace === '' || text.trim() === '' || readOnly !== undefined ||
       blocked !== undefined || (asked !== null && asked !== '' && recipient === undefined)) return
     const base = baseOf(lies)
-    const mark: CanvasMark = !isWhole(place) && 'strokes' in place && base ? { strokes: strokesOver(place.strokes, base.area, base.shape) } : place
-    // A preview may have moved the node. The server still holds its original path.
-    const spot = { change: sync.seen(), mark, on: lies.map((one) => {
-      const thing = things.find(({ n }) => n === one.thing)
-      const screen = thing && shownScreens.get(thing.id)
-      const base = one.part?.name && screen?.view.parts.find((part) => part.name === one.part?.name)
-      return base && one.part ? { ...one, part: { ...one.part, path: base.path } } : one
-    }) }
+    const spot = { change: sync.seen(), mark: storedMark(place, base), on: lies }
     const about = isStrokes && base ? { box: together(base.area, areaOf(place)) } : place
     const saved = () => {
       setIsMarking(false)
@@ -789,15 +792,13 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
     const blob = await drawSpot(around, mark)
     return blob && keepPicture(blob, 'spot.png')
   }
-  const partOn = (n: number, path: string, name: string | null) => {
+  const partOn = (n: number, path: string, name: string | null, html?: number) => {
     const its = places.find(({ thing }) => thing.n === n)
     const screen = its && shownScreens.get(its.thing.id)
-    if (!screen) return null
-    if (name !== null) {
-      const matches = [...screen.parts.values()].filter((part) => part.name === name)
-      if (matches.length !== 1 || !matches[0]) return null
-      path = matches[0].path
-    }
+    if (!screen || (name === null && html !== undefined && screen.html !== html)) return null
+    const part = previewPart(screen, path, name)
+    if (!part) return null
+    path = part.path
     const area = areaOfPart(screen.doc, path)
     if (area || screen.parts.get(path)?.hidden !== true) return area
     // One that is hidden: at the corner of what is around it, or its frame would stand around something else.
@@ -811,7 +812,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
   const past = (mark: CanvasMark, [first]: readonly On[]) => {
     const spot = spotOf(mark, view)
     const shape = first?.part && byN.get(first.thing)
-    const its = first?.part && partOn(first.thing, first.part.path, first.part.name)
+    const its = first?.part && partOn(first.thing, first.part.path, first.part.name, first.html)
     if (!shape || !its) return spot
     const from = placeOf(shape).x + its.x
     return { ...spot, x: Math.max(spot.x, onScreen({ x: from + its.w, y: 0 }, view).x), left: onScreen({ x: from, y: 0 }, view).x }
@@ -1743,8 +1744,13 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
           returnTo={() => ground.current?.querySelector<HTMLElement>('.excalidraw-container, .excalidraw')}
           onAsk={(words, who, size) => {
             const its = asks.thing && shownScreens.get(asks.thing.id)
+            const saved = asks.part && its?.originals.get(asks.part)
+            if (asks.part && (!saved || its?.html !== asks.thing?.screen?.html)) {
+              toast({ text: 'This part can’t be identified on the current screen. Check its name or choose another spot.', wrong: true })
+              return
+            }
             const at = its && asks.part ? areaOfPart(its.doc, asks.part.path) : null
-            askScreens(words, who, size, asks.thing ? { thing: asks.thing.n, within: ALL, ...(asks.part && { part: { ...asks.part, at: at ?? asks.part.at } }) } : null)
+            askScreens(words, who, size, asks.thing ? { thing: asks.thing.n, within: ALL, ...(saved && { html: its?.html, part: { ...saved, at: at ?? saved.at } }) } : null)
           }}
         />
       )}

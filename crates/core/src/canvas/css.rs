@@ -102,6 +102,20 @@ fn read(input: &mut Parser, copy: &mut Copy) -> Result<(), ParseError<()>> {
     }
 }
 
+/// Read the priority as CSS, including comments and escaped letters.
+pub(super) fn important(value: &str) -> bool {
+    let mut input = Parser::new(value);
+    while let Ok(token) = input.next() {
+        if matches!(token, Token::Delim('!'))
+            && input.expect_ident_matching("important").is_ok()
+            && input.expect_exhausted().is_ok()
+        {
+            return true;
+        }
+    }
+    false
+}
+
 pub(super) struct Declaration {
     pub name: String,
     pub line: std::ops::Range<usize>,
