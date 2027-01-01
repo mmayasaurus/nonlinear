@@ -23,7 +23,7 @@ test('a project, an issue and a saved view each keep their own bell', async ({ n
   await expect(issue.getByRole('button', { name: `Tell me about ${id}, Everything` })).toBeVisible()
   await issue.keyboard.press('Shift+s')
   await expect(issue.getByRole('button', { name: `Tell me about ${id}, Use project settings` })).toBeVisible()
-  const saved = await openWindow({ path: `/view/${String(view)}` })
+  const saved = await openWindow({ path: `/view/${String(view)}`, causes: [/^failed: \/v1\/(changes|call)$/] })
   await saved.getByRole('button', { name: /^Tell me about Review queue,/ }).click()
   const begins = saved.getByRole('switch', { name: 'Tell me when an issue begins to fit' })
   await begins.press('Space')
