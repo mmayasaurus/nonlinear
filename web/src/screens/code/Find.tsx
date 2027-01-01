@@ -41,11 +41,13 @@ const keep = 3 * pageSize
 
 const keyOf = (hit: CodeHit) => JSON.stringify([hit.path, hit.line])
 
-function topHit(menu: HTMLElement) {
+function topHit(menu: HTMLElement, start: number) {
   const top = menu.getBoundingClientRect().top
-  const row = Array.from(menu.querySelectorAll('.pop-line')).find((one) => one.getBoundingClientRect().bottom > top)
+  const rows = Array.from(menu.querySelectorAll('.pop-line'))
+  const index = rows.findIndex((one) => one.getBoundingClientRect().bottom > top)
+  const row = rows[index]
   const key = lineOf(row)
-  return row && key ? { key, top: row.getBoundingClientRect().top - top } : undefined
+  return row && key ? { menu, key, index: start + index, top: row.getBoundingClientRect().top - top } : undefined
 }
 
 function count({ start, hits, total, counted }: Results) {
@@ -89,13 +91,17 @@ export function Find({ id, folder, onClose, open }: {
     const was = anchor.current
     anchor.current = undefined
     if (!was) return
-    // React Aria may replace the menu as the search starts over.
-    const frame = requestAnimationFrame(() => {
+    const restore = () => {
       const menu = box.current?.querySelector<HTMLElement>('.pop-lines')
       if (!menu) return
       const row = Array.from(menu.querySelectorAll('.pop-line')).find((one) => lineOf(one) === was.key)
       if (row) menu.scrollTop += row.getBoundingClientRect().top - menu.getBoundingClientRect().top - was.top
-    })
+    }
+    if (was.menu.isConnected) {
+      restore()
+      return
+    }
+    const frame = requestAnimationFrame(restore)
     return () => { cancelAnimationFrame(frame) }
   }, [hits])
   useEffect(() => {
@@ -109,12 +115,14 @@ export function Find({ id, folder, onClose, open }: {
       let seek: ReturnType<typeof topHit>
       const batch: CodeHit[] = []
       const restart = () => {
-        if (menu && !seek) seek = topHit(menu)
+        if (menu && !seek) seek = topHit(menu, current.start)
         current = empty
         batch.length = 0
         start = 0
         back = false
-        show(empty)
+      }
+      const leaveMenu = () => {
+        if (menu?.contains(document.activeElement)) box.current?.querySelector<HTMLInputElement>('input[type="search"]')?.focus()
       }
       const read = () => {
         const offset = start + batch.length
@@ -145,17 +153,21 @@ export function Find({ id, folder, onClose, open }: {
             list, hits, start: from, counted: page.counted, hidden: page.hidden, total: page.total,
             more: page.total === null || from + hits.length < page.total,
           }
-          // A new search starts at zero. Look for the same hit, retaining
-          // only the usual three pages, even when the old offset is gone.
-          if (seek && answer.more && !hits.some((hit) => keyOf(hit) === seek?.key)) {
+          // Stop at the old position if the hit disappeared. Keep the old
+          // rows and their focus until the replacement is available.
+          const found = seek && hits.some((hit) => keyOf(hit) === seek?.key)
+          if (seek && !found && answer.more && end <= seek.index) {
             current = answer
             start = end
             batch.length = 0
             read()
             return
           }
-          if (seek) anchor.current = seek
-          else if (menu && from !== current.start) anchor.current = topHit(menu)
+          if (!hits.length) leaveMenu()
+          else if (seek) {
+            const at = hits[seek.index - from] ?? hits.at(-1)
+            anchor.current = found || !at ? seek : { ...seek, key: keyOf(at) }
+          } else if (menu && from !== current.start) anchor.current = topHit(menu, current.start)
           show(answer)
           if (loading) read()
           else {
@@ -163,12 +175,15 @@ export function Find({ id, folder, onClose, open }: {
             busy = false
           }
         }, (why: unknown) => {
-          if (scroll.current === onScroll) show({ ...current, list, more: false, problem: message(why) })
+          if (scroll.current !== onScroll) return
+          if (seek) leaveMenu()
+          show({ ...(seek ? empty : current), list, more: false, problem: message(why) })
         })
       }
       read()
     }
     const onScroll = (menu: HTMLElement) => {
+      if (anchor.current) return
       if (menu.scrollTop < 500 && current.start) load(true, menu)
       else if (menu.scrollHeight - menu.scrollTop - menu.clientHeight < 500) load(false, menu)
     }

@@ -3,6 +3,7 @@ import { Lost, Refused } from '../../store/carrier.ts'
 import { useStanding, useStore } from '../../store/hooks.tsx'
 import type { Store } from '../../store/store.ts'
 import type { CodeDraft } from '../../wire/CodeDraft.ts'
+import { useThrownDrafts } from '../new/thrown-drafts.ts'
 
 export const interrupted = 'This text was being saved when Nonlinear stopped or lost track of the file.'
 
@@ -39,6 +40,8 @@ export class Drafts {
   readonly #data: number
   readonly #id: string
   readonly #pending = new Map<string, Pending>()
+  readonly #discarded = new Map<string, CodeDraft>()
+  #recovering = new Set<string>()
   readonly #listeners = new Set<() => void>()
   #shown: readonly CodeDraft[] = []
   #loading: Set<string> | undefined
@@ -74,11 +77,12 @@ export class Drafts {
 
   get problem() { return this.#problem }
 
-  #read(offset = 0, all = new Map<string, CodeDraft>()): Promise<CodeDraft[]> {
-    return this.#store.call({ window: { code_drafts: { id: this.#id, offset } } }).then(({ drafts, total }) => {
+  #read(offset = 0, all = new Map<string, CodeDraft>(), recovering?: Set<string>): Promise<CodeDraft[]> {
+    return this.#store.call({ window: { code_drafts: { id: this.#id, offset } } }).then(({ drafts, total, pending }) => {
+      if (recovering) for (const key of pending) recovering.add(key)
       for (const draft of drafts) all.set(draft.key, draft)
       const next = offset + drafts.length
-      return drafts.length && next < total && this.#data === this.#store.whichData() ? this.#read(next, all) : [...all.values()]
+      return drafts.length && next < total && this.#data === this.#store.whichData() ? this.#read(next, all, recovering) : [...all.values()]
     })
   }
 
@@ -87,11 +91,13 @@ export class Drafts {
     // those keys, while still picking up other drafts from before the restart.
     const changed = new Set(this.#pending.keys())
     this.#loading = changed
-    void this.#read().then((drafts) => {
+    const recovering = new Set<string>()
+    void this.#read(0, undefined, recovering).then((drafts) => {
       if (this.#loading !== changed) return
       this.#loading = undefined
       this.#problem = undefined
-      this.#shown = [...this.#shown.filter((draft) => changed.has(draft.key)), ...drafts.filter((draft) => !changed.has(draft.key))]
+      this.#recovering = recovering
+      this.#shown = [...this.#shown.filter((draft) => changed.has(draft.key)), ...drafts.filter((draft) => !changed.has(draft.key) && !this.#discarded.has(draft.key))]
       this.#draw()
     }, (why: unknown) => {
       if (this.#loading !== changed) return
@@ -99,6 +105,36 @@ export class Drafts {
       this.#problem = message(why)
       this.#draw()
     })
+  }
+
+  canDiscard(draft: CodeDraft) {
+    return draft.interrupted && !this.#recovering.has(draft.key)
+      && this.#shown.some((item) => item.key === draft.key && item.revision === draft.revision)
+  }
+
+  // The server keeps both texts until the Undo message goes away.
+  readonly throwing = {
+    onThrowAway: (key: string) => {
+      const draft = this.#shown.find((item) => item.key === key)
+      if (!draft || !this.canDiscard(draft)) return
+      this.#discarded.set(key, draft)
+      this.#shown = this.#shown.filter((item) => item.key !== key)
+      this.#draw()
+    },
+    onPutBack: (key: string) => {
+      const draft = this.#discarded.get(key)
+      if (!draft) return
+      this.#discarded.delete(key)
+      this.#shown = [draft, ...this.#shown]
+      this.#draw()
+    },
+    onForget: (keys: string[]) => {
+      for (const key of keys) {
+        const draft = this.#discarded.get(key)
+        this.#discarded.delete(key)
+        if (draft && this.#data === this.#store.whichData()) this.write(this.open(key, draft.revision), null)
+      }
+    },
   }
 
   open(key: string, seen: string | null): OpenDraft {
@@ -226,6 +262,7 @@ export class Drafts {
         pending.busy = false
         pending.since = performance.now()
         this.#tell(key, pending, message(why))
+        if (!pending.draft) this.load()
         this.#draw()
       }
       if (!(why instanceof Refused) || why.status !== 400) {
@@ -283,5 +320,6 @@ export function useCodeDrafts(id: string) {
       flush()
     }
   }, [book, here])
-  return { book, drafts }
+  const discard = useThrownDrafts(book.throwing)
+  return { book, drafts, discard }
 }

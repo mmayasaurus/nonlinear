@@ -9,6 +9,7 @@ import { Compartment, EditorState, Transaction, type ChangeSpec } from '@codemir
 import { drawSelection, EditorView, highlightActiveLine, highlightSpecialChars, keymap, lineNumbers, rectangularSelection } from '@codemirror/view'
 import { diffArrays } from 'diff'
 import { isKeyFor } from '../../keys.ts'
+import { writesAt } from '../shell/own-keys.ts'
 import { linesOf } from './compare.ts'
 import { nameOf } from './files.ts'
 
@@ -119,7 +120,9 @@ export function openText(element: HTMLElement, path: string, initial: string, li
   // Outside the shadow root a key would appear to come from a plain div.
   const through = ['save-code', 'find-code', 'command', 'guide'] as const
   const local = (event: Event) => {
-    if (event instanceof KeyboardEvent && !through.some((id) => isKeyFor(id, event, { repeats: true }))) event.stopPropagation()
+    if (!(event instanceof KeyboardEvent)) return
+    if (event.key === 'Backspace' && !writesAt(event.composedPath()[0] ?? null)) event.preventDefault()
+    if (!through.some((id) => isKeyFor(id, event, { repeats: true }))) event.stopPropagation()
   }
   root.addEventListener('keydown', local)
   const doc = view.state.doc

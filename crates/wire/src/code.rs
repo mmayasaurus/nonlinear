@@ -121,6 +121,8 @@ pub struct CodeDraft {
 pub struct CodeDrafts {
     pub drafts: Vec<CodeDraft>,
     pub total: usize,
+    // These drafts still name a private copy needed for recovery.
+    pub pending: Vec<uuid::Uuid>,
 }
 
 #[derive(Debug, Serialize)]

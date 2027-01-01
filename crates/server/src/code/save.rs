@@ -237,22 +237,26 @@ fn private_copy<'a>(at: &Copies<'_>, kept: &'a str) -> Option<(&'a str, CopyAt)>
     let name = parts.next()?;
     Uuid::parse_str(name.strip_prefix(".non-save-")?).ok()?;
     let original = parts.next()?.parse::<u64>().ok()?;
-    let device = parts.next().map(str::parse::<u64>).transpose().ok()?;
+    let mut device = parts.next().map(str::parse::<u64>).transpose().ok()?;
     let staged = parts.next().map(str::parse::<u64>).transpose().ok()?;
-    parts.next(); // Earlier records included the size of the finished write.
+    // The old size field was numeric. A volume UUID survives a remount.
+    let volume = parts.next().and_then(|field| field.strip_prefix("v="));
     let dir = if let Some(ino) = parts.next() {
         let identity = (device?, ino.parse().ok()?);
-        if let Some(dir) = here.filter(|dir| number(dir).ok() == Some(identity)) {
+        if let Some(dir) = here.filter(|dir| volume.is_none() && number(dir).ok() == Some(identity))
+        {
             dir.try_clone().ok()?
         } else {
             let path = PathBuf::from(parts.next()?);
+            let volume = volume.map(str::to_owned);
             let Some(dir) = nonlinear_core::ask_disk(&path.clone(), move || {
-                Fenced::recorded_directory(&path, identity)
+                Fenced::recorded_directory(&path, identity, volume.as_deref())
             })?
             .ok()?
             else {
                 return Some((name, CopyAt::Missing));
             };
+            device = Some(number(&dir).ok()?.0);
             dir
         }
     } else {
@@ -552,7 +556,7 @@ impl Work<'_> {
                 draft.revision = Uuid::new_v4();
                 draft.interrupted = true;
                 app.store
-                    .code_draft(&ctx, id, draft.key, Some(seen), Some(&draft), None)?;
+                    .code_draft(&ctx, id, draft.key, Some(seen), Some(&draft), Some(&kept))?;
                 continue;
             }
             let save = CodeSave {
@@ -690,6 +694,21 @@ impl Work<'_> {
                 };
                 let in_git = number(&place.git).map_err(cannot_save)?.0 == info.dev();
                 let dir = if in_git { &place.git } else { parent };
+                let directory = if in_git {
+                    place.git_path.clone()
+                } else {
+                    root.path()
+                        .join(above)
+                        .canonicalize()
+                        .map_err(cannot_save)?
+                };
+                let identity = number(dir).map_err(cannot_save)?;
+                let volume = nonlinear_core::code::volume(&directory);
+                let info_at = directory.symlink_metadata().map_err(cannot_save)?;
+                if (info_at.dev(), info_at.ino()) != identity {
+                    return Err(changed());
+                }
+                let disk = volume.map_or_else(|| "0".to_owned(), |id| format!("v={id}"));
                 let scratch = format!(".non-save-{key}");
                 let mut next = File::from(
                     openat(
@@ -718,17 +737,12 @@ impl Work<'_> {
                 let record = || -> Result<_, Refusal> {
                     let made = next.metadata().map_err(cannot_save)?;
                     let where_at = if in_git { "git" } else { "beside" };
-                    let directory = if in_git {
-                        place.git_path.clone()
-                    } else {
-                        root.path().join(above)
-                    };
                     let kept = format!(
-                        "{where_at}:{scratch}:{}:{}:{}:0:{}:{}",
+                        "{where_at}:{scratch}:{}:{}:{}:{disk}:{}:{}",
                         info.ino(),
                         made.dev(),
                         made.ino(),
-                        number(dir).map_err(cannot_save)?.1,
+                        identity.1,
                         directory.display()
                     );
                     app.store
@@ -745,7 +759,7 @@ impl Work<'_> {
                 let undo = |made: &File| -> Result<(), Refusal> {
                     discard(dir, &scratch, made)?;
                     app.store
-                        .code_draft(ctx, id, key, Some(draft.revision), None, None)?;
+                        .code_draft(ctx, id, key, Some(draft.revision), None, Some(&kept))?;
                     Ok(())
                 };
                 let mut prepare = || -> Result<_, Refusal> {
@@ -798,17 +812,8 @@ impl Work<'_> {
                     || place.check().is_err()
                     || !matches!(same(), Ok(true))
                 {
-                    // Only swap back while the name still has exactly our own write.
-                    if let Ok(ours) = root.file(path)
-                        && let Ok(identity) = number(&next)
-                        && number(&ours).is_ok_and(|found| found == identity)
-                        && text(&ours, path).is_ok_and(|written| written == buffer.tail)
-                        && matches!(private_copy(&at, &kept), Some((_, CopyAt::Original(..))))
-                        && swap().is_ok()
-                    {
-                        undo(&next)?;
-                        return Err(changed());
-                    }
+                    // Never swap back. Another writer can replace or change the
+                    // new file between any check and a second exchange.
                     return Err(Refusal::invalid(
                         "The file changed during the save. Check the file and the recovery draft before trying again.",
                     ));

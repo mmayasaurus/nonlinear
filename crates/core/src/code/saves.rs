@@ -156,13 +156,17 @@ impl Store {
                  ORDER BY (kept IS NOT NULL OR coalesce(draft ->> '$.interrupted', 0)) DESC, at DESC, key LIMIT 15 OFFSET ?2"
             )?;
             let rows = list.query_map(params![issue.id, i64::try_from(offset).unwrap_or(i64::MAX)], |row| Ok((row.get::<_, String>(0)?, row.get::<_, bool>(1)?)))?;
+            let mut pending = Vec::new();
             let drafts = rows.map(|row| {
-                let (text, pending) = row?;
+                let (text, kept) = row?;
                 let mut draft: CodeDraft = serde_json::from_str(&text)?;
-                draft.interrupted |= pending;
+                if kept {
+                    draft.interrupted = true;
+                    pending.push(draft.key);
+                }
                 Ok(draft)
             }).collect::<Result<_, CoreError>>()?;
-            Ok(nonlinear_wire::CodeDrafts { drafts, total })
+            Ok(nonlinear_wire::CodeDrafts { drafts, total, pending })
         })
     }
 
@@ -191,19 +195,26 @@ impl Store {
         self.without_history(|tx| {
             self.takes_changes()?;
             let issue = find_issue(tx.conn, id)?;
-            let there: Option<(i64, String, String)> = tx.conn.query_row(
-                "SELECT issue_id, revision, draft FROM code_drafts WHERE key = ?1",
-                [&key],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            // Only the save that knows the private name can release it.
+            let there: Option<(i64, String, String, bool)> = tx.conn.query_row(
+                "SELECT issue_id, revision, draft, kept IS NOT NULL AND kept IS NOT ?2
+                 FROM code_drafts WHERE key = ?1",
+                params![key, kept],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
             ).optional()?;
+            if matches!(there, Some((_, _, _, true))) {
+                return Err(CoreError::Invalid(
+                    "Nonlinear still needs this draft to check the file. Try again after recovery.".into(),
+                ));
+            }
             // A retry can arrive after a lost reply, including a reply to a removal.
-            if there.as_ref().is_some_and(|(i, _, old)| *i == issue.id && Some(old) == text.as_ref())
+            if there.as_ref().is_some_and(|(i, _, old, _)| *i == issue.id && Some(old) == text.as_ref())
                 || (there.is_none() && draft.is_none())
             {
                 return Ok(());
             }
-            if there.as_ref().is_some_and(|(i, _, _)| *i != issue.id)
-                || there.map(|(_, revision, _)| revision) != seen.map(|v| v.to_string())
+            if there.as_ref().is_some_and(|(i, ..)| *i != issue.id)
+                || there.map(|(_, revision, ..)| revision) != seen.map(|v| v.to_string())
                 || draft.is_some_and(|d| Some(d.revision) == seen)
             {
                 return Err(CoreError::Invalid(

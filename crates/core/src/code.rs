@@ -121,7 +121,7 @@ impl CodeRoot {
 
 // The device number can change each time the Mac mounts a volume.
 #[cfg(target_os = "macos")]
-pub(crate) fn volume(path: &Path) -> Option<String> {
+pub fn volume(path: &Path) -> Option<String> {
     use objc2_foundation::{NSArray, NSString, NSURL};
     let url = NSURL::fileURLWithPath_isDirectory(&NSString::from_str(path.to_str()?), true);
     let key = NSString::from_str("NSURLVolumeUUIDStringKey");
@@ -134,20 +134,33 @@ pub(crate) fn volume(path: &Path) -> Option<String> {
 }
 
 #[cfg(not(target_os = "macos"))]
-pub(crate) fn volume(_: &Path) -> Option<String> {
+pub fn volume(_: &Path) -> Option<String> {
     None
 }
 
 impl Fenced {
     /// Reopen only a directory recorded at save time, without following links.
     /// An absent name counts as gone only while its disk is still there.
-    pub fn recorded_directory(path: &Path, identity: (u64, u64)) -> io::Result<Option<File>> {
-        match Self::docs(path, identity, None) {
+    pub fn recorded_directory(
+        path: &Path,
+        identity: (u64, u64),
+        saved_volume: Option<&str>,
+    ) -> io::Result<Option<File>> {
+        match Self::docs(path, identity, saved_volume) {
             Ok(root) => Ok(Some(root.dir)),
             Err(why) if why.kind() == io::ErrorKind::NotFound => {
                 for parent in path.ancestors().skip(1) {
                     match parent.symlink_metadata() {
-                        Ok(info) if info.is_dir() && info.dev() == identity.0 => return Ok(None),
+                        Ok(info) if info.is_dir() => {
+                            let same = match saved_volume {
+                                Some(id) => volume(parent).as_deref() == Some(id),
+                                None => !cfg!(target_os = "macos") && info.dev() == identity.0,
+                            };
+                            if same {
+                                return Ok(None);
+                            }
+                            break;
+                        }
                         Err(err) if err.kind() == io::ErrorKind::NotFound => continue,
                         _ => break,
                     }

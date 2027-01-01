@@ -34,7 +34,7 @@ pub(crate) fn only_our_handle(program: &Path, path: &Path) -> bool {
         .env_clear();
     // A hanging network disk can hold up lsof even for a local file,
     // including while it exits. After ten seconds treat the copy as in use.
-    let Some(Ok(said)) = nonlinear_core::ask_disk_for(path, PATIENCE, move || {
+    let Some(Ok(said)) = nonlinear_core::ask_disk_for(program, PATIENCE, move || {
         ask(command, PATIENCE, &AtomicBool::new(false))
     }) else {
         return false;

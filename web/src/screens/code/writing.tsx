@@ -4,6 +4,7 @@ import { useClock, When } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
 import { restKeys, useGoesAway } from '../../parts/hanging.ts'
 import { Words } from '../../parts/long-words.tsx'
+import { Ask } from '../../parts/popup.tsx'
 import { toast } from '../../parts/toast.tsx'
 import { useNotNow, useStore } from '../../store/hooks.tsx'
 import type { Store } from '../../store/store.ts'
@@ -17,7 +18,7 @@ import { AsNamed } from '../said/folder-name.tsx'
 import { Both, chosen, type Choices } from './Both.tsx'
 import { Changes, type Side } from './changes.tsx'
 import { linesOf } from './compare.ts'
-import { interrupted, message, type Drafts } from './drafts.ts'
+import { interrupted, message, type Drafts, type useCodeDrafts } from './drafts.ts'
 import { openText, type TextEditor } from './editor.ts'
 import './editor.css'
 
@@ -54,10 +55,43 @@ interface Review {
   act: string
 }
 
-export function Editor({ id, writing, book, look, close, saveRef }: {
+type Discard = ReturnType<typeof useCodeDrafts>['discard']
+
+export function RecoveryActions({ draft, book, discard, close }: {
+  draft: CodeDraft
+  book: Drafts
+  discard: Discard
+  close: () => void
+}) {
+  const anchor = useRef<HTMLButtonElement>(null)
+  const [asking, ask] = useState(false)
+  const off = useNotNow()
+  const cancel = () => { ask(false) }
+  return <>
+    <Button size="snug" look="quiet" onPress={() => { copyLater('the draft', Promise.resolve(draft.edit.to)) }}>Copy draft</Button>
+    <Button size="snug" look="quiet" onPress={() => { copyLater('the version before', Promise.resolve(draft.edit.from)) }}>Copy the version before</Button>
+    {book.canDiscard(draft) && <>
+      <Button size="snug" look="quiet" icon="trash" ref={anchor} off={off} onPress={() => { ask(true) }}>Discard draft…</Button>
+      <Ask anchor={anchor} isOpen={asking} onClose={cancel} title="Discard this recovery draft?" about={draft.path}
+        answers={<>
+          <Button look="primary" off={off} onPress={() => {
+            cancel()
+            discard({ id: draft.key, name: draft.path })
+            close()
+          }}>Discard draft</Button>
+          <Button onPress={cancel}>Keep draft</Button>
+        </>}>
+        When Undo disappears, this draft and the version before it will be gone for good. The file on disk won’t change. Copy anything you need first.
+      </Ask>
+    </>}
+  </>
+}
+
+export function Editor({ id, writing, book, discard, look, close, saveRef }: {
   id: string
   writing: Writing
   book: Drafts
+  discard: Discard
   look: CodeLook | undefined
   close: () => void
   saveRef: Ref<() => void>
@@ -172,6 +206,9 @@ export function Editor({ id, writing, book, look, close, saveRef }: {
     view.current?.show(text, false)
     keep({ stamp: answer.stamp, from: answer.text, to: text }, place.current)
   }
+  const refreshDrafts = (answer: CodeBuffer) => {
+    if (answer.late.length || book.list().some((item) => item.interrupted)) book.load()
+  }
   const read = useEffectEvent(() => {
     if (saving.current) {
       lookAfterSave.current = true
@@ -183,6 +220,7 @@ export function Editor({ id, writing, book, look, close, saveRef }: {
     const sent = current.current
     void store.call({ window: { code_open: { id, folder, path, older: null, edit: sent && sent.from !== sent.to ? sent : null } } }).then((answer) => {
       if (ticket !== request.current) return
+      refreshDrafts(answer)
       if (sent && sent.stamp !== answer.stamp) {
         tell('The branch or work folder changed. Switch back to save here, or copy your changes.')
         return
@@ -218,6 +256,7 @@ export function Editor({ id, writing, book, look, close, saveRef }: {
       if (ticket !== request.current) return
       saving.current = false
       setBusy(false)
+      refreshDrafts(answer)
       receive(answer, sent, true)
       if (lookAfterSave.current) again((n) => n + 1)
     }, (why: unknown) => {
@@ -367,7 +406,8 @@ export function Editor({ id, writing, book, look, close, saveRef }: {
     <div className="code-writing" ref={host} hidden={away || !enabled} />
     {edit && <div className="code-tools">
       <span role="status" className="code-title">{dirty ? book.state(open) : saved ? 'Saved' : null}</span>
-      {(recovering || dirty || problem) && <Button size="snug" look="quiet" onPress={() => { copyLater('the draft', Promise.resolve(edit.to)) }}>Copy draft</Button>}
+      {recovering && draft ? <RecoveryActions {...{ draft, book, discard, close }} />
+        : (dirty || problem) && <Button size="snug" look="quiet" onPress={() => { copyLater('the draft', Promise.resolve(edit.to)) }}>Copy draft</Button>}
       {!away && last && <Button size="snug" look="quiet" onPress={() => { stay(); list({ shown: buffer.versions, count: buffer.version_count, first: buffer.versions.length }) }}>Earlier versions</Button>}
     </div>}
   </section>

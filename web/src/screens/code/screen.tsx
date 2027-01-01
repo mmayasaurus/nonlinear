@@ -9,9 +9,10 @@ import type { CodeFile } from '../../wire/CodeFile.ts'
 import type { CodeFolder } from '../../wire/CodeFolder.ts'
 import type { CodeLook } from '../../wire/CodeLook.ts'
 import { Picker } from '../../parts/picker.tsx'
+import { AsNamed } from '../said/folder-name.tsx'
 import { asOneLine } from '../said/folders.ts'
 import { copyLater } from '../copying.ts'
-import { Editor, type Writing } from './writing.tsx'
+import { Editor, RecoveryActions, type Writing } from './writing.tsx'
 import { Find } from './Find.tsx'
 import { interrupted, useCodeDrafts } from './drafts.ts'
 import { useKept, useScreenKeys } from '../shell/around.ts'
@@ -52,11 +53,20 @@ function DraftPicker({ drafts, label, choose }: { drafts: readonly CodeDraft[]; 
 }
 
 function WithoutFolder({ id, problem }: { id: string; problem?: string }) {
-  const { drafts, book } = useCodeDrafts(id)
+  const { drafts, book, discard } = useCodeDrafts(id)
+  const [selected, choose] = useState<string>()
+  const draft = drafts.find((item) => item.key === selected)
   return <>
     {problem ? <Empty icon="folder" title="Can’t show the work folder">{problem}</Empty> : <NoFolder issue={id} />}
     {book.problem && <p role="alert">{book.problem}</p>}
-    <DraftPicker drafts={drafts} label="Copy draft" choose={({ edit }) => { copyLater('the draft', Promise.resolve(edit.to)) }} />
+    <DraftPicker drafts={drafts} label="Copy draft" choose={(item) => {
+      choose(item.interrupted ? item.key : undefined)
+      if (!item.interrupted) copyLater('the draft', Promise.resolve(item.edit.to))
+    }} />
+    {draft && <div className="code-tools">
+      <span className="code-title"><AsNamed>{draft.path}</AsNamed></span>
+      <RecoveryActions {...{ draft, book, discard }} close={() => { choose(undefined) }} />
+    </div>}
   </>
 }
 
@@ -71,7 +81,7 @@ interface WorkProps {
 
 function Work({ id, folder, against, ...rest }: WorkProps) {
   const { crew } = useBasics()
-  const { drafts, book } = useCodeDrafts(id)
+  const { drafts, book, discard } = useCodeDrafts(id)
   const [writing, write] = useState<Writing>()
   const [finding, find] = useState(false)
   const save = useRef<() => void>(null)
@@ -134,7 +144,7 @@ function Work({ id, folder, against, ...rest }: WorkProps) {
       }}
       onFolder={(n) => { write(undefined); rest.onFolder(n) }}
       onFollow={(on) => { write(undefined); follow(on) }}
-      editor={writing && <Editor key={writing.key} {...{ id, writing, book, look }} close={() => { write(undefined) }} saveRef={save} />}
+      editor={writing && <Editor key={writing.key} {...{ id, writing, book, discard, look }} close={() => { write(undefined) }} saveRef={save} />}
       openIn={<>
         <Button size="snug" icon="search" keys="⌘P" onPress={() => { find(true) }}>Find files</Button>
         {finding && <Find key={folder.n} id={id} folder={folder.n} onClose={() => { find(false) }} open={begin} />}
