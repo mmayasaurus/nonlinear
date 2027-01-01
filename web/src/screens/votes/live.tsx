@@ -141,7 +141,7 @@ export function useSizeOfIssue({ issue, writing, onEstimate, onAddSubIssue, onDe
             onDescription()
           } else setAsks(over.id)
         }}
-        earlier={<EarlierVotes {...{ estimates, crew: basics.crew }} rounds={votes?.ended.slice(1) ?? []} all={(votes?.rounds ?? 1) - 1} onWant={setEarlier} />}
+        earlier={<EarlierVotes {...{ estimates, crew: basics.crew }} rounds={votes?.ended.slice(1) ?? []} all={(votes?.rounds ?? 1) - 1} onWant={setEarlier} isLoading={!read.answer && !read.problem} problem={read.problem} />}
       />
     ) : value !== null && running === null && estimates.split_above !== null && value > estimates.split_above && value !== kept && onAddSubIssue ? (
       <TooBig {...{ value, estimates, off, onAddSubIssue }} onLeave={() => { setKept(value) }} />

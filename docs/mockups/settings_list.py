@@ -54,6 +54,10 @@ PREF_GROUPS = [
   ("profile", "Your profile", "ProfileMine.dc.html"),
   ("appearance", "Appearance", "SettingsAppearance.dc.html"),
   ("notices", "Notices", "SettingsNotices.dc.html"),
+  ("chats", "Chats", "ChatAroundSet.dc.html"),
+  ("permissions", "Permissions", "AgentsMay.dc.html"),
+  ("ai", "By AI", "AgentsMay.dc.html#by-ai"),
+  ("tokens", "Token use", "TokenUse.dc.html"),
  ]),
  ("This Mac", [
   ("general", "General", "SettingsGeneral.dc.html"),
@@ -63,7 +67,7 @@ PREF_GROUPS = [
   ("versions", "New versions", "VersionNew.dc.html"),
  ]),
  ("Phones and people", [
-  ("phones", "Phones", "Phones.dc.html"),
+  ("phones", "Phones", "PhonesNow.dc.html"),
   ("getsthere", "How it gets there", "HowItGets.dc.html"),
   ("people", "People", "PeopleList.dc.html"),
   ("seewhat", "Who can see what", "SettingsSeeWhat.dc.html"),
@@ -72,10 +76,12 @@ PREF_GROUPS = [
 
 CREW_GROUPS = [
  ("Crew", [
-  ("who", "Who is there", "CrewList.dc.html"),
+  ("who", "Who is there", "CrewWays.dc.html"),
+  ("teams", "Teams", "TeamUses.dc.html"),
   ("does", "Who does what", "Jobs.dc.html"),
   ("ways", "Ways of working", "Ways.dc.html"),
   ("rules", "Rules", "RulePage.dc.html"),
+  ("memory", "Memory", "MemoryAgents.dc.html"),
  ]),
  ("Accounts", [
   ("accounts", "AI accounts", "CrewAccounts.dc.html"),
@@ -101,8 +107,8 @@ TODAY_GROUPS = [
  ]),
 ]
 
-assert sum(len(xs) for _, xs in PREF_GROUPS) == 12
-assert sum(len(xs) for _, xs in CREW_GROUPS) == 9
+assert sum(len(xs) for _, xs in PREF_GROUPS) == 16
+assert sum(len(xs) for _, xs in CREW_GROUPS) == 11
 assert sum(len(xs) for _, xs in TODAY_GROUPS) == 6
 
 LIVE_AGENTS = [
@@ -195,7 +201,7 @@ def settings_side(p, area, active, small=False, query="", hits_html="", scroll_u
     if area == "prefs":
         area_title = "Preferences"
         groups = PREF_GROUPS
-        cross = ("crew", "Crew and accounts", "CrewList.dc.html")
+        cross = ("crew", "Crew and accounts", "CrewWays.dc.html")
     elif area == "crew":
         area_title = "Crew and accounts"
         groups = CREW_GROUPS
@@ -241,7 +247,7 @@ def settings_side(p, area, active, small=False, query="", hits_html="", scroll_u
         if show_thumb and not scroll_up else ""
     )
     mid_scroll = (
-        f'<div style="position: relative; flex: 1 1 0; min-height: 0; overflow: hidden; padding-bottom: 6px">'
+        f'<div style="position: relative; flex: 1 1 0; min-height: 0; overflow: auto; padding-bottom: 6px">'
         f'<div style="{shift}padding-right: {7 if show_thumb else 0}px">{mid_content}</div>{bot_fade}{sb}</div>'
     )
     return (
@@ -323,7 +329,7 @@ def general_body(p, small=False, wide=None):
     )
     setup_btns = (
         f'<div style="display: flex; flex-wrap: wrap; gap: {6 if small else 8}px; margin-top: {7 if small else 9}px">'
-        f'<button style="{SEC}; height: {28 if small else 30}px; padding: 0 10px; {SMALL}">How am I set up?</button>'
+        f'<a href="HowSetUp.dc.html" style="{SEC}; height: {28 if small else 30}px; padding: 0 10px; {SMALL}">How am I set up?</a>'
         f'<button style="{SEC}; height: {28 if small else 30}px; padding: 0 10px; {SMALL}">Go through the setup again</button>'
         f'<button style="{SEC}; height: {28 if small else 30}px; padding: 0 10px; {SMALL}">Save my setup as an example</button>'
         f'</div>'
@@ -368,7 +374,7 @@ def SettingsGeneral(small=False, mode="Light"):
 
 # ------------------------------------------------ 2. SettingsNotices
 def SettingsNotices():
-    """Section 1.3: Notices on this Mac, with the off bar in sight, 3 main switches, 6 quieter folded, and link to Phones."""
+    """Section 1.3: Notices on this Mac, with the off bar in sight, suggestion notices by author, 6 quieter folded, and link to Phones."""
     p = Page()
     off_bar = (
         f'<section role="status" style="display: flex; align-items: center; gap: 14px; margin-bottom: 18px; '
@@ -383,7 +389,7 @@ def SettingsNotices():
         f'<button style="{SEC}; flex: none">Open System Settings…</button>'
         f'</section>'
     )
-    lead = intro("Choose what this Mac tells you when Nonlinear isn’t in front. Inbox and Waiting on you show all of it in any case.").replace("margin: 0 0 18px", "margin: 0 0 14px")
+    lead = intro("Choose what this Mac tells you when Nonlinear isn’t in front. You’ll still see suggestions in your Inbox.").replace("margin: 0 0 18px", "margin: 0 0 14px")
 
     main_notices = [
         ("An agent asks a question", True),
@@ -398,6 +404,15 @@ def SettingsNotices():
         f'<span style="flex: none; margin-right: -6px">{flip(on_, name)}</span></li>'
         for i, (name, on_) in enumerate(main_notices)
     ]
+    sources = "".join(
+        f'<div style="display: flex; align-items: center; padding: 0 8px 0 36px; min-height: 36px">'
+        f'<span style="flex: 1">{name}</span>{flip(on_, name)}</div>'
+        for name, on_ in (("From people", True), ("From agents", False)))
+    rows.append(
+        f'<li style="border-top: 1px solid var(--line); padding-bottom: 9px">'
+        f'<div style="display: flex; align-items: center; min-height: 46px; padding: 0 8px 0 16px">'
+        f'<strong style="flex: 1; font-size: 15px; {B}">Suggested changes</strong>{flip(True, "Suggested changes")}</div>'
+        f'{sources}</li>')
     quieter_says = "A check failed, a run was cut off, a plan is nearly full, a pull request was merged, a goal finished, target near or missed."
     rows.append(
         f'<li style="border-top: 1px solid var(--line)">'
@@ -410,7 +425,7 @@ def SettingsNotices():
         f'border: 1px solid var(--line); border-radius: 10px; background: var(--well); --ko: var(--well)">'
         f'<span style="flex: 1; min-width: 0; line-height: 1.45">'
         f'Phone notices and “Notices at night” live under <strong>Phones</strong>.</span>'
-        f'<a href="Phones.dc.html" style="{SEC}; height: 30px; padding: 0 11px; {SMALL}">Open Phones</a></div>'
+        f'<a href="PhonesNow.dc.html" style="{SEC}; height: 30px; padding: 0 11px; {SMALL}">Open Phones</a></div>'
     )
 
     body = settings_frame(
@@ -470,7 +485,8 @@ def SettingsAppearance():
     ]
     more = (
         f'<div style="margin-top: 6px; border-top: 1px solid var(--line)">'
-        f'{fold(p, "More options", 1, "Show in the menu bar (count only).", pad=0)}</div>'
+        f'{form("Show in the menu bar", flip(True, "Show in the menu bar"), False, first=True)}'
+        f'{form("Beside the icon", rad(p, "Beside the icon", "How many wait for you", "How many wait for you", "The issue in work", "Nothing"), False, "The issue in work is the last unfinished issue an agent changed in any window. If there’s none, only the icon shows.")}</div>'
     )
     body = settings_frame(
         p, "prefs", "appearance", "Appearance",
@@ -642,7 +658,7 @@ def crew_who_body(p, small=False):
     )
     out_of_plan = grp(
         p.ic("blocked", 16, "color: var(--stuck)"), "Out of plan, 1", "The week is used up.",
-        [agent_row(True, "Niddy", f'Had NON-34 <button style="{LINK}; margin-left: 6px; {SMALL}">Give it to…</button>', GEMINI, "<strong>Tuesday, 7:00 PM</strong>")],
+        [agent_row(True, "Niddy", f'Had NON-34 <a href="AgentsPickWork.dc.html" aria-label="Who does it" style="{LINK}; margin-left: 6px; {SMALL}">Give it to…</a>', GEMINI, "<strong>Tuesday, 7:00 PM</strong>")],
     )
     not_on = grp(
         p.ic("moon", 16, MUT), "Not on shift, 1", "",
@@ -767,8 +783,8 @@ def SettingsFind():
     mark_w = '<span style="font-weight: 700; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 2px; text-decoration-color: var(--acc)">night</span>'
     mark_sub = '<span style="font-weight: 600; color: var(--ink); text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 2px; text-decoration-color: var(--acc)">night</span>'
     hits = [
-        (f"Notices at {mark_w}", "Phones, Notices at night", "PhonesQuiet.dc.html", True),
-        ("Urgent still comes through", f"Phones, Notices at {mark_sub}", "PhonesQuiet.dc.html", False),
+        (f"Notices at {mark_w}", "Phones, Notices at night", "PhonesNow.dc.html#notices", True),
+        ("Urgent still comes through", f"Phones, Notices at {mark_sub}", "PhonesNow.dc.html#notices", False),
         ("Quiet hours", "AI accounts, More options", "QuietHours.dc.html", False),
     ]
     hit_rows = "".join(
@@ -805,7 +821,7 @@ def SettingsBeside():
         f'<div style="padding: 0 10px; font-size: 16px; font-weight: 700; line-height: 1.25">Preferences</div>'
         f'{_find_box(p)}</div>'
         f'<div style="flex: 1; min-height: 0; overflow: hidden">'
-        f'{_group_list_html(p, PREF_GROUPS, "general", ("crew", "Crew and accounts", "CrewList.dc.html"))}'
+        f'{_group_list_html(p, PREF_GROUPS, "general", ("crew", "Crew and accounts", "CrewWays.dc.html"))}'
         f'</div></nav>'
     )
     right_pane = (

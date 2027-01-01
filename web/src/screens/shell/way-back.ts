@@ -60,6 +60,7 @@ export const waysBack: Readonly<Record<ChangeName, 'goes back' | 'passed over' |
   save_house_rule: 'goes back',
   save_milestone: 'goes back',
   draft_update: 'passed over',
+  discard_update: 'goes back',
   publish_update: { ...isGone, why: 'Someone may have read this update.', instead: 'Publish a new update to correct it.' },
   triage_rule: 'goes back',
   create: 'goes back',
@@ -163,6 +164,7 @@ export const waysBack: Readonly<Record<ChangeName, 'goes back' | 'passed over' |
   ask: 'passed over',
   ask_answered: 'passed over',
   done: 'passed over',
+  same_tool: 'goes back',
 }
 
 const noWay = (op: Op): NoWay | undefined => {

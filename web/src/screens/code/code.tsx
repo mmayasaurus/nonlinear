@@ -84,7 +84,9 @@ export interface CodeTabProps {
   /** Whether the page goes along to the file that was written last. */
   follows: boolean
   onFollow: (follows: boolean) => void
-  /** The button that hands the folder to another app. */
+  /** The issue can also open an unchanged file, or a draft whose file is gone. */
+  editor?: ReactNode
+  /** The buttons of the work folder. */
   openIn: ReactNode
   /** The notes on the code, for those pages that show them. `aside` takes the place of the list of files. */
   notes?: Pick<CodeNotes, 'count' | 'countIn' | 'isListed' | 'list' | 'waits'> & { aside?: ReactNode; loose?: ReactNode; lost?: ReactNode } | undefined
@@ -92,7 +94,7 @@ export interface CodeTabProps {
   open: (file: CodeChange, details: Details) => ReactNode
 }
 
-export function CodeTab({ compact = false, followIn, single, onOpenOwnTab, issue, crew, folders, folder, onFolder, against, onAgainst, look, problem, path, onOpen, follows, onFollow, openIn, open, notes }: CodeTabProps) {
+export function CodeTab({ compact = false, followIn, single, onOpenOwnTab, issue, crew, folders, folder, onFolder, against, onAgainst, look, problem, path, onOpen, follows, onFollow, openIn, editor, open, notes }: CodeTabProps) {
   const box = useGoesAway<HTMLDivElement>()
   const narrow = useMedia(compact ? '(max-width: 1199px)' : '(max-width: 1100px)')
   const [smallPane, setSmallPane] = useState(false)
@@ -215,6 +217,7 @@ export function CodeTab({ compact = false, followIn, single, onOpenOwnTab, issue
           <div className="pane-lost">{notes?.lost}</div>
           {waits && <WhileHere className="scode-mark-bar" returnTo={readingIn}><small>{waits.says}</small><Button size="snug" onPress={waits.does}>{waits.act}</Button></WhileHere>}
           {problem !== undefined && look && <p className="code-message" role={statusRole}>{problem} You’re seeing the files as of <When at={look.at} form="at" />.</p>}
+          {editor ?? <>
           {problem !== undefined && !look && <Empty icon="folder" title="Can’t show this folder">{problem}</Empty>}
           {/* A note can be read and answered wherever its file went. */}
           {!current && (look || problem !== undefined) && notes?.loose}
@@ -231,6 +234,7 @@ export function CodeTab({ compact = false, followIn, single, onOpenOwnTab, issue
           ) : (
             <Empty icon="file" title="No changes in this file"><Words>{`${asOneLine(nameOf(chosen ?? ''))} matches the version you’re comparing with. Choose another file.`}</Words></Empty>
           ))}
+          </>}
         </div>
         {notes?.aside}
       </div>
@@ -303,6 +307,7 @@ export interface FileQuoteRequest extends QuotedLines {
 }
 
 export interface OpenFileProps extends Details {
+  onEdit?: () => void
   /** Opens this file in its own sidebar tab. */
   onOpenOwnTab?: ((change: CodeChange) => void) | undefined
   /** Quotes marked lines or this file into the chat beside it. */
@@ -316,7 +321,7 @@ export interface OpenFileProps extends Details {
   change: CodeChange
   /** Nothing until the first answer. */
   file: CodeFile | undefined
-  problem: string | undefined
+  problem: ReactNode
   isShowing: boolean
   notes?: NotesHere | undefined
   side: Side
@@ -324,7 +329,7 @@ export interface OpenFileProps extends Details {
 }
 
 export function OpenFile({ change, heading, file, problem, onShow, isShowing, side, onSide, summary, writer, comparedWith,
-  tries, onOpenOwnTab, onQuote, highlightLines, quiet, forceUnified, notes }: OpenFileProps) {
+  tries, onEdit, onOpenOwnTab, onQuote, highlightLines, quiet, forceUnified, notes }: OpenFileProps) {
   const place = placeOf(change.path)
   const statusRole = quiet ? undefined : 'status'
   const hidden = file?.kind === 'hidden' || (isHidden(change) && (!file || tries === 0))
@@ -342,6 +347,7 @@ export function OpenFile({ change, heading, file, problem, onShow, isShowing, si
       </div>
       <div className="code-name-acts">
         {onOpenOwnTab && <Button size="snug" look="quiet" onPress={() => { onOpenOwnTab(change) }}>Open in its own tab</Button>}
+        {onEdit && !restricted && file?.now != null && (file.kind === 'text' || file.kind === 'generated') && <Button size="snug" onPress={onEdit}>Edit</Button>}
         {more}
       </div>
     </div>

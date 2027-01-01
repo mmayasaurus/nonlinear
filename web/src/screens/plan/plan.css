@@ -277,7 +277,7 @@
         color: var(--mut);
       }
     }
-    .refused:not(:empty) {
+    .refused:not([data-empty]) {
       padding: 0 13px 9px;
     }
   }
@@ -457,7 +457,7 @@
       white-space: normal;
     }
   }
-  .lead-card > .refused:not(:empty) {
+  .lead-card > .refused:not([data-empty]) {
     margin-top: 9px;
   }
   /* What became of it. */
@@ -640,7 +640,7 @@
     line-height: 1.5;
   }
 
-  .lead-bar-no > .refused:not(:empty) {
+  .lead-bar-no > .refused:not([data-empty]) {
     padding: 9px 28px;
   }
   .lead-bar {
@@ -1076,7 +1076,7 @@
       }
     }
   }
-  .lead-sheet > .refused:empty,
+  .lead-sheet > .refused[data-empty],
   .lead-sheet > .unseen {
     position: absolute;
   }
@@ -1173,7 +1173,7 @@
       font-size: 13px;
       font-weight: 600;
     }
-    > .refused:not(:empty) {
+    > .refused:not([data-empty]) {
       margin-top: 9px;
     }
   }
@@ -1420,7 +1420,7 @@
     container: lead-yes / inline-size;
     --ko: var(--side);
 
-    > .refused:not(:empty) {
+    > .refused:not([data-empty]) {
       padding: 9px 14px;
       border-top: 1px solid var(--line);
     }
@@ -1930,7 +1930,7 @@
     .lead-bar {
       padding: 11px 18px;
     }
-    .lead-bar-no > .refused:not(:empty) {
+    .lead-bar-no > .refused:not([data-empty]) {
       padding: 7px 18px;
     }
     .lead-page > .were-writing {

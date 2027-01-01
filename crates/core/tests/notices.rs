@@ -144,6 +144,8 @@ fn every_change_after_a_reopening_reaches_the_asker() {
     assert_eq!(hears(&b, &a).as_deref(), Some(HEARD));
     rejects(&b, id);
     assert_eq!(hears(&b, &a).as_deref(), Some(again));
+    assert_eq!(hears(&b, &z).as_deref(), Some(again));
+    assert_eq!(hears(&b, &z), None);
     owner_says(&b, id, "Green");
     assert_eq!(hears(&b, &a).as_deref(), Some(HEARD));
     assert_eq!(hears(&b, &a), None);

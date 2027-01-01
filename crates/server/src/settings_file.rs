@@ -25,8 +25,7 @@ use rustix::fs::{Access, CWD, RenameFlags, access, renameat_with};
 use rustix::io::Errno;
 use tempfile::{Builder, NamedTempFile};
 
-/// How large a file of settings is that anybody looks into.
-pub(crate) const MOST: u64 = 4 * 1024 * 1024;
+use crate::programs::SETTINGS_BYTES as MOST;
 
 /// What the name of a copy ends with, before its time.
 const COPY: &str = "before-nonlinear";

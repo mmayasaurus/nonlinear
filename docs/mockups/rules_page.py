@@ -3,6 +3,8 @@ in the model selector (set rules1):
 RulePage (+ Small, + Dark), RulePagePick (+ Dark), RulePageFirst, RulePageNew,
 RulePageModel, CustomPick, CustomBox (+ Dark), CustomBoxGoes, CustomRunning,
 CustomAgent, and CustomPhone."""
+from agent_choices import choice as agent_choice, picker
+from needs_you import TICKS
 import re
 from kit import *
 import settings_list  # keeps the little i numbering of earlier files in order
@@ -124,17 +126,11 @@ def rule_row(p, text, how, on, first=False, small=False, extra=""):
         f'min-height: {h}px; padding: {pad}{top_b}">{inner}</li>'
     )
 
-def top_wish(p, hint="For example: Ask me before you add a package", scope="Every agent", small=False):
-    """The single box for adding a rule at the top of Rules, with For: Every agent beside it."""
+def top_wish(p, hint="For example: Ask me before you add a package", scope="All agents", small=False):
+    """The single box for adding a rule at the top of Rules, with For: All agents beside it."""
     h = 40 if small else 44
     pad = "5px 7px 5px 13px" if small else "6px 8px 6px 15px"
-    scope_btn = (
-        f'<button aria-haspopup="listbox" aria-label="For: {scope}. Change" '
-        f'style="flex: none; display: inline-flex; align-items: center; gap: 6px; '
-        f'height: {28 if small else 30}px; padding: 0 9px 0 10px; border: 1px solid var(--line); '
-        f'border-radius: 7px; background: var(--well); --ko: var(--well); {SMALL}; white-space: nowrap">'
-        f'<span style="{MUT}">For:</span><span style="{B}">{scope}</span>{DOWN(p, 11)}</button>'
-    )
+    scope_btn = agent_choice(p, scope)
     return (
         f'<section style="margin-bottom: {12 if small else 16}px">'
         f'<h2 style="margin: 0 0 {5 if small else 7}px; font-size: 15px; font-weight: 700">What should be different?</h2>'
@@ -166,11 +162,11 @@ def some_picker(p, lead, label, count_str, open_=False, small=False):
     look = "border: 1.5px solid var(--acc); background: var(--soft); --ko: var(--soft)" if open_ else "border: 1px solid var(--line); background: var(--card); --ko: var(--card)"
     cnt = f'<span style="{SMALL}; {MUT}; font-weight: 400">· {count_str}</span>' if count_str else ""
     return (
-        f'<button aria-haspopup="listbox" aria-expanded="{"true" if open_ else "false"}" '
+        f'<a href="AgentsPick.dc.html" aria-haspopup="dialog" aria-expanded="{"true" if open_ else "false"}" '
         f'aria-label="For some agents: {label}. Change" '
         f'style="display: inline-flex; align-items: center; gap: 8px; height: {30 if small else 32}px; '
         f'padding: 0 9px 0 10px; {look}; border-radius: 8px; font-weight: 600; white-space: nowrap">'
-        f'{lead}<span>{label}</span>{cnt}{DOWN(p, 11)}</button>'
+        f'{lead}<span>{label}</span>{cnt}{DOWN(p, 11)}</a>'
     )
 
 def some_section(p, lead, label, count_str, rules, foot_left, foot_link=None, open_menu="", extra_inside="", small=False):
@@ -195,7 +191,7 @@ def some_section(p, lead, label, count_str, rules, foot_left, foot_link=None, op
         )
     return f'<section style="margin-bottom: {12 if small else 16}px">{head}{card(rows, f"Rules for {label}")}</section>'
 
-def protects_section(p, small=False):
+def protects_section(p, small=False, scope=""):
     """What protects you — compact two-column card so rights stay in sight on the page, never hidden."""
     head = (
         f'<div style="display: flex; align-items: baseline; justify-content: space-between; gap: 12px; '
@@ -233,7 +229,7 @@ def protects_section(p, small=False):
         f'<span style="{MUT}">Also protects your work:</span>'
         f'<a href="WhoChecks.dc.html" style="{LINK}; {SMALL}">Proof</a>'
         f'<span aria-hidden="true" style="{MUT}">·</span>'
-        f'<a href="ProjectSettings.dc.html" style="{LINK}; {SMALL}">What agents may change</a></li>'
+        f'<a href="AgentsChange{scope}.dc.html" style="{LINK}; {SMALL}">What agents may change</a></li>'
     )
     nums = (
         f'<div style="margin-top: {8 if small else 10}px; border: 1px solid var(--line); border-radius: 10px; '
@@ -252,7 +248,7 @@ def RulePage(small=False, mode="Light"):
         ("What Madder really gets", "InstructionsSeenNow.dc.html"),
         small=small,
     )
-    inner = top_wish(p, small=small) + every_section(p, small) + some + protects_section(p, small)
+    inner = top_wish(p, small=small) + every_section(p, small) + some + protects_section(p, small, "Agent")
     col = column(inner, small, wide=684 if small else 840, pad=10 if small else 14)
     if small:
         col = col.replace("padding: 16px 24px 0", "padding: 10px 16px 0")
@@ -265,85 +261,19 @@ def RulePage(small=False, mode="Light"):
     return page("Crew and accounts: Rules", p, body, small, mode=mode)
 
 # ------------------------------------------------ 2. RulePagePick (+ Dark)
-def _scope_dropdown(p):
-    """The open For some agents dropdown with search, all 5 groups, rule counts, and More."""
-    find = (
-        f'<div style="display: flex; align-items: center; gap: 8px; height: 34px; box-sizing: border-box; '
-        f'padding: 0 10px; margin-bottom: 4px; border: 1.5px solid var(--acc); border-radius: 7px; '
-        f'background: var(--card); --ko: var(--card)">'
-        f'{p.ic("search", 15, MUT)}'
-        f'<span style="flex: 1; min-width: 0; font-size: 13px; {MUT}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">'
-        f'{CARET}Find an agent, kind of work, model or project</span></div>'
-    )
-    def grp_h(t, first=False):
-        mt = "4px" if first else "7px"
-        return f'<div style="padding: {mt} 9px 2px; font-size: 13px; font-weight: 600; {MUT}">{t}</div>'
-    def opt(lead, name, sub, n, on=False):
-        bg = "background: var(--sel); --ko: var(--sel)" if on else "background: none"
-        cnt = f"{n} {'rule' if n == 1 else 'rules'}" if n else "0"
-        chk = f'<span style="display: flex; color: var(--acc)">{p.ic("check", 14)}</span>' if on else ""
-        sub_h = f' <span style="{SMALL}; {MUT}; font-weight: 400">{sub}</span>' if sub else ""
-        return (
-            f'<button role="option" aria-selected="{"true" if on else "false"}" '
-            f'style="display: flex; align-items: center; gap: 8px; width: 100%; height: 27px; box-sizing: border-box; '
-            f'padding: 0 9px; border: 0; border-radius: 6px; text-align: left; {bg}">'
-            f'<span style="flex: none; width: 20px; display: flex; justify-content: center">{lead}</span>'
-            f'<span style="flex: 1; min-width: 0; font-size: 14px; font-weight: {700 if on else 500}; '
-            f'white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{name}{sub_h}</span>'
-            f'<span style="flex: none; {SMALL}; {B if on else MUT}; white-space: nowrap">{cnt}</span>{chk}</button>'
-        )
-    quiet_more = lambda t: (
-        f'<div style="padding: 1px 9px 2px 37px; {SMALL}; {MUT}">{t}</div>'
-    )
-    rows = (
-        grp_h("Your agents", True)
-        + opt(p.av("Madder", 19), "Madder", CODEX, 3, on=True)
-        + opt(p.av(LEAD, 19), LEAD, "Main agent", 2)
-        + opt(p.av("Merino", 19), "Merino", "Claude, account 1", 1)
-        + opt(p.av("Shetland", 19), "Shetland", "Claude, account 2", 1)
-        + quiet_more("5 other agents · 0 rules")
-        + grp_h("Kinds of work")
-        + opt(p.ic("list", 15, MUT), "Adversarial review", "", 2)
-        + opt(p.ic("docs", 15, MUT), "Write docs", "", 1)
-        + quiet_more("7 other kinds of work · 0 rules")
-        + grp_h("Models")
-        + opt(p.ic("cloud", 15, MUT), "GPT-6.3-Astra", CODEX, 2)
-        + opt(p.ic("cloud", 15, MUT), "Opus 5.6", "Claude", 1)
-        + grp_h("Companies")
-        + opt(p.ic("cloud", 15, MUT), "Codex", "", 1)
-        + opt(p.ic("cloud", 15, MUT), "Claude", "", 0)
-        + grp_h("Projects")
-        + opt(wave("--prog", 15), "Claims and status", "", 2)
-        + opt(wave("--rev", 15), "Phone app", "", 1)
-    )
-    more_row = (
-        f'<button aria-expanded="false" style="display: flex; align-items: center; gap: 8px; width: 100%; '
-        f'height: 31px; box-sizing: border-box; margin-top: 5px; padding: 4px 9px 0; border: 0; '
-        f'border-top: 1px solid var(--line); background: none; text-align: left; {SMALL}">'
-        f'<span style="display: flex; {MUT}">{p.ic("chevron", 12)}</span>'
-        f'<span style="{B}">More</span>'
-        f'<span style="flex: 1; {MUT}">Teams (1 rule), Accounts (0)</span></button>'
-    )
-    return (
-        f'<div role="listbox" aria-label="Choose who these rules are for" '
-        f'style="{POP}; position: absolute; z-index: 6; left: 0; top: calc(100% + 5px); width: 396px; '
-        f'padding: 8px 8px 7px; box-shadow: 0 16px 42px rgba(10, 14, 20, .24)">'
-        f'{find}{rows}{more_row}</div>'
-    )
-
 def RulePagePick(mode="Light"):
-    """The For some agents dropdown open, with search field, five groups, rule counts, and More."""
+    """The shared picker over Rules."""
     p = Page()
     some = some_section(
         p, p.av("Madder", 20), "Madder", "3 rules", MADDER_RULES,
         f"Also hears {EVERY_ON} rules for every agent, 2 for GPT-6.3-Astra, and 1 for Codex.",
         ("What Madder really gets", "InstructionsSeenNow.dc.html"),
-        open_menu=_scope_dropdown(p),
+        open_menu="",
     )
-    inner = top_wish(p) + every_section(p) + some + protects_section(p)
+    inner = top_wish(p) + every_section(p) + some + protects_section(p, scope="Agent")
     col = column(inner, wide=840, pad=14, up=208)
     body = settings_frame(p, "crew", "rules", "Rules", col, right=saved(p), main_thumb=(110, 420))
-    return page("Rules: choosing an agent, kind of work, model, company or project", p, body, mode=mode)
+    return page("Rules: choosing an agent, kind of work, model, company or project", p, body + picker(p), mode=mode, extra_css=TICKS)
 
 # ------------------------------------------------ 3. RulePageFirst
 def RulePageFirst():
@@ -373,7 +303,7 @@ def RulePageFirst():
         f'<section style="margin-bottom: 16px">'
         f'<div style="display: flex; align-items: center; gap: 10px; margin-bottom: 7px">'
         f'<h2 style="margin: 0; font-size: 15px; font-weight: 700">For some agents</h2>'
-        f'{some_picker(p, p.ic("crew", 16, MUT), "Choose an agent, kind of work or model", "")}</div>'
+        f'{some_picker(p, p.ic("crew", 16, MUT), "Choose agents or groups", "")}</div>'
         f'<div style="padding: 13px 16px; border: 1px solid var(--line); border-radius: 10px; '
         f'background: var(--card); --ko: var(--card); line-height: 1.48; {MUT}">'
         f'Rules for one agent, one kind of work, one model or one project stand here once you add them.</div></section>'
@@ -393,7 +323,7 @@ def RulePageFirst():
 
 # ------------------------------------------------ 4. RulePageNew
 def RulePageNew():
-    """Writing a new rule for two targets at once (Madder + Adversarial review), with how Nonlinear will keep it."""
+    """Writing a new rule for two targets at once (Madder + Review), with how Nonlinear will keep it."""
     p = Page()
     def chip(lead, name):
         return (
@@ -414,7 +344,7 @@ def RulePageNew():
         f'<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 7px; padding: 2px 15px 11px">'
         f'<span style="{SMALL}; {B}; {MUT}">For:</span>'
         f'{chip(p.av("Madder", 18), "Madder")}'
-        f'{chip(p.ic("list", 14, MUT), "Adversarial review")}'
+        f'{chip(p.ic("list", 14, MUT), "Review")}'
         f'<button aria-haspopup="listbox" style="{SEC}; height: 28px; padding: 0 9px; {SMALL}; font-weight: 500">'
         f'{p.ic("plus", 13)}Add another…</button>'
         f'<span style="margin-left: auto; {SMALL}; {MUT}">Shows under both, so you only write it once.</span></div>'
@@ -624,7 +554,7 @@ def _goes_menu(p):
         f'box-shadow: 0 16px 42px rgba(10, 14, 20, .24)">'
         f'{opt(p.ic("comment", 16, MUT), "This conversation", "Stays only here")}'
         f'{opt(p.ic("cloud", 16, MUT), "Every conversation with Opus 5.6", "Stands on Rules under Opus 5.6", on=True)}'
-        f'{opt(p.ic("crew", 16, MUT), "Every agent", "Stands on Rules for every agent")}'
+        f'<div style="padding: 6px 10px">{agent_choice(p)}</div>'
         f'{note}</div>'
     )
 
@@ -793,7 +723,7 @@ def CustomAgent():
         f'{selector_card}{good_f}{teams_f}{form_acts}</div>',
         wide=680, pad=18,
     )
-    way = f'<a href="CrewList.dc.html" style="font-size: 17px; {MUT}; white-space: nowrap">Who is there</a><span style="display: flex; {MUT}">{p.ic("chevron", 13)}</span><h1 '
+    way = f'<a href="CrewWays.dc.html" style="font-size: 17px; {MUT}; white-space: nowrap">Who is there</a><span style="display: flex; {MUT}">{p.ic("chevron", 13)}</span><h1 '
     under = settings_frame(p, "crew", "who", "Add an agent", form_col).replace("<h1 ", way, 1)
 
     # Overlay box for Cormo's custom instructions, placed cleanly below the 3-line Model/Effort/Custom card (y=396)

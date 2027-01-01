@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useState, useSyncExter
 import { textOf } from '../../parts/drafts.ts'
 import { AllOff } from '../../parts/off.tsx'
 import { anId } from '../../parts/pieces.ts'
+import { useThrowAway } from '../../parts/thrown-away.ts'
 import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import { toast } from '../../parts/toast.tsx'
 import { askKey } from '../../parts/question.tsx'
@@ -9,7 +10,7 @@ import type { ChangesContext } from '../../parts/side-tabs/code-tabs.tsx'
 import { activeRunningCount, taskName, useRunningNow } from '../../parts/side-tabs/running.ts'
 import { useSidebarState } from '../../parts/side-tabs/state.ts'
 import type { AvailableFile } from '../../parts/side-tabs/tabs.tsx'
-import type { TalkSidebar } from '../../parts/side-tabs/talk-sidebar.ts'
+import { checkQuoteWith, type TalkSidebar } from '../../parts/side-tabs/talk-sidebar.ts'
 import { TasksView } from '../../parts/side-tabs/tasks.tsx'
 import { SidebarToggle } from '../../parts/side-tabs/toggle.tsx'
 import { useAllDrafts, useAnswer, useBasics, useCalledNow, useDrafts, useNotNow, useRow, useRows, useSameIssue, useSend, useStore, useUnsaved, useWhichData } from '../../store/hooks.tsx'
@@ -36,7 +37,7 @@ import { useGo, useWords } from '../shell/router.tsx'
 import { addressOf } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import { Asking } from '../waiting/waiting.tsx'
-import { Become } from './become.tsx'
+import { Become, withProject } from './become.tsx'
 import { RoomTools } from './find.tsx'
 import type { AgentNow, Line, RoomId, RoomPage, RoomView, SaidId, SaidView } from './made-of.ts'
 import type { RoomsProps } from './props.ts'
@@ -173,25 +174,14 @@ function useRoom({ room, name }: Pick<RoomView, 'room' | 'name'>) {
     if (typeof room === 'object' && 'project' in room) return { mode: 'pick', projectId: room.project }
     return { mode: 'pick' }
   }, [id, oneMember, room, oneAgentId, name, currentIssueId])
-  const quoteIssue = useMemo(() => {
-    const active = sidebarController.state.tabs.find((tab) => tab.id === sidebarController.state.active)
-    if (active?.kind === 'diff') return active.issue
-    if (active?.kind === 'changes' && active.issue) return active.issue
-    if (id !== undefined) return id
-    if (currentIssueId) return currentIssueId
-    const anyChanges = sidebarController.state.tabs.find((tab) => tab.kind === 'changes' && tab.issue)
-    if (anyChanges?.kind === 'changes') return anyChanges.issue
-    const anyDiff = sidebarController.state.tabs.find((tab) => tab.kind === 'diff')
-    return anyDiff?.kind === 'diff' ? anyDiff.issue : undefined
-  }, [sidebarController.state.tabs, sidebarController.state.active, id, currentIssueId])
   const sidebar: TalkSidebar = {
     controller: sidebarController,
+    checkQuote: checkQuoteWith(store),
     defaultWidth: 340,
     isActiveSurface: true,
     supportsTasks: who !== undefined,
     runningCount: activeRunningCount(running.data),
     availableFiles,
-    quoteIssue,
     renderTab: (tab, { onQuote, onOpenOwnTab, defaultOverview }) => {
       switch (tab.kind) {
         case 'overview':
@@ -305,6 +295,7 @@ function useRoom({ room, name }: Pick<RoomView, 'room' | 'name'>) {
   const go = useGo()
   const listing = useSend()
   const [post] = useWords('post')
+  const [resume, setResume] = useWords('decision')
   // Check an old link with one row before loading the pages leading up to it.
   const before = Number(post.slice(1)) + 1
   const valid = /^[cm][1-9][0-9]*$/.test(post) && Number.isSafeInteger(before) && post[0] === (id ? 'c' : 'm')
@@ -320,15 +311,19 @@ function useRoom({ room, name }: Pick<RoomView, 'room' | 'name'>) {
   const setMatch = useCallback((hit: { key: string } | undefined) => {
     setSearch((last) => hit || last?.post === post ? { post, hit } : undefined)
   }, [post])
-  const [making, decide] = useState<SaidView>()
+  const [chosen, decide] = useState<SaidView>()
+  const resuming = resume === 'resume' && valid && writing.drafts[`become ${post}`] !== undefined
+  const original = resuming && page ? [...page.lines, ...probe.answer?.lines ?? []].find((line) => 'said' in line && saidKey(line.said.id) === post) : undefined
+  const making = chosen ?? (original && 'said' in original ? original.said : resuming && page && (!page.more || probe.answer)
+    ? { id: id ? { comment: before - 1 } : { message: before - 1 } } : undefined)
   const saving = useSend()
   const [decision, showDecision] = useState<number>()
   const dialog = decision !== undefined ? <FactInFull hit={{ id: String(decision) }} onClose={() => { showDecision(undefined) }} /> : making && (
-    <Become kind="decision" said={making} face={all.find((agent) => agent.name === making.by)?.portrait}
+    <Become kind="decision" said={making} face={'by' in making ? all.find((agent) => agent.name === making.by)?.portrait : undefined}
       owner={owner_name ?? 'You'} project={project?.id ?? row?.project ?? null}
       projects={projects} decisions={[]} writing={writing} saving={saving} off={off}
       returnTo={() => document.querySelector<HTMLElement>('.room-write textarea')}
-      onClose={() => { decide(undefined); saving.forget() }}
+      onClose={() => { decide(undefined); if (resume) setResume(''); saving.forget() }}
       onSave={(what, then) => {
         if ('decision' in what) {
           const { text, from, project } = what.decision
@@ -417,7 +412,8 @@ export function ProjectRoom({ project }: { project: ProjectView }) {
 
 export function RoomDraft({ about }: { about: string }) {
   const writing = useDrafts(about)
-  return <YouWereWriting {...writing} gone={(name) => name === WORDS || name.startsWith('become ') ? 'in a room that’s no longer available' : null} />
+  const drop = useThrowAway(writing)
+  return <YouWereWriting {...writing} drop={(name) => { drop(withProject(name)) }} gone={(name) => name === WORDS || (name.startsWith('become ') && !name.endsWith(' project')) ? 'in a room that’s no longer available' : null} />
 }
 
 export function LiveRooms() {

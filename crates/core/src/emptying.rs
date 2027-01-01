@@ -928,6 +928,7 @@ fn empty(
          AND NOT EXISTS(SELECT 1 FROM chat_files WHERE sha = file_senders.sha)
          AND NOT EXISTS(SELECT 1 FROM canvas_files WHERE sha = file_senders.sha)
          AND NOT EXISTS(SELECT 1 FROM font_files WHERE sha = file_senders.sha)
+         AND NOT EXISTS(SELECT 1 FROM code_versions WHERE sha = file_senders.sha)
          AND NOT EXISTS(SELECT 1 FROM sent_files WHERE sha = file_senders.sha AND at > ?1))",
         params![
             tx.now - crate::sent::UNATTACHED,
@@ -1013,6 +1014,14 @@ const BLANK: &[(TrashKind, &str)] = &[
         TrashKind::Link,
         "UPDATE links SET url='',title='',subtitle=NULL,emptied_at=:now,trashed_at=coalesce(trashed_at,:now)
          WHERE id IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        TrashKind::Issue,
+        "DELETE FROM code_drafts WHERE issue_id IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        TrashKind::Issue,
+        "DELETE FROM code_saves WHERE issue_id IN (SELECT value FROM json_each(:these))",
     ),
     (
         TrashKind::Issue,
@@ -1118,7 +1127,7 @@ const BLANK: &[(TrashKind, &str)] = &[
         TrashKind::Issue,
         "UPDATE asks SET question = '', choices = '[]', pick = NULL, reason = NULL,
              meanwhile = NULL, answer = iif(answer IS NULL, NULL, ''),
-             told_at = coalesce(told_at, :now), closed_at = coalesce(closed_at, :now)
+             tell_reporter = NULL, told_at = coalesce(told_at, :now), closed_at = coalesce(closed_at, :now)
          WHERE issue_id IN (SELECT value FROM json_each(:these))",
     ),
     (
@@ -1876,6 +1885,8 @@ fn its_files(conn: &Connection, going: &Going) -> Result<Vec<String>, CoreError>
              WHERE chat_id IN (SELECT value FROM json_each(?2)))
          UNION SELECT sha FROM canvas_files WHERE canvas_id IN (SELECT value FROM json_each(?3))
              OR note_id IN (SELECT value FROM json_each(?4))
+         UNION SELECT sha FROM code_versions JOIN code_saves USING(event)
+             WHERE issue_id IN (SELECT value FROM json_each(?6))
          UNION SELECT sha FROM font_files WHERE font_id IN (SELECT value FROM json_each(?5))",
     )?;
     let lists = [
@@ -1884,6 +1895,7 @@ fn its_files(conn: &Connection, going: &Going) -> Result<Vec<String>, CoreError>
         going.list(TrashKind::Canvas),
         going.list(TrashKind::Note),
         going.list(TrashKind::Font),
+        going.list(TrashKind::Issue),
     ];
     Ok(statement
         .query_map(lists, |r| r.get(0))?

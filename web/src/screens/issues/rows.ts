@@ -29,7 +29,7 @@ export interface RowsProps extends RowsLook {
   groups: readonly Group[]
   /** The issues that are chosen, by their IDs. */
   chosen: ReadonlySet<string>
-  onChoose: (ids: ReadonlySet<string>) => void
+  onChoose?: (ids: ReadonlySet<string>) => void
   onOpen: (id: string) => void
   /** S, P, L or A was pressed on a row, or H where issues can be put away. It has the focus, so the menu hangs on the `line` of
       `useLines`. */
@@ -66,7 +66,7 @@ export function useRows({ known, groups, chosen, onChoose, onOpen, onChange, onL
   const turn = (id: string) => {
     const now = new Set(chosen)
     if (!now.delete(id)) now.add(id)
-    onChoose(now)
+    onChoose?.(now)
   }
   /** All that stand between two, both with them. On a board that is only within a column: from
       another one it is the second one alone. */
@@ -126,7 +126,7 @@ export function useRows({ known, groups, chosen, onChoose, onOpen, onChange, onL
   const isChoosing = (event: PointerEvent | MouseEvent) => {
     const row = rowOf(event.target)
     const isOnButton = event.target instanceof Element && event.target.closest('button') !== null
-    return row && !isOnButton && event.button === 0 && (event.shiftKey || event.metaKey) ? row : null
+    return onChoose && row && !isOnButton && event.button === 0 && (event.shiftKey || event.metaKey) ? row : null
   }
   return {
     around: {
@@ -138,7 +138,7 @@ export function useRows({ known, groups, chosen, onChoose, onOpen, onChange, onL
           // Shift begins at the row that has the focus.
           const from = isAnew.current ? undefined : rowOf(document.activeElement ?? event.target)?.dataset['issue']
           row.focus()
-          if (event.shiftKey) onChoose(new Set([...chosen, ...between(from, id)]))
+          if (event.shiftKey) onChoose?.(new Set([...chosen, ...between(from, id)]))
           else turn(id)
         }
         isAnew.current = false
@@ -160,9 +160,9 @@ export function useRows({ known, groups, chosen, onChoose, onOpen, onChange, onL
         }
         // React Aria sends an arrow key once more, to what is around the row.
         if (isOnIt(at, event.target) || (folding && event.target instanceof Element && event.target.matches('.issue-group'))) {
-          const now = byKey(event)
+          const now = onChoose ? byKey(event) : null
           isArrowed.current = now !== null
-          if (now) onChoose(now)
+          if (now) onChoose?.(now)
         }
         if (!['Escape', 'Shift', 'Meta', 'Control', 'Alt'].includes(event.key)) isAnew.current = false
         // While something is chosen, Enter does nothing there by itself. X chooses.
@@ -180,7 +180,7 @@ export function useRows({ known, groups, chosen, onChoose, onOpen, onChange, onL
         const at = rowOf(target)
         const id = at?.dataset['issue']
         if (!at || !isOnIt(at, target) || id === undefined) return
-        if (key.toLowerCase() === 'x') {
+        if (onChoose && key.toLowerCase() === 'x') {
           event.preventDefault()
           turn(id)
           return
@@ -202,12 +202,12 @@ export function useRows({ known, groups, chosen, onChoose, onOpen, onChange, onL
       },
     },
     list: {
-      selectionMode: 'multiple',
+      selectionMode: onChoose ? 'multiple' : 'none',
       selectedKeys: chosen as Set<string>,
       onSelectionChange: (now: Selection) => {
         if (isArrowed.current) return
         // ⌘A means all that the view shows, also those in the other columns.
-        onChoose(now === 'all' ? new Set(everything()) : (now as ReadonlySet<string>))
+        onChoose?.(now === 'all' ? new Set(everything()) : (now as ReadonlySet<string>))
       },
       onAction: (key: string | number) => {
         onOpen(String(key))

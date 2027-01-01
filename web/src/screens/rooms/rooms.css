@@ -86,13 +86,9 @@
       white-space: nowrap;
     }
   }
-  .room-previous,
   .room-next {
     display: flex;
     transform: rotate(90deg);
-  }
-  .room-previous {
-    transform: rotate(-90deg);
   }
   .room-faces {
     margin-right: auto;
@@ -592,15 +588,12 @@
     background: var(--well);
     --ko: var(--well);
 
-    > .refused {
+    > .refused:not([data-empty]) {
       padding: 0 14px 8px;
     }
     .room-more {
       background: var(--well);
     }
-  }
-  .room-settled > .refused:empty {
-    display: none;
   }
   .room-settled-head {
     display: flex;
@@ -709,7 +702,7 @@
       width: 32px;
       padding: 0;
     }
-    .refused:not(:empty) {
+    .refused:not([data-empty]) {
       margin: 6px 2px 0;
     }
   }

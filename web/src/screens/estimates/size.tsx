@@ -5,6 +5,7 @@ import { Button, MayBeOff } from '../../parts/button.tsx'
 import { Field } from '../../parts/field.tsx'
 import { useGoesAway } from '../../parts/hanging.ts'
 import { AllOff, type CanBeOff } from '../../parts/off.tsx'
+import { Picker } from '../../parts/picker.tsx'
 import { Popup } from '../../parts/popup.tsx'
 import { useGoesOn } from '../panes/goes-on.ts'
 import type { Estimates } from '../../wire/Estimates.ts'
@@ -146,6 +147,7 @@ function Pick({ value, estimates, onEstimate, asks = false, onAsked, off, ...vot
 }
 
 interface SizeChoicesProps {
+  inMenu?: boolean
   /** `null`: none, or several issues that differ. */
   value: number | null
   estimates: Estimates
@@ -155,7 +157,8 @@ interface SizeChoicesProps {
 }
 
 /** What is in the small window: the steps, a vote, or none. */
-export function SizeChoices({ value, estimates, onPick, onAsk }: SizeChoicesProps) {
+export function SizeChoices({ value, estimates, onPick, onAsk, inMenu }: SizeChoicesProps) {
+  const steps = inMenu ? stepsOf(estimates) : []
   const isOdd = value !== null && !isOnScale(value, estimates)
   return (
     <div className="size-pick">
@@ -168,7 +171,12 @@ export function SizeChoices({ value, estimates, onPick, onAsk }: SizeChoicesProp
           </div>
         </div>
       ) : <h3>Estimate</h3>}
-      <Steps label="Estimate" estimates={estimates} value={isOdd ? null : value} onChange={onPick} />
+      {steps.length > 0 ? (
+        <Picker label="Estimate" none="Choose an estimate" look="field" size="medium" value={isOdd ? null : value}
+          choices={steps.map(({ value: id, name }) => ({ id, name }))} onChange={onPick} />
+      ) : (
+        <Steps label="Estimate" estimates={estimates} value={isOdd ? null : value} onChange={onPick} />
+      )}
       <div className="size-more">
         {onAsk && <MayBeOff className="size-line" onPress={onAsk}><Icon name="crew" size={17} />Ask agents to vote…</MayBeOff>}
         <MayBeOff className="size-line" onPress={() => { onPick(null) }}><Icon name="close" size={15} />No estimate</MayBeOff>

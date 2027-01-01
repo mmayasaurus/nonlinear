@@ -51,4 +51,4 @@ news: Array<NoticeNews>,
 /**
  * Negative numbers acknowledge a reminder, never the first delivery.
  */
-rooms: Array<number>, from_owner: boolean, };
+rooms: Array<number>, from_owner: boolean, code?: Array<number>, };

@@ -16,7 +16,9 @@ const NAME = 'Search in this view'
 /** Searching inside a view, in its bar: a button, or the field once it is open. `null` is
     closed. ⌘F opens it from anywhere on the screen. Esc empties the field, and then it
     closes it. */
-export function ViewSearch({ typed, opener, onType, onClose, onFirst, onPrevious, label = NAME, children }: {
+export function ViewSearch({ typed, opener, onType, onClose, onFirst, onPrevious, label = NAME, children, local = false }: {
+  /** The surrounding chat handles the shortcut and supplies its own menu item. */
+  local?: boolean
   label?: string
   children?: ReactNode
   onPrevious?: () => void
@@ -32,13 +34,13 @@ export function ViewSearch({ typed, opener, onType, onClose, onFirst, onPrevious
   const field = useRef<HTMLInputElement>(null)
   // Switching views can mount a new field for a search that's already open.
   const isOpen = typed !== null
-  const wasOpen = useRef(isOpen)
+  const wasOpen = useRef(isOpen && !local)
   useLayoutEffect(() => {
     if (isOpen && !wasOpen.current) field.current?.focus()
     wasOpen.current = isOpen
   }, [isOpen])
   const open = useEffectEvent((event: KeyboardEvent) => {
-    if (!isKeyFor('search-here', event)) return
+    if (local || !isKeyFor('search-here', event)) return
     // What lies over the screen has the keys.
     if (event.target instanceof Element && event.target.closest('[role=dialog], [role=alertdialog], [role=menu], .pop')) return
     event.preventDefault()
@@ -53,6 +55,7 @@ export function ViewSearch({ typed, opener, onType, onClose, onFirst, onPrevious
   }, [])
 
   if (typed === null) {
+    if (local) return null
     return (
       <IconButton
         ref={opener}
@@ -154,4 +157,13 @@ export function useViewSearch({ rows: all, snoozing, view, today, known, searchH
   const note = word && <SearchNote typed={word} found={matches.length} of={count} onEverything={onEverything} />
   const noHits = word && matches.length === 0 ? <NoHits word={word} onEverything={onEverything} /> : null
   return { groups, matches, inPlace, count, control, note, word, noHits }
+}
+
+export function MatchSteps({ count, move }: { count: number; move: (delta: number) => void }) {
+  return (
+    <>
+      <span className="search-previous"><IconButton label="Previous match" icon="chevron" size={26} again isDisabled={count < 2} onPress={() => { move(-1) }} /></span>
+      <span className="search-next"><IconButton label="Next match" icon="chevron" size={26} again isDisabled={count < 2} onPress={() => { move(1) }} /></span>
+    </>
+  )
 }

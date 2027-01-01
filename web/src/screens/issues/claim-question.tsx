@@ -131,7 +131,7 @@ function Question({ ends, count, known, on, off, returnTo, onAnswer }: Pick<Ques
   return (
     <Ask
       title={isAlone ? `${whoName(crew)} has this` : `${names.length > 2 ? `${String(names.length)} agents have` : `${listed(names)} ${names.length === 1 ? 'has' : 'have'}`} ${someOf(ends.length, count)}`}
-      about={ends.length === 1 ? `${row.id}, ${row.title}` : few(ends.map((one) => one.row.id))}
+      about={ends.length === 1 ? `${row.id}, ${row.title}` : ends.map((one) => one.row.id)}
       note={isAlone && row.claim ? <>For <Lasting since={row.claim.since} />, heard from <Ago at={row.claim.last_heard} short /></> : undefined}
       lead={names.length === 1 ? <Face name={crew} known={known} size={32} /> : undefined}
       anchor={on}

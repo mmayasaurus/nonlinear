@@ -5,6 +5,7 @@ import { Button } from '../../parts/button.tsx'
 import { DayPick } from '../../parts/day-pick.tsx'
 import { later } from '../../parts/days.ts'
 import { useNextLine } from '../../parts/lines.ts'
+import { LongList } from '../../parts/long-list.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Menu, MenuItem } from '../../parts/menu.tsx'
 import { number } from '../../parts/number.ts'
@@ -13,7 +14,6 @@ import { Segments } from '../../parts/segments.tsx'
 import { Tick } from '../../parts/tick.tsx'
 import { WhileHere } from '../../parts/while-here.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
-import { MANY } from '../issues/choices.tsx'
 import type { VoteAsked, VoteUntil } from './asking.ts'
 import './votes.css'
 
@@ -46,6 +46,7 @@ export function AskVote({ crew, suggested, today, issues, onAsk, onDone, off }: 
   const times = useRef<HTMLDivElement>(null)
   // It takes the place of what was pressed to open it.
   useEffect(() => { box.current?.focus() }, [])
+  const list = useNextLine()
   const rest = crew.filter(({ name }) => !listed.includes(name))
   // Whoever has left the crew since isn't in the list any more, so nobody could take the tick off.
   const who = ticked.filter((one) => crew.some(({ name }) => name === one))
@@ -64,19 +65,23 @@ export function AskVote({ crew, suggested, today, issues, onAsk, onDone, off }: 
   return (
     <div ref={box} tabIndex={-1} className="vote-ask">
       <h3>Who should vote?</h3>
-      <ul ref={useNextLine()}>
-        {crew.filter(({ name }) => listed.includes(name)).map(({ name, portrait, family }) => (
-          <li key={name} data-key={name}>
-            <Tick label={`Ask ${name} to vote`} hideLabel isSelected={who.includes(name)} onChange={(on) => { setTicked(on ? [...ticked, name] : ticked.filter((one) => one !== name)) }} />
-            <Portrait name={name} face={portrait} size={22} silent />
-            <strong><Words>{name}</Words></strong>
-            <span className="plan-quiet"><Words>{family}</Words></span>
-          </li>
-        ))}
-      </ul>
+      <LongList label="Agents to ask" rows={crew.filter(({ name }) => listed.includes(name))} chosen={({ name }) => who.includes(name)}>
+        {(shown) => (
+          <ul ref={list}>
+            {shown.map(({ name, portrait, family }) => (
+              <li key={name} data-key={name}>
+                <Tick label={`Ask ${name} to vote`} hideLabel isSelected={who.includes(name)} onChange={(on) => { setTicked(on ? [...ticked, name] : ticked.filter((one) => one !== name)) }} />
+                <Portrait name={name} face={portrait} size={22} silent />
+                <strong><Words>{name}</Words></strong>
+                <span className="plan-quiet"><Words>{family}</Words></span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </LongList>
       {rest.length > 0 && (
         <WhileHere returnTo={() => box.current}>{(back) => (
-          <Menu label="Add agent…" returnTo={back} width={230} search={rest.length >= MANY ? 'Agent' : undefined} button={<Button look="quiet" size="small" icon="plus">Add agent…</Button>}>
+          <Menu label="Add agent…" returnTo={back} width={230} button={<Button look="quiet" size="small" icon="plus">Add agent…</Button>}>
             {rest.map(({ name, portrait, family }) => (
               <MenuItem key={name} text={name} icon={<Portrait name={name} face={portrait} size={20} silent />} right={family} onAction={() => { setListed([...listed, name]); setTicked([...ticked, name]) }}>
                 <Words>{name}</Words>

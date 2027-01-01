@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactElement, type ReactNode, type RefObject } from 'react'
+import { useEffect, useRef, useState, type ReactElement, type ReactNode, type RefObject } from 'react'
 import { Button } from 'react-aria-components/Button'
 import { Header } from 'react-aria-components/Header'
 import {
@@ -15,7 +15,7 @@ import { Lead } from './button.tsx'
 import { isComposing } from './composing.ts'
 import { useHanging, type ReturnTo } from './hanging.ts'
 import { Words } from './long-words.tsx'
-import { Chosen, Nothing, Searched, type Searching } from './menu.tsx'
+import { Chosen, findInLongList, Nothing, Searched, type Searching } from './menu.tsx'
 import { useOff, type CanBeOff } from './off.tsx'
 import { TickBox } from './tick.tsx'
 import './press.ts'
@@ -131,14 +131,20 @@ export function Picker<K extends string | number>(props: PickerProps<K>) {
     if (props.several) props.onChange([...unlisted, ...now])
     else if (now[0] !== undefined) props.onChange(now[0])
   }
+  // Keep the field and its text while another window changes the choices.
+  const [opened, setOpened] = useState<{ automatic: string | undefined; search: string | undefined }>()
+  const automatic = opened?.automatic ?? findInLongList(choices.length)
+  const search = opened?.search ?? props.search
+  if (open.isOpen && (automatic !== opened?.automatic || search !== opened?.search)) setOpened({ automatic, search })
+  if (!open.isOpen && opened) setOpened(undefined)
   const list = (
     <ListBox
       className="pop-lines"
-      renderEmptyState={() => <Nothing>{props.nothing}</Nothing>}
+      renderEmptyState={() => <Nothing many={!!automatic}>{props.nothing}</Nothing>}
     >
       {groups(choices).map(({ title, members }) => {
         const lines = members.map((choice) => (
-          <Line key={choice.id} choice={choice} several={props.several ?? false} />
+          <Line key={choice.id} choice={choice} several={props.several ?? false} many={!!automatic} />
         ))
         if (title === undefined) return lines
         return (
@@ -221,7 +227,7 @@ export function Picker<K extends string | number>(props: PickerProps<K>) {
           style={look === 'field' ? { minWidth: 'var(--trigger-width, 0px)', width: props.width } : { width }}
         >
           <Searched
-            search={props.search}
+            search={search ?? automatic}
             searchNote={props.searchNote}
             foot={props.foot}
           >
@@ -267,14 +273,16 @@ function TypesOn({ typed }: { typed: RefObject<string> }) {
 }
 
 function Line<K extends string | number>({
-  choice: { id, name, icon, note, right, isDisabled },
+  choice: { id, name, icon, note, group, right, isDisabled },
   several,
+  many,
 }: {
+  many: boolean
   choice: PickerChoice<K>
   several: boolean
 }) {
   return (
-    <ListBoxItem id={id} className="pop-line" textValue={name} isDisabled={isDisabled}>
+    <ListBoxItem id={id} className="pop-line" textValue={many ? [name, note, group].filter(Boolean).join(' ') : name} isDisabled={isDisabled}>
       {({ isSelected }) => (
         <>
           {several && <TickBox on={isSelected} />}

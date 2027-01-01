@@ -54,7 +54,7 @@
   .vote-earlier {
     margin-top: 12px;
 
-    > section {
+    section {
       margin-top: 10px;
     }
   }
@@ -71,7 +71,7 @@
       margin-bottom: 7px;
       font-size: 14px;
 
-      ul ~ & {
+      div ~ & {
         margin-top: 12px;
       }
     }
@@ -213,9 +213,9 @@
     padding-top: 16px;
     border-top: 1px solid var(--line);
   }
-  .vote .refused:not(:empty),
-  .vote-ask .refused:not(:empty),
-  .vote-over .refused:not(:empty) {
+  .vote .refused:not([data-empty]),
+  .vote-ask .refused:not([data-empty]),
+  .vote-over .refused:not([data-empty]) {
     margin-top: 8px;
   }
 }

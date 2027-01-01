@@ -24,7 +24,7 @@ import { Asked, askTitle, Left, OneFile } from '../issue/activity.tsx'
 import { called } from '../issue/happened.ts'
 import { LostAmongAll, overAnswer } from '../waiting/lost.tsx'
 import { KeepsPlace, useAtEnd } from './at-end.ts'
-import { becomeDraft } from './become.tsx'
+import { becomeDraft, withProject } from './become.tsx'
 import { MOST, seenUpTo, unreadFrom, useInSight } from './in-sight.ts'
 import type { AgentNow, CircleView, MadeOf, Name, NamedView, SaidView } from './made-of.ts'
 import { whoCanBeNamed } from './naming.ts'
@@ -162,7 +162,7 @@ const AllThatWasSaid = memo(function AllThatWasSaid(props: TalkProps & { toField
       where the room is that of a project. */
   const gone = (about: string, name: string, { text }: Draft) => {
     if (page === null) return null
-    if (name.startsWith('become ')) return about === roomKey(here.room) && !keys.has(name.slice(7)) ? 'about a message that isn’t on this page' : null
+    if (name.startsWith('become ') && !name.endsWith(' project')) return about === roomKey(here.room) && !keys.has(name.slice(7)) ? 'about a message that isn’t on this page' : null
     const id = askOfDraft(name)
     if (id === null) return null
     const line = page.lines.find((one) => 'asks' in one && one.asks.id === id)
@@ -209,7 +209,7 @@ const AllThatWasSaid = memo(function AllThatWasSaid(props: TalkProps & { toField
       </Ask>}
       <KeepsPlace box={box} isAtEnd={isAtEnd} lookUp={lookUp} lookDown={lookDown} of={shown} />
       <div className="room-lost">
-        <LostAmongAll useAllDrafts={props.useAllDrafts} write={props.write} gone={gone} />
+        <LostAmongAll together={withProject} useAllDrafts={props.useAllDrafts} write={props.write} gone={gone} />
       </div>
     </>
   )
@@ -613,7 +613,7 @@ function More({ said, settle, returnTo, toBox, toField, off, writing, remove, on
       <IconButton icon="undo" label={`Reply to ${whose}`} size={28} onPress={reply} />
       <Menu label="This message" width={316} returnTo={back} button={<IconButton ref={anchor} icon="more" label={`More about ${whose}`} size={28} />}>
         <MenuItem icon="undo" onAction={reply}>Reply</MenuItem>
-        {onDecide && <MenuItem icon="seal" off={off} onAction={() => { onDecide(said) }}>Save as a decision…</MenuItem>}
+        {onDecide && <MenuItem icon="seal" note={isWritten ? 'Resume draft' : undefined} off={off} onAction={() => { onDecide(said) }}>Save as a decision…</MenuItem>}
         {onMake && <MenuSection title="Create from message">
           <MenuItem icon={<StatusMark kind="todo" size={17} silent />} note="Something to do" off={off} onAction={() => { onMake('issue', said) }}>Create issue…</MenuItem>
           <MenuItem icon={<Icon name="seal" size={17} color="check" />} note={isWritten ? 'Resume draft' : 'Applies to everyone from now on'} off={off} onAction={() => { onMake('decision', said) }}>Make a decision…</MenuItem>

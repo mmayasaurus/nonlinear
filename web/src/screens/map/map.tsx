@@ -2,6 +2,7 @@ import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRe
 import { flushSync } from 'react-dom'
 import { ReactFlow, type FinalConnectionState, type ReactFlowInstance } from '@xyflow/react'
 import '@xyflow/react/dist/base.css'
+import { WhileHere } from '../../parts/while-here.tsx'
 import { Button } from '../../parts/button.tsx'
 import { Empty } from '../../parts/empty.tsx'
 import { useLines } from '../../parts/lines.ts'
@@ -150,7 +151,25 @@ export function IssueMap(props: IssueMapProps) {
   const ownEnds = useRef(new Set<string>())
   const isGone = (id: string) => finishes(byId.get(id)?.status_kind ?? 'done')
   const placed = useMemo(() => new Set(order), [order])
-  const beside = useMemo(() => word && !isAwaited && !failed ? inView.filter(({ id }) => !placed.has(id)) : [], [word, isAwaited, failed, inView, placed])
+  const [expanded, expand] = useState({ word, extra: 0 })
+  if (expanded.word !== word) expand({ word, extra: 0 })
+  const { beside, total, more, extra } = useMemo(() => {
+    const waiting = [], working = [], others = []
+    if (word && !isAwaited && !failed) {
+      for (const row of inView) {
+        if (placed.has(row.id)) continue
+        if (row.flags.some((flag) => flag === 'waiting_on_you' || flag === 'needs_your_check' || flag === 'needs_owner')) waiting.push(row)
+        else if (row.claim || row.status_kind === 'progress') working.push(row)
+        else others.push(row)
+      }
+    }
+    const found = [...waiting, ...working, ...others]
+    const first = Math.max(15, waiting.length)
+    const beside = found.slice(0, first + expanded.extra)
+    const extra = Math.max(0, beside.length - first)
+    return { beside, extra, total: found.length, more: Math.min(100, found.length - beside.length) }
+  }, [word, isAwaited, failed, inView, placed, expanded.extra])
+  const backToList = (parent: HTMLElement) => parent.querySelector<HTMLElement>('.map-step button') ?? parent
   const lists = useMemo(() => [{ id: 'map', keys: order }, { id: 'beside', keys: beside.map(({ id }) => id) }], [order, beside])
   /** Whether all that changed since the last map was asked for here: another filter, days instead
       of steps, or more of it. An agent's change always brings new rows, and an issue in the trash
@@ -366,7 +385,7 @@ export function IssueMap(props: IssueMapProps) {
   const { around: keys } = useRows({
     known, today, show: view.show, onEdit: (edits: Edit[]) => { handOn({ edit: edits }) }, onOpen,
     groups: useMemo(() => [{ id: 'map', of: { by: 'nothing' as const }, rows: boxRows }], [boxRows]),
-    chosen: nobody, onChoose: () => undefined,
+    chosen: nobody,
     onChange: (what, { id }) => {
       if (what === 'snooze') return
       reveal(id)
@@ -696,8 +715,8 @@ export function IssueMap(props: IssueMapProps) {
             </div>
           )}
           {beside.length > 0 && (
-            <div className="issues-strip">
-              <h2 className="map-beside">Not on the map</h2>
+            <div className="issues-strip" tabIndex={-1}>
+              <h2 className="map-beside">Not on the map ({total})</h2>
               <IssueList
                 label="Not on the map"
                 groups={[{ id: 'beside', of: { by: 'nothing' }, rows: beside }]}
@@ -705,9 +724,14 @@ export function IssueMap(props: IssueMapProps) {
                 words={word}
                 show={['number']}
                 chosen={nobody}
-                onChoose={() => undefined}
                 onEdit={(edits) => { handOn({ edit: edits }) }}
               />
+              {more > 0 && <WhileHere className="map-step" returnTo={backToList}>
+                <Button again look="quiet" size="small" onPress={() => { expand({ word, extra: extra + more }) }}>Show {more} more</Button>
+              </WhileHere>}
+              {extra > 0 && <WhileHere className="map-step" returnTo={backToList}>
+                <Button look="quiet" size="small" onPress={() => { expand({ word, extra: 0 }) }}>Show fewer</Button>
+              </WhileHere>}
             </div>
           )}
           <span ref={spot} className="map-spot" style={spotAt} />

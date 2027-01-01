@@ -198,8 +198,7 @@ export function ProjectPages({ project, docs }: { project: number | null; docs: 
         const inProject = where === undefined ? its : docs.projects.find(({ id }) => id === where)
         newIssues.begin(words, inProject && { team: inProject.team, project: inProject.id, priority: 0, parent: null }, '', page)
         go.to('/new')
-        // Filing the issue puts the feedback away. Opening the form leaves it in place.
-        return Promise.resolve(false)
+        return undefined
       }}
       onTakeBack={(page, version) => takeBack(page, version).then(() => ({ stayed: 0 }))}
       onPutPiecesBack={takeBack}

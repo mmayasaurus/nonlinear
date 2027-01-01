@@ -126,6 +126,7 @@ function Note({ note, isTicked, title, off, isBusy, onTick, onTitle }: NoteProps
       <div className="lead-line-words" onKeyDown={toNext}>
         <Field label="Title" hideLabel look="bare" lines={1} placeholder={note.title} aria-describedby={sentence} off={off} value={title} onChange={onTitle} />
         <p><Long id={sentence}>{note.sentence}</Long></p>
+        {note.estimate !== undefined && <p>Estimate: {note.estimate}</p>}
       </div>
       {first && (
         <p className="lead-line-note">

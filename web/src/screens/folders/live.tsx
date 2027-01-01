@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Button } from '../../parts/button.tsx'
 import { Leads } from '../../parts/link.tsx'
@@ -363,7 +363,8 @@ function Browse({ place, path, onChoose, onReplace }: { place: DocsPlace; path: 
   const entry = (Object.hasOwn(seen, parent) ? seen[parent] : undefined)?.find((one) => one.path === path) ?? (listing || file
     ? { path, name, kind: file?.kind ?? 'folder', at: 0, count: null } as const : undefined)
   const next = listing?.next
-  const onMore = next == null ? undefined : () => { setLimit({ path, offset: next }) }
+  const onMore = useMemo(() => next == null || next === offset || !online ? undefined :
+    () => { setLimit({ path, offset: next }) }, [next, offset, path, online])
   const different = answer === 'different'
   const folderLoading = !here && (!path || entry?.kind === 'folder')
   const canOpen = file && file.kind !== 'keys'
@@ -376,7 +377,7 @@ function Browse({ place, path, onChoose, onReplace }: { place: DocsPlace; path: 
   ) : listing || away || folderLoading ? (
     <Listing key={path} {...{ folder, name, hrefOf, settingsHref, onOpen, onLookAgain }}
       entries={Object.hasOwn(seen, path) ? seen[path] : undefined} problem={here?.problem} onLook={() => { check((n) => n + 1) }}
-      watch={watch} onMore={onMore} />
+      watch={watch} onMore={onMore} total={listing?.total} />
   ) : here?.problem ? (
     <div className="folder-column">
       <Refused what="Couldn’t open this item.">{here.problem}</Refused>

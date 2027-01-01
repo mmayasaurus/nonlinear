@@ -195,8 +195,8 @@ export interface PageChanges {
   onCheck: (page: number, until: string | null, how: string) => Promise<void>
   /** Keeps what is wrong with it beside the page, which still needs a fresh look. */
   onKeepWords: (page: number, words: string) => Promise<void>
-  /** Opens "New issue" with these words. It ends once that is closed: `true` if there is an issue. */
-  onIssue: (page: number, words: string) => Promise<boolean>
+  /** New issue handles the result, or the gallery returns it here. */
+  onIssue: (page: number, words: string) => undefined | Promise<boolean>
   onOwner: (page: number, owner: string | null) => Promise<void>
   /** What the agents of the project can do with the page from now on. */
   onAccess: (page: number, access: Access) => Promise<void>

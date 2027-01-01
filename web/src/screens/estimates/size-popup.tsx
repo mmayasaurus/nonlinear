@@ -30,7 +30,7 @@ function Inside({ issues, estimates, value, onPick, label, ...hung }: SizePopupP
       {(close) => isAsking && votes ? (
         <AskVote crew={crew} suggested={suggested(crew)} today={votes.today} issues={issues.length} onAsk={(vote) => votes.onAsk(issues.map(({ id }) => id), vote)} onDone={close} />
       ) : (
-        <SizeChoices value={value} estimates={estimates} onAsk={crew.length > 0 ? () => { setAsking(true) } : undefined} onPick={(to) => {
+        <SizeChoices inMenu value={value} estimates={estimates} onAsk={crew.length > 0 ? () => { setAsking(true) } : undefined} onPick={(to) => {
           onPick(to)
           close()
         }} />

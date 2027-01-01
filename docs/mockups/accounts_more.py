@@ -129,7 +129,14 @@ def AccountRemove(small=False):
 # ------------------------------------------------ Which account an agent gets
 def AgentAccount():
     """Nothing is chosen beforehand."""
-    return AgentAdd(choosing=lambda p: accountmenu(p, "Runs on", "right: 0; top: 46px"))
+    import openrouter as prices
+    def menu(p):
+        box = accountmenu(p, "Runs on", "right: 0; top: 46px")
+        picked = prices.featured_row(p, option=True)
+        box = swap(box, '<div role="listbox" aria-label="Runs on">', prices.price_head() +
+                   '<div role="listbox" aria-label="Runs on" tabindex="0" style="max-height: 344px; overflow: auto">')
+        return swap(box, '</button></div><p style=', f'</button>{picked}</div><p style=')
+    return prices.priced_page(AgentAdd(choosing=menu))
 GO = ("Merino", "Jacob", "Weld")
 assert [n for n in GO if n in on(CODEX)] == ["Weld"], "The bar says who changes the program. Look at NOW in needs_you.py."
 def CrewMove(small=False):

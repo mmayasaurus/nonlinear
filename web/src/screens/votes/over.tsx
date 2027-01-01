@@ -3,6 +3,7 @@ import { When } from '../../parts/ago.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { Button } from '../../parts/button.tsx'
 import { useGoesAway, useSentIt } from '../../parts/hanging.ts'
+import { LongList } from '../../parts/long-list.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { number } from '../../parts/number.ts'
 import { AllOff } from '../../parts/off.tsx'
@@ -164,9 +165,6 @@ function EachSaid({ said, skipped = [], estimates, crew }: People & { said: read
   )
 }
 
-/** So many more rounds with one press. */
-const MORE = 100
-
 interface EarlierVotesProps extends People {
   /** Those that are here, the newest first. */
   rounds: readonly EndedVote[]
@@ -174,30 +172,25 @@ interface EarlierVotesProps extends People {
   all: number
   /** So many of them are wanted here. */
   onWant: (many: number) => void
+  isLoading: boolean
+  problem: string | undefined
 }
 
 /** The rounds before the one above. */
-export function EarlierVotes({ rounds, all, onWant, ...people }: EarlierVotesProps) {
-  const [many, setMany] = useState(0)
-  const next = Math.min(MORE, all - Math.min(many, all))
-  const show = (to: number) => {
-    setMany(to)
-    onWant(to)
-  }
+export function EarlierVotes({ rounds, all, onWant, isLoading, problem, ...people }: EarlierVotesProps) {
   if (all === 0) return null
   return (
     <div className="vote-earlier">
-      {rounds.slice(0, many).map(({ id, ended_at, result, skipped }) => (
-        <section key={id} aria-label="Earlier round">
-          <p className="plan-quiet"><When at={ended_at} form="at" /></p>
-          {'too_few' in result && result.too_few.said.length === 0 && <p>No one gave an estimate.</p>}
-          <EachSaid said={'all_say' in result ? result.all_say.said : 'apart' in result ? [result.apart.low, result.apart.high, ...result.apart.others] : result.too_few.said} skipped={skipped} {...people} />
-        </section>
-      ))}
-      <div className="vote-ways">
-        {next > 0 && <Button look="quiet" size="small" onPress={() => { show(many + next) }}>{`Show ${number(next)} earlier ${next === 1 ? 'round' : 'rounds'}`}</Button>}
-        {many > 0 && <Button look="quiet" size="small" onPress={() => { show(0) }}>Show fewer</Button>}
-      </div>
+      <h3>Earlier rounds</h3>
+      <LongList label="Earlier rounds" rows={rounds} first={3} total={all} onMore={onWant} isLoading={isLoading} problem={problem}>
+        {(shown) => shown.map(({ id, ended_at, result, skipped }) => (
+          <section key={id} data-key={id} aria-label="Earlier round">
+            <p className="plan-quiet"><When at={ended_at} form="at" /></p>
+            {'too_few' in result && result.too_few.said.length === 0 && <p>No one gave an estimate.</p>}
+            <EachSaid said={'all_say' in result ? result.all_say.said : 'apart' in result ? [result.apart.low, result.apart.high, ...result.apart.others] : result.too_few.said} skipped={skipped} {...people} />
+          </section>
+        ))}
+      </LongList>
     </div>
   )
 }

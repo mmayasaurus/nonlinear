@@ -11,6 +11,22 @@
     padding: 15px 16px 16px;
   }
 
+  .popup:has(.ask .long-list) {
+    display: flex;
+    flex-direction: column;
+  }
+  .ask:has(.long-list) {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+
+    .ask-text {
+      overflow: auto;
+    }
+    .ask-answers {
+      flex: none;
+    }
+  }
   .ask-top {
     display: flex;
     align-items: center;

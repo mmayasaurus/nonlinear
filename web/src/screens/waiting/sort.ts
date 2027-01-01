@@ -127,7 +127,7 @@ export function noticeOf(notice: string): { what: string; advice: string } {
   return { what: text.slice(0, end.index + (end[0] === '.' ? 0 : 1)), advice: text.slice(end.index + 1).trim() }
 }
 
-/** Which agent wrote the lines of "Done means", as `non show` says it: the owner accepts work by
+/** Which agent wrote the lines of "Done means", as `non view` says it: the owner accepts work by
     them, so nobody may take an agent's words for the owner's. `all` wrote every one of them.
     Else `of` says it of one line. Nothing is said of the owner's own lines, nor of an issue from
     outside, which says that of all of its words. */

@@ -5,7 +5,10 @@ import type { What } from '../../wire/What.ts'
 import { namedOf, readWhom, WHOM } from '../house-rules/who.tsx'
 import { isAccountDraft } from '../crew/account-draft.ts'
 import { agentOfDraft } from '../crew/agent-draft.ts'
-import { CODE_QUOTES_DRAFT, quoteLabel, quotesIn } from '../../parts/side-tabs/code-quote.ts'
+import { read as readAutomation } from '../rules/draft.ts'
+import { sentence } from '../rules/words.ts'
+import type { NoteView } from '../../wire/NoteView.ts'
+import { CODE_QUOTES_DRAFT, composeWithQuotes, quoteLabel, quotesIn } from '../../parts/side-tabs/code-quote.ts'
 import { parseChatFiles } from '../chats/live.tsx'
 import { KEY_FORM, keptIn } from '../keys/kept-form.ts'
 import { roomExtras, WORDS } from '../rooms/write.tsx'
@@ -35,6 +38,8 @@ export interface KeptThing {
 
 /** The form that a draft is a part of. Nothing if it stands for itself. */
 function formOf({ about, name }: Kept): string | undefined {
+  const decision = /^(become [mc]\d+)(?: project)?$/.exec(name)
+  if (decision) return decision[1]
   if (/^canvas-\d+$/.test(about) && ['note', 'note for', 'note place'].includes(name)) return 'note'
   if ((about.startsWith('room-') || isIssue(about)) && (name === WORDS || Object.hasOwn(roomExtras, name))) return WORDS
   if (isIssue(about) && name === 'link title') return 'web link'
@@ -61,9 +66,13 @@ export const isSchedule = (about: string) => /^rules-\d+-schedule$/.test(about)
 /** A new issue that is on its way to the server is no draft now, and one with nothing but a team
     has nothing that anybody would write again. */
 export function isLeftOut({ id, about, drafts }: KeptThing, creating: string | undefined, unsure: Readonly<Record<string, string>>): boolean {
+  // The project choice alone can't reopen a decision.
+  if (drafts.some(({ name }) => /^become [mc]\d+ project$/.test(name)) &&
+      !drafts.some(({ name, text }) => /^become [mc]\d+$/.test(name) && text.trim() !== '')) return true
   // Somebody chose a place for a note and wrote nothing.
   if (drafts.some((one) => ['note', 'code note'].includes(formOf(one) ?? '')) && !drafts.some(({ name, text }) => (name === 'note' || name === 'code note') && text.trim() !== '')) return true
-  if (idOfNew(about) === undefined) return drafts.every(({ text, from }) => text.trim() === '' && from.trim() === '')
+  if (idOfNew(about) === undefined) return drafts.every(({ name, text, from }) =>
+    text.trim() === '' && (from.trim() === '' || (name === 'words' && /^chat-\d+$/.test(about))))
   if (id === creating || id in unsure) return true
   return isEmpty(draftIn(id, textsIn(Object.fromEntries(drafts.map((one) => [one.name, one]))), { team: '', project: null, priority: 0, parent: null }))
 }
@@ -96,7 +105,8 @@ export interface Said {
 
 type Known = Pick<SharedBasics, 'teams' | 'projects' | 'labels' | 'crew' | 'retired'> & {
   initiatives?: readonly { id: number; name: string }[] | undefined
-  templates?: readonly { id: number; name: string }[] | undefined
+  notes?: readonly NoteView[] | undefined
+  templates?: readonly { id: number; name: string; team?: string | null }[] | undefined
 }
 
 /** Names of drafts that are no fields, and what stands before "TST-14". The third part says
@@ -147,8 +157,12 @@ function voteWords(issue: string, drafts: readonly Kept[], known: Known): string
   return [size !== null && scale ? sizeName(size, scale) : textOf('size'), textOf('why')].filter((text) => text !== '').join('\n')
 }
 
-export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begins, welcome?: HowFar): Said {
+export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begins, welcome?: HowFar, copy = false): Said {
   const textOf = (name: string) => drafts.find((one) => one.name === name)?.text.trim() ?? ''
+  const withQuotes = (body: string) => {
+    const quotes = quotesIn(textOf(CODE_QUOTES_DRAFT))
+    return copy ? composeWithQuotes(quotes, body) : [body, ...quotes.map(quoteLabel)].filter(Boolean).join('\n')
+  }
   const [first] = drafts
   const name = first?.name ?? ''
   const all = (names: readonly string[]) => names.map(textOf).filter((text) => text !== '').join('\n')
@@ -215,14 +229,13 @@ export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begin
     }
   }
   if (/^chat-\d+$/.test(about)) {
-    const at = { screen: '/chat/:chat', parts: { chat: about.slice(5) } } as const
+    const at = { screen: '/chats', choices: { chat: about.slice(5) } } as const
     if (name === 'words' || name === 'picks' || name === CODE_QUOTES_DRAFT) {
       const written = textOf('words')
-      const quotes = quotesIn(textOf(CODE_QUOTES_DRAFT)).map(quoteLabel)
       const files = parseChatFiles(textOf('picks')).map(({ name: fileName }) => fileName)
       return {
         title: written === '' && files.length > 0 ? 'Files waiting to send in a chat' : 'A message in a chat',
-        words: [written, files.join(', '), ...quotes].filter((part) => part !== '').join('\n'),
+        words: withQuotes([written, files.join(', ')].filter(Boolean).join('\n')),
         at,
       }
     }
@@ -241,9 +254,40 @@ export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begin
     if (name.startsWith('part ')) return { title: 'Screen text on canvas ' + canvas, words: first?.text ?? '', at }
     return { title: 'Note on canvas ' + canvas, words: textOf('note'), at }
   }
-  if (/^note-\d+$/.test(about)) return { title: 'Reply to note ' + about.slice(5), words }
-  if (/^template-(all|\d+)-(new|\d+)$/.test(about)) return { title: 'Issue template · ' + name, words }
-  if (/^rules-\d+$/.test(about)) return { title: 'Triage rule', words }
+  if (/^note-\d+$/.test(about)) {
+    const note = about.slice(5)
+    const pin = known.notes?.find(({ id }) => String(id) === note)?.pin
+    return {
+      title: 'Reply to note ' + note, words,
+      ...(pin ? { at: 'canvas' in pin
+        ? { screen: '/canvas/:canvas', parts: { canvas: pin.canvas.canvas }, choices: { note } }
+        : { screen: '/issue/:issue', parts: { issue: pin.lines.issue }, choices: { view: 'code', note } } }
+        : known.notes && { isGone: true }),
+    }
+  }
+  const template = /^template-(all|\d+)-(new|\d+)$/.exec(about)
+  if (template) {
+    const shared = template[1] === 'all'
+    const team = shared ? known.teams[0] : known.teams.find(({ id }) => String(id) === template[1])
+    const id = template[2] ?? ''
+    const exists = id === 'new' || known.templates?.some((one) => String(one.id) === id && one.team === (shared ? null : team?.prefix))
+    return {
+      title: 'Issue template · ' + name, words,
+      ...(team && exists ? { at: { screen: '/team/:team/settings/:page?', parts: { team: team.prefix, page: 'templates' }, choices: { scope: shared ? 'all' : 'team', template: id } } }
+        : exists === false || !team ? { isGone: true } : {}),
+    }
+  }
+  if (/^rules-\d+$/.test(about)) {
+    const team = known.teams.find(({ id }) => about === `rules-${String(id)}`)
+    const draft = readAutomation(words)
+    const sentences = [...draft.others.map((one) => readAutomation(one).words), draft.words]
+      .flatMap((one) => one ? [[one.name, sentence(one, known)].filter(Boolean).join('\n')] : [])
+    return {
+      title: name === 'new' ? 'New automation' : 'Changes to an automation',
+      words: sentences.length ? sentences.join('\n\n') : words,
+      ...(team && /^(new|\d+)$/.test(name) ? { at: { screen: '/team/:team/settings/:page?', parts: { team: team.prefix, page: 'automations' }, choices: { automation: name } } } : !team ? { isGone: true } : {}),
+    }
+  }
   if (first && isSchedule(about)) {
     const team = known.teams.find(({ id }) => about === `rules-${String(id)}-schedule`)
     const its = scheduleDraftWords(first, known.templates)
@@ -259,13 +303,13 @@ export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begin
     return { title: about === 'rule-new' ? 'A new rule for agents' : 'Changes to a rule for agents', words, at: { screen: '/crew/:page?', parts: { page: 'rules' } } }
   }
   if (/^room-(everyone|project-\d+|one-\d+|pair-\d+-\d+)$/.test(about) || (isIssue(about) && (name.startsWith('become ') || drafts.some((one) => Object.hasOwn(roomExtras, one.name))))) {
-    const quotes = quotesIn(textOf(CODE_QUOTES_DRAFT)).map(quoteLabel)
-    const message = [textOf(WORDS), ...quotes].filter(Boolean).join('\n')
+    const post = /^become ([mc]\d+)/.exec(name)?.[1]
+    const message = post ? textOf(`become ${post}`) : withQuotes(textOf(WORDS))
     const project = about.startsWith('room-project-') ? Number(about.slice(13)) : undefined
     return {
-      title: name.startsWith('become ') ? 'Draft from a message' : 'Room message',
-      words: message || words,
-      at: { screen: '/rooms', choices: { room: about } },
+      title: post ? 'Decision from a message' : 'Room message',
+      words: post ? message : message || words,
+      at: { screen: '/rooms', choices: { room: about, ...(post && { post, decision: 'resume' }) } },
       ...(project !== undefined && !known.projects.some(({ id }) => id === project) && { isGone: true }),
     }
   }

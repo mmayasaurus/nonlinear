@@ -3,8 +3,7 @@
 
 use rusqlite::{Connection, OptionalExtension};
 
-use crate::access::can_see_parent;
-use crate::{Actor, CoreError, Store, Tuning};
+use crate::{CoreError, Store, Tuning};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Orchestrator {
@@ -43,26 +42,30 @@ pub(crate) fn assigned(conn: &Connection, project: i64) -> Result<Option<Orchest
         .optional()?)
 }
 
-/// Check again inside the transaction that uses the role. Both retirement and
-/// a change in the crew member's teams take effect at once.
+/// The active assignments, for one project or a whole chat list. No team
+/// restriction means every team. A partner team must still be active.
+pub(crate) const ACTIVE: &str = "SELECT r.project_id, r.crew_id FROM project_roles r
+    JOIN projects p ON p.id = r.project_id
+    JOIN teams t ON t.id = p.team_id
+    JOIN crew c ON c.id = r.crew_id
+    WHERE r.role = 'orchestrator' AND p.trashed_at IS NULL
+      AND t.trashed_at IS NULL AND c.trashed_at IS NULL
+      AND (NOT EXISTS (SELECT 1 FROM crew_teams WHERE crew_id = c.id)
+        OR EXISTS (SELECT 1 FROM crew_teams WHERE crew_id = c.id AND team_id = t.id)
+        OR EXISTS (SELECT 1 FROM project_teams pt JOIN crew_teams ct USING(team_id)
+          JOIN teams partner ON partner.id = pt.team_id
+          WHERE pt.project_id = p.id AND ct.crew_id = c.id AND partner.trashed_at IS NULL))";
+
+/// Check again inside the transaction that uses the role.
 pub(crate) fn active(conn: &Connection, project: i64) -> Result<Option<Orchestrator>, CoreError> {
-    let Some(role) = assigned(conn, project)? else {
-        return Ok(None);
-    };
-    let team = conn
-        .prepare_cached(
-            "SELECT p.team_id FROM projects p JOIN teams t ON t.id = p.team_id
-             JOIN crew c ON c.id = ?2 WHERE p.id = ?1 AND p.trashed_at IS NULL
-               AND t.trashed_at IS NULL AND c.trashed_at IS NULL",
-        )?
-        .query_row((project, role.crew), |r| r.get(0))
-        .optional()?;
-    if let Some(team) = team
-        && can_see_parent(conn, Actor::Crew(role.crew), team, Some(project))?
+    if conn
+        .prepare_cached(&format!("{ACTIVE} AND r.project_id = ?1"))?
+        .exists([project])?
     {
-        return Ok(Some(role));
+        assigned(conn, project)
+    } else {
+        Ok(None)
     }
-    Ok(None)
 }
 
 /// A conversation stays with the crew member who began it. An ordinary chat

@@ -50,10 +50,16 @@ const isAbove = (a: Box, b: Box) => a.height > 0 && b.height > 0 && a.y + a.heig
 async function arrange(page: Page, name: string | RegExp, inside?: string | RegExp) {
   await page.getByRole('button', { name: 'Arrange' }).focus()
   await page.keyboard.press('Enter')
-  await page.getByRole('menuitem', { name, exact: true }).focus()
-  await page.keyboard.press('Enter')
-  if (inside === undefined) return
-  await page.getByRole('menuitem', { name: inside }).focus()
+  await choose(page, page.getByRole('menuitem', { name, exact: true }))
+  if (inside !== undefined) await choose(page, page.getByRole('menuitem', { name: inside }))
+}
+/** With the arrows, as everybody does. In a menu with a field to search in, the focus stays in that field. */
+async function choose(page: Page, line: Locator) {
+  await expect(line).toBeVisible()
+  await expect(async () => {
+    if (await line.getAttribute('data-focused') === null) await page.keyboard.press('ArrowDown')
+    await expect(line).toHaveAttribute('data-focused', { timeout: 50 })
+  }).toPass({ intervals: [0] })
   await page.keyboard.press('Enter')
 }
 /** Takes something with the pointer and holds it there. `at`: a part of the box, from 0 to 1. */
@@ -1966,7 +1972,7 @@ test('when another window closes the focused tab, focus moves to the next or las
 
 test('a chat in a window of its own stands there only', async ({ page }) => {
   await page.setViewportSize(BIG)
-  await open(page, 'many/runs,second/letter')
+  await open(page, 'many/runs,second/letter', { asks: 'second' })
   await chat(page, SECOND).getByRole('button', { name: /^More about/ }).focus()
   await page.keyboard.press('Enter')
   await page.getByRole('menuitem', { name: 'Open in a window of its own' }).focus()
@@ -1978,6 +1984,9 @@ test('a chat in a window of its own stands there only', async ({ page }) => {
   await expect.poll(async () => (await did(page)).flat()).toContain('/chat/1')
   await expect.poll(async () => ((await kept(page)) as { windows: number[] }).windows).toEqual([1])
   const there = JSON.stringify(await kept(page))
+  await line(page, RUNS).press('Meta+Alt+a')
+  await expect.poll(async () => (await did(page)).flat().filter((one) => one === '/chat/1')).toHaveLength(2)
+  expect(JSON.stringify(await kept(page))).toBe(there)
   // A press on its tab brings it back.
   await tab(page, SECOND).click()
   await expect(chat(page, SECOND)).toBeVisible()

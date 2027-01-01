@@ -1,4 +1,5 @@
-import type { ReactNode } from 'react'
+import { useRef, type ReactNode } from 'react'
+import { CopyError } from '../../parts/copy-button.tsx'
 import { Icon } from '../../icons/icon.tsx'
 import type { IconName } from '../../icons/icons.ts'
 import type { Color } from '../../theme/palettes.ts'
@@ -22,6 +23,7 @@ interface HaltProps {
     what comes into something that it knows. */
 export function Halt({ icon, color = 'mut', title, children, actions, no, returnTo }: HaltProps) {
   const box = useGoesAway<HTMLDivElement>(returnTo)
+  const detail = useRef<HTMLDivElement>(null)
   return (
     <div ref={box} className="halt">
       <Icon name={icon} color={color} />
@@ -29,8 +31,11 @@ export function Halt({ icon, color = 'mut', title, children, actions, no, return
         <strong>
           <Words>{title}</Words>
         </strong>
-        <div>{children}</div>
-        {actions && <div className="halt-actions">{actions}</div>}
+        <div ref={detail}>{children}</div>
+        <div className="halt-actions">
+          {actions}
+          <CopyError message={() => [title, detail.current?.textContent].join('\n')} />
+        </div>
         {no}
       </div>
     </div>

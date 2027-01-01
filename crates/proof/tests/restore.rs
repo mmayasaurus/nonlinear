@@ -15,13 +15,16 @@ mod common;
 
 use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp};
+use nonlinear_core::code::CodeSave;
 use nonlinear_core::testing::owner_ctx;
 use nonlinear_core::{
     Actor, AiProgram, ChatFind, ChatPlace, Ctx, Home, Limit, NewChat, NewChatFile, OwnUse,
     SaidState, Store, SystemClock, TrashKind, Tuning,
 };
 use nonlinear_server::{Source, read_session_files, states};
-use nonlinear_wire::{ChatPurpose, KeyLimit, KeyLimits, KeySettings, NoteTaken, PauseWhat};
+use nonlinear_wire::{
+    ChatPurpose, CodeDraft, KeyLimit, KeyLimits, KeySettings, NoteTaken, PauseWhat,
+};
 use rusqlite::types::Value as Cell;
 use rusqlite::{Connection, Row};
 use std::collections::BTreeMap;
@@ -32,6 +35,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::Arc;
 use std::time::Duration;
+use uuid::Uuid;
 
 use serde_json::{Value, json};
 
@@ -303,9 +307,32 @@ fn some_of_everything(place: &Place) -> (Running, Made) {
         .save_automation(&owner_ctx(), None, &rule, None)
         .unwrap();
     let new = json!({"team":"OTH","title":"The rule greets this one"});
-    store
+    let greeted = store
         .create_issue(&owner_ctx(), serde_json::from_value(new).unwrap(), true)
         .unwrap();
+    // A file of its code that was saved, and one that somebody is still writing.
+    let draft = json!({"key":Uuid::new_v4(),"revision":Uuid::new_v4(),"folder":"work",
+        "path":"door.txt","interrupted":false,"place":0,
+        "edit":{"stamp":"branch","from":"shut","to":"open"}});
+    let draft: CodeDraft = serde_json::from_value(draft).unwrap();
+    store
+        .code_draft(&owner_ctx(), &greeted, draft.key, None, Some(&draft), None)
+        .unwrap();
+    let save = CodeSave {
+        id: &greeted,
+        folder: "work",
+        root: "/work",
+        path: "window.txt",
+        stamp: "branch",
+        kept: "",
+        before: "shut",
+        after: "open",
+        recovery: Uuid::new_v4(),
+    };
+    let kept = store
+        .keep_code(&owner_ctx(), save.before, save.after)
+        .unwrap();
+    store.saved_code(&owner_ctx(), save, &kept).unwrap();
     let project = json!({ "team": "TST", "name": "A project", "goal": "To be there again" });
     let project = store
         .add_project(&owner_ctx(), serde_json::from_value(project).unwrap())

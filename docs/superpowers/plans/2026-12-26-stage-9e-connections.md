@@ -328,13 +328,15 @@ the_crew_of_today_sees_what_it_saw_before()         // the answers of the whole 
 - [ ] **Step 2: Run them** (they don't compile), **implement, run again.** Expected: 10 passed, and every older test as before. The filter stands in the SQL, never after it, or a limit of 50 would give 3. **Commit:** `git commit -m "core: every reading call knows who asks, and which teams they see"`
 
 ### Task 3: Core and server: apps and their keys
+
+`non connections --ask NAME --why "…"` and one MCP tool `ask_connection` create the same request and return its number. An agent can read its status with its notices. "Later" leaves it waiting, "No" returns refused, closing setup unfinished returns "not finished", and completing it returns set up. Only the owner can make the key. Test `an_agent_can_ask_and_read_the_outcome_but_never_make_a_key`.
 **Files:** Create: `crates/core/src/apps.rs`, `crates/wire/src/apps.rs`, `apps.sql`. Modify: `events.rs` (`Actor::App(i64)`, written `app:<id>`), `keyring.rs`, `auth.rs` (`Caller::App(i64)`), `call.rs`. Test: `crates/core/tests/apps.rs`, `crates/server/tests/apps.rs`. **Interfaces, produces:** tables `apps(id, name, name_key UNIQUE, kind, may, every_team, trusted, made_at, ends_at, last_heard, cancelled_at)`, `apps.crew_id` for "Work like one of the crew", `app_teams(app_id, team_id, PRIMARY KEY)`, `app_keys(id, app_id, hash UNIQUE, made_at, cancelled_at)`; `kind` is `program`, `ai app`, `service` or `calendar` (Task 10e).
 ```rust
-WindowOp::{Apps, MakeApp(NewApp), ChangeApp { id, .. }, NewAppKey { id }, CancelApp { id }, UndoApp { id, since: i64 }, AnswerAppAsk { ask, yes: bool, why: Option<String> }}
+WindowOp::{Apps, MakeApp(NewApp), ChangeApp { id, .. }, NewAppKey { id }, CancelApp { id }, UndoApp { id, since: i64 }, AnswerAppAsk { ask, choice: SetUpOrNoOrLater, why: Option<String> }}
 Op::AskForApp { name, what_for, may, teams }                        // an agent asks, and with 9f a person on the board. It makes nothing
 pub struct MadeKey { pub app: i64, pub key: Option<String> }        // None for an AI app: its key is in the file
 ```
-- [ ] **Step 1: Write the failing tests:** a key is in no table, log, backup or event; a cancelled one is refused at once, also for the second half of a file that is being sent, and also after an old backup was put back (the hash of each cancelled key goes into the Keychain's list); one that ended by its date says so, and the day can be changed or taken away; no agent, app or `non` can make one; an agent that asks for one says what for and goes on; a yes opens the page with these fields and is no key yet; a no can have a reason, and whoever asks again reads it at once; an app can't take the name of an agent; "Work like one of the crew" asks for a crew member, new or there, and the history says both, "Agent one, by the program …"; the history says `app:<id>` and shows its name; "Undo what it did" takes back what can be, and lists the rest; what it wrote is outside text unless it is trusted, and trust never works backwards; "last here" is saved at most once a minute and is no event.
+- [ ] **Step 1: Write the failing tests:** a key is in no table, log, backup or event; a cancelled one is refused at once, also for the second half of a file that is being sent, and also after an old backup was put back (the hash of each cancelled key goes into the Keychain's list); one that ended by its date says so, and the day can be changed or taken away; no agent, app or `non` can make one; an agent that asks for one says what for and goes on; "Set up…" opens the form without making a key. "No" can have a reason, and whoever asks again reads it at once; an app can't take the name of an agent; "Work like one of the crew" asks for a crew member, new or there, and the history says both, "Agent one, by the program …"; the history says `app:<id>` and shows its name; "Undo what it did" takes back what can be, and lists the rest; what it wrote is outside text unless it is trusted, and trust never works backwards; "last here" is saved at most once a minute and is no event.
 - [ ] **Step 2: Run, implement, run.** **Commit:** `git commit -m "core, server: give outside programs keys of their own"`
 
 ### Task 4: The API
@@ -358,6 +360,8 @@ In it are `issue.` with `create title description status priority type estimate 
 - [ ] **Step 2: Run, implement, run.** The window shows the lines to copy for the common AI apps, from a list with the date each was read. **Commit:** `git commit -m "non: let AI apps read the board with a key of their own"`
 
 ### Task 6: "Other apps and mail", a part of "Who can see what"
+
+Give the owner "Set up…", "No" and "Later" in Waiting on you. Report closing the setup form without finishing to the requester (Task 3).
 **Files:** Create: `web/src/screens/connections/`. Test: `web/tests/connections.spec.ts`
 It stands in `Preferences > Who can see what` ([One page, several plans](2026-12-28-one-page-several-plans.md), 1.12) and is no page of its own.
 

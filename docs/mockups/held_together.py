@@ -430,7 +430,7 @@ def LeadMainMerge(mode="Light"):
     bar = lm.tell(
         p,
         p.ic("person", 21, "color: var(--acc)"),
-        f'<strong>You’re looking at the main branch.</strong> Nothing is merged until you say so.<br>'
+        f'<strong>You’re looking at the main branch.</strong> Resume in order. Each pull request needs its own checks. The next failure stops the line and names the pull request.<br>'
         f'<span style="{SMALL}; {MUT}">Failing since pull request 36 (4:02 PM): </span>'
         f'<span style="{SMALL}; font-weight: 600; color: var(--stuck)">Tests of the core, 3 of 212 fail</span>',
         f'<button style="{SEC}">Allow merges again</button>',
@@ -482,15 +482,15 @@ def LeadMainMerge(mode="Light"):
     )
     q_left = pr_box + fail_box + confirm_tick
     q_right = wbm.about(
-        ("Repository", f'<span style="{B}">fred/nonlinear</span><br><span style="{SMALL}; {MUT}">Into branch main</span>'),
-        ("Who asked", wbm.wants(p, "Fred", "You. You pressed “Merge anyway…”.")),
-        ("If you say no", "Pull request 33 stays ready. Nothing is merged until main passes or you allow merges again."),
+        ("Repository", f'<span style="{B}">captain/nonlinear</span><br><span style="{SMALL}; {MUT}">Into branch main</span>'),
+        ("Who asked", wbm.wants(p, "Fred", "Captain · You pressed “Merge anyway…”.")),
+        ("This commit only", "The line stays stopped. A yes covers only a41f90c. A new commit cancels it. GitHub’s protections still apply."),
         wide=342,
     )
     q_acts = wbm.P1("Don’t merge") + wbm.S1("Merge pull request 33", True) + wbm.beside_("Tick the box first.")
     q_pane = wbm.question(
         p, 406,
-        "Nothing has been merged.",
+        "Nothing has been merged. If GitHub refuses, its answer appears here.",
         "Merge pull request 33 while the main branch fails?",
         q_left, q_right, q_acts, wbm.KEYS,
     )
@@ -995,26 +995,39 @@ def PageMove():
     )
 
 
+def share_option(t, d, on=False, first=False):
+    ring_ = (
+        f'<span style="flex: none; margin-top: 2px; box-sizing: border-box; width: 16px; height: 16px; '
+        f'border: {"5px solid var(--acc)" if on else "1.5px solid var(--mut)"}; border-radius: 8px"></span>'
+    )
+    return (
+        f'<li role="radio" aria-checked="{"true" if on else "false"}" style="display: flex; align-items: flex-start; gap: 11px; '
+        f'padding: 9px 14px 10px{"" if first else "; border-top: 1px solid var(--line)"}; '
+        f'{"background: var(--soft); --ko: var(--soft)" if on else ""}">'
+        f'{ring_}<span style="flex: 1; min-width: 0; line-height: 1.38">'
+        f'<span style="font-size: 14px; font-weight: 700">{t}</span><br>'
+        f'<span style="{SMALL}; {"" if on else MUT}">{d}</span></span></li>'
+    )
+
+
+def other_people_off():
+    return (
+        f'<section aria-label="Other people" style="display: flex; align-items: center; gap: 10px; '
+        f'padding-top: 13px; border-top: 1px solid var(--line); {SMALL}">'
+        f'<strong style="font-size: 14px; color: var(--ink); white-space: nowrap">Other people</strong>'
+        f'<span style="{MUT}; flex: 1; min-width: 0">Sharing with other people is off. Nothing leaves this Mac.</span>'
+        f'<a href="AllShares.dc.html" style="font-weight: 600; color: var(--acc); white-space: nowrap">Turn on…</a></section>'
+    )
+
+
 def PageShare():
     """One Share… window with two parts: Your agents (four choices, returning to Can’t see it) and Other people (one quiet line while off)."""
     p = Page()
-    def opt(t, d, on=False, first=False):
-        ring_ = (
-            f'<span style="flex: none; margin-top: 2px; box-sizing: border-box; width: 16px; height: 16px; '
-            f'border: {"5px solid var(--acc)" if on else "1.5px solid var(--mut)"}; border-radius: 8px"></span>'
-        )
-        return (
-            f'<li role="radio" aria-checked="{"true" if on else "false"}" style="display: flex; align-items: flex-start; gap: 11px; '
-            f'padding: 9px 14px 10px{"" if first else "; border-top: 1px solid var(--line)"}; '
-            f'{"background: var(--soft); --ko: var(--soft)" if on else ""}">'
-            f'{ring_}<span style="flex: 1; min-width: 0; line-height: 1.38">'
-            f'<span style="font-size: 14px; font-weight: 700">{t}</span><br>'
-            f'<span style="{SMALL}; {"" if on else MUT}">{d}</span></span></li>'
-        )
+    opt = share_option
     choices_ul = (
         f'<ul role="radiogroup" aria-label="Your agents" style="{UL}; border: 1px solid var(--line); border-radius: 9px; overflow: hidden">'
         f'{opt("Can’t see it", "Only you see this page. No agent does, either.", on=True, first=True)}'
-        f'{opt("Can read it", "All agents of Claims and status can read it. Only you write here.")}'
+        f'{opt("Can read", "All agents of Claims and status can read it. Only you write here.")}'
         f'{opt("Can suggest", "Agents can suggest changes beside this page. You take, change or leave each one.")}'
         f'{opt("Can write", "All agents of Claims and status can read it and write in it.")}'
         f'</ul>'
@@ -1033,13 +1046,7 @@ def PageShare():
         f'<span style="{SMALL}; {MUT}">Right now: Can write</span></div>'
         f'{choices_ul}{confirm}</section>'
     )
-    other_quiet = (
-        f'<section aria-label="Other people" style="display: flex; align-items: center; gap: 10px; '
-        f'padding-top: 13px; border-top: 1px solid var(--line); {SMALL}">'
-        f'<strong style="font-size: 14px; color: var(--ink); white-space: nowrap">Other people</strong>'
-        f'<span style="{MUT}; flex: 1; min-width: 0">Sharing with other people is off. Nothing leaves this Mac.</span>'
-        f'<a href="AllShares.dc.html" style="font-weight: 600; color: var(--acc); white-space: nowrap">Turn on…</a></section>'
-    )
+    other_quiet = other_people_off()
     d = dialog(
         f"Share “{dp.TITLE}”", 580,
         title(f"Share “{dp.TITLE}”", "Page in Claims and status")
@@ -1047,8 +1054,14 @@ def PageShare():
         + footer("What an agent reads goes to the company behind it.", "Close", ""),
     )
 
+    side, body = share_page_parts(p)
+    under_ = side + main(body)
+    return page("Share a page: Your agents and Other people", p, under_ + veil(d, 96))
+
+
+def share_page_parts(p, small=False):
     text = dp.P_(dp.FIRST + "is told who has it.") + callout(p) + dp.H3_("When it ends") + dp.grid(dp.ENDS[:3])
-    art = dp.article(p, dp.TITLE, dp.state(p, dp.CHECKED), text)
+    art = dp.article(p, dp.TITLE, dp.state(p, dp.CHECKED), text, small=small)
     share_btn = (
         f'<button aria-expanded="true" style="display: inline-flex; align-items: center; gap: 6px; height: 30px; '
         f'padding: 0 10px; border: 1px solid var(--acc); border-radius: 7px; background: var(--sel); --ko: var(--sel); '
@@ -1057,8 +1070,10 @@ def PageShare():
     about_btn = '<button aria-expanded="false" style="height: 30px;'
     assert about_btn in art
     art = art.replace(about_btn, share_btn + about_btn, 1)
-    under_ = sidebar(p, "docs") + main(dp.head(p) + f'<div style="flex: 1; min-height: 0; display: flex">{nested_tree(p, dp.TITLE)}{art}</div>')
-    return page("Share a page: Your agents and Other people", p, under_ + veil(d, 96))
+    side = sidebar(p, "docs", small)
+    head = dp.head(p, small)
+    tree = "" if small else nested_tree(p, dp.TITLE)
+    return side, head + f'<div style="flex: 1; min-height: 0; display: flex">{tree}{art}</div>'
 
 
 def DocsListSmall():

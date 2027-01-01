@@ -222,6 +222,7 @@ pub(crate) fn matching(
     view: &SavedView,
     now: i64,
     quiet_before: i64,
+    mut on_match: impl FnMut(i64, &nonlinear_wire::IssueRow),
 ) -> Result<std::collections::HashSet<i64>, CoreError> {
     let zone = jiff::tz::TimeZone::system();
     let today = crate::days::day_of(now, &zone).ok_or_else(changed)?;
@@ -322,6 +323,7 @@ pub(crate) fn matching(
                 continue 'rows;
             }
         }
+        on_match(id, &row);
         found.insert(id);
     }
     Ok(found)

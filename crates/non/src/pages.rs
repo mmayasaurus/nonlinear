@@ -23,7 +23,7 @@ fn is_picture(name: &str) -> bool {
 const CHANGED: &str = "\nThis list changed. Read the page again to see the latest version.\n";
 
 /// The issues that a block lists now, below it.
-fn rows_of(block: &IssuesBlock, non: &str) -> String {
+fn rows_of(block: &IssuesBlock) -> String {
     let mut lines: Vec<String> = block
         .rows
         .iter()
@@ -37,10 +37,17 @@ fn rows_of(block: &IssuesBlock, non: &str) -> String {
             format!("- {}  {title}{outside}{}", row.id, who.unwrap_or_default())
         })
         .collect();
-    match (lines.is_empty(), block.more) {
+    if block.total > 0 {
+        let what = if block.total == 1 { "issue" } else { "issues" };
+        lines.push(format!("{} matching {what} in all.", block.total));
+    }
+    match (block.total == 0, block.more) {
         (true, _) => lines.push("No open issues match now.".into()),
         (_, 0) => {}
-        (_, more) => lines.push(format!("{more} more. See open issues with {non} list.")),
+        (_, more) => lines.push(format!(
+            "{more} more. Repeat the same command with --live-offset {}.",
+            block.total - more
+        )),
     }
     for line in &block.unknown {
         lines.push(format!("This line isn’t understood: {line}"));
@@ -151,6 +158,7 @@ impl Ready {
             version,
             raw,
             live,
+            live_offset,
         } = cmd
         else {
             let Command::Pages { words, project } = cmd else {
@@ -190,8 +198,14 @@ impl Ready {
                 if *live {
                     let view: PageView = self.before(cmd, op.clone())?;
                     for (text, _) in issues_blocks(&view.text) {
-                        let list: IssuesBlock =
-                            self.before(cmd, Op::IssuesBlock { text: text.clone() })?;
+                        let list: IssuesBlock = self.before(
+                            cmd,
+                            Op::IssuesBlock {
+                                text: text.clone(),
+                                offset: live_offset.unwrap_or(0),
+                                extra: None,
+                            },
+                        )?;
                         lists.insert(text, list);
                     }
                 }
@@ -200,7 +214,7 @@ impl Ready {
                     // From below, so that the places above stay right. Somebody can have written
                     // on the page since it was read for its lists.
                     for (text, end) in issues_blocks(&p.text).into_iter().rev().filter(|_| *live) {
-                        let rows = lists.get(&text).map(|block| rows_of(block, &show.non));
+                        let rows = lists.get(&text).map(rows_of);
                         p.text.insert_str(end, rows.as_deref().unwrap_or(CHANGED));
                         let its = lists.get(&text).into_iter().flat_map(|list| &list.rows);
                         has_outside |= its.into_iter().any(|row| row.outside);
@@ -379,7 +393,11 @@ impl Ready {
                             })
                             .collect::<Vec<_>>()
                             .join("\n");
-                        format!("Run {} page {page} and revise your text, or retry with --beside to save conflicts for the owner to review.\n{parts}", show.non)
+                        if matches!(what, Some(PageCommand::Add { .. })) {
+                            format!("Run {} page {page} to check the headings. Retry {} page add {page} with --under and a current heading, or omit --under to append at the end.\n{parts}", show.non, show.non)
+                        } else {
+                            format!("Run {} page {page} and revise your text, or retry with --beside to save conflicts for the owner to review.\n{parts}", show.non)
+                        }
                     }
                 })?;
                 if done.ok.get("done").is_some() {

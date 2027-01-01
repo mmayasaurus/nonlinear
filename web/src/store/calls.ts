@@ -1,3 +1,6 @@
+import type { CodeBuffer } from '../wire/CodeBuffer.ts'
+import type { CodeDrafts } from '../wire/CodeDrafts.ts'
+import type { CodeHits } from '../wire/CodeHits.ts'
 import type { DocsPlace } from '../wire/DocsPlace.ts'
 import type { DocsChoice } from '../wire/DocsChoice.ts'
 import type { DocsRead } from '../wire/DocsRead.ts'
@@ -123,6 +126,7 @@ import type { WebLink } from '../wire/WebLink.ts'
 import type { QuickReply } from '../wire/QuickReply.ts'
 import type { WindowOp } from '../wire/WindowOp.ts'
 import type { WorkStats } from '../wire/WorkStats.ts'
+import type { ToolInventory } from '../wire/ToolInventory.ts'
 
 /** The name of a call: the whole of a short one, or the one key of the others. */
 type Name<O> = O extends string ? O : O extends object ? keyof O : never
@@ -278,6 +282,7 @@ interface OwnerAnswers extends Record<Name<OwnerOp>, unknown> {
   save_template: import('../wire/SavedTemplate.ts').SavedTemplate
   save_house_rule: import('../wire/SavedHouseRule.ts').SavedHouseRule
   save_milestone: import('../wire/SavedMilestone.ts').SavedMilestone
+  discard_update: number
   publish_update: number
   triage_rule: number[]
   set_waits_for_me: number[]
@@ -475,6 +480,13 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   go_back: null
   keep_lately: null
   lately: string[]
+  code_open: CodeBuffer
+  code_save: CodeBuffer
+  code_drafts: CodeDrafts
+  code_draft: null
+  code_find: CodeHits
+  tools: ToolInventory
+  same_tool: number[]
 }
 
 /** What a call answers. */
@@ -638,6 +650,7 @@ const ownerKinds = {
   save_template: 'changes',
   save_house_rule: 'changes',
   save_milestone: 'changes',
+  discard_update: 'changes',
   publish_update: 'changes',
   triage_rule: 'changes',
   set_waits_for_me: 'changes',
@@ -837,6 +850,13 @@ const windowKinds = {
   go_back: 'once',
   keep_lately: 'once',
   lately: 'looks',
+  code_open: 'looks',
+  code_save: 'once',
+  code_drafts: 'looks',
+  code_draft: 'once',
+  code_find: 'looks',
+  tools: 'looks',
+  same_tool: 'changes',
 } as const satisfies {
   [K in Name<WindowOp>]: K extends 'chats' ? Record<Name<ChatOp>, Kind> : Kind
 }
@@ -852,7 +872,7 @@ export type Look = Looks<Exclude<Op, { owner: OwnerOp } | { window: WindowOp }>,
 
 /** Those that only the owner can finish, in a dialog of the Mac. They take as long as that. */
 const dialogs: ReadonlySet<string> = new Set<Name<WindowOp> | Name<ChatOp>>([
-  'show_docs_item', 'pick_docs_folder',
+  'show_docs_item', 'pick_docs_folder', 'code_save',
   'ask_company_key', 'forget_company_key', 'ask_linear_key', 'export_pages', 'open_tool', 'pick_folder', 'save_as', 'save_made', 'practice_save_report', 'mac_pick', 'link_non',
 ])
 
@@ -869,9 +889,10 @@ const askOthers: ReadonlySet<string> = new Set<Name<WindowOp> | Name<ChatOp>>([
   'practice_look', 'practice_open', 'practice_agents', 'practice_throw_away',
   'models', 'mac_models', 'mac_engines', 'mac_before', 'non_link', 'link_non', 'show_kept_copies',
   'show_docs_item', 'pick_docs_folder', 'add_docs_folder', 'change_docs_folder', 'read_docs_folder',
-  'code_look', 'code_file', 'code_tree', 'open_tool',
+  'code_look', 'code_file', 'code_tree', 'open_tool', 'code_open', 'code_save', 'code_find',
   'quick', 'running_text', 'stop_running',
   'accounts', 'github', 'repos_to_choose', 'fit', 'mac_shows', 'backups', 'look_at_folder', 'before_going_back', 'kept_in_copies',
+  'tools',
 ])
 
 function nameOf(op: object | string): string {

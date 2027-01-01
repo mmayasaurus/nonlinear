@@ -1,3 +1,4 @@
+import { saidNothing } from '../waiting/sort.ts'
 import { askOfDraft } from '../../parts/question.tsx'
 import { checkOfDraft } from '../../parts/verdict.tsx'
 import { voteOfDraft } from '../votes/drafts.ts'
@@ -22,7 +23,7 @@ export function goneFrom(
     return voted.kind === 'why' ? 'your reason for an estimate in a vote that’s no longer open' : 'your estimate in a vote that’s no longer open'
   }
   const ask = askOfDraft(name)
-  if (ask !== null) return issue.asks.some(({ id, answer }) => id === ask && answer === null) ? null : 'an answer to a question that is answered now'
+  if (ask !== null) return issue.asks.some((one) => one.id === ask && (one.answer === null || saidNothing(one))) ? null : 'an answer to a question that is answered now'
   const checked = checkOfDraft(name)
   if (checked) {
     if (checked.finishedAt === check) return null

@@ -10,7 +10,8 @@ import { Empty } from '../../parts/empty.tsx'
 import { useGoesAway, type Anchor } from '../../parts/hanging.ts'
 import { useLines } from '../../parts/lines.ts'
 import { bringIntoSight } from '../../parts/scrolled.ts'
-import { few } from '../../parts/listed.ts'
+import { Menu, MenuItem } from '../../parts/menu.tsx'
+import { addressOf } from '../shell/screen.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { AllOff } from '../../parts/off.tsx'
 import { Ask } from '../../parts/popup.tsx'
@@ -767,7 +768,8 @@ function Bands({ week: { bands, lanes, isCut } }: { week: { bands: readonly Band
   if (bands.length === 0) return null
   // The last line that fits says how many more there are.
   const most = isCut ? lanes - 1 : lanes
-  const others = new Set(bands.filter(({ lane }) => lane >= most).map(({ project }) => project.id)).size
+  const hidden = bands.filter(({ lane }) => lane >= most)
+  const others = hidden.length
   return (
     <ul className="calendar-bands" aria-label="Projects">
       {bands.filter(({ lane }) => lane < most).map(({ project, lane, at, days, begins, ends, words }) => {
@@ -785,7 +787,13 @@ function Bands({ week: { bands, lanes, isCut } }: { week: { bands: readonly Band
           </li>
         )
       })}
-      {others > 0 && <li className="calendar-band-more" style={{ gridRow: most + 1 }}>{others} more {others === 1 ? 'project' : 'projects'}</li>}
+      {others > 0 && <li className="calendar-band-more" style={{ gridRow: most + 1 }}>
+        <Menu label="More projects" width={386} search={others > 12 ? 'Find a project' : undefined}
+          button={<Button look="text" size="small" again>{others} more {others === 1 ? 'project' : 'projects'}</Button>}>
+          {hidden.map(({ project }) => <MenuItem key={project.id} text={project.name} icon={<ProjectMark color={project.color} size={14} />}
+            href={addressOf('/project/:project/:page?', { project: project.id })}><Words>{project.name}</Words></MenuItem>)}
+        </Menu>
+      </li>}
     </ul>
   )
 }
@@ -814,7 +822,7 @@ function EarlyAsk({ move, rows, today, anchor, returnTo, off, onAnswer, onClose 
   return (
     <Ask
       title={isAlone ? 'Move the start date too?' : `${String(early.length)} of ${counted(rows.length)} would be due before ${early.length === 1 ? 'its start date' : 'their start dates'}`}
-      about={early.length === 1 ? `${first.row.id}, ${first.row.title}` : few(early.map(({ row }) => row.id))}
+      about={early.length === 1 ? `${first.row.id}, ${first.row.title}` : early.map(({ row }) => row.id)}
       anchor={anchor}
       isOpen
       returnTo={returnTo}
