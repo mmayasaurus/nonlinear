@@ -186,6 +186,14 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             limit: 10,
             by: HistoryBy::Agents,
         },
+        WindowOp::CrewTalk,
+        WindowOp::SetCrewTalk {
+            from: Default::default(),
+            to: nonlinear_wire::CrewTalk {
+                everybody: true,
+                ..Default::default()
+            },
+        },
         WindowOp::Pauses,
         WindowOp::PreviewUndo {
             crew: 1,

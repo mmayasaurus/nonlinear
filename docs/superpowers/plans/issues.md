@@ -86,6 +86,7 @@ A task is written `9e/10b`: the plan, then the number. The names of the plans st
 | 4/14b | Anything can be a tab or pinned to the sidebar | 4/14 |
 | 4/14c | Arrange the sidebar, with sections of your own | 4/14b |
 | 4/14d | A menu with a right-click on everything | 4/14b |
+| 4/14e | Keep a chat or any screen in view, or pop it out | 4/14b |
 | 4/15 | | 4/14 |
 | 4/16 | A small window for a new issue, from any app | 4/15 |
 | 4/17 | Prove that own looks and the new views hold | 4/8c, 4/9 to 13, 4/16 |
@@ -563,6 +564,7 @@ A task is written `9e/10b`: the plan, then the number. The names of the plans st
 | watching/1b | Try out which engine can show pages to an agent | nothing |
 | watching/1c | Try the small browser in ten short tries of two minutes | watching/1b |
 | watching/4 | Show the app and its controls in the shared pane | watching/3a, 11/11 |
+| watching/4b | Sign in with the phone's passkey by QR code | watching/4 |
 | watching/6 | Check browser safety and the cost of watching | watching/5, watching/3b |
 
 
@@ -1374,6 +1376,14 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: Each kind of thing has one list of actions, and the right-click, the "…" button, the keys and ⌘K show the same one.
 - Done: Tabs, the sidebar, pages, conversations, messages, agents, files, things on the canvas, lines of code and marked text have their menu.
 - Done: In text that somebody is writing the Mac's own menu stays, and an empty place with nothing to do opens nothing.
+
+### 4/14e
+
+- For: The owner follows a conversation, or what agents are asking, while going through other parts of Nonlinear or other apps.
+- Done: A tab can be kept in view at the side of the main window. Whatever is opened next stands beside it, and never in its place.
+- Done: Chats as a whole, one conversation and every other screen with an address can become a small window without a sidebar, and go back to their old place in the row of tabs.
+- Done: A small window stays in front of Nonlinear, of all apps, or of nothing, as its owner chose. It comes back after a restart.
+- Done: Words that are being written, the place on the page and Back come along both ways. Nothing is ever open twice.
 
 ### 4/15
 
@@ -8038,6 +8048,13 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: The trial app and its scratch folder are ready, and each try takes two minutes at most.
 - Done: The owner has done the tries in the table of the plan that they wanted to do, in any order.
 - Done: Each answer is written down, and for each try that was left out what is built instead.
+
+### watching/4b
+
+- For: Whoever signs in to a website in the built-in browser with a passkey, such as at "Sign in with Apple".
+- Done: The page's request opens a QR code in the protected pane; an iPhone that scans it signs the owner in.
+- Done: No page can ask in another website's name, and no agent can start it or see the code.
+- Done: Without Bluetooth it says what is off, and "Open in your browser" stays.
 
 ### watching/6
 
