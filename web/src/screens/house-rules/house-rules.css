@@ -108,7 +108,7 @@
     background: var(--card);
     --ko: var(--card);
 
-    > .refused {
+    > .refused:not([data-empty]) {
       margin: 0 15px 10px;
     }
   }
@@ -221,13 +221,9 @@
     min-height: 40px;
     padding: 0 12px 0 6px;
 
-    > .refused {
+    > .refused:not([data-empty]) {
       flex-basis: 100%;
-      padding: 0 10px;
-
-      &:not(:empty) {
-        padding-bottom: 8px;
-      }
+      padding: 0 10px 8px;
     }
 
     /* Nothing stands beside it. */

@@ -1,12 +1,12 @@
 import { useSyncExternalStore } from 'react'
-import { clockNow, onClock } from './clock.ts'
+import { clockNow, onClock, onSecond } from './clock.ts'
 
 /** What the page's clock makes of something, such as `(now) => lasting(since, now)`. It is
     drawn again only when that changes. There is one clock for the whole page, so nothing on
     a screen needs a timer of its own. */
-export function useClock<T extends string | number | boolean>(say: (now: number) => T): T {
+export function useClock<T extends string | number | boolean>(say: (now: number) => T, everySecond = false): T {
   const read = () => say(clockNow())
-  return useSyncExternalStore(onClock, read, read)
+  return useSyncExternalStore(everySecond ? onSecond : onClock, read, read)
 }
 
 const MINUTE = 60_000
