@@ -3094,8 +3094,8 @@ Each task has a heading of its own. The first answer is the pick.
 
 - For: The owner can hear independent advice on an idea and choose how to proceed.
 - Done: An issue, Docs page, chat or room message and the command menu open the same window. A new idea goes to Triage when sent.
-- Done: The usual picker offers three agents from different AIs, a team or everyone. The owner sees how many will read the project and can change what they read, the deadline and the optional single exchange.
-- Done: Agents can only read. Until the round closes only progress is visible, even if an exchange was requested.
+- Done: The usual picker offers three agents from different AIs, a team or everyone. The owner sees how many will read the project and can change what they read, how long to wait and whether there is a second round, which says in words what it does.
+- Done: Agents can only read. Until the round closes only progress is visible, even if a second round was asked for.
 - Done: Each opinion gives a recommendation, reasons, steps, size, biggest risk and linked sources or says nothing was read.
 - Done: Agreement, differences and up to three decisions link to the agents behind them. The dissenting opinion comes first and the count decides nothing.
 - Done: The owner can ask again with a change, defer, decline or preview a plan from an opinion or their own words. Only confirmation saves the description, “Done means” and sub-issues. No work starts from an opinion.

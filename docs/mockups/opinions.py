@@ -48,11 +48,12 @@ def ask(p, idea):
     source += form("Who", f'<div style="{LINE}">{who}{faces}</div>', False)
     look = "".join(tick_line(p, text, True) for text in ("This project’s code", "Docs", "The shared brain"))
     source += form("They look at", look, False, top_=True)
-    more = fold(p, "More options", "2", "Until when, reading each other’s answers" if idea else "", open_=not idea, pad=0)
+    more = fold(p, "More options", "2", "How long to wait, second round" if idea else "", open_=not idea, pad=0)
     source += f'<div style="border-top: 1px solid var(--line)">{more}</div>'
     if not idea:
-        until = rad(p, "Until when", "Today", "1 hour", "Today", "Other…", "No end")
-        source += form("Until when", until, True, first=True) + tick_line(p, "Let them read each other once")
+        until = rad(p, "Wait for answers", "Until all are in", "1 hour", "Until tonight", "Until all are in", "Other…")
+        again = tick_line(p, "Add a second round") + f'<div style="{SMALL}; {MUT}; padding-left: 25px">After all answers are in, each agent reads the others and can change its mind.</div>'
+        source += form("Wait for answers", until, True, first=True) + again
     action = f'<a href="OpinionsWait.dc.html" style="{PRIM}">Ask for opinions</a>'
     return modal(heading, source, "3 agents will each read the project.", action)
 
