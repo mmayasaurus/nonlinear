@@ -44,12 +44,32 @@
     > .pick-search {
       grid-column: 1 / -1;
     }
+    @container (width < 540px) {
+      grid-template: auto minmax(0, 3fr) minmax(0, 2fr) / minmax(0, 1fr);
+
+      .pick-right {
+        width: auto;
+        border-top: 1px solid var(--line);
+        border-left: 0;
+      }
+    }
   }
 
   .pick-left {
     display: flex;
+    flex-direction: column;
     min-width: 0;
-    min-height: 200px;
+    min-height: 0;
+
+    .price-heading,
+    .price-note {
+      padding: 6px 18px;
+    }
+    .price-note {
+      max-height: 32%;
+      overflow: auto;
+      border-top: 1px solid var(--line);
+    }
   }
 
   .pick-lines {
@@ -125,6 +145,8 @@
     overflow-wrap: anywhere;
   }
   .pick-note {
+    max-width: 60%;
+    overflow-wrap: anywhere;
     color: var(--mut);
     font-size: 13px;
     font-weight: 400;

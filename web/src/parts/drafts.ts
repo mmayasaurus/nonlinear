@@ -19,7 +19,13 @@ export interface Draft {
 
 /** Whether somebody writes a draft, or picks something. If two windows have another one while
     Nonlinear is away, two texts are joined, and of two choices the newer one stays. */
-export type DraftKind = 'words' | 'choice'
+export type DraftKind = 'words' | 'choice' | 'message'
+
+/** A new chat message never edits an earlier text. Its unused `from` keeps the folds with
+    the words, so sending, discarding or recovering a message always takes both together. */
+export function draftFrom(previous: Draft | undefined, shown = '', kind?: DraftKind) {
+  return kind === 'message' ? shown : previous?.from ?? shown
+}
 
 /** Whether the server has a draft: the store keeps drafts there too. */
 export type DraftState = { state: 'saved' | 'saving' } | { state: 'only_here' | 'refused'; says: string }

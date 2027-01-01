@@ -53,6 +53,9 @@ vi.mock('../../parts/button.tsx', async (original) => {
   const real = await original<typeof import('../../parts/button.tsx')>()
   return {
     ...real,
+    IconButton({ label }: { label: string }) {
+      return <button type="button" aria-label={label} />
+    },
     MayBeOff({ children }: { children?: ReactNode }) {
       return <button type="button">{children}</button>
     },

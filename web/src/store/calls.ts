@@ -126,6 +126,7 @@ import type { WebLink } from '../wire/WebLink.ts'
 import type { QuickReply } from '../wire/QuickReply.ts'
 import type { WindowOp } from '../wire/WindowOp.ts'
 import type { WorkStats } from '../wire/WorkStats.ts'
+import type { ToolInventory } from '../wire/ToolInventory.ts'
 
 /** The name of a call: the whole of a short one, or the one key of the others. */
 type Name<O> = O extends string ? O : O extends object ? keyof O : never
@@ -478,6 +479,8 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   code_drafts: CodeDrafts
   code_draft: null
   code_find: CodeHits
+  tools: ToolInventory
+  same_tool: number[]
 }
 
 /** What a call answers. */
@@ -840,6 +843,8 @@ const windowKinds = {
   code_drafts: 'looks',
   code_draft: 'once',
   code_find: 'looks',
+  tools: 'looks',
+  same_tool: 'changes',
 } as const satisfies {
   [K in Name<WindowOp>]: K extends 'chats' ? Record<Name<ChatOp>, Kind> : Kind
 }
@@ -875,6 +880,7 @@ const askOthers: ReadonlySet<string> = new Set<Name<WindowOp> | Name<ChatOp>>([
   'code_look', 'code_file', 'code_tree', 'open_tool', 'code_open', 'code_save', 'code_find',
   'quick', 'running_text', 'stop_running',
   'accounts', 'github', 'repos_to_choose', 'fit', 'mac_shows', 'backups', 'look_at_folder', 'before_going_back', 'kept_in_copies',
+  'tools',
 ])
 
 function nameOf(op: object | string): string {

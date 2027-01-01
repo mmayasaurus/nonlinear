@@ -166,6 +166,8 @@ export function useLead(sample: LeadSample, first: Readonly<Record<string, strin
   const one = (by: ChatSaid['by'], words: string, state: ChatSaid['state']): ChatSaid => ({ id: ++next.current, by, words, files: [], state, model: null, at: Date.now() })
   const nothing = (what: string) => (...given: unknown[]) => { did(what, ...given.filter((it) => typeof it !== 'function')) }
   const does: ChatDoes = {
+    onSaveMarkdown: (words) => { did('save Markdown', words); toast({ text: 'This would save the chat as Markdown.' }) },
+    onChatsKey: (action) => { did('open Chats', action) },
     onSay: (words, then) => {
       did('say', words)
       server.send('say', () => {
@@ -173,7 +175,7 @@ export function useLead(sample: LeadSample, first: Readonly<Record<string, strin
         setPage((now) => ({ ...now, chat: { ...now.chat, state: 'writes' }, said: [...now.said, one('owner', words, 'whole'), one('model', '', 'coming')] }))
       })
     },
-    onStop: () => { did('stop'); server.send('stop', () => { setPage((now) => ({ ...now, chat: { ...now.chat, state: 'quiet' }, said: now.said.map((it) => (it.state === 'coming' ? { ...it, state: 'stopped' as const } : it)) })) }) },
+    onStop: () => { did('stop'); server.send('stop', () => { setPage((now) => ({ ...now, chat: { ...now.chat, state: 'quiet', used_at: Date.now() }, said: now.said.map((it) => (it.state === 'coming' ? { ...it, state: 'stopped' as const } : it)) })) }) },
     onGoOn: nothing('go on'),
     onAskAgain: nothing('ask again'),
     onOlder: nothing('older'),

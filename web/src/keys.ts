@@ -75,7 +75,7 @@ const all = [
       { words: 'Show shortcuts', does: [{ id: 'shortcuts', area: 'anywhere', keys: ['?'] }] },
       { words: 'Show or hide the main sidebar', does: [{ id: 'main-sidebar', area: 'anywhere', keys: ['⌃⌘S'], typing: true }] },
       { words: 'Open guide for this screen', does: [{ id: 'guide', area: 'anywhere', keys: ['⌘?'], typing: true }] },
-      { words: 'Close or go back', does: [{ id: 'back', area: 'anywhere', keys: ['Esc'], typing: true }] },
+      { words: 'Close, stop a chat answer, or go back', does: [{ id: 'back', area: 'anywhere', keys: ['Esc'], typing: true }] },
     ],
   },
   {
@@ -95,6 +95,12 @@ const all = [
     title: 'In Chats',
     side: 'left',
     lines: [
+      { words: 'New chat', does: [{ id: 'new-chat', area: 'chat', keys: ['⌥⌘N'], typing: true }] },
+      { words: 'Next chat that needs you', does: [{ id: 'next-chat', area: 'chat', keys: ['⌥⌘A'], typing: true }] },
+      { words: 'Change model', does: [{ id: 'chat-model', area: 'chat', keys: ['⇧⌘I'], typing: true }] },
+      { words: 'Change effort', does: [{ id: 'chat-effort', area: 'chat', keys: ['⇧⌘E'], typing: true }] },
+      { words: 'Find in this chat', does: [{ id: 'chat-find', area: 'chat', keys: ['⌘F'], typing: true }] },
+      { words: 'Go to the end', does: [{ id: 'chat-end', area: 'chat', keys: ['End'] }] },
       { words: 'Expand or restore a chat', does: [{ id: 'fill-page', area: 'chat', keys: ['⇧⌘Enter'], typing: true }] },
       { words: 'Show or hide the sidebar', does: [{ id: 'sidebar', area: 'chat', keys: ['⌥⌘B'], typing: true }] },
       { words: 'Reopen the last closed sidebar tab', does: [{ id: 'reopen-side-tab', area: 'chat', keys: ['⇧⌘T'], typing: true }] },

@@ -189,7 +189,7 @@ function ShowAll({ text, onPress }: { text: RefObject<HTMLElement | null>; onPre
 export function Asks(props: AsksProps) {
   const { ask, lead } = props
   return (
-    <li>
+    <li data-chat-question={ask.id}>
       {ask.answer === null && <Asked key={askKey(ask)} {...props} />}
       <div role="status">
         {ask.answer !== null && <Took icon="check" says={`You answered ${lead.name}`}>{quoted(cut(choiceOf(ask.answer).answer, ANSWER))}</Took>}

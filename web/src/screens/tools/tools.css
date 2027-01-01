@@ -1,0 +1,41 @@
+@layer screens {
+  .tools-actions {
+    display: contents;
+  }
+
+  .tools-kind {
+    margin-left: 6px;
+    color: var(--mut);
+    font-size: 13px;
+    font-weight: 400;
+  }
+
+  .tools-note,
+  .tools-more {
+    padding: 8px 16px;
+    border-top: 1px solid var(--line);
+  }
+
+  .tools-account {
+    padding-block: 8px;
+    border-top: 1px solid var(--line);
+  }
+
+  .tools-open {
+    margin-top: 8px;
+  }
+
+  .tools-answers {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 6px;
+    max-width: 240px;
+    overflow-wrap: anywhere;
+  }
+
+  .tools-answers [role='alert'] {
+    flex-basis: 100%;
+    color: var(--stuck);
+  }
+}
