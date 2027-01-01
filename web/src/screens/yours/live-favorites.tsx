@@ -212,7 +212,7 @@ export function useFavorites(built: readonly Built[], views: SavedView[] | undef
   }) ?? [], [row, tab, front, labels, built, basics, store])
   const here = normalizeAddress(address)
   const change = (next: Sidebar, message: string, then?: () => void) => {
-    if (!sidebar || off) return false
+    if (!sidebar || off !== undefined) return false
     const form = then ? folderForm : sending
     return form.send({ owner: { set_favorites: { from, to: next.pins, layout: [layout, next.layout] } } }, (events) => {
       undoing.changed(message, events ?? [], [])

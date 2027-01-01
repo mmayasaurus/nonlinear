@@ -61,23 +61,30 @@ test('a replacement section never opens the old section’s rename draft', () =>
   expect(addPin(removeSection(first, id, new Set(usual)), null, null, 'Another').pins.at(-1)?.id).not.toBe(id)
 })
 
-test('waiting stays, even if a saved choice asks to hide it', () => {
+test('Waiting and the projects page each keep one visible way in when a pin disappears', () => {
   const waiting = { id: 5, position: 3, name: '', href: '/waiting', folder: 1 }
-  const pins = [...saved.pins, waiting]
-  const window = (folded: string[]) => renderToStaticMarkup(createElement(Navigation, {
-    built: usual.map((address) => ({ address, name: address, screen: () => null, place: 'news' as const })),
-    team: undefined, teams: [], projects: [], rows: [], here: undefined, onTeam: vi.fn(),
-    width: 236, isUsual: true, onWidth: vi.fn(), projectFold: [false, vi.fn()],
-    own: {
-      sidebar: { pins, layout: { ...saved.layout, folded } }, fixed: new Set<string>(), here: '/waiting',
-      folders: pins.filter((one) => one.href === null),
-      favorites: pins.flatMap((one) => one.href === null ? [] : [{ ...one, name: one.href, href: one.href, kind: 'view' as const }]),
-      views: [], off: undefined, refused: undefined, isSaving: false, changed: vi.fn(),
-      onOpen: vi.fn(), change: () => true, remove: () => true, move: () => true,
-    },
-  }))
+  const project = { ...waiting, id: 6, href: '/projects', position: 4 }
+  const window = (folded: string[], hidden: string[] = [], folder: number | null = 1) => {
+    const pins = [...saved.pins, waiting, { ...project, folder }]
+    return renderToStaticMarkup(createElement(Navigation, {
+      built: [...usual.map((address) => ({ address, name: address, screen: () => null, place: 'news' as const })),
+        { address: '/projects', name: 'Projects', screen: () => null }],
+      team: undefined, teams: [], projects: [], rows: [], here: undefined, onTeam: vi.fn(),
+      width: 236, isUsual: true, onWidth: vi.fn(), projectFold: [false, vi.fn()],
+      own: {
+        sidebar: { pins, layout: { ...saved.layout, folded, hidden } }, fixed: new Set<string>(), here: '/waiting',
+        folders: pins.filter((one) => one.href === null),
+        favorites: pins.flatMap((one) => one.href === null ? [] : [{ ...one, name: one.href, href: one.href, kind: 'view' as const }]),
+        views: [], off: undefined, refused: undefined, isSaving: false, changed: vi.fn(),
+        onOpen: vi.fn(), change: () => true, remove: () => true, move: () => true,
+      },
+    }))
+  }
   const open = window([])
   const closed = window(['1'])
+  for (const html of [open, closed, window([], ['/projects']), window(['pinned'], [], null), window(['1'], ['projects'])]) {
+    expect(html.match(/href="\/projects"/g)).toHaveLength(1)
+  }
   expect(open).toContain('data-tab-href="/waiting"')
   expect(open).not.toContain('data-side-key="/waiting"')
   expect(closed).not.toContain('data-tab-href="/waiting"')

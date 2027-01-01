@@ -111,6 +111,23 @@ test.describe('the list and the board', () => {
     await expect.poll(async () => Math.round((await sizeHeading(other).boundingBox())?.width ?? 0)).toBe(180)
   })
 
+  test('a saved view also compares a resumed name draft with the name on reopening', async ({ nonlinear, openWindow }) => {
+    const [id] = await nonlinear.call({ owner: { save_view: {
+      id: 0, revision: 0, team: null, project: null, name: 'Weekly', icon: 'list', view: { v: 2, filter: [], layout: 'list' }, table: {},
+    } } })
+    await nonlinear.call({ window: { set_draft: {
+      key: `draft.saved-${String(id)}.view-name`, there: null, value: { from: 'Daily', text: 'Morning' },
+    } } })
+    const page = await openWindow({ path: `/view/${String(id)}?edit=1` })
+    const name = field(page, 'View name')
+    await expect(name).toHaveValue('Morning')
+    await button(page, 'Review changes…').click()
+    const compare = page.getByRole('alertdialog')
+    await expect(compare).toContainText('Weekly')
+    await compare.getByRole('button', { name: 'Keep current' }).click()
+    await expect(name).toHaveValue('Weekly')
+  })
+
   test('search moves focus to the issue in Calendar, Timeline and Map without opening it', async ({ nonlinear, openWindow }) => {
     const day = dayAt(Date.now())
     const first = await file(nonlinear.call, 'Card the fleece', { due_on: day })

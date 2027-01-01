@@ -124,6 +124,8 @@ export function Sidebar({ built, teams, team, onTeam, projects, projectFold, Pro
     ...(team === undefined ? [] : entries('team').filter((line) => line.address === '/team/:team/cycles')),
     ...news.filter((line) => line.address === '/roadmap')]
   const side = useOwnSidebar(own, places, projects, team, projectFold, (line) => <Badge line={line} />)
+  const projectsPage = allProjects && !side.hasVisiblePin(allProjects.address) ? allProjects : undefined
+  const separateLink = !side.sections.includes('projects') ? projectsPage : undefined
   const [folded] = side.foldProjects
   const current = ({ id }: ProjectView) => id === here?.project
   const listed = folded ? side.projects.filter(current) : side.projects
@@ -137,7 +139,7 @@ export function Sidebar({ built, teams, team, onTeam, projects, projectFold, Pro
   const firstTeam = team === undefined ? built.find(({ is }) => is === 'new-team') : undefined
   const isHere = (line: Built) => here?.line === line
   return (
-    <nav id="sidebar" className="side-frame" data-icons={width === ICONS || undefined} aria-label="Main" style={{ width }}>
+    <nav id="sidebar" className="side-frame" data-icons={width === ICONS ? true : undefined} aria-label="Main" style={{ width }}>
       <div className="side">
         <div className="side-head">
           <Logo />
@@ -166,20 +168,21 @@ export function Sidebar({ built, teams, team, onTeam, projects, projectFold, Pro
               </li>
             </ul>
           )}
-          {side.places.length > 0 && (
+          {(side.places.length > 0 || separateLink !== undefined) && (
             <ul className="side-group">
               {side.places.map((line) => (
                 <Entry key={line.address} line={line} team={team} isHere={isHere(line)} side={side} />
               ))}
+              {separateLink && <Entry line={separateLink} team={team} isHere={isHere(separateLink)} />}
             </ul>
           )}
           {favorites}
           {side.sections.map((key) => key === 'pinned' || key.startsWith('folder ') ? <Fragment key={key}>{side.pinned(key)}</Fragment> :
             key === 'views' ? <Fragment key={key}>{side.links}</Fragment> :
-          (allProjects || (ofProject && projects.length > 0) || firstProject) && (
+          (allProjects !== undefined || (ofProject !== undefined && projects.length > 0) || firstProject !== undefined) && (
             <section key="projects" className="side-group" aria-labelledby="side-projects">
               <div className="side-label-line" data-actions={own ? true : undefined} {...side.drag.row('projects')}>
-                <SideHeading id="side-projects" name={side.groupName('projects')} href={own?.sidebar.pins.some((one) => one.href === allProjects?.address) ? undefined : allProjects?.address} current={!!allProjects && isHere(allProjects)} fold={side.foldProjects} count={folded ? side.projects.length - listed.length : side.projects.length} />
+                <SideHeading id="side-projects" name={side.groupName('projects')} href={projectsPage?.address} current={!!allProjects && isHere(allProjects)} fold={side.foldProjects} count={folded ? side.projects.length - listed.length : side.projects.length} />
                 {makesProject && (!firstProject || folded) && (
                   <Link className="icon-button side-more" href={addressOf(makesProject.address)} aria-label="Add a project">
                     <Icon name="plus" size={15} />
@@ -349,7 +352,10 @@ export function Edge({ width, isUsual, onWidth, icons }: Pick<SidebarProps, 'wid
   }
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return
-    held.current = { x: event.clientX, width }
+    // The open rail is wider than the space it reserves in the window.
+    const panel = event.currentTarget.previousElementSibling
+    const start = width === ICONS && panel ? panel.getBoundingClientRect().width : width
+    held.current = { x: event.clientX, width: start }
     event.currentTarget.setPointerCapture(event.pointerId)
     setHeld(true)
     // Or the words of the page would be marked while it moves.

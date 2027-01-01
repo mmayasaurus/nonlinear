@@ -43,7 +43,7 @@ export function useSidebarDrag({ own, forGroup, pinByKey, putIn, move, names }: 
     const row = lineAt(event)
     const target = row?.dataset['sideKey']
     const drag = held.current
-    if (!row || !drag || !target || !own || own.off || target === drag.key) return
+    if (!row || !drag || !target || !own || own.off !== undefined || target === drag.key) return
     const from = pinByKey.get(drag.key)
     const to = pinByKey.get(target)
     if (from && to) return
@@ -64,7 +64,7 @@ export function useSidebarDrag({ own, forGroup, pinByKey, putIn, move, names }: 
       mark.current = row
       return () => { move(group, key, target, side, from?.is === 'favorite' ? from.favorite.id : undefined) }
     }
-    if (group === 'sections' || from || (!to && target !== 'pinned')) return
+    if (group === 'sections' || from !== undefined || (to === undefined && target !== 'pinned')) return
     const on = !to || (to.is === 'folder' && y > 0.2 && y < 0.8)
     const dropPosition = on ? 'on' : side
     const folder = to ? destination(to, dropPosition) : null
@@ -79,8 +79,8 @@ export function useSidebarDrag({ own, forGroup, pinByKey, putIn, move, names }: 
       start: (key: string) => { if (own) held.current = { key, from: own.sidebar } },
       source,
       end: () => { held.current = undefined },
-      section: (key: string, to: DropTarget | 'end') => {
-        if (to === 'end' || to.dropPosition === 'on') return
+      section: (key: string, to: DropTarget) => {
+        if (to.dropPosition === 'on') return
         const target = pinByKey.get(to.key)
         if (!target) return
         move('sections', key, target.is === 'folder' ? to.key : 'pinned', to.dropPosition)
@@ -91,7 +91,7 @@ export function useSidebarDrag({ own, forGroup, pinByKey, putIn, move, names }: 
       onDragStartCapture: (event: DragEvent) => {
         const row = lineAt(event)
         const key = row?.dataset['sideKey']
-        if (!key || !own || own.off) return
+        if (!key || !own || own.off !== undefined) return
         held.current = { key, from: own.sidebar }
         if (pinByKey.has(key)) return
         event.dataTransfer.setData(type, key)

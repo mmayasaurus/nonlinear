@@ -48,7 +48,7 @@ export interface FavoritesProps {
     start: (key: string) => void
     source: () => string | undefined
     end: () => void
-    section: (key: string, to: DropTarget | 'end') => void
+    section: (key: string, to: DropTarget) => void
   }
   menu?: (line: FavoriteLine) => ReactNode
   countOf?: (favorite: Favorite) => ReactNode
@@ -107,7 +107,10 @@ export function Favorites({ heading, part, drag, menu, countOf, favorites, folde
   }
   const move = (key: string, to: DropTarget | 'end') => {
     if (drag && key.startsWith('folder ')) {
-      drag.section(key, to)
+      // Below everything is after the last section.
+      const last = lines.findLast(({ is }) => is === 'folder')
+      if (to !== 'end') drag.section(key, to)
+      else if (last) drag.section(key, { key: last.key, dropPosition: 'after' })
       return
     }
     const its = placeOf(all, favorites, folders, key, to)
