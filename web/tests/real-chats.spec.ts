@@ -256,6 +256,8 @@ test('the chat names the account and stops before using paid credits', async ({ 
   await page.getByRole('option', { name: 'Read only' }).click()
   await expect(memory).toHaveAccessibleName('Read only Memory')
   await expect(context.getByRole('button', { name: / Rule files$/ })).toHaveCount(0)
+  // While the list is still closing, Esc belongs to it.
+  await expect(page.getByRole('listbox')).toHaveCount(0)
   await page.keyboard.press('Escape')
   writeFileSync(join(nonlinear.home, 'full'), '')
   await field(page).fill('Another question')

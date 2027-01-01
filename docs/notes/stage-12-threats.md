@@ -47,9 +47,11 @@ preferences only. Switching programs keeps the chat’s choices. The Mac’s
 folder grant sets the most a chat can use. A preference can reduce that.
 To allow more, open the mode below the message box and choose **Memory
 and rule files**. The chat can continue with its previous access until then. Turning memory off
-cannot remove words already in the conversation. Talk-only chats always
-leave rule files off, even with a saved preference. Their memory starts off
-and can be read only.
+cannot remove words already in the conversation. Talk-only chats leave
+project rule files off. Their memory starts off and can be read only.
+Codex can still load AGENTS.md or AGENTS.override.md from its account
+folder in a talk-only chat. In a working chat, if Codex reports either
+file with Rule files off, stop before sending the message.
 
 [Claude Code](https://code.claude.com/docs/en/memory) loads the memory
 index at startup. Its [environment switches](https://code.claude.com/docs/en/env-vars)
@@ -60,7 +62,8 @@ Ask for the [full context report](https://github.com/anthropics/claude-agent-sdk
 If the tool or file list is missing, stop before sending any words, even
 when both settings are off.
 For a working chat, only Write and Edit for Markdown under the default
-repository memory directory get the exception. The directory uses the
+repository memory directory get the exception. **Ask me before anything**
+still asks before each such write and shows its preview. The directory uses the
 [SDK’s path encoding](https://github.com/anthropics/claude-agent-sdk-python/blob/main/src/claude_agent_sdk/_internal/sessions.py).
 For a long name needing a hash or a custom location, use ordinary permissions.
 Check links and parent traversal. A successful note opens a preview with the
@@ -96,8 +99,8 @@ turn that would use it. Only **Always use them in this project** covers
 later changes. Claude must ask before editing a known rule or import
 unless the owner chose **Go ahead**. Codex can make a sandboxed edit
 before reporting it. An unasked rule edit stops the turn and may already
-be on disk. It never changes the saved approval. In every mode, reported
-rule sources must match approved bytes through the held directory. Reject
+be on disk. It never changes the saved approval. Reported project rule
+sources must match approved bytes through the held directory. Reject
 links, Git metadata and sources outside that directory. An inaccessible rule
 or import can stop startup. Turn off Rule files to continue without them.
 

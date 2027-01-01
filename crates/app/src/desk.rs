@@ -226,13 +226,9 @@ impl Desk for Mac {
     // independent review and file recovery checks.
     fn has_work_pane(&self) -> bool {
         #[cfg(feature = "trial")]
-        {
-            !self.everyday && crate::trial::tries_chat()
-        }
+        return crate::trial::tries_chat() && !self.everyday;
         #[cfg(not(feature = "trial"))]
-        {
-            false
-        }
+        false
     }
 
     fn show_pane(

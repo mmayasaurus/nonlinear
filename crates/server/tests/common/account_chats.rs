@@ -282,6 +282,9 @@ async fn only_the_mac_can_give_this_chat_this_folder_and_this_command() {
                     pane.text.contains("echo test\\n\\u{202e}hidden")
                         || pane.text.contains("echo other")
                         || pane.text.contains("echo background")
+                        || (pane.text.contains("all later sessions of this project")
+                            && pane.text.contains("MEMORY.md\n  | A note for later")
+                            && pane.choices == [WorkChoice::Deny, WorkChoice::Once])
                         || (pane.text.contains("Tool · Write")
                             && pane.text.find("file_path").unwrap()
                                 < pane.text.find("content").unwrap())
@@ -389,8 +392,21 @@ async fn only_the_mac_can_give_this_chat_this_folder_and_this_command() {
         "ref: refs/heads/test-branch\n",
     )
     .unwrap();
-    s.call(&page, say(chat, "memory")).await.ok();
-    ended(&s, chat).await;
+    for decision in [WorkChoice::Deny, WorkChoice::Once] {
+        s.call(&page, say(chat, "memory")).await.ok();
+        may_i(&s, &page, chat).await;
+        next.lock().unwrap().push_back(decision);
+        s.call(&page, pane(None)).await.ok();
+        ended(&s, chat).await;
+        if decision == WorkChoice::Deny {
+            assert!(
+                !page_of(&s, &page, chat)
+                    .await
+                    .to_string()
+                    .contains("Saved a memory")
+            );
+        }
+    }
     let opened = page_of(&s, &page, chat).await;
     assert_eq!(opened["chat"]["work"]["branch"], "test-branch");
     assert!(
@@ -546,7 +562,10 @@ async fn only_the_mac_can_give_this_chat_this_folder_and_this_command() {
     let opened = page_of(&s, &page, other).await;
     assert!(opened.to_string().contains("kept its approved access"));
     assert!(!opened.to_string().contains("Saved a memory"));
-    next.lock().unwrap().extend([Settings, Confirm]);
+    next.lock()
+        .unwrap()
+        .extend([Settings, Confirm, ThisChat, Risky]);
+    s.call(&page, review(None)).await.ok();
     s.call(&page, review(None)).await.ok();
     s.call(&page, say(other, "memory")).await.ok();
     ended(&s, other).await;
@@ -700,6 +719,7 @@ async fn codex_needs_its_own_workspace_choice_and_answers_one_request_at_a_time(
         ("missing-sources", "instructions"),
         ("linked-rule", "approved files"),
         ("unknown-reviewer", "version"),
+        ("personal-off", "account’s rule file"),
         ("length", "answer length"),
     ] {
         if case == "unknown-reviewer" {

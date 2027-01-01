@@ -115,6 +115,14 @@ fn plan(link: &Link, stop: &AtomicBool) -> Result<(), TalkError> {
     Ok(())
 }
 
+fn instructions(places: &Places, account: &Account) -> [std::path::PathBuf; 2] {
+    let home = places
+        .folder_of(account)
+        .or_else(|| places.usual_folder(account.program).map(Path::to_owned))
+        .unwrap_or_else(|| places.home.join(account.program.facts().home));
+    ["AGENTS.override.md", "AGENTS.md"].map(|name| home.join(name))
+}
+
 impl Servers {
     fn offers_length(&self, account: Option<i64>, model: &str) -> bool {
         !self
@@ -291,7 +299,7 @@ impl Servers {
         if run.context.read_only {
             off["memories.generate_memories"] = false.into();
         }
-        if !run.context.rules {
+        if !run.context.rules || !work.as_ref().is_some_and(|w| w.project_rules_enabled()) {
             off["project_doc_max_bytes"] = 0.into();
         }
         for name in OFF.split_ascii_whitespace() {
@@ -387,8 +395,17 @@ impl Servers {
                 TalkError::Says("Codex didn’t report which instructions it loaded. Update Codex or choose another model.".into())
             } else { version() }
         })?;
+        // The project switch cannot suppress the account’s own instructions.
+        // Ordinary chats have always allowed just these two account paths.
+        let own = instructions(places, account);
         for source in sources {
             let path = Path::new(source.as_str().ok_or_else(version)?);
+            if own.iter().any(|file| file == path) {
+                if works && !run.context.rules {
+                    return Err(TalkError::Says("Codex loaded this account’s rule file even with Rule files off. Move AGENTS.md or AGENTS.override.md out of the account folder, or turn on Rule files and approve them under Project access → Memory and rule files.".into()));
+                }
+                continue;
+            }
             if !run.context.rules {
                 return Err(TalkError::Says("Codex loaded a rule file. Check your settings or allow rule files in this chat.".into()));
             }
@@ -689,9 +706,9 @@ impl Workspace<'_> {
             doing
         } else {
             let (outcome, words) = match item["status"].as_str() {
-                Some("completed") => (Outcome::Completed, done),
-                Some("declined") => (Outcome::Declined, "Not allowed."),
-                Some("failed") => (Outcome::Failed, "The step failed."),
+                Some("completed") => (Outcome::Completed, Some(done)),
+                Some("declined") => (Outcome::Declined, None),
+                Some("failed") => (Outcome::Failed, Some("The step failed.")),
                 _ => return Err(version()),
             };
             if outcome != Outcome::Declined {
@@ -701,6 +718,8 @@ impl Workspace<'_> {
             if !same_step(earlier, item) {
                 return Err(TalkError::Says("Codex reported a different step from the one it proposed. Check your files before trying again.".into()));
             }
+            // A refusal was already shown when we sent the decision.
+            let Some(words) = words else { return Ok(()) };
             words
         };
         to.send(Heard::Step(note))
@@ -769,17 +788,27 @@ impl Workspace<'_> {
         let ended = || stop.load(Ordering::SeqCst) || self.link.closed();
         // Never answer a grouped network request or grant access to a directory,
         // change a rule, or accept for the session in place of a single step.
-        let single = p["networkApprovalContext"].is_null()
-            && p["additionalPermissions"].is_null()
-            && p["grantRoot"].is_null()
-            && (p["availableDecisions"].is_null()
-                || p["availableDecisions"].as_array().is_some_and(|a| {
-                    a.iter().any(|v| v == "accept") && a.iter().any(|v| v == "decline")
-                }));
-        let yes = single && self.work.permit(to, tool, &input, ended)?.is_ok();
-        if ended() {
+        let refusal = if !p["networkApprovalContext"].is_null() {
+            Some("Codex asked for network access. Nonlinear doesn’t allow it.")
+        } else if !p["grantRoot"].is_null() {
+            Some("Codex asked for access to a whole folder. Nonlinear doesn’t allow it.")
+        } else if !p["additionalPermissions"].is_null() {
+            Some("Codex asked for extra permissions. Nonlinear doesn’t allow them.")
+        } else if !p["availableDecisions"].is_null()
+            && !p["availableDecisions"].as_array().is_some_and(|a| {
+                a.iter().any(|v| v == "accept") && a.iter().any(|v| v == "decline")
+            })
+        {
+            Some("Codex didn’t offer a choice for this step alone. Nonlinear declined.")
+        } else if self.work.permit(to, tool, &input, None, ended)?.is_err() {
+            Some("Not allowed.")
+        } else {
+            None
+        };
+        if ended() || refusal.is_some_and(|why| !to.send(Heard::Step(why))) {
             return Err(TalkError::Failed);
         }
+        let yes = refusal.is_none();
         self.items.answer(item_id, yes).ok_or_else(version)?;
         self.link
             .send(json!({"id":id,"result":{"decision":if yes {"accept"} else {"decline"}}}))

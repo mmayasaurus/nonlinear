@@ -656,17 +656,16 @@ fn receive(
                     return Err(invalid());
                 }
                 let ended = || stop.load(Ordering::SeqCst) || link.closed();
-                let answer = if let Some(words) =
-                    memory.and_then(|dir| work.memory_write(to, dir, name, input))
+                let preview = memory.and_then(|dir| work.memory_write(to, dir, name, input));
+                if preview.is_none() && !to.send(Heard::Step(asks)) {
+                    return Err(TalkError::Failed);
+                }
+                let answer = work.permit(to, name, input, preview.as_deref(), ended)?;
+                if answer.is_ok()
+                    && let Some(words) = preview
                 {
                     saving.insert(use_id.to_owned(), words);
-                    Ok(())
-                } else {
-                    if !to.send(Heard::Step(asks)) {
-                        return Err(TalkError::Failed);
-                    }
-                    work.permit(to, name, input, ended)?
-                };
+                }
                 if ended() {
                     return Err(TalkError::Failed);
                 }

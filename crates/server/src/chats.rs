@@ -92,7 +92,7 @@ struct Answer {
     words: String,
     letters: usize,
     ending: Option<SaidState>,
-    note: Option<&'static str>,
+    note: Option<String>,
     refused: bool,
     // A reply may finish after the owner switched to a different account, key or Mac model.
     other_account: bool,
@@ -1036,10 +1036,11 @@ fn finish(app: &App, chat: i64, end: SaidState) -> Result<(), CoreError> {
             answer.id,
             answer.ending.get_or_insert(end).clone(),
             last,
-            answer.note,
+            answer.note.clone(),
         )
     };
-    app.store.chat_said_with_last(id, end, last, note)?;
+    app.store
+        .chat_said_with_last(id, end, last, note.as_deref())?;
     let mut book = app.talks.book();
     book.save_failed = false;
     if let Some(work) = book.work.get(&chat) {
@@ -1853,7 +1854,9 @@ pub(crate) fn heard(app: &Arc<App>, chat: i64, id: i64, heard: Heard) -> bool {
     let end = match heard {
         Heard::Started { their_id, model } => {
             let context = book.answers[&chat].context;
-            let retire = book.running.get(&chat).is_some_and(|r| r.retire);
+            let running = book.running.get(&chat);
+            let retire = running.is_some_and(|r| r.retire);
+            let account = running.and_then(|r| r.account);
             let work = book.work.get(&chat).cloned();
             drop(book);
             if app
@@ -1864,7 +1867,7 @@ pub(crate) fn heard(app: &Arc<App>, chat: i64, id: i64, heard: Heard) -> bool {
                         && work.is_none()
                         && context == nonlinear_core::ChatContext::default())
                     .then_some(their_id.as_str()),
-                    Some((id, &model)),
+                    account.map(|a| (id, model.as_str(), a.program)),
                 )
                 .is_ok()
             {
@@ -1931,7 +1934,10 @@ pub(crate) fn heard(app: &Arc<App>, chat: i64, id: i64, heard: Heard) -> bool {
         Heard::TurnEnded => SaidState::Whole,
         Heard::Stopped(why) => {
             if let Some(answer) = book.answers.get_mut(&chat) {
-                answer.note = Some(why);
+                answer.note = Some(match answer.note.take() {
+                    Some(note) => format!("{note} {why}"),
+                    None => why.into(),
+                });
             }
             SaidState::Stopped
         }

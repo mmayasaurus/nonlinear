@@ -552,17 +552,14 @@ impl Work {
             && !stop.load(Ordering::SeqCst)
             && let Err(TalkError::Says(why)) = self.keep(&app, turn, Some(to.said), stop)
             && !stop.load(Ordering::SeqCst)
-            && self.live(&app.talks.book(), to.said)
-            && note(
-                &app,
-                self.chat,
-                &format!("Couldn’t save the folder after this reply. {why}"),
-            )
-            .is_err()
         {
-            to.send(crate::talk::Heard::Step(
-                "Couldn’t save the folder after this reply. Check your files before continuing.",
-            ));
+            // Save the warning with the answer, including on a retry of its final save.
+            let mut book = app.talks.book();
+            if self.live(&book, to.said)
+                && let Some(answer) = book.answers.get_mut(&self.chat)
+            {
+                answer.note = Some(why);
+            }
         }
     }
 
@@ -636,8 +633,7 @@ impl Work {
             }
             words.push_str(" Keep a separate backup of your work.");
         }
-        note(app, self.chat, &words)?;
-        Ok(())
+        note(app, self.chat, &words).map_err(|_| TalkError::Says(words))
     }
 }
 
@@ -816,16 +812,19 @@ impl Work {
         } else if self.codex() {
             "As in its own app"
         } else {
-            "As in its own app. It can save notes in this repository’s memory folder without asking."
+            "As in its own app. Only “Ask me before anything” asks before saving a memory."
         };
         let rules = if context.rules {
             "As in its own app"
         } else {
             "Off"
         };
-        format!(
-            "Memory · {memory}\nRule files · {rules}\nOnly rules you approve in this folder can be used. If the program loads other rules, the chat won’t start."
-        )
+        let policy = if self.codex() {
+            "Codex can use your account’s rules and project rules you approve. With Rule files off, the chat can’t start if Codex loads your account’s rules."
+        } else {
+            "Only rules you approve in this folder can be used. If the program loads other rules, the chat won’t start."
+        };
+        format!("Memory · {memory}\nRule files · {rules}\n{policy}")
     }
 
     fn review(self: &Arc<Self>, app: &App, desk: &dyn Desk) -> Result<(), Refusal> {
@@ -989,6 +988,7 @@ impl Work {
                 choices: vec![],
             }
             .show(desk)?;
+            return Ok(());
         }
         let count = commands.len();
         for (index, (scope, command)) in commands.into_iter().enumerate() {
@@ -1163,6 +1163,7 @@ impl Work {
         to: &ReplyTo,
         tool: &str,
         input: &Value,
+        memory: Option<&str>,
         ended: impl Fn() -> bool,
     ) -> Result<Result<(), String>, TalkError> {
         use WorkChoice::*;
@@ -1178,25 +1179,35 @@ impl Work {
         .then(|| input["command"].as_str())
         .flatten()
         .filter(|cmd| !cmd.trim().is_empty());
-        let ordinary = !self.codex() && self.ordinary_file(tool, input);
+        let ordinary = !self.codex() && (memory.is_some() || self.ordinary_file(tool, input));
         let (answer, receive) = mpsc::sync_channel(1);
         let mut choices = vec![if self.codex() { Decline } else { Deny }, Once];
         if command.is_some() {
             choices.extend([Chat, Project]);
         }
-        let shown = match command {
-            None if self.codex() && tool == "Command" => format!(
+        let shown = match (memory, command) {
+            (Some(preview), _) => format!(
+                "Claude will remember this in all later sessions of this project.\n\n{}\n\nTool · {tool}{}\n{}\n\n{preview}",
+                self.description(),
+                if input["replace_all"] == true {
+                    " · Replace all"
+                } else {
+                    ""
+                },
+                visible(input["file_path"].as_str().ok_or(TalkError::Failed)?),
+            ),
+            (None, None) if self.codex() && tool == "Command" => format!(
                 "Working folder\n{}\n\nAllowing this command can give it access outside the workspace.\n\n{}\n\nCommand from Codex\n{}",
                 visible(input["cwd"].as_str().ok_or(TalkError::Failed)?),
                 self.description(),
                 visible(input["command"].as_str().ok_or(TalkError::Failed)?),
             ),
-            Some(cmd) => format!(
+            (None, Some(cmd)) => format!(
                 "{}\n\nAllow in this chat covers this command in this folder until you end access or quit. A project choice also covers other chats here until you quit. A script can change.\n\nCommand\n{}",
                 self.description(),
                 visible(cmd)
             ),
-            None => self.tool_details(tool, input)?,
+            (None, None) => self.tool_details(tool, input)?,
         };
         let q = Arc::new(Question {
             said: to.said,

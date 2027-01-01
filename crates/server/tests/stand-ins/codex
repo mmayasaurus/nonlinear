@@ -7,6 +7,7 @@ esac
 exec /usr/bin/python3 -I -u -c '
 import json, os, pathlib, sys, uuid
 home = pathlib.Path.home()
+personal = home / ".codex" / "AGENTS.md"
 assert os.getenv("ANTHROPIC_CONFIG_DIR") == "/var/empty"
 assert not any(os.getenv(key) for key in ("OPENAI_API_KEY", "CODEX_API_KEY", "ANTHROPIC_API_KEY"))
 def tell(method, **params):
@@ -58,7 +59,12 @@ for line in sys.stdin:
             if case == "linked-rule":
                 rule.rename(rule.with_name("original"))
                 rule.symlink_to(home / "stand-in-case")
-            if case in ("unknown-reviewer", "outside-directory"): assert c["project_doc_max_bytes"] == 0
+            sources = []
+            if "project_doc_max_bytes" not in c:
+                sources.append(str(personal))
+                if rule.exists(): sources.append(str(rule))
+            if case == "personal-off": sources.append(str(personal))
+            if case in ("unknown-reviewer", "personal-off", "outside-directory"): assert c["project_doc_max_bytes"] == 0
             if case == "length": assert "project_doc_max_bytes" not in c
             assert pathlib.Path(folder).joinpath(".git").is_file()
             thread = p.get("threadId",str(uuid.uuid4()))
@@ -66,7 +72,7 @@ for line in sys.stdin:
                 sandbox=dict(type="workspaceWrite",networkAccess=False,writableRoots=[folder]),
                 approvalPolicy="on-request",approvalsReviewer={} if case == "unknown-reviewer" else "user",
                 serviceTier="ultrafast" if case == "paid-start" else "default",
-                **({} if case == "missing-sources" else dict(instructionSources=[str(rule)] if rule.exists() and "project_doc_max_bytes" not in c else [])))
+                **({} if case == "missing-sources" else dict(instructionSources=sources)))
             continue
         if "memories.generate_memories" in c:
             assert c["memories.generate_memories"] is False and "features.memories" not in c
@@ -81,7 +87,7 @@ for line in sys.stdin:
             assert p["environments"] == p["runtimeWorkspaceRoots"] == p["dynamicTools"] == []
         thread = p.get("threadId", str(uuid.uuid4()))
         reply(thread=dict(id=thread), model=p["model"], modelProvider="openai", sandbox=dict(type="readOnly"),
-              approvalPolicy="never", instructionSources=[])
+              approvalPolicy="never", instructionSources=[str(personal.with_name("AGENTS.override.md"))])
     elif method == "turn/start" and working:
         assert p["threadId"] == thread and p["cwd"] == folder
         assert p["serviceTier"] == "default" and "serviceTierForTurn" not in p

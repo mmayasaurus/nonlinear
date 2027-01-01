@@ -2619,8 +2619,16 @@ fn in_the_trash_and_back_with_its_files() {
     );
     assert_eq!((first.holds.messages, first.holds.files), (2, 1));
     assert_eq!((first.held.len(), first.copy_with), (0, vec![]));
-    b.store.chat_their_id(chat, Some("their-1")).unwrap();
+    // Forgetting an ID alone says nothing about copies. Starting a turn does,
+    // even when this chat must never resume the program’s conversation.
+    b.store.chat_their_id(chat, None).unwrap();
+    assert!(ask(&b).copy_with.is_empty());
+    b.store
+        .chat_started(chat, None, Some((coming, "model-a", AiProgram::Codex)))
+        .unwrap();
+    assert!(b.store.chat_to_run(chat).unwrap().their_id.is_none());
     assert_eq!(ask(&b).copy_with, [AiProgram::Codex]);
+    b.store.chat_their_id(chat, Some("their-1")).unwrap();
     // Another model goes on with it, on this Mac and then with another program. The copy of
     // the first one stays where it is, so it is still said, and each is said once.
     common::seed(

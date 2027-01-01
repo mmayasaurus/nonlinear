@@ -401,10 +401,16 @@ impl Work {
             .any(|p| nonlinear_wire::name_key(p) == key)
     }
 
+    pub(crate) fn project_rules_enabled(&self) -> bool {
+        lock(&self.here).rules.enabled
+    }
+
     pub(crate) fn limited(&self, wanted: ChatContext) -> ChatContext {
         let here = lock(&self.here);
         let mut result = cap(wanted, here.approved);
-        result.rules &= here.rules.enabled;
+        // An empty project has nothing to approve. Codex can still report
+        // account rules, but its project discovery stays off.
+        result.rules &= here.rules.enabled || (self.codex() && here.rules.files.is_empty());
         result
     }
 
@@ -741,5 +747,10 @@ fn review_imports_across_markdown_boundaries() -> io::Result<()> {
         "See @src/components and `@extra.md`.\r\n~~~\n@extra.md\n~~~\r",
     )?;
     assert!(matches!(scan(&root, None)?, Found::Files(files) if files.len() == 1));
+    // A link to a deeper directory gives ".." a different parent.
+    std::os::unix::fs::symlink("src/components", sub.join("link"))?;
+    fs::write(sub.join("src/extra.md"), "other rule")?;
+    fs::write(sub.join("CLAUDE.md"), "@link/../extra.md")?;
+    assert!(scan(&root, None).is_err());
     Ok(())
 }
