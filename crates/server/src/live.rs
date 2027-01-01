@@ -19,6 +19,7 @@ use nonlinear_core::{Changes, CoreError, Part, Store, random_bytes};
 use nonlinear_wire::{Reply, hex};
 use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore, watch};
 use tokio::time::{Instant, sleep_until};
+use uuid::Uuid;
 
 use crate::door::{App, blocking, without_folder};
 use crate::listen::Link;
@@ -43,6 +44,7 @@ pub(crate) struct Live {
     /// Told when the regular jobs have something to do that shouldn't wait for their next round.
     pub(crate) jobs_wanted: Notify,
     pub(crate) waits: crate::waits::Waits,
+    pub(crate) canvas_asks: crate::canvas_asks::CanvasAsks,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -64,6 +66,7 @@ impl Live {
             life: hex(&random_bytes()?[..8]),
             jobs_wanted: Notify::new(),
             waits: crate::waits::Waits::default(),
+            canvas_asks: Default::default(),
         })
     }
 
@@ -163,6 +166,8 @@ struct Following {
     first: bool,
     /// It hears nothing more before this.
     quiet_until: Instant,
+    /// The small window draws nothing for anybody.
+    _window: Option<crate::canvas_asks::AWindow>,
     _place: Place,
 }
 
@@ -187,7 +192,7 @@ pub(crate) fn follow(
     link: Option<&Link>,
     quick: bool,
 ) -> Result<Response, Refusal> {
-    let at = at(query)?;
+    let (at, window) = at(query)?;
     let live = &app.live;
     let place = place(live, link)?;
     let following = Following {
@@ -198,6 +203,7 @@ pub(crate) fn follow(
         named: [0; Part::ALL.len()],
         first: true,
         quiet_until: Instant::now(),
+        _window: (!quick).then(|| live.canvas_asks.a_window(window)),
         _place: place,
     };
     let messages = stream::unfold(following, |mut following| async move {
@@ -243,12 +249,17 @@ pub(crate) fn response(
     Ok(response)
 }
 
-/// The number in `?at=N`, which has to be there once, and nothing else with it.
-fn at(query: Option<&str>) -> Result<i64, Refusal> {
-    query
-        .and_then(|query| query.strip_prefix("at="))
-        .filter(|at| !at.is_empty() && at.bytes().all(|b| b.is_ascii_digit()))
+/// The number in `?at=N`, which has to be there once. Our page adds the word that it goes by in
+/// `PointAt`, as `&window=`, and nothing else can come with it.
+fn at(query: Option<&str>) -> Result<(i64, Option<Uuid>), Refusal> {
+    let query = query.and_then(|query| query.strip_prefix("at="));
+    let (at, window) = match query.and_then(|query| query.split_once("&window=")) {
+        Some((at, word)) => (Some(at), Some(Uuid::parse_str(word).ok())),
+        None => (query, None),
+    };
+    at.filter(|at| !at.is_empty() && at.bytes().all(|b| b.is_ascii_digit()))
         .and_then(|at| at.parse().ok())
+        .zip(window.map_or(Some(None), |word| word.map(Some)))
         .ok_or_else(|| {
             Refusal::invalid(
                 "This address needs the number of the last event that is known, and nothing else, \

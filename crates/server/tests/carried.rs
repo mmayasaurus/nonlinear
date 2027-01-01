@@ -55,6 +55,8 @@ fn seen_by(op: &Op) -> fn() {
         | Op::CanvasHtml { .. }
         | Op::CanvasPicture(_)
         | Op::CanvasLook(_)
+        | Op::CanvasShot(_)
+        | Op::CanvasCheck(_)
         | Op::Notes(_)
         | Op::AddNote(_)
         | Op::AnswerNote { .. } => a_drawing_in_two_places,
@@ -192,6 +194,9 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::Snoozed => what_the_owner_is_told,
             WindowOp::CanvasSince { .. }
             | WindowOp::WhoWaits { .. }
+            | WindowOp::CanvasAsks
+            | WindowOp::AnswerCanvasAsk { .. }
+            | WindowOp::PointAt(_)
             | WindowOp::FinishShapes { .. }
             | WindowOp::CanvasesOfChat { .. }
             | WindowOp::CanvasWasSent { .. } => a_drawing_in_two_places,

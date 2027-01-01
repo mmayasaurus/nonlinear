@@ -66,6 +66,32 @@ impl Before {
     }
 }
 
+/// A thing as it was before its last change.
+fn step_back(conn: &Connection, canvas: i64, item: &mut CanvasThing) -> Result<(), CoreError> {
+    let touched: String = conn
+        .prepare_cached("SELECT touched FROM canvas_changes WHERE canvas_id=?1 AND n=?2")?
+        .query_row((canvas, item.change), |r| r.get(0))?;
+    let before = serde_json::from_str::<Vec<Before>>(&touched)?
+        .into_iter()
+        .find(|old| old.n == item.n)
+        .ok_or_else(super::missing)?;
+    before.restore(item);
+    Ok(())
+}
+
+/// A thing as it was at an earlier change. Only its own changes are read.
+pub(super) fn thing_at(
+    conn: &Connection,
+    canvas: i64,
+    mut item: CanvasThing,
+    at: i64,
+) -> Result<CanvasThing, CoreError> {
+    while item.change > at {
+        step_back(conn, canvas, &mut item)?;
+    }
+    Ok(item)
+}
+
 /// Follow just this frame back past moves and resizes. Undo and redo can
 /// show older HTML, so its creation alone doesn't say who put it here last.
 pub(super) fn shown_since(
@@ -75,16 +101,9 @@ pub(super) fn shown_since(
     made: i64,
 ) -> Result<(String, i64), CoreError> {
     let mut frame = item.clone();
-    let mut query =
-        conn.prepare_cached("SELECT touched FROM canvas_changes WHERE canvas_id=?1 AND n=?2")?;
     while frame.change > made {
-        let touched: String = query.query_row((canvas, frame.change), |r| r.get(0))?;
-        let before = serde_json::from_str::<Vec<Before>>(&touched)?
-            .into_iter()
-            .find(|old| old.n == item.n)
-            .ok_or_else(super::missing)?;
         let shown = (frame.by.clone(), frame.change);
-        before.restore(&mut frame);
+        step_back(conn, canvas, &mut frame)?;
         if frame.gone || frame.body["customData"]["screen"] != item.body["customData"]["screen"] {
             return Ok(shown);
         }

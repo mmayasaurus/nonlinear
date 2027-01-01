@@ -107,6 +107,9 @@ pub(crate) async fn answer(
             &op,
             WindowOp::CanvasSince { .. }
                 | WindowOp::WhoWaits { .. }
+                | WindowOp::CanvasAsks
+                | WindowOp::AnswerCanvasAsk { .. }
+                | WindowOp::PointAt(_)
                 | WindowOp::Rows(_)
                 | WindowOp::FindInRooms { .. }
                 | WindowOp::RoomPage { .. }
@@ -309,6 +312,18 @@ pub(crate) async fn answer(
                 value(app.store.who_of_these_sees(canvas, &crew))
             })
             .await
+        }
+        WindowOp::CanvasAsks => Ok(json!(app.live.canvas_asks.open())),
+        WindowOp::AnswerCanvasAsk { ask, answer } => {
+            let counts = app.live.canvas_asks.answer(ask, answer);
+            if counts {
+                app.live.name(Part::CanvasAsks);
+            }
+            Ok(json!(counts))
+        }
+        WindowOp::PointAt(said) => {
+            app.live.canvas_asks.point_at(said);
+            Ok(Value::Null)
         }
         WindowOp::FinishShapes {
             canvas,
