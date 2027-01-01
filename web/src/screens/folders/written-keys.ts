@@ -1,3 +1,4 @@
+import { pageAddress } from '../../parts/link.tsx'
 import { useSyncExternalStore } from 'react'
 import { toast } from '../../parts/toast.tsx'
 
@@ -46,7 +47,7 @@ function leave(event: Event) {
 }
 /** The menu of the Mac asks for a page, and nobody took that: the window would begin anew. */
 function go(event: Event) {
-  if (event.defaultPrevented) return
+  if (event.defaultPrevented || !pageAddress(event)) return
   event.preventDefault()
   say()
 }

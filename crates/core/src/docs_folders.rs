@@ -1,5 +1,8 @@
 //! Saved choices. Ask the disk outside the transaction.
 mod writing;
+pub(crate) use writing::Grant;
+
+pub const TEXT: u64 = 1024 * 1024;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 

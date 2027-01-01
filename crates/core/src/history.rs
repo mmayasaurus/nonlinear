@@ -862,7 +862,7 @@ fn words(
         "issue.team" => text("issue"),
         "owner.favorites" => side
             .as_array()
-            .map(|items| nonlinear_wire::counted(items.len(), "favorite")),
+            .map(|items| nonlinear_wire::counted(items.len(), "sidebar pin")),
         "view.save" => side["saved"]["name"].as_str().map(str::to_owned),
         "label.create" => text("name").map(|name| in_group(text("group").as_deref(), &name)),
         "team.add" => text("name").zip(text("prefix")).map(|(name, prefix)| {

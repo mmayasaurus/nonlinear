@@ -92,6 +92,7 @@ pub(crate) fn follow(
             f = following;
             if let Some(message) = message {
                 let reply = Reply {
+                    filed: None,
                     held: None,
                     ok: serde_json::to_value(message).map_err(|_| failed()).ok()?,
                     life: Some(f.app.live.life.clone()),

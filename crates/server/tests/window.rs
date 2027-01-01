@@ -2071,3 +2071,53 @@ fn lately_keeps_our_pages_filters_whats_gone_and_never_touches_a_backup() {
     assert!(!back.join("lately.json").exists());
     copy.leave();
 }
+
+#[test]
+fn each_window_keeps_its_tabs_outside_the_database() {
+    let s = open();
+    let layout = |address: &str| {
+        json!({
+            "active": 2, "tabs": [
+                {"id": 1, "entries": ["/waiting"], "at": 0, "pinned": true},
+                {"id": 2, "entries": ["/inbox", address], "at": 1, "pinned": false}
+            ]
+        })
+    };
+    let keep =
+        |window, address| json!({"keep_tabs": {"window": window, "layout": layout(address)}});
+    let tabs = |window| json!({"tabs": {"window": window}});
+    s.asks(&keep(0, "/preferences/look")).ok();
+    s.asks(&keep(1, "/team/TST/issues?view=board")).ok();
+    // As after a restart, neither saved window has called in yet.
+    assert_eq!(
+        s.asks(&json!({"tabs": {"window": null}})).ok(),
+        json!({"window": 2, "layout": null, "broken": false})
+    );
+    s.asks(&keep(0, "//outside")).refused(400);
+    assert_eq!(s.asks(&tabs(0)).ok()["layout"], layout("/preferences/look"));
+    assert_eq!(
+        s.asks(&tabs(1)).ok()["layout"],
+        layout("/team/TST/issues?view=board")
+    );
+    let mut newer = keep(0, "/crew/hooks");
+    newer["keep_tabs"]["layout"]["revision"] = json!([2, 1]);
+    s.asks(&newer).ok();
+    let mut late = keep(0, "/preferences");
+    late["keep_tabs"]["layout"]["revision"] = json!([1, 4]);
+    s.asks(&late).ok();
+    assert_eq!(
+        s.asks(&tabs(0)).ok()["layout"],
+        newer["keep_tabs"]["layout"]
+    );
+    fs::write(s.store.dir().join("tabs.json"), "broken {").unwrap();
+    assert_eq!(
+        s.asks(&tabs(0)).ok(),
+        json!({"window":0, "layout":null, "broken":true})
+    );
+
+    let (dir, back) = a_copy_to_look_into();
+    let copy = opened_for_a_while(dir, CopyKind::Backup { of: 1 });
+    copy.asks(&keep(0, "/waiting")).refused(403);
+    assert!(!back.join("tabs.json").exists());
+    copy.leave();
+}

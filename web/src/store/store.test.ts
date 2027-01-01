@@ -5001,6 +5001,30 @@ test.each(['Sent and more', 'Sent and more!'])('a file draft stays until both ve
   expect(store.drafts('TST-1').drafts[next]).toEqual({ from: 'Sent', text: latest })
 })
 
+test('a missing first read of a copied file draft is retried on the next reload', async () => {
+  const server = one()
+  const store = await open(server)
+  const key = 'draft.TST-1.file 1 version 1'
+  const to = 'draft.TST-1.file 1 version 2'
+  store.write('TST-1', 'file 1 version 1', 'Sent and more', 'Original')
+  await until('the first draft', () => store.drafts('TST-1').states['file 1 version 1']?.state === 'saved')
+  server.byHand.add('drafts_named')
+  expect(store.continueDraft('TST-1', 'file 1 version 1', 'file 1 version 2', 'Sent')).toBe(true)
+  await until('the copy to be read back', () => server.held.length === 1)
+  server.drafts.delete(to)
+  server.byHand.delete('drafts_named')
+  held(server).answer()
+  await until('the copy to leave the queue', () => store.unsaved().length === 0 && !store.drafts('TST-1').drafts['file 1 version 2'])
+  expect(draftOn(server, key)).toBe('Sent and more')
+  server.byHand.add('set_draft')
+  server.changeDraft(to, 'Sent and more')
+  await until('the destination to reload', () => store.drafts('TST-1').drafts['file 1 version 2']?.text === 'Sent and more')
+  expect(server.held).toHaveLength(1)
+  held(server).answer()
+  await until('the confirmed copy to take over', () => !server.drafts.has(key))
+  expect(draftOn(server, to)).toBe('Sent and more')
+})
+
 test('a late cleanup cannot remove the only copy after the issue moved back', async () => {
   const server = one()
   const key = 'draft.TST-1.comment'

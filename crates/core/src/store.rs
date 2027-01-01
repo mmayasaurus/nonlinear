@@ -1,6 +1,6 @@
 //! Opening and upgrading the database, and the one way to write to it.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::fs::{self, File};
 use std::io;
 use std::path::Path;
@@ -39,6 +39,8 @@ const ONCE_MORE: Duration = Duration::from_secs(3);
 
 /// How many can look at the same time.
 const LOOKS: usize = 4;
+/// So many of these places agents leave free.
+const FOR_WINDOWS: usize = 1;
 
 /// How many pages the log holds when SQLite puts it into the database by itself after a
 /// save. This is SQLite's usual number (sqlite.org: c3ref/wal_autocheckpoint.html).
@@ -86,7 +88,11 @@ pub(crate) const MIGRATIONS: &[TableFile] = &[
     TableFile::new(include_str!("migrations/0030_orchestrator.sql")),
     TableFile::new(include_str!("migrations/0031_code.sql")),
     TableFile::new(include_str!("migrations/0032_drafts_and_reports.sql")),
-    TableFile::new(include_str!("migrations/0033_docs_changes.sql")),
+    TableFile::with_step(
+        include_str!("migrations/0033_api_prices.sql"),
+        crate::tokens::new_rates,
+    ),
+    TableFile::new(include_str!("migrations/0034_docs_changes.sql")),
 ];
 
 /// Who Nonlinear's own doings are recorded as.
@@ -119,6 +125,9 @@ pub struct Store {
     /// Held from the note about a file that was sent until the file has its name. Always
     /// taken before the writer, never after it.
     pub(crate) naming: Mutex<()>,
+    docs_writes: Mutex<Vec<std::sync::Weak<crate::docs_folders::Grant>>>,
+    #[cfg(feature = "testing")]
+    pub before_docs_exchange: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     pub(crate) refreshed_marks: Mutex<crate::file_states::Refreshed>,
     /// True only while `commit` is committing. SQLite can end a
     /// transaction by itself, and whatever ran next would be saved in pieces.
@@ -357,6 +366,9 @@ impl Store {
             key_reader: Mutex::new(key_reader),
             writer: Mutex::new(writer),
             naming: Mutex::default(),
+            docs_writes: Mutex::default(),
+            #[cfg(feature = "testing")]
+            before_docs_exchange: Mutex::default(),
             refreshed_marks: Mutex::default(),
             may_commit,
             pauses: Mutex::default(),
@@ -983,6 +995,29 @@ impl Store {
         }
     }
 
+    // Register under the writer lock, but never make the database wait for a disk.
+    // The disk worker owns the grant even when the caller has already timed out.
+    pub(crate) fn hold_docs_grant(
+        &self,
+        grant: crate::docs_folders::Grant,
+    ) -> Result<Arc<crate::docs_folders::Grant>, CoreError> {
+        let writer = self.to_save()?;
+        self.takes_changes()?;
+        if !grant.allowed(&writer)? {
+            return Err(CoreError::Invalid(
+                "The folder’s permissions changed. Open it again.".into(),
+            ));
+        }
+        let grant = Arc::new(grant);
+        let mut writes = self
+            .docs_writes
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        writes.retain(|entry| entry.strong_count() > 0);
+        writes.push(Arc::downgrade(&grant));
+        Ok(grant)
+    }
+
     /// The only way anything is saved. Gives back the number of the newest event, if
     /// there are new ones, for `News::tell` once the writer is free.
     fn commit(
@@ -1060,6 +1095,18 @@ impl Store {
         let mut inner = outer.savepoint()?;
         match change(&Tx::new(&inner, ctx, now, self.limits, &shifts), asked, f) {
             Ok(value) => {
+                // This also covers indirect revocation through Trash or team membership.
+                for grant in self
+                    .docs_writes
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .iter()
+                    .filter_map(std::sync::Weak::upgrade)
+                {
+                    if !grant.allowed(&inner)? {
+                        return Err(CoreError::Invalid("A file in this folder is still being saved. Try again when it finishes.".into()));
+                    }
+                }
                 inner.commit()?;
                 crate::snooze::wake_due(&Tx::new(&outer, &SYSTEM, now, self.limits, &shifts))?;
                 *news = self.commit(outer, shifts.into_inner())?;
@@ -1083,6 +1130,23 @@ impl Store {
     }
 }
 
+thread_local! {
+    static FOR_AGENT: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Runs work for somebody who isn't a window. Its looks leave `FOR_WINDOWS` places free, so
+/// that no window ever waits until the long looks of agents are over.
+pub fn for_agent<T>(work: impl FnOnce() -> T) -> T {
+    struct Before(bool);
+    impl Drop for Before {
+        fn drop(&mut self) {
+            FOR_AGENT.set(self.0);
+        }
+    }
+    let _before = Before(FOR_AGENT.replace(true));
+    work()
+}
+
 /// The connections that look, all of them opened read-only, so looking can't
 /// change anything. Each one is lent to one look at a time.
 struct Readers {
@@ -1090,6 +1154,9 @@ struct Readers {
     /// The numbers of those that nobody has, the one that is lent next at the end.
     free: Mutex<Vec<usize>>,
     one_is_free: Condvar,
+    /// The same for what runs in `for_agent`. One of each is woken, or an agent that can't
+    /// take the last place could be the only one to hear of it.
+    agents_too: Condvar,
 }
 
 impl Readers {
@@ -1100,17 +1167,24 @@ impl Readers {
             free: Mutex::new((0..all.len()).collect()),
             all,
             one_is_free: Condvar::new(),
+            agents_too: Condvar::new(),
         })
     }
 
     /// Waits for the first one that is free, if none is.
     fn take(&self) -> Taken<'_> {
+        let (left, news) = match FOR_AGENT.get() {
+            true => (FOR_WINDOWS, &self.agents_too),
+            false => (0, &self.one_is_free),
+        };
         let mut free = self.free.lock().unwrap_or_else(PoisonError::into_inner);
         loop {
-            if let Some(number) = free.pop() {
+            if free.len() > left
+                && let Some(number) = free.pop()
+            {
                 return Taken { of: self, number };
             }
-            let woken = self.one_is_free.wait(free);
+            let woken = news.wait(free);
             free = woken.unwrap_or_else(PoisonError::into_inner);
         }
     }
@@ -1138,6 +1212,7 @@ impl Drop for Taken<'_> {
         let mut free = self.of.free.lock().unwrap_or_else(PoisonError::into_inner);
         free.push(self.number);
         self.of.one_is_free.notify_one();
+        self.of.agents_too.notify_one();
     }
 }
 

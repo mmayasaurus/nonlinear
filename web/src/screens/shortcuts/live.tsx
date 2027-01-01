@@ -15,7 +15,7 @@ const needs: Partial<Record<Does, readonly string[]>> = {
   'move-left': cards, 'move-up': cards, 'move-down': cards, 'move-right': cards,
   status: issues, priority: issues, label: issues, owner: issues,
   send: ['/issue/:issue', '/new'],
-  'fill-page': ['/chats'],
+  'fill-page': ['/chats'], sidebar: ['/chats'], 'reopen-side-tab': ['/chats'],
   'page-note': ['/docs'],
   // N leaves a note while a page's changes are marked. No page in the window marks them yet, so the
   // list doesn't name it: whoever connects `changed` in docs/live.tsx adds 'read-note': ['/docs'].

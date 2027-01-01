@@ -275,7 +275,7 @@ export class Store {
       `isOver`: this window has sent or thrown away what became of them. */
   readonly #tookAlong = new Map<string, { texts: ReadonlySet<string>; isOver: boolean }>()
   /** File drafts still waiting for both copies to be confirmed. */
-  readonly #continued = new Map<string, { to: string; text: string; isOver: boolean }>()
+  readonly #continued = new Map<string, { to: string; text: string; expected: string | null }>()
   /** Files that are on their way to the server. */
   #files = 0
   /** What isn't saved and isn't in the line, by numbers that no call of the line has. */
@@ -1872,20 +1872,22 @@ export class Store {
     if (this.#draftNow(to)) return false
     this.#saveDraft(key)
     this.#keepDraft(about, next, { from: sent, text: draft.text }, true)
-    this.#continued.set(key, { to, text: draft.text, isOver: false })
+    this.#continued.set(key, { to, text: draft.text, expected: draft.text })
     return true
   }
 
   // A deletion would displace a queued save of the same key. Wait for
   // both writes to leave the line and for both copies to be read back.
   #finishContinuations() {
-    for (const [key, { to, text, isOver }] of this.#continued) {
+    for (const [key, move] of this.#continued) {
+      const { to, text, expected } = move
       if (this.#typing.has(key) || this.#typing.has(to) || this.#line.newestOf(key) || this.#line.newestOf(to)) continue
-      this.#continued.delete(key)
-      const saved = asDraft(this.#saidDraft(to))
-      if (textOf(this.#saidDraft(key)) !== text || (!saved && !isOver)) continue
-      this.call({ window: { set_draft: { key, there: text, value: null, ...(saved && { copied_to: [to, saved.text] }) } } }).catch(() => {
-        // Another window’s edit stays. The store shows other refusals.
+      // An absent copy or another window’s words do not confirm this move.
+      if (textOf(this.#saidDraft(key)) !== text || textOf(this.#saidDraft(to)) !== expected) continue
+      this.call({ window: { set_draft: { key, there: text, value: null, ...(expected !== null && { copied_to: [to, expected] }) } } }).then(() => {
+        if (this.#continued.get(key) === move) this.#continued.delete(key)
+      }, () => {
+        // Keep both drafts. A later reload can confirm the copy again.
       })
     }
   }
@@ -1991,7 +1993,7 @@ export class Store {
 
   #setDraft(key: string, value: Draft | null) {
     this.#continued.delete(key)
-    for (const move of this.#continued.values()) if (move.to === key) move.isOver = value === null
+    for (const move of this.#continued.values()) if (move.to === key) move.expected = value?.text ?? null
     // Somebody writes there anew, as after the issue went back.
     if (value) this.#tookAlong.delete(key)
     for (const [old, took] of this.#tookAlong) if (this.#isOldOf(old, key)) this.#tookAlong.set(old, { ...took, isOver: value === null })

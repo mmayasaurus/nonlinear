@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { expectNoBarriers } from './gallery.ts'
+import { isOnlySlow } from './said.ts'
 
 // Screens that are HTML: what is in one stays in its frame, and every part of it can be pointed at. What the
 // gallery keeps for the tests is declared in canvas.spec.ts.
@@ -8,7 +9,7 @@ test.use({ viewport: { width: 1194, height: 826 } })
 
 const open = async (page: Page, more: Record<string, string> = {}) => {
   const said: string[] = []
-  page.on('console', (message) => { said.push(`${message.type()}: ${message.text()}`) })
+  page.on('console', (message) => { if (!isOnlySlow(message)) said.push(`${message.type()}: ${message.text()}`) })
   page.on('pageerror', (error) => { said.push(`error: ${error.message}`) })
   await page.goto(`http://127.0.0.1:${process.env['GALLERY_PORT'] ?? ''}/gallery.html?${new URLSearchParams({ mode: 'light', only: 'canvas', has: 'screens', ...more }).toString()}`)
   await expect(page.locator('.canvas-drawing:not([data-hidden]) canvas.interactive')).toBeVisible()

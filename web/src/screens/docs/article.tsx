@@ -25,7 +25,7 @@ import { PlainText } from '../../parts/page/plain-text.tsx'
 import { Ask } from '../../parts/popup.tsx'
 import { Scroller } from '../../parts/scroller.tsx'
 import { YouWereWriting } from '../../parts/you-were-writing.tsx'
-import { copyLater } from '../copying.ts'
+import { Destinations } from '../../parts/actions/actions.tsx'
 import { pageHref } from '../find/leads.ts'
 import { useAfterMenu } from '../issue/in-place.tsx'
 import type { Writing } from '../panes/store.ts'
@@ -593,8 +593,10 @@ function More({ page, inside, places, onDuplicate, onInside, onPrivateInside, on
   const trash = note ? 'your Mac’s Trash' : 'Trash'
   const it = inside === 0 ? 'it' : 'them'
   return (
-    <span ref={around} className="docs-page-more">
-      <Menu label={`More about this ${what}`} width={220} button={<IconButton ref={button} onFocus={onFocus} icon="more" label={`More about this ${what}`} iconSize={18} />}>
+    <span ref={around} className="docs-page-more" data-actions={!note || undefined}>
+      <Menu label={`More about this ${what}`} width={220} button={<IconButton data-action-button ref={button} onFocus={onFocus} icon="more" label={`More about this ${what}`} iconSize={18} />}>
+        {!note && <Destinations href={pageHref(page)} />}
+        {!note && <MenuRule />}
         <MenuItem
           icon={isAsText ? 'file' : 'text'}
           onAction={() => {
@@ -608,7 +610,6 @@ function More({ page, inside, places, onDuplicate, onInside, onPrivateInside, on
         >
           {isAsText ? `Show as a ${what}` : 'Show as text'}
         </MenuItem>
-        {!note && <MenuItem icon="link" onAction={() => { copyLater('the page link', Promise.resolve(pageHref(page))) }}>Copy link</MenuItem>}
         {!note && <MenuItem icon="undo" onAction={onVersions}>Versions</MenuItem>}
         {onInside && <MenuItem icon="plus" off={off} onAction={onInside}>Add a subpage</MenuItem>}
         {onPrivateInside && <MenuItem icon="person" off={off} onAction={onPrivateInside}>Add a private subpage</MenuItem>}

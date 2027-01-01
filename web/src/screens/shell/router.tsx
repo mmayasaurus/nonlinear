@@ -1,22 +1,175 @@
-import { createContext, use, useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createContext, use, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { RouterProvider } from 'react-aria-components'
-import { BrowserRouter, matchRoutes, useHref, useLocation, useNavigate, useNavigationType, useSearchParams } from 'react-router'
+import { Router as PageRouter, NavigationType, createPath, parsePath, type Navigator, type To, matchRoutes, useHref, useLocation, useNavigate, useNavigationType, useSearchParams } from 'react-router'
 import { isPressedForNow, leavesPage, listenForPresses } from '../../parts/hanging.ts'
-import type { Built } from './screen.ts'
+import { whereTo } from '../../parts/link.tsx'
+import { toast } from '../../parts/toast.tsx'
+import { useBasics, useStore } from '../../store/hooks.tsx'
+import type { WindowTabs } from '../../wire/WindowTabs.ts'
+import { addressOfTab, begin, change, current, entryOfTab, later, mirror, MOST, snapshot, type Resume, type ResumeTab, type Revision, type Row, type Step } from '../tabs/history.ts'
+import { writer } from '../tabs/keep.ts'
+import { addressOf, type Built } from './screen.ts'
 
-// The one file that knows the router, which is React Router in its plain form: it keeps the
-// address and the history, and finds the line that an address belongs to. Nothing of its
-// loaders or its server is used. What a screen needs of an address it gets from here.
+declare global {
+  interface Window {
+    /** Stable across restarts. Browsers get a number from the server instead. */
+    givenWindow?: number
+  }
+}
 
-/** Around the whole window. Links of the parts then go to a screen without loading the page
-    anew, because React Aria is told how. */
-export function Router({ children }: { children: ReactNode }) {
+export interface OpenTabs {
+  row: Row
+  act: (step: Step) => void
+  focusTab?: number | undefined
+}
+const Tabs = createContext<OpenTabs | undefined>(undefined)
+export const useTabs = () => use(Tabs)
+
+const hrefNow = () => window.location.pathname + window.location.search
+const hrefOf = (to: To) => typeof to === 'string' ? to : createPath(to)
+
+const isRevision = (value: unknown): value is Revision =>
+  Array.isArray(value) && value.length === 2 && value.every(Number.isSafeInteger)
+
+function validTab(tab: ResumeTab | null): boolean {
+  if (!tab || !Number.isSafeInteger(tab.id) || typeof tab.pinned !== 'boolean' ||
+    !Number.isInteger(tab.at) || tab.at < 0 || tab.at >= MOST) return false
+  if (!('entries' in tab)) return typeof tab.href === 'string' && !!whereTo(tab.href).page
+  return Array.isArray(tab.entries) && tab.entries.length <= MOST && !!tab.entries[tab.at] &&
+    tab.entries.every((url) => typeof url === 'string' && whereTo(url).page)
+}
+
+function onReload(): Resume | undefined {
+  const raw = readEntry('resume')
+  if (!raw || typeof raw !== 'object') return
+  const { tab, tabs, revision } = raw as Partial<Resume>
+  if (!tab || !validTab(tab) || !Array.isArray(tab.entries) || !isRevision(revision)) return
+  if (tabs === undefined) return { tab, revision }
+  if (!Array.isArray(tabs) || !tabs.every(validTab)) return
+  const ids = new Set(tabs.map((one) => one.id))
+  if (!ids.has(tab.id) || ids.size !== tabs.length) return
+  return { tab, tabs, revision }
+}
+
+/** One React Router for the visible page. Its navigator reads and writes the selected
+    memory history, so the other tabs need neither a router tree nor a mounted screen.
+    The browser gets a mirror for its own Back button and for reloading a page. */
+export function Router({ children, preview = false }: { children: ReactNode; preview?: boolean }) {
+  const store = useStore()
+  const [team] = useState(useBasics().teams[0]?.prefix)
+  const [navigation, setNavigation] = useState<OpenTabs & { type: NavigationType; navigator: Navigator }>()
+  useEffect(() => {
+    let stopped = false
+    const previous = readEntry('windowNumber')
+    const number = window.givenWindow ?? (typeof previous === 'number' ? previous : null)
+    const start = (id: number, layout: WindowTabs | null, keep: boolean, broken = false) => {
+      if (stopped) return
+      const href = hrefNow()
+      const reload = previous === id && !preview && !broken
+      const resume = reload ? onReload() : undefined
+      let row = begin(broken && team && href === '/' ? `${addressOf('/team/:team/issues', { team })}?view=board` : href, layout, resume)
+      let revision: Revision = layout?.revision ?? [0, 0]
+      const page = Math.max(revision[0], resume?.revision[0] ?? 0) + 1
+      let writes = 0
+      let recovered = resume && later(resume.revision, revision)
+      // Entries from before the tab was kept here still have the URL and step number.
+      if (reload && !resume && !layout?.revision && href !== addressOfTab(current(row))) {
+        const tab = current(row)
+        const at = stepNow() ?? tab.at + 1
+        const entries = tab.entries.slice(0, at)
+        row = begin(href, layout, { tab: { ...tab, entries: [...entries, href], at: entries.length }, revision })
+        recovered = true
+      }
+      const requested = href !== '/' && href !== addressOfTab(current(row)) && previous === undefined
+      if (layout && requested) {
+        row = change(row, { open: href })
+      }
+      const save = keep ? writer(store, id) : undefined
+      const old = readEntry('physical')
+      const browser = mirror(typeof old === 'number' ? old : 0)
+      const show = (type: NavigationType, focusTab?: number, initial = false) => {
+        const tab = current(row)
+        const key = entryOfTab(tab)
+        const url = addressOfTab(tab)
+        const write = !initial || requested || recovered || (!layout && url !== '/')
+        if (write) revision = [page, ++writes]
+        const physical = browser.show(tab, type === NavigationType.Push)
+        const state = { windowNumber: id, key, idx: tab.at, physical, inTabs: !preview, resume: preview ? undefined : snapshot(row, revision) }
+        if (type === NavigationType.Push) {
+          window.history.pushState(state, '', url)
+        } else {
+          const same = initial && href === url && !(resume && layout?.revision && later(layout.revision, resume.revision))
+          const kept: unknown = window.history.state
+          window.history.replaceState(same && kept && typeof kept === 'object' ? { ...kept, ...state } : state, '', url)
+        }
+        setNavigation({ row, act, type, navigator, focusTab })
+        if (write) save?.(row, revision)
+      }
+      const act = (step: Step) => {
+        const before = row
+        row = change(row, step)
+        if (before === row) return
+        const same = before.active === row.active
+        const closes = step !== 'reopen' && ('close' in step || 'others' in step)
+        const focus = closes ? row.active : undefined
+        if (same && entryOfTab(current(before)) === entryOfTab(current(row))) {
+          setNavigation((now) => now && { ...now, row, focusTab: focus })
+          revision = [page, ++writes]
+          if (!preview) keepInEntry('resume', snapshot(row, revision))
+          save?.(row, revision)
+          return
+        }
+        const type = !same || step === 'reopen' || 'by' in step ? NavigationType.Pop : 'replace' in step ? NavigationType.Replace : NavigationType.Push
+        show(type, focus)
+      }
+      const navigator: Navigator = {
+        createHref: hrefOf,
+        push: (to) => { act({ push: hrefOf(to) }) },
+        replace: (to) => {
+          const tab = current(row)
+          const href = hrefOf(to)
+          // A page in Docs changes the query string like a view choice, but has a tab of its own.
+          const doc = (url: string) => new URLSearchParams(parsePath(url).search).get('doc')
+          if (tab.pinned && doc(addressOfTab(tab)) !== doc(href)) act({ open: href })
+          else act({ replace: href })
+        },
+        go: (by) => {
+          if (browser.go(current(row), by)) window.history.go(by)
+          else act({ by })
+        },
+      }
+      const pop = () => {
+        const index = readEntry('physical')
+        row = browser.pop(row, typeof index === 'number' ? index : hrefNow(), onReload)
+        show(NavigationType.Pop)
+      }
+      window.addEventListener('popstate', pop, listening)
+      show(NavigationType.Pop, undefined, true)
+    }
+    const listening = new AbortController()
+    if (preview) start(0, null, false)
+    else store.call({ window: { tabs: { window: number } } }).then(
+      (result) => { start(result.window, result.layout, true, result.broken) },
+      () => {
+        // Never overwrite a row that the server couldn't read.
+        start(number ?? 0, null, false)
+        if (!stopped) toast({ text: 'Couldn’t load your tabs. Reopen the window to try again.', wrong: true })
+      },
+    )
+    return () => {
+      stopped = true
+      listening.abort()
+    }
+  }, [store, preview, team])
+  if (!navigation) return null
+  const tab = current(navigation.row)
+  const location = { ...parsePath(addressOfTab(tab)), key: entryOfTab(tab) }
   return (
-    // Otherwise React draws a new page whenever it finds the time, and the letters typed right
-    // behind "/" or C are gone: their field isn't there yet.
-    <BrowserRouter useTransitions={false}>
-      <ForLinks>{children}</ForLinks>
-    </BrowserRouter>
+    <Tabs value={navigation}>
+      <PageRouter location={location} navigator={navigation.navigator} navigationType={navigation.type} useTransitions={false}>
+        <ForLinks>{children}</ForLinks>
+      </PageRouter>
+    </Tabs>
   )
 }
 
@@ -78,8 +231,7 @@ export interface Address {
   entry: string
   /** How the window got here: `back` is by going back or forward in the history. */
   came: 'new' | 'back' | 'instead'
-  /** Which entry of the history it is, counted from the first one. The router writes that into
-      the entry for itself, and its documentation doesn't say so. Without it nothing is known. */
+  /** The step in this tab, counted from zero. */
   step: number | undefined
 }
 
@@ -116,22 +268,6 @@ export function useAddress(): Address {
   const { pathname, search, key } = useLocation()
   const came = cameBy[useNavigationType()]
   return useMemo(() => ({ path: pathname, choices: search, entry: key, came, step: stepNow() }), [pathname, search, key, came])
-}
-
-// A new step drops every step ahead of it. Replacing a choice on this page keeps them.
-// Remember the end on the current entry too, in case the window reloads after going back.
-export function useCanGoForward({ came, entry, step }: Address) {
-  const [end, setEnd] = useState(() => {
-    if (step === undefined) return 0
-    const kept = readEntry('forwardUntil')
-    return typeof kept === 'number' ? kept : 0
-  })
-  const last = step === undefined || came === 'new' ? step ?? 0 : Math.max(end, step)
-  if (last !== end) setEnd(last)
-  useLayoutEffect(() => {
-    if (step !== undefined && last > step && entryNow() === entry) keepInEntry('forwardUntil', last)
-  }, [entry, last, step])
-  return step !== undefined && step < last
 }
 
 export interface Going {

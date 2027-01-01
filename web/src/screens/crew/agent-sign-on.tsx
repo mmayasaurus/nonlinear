@@ -3,6 +3,7 @@ import { Portrait } from '../../icons/portraits.tsx'
 import { offToWrite } from '../../parts/away.ts'
 import { Button } from '../../parts/button.tsx'
 import { copyHere } from '../../parts/copy.ts'
+import { agentLine } from './crew-page.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import type { ReturnTo } from '../../parts/hanging.ts'
@@ -105,7 +106,7 @@ export function AgentSignOn({ crew, accounts: known, accountsHref, isNew = false
           {copyButton(message, 'Copy the text', 'primary')}
         </>
       )}
-      {...(returnTo && { returnTo })}
+      returnTo={returnTo ?? (() => agentLine(crew.id))}
     >
       <div className="agent-sign-on" ref={body} tabIndex={-1}>
         <header>

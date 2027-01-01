@@ -5,10 +5,12 @@ import type { FilesRead } from '../wire/FilesRead.ts'
 import type { NoIssueTokens } from '../wire/NoIssueTokens.ts'
 import type { OtherTokens } from '../wire/OtherTokens.ts'
 import type { SessionFolder } from '../wire/SessionFolder.ts'
+import type { Tokens as Usage } from '../wire/Tokens.ts'
+import type { TokenPrice } from '../wire/TokenPrice.ts'
 import type { WorkDay } from '../wire/WorkDay.ts'
 
 // What "Usage and stats" and the files of an issue show. ./usage/from-server.ts makes it of what
-// the server says. The prices of tokens are not known yet.
+// the server says.
 
 export type { Behind, Counts, WorkDay }
 
@@ -89,7 +91,10 @@ export interface PlanAccount {
 
 export type Span = '7' | '30' | '90' | 'all'
 
+export type Period = Span | 'month' | 'last' | 'custom'
+
 export interface TokenIssue {
+  would_have_cost?: TokenPrice
   id: string
   title: string
   status_kind: string
@@ -103,10 +108,14 @@ export interface TokenIssue {
 export interface Tokens {
   /** The span that these numbers are for. While that isn't the one that is chosen, the page
       shows "Counting…" and none of them. */
-  span: Span
+  span: Period
   /** The oldest first, no day left out. `null`: nothing was counted on that day, which isn't
       the same as 0. The last one is today. */
-  days: { day: string; tokens: number | null }[]
+  days: Usage['days']
+  previous?: Usage['previous']
+  spent?: Usage['spent']
+  sources?: Usage['sources']
+  earlier_prices?: Usage['earlier_prices']
   /** In the crew's order. `null`: this one isn't counted. */
   agents: (Agent & { model: string | null; counts: Counts | null })[]
   /** What nobody in the crew read and wrote, or nobody that can be told: the owner's own sessions
@@ -115,7 +124,8 @@ export interface Tokens {
   programs: { name: string; counts: Counts | null }[]
   /** In the order in which they are listed, behind them those that were removed. `key` is their
       own: two can have the same name. */
-  accounts: { key: string; name: string; counts: Counts | null }[]
+  accounts: { key: string; name: string; program?: string; counts: Counts | null }[]
+  projects: { key?: string; name: string; counts: Counts }[]
   models: { name: string; counts: Counts | null }[]
   /** The ones with the most, the biggest first. */
   issues: TokenIssue[]
@@ -125,7 +135,7 @@ export interface Tokens {
   counted_programs: string[]
   /** In dollars, at the prices for paid keys. `null`: no price is known. `without` are the models
       of which some isn't in it, because its price isn't known. */
-  would_have_cost: { dollars: number; without: string[] } | null
+  would_have_cost: { dollars: number | null; without: string[] } | null
   /** Every program that ran on a paid key at any time in the span, not only now. `null`: the
       server can't know, and then the page says nothing about who paid. */
   paid_in_span: string[] | null

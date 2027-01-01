@@ -50,6 +50,7 @@ mod settings_file;
 mod splice;
 pub mod states;
 mod still_runs;
+mod tabs;
 pub mod talk;
 mod turns;
 mod usage;
@@ -90,6 +91,7 @@ pub use log::{Log, quiet_crashes};
 pub use program::run;
 pub use programs::{Places, Program, look, look_at_all};
 pub use safe::{InMemory, NoSafe, Safe, Secret, safe_for};
+pub use tabs::Tabs;
 pub use usage::{Counted, Source, read_session_files};
 pub use watch::{Watches, Watching};
 pub use window::Window;
@@ -156,6 +158,11 @@ pub async fn serve_until(
         let (store, dir) = (Arc::clone(&store), store.dir().to_owned());
         let begun = away(move || {
             let app = App::new(store, port, settings)?;
+            // Nobody has asked for anything yet, so all of it is from before. Looking into a backup
+            // changes nothing in it.
+            if app.store.is_in_place() && !app.is_only_looked_at() {
+                nonlinear_core::clear_scratch(app.store.dir());
+            }
             save_a_sign_of_life(&app);
             // Last, when whoever finds it can use it. Nobody is to find a backup that is
             // looked into: it is for its own window alone.

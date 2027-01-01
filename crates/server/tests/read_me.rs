@@ -1320,4 +1320,7 @@ fn with_the_right_log_nobody_gets_to_a_folder_that_is_too_old() {
 fn the_copies_of_work_folders_stay_in_place() {
     says("Leave the folder \"states\" in place.");
     says("When Nonlinear starts, it clears unfinished copies in states/files/tmp.");
+    // `the_next_start_takes_away_what_a_hard_end_has_left` in `copies.rs` holds this.
+    says("It also clears what it made in the folder \"scratch\" for a moment.");
+    says("Whatever else is in there stays.");
 }

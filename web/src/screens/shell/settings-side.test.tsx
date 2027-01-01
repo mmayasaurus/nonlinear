@@ -5,6 +5,7 @@ import { themes } from '../../theme/palettes.ts'
 import type { AgentWork } from '../../wire/AgentWork.ts'
 import type { CrewMember } from '../../wire/CrewMember.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
+import { addressOfTab, begin, change, current, mirror } from '../tabs/history.ts'
 import { screens } from '../all.ts'
 import { crewPages } from '../crew/settings-search.ts'
 import { PreferencesHead } from '../preferences/head.tsx'
@@ -21,6 +22,7 @@ import {
   onShiftFrom,
   readReturnPlace,
   settingsTarget,
+  type ReturnPlace,
   type SettingsGroup,
 } from './settings-find.ts'
 import { SettingsSide } from './settings-side.tsx'
@@ -367,23 +369,45 @@ test('a setting that is present but cannot take focus is reported as missing', (
 })
 
 test('afterNavigation forgets the saved step when a new page overwrites it from earlier in history', () => {
-  // Reviewer's steps: Inbox (0) -> Preferences (1) -> Waiting on you (2) -> ⌘[ (1) -> Appearance (2) -> Hooks (3) -> Back to app.
-  const waiting = { path: '/waiting', choices: '', step: 2 }
-  // ⌘[ back to Preferences (step 1, came: 'back') keeps the step because forward entry still exists.
-  const afterBack = afterNavigation(waiting, 'back', 1)
-  expect(afterBack).toEqual(waiting)
-  // Opening Appearance (step 2, came: 'new') overwrites step 2: forget the step, keep the address.
-  const afterAppearance = afterNavigation(afterBack, 'new', 2)
-  expect(afterAppearance).toEqual({ path: '/waiting', choices: '', step: undefined })
-  // Opening Hooks (step 3, came: 'new') keeps the address without a step, so Back to app goes straight to /waiting.
-  const afterHooks = afterNavigation(afterAppearance, 'new', 3)
-  expect(settingsTarget(afterHooks, 3, '/waiting')).toEqual({ kind: 'to', address: '/waiting' })
+  for (const late of [false, true]) {
+    let row = begin('/inbox')
+    const browser = mirror(0)
+    browser.show(current(row), false)
+    const push = (address: string) => {
+      row = change(row, { push: address })
+      return browser.show(current(row), true)
+    }
+    const preferences = push('/preferences')
+    push('/waiting')
+    let before: ReturnPlace | undefined = { path: '/waiting', choices: '', step: current(row).at }
+    expect(browser.go(current(row), -1)).toBe(true)
+    const pop = () => {
+      row = browser.pop(row, preferences)
+      browser.show(current(row), false)
+      before = afterNavigation(before, 'back', current(row).at)
+    }
+    if (!late) {
+      pop()
+      expect(before.step).toBe(2)
+    }
+    for (const page of ['/preferences/look', '/crew/hooks']) {
+      push(page)
+      before = afterNavigation(before, 'new', current(row).at)
+    }
+    if (late) pop()
+    else expect(before?.step).toBeUndefined()
+    const tab = current(row)
+    expect(addressOfTab(tab)).toBe('/crew/hooks')
+    const move = settingsTarget(before, tab.at, '/home', tab.entries)
+    expect(move?.kind === 'by' ? addressOfTab(current(change(row, { by: move.steps }))) : move?.address).toBe('/waiting')
+  }
 
   // Normal path: Inbox (0) -> Preferences (1) -> Appearance (2) -> Hooks (3) keeps step 0 and steps back cleanly.
   const inbox = { path: '/inbox', choices: '', step: 0 }
   const normal = afterNavigation(afterNavigation(afterNavigation(inbox, 'new', 1), 'new', 2), 'new', 3)
   expect(normal).toEqual(inbox)
   expect(settingsTarget(normal, 3, '/waiting')).toEqual({ kind: 'by', steps: -3 })
+  expect(settingsTarget({ ...inbox, step: 1 }, 2, '/waiting', ['/inbox', '/preferences', '/crew/hooks'])).toEqual({ kind: 'by', steps: -2 })
 })
 
 test('nextAgentAfter moves focus to the agent standing in that spot, or returns undefined when none are left', () => {

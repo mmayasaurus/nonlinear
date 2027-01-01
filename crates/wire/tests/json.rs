@@ -136,6 +136,11 @@ fn a_call_reads_as_it_is_written() {
 
 #[test]
 fn what_can_be_left_out_means_no() {
+    let folders: Vec<nonlinear_wire::DocsPlace> = from_value(json!([{
+        "id":1, "revision":0, "name":"Notes", "agents":true, "hidden":false
+    }]))
+    .unwrap();
+    assert!(!folders[0].write && !folders[0].agent_write);
     let short = json!({ "claim": { "id": "TST-1" } });
     let Op::Claim { anyway, with, .. } = from_value(short).unwrap() else {
         panic!("a claim");

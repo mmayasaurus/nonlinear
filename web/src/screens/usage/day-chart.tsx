@@ -11,6 +11,7 @@ export interface DayBar {
   /** `null`: not known. Then a dotted line stands there and no bar, and it says so. A day with 0
       has neither. */
   up: number | null
+  unknown?: string
   down?: number | null
   /** What the number is only a part of, such as "on 3 of 7 days". */
   part?: string
@@ -55,7 +56,7 @@ export function DayChart({ label, bars, height, top, lines = [], say, named, up,
   const tell = (bar: DayBar | undefined) => {
     if (!bar) return []
     const one = (n: number | null | undefined, what: string) =>
-      n === null || n === undefined ? { n: capital(unknown), what: '' } : { n: say(n), what: bar.part === undefined ? what : `${what}, ${bar.part}` }
+      n === null || n === undefined ? { n: bar.unknown ?? capital(unknown), what: '' } : { n: say(n), what: bar.part === undefined ? what : `${what ? what + ', ' : ''}${bar.part}` }
     return [one(bar.up, up), ...(down === undefined ? [] : [one(bar.down, down)])]
   }
   const words = (i: number) => {
@@ -83,7 +84,7 @@ export function DayChart({ label, bars, height, top, lines = [], say, named, up,
           {lines.map((line) => (
             <g key={line}>
               <line x1="0" x2="100%" y1={share(top - line, top)} y2={share(top - line, top)} />
-              <text x="-9" y={share(top - line, top)} dy="0.35em">{say(line).replace('.0', '')}</text>
+              <text x="-9" y={share(top - line, top)} dy="0.35em">{say(line).replace(/\.0(?=[MB]$)/, '')}</text>
             </g>
           ))}
         </svg>
@@ -107,8 +108,10 @@ export function DayChart({ label, bars, height, top, lines = [], say, named, up,
           onBlur={() => {
             setAt(null)
           }}
+          onPointerEnter={point}
           onPointerMove={point}
           onPointerDown={point}
+          onPointerCancel={() => { setAt(null) }}
           onPointerLeave={() => {
             setAt(null)
           }}
@@ -194,7 +197,7 @@ function Bar({ at, of, y, long }: { at: number; of: number; y: number; long: num
 /** In the middle over its bar. More than two letters over the last one would stand out at the
     right, so they end there. */
 const nameAt = (i: number, of: number) => (words: string) =>
-  i === of - 1 && words.length > 2 ? { right: 0 } : { left: share(i + 0.5, of), transform: 'translateX(-50%)' }
+  i === of - 1 && words.length > (of > 14 ? 1 : 2) ? { right: 0 } : { left: share(i + 0.5, of), transform: 'translateX(-50%)' }
 
 /** A date under every so many bars, and "Today" under the last. */
 function Dates({ bars }: { bars: readonly DayBar[] }) {

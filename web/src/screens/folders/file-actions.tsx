@@ -6,8 +6,8 @@ import { Menu, MenuItem } from '../../parts/menu.tsx'
 import { useDrafts, useNotNow, useSend } from '../../store/hooks.tsx'
 import type { DocsEdit } from '../../wire/DocsEdit.ts'
 import type { DocsPlace } from '../../wire/DocsPlace.ts'
-import { plainName } from '../files/kinds.ts'
 import { folderHref } from '../find/leads.ts'
+import { AsNamed } from '../said/folder-name.tsx'
 import { Refused } from '../said/refused.tsx'
 import { useGo, useWords } from '../shell/router.tsx'
 import { useUndoing } from '../shell/undoing.tsx'
@@ -62,8 +62,7 @@ function Ask({ action, base, place, path, close, off }: Props & { action: Action
   const parent = action === 'create' ? path : folderOf(path)
   const target = parent ? `${parent}/${name}` : name
   const trash = action === 'trash'
-  const title = trash ? `Move ${plainName(last(path))} to the Mac’s Trash?`
-    : action === 'create' ? `New file in ${plainName(last(parent) || place.name)}` : `Rename ${plainName(original)}`
+  const title = trash ? 'Move file to the Mac’s Trash?' : action === 'create' ? 'New file' : 'Rename file'
   const invalid = /[\\/:]/.test(name) || name.trim() !== name || name === '.' || name === '..'
   const disabled = !trash && (!name || name === original || invalid)
   const submit = () => {
@@ -85,6 +84,7 @@ function Ask({ action, base, place, path, close, off }: Props & { action: Action
         {trash ? 'Move to Trash' : action === 'create' ? 'Create' : 'Rename'}
       </Button>
     </>}>
+      <p><AsNamed>{action === 'create' ? last(parent) || place.name : last(path)}</AsNamed></p>
       {trash ? <p>Nonlinear keeps a copy in Changes by Nonlinear so you can restore the file.</p> : (
         <Field autoFocus label="File name" hideLabel value={name} onChange={(value) => {
           changed()

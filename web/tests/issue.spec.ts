@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { expectNoBarriers, paste, pointAt, twoPalettes, typeBehind } from './gallery.ts'
+import { expectNoBarriers, inLooks, paste, pointAt, twoPalettes, typeBehind } from './gallery.ts'
 import { selectAll } from './keys.ts'
 import { isOnlySlow } from './said.ts'
 
@@ -184,7 +184,8 @@ test.describe('to look at', () => {
       })
       if (name) reached.add(name)
     }
-    const wanted = await all.evaluateAll((them) => them.map((it) => it.getAttribute('aria-label') ?? it.textContent))
+    // A line's "…" opens with ⇧F10 on the line too, so Tab passes it by.
+    const wanted = await all.evaluateAll((them) => them.filter((it) => !it.matches('[data-action-button]')).map((it) => it.getAttribute('aria-label') ?? it.textContent))
     expect(wanted.filter((name) => name && !reached.has(name))).toEqual([])
   })
 
@@ -2143,6 +2144,7 @@ test('the menu of the issue, and files that are dropped on the page', async ({ p
   await open(page)
   for (const name of ['Copy as Markdown', 'Copy branch name', 'Move to another team…', 'Flag issue', 'Move to Trash…']) {
     await button(page, 'More about TST-14').click()
+    if (name.startsWith('Copy ')) await page.getByRole('menuitem', { name: 'Copy', exact: true }).click()
     await page.getByRole('menuitem', { name }).click()
     await expect(page.getByRole('menu')).toHaveCount(0)
   }
@@ -2247,6 +2249,7 @@ test('while Nonlinear doesn’t answer nothing is sent, what is written can stil
   await expectCalls(page)
   await button(page, 'More about TST-21').click()
   await expect(page.getByRole('menuitem', { name: /Move to Trash/ })).toBeDisabled()
+  await page.getByRole('menuitem', { name: 'Copy', exact: true }).click()
   await page.getByRole('menuitem', { name: 'Copy as Markdown' }).click()
   await expectCalls(page, ['copy as Markdown'])
 })
@@ -2327,7 +2330,7 @@ test('below the owner’s comment stands how far it got', async ({ page }) => {
   await expect(page.locator('.issue-said', { hasText: 'Show me the 200' })).toContainText(/agent-a read it at /)
 })
 
-for (const mode of ['light', 'dark'] as const) {
+for (const mode of inLooks(['light', 'dark'] as const)) {
   test(`the talk on the issue can be read, in a small window too, ${mode}`, async ({ page }) => {
     await page.setViewportSize({ width: 960, height: 640 })
     await open(page, 'page', { talk: '1', mode })

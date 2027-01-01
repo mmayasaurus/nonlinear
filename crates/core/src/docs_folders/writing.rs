@@ -17,6 +17,53 @@ use crate::{
     Actor, CoreError, Ctx, Store, ask_disk, code::holds_passwords, files::folder_text, home,
 };
 
+pub(crate) struct Grant {
+    id: i64,
+    revision: i64,
+    crew: Option<i64>,
+}
+
+impl Grant {
+    pub(crate) fn allowed(&self, c: &rusqlite::Connection) -> Result<bool, CoreError> {
+        let Self { id, revision, crew } = self;
+        Ok(c.query_row(
+            &format!(
+                "SELECT EXISTS(SELECT 1 FROM docs_folders
+                 WHERE id=?1 AND revision=?3 AND write_allowed AND trashed_at IS NULL
+                   AND (?2 IS NULL OR agents=2)
+                   AND (project_id IS NULL OR project_id IN ({})))",
+                super::allowed_projects()
+            ),
+            params![id, crew, revision],
+            |r| r.get(0),
+        )?)
+    }
+}
+
+fn too_large() -> CoreError {
+    CoreError::Invalid(
+        "This file is too large to edit in Docs (over 1 MB). Edit it in another app.".into(),
+    )
+}
+
+fn agent_document(path: &str, text: &str) -> bool {
+    matches!(
+        Path::new(path)
+            .extension()
+            .and_then(|s| s.to_str())
+            .map(str::to_ascii_lowercase)
+            .as_deref(),
+        Some("md" | "markdown" | "txt" | "text" | "csv" | "tsv" | "log")
+    ) && !text.trim_start_matches('\u{feff}').starts_with("#!")
+}
+
+fn only_documents() -> CoreError {
+    CoreError::Forbidden(
+        "Agents can edit only non-executable documents. Ask the owner to edit this file in Docs."
+            .into(),
+    )
+}
+
 fn changed() -> CoreError {
     CoreError::Invalid(
         "The folder or file changed. Reopen it and compare your draft before saving.".into(),
@@ -138,6 +185,7 @@ impl Store {
                     before: r.get(5)?,
                     after: r.get(6)?,
                     outside: None,
+                    oversized_copy: None,
                 });
             }
             Ok((total, found))
@@ -146,7 +194,11 @@ impl Store {
             && one.action == DocsAction::Edit
             && let Some(before) = &one.before
         {
-            one.outside = self.old_writer(&folder, one.id, &one.path, before)?;
+            match self.old_writer(&folder, one.id, &one.path, before)? {
+                Some(CopyState::Preview(text)) => one.outside = Some(text),
+                Some(CopyState::Oversized(name)) => one.oversized_copy = Some(name),
+                _ => (),
+            }
         }
         Ok((total, found))
     }
@@ -160,7 +212,7 @@ impl Store {
         change: i64,
         path: &str,
         before: &str,
-    ) -> Result<Option<String>, CoreError> {
+    ) -> Result<Option<CopyState>, CoreError> {
         if !folder.write || !inside(path) || holds_passwords(path, &[]) {
             return Ok(None);
         }
@@ -188,18 +240,26 @@ impl Store {
             return Ok(None);
         };
         let place = folder.clone();
-        let read = ask_disk(Path::new(&folder.path), move || copy.look(&place, None));
-        let Some(Ok(CopyState::Preview(text))) = read else {
-            return Ok(None);
-        };
-        if text == before || holds_passwords(path, text.as_bytes()) {
-            return Ok(None);
-        }
-        Ok(Some(text))
+        let read = ask_disk(Path::new(&folder.path), move || {
+            copy.look(&place, None, &|_| false)
+        });
+        Ok(match read {
+            Some(Ok(CopyState::Preview(text)))
+                if text == before || holds_passwords(path, text.as_bytes()) =>
+            {
+                None
+            }
+            Some(Ok(copy)) => Some(copy),
+            _ => None,
+        })
     }
 
     /// Each round checks up to eight eligible copies, skipping those already recorded.
-    pub fn clear_docs_copies(&self, before: Option<i64>) -> Result<Option<i64>, CoreError> {
+    pub fn clear_docs_copies(
+        &self,
+        before: Option<i64>,
+        unused: impl Fn(&Path) -> bool + Send + Clone + 'static,
+    ) -> Result<Option<i64>, CoreError> {
         const BATCH: usize = 8;
         let check = self.before_pause();
         let until = self.now().saturating_sub(3_600_000);
@@ -272,8 +332,15 @@ impl Store {
             let Some(original) = original else { continue };
             check()?;
             let place = folder.clone();
+            let unused = unused.clone();
+            let grant = self.hold_docs_grant(Grant {
+                id: folder.id,
+                revision: folder.revision,
+                crew: None,
+            })?;
             match ask_disk(Path::new(&folder.path), move || {
-                copy.look(&place, Some(&original))
+                let _grant = grant;
+                copy.look(&place, Some(&original), &unused)
             }) {
                 Some(Ok(CopyState::Finished(state))) => done.push((*id, state)),
                 // Keep moving past a busy disk. Try it again next time around.
@@ -345,19 +412,16 @@ impl Store {
         };
         let (words, through_old_file) = if saved != current && removed(&before, &saved, current) {
             (saved, false)
-        } else if let Some(other) = self.old_writer(folder, change, path, &before)? {
+        } else if let Some(CopyState::Preview(other)) =
+            self.old_writer(folder, change, path, &before)?
+        {
             (other, true)
         } else {
             return Ok(None);
         };
-        let draft = folder_text(
-            path,
-            &before,
-            current,
-            words.strip_prefix('\u{feff}').unwrap_or(&words),
-        )
-        .ok()
-        .filter(|s| !holds_passwords(path, s.as_bytes()));
+        let draft = folder_text(path, &before, current, &words)
+            .ok()
+            .filter(|s| !holds_passwords(path, s.as_bytes()));
         if draft.as_deref() == Some(current) {
             return Ok(None);
         }
@@ -417,6 +481,11 @@ impl Store {
             .into_iter()
             .find(|f| f.id == id && (crew.is_none() || f.agent_write))
             .ok_or_else(changed)?;
+        if let DocsEdit::Text { base, text, .. } | DocsEdit::Recreate { base, text, .. } = edit
+            && base.len().max(text.len()) as u64 > super::TEXT
+        {
+            return Err(too_large());
+        }
         let input = (id, revision, edit);
         if self.has_answered(ctx)? {
             let saved = self.write(ctx, "write_docs_text", &input, |_| {
@@ -521,7 +590,9 @@ impl Store {
                 }
                 let file = root.file(&item).map_err(opening)?;
                 let text = read_text(&file).map_err(|err| {
-                    if err.kind() == io::ErrorKind::InvalidData {
+                    if err.kind() == io::ErrorKind::FileTooLarge {
+                        too_large()
+                    } else if err.kind() == io::ErrorKind::InvalidData {
                         CoreError::Invalid(
                             "This file isn’t plain UTF-8 text. Edit it in another app.".into(),
                         )
@@ -529,11 +600,11 @@ impl Store {
                         opening(err)
                     }
                 })?;
-                Ok((
-                    text,
-                    Some(home::number(&file.metadata().map_err(opening)?)),
-                    parent,
-                ))
+                let info = file.metadata().map_err(opening)?;
+                if crew.is_some() && (!agent_document(&item, &text) || info.mode() & 0o111 != 0) {
+                    return Err(only_documents());
+                }
+                Ok((text, Some(home::number(&info)), parent))
             })
             .ok_or_else(changed)??
         };
@@ -547,12 +618,7 @@ impl Store {
                         "The file or its permissions changed. Read it again with non folder before editing.".into(),
                     ));
                 }
-                folder_text(
-                    path,
-                    &original,
-                    &original,
-                    text.strip_prefix('\u{feff}').unwrap_or(text),
-                )?
+                folder_text(path, &original, &original, text)?
             }
             (DocsEdit::Text { base, text, .. }, _) => folder_text(path, base, &original, text)?,
             (DocsEdit::Create { .. }, _) => String::new(),
@@ -569,10 +635,13 @@ impl Store {
             ) if current.as_deref() == identity.map(|_| original.as_str()) => match version {
                 DocsVersion::After => old.after.clone(),
                 DocsVersion::Before => old.before.clone(),
-                DocsVersion::Outside(seen) => self
-                    .old_writer(&folder, *change, path, &old.before)?
-                    .filter(|text| text == seen)
-                    .ok_or_else(changed)?,
+                DocsVersion::Outside(seen) => {
+                    match self.old_writer(&folder, *change, path, &old.before)? {
+                        Some(CopyState::Preview(text)) if &text == seen => text,
+                        Some(CopyState::Oversized(_)) => return Err(too_large()),
+                        _ => return Err(changed()),
+                    }
+                }
             },
             (DocsEdit::Restore { .. }, Some(old))
                 if old.after == original && old.matches(identity) =>
@@ -585,6 +654,12 @@ impl Store {
                 ));
             }
         };
+        if replacement.len() as u64 > super::TEXT {
+            return Err(too_large());
+        }
+        if crew.is_some() && !agent_document(path, &replacement) {
+            return Err(only_documents());
+        }
         if holds_passwords(path, replacement.as_bytes()) {
             return Err(private());
         }
@@ -601,23 +676,11 @@ impl Store {
         }
         // Check current project membership inside the same transaction as
         // the recovery copy, then again before handing anything to the disk.
-        let allowed = |c: &rusqlite::Connection| -> Result<bool, CoreError> {
-            Ok(c.query_row(
-                &format!(
-                    "SELECT EXISTS(SELECT 1 FROM docs_folders
-                 WHERE id=?1 AND revision=?3 AND write_allowed AND trashed_at IS NULL
-                   AND (?2 IS NULL OR agents=2)
-                   AND (project_id IS NULL OR project_id IN ({})))",
-                    super::allowed_projects()
-                ),
-                params![id, crew, revision],
-                |r| r.get(0),
-            )?)
-        };
+        let grant = Grant { id, revision, crew };
         let staged = crate::new_key(".nonlinear-")?;
         let mut first = false;
         let number = self.write(ctx, "write_docs_text", &input, |tx| {
-            if !allowed(tx.conn)? {
+            if !grant.allowed(tx.conn)? {
                 return Err(changed());
             }
             let mut about = json!({"docs_folder":id,"action":action});
@@ -639,14 +702,14 @@ impl Store {
             return self.confirmed_docs_change(number).map(Some);
         }
         // Recheck the grant as well as both copies after the commit.
+        let grant = self.hold_docs_grant(grant)?;
         let kept: bool = self.read(|c| {
-            Ok(allowed(c)?
-                && c.query_row(
-                    "SELECT EXISTS(SELECT 1 FROM docs_changes
+            Ok(c.query_row(
+                "SELECT EXISTS(SELECT 1 FROM docs_changes
                  WHERE id=?1 AND original=?2 AND replacement=?3)",
-                    params![number, original, replacement],
-                    |r| r.get(0),
-                )?)
+                params![number, original, replacement],
+                |r| r.get(0),
+            )?)
         })?;
         if !kept {
             return Err(changed());
@@ -659,11 +722,18 @@ impl Store {
             identity,
             parent,
             staged,
+            #[cfg(feature = "testing")]
+            before_exchange: self
+                .before_docs_exchange
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .take(),
             started: Instant::now(),
         };
         let place = folder.clone();
         let identity = ask_disk(Path::new(&folder.path), move || {
-            change.apply(&place, to_trash)
+            let _grant = grant;
+            change.apply(&place, crew.is_some(), to_trash)
         })
         .ok_or(CoreError::DocsUncertain)?
         .map_err(|err| {
@@ -701,6 +771,7 @@ impl Store {
 
 enum CopyState {
     Preview(String),
+    Oversized(String),
     Finished(&'static str),
 }
 
@@ -730,7 +801,12 @@ impl Displaced {
         })
     }
 
-    fn look(&self, folder: &DocsFolder, clear_if: Option<&str>) -> io::Result<CopyState> {
+    fn look(
+        &self,
+        folder: &DocsFolder,
+        clear_if: Option<&str>,
+        unused: &dyn Fn(&Path) -> bool,
+    ) -> io::Result<CopyState> {
         let started = Instant::now();
         let root = folder.open()?;
         let (parent, name) = split(&self.path);
@@ -751,8 +827,17 @@ impl Displaced {
         }
         let then = file.metadata()?.modified()?;
         let text = match read_text(&file) {
-            Err(error) if clear_if.is_some() && error.kind() == io::ErrorKind::InvalidData => {
+            Err(error)
+                if clear_if.is_some()
+                    && matches!(
+                        error.kind(),
+                        io::ErrorKind::InvalidData | io::ErrorKind::FileTooLarge
+                    ) =>
+            {
                 return Ok(CopyState::Finished("changed"));
+            }
+            Err(error) if error.kind() == io::ErrorKind::FileTooLarge => {
+                return Ok(CopyState::Oversized(name.to_string()));
             }
             result => result?,
         };
@@ -760,8 +845,13 @@ impl Displaced {
             file.metadata()?.modified()? == then && number(&root.file(&self.path)?)? == self.source,
         )?;
         if clear_if == Some(&text) {
+            // Advisory locks alone do not protect an editor's open descriptor.
+            if !unused(&root.path().join(&self.path)) {
+                return Err(io::ErrorKind::WouldBlock.into());
+            }
             same(
-                number(&dir)? == number(&root.directory(parent)?)?
+                read_text(&file)? == text
+                    && number(&dir)? == number(&root.directory(parent)?)?
                     && sibling(&dir, name)? == self.source
                     && file.metadata()?.modified()? == then
                     && started.elapsed() < Duration::from_secs(3),
@@ -796,8 +886,12 @@ fn removed(before: &str, saved: &str, current: &str) -> bool {
 
 fn read_text(mut file: &File) -> io::Result<String> {
     file.rewind()?;
-    let mut text = String::new();
-    file.read_to_string(&mut text)?;
+    let mut bytes = Vec::new();
+    file.take(super::TEXT + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > super::TEXT {
+        return Err(io::ErrorKind::FileTooLarge.into());
+    }
+    let text = String::from_utf8(bytes).map_err(|_| io::ErrorKind::InvalidData)?;
     if text.contains('\0') {
         return Err(io::ErrorKind::InvalidData.into());
     }
@@ -920,6 +1014,8 @@ struct Change {
     identity: Option<Identity>,
     parent: Identity,
     staged: String,
+    #[cfg(feature = "testing")]
+    before_exchange: Option<Box<dyn FnOnce() + Send>>,
     started: Instant,
 }
 
@@ -990,6 +1086,7 @@ impl Change {
     fn apply(
         self,
         folder: &DocsFolder,
+        agent: bool,
         to_trash: impl FnOnce(&Path) -> io::Result<()>,
     ) -> io::Result<Option<Identity>> {
         let root = folder.open()?;
@@ -1104,8 +1201,15 @@ impl Change {
         let now = number(&next)?;
         same(read_text(&next)? == self.replacement && now == sibling(&dir, staged)?)?;
         if let Some((file, _, was)) = &old {
+            if agent {
+                same((file.metadata()?.mode() | next.metadata()?.mode()) & 0o111 == 0)?;
+            }
             same(read_text(file)? == self.original && *was == number(&root.file(&self.path)?)?)?;
             check()?;
+            #[cfg(feature = "testing")]
+            if let Some(run) = self.before_exchange {
+                run();
+            }
             // Retain the displaced inode. A program may still be writing
             // through an open descriptor when the exchange finishes.
             fs::renameat_with(&dir, staged, &dir, name, RenameFlags::EXCHANGE)?;

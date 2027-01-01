@@ -223,7 +223,7 @@ fn join_text(
     let bom = "\u{feff}";
     let base = pages::plain_ends(old.strip_prefix(bom).unwrap_or(old));
     let now = pages::plain_ends(current.strip_prefix(bom).unwrap_or(current));
-    let next = pages::plain_ends(text);
+    let next = pages::plain_ends(text.strip_prefix(bom).unwrap_or(text));
     if next == base || next == now {
         return Ok(current.to_string());
     }

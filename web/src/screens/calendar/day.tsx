@@ -1,3 +1,4 @@
+import { NewHere } from '../../parts/actions/actions.tsx'
 import { useRef, useState, type CSSProperties, type ReactElement } from 'react'
 import { useDrop } from 'react-aria/useDrop'
 import { Button as Pressed } from 'react-aria-components/Button'
@@ -146,7 +147,7 @@ export function Day({ onNewDay, off, newStop, one: { day, issues, more }, all, t
   return (
     <div
       {...taking}
-      className="calendar-day"
+      data-actions={onNewDay ? true : undefined} className="calendar-day"
       data-day={day}
       data-far={isFar || undefined}
       data-over={day < today || undefined}
@@ -156,6 +157,7 @@ export function Day({ onNewDay, off, newStop, one: { day, issues, more }, all, t
       <span className="calendar-day-head" aria-hidden={!onNewDay || undefined}>
         {/* The first day of the next month says which one that is. */}
         <DayNumber {...{ day, today, onNewDay, off, newStop }}>{number === 1 && isFar && !isFirst && `${shortMonths[Number(month) - 1] ?? ''} `}{number}</DayNumber>
+        {onNewDay && <NewHere name={name} label="New issue due this day" add={() => { onNewDay(day) }} off={off} />}
         {late > 0 && <span className="calendar-late" aria-hidden="true">{late} late</span>}
       </span>
       <GridList

@@ -57,7 +57,7 @@ test('paging keeps the file in the tree and a second window sees new settings', 
   await page.getByRole('button', { name: 'Add this folder' }).click()
   const listing = page.locator('.folder-column')
   const rows = listing.locator('tbody tr')
-  await expect(listing.getByRole('heading')).toContainText('202 items')
+  await expect(listing.getByRole('heading', { name: '202 items' })).toBeVisible()
   await expect(rows).toHaveCount(200)
   await expect(rows.first()).toContainText('z-folder')
   await rows.last().scrollIntoViewIfNeeded()

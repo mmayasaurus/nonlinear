@@ -68,8 +68,10 @@ pub struct DocsPlace {
     pub name: String,
     pub project: Option<i64>,
     pub agents: bool,
+    #[serde(default)]
     pub agent_write: bool,
     pub hidden: bool,
+    #[serde(default)]
     pub write: bool,
     pub path: Option<String>,
 }
@@ -207,6 +209,9 @@ pub struct DocsChange {
     pub before: Option<String>,
     pub after: Option<String>,
     pub outside: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub oversized_copy: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

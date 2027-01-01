@@ -251,7 +251,7 @@ test.describe('looking through a folder', () => {
   test('signs that turn letters around are in no name that is shown', async ({ page }) => {
     await open(page, { turned: '', open: 'Work' })
     await expect(page.getByRole('main').getByRole('table').getByRole('link')).toHaveText('photognp.js')
-    await line(page, 'Work').getByRole('button').click()
+    await line(page, 'Work').getByRole('button', { name: /^Expand/ }).click()
     await line(page, 'photognp.js').click()
     await expect(where(page)).toHaveText('photognp.js')
     // Neither for VoiceOver.
@@ -261,7 +261,7 @@ test.describe('looking through a folder', () => {
 
   test('the sign before a folder unfolds it and opens nothing', async ({ page }) => {
     await open(page)
-    await line(page, 'Work').getByRole('button').click()
+    await line(page, 'Work').getByRole('button', { name: /^Expand/ }).click()
     await expect(line(page, 'Colors')).toBeVisible()
     await expect(where(page)).toHaveText('Notes')
   })

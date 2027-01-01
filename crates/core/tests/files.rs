@@ -65,6 +65,10 @@ fn an_edit_keeps_the_original_and_joins_only_separate_changes() {
     for (name, middle) in [("words.md", "\r\n\r\n"), ("words.txt", "\r\n")] {
         let original = format!("\u{feff}first{middle}last\r\n");
         let file = attach(&b, &id, name, &original);
+        b.store
+            .attach_text(&owner_ctx(), file, 1, &original)
+            .unwrap();
+        assert_eq!(b.store.attached_file(file, None).unwrap().version, 1);
         let new = original.replace("first", "earlier");
         attach_as(&b, &agent.ctx(), &id, name, &new);
         let edit = |text: &str| b.store.attach_text(&owner_ctx(), file, 1, text);
@@ -2303,15 +2307,41 @@ fn a_folder_save_keeps_both_writers_and_only_restores_over_its_own_version() {
             .map(|e| e.path())
             .collect::<Vec<_>>()
     };
+    // An editor opened the current file before our next save and ignores advisory locks.
+    let late_path = dir.path().join("late.txt");
+    fs::write(&late_path, "first").unwrap();
+    let mut late = fs::OpenOptions::new()
+        .append(true)
+        .open(&late_path)
+        .unwrap();
+    let late_save = b
+        .store
+        .write_docs_text(
+            &owner_ctx(),
+            id,
+            0,
+            &DocsEdit::Text {
+                path: "late.txt".into(),
+                base: "first".into(),
+                text: "second".into(),
+            },
+            |_| unreachable!(),
+        )
+        .unwrap();
     let all = copies();
+    let held = all
+        .iter()
+        .find(|p| p.metadata().unwrap().ino() == late.metadata().unwrap().ino())
+        .unwrap()
+        .clone();
     assert!(all.len() > 2);
     b.clock.advance(3_599_999);
-    b.store.clear_docs_copies(None).unwrap();
+    b.store.clear_docs_copies(None, |_| unreachable!()).unwrap();
     assert_eq!(copies().len(), all.len());
     // Even identical bytes under a recorded name don't make it ours.
     let replaced = all
         .iter()
-        .find(|p| p.metadata().unwrap().ino() != open.metadata().unwrap().ino())
+        .find(|p| **p != held && p.metadata().unwrap().ino() != open.metadata().unwrap().ino())
         .unwrap();
     let moved = dir.path().join("mine.txt");
     fs::rename(replaced, &moved).unwrap();
@@ -2328,20 +2358,46 @@ fn a_folder_save_keeps_both_writers_and_only_restores_over_its_own_version() {
         })
         .unwrap();
     assert_eq!(copies().len(), all.len());
-    let quiet_round = || {
+    let quiet_round = |still_open: bool| {
+        let busy = held.file_name().unwrap().to_owned();
         let mut before = None;
-        while let Some(next) = b.store.clear_docs_copies(before).unwrap() {
+        while let Some(next) = b
+            .store
+            .clear_docs_copies(before, {
+                let busy = busy.clone();
+                move |path| !still_open || path.file_name() != Some(&busy)
+            })
+            .unwrap()
+        {
             before = Some(next);
         }
     };
-    quiet_round();
-    assert_eq!(copies().len(), 2);
+    quiet_round(true);
+    late.write_all(b" and still writing").unwrap();
+    drop(late);
+    assert_eq!(
+        fs::read_to_string(&held).unwrap(),
+        "first and still writing"
+    );
+    // The same writer may have grown its copy beyond what Docs can preview.
+    fs::write(&held, vec![b'x'; 1024 * 1024 + 1]).unwrap();
+    let previous = b
+        .store
+        .docs_changes(&owner_ctx(), id, Some(late_save))
+        .unwrap();
+    assert!(previous[0].outside.is_none());
+    assert_eq!(
+        previous[0].oversized_copy.as_deref(),
+        held.file_name().unwrap().to_str()
+    );
+    assert_eq!(copies().len(), 3);
     assert!(replaced.exists());
     assert!(outside().contains("more"));
     // Once another writer changed the copy, even putting the exact
     // original bytes back can't make a later round take it away.
     open.set_len(original_size).unwrap();
-    quiet_round();
+    quiet_round(false);
+    assert_eq!(held.metadata().unwrap().len(), 1024 * 1024 + 1);
     assert_eq!(open.metadata().unwrap().nlink(), 1);
     let kept = b.store.docs_changes(&owner_ctx(), id, None).unwrap();
     assert_eq!(kept.last().map(|change| change.id), Some(save));
@@ -2367,6 +2423,78 @@ fn a_folder_save_keeps_both_writers_and_only_restores_over_its_own_version() {
             Ok(())
         })
         .unwrap();
+}
+
+#[test]
+fn a_folder_grant_cannot_be_revoked_in_the_middle_of_an_exchange() {
+    use nonlinear_core::docs_folders::DocsSettings;
+    use nonlinear_wire::DocsEdit;
+    let b = Bench::quick();
+    let (dir, picked) = common::bin::pick_docs_folder(&b);
+    let agent = b.agent("agent-a", "test");
+    let id = b
+        .store
+        .save_docs_folder(
+            &owner_ctx(),
+            &picked,
+            DocsSettings {
+                agents: true,
+                agent_write: true,
+                write: true,
+                ..Default::default()
+            },
+            false,
+            &(),
+        )
+        .unwrap();
+    let place = &b.store.docs_folders(&owner_ctx()).unwrap()[0];
+    let file = dir.path().join("note.txt");
+    fs::write(&file, "first").unwrap();
+    let edit = DocsEdit::Text {
+        path: "note.txt".into(),
+        base: place.edit_stamp("note.txt", "first"),
+        text: "second".into(),
+    };
+    let revoke = || {
+        b.store.save_docs_folder(
+            &owner_ctx(),
+            place,
+            DocsSettings {
+                write: true,
+                agents: true,
+                ..Default::default()
+            },
+            false,
+            &(),
+        )
+    };
+    let (in_place, at) = mpsc::channel();
+    let (resume, wait) = mpsc::channel();
+    *b.store.before_docs_exchange.lock().unwrap() = Some(Box::new(move || {
+        in_place.send(()).unwrap();
+        wait.recv_timeout(Duration::from_secs(5)).unwrap();
+    }));
+    thread::scope(|scope| {
+        let saving = scope.spawn(|| {
+            b.store
+                .write_docs_text(&agent.ctx(), id, 0, &edit, |_| unreachable!())
+        });
+        at.recv_timeout(Duration::from_secs(5)).unwrap();
+        let during = revoke();
+        resume.send(()).unwrap();
+        saving.join().unwrap().unwrap();
+        assert!(
+            during.is_err(),
+            "the grant was revoked before the edit landed"
+        );
+    });
+    revoke().unwrap();
+    assert!(
+        b.store
+            .write_docs_text(&agent.ctx(), id, 0, &edit, |_| unreachable!())
+            .is_err()
+    );
+    assert_eq!(fs::read_to_string(file).unwrap(), "second");
 }
 
 #[test]
@@ -2462,4 +2590,46 @@ fn a_folder_save_needs_its_copy_and_never_repeats_an_unconfirmed_swap() {
     );
     assert_eq!(dir.path().read_dir().unwrap().count(), entries);
     assert_eq!(fs::read_to_string(&file).unwrap(), "before");
+}
+
+#[test]
+fn a_folder_save_never_reads_or_writes_oversized_text() {
+    use nonlinear_wire::DocsEdit;
+    let b = Bench::quick();
+    let (dir, picked) = common::bin::pick_docs_folder(&b);
+    let id = b
+        .store
+        .save_docs_folder(
+            &owner_ctx(),
+            &picked,
+            nonlinear_core::docs_folders::DocsSettings {
+                write: true,
+                ..Default::default()
+            },
+            false,
+            &(),
+        )
+        .unwrap();
+    let file = dir.path().join("one.txt");
+    let large = "a".repeat(1024 * 1024 + 1);
+    for (base, text) in [(&large[..], "after"), ("before", &large[..])] {
+        fs::write(&file, base).unwrap();
+        let edit = DocsEdit::Text {
+            path: "one.txt".into(),
+            base: "before".into(),
+            text: text.into(),
+        };
+        let error = b
+            .store
+            .write_docs_text(&owner_ctx(), id, 0, &edit, |_| unreachable!())
+            .unwrap_err();
+        assert!(error.to_string().contains("too large"));
+        assert_eq!(fs::read_to_string(&file).unwrap(), base);
+        assert!(
+            b.store
+                .docs_changes(&owner_ctx(), id, None)
+                .unwrap()
+                .is_empty()
+        );
+    }
 }

@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page } from '@playwright/test'
 import { button, called, enter, expectGood, looks, open, others, shown, take, test } from './planning.ts'
-import { pointAt, press } from './gallery.ts'
+import { inLooks, pointAt, press } from './gallery.ts'
 
 // The overview of a project: its milestones, its graph, its latest update and what is set.
 
@@ -167,7 +167,7 @@ const middle = async (one: Locator): Promise<[number, number]> => {
 }
 
 test('the line of what has begun can be told from the page', async ({ page }) => {
-  for (const mode of ['light', 'dark']) {
+  for (const mode of inLooks(['light', 'dark'])) {
     await open(page, 'ProjectPlan', { mode })
     const [line, rev] = await page.locator('.graph-line[data-line=begun]').evaluate((one) => {
       const probe = document.createElement('i')
@@ -234,12 +234,16 @@ test('what isn’t known is marked, and never 0', async ({ page }) => {
 
 /** Goes to a button in the list of milestones as the keys do: into the list, down to its line, and along it. The list is
     one stop for Tab. A focus that comes from anywhere else goes to the line where it was last. */
-async function walkTo(page: Page, name: string) {
+async function walkToRow(page: Page, name: string) {
   const rows = steps(page).getByRole('row')
   const at = await rows.evaluateAll((all, name) => all.findIndex((row) => [...row.querySelectorAll('button')].some((one) => one.getAttribute('aria-label') === name)), name)
   await rows.first().focus()
   for (let i = 0; i < at; i += 1) await page.keyboard.press('ArrowDown')
   await expect(rows.nth(at)).toBeFocused()
+}
+
+async function walkTo(page: Page, name: string) {
+  await walkToRow(page, name)
   for (let i = 0; i < 6 && !(await button(page, name).evaluate((it) => it === document.activeElement)); i += 1) await page.keyboard.press('Tab')
   await expect(button(page, name)).toBeFocused()
 }
@@ -293,12 +297,13 @@ test('a milestone is added, changed and moved right there, and a month means its
   await expect(steps(page).getByRole('row')).toHaveCount(5)
   await expect(steps(page).getByRole('row').last()).toContainText('In February')
 
-  await walkTo(page, 'More about Undo and checks that hold')
-  await page.keyboard.press('Enter')
+  await walkToRow(page, 'More about Undo and checks that hold')
+  await page.keyboard.press('Shift+F10')
   await page.getByRole('menuitem', { name: 'Edit' }).click()
   await page.getByRole('textbox', { name: 'Name' }).fill('Undo that holds')
   await enter(page, 'Save')
   await expect(steps(page).getByRole('row').nth(2)).toContainText('Undo that holds')
+  await expect(steps(page).getByRole('row').nth(2)).toBeFocused()
 
   // The grip takes it, the arrows lead to the place, and Enter puts it there.
   await button(page, 'Move One agent for each issue').focus()

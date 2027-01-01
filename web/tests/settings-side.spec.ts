@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test'
 import { crewPages, crewSearch } from '../src/screens/crew/settings-search.ts'
 import { preferencesPages, preferencesSearch } from '../src/screens/preferences/settings-search.ts'
-import { palettes, twoPalettes } from './gallery.ts'
+import { inLooks, palettes, twoPalettes } from './gallery.ts'
 import { expect, expectBigEnough, expectNoBarriers, expectNothingCutOff, expectWellMade, test } from './nonlinear.ts'
 import { isOnlySlow } from './said.ts'
 
@@ -355,32 +355,19 @@ test('in the real Shell: Tab + Enter (80 ms), pointer click, everyday words, dim
   expect(path(page)).toBe('/inbox')
 })
 
-test('in the real Shell: ⌘-click on a hit asks for a second window and leaves this window untouched', async ({ openWindow }) => {
+test('in the real Shell: ⌘-click on a setting opens its own tab with the part of the page', async ({ openWindow }) => {
   const page = await openWindow({ ...shell, path: '/preferences' })
+  await findBox(page).fill('font')
+  await resultsGroup(page).getByRole('link', { name: /Font/ }).click({ modifiers: ['Meta'] })
+  await expect(heading(page, 'Appearance')).toBeVisible()
+  expect(new URL(page.url()).search).toBe('?part=fonts')
+  const tabs = page.getByRole('tablist', { name: 'Window tabs' }).getByRole('tab')
+  await expect(tabs).toHaveCount(2)
+  await tabs.first().click()
   await expect(heading(page, 'General')).toBeVisible()
-
-  const asked = () =>
-    page.waitForRequest((request) => request.url().endsWith('/v1/call') && (request.postData() ?? '').includes('new_window'))
-
-  const search = findBox(page)
-  const results = resultsGroup(page)
-  await search.click()
-  await search.fill('font')
-  const fontHit = results.getByRole('link', { name: /Font/ })
-
-  const [request] = await Promise.all([asked(), fontHit.click({ modifiers: ['Meta'] })])
-  expect((request.postDataJSON() as { op: unknown }).op).toEqual({ window: { new_window: { address: '/preferences/look?part=fonts' } } })
-  expect((await request.response())?.ok()).toBe(true)
-
-  // Search stays full, still on General, focus not dropped to body.
-  await expect(search).toHaveValue('font')
-  await expect(heading(page, 'General')).toBeVisible()
-  expect(await page.evaluate(() => document.activeElement?.tagName)).not.toBe('BODY')
-
-  // Later pressing Appearance in the list focuses the screen as a whole, NOT the Font picker.
   await nav(page, 'Settings').getByRole('link', { name: 'Appearance', exact: true }).click()
   await expect(heading(page, 'Appearance')).toBeVisible()
-  await expect(search).toHaveValue('')
+  await expect(findBox(page)).toHaveValue('')
   await expect(page.getByRole('main')).toBeFocused()
 })
 
@@ -407,8 +394,8 @@ test('in the real Shell: Your name resets on Esc, keeps settings open while writ
 })
 
 test('in the real Shell: Back to app and Esc survive a reload via history entry state', async ({ openWindow }) => {
-  // Loading the page again cuts the line on which it hears of changes.
-  const page = await openWindow({ ...shell, path: '/team/TST/issues?view=board', causes: [/^failed: \/v1\/changes$/] })
+  // Loading the page again cuts off what it still asks for.
+  const page = await openWindow({ ...shell, path: '/team/TST/issues?view=board', causes: [/^failed: \/v1\/(changes|call)$/] })
   await expect(heading(page, 'All issues of Test')).toBeVisible()
 
   await mainNav(page).getByRole('link', { name: 'Preferences' }).click()
@@ -661,7 +648,7 @@ test('without Waiting on you, the last agent hands focus back to the open settin
 
 test('in a low window the agents are one row of faces, with a sign for who waits or is stuck, and names on hover', async ({ page }) => {
   await page.setViewportSize({ width: 960, height: 640 })
-  for (const mode of ['light', 'dark']) {
+  for (const mode of inLooks(['light', 'dark'])) {
     const said = await openGallery(page, { mode })
     await expectWellMade(page)
     expect(said).toEqual([])

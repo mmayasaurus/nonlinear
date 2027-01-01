@@ -84,7 +84,7 @@ export function PageField({ focusRef, onCome, onLeave, onPaste, ...props }: Omit
           if (target instanceof HTMLTextAreaElement && target.selectionEnd === target.value.length && /(?:^|\s)\/$/.test(target.value) && canWriteHere(target.value)) ask(true)
         }}
       >
-        <Field {...props} end={rich ? undefined : enabled && canWriteHere(value) ? <>{toggle}<AnyWords inRow>{end}</AnyWords></> : end} />
+        <Field {...props} end={rich ? undefined : enabled && canWriteHere(value) ? <><AnyWords inRow>{end}</AnyWords>{toggle}</> : end} />
       </div>
       {failed && <p role="alert">The editor couldn’t open. Keep writing as text.</p>}
       {asked && enabled && (
@@ -102,8 +102,8 @@ export function PageField({ focusRef, onCome, onLeave, onPaste, ...props }: Omit
                 onGo: (to) => { links?.onGo?.(to) },
               }}
             />
-            {toggle}
             {rich && <AnyWords inRow>{end}</AnyWords>}
+            {toggle}
           </div>
           {hint && <span className="field-hint"><AnyWords>{hint}</AnyWords></span>}
           {(off ?? around) === AWAY && <span className="field-only-here">{ONLY_HERE}</span>}

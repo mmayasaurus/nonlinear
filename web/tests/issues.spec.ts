@@ -536,6 +536,23 @@ test('whoever goes somewhere else by the keyboard after an agent moved their car
   await isThere(page, page.getByRole('menu', { name: 'Status of TST-40' }))
 })
 
+test('while nothing has the focus and it isn’t on its way, no key is held back', async ({ page }) => {
+  await still(page, { rows: '200' })
+  await isNowhere(page)
+  // Keys for the whole window will be heard there, so they have to arrive.
+  await page.evaluate(() => {
+    const heard = { atWindow: [] as string[], atPage: [] as string[] }
+    window.addEventListener('keydown', ({ key }) => heard.atWindow.push(key), true)
+    document.addEventListener('keydown', ({ key }) => heard.atPage.push(key), true)
+    Object.assign(window, { heard })
+  })
+  const keys = ['PageDown', 'PageDown', 'PageDown', 'PageDown', 'PageDown', 'PageDown', 'g', 'i']
+  for (const key of keys) await page.keyboard.press(key)
+  const heard = await page.evaluate(() => (window as unknown as { heard: { atWindow: string[]; atPage: string[] } }).heard)
+  expect(heard.atWindow).toEqual(keys)
+  expect(heard.atPage).toEqual(keys)
+})
+
 test('a key in the moment after a menu was closed by hand, before the focus is back, takes the rest of the word with it', async ({ page }) => {
   await still(page, { layout: 'board' })
   await row(page, 'TST-17').focus()
@@ -552,23 +569,6 @@ test('a key in the moment after a menu was closed by hand, before the focus is b
   await page.clock.runFor(100)
   await expect(page.getByRole('menu')).toHaveCount(0)
   expect(await sent(page)).toEqual(before)
-})
-
-test('while nothing has the focus and it isn’t on its way, no key is held back', async ({ page }) => {
-  await still(page, { rows: '200' })
-  await isNowhere(page)
-  // Keys for the whole window will be heard there, so they have to arrive.
-  await page.evaluate(() => {
-    const heard = { atWindow: [] as string[], atPage: [] as string[] }
-    window.addEventListener('keydown', ({ key }) => heard.atWindow.push(key), true)
-    document.addEventListener('keydown', ({ key }) => heard.atPage.push(key), true)
-    Object.assign(window, { heard })
-  })
-  const keys = ['PageDown', 'PageDown', 'PageDown', 'PageDown', 'PageDown', 'PageDown', 'g', 'i']
-  for (const key of keys) await page.keyboard.press(key)
-  const heard = await page.evaluate(() => (window as unknown as { heard: { atWindow: string[]; atPage: string[] } }).heard)
-  expect(heard.atWindow).toEqual(keys)
-  expect(heard.atPage).toEqual(keys)
 })
 
 test('Esc twice in a row after a menu: the second one makes no key rest', async ({ page }) => {
@@ -1825,7 +1825,7 @@ test('what is behind “…” is for all that are chosen', async ({ page }) => 
   await open(page)
   for (const id of ['TST-14', 'TST-9']) await row(page, id).click({ modifiers: ['Meta'] })
   for (const [name, says] of [
-    ['Move them to another team…', 'This would ask where to move TST-14, TST-9'],
+    ['Move to another team…', 'This would ask where to move TST-14, TST-9'],
     ['Copy as Markdown', 'This would copy TST-14, TST-9'],
   ] as const) {
     await press(page, 'More')
@@ -1833,7 +1833,7 @@ test('what is behind “…” is for all that are chosen', async ({ page }) => 
     await expect(page.locator('.toasts')).toContainText(says)
   }
   await press(page, 'More')
-  await page.getByRole('menuitem', { name: 'Put your flag on them' }).click()
+  await page.getByRole('menuitem', { name: 'Flag selected issues' }).click()
   await expect.poll(() => sent(page)).toEqual([['TST-14 flagged true', 'TST-9 flagged true']])
 })
 

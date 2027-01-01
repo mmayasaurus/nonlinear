@@ -813,6 +813,65 @@ fn a_section_is_found_by_what_its_heading_says() {
 }
 
 #[test]
+fn a_reply_between_parts_cannot_hide_a_page_note() {
+    use nonlinear_wire::{NewNote, NotesOf, PinnedTo};
+    let b = Bench::quick();
+    let agent = b.agent("agent-a", "one");
+    let s = &b.store;
+    let page = s
+        .new_page(
+            &owner_ctx(),
+            &NewPage {
+                name: "Plan".into(),
+                text: "Here.".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let add = |body: &str| {
+        s.add_note(
+            &owner_ctx(),
+            NewNote {
+                pin: PinnedTo::Page {
+                    page,
+                    version: 1,
+                    from: 1,
+                    to: 1,
+                    quote: Default::default(),
+                    seen: None,
+                },
+                body: body.into(),
+                for_who: Some("agent-a".into()),
+                picture: None,
+                plain: None,
+            },
+        )
+        .unwrap()
+    };
+    let older = add("First?");
+    let newer = add("Second?");
+    let part = |before| {
+        s.notes_part(
+            owner_ctx().actor,
+            NotesOf::PagePart {
+                page,
+                before,
+                limit: 1,
+                selected: None,
+            },
+        )
+        .unwrap()
+    };
+    assert_eq!(part(None).lines[0].id, newer);
+    s.answer_note(&agent.ctx(), older, "Yes.", false, None)
+        .unwrap();
+    let next = part(Some(newer));
+    assert_eq!(next.lines.first().map(|n| n.id), Some(older));
+    assert_eq!(next.attention, [older]);
+    assert_eq!(part(None).through, 2);
+}
+
+#[test]
 fn a_page_note_moves_with_the_lines_and_never_outlives_access() {
     use nonlinear_wire::{Found, NewNote, NotesOf, PinnedTo};
     let b = Bench::quick();
