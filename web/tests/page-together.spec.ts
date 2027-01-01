@@ -356,6 +356,8 @@ test('the_editing_bar_counts_from_the_start_and_stays_until_saved', async ({ non
   const draft = 'A new line.\n' + await plain.inputValue()
   await plain.fill(draft)
   await write((text) => text.replace('Their words.', 'Another sentence.'))
+  // The count comes a moment later and moves what stands beside it.
+  await expect(bar.getByRole('button', { name: /Compare changes/ })).toBeVisible()
   await bar.getByRole('button', { name: 'agent-a edited “Later”' }).click()
   await expect(plain).toHaveValue(draft)
   await expect(plain).toBeFocused()
