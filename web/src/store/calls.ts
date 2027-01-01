@@ -6,7 +6,7 @@ import type { FindingState } from '../wire/FindingState.ts'
 import type { DocsPlace } from '../wire/DocsPlace.ts'
 import type { DocsChoice } from '../wire/DocsChoice.ts'
 import type { DocsRead } from '../wire/DocsRead.ts'
-import type { FavoriteItem } from '../wire/FavoriteItem.ts'
+import type { Sidebar } from '../wire/Sidebar.ts'
 import type { OwnField } from '../wire/OwnField.ts'
 import type { Bell } from '../wire/Bell.ts'
 import type { SavedView } from '../wire/SavedView.ts'
@@ -401,7 +401,7 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   rules_of: import('../wire/RulesTold.ts').RulesTold
   bell: Bell
   saved_views: SavedView[]
-  favorites: FavoriteItem[]
+  favorites: Sidebar
   snoozed: [string, number | null][]
   waiting_on_you: WaitingOnYou
   project_course: import('../wire/ProjectCourse.ts').ProjectCourse

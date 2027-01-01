@@ -573,6 +573,24 @@ fn lines(
                     words(conn, event, &what, &after, issue_is_outside)?,
                 ]
             }
+            None if what == "owner.sidebar"
+                && before["layout"]["hidden"].as_array().map(Vec::len)
+                    == after["layout"]["hidden"].as_array().map(Vec::len) =>
+            {
+                let summary = [
+                    ("hidden", "Changed which places are hidden"),
+                    ("names", "Renamed a section"),
+                    ("sections", "Changed the order of sections"),
+                    ("places", "Changed the order of places"),
+                    ("projects", "Changed the order of projects"),
+                    ("views", "Changed the order of saved views"),
+                    ("folded", "Expanded or collapsed a section"),
+                ]
+                .into_iter()
+                .find(|(key, _)| before["layout"][key] != after["layout"][key])
+                .map_or("Changed sidebar pins or folders", |(_, words)| words);
+                [(None, false), (Some(summary.into()), false)]
+            }
             None => [
                 words(conn, event, &what, &before, issue_is_outside)?,
                 words(conn, event, &what, &after, issue_is_outside)?,
@@ -922,6 +940,9 @@ fn words(
             relation(side, false)
         }
         "issue.team" => text("issue"),
+        "owner.sidebar" => side["layout"]["hidden"]
+            .as_array()
+            .map(|items| nonlinear_wire::counted(items.len(), "hidden place")),
         "owner.favorites" => side
             .as_array()
             .map(|items| nonlinear_wire::counted(items.len(), "sidebar pin")),

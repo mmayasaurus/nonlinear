@@ -37,7 +37,7 @@ test('5,000 rows: the first list is there soon, and one changed row draws one ro
 /** How long the same piece of work takes here now, against the Mac on which the limits below were
     measured: 1 there, 2 where all takes twice as long. It is work of the kind that a board is:
     elements that are made, styled and laid out. Never less than 1. */
-const slowness = (page: Page) => page.evaluate((usual) => {
+const slowness = async (page: Page) => LENT * await page.evaluate((usual) => {
   let best = Infinity
   for (let round = 0; round < 8; round++) {
     const began = performance.now()
@@ -56,6 +56,9 @@ const slowness = (page: Page) => page.evaluate((usual) => {
 }, USUAL)
 /** In milliseconds. */
 const USUAL = 11
+/** GitHub lends computers of very different speed. On a slow one the whole window takes longer than this
+    small piece of work says: 1,300 ms for the board at 1.5, where the same version took 650 here. */
+const LENT = process.env['CI'] ? 1.3 : 1
 
 /** The best of some tries is under the limit. What else this Mac does only ever makes a try slower,
     so one good one says enough, and a board that got slower never has one. */

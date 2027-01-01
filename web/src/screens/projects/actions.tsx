@@ -1,4 +1,4 @@
-import { useRef, useState, type ComponentType, type KeyboardEvent, type MouseEvent, type RefObject } from 'react'
+import { useRef, useState, type ComponentType, type KeyboardEvent, type MouseEvent, type RefObject, type ReactNode } from 'react'
 import { offer } from '../../parts/actions/offer.tsx'
 import { lineOf } from '../../parts/actions/keys.ts'
 import { IconButton } from '../../parts/button.tsx'
@@ -8,6 +8,7 @@ import './actions.css'
 
 export interface ActionProps {
   project: ProjectView
+  sidebar?: ReactNode
   anchor: RefObject<Element | null>
   returnTo: ReturnTo
   onClose: () => void
@@ -17,7 +18,7 @@ export interface ActionProps {
 }
 
 /** One menu beside the list. Look up its project again on every change, even while it is open. */
-export function useProjectActions(projects: readonly ProjectView[], Actions: ComponentType<ActionProps> | undefined, returnTo: ReturnTo) {
+export function useProjectActions(projects: readonly ProjectView[], Actions: ComponentType<ActionProps> | undefined, returnTo: ReturnTo, sidebar?: (one: ProjectView) => ReactNode) {
   const anchor = useRef<Element>(null)
   const [open, setOpen] = useState<{ id: number; asking: boolean }>()
   const project = open && projects.find(({ id }) => id === open.id)
@@ -45,7 +46,7 @@ export function useProjectActions(projects: readonly ProjectView[], Actions: Com
       },
     },
     more: (one: ProjectView) => Actions && (
-      <span className="project-actions" data-offer ref={offer(one.name, <Actions commands project={one} {...{ anchor, returnTo }} asking={false}
+      <span className="project-actions" data-offer ref={offer(one.name, <Actions commands project={one} sidebar={sidebar?.(one)} {...{ anchor, returnTo }} asking={false}
         onTrash={() => { setOpen({ id: one.id, asking: true }) }} onClose={() => { setOpen(undefined) }} />)} data-open={one.id === open?.id || undefined}>
         <IconButton excludeFromTabOrder icon="more" size={26} label={`Actions for ${one.name}`} aria-haspopup="menu"
           aria-expanded={one.id === open?.id && !open.asking}
@@ -56,7 +57,7 @@ export function useProjectActions(projects: readonly ProjectView[], Actions: Com
       </span>
     ),
     menu: Actions && open && project && (
-      <Actions key={open.id} {...{ project, anchor, returnTo }} asking={open.asking}
+      <Actions key={open.id} sidebar={sidebar?.(project)} {...{ project, anchor, returnTo }} asking={open.asking}
         onTrash={() => { setOpen({ id: open.id, asking: true }) }}
         onClose={() => { setOpen((was) => was === open ? undefined : was) }} />
     ),

@@ -501,7 +501,7 @@ pub(crate) fn way(kind: &str) -> Way {
         "owner.name" => Way::Called,
         "bell.set" => Way::Bell,
         "view.save" => Way::View,
-        "owner.favorites" => Way::Favorites,
+        "owner.favorites" | "owner.sidebar" => Way::Favorites,
         "owner.tools" => Way::SameTool,
         "issue.snooze" | "issue.snooze_time" => Way::Snooze,
         "own_field.save" => Way::SaveField,
