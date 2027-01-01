@@ -1,0 +1,82 @@
+import { expect, expectRefusalIsSaid, expectWellMade, looks, picture, test, type Nonlinear } from './nonlinear.ts'
+
+// What an agent suggests for a page, on a real server: in the page, in the Inbox, and in both at once.
+
+const text = 'A claim means one agent is on an issue. The first agent to ask gets it.\n\nA claim ends after 30 quiet minutes.\n\n## When it ends\n\n| When | Then |\n|---|---|\n| The work is finished | The issue goes to review |\n| The agent hands it over | The next one reads its handoff |\n'
+
+async function suggested(nonlinear: Nonlinear) {
+  const page = await nonlinear.call({ new_page: { project: null, parent: null, private: false, name: 'How claims work', text } })
+  await nonlinear.call({ owner: { change_page: { page, change: { access: { private: false, only_owner_writes: true, suggests: true } } } } })
+  const agent = await nonlinear.asAgent('agent-a')
+  await agent.call({ sign_on: { hooked: false, wrapped: false, take_over: false } })
+  await agent.call({ page: { page, version: null, section: null } })
+  const suggest = (change: (text: string) => string, why: string) => agent.call({
+    write_page: { page, text: change(text), section: null, from: null, start: null, take_out: false, append: false, beside: false, cuts: false, why },
+  })
+  await suggest((was) => was.replace('gets it.', 'gets it. Ask that agent to hand it over.'), 'This gives the next agent a way to take over.')
+  await suggest((was) => was.replaceAll(' ends', ' expires'), 'It is the word in the app.')
+  await suggest((was) => was.replace('The next one', 'The next agent'), 'Clarify who reads the handoff.')
+  const saved = async () => (await nonlinear.call({ page: { page, version: null, section: null } })).text
+  return { page, saved }
+}
+
+for (const { name, ...look } of looks) {
+  test(`suggestions in a page: ${name}`, async ({ nonlinear, openWindow }, testInfo) => {
+    const { page } = await suggested(nonlinear)
+    const window = await openWindow({ path: `/docs?doc=${String(page)}`, ...look })
+    const review = window.getByRole('region', { name: 'Suggestions' })
+    await expect(review.getByText('3 suggestions')).toBeVisible()
+    await expect(review.locator('.changed-gone')).not.toHaveCount(0)
+    await expectWellMade(window)
+    await picture(window, testInfo.outputPath('page.png'))
+    const inbox = await openWindow({ path: '/inbox', ...look })
+    await inbox.locator('.pane-item', { hasText: 'suggested 3 changes' }).click()
+    await expect(inbox.getByRole('button', { name: 'Accept', exact: true })).toBeVisible()
+    await expectWellMade(inbox)
+    await picture(inbox, testInfo.outputPath('inbox.png'))
+  })
+}
+
+test('an answer takes its words into the page, and Undo takes them out again', async ({ nonlinear, openWindow }) => {
+  const { page, saved } = await suggested(nonlinear)
+  const window = await openWindow({ path: `/docs?doc=${String(page)}`, mayComplain: true })
+  const review = window.getByRole('region', { name: 'Suggestions' })
+  await expectRefusalIsSaid(window, () => review.getByRole('button', { name: 'Accept', exact: true }).click())
+  await review.getByRole('button', { name: 'Accept', exact: true }).click()
+  await expect(review.getByText('2 suggestions')).toBeVisible()
+  expect(await saved()).toContain('Ask that agent to hand it over.')
+  await window.getByRole('button', { name: 'Undo' }).click()
+  await expect(review.getByText('3 suggestions')).toBeVisible()
+  await expect.poll(saved).toBe(text)
+
+  // The page changes there: both texts show, and nothing is accepted until somebody has looked.
+  await nonlinear.call({ write_page: { page, text: text.replace('The next one', 'Whoever is next'), start: text, from: null, section: null, take_out: false, append: false, beside: false, cuts: false } })
+  await expect(review.getByText('This part has changed since').first()).toBeVisible()
+  await review.getByRole('button', { name: 'Accept all' }).click()
+  await expect(review.getByText('1 suggestion', { exact: true })).toBeVisible()
+  expect(await saved()).toContain('Whoever is next')
+  await review.getByRole('button', { name: 'Edit', exact: true }).click()
+  await review.getByRole('textbox', { name: 'Suggested text' }).fill('| The agent hands it over | The next agent in line reads its handoff |')
+  await review.getByRole('button', { name: 'Save changes' }).click()
+  await review.getByRole('button', { name: 'Accept', exact: true }).click()
+  await expect.poll(saved).toContain('The next agent in line')
+  // Nothing waits any more, and the page can be written in as before.
+  await expect(review).toHaveCount(0)
+  await expect(window.getByRole('textbox', { name: 'How claims work, the text' })).toBeVisible()
+})
+
+test('a page without suggestions looks as before, and what is being written is never taken away', async ({ nonlinear, openWindow }) => {
+  const { page, saved } = await suggested(nonlinear)
+  const window = await openWindow({ path: `/docs?doc=${String(page)}` })
+  await window.getByRole('button', { name: 'Hide suggestions' }).click()
+  const field = window.getByRole('textbox', { name: 'How claims work, the text' })
+  await field.getByText('A claim ends after').click()
+  await window.keyboard.press('End')
+  await window.keyboard.type(' Mine.')
+  await expect.poll(saved).toContain('quiet minutes. Mine.')
+  await expect(field).toContainText('quiet minutes. Mine.')
+  const other = await nonlinear.call({ new_page: { project: null, parent: null, private: false, name: 'Plain', text: 'Words.' } })
+  const plain = await openWindow({ path: `/docs?doc=${String(other)}` })
+  await expect(plain.getByRole('textbox', { name: 'Plain, the text' })).toBeVisible()
+  await expect(plain.getByText('uggest')).toHaveCount(0)
+})

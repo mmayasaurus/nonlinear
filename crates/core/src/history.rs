@@ -547,6 +547,9 @@ fn lines(
                     | "page.version"
                     | "page.change"
                     | "page.move"
+                    | "page.suggest"
+                    | "page.suggest_why"
+                    | "page.suggest_answer"
             ) =>
             {
                 [
@@ -948,8 +951,16 @@ fn words(
             })
             .transpose()?
             .flatten(),
-        "page.new" | "page.version" | "page.check" | "page.wrong" | "page.change" | "page.move"
-        | "page.settle" => number("page")
+        "page.new"
+        | "page.version"
+        | "page.check"
+        | "page.wrong"
+        | "page.change"
+        | "page.move"
+        | "page.settle"
+        | "page.suggest"
+        | "page.suggest_why"
+        | "page.suggest_answer" => number("page")
             .map(|id| {
                 one(
                     conn,

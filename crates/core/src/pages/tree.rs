@@ -32,11 +32,16 @@ pub(crate) fn allowed_projects() -> String {
 
 // Rights sort from none through read to write. The lesser of the two wins.
 // Hiding a parent hides its descendants. Each keeps its own access and trash date.
-pub(crate) const LIVE: &str = "WITH RECURSIVE visible(id,rights) AS (
-    SELECT p.id,p.access FROM pages p LEFT JOIN projects j ON j.id=p.project_id LEFT JOIN teams t ON t.id=j.team_id
+// "suggest" comes between the last two. It is kept as "read" with a setting beside it, so that whoever
+// doesn't know of it lets an agent do less and never more.
+pub(crate) const LIVE: &str = "WITH RECURSIVE own(id,rights) AS NOT MATERIALIZED (
+    SELECT id,CASE WHEN access='read' AND EXISTS(SELECT 1 FROM settings WHERE key='page.suggest.'||pages.id)
+        THEN 'suggest' ELSE access END FROM pages
+  ), visible(id,rights) AS (
+    SELECT p.id,(SELECT rights FROM own WHERE own.id=p.id) FROM pages p LEFT JOIN projects j ON j.id=p.project_id LEFT JOIN teams t ON t.id=j.team_id
     WHERE p.parent_id IS NULL AND p.trashed_at IS NULL AND j.trashed_at IS NULL AND t.trashed_at IS NULL
     UNION ALL
-    SELECT p.id,min(p.access,v.rights) FROM pages p JOIN visible v ON p.parent_id=v.id WHERE p.trashed_at IS NULL
+    SELECT p.id,min((SELECT rights FROM own WHERE own.id=p.id),v.rights) FROM pages p JOIN visible v ON p.parent_id=v.id WHERE p.trashed_at IS NULL
   ), live_pages AS (SELECT p.*,v.rights FROM pages p JOIN visible v ON p.id=v.id)";
 
 // A join can leave an alternative beside the page without changing its text.
@@ -52,7 +57,7 @@ fn lines(search: bool) -> String {
     p.checked_until,p.changed_by,p.wrong_words,p.wrong_by,p.wrong_at,v.author,v.at{body}
     FROM live_pages p JOIN page_versions v ON v.page_id=p.id AND v.version=(
         SELECT h.version FROM page_versions h
-        WHERE h.page_id=p.id AND h.version<=p.current_version AND h.how<>'not_taken'
+        WHERE h.page_id=p.id AND h.version<=p.current_version AND h.how NOT IN ('not_taken','suggested')
           AND (h.how NOT IN ('joined','put_back') OR h.sha<>(
               SELECT prior.sha FROM page_versions prior WHERE prior.page_id=p.id AND prior.version=h.previous))
         ORDER BY h.version DESC LIMIT 1
@@ -98,6 +103,7 @@ fn line(c: &Connection, r: &rusqlite::Row, today: &str) -> Result<PageLine, Core
         at: r.get(13)?,
         private: access == "none",
         only_owner_writes: access != "write",
+        suggests: access == "suggest",
     })
 }
 
@@ -133,11 +139,17 @@ pub(super) fn find(
         && ctx.actor != Actor::Owner
         && (page.only_owner_writes || !matches!(ctx.actor, Actor::Crew(_)))
     {
-        return Err(CoreError::Forbidden(
-            "Only the owner can change this page. Ask the owner for access.".into(),
-        ));
+        return Err(only_the_owner_writes(&page));
     }
     Ok(page)
+}
+
+pub(super) fn only_the_owner_writes(page: &PageLine) -> CoreError {
+    CoreError::Forbidden(if page.suggests {
+        "Only the owner can do this here. You can suggest a change to the text.".into()
+    } else {
+        "Only the owner can change this page. Ask the owner for access.".into()
+    })
 }
 
 impl Store {
@@ -217,6 +229,12 @@ impl Store {
         let read = |c: &Connection| {
             let mut line = find(c, ctx, page, now, false)?;
             let mut v = version(c, page, number)?;
+            if v.how == super::suggest::SUGGESTED && ctx.actor != Actor::Owner {
+                return Err(CoreError::NotFound(
+                    "That version is a suggestion and not the page. Read it with the page’s suggestions."
+                        .into(),
+                ));
+            }
             if number.is_some() {
                 line.writer = shown(c, v.author)?;
                 line.at = v.at;
@@ -256,6 +274,12 @@ impl Store {
             } else {
                 Vec::new()
             };
+            let mut deciders = Vec::new();
+            if ctx.actor == Actor::Owner {
+                for crew in super::suggest::deciders(c, page)? {
+                    deciders.push(shown(c, format!("crew:{crew}"))?);
+                }
+            }
             let pieces = v.writers.len().try_into().unwrap_or(u32::MAX);
             v.writers.sort_unstable();
             v.writers.dedup();
@@ -277,6 +301,8 @@ impl Store {
                 targets,
                 checked_at,
                 readers,
+                suggestions: super::suggest::how_many(c, page)?,
+                deciders,
             })
         };
         if number.is_none()
@@ -300,7 +326,7 @@ impl Store {
             let mut q = c.prepare(
                 "SELECT version,author,at,how,places,left_out,
                 CASE WHEN checked_version=version THEN checked_by END FROM page_versions v JOIN pages p ON p.id=v.page_id
-                WHERE page_id=?1 ORDER BY version=current_version DESC,version DESC",
+                WHERE page_id=?1 AND how<>'suggested' ORDER BY version=current_version DESC,version DESC",
             )?;
             let mut rows = q.query([page])?;
             let mut out = Vec::new();
@@ -313,7 +339,12 @@ impl Store {
                         // The original, unit variants are stored as bare words.
                         let how: String = r.get(3)?;
                         if how.starts_with('{') {
-                            serde_json::from_str(&how)?
+                            match serde_json::from_str(&how)? {
+                                PageHow::Accepted { by, suggestion } => {
+                                    PageHow::Accepted { by: shown(c, by)?, suggestion }
+                                }
+                                how => how,
+                            }
                         } else {
                             serde_json::from_value(Value::String(how))?
                         }
@@ -417,7 +448,9 @@ impl Store {
                     c.execute("UPDATE pages SET name=?2,current_version=(SELECT max(version) FROM page_versions WHERE page_id=?1) WHERE id=?1", params![page, name])?;
                     write::resolve_links(c, page, None)?;
                 }
-                PageAction::Access { private, only_owner_writes } => {
+                PageAction::Access { private, only_owner_writes, suggests } => {
+                    // Whoever writes can suggest, and who sees nothing can't.
+                    let suggests = *suggests && *only_owner_writes && !private;
                     let access = if *private {
                         "none"
                     } else if *only_owner_writes {
@@ -427,11 +460,24 @@ impl Store {
                     };
                     if !private && let Some(id) = p.parent {
                         let parent = find(c, ctx, id, tx.now, false)?;
-                        if parent.private || (!only_owner_writes && parent.only_owner_writes) {
+                        if parent.private || (!only_owner_writes && parent.only_owner_writes)
+                            || (suggests && parent.only_owner_writes && !parent.suggests) {
                             return Err(CoreError::Invalid(format!("Change access to “{}” first. A subpage can’t give agents more access than its parent.", parent.name)));
                         }
                     }
                     c.execute("UPDATE pages SET access=?2 WHERE id=?1", params![page, access])?;
+                    super::suggest::set(c, &super::suggest::suggest_key(page), suggests.then_some("1"))?;
+                }
+                PageAction::Deciders(names) => {
+                    let mut crew = Vec::new();
+                    for name in names {
+                        crew.push(
+                            c.query_row("SELECT id FROM crew WHERE name_key=?1 AND trashed_at IS NULL", [name_key(name)], |r| r.get(0))
+                                .optional()?
+                                .ok_or_else(|| CoreError::Invalid("Choose an active agent.".into()))?,
+                        );
+                    }
+                    super::suggest::let_decide(c, page, &crew)?;
                 }
                 PageAction::Owner(name) => {
                     let owner = match name.as_deref() {
@@ -451,7 +497,7 @@ impl Store {
                 "page.change",
                 None,
                 json!({"page":page,"name":p.name,"parent":p.parent,"owner":p.owner,
-                "private":p.private,"only_owner_writes":p.only_owner_writes}),
+                "private":p.private,"only_owner_writes":p.only_owner_writes,"suggests":p.suggests}),
                 json!({"page":page,"change":change}),
             )
         })

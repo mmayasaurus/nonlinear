@@ -83,6 +83,11 @@ fn copy(tx: &Tx, page: i64, parent: Option<i64>) -> Result<i64, CoreError> {
     )?;
     let id = c.last_insert_rowid();
     save(tx, id, None, &text, "written", 0)?;
+    // Agents can do the same with it. Who decides on suggestions is chosen for each page.
+    c.execute(
+        "INSERT INTO settings(key,value) SELECT 'page.suggest.'||?2,value FROM settings WHERE key='page.suggest.'||?1",
+        params![page, id],
+    )?;
     // A link leads where the original's leads, also if that page has another name by now.
     c.execute(
         "UPDATE page_links SET to_page=coalesce((SELECT o.to_page FROM page_links o

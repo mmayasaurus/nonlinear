@@ -3,8 +3,10 @@ import { Button } from '../../parts/button.tsx'
 import { Choices } from '../../parts/choices.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
 import { useGoesAway, useSentIt, type ReturnTo } from '../../parts/hanging.ts'
+import { LongList } from '../../parts/long-list.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Segments } from '../../parts/segments.tsx'
+import { Tick } from '../../parts/tick.tsx'
 import { toast } from '../../parts/toast.tsx'
 import { useSending } from '../panes/sending.tsx'
 import { Refused } from '../said/refused.tsx'
@@ -12,15 +14,15 @@ import { counted } from '../said/said.ts'
 import type { Access, PageLine } from './made-of.ts'
 import { Answers } from './panel.tsx'
 
-/** What agents can do with a page, from nothing to everything. "Can suggest" comes between the last
-    two once a suggestion can be kept beside a page. */
+/** What agents can do with a page, from nothing to everything. */
 const levels: readonly { id: Access; name: string; note: (agents: string, what: string) => string; done: string }[] = [
   { id: 'none', name: 'Can’t see it', note: (_agents, what) => `Only you can see this ${what}.`, done: 'Your agents can’t see this page now' },
   { id: 'read', name: 'Can read it', note: (agents) => `${agents} can read it. Only you can change it.`, done: 'Your agents can read this page now' },
+  { id: 'suggest', name: 'Can suggest', note: (agents) => `${agents} can read it and suggest changes for you to review.`, done: 'Your agents can suggest changes to this page now' },
   { id: 'write', name: 'Can write', note: (agents) => `${agents} can read it and change it.`, done: 'Your agents can now edit this page' },
 ]
 
-export const accessOf = (page: Pick<PageLine, 'private' | 'only_owner_writes'>): Access => (page.private ? 'none' : page.only_owner_writes ? 'read' : 'write')
+export const accessOf = (page: Pick<PageLine, 'private' | 'only_owner_writes' | 'suggests'>): Access => (page.private ? 'none' : !page.only_owner_writes ? 'write' : page.suggests ? 'suggest' : 'read')
 export const accessInWords = (access: Access) => levels.find(({ id }) => id === access)?.name ?? ''
 
 const COMPANY = 'Agents send what they read to their AI provider.'
@@ -34,8 +36,9 @@ function askedAbout(from: Access, to: Access, agents: string, inside: number): {
       says: `${inside === 0 ? '' : `This also hides its ${pages}. `}Agents can’t find, read, or change it anymore. What an agent has already read stays in its old conversations.`,
     }
   }
-  if (from === 'write') return { title: 'Stop agents from changing this page?', says: `They can still read it.${inside === 0 ? '' : ` This also applies to its ${pages}.`}` }
   const opens = inside === 0 ? '' : ` This can also give agents access to its ${pages}. Hidden subpages stay hidden.`
+  if (to === 'suggest') return { title: 'Let your agents suggest changes?', says: `${agents} can read it. What they write waits beside the page until you accept it.${from === 'write' ? '' : opens}${from === 'none' ? ` ${COMPANY}` : ''}` }
+  if (from === 'write' || from === 'suggest' && to === 'read') return { title: from === 'write' ? 'Stop agents from changing this page?' : 'Stop agents from suggesting changes?', says: `They can still read it.${inside === 0 ? '' : ` This also applies to its ${pages}.`}` }
   return to === 'read'
     ? { title: 'Let your agents read this page?', says: `${agents} can find and read it. Only you can change it.${opens} ${COMPANY}` }
     : { title: 'Let your agents change this page?', says: `${agents} can read it and change it.${opens}${from === 'none' ? ` ${COMPANY}` : ''}` }
@@ -58,8 +61,8 @@ export function YourAgents({ page, what, inside, onAccess, returnTo, off, look }
   const [asked, ask] = useState<Access>()
   const wants = asked === access ? undefined : asked
   const around = useRef<HTMLDivElement>(null)
-  // A note lies in a folder, and who sees that is chosen there.
-  const choices = what === 'note' ? levels.filter(({ id }) => id !== 'none') : levels
+  // A note lies in a folder, and who sees that is chosen there. No suggestions are kept beside a file.
+  const choices = what === 'note' ? levels.filter(({ id }) => id !== 'none' && id !== 'suggest') : levels
   /** What is chosen now, which has the focus again once the question has gone. It is looked up on the
       page: when the question goes because it was answered, this still knows only the choice before. */
   const chosen = () => {
@@ -165,11 +168,14 @@ interface ShareProps extends SharingProps {
   project: string | undefined
   isOpen: boolean
   onClose: () => void
+  crew: readonly string[]
+  deciders: readonly string[]
+  onDeciders?: ((agents: string[]) => Promise<void>) | undefined
 }
 
 /** The window "Share…": who can do what with a page. People come below the agents once a page can be
     shared with them. */
-export function Share({ project, isOpen, onClose, ...sharing }: ShareProps) {
+export function Share({ project, isOpen, onClose, crew, deciders, onDeciders, ...sharing }: ShareProps) {
   const { page, what, returnTo } = sharing
   const place = what === 'note' ? undefined : page.project === null ? 'Page for all projects' : project !== undefined && `Page in ${project}`
   return (
@@ -183,6 +189,31 @@ export function Share({ project, isOpen, onClose, ...sharing }: ShareProps) {
       actions={<Button onPress={onClose}>Close</Button>}
     >
       <YourAgents {...sharing} look="list" />
+      {onDeciders && what === 'page' && crew.length > 0 && ['suggest', 'write'].includes(accessOf(page)) && (
+        <Deciders {...{ crew, deciders, off: sharing.off }} onChange={onDeciders} />
+      )}
     </Dialog>
+  )
+}
+
+function Deciders({ crew, deciders, onChange, off }: { crew: readonly string[]; deciders: readonly string[]; onChange: (agents: string[]) => Promise<void>; off: string | undefined }) {
+  const { send, stateOf } = useSending()
+  const { isSending, problem } = stateOf('set')
+  return (
+    <section className="docs-deciders" aria-labelledby="docs-deciders">
+      <h3 id="docs-deciders">Who can decide on suggestions</h3>
+      <p>You always can. Agents can’t decide on changes they wrote or helped with.</p>
+      <LongList label="Agents" rows={crew} keep={(name) => deciders.includes(name)}>
+        {(shown) => <ul>
+          {shown.map((name) => (
+            <li key={name}>
+              <Tick label={name} isSelected={deciders.includes(name)} off={off ?? (isSending ? 'Saving…' : undefined)}
+                onChange={(on) => { send('set', () => onChange(on ? [...deciders, name] : deciders.filter((one) => one !== name))) }} />
+            </li>
+          ))}
+        </ul>}
+      </LongList>
+      {problem !== undefined && <Refused what="Nothing was changed.">{problem}</Refused>}
+    </section>
   )
 }

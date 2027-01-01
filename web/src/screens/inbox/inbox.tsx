@@ -1,6 +1,6 @@
 import { Actions } from '../../parts/actions/actions.tsx'
 import { NoticeActions } from '../../parts/actions/lines.tsx'
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState, type ComponentType } from 'react'
 import { sendKeyCaps, sendKeyHint, sendsHere } from '../../keys.ts'
 import { whileAway } from '../../parts/away.ts'
 import { Icon } from '../../icons/icon.tsx'
@@ -84,6 +84,8 @@ export interface InboxProps extends Pick<FromStore, 'useSend' | 'useUnsaved' | '
   /** Gives the issue to `to`, ending `from`'s claim if one was shown. Without it there is no button. */
   onGive?: (issue: string, to: string, from: { crew: string; since: number } | null) => unknown
   waitingHref: string
+  /** What an agent suggests for a page, with the answers. */
+  suggestions?: ComponentType<{ page: number; by: string | null }> | undefined
   /** Where the room is in which two agents went back and forth. */
   roomHref?: (circle: CircleView) => string
   messageHref?: (room: CircleView['room']) => string
@@ -101,7 +103,7 @@ export function Inbox(props: InboxProps) {
   const [onlyUnread, setOnlyUnread] = useState(false)
   const sorted = sortInbox(lines, began)
   // Keep the message open after reading it, even when it leaves the filtered list.
-  const all = [...sorted.look, ...sorted.well, ...sorted.before]
+  const all = [...sorted.suggested, ...sorted.look, ...sorted.well, ...sorted.before]
   const unreadOnly = (line: NewsLine) => line.read_at === null
   const unread = all.filter(unreadOnly).map(({ id }) => id)
   const earlierUnread = hasMore && (unreadCount === undefined || unreadCount > unread.length)
@@ -116,6 +118,7 @@ export function Inbox(props: InboxProps) {
     if (onlyUnread) for (const id of ids) reading.current.add(id)
     onRead(ids)
   }
+  const suggested = onlyUnread ? sorted.suggested.filter(unreadOnly) : sorted.suggested
   const look = onlyUnread ? sorted.look.filter(unreadOnly) : sorted.look
   const well = onlyUnread ? sorted.well.filter(unreadOnly) : sorted.well
   const before = onlyUnread ? [] : sorted.before
@@ -164,6 +167,7 @@ export function Inbox(props: InboxProps) {
   const isSince = since !== null && [...look, ...well].every(({ at }) => at >= since)
   const awayPart = <>While you were away{isSince && <small>Since <When at={since} /></small>}</>
   const groups = [
+    ...group('suggested', 'Suggested', suggested, { isPart: true }),
     ...group('look', 'Worth a look', look, { part: awayPart }),
     ...group('well', 'Went well', well, look.length === 0 ? { part: awayPart } : {}),
     ...group('before', 'Before that', before, { note: undefined, isPart: true }),
@@ -269,7 +273,7 @@ const rowOf = ({ issue }: NewsLine, { row }: Pick<InboxProps, 'row'>) => (issue 
 
 function lineSaid(line: NewsLine, props: InboxProps) {
   const row = rowOf(line, props)
-  return [line.read_at === null ? 'New' : '', sayInbox(line), ...(line.page_note ? [line.page_note.name] : line.circle ? [inTheRoom(line.circle)] : line.kind === 'update_drafted' ? [projectOf(line, props.projects)] : [line.issue, row?.title]), sayNow(line, row)].filter(Boolean).join(', ')
+  return [line.read_at === null ? 'New' : '', sayInbox(line), ...(line.page_note ?? line.page_suggested ? [(line.page_note ?? line.page_suggested)?.name] : line.circle ? [inTheRoom(line.circle)] : line.kind === 'update_drafted' ? [projectOf(line, props.projects)] : [line.issue, row?.title]), sayNow(line, row)].filter(Boolean).join(', ')
 }
 
 const inTheRoom = ({ between: [a, b], room_name: name }: CircleView) => `${a} and ${b}, in the room of ${name}`
@@ -286,7 +290,7 @@ function Line({ line, row, projects }: { line: NewsLine; row: IssueRow | undefin
           <span className="news-when"><When at={line.at} /></span>
         </span>
         <span className="news-second">
-          <span className="news-about"><Title>{line.page_note ? line.page_note.name : line.kind === 'update_drafted' ? projectOf(line, projects) : line.circle ? inTheRoom(line.circle) : row ? `${row.id}, ${row.title}` : (line.issue ?? (line.kind === 'triage' ? 'Triage' : line.room ? 'Rooms' : 'No issue'))}</Title></span>
+          <span className="news-about"><Title>{line.page_note?.name ?? line.page_suggested?.name ?? (line.kind === 'update_drafted' ? projectOf(line, projects) : line.circle ? inTheRoom(line.circle) : row ? `${row.id}, ${row.title}` : (line.issue ?? (line.kind === 'triage' ? 'Triage' : line.room ? 'Rooms' : 'No issue')))}</Title></span>
           {now !== null && <span className="news-now"><Words>{now}</Words></span>}
           {isNew && <span className="news-dot" role="img" aria-label="New" />}
         </span>
@@ -304,6 +308,7 @@ function NewsMark({ line: { kind } }: { line: NewsLine }) {
     case 'sent_back': return <Icon name="undo" size={17} color="prog" />
     case 'woke': return <Icon name="moon" size={17} />
     case 'reaction': return <Icon name="smile" size={17} />
+    case 'page_suggested':
     case 'page_note': return <Icon name="docs" size={17} color="acc" />
     case 'update_drafted': return <Icon name="goal" size={17} color="acc" />
     case 'automation':
@@ -317,11 +322,12 @@ function NewsMark({ line: { kind } }: { line: NewsLine }) {
   }
 }
 
-function Shown({ line, projects, crew, teams, crewNow, row: rowNamed, hrefOf, messageHref, today, onGive, off, useSend, useUnsaved, useDrafts }: InboxProps & { line: NewsLine }) {
+function Shown({ line, projects, crew, teams, crewNow, row: rowNamed, hrefOf, messageHref, today, onGive, off, useSend, useUnsaved, useDrafts, suggestions: Suggestions }: InboxProps & { line: NewsLine }) {
   const row = rowOf(line, { row: rowNamed })
   // The server has the ID of today, and the window can have a newer one.
   const issue = row?.id ?? line.issue
   const note = line.page_note
+  const suggested = line.page_suggested
   const noteHref = note && `${pageHref(note)}&note=${String(note.note)}`
   const says = sayInbox(line)
   const now = sayNow(line, row)
@@ -338,8 +344,9 @@ function Shown({ line, projects, crew, teams, crewNow, row: rowNamed, hrefOf, me
           : <span className="opened-face"><AgentPortrait name={line.by} face={crew.find(({ name }) => name === line.by)?.portrait} size={52} /></span>
       }
       who={<h2><Words>{says}</Words></h2>}
-      about={note && noteHref ? <TextLink href={noteHref}><Words>{note.name}</Words></TextLink> : line.kind === 'update_drafted' && line.project !== undefined ? <TextLink href={`/project/${String(line.project)}?way=updates`}><Words>{projectOf(line, projects)}</Words></TextLink> : issue !== null && <TextLink href={hrefOf(issue)}><Words>{row ? `${issue}, ${row.title}` : issue}</Words></TextLink>}
+      about={suggested ? <TextLink href={pageHref(suggested)}><Words>{suggested.name}</Words></TextLink> : note && noteHref ? <TextLink href={noteHref}><Words>{note.name}</Words></TextLink> : line.kind === 'update_drafted' && line.project !== undefined ? <TextLink href={`/project/${String(line.project)}?way=updates`}><Words>{projectOf(line, projects)}</Words></TextLink> : issue !== null && <TextLink href={hrefOf(issue)}><Words>{row ? `${issue}, ${row.title}` : issue}</Words></TextLink>}
     >
+      {suggested && Suggestions && <Suggestions page={suggested.id} by={line.by} />}
       {line.room && messageHref && <Button icon="rooms" href={messageHref(line.room)}>Open room</Button>}
       {line.text && (
         <div className="news-said">

@@ -123,11 +123,14 @@ fn tell_of(tx: &Tx, kind: InboxKind, about: About, event: i64) -> Result<(), Cor
     } else {
         tx.now - ONE_LINE
     };
+    if kind == InboxKind::PageSuggested && joins_suggestions(tx, event)? {
+        return Ok(());
+    }
     let same: Option<i64> = tx
         .conn
         .query_row(
             "SELECT id FROM inbox
-             WHERE whose = 'owner' AND kind NOT IN ('pull_merged','named_you','went_in_circles','automation','update_drafted','page_note') AND comment_id IS ?6
+             WHERE whose = 'owner' AND kind NOT IN ('pull_merged','named_you','went_in_circles','automation','update_drafted','page_note','page_suggested') AND comment_id IS ?6
                AND issue_id IS ?1 AND ask_id IS ?2 AND kind = ?3 AND count > 0 AND first_at > ?4
                AND read_at IS NULL AND done_at IS NULL AND first_at <= ?5
              ORDER BY id DESC LIMIT 1",
@@ -151,6 +154,19 @@ fn tell_of(tx: &Tx, kind: InboxKind, about: About, event: i64) -> Result<(), Cor
         params![tx.now, kind.name(), issue, ask, comment, event],
     )?;
     Ok(())
+}
+
+/// One line for each page and author, however long ago it began. It is new again with each suggestion.
+fn joins_suggestions(tx: &Tx, event: i64) -> Result<bool, CoreError> {
+    Ok(tx.conn.execute(
+        "UPDATE inbox SET at = ?1, read_at = NULL, event_id = ?2,
+             events = json_insert(events, '$[#]', ?2), count = count + 1
+         WHERE id = (SELECT l.id FROM inbox l JOIN events had ON had.id = l.event_id
+             JOIN events new ON new.id = ?2
+             WHERE l.whose = 'owner' AND l.kind = 'page_suggested' AND had.actor = new.actor
+               AND had.after ->> 'page' = new.after ->> 'page')",
+        params![tx.now, event],
+    )? > 0)
 }
 
 /// A question doesn't wait any more: it was answered, or an answer was passed on, or
@@ -443,11 +459,21 @@ pub(crate) fn take_back_notifications(tx: &Tx, events: &[i64]) -> Result<(), Cor
 /// column. It names those that stay out, so one that this version doesn't know is let
 /// through, and is in every list, number and mark.
 fn kinds_of(filter: InboxFilter) -> String {
+    let suggested = InboxKind::PageSuggested;
     let out = InboxKind::ALL.into_iter().filter(|kind| match filter {
-        InboxFilter::Happened => kind.waits(),
-        InboxFilter::Everything => false,
+        InboxFilter::Happened => kind.waits() || *kind == suggested,
+        InboxFilter::Everything | InboxFilter::Suggested => false,
     });
+    if filter == InboxFilter::Suggested {
+        return format!("= '{}'", suggested.name());
+    }
     format!("NOT IN ({})", list_of(out))
+}
+
+/// What is counted as unread, and what "Mark all as read" is about: all lists of the Inbox.
+fn not_waiting() -> String {
+    let waits = list_of(InboxKind::ALL.into_iter().filter(|kind| kind.waits()));
+    format!("NOT IN ({waits})")
 }
 
 /// Kinds as a list for a query.
@@ -482,8 +508,13 @@ fn hidden_notices() -> String {
     UNION SELECT l.event_id FROM inbox l JOIN events e ON e.id=l.event_id
         LEFT JOIN notes n ON n.id=e.after ->> 'note'
         WHERE l.kind='page_note' AND (n.id IS NULL OR n.trashed_at IS NOT NULL
-            OR n.pin_ref NOT IN ({} SELECT id FROM live_pages))",
-        crate::pages::LIVE
+            OR n.pin_ref NOT IN ({live} SELECT id FROM live_pages))
+    UNION SELECT l.event_id FROM inbox l JOIN events e ON e.id=l.event_id
+        WHERE l.kind='page_suggested' AND (e.after ->> 'page' NOT IN ({live} SELECT id FROM live_pages)
+            OR NOT EXISTS(SELECT 1 FROM notes WHERE {suggestion} AND pin_ref=e.after ->> 'page'
+                AND author=e.actor AND state='open' AND trashed_at IS NULL))",
+        live = crate::pages::LIVE,
+        suggestion = crate::pages::IS_SUGGESTION,
     )
 }
 
@@ -553,6 +584,7 @@ fn line(conn: &Connection, r: &Row) -> Result<(InboxLine, Option<String>, bool),
         | InboxKind::Other => (r.get(12)?, r.get(13)?),
         InboxKind::UpdateDrafted => (r.get(25)?, false),
         InboxKind::PageNote => (r.get(30)?, true),
+        InboxKind::PageSuggested => (None, false),
         InboxKind::Reaction => (r.get(10)?, false),
         InboxKind::Woke => (r.get(10)?, false),
         InboxKind::NamedYou
@@ -584,6 +616,11 @@ fn line(conn: &Connection, r: &Row) -> Result<(InboxLine, Option<String>, bool),
         } else {
             None
         },
+        page_suggested: if kind == InboxKind::PageSuggested {
+            suggested_on(conn, r.get(0)?)?
+        } else {
+            None
+        },
         id: r.get(0)?,
         at: r.get(1)?,
         kind,
@@ -599,6 +636,31 @@ fn line(conn: &Connection, r: &Row) -> Result<(InboxLine, Option<String>, bool),
         done_at: r.get(7)?,
     };
     Ok((line, r.get(16)?, r.get(17)?))
+}
+
+/// The page of a line about suggestions, and how many of that author wait there now.
+fn suggested_on(
+    conn: &Connection,
+    line: i64,
+) -> Result<Option<nonlinear_wire::PageSuggestedLink>, CoreError> {
+    let sql = format!(
+        "SELECT p.id,p.project_id,p.name,(SELECT count(*) FROM notes WHERE {} AND pin_ref=p.id
+             AND author=e.actor AND state='open' AND trashed_at IS NULL)
+         FROM inbox l JOIN events e ON e.id=l.event_id JOIN pages p ON p.id=e.after ->> 'page'
+         WHERE l.id=?1",
+        crate::pages::IS_SUGGESTION
+    );
+    Ok(conn
+        .prepare_cached(&sql)?
+        .query_row([line], |r| {
+            Ok(nonlinear_wire::PageSuggestedLink {
+                id: r.get(0)?,
+                project: r.get(1)?,
+                name: r.get(2)?,
+                waiting: r.get(3)?,
+            })
+        })
+        .optional()?)
 }
 
 /// Why nobody has an issue any more, from how its claim ended, if the agent gave no words.
@@ -681,7 +743,7 @@ pub(crate) fn count_waiting(conn: &Connection, owner: bool) -> Result<u32, CoreE
 fn numbers(conn: &Connection, now: Ms) -> Result<Numbers, CoreError> {
     // All that weren't read, less those of what is in the trash, which are few.
     let hidden = hidden_notices();
-    let happened = kinds_of(InboxFilter::Happened);
+    let happened = not_waiting();
     let unread: u32 = conn.query_row(
         &format!(
             "SELECT
@@ -789,7 +851,7 @@ impl Store {
             // which team was in the trash when the page was read. If in doubt, leave it.
             let selected = match which {
                 ReadLines::These { .. } => "id IN (SELECT value FROM json_each(?3))".into(),
-                ReadLines::All { .. } => format!("kind {}", kinds_of(InboxFilter::Happened)),
+                ReadLines::All { .. } => format!("kind {}", not_waiting()),
             };
             let hidden = hidden_notices();
             let mut mark = tx.conn.prepare(&format!(
@@ -805,7 +867,7 @@ impl Store {
                           OR r.crew_a IN (SELECT after ->> 'crew' FROM events WHERE id>?2 AND kind='crew.bring_back')
                           OR r.crew_b IN (SELECT after ->> 'crew' FROM events WHERE id>?2 AND kind='crew.bring_back'))
                    -- A restored parent can make a whole branch of notes visible again.
-                   AND (kind <> 'page_note' OR NOT EXISTS(
+                   AND (kind NOT IN ('page_note','page_suggested') OR NOT EXISTS(
                        SELECT 1 FROM events WHERE id>?2
                        AND kind IN ('note.put_back','page.put_back','project.put_back','team.put_back')))
                    -- These have no issue, and weren't on the page while what they are about lay in the trash.

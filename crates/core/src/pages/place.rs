@@ -127,6 +127,11 @@ pub(super) fn put(
             "UPDATE pages SET access=?2 WHERE id=?1",
             params![page, kept],
         )?;
+        if kept == "read" && was.suggests {
+            super::suggest::set(c, &super::suggest::suggest_key(page), Some("1"))?;
+        }
+    } else if now.suggests && was.only_owner_writes && !was.suggests {
+        super::suggest::set(c, &super::suggest::suggest_key(page), None)?;
     }
     let (position, access) = here(c, page)?;
     let after =

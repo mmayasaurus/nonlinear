@@ -100,8 +100,8 @@ pub use folders::{
 };
 pub use hooks::{HOOK, hook_command, hook_groups, is_hook_command};
 pub use inbox::{
-    InboxFilter, InboxKind, InboxLine, InboxPage, Numbers, PageNoteLink, ReadLines, Waiting,
-    WorthNotice,
+    InboxFilter, InboxKind, InboxLine, InboxPage, Numbers, PageNoteLink, PageSuggestedLink,
+    ReadLines, Waiting, WorthNotice,
 };
 pub use looks::{
     ColorName, FontFile, FontJob, FontRef, Look, LookColors, LookMode, Looks, OwnFont, RowHeight,

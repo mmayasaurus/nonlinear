@@ -313,6 +313,10 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
         "write_page",
         Err("Open Versions to restore an earlier version of this page."),
     ),
+    (
+        "answer_suggestions",
+        Err("Open the page’s past suggestions to undo this answer."),
+    ),
     ("change_page", Err("Open the page to change it again.")),
     ("check_page", Err("Open the page to check it again.")),
     (

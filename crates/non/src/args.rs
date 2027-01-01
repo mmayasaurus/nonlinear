@@ -390,12 +390,45 @@ pub(crate) enum Command {
         /// Below each block named issues, print the issues it lists now
         #[arg(long, conflicts_with = "raw")]
         live: bool,
-        /// List for --live-offset, in page order from 1
+        /// List for --live-offset, counting from 1
         #[arg(long, requires = "live", value_name = "N")]
         live_list: Option<usize>,
         /// Skip this many matches. For several lists, add --live-list N
         #[arg(long, requires = "live")]
         live_offset: Option<u32>,
+        /// Show suggested changes instead of the page
+        #[arg(long, conflicts_with_all = ["section", "version", "raw", "live"])]
+        suggestions: bool,
+    },
+    /// Read a suggested change to a page, or answer it
+    ///
+    /// The owner chooses which agents can decide on a page. Reply with non note NUMBER.
+    #[command(
+        about = "Read, decide or withdraw a suggested page change",
+        after_help = "Example:\n  non suggestion 12 --decline --why \"The limit is 20 minutes.\" --version 7"
+    )]
+    Suggestion {
+        /// Suggestion number
+        #[arg(value_name = "NUMBER")]
+        id: i64,
+        /// Put it on the page
+        #[arg(long, group = "answer", requires = "version")]
+        accept: bool,
+        /// Leave the page as it is
+        #[arg(long, group = "answer", requires_all = ["version", "why"])]
+        decline: bool,
+        /// Take back your own suggestion
+        #[arg(long, group = "answer")]
+        withdraw: bool,
+        /// Undo your answer
+        #[arg(long, group = "answer")]
+        undo: bool,
+        /// Reason in one line
+        #[arg(long)]
+        why: Option<String>,
+        /// Page version you read
+        #[arg(long, value_name = "N")]
+        version: Option<u32>,
     },
     /// Show issues you own or have claimed, in any team
     #[command(after_help = "Example:\n  non mine")]
@@ -1048,6 +1081,16 @@ pub(crate) enum Hooks {
 }
 
 #[derive(Debug, Args)]
+pub(crate) struct Suggest {
+    /// Suggest the change and leave the page as it is
+    #[arg(long)]
+    pub suggest: bool,
+    /// Reason for a suggestion, in one line
+    #[arg(long)]
+    pub why: Option<String>,
+}
+
+#[derive(Debug, Args)]
 pub(crate) struct PageText {
     /// Page title or number
     pub page: String,
@@ -1075,6 +1118,8 @@ pub(crate) enum PageCommand {
         /// Save conflicts for the owner to review
         #[arg(help = "Save conflicts for owner review", long)]
         beside: bool,
+        #[command(flatten)]
+        suggest: Suggest,
     },
     /// Append Markdown to a page you have read
     Add {
@@ -1083,6 +1128,8 @@ pub(crate) enum PageCommand {
         /// Add the text at the end of this section
         #[arg(long)]
         under: Option<String>,
+        #[command(flatten)]
+        suggest: Suggest,
     },
     /// Create a page
     New {

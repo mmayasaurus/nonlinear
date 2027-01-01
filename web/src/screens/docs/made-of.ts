@@ -8,6 +8,8 @@ import type { StretchPlace } from '../../wire/StretchPlace.ts'
 import type { ChangedPlace } from '../../parts/changed.ts'
 import type { Drafting } from '../../parts/drafts.ts'
 import type { ComponentType } from 'react'
+import type { ReturnTo } from '../../parts/hanging.ts'
+import type { PageHref } from '../../parts/markdown.tsx'
 import type { IssuesBlockProps } from '../../parts/page/blocks.ts'
 import type { FilesHere } from '../../parts/page/files.tsx'
 import type { Writing } from '../panes/store.ts'
@@ -16,7 +18,7 @@ import type { Writing } from '../panes/store.ts'
 export type { Checked, PageCompare, PageLine, PageStretch, ProjectFile, StretchPlace }
 
 /** What the owner's agents can do with a page. */
-export type Access = 'none' | 'read' | 'write'
+export type Access = 'none' | 'read' | 'suggest' | 'write'
 
 /** What a table of pages and files shows. */
 export interface DocsView {
@@ -87,6 +89,8 @@ export interface NeedsWork {
 
 /** A page with its text. */
 export interface PageView extends PageLine {
+  /** The agents that may decide on suggestions here. */
+  deciders?: readonly string[]
   text: string
   changed: PageChange | null
   /** Who has it open now. */
@@ -141,6 +145,8 @@ export interface Passage {
 }
 
 export interface OpenPage {
+  /** How many suggestions wait beside it, and what shows them. */
+  suggestions?: { waiting: number; panel: ComponentType<{ page: number; isShown: boolean; off?: string | undefined; onShow: (isShown: boolean) => void; pages?: PageHref | undefined; returnTo: ReturnTo }> }
   notes?: { version: number; panel: ComponentType<{ page: PageView; readOnly: boolean; at: Passage | null; close: () => void }> }
   /** A title can point to a page that has since been renamed. */
   linked?: ((name: string) => string | undefined) | undefined
@@ -208,6 +214,8 @@ export interface PageChanges {
   onOwner: (page: number, owner: string | null) => Promise<void>
   /** What the agents of the project can do with the page from now on. */
   onAccess: (page: number, access: Access) => Promise<void>
+  /** The agents that may decide on suggestions for it. */
+  onDeciders?: (page: number, agents: string[]) => Promise<void>
   /** Makes a new version that is like this old one. */
   onPutBack: (page: number, version: number, from: string | undefined) => Promise<void>
   /** With all pages inside it. */

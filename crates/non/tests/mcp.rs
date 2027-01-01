@@ -34,7 +34,7 @@ fn who_has(team: &Team, id: &str) -> Value {
 
 /// Exactly these. A new command shows up here by itself, and somebody has to decide
 /// whether agents need it as a tool.
-const TOOLS: [&str; 57] = [
+const TOOLS: [&str; 58] = [
     "areas",
     "ask",
     "ask_answered",
@@ -55,6 +55,7 @@ const TOOLS: [&str; 57] = [
     "comments",
     "create",
     "cycles",
+    "decide_suggestion",
     "done",
     "edit",
     "edit_folder",
@@ -165,12 +166,14 @@ fn an_agent_reads_no_more_of_it_than_it_has_to() {
     // The hints are for the program, and no agent reads them.
     let listed = mcp.ask("tools/list", json!({}))["result"]["tools"].clone();
     // Keep the existing budget. Tools that few agents use are counted beside it.
-    let (mut size, mut rooms, mut extra) = (0, 0, 0);
+    let (mut size, mut rooms, mut extra, mut decides) = (0, 0, 0, 0);
     for tool in listed.as_array().unwrap() {
         let read = json!([tool["name"], tool["description"], tool["inputSchema"]]);
         let length = read.to_string().chars().count();
         match tool["name"].as_str() {
             Some("rooms" | "say" | "read") => rooms += length,
+            // Only for the agents that the owner lets decide, and for whoever can only suggest.
+            Some("decide_suggestion") => decides += length,
             Some(
                 "fields" | "set" | "react" | "templates" | "rules" | "cycles" | "roadmap"
                 | "update",
@@ -181,6 +184,7 @@ fn an_agent_reads_no_more_of_it_than_it_has_to() {
     assert!(size <= 13_700, "{size}");
     assert!(rooms <= 900, "{rooms}");
     assert!(extra <= 1_400, "{extra}");
+    assert!(decides <= 400, "{decides}");
 }
 
 #[test]
@@ -382,6 +386,69 @@ fn the_tools_keep_the_origin_of_text() {
     assert_eq!(
         a.does(&["page", "Notes", "--raw"]),
         "First line.\nSecond line.\n\nLast line."
+    );
+}
+
+/// The command and the tool say the same about who may suggest and who may decide.
+#[test]
+fn an_agent_can_only_suggest_or_decide_as_allowed() {
+    let team = Team::new();
+    let (a, b) = (team.agent("agent-a"), team.agent("agent-b"));
+    for agent in [&a, &b] {
+        agent.does(&["sign-on"]);
+    }
+    let text = "First line.\n\nSecond line.\n";
+    let page = team.owner(json!({"new_page":{"name":"Lines","text":text}}));
+    let named = page.to_string();
+    let change =
+        |change: Value| team.owner(json!({"owner":{"change_page":{"page":page,"change":change}}}));
+    change(json!({"access":{"private":false,"only_owner_writes":true,"suggests":true}}));
+    a.does(&["page", &named]);
+    let write = [
+        "page",
+        "write",
+        &named,
+        "--text",
+        "First line.\n\nLast line.\n",
+    ];
+    let first = a.ok(&write);
+    assert_eq!(first["suggested"]["no_why"], true);
+    let number = first["suggested"]["ids"][0].to_string();
+    let why = a.does(&[&write[..], &["--why", "It is the last one."]].concat());
+    assert!(
+        why.contains(&format!("suggestion {number}.")) && !why.contains("--why"),
+        "{why}"
+    );
+    assert_eq!(a.does(&["page", &named, "--raw"]), text);
+    assert!(
+        a.does(&["page", &named])
+            .contains("1 suggestion is waiting.")
+    );
+    let shown = b.does(&["page", &named, "--suggestions"]);
+    assert!(
+        shown.contains("> Last line.") && shown.contains("> It is the last one."),
+        "{shown}"
+    );
+    assert!(!shown.contains("To decide"), "{shown}");
+
+    let accept = ["suggestion", &number, "--accept", "--version", "1"];
+    b.fails(1, &accept);
+    change(json!({"deciders":[team.real("agent-b")]}));
+    assert!(a.fails(1, &accept).contains("You can’t decide"));
+    let mut mcp = Mcp::start(&b);
+    let id: i64 = number.parse().unwrap();
+    let old = json!({"folder":here(&b),"id":id,"decline":true,"why":"No.","version":0});
+    assert!(
+        mcp.fails("decide_suggestion", old)
+            .contains("nothing was decided")
+    );
+    mcp.does(
+        "decide_suggestion",
+        json!({"folder":here(&b),"id":id,"accept":true,"version":1}),
+    );
+    assert_eq!(
+        b.does(&["page", &named, "--raw"]),
+        "First line.\n\nLast line.\n"
     );
 }
 

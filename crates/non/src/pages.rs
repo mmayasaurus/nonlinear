@@ -1,11 +1,13 @@
 //! A page name is resolved only among the pages this caller can see.
 
 use nonlinear_wire::{
-    Attached, Checked, IssuesBlock, NewPage, Op, PageLine, PageVersion, PageView, Show, WritePage,
-    Wrote, by_an_agent, issues_blocks, name_key, quoted, quoted_by, quoted_from,
+    AnswerSuggestions, Attached, Checked, IssuesBlock, NewPage, Op, PageLine, PageSuggestions,
+    PageVersion, PageView, Show, SuggestionAnswer, SuggestionEnd, SuggestionStays,
+    SuggestionsAnswered, SuggestionsOf, WritePage, Wrote, by_an_agent, issues_blocks, name_key,
+    quoted, quoted_by, quoted_from,
 };
 
-use crate::args::{Command, PageCommand, PageText};
+use crate::args::{Command, PageCommand, PageText, Suggest};
 use crate::commands::Ready;
 use crate::ending::{Done, Failed};
 
@@ -76,10 +78,121 @@ fn passage<'a>(
     lines.join("\n")
 }
 
+fn waiting(count: u32) -> String {
+    if count == 1 {
+        "1 suggestion is waiting".into()
+    } else {
+        format!("{count} suggestions are waiting")
+    }
+}
+
+fn both(show: &Show, now: &str, text: &str, by: Option<&str>) -> String {
+    let side = |words: &str, by| match words.trim() {
+        "" => "(nothing)".to_owned(),
+        words => quoted_by(words, false, by),
+    };
+    format!(
+        "On the page now\n{}\nSuggested\n{}",
+        side(now, None),
+        side(text, by.and_then(|name| show.another(name)))
+    )
+}
+
+/// The suggestions of a page. Nothing of them is the page, and all of it is somebody's words.
+fn suggestions(show: &Show, all: &PageSuggestions) -> String {
+    let non = &show.non;
+    let mut lines = vec![
+        format!("Page {}, version {}.", all.page, all.version),
+        quoted("", &all.name),
+        format!(
+            "{}. Nothing of it is on the page yet.",
+            waiting(u32::try_from(all.waiting.len()).unwrap_or(u32::MAX))
+        ),
+    ];
+    for one in all.waiting.iter().chain(&all.past) {
+        let id = one.id;
+        lines.push(format!(
+            "--- Suggestion {id} ---\nBy {}.",
+            show.who(&one.author)
+        ));
+        if let Some(end) = &one.decided {
+            let how = match end.how {
+                SuggestionEnd::Accepted => "Accepted",
+                SuggestionEnd::Declined => "Declined",
+                SuggestionEnd::Withdrawn => "Withdrawn",
+            };
+            lines.push(format!("{how} by {}.", show.who(&end.by)));
+            if let Some(why) = &end.why {
+                lines.push(quoted_by(why, false, show.another(&end.by)));
+            }
+        }
+        if !one.why.is_empty() {
+            lines.push(format!(
+                "Why\n{}",
+                quoted_by(&one.why, false, show.another(&one.author))
+            ));
+        }
+        let by = Some(one.author.as_str());
+        lines.extend(one.places.iter().map(|p| both(show, &p.was, &p.now, by)));
+        if !one.changed.is_empty() {
+            lines.push(
+                "This part has changed since. It can’t be accepted until somebody has edited it."
+                    .into(),
+            );
+            lines.extend(one.changed.iter().map(|p| {
+                both(
+                    show,
+                    p.now.as_deref().unwrap_or(""),
+                    p.text.as_deref().unwrap_or(""),
+                    by,
+                )
+            }));
+        }
+        // The last answer stands above already.
+        let over = one
+            .replies
+            .iter()
+            .rposition(|reply| reply.change_ref.is_some());
+        let said = (one.replies.iter().enumerate()).filter(|(i, reply)| {
+            !reply.body.is_empty() && !(one.decided.is_some() && over == Some(*i))
+        });
+        for (_, reply) in said {
+            let did = match reply.change_ref.as_deref() {
+                Some("edited") => "edited it. Before that it said",
+                Some("declined") => "declined it at first",
+                Some(_) => "answered it at first",
+                None => "wrote",
+            };
+            lines.push(format!(
+                "{} {did}\n{}",
+                show.who(&reply.author),
+                quoted_by(&reply.body, false, show.another(&reply.author))
+            ));
+        }
+        if one.may_decide && one.decided.is_none() {
+            lines.push(format!(
+                "To decide: {non} suggestion {id} --accept --version {0}, or --decline --why \"…\" --version {0}",
+                all.version
+            ));
+        }
+    }
+    lines.join("\n")
+}
+
 fn markdown(words: &PageText) -> Result<String, Failed> {
     words.text.clone().ok_or_else(|| {
         Failed::new("Supply the Markdown as text, on standard input or with --file.")
     })
+}
+
+/// The server said yes to the call and no to the change.
+fn unchanged(done: Done) -> Failed {
+    Failed {
+        message: done.text,
+        detail: done.ok,
+        notice: done.notice.map(Box::new),
+        ..Default::default()
+    }
 }
 
 impl Ready {
@@ -180,6 +293,64 @@ impl Ready {
                 },
             );
         }
+        if let Command::Suggestion {
+            id,
+            accept,
+            decline,
+            withdraw,
+            undo,
+            why,
+            version,
+        } = cmd
+        {
+            let answer = match (accept, decline, withdraw, undo) {
+                (true, ..) => SuggestionAnswer::Accept,
+                (_, true, ..) => SuggestionAnswer::Decline,
+                (_, _, true, _) => SuggestionAnswer::Withdraw,
+                (.., true) => SuggestionAnswer::Undo,
+                _ => {
+                    let of = SuggestionsOf::One(*id);
+                    return self.look(cmd, Op::Suggestions { of, past: 1 }, |show, all| {
+                        suggestions(show, &all)
+                    });
+                }
+            };
+            let op = Op::AnswerSuggestions(AnswerSuggestions {
+                ids: vec![*id],
+                answer: answer.clone(),
+                why: why.clone(),
+                version: *version,
+            });
+            let done = self.change(cmd, op, |show, end: SuggestionsAnswered| {
+                let Some(stays) = end.skipped.first() else {
+                    let how = match answer {
+                        SuggestionAnswer::Accept => "Accepted",
+                        SuggestionAnswer::Decline => "Declined",
+                        SuggestionAnswer::Withdraw => "Withdrew",
+                        _ => "Reopened",
+                    };
+                    return format!("{how} suggestion {id}. The page is at version {}.", end.version);
+                };
+                let says = match stays.reason {
+                    SuggestionStays::Changed => "This part has changed since, so nothing was accepted. Leave it for the owner, or decline it.".into(),
+                    SuggestionStays::Stale => format!("The page is at version {} now, so nothing was decided. Read it again, then decide.", end.version),
+                    SuggestionStays::NotYours => "You can’t decide on this suggestion.".into(),
+                    SuggestionStays::Answered => format!("Somebody has already answered it. See {} suggestion {id}.", show.non),
+                };
+                let places = stays.places.iter().map(|p| {
+                    both(show, p.now.as_deref().unwrap_or(""), p.text.as_deref().unwrap_or(""), None)
+                });
+                std::iter::once(says).chain(places).collect::<Vec<_>>().join("\n")
+            })?;
+            return if done.ok["skipped"]
+                .as_array()
+                .is_some_and(|stays| !stays.is_empty())
+            {
+                Err(unchanged(done))
+            } else {
+                Ok(done)
+            };
+        }
         let Command::Page {
             what,
             page,
@@ -189,6 +360,7 @@ impl Ready {
             live,
             live_list,
             live_offset,
+            suggestions: wants_suggestions,
         } = cmd
         else {
             let Command::Pages { words, project } = cmd else {
@@ -219,6 +391,12 @@ impl Ready {
                     page.as_deref()
                         .ok_or_else(|| Failed::new("Give a page title or number."))?,
                 )?;
+                if *wants_suggestions {
+                    let of = SuggestionsOf::Page(page);
+                    return self.look(cmd, Op::Suggestions { of, past: 5 }, |show, all| {
+                        suggestions(show, &all)
+                    });
+                }
                 let op = Op::Page {
                     page,
                     version: *version,
@@ -315,6 +493,13 @@ impl Ready {
                                 quoted_by(&words, false, show.another(&by)),
                             ),
                         });
+                    }
+                    if p.suggestions > 0 && version.is_none() {
+                        lines.push(format!(
+                            "{}. Read with {} page {page} --suggestions.",
+                            waiting(p.suggestions),
+                            show.non
+                        ));
                     }
                     lines.push("--- Markdown ---".into());
                     let writers = p
@@ -428,12 +613,19 @@ impl Ready {
                 )
             }
             Some(
-                PageCommand::Write { words, section, .. }
+                PageCommand::Write {
+                    words,
+                    section,
+                    suggest,
+                    ..
+                }
                 | PageCommand::Add {
                     words,
                     under: section,
+                    suggest,
                 },
             ) => {
+                let Suggest { suggest, why } = suggest;
                 let page = self.page_id(cmd, &words.page)?;
                 let write = WritePage {
                     page,
@@ -442,17 +634,32 @@ impl Ready {
                     append: matches!(what, Some(PageCommand::Add { .. })),
                     take_out: matches!(what, Some(PageCommand::Write { take_out: true, .. })),
                     beside: matches!(what, Some(PageCommand::Write { beside: true, .. })),
+                    suggest: suggest.then_some(true),
+                    why: why.clone(),
                     ..Default::default()
                 };
                 let done = self.change(cmd, Op::WritePage(write), |show, result: Wrote| match result {
                     Wrote::Done { beside, .. } if !beside.is_empty() => format!("Saved page {page}. The owner can review the conflicting text beside it."),
                     Wrote::Done { .. } => format!("Saved page {page}."),
+                    Wrote::Suggested { ids, .. } if ids.is_empty() => format!("Page {page} says this already, so there is nothing to suggest."),
+                    Wrote::Suggested { ids, no_why } => {
+                        let numbers: Vec<_> = ids.iter().map(i64::to_string).collect();
+                        let (what, wait) = if ids.len() == 1 { ("suggestion", "waits") } else { ("suggestions", "wait") };
+                        let mut says = format!(
+                            "Page {page} is unchanged. Your edit {wait} beside it as {what} {}. Carry on. You’ll hear the answer with a later turn.",
+                            numbers.join(", ")
+                        );
+                        if no_why {
+                            says.push_str(" Repeat the same command with --why and one line on why.");
+                        }
+                        says
+                    }
                     Wrote::WhichStart => format!("Before editing, sign on and read the page with {} page {page}.", show.non),
-                    Wrote::LeavesOut { pieces, writers, .. } => {
+                    Wrote::LeavesOut { pieces, writers, suggestion, .. } => {
                         let parts = pieces.iter().zip(&writers)
                             .map(|(piece, by)| quoted_by(piece, false, show.another(by)))
                             .collect::<Vec<_>>().join("\n");
-                        format!("The page is unchanged. To remove these passages, repeat the write with --take-out.\n{parts}")
+                        format!("The page is unchanged. To remove these passages, repeat the write with --take-out. Otherwise your text waits for the owner as suggestion {suggestion}.\n{parts}")
                     }
                     Wrote::Moved { places, writers, .. } => {
                         let parts = places
@@ -470,15 +677,10 @@ impl Ready {
                         }
                     }
                 })?;
-                if done.ok.get("done").is_some() {
+                if done.ok.get("done").is_some() || done.ok.get("suggested").is_some() {
                     Ok(done)
                 } else {
-                    Err(Failed {
-                        message: done.text,
-                        detail: done.ok,
-                        notice: done.notice.map(Box::new),
-                        ..Default::default()
-                    })
+                    Err(unchanged(done))
                 }
             }
         }

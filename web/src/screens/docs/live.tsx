@@ -18,6 +18,7 @@ import { useKept } from '../shell/around.ts'
 import { addressOf } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import { PageNotes } from './page-notes.tsx'
+import { PageReview } from './suggestions.tsx'
 import { IssuesBlock } from './issues-block.tsx'
 import { PagesMap } from './map.tsx'
 import { usePageFiles } from './page-files.tsx'
@@ -53,12 +54,12 @@ function usePage(page: number, needsAbout: boolean): OpenPage {
     ...fields,
     text: { ...fields.text, onGo: go.to, pageNames: names, issues: rows },
     pageFiles: files,
-    ...(answer && { notes: { version: answer.version, panel: PageNotes } }),
+    ...(answer && { notes: { version: answer.version, panel: PageNotes }, suggestions: { waiting: answer.suggestions ?? 0, panel: PageReview } }),
     blocks,
     linked: all && ((name) => href(name)),
     problem: answer ? noVersions ?? notNamed ?? noNames : problem,
     page: answer ? {
-      ...answer.line, text: answer.text, checked_at: answer.checked_at,
+      ...answer.line, deciders: answer.deciders ?? [], text: answer.text, checked_at: answer.checked_at,
       beside: answer.beside.map(({ place, ...other }) => ({ ...place, ...other })),
       here: answer.readers.map(({ name, issue }) => ({ name, doing: issue === null ? null : `Reading for ${issue}` })),
       needs_work: wrong && { text: wrong.words, at: wrong.at }, changed: null, left_out: null,
@@ -78,7 +79,7 @@ function usePageVersions(page: number, version: number | null): OldVersions {
   const { answer: current, problem: noPage } = useAnswer(asks(page), follows)
   const { answer: versions, problem: noVersions } = useAnswer({ page_versions: { page } }, follows)
   const selected = versions?.find((one) => one.version === version)
-  const { answer: beside, problem } = useAnswer(version === null || !selected || typeof selected.how === 'object' ? { page_versions: { page } } : { window: { page_compare: { page, version } } }, follows)
+  const { answer: beside, problem } = useAnswer(version === null || !selected || (typeof selected.how === 'object' && 'renamed' in selected.how) ? { page_versions: { page } } : { window: { page_compare: { page, version } } }, follows)
   const compare = beside && 'stretches' in beside ? beside : undefined
   // Three answers, and an edit can come between them. Only the text that is shown may be replaced.
   const matches = current && current.version === versions?.[0]?.version && current.sha === compare?.sha
@@ -205,7 +206,8 @@ export function ProjectPages({ project, docs }: { project: number | null; docs: 
       onOpen={(id) => { if (entryNow() === entry) select(String(id)) }}
       {...{ usePage, usePageVersions, isAboutOpen, onAbout, isVersionsOpen, onVersions }}
       onOwner={(page, owner) => change(page, { owner })}
-      onAccess={(page, access) => change(page, { access: { private: access === 'none', only_owner_writes: access !== 'write' } })}
+      onAccess={(page, access) => change(page, { access: { private: access === 'none', only_owner_writes: access !== 'write', suggests: access === 'suggest' } })}
+      onDeciders={(page, deciders) => change(page, { deciders })}
       onCheck={(page, until, how) => send({ check_page: { page, until, how } }).then(() => undefined)}
       onKeepWords={(page, words) => send({ page_wrong: { page, words } }).then(() => undefined)}
       onIssue={(page, words) => {

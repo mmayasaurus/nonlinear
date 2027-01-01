@@ -18,7 +18,7 @@ test('what may need a look comes first, and only what was read before this visit
 
 test('what waits for the owner is never here as well', () => {
   const waits = (['asked', 'reported', 'needs_your_check', 'from_nonlinear', 'new_folder'] as const).map((kind, id) => line(id, kind))
-  expect(sortInbox(waits, 0)).toEqual({ look: [], well: [], before: [] })
+  expect(sortInbox(waits, 0)).toEqual({ suggested: [], look: [], well: [], before: [] })
 })
 
 test('several of the same are one line that says how many', () => {

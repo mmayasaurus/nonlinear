@@ -24,6 +24,7 @@ export function sortInbox(lines: readonly NewsLine[], began: number) {
   const isOld = ({ read_at: at }: NewsLine) => at !== null && at < began
   const away = here.filter((line) => !isOld(line))
   return {
+    suggested: lines.filter(({ kind }) => kind === 'page_suggested').toSorted((a, b) => b.at - a.at),
     look: away.filter(({ kind }) => mayNeedALook.includes(kind)),
     well: away.filter(({ kind }) => wentWell.includes(kind)),
     before: here.filter(isOld),
@@ -31,7 +32,7 @@ export function sortInbox(lines: readonly NewsLine[], began: number) {
 }
 
 /** What happened, in words. It is in the past, because it can be over by now. */
-export function sayInbox({ kind, by, pull, count, checked, circle }: Pick<NewsLine, 'kind' | 'by' | 'pull' | 'count' | 'checked' | 'circle'>): string {
+export function sayInbox({ kind, by, pull, count, checked, circle, page_suggested: page }: Pick<NewsLine, 'kind' | 'by' | 'pull' | 'count' | 'checked' | 'circle' | 'page_suggested'>): string {
   const who = by ?? 'Somebody'
   const often = count > 1 ? `, ${String(count)} times` : ''
   switch (kind) {
@@ -40,6 +41,7 @@ export function sayInbox({ kind, by, pull, count, checked, circle }: Pick<NewsLi
     case 'went_in_circles': return circle ? `Went back and forth ${circle.rounds === 1 ? 'once' : `${String(circle.rounds)} times`}` : happenedInWords({ what: kind, by })
     case 'finished': return checked ? `${who} checked it, and it passed` : happenedInWords({ what: kind, by })
     case 'pull_merged': return pull === null ? happenedInWords({ what: kind, by }) : `Pull request ${String(pull)} was merged`
+    case 'page_suggested': return `${who} suggested ${page?.waiting === 1 ? '1 change' : `${String(page?.waiting ?? count)} changes`}`
     case 'other': return 'This version of Nonlinear doesn’t recognize this activity.'
     default: return `${happenedInWords({ what: kind, by })}${often}`
   }

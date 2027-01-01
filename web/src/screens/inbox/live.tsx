@@ -16,6 +16,7 @@ import { Problem } from '../panes/sending.tsx'
 import { useKept } from '../shell/around.ts'
 import { useChoice } from '../shell/router.tsx'
 import { addressOf } from '../shell/screen.ts'
+import { SuggestedInInbox } from '../docs/suggestions.tsx'
 import { roomHref } from '../rooms/live.tsx'
 import { Inbox } from './inbox.tsx'
 
@@ -88,10 +89,14 @@ export function WhatHappened() {
   const unreadCount = useHowManyUnread()
   const { answer: members } = useAnswer(CREW, byWork)
   const [count, setCount] = useKept('lines', STEP)
-  const { parts, answers, lines, hasMore, isLoading, problem } = useLines(count)
+  const { parts, answers: happened, lines: what, hasMore, isLoading, problem } = useLines(count)
+  // As long as one waits, its line stands first, however old it is.
+  const { answer: suggested } = useAnswer({ window: { inbox: { filter: 'suggested', before: null, limit: 200 } } }, { parts: ['inbox', 'crew', 'pages'] })
+  const answers = suggested ? [...happened, suggested] : happened
+  const lines = suggested ? [...suggested.lines, ...what] : what
   const [isMore, setIsMore] = useState(false)
   if (isMore && !isLoading) setIsMore(false)
-  const isThere = answers.length > 0
+  const isThere = happened.length > 0
   // The number of the event that each page is of. What came to a line after that stays new.
   const pageAt = Math.min(...answers.map(({ at }) => at))
   const { since, began } = useVisit(isThere ? Math.max(0, ...lines.map(({ at }) => at)) : undefined, off !== undefined)
@@ -133,6 +138,7 @@ export function WhatHappened() {
         setOpen(String(line))
       }}
       onRead={read}
+      suggestions={SuggestedInInbox}
       onReadAll={() => {
         store.call({ owner: { mark_read: { all: { page_at: pageAt } } } }).catch(() => {
           // The window says what was refused, and why.

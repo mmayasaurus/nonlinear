@@ -14,6 +14,7 @@ import { toast } from '../../parts/toast.tsx'
 import { PaneList } from '../panes/panes.tsx'
 import { Problem, useSending } from '../panes/sending.tsx'
 import { Refused } from '../said/refused.tsx'
+import type { PageHow } from '../../wire/PageHow.ts'
 import type { OldVersions, PageChanges, PageStretch } from './made-of.ts'
 import { versionInWords, whoIs } from './words.ts'
 
@@ -35,6 +36,8 @@ export interface VersionsProps {
   off?: string | undefined
 }
 
+const isRename = (how: PageHow | 'outside'): how is Extract<PageHow, { renamed: unknown }> => typeof how === 'object' && 'renamed' in how
+
 /** All versions of a page at the left, and at the right the one that is chosen beside the page as it
     is now. Pieces that belong together stand at the same height. */
 export function Versions({ page, name, usePageVersions, onPutBack, onClose, pages, returnTo, ownerName, faceOf, off }: VersionsProps) {
@@ -42,8 +45,8 @@ export function Versions({ page, name, usePageVersions, onPutBack, onClose, page
   const { versions, compare, from, problem: notLoaded } = usePageVersions(page, chosen)
   // At first the one before the page as it is now.
   const newest = versions?.[0]
-  const before = versions?.find((v) => v !== newest && v.how !== 'not_taken' && typeof v.how === 'string')
-  if (chosen === null && newest) setChosen(typeof newest.how === 'object' ? newest.version : (before ?? newest).version)
+  const before = versions?.find((v) => v !== newest && v.how !== 'not_taken' && !isRename(v.how))
+  if (chosen === null && newest) setChosen(isRename(newest.how) ? newest.version : (before ?? newest).version)
   const one = versions?.find(({ version }) => version === chosen)
   const { send, stateOf } = useSending()
   const { isSending, problem } = stateOf('back')
@@ -52,7 +55,7 @@ export function Versions({ page, name, usePageVersions, onPutBack, onClose, page
     // The button that led here has gone.
     if (document.activeElement === null || document.activeElement === document.body) box.current?.focus()
   }, [box])
-  const rename = typeof one?.how === 'object' ? one.how.renamed : undefined
+  const rename = one && isRename(one.how) ? one.how.renamed : undefined
   const isNow = one !== undefined && one === newest
   const face = (who: string, size: number) =>
     who === 'outside' ? <Icon name="same" size={size} /> : <Portrait name={who === 'owner' ? ownerName : who} face={faceOf(who)} owner={who === 'owner'} size={size} silent />
@@ -177,10 +180,13 @@ export function Versions({ page, name, usePageVersions, onPutBack, onClose, page
   )
 }
 
-interface SideBySideProps extends PageStretch, Pick<VersionsProps, 'pages' | 'faceOf' | 'ownerName'> {}
+interface SideBySideProps extends PageStretch, Pick<VersionsProps, 'pages' | 'faceOf' | 'ownerName'> {
+  /** What each side is called, for VoiceOver. */
+  sides?: readonly [string, string]
+}
 
 /** One stretch of both, so that they begin at the same height. */
-function SideBySide({ was, now, places, pages, faceOf, ownerName }: SideBySideProps) {
+export function SideBySide({ was, now, places, pages, faceOf, ownerName, sides = ['Before', 'Now'] }: SideBySideProps) {
   const id = useId()
   const older = places.flatMap((one): ChangedPlace[] => (one.was === null ? [] : [{ line: one.was_line, was: one.now, now: one.was, shows: 'gone' }]))
   const newer = places.filter((one) => one.now !== null)
@@ -189,11 +195,11 @@ function SideBySide({ was, now, places, pages, faceOf, ownerName }: SideBySidePr
       {/* Read one after the other, somebody has to hear which of the two it is. */}
       <span id={id} className="unseen">{places.length > 0 ? 'Differences' : 'The same in both'}</span>
       <div className="page-text">
-        {places.length > 0 && <span className="unseen">Before:</span>}
+        {places.length > 0 && <span className="unseen">{sides[0]}:</span>}
         {was !== null && <MarkedText text={was} places={older} pages={pages}>{() => null}</MarkedText>}
       </div>
       <div className="page-text">
-        {places.length > 0 && <span className="unseen">Now:</span>}
+        {places.length > 0 && <span className="unseen">{sides[1]}:</span>}
         {now !== null && (
           <MarkedText text={now} places={newer.map((one) => ({ line: one.now_line, was: one.was, now: one.now, shows: 'new' }))} pages={pages}>
             {(place) => {

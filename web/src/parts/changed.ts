@@ -18,6 +18,8 @@ export interface ChangedPlace {
       isn't put in, because it stands in the other one. `gone`: this is the older text, so the
       words that only it has are crossed out. `was` is what stands in the other one then. */
   shows?: 'new' | 'gone'
+  /** Nothing of it is so yet: somebody suggests it. VoiceOver hears "added" and "removed" then. */
+  isSuggested?: boolean
 }
 
 export interface Run {
@@ -171,6 +173,7 @@ interface Spot {
   was: string | null
   /** The words that only this text has are those that are gone. */
   isOld: boolean
+  isSuggested: boolean
   isSaid: boolean
 }
 
@@ -208,7 +211,7 @@ function spotsIn(text: string, places: readonly ChangedPlace[], deadline?: Deadl
     const spot: Spot = {
       index: i, name: String(i + 1), line, end: line, from, to: from,
       fresh: [], gone: [], steps: [], holders: [],
-      out: null, was: shows ? null : was, isOld: shows === 'gone', isSaid: false,
+      out: null, was: shows ? null : was, isOld: shows === 'gone', isSuggested: !!place.isSuggested, isSaid: false,
     }
     if (now === null) {
       spot.out = was
@@ -255,18 +258,22 @@ const wrapped = (hName: string, children: Piece[], hProperties?: Record<string, 
 /** For VoiceOver only: it doesn't say by itself that something is marked or crossed out. */
 const unseen = (value: string) => wrapped('span', [words(value)], { className: 'unseen' })
 
+/** How VoiceOver hears it. A suggestion isn't so yet. */
+const goneSaid = (spot: Spot) => `${placeName(spot)}${spot.isSuggested ? 'removed' : 'Gone:'} `
+const newSaid = (spot: Spot) => `${placeName(spot)}${spot.isSuggested ? 'added' : 'New:'} `
+
 /** Says once for each place which one it is. */
 function placeName(spot: Spot): string {
   if (spot.isSaid) return ''
   spot.isSaid = true
   return `Place ${spot.name}. `
 }
-const goneIn = (spot: Spot, value: string) => wrapped('del', [unseen(`${placeName(spot)}Gone: `), words(value), unseen('.')], { className: 'changed-gone' })
+const goneIn = (spot: Spot, value: string) => wrapped('del', [unseen(goneSaid(spot)), words(value), unseen('.')], { className: 'changed-gone' })
 /** What only this text has. In the older one of two that is what is gone by now. */
 const freshIn = (spot: Spot, inside: Piece, more?: Record<string, string>) =>
   spot.isOld
-    ? wrapped('del', [unseen(`${placeName(spot)}Gone: `), inside], { className: 'changed-gone', ...more })
-    : wrapped('mark', [unseen(`${placeName(spot)}New: `), inside], { className: 'changed-new', ...more })
+    ? wrapped('del', [unseen(goneSaid(spot)), inside], { className: 'changed-gone', ...more })
+    : wrapped('mark', [unseen(newSaid(spot)), inside], { className: 'changed-new', ...more })
 
 const code = (source: string): Piece => {
   const lines = source.replace(/\n$/, '').split('\n').slice(1)
@@ -276,7 +283,7 @@ const code = (source: string): Piece => {
 /** The same for a whole block of code, which has no words that could be marked one by one: a
     new sign in a command can be as much as a new word. */
 const codeGone = (spot: Spot, source: string): Piece =>
-  wrapped('del', [unseen(`${placeName(spot)}Gone: `), code(source), unseen('.')], { className: 'changed-gone', dataChanged: spot.name })
+  wrapped('del', [unseen(goneSaid(spot)), code(source), unseen('.')], { className: 'changed-gone', dataChanged: spot.name })
 
 /** Indexed intervals `[start, end]` (inclusive), sorted by `start` with a running maximum of
     `end`, so only intervals overlapping a line or offset range are inspected. */

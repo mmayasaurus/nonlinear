@@ -298,6 +298,8 @@ export function thingsOf(op: Op, choice = choiceOf(op)): string[] {
       }
     }
     if ('write_page' in op) return [`page ${String(op.write_page.page)}`]
+    // Each goes by the page that the one before it made.
+    if ('answer_suggestions' in op) return ['suggestions']
     if ('check_page' in op) return [`page ${String(op.check_page.page)}`]
     if ('page_wrong' in op) return [`page ${String(op.page_wrong.page)}`]
     if ('owner' in op && typeof op.owner === 'object' && 'change_page' in op.owner) return [`page ${String(op.owner.change_page.page)}`]
@@ -338,7 +340,7 @@ export function moreOf(op: Op): 'basics' | Part | undefined {
   if (form) return form.part
   if ('add_note' in op || 'answer_note' in op) return 'notes'
   if ('learn' in op) return 'brain'
-  if ('new_page' in op || 'write_page' in op || 'check_page' in op || 'page_wrong' in op) return 'pages'
+  if ('new_page' in op || 'write_page' in op || 'check_page' in op || 'page_wrong' in op || 'answer_suggestions' in op) return 'pages'
   if ('owner' in op && typeof op.owner === 'object' && 'change_page' in op.owner) return 'pages'
   if ('window' in op && typeof op.window === 'object') {
     if ('add_docs_folder' in op.window || 'change_docs_folder' in op.window || 'write_docs_text' in op.window) return 'pages'

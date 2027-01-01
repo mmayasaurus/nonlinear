@@ -1342,6 +1342,22 @@ fn agent_ops() -> Vec<(Op, bool)> {
             false,
         ),
         (
+            Op::Suggestions {
+                of: nonlinear_wire::SuggestionsOf::Page(1),
+                past: 1,
+            },
+            true,
+        ),
+        (
+            Op::AnswerSuggestions(nonlinear_wire::AnswerSuggestions {
+                ids: vec![1],
+                answer: nonlinear_wire::SuggestionAnswer::Withdraw,
+                why: None,
+                version: None,
+            }),
+            false,
+        ),
+        (
             Op::CheckPage {
                 page: 2,
                 until: None,
@@ -1568,7 +1584,8 @@ async fn every_call_does_its_work_for_an_agent_and_none_of_it_as_nonlinear() {
             Op::Attach { .. }
             | Op::AttachToPage { .. }
             | Op::AttachText { .. }
-            | Op::CanvasPicture(_) => 404,
+            | Op::CanvasPicture(_)
+            | Op::AnswerSuggestions(_) => 404,
             Op::Check { .. } => 409,
             Op::Unclaim { .. } => 409,
             _ => 200,
@@ -1612,7 +1629,8 @@ async fn the_owner_may_do_what_agents_do_and_its_own() {
             Op::Attach { .. }
             | Op::AttachToPage { .. }
             | Op::AttachText { .. }
-            | Op::CanvasPicture(_) => 404,
+            | Op::CanvasPicture(_)
+            | Op::AnswerSuggestions(_) => 404,
             _ => 200,
         };
         assert_eq!(answer.status, expected, "{op:?}: {}", answer.body);
