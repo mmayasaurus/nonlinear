@@ -4,12 +4,13 @@ import type { Drafting } from '../../parts/drafts.ts'
 import { restKeys } from '../../parts/hanging.ts'
 import { whatIsOnItsWay } from '../../parts/on-its-way.ts'
 import type { Look } from '../../store/calls.ts'
-import { useStore, useWhichData } from '../../store/hooks.tsx'
+import { useBasics, useStore, useWhichData } from '../../store/hooks.tsx'
 import type { GoesBy, Unsaved } from '../../store/store.ts'
 import type { AskView } from '../../wire/AskView.ts'
 import type { CrewView } from '../../wire/CrewView.ts'
 import type { Op } from '../../wire/Op.ts'
 import { rulesPageOf } from '../house-rules/live.tsx'
+import { newIssuesOf } from '../new/filing.ts'
 import { useIsBuilt } from '../shell/around.ts'
 import { addressOf, agentPage } from '../shell/screen.ts'
 import { sortWaiting } from '../waiting/sort.ts'
@@ -30,6 +31,8 @@ export const pullPage: CrewLinks['pull'] = ({ repo, number }) => new URL(`/${rep
 
 export function useCrewLinks(asks?: readonly AskView[]) {
   const isBuilt = useIsBuilt()
+  const { teams } = useBasics()
+  const store = useStore()
   return useMemo(() => {
     const page = (name?: string) => addressOf('/crew/:page?', name === undefined ? {} : { page: name })
     // The work count can arrive first. Never open another agent's question in its place.
@@ -42,12 +45,19 @@ export function useCrewLinks(asks?: readonly AskView[]) {
       issue: (id: string) => (isBuilt('/issue/:issue') ? addressOf('/issue/:issue', { issue: id }) : undefined),
       pull: pullPage,
       agent: agentPage,
+      give: (crew: CrewView) => {
+        const team = teams.find(({ prefix }) => crew.teams.includes(prefix) || (!crew.teams.length && !crew.teams_in_trash.length))
+        if (!team || !isBuilt('/new')) return
+        return () => {
+          newIssuesOf(store).beginAt({ team: team.prefix, project: null, owners: [crew.name] })
+        }
+      },
       askedBy,
       questions: (crew: CrewView) => askedBy(crew)[0]?.href,
       accounts: page('accounts'),
       rules: (id: number) => isBuilt('/crew/:page?', 'rules') ? rulesPageOf('gets', String(id)) : undefined,
     }
-  }, [isBuilt, asks])
+  }, [isBuilt, asks, teams, store])
 }
 
 /** Asks again as time goes by, for what changes without a word: when somebody was last heard

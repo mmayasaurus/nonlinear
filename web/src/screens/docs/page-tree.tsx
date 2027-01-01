@@ -1,3 +1,4 @@
+import { Actions } from '../../parts/actions/actions.tsx'
 import { useEffect, useEffectEvent, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from 'react'
 import { Button } from 'react-aria-components/Button'
 import { Collection } from 'react-aria-components/Collection'
@@ -26,6 +27,7 @@ export interface PageTreeRef {
 export interface PageTreeProps {
   /** Beside these the list has what belongs to all pages of a project. In Docs it is called differently. */
   homeName: string
+  homeHref?: string | undefined
   isHome: boolean
   onHome: () => void
   tree: readonly Branch[]
@@ -90,7 +92,7 @@ function linesAbove(sections: readonly Section[], page: number): string[] {
     files of the project. Tab stops at it once, the arrow keys go from line to line, and to the right
     and left they unfold and fold. Enter opens a line. It draws only what is in sight, so it can have
     thousands of pages. */
-export function PageTree({ homeName, isHome, onHome, tree, own, files, onFile, open, onOpen, folded: foldedNow, onFold, isOwn, pages, whole, onMove, off, ref }: PageTreeProps) {
+export function PageTree({ homeName, homeHref, isHome, onHome, tree, own, files, onFile, open, onOpen, folded: foldedNow, onFold, isOwn, pages, whole, onMove, off, ref }: PageTreeProps) {
   const box = useRef<HTMLDivElement>(null)
   const folded = useMemo(() => new Set(foldedNow), [foldedNow])
   const sections = useMemo(() => [
@@ -195,7 +197,7 @@ export function PageTree({ homeName, isHome, onHome, tree, own, files, onFile, o
   ) : (
     <TreeItem
       id={line.id}
-      data-tab-href={pageHref(line.page)}
+      data-actions data-tab-href={pageHref(line.page)}
       textValue={isDue(line.page) ? `${line.page.name}, needs a fresh look` : line.page.name}
       hasChildItems={line.inside.length > 0}
       className="docs-line"
@@ -211,6 +213,7 @@ export function PageTree({ homeName, isHome, onHome, tree, own, files, onFile, o
         <span className="docs-line-name">
           <Title>{line.page.name}</Title>
         </span>
+        <Actions name={line.page.name} href={pageHref(line.page)} />
         {isDue(line.page) && <span className="docs-line-due">Recheck</span>}
         {line.inside.length > 0 && folded.has(String(line.id)) && <span className="docs-line-count" aria-hidden="true">{fromTop(line.inside).length}</span>}
         {/* It takes no room before somebody points at the line, or a name would be cut for it. */}
@@ -236,7 +239,7 @@ export function PageTree({ homeName, isHome, onHome, tree, own, files, onFile, o
     </TreeItem>
   ) : (
     <TreeItem
-      id={HOME}
+      id={HOME} data-actions={homeHref ? true : undefined}
       textValue={homeName}
       className="docs-line docs-line-home"
       render={(made) => <div {...made} {...(isHome && { 'aria-current': 'page' })} />}
@@ -244,6 +247,7 @@ export function PageTree({ homeName, isHome, onHome, tree, own, files, onFile, o
       <TreeItemContent>
         <Icon name="home" />
         <span className="docs-line-name"><Words>{homeName}</Words></span>
+        {homeHref && <Actions name={homeName} href={homeHref} />}
       </TreeItemContent>
     </TreeItem>
   )
@@ -268,7 +272,7 @@ export function PageTree({ homeName, isHome, onHome, tree, own, files, onFile, o
           className="docs-tree"
           data-place="pages"
           items={lines}
-          dependencies={[open, folded, isHome, homeName, canMove]}
+          dependencies={[open, folded, isHome, homeName, homeHref, canMove]}
           dragAndDropHooks={dragAndDropHooks}
           expandedKeys={unfolded}
           onExpandedChange={(keys) => {

@@ -1176,7 +1176,8 @@ test.describe('the command menu about issues', () => {
   /** What was opened before has to be gone: the menu opens over nothing else. */
   const openMenu = async (page: Page) => {
     await expect(page.locator('.veil, .pop')).toHaveCount(0)
-    await page.keyboard.press('Meta+k')
+    // With a row focused, ⌘K opens that row’s actions. The window button searches all commands.
+    await page.getByRole('button', { name: 'Command menu', exact: true }).click()
     await expect(menu(page)).toBeVisible()
   }
   const has = (nonlinear: Nonlinear, id: string, what: Partial<Awaited<ReturnType<typeof there>>>) => expect.poll(() => there(nonlinear, id)).toMatchObject(what)
@@ -1468,7 +1469,7 @@ test('the list of shortcuts names only keys that do something here, and each doe
     },
   }
   // Those of other screens come with them, and are tried there.
-  const others = [...leads, 'Back', 'Forward', 'Reopen the last closed window tab', 'Reopen the last closed tab in the chat sidebar while focused there', 'Add to or remove from Favorites', 'Snooze an open issue', 'Expand or restore a chat', 'Up and down', 'Open the issue', 'Select the issue', 'Select all', 'Preview issue', 'Move a card', 'Save a view', 'Switch between views', 'Search in this view', 'Status', 'Priority', 'Label', 'Owner']
+  const others = [...leads, 'Back', 'Forward', 'Reopen the last closed window tab', 'Reopen the last closed tab in the chat sidebar while focused there', 'Pin to sidebar or unpin', 'Actions for the focused item', 'Snooze an open issue', 'Expand or restore a chat', 'Up and down', 'Open the issue', 'Select the issue', 'Select all', 'Preview issue', 'Move a card', 'Save a view', 'Switch between views', 'Search in this view', 'Status', 'Priority', 'Label', 'Owner']
   expect(named.filter((name) => !others.includes(name)).sort()).toEqual(Object.keys(does).sort())
   for (const it of Object.values(does)) await it()
 })

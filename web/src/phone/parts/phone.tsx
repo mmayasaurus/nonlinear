@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { UNSAFE_PortalProvider as PortalProvider } from 'react-aria/PortalProvider'
+import { HeldRow } from '../../parts/actions/phone.tsx'
 import '../phone.css'
 
 /** What is in the way at the edges, in pixels. Only the gallery gives it: on an iPhone it comes
@@ -73,7 +74,7 @@ export function Phone({ children, edges }: { children: ReactNode; edges?: Edges 
     <div ref={bringField} className="phone" data-keyboard={isUp || undefined} style={style}>
       {/* A sheet comes up over the phone's own page, and not over the whole window. In the
           gallery the two are different. */}
-      <PortalProvider getContainer={() => ground.current}>{children}</PortalProvider>
+      <PortalProvider getContainer={() => ground.current}>{children}<HeldRow ground={ground} /></PortalProvider>
     </div>
   )
 }

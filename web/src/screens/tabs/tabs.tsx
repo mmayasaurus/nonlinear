@@ -1,15 +1,12 @@
+import { TabLines } from '../../parts/actions/tabs.tsx'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import '../../parts/after-drag.ts'
 import { IconButton } from '../../parts/button.tsx'
-import { Keys } from '../../parts/keys.tsx'
-import { Menu, MenuItem, MenuRule } from '../../parts/menu.tsx'
+import { Menu } from '../../parts/menu.tsx'
 import { Title } from '../../parts/title.tsx'
-import { toast } from '../../parts/toast.tsx'
-import { useBasics, useStore } from '../../store/hooks.tsx'
-import { canKeepAddress, normalizeAddress, splitAddress } from '../command/lately.ts'
-import { copyLater } from '../copying.ts'
-import type { FavoriteAction } from '../shell/around.ts'
+import { useStore } from '../../store/hooks.tsx'
+import { splitAddress } from '../command/lately.ts'
 import { Broke } from '../shell/broke.tsx'
 import type { OpenTabs } from '../shell/router.tsx'
 import type { Built } from '../shell/screen.ts'
@@ -22,15 +19,12 @@ interface Props {
   tabs: OpenTabs
   names: readonly Favorite[]
   screens: readonly Built[]
-  favoriteFor: (href: string) => FavoriteAction
   onNew: () => void
   onClose: (id: number) => void
 }
 
-export function WindowTabs({ tabs: { row, act, focusTab }, screens, names, onNew, onClose, favoriteFor }: Props) {
+export function WindowTabs({ tabs: { row, act, focusTab }, screens, names, onNew, onClose }: Props) {
   const store = useStore()
-  const { copy } = useBasics()
-  const preview = typeof copy === 'object' && 'backup' in copy
   const useWaiting = screens.find((line) => line.address === '/waiting')?.useCount ?? noCount
   const waiting = useWaiting()
   const list = useRef<HTMLDivElement>(null)
@@ -40,7 +34,6 @@ export function WindowTabs({ tabs: { row, act, focusTab }, screens, names, onNew
   const [said, say] = useState('')
   const target = row.tabs.find((one) => one.id === asked)
   const href = target && addressOfTab(target)
-  const favorite = href && canKeepAddress(href) ? favoriteFor(normalizeAddress(href)) : undefined
   const tabOf = (id: number) => list.current?.querySelector<HTMLElement>(`[data-window-tab="${String(id)}"]`)
   useLayoutEffect(() => {
     const here = tabOf(row.active)
@@ -86,7 +79,7 @@ export function WindowTabs({ tabs: { row, act, focusTab }, screens, names, onNew
           if (!page) return null
           const { path } = splitAddress(page.href)
           const issue = page.kind === 'issue' && path.split('/')[2]
-          const flags = issue ? store.row(issue)?.flags : undefined
+          const flags = issue ? store.row(store.calledNow(issue))?.flags : undefined
           const waits = flags?.includes('waiting_on_you') || flags?.includes('needs_your_check')
           const selected = row.active === id
           const count = selected && path !== '/waiting' && screens.find((line) => line.address === path)?.useCount
@@ -103,13 +96,14 @@ export function WindowTabs({ tabs: { row, act, focusTab }, screens, names, onNew
               }}
               onContextMenu={(event) => { event.preventDefault(); menu(id, event.currentTarget) }}
               onKeyDown={(event) => {
+                if (event.metaKey || event.ctrlKey || event.nativeEvent.isComposing) return
                 const by = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0
                 const n = row.tabs.length
-                if (event.shiftKey && event.key === 'F10') menu(id, event.currentTarget)
+                if (event.shiftKey && !event.altKey && event.key === 'F10') menu(id, event.currentTarget)
+                else if (by && event.altKey && !event.shiftKey) move(id, index + by)
+                else if (event.shiftKey || event.altKey) return
                 else if (event.key === 'Enter' || event.key === ' ') select()
-                else if (!pinned && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey &&
-                  (event.key === 'Delete' || event.key === 'Backspace')) onClose(id)
-                else if (by && event.altKey) move(id, index + by)
+                else if (!pinned && (event.key === 'Delete' || event.key === 'Backspace')) onClose(id)
                 else if (by || event.key === 'Home' || event.key === 'End') {
                   const at = row.tabs[by ? (index + by + n) % n : event.key === 'Home' ? 0 : n - 1]
                   if (at) tabOf(at.id)?.focus()
@@ -149,23 +143,7 @@ export function WindowTabs({ tabs: { row, act, focusTab }, screens, names, onNew
       {target && href && (
         <Menu anchor={anchor} isOpen label="Tab actions" width={315} returnTo={() => tabOf(target.id) ?? list.current?.querySelector<HTMLElement>('[aria-selected="true"]')}
           onOpenChange={(open) => { if (!open) ask(undefined) }}>
-          <MenuItem icon="plus" onAction={() => { act({ open: href }) }}>Open in new tab</MenuItem>
-          {favorite && !preview && <MenuItem icon="pin" off={favorite.off} onAction={favorite.toggle}>{favorite.isOn ? 'Remove from sidebar' : 'Pin to sidebar'}</MenuItem>}
-          <MenuItem icon="link" onAction={() => { copyLater('the link', Promise.resolve(href)) }}>Copy link</MenuItem>
-          <MenuRule />
-          <MenuItem icon="sidepanel" onAction={() => { act({ pin: target.id }) }}>{target.pinned ? 'Stop keeping at the left' : 'Keep at the left'}</MenuItem>
-          <MenuItem icon="window" off={typeof copy === 'object' ? 'This copy has one window' : undefined} onAction={() => {
-            store.call({ window: { new_window: { address: href } } }).catch((why: unknown) => {
-              toast({ text: 'No new window was opened.', note: why instanceof Error ? why.message : String(why), wrong: true })
-            })
-          }}>Open in a window of its own</MenuItem>
-          <MenuRule />
-          <MenuItem icon="close" right={!target.pinned && <Keys press={['⌘', 'W']} silent />} onAction={() => { onClose(target.id) }}>Close</MenuItem>
-          <MenuItem icon="list" off={row.tabs.some((one) => one !== target && !one.pinned) ? undefined : 'No other tabs to close'}
-            onAction={() => { act({ others: target.id }) }}>Close the others</MenuItem>
-          <MenuRule />
-          <MenuItem icon="undo" right={<Keys press={['⇧', '⌘', 'T']} silent />} off={row.closed.length ? undefined : 'No closed tabs'}
-            onAction={() => { act('reopen') }}>Bring back the last one</MenuItem>
+          <TabLines {...{ target, href, row, act, onClose }} />
         </Menu>
       )}
     </nav>

@@ -1,3 +1,4 @@
+import { NewHere } from '../../parts/actions/actions.tsx'
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { useDrop } from 'react-aria/useDrop'
 import { Button as Pressed } from 'react-aria-components/Button'
@@ -244,7 +245,7 @@ function Column({ group, newInStatus, props, lit, list, carrying, isNear, watch,
   return (
     <section
       ref={watch}
-      className="issue-column"
+      data-actions={add ? true : undefined} className="issue-column"
       aria-label={said}
       data-column={group.id}
       data-far={isNear ? undefined : true}
@@ -257,6 +258,7 @@ function Column({ group, newInStatus, props, lit, list, carrying, isNear, watch,
         {add && (
           <IconButton icon="plus" label={`New issue with status ${name}`} size={26} iconSize={15} off={props.off} onPress={add} />
         )}
+        {add && <NewHere name={name} add={add} off={props.off} />}
         {canFold && (
           <IconButton
             icon="chevron"

@@ -1,15 +1,16 @@
+import { RoomActions } from '../../parts/actions/lines.tsx'
 import { useEffect, useRef, useState } from 'react'
 import { Button, IconButton } from '../../parts/button.tsx'
-import { Menu, MenuItem, MenuRule } from '../../parts/menu.tsx'
+import { Menu, MenuItem } from '../../parts/menu.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { useAnswer } from '../../store/hooks.tsx'
-import { copyLater } from '../copying.ts'
+import { useWords } from '../shell/router.tsx'
 import { ViewSearch } from '../issues/view-search.tsx'
 import '../issues/issues.css'
 import type { RoomId, SaidId } from './made-of.ts'
 import { roomKey, saidKey } from './words.ts'
 
-interface Tools {
+export interface Tools {
   room: RoomId
   href: (room: RoomId, post?: SaidId) => string
   onJump: (target: { key: string } | undefined) => void
@@ -22,7 +23,11 @@ interface Tools {
 
 export function RoomTools({ room, href, onJump, onMark, onHide, hidesSettled, onSettled, off }: Tools) {
   const opener = useRef<HTMLButtonElement>(null)
-  const [typed, type] = useState<string | null>(null)
+  const [findNow, setFindNow] = useWords('find')
+  const [typed, type] = useState<string | null>(findNow === '1' ? '' : null)
+  useEffect(() => {
+    if (findNow === '1') { opener.current?.click(); setFindNow('') }
+  }, [findNow, setFindNow])
   const [word, find] = useState('')
   const [at, choose] = useState(0)
   // Wait for a pause before looking through long conversations.
@@ -54,13 +59,8 @@ export function RoomTools({ room, href, onJump, onMark, onHide, hidesSettled, on
         </>}
       </ViewSearch>
       {typed === null && (
-        <Menu label="Room options" width={250} button={<IconButton label="More" icon="more" />}>
-          <MenuItem icon="search" onAction={() => { type('') }}>Search this room</MenuItem>
-          <MenuItem icon="check" isDisabled={!onMark} off={off} onAction={() => { onMark?.() }}>Mark all as read</MenuItem>
-          <MenuItem icon="away" isDisabled={!onSettled} onAction={() => { onSettled?.() }}>{hidesSettled ? 'Show resolved' : 'Hide resolved'}</MenuItem>
-          <MenuRule />
-          <MenuItem icon="link" onAction={() => { copyLater('The room link', Promise.resolve(href(room))) }}>Copy link</MenuItem>
-          {onHide && <MenuItem icon="close" off={off} onAction={onHide}>Hide from Rooms list</MenuItem>}
+        <Menu label="Room options" width={250} button={<IconButton data-action-button label="More" icon="more" />}>
+          <RoomActions href={href(room)} search={() => { type('') }} mark={onMark} settled={onSettled} hides={hidesSettled} hide={onHide} off={off} />
         </Menu>
       )}
     </div>

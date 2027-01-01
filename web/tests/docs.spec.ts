@@ -551,7 +551,7 @@ test.describe('as text', () => {
       if (by === 'mouse') await more(page, 'Show as text')
       else {
         await enter(page, 'More about this page')
-        await page.keyboard.press('Enter')
+        await page.getByRole('menuitem', { name: 'Show as text' }).press('Enter')
       }
       await page.keyboard.type('Now ')
       await expect(asText(page)).toBeFocused()
@@ -573,7 +573,7 @@ test.describe('as text', () => {
     await expect(button(page, 'More about this page')).toBeFocused()
     await meanwhile(page, 'writes')
     await enter(page, 'More about this page')
-    await page.keyboard.press('Enter')
+    await page.getByRole('menuitem', { name: 'Show as text' }).press('Enter')
     await page.keyboard.type('Zz ')
     await expect(asText(page)).toBeFocused()
     await expect(asText(page)).toHaveValue('Zz Only my words')

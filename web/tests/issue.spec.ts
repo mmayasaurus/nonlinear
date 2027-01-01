@@ -2108,6 +2108,7 @@ test('the menu of the issue, and files that are dropped on the page', async ({ p
   await open(page)
   for (const name of ['Copy as Markdown', 'Copy branch name', 'Move to another team…', 'Flag issue', 'Move to Trash…']) {
     await button(page, 'More about TST-14').click()
+    if (name.startsWith('Copy ')) await page.getByRole('menuitem', { name: 'Copy', exact: true }).click()
     await page.getByRole('menuitem', { name }).click()
     await expect(page.getByRole('menu')).toHaveCount(0)
   }
@@ -2212,6 +2213,7 @@ test('while Nonlinear doesn’t answer nothing is sent, what is written can stil
   await expectCalls(page)
   await button(page, 'More about TST-21').click()
   await expect(page.getByRole('menuitem', { name: /Move to Trash/ })).toBeDisabled()
+  await page.getByRole('menuitem', { name: 'Copy', exact: true }).click()
   await page.getByRole('menuitem', { name: 'Copy as Markdown' }).click()
   await expectCalls(page, ['copy as Markdown'])
 })

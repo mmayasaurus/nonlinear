@@ -1,3 +1,5 @@
+import { useFew } from '../../parts/actions/few.tsx'
+import { MilestoneLines } from '../../parts/actions/lines.tsx'
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import { GridList, GridListItem } from 'react-aria-components/GridList'
 import { StatusMark } from '../../icons/marks.tsx'
@@ -12,7 +14,7 @@ import { useGoesAway, useSentIt, type ReturnTo } from '../../parts/hanging.ts'
 import { lettersAreShortcuts } from '../../parts/lines.ts'
 import { listed } from '../../parts/listed.ts'
 import { Words } from '../../parts/long-words.tsx'
-import { Menu, MenuItem, MenuRule } from '../../parts/menu.tsx'
+import { Menu } from '../../parts/menu.tsx'
 import { number } from '../../parts/number.ts'
 import { Opens } from '../../parts/numbers.tsx'
 import { Refused } from '../../parts/refused.tsx'
@@ -65,14 +67,22 @@ const quietly = () => {
 export function Milestones(props: MilestonesProps & { ref: RefObject<HTMLElement | null> }) {
   const { ref, milestones, today, onMove, writing, off } = props
   const [open, setOpen] = useState<number | 'new' | null>(null)
+  const chosen = typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('milestone')
+  useEffect(() => {
+    const id = chosen
+    if (id && milestones.some((one) => String(one.id) === id)) {
+      box.current?.querySelector<HTMLElement>(`[data-key="${id}"]`)?.scrollIntoView({ block: 'nearest' })
+    }
+  }, [milestones, chosen])
   /** The present one is the first that isn't finished. */
   const here = milestones.find((one) => !isFinished(one))?.id
+  const { shown, more } = useFew(milestones, ({ id }) => id === open || id === here || String(id) === chosen || hasDraft(writing, id))
   const box = useRef<HTMLDivElement>(null)
   const settling = useRef<ReturnType<typeof setTimeout>>(undefined)
   useEffect(() => () => { clearTimeout(settling.current) }, [])
   const moving = useMoving({
     isDisabled: off !== undefined,
-    keys: milestones.map(({ id }) => String(id)),
+    keys: shown.map(({ id }) => String(id)),
     nameOf: (key) => milestones.find(({ id }) => id === Number(key))?.name ?? '',
     onMove: ([key], to, place) => {
       const moved = milestones.find(({ id }) => id === Number(key))
@@ -136,15 +146,16 @@ export function Milestones(props: MilestonesProps & { ref: RefObject<HTMLElement
       )}
       {milestones.length > 0 && (
         <div ref={box}>
-          <GridList {...moving} {...lettersAreShortcuts} aria-label="Milestones" className="plan-steps" items={milestones} dependencies={[milestones, today, here, open, writing, off]}>
+          <GridList {...moving} {...lettersAreShortcuts} aria-label="Milestones" className="plan-steps" items={shown} dependencies={[milestones, today, here, open, writing, off]}>
             {(one) => (
-              <GridListItem key={one.id} id={one.id} textValue={one.name} className="step">
+              <GridListItem key={one.id} id={one.id} textValue={one.name} data-actions className="step">
                 {open === one.id
                   ? <MilestoneForms {...props} onDiscard={() => { discard(one.id) }} from={one} onClose={close} returnTo={() => box.current?.querySelector<HTMLElement>(`[data-key="${String(one.id)}"]`) ?? ref.current} />
                   : <Row {...props} one={one} onDiscard={() => { discard(one.id) }} isHere={one.id === here} onEdit={() => { setOpen(one.id) }} />}
               </GridListItem>
             )}
           </GridList>
+          {more}
         </div>
       )}
       {open === 'new' && <div className="step-new"><MilestoneForms {...props} onDiscard={() => { discard(null) }} from={null} onClose={close} returnTo={() => ref.current} /></div>}
@@ -174,12 +185,10 @@ function Row({ one, onNewIssue, today, isHere, onShow, onTrash, onEdit, onDiscar
           </>
         )}
       </div>
-      <Menu label={name} width={200} button={<IconButton icon="more" label={`More about ${name}`} size={28} iconSize={17} />}>
-        {onNewIssue && <MenuItem icon="plus" off={off} onAction={() => { onNewIssue(id) }}>New issue…</MenuItem>}
-        <MenuItem icon="write" off={offToWrite(off)} onAction={onEdit}>{isBegun ? 'Continue editing' : 'Edit'}</MenuItem>
-        {isBegun && <MenuItem onAction={onDiscard}>Discard draft</MenuItem>}
-        <MenuRule />
-        <MenuItem icon="trash" off={off} onAction={() => { onTrash(one) }}>Move to Trash</MenuItem>
+      <Menu label={name} width={250} button={<IconButton data-action-button icon="more" label={`More about ${name}`} size={28} iconSize={17} />}>
+        <MilestoneLines href={`/project/${String(one.project)}?milestone=${String(id)}`}
+          add={onNewIssue && (() => { onNewIssue(id) })} edit={onEdit} discard={isBegun ? onDiscard : undefined}
+          trash={() => { onTrash(one) }} off={off} />
       </Menu>
     </>
   )

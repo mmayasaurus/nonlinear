@@ -7,7 +7,9 @@ gallery: [new]
 checked: 2026-12-30 2bca44ef07
 tried: not yet
 ---
-The command menu lets you run actions, switch screens, or jump straight to an issue from the keyboard anywhere in Nonlinear. Open it with `key:command` (even while typing in a field) and close it with `key:back`.
+Press `key:command` or click **Command menu** at the top. Press `key:back` to close it.
+
+With an item focused, `key:command` opens its actions. You can also right-click, click **…**, or hold a row on your phone.
 
 ## What appears in it
 

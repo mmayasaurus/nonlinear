@@ -5,7 +5,7 @@ import { isPressedForNow, leavesPage, listenForPresses } from '../../parts/hangi
 import { toast } from '../../parts/toast.tsx'
 import { useBasics, useStore } from '../../store/hooks.tsx'
 import type { WindowTabs } from '../../wire/WindowTabs.ts'
-import { addressOfTab, begin, change, current, entryOfTab, type Row, type Step } from '../tabs/history.ts'
+import { addressOfTab, begin, change, current, entryOfTab, MOST, type Row, type Step } from '../tabs/history.ts'
 import { writer } from '../tabs/keep.ts'
 import { addressOf, type Built } from './screen.ts'
 
@@ -81,7 +81,7 @@ export function Router({ children, preview = false }: { children: ReactNode; pre
         const type = !same || step === 'reopen' || 'by' in step ? NavigationType.Pop : 'replace' in step ? NavigationType.Replace : NavigationType.Push
         if (type === NavigationType.Push) {
           physical++
-          for (const index of positions.keys()) if (index >= physical) positions.delete(index)
+          for (const index of positions.keys()) if (index >= physical || index < physical - MOST) positions.delete(index)
         }
         show(type, focus)
       }

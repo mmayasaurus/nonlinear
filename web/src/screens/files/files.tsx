@@ -1,3 +1,6 @@
+import { useFew } from '../../parts/actions/few.tsx'
+import { Actions } from '../../parts/actions/actions.tsx'
+import { FileLines } from '../../parts/actions/file.tsx'
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { FileTrigger } from 'react-aria-components/FileTrigger'
 import { ProgressBar } from 'react-aria-components/ProgressBar'
@@ -18,6 +21,7 @@ import './files.css'
 export interface FilesProps {
   /** The files of the issue, without those in the trash. */
   files: readonly FileView[]
+  issue?: string
   /** What is being attached now, was stopped or was refused, in the order in which it came.
       Which lines stay when the next files come, `staysWithNext` says. */
   going: readonly Going[]
@@ -61,7 +65,11 @@ export function howMany(going: readonly Going[]): string {
 }
 
 /** The files of an issue, and those on their way to it. */
-export function Files({ files, going, fileHref, onAttach, onStop, onStopAll, onAgain, onTakeAway, large = false, picture, player, off }: FilesProps) {
+export function Files({ files, issue, going, fileHref, onAttach, onStop, onStopAll, onAgain, onTakeAway, large = false, picture, player, off }: FilesProps) {
+  const { shown, more } = useFew(files, () => large)
+  const actions = (file: FileView) => issue && file.versions[0] && (
+    <Actions name={file.name}><FileLines file={file} shown={file.versions[0]} href={fileHref(file)} changes={[issue]} /></Actions>
+  )
   const isGoing = going.some(({ state }) => state === 'going' || state === 'next')
   const chooser = useRef<HTMLInputElement>(null)
   // The button at the top is one button with two meanings. When it gets the other one, a key that
@@ -107,18 +115,20 @@ export function Files({ files, going, fileHref, onAttach, onStop, onStopAll, onA
       {files.length > 0 && (
         large ? (
           <ul className="files-proofs">
-            {files.map((file) => (
-              <li key={file.id}>
+            {shown.map((file) => (
+              <li key={file.id} data-actions={!!issue || undefined}>
                 <FilePreview file={file} href={fileHref(file)} picture={picture?.(file)} player={player?.(file)} />
+                {actions(file)}
               </li>
             ))}
           </ul>
         ) : (
           <ul className="files-there">
-            {files.map((file) => <li key={file.id}><FileChip file={file} href={fileHref(file)} /></li>)}
+            {shown.map((file) => <li key={file.id} data-actions={!!issue || undefined}><FileChip file={file} href={fileHref(file)} />{actions(file)}</li>)}
           </ul>
         )
       )}
+      {more}
       {files.length === 0 && going.length === 0 && (
         <p className="files-none">No attachments yet. Drop files anywhere on this page or paste them here.</p>
       )}

@@ -222,6 +222,12 @@ function said({ key, code }: Pick<KeyPress, 'key' | 'code'>): string {
 /** The letter that a key writes, as the shortcuts have it: `H`. For a part that hears a key by itself. */
 export const letterOf = (press: Pick<KeyPress, 'key' | 'code'>): string => said(press).toUpperCase()
 
+/** A number may need Shift. On French keyboards the same key without Shift writes a sign. */
+export function tabDigit({ key, code, shiftKey }: Pick<KeyPress, 'key' | 'code' | 'shiftKey'>) {
+  if (/^[1-9]$/.test(key)) return key
+  return !shiftKey && key !== '+' && key !== '-' ? /^Digit([1-9])$/.exec(code)?.[1] : undefined
+}
+
 /** A key as the list writes it: `⌘K`. With Shift, a letter is another key. A sign such as `?`
     is what it is, because it needs Shift on some keyboards and not on others. On a Mac, ⇧⌘ with
     the key for `?` arrives as `/` in WebKit across layouts, so that reads as `⌘?` too. */

@@ -55,7 +55,7 @@ We copy what features do, in our own words, look and code. We never copy Linear'
 | Jumping back to what you opened lately | 9h, Task 9 |
 | Acting on many issues at once | **done** ([#116](https://github.com/mmayasaurus/nonlinear/pull/116)) |
 | My issues | **done** ([#116](https://github.com/mmayasaurus/nonlinear/pull/116)) |
-| Favorites with folders | 4 |
+| Pinned items with folders | 4 |
 | Custom views, shareable filtered views | 4 |
 | A notice when an issue enters a saved view | 9h, Task 13: the bell at the view, which is two lines on the page "Automations" (9b, Task 2) |
 | Timeline | 4 |

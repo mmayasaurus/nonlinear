@@ -1,8 +1,9 @@
+import { Destinations } from '../../parts/actions/actions.tsx'
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Button, IconButton } from '../../parts/button.tsx'
 import { Field } from '../../parts/field.tsx'
 import { useGoesAway } from '../../parts/hanging.ts'
-import { Menu, MenuItem } from '../../parts/menu.tsx'
+import { Menu, MenuItem, MenuRule } from '../../parts/menu.tsx'
 import { useThrowAway } from '../../parts/thrown-away.ts'
 import { toast } from '../../parts/toast.tsx'
 import type { OldVersions, PageChanges } from '../docs/made-of.ts'
@@ -198,7 +199,9 @@ export function Folders(props: FoldersProps | ReadProps) {
           {!live && isFolder && !isAtChanges && <Button size="snug" href={props.changesHref}>{CHANGED}</Button>}
           {live && props.onOpenIn && <Button size="snug" off={off} onPress={props.onOpenIn}>Open in…</Button>}
           {!folder.away && onShowInFinder && <ShowInFinder off={off} onPress={showInFinder} />}
-          <Menu label="More about this folder" width={230} button={<IconButton icon="more" iconSize={18} label="More about this folder" />}>
+          <Menu label="More about this folder" width={230} button={<IconButton data-action-button icon="more" iconSize={18} label="More about this folder" />}>
+            <Destinations href={hrefOf(isFolder && !isAtChanges ? open : '')} />
+            <MenuRule />
             <MenuItem icon="display" href={settingsHref}>Folder settings</MenuItem>
           </Menu>
         </FolderHead>
@@ -210,7 +213,7 @@ export function Folders(props: FoldersProps | ReadProps) {
             </div>
             {/* With little room there is only this, and it has to say that the disk isn't here. */}
             {folder.away && <div className="folder-list-away"><IsAway away={folder.away} onLookAgain={props.onLookAgain} /></div>}
-            {typeof hits === 'string' ? <Refused what="Couldn’t search the folder.">{hits}</Refused> : <FolderTree
+            {typeof hits === 'string' ? <Refused what="Couldn’t search the folder.">{hits}</Refused> : <FolderTree hrefOf={hrefOf}
               name={folder.name}
               seen={seen}
               onUnfold={live ? props.onUnfold : undefined}

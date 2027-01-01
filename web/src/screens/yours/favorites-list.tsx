@@ -1,3 +1,5 @@
+import { useFew } from '../../parts/actions/few.tsx'
+import { Actions } from '../../parts/actions/actions.tsx'
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Button as Handle } from 'react-aria-components/Button'
 import { DropIndicator } from 'react-aria-components/useDragAndDrop'
@@ -63,8 +65,12 @@ export interface FavoritesProps {
     with the keys: Tab leads to its handle, Enter takes it, the arrows choose the place, and Enter
     lets it go. */
 export function Favorites({ favorites, folders, closed, onFold, here, onOpen, onMove, onRemove, onRename, renameOff, onNewFolder, isAddingFolder = false, folderRefused, portraitOf, off }: FavoritesProps) {
-  const lines = linesOf(favorites, folders, closed)
   const [renaming, setRenaming] = useState<string | null>(null)
+  const all = linesOf(favorites, folders, closed)
+  const current = favorites.find((one) => one.href === here)
+  const { shown: lines, more } = useFew(all, (one) => one.key === renaming || (one.is === 'favorite'
+    ? one.favorite === current || one.favorite.icon === 'trash'
+    : one.folder.id === current?.folder))
   if (renaming !== null && !lines.some(({ key }) => key === renaming)) setRenaming(null)
   /** The folder whose menu is open, by its number: another window can take it away meanwhile. */
   const [menuOf, setMenuOf] = useState<number | null>(null)
@@ -91,7 +97,7 @@ export function Favorites({ favorites, folders, closed, onFold, here, onOpen, on
     return line?.is === 'folder' ? line.folder.name : (line?.favorite.name ?? '')
   }
   const move = (key: string, to: DropTarget | 'end') => {
-    const its = placeOf(lines, favorites, folders, key, to)
+    const its = placeOf(all, favorites, folders, key, to)
     if (!its) return
     isMine(key)
     onMove(its)
@@ -146,7 +152,7 @@ export function Favorites({ favorites, folders, closed, onFold, here, onOpen, on
   return (
     <section className="side-group favorites" aria-labelledby="side-favorites">
       <div className="favorites-head">
-        <h2 id="side-favorites" className="side-label">Favorites</h2>
+        <h2 id="side-favorites" className="side-label">Pinned</h2>
         <NewFolder taken={folders.map(({ name }) => name)} onNewFolder={onNewFolder} isSaving={isAddingFolder} refused={folderRefused} off={off} />
       </div>
       <GridList
@@ -157,7 +163,7 @@ export function Favorites({ favorites, folders, closed, onFold, here, onOpen, on
         dependencies={[here, portraitOf, renaming, off, renameOff, onRename, onRemove]}
         keyboardNavigationBehavior={renaming === null ? 'arrow' : 'tab'}
         dragAndDropHooks={dragAndDropHooks}
-        renderEmptyState={() => <p className="favorites-none">Select the star at the top of a page to add it here.</p>}
+        renderEmptyState={() => <p className="favorites-none">Choose Pin to sidebar at the top of a page to add it here.</p>}
         onAction={(key) => {
           if (key === renaming) return
           const line = lines.find((one) => one.key === key)
@@ -175,7 +181,6 @@ export function Favorites({ favorites, folders, closed, onFold, here, onOpen, on
           }
           return (
             <Line
-              onRemove={onRemove}
               onMore={onRename && line.is === 'folder' ? () => {
                 menuAt.current = lineOf(line.key) ?? null
                 setMenuOf(line.folder.id)
@@ -199,11 +204,12 @@ export function Favorites({ favorites, folders, closed, onFold, here, onOpen, on
           )
         }}
       </GridList>
+      {more}
       {asked && (
         <Menu label={asked.name} width={214} anchor={menuAt} isOpen returnTo={() => lineOf(keyOf({ folder: asked.id })) ?? list.current}
           onOpenChange={(isOpen) => { if (!isOpen) setMenuOf(null) }}>
           <MenuItem icon="write" off={renameOff} onAction={() => { renameNext(keyOf({ folder: asked.id })) }}>Rename folder</MenuItem>
-          {onRemove && <MenuItem icon="close" onAction={() => { onRemove(asked.id) }}>Remove from Favorites</MenuItem>}
+          {onRemove && <MenuItem icon="close" onAction={() => { onRemove(asked.id) }}>Remove folder</MenuItem>}
         </Menu>
       )}
       <p role="status" className="unseen">{says}</p>
@@ -215,7 +221,6 @@ interface LineProps {
   editor: ReactNode
   /** Opens the one menu beside the list. */
   onMore: (() => void) | undefined
-  onRemove: FavoritesProps['onRemove']
   id: string
   line: FavoriteLine
   isHere: boolean
@@ -223,7 +228,7 @@ interface LineProps {
   portraitOf: FavoritesProps['portraitOf']
 }
 
-function Line({ id, line, editor, onMore, isHere, canMove, portraitOf, onRemove }: LineProps) {
+function Line({ id, line, editor, onMore, isHere, canMove, portraitOf }: LineProps) {
   const name = line.is === 'folder' ? line.folder.name : line.favorite.name
   const count = line.is === 'favorite' ? line.favorite.count : undefined
   const said =
@@ -235,6 +240,7 @@ function Line({ id, line, editor, onMore, isHere, canMove, portraitOf, onRemove 
       id={id}
       textValue={said}
       className="favorite"
+      data-actions
       data-tab-href={line.is === 'favorite' ? line.favorite.href : undefined}
       data-inside={(line.is === 'favorite' && line.inside !== null) || undefined}
       data-here={isHere || undefined}
@@ -253,11 +259,9 @@ function Line({ id, line, editor, onMore, isHere, canMove, portraitOf, onRemove 
           {line.is === 'folder' && <span className="favorite-fold" data-open={line.isOpen || undefined}><Icon name="chevron" size={13} color="mut" /></span>}
           {count !== undefined && <span className="side-count">{count}</span>}
           {canMove && (onMore ? (
-            <IconButton icon="more" label={`More about ${name}`} size={26} aria-haspopup="menu" onPress={onMore} />
-          ) : onRemove && (
-            <IconButton icon="close" label={`Remove ${name} from Favorites`} size={26}
-              onPress={() => { onRemove(line.is === 'folder' ? line.folder.id : line.favorite.id) }} />
-          ))}
+            <IconButton data-action-button icon="more" label={`More about ${name}`} size={26} aria-haspopup="menu" onPress={onMore} />
+          ) : null)}
+          {line.is === 'favorite' && <Actions name={name} href={line.favorite.href} />}
           {isDropTarget && <span className="favorite-into" aria-hidden="true">Into “{name}”</span>}
         </>
       )}
@@ -361,13 +365,13 @@ export function FavoriteStar({ isOn, isGoing = false, onChange, off }: StarProps
         {...whileOff}
         {...(isOff && { 'aria-disabled': true, 'aria-describedby': describedBy })}
         className="icon-button favorite-star"
-        aria-label={isOn ? 'Remove from Favorites' : 'Add to Favorites'}
+        aria-label={isOn ? 'Unpin' : 'Pin to sidebar'}
         style={{ width: 30, height: 30 }}
         aria-keyshortcuts="Alt+F"
         isSelected={isOn}
         onChange={turn}
       >
-        <Icon name="star" />
+        <Icon name="pin" />
       </ToggleButton>
       {why}
     </>

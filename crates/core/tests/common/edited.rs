@@ -503,7 +503,12 @@ pub fn the_rest_is_edited(b: &Bench, crew: i64, says: Says) {
     };
     says(
         &|| drop(b.store.set_favorites(&owner(), list.clone()).unwrap()),
-        &[("owner", "owner.favorites", "0 favorites", "1 favorite")],
+        &[(
+            "owner",
+            "owner.favorites",
+            "0 pinned items",
+            "1 pinned item",
+        )],
     );
     let field = OwnField {
         id: 0,

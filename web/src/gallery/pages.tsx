@@ -69,7 +69,7 @@ export const pages: Readonly<Record<string, { about: string; show: () => ReactNo
   ...Object.fromEntries(Object.entries(triageScreens).map(([name, show]) => [name, { about: 'Triage: what waits for a yes', show: () => <OneScreen name={name} show={show} /> }])),
   ...Object.fromEntries(Object.entries(teamSteps).map(([name, show]) => [name, { about: 'Settings of a team: rules, templates and forms', show: () => <OneScreen name={name} show={show} /> }])),
   phone: { about: 'The phone’s pages, each in a frame as big as an iPhone', show: () => <PhoneScreens /> },
-  yours: { about: 'Snoozing, reactions, favorites, own fields, looks, and the small window', show: () => <Yours /> },
+  yours: { about: 'Snoozing, reactions, pins, own fields, looks, and the small window', show: () => <Yours /> },
   new: { about: 'New issue, the command menu, Search and the shortcuts', show: () => <NewAndFindAlone /> },
   'new-list': { about: 'Pasted list in New issue: loading, empty, refused, added before, away, long word, 220 lines', show: () => <NewListGallery /> },
   icons: { about: 'Every icon in every set', show: () => <IconSets /> },

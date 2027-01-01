@@ -16,7 +16,7 @@ A saved view keeps your filters, grouping, sort order, layout and table columns 
 
 - Open a team’s or project’s issues. Choose what to show, then choose `button:Save as a view` beside the filters or in the toolbar.
 - Enter a **View name** and choose an **Icon**. Pick a team or **All teams**. A project view stays in its project. Choose `button:Save`.
-- Open it again under **Saved views** in the sidebar or find it by name in the [command menu](guide:command-menu). Use the star to [add a favorite](guide:favorites).
+- Open it again under **Saved views** in the sidebar or find it by name in the [command menu](guide:command-menu). Choose [Pin to sidebar](guide:favorites) to keep it at the top.
 - After changing the view, choose `button:Unsaved changes`. Choose `button:Save` to update it, `button:Save as new` to keep both or `button:Revert to saved view` to discard your changes.
 - To rename the view, choose the three-dot button in the toolbar, beside the buttons for list and board. In **Edit saved view**, you can also choose `button:Move to Trash`.
 - If the view changed in another window, reopen it to see the latest settings or save your changes as a new view.

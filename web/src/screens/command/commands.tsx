@@ -1,3 +1,7 @@
+import { destinations } from '../../parts/actions/actions.tsx'
+import type { FavoriteAction } from '../shell/around.ts'
+import type { OpenTabs } from '../shell/router.tsx'
+import { addressOf } from '../shell/screen.ts'
 import type { ReactElement } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import type { IconName } from '../../icons/icons.ts'
@@ -66,7 +70,7 @@ export function onIssue(
   crew: readonly CrewView[],
   act: (does: OnIssue) => void,
   off?: string,
-  { hasHistory = true, canMove = true, canLook = false }: { hasHistory?: boolean; canMove?: boolean; canLook?: boolean } = {},
+  { hasHistory = true, canMove = true, canLook = false, tabs, pin }: { tabs?: OpenTabs | undefined; pin?: FavoriteAction | undefined; hasHistory?: boolean; canMove?: boolean; canLook?: boolean } = {},
 ): CommandGroup {
   const { id, title, claim, status_kind, priority, flags } = issue
   const one = (does: OnIssue, key: string, words: string, icon: Command['icon'], more: Partial<Command> = {}): Command => ({
@@ -105,7 +109,8 @@ export function onIssue(
       ...(canLook ? [one({ what: 'look', issue: id }, 'look', 'Preview issue', 'text', { off: undefined, caps: capsFor('look') })] : []),
       ...(hasHistory ? [one({ what: 'history', issue: id }, 'history', 'Show history', 'away', { off: undefined })] : []),
       ...(canMove ? [one({ what: 'move', issue: id }, 'move', 'Move to another team…', 'folder')] : []),
-      ...issueCopies([id]),
+      ...destinations(addressOf('/issue/:issue', { issue: id }), tabs, pin),
+      ...issueCopies([id]).slice(1),
       one({ what: 'copy', issue: id }, 'copy', 'Copy as Markdown', 'docs', { off: undefined }),
       one({ what: 'branch', issue: id }, 'branch', 'Copy branch name', 'pr', { off: undefined }),
       one({ what: 'trash', issue: id }, 'trash', claim ? 'Move to Trash…' : 'Move to Trash', 'trash', { changes: true }),

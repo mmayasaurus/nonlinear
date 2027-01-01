@@ -2,7 +2,7 @@ import { moveTabOrder, nextTabId } from '../../parts/side-tabs/tab-row.ts'
 import type { WindowTab } from '../../wire/WindowTab.ts'
 import type { WindowTabs } from '../../wire/WindowTabs.ts'
 
-const MOST = 100
+export const MOST = 100
 
 // Entry keys are for this run alone. Two visits to the same address have different places.
 export interface Tab extends WindowTab {

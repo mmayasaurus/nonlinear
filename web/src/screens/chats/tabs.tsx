@@ -1,3 +1,5 @@
+import { chatHref } from './chat.tsx'
+import { Actions } from '../../parts/actions/actions.tsx'
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type Ref } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Button } from '../../parts/button.tsx'
@@ -233,7 +235,7 @@ function Tab({ tab: { chat, runs, says: what, isShown, hasWindow }, isNow, isSto
       aria-current={isNow || undefined}
       aria-keyshortcuts="Delete"
       tabIndex={isStop ? 0 : -1}
-      className="chat-tab"
+      data-actions className="chat-tab"
       data-tab={chat.id}
       data-carried={isCarried || undefined}
       onFocus={onFocus}
@@ -247,6 +249,7 @@ function Tab({ tab: { chat, runs, says: what, isShown, hasWindow }, isNow, isSto
       <Title lines={1}>{chatName(chat)}</Title>
       {hasWindow && <Icon name="window" size={14} color="mut" label="In a window of its own" />}
       <Mark says={what} />
+      <Actions inside name={chatName(chat)} href={chatHref(chat.id)} />
       {/* Delete does the same, and "Arrange" has a line for it: a button in a tab is
           one that VoiceOver can't reach. */}
       <span

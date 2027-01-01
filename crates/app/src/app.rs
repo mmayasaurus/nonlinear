@@ -806,8 +806,6 @@ impl Nonlinear {
             move |me| {
                 if let Err(error) = me.first_window(&address, in_sight) {
                     me.log.line(format!("a window couldn't be opened: {error}"));
-                } else if in_sight {
-                    me.reopen_others();
                 }
             }
         });
@@ -823,7 +821,16 @@ impl Nonlinear {
             };
             (number, std::mem::take(&mut running.others))
         };
-        for id in others.into_iter().take(MOST) {
+        if others.is_empty() {
+            return;
+        }
+        let open = self
+            .app
+            .webview_windows()
+            .keys()
+            .filter(|name| name.starts_with(MORE))
+            .count();
+        for id in others.into_iter().take(MOST.saturating_sub(open)) {
             let shows = {
                 let life = self.life();
                 let Now::Running(running) = &life.now else {
@@ -921,6 +928,7 @@ impl Nonlinear {
             (None, None) => return Ok(()),
         };
         if in_sight {
+            self.reopen_others();
             self.bring_into_sight(&window)?;
         }
         Ok(())
@@ -1037,9 +1045,13 @@ impl Nonlinear {
     /// Another window of our page. A chat stands in one place only, so if there is a window with
     /// that chat already, it comes into sight. An issue or a list can be open several times.
     fn another(self: &Arc<Self>, address: &str) -> Result<(), String> {
-        let shows = match &self.life().now {
-            Now::Running(running) => self.page(running, address),
-            _ => None,
+        let (number, shows) = {
+            let life = self.life();
+            let shows = match &life.now {
+                Now::Running(running) => self.page(running, address),
+                _ => None,
+            };
+            (life.number, shows)
         };
         let shows = shows.ok_or("That page isn’t part of Nonlinear. No window opened.")?;
         if matches!(&shows, Shows::Page { url, .. } if windows::is_quick(url)) {
@@ -1066,7 +1078,7 @@ impl Nonlinear {
             .and_then(|n| n.checked_add(1))
             .filter(|&n| n < u32::MAX)
             .ok_or("No more window numbers are available.")?;
-        let label = pages::more_label(self.life().number, id);
+        let label = pages::more_label(number, id);
         windows::build(&self.app, &label, shows, &self.log)
             .and_then(|window| self.bring_into_sight(&window))
             .map_err(|error| format!("The window couldn't be opened. Try again. Details: {error}"))
@@ -1535,19 +1547,18 @@ impl Nonlinear {
                         let _ = window.close();
                     }
                 } else if entry == Entry::CloseTab {
-                    // A page that hasn't loaded, or has stopped, has no listener.
-                    let asking = window.clone();
+                    // A web view that stopped loading may never call back.
                     let script = pages::saying("nonlinear:tab", &json!(entry.id()));
-                    if window
-                        .eval_with_callback(script, move |handled| {
-                            if handled != "true" {
-                                let _ = asking.close();
-                            }
-                        })
-                        .is_err()
-                    {
-                        let _ = window.close();
-                    }
+                    let (say, mut said) = tokio::sync::mpsc::unbounded_channel();
+                    let _ = window.eval_with_callback(script, move |answer| {
+                        let _ = say.send(answer);
+                    });
+                    tauri::async_runtime::spawn(async move {
+                        let handled = tokio::time::timeout(leaving::LONGEST, said.recv()).await;
+                        if !matches!(handled, Ok(Some(answer)) if answer == "true") {
+                            let _ = window.close();
+                        }
+                    });
                 } else if let Err(error) =
                     window.eval(pages::saying("nonlinear:tab", &json!(entry.id())))
                 {

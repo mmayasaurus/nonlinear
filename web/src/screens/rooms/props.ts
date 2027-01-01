@@ -102,6 +102,7 @@ export interface TalkProps extends Pick<FromStore, 'useAllDrafts' | 'useUnsaved'
 
 /** The list of the rooms. */
 export interface RoomsProps {
+  controls?: Pick<import('./find.tsx').Tools, 'onMark' | 'onSettled' | 'onHide' | 'hidesSettled'> | undefined
   /** As `rooms` of the core gives them: everyone, the projects, the issues, the pairs. */
   rooms: readonly RoomView[]
   /** The room that was chosen. `null`: none was. Hand over the first one as `room` then: a large

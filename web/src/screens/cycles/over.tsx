@@ -1,3 +1,6 @@
+import { CycleLines } from '../../parts/actions/lines.tsx'
+import { useFew } from '../../parts/actions/few.tsx'
+import { Actions } from '../../parts/actions/actions.tsx'
 import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { PriorityMark, StatusMark } from '../../icons/marks.tsx'
@@ -11,7 +14,6 @@ import { number } from '../../parts/number.ts'
 import { Opens } from '../../parts/numbers.tsx'
 import { Refused } from '../../parts/refused.tsx'
 import { Title } from '../../parts/title.tsx'
-import { useGoesToItsLine } from '../../parts/to-its-line.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import { Issues } from '../issues/issues.tsx'
 import { statusOf } from '../issues/words.tsx'
@@ -62,7 +64,7 @@ export interface CycleOverProps extends CycleHrefs {
 export function CycleOver(props: CycleOverProps | (CycleHrefs & Pick<CycleOverProps, 'running' | 'next'> & { cycle: null })) {
   const { cycle, running, next } = props
   return (
-    <CycleFrame page="over" tabs={cycleTabs(props, running, next)}>
+    <CycleFrame page="over" tabs={cycleTabs(cycle ? { ...props, finishedHref: props.cycleHref(cycle.id) } : props, running, next)}>
       {cycle
         ? <Inside key={cycle.id} {...props} cycle={cycle} />
         : <Quiet><Empty title="No finished cycles yet" icon="calendar">After three cycles with open or completed issues, you’ll see how many issues you usually finish.</Empty></Quiet>}
@@ -194,31 +196,23 @@ function How({ cycle, flow, moved, canceled, carried, canceledCount, reopened, t
 }
 
 function Past({ cycle, past, cycleHref }: CycleOverProps & { cycle: Cycle }) {
-  const [isAll, setAll] = useState(false)
-  const at = past.findIndex((one) => one.cycle.id === cycle.id)
-  // The one that shows always stands in the list.
-  const least = Math.max(FIRST, at + 1)
-  const shown = isAll ? past : past.slice(0, least)
-  const rest = past.length - shown.length
+  const { shown, more } = useFew(past, (one) => one.cycle.id === cycle.id, FIRST)
   return (
     <section aria-label="Finished cycles" className="cycle-part">
       <h3>Finished cycles</h3>
       <ul className="cycle-past" ref={useNextLine()}>
         {shown.map(({ cycle: one, all, done }) => (
-          <li key={one.id} data-key={one.id}>
+          <li key={one.id} data-actions data-key={one.id}>
             <Leads href={cycleHref(one.id)} className="cycle-past-one" current={one.id === cycle.id}>
               <strong>Cycle {one.number}</strong><span className="unseen">: </span>
               <Progress done={done} all={all} />
               <span className="cycle-past-count">{number(done)} of {number(all)}<span className="unseen"> done</span></span>
             </Leads>
+            <Actions name={`Cycle ${String(one.number)}`} href={cycleHref(one.id)}><CycleLines /></Actions>
           </li>
         ))}
       </ul>
-      {past.length > least && <More onPress={() => { setAll(!isAll) }} word={isAll ? 'Show fewer' : `Show ${number(rest)} more`} />}
+      {more}
     </section>
   )
-}
-
-function More({ word, onPress }: { word: string; onPress: () => void }) {
-  return <Button ref={useGoesToItsLine<HTMLButtonElement>()} look="text" again onPress={onPress}>{word}</Button>
 }

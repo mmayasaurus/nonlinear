@@ -1,3 +1,5 @@
+import { Actions } from '../../parts/actions/actions.tsx'
+import { useFew } from '../../parts/actions/few.tsx'
 import { useCallback, useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Button } from '../../parts/button.tsx'
@@ -44,6 +46,7 @@ export function DocsFolders({ children }: { children: (folders: ReactNode, empty
   const chosen = choice?.data === data && choice.entry === entry ? choice : null
   if (choice && !chosen) choose(null)
   const { answer, problem } = useAnswer(typeof copy === 'object' ? undefined : 'folders', { parts: ['pages', 'trash', 'projects'] })
+  const { shown, more } = useFew(answer ?? [], (one) => String(one.id) === id)
   const tell = useSaidHere(true)
   const undoing = useUndoing()
   const { send, stateOf } = useSending()
@@ -106,17 +109,19 @@ export function DocsFolders({ children }: { children: (folders: ReactNode, empty
       {id && answer && <Refused what="This folder isn’t in Docs.">Choose another folder or check Trash.</Refused>}
       {!answer && !problem && <p aria-busy="true">Loading folders…</p>}
       {!!answer?.length && <ul className="docs-wikis">
-        {answer.map((one) => (
-          <li key={one.id} className="docs-wiki">
+        {shown.map((one) => (
+          <li key={one.id} data-actions className="docs-wiki">
             <Leads href={folderHref(one.id)} className="docs-wiki-name">
               <Icon name="folder" size={22} /><Title>{plainName(one.name)}</Title>
             </Leads>
+            <Actions href={folderHref(one.id)} name={plainName(one.name)} />
             <span className="docs-wiki-goal"><Title>{plainName(one.path ?? '')}</Title></span>
             <span className="docs-wiki-goal">{agentsInWords[access(one)]}</span>
             {one.project !== null && <span className="docs-wiki-goal"><Title>{projects.find(({ id }) => id === one.project)?.name ?? ''}</Title></span>}
           </li>
         ))}
       </ul>}
+      {more}
     </section>,
     answer?.length === 0,
   )
@@ -127,14 +132,19 @@ export function ProjectFolders({ project }: { project: number }) {
   const { copy } = useBasics()
   const { answer } = useAnswer(typeof copy === 'object' ? undefined : 'folders', { parts: ['pages', 'trash', 'projects'] })
   const its = answer?.filter((one) => one.project === project) ?? []
+  const { shown, more } = useFew(its, () => false)
   if (its.length === 0) return null
   return (
     <nav className="docs-ways-bar" aria-label="Folders on this Mac">
-      {its.map((one) => (
-        <Leads key={one.id} href={folderHref(one.id)} className="docs-wiki-page">
-          <Icon name="folder" size={18} /><Title>{plainName(one.name)}</Title>
-        </Leads>
+      {shown.map((one) => (
+        <span key={one.id} data-actions className="wiki-link">
+          <Leads href={folderHref(one.id)} className="docs-wiki-page">
+            <Icon name="folder" size={18} /><Title>{plainName(one.name)}</Title>
+          </Leads>
+          <Actions href={folderHref(one.id)} name={plainName(one.name)} />
+        </span>
       ))}
+      {more}
     </nav>
   )
 }

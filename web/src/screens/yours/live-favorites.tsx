@@ -33,7 +33,7 @@ export function useFavorites(built: readonly Built[], views: SavedView[] | undef
   const undoing = useUndoing()
   const sending = useSend(undoing.sent)
   useEffect(() => {
-    if (sending.refused) toast({ text: 'Couldn’t update Favorites.', note: sending.refused })
+    if (sending.refused) toast({ text: 'Couldn’t update pins.', note: sending.refused })
   }, [sending.refused])
   const folderForm = useSend(undoing.sent)
   const [closed, fold] = useState(new Set<number>())
@@ -106,12 +106,12 @@ export function useFavorites(built: readonly Built[], views: SavedView[] | undef
         return { ...unavailable, icon: 'trash', name: `${title} (in Trash)` }
       }
       if (doc && /^[1-9]\d{0,15}$/.test(doc)) {
-        if (!docs.answer && !docs.problem) return loading
+        if (!docs.answer && !docs.isGone) return loading
         const page = docs.answer?.find(({ id }) => String(id) === doc)
         return page ? { ...item, kind: 'view', name: page.name, icon: 'docs' } : missing('page', doc)
       }
       if (canvas) {
-        if (!drawings.answer && !drawings.problem) return loading
+        if (!drawings.answer && !drawings.isGone) return loading
         const drawing = drawings.answer?.find(({ id }) => String(id) === canvas)
         return drawing ? { ...item, kind: 'view', name: drawing.title, icon: 'point' } : missing('canvas', canvas)
       }
@@ -120,21 +120,26 @@ export function useFavorites(built: readonly Built[], views: SavedView[] | undef
         const issue = anId.test(key) ? rowOf(key) : undefined
         const label = issue ? `${issue.id}, ${issue.title}` : rooms.answer?.find((one) => roomKey(one.room) === key)?.name
         if (label) return { ...item, kind: 'view', name: label, icon: 'rooms' }
-        if ((!rooms.answer && !rooms.problem) || (anId.test(key) && older.isLoading)) return loading
+        if ((!rooms.answer && !rooms.isGone) || (anId.test(key) && older.isLoading)) return loading
         if (key.startsWith('room-project-')) return missing('project', key.slice(13))
         if (key.startsWith('room-one-')) return missing('crew', key.slice(9))
         return missing('issue', key)
       }
-      if (folder && needsFolders && !locations.answer && !locations.problem) return loading
+      if (folder && needsFolders && !locations.answer && !locations.isGone) return loading
       if (path.startsWith('/file/')) {
         const file = pageAnswers.get(Number(path.slice(6)))
-        if (file && !file.answer && !file.problem && !file.isGone) return loading
+        if (file && !file.answer && !file.isGone) return loading
+      }
+      const issueFile = /^\/issue\/[^/]+\/file\/(\d+)$/.exec(path)?.[1]
+      if (issueFile) {
+        const file = fileAnswers.get(Number(issueFile))
+        if (file && !file.answer && !file.isGone) return loading
       }
       const [target] = resolveLately([item.href], '', {
         includeStandalone: true, named, folders: locations.answer ?? [],
         fileOf: (id) => {
           const got = fileAnswers.get(id)
-          return got?.answer ?? (got?.problem !== undefined && off === undefined ? 'gone' : undefined)
+          return got?.answer ?? (got?.isGone ? 'gone' : undefined)
         },
         built, basics, icons: {}, calledNow: store.calledNow, rowOf,
       })
@@ -158,8 +163,8 @@ export function useFavorites(built: readonly Built[], views: SavedView[] | undef
       if (typeof icon === 'string') return { ...page, kind: 'view', icon }
       return icon.kind === 'status' ? { ...page, kind: 'issue', status_kind: icon.status } : { ...page, kind: 'project', color: icon.color }
     })
-  }, [places, store, older, pageAnswers, fileAnswers, off, built, basics, views, counts, needsFolders, trash,
-    docs.answer, docs.problem, rooms.answer, rooms.problem, drawings.answer, drawings.problem, locations.answer, locations.problem])
+  }, [places, store, older, pageAnswers, fileAnswers, built, basics, views, counts, needsFolders, trash,
+    docs.answer, docs.isGone, rooms.answer, rooms.isGone, drawings.answer, drawings.isGone, locations.answer, locations.isGone])
   const favorites = tab ? resolved.slice(0, -1) : resolved
   const front = tab && resolved.at(-1)
   // The history survives reordering and reopening. When it goes, so does its label.
@@ -168,8 +173,8 @@ export function useFavorites(built: readonly Built[], views: SavedView[] | undef
     if (tab && front && front.name !== 'Loading…') labels.set(tab.entries, { at: tab.at, page: front })
   }, [tab, front, labels])
   const tabNames = useMemo(() => row?.tabs.map((one): Favorite => {
-    if (one === tab && front) return front
     const last = labels.get(one.entries)
+    if (one === tab && front && (front.name !== 'Loading…' || last?.at !== one.at)) return front
     if (last?.at === one.at) return last.page
     // After a restart only the address is known. Use the names already in this window.
     const href = addressOfTab(one)
@@ -179,7 +184,7 @@ export function useFavorites(built: readonly Built[], views: SavedView[] | undef
     if (!leads) return { ...item, name: 'Nothing here' }
     const { screen, at } = leads
     if (at.project) return { ...item, kind: 'project', name: nameOf(screen, at), color: at.project.color }
-    const issue = at.issue && store.row(at.issue)
+    const issue = at.issue && store.row(store.calledNow(at.issue))
     if (issue) return { ...item, kind: 'issue', name: nameOf(screen, at, issue), status_kind: issue.status_kind }
     return { ...item, name: nameOf(screen, at), icon: screen.icon ?? 'point' }
   }) ?? [], [row, tab, front, labels, built, basics, store])
@@ -193,10 +198,10 @@ export function useFavorites(built: readonly Built[], views: SavedView[] | undef
   }
   const add = (href: string | null, name: string, then?: () => void, folder: number | null = null) => {
     const id = from.reduce((next, one) => Math.max(next, one.id + 1), 1)
-    return change([...from, { id, name, href, position: from.length + 1, folder }], href ? 'Added to Favorites.' : 'Created a folder.', then)
+    return change([...from, { id, name, href, position: from.length + 1, folder }], href ? 'Pinned to the sidebar.' : 'Created a folder.', then)
   }
   const remove = (id: number) => {
-    change(from.filter((one) => one.id !== id).map((one) => one.folder === id ? { ...one, folder: null } : one), 'Removed from Favorites.')
+    change(from.filter((one) => one.id !== id).map((one) => one.folder === id ? { ...one, folder: null } : one), 'Unpinned.')
   }
   const move = (move: FavoriteMove) => {
     const after = afterMove(favorites, folders, move)
@@ -204,7 +209,7 @@ export function useFavorites(built: readonly Built[], views: SavedView[] | undef
       const page = after.favorites.find(({ id }) => id === one.id)
       const now = page ?? after.folders.find(({ id }) => id === one.id)
       return now ? { ...one, position: now.position, folder: page?.folder ?? null } : one
-    }), 'Moved a favorite.')
+    }), 'Moved a pinned item.')
   }
   // A save can finish after another window has changed Favorites.
   const latest = useRef({ answer, favorites, folders, move, add })
@@ -212,7 +217,7 @@ export function useFavorites(built: readonly Built[], views: SavedView[] | undef
   const putIn = (href: string, into: number | null) => {
     const now = latest.current
     if (!now.answer || (into !== null && !now.folders.some(({ id }) => id === into))) {
-      toast({ text: 'The view was saved. Choose a folder in Favorites again.', wrong: true })
+      toast({ text: 'The view was saved. Choose a folder under Pinned again.', wrong: true })
       return
     }
     const selected = now.favorites.find((one) => splitAddress(one.href).path === href)
@@ -220,14 +225,14 @@ export function useFavorites(built: readonly Built[], views: SavedView[] | undef
     const sent = selected
       ? now.move({ what: { favorite: selected.id }, into, before: null })
       : now.add(href, '', undefined, into)
-    if (!sent) toast({ text: 'The view was saved. Open it and try updating Favorites again.', wrong: true })
+    if (!sent) toast({ text: 'The view was saved. Open it and try updating pins again.', wrong: true })
   }
   const favoriteFor = (href: string) => {
     const selected = favorites.find((one) => one.href === href)
     return {
       isOn: !!selected,
       toggle: () => { if (selected) remove(selected.id); else add(href, '') },
-      off: off ?? (!answer ? 'Favorites aren’t available yet' : sending.isSaving ? 'Saving Favorites…' : undefined),
+      off: off ?? (!answer ? 'Pins aren’t available yet' : sending.isSaving ? 'Saving pins…' : undefined),
     }
   }
   const favorite = favoriteFor(here)
@@ -241,7 +246,7 @@ export function useFavorites(built: readonly Built[], views: SavedView[] | undef
   const hasFavorites = from.length > 0
   const list = hasFavorites && (
     <Favorites {...{ favorites, folders, closed, here, off }} onMove={move} onRemove={remove}
-      renameOff={sending.isSaving || folderForm.isSaving ? 'Saving Favorites…' : undefined}
+      renameOff={sending.isSaving || folderForm.isSaving ? 'Saving pins…' : undefined}
       onOpen={(href) => {
         if (canKeepAddress(href)) go.to(href)
         else toast({ text: 'This page is unavailable.' })

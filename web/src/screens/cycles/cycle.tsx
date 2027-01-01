@@ -1,3 +1,5 @@
+import { CycleLines } from '../../parts/actions/lines.tsx'
+import { Actions } from '../../parts/actions/actions.tsx'
 import { useState, type ComponentProps, type ReactNode } from 'react'
 import { dayInWords } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
@@ -56,7 +58,7 @@ export interface CycleNowProps extends CycleHrefs {
 export function CycleNow(props: CycleNowProps) {
   const { cycle, next } = props
   return (
-    <CycleFrame chooser={props.issues.rows.length > 0 || props.issues.view.layout === 'board' ? props : undefined} page="now" tabs={cycleTabs(props, cycle, next?.cycle ?? null)}>
+    <CycleFrame add={props.issues.onNew} chooser={props} showChooser={props.issues.rows.length > 0 || props.issues.view.layout === 'board'} page="now" tabs={cycleTabs(props, cycle, next?.cycle ?? null)}>
       <Inside key={cycle.id} {...props} />
     </CycleFrame>
   )
@@ -77,11 +79,12 @@ function ChooseIssues({ chooseButton, onChoose, off }: CycleChooser) {
 }
 
 /** What the running cycle, the next one and the finished ones have around them. */
-export function CycleFrame({ tabs, page, children, chooser }: { chooser?: CycleChooser | undefined; tabs: readonly PageTab[]; page: string; children: ReactNode }) {
+export function CycleFrame({ tabs, page, children, chooser, add, showChooser = true }: { add?: (() => void) | undefined; showChooser?: boolean; chooser?: CycleChooser | undefined; tabs: readonly PageTab[]; page: string; children: ReactNode }) {
+  const selected = tabs.find((tab) => tab.id === page)
   return (
     <div className="screen cycle">
       <div className="screen-inside">
-        <PageHead
+        <PageHead actions={!!selected}
           label="Cycles"
           tabs={tabs}
           page={page}
@@ -91,7 +94,10 @@ export function CycleFrame({ tabs, page, children, chooser }: { chooser?: CycleC
               <AboutCycles />
             </>
           }
-        >{chooser && <ChooseIssues {...chooser} />}</PageHead>
+        >
+          {selected?.href && <Actions name={selected.name} href={selected.href}><CycleLines add={add} choose={chooser?.onChoose} off={chooser?.off} /></Actions>}
+          {showChooser && chooser && <ChooseIssues {...chooser} />}
+        </PageHead>
         {children}
       </div>
     </div>

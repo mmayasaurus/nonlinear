@@ -43,6 +43,7 @@ import { Nowhere, titleOf } from './nowhere.tsx'
 import { FromTheMac } from './from-the-mac.tsx'
 import { GoneIssue } from './gone-issue.tsx'
 import { useListKeys } from './list-keys.ts'
+import { useActionKeys } from '../../parts/actions/keys.ts'
 import { useOwnKeys } from './own-keys.ts'
 import { moveOn, nameOfFocus, placeOf, staysHere } from './places.ts'
 import { ChoicesBelow, entryNow, find, isAt, keepInEntry, readEntry, Router, useAddress, useGo, useTabs } from './router.tsx'
@@ -212,7 +213,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
     if (isSettings && !isOver && beforeSettings !== undefined) keepInEntry(BEFORE_SETTINGS, beforeSettings)
   }, [isSettings, isOver, beforeSettings, address.entry])
   const leaveSettings = () => {
-    const move = settingsTarget(beforeSettings, address.step, home)
+    const move = settingsTarget(tab ? beforeThisTab() : beforeSettings, address.step, home)
     if (!move) return
     if (move.kind === 'by') go.by(move.steps)
     else go.to(move.address)
@@ -481,6 +482,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
     if (isSettingUp) toast({ text: 'Finish setting up Nonlinear first.', icon: 'blocked' })
     else go.to(address)
   }
+  useActionKeys()
   useOwnKeys({ ...go, to, tabs, newTab, closeTab, isSettingUp })
   useListKeys(main)
   const press = (does: Does) => {
@@ -534,7 +536,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
       )}
       {always.map(({ key, name }) => key === 'command' || key === 'shortcuts' ? (
         <TooltipTrigger key={key} delay={250} closeDelay={0}>
-          <Button look="quiet" size="small" label={name} onPress={() => { press(key) }}>
+          <Button look="quiet" size="small" label={name} preventFocusOnPress={key === 'command'} onPress={() => { press(key) }}>
             <Keys press={capsFor(key)} silent />
           </Button>
           <Tooltip className="off-why" placement="bottom" offset={7}>{name}</Tooltip>
@@ -583,7 +585,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
     favorite: star, favoriteFor, favoriteFolders, entry: below.entry, instead, takeKeys, isBuilt: isThere, team, guide: { isOpen, toggle },
   }), [star, favoriteFor, favoriteFolders, below.entry, instead, takeKeys, isThere, team, isOpen, toggle])
   /** For a screen that stands over another: it has no keys of the list, and its own entry. */
-  const aroundOver = useMemo<AroundAScreen>(() => ({ entry: address.entry, instead, takeKeys: () => () => undefined, isBuilt: isThere, team }), [address.entry, instead, isThere, team])
+  const aroundOver = useMemo<AroundAScreen>(() => ({ favoriteFor, entry: address.entry, instead, takeKeys: () => () => undefined, isBuilt: isThere, team }), [favoriteFor, address.entry, instead, isThere, team])
   const over = useMemo<AroundAScreen>(() => ({ ...aroundOver, guide: { isOpen, toggle, dialog: true } }), [aroundOver, isOpen, toggle])
   /** What had the focus is gone. Without this one would begin at the top of the window again. */
   const onTurned = () => {
@@ -620,7 +622,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
           <span className="unseen" role="status">{said}</span>
           <div className="window-body" data-sidebar-hidden={((canToggle && hidden) || isAlone) || undefined}>
             {!isSettingUp && tools}
-            {!isSettingUp && tabs && <WindowTabs tabs={tabs} names={tabNames} screens={lasting} favoriteFor={favoriteFor} onNew={newTab} onClose={closeTab} />}
+            {!isSettingUp && tabs && <WindowTabs tabs={tabs} names={tabNames} screens={lasting} onNew={newTab} onClose={closeTab} />}
             {!isAlone &&
               (isSettings ? (
                 <LiveSettingsSide

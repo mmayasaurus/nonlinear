@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent } from 'react'
-import { letterOf } from '../../keys.ts'
+import { letterOf, tabDigit } from '../../keys.ts'
 import { undoNewest } from '../../parts/toast.tsx'
 import { current } from '../tabs/history.ts'
 import { addressOf } from './screen.ts'
@@ -40,7 +40,7 @@ interface Does extends Going {
   closeTab: (id: number) => void
 }
 
-const covered = () => document.querySelector('.veil, .pop, .picture-editor, [role="dialog"], [role="alertdialog"], [role="menu"]')
+const covered = () => document.querySelector('.veil, .pop:not(.page-format), .page-format-link, .room-names-list, .picture-editor, [role="dialog"], [role="alertdialog"], [role="menu"]')
 
 export function useOwnKeys({ to, back, forward, tabs, newTab, closeTab, isSettingUp }: Does) {
   const close = () => {
@@ -69,14 +69,15 @@ export function useOwnKeys({ to, back, forward, tabs, newTab, closeTab, isSettin
       if (next) act({ select: next.id })
     } else if (app && event.metaKey && !event.ctrlKey) {
       const letter = letterOf(event)
+      const digit = tabDigit(event)
       if (event.shiftKey && letter === 'T' && row.closed.length && !document.activeElement?.closest('.stabs-pane')) act('reopen')
-      else if (event.shiftKey) return
+      else if (digit) {
+        const next = digit === '9' ? row.tabs.at(-1) : row.tabs[Number(digit) - 1]
+        if (next) act({ select: next.id })
+      } else if (event.shiftKey) return
       else if (letter === 'T') newTab()
       else if (letter === 'W') close()
-      else if (/^[1-9]$/.test(event.key)) {
-        const next = event.key === '9' ? row.tabs.at(-1) : row.tabs[Number(event.key) - 1]
-        if (next) act({ select: next.id })
-      } else return
+      else return
     } else return
     event.preventDefault()
     event.stopPropagation()

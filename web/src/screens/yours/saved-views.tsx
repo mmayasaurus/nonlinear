@@ -1,3 +1,7 @@
+import { useFew } from '../../parts/actions/few.tsx'
+import { ViewLines } from '../../parts/actions/lines.tsx'
+import { Menu } from '../../parts/menu.tsx'
+import { Actions } from '../../parts/actions/actions.tsx'
 import { use, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import { Link } from 'react-aria-components/Link'
 import { Icon } from '../../icons/icon.tsx'
@@ -15,7 +19,7 @@ import { copyLater } from '../copying.ts'
 import { newerView, viewFrom } from '../issues/kept-view.ts'
 import type { View } from '../issues/view.ts'
 import { Around } from '../shell/around.ts'
-import { useGo } from '../shell/router.tsx'
+import { useGo, useWords } from '../shell/router.tsx'
 import { addressOf } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import type { TableChoice } from '../table/order.ts'
@@ -26,16 +30,23 @@ export const viewAddress = (view: number) => addressOf('/view/:view', { view })
 export const useSavedViews = () => useAnswer({ window: 'saved_views' }, { parts: ['views', 'projects', 'teams'] })
 
 export function SavedLinks({ views, here }: { views: SavedView[] | undefined; here: string }) {
+  const { shown, more } = useFew(views ?? [], ({ id }) => here === viewAddress(id))
   if (!views?.length) return null
   return (
     <section className="side-group" aria-label="Saved views">
       <div className="side-label-line"><span className="side-label">Saved views</span></div>
-      {views.map(({ id, icon, name }) => (
-        <Link key={id} className="side-entry" href={viewAddress(id)} aria-current={here === viewAddress(id) ? 'page' : undefined}>
-          <Icon name={viewIcon(icon)} />
-          <span className="side-name"><Title lines={1}>{name}</Title></span>
-        </Link>
-      ))}
+      <div className="saved-links">
+        {shown.map(({ id, icon, name }) => (
+          <div key={id} data-actions>
+            <Link className="side-entry" href={viewAddress(id)} aria-current={here === viewAddress(id) ? 'page' : undefined}>
+              <Icon name={viewIcon(icon)} />
+              <span className="side-name"><Title lines={1}>{name}</Title></span>
+            </Link>
+            <Actions name={name}><ViewLines href={viewAddress(id)} /></Actions>
+          </div>
+        ))}
+      </div>
+      {more}
     </section>
   )
 }
@@ -55,10 +66,14 @@ interface Props {
 
 export function ViewActions({ reload, copy, place, saved, view, table, team, project, saving, setSaving }: Props) {
   const { teams } = useBasics()
+  const [edit, setEdit] = useWords('edit')
+  useLayoutEffect(() => {
+    if (edit === '1' && saved) { setEdit(''); setSaving(true) }
+  }, [edit, saved, setEdit, setSaving])
   const favorites = use(Around)?.favoriteFolders
   const [folder, setFolder] = useState<number | 'skip' | 'top'>('skip')
   const missingFolder = typeof folder === 'number' && !favorites?.folders.some(({ id }) => id === folder)
-  const folderOff = missingFolder ? 'Choose another Favorites folder.' : undefined
+  const folderOff = missingFolder ? 'Choose another folder under Pinned.' : undefined
   const go = useGo()
   const undoing = useUndoing()
   const sending = useSend(undoing.sent)
@@ -121,7 +136,9 @@ export function ViewActions({ reload, copy, place, saved, view, table, team, pro
       {dirty || blocked
         ? <Button ref={trigger} onPress={() => { setSaving(true) }}>{dirty ? 'Unsaved changes' : 'View changed'}</Button>
         : saved
-          ? <IconButton ref={trigger} icon="more" label="Edit saved view" onPress={() => { setSaving(true) }} />
+          ? <Menu label="Saved view" width={246} button={<IconButton data-actions data-action-button ref={trigger} icon="more" label="Edit saved view" />}>
+              <ViewLines href={viewAddress(saved.id)} edit={() => { setSaving(true) }} />
+            </Menu>
           : <Button ref={trigger} look="text" icon="star" onPress={() => { setSaving(true) }}>Save as a view</Button>}
       <Dialog isOpen={saving} returnTo={() => trigger.current} title={base ? 'Edit saved view' : 'Save view'} onClose={close} actions={
         <>
@@ -136,11 +153,11 @@ export function ViewActions({ reload, copy, place, saved, view, table, team, pro
           choices={icons.map((id) => ({ id, icon: id, name: id.charAt(0).toUpperCase() + id.slice(1) }))} />
         {project === null && <Picker label="Team" showLabel none="All teams" value={scope} onChange={setScope}
           choices={[{ id: 0, name: 'All teams' }, ...teams.map(({ id, name }) => ({ id, name }))]} />}
-        {favorites && <Picker<number | 'skip' | 'top'> label="Favorites folder" showLabel none="Choose a folder" caret
+        {favorites && <Picker<number | 'skip' | 'top'> label="Folder under Pinned" showLabel none="Choose a folder" caret
           value={folder} onChange={setFolder} error={folderOff}
           choices={[
-            { id: 'skip', name: base ? 'Leave Favorites unchanged' : 'Don’t add to Favorites' },
-            { id: 'top', name: 'Favorites', icon: 'star' },
+            { id: 'skip', name: base ? 'Keep the current pin setting' : 'Don’t pin' },
+            { id: 'top', name: 'Pinned', icon: 'pin' },
             ...favorites.folders.map(({ id, name }) => ({ id, name, icon: 'folder' as const })),
           ]} />}
         {base && <Button icon="link" onPress={() => { copyLater('the view link', Promise.resolve(viewAddress(base.id))) }}>Copy link</Button>}

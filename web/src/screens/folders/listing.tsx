@@ -1,3 +1,4 @@
+import { Actions } from '../../parts/actions/actions.tsx'
 import { useRef, useState } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { useClock, When } from '../../parts/ago.tsx'
@@ -68,7 +69,7 @@ export function Listing({ folder, name, entries, hrefOf, settingsHref, onOpen, o
               </thead>
               <tbody ref={lines}>
                 {entries.slice(0, watch ? undefined : most).map((entry) => (
-                  <tr ref={watch} key={entry.path} data-key={entry.path} tabIndex={-1}>
+                  <tr ref={watch} data-actions={entry.kind === 'folder' || undefined} key={entry.path} data-key={entry.path} tabIndex={-1}>
                     <th scope="row">
                       <span>
                         <Icon name={iconOf[entry.kind]} size={20} />
@@ -80,6 +81,7 @@ export function Listing({ folder, name, entries, hrefOf, settingsHref, onOpen, o
                         ) : (
                           <Leads href={hrefOf(entry.path)} className="docs-table-name"><Title>{entry.name}</Title></Leads>
                         )}
+                        {entry.kind === 'folder' && <Actions name={entry.name} href={hrefOf(entry.path)} />}
                       </span>
                     </th>
                     <td>{kindInWords(entry)}</td>

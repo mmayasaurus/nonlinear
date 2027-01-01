@@ -95,7 +95,7 @@ test.describe('the list and the board', () => {
     await button(page, 'Sort low to high').click()
     await button(page, /^Save as a view$/).click()
     await field(page, 'View name').fill('By date')
-    await button(page, /Don’t add to Favorites/).press('Enter')
+    await button(page, /Don’t pin/).press('Enter')
     await page.getByRole('option', { name: 'Weekly' }).click()
     await button(page, /^Save$/).click()
     await expect(page).toHaveURL(/\/view\/\d+/)
@@ -282,7 +282,8 @@ test.describe('the list and the board', () => {
     await seen(page)
     await row(page, id).focus()
     await page.keyboard.press('Meta+k')
-    await page.getByRole('option', { name: /^Preview issue/ }).or(page.getByRole('menuitem', { name: /^Preview issue/ })).click()
+    await page.getByRole('menuitem', { name: 'View', exact: true }).click()
+    await page.getByRole('menuitem', { name: /^Preview issue/ }).click()
     const look = page.getByRole('region', { name: `A look at ${id}` })
     await expect(look).toContainText('The first bath is done.')
     // One order, whatever there is.

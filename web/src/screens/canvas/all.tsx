@@ -1,3 +1,5 @@
+import { Actions } from '../../parts/actions/actions.tsx'
+import { CanvasInList } from '../../parts/actions/canvas.tsx'
 import { useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { When } from '../../parts/ago.tsx'
@@ -123,10 +125,10 @@ const Picked = () => <Icon name="check" size={16} color="done" />
 function Card({ canvas, notes, href, people, from, ...fills }: CardProps & { from: string | undefined }) {
   const { title, things, picked, who, at } = canvas
   return (
-    <li className="canvas-card" data-tab-href={href} data-key={canvas.id}>
+    <li className="canvas-card" data-actions data-tab-href={href} data-key={canvas.id}>
       <Preview canvas={canvas} {...fills} />
       <div>
-        <p className="canvas-card-title"><TextLink href={href}><Words>{title}</Words></TextLink><Faces who={who} people={people} /></p>
+        <p className="canvas-card-title"><TextLink href={href}><Words>{title}</Words></TextLink><Faces who={who} people={people} /><Actions name={title}><CanvasInList canvas={canvas} /></Actions></p>
         {from !== undefined && <p className="canvas-card-from"><Words>{from}</Words></p>}
         <p className="canvas-card-says">
           <span>
@@ -204,10 +206,10 @@ const Line = ({ sign, children }: { sign: ReactNode; children: ReactNode }) => <
 function Large({ canvas, notes, href, people, only, linkedFrom, ...of }: CardProps & { only: number | null; linkedFrom: string | undefined }) {
   const { title, picked, things, who } = canvas
   return (
-    <div className="canvas-best" data-tab-href={href}>
+    <div className="canvas-best" data-actions data-tab-href={href}>
       <Preview canvas={canvas} only={only} {...of} />
       <div>
-        <h3><TextLink href={href}><Words>{title}</Words></TextLink></h3>
+        <h3><TextLink href={href}><Words>{title}</Words></TextLink><Actions name={title}><CanvasInList canvas={canvas} /></Actions></h3>
         {linkedFrom !== undefined && <Line sign={<Icon name="link" size={16} color="mut" />}><Words>{linkedFrom}</Words></Line>}
         {picked && (
           <Line sign={<Picked />}>
@@ -257,12 +259,13 @@ export function CanvasesOfIssue({ issue, canvases = [], problem, openNotes, href
           {own.filter((one) => one !== best).map((canvas) => {
             const open = notesOn(canvas)
             return (
-              <li key={canvas.id} className="canvas-row" data-tab-href={href(canvas.id)}>
+              <li key={canvas.id} className="canvas-row" data-actions data-tab-href={href(canvas.id)}>
                 <Icon name="shape" size={18} color="mut" />
                 <span className="canvas-row-title"><TextLink href={href(canvas.id)}><Words>{canvas.title}</Words></TextLink></span>
                 {open > 0 && <span className="canvas-row-notes">{counted(open, 'open note')}</span>}
                 <span className="canvas-row-much">{canvas.things === 0 ? 'Empty' : counted(canvas.things, 'thing')}, <When at={canvas.at} /></span>
                 <Faces who={canvas.who} people={people} size={20} />
+                <Actions name={canvas.title}><CanvasInList canvas={canvas} /></Actions>
               </li>
             )
           })}

@@ -242,7 +242,7 @@ const deeds: Record<string, string> = {
   'backup.failed': 'couldn’t make a backup',
   'backup.not_copied': 'couldn’t copy a backup to the second folder',
   'backup.second_folder': 'chose the second backup folder',
-  'owner.favorites': 'changed favorites',
+  'owner.favorites': 'changed pinned items',
   'issue.snooze_time': 'changed when the issue comes back',
   'issue.woke': 'brought back a snoozed issue',
   'issue.reaction': 'changed reactions',

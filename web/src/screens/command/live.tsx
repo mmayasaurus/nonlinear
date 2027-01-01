@@ -16,11 +16,11 @@ import { toFlagged } from '../issues/edits.ts'
 import { lookNow } from '../issues/look.tsx'
 import { quoteNow, type ActiveQuote } from '../issue/quote.ts'
 import { useNewIssues } from '../new/live.tsx'
-import { useIsBuilt, useTeamShown } from '../shell/around.ts'
+import { Around, useIsBuilt, useTeamShown } from '../shell/around.ts'
 import { activeLead } from '../plan/lead-set.tsx'
 import { LeadPanel } from '../plan/panel.tsx'
 import { useSaidEdit } from '../shell/noted.ts'
-import { find, useAddress, useGo } from '../shell/router.tsx'
+import { find, useAddress, useGo, useTabs } from '../shell/router.tsx'
 import { addressOf, lookUp, type AlwaysProps } from '../shell/screen.ts'
 import { LivePause } from '../crew/live-pause.tsx'
 import { useLastChange, useUndoing } from '../shell/undoing.tsx'
@@ -50,6 +50,8 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
   const { crew } = basics
   const off = useNotNow()
   const go = useGo()
+  const tabs = useTabs()
+  const pin = use(Around)?.favoriteFor
   const { path } = useAddress()
   const isBuilt = useIsBuilt()
   const team = useTeamShown()
@@ -175,7 +177,7 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
   const baseIts = rows.length === 0 ? [] : [
     about && 'selected' in about
       ? onSeveral(rows, withSeveral, off, { canMove: basics.teams.length > 1 })
-      : onIssue(rows[0] as IssueRow, crew, withOne(rows[0] as IssueRow), off, { hasHistory: isBuilt('/issue/:issue/history'), canMove: basics.teams.length > 1, canLook: about !== undefined && 'issue' in about && about.inList === true && lookNow() !== undefined }),
+      : onIssue(rows[0] as IssueRow, crew, withOne(rows[0] as IssueRow), off, { tabs, pin: rows[0] && pin?.(addressOf('/issue/:issue', { issue: rows[0].id })), hasHistory: isBuilt('/issue/:issue/history'), canMove: basics.teams.length > 1, canLook: about !== undefined && 'issue' in about && about.inList === true && lookNow() !== undefined }),
   ]
   const quoteCommand: Command | undefined =
     quote && offToWrite(off) === undefined

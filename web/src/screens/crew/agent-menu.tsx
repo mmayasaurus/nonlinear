@@ -1,10 +1,13 @@
-import { offToWrite } from '../../parts/away.ts'
+import { AgentLines } from '../../parts/actions/agent.tsx'
 import { IconButton } from '../../parts/button.tsx'
 import type { ReturnTo } from '../../parts/hanging.ts'
-import { Menu, MenuItem, MenuRule } from '../../parts/menu.tsx'
+import { Menu } from '../../parts/menu.tsx'
 
 export interface AgentMenuProps {
   name: string
+  href: string
+  room: string
+  give?: (() => void) | undefined
   rulesHref?: string | undefined
   onChange: () => void
   onShowSignOn: () => void
@@ -23,28 +26,16 @@ export interface AgentMenuProps {
 }
 
 /** What there is to do with an agent. */
-export function AgentMenu({ name, rulesHref, onChange, onShowSignOn, onPause, onTakeBack, onRetire, isWriting = false, off, returnTo }: AgentMenuProps) {
+export function AgentMenu(props: AgentMenuProps) {
+  const { name, returnTo } = props
   return (
     <Menu
       label={name}
       width={236}
-      button={<IconButton icon="more" label={`More about ${name}`} iconSize={18} />}
+      button={<IconButton data-action-button icon="more" label={`More about ${name}`} iconSize={18} />}
       {...(returnTo && { returnTo })}
     >
-      <MenuItem icon="write" off={offToWrite(off)} onAction={onChange}>
-        {isWriting ? 'Resume draft' : 'Edit'}
-      </MenuItem>
-      <MenuItem icon="send" onAction={onShowSignOn}>
-        Sign-on instructions
-      </MenuItem>
-      {rulesHref && <MenuItem icon="list" href={rulesHref}>View rules</MenuItem>}
-      <MenuRule />
-      {onPause && <MenuItem icon="pause" off={off} onAction={onPause}>Pause new work…</MenuItem>}
-      {onTakeBack && <MenuItem icon="undo" off={off} onAction={onTakeBack}>Undo changes since…</MenuItem>}
-      {(onPause ?? onTakeBack) && <MenuRule />}
-      <MenuItem icon="moon" off={off} onAction={onRetire}>
-        Retire…
-      </MenuItem>
+      <AgentLines {...props} />
     </Menu>
   )
 }

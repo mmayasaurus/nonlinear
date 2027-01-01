@@ -60,7 +60,8 @@ export function normalizeAddress(address: string): string {
   }
   let changed = false
   for (const [key, value] of [...params.entries()]) {
-    if (once.has(key) || value === '') {
+    if (once.has(key) || value === '' || (key === 'edit' && path.startsWith('/view/')) ||
+      (key === 'find' && path === '/rooms') || (key === 'panel' && path.startsWith('/canvas/'))) {
       params.delete(key)
       changed = true
     }

@@ -17,6 +17,7 @@ import { useNow } from '../rooms/use-now.ts'
 import { atTime } from '../rooms/words.ts'
 import { Goes } from '../goes.tsx'
 import { isWritingAbout } from './agent-draft.ts'
+import { roomHref } from '../rooms/words.ts'
 import { AgentMenu } from './agent-menu.tsx'
 import { AddAgent, AllRetired, PaidKey, useFocusInCrew, whoseWords, type CrewPageProps } from './crew-page.tsx'
 import { CrewScreen } from './head.tsx'
@@ -195,7 +196,7 @@ function Row(props: GroupsProps & { row: There; group: GroupId }) {
   const isBeside = waits.length > 0
   const give = waits.length === 1 ? 'Give it to…' : 'Give them to…'
   return (
-    <li ref={place} tabIndex={-1} className="crew-row there-row" data-key={crew.id} data-agent={crew.id} data-chosen={isChosen || undefined}>
+    <li ref={place} tabIndex={-1} className="crew-row there-row" data-key={crew.id} data-actions data-agent={crew.id} data-chosen={isChosen || undefined}>
       <Leads href={links.agent(crew.id)} className="crew-line there-columns" current={isChosen}>
         <span className="crew-who there-who">
           <Portrait name={crew.name} face={crew.portrait} size={32} silent />
@@ -220,7 +221,7 @@ function Row(props: GroupsProps & { row: There; group: GroupId }) {
       )}
       <span className="there-does">
         <span className="there-more">
-          <AgentMenu
+          <AgentMenu give={links.give?.(crew)} href={links.agent(crew.id)} room={roomHref({ one: crew.id })}
             rulesHref={links.rules?.(crew.id)}
             name={crew.name}
             off={off}

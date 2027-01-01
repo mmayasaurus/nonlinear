@@ -592,7 +592,7 @@ export function Calendar(props: CalendarProps) {
                         <div className="calendar-one-week" key={from} data-narrow={isNarrow || undefined} style={{ '--lanes': week.lanes } as CSSProperties}>
                           <Bands week={week} />
                           {week.days.map((one) => (
-                            <WeekDay
+                            <WeekDay {...adding}
                               key={one.day}
                               {...{ one, today, known, chosen, list, dragging, isNarrow }}
                               late={countLate(late, one.day)}

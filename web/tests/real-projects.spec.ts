@@ -46,7 +46,7 @@ test('the Projects heading leaves the fold alone and Back restores the filtered 
   await expect.poll(() => grid.evaluate((list) => list.scrollTop)).toBe(top)
 })
 
-test('a project’s sidebar and row menus share Favorites, Trash and Undo', async ({ nonlinear, openWindow }) => {
+test('a project’s sidebar and row menus share pins, Trash and Undo', async ({ nonlinear, openWindow }) => {
   const first = await add(nonlinear, 'First part')
   await add(nonlinear, 'Second part')
   const page = await openWindow({ path: '/projects' })
@@ -54,12 +54,12 @@ test('a project’s sidebar and row menus share Favorites, Trash and Undo', asyn
   const link = side.getByRole('link', { name: 'First part' })
   const row = page.getByRole('grid', { name: 'Projects' }).getByRole('row').filter({ hasText: 'First part' })
   await link.click({ button: 'right' })
-  await page.getByRole('menuitem', { name: 'Add to Favorites' }).click()
-  await expect(page.getByRole('region', { name: 'Favorites' })).toContainText('First part')
+  await page.getByRole('menuitem', { name: 'Pin to sidebar' }).click()
+  await expect(page.getByRole('region', { name: 'Pinned' })).toContainText('First part')
   await row.hover()
   await row.getByRole('button', { name: 'Actions for First part' }).click()
-  await page.getByRole('menuitem', { name: 'Remove from Favorites' }).click()
-  await expect(page.getByRole('region', { name: 'Favorites' })).toHaveCount(0)
+  await page.getByRole('menuitem', { name: 'Unpin' }).click()
+  await expect(page.getByRole('region', { name: 'Pinned' })).toHaveCount(0)
   await row.press('Shift+F10')
   await page.getByRole('menuitem', { name: 'Move to Trash…' }).click()
   const ask = page.getByRole('dialog', { name: 'Move First part to Trash?' })

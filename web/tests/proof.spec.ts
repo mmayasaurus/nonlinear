@@ -224,7 +224,7 @@ test.describe('from start to end with the keyboard alone', () => {
     await expect.poll(async () => (await there(nonlinear, id)).priority).toBe(0)
 
     await rested(page)
-    await press(page, 'Meta+k')
+    await page.getByRole('button', { name: 'Command menu', exact: true }).click()
     await expect(page.getByRole('dialog', { name: 'Command menu' })).toBeVisible()
     await page.keyboard.type('Drafts')
     await expect(page.getByRole('menuitem', { name: /^Drafts/ }).first()).toBeVisible()
