@@ -54,14 +54,13 @@ export function TrashQuestion({ rows, known, onYes, onClose, off, isOpen, ...whe
   const them = isOne ? 'it' : 'them'
   const claims = rows.length > 3 ? rows.filter(({ claim }) => claim !== null) : []
   const hasClaims = claims.length > 0
-  const ordered = hasClaims ? [...claims, ...rows.filter(({ claim }) => claim === null)] : rows
   return (
     <Ask
       {...where}
       title={`Put ${isOne ? (first?.id ?? 'it') : issues(rows.length)} in the trash?`}
       about={isOne ? (first?.title ?? '') : hasClaims ? null : rows.map(({ id }) => id)}
       details={hasClaims && (
-        <LongList label="Issues" rows={ordered} first={3} keep={({ claim }) => claim !== null}>
+        <LongList label="Issues" rows={rows} first={3} keep={({ claim }) => claim !== null}>
           {(shown) => <ul>{shown.map(({ id, claim }) => (
             <li key={id} data-key={id}><Words>{claim ? `${id} (${whoName(claim.crew)})` : id}</Words></li>
           ))}</ul>}

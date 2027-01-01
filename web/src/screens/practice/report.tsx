@@ -89,7 +89,8 @@ function ReportLines<T>({ label, place, rows, textOf, children }: {
   textOf: (row: T) => string
   children: (row: T) => ReactNode
 }) {
-  const [long] = useState(rows.length > 12)
+  const [long, setLong] = useState(rows.length > 12)
+  if (!long && rows.length > 12) setLong(true)
   if (!long) return rows.map((row, i) => <div key={i}>{children(row)}</div>)
   // A saved report doesn't change, and several lines can name the same issue.
   return <Windowed label={label} place={place} className="practice-lines" rows={rows} height={76}

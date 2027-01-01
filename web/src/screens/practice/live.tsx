@@ -124,7 +124,7 @@ function Everyday({ general = false }: { general?: boolean }) {
         setReport({ since: look.since, answer, missingUrl: (id) => {
           const known = urls.get(id)
           if (known) return known
-          const reading = store.call({ window: { practice_issue_url: { id } } }).catch(() => {
+          const reading = store.call({ window: { practice_issue_url: { id, since: look.since } } }).catch(() => {
             urls.delete(id)
             return null
           })

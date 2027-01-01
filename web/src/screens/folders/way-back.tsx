@@ -55,7 +55,7 @@ export function WayBack({ changes, onPutBack, onLookAt, off }: WayBackProps) {
       <div ref={all} className="folder-column" data-narrow>
         <h2>{CHANGED}</h2>
         <p className="way-back-intro">Nonlinear saved a copy before each change.</p>
-        <LongList label={CHANGED} rows={changes} first={10} keep={({ id }) => ticked.has(id)}>
+        <LongList label={CHANGED} rows={changes} first={10} chosen={({ id }) => ticked.has(id)}>
           {(shown) => <Days changes={shown} {...{ ticked, setTicked, isSending, onLookAt }} />}
         </LongList>
         <div ref={go} className="folder-go">
@@ -95,7 +95,6 @@ function Days({ changes, ticked, setTicked, isSending, onLookAt }: {
   const said = useClock((now) => JSON.stringify(changes.map(({ at }) => when(at, now, 'day'))))
   const days = useMemo(() => {
     const names = JSON.parse(said) as string[]
-    // A ticked change can come first even when others from that day come later.
     const found = new Map<string, OutsideChange[]>()
     for (const [i, change] of changes.entries()) {
       const day = names[i] ?? ''

@@ -61,6 +61,8 @@ test('it asks for more lines as long as the answer can be further back', () => {
 
 test('it says how many other issues go back with it, and what it is about if that is no issue', () => {
   const words = (more: Partial<HistoryLine>) => decide([], all([line(4, more)])).last
+  const batch = [line(5, { step: 3, together: 1 }), line(4, { step: 3 }), line(3, { issue: 'TST-2' }), line(2, { issue: 'TST-3' })]
+  expect(decide([], all(batch)).last?.issues).toEqual(['TST-1', 'TST-2'])
   expect(words({ together: 1 })).toMatchObject({ words: 'TST-1, you changed the priority, and another issue', others: 1 })
   expect(words({ together: 3 })?.words).toBe('TST-1, you changed the priority, and 3 other issues')
   expect(words({ issue: null, what: 'project.goal' })).toMatchObject({ words: 'You changed the goal of a project', issues: [] })

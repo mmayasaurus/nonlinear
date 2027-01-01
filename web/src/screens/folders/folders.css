@@ -140,6 +140,7 @@
       flex: 1 1 260px;
     }
   }
+  .folder-column > .folder-card,
   .long-scroll .folder-card {
     overflow: clip;
 

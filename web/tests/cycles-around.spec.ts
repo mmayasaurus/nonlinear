@@ -192,17 +192,17 @@ test('the finished ones stand below each other, three at first, and lead to thei
   // An older finished cycle stays in the list, and those below it can still be opened and closed.
   const third = { id: 3, team: 'TST', number: 3, name: null, note: '', starts_on: '2026-10-12', ends_on: '2026-10-25', state: 'over' }
   await others(page, { cycle: third })
-  await expect(past(page).getByRole('link')).toHaveCount(3)
+  await expect(past(page).getByRole('link')).toHaveCount(4)
   await expect(past(page).getByRole('link', { name: /^Cycle 3 ?: 10 of 12 done$/ })).toHaveAttribute('aria-current', 'page')
   // The gallery replaced the focused row from outside. Let the keys rest.
   await page.waitForTimeout(450)
-  await enter(page, 'Show 3 more')
+  await enter(page, 'Show 2 more')
   await expect(past(page).getByRole('link')).toHaveCount(6)
   await enter(page, 'Show fewer')
-  await expect(past(page).getByRole('link')).toHaveCount(3)
+  await expect(past(page).getByRole('link')).toHaveCount(4)
   // Even the oldest one stays visible without opening all the others.
   await others(page, { cycle: { ...third, id: 1, number: 1 } })
-  await expect(past(page).getByRole('link')).toHaveCount(3)
+  await expect(past(page).getByRole('link')).toHaveCount(4)
   await expect(past(page).getByRole('link', { name: /^Cycle 1 / })).toHaveAttribute('aria-current', 'page')
 })
 

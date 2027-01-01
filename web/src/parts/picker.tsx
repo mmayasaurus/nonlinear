@@ -133,9 +133,10 @@ export function Picker<K extends string | number>(props: PickerProps<K>) {
   }
   // Keep the field and its text while another window changes the choices.
   const [opened, setOpened] = useState<{ automatic: string | undefined; search: string | undefined }>()
-  if (open.isOpen && !opened) setOpened({ automatic: findInLongList(choices.length), search: props.search })
+  const automatic = opened?.automatic ?? findInLongList(choices.length)
+  const search = opened?.search ?? props.search
+  if (open.isOpen && (automatic !== opened?.automatic || search !== opened?.search)) setOpened({ automatic, search })
   if (!open.isOpen && opened) setOpened(undefined)
-  const automatic = opened?.automatic
   const list = (
     <ListBox
       className="pop-lines"
@@ -226,7 +227,7 @@ export function Picker<K extends string | number>(props: PickerProps<K>) {
           style={look === 'field' ? { minWidth: 'var(--trigger-width, 0px)', width: props.width } : { width }}
         >
           <Searched
-            search={opened?.search ?? automatic}
+            search={search ?? automatic}
             searchNote={props.searchNote}
             foot={props.foot}
           >

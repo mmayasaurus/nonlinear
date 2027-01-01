@@ -1,6 +1,7 @@
 import { useCallback, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react'
 import { GridList, GridListItem } from 'react-aria-components/GridList'
 import { Virtualizer } from 'react-aria-components/Virtualizer'
+import { useGoesAway } from './hanging.ts'
 import { lettersAreShortcuts, useLines, useNextLine } from './lines.ts'
 import { ListLayout } from './list-layout.ts'
 import './long-list.css'
@@ -12,20 +13,34 @@ export function useWindowed(count: number) {
   const watch = useNextLine()
   const list = useCallback((box: HTMLElement | null) => {
     plain.current = box
-    return watch(box)
+    const stop = watch(box)
+    return () => {
+      plain.current = null
+      stop?.()
+    }
   }, [watch])
   useLayoutEffect(() => {
     if (long || count <= 50) return
     const box = plain.current?.closest('[role=group]') ?? plain.current
-    if (!box?.contains(document.activeElement)) {
+    // A menu or dialog opened from a row lives outside the list.
+    const left = () => {
+      const has = document.activeElement
+      const over = has?.closest('.pop, [role=dialog], [role=alertdialog]')
+      if (box?.contains(has) || (over && !over.contains(box))) return
+      if (has === document.body && document.querySelector('.pop, .veil')) return
       setLong(true)
-      return
     }
-    const left = () => { queueMicrotask(() => {
-      if (box.isConnected && !box.contains(document.activeElement)) setLong(true)
-    }) }
-    box.addEventListener('focusout', left)
-    return () => { box.removeEventListener('focusout', left) }
+    let frame = 0
+    const leaving = () => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(left)
+    }
+    left()
+    window.addEventListener('focusout', leaving, true)
+    return () => {
+      cancelAnimationFrame(frame)
+      window.removeEventListener('focusout', leaving, true)
+    }
   }, [long, count])
   return { long, list }
 }
@@ -47,7 +62,7 @@ export function Windowed<T>({ label, place, className, rows, height, keyOf, text
   children: (row: T) => ReactNode
   isOwn?: (key: string) => boolean
 }) {
-  const around = useRef<HTMLDivElement>(null)
+  const around = useGoesAway<HTMLDivElement>()
   const items = useMemo(() => rows.map((row, index) => ({ id: keyOf(row, index), row })), [rows, keyOf])
   // Updating a line without moving it mustn't interrupt focus on its way back.
   const keys = useMemo(() => JSON.stringify(items.map(({ id }) => id)), [items])

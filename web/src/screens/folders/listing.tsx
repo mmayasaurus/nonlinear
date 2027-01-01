@@ -1,3 +1,4 @@
+import { useCallback } from 'react'
 import { LongList } from '../../parts/long-list.tsx'
 import { Icon } from '../../icons/icon.tsx'
 import { useClock, When } from '../../parts/ago.tsx'
@@ -9,6 +10,7 @@ import { Leads, TextLink } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Scroller } from '../../parts/scroller.tsx'
 import { Title } from '../../parts/title.tsx'
+import { counted } from '../said/said.ts'
 import { Strip } from '../docs/panel.tsx'
 import { useSending } from '../panes/sending.tsx'
 import { Refused } from '../said/refused.tsx'
@@ -30,17 +32,56 @@ interface ListingProps {
   /** Why it wasn't looked into, if that is so. */
   problem: string | undefined
   watch?: ((row: HTMLElement | null) => (() => void) | undefined) | undefined
+  total?: number | undefined
   onMore?: (() => void) | undefined
   onLook: () => void
 }
 
 /** What is in a folder, with what it is and when it was changed. */
-export function Listing({ folder, name, entries, hrefOf, settingsHref, onOpen, onLookAgain, problem, onLook, onMore, watch }: ListingProps) {
+export function Listing({ folder, name, entries, hrefOf, settingsHref, onOpen, onLookAgain, problem, onLook, onMore, total, watch }: ListingProps) {
   const lines = useNextLine()
+  const nearEnd = useCallback((end: HTMLDivElement | null) => {
+    if (!end || !onMore) return
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry?.isIntersecting && end.isConnected) onMore()
+    }, { root: end.closest('.folder-scroll'), rootMargin: '0px 0px 500px' })
+    observer.observe(end)
+    return () => { observer.disconnect() }
+  }, [onMore])
+  const table = (shown: readonly FolderEntry[]) => (
+    <div className="folder-card">
+      <table>
+        <thead>
+          <tr><th scope="col">Name</th><th scope="col">Kind</th><th scope="col">Last change</th></tr>
+        </thead>
+        <tbody ref={lines}>
+          {shown.map((entry) => (
+            <tr ref={watch} key={entry.path} data-key={entry.path} tabIndex={-1}>
+              <th scope="row">
+                <span>
+                  <Icon name={iconOf[entry.kind]} size={20} />
+                  {entry.kind === 'keys' ? (
+                    <>
+                      <span><Title>{entry.name}</Title></span>
+                      <Button look="text" label={`Show file anyway: ${entry.name}`} onPress={() => { onOpen(entry.path) }}>Show file anyway</Button>
+                    </>
+                  ) : (
+                    <Leads href={hrefOf(entry.path)} className="docs-table-name"><Title>{entry.name}</Title></Leads>
+                  )}
+                </span>
+              </th>
+              <td>{kindInWords(entry)}</td>
+              <td><LastChange at={entry.at} /></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
   return (
     <Scroller label={name} className="folder-scroll">
       <div className="folder-column">
-        <h2><Words>{name}</Words></h2>
+        <h2><Words>{name}</Words>{total !== undefined && ` · ${counted(total, 'item')}`}</h2>
         {folder.away ? (
           <IsAway away={folder.away} onLookAgain={onLookAgain} />
         ) : (
@@ -56,36 +97,15 @@ export function Listing({ folder, name, entries, hrefOf, settingsHref, onOpen, o
         ) : entries.length === 0 ? (
           <p className="docs-about-note">This folder is empty.</p>
         ) : (
-          <LongList key={name} label={name} rows={entries} first={10} onMore={onMore} problem={problem}>
-            {(shown) => <div className="folder-card">
-              <table>
-                <thead>
-                  <tr><th scope="col">Name</th><th scope="col">Kind</th><th scope="col">Last change</th></tr>
-                </thead>
-                <tbody ref={lines}>
-                  {shown.map((entry) => (
-                    <tr ref={watch} key={entry.path} data-key={entry.path} tabIndex={-1}>
-                      <th scope="row">
-                        <span>
-                          <Icon name={iconOf[entry.kind]} size={20} />
-                          {entry.kind === 'keys' ? (
-                            <>
-                              <span><Title>{entry.name}</Title></span>
-                              <Button look="text" label={`Show file anyway: ${entry.name}`} onPress={() => { onOpen(entry.path) }}>Show file anyway</Button>
-                            </>
-                          ) : (
-                            <Leads href={hrefOf(entry.path)} className="docs-table-name"><Title>{entry.name}</Title></Leads>
-                          )}
-                        </span>
-                      </th>
-                      <td>{kindInWords(entry)}</td>
-                      <td><LastChange at={entry.at} /></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>}
-          </LongList>
+          watch ? (
+            <>
+              {table(entries)}
+              {onMore && <div ref={nearEnd} />}
+              {problem && <NotLooked onLook={onLook}>{problem}</NotLooked>}
+            </>
+          ) : (
+            <LongList key={name} label={name} rows={entries} first={10} onMore={onMore} problem={problem}>{table}</LongList>
+          )
         )}
         <p className="folder-note">
           {folder.away

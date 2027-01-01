@@ -35,7 +35,8 @@ const called = ({ group, name }: LabelView) => (group === null ? name : `${group
 
 /** Which label another one is joined with, and what becomes of their issues. */
 export function LabelJoin({ label, others, issuesOf, chosen, onChoose, before, problem, onJoin, onClose, returnTo, isSaving, refused, off }: LabelJoinProps) {
-  const [long] = useState(others.length > 12)
+  const [long, setLong] = useState(others.length > 12)
+  if (!long && others.length > 12) setLong(true)
   const nothing = others.length === 0 ? 'No other labels can merge with this one.' : undefined
   const options = {
     label: 'The other label',

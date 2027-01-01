@@ -12,9 +12,11 @@ interface ListProps<T> {
   rows: readonly T[]
   first?: number
   step?: number
-  /** Requests, errors, drafts and selections come first, even if there are more than first. */
+  /** Requests, errors and drafts come first, even if there are more than first. */
   keep?: (row: T) => boolean
   active?: (row: T) => boolean
+  /** Keep these visible in their usual place, without displacing the first few. */
+  chosen?: (row: T) => boolean
   /** Give every line a stable data-key. Keep headings and actions outside the list. */
   children: (shown: readonly T[]) => ReactNode
   /** For a reader such as inParts, ask for this many lines in all. */
@@ -24,16 +26,16 @@ interface ListProps<T> {
   problem?: string | undefined
 }
 
-export function LongList<T>({ label, rows, first = 5, step = 100, keep, active, children, total, onMore, isLoading, problem }: ListProps<T>) {
+export function LongList<T>({ label, rows, first = 5, step = 100, keep, active, chosen, children, total, onMore, isLoading, problem }: ListProps<T>) {
   const needsMore = (total ?? rows.length) > first || !!onMore
   const [long, setLong] = useState(needsMore)
   if (!long && needsMore) setLong(true)
   const [extra, setExtra] = useState(0)
   const box = useRef<HTMLDivElement>(null)
-  const before = useRef<Set<string | undefined> | null>(null)
+  const before = useRef<{ keys: Set<string | undefined>; button: Element; asked?: readonly T[] } | null>(null)
   const closing = useRef(false)
   const loading = useRef(false)
-  const askedMore = useRef<readonly T[] | null>(null)
+  const wasOpen = useRef(false)
   const required: T[] = []
   const inUse: T[] = []
   const rest: T[] = []
@@ -43,12 +45,18 @@ export function LongList<T>({ label, rows, first = 5, step = 100, keep, active, 
     else rest.push(row)
   }
   const least = Math.max(first, required.length)
-  // Keep grouped rows in their original order while the whole list is open.
-  const shown = least + extra >= rows.length && !active ? rows : [...required, ...inUse, ...rest].slice(0, least + extra)
+  const ordered = keep || active ? [...required, ...inUse, ...rest] : rows
+  const end = least + extra
+  const shown = chosen ? ordered.filter((row, i) => i < end || chosen(row)) : ordered.slice(0, end)
+  const open = extra > 0 && shown.length > least
   const all = total ?? rows.length
   const next = Math.min(100, Math.max(1, step), all - shown.length)
   const unknown = onMore && total === undefined && next <= 0
   const lines = () => [...(box.current?.querySelectorAll<HTMLElement>('[data-key]') ?? [])]
+  useLayoutEffect(() => {
+    if (wasOpen.current && !open) setExtra(0)
+    wasOpen.current = open
+  }, [open])
   useLayoutEffect(() => {
     if (closing.current) {
       closing.current = false
@@ -59,27 +67,45 @@ export function LongList<T>({ label, rows, first = 5, step = 100, keep, active, 
     loading.current = !!isLoading
     const old = before.current
     if (!old) return
-    const line = lines().find((one) => !old.has(one.dataset['key']))
-    if (problem || (document.activeElement !== document.body && !box.current?.contains(document.activeElement))) {
+    const line = lines().find((one) => !old.keys.has(one.dataset['key']))
+    const here = document.activeElement
+    if (problem || (here !== old.button && (here !== document.body || old.button.isConnected))) {
       before.current = null
     } else if (line) {
       before.current = null
       if (!line.hasAttribute('tabindex')) line.tabIndex = -1
       const target = line.querySelector<HTMLElement>('input[type=checkbox]:enabled') ?? line
       target.focus()
-    } else if (!onMore || finished || (isLoading === undefined && askedMore.current && askedMore.current !== rows)) {
+    } else if (!onMore || finished || (isLoading === undefined && old.asked && old.asked !== rows)) {
       // A later change to the list isn't an answer to this press.
       before.current = null
+    } else {
+      const moved = (event: FocusEvent) => {
+        if (event.target !== old.button) before.current = null
+      }
+      document.addEventListener('focusin', moved, true)
+      return () => { document.removeEventListener('focusin', moved, true) }
     }
+    return undefined
   })
-  const more = () => {
-    before.current = new Set(lines().map((one) => one.dataset['key']))
+  const more = (button: Element) => {
     const count = shown.length + (unknown ? Math.min(100, step) : next)
-    askedMore.current = count > rows.length ? rows : null
-    setExtra(count - least)
+    before.current = { keys: new Set(lines().map((one) => one.dataset['key'])), button, ...(count > rows.length && { asked: rows }) }
+    // A chosen line beyond the cutoff was already visible. It doesn't count as a new line.
+    let limit = count
+    if (chosen && count < rows.length) {
+      let left = next
+      for (const [i, row] of ordered.entries()) {
+        if (i < end || chosen(row)) continue
+        if (--left === 0) {
+          limit = i + 1
+          break
+        }
+      }
+    }
+    setExtra(limit - least)
     if (count > rows.length) onMore?.(count)
   }
-  const open = extra > 0 && shown.length > least
   return (
     <div className={long ? 'long-list' : undefined} ref={box}>
       <Scroller className={long ? 'long-scroll' : ''} label={label}>{children(long ? shown : rows)}</Scroller>
@@ -111,7 +137,7 @@ export function RestOf({ names, label = 'Issues' }: { names: readonly string[]; 
 
 /** Folder searches have a continuation but no total. */
 export function More({ onPress, returnTo, count, open, isLoading }: {
-  onPress: () => void
+  onPress: (button: Element) => void
   returnTo?: ReturnTo
   count?: number | undefined
   open?: boolean
@@ -121,8 +147,8 @@ export function More({ onPress, returnTo, count, open, isLoading }: {
   const here = useGoesToItsLine<HTMLButtonElement>()
   return (
     <div ref={returnTo ? back : undefined} className={returnTo ? 'folder-more' : undefined}>
-      <Button ref={returnTo ? undefined : here} look={returnTo ? 'secondary' : 'text'} again aria-expanded={open} isPending={isLoading ?? false} onPress={onPress}>
-        {count === undefined ? 'Load more' : `Show ${number(count)} more`}
+      <Button ref={returnTo ? undefined : here} look={returnTo ? 'secondary' : 'text'} again aria-expanded={open} isPending={isLoading ?? false} onPress={({ target }) => { onPress(target) }}>
+        {count === undefined ? (returnTo ? 'Load more' : 'Show more') : `Show ${number(count)} more`}
       </Button>
     </div>
   )

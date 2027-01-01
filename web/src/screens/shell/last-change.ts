@@ -16,6 +16,8 @@ export interface Made {
 export interface Last extends LastChange {
   /** How many issues go back with it, besides the first one. */
   others: number
+  /** Some calls name more issues than the history shows. */
+  total?: number
   /** Those that it is about, as far as anybody knows: all of them for a change of this window. */
   issues: readonly string[]
   /** It was made in this window. */
@@ -51,6 +53,11 @@ function inWords(line: HistoryLine): LastChange {
   }
 }
 
+export function issuesOf(line: HistoryLine, lines: readonly HistoryLine[]) {
+  const same = lines.filter((one) => one.event === line.event || (line.step !== null && one.step === line.step))
+  return [...new Set(same.flatMap(({ issue }) => issue ?? []))]
+}
+
 const none: ReadonlySet<number> = new Set()
 
 /** The newest change that this window made and that can still go back. If there is none, the newest
@@ -75,5 +82,7 @@ export function decide(mine: readonly Made[], { lines: all, lookedTo }: Here, go
   }
   const line = lines.find(canGo)
   if (!line) return { last: null, needsMore: lookedTo !== null }
-  return { last: { ...inWords(line), others: line.together, issues: line.issue === null ? [] : [line.issue], isMine: false }, needsMore: false }
+  const issues = issuesOf(line, lines)
+  const total = line.together + Number(line.issue !== null)
+  return { last: { ...inWords(line), others: line.together, issues, isMine: false, ...(total > issues.length && { total }) }, needsMore: false }
 }

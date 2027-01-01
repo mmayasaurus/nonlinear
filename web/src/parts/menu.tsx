@@ -193,20 +193,32 @@ function wordsOf(node: ReactNode): string {
 
 function List({ label, children, head, startsAtFirst = false, lines, onClose, ...searching }: LinesProps) {
   const its = useRef<HTMLDivElement>(null)
-  // Some screens make their entries in a component of their own. Count those once
-  // React Aria has collected them. Filtering must never take the field away.
+  // Filtering or removing choices mustn't take away the field while someone types.
   const [many, setMany] = useState(() => findInLongList(entries(children)) !== undefined)
-  const [given] = useState(searching.search)
+  const [given, setGiven] = useState(searching.search)
+  if (!given && searching.search) setGiven(searching.search)
   const search = given ?? (many ? 'Find' : undefined)
   useLayoutEffect(() => {
-    // React Aria fills the collection during the first commit. Count wrappers
-    // once after that, even when the caller supplied a search field.
+    // Some menus build their entries in a component or receive them later.
+    if (many) return
     let here = true
+    let changes: MutationObserver | undefined
+    // React Aria finishes collecting the lines in the first commit.
     queueMicrotask(() => {
-      if (here && its.current && findInLongList(its.current.querySelectorAll('.pop-line').length)) setMany(true)
+      const menu = its.current
+      if (!here || !menu) return
+      const count = () => {
+        if (findInLongList(menu.querySelectorAll('.pop-line').length)) setMany(true)
+      }
+      changes = new MutationObserver(count)
+      changes.observe(menu, { childList: true, subtree: true })
+      count()
     })
-    return () => { here = false }
-  }, [])
+    return () => {
+      here = false
+      changes?.disconnect()
+    }
+  }, [many, lines, search])
   const opened = useEffectEvent(() => searching.onSearch?.(''))
   useEffect(() => {
     opened()
@@ -332,7 +344,10 @@ function SearchLine({ words, note }: { words: string; note: ReactNode }) {
             if (line?.matches('[role=menuitemcheckbox], [aria-multiselectable=true] [role=option]')) {
               event.preventDefault()
               event.stopPropagation()
-              if (!event.repeat) line.click()
+              if (!event.repeat) {
+                moved.current = false
+                line.click()
+              }
               return
             }
           }

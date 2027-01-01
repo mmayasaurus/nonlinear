@@ -1649,6 +1649,12 @@ for (const [what, look, first] of [
     await button(page, 'Show 100 more').press('Enter')
     await expect(button(page, 'Show 100 more')).toHaveCount(0)
     await expect(first(page)).toBeFocused()
+    if (what === 'changes') {
+      await first(page).press('Space')
+      await expect(page.locator('.way-back-day li').nth(10).getByRole('checkbox')).toBeChecked()
+      await button(page, 'Show fewer').press('Enter')
+      await expect(first(page)).toBeChecked()
+    }
   })
 }
 

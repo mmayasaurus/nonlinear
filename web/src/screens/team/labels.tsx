@@ -150,7 +150,7 @@ export function Labels(props: LabelsProps & { virtual: RefObject<LabelLines | nu
             const group = current.find(({ name }) => name === renamed.current?.to)
               ?? current.find(({ name }) => name === naming.name)
               ?? current.find((one) => keyOf(one) === naming.key)
-            if (!group || group.name === null) return virtual.current?.returnTo()
+            if (group?.name == null) return virtual.current?.returnTo()
             const button = buttonOf(group.name)
             if (!button) virtual.current?.focusOn(keyOf(group))
             return button

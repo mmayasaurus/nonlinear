@@ -35,7 +35,8 @@ interface MoveTeamProps {
 export function MoveTeam({ rows, known, openIn, onClose, onMove, isSaving, refused, off }: MoveTeamProps) {
   const from = new Set(rows.map(({ team }) => team))
   const others = known.teams.filter(({ prefix }) => from.size > 1 || !from.has(prefix))
-  const [long] = useState(others.length > 12)
+  const [long, setLong] = useState(others.length > 12)
+  if (!long && others.length > 12) setLong(true)
   const nothing = others.length === 0 ? 'There is no other team yet.' : undefined
   const [chosen, setChosen] = useState<string | null>(others.length === 1 ? (others[0]?.prefix ?? null) : null)
   const team = others.find(({ prefix }) => prefix === chosen)
