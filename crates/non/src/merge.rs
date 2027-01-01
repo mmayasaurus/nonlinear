@@ -93,10 +93,7 @@ fn send(gh: &GitHub<'_>, allowed: &MergeView) -> Result<MergeSays, Failed> {
     let another = conflict && matches!(answer, Some(MergeSays::Waits { .. }));
     loop {
         match answer {
-            Some(MergeSays::Waits { uuid }) => {
-                if Instant::now() + BETWEEN >= until {
-                    return Ok(MergeSays::Waits { uuid });
-                }
+            Some(MergeSays::Waits { uuid }) if Instant::now() + BETWEEN < until => {
                 let id = uuid::Uuid::parse_str(&uuid)
                     .map_err(|_| Failed::new("GitHub didn’t identify the merge request."))?;
                 thread::sleep(BETWEEN);
@@ -109,10 +106,15 @@ fn send(gh: &GitHub<'_>, allowed: &MergeView) -> Result<MergeSays, Failed> {
             }
             Some(done) if !another => return Ok(done),
             // If the answer was lost, never submit a second merge automatically.
-            _ => {
+            unconfirmed => {
                 let left = until.saturating_duration_since(Instant::now());
                 if !left.is_zero() && matches!(gh.merged(allowed, left), Ok(true)) {
                     return Ok(MergeSays::Merged);
+                }
+                if matches!(unconfirmed, Some(MergeSays::Waits { .. })) {
+                    return Err(Failed::new(format!(
+                        "GitHub reports another merge in progress for pull request {number}. Check it on GitHub before running `non merge {number}` again."
+                    )));
                 }
                 return Err(Failed::new(format!(
                     "Nonlinear couldn’t confirm whether pull request {number} merged. Check it on GitHub before trying again."

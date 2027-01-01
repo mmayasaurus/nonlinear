@@ -99,7 +99,7 @@ case "$4 $9" in
                 printf 'HTTP/2.0 409 Conflict\n\n{"message":"The commit changed."}'
                 exit 1
             fi
-            if [ "$PENDING" = other ]; then
+            if [ "$PENDING" = other ] || [ "$PENDING" = busy ]; then
                 printf 'HTTP/2.0 409 Conflict\n\n{"details":{"uuid":"630b9d5e-3f2a-4f7e-8b0c-2d5f9a8c1e42"}}'
                 exit 0
             fi
@@ -107,6 +107,7 @@ case "$4 $9" in
         else printf 'HTTP/2.0 200 OK\n\n{"status":"enqueued"}'; fi ;;
     "GET repos/$REPO/pulls/7/merge-async/630b9d5e-3f2a-4f7e-8b0c-2d5f9a8c1e42")
         case "$PENDING" in
+            busy) printf 'HTTP/2.0 200 OK\n\n{"status":"pending","details":{"uuid":"630b9d5e-3f2a-4f7e-8b0c-2d5f9a8c1e42"}}'; exit 0 ;;
             other) printf 'HTTP/2.0 200 OK\n\n{"status":"merged"}'; exit 0 ;;
             gone) printf 'HTTP/2.0 404 Not Found\n\n{"message":"Not found"}'; exit 1 ;;
         esac
@@ -397,10 +398,8 @@ fn an_unexpected_push_destination_and_a_refused_push_never_open_a_pull_request()
     assert!(!tools.join("body").exists());
 }
 
-#[test]
-fn a_merge_names_the_checked_commit_and_a_lost_reply_only_leads_to_a_read() {
-    let team = Team::new();
-    let (a, tools, branch) = setup(&team, true);
+fn allowed_merge(team: &Team) -> (Agent<'_>, PathBuf, String, Fake) {
+    let (a, tools, branch) = setup(team, true);
     let tree = nonlinear_wire::work_folder(&a.folder, &branch, false);
     a.does(&["start", "TST-1"]);
     let here = a.at(&tree);
@@ -417,7 +416,7 @@ fn a_merge_names_the_checked_commit_and_a_lost_reply_only_leads_to_a_read() {
     let github_id: i64 = team.real("TST")[3..].parse().unwrap();
     let sha = "1".repeat(40);
     let answer = json!({"github_id": github_id, "commit": sha, "how":"merge", "default_branch":"main", "number":7,"checks":1,"text_mark":nonlinear_wire::text_mark("Work","")});
-    let _server = Fake::on(&data, move |seen| {
+    let server = Fake::on(&data, move |seen| {
         let op = &seen.json()["op"]["to_merge"];
         assert_eq!(op["branch"], branch);
         assert_eq!(op["number"], 7);
@@ -425,6 +424,32 @@ fn a_merge_names_the_checked_commit_and_a_lost_reply_only_leads_to_a_read() {
         Answer::ok(answer)
     });
     let allowed = here.with("NONLINEAR_HOME", data.to_str().unwrap());
+    (allowed, tools, sha, server)
+}
+
+#[test]
+#[ignore = "waits for the full two-minute merge timeout"]
+fn another_pending_merge_is_never_reported_as_ours() {
+    let team = Team::new();
+    let (allowed, tools, sha, _server) = allowed_merge(&team);
+    let error = allowed
+        .with("HEAD_ID", &sha)
+        .with("PENDING", "busy")
+        .with("MERGED_HEAD", &"2".repeat(40))
+        .fails(1, &["merge", "7"]);
+    assert!(
+        error.contains("another merge") && error.contains("GitHub"),
+        "{error}"
+    );
+    let calls = fs::read_to_string(tools.join("gh.calls")).unwrap();
+    assert_eq!(calls.matches("--method PUT").count(), 1);
+    assert!(calls.lines().last().unwrap().ends_with("/pulls/7"));
+}
+
+#[test]
+fn a_merge_names_the_checked_commit_and_a_lost_reply_only_leads_to_a_read() {
+    let team = Team::new();
+    let (allowed, tools, sha, _server) = allowed_merge(&team);
     let pushed = allowed.with("HEAD_ID", &"2".repeat(40));
     pushed.fails(2, &["merge", "7"]);
     let allowed = allowed.with("HEAD_ID", &sha);

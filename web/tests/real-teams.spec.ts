@@ -1861,7 +1861,11 @@ test('a team asks for approval, an issue links a pull request, and the yes belon
     await nonlinear.call({ owner: { link_pull: { issue: other, repo, number: 7, kind: 'part' } } })
     await expect(ask).toBeHidden()
     await expect(page.getByText('The pull request or its linked issues changed.', { exact: true })).toBeVisible()
-    await letMerge.press('Space')
+    // The keys rest when a question closes by itself.
+    await expect(async () => {
+      await letMerge.press('Space')
+      await expect(ask).toBeVisible({ timeout: 500 })
+    }).toPass()
     await expect(ask).toContainText(other)
     await ask.getByRole('button', { name: 'Yes, merge it' }).press('Space')
     await expect(page.getByRole('button', { name: 'Withdraw approval' })).toBeFocused()

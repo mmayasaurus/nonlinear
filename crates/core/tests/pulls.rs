@@ -864,6 +864,58 @@ fn with_lines(b: &Bench, kind: &str, lines: usize, proven: u32) -> String {
 }
 
 #[test]
+fn a_merge_reports_whether_the_owner_approved_this_work() {
+    let b = bench();
+    let rule = b.store.git_work("TST").unwrap().rules;
+    let mut ask = rule.clone();
+    ask.who = nonlinear_wire::MergeWho::AfterYes;
+    b.store
+        .merge_rules(&owner_ctx(), "TST", &rule, &ask)
+        .unwrap();
+    for (number, change) in [
+        (1, "unchanged"),
+        (2, "commit"),
+        (3, "issue"),
+        (4, "unapproved"),
+    ] {
+        let id = b.issue("First");
+        let mut one = pull(number, &id, later(&b));
+        look(&b, slice::from_ref(&one));
+        if change != "unapproved" {
+            let view = b.store.view_issue(&id).unwrap();
+            let work = view.pulls[0].work.as_ref().unwrap();
+            let target = work.target.as_deref().unwrap();
+            b.store
+                .may_merge(&owner_ctx(), work.id, &one.commit, "main", target, true)
+                .unwrap();
+        }
+        match change {
+            "commit" => one.commit = "another".into(),
+            "issue" => one.body = format!("Fixes {}", b.issue("Second")),
+            _ => {}
+        }
+        look(&b, &[now(&one, Merged, later(&b))]);
+        let page = b.store.inbox(InboxFilter::Everything, None, 20).unwrap();
+        let report = page
+            .lines
+            .iter()
+            .find(|line| {
+                line.kind == InboxKind::PullMerged
+                    && line.pull == Some(number)
+                    && line.issue.as_deref() == Some(&id)
+            })
+            .unwrap();
+        match report.text.as_deref() {
+            None => assert_eq!(change, "unchanged"),
+            Some(warning) => assert!(
+                change != "unchanged" && warning.contains("approved"),
+                "{change}: {warning}"
+            ),
+        }
+    }
+}
+
+#[test]
 fn a_merge_tells_the_owner_which_pull_and_whether_to_check() {
     let b = bench();
     let done = with_lines(&b, "docs", 0, 0);
