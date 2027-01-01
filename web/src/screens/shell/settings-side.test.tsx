@@ -95,6 +95,7 @@ test('buildSettingsGroups makes the two groups of SettingsToday in order, with e
     ['Agent names in folders', '/crew/folders'],
     ['Tools and skills', '/crew/tools'],
     ['Your own models', '/crew/models'],
+    ['Chat history', '/crew/conversations'],
     ['Worktrees', '/crew/worktrees'],
   ])
   // Only built screens with `settings: true` appear, and no address fallback makes a non-settings screen count.
@@ -116,7 +117,7 @@ test('the window lists and finds only pages that have real data', () => {
   const groups = buildSettingsGroups(screens.filter(isBuilt))
   expect(groups.map(({ title, pages }) => [title, pages.map(({ name }) => name)])).toEqual([
     ['Preferences', ['General', 'Appearance', 'Backups', 'Practice', 'Finding', 'Docs']],
-    ['Crew and accounts', ['Crew', 'Rules', 'AI accounts', 'Hooks', 'Agent names in folders', 'Tools and skills', 'Your own models', 'Worktrees']],
+    ['Crew and accounts', ['Crew', 'Rules', 'AI accounts', 'Hooks', 'Agent names in folders', 'Tools and skills', 'Your own models', 'Chat history', 'Worktrees']],
   ])
 })
 

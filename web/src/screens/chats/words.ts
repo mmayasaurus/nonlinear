@@ -23,12 +23,14 @@ export interface ChatAccount {
 
 // ---------------------------------------------------------------- Models and where they run
 
+export const ownerInCopy = (source: string) => `You, in ${source && source !== 'File or text' ? source : 'the copy'}`
+
 const isSamePlace = (one: ChatPlace, two: ChatPlace) =>
   'mac' in one
     ? 'mac' in two && one.mac.model === two.mac.model
     : 'key' in one
       ? 'key' in two && one.key.id === two.key.id
-      : 'account' in two && one.account.program === two.account.program && one.account.account === two.account.account
+      : 'account' in one && 'account' in two && one.account.program === two.account.program && one.account.account === two.account.account
 
 /** The model of a chat in the server's list. Nothing if it isn't there any more. */
 export function modelOf({ place, model }: Pick<ChatRow, 'place' | 'model'>, models: readonly ModelView[]): ModelView | undefined {
@@ -46,6 +48,7 @@ export function accountOf(place: ChatPlace, accounts: readonly ChatAccount[]): C
 export function placeName(place: ChatPlace, accounts: readonly ChatAccount[], runs?: RunsAt, keys?: readonly KeyRow[]): string {
   if (runs?.is === 'on_computer') return runs.computer
   if (runs?.is === 'at_company') return runs.company
+  if ('brought' in place) return 'Read-only copy'
   if ('mac' in place) return 'On this Mac'
   if ('key' in place) return keyLabelOf(place, keys)
   return accountOf(place, accounts)?.account.label ?? programs[place.account.program].name
@@ -53,6 +56,7 @@ export function placeName(place: ChatPlace, accounts: readonly ChatAccount[], ru
 
 /** A cloud for a model at a company, a key for an API key, a Mac for one that runs here, a link for another computer. */
 export function placeIcon(place: ChatPlace, runs?: RunsAt): { name: IconName; color: 'acc' | 'mut' } {
+  if ('brought' in place) return { name: 'folder', color: 'mut' }
   if (runs?.is === 'on_computer') return { name: 'link', color: 'acc' }
   if ('key' in place) return { name: 'key', color: 'acc' }
   if (runs?.is === 'at_company' || !('mac' in place)) return { name: 'cloud', color: 'mut' }

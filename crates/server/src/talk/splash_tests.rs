@@ -26,6 +26,7 @@ fn it_is_asked_where_it_listens_and_has_the_time_that_it_was_given() {
             name: "model-a".into(),
             model: ModelAt::Hub("some/model".into()),
             helper: None,
+            projector: None,
             start: serde_json::from_value(start).unwrap(),
             usual: Tuning::default(),
             last_start_secs: None,

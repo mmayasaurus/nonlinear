@@ -4,4 +4,4 @@ import type { AiProgram } from "./AiProgram.ts";
 /**
  * Where the model of a chat runs.
  */
-export type ChatPlace = { "key": { id: number, } } | { "account": { program: AiProgram, account: number | null, } } | { "mac": { model: number, } };
+export type ChatPlace = { "brought": Record<symbol, never> } | { "key": { id: number, } } | { "account": { program: AiProgram, account: number | null, } } | { "mac": { model: number, } };

@@ -212,7 +212,10 @@ function ModelLine({ row, engine, refresh, active }: { active: () => void; row: 
           // Only what the saved settings have otherwise still waits to be saved.
           edit(Object.fromEntries(Object.entries(usual).filter(([key, value]) => key in row.start && row.start[key] !== value)))
         }}
-        helper={engine?.kind === 'llama_cpp' && <ExtraFile row={row} refresh={refresh} />}
+        helper={engine?.kind === 'llama_cpp' && <>
+          <ExtraFile row={row} refresh={refresh} picture />
+          <ExtraFile row={row} refresh={refresh} />
+        </>}
         onSave={(again) => {
           const sent = JSON.stringify(modelEdits(row, tuning))
           settings.send({ window: { chats: { mac_change: { model: row.id, change: { edit_start: tuning } } } } }, () => {
@@ -226,26 +229,26 @@ function ModelLine({ row, engine, refresh, active }: { active: () => void; row: 
   </SettingsLine>
 }
 
-function ExtraFile({ row, refresh }: { row: MacModelView; refresh: () => void }) {
+function ExtraFile({ row, refresh, picture = false }: { row: MacModelView; refresh: () => void; picture?: boolean }) {
   const pick = useSend()
   const change = useSend()
   const off = useNotNow()
   const chooseButton = useRef<HTMLButtonElement>(null)
-  const file = row.quicker_by
+  const file = picture ? row.projector : row.quicker_by
   const choose = (picked: number | null) => {
-    const setting = { quicker_by: picked }
+    const setting = picture ? { projector: picked } : { quicker_by: picked }
     change.send({ window: { chats: { mac_change: { model: row.id, change: setting } } } }, refresh)
   }
   return <section>
-    <h2>Helper model</h2>
-    <p>A smaller model can guess ahead so answers come faster. Your choice applies at the next start.</p>
+    <h2>{picture ? 'Pictures' : 'Helper model'}</h2>
+    <p>{picture ? 'Choose the matching GGUF projector so this model can read pictures.' : 'A smaller model can guess ahead so answers come faster.'} Your choice applies at the next start.</p>
     {file && <p><Words>{file}</Words></p>}
     <Button ref={chooseButton} off={off} isPending={pick.isSaving || change.isSaving} onPress={() => {
       pick.send({ window: { chats: { mac_pick: { engine: row.engine, what: 'file' } } } }, (picked) => {
         if (picked) choose(picked.picked)
       })
-    }}>Choose helper file…</Button>
-    {file && <Goes returnTo={() => chooseButton.current}><Button off={off} onPress={() => { choose(null) }}>Stop using this helper</Button></Goes>}
+    }}>{picture ? 'Choose projector file…' : 'Choose helper file…'}</Button>
+    {file && <Goes returnTo={() => chooseButton.current}><Button off={off} onPress={() => { choose(null) }}>{picture ? 'Stop using this projector' : 'Stop using this helper'}</Button></Goes>}
     <Refused what="Couldn’t change the file.">{pick.refused ?? change.refused}</Refused>
   </section>
 }

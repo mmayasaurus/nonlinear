@@ -537,7 +537,13 @@ function Window({ lines, copy: madeUp }: ShellProps) {
     return true
   }
   const tools = (
-    <div className="window-tools" role="region" aria-label="Window" style={{ width: chosen === ICONS ? NARROWEST : chosen ?? usual }}>
+    <div
+      ref={windowTools}
+      className="window-tools"
+      role="region"
+      aria-label="Window"
+      style={{ width: chosen === ICONS ? NARROWEST : chosen ?? usual }}
+    >
       <Arrow back available={(address.step ?? 0) > 0} onPress={go.back} />
       <Arrow available={canForward} onPress={go.forward} />
       {canToggle && (
@@ -833,6 +839,21 @@ function ForAnIssue({ id, now, gone, onGone, children }: ForAnIssueProps) {
       {now && called !== id && issue?.id === called && <Elsewhere address={now(called)} />}
     </>
   )
+}
+
+// A dialog can have its own Back button. Readers that don't recognize inert
+// mustn't find the window's navigation behind it.
+function windowTools(tools: HTMLDivElement | null) {
+  const frame = tools?.closest<HTMLElement>('.window')
+  if (!tools || !frame) return
+  const sync = () => {
+    if (frame.inert) tools.setAttribute('aria-hidden', 'true')
+    else tools.removeAttribute('aria-hidden')
+  }
+  sync()
+  const observer = new MutationObserver(sync)
+  observer.observe(frame, { attributeFilter: ['inert'] })
+  return () => { observer.disconnect() }
 }
 
 function Arrow({ back = false, available, onPress }: { back?: boolean; available: boolean; onPress: () => void }) {
