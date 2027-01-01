@@ -680,7 +680,8 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
   const about = chosenPart ? chosenPart.name : !firstSelected ? null : selected.length > 1 ? counted(selected.length, 'thing') : titled(firstSelected, inside.get(firstSelected.id))
   usePointing(readOnly === undefined ? props.onPoint : undefined, chosenPart && chosenScreen
     ? [{ thing: chosenPart.n, within: ALL, html: chosenScreen.html, part: { ...chosenPart.part, at: areaOfPart(chosenScreen.doc, chosenPart.part.path) ?? chosenPart.part.at } }]
-    : selected.map(({ n }) => ({ thing: n, within: ALL })))
+    // All that is selected there, also what a message isn't about.
+    : selection.map(({ n }) => ({ thing: n, within: ALL })))
   const writeTo = (who: string, body: string, mark: CanvasMark = 'whole', on: CanvasNote['pin']['canvas']['spot']['on'] = []) => async () => {
     const picture = await pictureFor(mark).catch(() => null) // As with a note: the words count.
     await props.onNote({ pin: { canvas: { canvas: canvas.id, spot: { change: sync.seen(), mark, on } } }, body, for_who: who, picture })
