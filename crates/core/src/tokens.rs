@@ -120,7 +120,7 @@ pub struct FilePart {
 }
 
 impl Used {
-    fn all(self) -> [i64; 5] {
+    pub(crate) fn all(self) -> [i64; 5] {
         [
             self.input,
             self.output,
@@ -498,7 +498,7 @@ fn add(
 ) -> Result<bool, CoreError> {
     let known = conn
         .prepare_cached(
-            "SELECT counted_in, input, output, cache_read, cache_write, cache_write_long
+            "SELECT counted_in, input, output, cache_read, cache_write, cache_write_long, at
              FROM token_answers WHERE id = ?1",
         )?
         .query_row([answer.id], |r| {
@@ -509,17 +509,21 @@ fn add(
                 cache_write: r.get(4)?,
                 cache_write_long: r.get(5)?,
             };
-            Ok((r.get::<_, i64>(0)?, used))
+            Ok((r.get::<_, i64>(0)?, used, r.get::<_, Ms>(6)?))
         })
         .optional()?;
-    let (was_in, had) = match known {
+    let (was_in, had, at) = match known {
         Some(known) => known,
         None if folder.leaves_out(conn, answer, day)? => return Ok(false),
-        None => (row_for(conn, folder, answer, day)?, Used::default()),
+        None => (
+            row_for(conn, folder, answer, day)?,
+            Used::default(),
+            answer.at,
+        ),
     };
     let used = had.most(answer.used);
     let counted_in = match known {
-        Some(_) => with_its_rate(conn, was_in, had, answer, used)?,
+        Some(_) => with_its_rate(conn, was_in, had, answer, used, at)?,
         None => was_in,
     };
     if known.is_some() && used == had && counted_in == was_in {
@@ -556,7 +560,7 @@ fn add(
 }
 
 /// Adds this to what a row counts.
-fn count(conn: &Connection, row: i64, more: Used) -> Result<(), CoreError> {
+fn count(conn: &Connection, row: i64, more: Used) -> rusqlite::Result<()> {
     let [input, output, cache_read, cache_write, cache_write_long] = more.all();
     conn.prepare_cached(
         "UPDATE token_days SET input = input + ?1, output = output + ?2,
@@ -575,6 +579,51 @@ fn count(conn: &Connection, row: i64, more: Used) -> Result<(), CoreError> {
     Ok(())
 }
 
+/// The first line might not name the model. Its time still decides the price.
+fn timed_rate(model: &str, at: Ms, mut rate: String) -> String {
+    if matches!(model, "deepseek-flash" | "deepseek-v4-pro") {
+        let hour = at.div_euclid(3_600_000);
+        let weekend = (hour.div_euclid(24) + 3).rem_euclid(7) >= 5;
+        let peak = if weekend || !matches!(hour.rem_euclid(24), 1..=3 | 6..=9) {
+            false
+        } else {
+            // China's published holiday calendars. Don't guess a weekday price in later years.
+            let Some(date) = day_of(at, &TimeZone::UTC) else {
+                return rate;
+            };
+            let md = (date.month(), date.day());
+            match date.year() {
+                2026 => !matches!(
+                    md,
+                    (1, 1..=3)
+                        | (2, 15..=23)
+                        | (4, 4..=6)
+                        | (5, 1..=5)
+                        | (6, 19..=21)
+                        | (9, 25..=27)
+                        | (10, 1..=7)
+                ),
+                2027 => !matches!(
+                    md,
+                    (1, 1..=3)
+                        | (2, 5..=13)
+                        | (4, 3..=5)
+                        | (5, 1..=5)
+                        | (6, 9)
+                        | (9, 15)
+                        | (10, 1..=7)
+                ),
+                _ => return rate,
+            }
+        };
+        if !rate.is_empty() {
+            rate.push(' ');
+        }
+        rate.push_str(if peak { "peak" } else { "off-peak" });
+    }
+    rate
+}
+
 /// The row that an answer belongs in which was counted in this one: the same with the rate that
 /// comes of what was known and what this line says, and with the model if only this line has it. `had` is what was counted, and `used` what
 /// it comes to now.
@@ -584,6 +633,7 @@ fn with_its_rate(
     had: Used,
     line: &Answer,
     used: Used,
+    at: Ms,
 ) -> Result<i64, CoreError> {
     let (was, named): (String, String) = conn
         .prepare_cached("SELECT rate, model FROM token_days WHERE id = ?1")?
@@ -593,9 +643,18 @@ fn with_its_rate(
         Some(model) if named.is_empty() => model,
         _ => &named,
     };
+    let rate = if named.is_empty() && !model.is_empty() {
+        timed_rate(model, at, rate)
+    } else {
+        rate
+    };
     if was == rate && named == *model {
         return Ok(row);
     }
+    Ok(row_at_rate(conn, row, model, &rate)?)
+}
+
+fn row_at_rate(conn: &Connection, row: i64, model: &str, rate: &str) -> rusqlite::Result<i64> {
     conn.prepare_cached(
         "INSERT INTO token_days(program, run, day, account, folder_id, model, crew_id, issue_id,
              rate, input, output, cache_read, cache_write, cache_write_long)
@@ -606,9 +665,8 @@ fn with_its_rate(
     let sql = "SELECT its.id FROM token_days was JOIN token_days its
                    USING(program, run, day, account, folder_id, crew_id, issue_id)
                WHERE was.id = ?1 AND its.rate = ?2 AND its.model = ?3";
-    Ok(conn
-        .prepare_cached(sql)?
-        .query_row(params![row, rate, model], |r| r.get(0))?)
+    conn.prepare_cached(sql)?
+        .query_row(params![row, rate, model], |r| r.get(0))
 }
 
 /// The row that an answer counts in: that of its run, its day, its account and folder, its
@@ -620,6 +678,11 @@ fn row_for(
     day: Date,
 ) -> Result<i64, CoreError> {
     let (crew, issue) = whose(conn, &answer.run, answer.at)?;
+    let rate = timed_rate(
+        answer.model.as_deref().unwrap_or_default(),
+        answer.at,
+        answer.rate.clone(),
+    );
     let row = params![
         folder.program.word(),
         answer.run,
@@ -629,7 +692,7 @@ fn row_for(
         answer.model.as_deref().unwrap_or_default(),
         crew,
         issue,
-        answer.rate
+        rate
     ];
     conn.prepare_cached(
         "INSERT INTO token_days(program, run, day, account, folder_id, model, crew_id, issue_id,
@@ -669,4 +732,79 @@ fn whose(conn: &Connection, run: &str, at: Ms) -> Result<(i64, i64), CoreError> 
         .query_row(params![run, at], |r| r.get(0))
         .optional()?;
     Ok((crew.unwrap_or(0), 0))
+}
+
+/// An older total may contain questions on both sides of a new price boundary.
+/// Split only answers for which the original counts are still available.
+pub(crate) fn new_rates(tx: &rusqlite::Transaction) -> rusqlite_migration::HookResult {
+    let mut statement = tx.prepare(
+        "SELECT a.id,a.at,a.counted_in,d.model,d.rate,a.input,a.output,a.cache_read,a.cache_write,a.cache_write_long
+         FROM token_answers a JOIN token_days d ON d.id=a.counted_in
+         WHERE a.input+a.cache_read+a.cache_write BETWEEN 32001 AND 100000
+            OR a.input+a.cache_read+a.cache_write=200000 OR d.model IN ('deepseek-flash','deepseek-v4-pro')")?;
+    let mut rows = statement.query([])?;
+    while let Some(row) = rows.next()? {
+        let id: i64 = row.get(0)?;
+        let at = row.get(1)?;
+        let old = row.get(2)?;
+        let model: String = row.get(3)?;
+        let rate: String = row.get(4)?;
+        let used = Used {
+            input: row.get(5)?,
+            output: row.get(6)?,
+            cache_read: row.get(7)?,
+            cache_write: row.get(8)?,
+            cache_write_long: row.get(9)?,
+        };
+        let updated = crate::prices::new_marks(&rate, &used);
+        let updated = if updated.contains("off-peak") {
+            updated
+        } else {
+            timed_rate(&model, at, updated)
+        };
+        if updated == rate {
+            continue;
+        }
+        let new = row_at_rate(tx, old, &model, &updated)?;
+        count(tx, old, Used::default().without(used))?;
+        count(tx, new, used)?;
+        tx.execute(
+            "UPDATE token_answers SET counted_in=?1 WHERE id=?2",
+            params![new, id],
+        )?;
+    }
+    // A day can have both retained and expired answers. Move only the remainder,
+    // so another reading of a retained answer still finds its original counts.
+    let mut archived = tx.prepare(
+        "SELECT d.id,d.model,d.rate,
+                d.input-coalesce(sum(a.input),0), d.output-coalesce(sum(a.output),0),
+                d.cache_read-coalesce(sum(a.cache_read),0),
+                d.cache_write-coalesce(sum(a.cache_write),0),
+                d.cache_write_long-coalesce(sum(a.cache_write_long),0)
+         FROM token_days d LEFT JOIN token_answers a ON a.counted_in=d.id
+         WHERE d.input+d.cache_read+d.cache_write>32000 GROUP BY d.id",
+    )?;
+    let mut rows = archived.query([])?;
+    let mut moves = Vec::new();
+    while let Some(row) = rows.next()? {
+        let old = row.get(0)?;
+        let model: String = row.get(1)?;
+        let rate: String = row.get(2)?;
+        let used = Used {
+            input: row.get(3)?,
+            output: row.get(4)?,
+            cache_read: row.get(5)?,
+            cache_write: row.get(6)?,
+            cache_write_long: row.get(7)?,
+        };
+        if let Some(updated) = crate::prices::archived_rate(&model, &rate, &used) {
+            moves.push((old, model, updated, used));
+        }
+    }
+    for (old, model, updated, used) in moves {
+        let new = row_at_rate(tx, old, &model, &updated)?;
+        count(tx, old, Used::default().without(used))?;
+        count(tx, new, used)?;
+    }
+    Ok(())
 }

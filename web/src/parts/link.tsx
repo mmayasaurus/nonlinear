@@ -52,6 +52,12 @@ export function whereTo(address: string): { page?: string; outside?: URL } {
   return outside ? { outside } : {}
 }
 
+/** Only the app can handle a request that isn't a page in this window. */
+export function pageAddress(event: Event) {
+  const address: unknown = event instanceof CustomEvent ? event.detail : undefined
+  return typeof address === 'string' && address.startsWith('/') ? whereTo(address).page : undefined
+}
+
 export interface Leading {
   /** A page of the window, such as `/issue/TST-14`, or an address on the internet. That one
       opens outside: nothing can make the window itself go there. */

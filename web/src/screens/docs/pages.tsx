@@ -18,7 +18,7 @@ import { fromTop, insideOf, inGroups, inTree, nextTo } from './tree.ts'
 import { Versions } from './versions.tsx'
 import './docs.css'
 
-export interface PagesProps extends PageChanges, Pick<PageTreeProps, 'homeName' | 'isHome' | 'onHome' | 'files' | 'onFile' | 'folded' | 'onFold'> {
+export interface PagesProps extends PageChanges, Pick<PageTreeProps, 'homeName' | 'homeHref' | 'isHome' | 'onHome' | 'files' | 'onFile' | 'folded' | 'onFold'> {
   /** "Wiki home", which stands in the place of the page. `null`: it is another screen, and `onHome` leads there. */
   home: Omit<WikiHomeProps, 'onList'> | null
   /** What the project is called. */
@@ -211,7 +211,7 @@ export function Pages(props: PagesProps) {
           own={ownPages}
           open={id}
           onOpen={openPage}
-          {...{ homeName: props.homeName, files: props.files, onFile: props.onFile, folded: props.folded, onFold: props.onFold }}
+          {...{ homeName: props.homeName, homeHref: props.homeHref, files: props.files, onFile: props.onFile, folded: props.folded, onFold: props.onFold }}
           isHome={isHome}
           onHome={openHome}
           isOwn={(page) => own.current.has(page)}

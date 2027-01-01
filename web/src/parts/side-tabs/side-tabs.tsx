@@ -40,7 +40,7 @@ export interface SideLayoutProps {
   controller: SidebarController
   /** Default sidebar width used when resetting via Enter or double-click on the divider. */
   defaultWidth?: number | undefined
-  /** Whether this layout owns global shortcuts (`⌥⌘B`, `⇧⌘T`) when focus isn't inside another one. */
+  /** Whether this layout owns the global shortcut `⌥⌘B` when focus isn't inside another one. */
   isActiveSurface?: boolean | undefined
   /** Whether background tasks can be opened in the "+" menu. */
   supportsTasks: boolean
@@ -98,7 +98,7 @@ export function SideLayout({
       event.preventDefault()
       event.stopPropagation()
       toggle()
-    } else if (isKeyFor('reopen-side-tab', event) && closedStack.length > 0) {
+    } else if (isKeyFor('reopen-side-tab', event) && target instanceof Element && target.closest('.stabs-pane') && closedStack.length > 0) {
       event.preventDefault()
       event.stopPropagation()
       reopen()

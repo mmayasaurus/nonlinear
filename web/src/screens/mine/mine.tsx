@@ -86,7 +86,7 @@ const nothing = () => undefined
 /** "My issues": what the owner owns, flagged or filed. The rows are those of every list of
     issues. The heads of the groups are lines of the same list, so an issue that goes to
     another group stays the same line, and keeps the focus. */
-export function MyIssues({ own, flagged, filed, done, allDone, known, today, show = defaultShow, words, why, hrefOf, onOpen, onNew, onEdit, onTrash, onMove, onCopy, onCopyBranch, looks, bar, focusFirst, filtered, off, snoozing, onWho, whoIsOpen, beside }: MyIssuesProps) {
+export function MyIssues({ own, flagged, filed, done, allDone, known, today, show = defaultShow, words, why, hrefOf, onOpen, onNew, onEdit, onTrash, onMove, onCopy, onCopyBrief, onCopyBranch, looks, bar, focusFirst, filtered, off, snoozing, onWho, whoIsOpen, beside }: MyIssuesProps) {
   const lines = useMemo(
     () =>
       [
@@ -110,7 +110,7 @@ export function MyIssues({ own, flagged, filed, done, allDone, known, today, sho
             </Empty>
           </Quiet>
         ) : (
-          <Lines ref={back} {...{ lines, focusFirst, known, today, show, words, why, hrefOf, onOpen, onEdit, onTrash, onMove, onCopy, onCopyBranch, looks, off, snoozing, onWho, whoIsOpen }} />
+          <Lines ref={back} {...{ lines, focusFirst, known, today, show, words, why, hrefOf, onOpen, onEdit, onTrash, onMove, onCopy, onCopyBrief, onCopyBranch, looks, off, snoozing, onWho, whoIsOpen }} />
         )}
         {beside && <IssuesStrip returnTo={() => back.current?.()}>{beside}</IssuesStrip>}
       </div>
@@ -121,8 +121,8 @@ export function MyIssues({ own, flagged, filed, done, allDone, known, today, sho
 /** A part of its own, because `useLines` begins to listen when the list is there: not before
     the first issue is. */
 function Lines({
-  lines, known, today, show, words, why, hrefOf, onOpen, onEdit, onTrash, onMove, onCopy, onCopyBranch, looks, off, snoozing, onWho, whoIsOpen, focusFirst, ref,
-}: Pick<MyIssuesProps, 'known' | 'today' | 'words' | 'why' | 'hrefOf' | 'onOpen' | 'onEdit' | 'onTrash' | 'onMove' | 'onCopy' | 'onCopyBranch' | 'looks' | 'off' | 'snoozing' | 'onWho' | 'whoIsOpen' | 'focusFirst'> & { show: readonly Show[]; lines: readonly (Head | IssueRow)[]; ref: Ref<ReturnTo> }) {
+  lines, known, today, show, words, why, hrefOf, onOpen, onEdit, onTrash, onMove, onCopy, onCopyBrief, onCopyBranch, looks, off, snoozing, onWho, whoIsOpen, focusFirst, ref,
+}: Pick<MyIssuesProps, 'known' | 'today' | 'words' | 'why' | 'hrefOf' | 'onOpen' | 'onEdit' | 'onTrash' | 'onMove' | 'onCopy' | 'onCopyBrief' | 'onCopyBranch' | 'looks' | 'off' | 'snoozing' | 'onWho' | 'whoIsOpen' | 'focusFirst'> & { show: readonly Show[]; lines: readonly (Head | IssueRow)[]; ref: Ref<ReturnTo> }) {
   const place = useRef<HTMLDivElement>(null)
   const [open, setOpen] = useState<{ what: RowKey; on: string | null } | null>(null)
   const rows = useMemo(() => lines.filter((line): line is IssueRow => !('count' in line)), [lines])
@@ -200,7 +200,7 @@ function Lines({
   const looking = useLooking({ looks, rows })
   const { onTrash: trash, snoozing: asleep } = leavingHere({ onTrash, snoozing }, useNoteTrashed(mine))
   const menu = useRowMenu({
-    shown: rows, picked, known, off, line, returnTo, onOpen, onMove, onCopy, onCopyBranch,
+    shown: rows, picked, known, off, line, returnTo, onOpen, onMove, onCopy, onCopyBrief, onCopyBranch,
     onTrash: trash, snoozing: asleep, snoozeKey: chosen.size === 0, onPreview: looks && looking.panel.onGo,
   })
   const { around, list } = useRows({

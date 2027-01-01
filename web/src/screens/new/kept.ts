@@ -18,7 +18,7 @@ export const aboutNew = (id: string) => NEW + id
 export const idOfNew = (about: string) => (about.startsWith(NEW) ? about.slice(NEW.length) : undefined)
 
 /** What an issue has before anybody writes: where the last one was filed, or what it is a part of. */
-export type Begins = Pick<IssueDraft, 'team' | 'project' | 'priority' | 'parent' | 'cycle'> & Partial<Pick<IssueDraft, 'status' | 'dueOn' | 'milestone'>>
+export type Begins = Pick<IssueDraft, 'team' | 'project' | 'priority' | 'parent' | 'cycle'> & Partial<Pick<IssueDraft, 'status' | 'dueOn' | 'milestone' | 'owners'>>
 
 const LINE = '- '
 
@@ -165,7 +165,7 @@ export function draftIn(id: string, texts: Texts, begins: Begins, before?: Issue
     ...(one('milestone') !== undefined && { milestone: number(one('milestone') ?? '') }),
     labels: several('label').flatMap((value) => number(value) ?? []),
     ...(several('field').length > 0 && { fields: several('field') }),
-    owners: several('owner'),
+    owners: team === undefined ? begins.owners ?? [] : several('owner'),
     files,
     // Without its words it is no list: another window can have tidied up in the middle of a move.
     ...(description !== '' && (list === 'title' || list === 'description') ? { list } : {}),

@@ -135,7 +135,7 @@ pub use seen::number_of;
 pub use server_file::{
     ACCOUNTS_FOLDER, CHALLENGE_HEADER, CREW_FILE, CREW_HIGHEST, CREW_NUMBER, EVERYDAY_FOLDER,
     FolderId, Health, LATELY_FILE, NoServer, OWNER_FILE, READ_FILE, SERVER_FILE, ServerFile,
-    everyday_folder, hex,
+    TABS_FILE, everyday_folder, hex,
 };
 pub use shell::for_a_shell;
 pub use show::{Show, counted, not_seen, size, size_down};
@@ -151,11 +151,11 @@ pub use trash::{
 pub use undone::{ChangedSince, HadIt, MovedOn, UndoAll, Undone};
 pub use usage::{
     AccountLimits, AccountTokens, Agent, AgentStats, AgentTokens, Allowance, AllowanceHolds,
-    AllowanceLeft, Behind, Checks, Counts, FilesRead, ForModels, HowLong, IssueTokens,
+    AllowanceLeft, Behind, Checks, Counts, FilesRead, ForModels, HowLong, IssueTokens, KeySpend,
     KnownAllowances, KnownLimits, LOOK_BACK as USAGE_LOOK_BACK, Lasted, Limit, LimitView, MayBegin,
     ModelTokens, NoIssueTokens, NotKnownWhy, OLD as USAGE_OLD, OtherTokens, ProgramTokens,
-    ProjectStats, Reading, SessionFolder, StuckTimes, TokenDay, Tokens, Took, WorkDay, WorkStats,
-    WouldCost, may_begin, room_for_time_left, runs_out,
+    ProjectStats, ProjectTokens, Reading, SessionFolder, StuckTimes, TokenDay, TokenPrice, Tokens,
+    Took, WorkDay, WorkStats, WouldCost, may_begin, room_for_time_left, runs_out,
 };
 pub use views::{
     AskView, Attached, AttachedFile, AttachmentView, ChecksIt, ClaimReply, ClaimView, CommentView,
@@ -169,7 +169,8 @@ pub use walk::{
 pub use window::{
     BackupsView, BeforeGoingBack, Cloud, Fit, FitWhat, FromBefore, GO_BACK_PAGE, KeptCopies,
     Leftover, LinearKey, MacShows, NonLink, PageSource, PlaceKind, PlaceState, Point, Quick,
-    QuickReply, SecondPlace, SignInTo, Since, ToldInPage, WaitingOnYou, WindowOp,
+    QuickReply, SecondPlace, SignInTo, Since, ToldInPage, WaitingOnYou, WindowOp, WindowTab,
+    WindowTabs,
 };
 // What the screens asked for.
 pub use asked::{Filed, NewFile};
