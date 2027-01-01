@@ -166,9 +166,9 @@ test('history stops at edits and a folded paste is sent where it was inserted', 
   await page.evaluate(() => { window.dispatchEvent(new CustomEvent('gallery-answer')) })
   await expect(line).toHaveValue('')
   await expect(button(page, 'Show')).toHaveCount(1)
-  expect(await paste(page, [], '.chat-write textarea', 'First\n' + body)).toBe(false)
-  await button(page, 'Show, paste 1').press('Enter')
-  await expect(editor).toHaveValue('First\n' + body)
+  expect(await paste(page, [], '.chat-write textarea', 'Second\n' + body)).toBe(false)
+  await button(page, 'Show, paste 2').press('Enter')
+  await expect(editor).toHaveValue('Second\n' + body)
 })
 
 test('chat shortcuts work from the field, including a question in a hidden tab', async ({ page }) => {

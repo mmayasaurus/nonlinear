@@ -3,7 +3,7 @@ the five sources and what other companies offer, getting and dropping an export 
 (two files there and one missing), looking on this Mac with Claude Code’s 30-day limit,
 choosing which conversations to bring in with search and per-row or bulk project,
 an opened brought conversation with a missing picture and editable summary for Go on from here,
-and the updated empty Chats page offering Bring in conversations beside New chat."""
+and the updated empty Chats page offering Bring in chats beside New chat."""
 from kit import *
 import tools  # its texts for the little i are numbered before the ones of this file
 import profiles  # and so are those of the profiles
@@ -132,9 +132,9 @@ def ChatsBringIn(mode="Light"):
         pad=22,
     )
     return page(
-        "Bring in old conversations",
+        "Bring in chats",
         p,
-        bring_frame(p, [("Chats", "Chats.dc.html"), ("Bring in old conversations", "")], body),
+        bring_frame(p, [("Chats", "Chats.dc.html"), ("Bring in chats", "")], body),
         mode=mode,
     )
 
@@ -234,9 +234,9 @@ def ChatsBringClaude():
     )
     body = column(head_block + steps_card + drop_zone + files_card + missing_note + bar, wide=840, pad=22)
     return page(
-        "Bring in old conversations from Claude",
+        "Bring in chats from Claude",
         p,
-        bring_frame(p, [("Chats", "Chats.dc.html"), ("Bring in old conversations", "ChatsBringIn.dc.html"), ("Claude", "")], body),
+        bring_frame(p, [("Chats", "Chats.dc.html"), ("Bring in chats", "ChatsBringIn.dc.html"), ("Claude", "")], body),
     )
 
 # ------------------------------------------------ 3. ChatsBringMac
@@ -281,7 +281,7 @@ def ChatsBringMac():
         )
     acct_card = card([hdr] + [acct_row(*a) for a in MAC_ACCOUNTS], "Accounts on this Mac")
 
-    # 30-day fact with Keep conversations link right beside it (Task 9b Step 4 & Step 5c)
+    # 30-day fact with Keep chats link right beside it (Task 9b Step 4 & Step 5c)
     thirty_days = (
         f'<section aria-label="Claude Code removes old conversations" style="margin-top: 14px; display: flex; align-items: center; gap: 14px; '
         f'padding: 13px 16px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--well); --ko: var(--well)">'
@@ -289,9 +289,9 @@ def ChatsBringMac():
         f'<div style="flex: 1; min-width: 0; line-height: 1.48">'
         f'<p style="margin: 0; font-size: 14px; text-wrap: pretty"><strong>Claude Code removes what is older than 30 days.</strong> '
         f'Conversations from before November 18 are already gone from its folders unless you raised its limit.</p>'
-        f'<p style="margin: 3px 0 0; {SMALL}; {MUT}">Keep conversations saves Nonlinear’s own copy of every new one on this Mac so nothing disappears after 30 days.</p>'
+        f'<p style="margin: 3px 0 0; {SMALL}; {MUT}">Keep chats saves Nonlinear’s own copy of every new one on this Mac so nothing disappears after 30 days.</p>'
         f'</div>'
-        f'<a href="KeepConversations.dc.html" style="{SEC}; flex: none">Keep conversations…</a>'
+        f'<a href="KeepConversations.dc.html" style="{SEC}; flex: none">Keep chats…</a>'
         f'</section>'
     )
     more = (
@@ -313,7 +313,7 @@ def ChatsBringMac():
     return page(
         "Old conversations found on this Mac",
         p,
-        bring_frame(p, [("Chats", "Chats.dc.html"), ("Bring in old conversations", "ChatsBringIn.dc.html"), ("What is on this Mac", "")], body, right_top),
+        bring_frame(p, [("Chats", "Chats.dc.html"), ("Bring in chats", "ChatsBringIn.dc.html"), ("What is on this Mac", "")], body, right_top),
         extra_css=TICKS,
     )
 
@@ -365,7 +365,7 @@ def ChatsBringChoose(small=False, mode="Light"):
     for_all = (
         f'<span style="display: inline-flex; align-items: center; gap: 7px">'
         f'<span style="{SMALL}; {MUT}; white-space: nowrap">{"For all:" if small else "Project for all:"}</span>'
-        f'{proj_pick(p, "No project", "", small, "Project for all conversations: No project")}</span>'
+        f'{proj_pick(p, "No project", "", small, "Project for all chats: No project")}</span>'
     )
     # Right-pad toolbar to match the card's border + row padding so Project for all lines up directly over the Project column.
     toolbar = (
@@ -438,12 +438,12 @@ def ChatsBringChoose(small=False, mode="Light"):
     )
     lst = card(
         [hdr] + [conv_row(*r) for r in CHOOSE_ROWS] + [already_row, unread_row] + ([more_row] if more_row else []),
-        "Conversations in Claude’s export",
+        "Chats in Claude’s export",
     )
     rights = (
-        f'<p style="margin: {8 if small else 10}px 2px 0; display: flex; align-items: center; gap: 8px; {SMALL}; line-height: 1.45; {MUT}">'
-        f'{p.ic("seal", 16, "color: var(--done)")}'
-        f'<span>{"Only conversations in a project can be found by its agents. The rest stay yours alone." if small else "Only conversations you put into a project can be found and read by that project’s agents. All others stay yours alone."}</span></p>'
+        f'<label style="margin: 10px 2px 0; display: flex; align-items: center; gap: 8px; {SMALL}">'
+        f'{realtick(p, False, "Agents in this project can search these chats", 16)}'
+        f'Agents in this project can search these chats</label>'
     )
     foot_left = (
         f"{CHOOSE_SELECTED} selected (1 in Claims and status). Take back anytime."
@@ -461,7 +461,7 @@ def ChatsBringChoose(small=False, mode="Light"):
     trail = (
         [("Chats", "Chats.dc.html"), ("Bring in", "ChatsBringIn.dc.html"), ("Claude", "ChatsBringClaude.dc.html"), ("Choose", "")]
         if small else
-        [("Chats", "Chats.dc.html"), ("Bring in old conversations", "ChatsBringIn.dc.html"), ("Claude", "ChatsBringClaude.dc.html"), ("Choose conversations", "")]
+        [("Chats", "Chats.dc.html"), ("Bring in chats", "ChatsBringIn.dc.html"), ("Claude", "ChatsBringClaude.dc.html"), ("Choose chats", "")]
     )
     right_h = f'<span style="{SMALL}; {MUT}; {NUM}; white-space: nowrap">{CHOOSE_TOTAL} in export</span>'
     inner = toolbar + lst + rights + bar
@@ -469,7 +469,7 @@ def ChatsBringChoose(small=False, mode="Light"):
     if small:
         body = body.replace("padding: 16px 24px 0", "padding: 10px 14px 0")
     return page(
-        "Choose conversations to bring in",
+        "Choose chats to bring in",
         p,
         bring_frame(p, trail, body, right_h, small) + thumb(118 if small else 174, 150 if small else 240),
         small,
@@ -611,7 +611,7 @@ def ChatBrought(small=False, mode="Light"):
 
 # ------------------------------------------------ 6. ChatsNoneBring (the changed ChatsNone)
 def ChatsNoneBring():
-    """The empty Chats page: offers Bring in conversations beside New chat, keeping the quick model picks below."""
+    """The empty Chats page: offers Bring in chats beside New chat, keeping the quick model picks below."""
     p = Page()
     quick = lambda ic, name, note: (
         f'<button style="display: flex; align-items: center; gap: 12px; width: 100%; box-sizing: border-box; '
@@ -625,7 +625,7 @@ def ChatsNoneBring():
     acts = (
         f'<div style="display: flex; align-items: center; gap: 10px; margin-top: 18px">'
         f'<button style="{PRIM}; height: 36px; padding: 0 15px">{p.ic("plus", 16)}New chat</button>'
-        f'<a href="ChatsBringIn.dc.html" style="{SEC}; height: 36px; padding: 0 14px">{p.ic("folder", 16, MUT)}Bring in conversations…</a>'
+        f'<a href="ChatsBringIn.dc.html" style="{SEC}; height: 36px; padding: 0 14px">{p.ic("folder", 16, MUT)}Bring in chats…</a>'
         f'</div>'
     )
     picks = (
@@ -652,13 +652,13 @@ def ChatsNoneBring():
 
 # ------------------------------------------------ Export rows for build.py (set bringin)
 BI = [
- [("ChatsBringIn", "Bring in old conversations", ChatsBringIn, False),
-  ("ChatsBringInDark", "Bring in old conversations, dark", lambda: ChatsBringIn("Dark"), False),
+ [("ChatsBringIn", "Bring in chats", ChatsBringIn, False),
+  ("ChatsBringInDark", "Bring in chats, dark", lambda: ChatsBringIn("Dark"), False),
   ("ChatsBringClaude", "Bring in from Claude: steps, drop zone and one missing file", ChatsBringClaude, False),
   ("ChatsBringMac", "Old conversations found on this Mac", ChatsBringMac, False)],
- [("ChatsBringChoose", "Choose conversations to bring in", ChatsBringChoose, False),
-  ("ChatsBringChooseDark", "Choose conversations to bring in, dark", lambda: ChatsBringChoose(mode="Dark"), False),
-  ("ChatsBringChooseSmall", "Choose conversations to bring in, small window", lambda: ChatsBringChoose(True), True),
+ [("ChatsBringChoose", "Choose chats to bring in", ChatsBringChoose, False),
+  ("ChatsBringChooseDark", "Choose chats to bring in, dark", lambda: ChatsBringChoose(mode="Dark"), False),
+  ("ChatsBringChooseSmall", "Choose chats to bring in, small window", lambda: ChatsBringChoose(True), True),
   ("ChatBrought", "A brought-in conversation, with Go on from here", ChatBrought, False),
   ("ChatBroughtDark", "A brought-in conversation, dark", lambda: ChatBrought(mode="Dark"), False),
   ("ChatBroughtSmall", "A brought-in conversation, small window", lambda: ChatBrought(True), True),

@@ -46,7 +46,7 @@ export function useChatTools({ page, does, off, saving, sendOff }: Pick<ChatProp
   useLayoutEffect(() => {
     const arrived = previous.current !== last?.id
     previous.current = last?.id
-    if (off || last?.by !== 'model' || said.some((one) => one.state === 'waits')) {
+    if (off !== undefined || last?.by !== 'model' || said.some((one) => one.state === 'waits')) {
       timing.current = undefined
     } else if (last.state === 'coming') {
       if (arrived) timing.current = last.id

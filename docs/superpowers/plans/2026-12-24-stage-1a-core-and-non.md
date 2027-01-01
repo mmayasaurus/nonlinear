@@ -723,6 +723,8 @@ a_restored_copy_gives_agents_new_keys()   // no keys.json: each crew member gets
 
 ### Task 13: The `non` command
 
+`non_gives_the_total_and_a_way_to_every_part` checks that growing lists come in parts, each with the total, how many remain and the command for the next part. Never silently cut an answer. Cover the shared behavior in Finding things, Task 6.
+
 **Files:**
 - Create: `crates/non/src/{main,identity,client,args,output}.rs`
 - Test: `crates/non/tests/cli.rs` (starts a real server on a free port)

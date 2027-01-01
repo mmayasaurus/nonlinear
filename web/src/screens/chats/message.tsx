@@ -115,7 +115,8 @@ export function useMessage(writing: ChatWriting, field: RefObject<HTMLTextAreaEl
     for (const piece of folds) {
       const pos = piece.at - hidden
       hidden += piece.length
-      if (pasted && pos >= start) {
+      // At the same place the new one comes after: two pastes in a row stay in their order.
+      if (pasted && pos > finish) {
         insert(start, pasted)
         pasted = ''
       }

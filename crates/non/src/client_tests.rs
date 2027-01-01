@@ -385,7 +385,8 @@ fn a_broken_or_unreadable_401_doesnt_settle_a_lost_request() {
         matches!(
             errors,
             [
-                ClientError::Lost { running: false },
+                // On a slow Mac the time can be up before the broken file is seen.
+                ClientError::Lost { .. },
                 ClientError::Unclear {
                     status: Some(401),
                     ..

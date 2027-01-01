@@ -1016,7 +1016,7 @@ def SetupExampleOpen():
         chg_row("Who checks an agent’s work", "Only me", "Another kind of model", "NON, WEB",
                 "Another kind of model checks finished issues and pull requests before they come to you."),
         chg_row("Way of working: Features and bugs", "Usual", "Careful", "NON, WEB",
-                "Adds adversarial review and a second opinion before merging.", tip="Way of working"),
+                "Adds a review and a second opinion before merging.", tip="Way of working"),
         chg_row("Way of working: Docs", "Usual", "Quick", "NON, WEB",
                 "Skips extra review rounds for small documentation updates."),
         grp_hdr("What it tells you"),

@@ -143,7 +143,7 @@ docs/notes/                    stage-8-trial.md stage-8-results.md
                       └── after stages 5 and 6a:  12 ─ 13
 ```
 
-Task 2 waits for 1b's Tasks 5 and 6 and, because of the tables, for its Task 20; if it starts earlier, its tables go into `0001_init.sql` in turn, after 1b's Task 18. After Task 7 the owner can already draw. One builder for 2 to 4, one for 5 and 6, one for 7 to 10. Shared places: `migrations/`, `wire/src/call.rs`, `keys.ts`, `desk.rs`, by the rules in `README.md`.
+Task 2 waits for 1b's Tasks 5 and 6 and, because of the tables, for its Task 20. Add each table change in a new numbered migration with its own `FROZEN` entry. After Task 7 the owner can already draw. One builder for 2 to 4, one for 5 and 6, one for 7 to 10. Shared places: `migrations/`, `wire/src/call.rs`, `keys.ts`, `desk.rs`, by the rules in `README.md`.
 
 ## First part
 ### Task 1: Correct this plan, draw it, and try what nobody documents
@@ -261,7 +261,7 @@ The current code covers file retention, backups, restoring, drawing undo, trash 
 - [ ] **Step 2: Run them.** Expected: failures. **Step 3: Implement.** 1b's sweep asks one list of places that use a file; add ours there. **Step 4: Run the tests.** Expected: 12 passed. **Step 5: Commit.** `git commit -m "core: pick a screen, turn notes into issues, and keep canvases safe"`
 
 ### Task 5: Server: frame, "Try it", waiting, pointing, pictures
-The drawing, note, undo and wait calls are in `call.rs`. The window uses `CanvasSince` and `FinishShapes`. `Wait` uses the existing event stream in `live.rs` and returns a cursor for the next wait. See `a_drawing_in_two_places` in `crates/server/tests/carried.rs`. The screen, frame, picture and pointing interfaces below remain planned. `crates/server/src/waits.rs` knows in memory which agents are in `Wait`, and the window asks with `WindowOp::WhoWaits`. A read-only key can use that cursor and has no changes of its own to skip.
+The drawing, note, undo and wait calls are in `call.rs`. The window uses `CanvasSince` and expands shapes locally in `web/src/screens/canvas/sync.ts`. Nothing in the window calls `FinishShapes`. `Wait` uses the existing event stream in `live.rs` and returns a cursor for the next wait. See `a_drawing_in_two_places` in `crates/server/tests/carried.rs`. The screen, frame, picture and pointing interfaces below remain planned. `crates/server/src/waits.rs` knows in memory which agents are in `Wait`, and the window asks with `WindowOp::WhoWaits`. A read-only key can use that cursor and has no changes of its own to skip.
 
 **Files:** Still to create: `crates/server/src/{frame,try_it,pointing,pictures}.rs`. Modify: `pages.rs`, `desk.rs`, `call.rs`, `wire/src/call.rs`. Test: `crates/server/tests/carried.rs`
 **Interfaces — Produces:** `Op::{Canvas, CanvasList, CanvasDraw, CanvasScreen, CanvasUndo, CanvasNew, CanvasPicture, AddNote, Notes, AnswerNote, NoteToIssue, Wait}`; `OwnerOp::{Pick, Unpick, SettleNote}`; `WindowOp::{CanvasSince, Looked, FinishShapes, PointAt, PictureMade, TryIt}`; `Desk::drawing_room(&self, on: bool)`, `Desk::try_out(&self, address: &str, title: &str, size: (u32, u32)) -> Result<(), String>`.
@@ -414,7 +414,7 @@ Their plans don't exist yet. So these two tasks say what must hold, not with whi
 
 ### Task 19: Use a design in the rest of the app
 
-**Waits for:** 10, 18, 7/1a. **Files:** `web/src/screens/docs/`, `web/src/screens/issue/`, `crates/core/src/brief_parts.rs`.
+**Waits for:** 10, 18, 7/7 and 7/11. **Files:** `web/src/screens/docs/`, `web/src/screens/issue/`, `crates/core/src/brief_parts.rs`.
 - [ ] A page in Docs and the description of an issue can hold a canvas, a frame or a screen (`/canvas`). It shows the newest state or stays at a version.
 - [ ] **"Build this"** on a picked screen makes an issue: the screen's file, its picture, the project's look, the open notes as lines of what "done" means. The agent that takes it finds all of that in its brief.
 - [ ] When the work comes back, "Compare" puts a picture of what was built beside the design.

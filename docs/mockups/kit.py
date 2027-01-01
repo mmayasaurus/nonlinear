@@ -366,6 +366,16 @@ BTN = "display: inline-flex; align-items: center; gap: 7px; height: 32px; paddin
 PRIM = BTN + "; border: 0; background: var(--acc); color: var(--onacc); --ko: var(--acc)"
 SEC = BTN + "; border: 1px solid var(--line); background: var(--card); --ko: var(--card)"
 
+def page_edit(writer="Merino", minute=35, when="6 min ago"):
+    """The last content edit, independent of checks and sharing."""
+    exact = f"December 18, 2026 at 2:{minute:02} PM"
+    stamp = (f'<a href="PageVersions.dc.html" title="{exact}" aria-label="{exact}, open Versions">'
+             f'<time datetime="2026-12-18T14:{minute:02}:00">{when}</time></a>')
+    profile = {"you": "ProfileMine", "Nora": "ProfileSeen"}.get(writer, "ProfileAgent")
+    by = f'by <a href="{profile}.dc.html" style="font-weight: 500">{writer}</a>' if writer else "outside Nonlinear"
+    return f'<span style="color: var(--mut)">Edited {stamp} {by}</span>'
+
+
 def pagehead(title, on, tabs, right=""):
     """The head of a screen that has pages of its own. `tabs`: (key, name, where it leads)."""
     def tb(k, label, href):

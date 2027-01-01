@@ -396,6 +396,8 @@ Team and project issues use `web/src/screens/issues/screen.tsx`. Each of the fou
 
 ### Task 14b: Tabs and pins for everything *(asked for on 2026-12-31, belongs to Task 14 and goes before it)*
 
+Use "Pin to sidebar" and "Unpin from sidebar" in the issue and project menus, the button at the top, and their accessible names. Keep ⌥F. Check the same labels in `web/tests/favorites.spec.ts` and `real-projects.spec.ts`. The sidebar section says "Pinned".
+
 *The owner: "make everything able to be opened in a new tab" and "anything can be pinned in the sidebar", by a right-click and by buttons in sight, "so you could have a wiki page open in one tab and chats in the other".*
 
 1. **Everything that has an address can be a tab:** a page in Docs, a conversation, a room, a canvas, an issue, a project, a saved view, a settings page. The row is always there, with "+" at its end, also when only one tab is open.
@@ -408,8 +410,8 @@ Team and project issues use `web/src/screens/issues/screen.tsx`. Each of the fou
    - **"Save this layout…"** keeps an arrangement under a name ("Morning": the orchestrator, the plan, my wiki page). It can be pinned to the sidebar like anything else.
    - **A second screen:** "Open in a window of its own" makes a real window of the Mac.
    - **What it doesn't do.** A link opens where it was pressed and never splits the page by itself. No agent opens, moves or closes anything there; it can only offer a link. The list of settings isn't split: a page of settings is one tab.
-4. **"Pin to sidebar"** is what the star did as "Add to favorites". It is one thing with one name: the button at the head of each screen, the menus, and the section "Pinned" in the sidebar with its folders. What was a favorite is there as before.
-5. **Three ways to each, all with the same words.** *A right-click* on any line of the sidebar, any row or card, any link to something inside, and on the head of a screen: "Open in new tab", "Open beside", "Pin to sidebar", "Copy link". *A button* at the head of each screen: the pin, and beside it a small menu with the other three. *The keys:* `⌘`-click and a click with the middle button open a new tab. A row shows its "…" on hover and when the keys are on it, and always where there is no hover, as rows of issues do today. It has the same menu, so nobody has to know about the right-click.
+4. **"Pin to sidebar"** is what the star did as "Add to favorites". It is one thing with one name: the button at the head of each screen, menus outside the sidebar, and the section "Pinned" in the sidebar with its folders. What was a favorite is there as before.
+5. **Three ways to each, all with the same words.** *A right-click* outside the sidebar on any row or card, any link to something inside, and on the head of a screen: "Open in new tab", "Open beside", "Pin to sidebar", "Copy link". *A button* at the head of each screen: the pin, and beside it a small menu with the other three. *The keys:* `⌘`-click and a click with the middle button open a new tab. A row shows its "…" on hover and when the keys are on it, and always where there is no hover, as rows of issues do today. It has the same menu, so nobody has to know about the right-click.
 6. **Nobody is asked to understand two kinds of pin.** A tab's own menu says "Keep at the left".
 
 Tests on top of Task 14's: `everything_with_an_address_opens_in_a_tab` (walks `addresses.txt`), `there_is_one_row_of_tabs`, `a_conversation_beside_a_page_keeps_both_drafts`, `chats_keep_the_layouts_they_have`, `what_doesnt_fit_is_a_tab_and_comes_back`, `everything_a_drag_does_the_keys_do_too`, `the_keys_are_for_the_one_with_the_frame`, `a_saved_layout_opens_with_what_is_still_there`, `a_favorite_from_before_is_pinned`, `each_menu_has_the_same_four_lines`.

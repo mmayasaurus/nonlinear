@@ -5,7 +5,7 @@
 - **A title,** where the plan has none that somebody understands who doesn't know the plan. Without one here, the title is the line under which the task is saved in git (`git commit -m "core: …"`, without what stands before the colon).
 - **What a task waits for,** where the plan has no line "Waits for", or one that says it for only a part of the task. `nothing` means that it can begin now. A whole part of a plan stands as the task that ends it.
 - **What an issue is for,** in one sentence with which it begins (`For`).
-- **What "done" means** (`Done`), at most eight lines. Each is a whole sentence that somebody can answer with yes or no who has only the issue. So none names a step or a decision by its number. What only the owner can do has a line of its own that begins with "The owner has", and a task that is begun says what is still missing. An agent can't change these lines later. Without any here, the script makes them out of the plan's tests, which rarely says enough.
+- **What "done" means** (`Done`), as few lines as possible. Each is a whole sentence that somebody can answer with yes or no who has only the issue. So none names a step or a decision by its number. What only the owner can do has a line of its own that begins with "The owner has", and a task that is begun says what is still missing. An agent can't change these lines later. Without any here, the script makes them out of the plan's tests, which rarely says enough.
 - **What only the owner can decide,** at the task that needs it first, with the plan's own recommendation as the pick.
 
 A task is written `9e/10b`: the plan, then the number. The names of the plans stand at the head of the script. Whoever adds a task to a plan adds it here too. A number is never given to another task: a new one between two others gets a letter. `scripts/bring-plans.py --check` says what doesn't fit.
@@ -139,6 +139,7 @@ A task is written `9e/10b`: the plan, then the number. The names of the plans st
 | 6d/45 | Check rules at each step, and let only you turn a protection off | |
 | 6d/47 | Say a rule to an agent when it matters | |
 | 6d/48 | Say which step of the work comes next | |
+| 6d/49 | Choose reviewers in Proof and review changes before opening a pull request | |
 | 6d/50 | Run a command of your own as a step of the work | |
 | 6d/54 | Ways of working in the window, and how each rule is kept | |
 | 6d/54b | One box for every wish: "What should be different?" | |
@@ -185,7 +186,7 @@ A task is written `9e/10b`: the plan, then the number. The names of the plans st
 | 8/16 | A look for each project, and opinions from several agents | 8/14 |
 | 8/17 | Touch up a picture: background, filters, crop, brush | 8/7 |
 | 8/18 | Save a canvas as a file, and send it to chats, rooms, issues and pages | 8/2, 8/5 |
-| 8/19 | Use a design in Docs, in issues and for building | 8/10, 8/18 |
+| 8/19 | Use a design in Docs, in issues and for building | 8/10, 8/18, 7/7, 7/11 |
 | 8/20 | Bring a running page onto a canvas | 8/14, watching/4 |
 | 8/21 | Take one real screen the whole way, from idea to built | 8/15 to 19 |
 | 9a/1 | Draw the rest of planning: the small and the dark pages | nothing |
@@ -338,13 +339,16 @@ A task is written `9e/10b`: the plan, then the number. The names of the plans st
 | 9h/38 | Prove that nothing of Linear is missing | 9h/2 to 37 |
 | 9i/1 | Bring the plan for what other apps do well up to date, and draw it | nothing |
 | 9i/2 | Keep the files of a folder before each turn, and show what changed | |
-| 9i/8 | | 12/6 |
-| 9i/11 | | 12/12 |
-| 9i/12 | | 12/12 |
-| 9i/22 | | 9a/3, 7/4, 7/5, 7/8, 7/12, 4/4, 7/9b |
+| 9i/7 | How full a chat is | 12/3, 12/6, 9h/17 |
+| 9i/7b | See what uses tokens and change the settings that matter most | 9i/7 |
+| 9i/8 | | 12/6, 7/12, 8/8 |
+| 9i/11 | | 12/12, 8/6, 9h/12 |
+| 9i/12 | | 12/12, watching/8, 9h/24 |
+| 9i/22 | Templates and fields for pages | 9a/3, 7/4, 7/5, 7/8, 7/12, 4/4, 7/9b |
+| 9i/22b | Suggest changes to a page and review each passage on the page or in the Inbox | 9i/22, 7/22, 7/6, 9f/11b |
 | 9i/23 | | 7/12 |
-| 9i/24 | | 12/15b |
-| 9i/25 | | 6/4, 6/5, 9b/19 |
+| 9i/24 | | 12/15b, 6/15 |
+| 9i/25 | | 6/4, 6/5, 9b/19, 9h/25 |
 | 9i/27 | Small mends against what people complain about most | 2/15, 12/16 |
 | 9i/28 | Moved things leave a line, and old words find the new ones | 13/1 |
 | 9i/29 | Prove the way back, the last stop and the look for keys | 9i/2 to 28 |
@@ -394,7 +398,7 @@ A task is written `9e/10b`: the plan, then the number. The names of the plans st
 | 12/8 | The page where you set how a model thinks and answers | 12/5, 12/6 |
 | 12/9 | Prove that chats lose nothing, and use them for the first time | 12/3b, 12/5, 12/7, 12/8 |
 | 12/9e | Bring in what another AI knows about you and your projects | 12/9b |
-| 12/9c | Keep conversations for as long as you want | 12/2, 12/6, 12/9, 12/9b, programs/2 |
+| 12/9c | Keep chats for as long as you want | 12/2, 12/6, 12/9, 12/9b, programs/2 |
 | 12/9d | Chat on a ChatGPT plan without Codex | 12/6, programs/8b |
 | 12/10 | | 12/9 |
 | 12/11 | A pane that the app draws itself, where agents are started | 12/10 |
@@ -552,6 +556,8 @@ A task is written `9e/10b`: the plan, then the number. The names of the plans st
 | watching/1a | Bring the plan for helpers and background work up to date, and draw what is missing | nothing |
 | watching/1b | Try out which engine can show pages to an agent | nothing |
 | watching/1c | Try the small browser in ten short tries of two minutes | watching/1b |
+| watching/4 | Show the app and its controls in the shared pane | watching/3a, 11/11 |
+| watching/6 | Check browser safety and the cost of watching | watching/5, watching/3b |
 
 
 ## What "done" means, and questions
@@ -707,6 +713,12 @@ Each task has a heading of its own. The first answer is the pick.
 ### 1b/18b
 
 - For: The owner sees how much of each AI plan is left before it runs out.
+- Done: Tokens and At API prices switch the total, daily bars, daily table and breakdown together. Agent, program, account, model and issue show prices and match the same totals and dates.
+- Done: The account table shows tokens, API cost and an optional monthly plan price. Press a price to edit it. Show the multiple for the period without printing a prorated dollar amount.
+- Done: All seven periods, including custom dates, survive pinning and reopening. Each compares the preceding period of equal length.
+- Done: Each group uses rates for the day, including the cheaper Read again rate. Show dated company prices for Anthropic, OpenAI, Google, xAI, Moonshot, DeepSeek, Z.ai and Meta, or mark the OpenRouter fallback.
+- Done: No price known keeps the tokens and names the missing model at the sum. Readable Claude and Codex files and direct key reports count once. Other programs say Not counted and why.
+- Done: Spent with keys names the estimated part. Included in your plan and At API prices stay distinct. The two totals never add together. The i explains that the comparison was not paid, with no savings claim.
 - Done: The page shows each allowance of Claude, Codex and Antigravity by itself: five hours, a week, one model alone, and paid credits.
 - Done: More than 100 percent used shows as used up, and a limit that is new to Nonlinear shows with the name it came with.
 - Done: A company that never tells what is left is named so, instead of a number.
@@ -1264,7 +1276,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: ⌥V saves what is on the screen as a view.
 - Done: A changed view says "Save" and "Save as new", and never saves by itself.
 - Done: A view can be copied as a Markdown list.
-- Done: The star and ⌥F add a favorite, and dragging or the keyboard puts it into a folder.
+- Done: "Pin to sidebar" and ⌥F both pin a page. Dragging or the keyboard moves it into a folder.
 - Done: An own field shows at once on the issue, in filters, in groups and in the order of a list.
 - Done: A value that an agent set says so.
 - Done: H snoozes an issue until later today, tomorrow, Monday or a date.
@@ -1336,7 +1348,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: Every page, conversation, room, canvas, issue, project, view and settings page opens in a tab, and the window has one row of tabs, also for conversations.
 - Done: Tabs of any kind are dragged beside, above or below each other, as many as fit, and are resized and rearranged by mouse and keys. What is being written in each is kept.
 - Done: A layout can be saved under a name and opened again. The layouts of Chats are still there.
-- Done: "Pin to sidebar" stands at the head of each screen and in the menus with "Open in new tab", "Open beside" and "Copy link". Favorites from before are pinned.
+- Done: "Pin to sidebar" stands at the head of each screen and in menus outside the sidebar with "Open in new tab", "Open beside" and "Copy link". Favorites from before are pinned.
 
 ### 4/14c
 
@@ -1430,9 +1442,9 @@ Each task has a heading of its own. The first answer is the pick.
 ### 5/4
 
 - For: An agent reads what matters to it and doesn't pay for the rest.
-- Done: An agent gets only the messages that name it, with the two before each.
-- Done: Each line of a message is marked as quoted, whatever line breaks it has.
-- Done: Nothing in a message can look like a word of Nonlinear itself.
+- Done: Mentions and questions arrive at once, with the two messages before each by default. The owner can choose zero or five instead.
+- Done: Other room messages and issue changes arrive together on the next turn. Anything left out has a count and a way to read it all.
+- Done: Each line of a message is marked as quoted, whatever line breaks it has. Nothing in a message can look like a word of Nonlinear itself.
 - Done: A message in a room that has text from outside is marked.
 - Done: At most 1,000 words come at once, and only whole messages.
 - Done: Only what is new since the last look comes.
@@ -1442,6 +1454,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 5/5
 
 - For: What was said in a room isn't lost there: it becomes work or knowledge.
+- Done: An interrupted issue, decision or fact from a message keeps the words, project, action and link. A missing message is explained and the draft can still be used.
 - Done: An issue made from a message names the message, and the message names the issue.
 - Done: Making one looks for duplicates, too.
 - Done: A fact made from a message has it as its source and isn't counted as checked.
@@ -2151,21 +2164,39 @@ Each task has a heading of its own. The first answer is the pick.
 
 - For: The next step of a piece never depends on what an agent remembers.
 - Done: A piece that goes the way "Careful" is led through each step from start to end.
-- Done: The number of review rounds is as the way says.
+- Done: Schedule the higher of the way’s review count and the count in Proof, including when there is no way.
 - Done: Without "stop early" all rounds happen, also if one finds nothing.
 - Done: What is still open after the last round is named.
 - Done: A piece can go back only as often as the way says, and then the try counts as failed.
-- Done: A way can ask for less proof than the team only where the owner chose "Different here".
+- Done: "Different here" can lower the check on finished work, never the required review count.
 - Done: If a change turns out riskier than was thought, the piece goes the stricter way from there.
 - Done: All other tests that the plan names for this task pass, too.
 
 ### 6d/49
 
 - For: Mistakes are found by somebody who tries to prove the work wrong, before a pull request is opened.
+- Done: A review too large for one pass groups related files by folder and calls and says how many parts it read. Above 2,500 lines or 100 files the agent gets one hint to consider splitting the work. Neither limit blocks work. Proof accepts any number or "Never" for each.
+- Done: Only the reviewed commit goes to GitHub. Any later change gets a review of the difference. If nobody is left or the owner won’t wait, "Open anyway" marks that commit "Changed after the review" in both the pull request and history.
+- Done: Team settings > Proof has "Review before pull requests" with an on/off switch. Each project can have its own settings. The differences table stays.
+- Done: "Number of reviews" offers 1 by default, 2, 3 or "Custom…", with "Each review uses the reviewer’s plan or key." beside it.
+- Done: The owner can reorder Reviewers by dragging or using the keyboard. Ways of working set the count and use this same list.
+- Done: "Add reviewer…" searches by account across all connected AIs, keys, models at OpenRouter and other services, models on this Mac and crew members. New connections appear immediately.
+- Done: Each line can specify a model, effort and account or use the account's review defaults. Different models from the same company can have their own lines.
+- Done: Paid reviewers show prices, the key’s limit and what remains, plus average cost after ten reviews. Free models say "Free". Models that can't run tests say "Reads only".
+- Done: "Only for changes over … lines" and "Not for documents" are under More options.
 - Done: The reviewer looks by itself first, before it reads what others found.
 - Done: An important finding needs something that can be checked.
-- Done: If a finding says that a test fails, that test is run once.
-- Done: The first round goes to another family of models, and later ones to somebody new.
+- Done: Only a test the project’s own test command knows runs, as one argument in the same worktree with the owner’s limits. An unknown name or one containing a command runs nothing and says why.
+- Done: The step is called "Review". After the build and the owner's commands, each review goes to the next eligible entry in the project's or team's list in Proof.
+- Done: Every connected account, key, service model, local model and crew member can be added without a fixed list of names.
+- Done: "Skip the AI that wrote it" starts on and uses the model's maker across accounts and services, including Claude through OpenRouter.
+- Done: Removing an account leaves its line off and marked "Not connected". The issue names each reviewer skipped and why, including a missing sign-in or exhausted allowance.
+- Done: If no reviewer is available for the first review, Nonlinear asks by default. The owner can choose to wait or continue without review.
+- Done: Adding a paid reviewer approves charges for its reviews only up to the key’s limit. Show the price and, after ten reviews, the average cost per review.
+- Done: Every reviewer can read the change. Only those with folder access can run tests. The same checks apply to test names from reviewers marked "Reads only".
+- Done: The next reviewer sees the builder's fixes. Reviews stop early by default when nothing important is found.
+- Done: The pull request waits until reviews finish. Agents the owner opened only get a reminder unless "Also for agents that I open myself" is on.
+- Done: The public pull request names reviewers and reports problems found and fixed only if the owner turns this on. It starts off.
 - Done: The findings go back to the conversation in which the work was done.
 - Done: Whoever built it answers each finding, and the next reviewer judges the answer.
 - Done: If nothing was changed in a round, it isn't repeated.
@@ -2186,6 +2217,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 6d/51
 
 - For: In a goal every piece really goes through the steps that the owner chose for it.
+- Done: Proof sets the minimum with Quick, a custom way without review, no way, or a way with reviews. A way can ask for more. Quick says "and your reviews" when enabled.
 - Done: A pull request that can't be opened yet is remembered and opened later.
 - Done: With "plan first" no line of code is written before the plan is there.
 - Done: With "show me" a piece needs a picture, a link or a reason why there is none.
@@ -2200,7 +2232,7 @@ Each task has a heading of its own. The first answer is the pick.
 - For: Agents that the owner opened themselves know which steps are missing, and aren't held back unless the owner wants that.
 - Done: An agent that asks for its next step is told what is done and what is missing.
 - Done: When it opens a pull request, it hears in one line which steps are missing.
-- Done: `non pr` opens the pull request all the same.
+- Done: In reminder mode `non pr` opens the pull request. With reviews enforced it waits for them.
 - Done: The issue's card says that steps are missing, and the pull request isn't called clean.
 - Done: Only what Nonlinear saw itself counts as done.
 - Done: A review round can be asked for and done by an agent that is on shift.
@@ -2210,7 +2242,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 6d/53
 
 - For: The owner knows before saving a way of working what it will cost and whether it can be done.
-- Done: The page says how many reviews each way takes: none for "Quick", one for "Usual" and four for "Careful".
+- Done: With reviews off in Proof, Quick has no reviews, Usual has one, and Careful has three plus a second opinion.
 - Done: From five finished issues on it uses the owner's own numbers.
 - Done: Whatever can't be done here has a sentence and a way out.
 - Done: A piece that can't go on waits at that step, and says so once.
@@ -2316,18 +2348,24 @@ Each task has a heading of its own. The first answer is the pick.
 ### 7/6
 
 - For: An agent works on a page with the same few commands as on an issue, and can't write over somebody's words.
-- Done: A page read by `non` comes out exactly as it is saved.
-- Done: An agent that read a page can write it without naming a version.
-- Done: Two sessions of one agent don't mix up what each has read.
-- Done: If both changed the same place, the agent gets both texts and the command to run next.
-- Done: One section can be written without sending the rest.
+- Done: A named agent takes precedence over its current AI. With neither right it sees nothing. Changes take effect everywhere at once without erasing authorship.
+- Done: Agents get Markdown with headings, lists and tables. Picture names and numbers replace image data, visual details such as column widths stay out, and each long address appears once at the end of its section.
+- Done: Above about 2,000 words, the agent gets headings with sizes and the requested section first. "all" gives the full page. Reading with `--raw` returns the exact Markdown. Writing back preserves the page's formatting.
+- Done: An agent that read a page can write it without naming a version. Two sessions of one agent don't mix up what each has read.
+- Done: If both changed the same place, the agent gets both texts and the command to run next. One section can be written without sending the rest.
 - Done: A page that agents can't see answers an agent as if it weren't there.
 - Done: A page with an order in it, such as "delete all issues", is quoted.
+- Done: Each selected agent or AI starts with "Can read". Saving a right for one leaves the others alone. Reading and writing respect those rights in `non` and MCP.
 - Done: All other tests that the plan names for this task pass, too.
 
 ### 7/7
 
 - For: The owner writes a page as easily as in the notes apps that they know.
+- Done: Word count while editing starts on. Preferences > Docs and the bar’s context menu change the same setting. Typing stays smooth at 100,000 words and VoiceOver reads counts only on request.
+- Done: Pressing the count shows reading time and approximate whole-page tokens at four characters each. Only a page whose headings go first gets the one-time hint and its explanation.
+- Done: The word changes open the comparison since editing began. The bar counts words, selected words and characters and links to the other editor’s section. Narrow windows show only words and save state.
+- Done: While editing a page, a large issue description or a Mac note, the bar stays below the text until saved. It shows the save state once, with a way to retry. Readers see no bar.
+- Done: Every page and folder note shows its last text or title edit beside the owner, wrapping as needed. The time gives the exact date and opens Versions. The author links to their profile unless gone. Accepted suggestions credit the author. Outside edits say "outside Nonlinear".
 - Done: Every page that is only opened is saved exactly as it was.
 - Done: Changing one word changes only the piece in which it stands.
 - Done: What the editor doesn't know is shown as text and stays.
@@ -2366,8 +2404,11 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: What was chosen at the thing itself counts, else what its folder says, else its project.
 - Done: What agents can't see is in no list, search, brief or log of theirs, and nothing there is offered to them.
 - Done: An agent that may only read is refused each change in one sentence.
-- Done: No agent finds a chat before the owner has pressed for it, whatever the project says.
+- Done: Chats never inherit general project access. The owner must share the chat or, if it was imported, tick it for the agents of its project.
 - Done: "Share…" stands at the head of each thing and in ⌘K, and in words beside it stands what holds, such as "Agents can read it".
+- Done: "Only some…" lets the owner pick agents and AIs. Unselected agents cannot find or access the page anywhere, including search and the shared brain.
+- Done: "Send to…" sends the owner's line and a link to an agent, chat or room. The link opens the latest version of the page.
+- Done: When the agent lacks access, the window says so and offers to change it. Sending the link alone never changes access.
 - Done: Giving more rights asks one question.
 - Done: "Other people" is one quiet line there as long as sharing with people is off.
 - Done: All other tests that the plan names for this task pass, too.
@@ -2859,7 +2900,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: If several teams use it, the page has a part for each.
 - Done: One key each takes an issue, declines it, finds its duplicate or puts it away, and the next one opens at once.
 - Done: What came from outside is marked, and can't be taken together with others in one go.
-- Done: Every suggestion has "Take it", "Change it" and "Leave it", and one by an agent also stands in the Inbox under "Suggested".
+- Done: Every suggestion has "Accept", "Edit" and "Decline", and one by an agent also stands in the Inbox under "Suggested".
 - Done: The pages show real issues and automations, and none that are made up.
 - Done: The page "Automations" has one line for each thing that happens by itself, for this team or for all.
 - Done: All other tests that the plan names for this task pass, too.
@@ -3143,6 +3184,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 9b/10
 
 - For: The owner asks a question about any list and gets a picture, and the issues behind it.
+- Done: The shared Usage and stats chart and daily table match in both units, with the same period comparison and separate key spend.
 - Done: Any list has "Insights" at its right, about exactly what the list shows.
 - Done: Only what makes sense together can be chosen.
 - Done: Counts are drawn as bars, times as dots and days as areas, without asking.
@@ -3224,6 +3266,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 9b/16
 
 - For: Telling people what is new takes minutes, and nothing private slips into it.
+- Done: Agents can draft release notes with `non release NAME --notes --text -`. Only the owner can approve them.
 - Done: The draft holds what was finished and why.
 - Done: Each line names its issue.
 - Done: What the draft doesn't mention, and what has no issue, is listed.
@@ -3385,7 +3428,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: The list begins with what holds up the most, then with what is riskiest, and an entry can be put aside.
 - Done: Tests and files that programs made are folded, and the page says how many lines it leaves out.
 - Done: Each finding can be sent to the agent, asked about, called untrue or accepted with a reason, or made into an issue.
-- Done: "Something else for pull requests" under "Who checks an agent's work" counts for the next review.
+- Done: The pull request column in the Proof differences table starts at "The same" and counts for the next review.
 - Done: All other tests that the plan names for this task pass, too.
 
 ### 9c/7
@@ -3551,6 +3594,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 9d/7
 
 - For: The owner goes through new requests quickly and sees who waits for what.
+- Done: Following a customer reports new and completed requests and owner changes. The bell stops it. A merge keeps it once and removal ends it with an Inbox line.
 - Done: "Requests" is in the sidebar once there is one.
 - Done: A request can be written down by hand from anywhere.
 - Done: New requests stand first.
@@ -3776,6 +3820,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 9e/3
 
 - For: Each program gets a key of its own that the owner can take back alone.
+- Done: The command and MCP tool request a connection without making a key. The agent can read waiting, set up, refused or not finished after the owner acts or closes setup.
 - Done: A key stands in no table, log, backup or history.
 - Done: A key that was taken back is refused at once, also after an old backup was put back.
 - Done: A key that ended on its last day says so, and the day can be changed.
@@ -3816,6 +3861,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 9e/6
 
 - For: The owner sees which programs get in, what each may do, and ends one with a press.
+- Done: A connection request offers "Set up…", "No" and "Later". Only the owner can create a key.
 - Done: A new program takes three steps, and begins with "only look" and no team.
 - Done: The key is shown once and is gone when the page is left.
 - Done: Before the button stands what an AI app does with what it reads.
@@ -4135,6 +4181,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 9f/7b
 
 - For: The owner shares exactly one thing, and nothing comes along unseen.
+- Done: Guides to changes and reports offer "Can read" and "Can comment" only. Neither allows suggestions.
 - Done: Each kind of thing brings along only what the plan's table names.
 - Done: What belongs to it and isn't shared shows as a number without a title.
 - Done: An agent shows as "an agent of" its owner.
@@ -4180,7 +4227,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: A message shows within a second, and so does who is writing.
 - Done: Whoever may only read can't send, also with a changed app.
 - Done: Nobody can have the owner's name.
-- Done: Everybody in a room can talk to every agent in it.
+- Done: Only people allowed to speak in a room can talk to its agents and answer their questions by default.
 - Done: Somebody else's agent can be named and hears it.
 - Done: All other tests that the plan names for this task pass, too.
 
@@ -4314,6 +4361,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 9f/10d
 
 - For: The owner hears when something shared needs them, and can ask for more.
+- Done: An access request names the exact right, including keeping a copy. Eligible recipients can allow or refuse with a note. The requester can withdraw. Missing people or items close requests and hidden and missing targets give the same answer.
 - Done: What names the owner or is given to them makes a line in their inbox.
 - Done: No word of the other person's is kept in that line.
 - Done: A hundred people who write make one line for each thing.
@@ -4358,7 +4406,8 @@ Each task has a heading of its own. The first answer is the pick.
 
 - For: Before anything is shared, the owner sees who gets what, and what stays behind.
 - Done: If sharing with people is off, "Other people" is one quiet line that leads to it, and "Your agents" above it works as before.
-- Done: The window begins with "Can look" and without an end.
+- Done: With sharing on or off, "Only some…" and "Send to…" keep working above "Other people", including the access check and link to the latest page.
+- Done: The window starts with "Can read" and no end date. It saves each right separately. Notes and replies follow the chosen right. Writing in a shared chat needs its own choice.
 - Done: People and groups are found by typing.
 - Done: It says before the press what goes along, what doesn't, and that nobody can call back what was read.
 - Done: It says what the other person's agents could do with it.
@@ -4373,7 +4422,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: Search and groups work with 25 and with 100 people.
 - Done: A person's page says what the owner shares with them and what they share.
 - Done: "Share everything with…" stands there and "Share this project with…" in each project, each person with a right of their own.
-- Done: "Conversations, too" is in sight and off.
+- Done: "Chats, too" is in sight and off.
 - Done: Before "Save" a sentence and numbers say what will go out.
 - Done: The owner has said yes to the drawings.
 - Done: All other tests that the plan names for this task pass, too.
@@ -4446,6 +4495,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 9f/13c
 
 - For: Two people think along in one conversation with a model.
+- Done: Write alone allows neither action. WriteInChat on that chat allows queued messages, and only steers allows interruption or stopping. Revocation blocks both and cancels queued sends.
 - Done: A guest's message waits in line, and a guest can't stop the answer, also with a changed app.
 - Done: With the right for it they can, in this chat only.
 - Done: That right is off, and a sentence beside it says what it does.
@@ -4458,6 +4508,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 9f/13d
 
 - For: A project goes to somebody else for good, with all that belongs to it.
+- Done: Both sides see pending offers in the Inbox and project settings. Either can end one. The default is 14 days, a chosen time or Never is possible, and nothing moves before acceptance.
 - Done: Both have to press, and until then nothing moves.
 - Done: Everything goes along with its comments, files and versions, after it was looked through.
 - Done: Everybody who has a share of the project hears where it is now, and joins there with one press.
@@ -5112,14 +5163,28 @@ Each task has a heading of its own. The first answer is the pick.
 ### 9i/7
 
 - For: The owner sees when a chat is about to forget its beginning, and what a long one costs.
+- Done: Preferences > Chats sets the reminder at 80% by default. Saved turn and run totals match the program. Parts include only attributable input, reported output and a remainder. A helper or review counts exactly once.
 - Done: It is written down what each AI program says about how full a conversation is, and where it says nothing the page says "Not known".
-- Done: A small mark beside the text field says how full the chat is, in words, too.
+- Done: A small mark beside the text field says how full the chat is in words. The initial setting suggests a new chat at 80% context used.
 - Done: A press on it shows what fills it, with what Nonlinear itself added as a line of its own.
 - Done: When the program has shortened the chat, a line in it says so.
 - Done: "Go on fresh with a summary" begins a new chat with a summary whose lines each name a message.
 - Done: Before a message goes into a long chat that was quiet for long, it says what reading it again uses.
 - Done: If another model answers than the one that was picked, the answer says so.
 - Done: All other tests that the plan names for this task pass, too.
+
+### 9i/7b
+
+- For: The owner can see what used tokens on this Mac and decide what to change.
+- Done: Tokens and At API prices match Usage and stats for the same scope and days, including source shares, bars, per-issue and per-setting numbers. Unpriced sources keep their token counts and stay out of dollar amounts and shares. Key charges stay separate. A link opens Usage and stats.
+- Done: Token use follows By AI or, with one AI, Permissions. It explains tokens, says "about" for parts, "Counted since …" on day one and "Not known" for gaps. Seven days of bars, counts and shares run largest first, with Thinking and answers for Effort.
+- Done: Tokens per finished issue appear from the tenth finished issue in the selected scope and period.
+- Done: The eight controls share values with their original pages and show approximate use, a tradeoff and a link. The largest appear first, with changes visible and the rest reachable by keyboard through "Show N more" and "Show fewer".
+- Done: The reminder is the same one as in Chats. Only supported settings appear or change at each scope. Reviews appear only for all chats, a team or a project. Reset clears just this override. Undo restores the previous choice or absence there. "Apply to all…" previews the changes.
+- Done: Use less, Balanced and Best results change only effort, helpers including Ultracode, review count, the new chat threshold, room context and initial tool descriptions. Use less lowers effort one step. Balanced restores defaults. A manual change shows Custom.
+- Done: The preview lists every old and new value, five changes from Balanced to Use less. Cancel changes nothing and Undo restores everything, including overrides. Permissions, memory, rule files and models stay untouched.
+- Done: At most three suggestions use only this Mac’s numbers and can be dismissed permanently. No model suggestions, automatic changes, scores or savings forecasts. A limit offers Use less once. Formatting, full answers and access to omitted text are preserved.
+- Done: The same ten jobs run in the original program and through Nonlinear with Use less and Best results. Each run records tokens, completion and tries for comparison with the original runs.
 
 ### 9i/8
 
@@ -5284,14 +5349,30 @@ Each task has a heading of its own. The first answer is the pick.
 
 ### 9i/22
 
-- For: Pages of one kind look alike, can be listed like issues, and an agent can suggest a change without making it.
+- For: Pages of one kind look alike and can be listed like issues.
 - Done: A template for a page says what a good one looks like, to people and to agents.
 - Done: A place in it that wasn't filled in is named.
 - Done: What stands at the head of a page counts as its fields and stays as it was written.
 - Done: Pages can be listed by a field, such as all accepted decisions, in a page and by `non`.
-- Done: With "Can suggest" what an agent writes stands beside the page, with "Take it", "Change it" and "Leave it".
 - Done: No template runs a script.
 - Done: All other tests that the plan names for this task pass, too.
+
+### 9i/22b
+
+- For: Agents and people can propose changes without changing what the page says.
+- Done: Authors can withdraw. Trash and restore follow the page. Each answer and Undo checks rights again. A reviewer who lost access sees only "You can’t answer this any more".
+- Done: Per-person and per-agent rights govern suggestions and decisions. The command and MCP tool require a current version and explicit approval, refuse authors and contributors and record the decider. A stale version returns the current text only with access.
+- Done: The owner and following writers get one counted Inbox notice per page and author. Unanswered suggestions join it. The first decision clears that suggestion for everyone.
+- Done: Mac notices for Suggested changes start on for people and off for agents. They offer Open only. These choices never silence the Inbox.
+- Done: People receive answers in their Inbox. Agents get all answers together on their next turn. The same notices apply to issues, goals, decisions, rules and canvases.
+- Done: The owner and agents can suggest first, then people with sharing. Read, suggest and write apply per page. Suggesting includes notes and replies. Agent writes become proposals with a reason and confirmation. Writers can also suggest.
+- Done: The owner and writers can switch between Editing and Suggesting. People who can only suggest stay in Suggesting.
+- Done: Each passage gets a decision, with linked edits grouped. Text, headings, pictures and table cells use underlines and strikethroughs with color and the screen reader labels “added” and “removed”, without visible plus or minus signs. Rewrites over half the page appear side by side by section.
+- Done: Cards show author, time, reason, replies and Accept, Edit and Decline. The header counts suggestions and offers Next, Accept all, Decline all and Hide suggestions.
+- Done: Only the owner, people who can write and agents explicitly allowed for this page can decide. Agents never decide changes they wrote or helped with. Suggestions follow moved text. Changed passages wait with both texts and a warning, even in bulk.
+- Done: Accepting records both names in a new version. Undo brings back the page and suggestion. Declines stay in Past suggestions. The author hears the decision and any reason.
+- Done: Search, passages and `non page` show current words and the waiting count. `--suggestions` shows proposals. Suggested in the Inbox lets you act on every passage in sync with the page. Nothing blocks work or appears in Waiting on you.
+- Done: Issue descriptions, completion criteria, project goals and decisions use the same suggestion controls as rules and issue fields. Canvas versions keep Use this one and Remove.
 
 ### 9i/23
 
@@ -5307,6 +5388,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 9i/24
 
 - For: The owner asks the same small question about two hundred files and gets one table.
+- Done: “Do this for each…” and Inbox proposals open the same review of inputs, instructions, worker and limit. Only the owner starts the trial of three and approves the rest. Automations > Long jobs shows remaining work, Stop and Resume.
 - Done: The list can be files, issues, pages or lines.
 - Done: Every answer has the same form, or is asked once more.
 - Done: It tries three first and shows them.
@@ -5598,6 +5680,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 11/6b
 
 - For: The owner follows what happens and talks about it at the same time.
+- Done: A sent quote retains its excerpt, issue and folder through edits, moves and a closed working copy. Changed lines show the present file alongside or explain why it is unavailable.
 - Done: A sidebar beside each chat has tabs, and each can show all changes of an issue, one changed file, an attached file, who is here, or background tasks.
 - Done: Tabs can be added, moved, closed and opened again, and each chat keeps its own.
 - Done: With an agent, the changes follow the issue it is working on, unless the tab was pinned.
@@ -5900,6 +5983,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 12/9b
 
 - For: What the owner has talked about elsewhere can be read and searched here.
+- Done: Imported chats start private. A yes at import counts for exactly the chats chosen there, never for earlier or later ones. Each project shows how many of its imported chats its agents can search, read and use in the shared brain, and lets the owner choose them one by one.
 - Done: A link to a shared conversation is fetched only after a sentence about that and a press.
 - Done: The files of ChatGPT, Claude and the other companies that the plan names are read, each in its own form.
 - Done: From which company a file comes is known by what is in it, and not by its name.
@@ -5960,9 +6044,9 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: Before it starts it is checked that the account uses a plan, and not a key that costs money.
 - Done: It asks before each change if that was chosen, also if the owner's own settings say something else.
 - Done: What the project itself would start is listed, and needs a press the first time and whenever it changes.
-- Done: A question that nobody answers waits, and holds up nobody else.
-- Done: Its questions are answered only in the pane that the app itself draws.
+- Done: A question that nobody answers waits, and holds up nobody else. Its questions are answered only in the pane that the app itself draws.
 - Done: After a crash or a sleep the conversation goes on, and an open question is asked again.
+- Done: Long command output for an agent keeps both ends and every error line, counts omitted lines and gives a command to read the full output.
 - Done: All other tests that the plan names for this task pass, too.
 
 ### 12/13
@@ -6008,6 +6092,8 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: A working chat begins with it, with the rules and with its issue.
 - Done: A page marked "Always give to agents of this project" is in every brief of that project, and the pages that fit an issue stand in its brief.
 - Done: The shared brain can be looked through for doubles, contradictions and what is out of date, and nothing changes without a yes.
+- Done: Rules, tools and what the agent should know stay first and unchanged across turns. Times, counts and news follow. Anything left out says how to read it in full.
+- Done: A fixed sample brief stays within 8,000 characters in a test that never trims the brief to fit.
 
 ### 12/13f
 
@@ -6019,6 +6105,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: "What agent-b really gets" names the files, and what was cut off or skipped.
 - Done: Rules that a project brings along are off until the owner has said yes to them, and are asked about again when they changed outside.
 - Done: The setup offers to use rule files as they are, and looks for none before the press.
+- Done: An import of AGENTS.md alone or two identical rule files send the text once. Both files are named and can be read in full, with any omission explained.
 
 ### 12/14
 
@@ -6069,6 +6156,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 12/15d
 
 - For: What one wants to do with a message, or needs next, is right there.
+- Done: The chat shows the effective source, including a required program question. Chat and agent precede project, strictest team, AI and all chats. The conflict choice compares the project or, in its absence, the team with the AI. Expiry sets that scope to "Ask me" even over another grant.
 - Done: A new chat begins at any message, and the old one stays whole.
 - Done: On the owner's messages, the time, Copy, New chat from here and More appear on hover or focus and stay hidden at rest. More includes "Edit and send again".
 - Done: "Quote" beside a selection quotes only those words. "Quote" below "Copy as Markdown" quotes the whole message. Both leave an unsent quote with the cursor below it.
@@ -6077,10 +6165,10 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: Above the text field stands what runs in the background and what fits next, and each of these can be switched off and moved.
 - Done: Suggestions come from rules on this Mac and ask no model.
 - Done: "Go ahead" is one press, for all conversations or one, for an hour, a time of one's own or always, says how long it holds, always shows, and is found as "Bypass permissions" and "Full Access".
-- Done: The active warning shows at every width even with Permissions hidden, including when inherited from All chats, an AI, a team, a project or an agent. The Permissions row says "Go ahead always shows".
+- Done: New websites and the enabled last stop for dangerous removals still ask. The active warning shows at every width even with Permissions hidden, including when inherited from All chats, an AI, a team, a project or an agent. The Permissions row says "Go ahead always shows".
 - Done: If "Go ahead" expires while the program runs, only the current step can finish without asking. The next step asks in the same chat.
 - Done: Each AI can have permissions, tools and memory settings of its own, and the owner chooses what counts when a project and an AI don't match.
-- Done: In Preferences > Permissions, "Apply to all…" lists every AI, team, project, agent and chat setting it replaces, including AI choices within teams and projects. Undo restores them all.
+- Done: In Preferences > Permissions, "Apply to all…" lists every AI, team, project, agent and chat setting it replaces. Undo restores them all.
 
 ### 12/16
 
@@ -6681,13 +6769,13 @@ Each task has a heading of its own. The first answer is the pick.
 ### tools/9
 
 - For: An agent finds the owner's tools beside Nonlinear's own, and isn't buried under two hundred of them.
-- Done: Without such a tool, agents see exactly the list that they saw before.
+- Done: The tool list matches the kind of chat and stays unchanged when there are no outside tools. A talk-only chat gets no canvas, code notes or proof tools. The chat gives the count and a way to find every deferred tool through the program’s search or `find_tool`.
+- Done: A test checks the full set of Nonlinear’s tools against 22,126 characters for names, descriptions and forms and 508 for instructions, without shortening them.
 - Done: The list of tools stays the same from the start of a run to its end.
-- Done: Up to 20 tools are listed by name. With more there are two commands, one that finds a tool and one that uses it.
+- Done: By default up to 20 tools are described at the start. The other choices are five or all. Above the selected limit one command finds a tool and one uses it.
 - Done: A program that sorts many tools by itself gets all of them by name.
 - Done: If a tool of the account was left out, the one from Nonlinear is there in its place.
-- Done: Two tools with the same name get a number each.
-- Done: No tool can have the name of one of Nonlinear's own.
+- Done: Two tools with the same name get a number each. No tool can have the name of one of Nonlinear's own.
 - Done: All other tests that the plan names for this task pass, too.
 
 ### tools/10
@@ -6930,6 +7018,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### keys/9
 
 - For: The owner puts in a key, says how much it may cost, and sees each day what it did cost.
+- Done: UsageDollars shows Spent with keys and the estimated part separately from At API prices for the same saved period and comparison. Counted and estimated charges add up. A key chat counts once and plan comparisons never affect bills, bars or limits.
 - Done: Each company has a guide, and each step that can go wrong says what to do.
 - Done: Without a key there is one line about it on the page of the accounts, and nothing anywhere else.
 - Done: "Put the key in…" opens the app's own field, and the page has none.
@@ -7038,13 +7127,13 @@ Each task has a heading of its own. The first answer is the pick.
 ### openrouter/3
 
 - For: Among four hundred models the owner finds the right one and knows what it costs.
-- Done: With 400 models the page stands within 200 ms.
-- Done: Models can be searched by name, by maker and by what they can do.
-- Done: Several filters work together.
+- Done: With 400 models the page appears within 200 ms. Search by name, maker or ability works with several filters, including Any price, and sorting by price.
 - Done: A star stays if a model gets another name, and one that is gone says so.
-- Done: Prices are said in words, also very small ones.
-- Done: What isn't told says "Not told", also whether a model is free.
-- Done: A model that some hosts sell for more says "from".
+- Done: Chat, agent and orchestrator forms, reviewers, Who does what, ways of working and helpers share one price component and `formatModelPrice` for every service and key. The list shows its date and refreshes prices with it.
+- Done: A single heading explains prices per million tokens. Rows show input and output prices on the right, including “from” for OpenRouter. The highlighted model shows the cost in pages, even for very small prices. After ten reviews the average cost appears.
+- Done: Positive rates below one cent show their exact value, such as $0.0001. Free, included, router and unreported prices are distinct. Missing details say so. Unknown prices and routers never count as free.
+- Done: One model link follows the list and appears on right-click and in the full list’s row menus. Tab reaches it, arrows skip it and the browser opens without choosing, closing, scrolling or changing the search or highlight.
+- Done: OpenRouter links encode each segment of a listed ID, including model suffixes. Typed names and services without known model pages have no link.
 - Done: All other tests that the plan names for this task pass, too.
 
 ### openrouter/4
@@ -7574,12 +7663,12 @@ Each task has a heading of its own. The first answer is the pick.
 
 - For: An agent starts its work with the pages that matter for it, without being told of them.
 - Done: A hit says what it is, where it stands and why it was found.
-- Done: The map of the pages lists them in order, each with one line on what it is about.
-- Done: If the map gets too long, it shows the upper levels and says how many more there are.
-- Done: A page without a text says so.
-- Done: A page that the agent may not see is missing, also from every number.
+- Done: An agent's search returns matching passages of about 300 words from visible pages and respects "Only some…".
+- Done: The map of the pages lists them in order, each with one line on what it is about. If the map gets too long, it shows the upper levels and says how many more there are.
+- Done: A page without a text says so. A page that the agent may not see is missing, also from every number.
 - Done: The briefing names pages that are linked or that fit, and says nothing if there are none.
 - Done: Text from outside is marked in the map, too.
+- Done: Growing lists from `non` come in parts with the visible total, how many remain and a command to get the next part. Following it finds every result.
 - Done: All other tests that the plan names for this task pass, too.
 
 ### finding/7

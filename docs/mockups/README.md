@@ -12,6 +12,10 @@ The approved look, and the scripts that draw it.
 - `accounts_more.py`: several accounts: renaming and removing one, which account an agent gets and how much of each is used, moving agents to another one by hand, by a suggestion or by itself, tokens by account
 - `teams.py`: a team's settings, a project's settings, linking GitHub
 - `usage.py`: Usage and stats: how full the AI plans are, tokens, and the work that was done
+- `page_foot.py` (set `foot31`) shows word counts and save status while editing.
+- `other_halves.py` (set `ends31`) shows access requests, project offers, long jobs, an expired permission and a changed code quote.
+- Docs headings show the last edit with links to Versions and the writer’s profile. Folder notes can show an outside edit. Imported chats start private. The project setting and import screen share one switch.
+- `at_api_prices.py` (set `prices31`) shares the periods, totals and units with `usage.py`, `keys.py` and `token_use.py`.
 - `rest.py`: preferences, what the window says before the Mac asks about notifications, backups, looking inside one, the bars of the copies, empty screens, Nonlinear stopped, the menu in the Mac's menu bar
 - `easy.py`: easy first on the page Preferences: what most people set is in sight, each section folds the rest under its own line, and the command menu finds what is folded
 - `issue.py`: the page of an issue: reading it, changing it where it stands, its menu, who has it, an issue that nobody has
@@ -46,7 +50,7 @@ The approved look, and the scripts that draw it.
 - `gets_there.py`: how Nonlinear gets to your phone and to other people (set `getsthere`): all ways in the decided order with their five lines (one in use, one "Not yet"), before anything is chosen, one way opened with allowance, who has moved and "Try it", adding another way with what won't work over it, moving to another way, ending one, the guided way for Cloudflare (steps 1 and 3, auto-check and "It looks different at mine"), and when it doesn't get through right now
 - `careful.py`: small ones that are still missing (set `rest1`): a careful first choice with its reason and what can happen before and after it was changed, waiting on OpenRouter's sign-in with "Type the code instead", the OpenRouter account and key page with both limits and "Which hosts", and "More options" opened for the OpenRouter account, Places and your own profile
 - `own_models.py`: your own models, first half (set `own1`): the page "Your own models" beside "AI accounts" with "On this Mac" (Shut in switches in sight, Helper badge, Start/Stop or "Unload…", Ollama's cloud count) and "On your other computers" (`gpu-box` and `attic`), empty state with the four Mac engines and "Add a computer…", choosing an engine on this Mac, where LM Studio's models run, adding a computer, the six address states on one sheet, the Mac's own confirmation window in its five forms, before the Mac asks for the home network, models found on a computer with crew capability and typing a name, five trouble states on another computer, and four care states on this Mac; second half (set `own2`): Ollama's cloud before and after showing them, adding an unknown program (`Tangle`), changed New chat and Tuning grouped by computer with "Costs money by use", a chat elsewhere and when `gpu-box` doesn't answer, changed before-a-big-model-starts with "Unload" for Ollama, waiting in line across chat/agent/page, Runs on with your own models (oversight, rights, small-context warning, Codex vs Claude Code), "Nobody checked this" on an issue, moving the helper to another computer, an agent's switch to ask helpers, a helper task folded and open on an issue and in chat, and Usage and stats for your own models
-- `bring_in.py`: bringing in old conversations (set `bringin`): the five sources with how long each takes and what other companies offer, getting and dropping a Claude export with two files there and one missing, what was found on this Mac with Claude Code's 30-day removal and "Keep conversations", choosing conversations with search over words, "All", per-row or bulk project, already here and unreadable notices, an opened brought conversation with a missing picture and editable summary for "Go on from here", and the updated empty Chats page offering "Bring in conversations…" beside "New chat"
+- `bring_in.py`: bringing in old conversations (set `bringin`): the five sources with how long each takes and what other companies offer, getting and dropping a Claude export with two files there and one missing, what was found on this Mac with Claude Code's 30-day removal and "Keep chats", choosing conversations with search over words, "All", per-row or bulk project, already here and unreadable notices, an opened brought conversation with a missing picture and editable summary for "Go on from here", and the updated empty Chats page offering "Bring in conversations…" beside "New chat"
 - `walks.py`: the shared screens for every guided way (set `walks`), using Cloudflare as the example: before you begin (with no unmeasured duration), one step on its own page with schematic picture, "You should see this now", "Do it for me" preview, "It looks different here" and "Ask an agent", a failed step with plain words and the company's raw answer with "Copy", the end checked green with "Delete the key now", "I know how this works" with every field on one sheet and no steps, "Ask an agent" beside a failed step without showing or copying a key, returning to a half-done walk after a restart, and "Connect here" on Preferences, Phones before a phone is connected
 - `release.py`: signed download, updates, leaving this Mac, and trouble reports (set `release`, Stage 13 part two): the Finder window of the disk image, opened from the wrong place, Preferences, Version with a new update, downloading while agents keep working, ready to put in while 3 agents work with backup-first note, all four Version settings (including another update address and its public key), going back to an older version with its pre-update backup, taking Nonlinear off this Mac with user work unticked at first and "Save everything as files…", and reporting trouble with fixed non-personal facts, unticked optional logs, exact preview, "Copy" and "Open page"
 - `github_fixes.py`: stage 3 fixes against the plan and the screens still missing (set `github2`): `TeamProofChecks` with GitHub automatic checks counted, `PullOutside` marked as outside text without moving the issue to In review, `PullThreadsAccount` with "from your account", bots and outside logins, `PullIssueFixed` removing `sync.rs` from the conflict line and adding manual link and unlink, `MergeWhoFixed` with "Was that you?" in Inbox and GitHub Pro / branch protection limits, `GitHubLimitFixed` attributing the non-Nonlinear share to agents and other programs on GraphQL's 5,000 points, `RepoSyncFull` with owner-only "Also on GitHub", People you trust, whose pull requests count, public repository titles, the "Secret files" section and folded branch/allowance/late-check options, `WorktreesAuto` with automatic clearing, quiet time and "Take it away anyway" moving the folder to the Mac's Trash, and `MoveStoppedAnyway` with "Move anyway" beside "Wait"
@@ -72,6 +76,10 @@ The approved look, and the scripts that draw it.
 - `teams_and_agents.py` (set `teams31`, December 18, 2026) brings teams and people together, shows an orchestrator’s agents beside its chat, and gives every page the same window tabs, sidebar sections and menus. See the list below for the four plans.
 - `chat_messages.py` (set `chats31`, December 18, 2026) shows message actions, chat add-ons and the controls around the text field.
 - `tool_store.py` (set `store31`, December 18, 2026) shows where to find tools, skills and plug-ins and how to change which ones a chat can use.
+- `reviewers.py` (set `review31`, December 18, 2026) shows reviewers in Proof, reviews on an issue and page sharing with agents.
+- `token_use.py` (set `tokens31`, December 18, 2026) shows token use and the settings that affect it.
+- `page_suggest.py` (set `suggest31`) shows suggestions on a page and shares its passage and controls with `InboxSuggested` in `who_checks.py`.
+- `openrouter.py` (set `price31`) adds `ModelRightClick` and supplies the prices in the other model pickers.
 - `icon.py`: the app's icon, three proposals on one sheet (`AppIcon`, on the canvas page "Themes and icons"): at 512, 128, 32 and 16 pixels, in the Dock, and as the sign in the menu bar. **C, needle and thread, is the one**
 - What several of the new screens share is at the end of `kit.py`: every flag with its mark, color and word, menus, small windows, keys
 - `project/`: the finished screens, made to open in a Claude Design canvas
@@ -182,8 +190,15 @@ On the canvas page "New in 1b", from top to bottom. `…Dark` is the same screen
 | A team's settings: name, statuses, labels, how much proof | `TeamGeneral`, `TeamStatuses`, `StatusAdd`, `TeamLabels`, `LabelJoin`, `TeamProof`, `TeamLabelsDark`, `TeamStatusesSmall`, `TeamProofSmall` |
 | A project's menu, its settings, and the trash question | `ProjectMenu`, `ProjectSettings`, `ProjectTrash`, `ProjectSettingsDark`, `ProjectSettingsSmall` |
 | GitHub: linked, choosing, not signed in, its program missing | `TeamGitHub`, `GitHubAdd`, `GitHubSignIn`, `GitHubMissing` |
+| **Requests, long jobs and chats** | |
+| Inbox requests for access and project ownership | `AskedForAccess`, `ProjectHandOver` |
+| Review a trial on three issues and manage jobs under Automations | `LongJobNew`, `LongJobs` |
+| The hour ends and quoted code changes | `ChatTimeUp`, `QuoteGone` |
 | **Usage and stats** | |
-| AI plans; tokens by issue; an account that didn't answer; nothing counted yet; small and scrolled down | `Usage`, `UsageIssues`, `UsageTrouble`, `UsageEmpty`, `UsageDark`, `UsageSmall`, `UsageSmallDown` |
+| AI plans; tokens and API prices by issue for the same 30 days; an account that didn't answer; nothing counted yet; small and scrolled down | `Usage`, `UsageIssues`, `UsageTrouble`, `UsageEmpty`, `UsageDark`, `UsageSmall`, `UsageSmallDown` |
+| At API prices by agent, with tokens, API cost and an editable monthly price per account | `UsageAtPrices`, `UsageAtPricesDark`, `UsageAtPricesSmall` |
+| Optional monthly plan price and last month by model with a missing price | `UsageAtPricesPlan`, `UsageAtPricesMonth` |
+| Spent with keys, by day and by issue, with counted and estimated amounts | `UsageDollars`, `UsageDollarsDark`, `UsageDollarsSmall`, `UsageDollarsTable` |
 | A Claude account is nearly used up, and who could move; the question before they do; what a move by itself leaves in the Inbox; tokens by account | `UsageFull`, `AccountMove`, `AccountMoved`, `UsageAccounts`, `UsageFullDark` |
 | Work | `UsageWork`, `UsageWorkDark`, `UsageWorkSmall` |
 | **The rest** | |
@@ -509,7 +524,7 @@ The owner hasn't said yes to these yet. They are for any number of people. No dr
 - **The people are in one table**, `GETS` in `together.py`. Every drawing takes what somebody gets from it, so the same person gets the same on every page. Fred is the owner. The other eight are not in `AV` of `kit.py`, which holds the agents, so the check of sample names doesn't know them.
 - **Three easy choices** for one person: "Only what I pick", "Whole projects", "My whole board". A new person starts at the first. `Person` shows Nora, who has whole projects. The table by kind is behind "More options". The third choice is the whole board in plain words: "Everything, also new projects, but not what has “Only me”." One line stays in sight under them: "What Nora may ask your agents outside of rooms: Nothing", with "Change".
 - **`SeeAsThey` is that person's view, so the flags are theirs.** What waits on the owner says "Waiting on Fred", in the color of the text. "Flagged by Fred" and "Needs Fred's check" name the owner. One thing waits on Nora, and only that one says "Waiting on you", on the card and in the list at the left.
-- **In a room everybody can talk to every agent there**, whoever's agent it is, from the start. So the people in the list have no line about agents. Each agent says whose it is and what it does now, and an agent of the owner's says "Everybody can talk to it", with "Change". One small line says that answering others uses the owner's plan.
+- **Everyone allowed to speak in a room can talk to its agents**, whoever's agent it is, from the start. So the people in the list have no line about agents. Each agent says whose it is and what it does now, and an agent of the owner's says "Anyone who can speak here can talk to it", with "Change". One small line says that answering others uses the owner's plan.
 - **An answer for somebody else** has one quiet line under it ("Jacob answered Tomas."). **A question that an agent asked in the room** and that somebody else answered says "Nora answered for you.", and the answer says whom it answered.
 - **Giving an agent work is a step of its own**, off at first (`whotalks`): for everybody in the room or for the ones that are ticked. What it means stands there while it is off, and "May I?" still comes to the owner. No rule of a company is said there: what the companies say about it is looked up before it is built.
 - **An agent that runs in another app** (Niddy, in Antigravity) has the quiet line "It could tell what it knows from elsewhere."
@@ -557,17 +572,21 @@ The owner hasn't said yes to these yet. All people and agents in them are made u
 
 ### OpenRouter, and any other service
 
-The owner hasn't said yes to these yet. The models, their prices and their numbers are samples. Read the service's own page before a number goes onto a real screen.
+The models, counts and rates are examples. The owner approved showing prices and one link for the highlighted model.
 
 | What | Drawings |
 |---|---|
 | Adding OpenRouter: sign in there, or paste a key | `AddOpenRouter` |
-| Its models in one list, with "Free" as the first filter | `ModelList`, `ModelListDark` |
+| Dated prices, the Free and Any price filters, sorting by price and a menu for each model | `ModelList`, `ModelListDark` |
+| Right-click a model without choosing it (set `price31`) | `ModelRightClick` |
+| Prices in chats, including models on another computer | `ChatNew`, `ChatNewWork`, `ChatNewOwn`, `ChatTunesOwn`, `OllamaCloud`, `RunOnKey`, `RunStopped` |
+| Choosing a model for an agent | `AgentAddPaid`, `AgentAccount`, `AgentRunsOn`, `AgentRunsOnOwn`, `AgentRunsOnOwnDark`, `AgentRunsOnOwnSmall` |
+| Choosing the orchestrator, main agent or reviewer | `LeadSet`, `MainAgent`, `Reviewers`, `ReviewersDark`, `ReviewersSmall`, `ReviewersAdd`, `ReviewRunning` |
 | An agent made of a model | `ModelToAgent` |
 | Any service by its address and a key | `AddAnother` |
 
 - **"Free" is one press away.** It is the first filter, and it says how many there are. It looks like the other filters while it isn't pressed, because models that cost something are in the list then.
-- **A price is said in pages,** and exactly in brackets behind it (`words`, `exact`). A page is taken as 700 tokens, and that stands behind the little "i".
+- `formatModelPrice` shows the cost to read and write a million tokens. The highlighted model gets a comparison in pages and one “More on OpenRouter ↗” link below the list. Right-clicking the model or opening its “…” menu offers the same link.
 - **Money stays in sight:** what the key may spend, that the key never ends by itself, and at a free model how many of the day's free requests are used. One sentence in `ModelToAgent` says what they are worth for an agent.
 - **A model that can't use tools** says "Chats only". Why is behind the little "i".
 - **No drawing shows a key.** The field says that it was pasted and where it is kept.
@@ -673,7 +692,7 @@ The owner said yes to these in the night to 2026-12-29.
 |---|---|
 | Proof: "Who checks an agent’s work" (four choices, per project/type, pull requests) | `WhoChecks`, `WhoChecksSmall`, `WhoChecksDark` |
 | AI account: "What may cost money" (paid credits and paid fast modes) | `AccountMoney`, `AccountMoneySmall`, `AccountMoneyDark` |
-| Inbox: filter "Suggested" (unified look with Take it, Change it, Leave it) | `InboxSuggested`, `InboxSuggestedSmall`, `InboxSuggestedDark` |
+| Inbox > Suggested with the passage and Accept, Edit and Decline | `InboxSuggested`, `InboxSuggestedSmall`, `InboxSuggestedDark` |
 
 - Updated in place to match `one-of-each.md`: "Share…" (`PageShare`, `ShareOne`, `AllShares`, `WhoCanSeeThis`, `DocsListSmall`, `PagePrivate`, `PageAbout`), "Open in…" (`DocsFolderText`, `DocsFolderGrid`, `DocsFileBoth`), "Practice" (`practice.py`, `BarPractice`, `PracticeBoard`, `PracticePutAway`, `SetupChapterTry`, `SetupIfWrong`, `BasicsJobWrite`), "Who checks an agent’s work" (`TeamProof`, `TeamProofChecks`, `AgentRunsOnOwn`, `WaysMoreNow`, `WayMoreNow`, `RulePage*`, setup drawings), "What may cost money" and tuning (`AccountProfiles`, `ChatGptAccount`, `AccountChoices`, `ChatTune`, `ChatTunes`, `ChatTunesOwn`), and unified "Suggested" (`Triage`, `TriageMulti`, `TriageStates`).
 
@@ -726,3 +745,47 @@ The chat footer shows “62% context used.” Narrow chats show “62%” with t
 | Task 12b, the default and exceptions | `ToolsWhere` |
 
 Find more takes the place of the suggestions and Registry search in `ToolsUpdated`. The listings are examples. In the smallest window the list scrolls between the filters and the Registry switch. In `ToolsWhere`, Notion is on for Claims and status. The choices are Default, On and Off. In `ChatTools`, only Notion says “Changed for this chat.” Reset restores the project default. The percentages under “Context used” show how much of the chat’s context each item uses.
+
+### Set `review31` · Reviewers and sharing a page with agents
+
+| Plan | Drawings |
+| --- | --- |
+| Stage 1b, Task 20 and Stage 6d, Task 49, Team settings > Proof | `Reviewers`, `ReviewersDark`, `ReviewersSmall` |
+| Stage 6d, Task 49, add a reviewer and follow reviews on an issue | `ReviewersAdd`, `ReviewRunning` |
+| Stage 7, Tasks 6 and 9b and Stage 9f, Task 11b, Share… | `PageShareAgents`, `PageShareAgentsSmall` |
+
+`Reviewers` updates `WhoChecks` and keeps the differences table. Proof is the only place to set the order before a pull request. The team asks for one review. Claims and status asks for two, as shown in `ReviewRunning`. Quick includes your reviews when Proof is on. `PageShareAgents` shows what each agent can do and who will get a link.
+
+### Set `tokens31` · Token use
+
+| Plan | Drawings |
+| --- | --- |
+| Stage 9i, Task 7b, Preferences > Token use | `TokenUse`, `TokenUseDark`, `TokenUseSmall` |
+| Preview the changes from Balanced to Use less | `TokenUseLess` |
+| One project with a custom setting | `TokenUseCustom` |
+| The same seven days at API prices, excluding one unpriced source | `TokenUseAtPrices` |
+
+Token use shares its bars and the Tokens / At API prices switch with Usage and stats. The link opens that page. Effort uses the count for Thinking and answers. Use less lowers effort by one step. Each control changes the same setting as on its own page. The project shows the average for 12 finished issues and a way to reset how many tools are described at the start.
+
+### Set `foot31` · Word count while editing
+
+| Stage 7, Task 7 | Drawings |
+| --- | --- |
+| Changes, words, characters, another editor and save status | `PageFoot`, `PageFootDark`, `PageFootSmall` |
+| Selected words, reading time and approximate tokens for the whole page | `PageFootWords` |
+| A hint when agents see headings first | `PageFootLong` |
+
+### Set `suggest31` · Suggestions on a page
+
+| What | Drawings |
+|---|---|
+| How claims work, with a new sentence, one replacement in two places and a table edit | `PageSuggest`, `PageSuggestDark`, `PageSuggestSmall` |
+| Draft a change in Suggesting mode | `PageSuggestMode` |
+| The passage has changed since the suggestion | `PageSuggestChanged` |
+| Compare a rewrite side by side, section by section | `PageSuggestBig` |
+| Share… > Your agents, who can decide suggestions on this page | `PageSuggestAgents` |
+| Review the first of two changes from Shetland in one Inbox notice | `InboxSuggested`, `InboxSuggestedDark`, `InboxSuggestedSmall` |
+
+`SettingsNotices` shows Suggested changes under Preferences > Notices. “From people” starts on and “From agents” starts off. The Inbox always groups unanswered changes by page and author.
+
+Stage 9i, Task 22b covers suggestions. Stage 7 and Stage 9f cover sharing. The three Inbox drawings keep their places in `who_checks.py`.

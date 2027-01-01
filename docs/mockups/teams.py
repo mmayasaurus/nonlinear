@@ -134,10 +134,11 @@ def projectpage(p, small=False, over="", end="", saves="", start=0):
              form("From, to", f'<div style="display: flex; align-items: center; gap: 7px">{pick(p.ic("calendar", 15), "December 1")}{until()}</div>', small),
              form("Who leads it", f'<div style="display: flex; align-items: center; gap: 10px"><span style="flex: none">{lead}</span><span style="{MUT}; white-space: nowrap">called here</span>{write("Romney", "190px", True)}</div>', small, "It can have a name that is used only in this project. If this is empty, it keeps its own."),
              form("Trash", f'<button style="{SEC}">{p.ic("trash", 16)}Put this project in the trash…</button>', small)]
+    lines.insert(-1, form("Imported chats", f'<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px"><span>Agents in this project can search 12 of 40.</span><button style="{SEC}">Choose…</button></div>', small))
     if saves: lines.insert(-1, saves)
     lines = lines[start:]
     head = pagehead("Settings of Look and feel", "", [], f'<span role="status" style="display: flex; align-items: center; gap: 7px; font-size: 13px; {MUT}">{p.ic("check", 15)}Everything is saved</span>')
-    return sidebar(p, "Look and feel", small) + main(head + f'<div style="flex: 1; min-height: 0; overflow: hidden; display: flex; justify-content: center; padding: {"8px 24px 0" if small else "26px 40px 0"}"><div style="width: 780px; max-width: 100%">{"".join(lines)}</div></div>')
+    return sidebar(p, "Look and feel", small) + main(head + f'<div style="flex: 1; min-height: 0; overflow: auto; display: flex; justify-content: center; padding: {"8px 24px 0" if small else "26px 40px 0"}"><div style="width: 780px; max-width: 100%">{"".join(lines)}</div></div>')
 def ProjectSettings(small=False):
     p = Page()
     return page("A project’s settings", p, projectpage(p, small), small)

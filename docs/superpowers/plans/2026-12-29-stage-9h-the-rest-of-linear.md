@@ -297,7 +297,7 @@ A project has its room (stage 5), and a word about an update goes there with a l
 
 *Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 7 uses `summary::check` for a chat. A message of a chat is `ChatSaid.id`, a number, and not a `SaidId`, so the check has to take both.*
 
-**Files:** Create: `crates/core/src/summary.rs`, `NNNN_summaries.sql`, `web/src/parts/summary.tsx`. Modify: `rooms/settled.rs`, `room-talk.tsx`, `crates/server/src/chats.rs`, `crates/non/src/show.rs`. Test: `crates/core/tests/summary.rs`, `crates/server/tests/sum_up.rs`. **Waits for:** stage 5's Task 11b; the summary for 12a's Task 3 and "Quick questions" (6c, Task 26)
+**Files:** Create: `crates/core/src/summary.rs`, `NNNN_summaries.sql`, `web/src/parts/summary.tsx`. Modify: `rooms/settled.rs`, `web/src/screens/rooms/talk.tsx` (RoomTalk, with live data from `rooms/live.tsx`), `crates/server/src/chats.rs`, `crates/non/src/show.rs`. Test: `crates/core/tests/summary.rs`, `crates/server/tests/sum_up.rs`. **Waits for:** stage 5's Task 11b; the summary for 12a's Task 3 and "Quick questions" (6c, Task 26)
 
 **Interfaces. Produces:** `Store::settle` takes `answer: Option<SaidId>`; `summary::check(raw: &str, said: &[SaidId]) -> Result<Vec<Line { text, from: Vec<SaidId> }>, BadSummary>`, pure; `summaries(id, room, lines, upto, model, at)`; `WindowOp::SumUp { room }`; `non view TST-12 --summary`.
 
