@@ -115,9 +115,9 @@ test('thirty tabs have one page, the selected tab in sight and a way to another 
 
 test('two windows come back separately after a quit and after a crash', async ({ openWindow, nonlinear }) => {
   for (const abrupt of [false, true]) {
-    const one = await openWindow({ ...shell, path: '/' })
+    const one = await openWindow({ ...shell, givenWindow: 0 })
     await expect(selected(one)).toBeVisible()
-    const two = await openWindow({ ...shell, path: '/' })
+    const two = await openWindow({ ...shell, givenWindow: 1 })
     if (!abrupt) {
       await entry(one, 'Inbox').click({ modifiers: ['Meta'] })
       await entry(two, 'Preferences').click({ button: 'middle' })
@@ -134,7 +134,7 @@ test('two windows come back separately after a quit and after a crash', async ({
     else await nonlinear.stop()
     await nonlinear.startAgain()
   }
-  const back = await openWindow({ ...shell, path: '/' })
+  const back = await openWindow({ ...shell, givenWindow: 0 })
   await expect(back).toHaveURL(/inbox$/)
   await expect(tabs(back)).toHaveCount(2)
 })

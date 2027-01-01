@@ -2088,6 +2088,11 @@ fn each_window_keeps_its_tabs_outside_the_database() {
     let tabs = |window| json!({"tabs": {"window": window}});
     s.asks(&keep(0, "/preferences/look")).ok();
     s.asks(&keep(1, "/team/TST/issues?view=board")).ok();
+    // As after a restart, neither saved window has called in yet.
+    assert_eq!(
+        s.asks(&json!({"tabs": {"window": null}})).ok(),
+        json!({"window": 2, "layout": null, "broken": false})
+    );
     s.asks(&keep(0, "//outside")).refused(400);
     assert_eq!(s.asks(&tabs(0)).ok()["layout"], layout("/preferences/look"));
     assert_eq!(

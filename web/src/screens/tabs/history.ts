@@ -135,19 +135,27 @@ export function mirror(physical: number) {
       moving = entryOfTab(tab)
       return true
     },
-    pop(row: Row, index: number | string) {
+    pop(row: Row, index: number | string, readSaved?: () => Resume | undefined) {
       if (typeof index === 'string') {
         // A page the browser added on its own has no step number.
         physical++
         moving = undefined
         return change(row, { push: index })
       }
-      const by = index - physical
       // A new visit, even in the same tab, can beat the answer to Back.
       const same = moving === undefined || moving === entryOfTab(current(row))
       moving = undefined
       physical = index
-      return same ? change(row, { by }) : row
+      if (!same) return row
+      const key = positions.get(index)
+      // A reload gives visits new keys. Match the saved tab and place then.
+      const old = key ? undefined : readSaved?.()?.tab
+      for (const tab of row.tabs) {
+        const at = key ? tab.keys.indexOf(key)
+          : old?.id === tab.id && tab.entries[old.at] === old.entries[old.at] ? old.at : -1
+        if (at >= 0) return change(change(row, { select: tab.id }), { by: at - tab.at })
+      }
+      return row
     },
   }
 }

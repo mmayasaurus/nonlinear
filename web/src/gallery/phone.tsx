@@ -12,7 +12,7 @@ import { Agent } from '../phone/screens/crew/agent.tsx'
 import { Crew } from '../phone/screens/crew/crew.tsx'
 import { aboutAgent, commentOn } from '../phone/screens/crew/drafts.ts'
 import { Inbox, type InboxPart } from '../phone/screens/inbox/inbox.tsx'
-import type { Hears, IssueChange } from '../phone/screens/issue/change.tsx'
+import type { Hears, IssueActions, IssueChange } from '../phone/screens/issue/change.tsx'
 import { COMMENT, Issue } from '../phone/screens/issue/issue.tsx'
 import { Issues } from '../phone/screens/issues/issues.tsx'
 import { NewIssue } from '../phone/screens/new/new.tsx'
@@ -23,7 +23,9 @@ import { Search } from '../phone/screens/search/search.tsx'
 import { Settings, type PhonePrefs } from '../phone/screens/settings/settings.tsx'
 import { emptyDraft } from '../screens/new/draft.ts'
 import { labelInFull } from '../screens/issues/edits.ts'
+import { isOfTeam } from '../screens/issues/of-team.ts'
 import { usualView } from '../screens/issues/view.ts'
+import { statusOf } from '../screens/issues/words.tsx'
 import { hasWords } from '../parts/plain.ts'
 import { answerDraft, choiceOf } from '../parts/question.tsx'
 import { checkDrafts } from '../parts/verdict.tsx'
@@ -182,7 +184,7 @@ function MadeUpPhone({ show }: { show: Show }) {
   const [filed, setFiled] = useState<Readonly<Record<string, typeof draft>>>({})
   const [typed, setTyped] = useState(query.get('typed') ?? '')
   const [prefs, setPrefs] = useState<PhonePrefs>(usualPrefs)
-  const [tell, setTell] = useState<Hears>('needs_me')
+  const [tell, setTell] = useState<Record<string, Hears>>({})
   const [part, setPart] = useState<InboxPart>('matters')
   const [awayNow, setAway] = useState(away)
   const [finds, setFinds] = useState(hits)
@@ -392,13 +394,22 @@ function MadeUpPhone({ show }: { show: Show }) {
     setWaits((now) => [...now, { id, at: NOW, ...more, ...(isMac !== 'here' && { takeBack: () => undefined }) }])
     return id
   }
+  const data = show.issues?.known ?? known
   /** What the owner picks shows at once, on its page and in the list. */
   const change = (id: string, made: IssueChange) => {
     did('change', id, JSON.stringify(made))
-    const put = (some: Partial<IssueView>) => { setIssue((now) => { const one = now[id]; return one ? { ...now, [id]: { ...one, ...some } } : now }) }
+    const put = (some: Partial<IssueActions['issue']>) => {
+      setIssue((now) => { const one = now[id]; return one ? { ...now, [id]: { ...one, ...some } } : now })
+      // The list keeps status and label numbers, the page their names.
+      setRows((now) => now.map((row) => row.id !== id ? row : {
+        ...row, ...some,
+        status: made.is === 'status' ? made.to : row.status,
+        labels: made.is === 'labels' ? made.to : row.labels,
+      }))
+    }
     switch (made.is) {
       case 'status': {
-        const status = choices.statuses.find((one) => one.id === made.to)
+        const status = data.teams.flatMap((team) => team.statuses).find((one) => one.id === made.to)
         if (status) put({ status: status.name, status_kind: status.kind })
         break
       }
@@ -406,9 +417,25 @@ function MadeUpPhone({ show }: { show: Show }) {
       case 'due': put({ due_on: made.to }); break
       case 'project': put({ project: made.to }); break
       case 'labels': put({ labels: made.to.flatMap((one) => choices.labels.filter((label) => label.id === one).map(labelInFull)) }); break
-      case 'tell': setTell(made.to); break
+      case 'tell': setTell({ ...tell, [id]: made.to }); break
       case 'end_claim': put({ claim: null }); break
       case 'trash': setRows((now) => now.filter((row) => row.id !== id)); goTo('issues'); break
+    }
+  }
+  const issueFor = (href: string): IssueActions | undefined => {
+    const row = rows.find(({ id }) => to.issue(id) === href)
+    if (!row) return
+    const { id, team } = row
+    return {
+      issue: issue[id] ?? { ...row, status: statusOf(row, data), labels: data.labels.filter((one) => row.labels.includes(one.id)).map(labelInFull) },
+      choices: {
+        ...choices,
+        statuses: data.teams.find((one) => one.prefix === team)?.statuses ?? [],
+        labels: data.labels.filter((one) => one.team === null || one.team === team),
+        projects: data.projects.filter((one) => isOfTeam(one, team)),
+      },
+      tell: tell[id] ?? 'needs_me',
+      onChange: (made) => { change(id, made) },
     }
   }
   const say = (id: string, text: string, then: () => void, from: readonly [about: string, name: string] = [id, COMMENT]) => { ask(from[0], `comment ${id} ${text}`, () => { then(); const sent = wait({ is: 'comment', issue: id, says: text }); setSentFrom((now) => ({ ...now, [sent]: from })) }) }
@@ -442,15 +469,15 @@ function MadeUpPhone({ show }: { show: Show }) {
         />
       )
     },
-    issues: () => <Issues around={around} rows={rows} known={show.issues?.known ?? known} members={crew} view={view} onView={setView} />,
+    issues: () => <Issues around={around} rows={rows} known={data} members={crew} view={view} onView={setView} />,
     issue: () => {
       const one = issue[name]
       const sample = [usualIssue, check, outside, stuck].find((some) => some.issue.id === name)
-      if (!one) return <Issues around={around} rows={rows} known={show.issues?.known ?? known} members={crew} view={view} onView={setView} />
+      if (!one) return <Issues around={around} rows={rows} known={data} members={crew} view={view} onView={setView} />
       return (
         <WithDrafts of={name}>{(writing) => (
           <Issue
-            around={around} issue={one} history={sample?.history ?? []} isMore choices={choices} crew={faces} tell={tell} writing={writing} sending={sendingOf(name)}
+            around={around} issue={one} history={sample?.history ?? []} isMore choices={choices} crew={faces} tell={tell[name] ?? 'needs_me'} writing={writing} sending={sendingOf(name)}
             onChange={(made) => { change(name, made) }} onComment={(text, then) => { say(name, text, then) }} proof={proof} onFetch={bring} onOpen={open}
           />
         )}</WithDrafts>
@@ -510,7 +537,7 @@ function MadeUpPhone({ show }: { show: Show }) {
     ),
     gone: () => <Gone pair="#scan" />,
   }
-  return pages[place ?? '']?.() ?? pages['waiting']?.()
+  return <Phone edges={query.has('real') ? undefined : edges} issueFor={issueFor}>{pages[place ?? '']?.() ?? pages['waiting']?.()}</Phone>
 }
 
 /** A film from the gallery, or a picture that is drawn here. Both as bytes of the page's own. */
@@ -550,12 +577,12 @@ export function PhoneScreens() {
       <MadeUpPhone show={found} />
     </LinksProvider>
   )
-  if (query.has('real')) return <div className="phone-page"><Phone>{inside}</Phone></div>
+  if (query.has('real')) return <div className="phone-page">{inside}</div>
   return (
     <div className="phone-list">
       <div className="phone-frame" data-small={isSmall || undefined} style={size}>
         <div className="phone-frame-top" aria-hidden="true" style={{ height: edges.top }}><span>2:47</span><span className="phone-frame-battery" /></div>
-        <Phone edges={edges}>{inside}</Phone>
+        {inside}
         {keyboard > 0 && <div className="phone-frame-keys" aria-hidden="true" style={{ height: keyboard }}>The keyboard</div>}
         {edges.bottom > 0 && <div className="phone-frame-home" aria-hidden="true" />}
       </div>

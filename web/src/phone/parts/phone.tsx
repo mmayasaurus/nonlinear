@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { UNSAFE_PortalProvider as PortalProvider } from 'react-aria/PortalProvider'
-import { HeldRow } from '../../parts/actions/phone.tsx'
+import { HeldRow, type IssueFor } from '../../parts/actions/phone.tsx'
 import '../phone.css'
 
 /** What is in the way at the edges, in pixels. Only the gallery gives it: on an iPhone it comes
@@ -50,7 +50,7 @@ function useKeyboard(isGiven: boolean) {
 
 /** Around every screen of the phone: as high as what can be seen, without what the keyboard
     covers. Nothing in it stands behind the notch or the home bar. */
-export function Phone({ children, edges }: { children: ReactNode; edges?: Edges }) {
+export function Phone({ children, edges, issueFor }: { children: ReactNode; edges?: Edges | undefined; issueFor?: IssueFor }) {
   const ground = useRef<HTMLElement>(null)
   const seen = useKeyboard(edges !== undefined)
   const keyboard = edges?.keyboard ?? seen.below
@@ -74,7 +74,7 @@ export function Phone({ children, edges }: { children: ReactNode; edges?: Edges 
     <div ref={bringField} className="phone" data-keyboard={isUp || undefined} style={style}>
       {/* A sheet comes up over the phone's own page, and not over the whole window. In the
           gallery the two are different. */}
-      <PortalProvider getContainer={() => ground.current}>{children}<HeldRow ground={ground} /></PortalProvider>
+      <PortalProvider getContainer={() => ground.current}>{children}<HeldRow ground={ground} issueFor={issueFor} /></PortalProvider>
     </div>
   )
 }

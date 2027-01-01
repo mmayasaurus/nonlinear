@@ -1,6 +1,27 @@
 import { readFileSync } from 'node:fs'
 import { expect, test } from 'vitest'
-import { addressOfTab, begin, change, current, saved, type Resume } from './history.ts'
+import { addressOfTab, begin, change, current, mirror, saved, type Resume } from './history.ts'
+
+test('browser Back and Forward return to the visits on either side of a tab switch', () => {
+  const browser = mirror(0)
+  let row = begin('/waiting')
+  browser.show(current(row), false)
+  row = change(row, { push: '/inbox' })
+  browser.show(current(row), true)
+  const first = row.active
+  row = change(row, { open: '/crew' })
+  const second = row.active
+  const back = browser.show(current(row), false)
+  row = change(row, { push: '/preferences' })
+  browser.show(current(row), true)
+  row = change(row, { select: first })
+  const forward = browser.show(current(row), false)
+  row = browser.pop(row, back)
+  expect([row.active, addressOfTab(current(row))]).toEqual([second, '/crew'])
+  browser.show(current(row), false)
+  row = browser.pop(row, forward)
+  expect([row.active, addressOfTab(current(row))]).toEqual([first, '/inbox'])
+})
 
 test('every address can have its own history and the last twenty closed tabs come back in order', () => {
   const addresses = readFileSync(new URL('../addresses.txt', import.meta.url), 'utf8').trim().split('\n')

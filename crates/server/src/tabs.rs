@@ -49,9 +49,15 @@ fn read(store: &Store) -> Option<Windows> {
 impl Tabs {
     pub(crate) fn get(&self, store: &Store, window: Option<u32>) -> Value {
         let mut next = self.next.lock().unwrap_or_else(PoisonError::into_inner);
-        let id = window.unwrap_or(*next);
-        *next = (*next).max(id.saturating_add(1));
         let mut all = read(store);
+        let id = window.unwrap_or_else(|| {
+            // A saved window may not have called in yet after a restart.
+            while all.as_ref().is_some_and(|rows| rows.contains_key(&*next)) {
+                *next += 1;
+            }
+            *next
+        });
+        *next = (*next).max(id.saturating_add(1));
         let broken = all.is_none() && store.dir().join(TABS_FILE).symlink_metadata().is_ok();
         json!({"window": id, "layout": all.as_mut().and_then(|rows| rows.remove(&id)), "broken": broken})
     }
@@ -75,7 +81,7 @@ impl Tabs {
             }
             // A save can finish after a reload has already saved the next page.
             if let Some(last) = all.get(&window).and_then(|row| row.revision)
-                && layout.revision <= Some(last)
+                && layout.revision.is_some_and(|new| new <= last)
             {
                 return Ok(());
             }

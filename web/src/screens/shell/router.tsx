@@ -135,7 +135,7 @@ export function Router({ children, preview = false }: { children: ReactNode; pre
       }
       const pop = () => {
         const index = readEntry('physical')
-        row = browser.pop(row, typeof index === 'number' ? index : hrefNow())
+        row = browser.pop(row, typeof index === 'number' ? index : hrefNow(), onReload)
         show(NavigationType.Pop)
       }
       window.addEventListener('popstate', pop, listening)
