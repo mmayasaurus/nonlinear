@@ -257,7 +257,8 @@ fn signing_in_runs_only_fixed_commands() {
         assert_eq!(first, format!("terminal Sign in to {name}.command 700"));
         // Agents may write into the Mac's temporary folder, and this is run outside of their sandbox.
         let ran = b.noted.ran.lock().unwrap()[0].clone();
-        assert!(ran.starts_with(&b.mac.data), "{}", ran.display());
+        let closed = b.mac.data.join("scratch");
+        assert!(ran.starts_with(closed), "{}", ran.display());
         assert!(
             text.starts_with(if to == SignInTo::GitHub {
                 "#!/bin/sh\n"

@@ -160,7 +160,7 @@ pub enum Op {
         /// Only this part of it.
         #[serde(default)]
         part: Option<String>,
-        /// All of it, for a file that a browser opens. Refused if it could do anything there.
+        /// For a file that a browser opens. Refused if it could do anything there.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         to_save: Option<bool>,
     },

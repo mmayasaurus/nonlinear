@@ -186,12 +186,8 @@ impl<'a> Folder<'a> {
     }
 
     fn no_answer(&self) -> Refusal {
-        self.unless_late(unavailable())
-    }
-
-    fn unless_late(&self, why: Refusal) -> Refusal {
         if Instant::now() < self.until {
-            return why;
+            return unavailable();
         }
         Refusal::invalid(
             "Git took too long to compare this folder. Nonlinear will try again in a moment.",
@@ -324,7 +320,7 @@ impl<'a> Folder<'a> {
         let scratch = scratch_folder(self.data).map_err(|_| Refusal::invalid(NO_ROOM))?;
         self.git
             .make_empty(scratch.path(), &self.format, self.until)
-            .ok_or_else(|| self.unless_late(Refusal::invalid(NO_ROOM)))?;
+            .ok_or_else(|| self.no_answer())?;
         said.unstaged = self
             .git
             .unstaged(scratch.path(), &self.index, of, LIST, self.until)

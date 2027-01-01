@@ -268,7 +268,9 @@ impl Git<'_> {
             ..*self
         };
         let format = format!("--object-format={format}");
-        let init = ["init", "-q", "--bare", "--template=", &format];
+        // `scratch.rs` in the core knows the files of this kind, and git can have another usual one.
+        let files = "init.defaultRefFormat=files";
+        let init = ["-c", files, "init", "-q", "--bare", "--template=", &format];
         made.read(&init, 4096, until).map(drop)
     }
 

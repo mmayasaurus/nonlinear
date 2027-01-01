@@ -1063,8 +1063,10 @@ async fn git_goes_by_no_folder_that_an_agent_can_write_to() {
     stand_in(
         &script,
         &format!(
-            "echo \"$GIT_DIR\" >> '{}'\nexec git \"$@\"",
-            asked.display()
+            "echo \"$GIT_DIR\" >> '{}'\n\
+             case \" $* \" in *\" init \"*) [ ! -e '{}' ] || exit 1 ;; esac\nexec git \"$@\"",
+            asked.display(),
+            dir.path().join("fails").display()
         ),
     );
     let window = Window::new(Arc::new(StandIn::default()), CopyKind::Test).unwrap();
@@ -1089,15 +1091,22 @@ async fn git_goes_by_no_folder_that_an_agent_can_write_to() {
     let before = folders();
     assert!(!before.is_empty());
     for folder in &before {
-        assert!(Path::new(folder).starts_with(&data), "{folder}");
+        assert!(
+            Path::new(folder).starts_with(data.join("scratch")),
+            "{folder}"
+        );
     }
+    let look = json!({"id": code.id, "folder": code.folder, "against": "start"});
+    let ask = json!({"window": {"code_look": look}});
+    // A git that fails is no full disk.
+    fs::write(dir.path().join("fails"), "").unwrap();
+    let why = code.s.call(&code.window, ask.clone()).await.refused(400);
+    assert!(why.contains("Git") && !why.contains("data folder"), "{why}");
     // If nothing can be written there, it says so and takes no other folder.
     fs::remove_dir(data.join("scratch")).unwrap();
     fs::write(data.join("scratch"), "in the way").unwrap();
-    let look = json!({"id": code.id, "folder": code.folder, "against": "start"});
-    let ask = json!({"window": {"code_look": look}});
     let why = code.s.call(&code.window, ask).await.refused(400);
-    assert!(why.to_string().contains("data folder"), "{why}");
+    assert!(why.contains("data folder"), "{why}");
     assert_eq!(folders(), before);
 }
 

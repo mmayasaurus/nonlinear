@@ -276,14 +276,13 @@ fn settled(mut html: String) -> Result<(String, Document), CoreError> {
     ))
 }
 
-/// A kept screen for a file that a browser opens, without the locks of our own frame. Screens from
-/// before were looked at only twice.
-pub(super) fn to_save(html: &str) -> Result<String, CoreError> {
-    let settled = settled(html.into());
-    settled.map(|(html, _)| html).map_err(|_| {
+/// Whether a kept screen, or a part of one, may go into a file that a browser opens, without the
+/// locks of our own frame. Screens from before were looked at only twice.
+pub(super) fn may_be_saved(html: &str) -> Result<(), CoreError> {
+    settled(html.into()).map(drop).map_err(|_| {
         invalid(
             "This screen can’t be saved as HTML because a browser might read its code differently. \
-             Save it as PNG or SVG instead.",
+             Save it as a picture instead.",
         )
     })
 }
@@ -718,7 +717,7 @@ mod tests {
         assert!(read(late).is_err());
         // One that was kept before that was looked at is refused once it is saved as a file.
         let kept = "<html><head></head><body><p>Here</p><math><mtext><mglyph><style></style></mglyph><malignmark><xmp><meta http-equiv=refresh content=\"0;url=https://no.example/\"></style>x</mglyph><table></table></mtext></math></body></html></xmp></malignmark><table></table></mtext></math></body></html>";
-        assert!(to_save(kept).is_err());
+        assert!(may_be_saved(kept).is_err());
         // What stood on both sides of it doesn't become one word.
         assert_eq!(css::clean("u@import 'x';rl(y)").unwrap().0, "u rl(y)");
         // One picture in the brackets, and nothing beside it.
@@ -731,7 +730,7 @@ mod tests {
             </style></head><body><p style=\"color:var(--a)\">Hi</p><svg><use href=\"#a\"></use></svg></body></html>";
         let page = read(fine).unwrap();
         assert_eq!((page.html.as_str(), page.left_out.len()), (fine, 0));
-        assert_eq!(to_save(fine).unwrap(), fine);
+        assert!(may_be_saved(fine).is_ok());
     }
 
     /// A small file can stand for a page that takes all of the memory.

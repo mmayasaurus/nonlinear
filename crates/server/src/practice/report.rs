@@ -1,12 +1,13 @@
 //! The comparison belongs to the copy it was made with, even after local edits.
 use super::{App, Refusal, everyday_only, expect_since, note, ordinary, problem, read_only};
-use nonlinear_core::{CoreError, LINEAR};
+use nonlinear_core::{CoreError, LINEAR, Scratch, scratch_folder};
 use nonlinear_wire::{
     Ms, PracticeFrom, PracticeLine, PracticeMissing, PracticeOdd, PracticeReport, practice_folder,
 };
 use rusqlite::OptionalExtension;
 use serde_json::{Value, json};
-use std::{fs, io::Write, path::Path};
+use std::fs;
+use std::path::{Path, PathBuf};
 
 const MARKDOWN: &str = "comparison.md";
 const PARTS: &str = "comparison.json";
@@ -92,7 +93,7 @@ pub(super) fn read(folder: &Path) -> Result<Value, Refusal> {
     Ok(json!(parts))
 }
 
-pub(crate) fn for_saving(app: &App, since: Ms) -> Result<tempfile::NamedTempFile, Refusal> {
+pub(crate) fn for_saving(app: &App, since: Ms) -> Result<(Scratch, PathBuf), Refusal> {
     if app.linear_keys().is_none() {
         return Err(everyday_only());
     }
@@ -100,10 +101,10 @@ pub(crate) fn for_saving(app: &App, since: Ms) -> Result<tempfile::NamedTempFile
     let folder = practice_folder(app.store.dir());
     expect_since(note(&folder)?.as_ref(), Some(since))?;
     // A replacement can happen while the save dialog is open.
-    let mut copy = nonlinear_core::scratch_file(app.store.dir())?;
-    copy.write_all(markdown(&folder)?.as_bytes())
-        .map_err(super::fill::disk)?;
-    Ok(copy)
+    let copy = scratch_folder(app.store.dir())?;
+    let path = copy.path().join("Practice.md");
+    fs::write(&path, markdown(&folder)?).map_err(super::fill::disk)?;
+    Ok((copy, path))
 }
 
 pub(super) fn issue_url(app: &App, id: &str, since: Option<Ms>) -> Result<Value, Refusal> {

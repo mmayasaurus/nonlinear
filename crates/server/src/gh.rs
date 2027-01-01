@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::Duration;
 
-use nonlinear_core::{is_repo_name, scratch_file};
+use nonlinear_core::{is_repo_name, scratch_folder};
 use rustix::process::{Pid, Signal, kill_process};
 use tokio::task;
 use tokio::time::{Instant, sleep};
@@ -320,19 +320,24 @@ fn start(
     input: Option<&str>,
 ) -> std::io::Result<Running> {
     // `gh` asks what stands in the one and we go by the other, so nobody else may get at them.
-    let file = || {
-        let file = scratch_file(data).map_err(std::io::Error::other)?;
-        Ok::<_, std::io::Error>(file.into_file())
+    // Their names go with the folder before it is started, and what is in them once nobody has
+    // them open.
+    let folder = scratch_folder(data).map_err(std::io::Error::other)?;
+    let file = |name| {
+        let mut new = File::options();
+        new.read(true).write(true).create_new(true);
+        new.open(folder.path().join(name))
     };
-    let printed = file()?;
+    let printed = file("answered")?;
     let stdin = if let Some(input) = input {
-        let mut file = file()?;
+        let mut file = file("asked")?;
         file.write_all(input.as_bytes())?;
         file.rewind()?;
         Stdio::from(file)
     } else {
         Stdio::null()
     };
+    drop(folder);
     let mut command = Command::new(program);
     for name in TAKEN_OUT {
         command.env_remove(name);

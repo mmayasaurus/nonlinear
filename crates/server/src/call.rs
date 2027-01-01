@@ -1233,7 +1233,7 @@ impl Asked<'_> {
                 part,
                 to_save,
             } => value(if to_save == Some(true) {
-                store.screen_to_save(ctx.actor, canvas, &thing, version)
+                store.screen_to_save(ctx.actor, canvas, &thing, version, part.as_deref())
             } else {
                 store.screen_view(ctx.actor, canvas, &thing, version, part.as_deref())
             }),

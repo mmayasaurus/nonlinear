@@ -599,9 +599,10 @@ impl Store {
         canvas: i64,
         said: &str,
         version: Option<u32>,
+        part: Option<&str>,
     ) -> Result<ScreenView, CoreError> {
-        let mut view = self.screen_view(actor, canvas, said, version, None)?;
-        view.html = html::to_save(&view.html)?;
+        let view = self.screen_view(actor, canvas, said, version, part)?;
+        html::may_be_saved(&view.html)?;
         Ok(view)
     }
 
