@@ -555,7 +555,14 @@ fn lines(
             ],
             None if matches!(
                 what.as_str(),
-                "docs_folder.change" | "page.new" | "page.version" | "page.change" | "page.move"
+                "docs_folder.change"
+                    | "docs_folder.permission"
+                    | "docs_folder.kept"
+                    | "docs_folder.written"
+                    | "page.new"
+                    | "page.version"
+                    | "page.change"
+                    | "page.move"
             ) =>
             {
                 [
@@ -984,7 +991,7 @@ fn words(
         }
         "ask.answer" | "ask.reopen" | "ask.report" => text("answer"),
         "triage.told" | "ask.told" | "claim.told" | "room.told" | "house_rule.told"
-        | "vote.told" | "code.heard" | "crew.key" => crew()?,
+        | "vote.told" | "canvas.heard" | "code.heard" | "crew.key" => crew()?,
         // Who was asked and who has voted, never what anybody said.
         "vote.ask" => people(conn, &side["asked"])?,
         "vote.say" => side["again"].as_bool().map(|again| {
@@ -1025,7 +1032,11 @@ fn words(
             .map(|n| nonlinear_wire::counted(n, "message"))
             .or_else(|| text("upto").map(|id| format!("Through {id}"))),
         "brain.add" => fact(conn, event, number("brain"))?,
-        "docs_folder.add" | "docs_folder.change" => number("docs_folder")
+        "docs_folder.add"
+        | "docs_folder.change"
+        | "docs_folder.permission"
+        | "docs_folder.kept"
+        | "docs_folder.written" => number("docs_folder")
             .map(|id| {
                 one(
                     conn,
@@ -1121,9 +1132,8 @@ fn words(
         "canvas.new" | "canvas.change" | "canvas.issue" => {
             number("canvas").map(|id| format!("Canvas {id}"))
         }
-        "note.add" | "note.answer" | "note.issue" | "note.place" | "note.settle" | "note.seen" => {
-            number("note").map(|id| format!("Note {id}"))
-        }
+        "note.add" | "note.answer" | "note.issue" | "note.pin" | "note.place" | "note.settle"
+        | "note.seen" => number("note").map(|id| format!("Note {id}")),
         "chat.keep" => {
             let mut time = match side["days"].as_u64() {
                 Some(1) => "1 day".into(),

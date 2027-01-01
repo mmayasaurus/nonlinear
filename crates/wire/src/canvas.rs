@@ -264,6 +264,9 @@ pub struct CanvasNews {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "types", ts(optional))]
     pub issue: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub page: Option<i64>,
 }
 
 /// HTML and CSS on a canvas. A name that is taken there means a new version of that screen, which
@@ -294,6 +297,10 @@ pub struct PutScreen {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct ScreenSaved {
+    /// The intervening version kept separately when the edits overlapped.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub separate: Option<u32>,
     pub change: i64,
     pub event: i64,
     pub thing: u32,
@@ -336,16 +343,24 @@ pub struct ScreenVersion {
     pub at: crate::Ms,
 }
 
-/// A small change by hand to one part. It makes a new version.
+/// One version from all the changes made by hand since the owner began editing.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(deny_unknown_fields)]
 pub struct ChangePart {
     pub canvas: i64,
     pub thing: u32,
-    /// The version that was looked at. Another one by now, and nothing is changed.
     pub version: u32,
-    pub part: String,
+    pub edits: Vec<PartEdit>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(deny_unknown_fields)]
+pub struct PartEdit {
+    /// Both must identify the same part in the original version.
+    pub name: String,
+    pub path: String,
     pub to: PartTo,
 }
 
@@ -358,6 +373,22 @@ pub enum PartTo {
     TextColor(Option<String>),
     Background(Option<String>),
     Hidden(bool),
+    Style {
+        property: String,
+        value: String,
+    },
+    Picture(String),
+    Arrange(ArrangePart),
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum ArrangePart {
+    Up,
+    Down,
+    Copy,
+    Remove,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

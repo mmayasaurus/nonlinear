@@ -146,7 +146,7 @@ function OneCanvas({ has, count, isOff }: { has: string | null; count: number; i
       onFindPlace={setTyped}
       links={[{ link: { to: { issue: 'TST-9' }, thing: null }, name: 'TST-9 Drag a card between columns', href: '/issue/TST-9' }]}
       onTakeOff={() => Promise.resolve()}
-      getScreen={(thing) => server.screen(thing)}
+      getScreen={(thing, { version } = {}) => server.screen(thing, version)}
       look={look}
       project="Phone app"
       onLook={(to, from) => {
@@ -156,12 +156,16 @@ function OneCanvas({ has, count, isOff }: { has: string | null; count: number; i
       }}
       onAskOpinions={({ asks, ...of }) => server.askOpinions(asks, of)}
       onAskScreens={(ask) => server.askScreens(ask)}
-      onPart={(change) => server.changePart(change)}
+      onPin={(id, _, spot) => {
+        server.changeNote(id, () => ({ found: 'sure', pin: { canvas: { canvas: server.row.id, spot } } }))
+        return Promise.resolve()
+      }}
+      onPart={(change, _, saved) => server.changePart(change).then(saved)}
       onScreenBack={(thing, version) => server.screenBack(thing, version)}
       useDrafts={store.useDrafts}
       getPicture={(sha) => { const file = server.files.get(sha); return file ? asPicture(new Blob([file])) : Promise.reject(new Error('It is not there.')) }}
       keepPicture={(file) => server.addFile(file)}
-      onNote={(note) => server.note(note)}
+      onNote={(note, saved) => server.note(note).then((id) => { saved?.(); return id })}
       onAnswer={(note, text) => server.reply(note, 'owner', text)}
       onSettle={(note, settled) => server.settle(note, settled)}
       onTrashNote={(note) => { server.changeNote(note, () => null); return Promise.resolve() }}

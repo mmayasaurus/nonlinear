@@ -25,6 +25,7 @@ export function leadsTo({ kind, id, file, project, match, comment, place }: Sear
     const slash = id.indexOf('/')
     return folderHref(Number(id.slice(0, slash)), id.slice(slash + 1)) + passage
   }
+  if (kind === 'page_note' && at && isBuilt('/docs')) return `${pageHref({ project, id: Number(id) })}&note=${String(at.id)}`
   if (kind === 'page' && isBuilt('/docs')) return pageHref({ project, id: Number(id) }) + passage
   if (kind === 'chat' && isBuilt('/chats')) return `/chats?chat=${id}${at && at.id > 0 ? `&said=${String(at.id)}&words=${encodeURIComponent(words)}` : ''}`
   if (kind === 'code_note' && at && isBuilt(ISSUE)) return `${addressOf(ISSUE, { issue: id })}?view=code&note=${String(at.id)}`

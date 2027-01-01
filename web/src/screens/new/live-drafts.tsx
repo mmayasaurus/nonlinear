@@ -51,7 +51,8 @@ export function LiveDrafts() {
     const { id, about, at } = thing
     const said = saidOf(thing, known, now.begins, welcome)
     const isPage = /^page-\d+$/.test(about)
-    const page = isPage ? pages?.find(({ id }) => about === `page-${String(id)}`) : undefined
+    const doc = isPage ? about.slice(5) : said.at?.choices?.['doc']
+    const page = doc && pages?.find(({ id }) => String(id) === doc)
     const missing = /^initiative-[1-9]\d*$/.test(about) && roadmap && !roadmap.initiatives.some(({ id }) => about === `initiative-${String(id)}`)
     const isRule = /^rule-\d+$/.test(about)
     const rule = isRule ? rules?.rules.find(({ id }) => about === `rule-${String(id)}`) : undefined
@@ -61,9 +62,12 @@ export function LiveDrafts() {
     const first = rule?.is_for[0]
     const destination = first && first !== 'everybody' && said.at ? { ...said.at, choices: { for: keyOf(first) } } : said.at
     const isNew = idOfNew(about) !== undefined
-    const to = isStill || isGone ? undefined : page && isBuilt('/docs') ? pageHref(page) : destinationOf(destination, isBuilt)
+    const note = destination?.choices?.['note']
+    const to = isStill || isGone ? undefined : page && isBuilt('/docs')
+      ? pageHref(page) + (note ? `&note=${encodeURIComponent(note)}` : '')
+      : destinationOf(destination, isBuilt)
     return {
-      id, title: page ? `Draft for “${page.name}”` : said.title, words: said.words, savedAt: at,
+      id, title: isPage && page && !note ? `Draft for “${page.name}”` : said.title, words: said.words, savedAt: at,
       refused: now.refused[id],
       isUnclear: id in now.unclear,
       gone: isGone ? (isPage ? 'This page is in Trash or was removed. Your draft is still here.' : isAutomationGone ? 'Your draft is still here. Restore the automation from Trash to keep editing.' : isRule ? 'This rule is in Trash or was removed. Your draft is still here.' : about.startsWith('chat-') ? 'This chat is in Trash or was removed. Your draft is still here.' : isIssue(about) ? `${about} is in Trash or was removed. Your draft is still here.` : 'The original item is gone. Your draft is still here.') : undefined,

@@ -20,11 +20,21 @@ pub struct Report {
     pub other_answers: usize,
 }
 
+fn fits(size: u64, free: Option<u64>) -> Result<(), &'static str> {
+    if free.is_some_and(|bytes| size > bytes) {
+        return Err(
+            "There isn’t enough free memory to read this file. Close other apps and try again.",
+        );
+    }
+    Ok(())
+}
+
 /// A single pass. Top-level arrays and JSON Lines are read as a stream.
 /// Files in a ZIP never acquire paths, even if the archive names one.
 pub fn read(
     input: impl Read + Seek,
     plain_html: fn(&str) -> String,
+    free: Option<u64>,
     allow_archive: impl FnOnce(u64) -> bool,
     mut each: impl FnMut(OldTalk),
 ) -> Result<Report, &'static str> {
@@ -37,6 +47,9 @@ pub fn read(
         // expand past what the directory said when they chose it.
         if archive.has_overlapping_entries().map_err(|_| BROKEN)? {
             return Err(LARGE);
+        }
+        if archive.index_for_name("chat_session_index.json").is_some() {
+            return deepseek(&mut archive, free, allow_archive, &mut each);
         }
         let mut total = 0_u64;
         let mut files = Vec::new();
@@ -58,11 +71,9 @@ pub fn read(
                 files.push(i);
             }
         }
+        fits(total, free)?;
         if !allow_archive(total) {
             return Err(CANCELLED);
-        }
-        if archive.index_for_name("chat_session_index.json").is_some() {
-            return deepseek(&mut archive, &mut each);
         }
         for i in files {
             let Ok(file) = archive.by_index(i) else {
@@ -79,22 +90,22 @@ pub fn read(
             }
         }
     } else {
-        let first = first_byte(&mut input)?;
-        if matches!(first, b'[' | b'{') {
-            records(&mut input, &mut report, plain_html, &mut each)?;
+        let size = input.seek(std::io::SeekFrom::End(0)).map_err(|_| BROKEN)?;
+        fits(size, free)?;
+        if !allow_archive(size) {
+            return Err(CANCELLED);
+        }
+        input.rewind().map_err(|_| BROKEN)?;
+        let mut part = BufReader::new(input.take(size.checked_add(1).ok_or(BROKEN)?));
+        if matches!(first_byte(&mut part)?, b'[' | b'{') {
+            records(&mut part, &mut report, plain_html, &mut each)?;
         } else {
             let mut words = String::new();
-            let size = input.seek(std::io::SeekFrom::End(0)).map_err(|_| BROKEN)?;
-            if !allow_archive(size) {
-                return Err(CANCELLED);
-            }
-            input.rewind().map_err(|_| BROKEN)?;
-            let mut part = input.take(size.saturating_add(1));
             part.read_to_string(&mut words).map_err(|_| BROKEN)?;
-            if part.limit() == 0 {
-                return Err(BROKEN);
-            }
             each(paste(&words)?);
+        }
+        if part.get_ref().limit() == 0 {
+            return Err(BROKEN);
         }
     }
     Ok(report)
@@ -104,13 +115,18 @@ pub fn read(
 // counts, never a JSON attachment in the same archive.
 fn deepseek(
     archive: &mut ZipArchive<impl Read + Seek>,
+    free: Option<u64>,
+    approve: impl FnOnce(u64) -> bool,
     each: &mut impl FnMut(OldTalk),
 ) -> Result<Report, &'static str> {
-    let mut read = |path: &str| -> Result<Value, &'static str> {
+    fn size(archive: &mut ZipArchive<impl Read + Seek>, path: &str) -> Option<u64> {
+        let index = archive.index_for_name(path)?;
+        let file = archive.by_index_raw(index).ok()?;
+        (file.is_file() && !file.is_symlink() && file.enclosed_name().is_some())
+            .then(|| file.size())
+    }
+    fn read(archive: &mut ZipArchive<impl Read + Seek>, path: &str) -> Result<Value, &'static str> {
         let file = archive.by_name(path).map_err(|_| BROKEN)?;
-        if !file.is_file() || file.is_symlink() || file.enclosed_name().is_none() {
-            return Err(BROKEN);
-        }
         let size = file.size().checked_add(1).ok_or(LARGE)?;
         let mut part = BufReader::new(file.take(size));
         let value = serde_json::from_reader(&mut part).map_err(|_| BROKEN);
@@ -118,11 +134,16 @@ fn deepseek(
             return Err(LARGE);
         }
         value
-    };
-    if read("manifest.json")?["export_format_version"] != 3 {
+    }
+    let mut total = size(archive, "manifest.json")
+        .ok_or(BROKEN)?
+        .checked_add(size(archive, "chat_session_index.json").ok_or(BROKEN)?)
+        .ok_or(LARGE)?;
+    fits(total, free)?;
+    if read(archive, "manifest.json")?["export_format_version"] != 3 {
         return Err("Nonlinear reads version 3 of DeepSeek exports. Paste a conversation instead.");
     }
-    let index = read("chat_session_index.json")?;
+    let index = read(archive, "chat_session_index.json")?;
     let rows = index
         .as_array()
         .or_else(|| index["chat_sessions"].as_array())
@@ -130,6 +151,7 @@ fn deepseek(
         .ok_or(BROKEN)?;
     let mut report = Report::default();
     let mut seen = HashSet::new();
+    let mut files = Vec::new();
     for row in rows {
         let Some(path) = row["export_path"].as_str().filter(|path| {
             path.strip_prefix("chat_sessions/")
@@ -139,7 +161,19 @@ fn deepseek(
             report.unreadable += 1;
             continue;
         };
-        let one = match read(path) {
+        let Some(bytes) = size(archive, path) else {
+            report.unreadable += 1;
+            continue;
+        };
+        total = total.checked_add(bytes).ok_or(LARGE)?;
+        files.push((row, path));
+    }
+    fits(total, free)?;
+    if !approve(total) {
+        return Err(CANCELLED);
+    }
+    for (row, path) in files {
+        let one = match read(archive, path) {
             Err(LARGE) => return Err(LARGE),
             Err(_) => None,
             Ok(value) => deepseek_branch(&value, row, &mut report),

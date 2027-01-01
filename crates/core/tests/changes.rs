@@ -1169,6 +1169,42 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         },
         &[("owner", "note.add", "", "Note 2")],
     );
+    let screen = json!({"canvas":1,"name":"Choice","html":"<button data-name=go>Yes</button>"});
+    says(
+        &|| {
+            b.store
+                .put_screen(&ctx(0), serde_json::from_value(screen.clone()).unwrap())
+                .unwrap();
+        },
+        &[("agent-a", "canvas.change", "", "Canvas 1")],
+    );
+    let from =
+        serde_json::from_value(json!({"change":0,"mark":{"point":{"x":0,"y":0}},"on":[]})).unwrap();
+    let to = serde_json::from_value(json!({"change":2,"mark":{"box":{"x":0,"y":0,"w":5,"h":6}},"on":[{"thing":2,"within":{"x":0,"y":0,"w":1,"h":1}}]})).unwrap();
+    assert!(b.store.pin_note(&ctx(0), 1, 1, &from, &to).is_err());
+    says(
+        &|| b.store.pin_note(&owner(), 1, 1, &from, &to).unwrap(),
+        &[("owner", "note.pin", "Note 1", "Note 1")],
+    );
+    assert!(b.store.pin_note(&owner(), 1, 1, &from, &to).is_err());
+    let hand = json!({"canvas":1,"thing":2,"version":1,"edits":[{"name":"go","path":"0","to":{"text":"Next"}}]});
+    says(
+        &|| {
+            b.store
+                .change_part(&owner(), serde_json::from_value(hand.clone()).unwrap())
+                .unwrap();
+        },
+        &[("owner", "canvas.change", "", "Canvas 1")],
+    );
+    says(
+        &|| {
+            let mut notice = b.store.notice_for(id(0)).unwrap().unwrap();
+            assert!(notice.line.contains("by hand") && notice.line.contains("Next"));
+            notice.notes.clear();
+            b.store.told(id(0), &notice).unwrap();
+        },
+        &[("system", "canvas.heard", "", "agent-a")],
+    );
     let spot = nonlinear_wire::CodeSpot {
         issue: two.into(),
         folder: "f".into(),
@@ -1937,7 +1973,7 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         &[("owner", "mac_engine.change", "", "Splash")],
     );
 
-    let (_dir, picked) = common::bin::pick_docs_folder(b);
+    let (dir, picked) = common::bin::pick_docs_folder(b);
     let name = picked.name.as_str();
     says(
         &|| {
@@ -1959,6 +1995,54 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
             )
         },
         &[("owner", "docs_folder.change", "", name)],
+    );
+    let folder = b.store.docs_folders(&owner()).unwrap().remove(0);
+    says(
+        &|| {
+            done(
+                b.store
+                    .save_docs_folder(
+                        &owner(),
+                        &folder,
+                        nonlinear_core::docs_folders::DocsSettings {
+                            hidden: true,
+                            write: true,
+                            ..Default::default()
+                        },
+                        false,
+                        &folder.id,
+                    )
+                    .unwrap(),
+            )
+        },
+        &[
+            ("owner", "docs_folder.change", "", name),
+            ("owner", "docs_folder.permission", "", name),
+        ],
+    );
+    fs::write(dir.path().join("one.txt"), "before").unwrap();
+    says(
+        &|| {
+            done(
+                b.store
+                    .write_docs_text(
+                        &owner(),
+                        folder.id,
+                        folder.revision + 1,
+                        &nonlinear_wire::DocsEdit::Text {
+                            path: "one.txt".into(),
+                            base: "before".into(),
+                            text: "after".into(),
+                        },
+                        |_| unreachable!(),
+                    )
+                    .unwrap(),
+            )
+        },
+        &[
+            ("owner", "docs_folder.kept", "", name),
+            ("owner", "docs_folder.written", "", name),
+        ],
     );
     for (kind, name, called) in [
         (

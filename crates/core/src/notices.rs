@@ -138,7 +138,8 @@ impl Store {
             }
         }
         // Three things can be said about each claim.
-        if notice.overlaps.len() > NEWS
+        if notice.screens.len() > NEWS
+            || notice.overlaps.len() > NEWS
             || notice.code.len() > NEWS
             || notice.pulls.len() > NEWS
             || notice.rooms.len() > NEWS
@@ -212,6 +213,10 @@ impl Store {
                 }
             }
             Ok(!notice.votes.is_empty()
+                || (!notice.screens.is_empty()
+                    && by_hand(conn, crew)?
+                        .iter()
+                        .any(|(id, _)| notice.screens.contains(id)))
                 || !notice.notes.is_empty()
                 || !notice.overlaps.is_empty()
                 || !notice.rooms.is_empty()
@@ -225,6 +230,14 @@ impl Store {
         }
         self.write(&SYSTEM, "told", &(crew, notice), |tx| {
             let recipient = Recipient::new(tx.conn, crew, spot, (tx.now, tx.limits))?;
+            if !notice.screens.is_empty() {
+                for (id, _) in by_hand(tx.conn, crew)? {
+                    if notice.screens.contains(&id) {
+                        tx.conn.execute("DELETE FROM settings WHERE key=?1", [format!("hand:crew:{crew}:{id}")])?;
+                        tx.event("canvas.heard", None, Value::Null, json!({"screen": id, "crew": crew}))?;
+                    }
+                }
+            }
             if !notice.overlaps.is_empty() {
                 for (claim,at,_) in shared_paths(tx.conn,crew,&recipient)? {
                     if notice.overlaps.contains(&(claim,at)) {
@@ -366,6 +379,37 @@ fn saved_files(
     Ok(found)
 }
 
+fn by_hand(conn: &Connection, crew: i64) -> Result<Vec<(i64, String)>, CoreError> {
+    let mut query = conn.prepare_cached(
+        "SELECT s.id,s.canvas_id,s.n,s.version,c.say,e.step FROM settings k
+        JOIN canvas_screens s ON s.id=CAST(k.value AS INTEGER)
+        JOIN canvas_changes c ON c.canvas_id=s.canvas_id AND c.n=s.change_no
+        JOIN events e ON e.id=c.event
+        WHERE k.key GLOB ?1 ORDER BY s.id",
+    )?;
+    let mut rows = query.query([format!("hand:crew:{crew}:*")])?;
+    let mut due = Vec::new();
+    while let Some(row) = rows.next()? {
+        let (canvas, n, version): (i64, u32, u32) = (row.get(1)?, row.get(2)?, row.get(3)?);
+        let place = match crate::canvas::get(conn, crate::Actor::Crew(crew), canvas) {
+            Ok(place) => place,
+            Err(CoreError::NotFound(_)) => continue,
+            Err(error) => return Err(error),
+        };
+        // An undo can itself be undone. Keep the receipt until the edit
+        // is in force and the designer has actually heard it.
+        if !crate::undo_rules::held_after(conn, row.get(5)?, i64::MAX)? {
+            continue;
+        }
+        let what = nonlinear_wire::quoted_by(&row.get::<_, String>(4)?, place.row.outside, None);
+        due.push((row.get(0)?, format!("The owner edited screen #{n} on canvas {canvas} by hand in version {version}. Keep these changes. Read the current HTML with `non canvas html {canvas} '#{n}'`.\n{what}")));
+        if due.len() == NEWS {
+            break;
+        }
+    }
+    Ok(due)
+}
+
 fn notice(
     store: &Store,
     conn: &Connection,
@@ -398,6 +442,11 @@ fn notice(
             "New Triage comment on {id}. Run `non comments {id}` to read more.\n{}",
             nonlinear_wire::quoted_by(&body, r.get(3)?, agent.as_deref())
         ));
+    }
+    let mut screens = Vec::new();
+    for (id, line) in by_hand(conn, crew)? {
+        screens.push(id);
+        words.push(line);
     }
     let (votes, vote) = crate::votes::notice(conn, crew)?;
     let mut code = Vec::new();
@@ -492,7 +541,8 @@ fn notice(
     }
     drop(looks);
     let rules = crate::house_rules::unheard(conn, crew, recipient.session.as_deref(), said)?;
-    if overlaps.is_empty()
+    if screens.is_empty()
+        && overlaps.is_empty()
         && code.is_empty()
         && pulls.is_empty()
         && news.is_empty()
@@ -533,6 +583,7 @@ fn notice(
     for one in &notes {
         let note = one.note;
         parts.push(match &one.on {
+            crate::notes::On::Page(page) => format!("New note or reply on page {page}. Run `non notes --page {page}` and look for note {note}. If it isn’t listed, follow the command at the end to see older notes."),
             crate::notes::On::Canvas(canvas) => format!("New note or reply on canvas {canvas}. Run `non notes --canvas {canvas}` to read note {note}."),
             // The name of a file is somebody's words too, so it has a line of its own.
             crate::notes::On::Lines(spot) => format!(
@@ -549,6 +600,7 @@ fn notice(
         parts.insert(0, rules.line);
     }
     Ok(Some(Notice {
+        screens,
         overlaps,
         votes,
         code,

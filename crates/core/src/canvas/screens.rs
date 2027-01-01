@@ -223,10 +223,30 @@ pub(crate) fn versions(
 }
 
 pub(super) struct Kept {
-    id: i64,
+    pub(super) id: i64,
     change: i64,
-    html: String,
-    parts: Vec<ScreenPart>,
+    pub(super) html: String,
+    pub(super) parts: Vec<ScreenPart>,
+    pub(super) removed: Vec<String>,
+}
+
+// Older versions kept the list alone. A removal also needs the names
+// which must stay absent, even when the screen has no parts left.
+#[derive(serde::Deserialize)]
+#[serde(untagged)]
+enum Parts {
+    List(Vec<ScreenPart>),
+    WithRemoved {
+        parts: Vec<ScreenPart>,
+        removed: Vec<String>,
+    },
+}
+
+fn read_parts(text: &str) -> Result<(Vec<ScreenPart>, Vec<String>), CoreError> {
+    Ok(match serde_json::from_str(text)? {
+        Parts::List(parts) => (parts, vec![]),
+        Parts::WithRemoved { parts, removed } => (parts, removed),
+    })
 }
 
 fn kept(conn: &Connection, id: i64) -> Result<Kept, CoreError> {
@@ -234,12 +254,13 @@ fn kept(conn: &Connection, id: i64) -> Result<Kept, CoreError> {
     let (change, html, parts): (_, _, String) = conn
         .prepare_cached(sql)?
         .query_row([id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
-    let parts = serde_json::from_str(&parts)?;
+    let (parts, removed) = read_parts(&parts)?;
     Ok(Kept {
         id,
         change,
         html,
         parts,
+        removed,
     })
 }
 
@@ -254,7 +275,19 @@ pub(super) fn parts_now(
     let parts: String = conn
         .prepare_cached("SELECT parts FROM canvas_screens WHERE id=?1")?
         .query_row([id], |r| r.get(0))?;
-    Ok(Some((id, serde_json::from_str(&parts)?)))
+    Ok(Some((id, read_parts(&parts)?.0)))
+}
+
+pub(super) fn unique(
+    conn: &Connection,
+    id: i64,
+    parts: &[ScreenPart],
+    name: &str,
+) -> Result<bool, CoreError> {
+    let html: String = conn
+        .prepare_cached("SELECT html FROM canvas_screens WHERE id=?1")?
+        .query_row([id], |r| r.get(0))?;
+    html::unique(&html, parts, name)
 }
 
 pub(super) fn meant<'a>(
@@ -400,9 +433,14 @@ fn put(
         .max(html_of(&item).map(|(_, version)| version))
         .unwrap_or(0)
         + 1;
+    let parts = if page.removed.is_empty() {
+        serde_json::to_string(&page.parts)?
+    } else {
+        json!({"parts":page.parts,"removed":page.removed}).to_string()
+    };
     tx.conn.execute(
         "INSERT INTO canvas_screens(canvas_id,n,version,change_no,author,at,html,parts) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",
-        params![id, item.n, version, canvas.row.change + 1, tx.ctx.actor.author()?, tx.now, page.html, serde_json::to_string(&page.parts)?],
+        params![id, item.n, version, canvas.row.change + 1, tx.ctx.actor.author()?, tx.now, page.html, parts],
     )?;
     if !item.body["customData"].is_object() {
         item.body["customData"] = json!({});
@@ -419,6 +457,7 @@ fn put(
     save.put(old, item)?;
     let drawn = save.finish(say, note, None)?;
     Ok(ScreenSaved {
+        separate: None,
         outside: canvas.row.outside,
         change: drawn.change,
         event: drawn.event,
@@ -520,16 +559,17 @@ impl Store {
                     has_seen(tx, &canvas, item, (&by, change), new.seen)?;
                 }
             }
-            let page;
-            let page = match (&whole, &new.part) {
+            let mut page = match (whole, &new.part) {
                 (Some(whole), _) => whole,
                 (None, part) => {
                     let (_, there) = screen(tx.conn, new.canvas, &new.name)?;
                     let part = html::meant(&there.parts, part.as_deref().unwrap_or_default())?;
-                    page = html::with_part(&there.html, &part.path, &new.html)?;
-                    &page
+                    html::with_part(&there.html, &part.path, &new.html)?
                 }
             };
+            if let Some((id, _)) = old.as_ref().and_then(html_of) {
+                html::keep_hand(&kept(tx.conn, id)?, &mut page, ctx.actor == Actor::Owner)?;
+            }
             let say = if new.say.trim().is_empty() {
                 match (&old, &new.part) {
                     (Some(item), Some(_)) => format!("Changed a part of {}", item.name),
@@ -547,34 +587,67 @@ impl Store {
                 &canvas,
                 old.as_ref(),
                 (&new.name, size),
-                page,
+                &page,
                 (&say, new.note),
             )
         })
     }
 
-    /// One small change by the owner, such as a word or a color.
-    pub fn change_part(&self, ctx: &Ctx, change: ChangePart) -> Result<ScreenSaved, CoreError> {
+    /// One undoable version, or none when the steps cancel each other out.
+    pub fn change_part(
+        &self,
+        ctx: &Ctx,
+        change: ChangePart,
+    ) -> Result<Option<ScreenSaved>, CoreError> {
         only_the_owner(ctx)?;
         self.write(ctx, "change_part", &change, |tx| {
             let canvas = get(tx.conn, ctx.actor, change.canvas)?;
             let (item, there) = screen(tx.conn, change.canvas, &format!("#{}", change.thing))?;
-            if html_of(&item).is_none_or(|(_, version)| version != change.version) {
-                return Err(invalid(
-                    "This screen has changed. Review the new version and try again.",
+            let version = html_of(&item).ok_or_else(|| no_html(item.n))?.1;
+            let original = if version == change.version {
+                None
+            } else {
+                Some(version_of(
+                    tx.conn,
+                    change.canvas,
+                    &item,
+                    Some(change.version),
+                )?)
+            };
+            let Some((page, separate)) =
+                html::edited(original.as_ref().unwrap_or(&there), &there, &change.edits)?
+            else {
+                return Ok(None);
+            };
+            let details = change
+                .edits
+                .iter()
+                .map(html::description)
+                .collect::<Vec<_>>()
+                .join(", ");
+            let mut say = format!(
+                "Changed by hand on #{} · {}",
+                item.n,
+                crate::search::cut(&details, 800)
+            );
+            if separate {
+                say.push_str(&format!(
+                    ". Kept version {version} separately. These edits started on version {}.",
+                    change.version
                 ));
             }
-            let part = html::meant(&there.parts, &change.part)?;
-            let page = html::changed(&there.html, &part.path, &change.to)?;
-            if page.html == there.html {
-                return Err(invalid("This part already has that setting."));
+            let mut saved = put(tx, &canvas, Some(&item), ("", None), &page, (&say, None))?;
+            saved.separate = separate.then_some(version);
+            // Keep only numbers here. The text belongs to the canvas and is
+            // read after checking access again, even for a delayed notice.
+            if let Some(by) = designer(tx.conn, there.id)? {
+                tx.conn.execute(
+                    "INSERT INTO settings(key,value) SELECT ?1 || id,id FROM canvas_screens
+                    WHERE canvas_id=?2 AND n=?3 AND version=?4",
+                    params![format!("hand:{by}:"), change.canvas, item.n, saved.version],
+                )?;
             }
-            let say = format!(
-                "Changed the {} on {}",
-                part.called().replace('"', "'"),
-                item.name
-            );
-            put(tx, &canvas, Some(&item), ("", None), &page, (&say, None))
+            Ok(Some(saved))
         })
     }
 
@@ -591,7 +664,8 @@ impl Store {
             let place = get(tx.conn, ctx.actor, canvas)?;
             let item = is_there(tx.conn, canvas, &format!("#{n}"))?;
             let there = version_of(tx.conn, canvas, &item, Some(version))?;
-            let page = html::read(&there.html)?;
+            let mut page = html::read(&there.html)?;
+            html::carry(&there, &mut page);
             let say = format!("Went back to version {version} of {}", item.name);
             put(tx, &place, Some(&item), ("", None), &page, (&say, None))
         })

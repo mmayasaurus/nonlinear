@@ -868,7 +868,7 @@ impl Chats {
         let open: Vec<i64> = self.chats.iter().filter(kept).map(|chat| chat.id).collect();
         assert_eq!(ids, open, "after {after:?}");
         let in_trash = self.chats.iter().filter(|chat| chat.trashed && !chat.gone);
-        assert_eq!(listed.in_trash as usize, in_trash.count());
+        assert_eq!(listed.in_trash.unwrap() as usize, in_trash.count());
         // A chat is found by what was said in it, unless it is gone.
         for chat in &self.chats {
             let Some(first) = chat.said.first() else {
@@ -885,7 +885,7 @@ impl Chats {
                 true => (Vec::new(), 1),
                 false => (vec![chat.id], 0),
             };
-            assert_eq!((ids, found.in_trash), wanted, "after {after:?}");
+            assert_eq!((ids, found.in_trash.unwrap()), wanted, "after {after:?}");
         }
         // Nothing of any chat is in the history, in what was answered to a request, in what
         // agents search, or in any other table that isn't of the chats.

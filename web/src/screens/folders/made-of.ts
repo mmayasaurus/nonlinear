@@ -54,6 +54,8 @@ export interface OutsideChange {
     | 'made'
     | 'trashed'
     | 'put_back'
+    | 'edited'
+    | 'unconfirmed'
 }
 
 /** A folder that was picked in the Mac's own window, before it is added. */

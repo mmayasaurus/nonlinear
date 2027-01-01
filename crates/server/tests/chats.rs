@@ -755,6 +755,7 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
             | Op::Areas { .. }
             | Op::Folders
             | Op::Folder { .. }
+            | Op::EditFolder { .. }
             | Op::Pages { .. }
             | Op::Page { .. }
             | Op::PageVersions { .. }
@@ -764,6 +765,7 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
             | Op::PageWrong { .. }
             | Op::IssuesBlock { .. }
             | Op::AttachToPage { .. }
+            | Op::AttachText { .. }
             | Op::Cycles { .. }
             | Op::Roadmap
             | Op::Projects
@@ -958,6 +960,7 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | WindowOp::HookChange { .. }
                 | WindowOp::AddDocsFolder { .. }
                 | WindowOp::ChangeDocsFolder { .. }
+                | WindowOp::WriteDocsText { .. }
                 | WindowOp::ChangeHooks { .. }
                 | WindowOp::CompanyKeys
                 | WindowOp::SaveCompanyKey { .. }
@@ -984,6 +987,7 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | WindowOp::PracticeProgress
                 | WindowOp::PickDocsFolder { .. }
                 | WindowOp::ShowDocsItem { .. }
+                | WindowOp::DocsChanges { .. }
                 | WindowOp::ReadDocsFolder { .. }
                 | WindowOp::ExportPages { .. }
                 | WindowOp::PickFolder { .. }
@@ -4197,8 +4201,15 @@ async fn an_old_conversation_is_private_and_needs_its_own_preview() {
     s.call(&page, find).await.refused(400);
     s.call(&page, choose(&preview["batch"])).await.refused(400);
     assert!(s.store.chat(1, None).is_err());
-    let preview = s.call(&page, op).await.ok();
+    let preview = s.call(&page, op.clone()).await.ok();
+    let other = s.call(&page, op.clone()).await.ok();
     let reply = s.call(&page, choose(&preview["batch"])).await.ok();
+    let other_find = chats(json!({"bring_find":{"batch":other["batch"],"words":"FIRST Answer"}}));
+    assert_eq!(s.call(&page, other_find.clone()).await.ok(), json!([0]));
+    for _ in 0..4 {
+        s.call(&page, op.clone()).await.ok();
+    }
+    s.call(&page, other_find).await.refused(400);
     let id = reply["added"][0].as_i64().unwrap();
     let chat = page_of(&s, &page, id).await;
     assert_eq!(chat["chat"]["place"], json!({"brought":{}}));
@@ -4206,6 +4217,25 @@ async fn an_old_conversation_is_private_and_needs_its_own_preview() {
     assert_eq!(chat["said"][1]["words"], "first answer");
     s.call(&page, say(id, "new")).await.refused(400);
     assert!(!s.lines.all().join(" ").contains("zyrkonflux"));
+}
+
+#[test]
+fn a_json_record_that_wont_fit_is_refused_before_it_is_parsed() {
+    let s = common::open::Open::with(|settings| settings.free_memory = || Some(1024));
+    let path = s.dir.path().join("chosen.json");
+    fs::write(
+        &path,
+        json!([{"messages":[{"role":"user","content":"x".repeat(4096)}]}]).to_string(),
+    )
+    .unwrap();
+    s.desk.prepare(nonlinear_server::Answers {
+        file: Some(path),
+        ..Default::default()
+    });
+    let why = s
+        .window(&chats(json!({"bring_look":{"words":null}})))
+        .refused(400);
+    assert!(why.contains("memory"), "{why}");
 }
 
 #[test]

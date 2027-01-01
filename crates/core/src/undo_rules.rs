@@ -123,7 +123,7 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ),
     (
         "place_note",
-        Err("Choose the right lines for the note in the Code tab."),
+        Err("Choose another spot for the note on the canvas or other lines in the Code tab."),
     ),
     ("import", Err(IMPORTED)),
     ("keep_raw", Err(IMPORTED)),
@@ -307,6 +307,10 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("save_look", Err(NEW)),
     ("attach", Err(NEW)),
     (
+        "attach_text",
+        Err("Open an earlier version of the file and choose Restore as new version."),
+    ),
+    (
         "attach_to_page",
         Err("Take the file out of the text of the page instead."),
     ),
@@ -327,6 +331,14 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     (
         "change_docs_folder",
         Err("Open folder settings to change access again."),
+    ),
+    (
+        "write_docs_text",
+        Err("Open Changes by Nonlinear in the folder to restore a version."),
+    ),
+    (
+        "finish_docs_text",
+        Err("Open Changes by Nonlinear in the folder to restore a version."),
     ),
     ("new_page", Err(NEW)),
     ("duplicate_page", Err(NEW)),

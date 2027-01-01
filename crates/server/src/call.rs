@@ -149,10 +149,13 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Owner(OwnerOp::PublishUpdate { .. }) => ("publish update", Owner),
         Op::Folders => ("folders", Looks),
         Op::Folder { .. } => ("folder", Looks),
+        Op::EditFolder { .. } => ("edit folder", Works),
         Op::Window(WindowOp::ShowDocsItem { .. }) => ("show docs item", Shows),
         Op::Window(WindowOp::PickDocsFolder { .. }) => ("pick docs folder", Shows),
         Op::Window(WindowOp::AddDocsFolder { .. }) => ("add docs folder", Sets),
         Op::Window(WindowOp::ChangeDocsFolder { .. }) => ("change docs folder", Sets),
+        Op::Window(WindowOp::WriteDocsText { .. }) => ("write docs text", Sets),
+        Op::Window(WindowOp::DocsChanges { .. }) => ("docs changes", Shows),
         Op::Window(WindowOp::ReadDocsFolder { .. }) => ("read docs folder", Shows),
         Op::Pages { .. } => ("pages", Looks),
         Op::Page { .. } => ("page", Looks),
@@ -196,6 +199,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Handoff { .. } => ("handoff", Works),
         Op::Attach { .. } => ("attach", Works),
         Op::AttachToPage { .. } => ("attach to page", Works),
+        Op::AttachText { .. } => ("edit attached text", Works),
         Op::Prove { .. } => ("prove", Works),
         Op::Check { .. } => ("check", Works),
         Op::Ask(_) => ("ask", Works),
@@ -1339,6 +1343,9 @@ impl Asked<'_> {
             }
             Op::CanvasLook(canvas) => value(store.canvas_look(ctx.actor, canvas)),
             Op::Notes(of) => {
+                if matches!(of, NotesOf::PagePart { .. }) {
+                    return value(store.notes_part(ctx.actor, of));
+                }
                 // The window only counts all of them. It asks for those of an issue to show them.
                 let counts = self.caller == Caller::Window && matches!(of, NotesOf::All);
                 let mut notes = store.notes(ctx.actor, of)?;
@@ -1475,6 +1482,12 @@ impl Asked<'_> {
             Op::Folder { name, path, offset } => {
                 crate::docs_folders::for_agent(self.app, ctx, &name, path, offset)
             }
+            Op::EditFolder {
+                name,
+                path,
+                from,
+                text,
+            } => crate::docs_folders::edit_shared(self.app, ctx, &name, path, from, text),
             Op::Pages { project, words } => value(store.pages(ctx, project, &words)),
             Op::Page {
                 page,
@@ -1513,7 +1526,7 @@ impl Asked<'_> {
             Op::View { id } => value(store.view_issue_for(ctx, &id)),
             Op::Links { id } => value(store.links(&id)),
             Op::Comments { id } => value(store.view_issue(&id).map(|issue| issue.comments)),
-            Op::File { id, version } => value(store.attached_file_for(ctx, id, version)),
+            Op::File { id, version } => value(store.read_attachment(ctx, id, version)),
             Op::Map { name, all } => value(store.page_map(ctx, name.as_deref(), all)),
             Op::Find {
                 words,
@@ -1658,6 +1671,7 @@ impl Asked<'_> {
                     None => store.attach_from(ctx, &issue, &name, &sha, from.as_deref()),
                 })
             }
+            Op::AttachText { file, from, text } => value(store.attach_text(ctx, file, from, &text)),
             Op::AttachToPage {
                 page,
                 name,
@@ -1936,10 +1950,15 @@ impl Asked<'_> {
                 value(store.add_team_like(ctx, &prefix, &name, &like))
             }
             OwnerOp::SettleNote { note, settled } => value(store.settle_note(ctx, note, settled)),
-            OwnerOp::PlaceNote { note, at } => {
-                let spot = crate::code::lines_of(self.app, ctx, &at);
-                value(store.place_note(ctx, note, &at, spot))
-            }
+            OwnerOp::PlaceNote { note, at } => match at {
+                nonlinear_wire::NoteAt::Lines(at) => {
+                    let spot = crate::code::lines_of(self.app, ctx, &at);
+                    value(store.place_note(ctx, note, &at, spot))
+                }
+                nonlinear_wire::NoteAt::Canvas { canvas, from, spot } => {
+                    value(store.pin_note(ctx, note, canvas, &from, &spot))
+                }
+            },
             OwnerOp::ChangePart(change) => value(store.change_part(ctx, change)),
             OwnerOp::ScreenBack {
                 canvas,

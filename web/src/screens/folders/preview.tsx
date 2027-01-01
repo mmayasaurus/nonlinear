@@ -17,6 +17,8 @@ import '../files/files.css'
 import { useSending } from '../panes/sending.tsx'
 import { Refused } from '../said/refused.tsx'
 import { Grid } from './grid.tsx'
+import { tableOf } from './delimited.ts'
+import { Properties } from '../docs/properties.tsx'
 import { Answers } from '../docs/panel.tsx'
 import { AskToShow } from './keys-file.tsx'
 import { propertiesOf } from './words.ts'
@@ -54,11 +56,7 @@ function Note({ name, text, links, hrefOf }: Pick<Props, 'name' | 'hrefOf'> & { 
       <Scroller label={name} className="docs-page-scroll">
         <div className="docs-page-inside">
           <h2 className="docs-name"><Words>{name}</Words></h2>
-          {properties.length > 0 && (
-            <dl className="docs-properties" aria-label="Properties">
-              {properties.map((one, i) => <div key={i}><dt><Words>{one.name}</Words></dt><dd><Words>{one.value}</Words></dd></div>)}
-            </dl>
-          )}
+          <Properties properties={properties} />
           <Markdown text={text.split('\n').slice(above).join('\n')} pages={(title) => {
             const path = targets.get(title)
             return path && hrefOf(path)
@@ -132,39 +130,8 @@ function Media({ name, media }: { name: string; media: string }) {
   return <div className="file-view">{kind === 'film' || kind === 'sound' ? <PlayView {...props} kind={kind} /> : <PictureView {...props} isReal={false} />}</div>
 }
 
-// Quoted fields can include a separator, a line break or a doubled quote. If the rows don't
-// agree, show the original text so that no column quietly disappears.
-function tableOf(text: string, separator: string) {
-  const rows: string[][] = []
-  let row: string[] = []
-  let field = ''
-  let quoted = false
-  const source = text.replace(/^\ufeff/, '').replace(/\r\n?/g, '\n')
-  for (let i = 0; i < source.length; i++) {
-    const char = source.charAt(i)
-    if (char === '"' && quoted && source[i + 1] === '"') {
-      field += '"'
-      i++
-    } else if (char === '"' && (quoted || field === '')) quoted = !quoted
-    else if (!quoted && (char === separator || char === '\n')) {
-      row.push(field)
-      if (row.length > 200 || rows.length > 50_000) return
-      field = ''
-      if (char === '\n') {
-        rows.push(row)
-        row = []
-      }
-    } else field += char
-  }
-  if (quoted) return
-  if (row.length || field || !source.endsWith('\n')) rows.push([...row, field])
-  const heading = rows.shift()
-  if (!heading || rows.some((cells) => cells.length !== heading.length)) return
-  return { heading, rows }
-}
-
 function Table({ name, text }: { name: string; text: string }) {
-  const table = useMemo(() => tableOf(text, /\.tsv$/i.test(name) ? '\t' : ','), [text, name])
+  const table = useMemo(() => tableOf(name, text.replace(/^\ufeff/, '').replace(/\r\n?/g, '\n'), true), [text, name])
   if (!table) return <div className="file-view"><TextView {...{ name, text }} /></div>
   return <Grid name={name} {...table} off="Read only" changes={[]} onChanges={() => undefined} />
 }

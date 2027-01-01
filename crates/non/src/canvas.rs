@@ -85,6 +85,25 @@ fn thread(show: &Show, note: &NoteView) -> String {
     let text = match &note.pin {
         PinnedTo::Canvas { canvas, spot } => on_canvas(show, note, *canvas, spot, state),
         PinnedTo::Lines(spot) => on_code(note, spot, state),
+        PinnedTo::Page {
+            page,
+            version,
+            from,
+            to,
+            quote,
+            ..
+        } => {
+            let place = match note.found {
+                Found::Sure => nonlinear_wire::lines_called(*from, *to),
+                Found::Guess => format!("{}?", nonlinear_wire::lines_called(*from, *to)),
+                Found::Lost => "original passage not found".into(),
+            };
+            format!(
+                "Note {} on page {page}, from version {version}, {place}, {state}\n{}",
+                note.id,
+                quoted("Original passage: ", &quote.lines)
+            )
+        }
     };
     said(show, note, text)
 }
@@ -227,6 +246,18 @@ fn sketch(show: &Show, view: CanvasView, notes: Vec<NoteView>) -> String {
             &view.pointing,
             view.canvas.outside,
             by,
+        ));
+    }
+    if let Some(change) = view
+        .changes
+        .iter()
+        .rev()
+        .find(|c| c.by == "owner" && c.say.starts_with("Changed by hand on #"))
+    {
+        text.push_str(&format!(
+            "\nOwner’s edits in change {}:\n{}",
+            change.n,
+            quoted_by(&change.say, view.canvas.outside, None)
         ));
     }
     let shapes = view.things.iter().map(|thing| {
@@ -554,6 +585,14 @@ impl Ready {
                     if !parts.is_empty() {
                         words.push(format!("Named parts: {}", parts.join(", ")));
                     }
+                    for part in &view.parts {
+                        if let (Some(name), Some(fields)) = (&part.name, &part.hand) {
+                            words.push(format!(
+                                "The owner edited these properties of {name} directly: {}. Keep their values.",
+                                fields.join(", ")
+                            ));
+                        }
+                    }
                     if to.is_none() {
                         words.push(view.html);
                     }
@@ -632,6 +671,43 @@ impl Ready {
     }
 
     pub(crate) fn threads(&mut self, command: &Command, of: NotesOf) -> Result<Done, Failed> {
+        if let NotesOf::PagePart {
+            page,
+            limit,
+            before,
+            ..
+        } = of
+        {
+            let part = self.look(
+                command,
+                Op::Notes(of),
+                |show, notes: nonlinear_wire::NotesPart| {
+                    let mut lines = vec![format!(
+                        "Showing {} of {} notes.",
+                        notes.lines.len(),
+                        notes.total
+                    )];
+                    lines.extend(notes.lines.iter().map(|note| thread(show, note)));
+                    if notes.more
+                        && let Some(last) = notes.lines.last()
+                    {
+                        lines.push(format!(
+                            "Continue with non notes --page {page} --before {} --limit {limit}.",
+                            last.id
+                        ));
+                    }
+                    lines.join("\n")
+                },
+            );
+            return part.map_err(|mut error| {
+                if before.is_some()
+                    && let Some(what) = error.message.strip_suffix("Open the page again.")
+                {
+                    error.message = format!("{what}Start again without --before.");
+                }
+                error
+            });
+        }
         self.look(command, Op::Notes(of), |show, notes: Vec<NoteView>| {
             if notes.is_empty() {
                 "No notes found.".into()
@@ -769,13 +845,13 @@ impl Ready {
             .into_iter()
             .find(|note| note.id == id)
             .ok_or_else(|| Failed::new("This note isn't available. Check the list of notes."))?;
-        // Without a drawing over it there is only one.
-        let picture = if plain {
-            note.plain.or(note.picture)
-        } else {
-            note.picture
-        };
+        let picture = if plain { note.plain } else { note.picture };
         let sha = picture.ok_or_else(|| {
+            if plain {
+                return Failed::new(
+                    "No unmarked picture is available. Omit --plain to request the marked picture.",
+                );
+            }
             Failed::new(format!(
                 "This note has no picture. Read its text with {} notes.",
                 self.show.non

@@ -303,9 +303,10 @@ export function addPicture(api: Api, picture: { sha: string; type: string; data:
 
 /** A picture of one spot, `margin` around it, with the mark drawn on it. `under` draws the screens, which
     lie below everything else. */
-export async function pictureOf(api: Api, area: Area, margin: number, mark: (on: CanvasRenderingContext2D) => void, under: (on: CanvasRenderingContext2D, area: Area) => Promise<void> = () => Promise.resolve()): Promise<Blob | null> {
+export async function pictureOf(api: Api, area: Area, margin: number, mark: (on: CanvasRenderingContext2D) => void, under: (on: CanvasRenderingContext2D, area: Area) => Promise<void> = () => Promise.resolve(), omit?: readonly string[]): Promise<Blob | null> {
   const [x, y, w, h] = [area.x - margin, area.y - margin, area.w + 2 * margin, area.h + 2 * margin]
   const near = api.getSceneElements().filter((one) => {
+    if (omit?.includes(one.id)) return false
     const [left, top, right, bottom] = getCommonBounds([one])
     return right >= x && left <= x + w && bottom >= y && top <= y + h
   })
@@ -425,7 +426,7 @@ export async function fileOf(all: readonly Shape[], ids: readonly string[] | nul
     if (!thing?.screen?.html) continue
     how.isOver?.throwIfAborted()
     const isAlone = how.as === 'html' && ids?.length === 1 && ids[0] === frame.id
-    const page = await screens.getScreen(thing, isAlone)
+    const page = await screens.getScreen(thing, { toSave: isAlone })
     if (page.version !== thing.screen.version) throw new Error('This screen changed. Reopen the dialog and try again.')
     if (isAlone) {
       return { picture: standalone(page.html, screens.look, isDark(frame)), words: '' }

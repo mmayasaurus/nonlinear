@@ -101,7 +101,10 @@ export function useBringIn() {
   }
   const shown = useMemo(() => {
     const text = search.trim().toLowerCase()
-    return preview?.talks.filter((one) => inWords?.has(one.number) || (one.name + ' ' + one.source).toLowerCase().includes(text)) ?? []
+    return preview?.talks.filter((one) => {
+      if (inWords?.has(one.number)) return true
+      return (one.name + ' ' + one.source).toLowerCase().includes(text)
+    }) ?? []
   }, [preview, inWords, search])
   const chosen = new Set(choices)
   const all = shown.length > 0 && shown.every((one) => chosen.has(one.number))

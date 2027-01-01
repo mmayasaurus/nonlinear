@@ -103,6 +103,8 @@ export const waysBack: Readonly<Record<ChangeName, 'goes back' | 'passed over' |
   list_room: 'passed over',
   comment: isNew('Move it to Trash instead.'),
   decide_from: isNew('Move it to Trash instead.'),
+  edit_folder: { ...isGone, instead: 'Open Changes by Nonlinear in the folder to restore a version.' },
+  write_docs_text: { ...isGone, instead: 'Open Changes by Nonlinear in the folder to restore a version.' },
   add_docs_folder: isNew('Move it to Trash instead.'),
   change_docs_folder: { ...isGone, instead: 'Open folder settings to change access again.' },
   new_page: isNew('Move it to Trash instead.'),
@@ -119,6 +121,7 @@ export const waysBack: Readonly<Record<ChangeName, 'goes back' | 'passed over' |
   attach: isNew('Move it to Trash instead.'),
   // It stands in the text of the page, and ⌘Z there takes it out.
   attach_to_page: 'passed over',
+  attach_text: { ...isGone, instead: 'Open an earlier version of the file and choose Restore as new version.' },
   save_look: isNew('Move it to Trash instead.'),
   add_font: isNew('Move it to Trash instead.'),
   add_link: isNew('Move it to Trash instead.'),

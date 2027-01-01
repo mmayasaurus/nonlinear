@@ -12,7 +12,8 @@ import { Tick } from '../../parts/tick.tsx'
 import { Button } from '../../parts/button.tsx'
 import { textOf, type Sending } from '../../parts/drafts.ts'
 import { Empty } from '../../parts/empty.tsx'
-import { Field } from '../../parts/field.tsx'
+import { PageField } from '../../parts/page/page-field.tsx'
+import type { FocusEditor } from '../../parts/page/page-text.tsx'
 import { flagWords } from '../../parts/flag-words.ts'
 import { restKeys, useGoesAway, useSentIt, type ReturnTo } from '../../parts/hanging.ts'
 import { isOnItsWay } from '../../parts/on-its-way.ts'
@@ -30,6 +31,7 @@ import type { Op } from '../../wire/Op.ts'
 import type { StatusView } from '../../wire/StatusView.ts'
 import type { ProjectView } from '../../wire/ProjectView.ts'
 import type { TeamView } from '../../wire/TeamView.ts'
+import { pageHref } from '../find/leads.ts'
 import { EndClaimQuestion } from '../issue/end-claim.tsx'
 import { crewNowOf, GiveMenu } from '../issue/holder.tsx'
 import type { CrewNow } from '../issue/props.ts'
@@ -278,7 +280,7 @@ const rowOf = ({ issue }: NewsLine, { row }: Pick<InboxProps, 'row'>) => (issue 
 
 function lineSaid(line: NewsLine, props: InboxProps) {
   const row = rowOf(line, props)
-  return [line.read_at === null ? 'New' : '', sayInbox(line), ...(line.circle ? [inTheRoom(line.circle)] : line.kind === 'update_drafted' ? [projectOf(line, props.projects)] : [line.issue, row?.title]), sayNow(line, row)].filter(Boolean).join(', ')
+  return [line.read_at === null ? 'New' : '', sayInbox(line), ...(line.page_note ? [line.page_note.name] : line.circle ? [inTheRoom(line.circle)] : line.kind === 'update_drafted' ? [projectOf(line, props.projects)] : [line.issue, row?.title]), sayNow(line, row)].filter(Boolean).join(', ')
 }
 
 const inTheRoom = ({ between: [a, b], room_name: name }: CircleView) => `${a} and ${b}, in the room of ${name}`
@@ -295,7 +297,7 @@ function Line({ line, row, projects }: { line: NewsLine; row: IssueRow | undefin
           <span className="news-when"><When at={line.at} /></span>
         </span>
         <span className="news-second">
-          <span className="news-about"><Title>{line.kind === 'update_drafted' ? projectOf(line, projects) : line.circle ? inTheRoom(line.circle) : row ? `${row.id}, ${row.title}` : (line.issue ?? (line.kind === 'triage' ? 'Triage' : line.kind === 'in_view' ? 'Saved view' : line.room ? 'Rooms' : 'No issue'))}</Title></span>
+          <span className="news-about"><Title>{line.page_note ? line.page_note.name : line.kind === 'update_drafted' ? projectOf(line, projects) : line.circle ? inTheRoom(line.circle) : row ? `${row.id}, ${row.title}` : (line.issue ?? (line.kind === 'triage' ? 'Triage' : line.kind === 'in_view' ? 'Saved view' : line.room ? 'Rooms' : 'No issue'))}</Title></span>
           {now !== null && <span className="news-now"><Words>{now}</Words></span>}
           {isNew && <span className="news-dot" role="img" aria-label="New" />}
         </span>
@@ -315,6 +317,7 @@ function NewsMark({ line: { kind } }: { line: NewsLine }) {
     case 'sent_back': return <Icon name="undo" size={17} color="prog" />
     case 'woke': return <Icon name="moon" size={17} />
     case 'reaction': return <Icon name="smile" size={17} />
+    case 'page_note': return <Icon name="docs" size={17} color="acc" />
     case 'update_drafted': return <Icon name="goal" size={17} color="acc" />
     case 'vote_ended': return <Icon name="number" size={17} />
     case 'automation':
@@ -332,6 +335,8 @@ function Shown({ line, projects, views, crew, teams, crewNow, row: rowNamed, hre
   const row = rowOf(line, { row: rowNamed })
   // The server has the ID of today, and the window can have a newer one.
   const issue = row?.id ?? line.issue
+  const note = line.page_note
+  const noteHref = note && `${pageHref(note)}&note=${String(note.note)}`
   const view = line.kind === 'in_view' && issue === null && line.view !== undefined ? viewAddress(line.view) : undefined
   const says = sayInbox(line)
   const now = sayNow(line, row)
@@ -348,7 +353,8 @@ function Shown({ line, projects, views, crew, teams, crewNow, row: rowNamed, hre
           : <span className="opened-face"><AgentPortrait name={line.by} face={crew.find(({ name }) => name === line.by)?.portrait} size={52} /></span>
       }
       who={<h2><Words>{says}</Words></h2>}
-      about={view ? <TextLink href={view}><Words>{views?.find(({ id }) => id === line.view)?.name ?? 'Saved view'}</Words></TextLink>
+      about={note && noteHref ? <TextLink href={noteHref}><Words>{note.name}</Words></TextLink>
+        : view ? <TextLink href={view}><Words>{views?.find(({ id }) => id === line.view)?.name ?? 'Saved view'}</Words></TextLink>
         : line.kind === 'update_drafted' && line.project !== undefined ? <TextLink href={`/project/${String(line.project)}?way=updates`}><Words>{projectOf(line, projects)}</Words></TextLink> : issue !== null && <TextLink href={hrefOf(issue)}><Words>{row ? `${issue}, ${row.title}` : issue}</Words></TextLink>}
     >
       {line.room && messageHref && <Button icon="rooms" href={messageHref(line.room)}>Open room</Button>}
@@ -371,6 +377,7 @@ function Shown({ line, projects, views, crew, teams, crewNow, row: rowNamed, hre
           })}
         </div>
       )}
+      {noteHref && <div className="opened-acts"><Button icon="docs" href={noteHref}>Open note</Button></div>}
       {view && <div className="opened-acts"><Button icon="list" href={view}>Open view</Button></div>}
       {line.kind === 'update_drafted' && line.project !== undefined && <div className="opened-acts"><Button icon="goal" href={`/project/${String(line.project)}?way=updates`}>Open project</Button></div>}
       {line.kind === 'triage' && <div className="opened-acts"><Button icon="triage" href="/triage">Open Triage</Button></div>}
@@ -535,6 +542,7 @@ function Writes({ issue, has, writing, off, useSend, useUnsaved }: WritesProps) 
   const isGoing = isOnItsWay(useUnsaved(), op) || sending.isSaving
   const guard = useSendGuard(isGoing)
   const field = useRef<HTMLTextAreaElement>(null)
+  const editor = useRef<FocusEditor>(null)
   const sentIt = useSentIt(isGoing)
   // The field goes when nobody has the issue any more and nothing is written.
   const box = useGoesAway<HTMLDivElement>(undefined, sentIt.isOwn)
@@ -548,7 +556,10 @@ function Writes({ issue, has, writing, off, useSend, useUnsaved }: WritesProps) 
         writing.putAway(COMMENT, text)
       })
       // The button turns itself off once the field is empty, and would lose the focus.
-      if (started) field.current?.focus()
+      if (started) {
+        if (editor.current) editor.current()
+        else field.current?.focus()
+      }
       return started
     })
   }
@@ -556,13 +567,15 @@ function Writes({ issue, has, writing, off, useSend, useUnsaved }: WritesProps) 
     <div
       ref={box}
       className="news-write"
-      onKeyDown={(event) => {
+      onKeyDownCapture={(event) => {
         if (!sendsHere(event, sendWith)) return
         event.preventDefault()
+        event.stopPropagation()
         if (!event.repeat) write()
       }}
     >
-      <Field
+      <PageField
+        focusRef={editor}
         label={`Write to ${has ?? 'whoever takes it'}`}
         hideLabel
         placeholder={`Write to ${has ?? 'whoever takes it'}`}

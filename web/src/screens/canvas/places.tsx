@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo } from 'react'
 import { StatusMark } from '../../icons/marks.tsx'
 import { useRows, useStore } from '../../store/hooks.tsx'
 import type { CanvasLink } from '../../wire/CanvasLink.ts'
@@ -45,14 +45,17 @@ export function useDestinations(canvas: CanvasRow, typed: string, choosing: bool
   const pages = useLook(built('/docs') ? { pages: { project: null, words: typed } } : undefined, { parts: ['pages'] })?.answer
   const hasChats = built('/chats')
   const withLink = ({ text }: ToSend) => [text, `[Open canvas ${String(canvas.id)}](${canvasHref(canvas.id)})`].filter(Boolean).join('\n\n')
-  const linked = hasChats && canvas.links.some(({ to }) => 'chat' in to)
-  const all = useChatList(linked ? '' : undefined)
-  const useNames = linked && typed === ''
-  const foundChats = useChatList(hasChats && choosing && !useNames ? typed : undefined)
-  const chats = useNames ? all : foundChats
+  const ids = useMemo(() => [...new Set(canvas.links.flatMap(({ to }) => 'chat' in to ? [to.chat] : []))], [canvas.links])
+  const linked = hasChats && ids.length > 0
+  const all = useChatList(linked ? '' : undefined, ids)
+  const chats = useChatList(hasChats && choosing ? typed : undefined)
   const named = all.answer?.chats
-  const matches = choosing ? chats.answer?.chats.filter((row) => !('brought' in row.place)) : undefined
+  const matches = choosing ? chats.page?.chats.filter((row) => !('brought' in row.place)) : undefined
   const shown = usePortion(matches ?? [], typed, MOST)
+  const load = chats.more
+  useEffect(() => {
+    if (matches && shown.rows.length + 15 >= matches.length) load?.()
+  }, [matches, shown.rows.length, load])
   /** Only what is new or goes, so that nobody's other link is touched. */
   const setLinks = (to: { add?: CanvasLink[]; remove?: CanvasLink[] }) => edit([{ what: { canvas: canvas.id }, changes: [{ field: 'links', from: null, to }] }])
   const link = (to: LinkedTo, thing: number | null) => setLinks({ add: [{ to, thing }] })

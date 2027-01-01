@@ -16,4 +16,4 @@ version: number,
  * The name as it is stored, which is how it was first spelled.
  * `outside` says whether this name came from outside.
  */
-name: string, outside: boolean, };
+name: string, outside: boolean, joined_with?: number, };

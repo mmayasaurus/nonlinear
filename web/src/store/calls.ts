@@ -225,6 +225,8 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
   handoff: null
   attach: Attached
   attach_to_page: Attached
+  attach_text: Attached
+  edit_folder: number
   prove: null
   check: Outcome
   ask: number
@@ -252,7 +254,7 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
 interface OwnerAnswers extends Record<Name<OwnerOp>, unknown> {
   settle_note: null
   place_note: null
-  change_part: ScreenSaved
+  change_part: ScreenSaved | null
   screen_back: ScreenSaved
   ask_screens: ScreensAsked
   ask_opinions: number[]
@@ -451,6 +453,8 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   pick_docs_folder: DocsChoice | null
   add_docs_folder: number
   change_docs_folder: number
+  write_docs_text: number
+  docs_changes: import('../wire/DocsChange.ts').DocsChange[]
   read_docs_folder: DocsRead
   export_pages: string | null
   page_compare: PageCompare
@@ -544,7 +548,11 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
 }
 
 /** What a call answers. */
-export type AnswerTo<O> = O extends { owner: infer Own }
+export type AnswerTo<O> = O extends { notes: { page_part: unknown } }
+  ? import('../wire/NotesPart.ts').NotesPart
+  : O extends { window: { docs_changes: { limit: number } } }
+    ? { total: number; lines: WindowAnswers['docs_changes'] }
+    : O extends { owner: infer Own }
   ? OwnerAnswers[Name<Own> & keyof OwnerAnswers]
   : O extends { window: infer Own }
     ? Own extends { chats: infer Chat }
@@ -637,6 +645,8 @@ const kinds = {
   handoff: 'changes',
   attach: 'changes',
   attach_to_page: 'changes',
+  attach_text: 'changes',
+  edit_folder: 'changes',
   prove: 'changes',
   check: 'changes',
   ask: 'changes',
@@ -863,6 +873,8 @@ const windowKinds = {
   pick_docs_folder: 'once',
   add_docs_folder: 'changes',
   change_docs_folder: 'changes',
+  write_docs_text: 'changes',
+  docs_changes: 'looks',
   read_docs_folder: 'once',
   export_pages: 'once',
   page_compare: 'looks',
@@ -969,8 +981,8 @@ export type Look = Looks<Exclude<Op, { owner: OwnerOp } | { window: WindowOp }>,
 
 /** Those that only the owner can finish, in a dialog of the Mac. They take as long as that. */
 const dialogs: ReadonlySet<string> = new Set<Name<WindowOp> | Name<ChatOp>>([
-  'show_docs_item', 'pick_docs_folder', 'code_save',
-  'ask_company_key', 'forget_company_key', 'ask_linear_key', 'export_pages', 'open_tool', 'pick_folder', 'save_as', 'save_made', 'practice_save_report', 'bring_look', 'mac_pick', 'mac_discover', 'mac_unload', 'link_non', 'work_pane',
+  'show_docs_item', 'pick_docs_folder', 'code_save', 'write_docs_text', 'bring_look',
+  'ask_company_key', 'forget_company_key', 'ask_linear_key', 'export_pages', 'open_tool', 'pick_folder', 'save_as', 'save_made', 'practice_save_report', 'mac_pick', 'mac_discover', 'mac_unload', 'link_non', 'work_pane',
 ])
 
 /** Those that copy a whole backup before they answer. */
@@ -984,13 +996,14 @@ const askOthers: ReadonlySet<string> = new Set<Name<WindowOp> | Name<ChatOp> | N
   'practice_teams', 'practice_start', 'practice_choose', 'practice_stop', 'practice_progress', 'practice_report',
   'practice_save_report', 'practice_discard', 'practice_issue_url',
   'practice_look', 'practice_open', 'practice_agents', 'practice_throw_away',
-  'bring_in', 'bring_find', 'models', 'mac_models', 'mac_engines', 'mac_before', 'non_link', 'link_non', 'show_kept_copies',
-  'show_docs_item', 'pick_docs_folder', 'add_docs_folder', 'change_docs_folder', 'read_docs_folder',
+  'models', 'mac_models', 'mac_engines', 'mac_before', 'non_link', 'link_non', 'show_kept_copies',
+  'show_docs_item', 'pick_docs_folder', 'add_docs_folder', 'change_docs_folder', 'read_docs_folder', 'write_docs_text', 'bring_in', 'bring_find',
   'code_look', 'code_file', 'code_tree', 'open_tool', 'code_open', 'code_save', 'code_find',
   'quick', 'running_text', 'stop_running',
   'accounts', 'github', 'repos_to_choose', 'fit', 'mac_shows', 'backups', 'look_at_folder', 'before_going_back', 'kept_in_copies',
   'worktrees', 'show_folder', 'where_it_would_start', 'work_folder',
   'tools',
+  'docs_changes',
 ])
 
 function nameOf(op: object | string): string {
@@ -1041,7 +1054,7 @@ export function kindOf(op: Op): Kind {
 function readsCode(op: Op): boolean {
   if (typeof op !== 'object') return false
   if ('notes' in op) return typeof op.notes === 'object' && !('canvas' in op.notes)
-  return 'add_note' in op ? 'lines' in op.add_note.pin : callName(op) === 'place_note'
+  return 'add_note' in op ? 'lines' in op.add_note.pin : 'owner' in op && typeof op.owner === 'object' && 'place_note' in op.owner && 'issue' in op.owner.place_note.at
 }
 
 export function asksOthers(op: Op): boolean {
@@ -1055,7 +1068,10 @@ export function dialogFor(op: Op): 'always' | 'maybe' | undefined {
   const chats = chatOf(op)
   const name = chats === undefined ? callName(op) : nameOf(chats)
   if (typeof chats === 'object') {
-    if ('bring_look' in chats && (chats.bring_look.more || chats.bring_look.words !== null)) return undefined
+    if ('bring_look' in chats) {
+      if (chats.bring_look.more !== undefined) return undefined
+      if (chats.bring_look.words !== null) return undefined
+    }
     if ('mac_discover' in chats && chats.mac_discover.more) return undefined
   }
   if (dialogs.has(name)) return 'always'

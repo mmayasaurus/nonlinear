@@ -107,12 +107,13 @@ pub use crew::{
 };
 pub use edit::{Change, Edit, Field, Moved, MovedToTeam, NewLabel, NewProject, What};
 pub use folders::{
-    DocsChoice, DocsEntry, DocsKind, DocsPlace, DocsRead, NameCounts, NameFolder, NameFolders,
+    DocsAction, DocsChange, DocsChoice, DocsEdit, DocsEntry, DocsKind, DocsPlace, DocsRead,
+    DocsRecovery, DocsVersion, NameCounts, NameFolder, NameFolders,
 };
 pub use hooks::{HOOK, hook_command, hook_groups, is_hook_command};
 pub use inbox::{
-    Bell, BellTarget, InboxFilter, InboxKind, InboxLine, InboxPage, Numbers, ReadLines, Waiting,
-    WorthNotice,
+    Bell, BellTarget, InboxFilter, InboxKind, InboxLine, InboxPage, Numbers, PageNoteLink,
+    ReadLines, Waiting, WorthNotice,
 };
 pub use looks::{
     ColorName, FontFile, FontJob, FontRef, Look, LookColors, LookMode, Looks, OwnFont, RowHeight,

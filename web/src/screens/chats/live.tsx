@@ -34,7 +34,7 @@ import type { CommandGroup } from '../command/commands.tsx'
 import { programs } from '../crew/words.ts'
 import { useLiveAccounts } from '../crew/live-accounts.tsx'
 import { askAgain } from '../crew/live-asks.ts'
-import { BY_LIST, useChatList } from './list.ts'
+import { BY_LIST, openChat, useChatList } from './list.ts'
 import { useSettled } from '../find/look.ts'
 import { priceLookupKey, type KeyModelPriceInfo, type KeyModelPrices } from '../keys/chat-keys.ts'
 import { LiveAddKeyDialog, LiveKeyModelsDialog, useCompanyKeys } from '../keys/live-keys.tsx'
@@ -381,8 +381,6 @@ interface StreamOverlay {
   words?: { said: number; piece: number; text: string } | undefined
 }
 
-const openChat = (chat: number) => ({ window: { chats: { open: { chat, before: null, if_here: true } } } })
-
 function useLiveChatPage(chat: number, created: ChatRow | undefined, models: readonly ModelView[]) {
   const store = useStore()
   const data = useWhichData()
@@ -547,6 +545,13 @@ function useLiveChatPage(chat: number, created: ChatRow | undefined, models: rea
 }
 
 // ---------------------------------------------------------------- One live chat
+
+export function finishCopy(store: Pick<Store, 'write' | 'whichData'>, data: number, id: number | undefined, copying: readonly ChatSaid[], open: (chat: number) => void) {
+  if (typeof id !== 'number' || store.whichData() !== data) return
+  // The old turns are quoted data, never new turns with the owner's authority.
+  store.write('chat-' + String(id), WORDS, copyDraft(copying))
+  open(id)
+}
 
 // Match nonlinear_wire::MAX_TEXT, including every quote prefix.
 function copyDraft(turns: readonly ChatSaid[]) {
@@ -962,13 +967,12 @@ export function LiveChat({ onCopy, chat, found, takeProject, isLoading, modelPro
         onStart={(model, tuning) => {
           const settings = tuning && Object.keys(tuning).length > 0 ? { tuning } : {}
           startCopy.send({ window: { chats: { new: { model: model.id, ...settings } } } }, (id) => {
-            if (typeof id !== 'number') return
-            // The old turns are quoted data, never new turns with the owner's authority.
-            store.write('chat-' + String(id), WORDS, copyDraft(copying))
-            startCopy.forget()
-            setCopying(undefined)
-            if (onCopy) onCopy(id, model)
-            else go.to(addressOf('/chat/:chat', { chat: id }))
+            finishCopy(store, data, id, copying, (chat) => {
+              startCopy.forget()
+              setCopying(undefined)
+              if (onCopy) onCopy(chat, model)
+              else go.to(addressOf('/chat/:chat', { chat }))
+            })
           })
         }}
       />}
@@ -1028,7 +1032,8 @@ export function ChatsScreen() {
   const data = useWhichData()
   const isBuilt = useIsBuilt()
   const kept = useKeptChatsPage(off)
-  const { answer: listAnswer, problem: listProblem } = useChatList('')
+  const tabs = useMemo(() => readPage(kept.page).page.tabs, [kept.page])
+  const { answer: listAnswer, problem: listProblem, page, more: loadMore, reset: firstPage, pending } = useChatList('', tabs)
   const { models, accounts, companyKeys, keyPrices, more, startTookByModel, accountsHref, isLoading, modelProblem, onSignIn, onManageKeys } = useSharedChatsData()
   const [addingKey, setAddingKey] = useState<string | boolean>(false)
   const { browseKeyModels, keyDialog } = useKeyModels(companyKeys)
@@ -1069,16 +1074,15 @@ export function ChatsScreen() {
   }, [data])
   const list = useMemo<ChatList>(() => {
     const base = listAnswer ?? EMPTY_LIST
-    return extra.length === 0 ? base : { ...base, chats: [...extra, ...base.chats], total: base.total + extra.length }
+    return extra.length === 0 ? base : { ...base, chats: [...extra, ...base.chats], total: Math.max(base.total ?? 0, base.chats.length + extra.length) }
   }, [listAnswer, extra])
 
   // ManyChats removes a missing tab before its own gone screen can show the draft.
-  const tabs = useMemo(() => readPage(kept.page).page.tabs, [kept.page])
   const missing = useMemo(() => {
-    if (!listAnswer) return []
+    if (!listAnswer || pending.length) return []
     const known = new Set(list.chats.map(({ id }) => id))
     return tabs.filter((id) => !known.has(id))
-  }, [list, listAnswer, tabs])
+  }, [list, listAnswer, tabs, pending])
   const { answer: trashList } = useAnswer(missing.length ? { window: 'trash' } : undefined, { parts: ['trash'] })
   const lost = missing.filter((id) => trashList?.items.some((item) => item.kind === 'chat' && item.id === String(id)))
 
@@ -1090,7 +1094,10 @@ export function ChatsScreen() {
   const searchAnswer = searched.answer
   const result = useMemo(() => searchAnswer && { words: query, list: searchAnswer }, [query, searchAnswer])
   const lastFound = useLast(result, String(data))
-  const found = query === '' ? { words: '', list, isLoading: !listAnswer && !listProblem } : lastFound ?? { words: '', list: EMPTY_LIST }
+  const reset = () => { setTyped(''); firstPage() }
+  const found = query === ''
+    ? { words: '', list: page ?? EMPTY_LIST, isLoading: !listAnswer && !listProblem, more: loadMore, reset }
+    : { ...(lastFound ?? { words: '', list: EMPTY_LIST }), more: searched.more, reset }
   const problem = query === '' ? listProblem : searched.problem
   const noSearch = problem === undefined ? undefined : { words: query, says: problem }
 
@@ -1158,6 +1165,7 @@ export function ChatsScreen() {
       bring={bring.trigger}
       startNew={linked === 'new' ? () => { setLinked('') } : undefined}
       list={list}
+      pending={pending}
       models={models}
       accounts={accounts}
       companyKeys={companyKeys}

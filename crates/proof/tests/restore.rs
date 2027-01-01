@@ -506,6 +506,16 @@ fn some_of_everything(place: &Place) -> (Running, Made) {
     store
         .add_docs_folder(&owner_ctx(), &notes, Some(project), false, false)
         .unwrap();
+    // A save in there asks the Mac's own window first, which isn't here.
+    let saved = "INSERT INTO docs_changes(id, folder_id, device, inode, path, original, replacement, restored)
+                 VALUES(last_insert_rowid(), (SELECT id FROM docs_folders), 1, 2, 'a.md', 'shut', 'open', 0)";
+    store
+        .write(&owner_ctx(), "seed", &saved, |tx| {
+            tx.event("seed", None, Value::Null, Value::Null)?;
+            tx.conn.execute(saved, [])?;
+            Ok(())
+        })
+        .unwrap();
     let look = json!({"v":1,"theme":"fleece","mode":"mac","rows":"roomy","icons":"pencil"});
     store
         .save_look(
@@ -1101,7 +1111,7 @@ fn a_backup_that_is_put_into_a_new_folder_has_everything() {
         let store = open(place);
         let list = store.chats(&ChatFind::default()).unwrap();
         assert_eq!(list.chats.len(), 3);
-        assert_eq!(list.in_trash, 1);
+        assert_eq!(list.in_trash, Some(1));
         let ordinary = list
             .chats
             .iter()

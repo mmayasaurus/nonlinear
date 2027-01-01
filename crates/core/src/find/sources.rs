@@ -131,8 +131,8 @@ pub(super) fn sources(
         let pages = all.len();
         if teams {
             issues(conn, crew, &mut all)?;
-            code_notes(conn, crew, &mut all)?;
         }
+        notes(conn, crew, teams, &mut all)?;
         let files = attachments(conn, &mut all)?;
         facts(conn, teams, crew, &mut all)?;
         // Docs already gives back the names as they are shown. The remaining
@@ -284,30 +284,43 @@ fn facts(
     Ok(())
 }
 
-fn code_notes(
+fn notes(
     conn: &Connection,
     crew: Option<i64>,
+    teams: bool,
     all: &mut Vec<Source>,
 ) -> Result<(), CoreError> {
+    // Reuse the visible page tree, including restrictions inherited from parents.
+    let pages: Vec<_> = all
+        .iter()
+        .filter(|s| s.kind == Kind::Page)
+        .map(|s| s.id)
+        .collect();
     // As in notes::place_of, a claim still gives access after a change of teams.
     let mut q = conn.prepare(&format!(
         "SELECT n.id,i.title,n.author,n.at,i.project_id,i.outside,n.body,n.pin ->> '$.lines.path',
-                t.prefix || '-' || i.number,r.id,r.author,r.body
+                t.prefix || '-' || i.number,r.id,r.author,r.body,0
          FROM notes n JOIN issues i ON i.id=n.pin_ref JOIN teams t ON t.id=i.team_id
          LEFT JOIN note_replies r ON r.note_id=n.id AND r.trashed_at IS NULL
-         WHERE n.pin_kind='lines' AND n.trashed_at IS NULL
+         WHERE ?3 AND n.pin_kind='lines' AND n.trashed_at IS NULL
            AND i.trashed_at IS NULL AND t.trashed_at IS NULL
            AND ({VISIBLE_TEAMS} OR EXISTS (SELECT 1 FROM claims c
                 WHERE c.issue_id=i.id AND c.ended_at IS NULL AND c.crew_id=?2))
-         ORDER BY n.id,r.id"
+         UNION ALL
+         SELECT n.id,p.name,n.author,n.at,p.project_id,1,n.body,'',cast(p.id AS TEXT),r.id,r.author,r.body,1
+         FROM notes n JOIN pages p ON p.id=n.pin_ref
+         LEFT JOIN note_replies r ON r.note_id=n.id AND r.trashed_at IS NULL
+         WHERE n.pin_kind='page' AND n.trashed_at IS NULL AND p.id IN (SELECT value FROM json_each(?1))
+         ORDER BY 1,10"
     ))?;
-    let mut rows = q.query(params![None::<i64>, crew])?;
+    let mut rows = q.query(params![serde_json::to_string(&pages)?, crew, teams])?;
     let mut previous = None;
     while let Some(r) = rows.next()? {
         let id = r.get(0)?;
         if previous != Some(id) {
+            let page: bool = r.get(12)?;
             let h = hit(
-                "code_note",
+                if page { "page_note" } else { "code_note" },
                 r.get(8)?,
                 r.get(1)?,
                 r.get(2)?,
@@ -315,7 +328,13 @@ fn code_notes(
                 r.get(4)?,
                 r.get(5)?,
             );
-            all.push(Source::new(h, Kind::CodeNote, id, r.get(7)?, r.get(6)?));
+            all.push(Source::new(
+                h,
+                if page { Kind::Note } else { Kind::CodeNote },
+                id,
+                r.get(7)?,
+                r.get(6)?,
+            ));
             previous = Some(id);
         }
         if let Some(reply) = r.get::<_, Option<i64>>(9)?
@@ -441,7 +460,7 @@ fn attached_text(store: &Store, actor: Actor, key: &FileKey) -> Option<Option<St
 fn chats(conn: &Connection, all: &mut Vec<Source>) -> Result<(), CoreError> {
     let mut q = conn.prepare(
         "SELECT c.id,c.name,s.id,coalesce(s.model,s.said_by,'owner'),coalesce(s.at,c.used_at),
-                coalesce(s.words,''),c.named
+                coalesce(s.words,''),c.named,c.program IS 'brought'
          FROM chats c LEFT JOIN chat_said s ON s.chat_id=c.id AND s.said_by<>'note'
               AND s.state<>'coming' AND s.words<>''
          WHERE c.trashed_at IS NULL AND c.emptied_at IS NULL ORDER BY c.id,s.id",
@@ -458,7 +477,7 @@ fn chats(conn: &Connection, all: &mut Vec<Source>) -> Result<(), CoreError> {
             r.get(3)?,
             r.get(4)?,
             None,
-            false,
+            r.get(7)?,
         );
         // A name made from the first message is already in its body.
         let name = if previous != Some(chat) && (message.is_none() || r.get(6)?) {
