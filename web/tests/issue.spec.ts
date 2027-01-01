@@ -184,7 +184,8 @@ test.describe('to look at', () => {
       })
       if (name) reached.add(name)
     }
-    const wanted = await all.evaluateAll((them) => them.map((it) => it.getAttribute('aria-label') ?? it.textContent))
+    // A line's "…" opens with ⇧F10 on the line too, so Tab passes it by.
+    const wanted = await all.evaluateAll((them) => them.filter((it) => !it.matches('[data-action-button]')).map((it) => it.getAttribute('aria-label') ?? it.textContent))
     expect(wanted.filter((name) => name && !reached.has(name))).toEqual([])
   })
 

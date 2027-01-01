@@ -121,7 +121,8 @@ export function Menu({
       const layers = document.querySelectorAll(':is(.veil, .pop):not([data-exiting])')
       const top = layers[layers.length - 1]
       if (top?.getAttribute('data-pop') !== pop['data-pop']) return
-      if (event.target instanceof HTMLInputElement && event.target.value !== '' && event.target.closest('.pop') === top) return
+      // Inside, the menu and whoever opened it have their own use for it.
+      if (event.target instanceof Node && top.contains(event.target)) return
       event.preventDefault()
       event.stopPropagation()
       open.onOpenChange(false)
