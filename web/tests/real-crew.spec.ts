@@ -221,7 +221,7 @@ test.describe('the crew', () => {
     const commands = page.getByRole('dialog', { name: 'Command menu' })
     await expect(commands).toBeVisible()
     await page.keyboard.type('Stop everything')
-    await commands.getByRole('menuitem', { name: /Stop everything/ }).click()
+    await commands.getByRole('menuitem', { name: /^Stop everything/ }).click()
     await expect(dialog(page)).toContainText('Nothing new starts')
     await rested(page)
     await button(page, 'Stop everything now').click()
