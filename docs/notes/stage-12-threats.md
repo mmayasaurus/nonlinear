@@ -164,3 +164,7 @@ of changed files, including what a saved state left out. File copies cannot
 undo effects outside the folder. Keep phone approvals and unverified
 programs off. The second reader reviewed the first trial. Check the fixes
 again with the real programs before the owner’s read-through.
+
+The everyday app says “Comes later” until then. Switching it on also needs
+a guide article about choosing the folder, the Mac’s questions, project rules
+and ending access.

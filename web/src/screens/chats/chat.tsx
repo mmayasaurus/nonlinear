@@ -40,7 +40,7 @@ import { Trouble, whyNoSending } from './trouble.tsx'
 import { LeftOf, NOT_KEPT, paidSays, Tune } from './tune.tsx'
 import { useTuner } from './tuner.ts'
 import { Where } from './where.tsx'
-import { chatName, isBusy, issueFrom, modelOf, placeIcon, placeName, plainSetting, WORK_NOTICE } from './words.ts'
+import { chatName, isBusy, issueFrom, modelOf, noWork, placeIcon, placeName, plainSetting, WORK_NOTICE } from './words.ts'
 import { useWish } from './wish.ts'
 import { TEXT_ONLY, whyHeld, Write } from './write.tsx'
 import './chat.css'
@@ -238,7 +238,7 @@ function One({ page, contextSettings, projectName, afterMessage, projectFoot, se
             <MenuItem icon="todo" onAction={() => { does.onMakeIssue(issueFrom(page)) }}>Make an issue from this</MenuItem>
             <MenuItem
               icon="folder"
-              off={off ?? (chat.work || model?.can_work ? undefined : 'Unavailable for this model here')}
+              off={off ?? (chat.work || model?.can_work ? undefined : noWork(models))}
               onAction={() => { if (chat.work) tools.review(); else { setProject(null); setOpens('work') } }}
             >
               {chat.work ? 'Project access…' : 'Work in a project…'}

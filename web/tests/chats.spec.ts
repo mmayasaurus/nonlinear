@@ -118,12 +118,12 @@ test('each limit of a plan says what is left, the tightest first, or that nobody
   await expect(group('Ollama')).toContainText('Costs money by use')
 })
 
-test('a model without project access can only talk', async ({ page }) => {
+test('“Work in a project” comes later where no model can do it', async ({ page }) => {
   await open(page, 'chats')
   await press(page, 'New chat')
   const work = page.getByRole('radio', { name: /Work in a project/ })
   await expect(work).toBeDisabled()
-  await expect(page.getByRole('dialog')).toContainText('Unavailable for this model here')
+  await expect(page.getByRole('dialog')).toContainText('Comes later')
 })
 
 test('May I? sends the owner to the Mac without giving the page a yes or losing a draft', async ({ page }) => {
