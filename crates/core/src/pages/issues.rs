@@ -260,7 +260,7 @@ impl Store {
     /// The issues that a block in a page lists: at most 50, and how many more there are. An agent
     /// sees those of its teams.
     pub fn issues_block(&self, ctx: &Ctx, text: &str) -> Result<IssuesBlock, CoreError> {
-        self.issues_block_from(ctx, text, 0)
+        self.issues_block_from(ctx, text, 0, None)
     }
 
     pub fn issues_block_from(
@@ -268,6 +268,7 @@ impl Store {
         ctx: &Ctx,
         text: &str,
         offset: u32,
+        extra: Option<u32>,
     ) -> Result<IssuesBlock, CoreError> {
         self.read(|c| {
             let mut block = IssuesBlock::default();
@@ -363,19 +364,22 @@ impl Store {
                     others.push(id);
                 }
             }
+            let limit = match (ctx.actor, extra) {
+                (Actor::Owner, Some(extra)) => MOST.max(first.len()).saturating_add(extra as usize),
+                _ => MOST,
+            };
             let ids: Vec<_> = first.into_iter().chain(working).chain(others)
-                .skip(offset as usize).take(MOST).collect();
+                .skip(offset as usize).take(limit).collect();
             block.more = block.total.saturating_sub(offset) - ids.len() as u32;
-            let mut rows: Vec<(i64, IssueRow)> = crate::rows::numbered_where(
+            let mut rows: std::collections::HashMap<i64, IssueRow> = crate::rows::numbered_where(
                 Some(self),
                 crew,
                 c,
                 "i.id IN (SELECT value FROM json_each(?1))",
                 [json!(ids).to_string()],
                 quiet,
-            )?;
-            rows.sort_by_key(|(id, _)| ids.iter().position(|one| one == id));
-            block.rows = rows.into_iter().map(|(_, row)| row).collect();
+            )?.into_iter().collect();
+            block.rows = ids.iter().filter_map(|id| rows.remove(id)).collect();
             Ok(block)
         })
     }

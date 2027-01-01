@@ -268,8 +268,9 @@ fn discard(tx: &crate::Tx, project: i64, draft: i64, away: bool) -> Result<(), C
     // An owner's edit keeps the update number but has a new event. Resolve only
     // the notices for that update, including the suggestion it began with.
     tx.conn.execute(
-        "UPDATE inbox SET done_at = ?1 WHERE kind = 'update_drafted' AND event_id IN
-         (SELECT id FROM events WHERE kind = 'update.draft' AND after ->> 'update' = ?2)",
+        "UPDATE inbox SET done_at = ?1 WHERE whose = 'owner' AND kind = 'update_drafted'
+         AND EXISTS (SELECT 1 FROM events e WHERE e.id = inbox.event_id
+                     AND e.kind = 'update.draft' AND e.after ->> 'update' = ?2)",
         params![at, id],
     )?;
     let side =

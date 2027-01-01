@@ -1,4 +1,4 @@
-import type { ParsedCodeQuote } from '../../parts/side-tabs/code-quote.ts'
+import type { OpenQuote } from '../../parts/side-tabs/talk-sidebar.ts'
 import type { ReactNode } from 'react'
 import type { Drafting, Sending } from '../../parts/drafts.ts'
 import type { AskView } from '../../wire/AskView.ts'
@@ -95,7 +95,7 @@ export interface TalkProps extends Pick<FromStore, 'useAllDrafts' | 'useUnsaved'
   onCopyLine: (crew: number) => void
   onCopyLink?: (said: SaidId) => void
   /** Opens a quoted code location in the sidebar (from a draft tag or a sent owner message). */
-  onOpenQuote?: ((quote: ParsedCodeQuote) => void) | undefined
+  onOpenQuote?: OpenQuote | undefined
   /** Opens what makes something of a message: "New issue" for an issue, `Become` for the others. */
   onDecide?: (said: SaidView) => void
   onMake?: (kind: Kind, said: SaidView) => void

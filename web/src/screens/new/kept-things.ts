@@ -63,6 +63,9 @@ export const isSchedule = (about: string) => /^rules-\d+-schedule$/.test(about)
 /** A new issue that is on its way to the server is no draft now, and one with nothing but a team
     has nothing that anybody would write again. */
 export function isLeftOut({ id, about, drafts }: KeptThing, creating: string | undefined, unsure: Readonly<Record<string, string>>): boolean {
+  // The project choice alone can't reopen a decision.
+  if (drafts.some(({ name }) => /^become [mc]\d+ project$/.test(name)) &&
+      !drafts.some(({ name, text }) => /^become [mc]\d+$/.test(name) && text.trim() !== '')) return true
   // Somebody chose a place for a note and wrote nothing.
   if (drafts.some((one) => ['note', 'code note'].includes(formOf(one) ?? '')) && !drafts.some(({ name, text }) => (name === 'note' || name === 'code note') && text.trim() !== '')) return true
   if (idOfNew(about) === undefined) return drafts.every(({ text, from }) => text.trim() === '' && from.trim() === '')

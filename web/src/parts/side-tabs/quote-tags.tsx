@@ -1,5 +1,5 @@
-import { useEffect, useEffectEvent, useState } from 'react'
-import { useCalledNow, useStore } from '../../store/hooks.tsx'
+import { useState } from 'react'
+import type { OpenQuote } from './talk-sidebar.ts'
 import { Icon } from '../../icons/icon.tsx'
 import { Button, IconButton, MayBeOff } from '../button.tsx'
 import { Dialog } from '../dialog.tsx'
@@ -24,7 +24,7 @@ export function DraftQuoteTags({ quotes, onRemove, onOpen }: DraftQuoteTagsProps
         const tagText = quoteLabel(quote)
         return (
           <li key={quote.key} className="squote-pill">
-            {onOpen ? (
+            {onOpen && quote.issue && quote.folder ? (
               <MayBeOff className="squote-pill-open" onPress={() => { onOpen(quote) }}>
                 <Icon name="code" size={14} color="acc" />
                 <span><Words>{tagText}</Words></span>
@@ -51,13 +51,13 @@ export function DraftQuoteTags({ quotes, onRemove, onOpen }: DraftQuoteTagsProps
 
 export interface MessageQuoteTagsProps {
   quotes: readonly ParsedCodeQuote[]
-  onOpen?: ((quote: ParsedCodeQuote) => void) | undefined
+  onOpen?: OpenQuote | undefined
 }
 
 /** Clickable file/line tags shown above an owner's sent message words; pressing opens the file
     in the sidebar at those lines. */
 export function MessageQuoteTags({ quotes, onOpen }: MessageQuoteTagsProps) {
-  const [opened, open] = useState<ParsedCodeQuote>()
+  const [opened, open] = useState<{ quote: ParsedCodeQuote; now?: string | null }>()
   if (quotes.length === 0) return null
   return (
     <div className="squote-sent" aria-label="Quoted lines">
@@ -75,48 +75,23 @@ export function MessageQuoteTags({ quotes, onOpen }: MessageQuoteTagsProps) {
           <MayBeOff
             key={`${quote.path}-${String(index)}`}
             className="squote-tag squote-tag-button"
-            onPress={() => { open(quote) }}
+            onPress={() => {
+              if (!quote.issue || !quote.folder) open({ quote })
+              else onOpen(quote, (now) => { open({ quote, now }) })
+            }}
           >
             <Icon name="code" size={13} color="acc" />
             <span><Words>{tagText}</Words></span>
           </MayBeOff>
         )
       })}
-      {opened && onOpen && (opened.issue && opened.folder
-        ? <SentLines key={JSON.stringify([opened.issue, opened.folder, opened.path, opened.from, opened.to])} quote={opened} onOpen={onOpen} close={() => { open(undefined) }} />
-        : <AsSent quote={opened} close={() => { open(undefined) }} />)}
+      {opened && <AsSent {...opened} close={() => { open(undefined) }} />}
     </div>
   )
 }
 
-// A sidebar can now be showing an entirely different issue. Only follow a
-// folder named in the message, and let the server check the file as usual.
-function SentLines({ quote, onOpen, close }: { quote: ParsedCodeQuote; onOpen: (quote: ParsedCodeQuote) => void; close: () => void }) {
-  const store = useStore()
-  const id = useCalledNow(quote.issue ?? '')
-  const { folder, path, from, to, code } = quote
-  const [now, show] = useState<string | null>()
-  const follow = useEffectEvent(() => { close(); onOpen(quote) })
-  useEffect(() => {
-    if (!id || !folder) return
-    let here = true
-    store.call({ window: { code_file: { id, folder, path, was: null, against: 'start', anyway: false } } }).then(
-      (file) => {
-        if (!here) return
-        const text = file.kind === 'text' || file.kind === 'generated' ? file.now?.replace(/\r\n?/g, '\n') ?? null : null
-        const lines = from ? text?.split('\n').slice(from - 1, to).join('\n') : text?.replace(/\n$/, '')
-        if (lines === code) {
-          follow()
-        } else show(text)
-      },
-      () => { if (here) show(null) },
-    )
-    return () => { here = false }
-  }, [store, id, folder, path, from, to, code])
-  return now === undefined ? null : <AsSent quote={quote} now={now} close={close} />
-}
-
 function AsSent({ quote, now, close }: { quote: ParsedCodeQuote; now?: string | null; close: () => void }) {
+  const excerpt = now?.slice(0, 16000).split('\n').slice(0, 200).join('\n')
   return (
     <Dialog isOpen width={now == null ? 540 : 900} title={quoteLabel(quote)} onClose={close}
       actions={<Button onPress={close}>Close</Button>}>
@@ -125,7 +100,7 @@ function AsSent({ quote, now, close }: { quote: ParsedCodeQuote; now?: string | 
         : 'These lines have changed since you sent them.'}</p>
       <div className="squote-compare">
         <section><h3>As sent</h3><pre>{quote.code}</pre></section>
-        {now != null && <section><h3>Now</h3><pre>{now}</pre></section>}
+        {now != null && <section><h3>{quote.side === 'before' ? 'Before' : 'Now'}</h3><pre>{excerpt}{excerpt !== now && '…'}</pre></section>}
       </div>
     </Dialog>
   )

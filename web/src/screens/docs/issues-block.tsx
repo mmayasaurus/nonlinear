@@ -4,6 +4,7 @@ import { AllOff } from '../../parts/off.tsx'
 import { Button } from '../../parts/button.tsx'
 import { dayAt } from '../../parts/days.ts'
 import { Leads } from '../../parts/link.tsx'
+import { WhileHere } from '../../parts/while-here.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Menu, MenuItem, MenuSection } from '../../parts/menu.tsx'
 import type { IssuesBlockProps } from '../../parts/page/blocks.ts'
@@ -11,9 +12,10 @@ import { Title } from '../../parts/title.tsx'
 import { toast } from '../../parts/toast.tsx'
 import { Icon } from '../../icons/icon.tsx'
 import { PriorityMark, StatusMark } from '../../icons/marks.tsx'
-import { useAnswer, useBasics, useNotNow, useRows, useStore } from '../../store/hooks.tsx'
-import type { IssueRow } from '../../wire/IssueRow.ts'
+import { useAnswer, useBasics, useLast, useNotNow, useRows, useStore } from '../../store/hooks.tsx'
 import type { IssuesBlock as Block } from '../../wire/IssuesBlock.ts'
+import type { IssueRow } from '../../wire/IssueRow.ts'
+import { askAgain } from '../crew/live-asks.ts'
 import { FilterBar, FilterMenu } from '../issues/filter.tsx'
 import { usualView, type Filter, type Known, type View } from '../issues/view.ts'
 import { Face, statusOf, whoName } from '../issues/words.tsx'
@@ -28,7 +30,7 @@ const withBegun = (written: Filter, begun: Filter): Filter => [
   ...begun.filter(({ by }) => !written.some((one) => one.by === by && one.any.length > 0)),
 ]
 
-/** So many lists of a window are read by themselves. Each can show fifty issues, and nothing that
+/** So many lists of a window are read by themselves. Each starts with fifty issues, and nothing that
     counts how much a page shows knows of them. */
 const AT_ONCE = 20
 /** The lists that are there, in the order in which they came. */
@@ -63,7 +65,12 @@ function Shown({ text, onText }: IssuesBlockProps) {
   const latest = useRef(0)
   useLayoutEffect(() => () => { latest.current++ }, [text])
   const { teams, projects, labels, crew } = useBasics()
-  const { answer, problem } = useBlock(text, 0)
+  const [expanded, expand] = useState({ text, extra: 0 })
+  if (expanded.text !== text) expand({ text, extra: 0 })
+  // Keep the last whole list while the larger one loads. A live change can move a row across any boundary.
+  const list = { issues_block: { text, offset: 0, extra: expanded.extra } }
+  const { answer: latestBlock, problem } = useAnswer(list, { anyIssue: true, parts: ['teams', 'projects', 'labels', 'crew', 'views'] })
+  const answer = useLast(latestBlock, text)
   const { answer: views = [] } = useSavedViews()
   const all = useRows()
   const today = useClock(dayAt)
@@ -74,6 +81,13 @@ function Shown({ text, onText }: IssuesBlockProps) {
   if (pending && pending.text !== text) setPending(undefined)
   if (!answer) return <div className="page-issues"><p role="status" className="page-issues-says">{problem ?? 'Loading issues…'}</p></div>
   const { unknown, total: count } = answer
+  const extra = Math.max(0, answer.rows.length - Math.max(50, answer.waiting))
+  const more = Math.min(50, answer.more)
+  const show = (next: number) => {
+    if (problem && next === expanded.extra) askAgain(store, list)
+    else expand({ text, extra: next })
+  }
+  const back = (parent: HTMLElement) => parent.querySelector<HTMLElement>('.page-issues-step button') ?? parent
   const now: Choice = pending?.text === text ? pending.choice : { team: answer.team, view: answer.view, filter: withBegun(answer.filter as unknown as Filter, begun) }
   const known: Known = { teams, projects, labels, crew }
   const change = (to: Partial<Choice>) => {
@@ -97,7 +111,7 @@ function Shown({ text, onText }: IssuesBlockProps) {
   const filtering = { view, onView: ({ filter }: View) => { change({ filter }) }, rows: open, known, today, showsProject: true }
   const saved = views.find(({ id }) => id === now.view)
   return (
-    <section className="page-issues" aria-label="Issues">
+    <section className="page-issues" aria-label="Issues" tabIndex={-1}>
       <AllOff value={off}>
         <div className="page-issues-head">
           <Icon name="list" size={16} color="mut" />
@@ -130,34 +144,20 @@ function Shown({ text, onText }: IssuesBlockProps) {
       {unknown.map((line, i) => (
         <p key={`${String(i)} ${line}`} className="page-issues-says"><Icon name="flag" size={14} /> This line wasn’t recognized. It’s unchanged: <code><Words>{line}</Words></code></p>
       ))}
-      {count === 0 ? <p className="page-issues-says">No matching open issues.</p> : <Matches key={text} text={text} first={answer} known={known} />}
+      {problem && <p role="alert" className="page-issues-says">{problem}</p>}
+      {count === 0 ? <p className="page-issues-says">No matching open issues.</p> : (
+        <div className="page-issues-rows">
+          {answer.rows.map((row) => <Row key={row.id} row={row} known={known} />)}
+        </div>
+      )}
+      {more > 0 && <WhileHere className="page-issues-step" returnTo={back}>
+        <Button again look="quiet" size="small" isPending={!latestBlock && !problem} onPress={() => { show(extra + more) }}>Show {more} more</Button>
+      </WhileHere>}
+      {extra > 0 && <WhileHere className="page-issues-step" returnTo={back}>
+        <Button look="quiet" size="small" onPress={() => { show(0) }}>Show fewer</Button>
+      </WhileHere>}
     </section>
   )
-}
-
-function useBlock(text: string, offset: number) {
-  return useAnswer({ issues_block: { text, offset } }, { anyIssue: true, parts: ['teams', 'projects', 'labels', 'crew', 'views'] })
-}
-
-function Matches({ text, first, known }: { text: string; first: Block; known: Known }) {
-  const [extra, show] = useState(0)
-  const limit = Math.max(1, Math.ceil(first.waiting / 50)) * 50 + extra
-  const more = Math.min(50, first.total - limit)
-  return <>
-    <div className="page-issues-rows">
-      {first.rows.map((row) => <Row key={row.id} row={row} known={known} />)}
-      {Array.from({ length: Math.ceil((Math.min(first.total, limit) - 50) / 50) }, (_, i) =>
-        <Next key={i} text={text} offset={(i + 1) * 50} known={known} />)}
-    </div>
-    {more > 0 && <Button again look="quiet" size="small" onPress={() => { show(extra + 50) }}>Show {more} more</Button>}
-    {extra > 0 && <Button look="quiet" size="small" onPress={() => { show(0) }}>Show fewer</Button>}
-  </>
-}
-
-function Next({ text, offset, known }: { text: string; offset: number; known: Known }) {
-  const { answer, problem } = useBlock(text, offset)
-  if (!answer) return <p role="status">{problem ?? 'Loading issues…'}</p>
-  return answer.rows.map((row) => <Row key={row.id} row={row} known={known} />)
 }
 
 function Row({ row, known }: { row: IssueRow; known: Known }) {

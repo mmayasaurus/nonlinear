@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useState, useSyncExter
 import { textOf } from '../../parts/drafts.ts'
 import { AllOff } from '../../parts/off.tsx'
 import { anId } from '../../parts/pieces.ts'
+import { useThrowAway } from '../../parts/thrown-away.ts'
 import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import { toast } from '../../parts/toast.tsx'
 import { askKey } from '../../parts/question.tsx'
@@ -9,7 +10,7 @@ import type { ChangesContext } from '../../parts/side-tabs/code-tabs.tsx'
 import { activeRunningCount, taskName, useRunningNow } from '../../parts/side-tabs/running.ts'
 import { useSidebarState } from '../../parts/side-tabs/state.ts'
 import type { AvailableFile } from '../../parts/side-tabs/tabs.tsx'
-import type { TalkSidebar } from '../../parts/side-tabs/talk-sidebar.ts'
+import { checkQuoteWith, type TalkSidebar } from '../../parts/side-tabs/talk-sidebar.ts'
 import { TasksView } from '../../parts/side-tabs/tasks.tsx'
 import { SidebarToggle } from '../../parts/side-tabs/toggle.tsx'
 import { useAllDrafts, useAnswer, useBasics, useCalledNow, useDrafts, useNotNow, useRow, useRows, useSameIssue, useSend, useStore, useUnsaved, useWhichData } from '../../store/hooks.tsx'
@@ -36,7 +37,7 @@ import { useGo, useWords } from '../shell/router.tsx'
 import { addressOf } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import { Asking } from '../waiting/waiting.tsx'
-import { Become } from './become.tsx'
+import { Become, withProject } from './become.tsx'
 import { RoomTools } from './find.tsx'
 import type { AgentNow, Line, RoomId, RoomPage, RoomView, SaidId, SaidView } from './made-of.ts'
 import type { RoomsProps } from './props.ts'
@@ -175,6 +176,7 @@ function useRoom({ room, name }: Pick<RoomView, 'room' | 'name'>) {
   }, [id, oneMember, room, oneAgentId, name, currentIssueId])
   const sidebar: TalkSidebar = {
     controller: sidebarController,
+    checkQuote: checkQuoteWith(store),
     defaultWidth: 340,
     isActiveSurface: true,
     supportsTasks: who !== undefined,
@@ -410,7 +412,8 @@ export function ProjectRoom({ project }: { project: ProjectView }) {
 
 export function RoomDraft({ about }: { about: string }) {
   const writing = useDrafts(about)
-  return <YouWereWriting {...writing} gone={(name) => name === WORDS || (name.startsWith('become ') && !name.endsWith(' project')) ? 'in a room that’s no longer available' : null} />
+  const drop = useThrowAway(writing)
+  return <YouWereWriting {...writing} drop={(name) => { drop(withProject(name)) }} gone={(name) => name === WORDS || (name.startsWith('become ') && !name.endsWith(' project')) ? 'in a room that’s no longer available' : null} />
 }
 
 export function LiveRooms() {

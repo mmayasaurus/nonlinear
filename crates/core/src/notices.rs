@@ -662,7 +662,7 @@ fn untold(
 ) -> Result<Option<UntoldAsk>, CoreError> {
     let reporter = conn
         .query_row(
-            "SELECT issue_id FROM asks WHERE id = ?1 AND tell_reporter = ?2 AND reopened_at = ?3",
+            "SELECT issue_id FROM asks WHERE id = ?1 AND tell_reporter = ?2 AND reopened_at = ?3 AND closed_at IS NULL",
             params![about.ask, crew, about.changed_at],
             |r| r.get::<_, i64>(0),
         )
@@ -724,7 +724,7 @@ fn news(conn: &Connection, crew: i64, recipient: &Recipient) -> Result<Vec<News>
              WHERE a.crew_id = ?1 AND w.told_at IS NULL
              UNION ALL
              SELECT id, issue_id, crew_id, NULL, NULL, reopened_at, NULL, 1
-             FROM asks WHERE tell_reporter = ?1
+             FROM asks WHERE tell_reporter = ?1 AND closed_at IS NULL
          ) a
          LEFT JOIN {SHIFTS} s ON s.id = a.session_id
          JOIN issues i ON i.id = a.issue_id

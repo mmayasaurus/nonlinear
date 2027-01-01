@@ -24,7 +24,7 @@ import { Asked, askTitle, Left, OneFile } from '../issue/activity.tsx'
 import { called } from '../issue/happened.ts'
 import { LostAmongAll, overAnswer } from '../waiting/lost.tsx'
 import { KeepsPlace, useAtEnd } from './at-end.ts'
-import { becomeDraft } from './become.tsx'
+import { becomeDraft, withProject } from './become.tsx'
 import { MOST, seenUpTo, unreadFrom, useInSight } from './in-sight.ts'
 import type { AgentNow, CircleView, MadeOf, Name, NamedView, SaidView } from './made-of.ts'
 import { whoCanBeNamed } from './naming.ts'
@@ -209,7 +209,7 @@ const AllThatWasSaid = memo(function AllThatWasSaid(props: TalkProps & { toField
       </Ask>}
       <KeepsPlace box={box} isAtEnd={isAtEnd} lookUp={lookUp} lookDown={lookDown} of={shown} />
       <div className="room-lost">
-        <LostAmongAll useAllDrafts={props.useAllDrafts} write={props.write} gone={gone} />
+        <LostAmongAll together={withProject} useAllDrafts={props.useAllDrafts} write={props.write} gone={gone} />
       </div>
     </>
   )

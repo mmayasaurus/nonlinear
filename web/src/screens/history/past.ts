@@ -383,7 +383,8 @@ const folder = 'You can’t undo a folder decision. Change your answer for that 
 const reasons: [RegExp, string][] = [
   [/^(?:claim|ask|check|proof|handoff)\./, wentOn],
   [/^(?:issue|label)\.create$|^canvas\.new$|^(?:comment|attachment|link|brain|project|team|note|look|font)\.add$/, isNew],
-  [/^pref\.|^folders\.ask$|^backup\.second_folder$/, settings],
+  [/^pref\.|^backup\.second_folder$/, settings],
+  [/^folders\.ask$/, 'Change this setting in Crew and accounts > Crew > Agent names in folders.'],
   [/^folder\.name$/, folder],
   [/^trash\.empty$/, gone],
   [/^import\./, fromImport],

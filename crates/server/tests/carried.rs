@@ -998,8 +998,16 @@ async fn what_is_read() {
         filter: vec![],
     };
     let text: String = ask(&s, &window, Op::Window(lines)).await;
-    let list: nonlinear_wire::IssuesBlock =
-        ask(&s, &window, Op::IssuesBlock { text, offset: 0 }).await;
+    let list: nonlinear_wire::IssuesBlock = ask(
+        &s,
+        &window,
+        Op::IssuesBlock {
+            text,
+            offset: 0,
+            extra: None,
+        },
+    )
+    .await;
     assert_eq!(list.unknown, ["mood: good"]);
     let copy: i64 = owner(&s, OwnerOp::DuplicatePage { page }).await;
     let put = OwnerOp::MovePage {

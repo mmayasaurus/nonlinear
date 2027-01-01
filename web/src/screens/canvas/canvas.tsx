@@ -70,6 +70,7 @@ import './canvas.css'
 
 export interface CanvasProps {
   resumeNote?: number
+  onResumed?: () => void
   canvas: CanvasRow
   /** What the server had when the canvas was opened. */
   first: CanvasView
@@ -649,7 +650,10 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
     api.updateScene({ appState: { scrollX: box.width / 2 / view.zoom - area.x, scrollY: box.height / 2 / view.zoom - area.y } })
   }
 
-  const resume = useEffectEvent(goToNote)
+  const resume = useEffectEvent((id: number) => {
+    goToNote(id)
+    props.onResumed?.()
+  })
   const found = notes.find(({ id }) => id === props.resumeNote)?.id
   useEffect(() => {
     if (!api || !found) return

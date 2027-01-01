@@ -47,6 +47,7 @@ export interface BecomeProps {
 }
 
 /** The name of the draft of the words, among those of the room. */
+export const withProject = (name: string) => name.startsWith('become ') ? [name, name + ' project'] : [name]
 export const becomeDraft = (said: Pick<SaidView, 'id'>) => `become ${saidKey(said.id)}`
 
 const looks = {

@@ -1293,6 +1293,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
         (
             Op::IssuesBlock {
                 offset: 0,
+                extra: None,
                 text: "priority: urgent".into(),
             },
             true,

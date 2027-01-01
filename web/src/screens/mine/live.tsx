@@ -190,7 +190,7 @@ export function Mine() {
       ) : (
         <Screen title="My issues" sub="Issues you own, flag, or create" right={make}>
           {layout === 'table'
-            ? <LiveTable {...shared} place="mine" choice={choice} />
+            ? <LiveTable {...shared} place="mine" choice={choice} onNew={onNew} />
             : layout === 'calendar'
               ? <LiveCalendar {...shared} place="mine" projects={known.projects} onNewDay={adding.onNewDay} />
               : <Issues {...shared} />}

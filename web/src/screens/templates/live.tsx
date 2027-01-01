@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { Segments } from '../../parts/segments.tsx'
 import { useAllDrafts, useAnswer, useBasics, useDrafts, useNotNow, useStore } from '../../store/hooks.tsx'
 import type { IssueTemplate } from '../../wire/IssueTemplate.ts'
@@ -37,7 +38,7 @@ export function LiveTemplates({ team, tabs, counts }: { counts: Answered<InSetti
   const basics = useBasics()
   const undoing = useUndoing()
   const { types } = useChoices({ team: team.prefix })
-  const [target] = useWords('template')
+  const [target, setTarget] = useWords('template')
   const [group] = useWords('scope')
   const initial = group === 'all' ? 'all' : 'team'
   const [scope, setScope] = useKept<'team' | 'all'>('scope', initial)
@@ -47,6 +48,9 @@ export function LiveTemplates({ team, tabs, counts }: { counts: Answered<InSetti
   const [open, onOpen] = useKept<number | null>(scope, scope === initial && /^\d+$/.test(target) ? Number(target) : null)
   const { answer, problem } = useTemplates(team.prefix)
   const save = useSaveTemplate()
+  useEffect(() => {
+    if (target && answer && counts.answer) setTarget('')
+  }, [target, answer, counts.answer, setTarget])
   if (!answer || !counts.answer) return (
     <TeamStep team={team} tabs={tabs} name="Templates" width={960}>
       {problem || counts.problem ? <Problem>{problem ?? counts.problem}</Problem> : <p role="status">Loading templates…</p>}

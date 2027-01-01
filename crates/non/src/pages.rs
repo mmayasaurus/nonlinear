@@ -203,6 +203,7 @@ impl Ready {
                             Op::IssuesBlock {
                                 text: text.clone(),
                                 offset: live_offset.unwrap_or(0),
+                                extra: None,
                             },
                         )?;
                         lists.insert(text, list);

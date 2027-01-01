@@ -64,12 +64,11 @@ export function Check({ page, due, writing, onCheck, onKeepWords, onIssue, onNot
             })
           }}
           onIssue={(words) => {
+            const result = onIssue(page, words)
+            if (!result) return
             sent()
             let isMade = false
-            const make = async () => {
-              isMade = await onIssue(page, words)
-            }
-            send('issue', make, () => {
+            send('issue', () => result.then((made) => { isMade = made }), () => {
               // Closed without an issue: the words are still in the field.
               if (!isMade) return
               taken()

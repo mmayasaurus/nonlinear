@@ -3,7 +3,7 @@ import { fewBasics } from '../../store/listed.ts'
 import type { DraftLine } from '../../store/store.ts'
 import { formatChatFiles, parseChatFiles } from '../chats/live.tsx'
 import { timeWords } from '../repeats/words.ts'
-import { keptThings, saidOf } from './kept-things.ts'
+import { isLeftOut, keptThings, saidOf } from './kept-things.ts'
 
 const draft = (about: string, name: string, text: string, at: number | null = 1): DraftLine => ({ about, name, text, from: '', at })
 const known = {
@@ -15,6 +15,8 @@ const begins = { team: 'TST', project: null, priority: 0, parent: null } as cons
 const said = (...drafts: DraftLine[]) => keptThings(drafts).map((thing) => saidOf(thing, known, begins))
 
 test('what was written in one form is one thing, and anything else stands for itself', () => {
+  const choices = keptThings([draft('room-everyone', 'become m1 project', '-1'), draft('room-everyone', 'become m2 project', '7'), draft('room-everyone', 'become m2', '')])
+  expect(choices.map((thing) => isLeftOut(thing, undefined, {}))).toEqual([true, true])
   const things = keptThings([
     draft('new-a', 'title', 'Dye', null), draft('TST-1', 'comment', 'So'), draft('new-a', 'picks', 'team TST'), draft('TST-1', 'title', 'Spin'),
     draft('team-TST', 'new project name', 'Wool'), draft('team-TST', 'new project mark', 'blue'), draft('crew', 'new name', 'x'), draft('crew', 'agent 3 name', 'y'),

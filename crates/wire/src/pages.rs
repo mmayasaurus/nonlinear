@@ -138,7 +138,7 @@ pub struct PageOnMap {
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct IssuesBlock {
     /// Those waiting for the owner first, then work in progress, by urgency within each group.
-    /// At most 50 at a time.
+    /// The first 50 unless the window asks for more or more need the owner.
     pub rows: Vec<crate::IssueRow>,
     /// All matches, including earlier parts.
     pub total: u32,

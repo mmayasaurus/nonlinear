@@ -6,7 +6,8 @@ import type { ChatPlace } from '../../wire/ChatPlace.ts'
 import type { RunsAt } from '../../screens/chats/not-in-wire.ts'
 import { programs } from '../../screens/crew/words.ts'
 import { SIDEBAR_DEFAULT_WIDTH, useSidebarState } from './state.ts'
-import type { TalkSidebar } from './talk-sidebar.ts'
+import { useStore } from '../../store/hooks.tsx'
+import { checkQuoteWith, type TalkSidebar } from './talk-sidebar.ts'
 
 const LiveChangesTab = lazy(() => import('./code-tabs.tsx').then(({ LiveChangesTab }) => ({ default: LiveChangesTab })))
 const LiveDiffTab = lazy(() => import('./code-tabs.tsx').then(({ LiveDiffTab }) => ({ default: LiveDiffTab })))
@@ -26,12 +27,14 @@ export function companyOfChat(place: ChatPlace, runs?: RunsAt, keys?: CompanyKey
 
 /** Store-backed sidebar configuration for a live `Chat` screen. New chats begin with the sidebar closed. */
 export function useLiveChatSidebar(chatId: number, isActiveSurface: boolean): TalkSidebar {
+  const store = useStore()
   const controller = useSidebarState(
     `chat-${String(chatId)}`,
     { open: false, width: SIDEBAR_DEFAULT_WIDTH },
   )
   return {
     controller,
+    checkQuote: checkQuoteWith(store),
     defaultWidth: SIDEBAR_DEFAULT_WIDTH,
     isActiveSurface,
     supportsTasks: false,

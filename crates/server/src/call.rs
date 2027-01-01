@@ -1372,7 +1372,11 @@ impl Asked<'_> {
                 section,
             } => value(store.page_section(ctx, page, version, section.as_deref())),
             Op::PageVersions { page } => value(store.page_versions(ctx, page)),
-            Op::IssuesBlock { text, offset } => value(store.issues_block_from(ctx, &text, offset)),
+            Op::IssuesBlock {
+                text,
+                offset,
+                extra,
+            } => value(store.issues_block_from(ctx, &text, offset, extra)),
             Op::NewPage(new) => value(store.new_page(ctx, &new)),
             Op::WritePage(w) => {
                 if w.start.is_some() && !matches!(self.caller, Caller::Window) {

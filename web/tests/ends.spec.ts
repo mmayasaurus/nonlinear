@@ -67,6 +67,7 @@ test('a quote, a decision draft and a live list lead back to their sources', asy
   await list.getByRole('button', { name: 'Show 1 more' }).click()
   await expect(numbers).toHaveCount(51)
   expect(new Set(await numbers.allTextContents()).size).toBe(51)
+  await page.mouse.move(3, 3)
   await list.getByRole('button', { name: 'Show fewer' }).click()
   await expect(numbers).toHaveCount(50)
 })

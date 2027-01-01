@@ -535,6 +535,8 @@ pub enum Op {
         text: String,
         #[serde(default)]
         offset: u32,
+        // The window reads the whole expanded list in one snapshot.
+        extra: Option<u32>,
     },
     NewPage(crate::NewPage),
     WritePage(crate::WritePage),

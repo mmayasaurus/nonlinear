@@ -107,7 +107,7 @@ export function LiveAutomations({ team, tabs }: { team: TeamView; tabs: RulesPro
   })
   const [kind, filter] = useState<Trigger | 'all'>('all')
   const [editing, schedule] = useState<Automation | null>()
-  const [resume] = useWords('automation')
+  const [resume, setResume] = useWords('automation')
   const [editFirst, edit] = useState<RuleView>()
   const [selected, select] = useState<number>()
   const [returnFrom, remember] = useState<number>()
@@ -140,6 +140,9 @@ export function LiveAutomations({ team, tabs }: { team: TeamView; tabs: RulesPro
   const rule = rules.find((one) => one.id === selected)
   if (all && selected !== undefined && !rule) select(undefined)
   const step = { team, tabs, page: 'automations', name: 'Automations', width: 860 }
+  useEffect(() => {
+    if (resume && all && !loading) setResume('')
+  }, [resume, all, loading, setResume])
   if (!all || loading) return <TeamStep {...step}>{problem ?? fieldProblem ? <Problem>{problem ?? fieldProblem}</Problem> : <p role="status">Loading automations…</p>}</TeamStep>
   const save = (from: Automation | null, to: Automation, before = from ? all[all.findIndex((one) => one.id === from.id) + 1]?.id ?? null : null) => {
     const { answer } = store.send({ owner: { save_automation: { from, to, before } } }, (result) => {
