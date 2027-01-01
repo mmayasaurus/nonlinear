@@ -202,7 +202,7 @@ function Viewport({ name, w, thing, screen, shape, notes, onNote, look, readOnly
           {before && <span><Words>{before}</Words> › </span>}<strong><Words>{name}</Words></strong>
         </div> : <><strong><Words>{name}</Words></strong> <span>{`${String(w)} px`}</span></>}
         {play && <Button size="small" look="quiet" off={readOnly} aria-pressed={marking} onPress={() => { mark(!marking) }}>{marking ? 'Cancel note' : 'Add note'}</Button>}
-        <Menu label={`Add a note at ${label}`} search={visible.length > 20 ? 'Find a part' : undefined} button={<IconButton icon="comment" off={readOnly} label={`Add a note at ${label}`} />}>
+        <Menu label={`Add a note at ${label}`} search={visible.length >= 12 ? 'Find a part' : undefined} button={<IconButton icon="comment" off={readOnly} label={`Add a note at ${label}`} />}>
           <MenuItem id="screen" onAction={() => { note() }}>Whole screen</MenuItem>
           {visible.map((part) => <MenuItem key={part.path} id={part.path} text={titledPart(part)} onAction={() => { note(part) }}><Words>{titledPart(part)}</Words></MenuItem>)}
         </Menu>
