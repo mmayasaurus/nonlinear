@@ -130,13 +130,13 @@ pub struct Measured {
 pub struct ScreenFinding {
     /// `null` for the screen as a whole, and for a part that isn't in its list of parts.
     pub part: Option<ScreenPart>,
-    pub what: Finds,
+    pub what: ScreenFault,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
-pub enum Finds {
+pub enum ScreenFault {
     /// To 1, as WCAG counts it.
     Contrast { is: f64, needs: f64 },
     /// In pixels, how much of it shows and how much there is.

@@ -11,12 +11,14 @@ import type { IssueView } from '../../wire/IssueView.ts'
 import type { PageFile } from '../../wire/PageFile.ts'
 import type { VersionView } from '../../wire/VersionView.ts'
 import { pageHref, projectPagesHref } from '../find/leads.ts'
+import { readPlace } from '../find/passage.ts'
 import { Refused } from '../said/refused.tsx'
 import { useIsBuilt } from '../shell/around.ts'
-import { useChoice } from '../shell/router.tsx'
+import { useChoice, useWords } from '../shell/router.tsx'
 import { addressOf, type ScreenProps } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import type { Proves } from '../usage-and-files.ts'
+import { fileKind } from './kinds.ts'
 import { useContent } from './content.ts'
 import type { FilePageProps } from './file-page.tsx'
 import { GoingFiles } from './files.tsx'
@@ -27,6 +29,8 @@ import { Since } from './said.tsx'
 
 // Opening the window needn't load any of the file viewers.
 const FilePage = lazy(() => import('./file-page.tsx').then(({ FilePage }) => ({ default: FilePage })))
+
+const EditFile = lazy(() => import('./edit-file.tsx'))
 
 const ADDRESS = '/issue/:issue/file/:file'
 
@@ -120,6 +124,8 @@ function OneFile({ file, on, project, here, proves, sending, changes, to }: OneF
   // The one that was the newest when the page opened. If somebody adds another one meanwhile, this
   // one stays, and the page says that there is a newer one.
   const [opened] = useState(versions[0]?.version ?? 1)
+  const [found] = useWords('found')
+  const at = readPlace(found)
   const [chosen] = useChoice('version', '', versions.map(({ version }) => String(version)))
   const shown = versions.find(({ version }) => version === (chosen === '' ? opened : Number(chosen))) ?? versions[0]
   const versionHref = (version: number) => `${here}?version=${String(version)}`
@@ -128,6 +134,7 @@ function OneFile({ file, on, project, here, proves, sending, changes, to }: OneF
   const { version } = shown
   const page = {
     issue: on,
+    ...(at?.id === file.id && at.version === version && { found: at }),
     project,
     file,
     version,
@@ -160,7 +167,13 @@ function WithContent({ name, shown, page, href, changes }: { name: string; shown
   const damaged = content.state === 'refused' && content.damaged
   const actions = useFileActions(name, id, version, damaged, setDamage)
   const more = <FileLines actions={actions} file={page.file} shown={shown} href={href} changes={changes} damaged={damaged} />
-  return <Suspense fallback={<p role="status">Opening the file…</p>}><FilePage {...page} more={more} {...actions} content={content} /></Suspense>
+  return (
+    <Suspense fallback={<p role="status">Opening the file…</p>}>
+      {changes.length > 0 && fileKind(name) === 'text' && content.state === 'text'
+        ? <EditFile {...page} more={more} {...actions} content={content} shown={shown} />
+        : <FilePage {...page} more={more} {...actions} content={content} />}
+    </Suspense>
+  )
 }
 
 /** There is no such file on the issue: it is in the trash, was removed for good, or never was. It

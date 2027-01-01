@@ -119,6 +119,7 @@ pub struct Settings {
     pub engines: Vec<Arc<dyn crate::talk::engine::Engine>>,
     /// How much memory this computer has, in bytes, if it says so.
     pub memory: fn() -> Option<u64>,
+    pub free_memory: fn() -> Option<u64>,
     /// How many at first. The owner can set another number.
     pub chats_at_once: usize,
     /// At first, as above. None keeps a quiet program until the server ends.
@@ -150,6 +151,7 @@ impl Default for Settings {
             talk_with: None,
             engines: Vec::new(),
             memory: this_macs_memory,
+            free_memory: crate::talk::run::free_memory,
             chats_at_once: 6,
             keep_chat: Some(Duration::from_secs(600)),
         }
@@ -233,6 +235,7 @@ pub struct App {
     pub(crate) lately: crate::lately::Lately,
     pub(crate) find_code: crate::code::find::Searches,
     pub(crate) code_answers: Mutex<BTreeMap<crate::code::save::Target, bool>>,
+    pub(crate) finder: crate::find::Finder,
 }
 
 /// What the log and the notice need to know about a request.
@@ -300,16 +303,39 @@ impl App {
             }
             crate::talk::run::end_leftovers(store.dir(), &settings.log);
         }
+        let safe = crate::safe_for(&store, &settings.log);
         let mut engines = settings.engines.clone();
         if let Some(places) = &settings.places {
             engines.push(Arc::new(crate::talk::Splash::new(places.clone())));
+            engines.push(Arc::new(crate::talk::Llama::new(places.clone())));
+            // As for launchers, a backup preview or a server without Places
+            // must never ask a program that happens to be running here.
+            if settings.window.as_ref().is_some_and(|window| {
+                matches!(
+                    window.copy,
+                    nonlinear_wire::CopyKind::Everyday | nonlinear_wire::CopyKind::Test
+                )
+            }) {
+                for kind in [
+                    nonlinear_wire::EngineKind::Ollama,
+                    nonlinear_wire::EngineKind::LmStudio,
+                    nonlinear_wire::EngineKind::Address,
+                ] {
+                    if !engines.iter().any(|engine| engine.kind() == kind) {
+                        engines.push(Arc::new(crate::talk::running::Running(
+                            kind,
+                            Arc::clone(&safe),
+                        )));
+                    }
+                }
+            }
         }
         live.hear(&store);
         Ok(App {
             github: GitHub::new(settings.github.clone(), settings.window.as_ref()),
             keys,
             running: crate::running::Tasks::new(store.now(), &settings),
-            safe: crate::safe_for(&store, &settings.log),
+            safe,
             store,
             settings,
             files: blobs::Places::default(),
@@ -342,6 +368,7 @@ impl App {
             lately: crate::lately::Lately::default(),
             find_code: Default::default(),
             code_answers: Default::default(),
+            finder: crate::find::Finder::default(),
         })
     }
 
@@ -487,7 +514,7 @@ impl App {
                 let look = blocking(move || Look::chosen(&store)).await?;
                 Ok(Good::Whole(pages::page(look)))
             }
-            (Address::Frame, _) => Ok(Good::Whole(pages::frame())),
+            (Address::Frame, _) => pages::frame(request.uri.path()).map(Good::Whole),
             // The one file that isn't built: it says how the owner wants the page.
             (Address::Asset("look.css"), _) => {
                 let store = Arc::clone(&self.store);

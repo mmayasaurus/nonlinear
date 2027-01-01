@@ -11,7 +11,7 @@ import type { On } from '../../wire/On.ts'
 import type { ProjectLook } from '../../wire/ProjectLook.ts'
 import type { ScreenPart } from '../../wire/ScreenPart.ts'
 import { screenKey, titledPart, type targetsOf } from './called.ts'
-import { areaOfPart, cssOf, elementOf, fill, partUnder } from './frames.ts'
+import { areaOfPart, cssOf, elementOf, fill, partUnder, uniqueNames } from './frames.ts'
 import { placeOf } from './marks.ts'
 import { nameOf } from './said.ts'
 import { isDark } from './screen-picture.ts'
@@ -163,21 +163,15 @@ function Viewport({ name, w, thing, screen, shape, notes, onNote, look, readOnly
     const destinations = new Map<string, CanvasThing>()
     const problems: string[] = []
     if (doc && playing) {
-      const names = new Set<string>()
-      const twice = new Set<string>()
-      for (const one of doc.querySelectorAll('[data-name]')) {
-        const key = one.getAttribute('data-name')?.trim().replace(/\s+/gu, ' ') ?? ''
-        if (names.has(key)) twice.add(key)
-        names.add(key)
-      }
+      const names = uniqueNames(doc)
       for (const part of visible) {
         const node = elementOf(doc, part.path)
         const go = node?.getAttribute('data-go')
         if (!go) continue
         linked.set(part.path, part)
         const target = targets.get(screenKey(go))
-        if (part.name && (twice.has(part.name) || node?.getAttribute('data-name') !== part.name)) {
-          problems.push(`Give “${part.name}” a unique name to use its link.`)
+        if (!part.name || names.get(part.name) !== node) {
+          problems.push(`Give ${titledPart(part)} a unique name to use its link.`)
         } else if (!target) {
           problems.push(`${titledPart(part)} can’t open “${go}”. ${target === null ? 'More than one screen has that name.' : 'Choose a screen on this canvas.'}`)
         } else destinations.set(part.path, target)

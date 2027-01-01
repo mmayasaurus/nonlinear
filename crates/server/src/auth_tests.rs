@@ -139,6 +139,7 @@ fn an_address_is_what_it_says_letter_by_letter() {
         ("/%76%31/call", Address::NoPage),
         ("/", Address::Page),
         ("/frame", Address::Frame),
+        ("/diagram", Address::Frame),
         ("/frame/", Address::Page),
         ("/v1x", Address::Page),
         ("/assets/a/b-c_d.js", Address::Asset("a/b-c_d.js")),

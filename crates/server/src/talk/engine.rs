@@ -41,15 +41,19 @@ impl Door {
 /// The program that Nonlinear started for one model, by its number. There is none before the
 /// start and after the end.
 #[derive(Debug, Default)]
-pub struct Begun(AtomicI32);
+pub struct Begun(AtomicI32, pub(super) Option<nonlinear_wire::Process>);
 
 impl Begun {
     /// An engine listening in this very process, as in the server's tests.
     pub fn here() -> Self {
-        Self(AtomicI32::new(std::process::id().cast_signed()))
+        Self(AtomicI32::new(std::process::id().cast_signed()), None)
     }
 
-    pub(super) fn set(&self, pid: i32) {
+    pub(super) fn pinned(process: nonlinear_wire::Process) -> Self {
+        Self(AtomicI32::new(process.pid.cast_signed()), Some(process))
+    }
+
+    pub(crate) fn set(&self, pid: i32) {
         self.0.store(pid, Ordering::SeqCst);
     }
 
@@ -89,6 +93,8 @@ pub struct EngineModel {
     pub keeps_in_mind: Option<u64>,
     /// It is in the memory now, and takes this much of it if that is known.
     pub is_loaded: bool,
+    /// Only when LM Studio has exactly one copy of this model in memory.
+    pub instance: Option<String>,
     pub memory: Option<u64>,
 }
 
@@ -153,6 +159,10 @@ pub trait Engine: Send + Sync + Debug {
     fn models(&self, engine: &MacEngine) -> Result<Vec<EngineModel>, EngineError>;
     /// How to reach one that runs already. For one that Nonlinear starts, its start says it.
     fn reach(&self, model: &MacModel) -> Result<Reach, EngineError>;
+    /// Only by a separate request in the owner's window.
+    fn unload(&self, _: &MacModel) -> Result<(), EngineError> {
+        Err(EngineError::NotRunning)
+    }
     /// Whether one that runs already has this model in the memory. A message to one that isn't
     /// there loads it, so what there is to think about is asked first. Nothing: it doesn't say,
     /// and holds nobody up.

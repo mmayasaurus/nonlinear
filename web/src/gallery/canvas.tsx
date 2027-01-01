@@ -160,7 +160,7 @@ function OneCanvas({ has, count, isOff }: { has: string | null; count: number; i
         server.changeNote(id, () => ({ found: 'sure', pin: { canvas: { canvas: server.row.id, spot } } }))
         return Promise.resolve()
       }}
-      onPart={(change, _, saved) => server.changePart(change).then(() => { saved(undefined) })}
+      onPart={(change, _, saved) => server.changePart(change).then(saved)}
       onScreenBack={(thing, version) => server.screenBack(thing, version)}
       useDrafts={store.useDrafts}
       getPicture={(sha) => { const file = server.files.get(sha); return file ? asPicture(new Blob([file])) : Promise.reject(new Error('It is not there.')) }}

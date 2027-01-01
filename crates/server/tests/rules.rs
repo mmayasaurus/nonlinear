@@ -504,8 +504,14 @@ fn only_these_files_start_programs() {
         [
             // `non` itself once more, which waits for the server.
             "crates/non/src/follow.rs",
+            // Only the agent’s explicit start, pr and merge commands use git or gh.
+            "crates/non/src/git.rs",
+            "crates/non/src/github.rs",
             // The program that somebody asks `non run` to start.
             "crates/non/src/run.rs",
+            // The checked search archive, its local server and the PDF reader
+            // through sandbox-exec, plus sysctl and pmset before a background batch.
+            "crates/server/src/find/engine.rs",
             "crates/server/src/gh.rs",
             "crates/server/src/git.rs",
             // The owner's login shell says whether it finds `non`.
@@ -513,7 +519,7 @@ fn only_these_files_start_programs() {
             PROGRAMS,
             ACCOUNTS,
             PIPE,
-            // `Asked::start` starts Splash for the owner's own models.
+            // `Asked::start` starts Splash or sandboxed llama-server. vm_stat reports free memory.
             "crates/server/src/talk/run.rs",
             // Splash gives its version through `ask`.
             "crates/server/src/talk/splash.rs",
@@ -575,7 +581,7 @@ fn only_these_files_start_programs() {
 /// under "Every change".
 #[test]
 fn only_what_nobody_decides_is_saved_without_history() {
-    const MAY: [(&str, &str); 34] = [
+    const MAY: [(&str, &str); 35] = [
         // An editor draft and its recovery copy aren't changes to the file.
         ("code/saves.rs", "code_draft released_code_copy"),
         // When somebody was last heard from.
@@ -583,7 +589,7 @@ fn only_what_nobody_decides_is_saved_without_history() {
         ("crew.rs", "asked_elsewhere session_for"),
         ("hooks.rs", "note_hook_sign"),
         // When a brief last held a line of the shared brain.
-        ("brief.rs", "brief"),
+        ("brief.rs", "brief_with_meaning"),
         // The last full version a shift read is the base for its next edit.
         ("pages/tree.rs", "page_section"),
         (
@@ -632,6 +638,8 @@ fn only_what_nobody_decides_is_saved_without_history() {
         ("chat_says.rs", "chat_note save_words"),
         // One of the two calls the other.
         ("store.rs", "without_history"),
+        // Which displaced copies were cleared or left to another writer.
+        ("docs_folders/writing.rs", "clear_docs_copies"),
     ];
     let mut may: Vec<String> = MAY
         .iter()
@@ -735,8 +743,16 @@ fn crates_linear_knows_no_keychain() {
 }
 
 #[test]
-fn docs_folders_only_read_the_disk() {
+fn only_the_docs_folder_writer_changes_the_disk() {
     let all = code();
+    // A new module for reading or navigating a folder cannot introduce
+    // a second writer that skips keeping the original and checking the grant.
+    let writer = "crates/core/src/docs_folders/writing.rs";
+    assert!(has(&all[writer], "renameat_with"));
+    let other_parts = all
+        .keys()
+        .filter(|name| name.contains("/src/docs_folders/") && *name != writer)
+        .map(|name| (name.as_str(), "", ""));
     // The Mac also handles unrelated commands that do write, such as Save As.
     for (name, start, end) in [
         ("crates/core/src/code.rs", "", ""),
@@ -758,7 +774,10 @@ fn docs_folders_only_read_the_disk() {
             "impl Outside for TheMac {",
             "fn show_in_finder(",
         ),
-    ] {
+    ]
+    .into_iter()
+    .chain(other_parts)
+    {
         let mut source = all[name].as_str();
         if !start.is_empty() {
             source = source

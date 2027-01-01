@@ -14,6 +14,10 @@ export type Notice = {
  */
 screens?: Array<number>, 
 /**
+ * Claim and the change that brought a shared path to its attention.
+ */
+overlaps?: Array<[number, number]>, 
+/**
  * Claim, repository, pull request and the observation that was delivered.
  */
 pulls?: Array<[number, number, number, number, PullVerdict]>, 
@@ -25,6 +29,10 @@ notes?: Array<[number, number]>,
  * Triage comments to acknowledge after the reply arrives.
  */
 triage?: Array<number>, 
+/**
+ * The votes that it asks the agent for.
+ */
+votes?: Array<number>, 
 /**
  * The owner's rules that it tells, each with its version. Zero if the rule doesn't
  * count for the agent any more.

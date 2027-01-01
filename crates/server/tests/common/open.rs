@@ -460,6 +460,7 @@ pub fn issue(store: &Store, title: &str) -> String {
         status: None,
         owners: Vec::new(),
         cycle: None,
+        estimate: None,
         starts_on: None,
         due_on: None,
         files: Vec::new(),

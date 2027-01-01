@@ -123,7 +123,7 @@ export function NoteThread({ note, where, people, answer, onWrite, onAnswer, onS
         <h2 id={title}>Note {note.id}, {where}</h2>
         {isDone && <span className="note-far" data-color={color} role="status">{says}</span>}
         <Menu label="More about this note" button={<IconButton icon="more" label="More" size={28} />}>
-          {onMove && <MenuItem off={off} onAction={onMove}>Put it elsewhere</MenuItem>}
+          {onMove && <MenuItem off={off} onAction={onMove}>Move note…</MenuItem>}
           <MenuItem icon="trash" off={off} onAction={onTrash}>Move to Trash</MenuItem>
         </Menu>
         <IconButton icon="close" label="Close" size={28} iconSize={14} onPress={onClose} />

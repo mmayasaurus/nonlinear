@@ -177,6 +177,10 @@ impl From<CoreError> for Refusal {
                 detail: json!({ "invalid_field": field }),
                 ..Refusal::invalid(message)
             },
+            CoreError::DocsUncertain => Refusal {
+                detail: json!({ "uncertain": true }),
+                ..Refusal::invalid(words)
+            },
             CoreError::Invalid(message)
             | CoreError::NotFolder { message, .. }
             | CoreError::CantUse { message, .. } => Refusal::invalid(message),

@@ -1,11 +1,14 @@
 import type { CodeBuffer } from '../wire/CodeBuffer.ts'
 import type { CodeDrafts } from '../wire/CodeDrafts.ts'
 import type { CodeHits } from '../wire/CodeHits.ts'
+import type { PageMap } from '../wire/PageMap.ts'
+import type { FindingState } from '../wire/FindingState.ts'
 import type { DocsPlace } from '../wire/DocsPlace.ts'
 import type { DocsChoice } from '../wire/DocsChoice.ts'
 import type { DocsRead } from '../wire/DocsRead.ts'
 import type { FavoriteItem } from '../wire/FavoriteItem.ts'
 import type { OwnField } from '../wire/OwnField.ts'
+import type { Bell } from '../wire/Bell.ts'
 import type { SavedView } from '../wire/SavedView.ts'
 import type { AccountLimits } from '../wire/AccountLimits.ts'
 import type { AccountRemoved } from '../wire/AccountRemoved.ts'
@@ -56,6 +59,7 @@ import type { Fit } from '../wire/Fit.ts'
 import type { GitHubNow } from '../wire/GitHubNow.ts'
 import type { HistoryLine } from '../wire/HistoryLine.ts'
 import type { Hit } from '../wire/Hit.ts'
+import type { Finds } from '../wire/Finds.ts'
 import type { HookChange } from '../wire/HookChange.ts'
 import type { HookPlace } from '../wire/HookPlace.ts'
 import type { InSettings } from '../wire/InSettings.ts'
@@ -68,6 +72,7 @@ import type { Joining } from '../wire/Joining.ts'
 import type { KeptCopies } from '../wire/KeptCopies.ts'
 import type { KeyModels } from '../wire/KeyModels.ts'
 import type { MacModels } from '../wire/MacModels.ts'
+import type { MacCatalog } from '../wire/MacCatalog.ts'
 import type { MacPicked } from '../wire/MacPicked.ts'
 import type { ListPreview } from '../wire/ListPreview.ts'
 import type { MadeIssue } from '../wire/MadeIssue.ts'
@@ -140,6 +145,7 @@ type Name<O> = O extends string ? O : O extends object ? keyof O : never
 
 interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown> {
   ask_pause: number[]
+  map: PageMap
   wait: CanvasNews
   canvas: CanvasView
   canvas_list: CanvasRow[]
@@ -174,6 +180,8 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
   automations: import('../wire/Automation.ts').Automation[]
   templates: import('../wire/IssueTemplate.ts').IssueTemplate[]
   rules: import('../wire/RulesTold.ts').RulesTold
+  votes: import('../wire/VotesPage.ts').VotesPage
+  vote: import('../wire/VoteTaken.ts').VoteTaken
   triage: import('../wire/Triage.ts').Triage
   judge: number[]
   submit: Filed
@@ -203,6 +211,7 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
   links: WebLink[]
   file: AttachedFile
   search: Hit[]
+  find: Finds
   brief: string
   claim: ClaimReply
   unclaim: null
@@ -213,6 +222,8 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
   handoff: null
   attach: Attached
   attach_to_page: Attached
+  attach_text: Attached
+  edit_folder: number
   prove: null
   check: Outcome
   ask: number
@@ -232,12 +243,15 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
   /** Only an agent's program says this. */
   run: Reported
   told: null
+  repo: import('../wire/RepoView.ts').RepoView
+  started: null
+  to_merge: import('../wire/MergeView.ts').MergeView
 }
 
 interface OwnerAnswers extends Record<Name<OwnerOp>, unknown> {
   settle_note: null
   place_note: null
-  change_part: ScreenSaved
+  change_part: ScreenSaved | null
   screen_back: ScreenSaved
   ask_screens: ScreensAsked
   ask_opinions: number[]
@@ -248,6 +262,8 @@ interface OwnerAnswers extends Record<Name<OwnerOp>, unknown> {
   move_page: number[]
   add_project: number
   add_status: number
+  follow: number[]
+  view_bell: number[]
   save_view: [number, number[]]
   set_favorites: number[]
   snooze: number[]
@@ -276,6 +292,9 @@ interface OwnerAnswers extends Record<Name<OwnerOp>, unknown> {
   join_labels: number[]
   call_owner: number[]
   cycle_dates: number[]
+  ask_for_vote: number[]
+  end_vote: null
+  settle_vote: number[]
   save_initiative: number[]
   save_automation: import('../wire/SavedAutomation.ts').SavedAutomation
   skip_automation: null
@@ -294,6 +313,13 @@ interface OwnerAnswers extends Record<Name<OwnerOp>, unknown> {
   rename_font: number[]
   set_second_backup_folder: null
   back_up_now: BackedUp
+  merge_rules: number[]
+  work_repo: number[]
+  work_folder: number[]
+  may_merge: number[]
+  link_pull: number[]
+  trust_author: number[]
+  goes_first: number[]
 }
 
 interface ChatAnswers extends Record<Name<ChatOp>, unknown> {
@@ -311,13 +337,18 @@ interface ChatAnswers extends Record<Name<ChatOp>, unknown> {
   usual: null
   who_works: number[]
   mac_engines: EngineView[]
+  mac_llama: number
+  mac_discover: MacCatalog
+  mac_dismiss: null
   mac_models: MacModels
+  mac_refresh: null
   mac_pick: MacPicked | null
   /** The number of the model, or nothing if it was the program itself. */
   mac_add: number | null
   mac_change: null
   mac_start: null
   mac_stop: null
+  mac_unload: null
   mac_before: MacWarning[]
   mac_key: string
   work_pane: null
@@ -355,6 +386,7 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   house_rules: import('../wire/HouseRules.ts').HouseRules
   house_rule_versions: import('../wire/HouseRuleVersion.ts').HouseRuleVersion[]
   rules_of: import('../wire/RulesTold.ts').RulesTold
+  bell: Bell
   saved_views: SavedView[]
   favorites: FavoriteItem[]
   snoozed: [string, number | null][]
@@ -412,12 +444,16 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   pick_docs_folder: DocsChoice | null
   add_docs_folder: number
   change_docs_folder: number
+  write_docs_text: number
+  docs_changes: import('../wire/DocsChange.ts').DocsChange[]
   read_docs_folder: DocsRead
   export_pages: string | null
   page_compare: PageCompare
   page_named_in: PageNamedIn[]
   page_file: PageFile
   pages_map: PageOnMap[]
+  finding: FindingState
+  change_finding: null
   issues_lines: string
   far_picture: string
   text_page_links: [string, number][]
@@ -487,6 +523,11 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   go_back: null
   keep_lately: null
   lately: string[]
+  git_work: import('../wire/GitWork.ts').GitWork
+  shared_work: import('../wire/SharedWork.ts').SharedWork[]
+  where_it_would_start: import('../wire/StartPlace.ts').StartPlace | null
+  show_folder: null
+  worktrees: import('../wire/Worktree.ts').Worktree[]
   code_open: CodeBuffer
   code_save: CodeBuffer
   code_drafts: CodeDrafts
@@ -497,7 +538,11 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
 }
 
 /** What a call answers. */
-export type AnswerTo<O> = O extends { owner: infer Own }
+export type AnswerTo<O> = O extends { notes: { page_part: unknown } }
+  ? import('../wire/NotesPart.ts').NotesPart
+  : O extends { window: { docs_changes: { limit: number } } }
+    ? { total: number; lines: WindowAnswers['docs_changes'] }
+    : O extends { owner: infer Own }
   ? OwnerAnswers[Name<Own> & keyof OwnerAnswers]
   : O extends { window: infer Own }
     ? Own extends { chats: infer Chat }
@@ -515,6 +560,7 @@ export type Kind = 'looks' | 'changes' | 'once'
 
 const kinds = {
   ask_pause: 'once',
+  map: 'looks',
   wait: 'looks',
   canvas: 'looks',
   canvas_list: 'looks',
@@ -550,6 +596,8 @@ const kinds = {
   rules: 'looks',
   project_plan: 'looks',
   draft_update: 'changes',
+  votes: 'looks',
+  vote: 'changes',
   triage: 'looks',
   judge: 'changes',
   submit: 'changes',
@@ -576,6 +624,7 @@ const kinds = {
   links: 'looks',
   file: 'looks',
   search: 'looks',
+  find: 'looks',
   brief: 'looks',
   claim: 'changes',
   unclaim: 'changes',
@@ -586,6 +635,8 @@ const kinds = {
   handoff: 'changes',
   attach: 'changes',
   attach_to_page: 'changes',
+  attach_text: 'changes',
+  edit_folder: 'changes',
   prove: 'changes',
   check: 'changes',
   ask: 'changes',
@@ -604,6 +655,9 @@ const kinds = {
   heard: 'once',
   run: 'once',
   told: 'once',
+  repo: 'looks',
+  started: 'changes',
+  to_merge: 'looks',
 } as const satisfies Record<Exclude<Name<Op>, 'owner' | 'window'>, Kind>
 
 const ownerKinds = {
@@ -620,6 +674,8 @@ const ownerKinds = {
   move_page: 'changes',
   add_project: 'changes',
   add_status: 'changes',
+  follow: 'changes',
+  view_bell: 'changes',
   save_view: 'changes',
   set_favorites: 'changes',
   snooze: 'changes',
@@ -648,6 +704,9 @@ const ownerKinds = {
   pick_to_issue: 'changes',
   call_owner: 'changes',
   cycle_dates: 'changes',
+  ask_for_vote: 'changes',
+  end_vote: 'changes',
+  settle_vote: 'changes',
   save_initiative: 'changes',
   save_automation: 'changes',
   skip_automation: 'changes',
@@ -666,6 +725,13 @@ const ownerKinds = {
   rename_font: 'changes',
   set_second_backup_folder: 'changes',
   back_up_now: 'once',
+  merge_rules: 'changes',
+  work_repo: 'changes',
+  work_folder: 'changes',
+  may_merge: 'changes',
+  link_pull: 'changes',
+  trust_author: 'changes',
+  goes_first: 'changes',
 } as const satisfies Record<Name<OwnerOp>, Kind>
 
 const windowKinds = {
@@ -692,7 +758,11 @@ const windowKinds = {
     usual: 'changes',
     who_works: 'looks',
     mac_engines: 'looks',
+    mac_llama: 'changes',
+    mac_discover: 'once',
+    mac_dismiss: 'once',
     mac_models: 'looks',
+    mac_refresh: 'looks',
     // It opens a window of the Mac.
     mac_pick: 'once',
     mac_add: 'changes',
@@ -700,6 +770,7 @@ const windowKinds = {
     // A second one could start again what was stopped meanwhile, or stop what was started.
     mac_start: 'once',
     mac_stop: 'once',
+    mac_unload: 'once',
     mac_before: 'looks',
     mac_key: 'looks',
     work_pane: 'once',
@@ -727,6 +798,7 @@ const windowKinds = {
   house_rules: 'looks',
   house_rule_versions: 'looks',
   rules_of: 'looks',
+  bell: 'looks',
   saved_views: 'looks',
   favorites: 'looks',
   snoozed: 'looks',
@@ -785,12 +857,16 @@ const windowKinds = {
   pick_docs_folder: 'once',
   add_docs_folder: 'changes',
   change_docs_folder: 'changes',
+  write_docs_text: 'changes',
+  docs_changes: 'looks',
   read_docs_folder: 'once',
   export_pages: 'once',
   page_compare: 'looks',
   page_named_in: 'looks',
   page_file: 'looks',
   pages_map: 'looks',
+  finding: 'looks',
+  change_finding: 'once',
   issues_lines: 'looks',
   far_picture: 'once',
   text_page_links: 'looks',
@@ -861,6 +937,11 @@ const windowKinds = {
   go_back: 'once',
   keep_lately: 'once',
   lately: 'looks',
+  git_work: 'looks',
+  shared_work: 'looks',
+  where_it_would_start: 'looks',
+  show_folder: 'once',
+  worktrees: 'looks',
   code_open: 'looks',
   code_save: 'once',
   code_drafts: 'looks',
@@ -883,8 +964,8 @@ export type Look = Looks<Exclude<Op, { owner: OwnerOp } | { window: WindowOp }>,
 
 /** Those that only the owner can finish, in a dialog of the Mac. They take as long as that. */
 const dialogs: ReadonlySet<string> = new Set<Name<WindowOp> | Name<ChatOp>>([
-  'show_docs_item', 'pick_docs_folder', 'code_save',
-  'ask_company_key', 'forget_company_key', 'ask_linear_key', 'export_pages', 'open_tool', 'pick_folder', 'save_as', 'save_made', 'practice_save_report', 'mac_pick', 'link_non', 'work_pane',
+  'show_docs_item', 'pick_docs_folder', 'code_save', 'write_docs_text',
+  'ask_company_key', 'forget_company_key', 'ask_linear_key', 'export_pages', 'open_tool', 'pick_folder', 'save_as', 'save_made', 'practice_save_report', 'mac_pick', 'mac_discover', 'mac_unload', 'link_non', 'work_pane',
 ])
 
 /** Those that copy a whole backup before they answer. */
@@ -892,18 +973,20 @@ const longOnes: ReadonlySet<string> = new Set<Name<WindowOp>>(['look_inside', 'g
 
 /** Those for which the server asks somebody else first: another program, GitHub, the Mac, or a
     disk that may be slow. That can take minutes. */
-const askOthers: ReadonlySet<string> = new Set<Name<WindowOp> | Name<ChatOp>>([
+const askOthers: ReadonlySet<string> = new Set<Name<WindowOp> | Name<ChatOp> | Name<OwnerOp>>([
   'ask_company_key', 'forget_company_key', 'key_models', 'save_company_key', 'all_keys_limit',
   'far_picture', 'cut_out', 'ask_linear_key', 'linear_key', 'forget_linear_key',
   'practice_teams', 'practice_start', 'practice_choose', 'practice_stop', 'practice_progress', 'practice_report',
   'practice_save_report', 'practice_discard', 'practice_issue_url',
   'practice_look', 'practice_open', 'practice_agents', 'practice_throw_away',
   'models', 'mac_models', 'mac_engines', 'mac_before', 'non_link', 'link_non', 'show_kept_copies',
-  'show_docs_item', 'pick_docs_folder', 'add_docs_folder', 'change_docs_folder', 'read_docs_folder',
+  'show_docs_item', 'pick_docs_folder', 'add_docs_folder', 'change_docs_folder', 'read_docs_folder', 'write_docs_text',
   'code_look', 'code_file', 'code_tree', 'open_tool', 'code_open', 'code_save', 'code_find',
   'quick', 'running_text', 'stop_running',
   'accounts', 'github', 'repos_to_choose', 'fit', 'mac_shows', 'backups', 'look_at_folder', 'before_going_back', 'kept_in_copies',
+  'worktrees', 'show_folder', 'where_it_would_start', 'work_folder',
   'tools',
+  'docs_changes',
 ])
 
 function nameOf(op: object | string): string {
@@ -958,7 +1041,7 @@ function readsCode(op: Op): boolean {
 }
 
 export function asksOthers(op: Op): boolean {
-  return readsCode(op) || callName(op) === 'ask_pause' || askOthers.has(chatName(op) ?? callName(op))
+  return readsCode(op) || callName(op) === 'ask_pause' || callName(op) === 'find' || askOthers.has(chatName(op) ?? callName(op))
 }
 
 /** Its answer can take minutes, and the server is at work on it all that time. */
@@ -967,6 +1050,9 @@ export const takesMinutes = (op: Op): boolean => longOnes.has(callName(op))
 export function dialogFor(op: Op): 'always' | 'maybe' | undefined {
   const chats = chatOf(op)
   const name = chats === undefined ? callName(op) : nameOf(chats)
+  if (typeof chats === 'object') {
+    if ('mac_discover' in chats && chats.mac_discover.more) return undefined
+  }
   if (dialogs.has(name)) return 'always'
   if (name === 'add_docs_folder' || name === 'change_docs_folder' || name === 'save_company_key' || name === 'all_keys_limit') return 'maybe'
   if (typeof chats !== 'object') return undefined

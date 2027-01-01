@@ -68,6 +68,10 @@ pub enum CoreError {
     HiddenIssue { id: String, message: String },
     #[error("{0}")]
     Invalid(String),
+    #[error(
+        "The save couldn’t be confirmed. Check the file and Changes by Nonlinear before saving again."
+    )]
+    DocsUncertain,
     #[error("{message}")]
     NotFolder { link: bool, message: String },
     #[error("{message}")]

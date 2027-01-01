@@ -1,3 +1,4 @@
+import type { FindPlace } from '../../wire/FindPlace.ts'
 import type { Checked } from '../../wire/Checked.ts'
 import type { PageLine } from '../../wire/PageLine.ts'
 import type { PageCompare } from '../../wire/PageCompare.ts'
@@ -86,6 +87,8 @@ export interface NeedsWork {
 
 /** A page with its text. */
 export interface PageView extends PageLine {
+  /** Null when a search led here but the page has changed. */
+  found?: FindPlace | null
   text: string
   changed: PageChange | null
   /** Who has it open now. */
@@ -133,7 +136,14 @@ export interface AboutPage {
 }
 
 /** The page that is open, with what somebody is writing in it. */
+export interface Passage {
+  version: number
+  from: number
+  to: number
+}
+
 export interface OpenPage {
+  notes?: { version: number; panel: ComponentType<{ page: PageView; readOnly: boolean; at: Passage | null; close: () => void }> }
   /** A title can point to a page that has since been renamed. */
   linked?: ((name: string) => string | undefined) | undefined
   pageFiles?: FilesHere | undefined

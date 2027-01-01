@@ -18,6 +18,7 @@ import { inBlocks, inPieces, wholeInPieces } from './in-pieces.ts'
 
 interface SaidProps {
   one: ChatSaid
+  free?: boolean
   ended?: number | undefined
   found?: boolean
   /** The model of the chat, if the message doesn't name its own. */
@@ -30,7 +31,7 @@ interface SaidProps {
 }
 
 /** One message. The owner's stands at the right, on a ground of its own. */
-export const Said = memo(function Said({ one, ended, found = false, model, waitsFor, isLast, pictureOf, onOpenQuote }: SaidProps) {
+export const Said = memo(function Said({ one, free, ended, found = false, model, waitsFor, isLast, pictureOf, onOpenQuote }: SaidProps) {
   const { by, words, state } = one
   const here = { 'data-said': one.id, 'data-match': found || undefined }
   const time = Number.isFinite(one.at) && <span className="said-time"><When at={one.at} form="time" /></span>
@@ -70,6 +71,7 @@ export const Said = memo(function Said({ one, ended, found = false, model, waits
       </div>
       {state !== 'coming' && words !== '' && <Copy text={words} label="Copy reply" />}
       {state !== 'coming' && one.bill !== undefined && <ReplyBill bill={one.bill} />}
+      {state === 'whole' && !one.bill && free && <p className="said-bill">Free</p>}
       {!isLast && (state === 'stopped' || typeof state === 'object') && <p className="said-state">Stopped here</p>}
     </li>
   )

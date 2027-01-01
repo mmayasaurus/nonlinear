@@ -88,6 +88,31 @@ pub(crate) fn tidied(field: Field, to: &Value) -> Result<Option<Value>, CoreErro
     }))
 }
 
+/// A draft and another writer may have changed different pieces. Leave a real
+/// disagreement to the usual comparison, which shows both whole texts.
+pub(crate) fn join_description(
+    tx: &Tx,
+    issue: &Thing,
+    change: &mut std::borrow::Cow<'_, Change>,
+) -> Result<(), CoreError> {
+    let current = now(tx.conn, issue, Field::Description)?;
+    if current != change.from
+        && current != change.to
+        && let (Some(base), Some(first), Some(second)) =
+            (change.from.as_str(), current.as_str(), change.to.as_str())
+    {
+        fits_description(base)?;
+        fits_description(second)?;
+        let joined = crate::pages::join(base, first, second);
+        if joined.places.is_empty() {
+            let change = change.to_mut();
+            change.from = current;
+            change.to = Value::String(joined.text);
+        }
+    }
+    Ok(())
+}
+
 /// Whether what is there is what the asker saw, or already what they want.
 pub(crate) fn as_seen(
     tx: &Tx,
@@ -233,7 +258,15 @@ pub(crate) fn set(
             }
             return crate::cycles::assign(tx, issue.id, to.as_i64(), None);
         }
-        Field::Estimate => ("estimate", to.clone()),
+        Field::Estimate => {
+            // One that was there before the scale can always come back.
+            if let (Purpose::Change, Some(size), Some(team)) = (purpose, to.as_f64(), issue.team)
+                && !same(to, &issue.column(tx.conn, "estimate")?)
+            {
+                crate::estimates::can_be_chosen(tx.conn, team, size)?;
+            }
+            ("estimate", to.clone())
+        }
         Field::StartsOn => ("starts_on", to.clone()),
         Field::DueOn => ("due_on", to.clone()),
         Field::ProofLevel => return set_proof_level(tx, issue.id, to),
@@ -297,6 +330,13 @@ pub(crate) fn set(
         touch(tx, issue.id)?;
         if matches!(field, Field::Type | Field::Project) {
             crate::inbox::rules_changed(tx, None, Some(issue.id))?;
+        }
+        if field == Field::Estimate {
+            let taken_back = match purpose {
+                Purpose::TakeBack { event, .. } => Some(event),
+                _ => None,
+            };
+            crate::votes::estimated(tx, issue.id, taken_back)?;
         }
         if field == Field::Description {
             crate::named_in::issue(tx.conn, issue.id)?;

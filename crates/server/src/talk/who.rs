@@ -104,6 +104,58 @@ fn group_has_note_in(proc: &Path, group: Pid, path: &Path) -> bool {
     })
 }
 
+/// The Mac's existing lsof check also gives the user, name and listening
+/// address. A shared port or an incomplete answer is not proof of identity.
+pub(super) fn listener(at: SocketAddr) -> Option<(nonlinear_wire::Process, String, bool)> {
+    if !cfg!(target_os = "macos") || !at.ip().is_loopback() {
+        return None;
+    }
+    let mut command = Command::new("/usr/sbin/lsof");
+    command
+        .args(["-b", "-nP", "-w", "-a", "-sTCP:LISTEN", "-Fpcun"])
+        .arg(format!("-iTCP:{}", at.port()))
+        .env_clear();
+    let said = ask(command, PATIENCE, &AtomicBool::new(false)).ok()?;
+    if said.code != Some(0) {
+        return None;
+    }
+    let (pid, name, exposed) =
+        unique_listener(&said.out, at, nix::unistd::Uid::current().as_raw())?;
+    if pid == std::process::id() {
+        return None;
+    }
+    Some((nonlinear_wire::Process::find(pid)?, name, exposed))
+}
+
+fn unique_listener(text: &str, at: SocketAddr, user: u32) -> Option<(u32, String, bool)> {
+    let (mut pid, mut uid, mut name) = (None, None, None);
+    let mut exposed = false;
+    let mut matches = false;
+    for line in text.lines() {
+        if let Some(value) = line.strip_prefix('p') {
+            if pid.is_some() {
+                return None;
+            }
+            pid = Some(value.parse().ok()?);
+        } else if let Some(value) = line.strip_prefix('u') {
+            uid = Some(value.parse::<u32>().ok()?);
+        } else if let Some(value) = line.strip_prefix('c') {
+            if value.is_empty() || !value.chars().all(super::splash_options::shows_itself) {
+                return None;
+            }
+            name = Some(value.to_owned());
+        } else if let Some(value) = line.strip_prefix('n') {
+            let wildcard = value == format!("*:{}", at.port());
+            matches |= wildcard || value == at.to_string();
+            exposed |= wildcard
+                || !value
+                    .parse::<SocketAddr>()
+                    .is_ok_and(|addr| addr.ip().is_loopback());
+        }
+    }
+    (matches && uid? == user).then_some((pid?, name?, exposed))
+}
+
 /// A process that has it open.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Has {

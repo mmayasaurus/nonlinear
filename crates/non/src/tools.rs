@@ -17,7 +17,19 @@ pub(crate) const FOLDER: &str = "folder";
 const REVIEWER: &str = "Only the team’s designated reviewer can do this in the terminal";
 
 /// The commands that have no tool, and why. An agent that asks for one gets to read it.
-const NONE: [(&str, &str); 21] = [
+const NONE: [(&str, &str); 24] = [
+    (
+        "start",
+        "Create a worktree with your own permissions in the terminal",
+    ),
+    (
+        "pr",
+        "Push your commits from your own worktree in the terminal",
+    ),
+    (
+        "merge",
+        "Ask GitHub to merge from your own worktree in the terminal",
+    ),
     ("pause", "Only the owner can pause new claims"),
     ("resume", "Only the owner can resume new claims"),
     ("page new", "Create a page with non page new"),
@@ -285,23 +297,32 @@ impl Tool {
                         | ("canvas_html", "version" | "part" | "name")
                         | ("canvas_shot" | "canvas_check", _)
                         | ("note", "did" | "change")
-                        | ("note_new", "thing")
+                        | ("notes", "page" | "issue" | "before" | "limit")
+                        | ("note_new", "thing" | "issue" | "file")
                         | ("note" | "note_new", "text")
                         | ("set", "field" | "value" | "clear")
                         | ("react", "emoji" | "comment")
                         | ("list", "view")
+                        | ("votes", "after")
                         | ("folder", "name" | "path" | "offset")
+                        | ("edit_folder", "name" | "path" | "text" | "from")
                         | ("pages", "words")
                         | ("projects", "name")
                         | ("update", "text")
-                        | ("page", "page" | "section" | "version" | "live")
-                        | ("write_page", "text")
+                        | (
+                            "page",
+                            "page" | "section" | "version" | "live" | "live_list" | "live_offset"
+                        )
+                        | ("write_page", "text" | "page" | "section")
                         | ("comment" | "resolve", "text")
                         | (
                             "create",
                             "label" | "desc" | "done_means" | "template" | "title"
                         )
                         | ("stuck", "clear")
+                        | ("search", "words" | "words_only")
+                        | ("map", "all" | "name")
+                        | ("brief", "part")
                 )
             {
                 schema["description"] = json!(input.says);
@@ -474,6 +495,8 @@ impl Input {
             .and_then(|usual| usual.to_str());
         Input {
             name: match &option {
+                // Search already takes the query in `words`.
+                Some(option) if option == "words" => arg.get_id().to_string(),
                 Some(option) => option.replace('-', "_"),
                 None => arg.get_id().to_string(),
             },

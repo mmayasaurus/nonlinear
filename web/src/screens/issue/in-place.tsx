@@ -1,7 +1,8 @@
-import { use, useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
+import { use, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { FromOutside } from '../../icons/marks.tsx'
 import { Button, IconButton, MayBeOff } from '../../parts/button.tsx'
 import { Field } from '../../parts/field.tsx'
+import { inPageMenu, PageField } from '../../parts/page/page-field.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Markdown } from '../../parts/markdown.tsx'
 import { Menu, MenuItem } from '../../parts/menu.tsx'
@@ -59,7 +60,7 @@ export function useLeaving(leave: () => void) {
   )
   return ({ currentTarget, relatedTarget, target }: FocusEvent) => {
     // Going to another program isn't leaving the field. It still has the focus then.
-    if (document.activeElement === target || currentTarget.contains(relatedTarget)) return
+    if (document.activeElement === target || currentTarget.contains(relatedTarget) || inPageMenu(currentTarget, relatedTarget)) return
     const waitBesideGuide = () => {
       stop()
       const listening = new AbortController()
@@ -125,7 +126,7 @@ export function useLeaving(leave: () => void) {
       isOver.abort()
       // The click comes in the same turn as the end of the press, and right after it.
       setTimeout(() => {
-        if (currentTarget.contains(document.activeElement)) return
+        if (currentTarget.contains(document.activeElement) || inPageMenu(currentTarget, document.activeElement)) return
         if (currentTarget.isConnected && inGuide(document.activeElement)) waitBesideGuide()
         else now.current()
       })
@@ -399,6 +400,8 @@ interface TextProps {
   outside: boolean
   writing: Writing
   onSave: (from: string, to: string, then: () => void) => void
+  /** Its field has closed, after `onSave` if something was written. */
+  onClosed?: (() => void) | undefined
   /** What it says while there is no text. */
   none?: string
   /** What stands in its foot while somebody writes. */
@@ -408,7 +411,12 @@ interface TextProps {
   comment?: { id: number; isMine: boolean; whose: string; onTrash: () => void; reply?: ((id: number) => void) | undefined }
 }
 
-export function TextInPlace({ place, label, text, outside, writing, onSave, none, foot, comment }: TextProps) {
+/** Opens the description to write in it, as its button does. */
+export const writeDescription = () => {
+  document.querySelector<HTMLElement>('[data-text=description] > .issue-text-tools button, [data-text=description] > button')?.click()
+}
+
+export function TextInPlace({ place, label, text, outside, writing, onSave, onClosed, none, foot, comment }: TextProps) {
   const off = use(AllOff)
   const [isPreview, setPreview] = useState(false)
   const { back, field, ...it } = useInPlace(place, text, writing, false, ({ from, text: now }, then) => {
@@ -422,6 +430,9 @@ export function TextInPlace({ place, label, text, outside, writing, onSave, none
     setPreview(false)
   })
   const { begin, onFocus } = useAfterMenu(menu.start, menu.typed, back)
+  const { isWriting } = it
+  const closed = useEffectEvent(() => { onClosed?.() })
+  useEffect(() => (isWriting ? () => { closed() } : undefined), [isWriting])
   // "Write on" leads back into the field, where the text ended.
   const wasPreview = useRef(false)
   useEffect(() => {
@@ -436,14 +447,14 @@ export function TextInPlace({ place, label, text, outside, writing, onSave, none
   const note = <SavingNote place={place} writing={writing} isWriting={it.isWriting} onSave={it.save} onAgain={it.again} />
   if (it.isWriting) {
     return (
-      <div className="issue-text">
+      <div className="issue-text" data-text={place}>
         <div className="issue-text-field" onBlur={it.around.onBlur} onKeyDown={(event) => { it.around.onKeyDown(event) }}>
           {isPreview ? (
             <div className="issue-text-preview">
               <Markdown text={it.shown} outside={outside} comment={comment?.id} />
             </div>
           ) : (
-            <Field label={comment?.isMine ? 'Edit comment' : label} hideLabel look="bare" lines={2} inputRef={field} value={it.shown} onChange={it.onChange} />
+            <PageField label={comment?.isMine ? 'Edit comment' : label} hideLabel look="bare" lines={2} inputRef={field} value={it.shown} onChange={it.onChange} />
           )}
           <div className="issue-text-foot">
             {/* While Nonlinear is away the field says itself where it is kept. */}
@@ -469,7 +480,7 @@ export function TextInPlace({ place, label, text, outside, writing, onSave, none
   }
   if (it.shown.trim() === '' && none) {
     return (
-      <div className="issue-text">
+      <div className="issue-text" data-text={place}>
         <StillWrites>
           <Button ref={back} look="quiet" size="small" icon="write" onPress={start}>
             {none}
@@ -480,7 +491,7 @@ export function TextInPlace({ place, label, text, outside, writing, onSave, none
     )
   }
   return (
-    <div className="issue-text">
+    <div className="issue-text" data-text={place}>
       {/* The pointer can press the text itself. The keys have the button beside it. */}
       <div
         className="issue-text-words"

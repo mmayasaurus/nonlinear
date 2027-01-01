@@ -35,6 +35,8 @@ pub struct ProposedIssue {
     pub title: String,
     /// A verbatim passage from a message by the owner.
     pub sentence: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub estimate: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -105,6 +107,10 @@ pub struct FoundInNotes {
     pub key: String,
     pub title: String,
     pub sentence: String,
+    /// The proposed estimate as the team writes it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub estimate: Option<String>,
     pub like: Vec<LikeIssue>,
     pub was_order: Option<NoteOrder>,
 }

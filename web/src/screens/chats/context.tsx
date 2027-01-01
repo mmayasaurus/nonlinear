@@ -141,6 +141,7 @@ export function ChatContext({ row }: { row: ChatRow }) {
   const agent = crew.find(({ id }) => id === which)?.id
   const changeAgent = useChange(key, agent ?? 0, pick)
   const program = 'account' in row.place ? row.place.account.program : undefined
+  if ('mac' in row.place) return <p>Memory is off. This model has no memory of its own.</p>
   if (program !== 'claude' && program !== 'codex') return null
   return (
     <section aria-label="Memory and rules" className="chat-context">

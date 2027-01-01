@@ -1,3 +1,5 @@
+import { scaleOf } from '../estimates/scale.ts'
+import { Size } from '../estimates/size-mark.tsx'
 import { createContext, use, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { LabelDot, PriorityMark, priorityName, ProjectMark, StatusMark } from '../../icons/marks.tsx'
 import { Day, When } from '../../parts/ago.tsx'
@@ -151,6 +153,11 @@ export function NumberCell({ row, column: { own } }: CellProps) {
 export function CountCell({ row, column: { id } }: CellProps) {
   const much = row[id as 'files' | 'comments']
   return much > 0 && <span className="table-number">{inNumbers(much)}</span>
+}
+
+export function EstimateCell({ row: { estimate, team } }: CellProps) {
+  const scale = scaleOf(use(Look).known, team)
+  return estimate != null && scale && <Size value={estimate} estimates={scale} />
 }
 
 export function DoneCell({ row: { done_means: [met, of] } }: CellProps) {

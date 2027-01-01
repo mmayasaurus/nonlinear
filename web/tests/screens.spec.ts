@@ -84,7 +84,7 @@ test('a part is found, chosen and noted, and the note follows it into the next v
     server.addFile = (file) => ++count === 2 ? Promise.reject(new Error('Interrupted')) : save(file)
   })
   await page.keyboard.press('Meta+Enter')
-  await expect(page.getByText(/the plain one wasn’t/)).toBeVisible()
+  await expect(page.getByText(/the unmarked one wasn’t/)).toBeVisible()
   expect(await notes(page)).toHaveLength(0)
   await expect(page.getByRole('textbox', { name: 'What do you think?' })).toHaveValue('Taller, please.')
   await page.getByRole('button', { name: 'Try again', exact: true }).click()
@@ -170,7 +170,14 @@ test('with the keyboard alone: change the words of a part, and ask two agents fo
   await line.focus()
   // The keys rest for a moment after a line has come.
   await page.waitForTimeout(500)
-  await page.keyboard.press('Enter')
+  const other = page.getByRole('row', { name: /Button “Remove them”/ }).first()
+  await line.press('Shift+Space')
+  await other.press('Shift+Space')
+  await expect(line).toHaveAttribute('aria-selected', 'true')
+  await expect(other).toHaveAttribute('aria-selected', 'true')
+  await other.press('Shift+Space')
+  await expect(other).toHaveAttribute('aria-selected', 'false')
+  await line.press('Enter')
   await page.getByRole('menuitem', { name: 'Edit text…' }).press('Enter')
   // Escape cancels the unfinished label.
   await page.getByRole('textbox', { name: 'Text' }).fill('Yes')
@@ -184,11 +191,11 @@ test('with the keyboard alone: change the words of a part, and ask two agents fo
   await page.keyboard.press('Meta+Enter')
   const changed = inside(page, 1).getByText('Yes, keep them')
   await expect(changed).toBeVisible()
-  await page.getByRole('button', { name: 'Undo hand edit' }).press('Enter')
+  await page.getByRole('button', { name: 'Undo screen edit' }).press('Enter')
   await expect(changed).toBeHidden()
-  await page.getByRole('button', { name: 'Redo hand edit' }).press('Enter')
+  await page.getByRole('button', { name: 'Redo screen edit' }).press('Enter')
   await expect(changed).toBeVisible()
-  await page.getByRole('button', { name: 'Before', exact: true }).press('Enter')
+  await page.getByRole('button', { name: 'Show original', exact: true }).press('Enter')
   await expect(changed).toBeHidden()
   await page.getByRole('button', { name: 'Show changes', exact: true }).press('Enter')
   await page.getByRole('button', { name: 'Save', exact: true }).press('Enter')
@@ -249,9 +256,18 @@ test('two selected labels use the dark project color together and save as one ve
   await panel.getByRole('button', { name: 'More', exact: true }).click()
   await panel.getByRole('radio', { name: 'accent' }).press('Space')
   for (const part of [label, remove]) await expect(part).toHaveCSS('color', 'rgb(143, 176, 255)')
-  await expect(page.getByText('2 changes, not saved as a version yet')).toBeVisible()
+  await expect(page.getByText('2 changes · Version not yet saved')).toBeVisible()
+  // The gallery must also keep an unrelated edit made after the draft started.
+  await page.evaluate(async () => {
+    const { server } = window.canvased
+    const first = await server.screen(1)
+    const parts = first.parts.map((part) => part.name === 'clock' ? { ...part, text: '3:00' } : part)
+    server.putScreen('agent-a', first.name, first.html.replace('2:47', '3:00'), parts)
+  })
   await page.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(page.getByText('Version 2')).toBeVisible()
+  await expect(page.getByText('Version 3')).toBeVisible()
+  await expect(screen.getByText('3:00')).toBeVisible()
+  await expect(label).toBeVisible()
   await expect(inside(page, 1).getByText('Keep them', { exact: true })).toBeVisible()
 })
 
@@ -289,8 +305,8 @@ test('Play follows hand and agent links, scrolls, and leaves a note on the scree
   await open(page)
   await page.evaluate(() => {
     window.canvased.server.putScreen('agent-b', 'Calm',
-      '<button data-name="gone" data-go="Missing">Where?</button><div style="height:1100px"></div><button data-name="back" data-go="Two big buttons">Again</button>',
-      [{ path: '0', role: 'button', name: 'gone', text: 'Where?' }, { path: '2', role: 'button', name: 'back', text: 'Again' }])
+      '<button data-name="gone" data-go="Missing">Where?</button><button data-name="shared" data-go="Two big buttons">Wrong</button><div data-name="shared" style="height:1100px"></div><button data-name="back" data-go="Two big buttons">Again</button>',
+      [{ path: '0', role: 'button', name: 'gone', text: 'Where?' }, { path: '1', role: 'button', name: 'shared', text: 'Wrong' }, { path: '3', role: 'button', name: 'back', text: 'Again' }])
   })
   const keep = await inside(page, 0).getByText('Keep them', { exact: true }).boundingBox()
   if (!keep) throw new Error('Missing button')
@@ -316,6 +332,8 @@ test('Play follows hand and agent links, scrolls, and leaves a note on the scree
   await expect(play.locator('.canvas-path').filter({ hasText: 'Two big buttons › Calm' })).toBeVisible()
   await expect(play.getByText(/can’t open “Missing”/)).toBeVisible()
   await expect(play.getByRole('button', { name: /go to Missing/ })).toHaveCount(0)
+  await expect(play.getByText(/Wrong.*unique name/)).toBeVisible()
+  await expect(play.getByRole('button', { name: /Wrong.*go to/ })).toHaveCount(0)
   await play.locator('.canvas-scroll').press('End')
   const again = frame.contentFrame().getByText('Again')
   await expect(again).toBeInViewport()

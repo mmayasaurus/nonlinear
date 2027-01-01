@@ -1,6 +1,7 @@
 import type { Area } from '../../wire/Area.ts'
 import type { ProjectLook } from '../../wire/ProjectLook.ts'
 import type { ScreenPart } from '../../wire/ScreenPart.ts'
+import type { Shown } from './screens.tsx'
 import { inMode } from './mode.ts'
 
 // What is done with the page inside of a frame: writing a screen into it, finding the part below a spot, and
@@ -58,6 +59,28 @@ export function elementOf(doc: Document, path: string): Element | null {
   let one: Element | null = doc.body
   for (const step of path === '' ? [] : path.split('/')) one = one?.children[Number(step)] ?? null
   return one
+}
+
+/** Check the whole page, even names beyond the parts list. A normalized
+    spelling may make another name ambiguous, but cannot identify a part. */
+export function uniqueNames(doc: Document) {
+  const names = new Map<string, Element | null>()
+  for (const node of doc.querySelectorAll('[data-name]')) {
+    const raw = node.getAttribute('data-name') ?? ''
+    const key = raw.trim().replace(/\s+/gu, ' ')
+    names.set(key, key === raw && !names.has(key) ? node : null)
+  }
+  return names
+}
+
+/** A saved path identifies the original node, even when another part has
+    moved into its place in the preview. Unsaved copies have no original. */
+export function previewPart(screen: Pick<Shown, 'parts' | 'originals'>, path: string, name: string | null) {
+  const matches = [...screen.parts.values()].filter((part) => {
+    const saved = screen.originals.get(part)
+    return saved && (name === null ? saved.path === path && saved.name === null : saved.name === name)
+  })
+  return matches.length === 1 ? matches[0] : undefined
 }
 
 /** The part at a spot of the screen, in its own pixels. */

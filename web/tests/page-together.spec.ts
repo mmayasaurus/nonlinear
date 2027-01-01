@@ -1,4 +1,5 @@
 import type { Page, Request } from '@playwright/test'
+import { toEndOfText } from './keys.ts'
 import { expect, expectWellMade, looks, picture, test, type Nonlinear } from './nonlinear.ts'
 
 // A page that is written where it is read, on a real server, with an agent as the second writer.
@@ -207,6 +208,64 @@ for (const { name, ...look } of looks) {
     await picture(window, testInfo.outputPath(`${name}.png`))
   })
 }
+
+test('a diagram is just a picture, and a mistake leaves the source editable', async ({ nonlinear, openWindow }) => {
+  const fence = '\x60\x60\x60mermaid\n'
+  const page = await make(nonlinear, fence + 'flowchart LR\n  A --> B\n\x60\x60\x60\n')
+  const window = await openWindow({ path: '/docs?doc=' + String(page) })
+  const diagram = window.getByRole('img', { name: 'Diagram', exact: true })
+  await expect.poll(() => diagram.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0)
+  await expect(window.locator('iframe[src="/diagram"]')).toHaveAttribute('sandbox', 'allow-scripts')
+  await window.getByRole('button', { name: 'Edit diagram' }).click()
+  const source = window.getByRole('textbox', { name: 'Mermaid diagram text' })
+  await source.fill('not a diagram')
+  await expect(window.getByText(/Check the diagram text/)).toBeVisible()
+  await expect(source).toHaveValue('not a diagram')
+  await expect.poll(async () => (await nonlinear.call(read(page))).text).toContain(fence + 'not a diagram')
+})
+
+test('a note follows a passage after new lines arrive without changing the page', async ({ nonlinear, openWindow }) => {
+  const text = 'Above.\n\nA passage to keep.\n'
+  const page = await make(nonlinear, text)
+  const window = await openWindow({ path: '/docs?doc=' + String(page) })
+  const paragraph = field(window).getByText('A passage to keep.')
+  await paragraph.click()
+  await window.keyboard.press(toEndOfText)
+  await window.keyboard.press(process.platform === 'darwin' ? 'Meta+Shift+ArrowUp' : 'Control+Shift+Home')
+  const bar = window.getByRole('toolbar', { name: 'Format' })
+  await expect(bar).toBeVisible()
+  await window.keyboard.press('Alt+Meta+m')
+  const both = window.getByRole('textbox', { name: /Note on lines 1 to 3/ })
+  await expect(both).toBeVisible()
+  await expect(both).toBeFocused()
+  await paragraph.click()
+  await paragraph.selectText()
+  await bar.getByRole('button', { name: 'Note' }).click()
+  const fieldForNote = window.getByRole('textbox', { name: /Note on line 3/ })
+  await expect(fieldForNote).toBeVisible()
+  await expect(fieldForNote).toBeFocused()
+  await fieldForNote.fill('Who checks this?')
+  await window.getByRole('button', { name: 'Add note' }).click()
+  const item = window.getByRole('list', { name: 'Notes' })
+  await expect(item).toContainText('Who checks this?')
+  expect((await nonlinear.call(read(page))).text).toBe(text)
+  const write = await agentIn(nonlinear, page)
+  await write((now) => 'Another line.\n\n' + now)
+  await expect(item).toContainText('Line 5')
+  const agent = await nonlinear.asAgent('agent-a')
+  const [note] = await agent.call({ notes: { page } })
+  if (!note) throw new Error('The agent can’t see the note.')
+  await agent.call({ answer_note: { note: note.id, text: 'I checked it.', did: true, change_ref: '2' } })
+  await window.getByRole('navigation').getByRole('link', { name: /^Inbox/ }).click()
+  await window.getByRole('option', { name: /agent-a added a note or reply on a page/ }).click()
+  await window.getByRole('link', { name: 'Open note' }).click()
+  await expect(window.getByRole('list', { name: 'Discussion' })).toContainText('I checked it.')
+  await paragraph.click()
+  await paragraph.selectText()
+  await expect(bar).toBeVisible()
+  await window.keyboard.type('new words')
+  await expect(field(window).getByText('new words', { exact: true })).toBeVisible()
+})
 
 test('a project’s first page is made with the button that says so, and begins with its name', async ({ nonlinear, openWindow }) => {
   const project = await nonlinear.call({

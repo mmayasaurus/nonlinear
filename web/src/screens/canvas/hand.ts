@@ -5,7 +5,7 @@ import { thisWindow } from '../../store/carrier.ts'
 import type { PartEdit } from '../../wire/PartEdit.ts'
 import type { PartTo } from '../../wire/PartTo.ts'
 import type { ScreenPart } from '../../wire/ScreenPart.ts'
-import { elementOf, pathOf } from './frames.ts'
+import { elementOf, pathOf, uniqueNames } from './frames.ts'
 import type { Shown } from './screens.tsx'
 
 // Only operations are drafts. HTML always comes from the core. A window has
@@ -25,7 +25,7 @@ export const sameScreen = (draft: Pick<Draft, 'thing' | 'html'>, screen: Shown) 
   draft.thing === screen.view.thing && draft.html === screen.html
 
 const own = `hand ${thisWindow}`
-const problem = 'Select a part with a unique data-name. Ask the designer to give it one if it’s missing.'
+const problem = 'Select a part with a unique data-name. If it’s missing or shared, ask the designer to change it.'
 const length = /^(?:0|(?:\d+(?:\.\d+)?|\.\d+)(?:px|rem|em|%))$/
 const named = /^var\(--[a-z][a-z0-9-]*\)$/
 const color = /^#(?:[a-f\d]{3,4}|[a-f\d]{6}|[a-f\d]{8})$/i
@@ -72,8 +72,7 @@ function label(element: Element) {
 
 export function cannotEdit(screen: Shown, part: ScreenPart, text = false): string | undefined {
   const element = elementOf(screen.doc, part.path)
-  if (!element || !part.name || element.getAttribute('data-name') !== part.name ||
-    [...screen.doc.querySelectorAll('[data-name]')].filter((one) => one.getAttribute('data-name') === part.name).length !== 1) return problem
+  if (!element || !part.name || uniqueNames(screen.doc).get(part.name) !== element) return problem
   if (!screen.originals.has(part)) return 'Save the copy before editing it.'
   if (text && ['svg', 'picture', 'video', 'canvas'].includes(element.localName)) return 'This part has no label to change.'
   if (text && !label(element) && element.children.length > 0) {
@@ -84,6 +83,12 @@ export function cannotEdit(screen: Shown, part: ScreenPart, text = false): strin
 
 export function textOn(element: Element) {
   return label(element)?.textContent ?? element.getAttribute('placeholder') ?? element.getAttribute('value') ?? element.getAttribute('alt') ?? ''
+}
+
+/** A normal component cannot override an important inline shorthand on save. */
+export function lockedStyle(style: CSSStyleDeclaration, property: string) {
+  return style.getPropertyPriority('all') === 'important' ||
+    ((property === 'font-size' || property === 'font-weight') && style.getPropertyPriority('font') === 'important')
 }
 
 /** Preview in the same script-free frame. Never parse what someone typed as HTML or as a CSS rule. */
@@ -124,13 +129,23 @@ export function preview(doc: Document, edits: PartEdit[], parts: ScreenPart[]) {
       const style = (element as HTMLElement).style
       if ('hidden' in to) {
         if (to.hidden === part.hidden) continue
-        if (to.hidden) element.setAttribute('data-hidden', style.display)
-        style.setProperty('display', to.hidden ? 'none' : element.getAttribute('data-hidden') ?? '', to.hidden ? 'important' : '')
-        if (!to.hidden) element.removeAttribute('data-hidden')
+        if (to.hidden) {
+          const priority = style.getPropertyPriority('display')
+          element.setAttribute('data-hidden', style.display + (priority ? ' !important' : ''))
+          style.setProperty('display', 'none', 'important')
+        } else {
+          // Let CSS separate the priority, including comments and escaped letters.
+          const stored = element.ownerDocument.createElement('span').style
+          stored.cssText = 'display:' + (element.getAttribute('data-hidden') ?? '')
+          style.setProperty('display', stored.display, stored.getPropertyPriority('display'))
+          element.removeAttribute('data-hidden')
+        }
         part.hidden = to.hidden
-      } else if ('style' in to) style.setProperty(to.style.property, to.style.value)
-      else if ('background' in to) style.setProperty('background', to.background ?? '')
-      else style.setProperty('color', to.text_color ?? '')
+      } else {
+        const property = 'style' in to ? to.style.property : 'background' in to ? 'background' : 'color'
+        if (lockedStyle(style, property)) throw new Error('This style is marked !important. Ask the designer to change it.')
+        style.setProperty(property, 'style' in to ? to.style.value : ('background' in to ? to.background : to.text_color) ?? '')
+      }
     }
   }
   if (moved) {

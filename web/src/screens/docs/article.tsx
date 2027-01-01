@@ -1,6 +1,10 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { WRITING } from '../shortcuts/use-shortcuts.ts'
+import { isKeyFor } from '../../keys.ts'
+import { isComposing } from '../../parts/composing.ts'
 import { Icon } from '../../icons/icon.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
+import { Properties } from './properties.tsx'
 import { useClock } from '../../parts/ago.tsx'
 import { offToWrite } from '../../parts/away.ts'
 import { Button, IconButton } from '../../parts/button.tsx'
@@ -31,8 +35,10 @@ import { About, useAboutFocus } from './about-page.tsx'
 import { Both } from './both.tsx'
 import { ChangeStrip } from './change-strip.tsx'
 import { Check } from './check.tsx'
+import { markResult, passageOf } from '../find/passage.ts'
 import { LeftOutStrip, leftOutSlots } from './left-out.tsx'
-import type { Access, OpenPage, PageBeside, PageChanges, PageLine, PageView } from './made-of.ts'
+import { toast } from '../../parts/toast.tsx'
+import type { Access, OpenPage, Passage, PageBeside, PageChanges, PageLine, PageView } from './made-of.ts'
 import { NameInPlace } from './name-in-place.tsx'
 import { OnlyMe } from './only-me.tsx'
 import { patterns } from './patterns.ts'
@@ -110,6 +116,8 @@ export function Article(props: ArticleProps) {
   /** "Not now", until somebody comes back to the page. */
   const [isLater, setLater] = useState(false)
   const [isSharing, setSharing] = useState(false)
+  const [passage, setPassage] = useState<Passage | null>(null)
+  const Panel = props.notes?.panel
   const box = useGoesAway<HTMLElement>(returnTo)
   const nameWords = useRef<HTMLButtonElement>(null)
   const toName = () => nameWords.current
@@ -154,6 +162,16 @@ export function Article(props: ArticleProps) {
     ),
   }))
   const inText = [...questions, ...(leftOut ? leftOutSlots(leftOut) : [])]
+  const found = useMemo(() => page.found && passageOf(page.text, page.found), [page.found, page.text])
+  if (found && canMark) {
+    inText.push({ key: 'search', line: found.line, now: null, show: <Here key={found.line} around={around} /> })
+  }
+  useEffect(() => {
+    if (!found || !isAsText || text.value !== page.text) return
+    const field = box.current?.querySelector<HTMLTextAreaElement>('.page-plain textarea')
+    field?.focus()
+    field?.setSelectionRange(found.start, found.end)
+  }, [found, isAsText, text.value, page.text, box])
   /** A note is saved while somebody writes on in it, so a no comes then, too, and has to be said. */
   const isRefused = text.state !== undefined && 'says' in text.state && text.state.state === 'refused'
   // The lines above the text of a file are shown by themselves, so all others move up.
@@ -171,7 +189,32 @@ export function Article(props: ArticleProps) {
   /** What is written goes on while Nonlinear is away. Only where nothing may be written is the text
       just there to be read. */
   const { enter, onGo } = text
+  const leaveNote = (quote: string, block?: { from: number; to: number }) => {
+    if (!props.notes) return
+    const within = block ? page.text.slice(begins + block.from, begins + block.to) : page.text.slice(begins)
+    // The editor joins paragraphs with one newline. If the selection
+    // spans every visible line of these blocks, count the saved blank
+    // lines too. Never guess between repeated passages.
+    if (quote.includes('\n') && !within.includes(quote)) {
+      const saved = within.trim()
+      const joined = saved.replace(/\r?\n(?:[ \t]*\r?\n)*/g, '\n')
+      if (joined.includes(quote) && joined.split('\n').length === quote.split('\n').length) quote = saved
+    }
+    const index = within.indexOf(quote)
+    const exact = index >= 0 && within.lastIndexOf(quote) === index
+    // Formatting can split the chosen words in Markdown. A selection within
+    // one known line still identifies that line without matching its spelling.
+    if (value !== page.text || (!exact && (!block || within.trimEnd().includes('\n')))) {
+      toast({ text: 'Couldn’t find that passage in the saved page.', note: 'Wait for the page to save, or choose Show as text and select the lines again.' })
+      return
+    }
+    const start = begins + (block?.from ?? 0) + (exact ? index : 0)
+    const from = page.text.slice(0, start).split('\n').length
+    setPassage({ version: props.notes.version, from, to: from + quote.trimEnd().split('\n').length - 1 })
+    onAbout(true)
+  }
   const writes: Writes | undefined = enter && onGo && !isAsText && offToWrite(textOff) === undefined ? {
+    ...(props.notes && { onNote: leaveNote }),
     onCome: () => { setIn('text') },
     onLeave: () => {
       setIn(null)
@@ -199,6 +242,28 @@ export function Article(props: ArticleProps) {
     wantsText.current = false
     box.current?.querySelector<HTMLElement>('.page-write')?.focus()
   }, [value, box])
+  // A read-only selection needn't have keyboard focus. Only take N if
+  // both ends are in this text and nobody is typing elsewhere.
+  const readOnly = !isAsText && (!writes || isMarked)
+  const readNote = useEffectEvent((event: KeyboardEvent) => {
+    if (event.defaultPrevented || isComposing(event) || !isKeyFor('read-note', event)) return
+    if (document.querySelector('.veil:not([data-exiting]), .pop:not([data-exiting]), .picture-editor, [role=dialog]:not(.note-thread), [role=alertdialog]')) return
+    if ([event.target, document.activeElement].some((target) => target instanceof Element && target.closest(WRITING))) return
+    const selection = window.getSelection()
+    const here = around.current
+    if (!selection || !here?.contains(selection.anchorNode) || !here.contains(selection.focusNode)) return
+    const quote = selection.toString().trim()
+    if (!quote) return
+    event.preventDefault()
+    leaveNote(quote)
+  })
+  // In a look at a backup nothing could save a note.
+  const hasNotes = !!props.notes && offToWrite(textOff) === undefined
+  useEffect(() => {
+    if (!readOnly || !hasNotes) return
+    window.addEventListener('keydown', readNote)
+    return () => { window.removeEventListener('keydown', readNote) }
+  }, [readOnly, hasNotes])
   const early = useRef<{ before: string; after: string; at: number }>(null)
   const placed = { pages, slots: above === 0 ? inText : inText.map((one) => ({ ...one, line: Math.max(0, one.line - above) })) }
   const sharing = { page, what, inside: props.inside, off, returnTo: toName, onAccess: (to: Access) => props.onAccess(id, to) } as const
@@ -328,19 +393,27 @@ export function Article(props: ArticleProps) {
                 off={textOff}
               />
             )}
-            {note && note.properties.length > 0 && !isAsText && (
-              <dl className="docs-properties" aria-label="Properties">
-                {note.properties.map((one, i) => (
-                  <div key={`${String(i)} ${one.name}`}>
-                    <dt className={one.name === '' ? 'unseen' : undefined}>{one.name === '' ? 'Line' : <Words>{one.name}</Words>}</dt>
-                    <dd><Words>{one.value}</Words></dd>
-                  </div>
-                ))}
-              </dl>
-            )}
+            {note && !isAsText && <Properties properties={note.properties} />}
+            {found === null && <p role="status">This page has changed since the search.</p>}
             <FilesAround value={props.pageFiles}>
             <BlocksAround value={props.blocks}>
-            <div ref={around}>
+            <div ref={around} onKeyDownCapture={(event) => {
+              if (!props.notes || isComposing(event) || !isKeyFor('page-note', event)) return
+              if (!isAsText || !(event.target instanceof HTMLTextAreaElement)) return
+              const { value: plain, selectionStart, selectionEnd } = event.target
+              const quote = plain.slice(selectionStart, selectionEnd)
+              if (!quote.trim()) return
+              event.preventDefault()
+              event.stopPropagation()
+              // A textarea counts CRLF as one character.
+              const from = plain.slice(0, selectionStart).split('\n').length
+              if (value !== page.text || plain !== value.replace(/\r\n?/g, '\n')) {
+                toast({ text: 'This page is still saving.', note: 'When the save finishes, select the passage again.' })
+                return
+              }
+              setPassage({ version: props.notes.version, from, to: from + quote.trimEnd().split('\n').length - 1 })
+              onAbout(true)
+            }}>
               {/* In words that the server doesn't have, nobody knows where a question belongs. */}
               {!canMark && !writes && inText.map((one) => <div key={one.key} className="markdown-slot">{one.show}</div>)}
               {isAsText ? (
@@ -412,6 +485,7 @@ export function Article(props: ArticleProps) {
       {isAboutOpen && (
         <About
           {...{ page, about, notLoaded, crew, ownerName, faceOf, what, onVersions, off }}
+          notes={Panel && <Panel key={page.id} page={page} readOnly={readOnly} at={passage} close={() => { setPassage(null) }} />}
           onShare={() => {
             setSharing(true)
           }}
@@ -594,4 +668,32 @@ function More({ page, inside, places, onDuplicate, onInside, onPrivateInside, on
       </Ask>
     </span>
   )
+}
+
+/** The editor places its own decoration after mounting. Markdown puts a
+    slot just before the block. Wait for either in this page alone. */
+function Here({ around }: { around: RefObject<HTMLDivElement | null> }) {
+  const mark = useRef<HTMLSpanElement>(null)
+  useEffect(() => {
+    const root = around.current
+    if (!root) return
+    let clear: (() => void) | undefined
+    const find = () => {
+      const decorated = root.querySelector('[data-found-passage]')
+      let block = mark.current?.closest('.markdown-slot')?.nextElementSibling
+      while (block?.matches('.markdown-slot')) block = block.nextElementSibling
+      if (!decorated && !block) return
+      observer.disconnect()
+      if (decorated) decorated.scrollIntoView({ block: 'center' })
+      else clear = markResult(block)
+    }
+    const observer = new MutationObserver(find)
+    observer.observe(root, { childList: true, subtree: true, attributeFilter: ['data-found-passage'] })
+    find()
+    return () => {
+      observer.disconnect()
+      clear?.()
+    }
+  }, [around])
+  return <span ref={mark} className="unseen">Search result</span>
 }

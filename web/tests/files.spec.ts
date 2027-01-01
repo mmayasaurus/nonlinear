@@ -310,13 +310,45 @@ test('a picture fits its place, or has its real size', async ({ page }) => {
   expect(await view.evaluate((box) => box.scrollWidth)).toBeGreaterThanOrEqual(1122)
 })
 
+test('editing an issue file keeps its draft and joins separate lines in a new version', async ({ nonlinear, openWindow }) => {
+  const id = await file(nonlinear.call, 'Write a list')
+  await attach(nonlinear, id, 'list.txt', 'one\ntwo\n')
+  // A save on top of a newer version is refused with 400. The page then joins the two or asks.
+  const page = await openWindow({ path: `/issue/${id}`, mayComplain: true })
+  await page.locator('.file-chip').filter({ hasText: 'list.txt' }).click()
+  await page.getByRole('button', { name: 'Edit file' }).click()
+  const field = page.getByRole('textbox', { name: 'list.txt, as text' })
+  await field.fill('one\nlast\n')
+  await expect.poll(async () => JSON.stringify(await nonlinear.call({ window: 'drafts' }))).toContain('last')
+  await page.reload()
+  await expect(field).toHaveValue('one\nlast\n')
+  await attach(nonlinear, id, 'list.txt', 'first\ntwo\n')
+  await page.getByRole('button', { name: 'Save version' }).click()
+  await expect(page).toHaveURL(/version=3/)
+  await expect(page.locator('.file-view')).toContainText('first')
+  await expect(page.locator('.file-view')).toContainText('last')
+
+  // Choosing the draft only approves replacing the version on the right.
+  await page.getByRole('button', { name: 'Edit file' }).click()
+  await field.fill('first\nmine\n')
+  await attach(nonlinear, id, 'list.txt', 'first\ntheirs\n')
+  await page.getByRole('button', { name: 'Compare versions' }).click()
+  const compare = page.getByRole('dialog', { name: 'Compare versions' })
+  await expect(compare).toContainText('theirs')
+  await attach(nonlinear, id, 'list.txt', 'first\nanother change\n')
+  await compare.getByRole('button', { name: 'Save my draft instead' }).click()
+  await expect(compare).toContainText('changed the same lines')
+  await compare.getByRole('button', { name: 'Keep editing' }).click()
+  await expect(field).toHaveValue('first\nmine\n')
+})
+
 test('a PDF has pages, words to copy and a link that only opens by asking the Mac', async ({ nonlinear, openWindow }) => {
   const id = await file(nonlinear.call, 'Dye the wool')
   const url = 'https://example.com/notes'
   const action = `/A << /S /URI /URI (${url}) >>`
   // The second link has no place on the paper. Tab must skip it.
   const link = `<< /Type /Annot /Subtype /Link /Rect [52 510 184 540] ${action} >> << /Type /Annot /Subtype /Link ${action} >>`
-  await attach(nonlinear, id, 'guide.pdf', paper(Array.from({ length: 1000 }, (_, i) => `Sheet ${String(i + 1)}`), link))
+  const { id: attachment } = await attach(nonlinear, id, 'guide.pdf', paper(Array.from({ length: 1000 }, (_, i) => `Sheet ${String(i + 1)}`), link))
   await attach(nonlinear, id, 'guide.pdf', paper(['Fleece', 'Wool'], link))
   const page = await openWindow({ path: `/issue/${id}` })
   const asks: unknown[] = []
@@ -376,6 +408,9 @@ test('a PDF has pages, words to copy and a link that only opens by asking the Ma
   await expect.poll(() => pages.evaluate((at) => at.scrollTop + at.clientHeight < at.scrollHeight)).toBe(true)
   expect(await page.locator('.pdf-page').count()).toBeLessThan(5)
   expect(await canvas.evaluate((one) => (one as HTMLCanvasElement).width)).toBe(0)
+  const found = await openWindow({ path: `/issue/${id}/file/${String(attachment)}?version=1&found=${String(attachment)}.1.145.154.422` })
+  await expect(about(found)).toContainText('Page 422 of 1000')
+  await expect(found.getByText('Sheet 422', { exact: true })).toBeInViewport()
 })
 
 test('a damaged, locked or empty PDF says which, with the usual ways to open a copy', async ({ nonlinear, openWindow }) => {

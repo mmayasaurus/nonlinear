@@ -103,7 +103,7 @@ export function NewChat({ onStart, hasTabs = false, ...pick }: NewChatProps) {
         onStart(model, changeOf(model), isTab, works(model) ? project ?? undefined : undefined)
       }}
       keys={(model) => hasTabs && !works(model)}
-      above={(model) => (
+      above={(model) => model && 'mac' in model.place ? null : (
         <>
           <Choices
             label="What for?"

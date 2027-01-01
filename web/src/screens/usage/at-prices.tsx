@@ -229,7 +229,7 @@ export function AccountPrices({ tokens, Price, off, planDrafts }: Pick<PlanProps
   if (!accounts.length) return null
   const months = monthsShown(tokens.days)
   return <div className="usage-accounts">
-    <LongList label="Plan usage by account" rows={accounts} first={6}
+    <LongList label="Plan usage by account" rows={accounts} keyOf={({ key }) => key} first={6}
       keep={({ key }) => planDrafts?.plan === key || !!planDrafts?.writing.drafts[`monthly ${key}`]}
       active={({ counts }) => !!counts?.sessions}>
       {(shown) => (

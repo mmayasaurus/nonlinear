@@ -2,6 +2,7 @@ import { useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Toolbar } from 'react-aria-components/Toolbar'
 import type { Command } from '@milkdown/kit/prose/state'
 import { Button } from '../button.tsx'
+import { isComposing } from '../composing.ts'
 import { Field } from '../field.tsx'
 import { localLink } from '../markdown.tsx'
 import { webAddress } from '../link.tsx'
@@ -18,7 +19,7 @@ const looks: readonly { look: Look; words: string; keys: string; sign: ReactNode
 ]
 
 /** The bar over chosen words. Tab leads to it from the text, and Esc back. */
-export function FormatBar({ page, at, onTurning, onDone }: { page: OpenedPage; at: { left: number; top: number }; onTurning: (isOpen: boolean) => void; onDone: () => void }) {
+export function FormatBar({ page, at, onTurning, onDone, onNote }: { onNote?: () => void; page: OpenedPage; at: { left: number; top: number }; onTurning: (isOpen: boolean) => void; onDone: () => void }) {
   const { state } = page.view
   const [address, setAddress] = useState<string>()
   const run = (command: Command) => {
@@ -51,7 +52,12 @@ export function FormatBar({ page, at, onTurning, onDone }: { page: OpenedPage; a
           value={address}
           onChange={setAddress}
           error={address.trim() !== '' && leads === undefined && 'Enter an address such as example.com.'}
-          onKeyDown={({ key }) => { if (key === 'Enter') add() }}
+          onKeyDown={(event) => {
+            if (event.key !== 'Enter' || isComposing(event)) return
+            // WebKit would insert the newline into the selection we return to.
+            event.preventDefault()
+            add()
+          }}
         />
         <Button look="primary" size="small" isDisabled={leads === undefined} onPress={add}>{had === undefined ? 'Add link' : 'Save link'}</Button>
         {had !== undefined && <Button size="small" onPress={() => { run(setLink('')); onDone() }}>Remove link</Button>}
@@ -79,6 +85,7 @@ export function FormatBar({ page, at, onTurning, onDone }: { page: OpenedPage; a
         <Button look="quiet" size="small" again label="Highlight" onPress={() => { run(toggleHighlight) }}><mark className="page-marked">A</mark></Button>
         <span className="page-format-rule" />
         <Button look="quiet" size="small" icon="link" aria-pressed={had !== undefined} onPress={() => { setAddress(had ?? '') }}>Link</Button>
+        {onNote && <Button look="quiet" size="small" onPress={onNote}>Note</Button>}
       </Toolbar>
     </div>
   )

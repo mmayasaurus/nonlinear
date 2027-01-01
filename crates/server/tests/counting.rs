@@ -420,8 +420,10 @@ echo '{"email":"xylophone@example.org","groups":[
     fs::write(w.home.path().join("turn"), "").unwrap();
     w.s.clock.advance(600_000);
     let next = || read()[2]["known"].clone();
+    // Each program is asked by itself, and the two don't answer together.
     until_it_answers("the next reading", || {
-        next()["at"] != plans[2]["known"]["at"]
+        let now = read();
+        (1..3).all(|i| now[i]["known"]["at"] != plans[i]["known"]["at"])
     });
     assert_eq!(next()["allowances"][0]["left"]["not_known"], "used_model");
     assert_eq!(

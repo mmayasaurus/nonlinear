@@ -293,6 +293,18 @@ pub(super) fn parts_now(
     Ok(Some((id, read_parts(&parts)?.parts)))
 }
 
+pub(super) fn unique(
+    conn: &Connection,
+    id: i64,
+    parts: &[ScreenPart],
+    name: &str,
+) -> Result<bool, CoreError> {
+    let html: String = conn
+        .prepare_cached("SELECT html FROM canvas_screens WHERE id=?1")?
+        .query_row([id], |r| r.get(0))?;
+    html::unique(&html, parts, name)
+}
+
 pub(super) fn meant<'a>(
     parts: &'a [ScreenPart],
     said: &ScreenPart,
@@ -572,11 +584,7 @@ impl Store {
                 }
             };
             if let Some((id, _)) = old.as_ref().and_then(html_of) {
-                let before = kept(tx.conn, id)?;
-                html::keep_links(&before, &mut page, true)?;
-                if ctx.actor != Actor::Owner {
-                    html::keep_hand(&before, &mut page)?;
-                }
+                html::keep_hand(&kept(tx.conn, id)?, &mut page, ctx.actor == Actor::Owner)?;
             }
             let say = if new.say.trim().is_empty() {
                 match (&old, &new.part) {
@@ -601,8 +609,12 @@ impl Store {
         })
     }
 
-    /// One undoable version, even when a draft covers several parts.
-    pub fn change_part(&self, ctx: &Ctx, change: ChangePart) -> Result<ScreenSaved, CoreError> {
+    /// One undoable version, or none when the steps cancel each other out.
+    pub fn change_part(
+        &self,
+        ctx: &Ctx,
+        change: ChangePart,
+    ) -> Result<Option<ScreenSaved>, CoreError> {
         only_the_owner(ctx)?;
         self.write(ctx, "change_part", &change, |tx| {
             let canvas = get(tx.conn, ctx.actor, change.canvas)?;
@@ -618,8 +630,11 @@ impl Store {
                     Some(change.version),
                 )?)
             };
-            let (page, separate) =
-                html::edited(original.as_ref().unwrap_or(&there), &there, &change.edits)?;
+            let Some((page, separate)) =
+                html::edited(original.as_ref().unwrap_or(&there), &there, &change.edits)?
+            else {
+                return Ok(None);
+            };
             let details = change
                 .edits
                 .iter()
@@ -648,7 +663,7 @@ impl Store {
                     params![format!("hand:{by}:"), change.canvas, item.n, saved.version],
                 )?;
             }
-            Ok(saved)
+            Ok(Some(saved))
         })
     }
 

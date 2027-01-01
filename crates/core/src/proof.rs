@@ -252,7 +252,17 @@ impl Store {
             note_work(tx, issue.id)?;
             add_comment(tx, issue.id, "resolution", text, None)?;
             let level = proof_level(tx.conn, issue.id)?;
-            if nobody_has_to_look(tx.conn, issue.id)? {
+            let linked = level == "checks"
+                && tx
+                    .conn
+                    .prepare_cached(
+                        "SELECT 1 FROM teams WHERE id=?1 AND json_array_length(repos)>0",
+                    )?
+                    .exists([issue.team])?;
+            if linked && let Some(pull) = crate::merged::pending(tx.conn, issue.id)? {
+                return Ok(Outcome::WaitsForMerge { pull });
+            }
+            if !linked && nobody_has_to_look(tx.conn, issue.id)? {
                 move_to(tx, issue.id, "done")?;
                 return Ok(Outcome::Done);
             }

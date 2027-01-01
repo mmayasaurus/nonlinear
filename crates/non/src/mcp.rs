@@ -92,6 +92,7 @@ fn serve(agent: Option<&str>) -> Result<(), String> {
     let output = for_a_protocol()
         .map_err(|error| format!("Standard output can't be used. Details: {error}"))?;
     let runtime = Builder::new_current_thread()
+        .thread_stack_size(crate::args::STACK)
         .enable_all()
         .build()
         .map_err(|error| format!("It can't be started. Details: {error}"))?;

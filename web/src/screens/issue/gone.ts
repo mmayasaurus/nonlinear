@@ -10,17 +10,17 @@ export type CheckNow = number | null
 /** Where a draft was written, if that place isn't on the page any more. Nothing for a draft
     whose place is still there. The words go on from "You were writing", as `YouWereWriting`
     of the parts wants them. `vote`: the one that is open now. `fields`: those that somebody added.
-    As long as nobody knows which ones there are, none of them counts as gone. */
+    As long as nobody knows which ones there are, nothing written there counts as gone. */
 export function goneFrom(
   issue: Pick<IssueView, 'done_means' | 'comments' | 'asks'>,
   check: CheckNow,
   name: string,
-  { vote = null, fields }: { vote?: number | null | undefined; fields?: readonly { id: number }[] | undefined } = {},
+  { vote, fields }: { vote?: number | null | undefined; fields?: readonly { id: number }[] | undefined } = {},
 ): string | null {
   const voted = voteOfDraft(name)
   if (voted) {
-    if (voted.vote === vote) return null
-    return voted.kind === 'why' ? 'a reason for your size, in a vote that is over' : 'your size, in a vote that is over'
+    if (vote === undefined || voted.vote === vote) return null
+    return voted.kind === 'why' ? 'your reason for an estimate in a vote that’s no longer open' : 'your estimate in a vote that’s no longer open'
   }
   const ask = askOfDraft(name)
   if (ask !== null) return issue.asks.some((one) => one.id === ask && (one.answer === null || saidNothing(one))) ? null : 'an answer to a question that is answered now'
@@ -45,6 +45,8 @@ export function placeInWords(name: string): string {
   if (askOfDraft(name) !== null) return 'an answer to a question'
   const checked = checkOfDraft(name)
   if (checked) return checked.kind === 'check' ? 'what you saw, when you checked it' : 'what is missing, when you checked it'
+  const voted = voteOfDraft(name)
+  if (voted) return voted.kind === 'why' ? 'your reason for an estimate in a vote' : 'your estimate in a vote'
   if (/^(new )?line\b/.test(name)) return 'in a line of Done means'
   if (/^tick /.test(name)) return 'what you saw, for a line of Done means'
   if (/^comment/.test(name)) return 'in a comment'

@@ -124,11 +124,17 @@ fn a_mac(folder: &Path) -> StandIn {
         let line = serde_json::to_string(what).unwrap() + "\n";
         file.unwrap().write_all(line.as_bytes()).unwrap();
     });
+    // Browser tests of editing use their own folder and stand-in Trash.
+    let editing = folder.with_file_name("allow-docs-edits").is_file();
     mac.prepare(Answers {
         folder: picked.is_dir().then_some(picked),
+        trash: editing.then(|| folder.with_file_name("test-trash")),
         #[cfg(debug_assertions)]
-        yes: fs::read(folder.with_file_name("home").join("company-keys"))
-            .is_ok_and(|s| s == b"yes"),
+        yes: editing
+            || fs::read(folder.with_file_name("home").join("company-keys"))
+                .is_ok_and(|s| s == b"yes"),
+        #[cfg(not(debug_assertions))]
+        yes: editing,
         ..Answers::default()
     });
     mac

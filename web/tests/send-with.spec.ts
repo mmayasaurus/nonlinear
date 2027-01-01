@@ -85,6 +85,21 @@ test('Send with switches comments, answers, verdict send-back and Inbox replies 
   await other.keyboard.press('Meta+Enter')
   await expect.poll(async () => (await nonlinear.call({ comments: { id: first } })).map(({ body }) => body)).toContain('Sent with command')
 
+  // Enter in the link field applies the link. The draft still belongs to the editor.
+  await commentField(other).fill('Reference')
+  await other.locator('.issue-say').getByRole('button', { name: 'Format text' }).click()
+  const editor = other.locator('.issue-say .page-write')
+  await expect(editor).toBeFocused()
+  await editor.getByText('Reference', { exact: true }).selectText()
+  await other.getByRole('toolbar', { name: 'Format' }).getByRole('button', { name: 'Link' }).click()
+  const address = field(other, 'Web address')
+  await address.fill('example.com')
+  await expect(editor).toHaveText('Reference')
+  await address.press('Enter')
+  await expect(editor.locator('a')).toHaveText('Reference')
+  await editor.press('Enter')
+  await expect.poll(async () => (await nonlinear.call({ comments: { id: first } })).some(({ body }) => body.includes('[Reference]('))).toBe(true)
+
   // Answering an agent's question sends on Enter.
   const answer = field(other, 'Your answer')
   await answer.fill('Deep indigo')
@@ -228,8 +243,26 @@ test('Quote in a comment works by keyboard and button, never covers the selectio
   await expect(menu.getByRole('menuitem', { name: 'Quote in a comment' })).toHaveCount(0)
   await page.keyboard.press('Escape')
 
+  // In the formatted field the answer goes in a new paragraph outside the quote.
+  await page.locator('.issue-say').getByRole('button', { name: 'Format text' }).click()
+  const rich = page.locator('.issue-say .page-write')
+  await expect(rich).toBeFocused()
+  await commentText.first().evaluate((el) => {
+    const range = document.createRange()
+    range.selectNodeContents(el)
+    const selection = window.getSelection()
+    selection?.removeAllRanges()
+    selection?.addRange(range)
+  })
+  await quoteBtn.click()
+  await expect(rich).toBeFocused()
+  await page.keyboard.type('Another answer.')
+  await expect(rich.locator('blockquote')).toContainText('Check the seam twice.')
+  await expect(rich.locator(':scope > p').last()).toHaveText('Another answer.')
+
   // In a read-only backup copy where nothing can be written, the button and ⌘K item are absent.
-  // Shift earlier backup folders back so a fresh backup includes this issue.
+  const doc = await nonlinear.call({ new_page: { name: 'Seams', text: 'Above.\n\nCheck the seam twice.\n', project: null, parent: null, private: false } })
+  // Shift earlier backup folders back so a fresh backup includes this issue and page.
   const backupDir = join(nonlinear.folder, 'backups')
   for (const name of readdirSync(backupDir)) {
     const [, day, hour, minute, rest] = /^(\d{4}-\d\d-\d\d)T(\d\d)-(\d\d)(.*)$/.exec(name) ?? []
@@ -261,5 +294,12 @@ test('Quote in a comment works by keyboard and button, never covers the selectio
   await expect(inside.getByRole('button', { name: 'Quote in a comment' })).toHaveCount(0)
   await inside.keyboard.press('Meta+k')
   await expect(inside.getByRole('dialog', { name: 'Command menu' }).getByRole('menuitem', { name: 'Quote in a comment' })).toHaveCount(0)
+
+  // Nor does N leave a note on a page there: nothing could save it.
+  await inside.goto(`http://127.0.0.1:${String(copy.port)}/docs?doc=${String(doc)}#key=${copy.key}`)
+  await inside.getByRole('group', { name: 'Seams, the text' }).getByText('Check the seam twice.').selectText()
+  await inside.keyboard.press('n')
+  await inside.waitForTimeout(300)
+  await expect(inside.getByRole('textbox', { name: /^Note on/ })).toHaveCount(0)
   await inside.close()
 })

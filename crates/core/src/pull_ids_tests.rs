@@ -16,6 +16,12 @@ fn pull(branch: &str, title: &str, body: &str) -> SeenPull {
         state: PullState::Open,
         from: Some("a/b".into()),
         by_a_person: true,
+        work: crate::SeenWork {
+            viewer: true,
+            author_id: Some("1".into()),
+            checks: Some((1, 0, 0)),
+            ..Default::default()
+        },
         created_at: 0,
         merged_at: None,
         closed_at: None,

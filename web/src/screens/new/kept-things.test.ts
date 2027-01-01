@@ -2,6 +2,7 @@ import { expect, test } from 'vitest'
 import { fewBasics } from '../../store/listed.ts'
 import type { DraftLine } from '../../store/store.ts'
 import { formatChatFiles, parseChatFiles } from '../chats/live.tsx'
+import { modelEdits } from '../crew/own-models.tsx'
 import { timeWords } from '../repeats/words.ts'
 import { isLeftOut, keptThings, saidOf } from './kept-things.ts'
 
@@ -33,6 +34,10 @@ test('each says what it belongs to, and where it is written on', () => {
   expect(said(draft('TST-1', 'title', 'Spin'), draft('TST-1', 'comment', 'So'), draft('TST-1', 'answer 4', 'Yes'), draft('TST-1', 'something', 'x')).map(({ title }) => title)).toEqual([
     'The title of TST-1', 'A comment on TST-1', 'An answer to a question about TST-1', 'Something about TST-1',
   ])
+  const sized = { ...known, teams: known.teams.map((team) => ({ ...team, prefix: 'TST', estimates: { scale: 'shirts', longer: false, zero: false, split_above: null } as const })) }
+  expect(keptThings([draft('TST-1', 'vote 3 size', '5'), draft('TST-1', 'vote 3 why', 'Two screens')]).map((thing) => saidOf(thing, sized, begins))).toEqual([
+    { title: 'Your vote on TST-1', words: 'L\nTwo screens', at: { screen: '/issue/:issue', parts: { issue: 'TST-1' } } },
+  ])
   expect(said(draft('project-7', 'goal', 'Soft'), draft('project-7', 'new rule', 'Wash first'))).toEqual([
     { title: 'The goal of Wool', words: 'Soft', at: { screen: '/project/:project/settings', parts: { project: 7 } } },
     { title: 'Something new for the shared brain of Wool', words: 'Wash first', at: { screen: '/project/:project/:page?', parts: { project: 7, page: 'brain' } } },
@@ -47,8 +52,22 @@ test('each says what it belongs to, and where it is written on', () => {
   ])
   // The fields of a form are one draft, and nobody reads them as they are kept.
   expect(said(draft('crew', 'api key', '{"companyId":"other","customName":"My service","address":""}'))).toMatchObject([{ title: 'A new API key', words: 'My service' }])
+  expect(said({ ...draft('crew', 'model 4', '{"more":"--gpu-share 80"}'), from: 'model-a' })).toEqual([
+    { title: 'Model settings', words: 'model-a', at: { screen: '/crew/:page?', parts: { page: 'models' } } },
+  ])
   // Of what was picked there the name says enough.
   expect(said(draft('crew', 'agent 3 teams', 'only TST'), draft('crew', 'agent 3 name', 'agent-x'))).toMatchObject([{ title: 'A change to agent-a', words: 'agent-x' }])
+})
+
+test('a model draft keeps its startup edits and leaves out credentials', () => {
+  const words = (name: string) => ({ words: { name, label: name, says: '', usual: '' } })
+  const row = { can_start: [words('more'), words('password'), words('api_key'), { number: { name: 'context', label: '', says: '', from: 0, to: 100, usual: 0 } }] }
+  const edits = { more: '--thinking-token-budget 500', context: 0 }
+  expect(modelEdits(row, { ...edits, password: 'example', api_key: 'example', removed: true })).toEqual(edits)
+  for (const more of ['--served-model-name token', '--max-tokens 4000']) expect(modelEdits(row, { more })).toEqual({ more })
+  for (const more of ['--api-key example', '--password=example', 'HF_TOKEN=example']) {
+    expect(modelEdits(row, { more, context: '-' })).toEqual({ context: '-' })
+  }
 })
 
 test('what belongs to something that is gone says so, and keeps its words', () => {

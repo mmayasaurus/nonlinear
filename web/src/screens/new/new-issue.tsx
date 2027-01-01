@@ -16,6 +16,8 @@ import { DayPick } from '../../parts/day-pick.tsx'
 import type { DraftState } from '../../parts/drafts.ts'
 import { Dialog } from '../../parts/dialog.tsx'
 import { Field } from '../../parts/field.tsx'
+import type { FocusEditor } from '../../parts/page/page-text.tsx'
+import { PageField } from '../../parts/page/page-field.tsx'
 import { useGoesAway } from '../../parts/hanging.ts'
 import { useLines, useNextLine } from '../../parts/lines.ts'
 import { ListLayout } from '../../parts/list-layout.ts'
@@ -23,6 +25,7 @@ import { Words } from '../../parts/long-words.tsx'
 import { Markdown } from '../../parts/markdown.tsx'
 import { Menu } from '../../parts/menu.tsx'
 import { AllOff } from '../../parts/off.tsx'
+import { Popup } from '../../parts/popup.tsx'
 import { Picker } from '../../parts/picker.tsx'
 import { Switch, TickBox } from '../../parts/tick.tsx'
 import { Title } from '../../parts/title.tsx'
@@ -34,6 +37,8 @@ import { pickedLabels } from '../issues/edits.ts'
 import { Refused } from '../said/refused.tsx'
 import { typeName } from '../said/said.ts'
 import { cycleChoices } from '../issues/choices.tsx'
+import { scaleOf, sizeName } from '../estimates/scale.ts'
+import { SizeChoices } from '../estimates/size.tsx'
 import { labelChoices, NO_PROJECT, ownerChoices, priorityChoices, projectChoices } from './choices.tsx'
 import { AreaAsk } from '../issues/area.tsx'
 import { intoTeam, isEmpty, oneLine, pastedLines, UNCLEAR, type DraftLine, type IssueDraft } from './draft.ts'
@@ -165,19 +170,21 @@ function goTo(field: HTMLTextAreaElement | null | undefined) {
 
 /** A field that rests while the draft is being filed. It keeps the focus and takes nothing. The
     line at the top says why, so no note of its own lies over what stands below it. */
-function Writes({ rests, onKeyDown, ...field }: ComponentProps<typeof Field> & { rests: boolean }) {
+function Writes({ rests, onKeyDown, formatted, focusRef, onPagePaste, ...field }: ComponentProps<typeof Field> & { rests: boolean; formatted?: boolean; focusRef?: ComponentProps<typeof PageField>['focusRef']; onPagePaste?: () => void }) {
+  const { onPaste, ...common } = field
+  const input: ComponentProps<typeof Field> = {
+    ...common,
+    isReadOnly: rests,
+    onKeyDown: (event) => {
+      // Where nothing can be written, Backspace is “one page back” to WebKit.
+      if (rests && event.key === 'Backspace') event.preventDefault()
+      else if (onKeyDown) onKeyDown(event)
+      else event.continuePropagation()
+    },
+  }
   return (
     <AllOff value={undefined}>
-      <Field
-        {...field}
-        isReadOnly={rests}
-        onKeyDown={(event) => {
-          // Where nothing can be written, Backspace is "one page back" to WebKit.
-          if (rests && event.key === 'Backspace') event.preventDefault()
-          else if (onKeyDown) onKeyDown(event)
-          else event.continuePropagation()
-        }}
-      />
+      {formatted ? <PageField {...input} focusRef={focusRef} onPaste={onPagePaste} /> : <Field {...input} {...(onPaste && { onPaste })} />}
     </AllOff>
   )
 }
@@ -255,6 +262,11 @@ function Writing({
   const box = useGoesAway<HTMLDivElement>(undefined, closedHere)
   const title = useRef<HTMLTextAreaElement>(null)
   const text = useRef<HTMLTextAreaElement>(null)
+  const editor = useRef<FocusEditor>(null)
+  const focusDescription = () => {
+    if (editor.current) editor.current()
+    else goTo(text.current)
+  }
   const attach = useRef<HTMLSpanElement>(null)
   const addButton = useRef<HTMLButtonElement>(null)
   const putAway = useRef<HTMLButtonElement>(null)
@@ -416,7 +428,8 @@ function Writing({
   const goesTo = useRef<'title' | 'description' | null>(null)
   useEffect(() => {
     if (!isPreview && !isList && goesTo.current !== null) {
-      goTo(goesTo.current === 'title' ? title.current : text.current)
+      if (goesTo.current === 'title') goTo(title.current)
+      else focusDescription()
       goesTo.current = null
     }
   }, [isPreview, isList])
@@ -857,7 +870,7 @@ function Writing({
               // While the text is only shown, there is nothing to go on writing in.
               goesTo.current = isPreview ? 'description' : null
               if (isPreview) setIsPreview(false)
-              else goTo(text.current)
+              else focusDescription()
             }}
           />
         </div>
@@ -867,6 +880,8 @@ function Writing({
             <Markdown text={draft.description || 'Nothing is written here yet.'} />
           ) : (
             <Writes
+              key={draft.id}
+              formatted
               rests={rests !== undefined}
               label="Description"
               hideLabel
@@ -874,11 +889,12 @@ function Writing({
               lines={2}
               placeholder="Add a description"
               inputRef={text}
+              focusRef={editor}
               value={draft.description}
               onChange={(now) => {
                 write('description', now)
               }}
-              onPaste={() => {
+              onPagePaste={() => {
                 pasteComes('description')
               }}
             />
@@ -1156,6 +1172,7 @@ interface PicksProps extends Pick<NewIssueProps, 'draft' | 'basics' | 'more'> {
 /** What else is known about it already. All of it can stay empty. */
 function Picks({ draft, set, basics, more, cycles }: PicksProps) {
   const { team, startsOn, dueOn } = draft
+  const scale = scaleOf(basics, team)
   const moreButton = useRef<HTMLButtonElement>(null)
   const [addingArea, setAddingArea] = useState(false)
   const newArea = useState('')
@@ -1168,6 +1185,20 @@ function Picks({ draft, set, basics, more, cycles }: PicksProps) {
       {(cycles.length > 0 || !!draft.cycle) && <Picker label="Cycle" none={draft.cycle ? 'Cycle unavailable' : 'Cycle'} icon="cycle"
         choices={[{ id: 0, name: 'No cycle' }, ...cycles]} value={cycles.find(({ id }) => id === draft.cycle)?.id ?? null}
         onChange={(id) => { set({ cycle: id || null }) }} />}
+      {scale && (
+        <Popup label="Estimate" side="bottom start" width={300} button={
+          <Button size="snug" icon="number" look={draft.estimate === undefined ? 'quiet' : 'secondary'}>
+            {draft.estimate === undefined ? 'Estimate' : <><span className="unseen">Estimate: </span>{sizeName(draft.estimate, scale)}</>}
+          </Button>
+        }>
+          {(close) => (
+            <SizeChoices value={draft.estimate ?? null} estimates={scale} onPick={(size) => {
+              set({ estimate: size ?? undefined })
+              close()
+            }} />
+          )}
+        </Popup>
+      )}
       <Picker
         label="Project"
         search="Find a project"

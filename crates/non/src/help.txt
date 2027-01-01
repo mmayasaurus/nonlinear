@@ -13,7 +13,7 @@ Exit codes: 0 success. 1 error. 2 stand down. Pick other work without retrying. 
 Name lookup order is --agent NAME, NONLINEAR_AGENT, FLEET_AGENT, then .fleet-agent here or in a parent folder.
 A run keeps its number only for its original name and data folder. No name means read-only access.
 Use --outside for outside text in create, edit or comment. Read stdin with -. Lines starting with > quote others.
-`non` never touches git. Commit and branch yourself, as your project does it.
+`non` never commits. Commit your changes yourself before you push them.
   sign-on      Start or resume your shift in this folder
   sign-off     End your shift and release all your claims
   whoami       Show your identity and shift status
@@ -24,12 +24,12 @@ Use --outside for outside text in create, edit or comment. Read stdin with -. Li
   resume       Resume new claims with the owner’s confirmation in the Mac app
 Find and work on issues:
   next         Show answers, checks, then new work. Urgent issues come first.
-               In each urgency group, waiting projects come last. Ties go by
-               current cycle, priority, current milestone, then oldest issue.
   triage       List issues in Triage or review one for your team
   list         List open issues
   areas        List areas with open issues
   cycles       Show a team's cycles with --team PREFIX
+  votes        List issues awaiting your vote or show voting results for one issue
+  vote         Vote on an issue’s estimate when you were asked. No claim needed
   roadmap      List initiatives and project dates
   projects     List your teams' projects or show one with milestones and updates
   update       Draft a project update. Only the owner can publish it
@@ -38,13 +38,18 @@ Find and work on issues:
                Continue the second list: non page TITLE --live --live-list 2 --live-offset 50
   folders      List the folders in Docs that you can read
   folder       List or read what is in a folder of Docs
+  edit-folder  Edit an existing file in a Docs folder
   mine         Show issues you own or have claimed
-  search       Search issues, comments, pages, filenames, decisions and facts
+  search       Search issues, comments, pages, files, notes, decisions and facts
+  map          Show the page tree or start at a page by title or number
   brief        Get a one-page overview to start work
   view         Show status, files, questions and recent comments
   comments     List all comments on an issue
   save         Save an attachment to a new path
   claim        Claim one or more issues or claim finished work for review
+  start        Claim an issue and open its branch in a separate worktree
+  pr           Push this branch's commits and open or update its pull request on GitHub
+  merge        Merge a clean pull request when the team's rule allows it
   unclaim      Release a claim
   comment      Add a comment to an issue
   react        Add or remove a reaction on an issue or comment
@@ -64,7 +69,7 @@ Find and work on issues:
   create       File a new issue
 Canvases and notes:
   canvas       List, read, create or edit canvases, look at screens and check them
-  notes        Read notes on canvases and code
+  notes        Read notes on pages, canvases and code
   note         Add a note or reply to one
   wait         Wait for a note, reply or drawing change
 Ask and tell:

@@ -120,6 +120,7 @@ pub(crate) async fn answer(
                 | WindowOp::HouseRules
                 | WindowOp::HouseRuleVersions { .. }
                 | WindowOp::RulesOf { .. }
+                | WindowOp::Bell(_)
                 | WindowOp::SavedViews
                 | WindowOp::Favorites
                 | WindowOp::Snoozed
@@ -167,6 +168,7 @@ pub(crate) async fn answer(
                 | WindowOp::DraftsNamed { .. }
                 | WindowOp::GitHub
                 | WindowOp::ReposToChoose
+                | WindowOp::Worktrees
                 | WindowOp::Crew
                 | WindowOp::WorkOf { .. }
                 | WindowOp::WorkStats { .. }
@@ -217,6 +219,47 @@ pub(crate) async fn answer(
             takes_its_time(link);
             let desk = window.desk.clone();
             blocking(move || crate::practice::answer(&app, &desk, op)).await?
+        }
+        WindowOp::Chats(ChatOp::MacUnload { model }) => {
+            takes_its_time(link);
+            if !matches!(window.copy, nonlinear_wire::CopyKind::Everyday | nonlinear_wire::CopyKind::Test) {
+                return Err(Refusal::forbidden("Unload models in your everyday window."));
+            }
+            let by = ctx.clone();
+            if let Some(reply) = at_the_store(Arc::clone(&app), move |app| own_calls::previous(app, &by, &ChatOp::MacUnload { model })).await? {
+                return Ok(reply);
+            }
+            let turn = app.busy.with_dialog("unload a local model")?;
+            let (row, question) = at_the_store(Arc::clone(&app), move |app| own_calls::unload_question(app, model)).await?;
+            let yes = ask(&app, window, turn, nothing_first, move |desk, ()| Ok(desk.yes(&question, "Unload"))).await?;
+            if !yes { return Err(own_calls::no_yes()); }
+            at_the_store(app, move |app| own_calls::unload(app, &ctx, row)).await
+        }
+        WindowOp::Chats(ChatOp::MacDiscover { kind, address, local, model, with_key, more }) => {
+            if let Some((first, from)) = more {
+                return at_the_store(app, move |app| own_calls::more(app, first, from)).await;
+            }
+            use crate::talk::running;
+            if app.settings.places.is_none() {
+                return Err(Refusal::invalid("Choose a local program in your everyday window."));
+            }
+            let at = running::address(&address, app.here.port).map_err(Refusal::invalid)?;
+            let (row, question) = blocking(move || running::identify(kind, at, local, model).map_err(Refusal::invalid)).await??;
+            takes_its_time(link);
+            let turn = app.busy.with_dialog("look at local models")?;
+            let yes = ask(&app, window, turn, nothing_first, move |desk, ()| {
+                Ok(json!(desk.yes(&question, "Look at models")))
+            }).await?;
+            if yes != json!(true) { return Err(own_calls::no_yes()); }
+            let key = if with_key {
+                if !matches!(window.copy, nonlinear_wire::CopyKind::Everyday | nonlinear_wire::CopyKind::Test) {
+                    return Err(Refusal::forbidden("Enter keys in your everyday window."));
+                }
+                let question = own_calls::key_question(&row)?;
+                let turn = app.busy.with_dialog("enter a local model key")?;
+                Some(ask(&app, window, turn, nothing_first, move |desk, ()| Ok(desk.ask_secret(&question))).await?)
+            } else { None };
+            at_the_store(app, move |app| own_calls::discover(app, row, key)).await
         }
         WindowOp::Chats(ChatOp::MacPick { engine, what }) => {
             let by = ctx.clone();
@@ -376,6 +419,7 @@ pub(crate) async fn answer(
         WindowOp::RulesOf { crew, project } => {
             at_the_store(app, move |app| value(app.store.rules_of(crew, project))).await
         }
+        WindowOp::Bell(what) => at_the_store(app, move |app| value(app.store.bell(&what))).await,
         WindowOp::SavedViews => at_the_store(app, move |app| value(app.store.saved_views())).await,
         WindowOp::Favorites => at_the_store(app, move |app| value(app.store.favorites())).await,
         WindowOp::Snoozed => at_the_store(app, move |app| value(app.store.snoozed())).await,
@@ -586,8 +630,19 @@ pub(crate) async fn answer(
             }
             value(Ok(looks))
         }).await,
+        WindowOp::Finding => at_the_store(app, |app| value(Ok(app.finder.state(app)))).await,
+        WindowOp::ChangeFinding(action) => at_the_store(app, move |app| {
+            app.finder.change(app, &ctx, action)?;
+            Ok(Value::Null)
+        }).await,
         WindowOp::SetPref { key, value: to } => {
-            at_the_store(app, move |app| value(app.store.set_pref(&ctx, &key, to))).await
+            at_the_store(app, move |app| {
+                app.store.set_pref(&ctx, &key, to)?;
+                if key.starts_with("finding.") {
+                    app.finder.refresh(app);
+                }
+                Ok(Value::Null)
+            }).await
         }
         WindowOp::SetDraft {
             key,
@@ -630,6 +685,42 @@ pub(crate) async fn answer(
         }
 
         WindowOp::GitHub => value(Ok(app.github.now(&app).await?)),
+        WindowOp::GitWork {team,page} => at_the_store(app,move |app|value(app.store.git_work_page(&team, page.as_ref()))).await,
+        WindowOp::SharedWork {issue} => at_the_store(app,move |app|value(app.store.shared_work(&issue))).await,
+        WindowOp::WhereItWouldStart {issue} => {
+            if app.is_only_looked_at() || app.is_practice() {return Ok(Value::Null)}
+            blocking(move || {
+                app.in_place()?;
+                let Some((repo,mut plan))=app.store.start_place(&issue)? else {return Ok(Value::Null)};
+                if !plan.started {
+                    let how=&app.settings.watching;
+                    let main=crate::worktrees::main_copy(how,std::path::Path::new(&plan.folder),&repo)?;
+                    plan.folder=crate::worktrees::where_to_start(how,&main,&plan.branch)?.to_str()
+                        .ok_or_else(||Refusal::invalid("Git couldn’t read this folder name. Check the working copy."))?.to_owned();
+                }
+                value(Ok(plan))
+            }).await?
+        }
+        WindowOp::ShowFolder {issue} => {
+            if app.is_only_looked_at() || app.is_practice() {return Err(Refusal::invalid("Open the issue on your working board to see its folder."))}
+            let turn=app.busy.with("show work folder")?;
+            let folder=move |app:&App| {
+                let (repo,place)=app.store.start_place(&issue)?.filter(|(_,p)|p.started)
+                    .ok_or_else(||Refusal::invalid("This claim has no work folder. Check who has the issue."))?;
+                let path=PathBuf::from(place.folder);
+                crate::worktrees::confirm_worktree(&app.settings.watching,&path,&repo,&place.branch)?;
+                Ok(path)
+            };
+            ask(&app,window,turn,folder,|desk,path|desk.show_in_finder(&path).map(|()|Value::Null)).await
+        }
+        WindowOp::Worktrees => {
+            if app.is_only_looked_at() || app.is_practice() {
+                return Ok(json!([]));
+            }
+            takes_its_time(link);
+            // Let an outstanding gh request finish even if the page closes.
+            value_of(task::spawn(crate::worktrees::list(app)).await.map_err(|_|Refusal::crashed())?)
+        }
         WindowOp::ReposToChoose => {
             takes_its_time(link);
             value(Ok(github::to_choose(&app).await?))
@@ -872,13 +963,17 @@ pub(crate) async fn answer(
         WindowOp::AddDocsFolder {
             project,
             agents,
+            agent_write,
             hidden,
+            write,
             ..
         }
         | WindowOp::ChangeDocsFolder {
             project,
             agents,
+            agent_write,
             hidden,
+            write,
             ..
         } => {
             let by = ctx.clone();
@@ -910,7 +1005,20 @@ pub(crate) async fn answer(
             })
             .await?;
             let replacing = matches!(&op, WindowOp::ChangeDocsFolder { pick: Some(_), .. });
-            if (replacing && agents) || folder.increases_access(project, agents, hidden) {
+            if agent_write && !(write && agents) {
+                return Err(Refusal::invalid("In Folder settings, choose Read and write for Nonlinear first."));
+            }
+            if write && (replacing || !folder.write || (hidden && !folder.hidden)) {
+                takes_its_time(link);
+                let turn = app.busy.with_dialog("write docs folder")?;
+                let words = format!("Allow Nonlinear to create, edit and rename text files in this folder and move them to your Mac’s Trash? Nonlinear keeps previous text in your workspace. When it edits a file, it also leaves a hidden copy beside it. It may remove that copy after an hour if it’s unchanged and no longer in use.\n\n{}", folder.path);
+                if ask(&app, window, turn, nothing_first, move |desk, ()| {
+                    Ok(json!(desk.yes(&words, "Allow editing")))
+                }).await? != json!(true) {
+                    return Err(Refusal::invalid("Editing wasn’t allowed. Choose Read only or approve editing on your Mac."));
+                }
+            }
+            if (replacing && agents) || (agent_write && !folder.agent_write) || folder.increases_access(project, agents, hidden) {
                 takes_its_time(link);
                 let turn = app.busy.with_dialog("share docs folder")?;
                 let scope = if let Some(id) = project {
@@ -933,8 +1041,9 @@ pub(crate) async fn answer(
                 } else {
                     ""
                 };
+                let access = if agent_write { "read it and edit existing text files" } else { "read it" };
                 let words = format!(
-                    "Allow access to this folder? {scope} will be able to read it.{extra} They may send what they read to their AI providers. Files that may contain passwords stay private.\n\n{}",
+                    "Allow access to this folder? {scope} will be able to {access}.{extra} They may send what they read to their AI providers. Files that may contain passwords stay private.\n\n{}",
                     folder.path
                 );
                 if ask(&app, window, turn, nothing_first, move |desk, ()| {
@@ -953,7 +1062,7 @@ pub(crate) async fn answer(
                 let id = app.store.save_docs_folder(
                     &ctx,
                     &folder,
-                    (project, agents, hidden),
+                    nonlinear_core::docs_folders::DocsSettings { project, agents, agent_write, hidden, write },
                     replacing,
                     &op,
                 )?;
@@ -974,6 +1083,37 @@ pub(crate) async fn answer(
                     }
                 }
                 Ok(json!(id))
+            })
+            .await?
+        }
+        WindowOp::WriteDocsText { id, revision, edit } => {
+            let save = || {
+                let app = Arc::clone(&app);
+                let desk = window.desk.clone();
+                let ctx = ctx.clone();
+                let edit = edit.clone();
+                blocking(move || {
+                    app.in_place()?;
+                    crate::docs_folders::edit_file(&app, &ctx, id, revision, &edit, desk)
+                })
+            };
+            match save().await?? {
+                Ok(answer) => Ok(answer),
+                Err(target) => {
+                    confirm_save(&app, window, link, target).await?;
+                    save().await??.map_err(|_| crate::docs_folders::missing())
+                }
+            }
+        }
+        WindowOp::DocsChanges { id, change, before, limit } => {
+            // A preview may also ask the disk for a late edit through an old handle.
+            blocking(move || {
+                app.in_place()?;
+                if app.is_only_looked_at() || app.is_practice() {
+                    return Err(crate::docs_folders::missing());
+                }
+                let (total, lines) = app.store.docs_changes_part(&ctx, id, change, before, limit)?;
+                Ok(if limit.is_some() { json!({ "total": total, "lines": lines }) } else { json!(lines) })
             })
             .await?
         }
@@ -1465,23 +1605,7 @@ pub(crate) async fn answer(
                 Ok(answer) => return Ok(answer),
                 Err(question) => question,
             };
-            let name = target.0.to_str().filter(|name| is_readable_line(name))
-                .ok_or_else(|| Refusal::invalid("Check the file name before saving."))?;
-            takes_its_time(link);
-            let dialog = app.busy.with_dialog("confirm code save")?;
-            let words = format!("This file can change what runs on this Mac. Allow saves until you quit Nonlinear?\n{name}");
-            let yes = ask(
-                &app,
-                window,
-                dialog,
-                move |_| Ok(words),
-                |desk, words| Ok(json!(desk.yes(&words, "Save file"))),
-            )
-            .await? == true;
-            app.code_answers.lock().map_err(|_| Refusal::crashed())?.insert(target, yes);
-            if !yes {
-                return Err(crate::code::save::declined());
-            }
+            confirm_save(&app, window, link, target).await?;
             blocking(move || {
                 let _turn = turn;
                 app.in_place()?;
@@ -1577,6 +1701,41 @@ async fn at_the_store<T: Send + 'static>(
     .await?
 }
 
+async fn confirm_save(
+    app: &Arc<App>,
+    window: &Window,
+    link: Option<&Link>,
+    target: crate::code::save::Target,
+) -> Result<(), Refusal> {
+    let name = target
+        .0
+        .to_str()
+        .filter(|name| is_readable_line(name))
+        .ok_or_else(|| Refusal::invalid("Check the file name before saving."))?;
+    takes_its_time(link);
+    let dialog = app.busy.with_dialog("confirm code save")?;
+    let words = format!(
+        "This file can change what runs on this Mac. Allow saves until you quit Nonlinear?\n{name}"
+    );
+    let yes = ask(
+        app,
+        window,
+        dialog,
+        move |_| Ok(words),
+        |desk, words| Ok(json!(desk.yes(&words, "Save file"))),
+    )
+    .await?
+        == true;
+    app.code_answers
+        .lock()
+        .map_err(|_| Refusal::crashed())?
+        .insert(target, yes);
+    if !yes {
+        return Err(crate::code::save::declined());
+    }
+    Ok(())
+}
+
 /// The owner may take as long as they like, and the connection stays for that.
 fn takes_its_time(link: Option<&Link>) {
     if let Some(link) = link {
@@ -1656,13 +1815,13 @@ fn nothing_first(_: &App) -> Result<(), Refusal> {
 /// Asks the Mac for something, once `first` has what is needed for that. This takes no place
 /// among the calls that are worked on, and whatever hangs holds nothing of the server's: not
 /// the data folder, and not the end.
-async fn ask<T: Send + 'static>(
+async fn ask<T: Send + 'static, R: Send + 'static>(
     app: &Arc<App>,
     window: &Window,
     turn: impl Into<Arc<AtIt>>,
     first: impl FnOnce(&App) -> Result<T, Refusal> + Send + 'static,
-    then: impl FnOnce(&dyn Desk, T) -> Result<Value, String> + Send + 'static,
-) -> Result<Value, Refusal> {
+    then: impl FnOnce(&dyn Desk, T) -> Result<R, String> + Send + 'static,
+) -> Result<R, Refusal> {
     let known = {
         let app = Arc::clone(app);
         blocking(move || {
