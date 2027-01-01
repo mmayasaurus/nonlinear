@@ -345,6 +345,11 @@ impl Open {
         self.follow_on(self.connect(), at)
     }
 
+    /// The same as the window with this word.
+    pub fn follow_as(&self, word: &str) -> Following {
+        self.follow_on(self.connect(), format!("0&window={word}"))
+    }
+
     /// Follows the changes on a connection for which this Mac keeps next to nothing on the
     /// page's side, so that one that isn't read is soon full.
     pub fn follow_narrowly(&self, at: i64) -> Following {
@@ -360,7 +365,7 @@ impl Open {
         self.follow_on(stream, at)
     }
 
-    fn follow_on(&self, mut stream: TcpStream, at: i64) -> Following {
+    fn follow_on(&self, mut stream: TcpStream, at: impl std::fmt::Display) -> Following {
         let key = format!("Bearer {}", self.key);
         let headers = [
             ("Authorization", key.as_str()),

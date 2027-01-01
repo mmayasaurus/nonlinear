@@ -27,7 +27,11 @@ fn with_a_window() -> (Arc<Server>, String) {
 
 /// Follows the changes, and gives back each with the moment at which it came.
 fn follow(server: &Server, key: &str) -> Receiver<(Instant, Changes)> {
-    let at = format!("http://127.0.0.1:{}/v1/changes?at=0", server.file().port);
+    let at = format!(
+        "http://127.0.0.1:{}/v1/changes?at=0&window={}",
+        server.file().port,
+        uuid::Uuid::nil()
+    );
     let answer = ureq::get(at)
         .header("Authorization", format!("Bearer {key}"))
         .call()
@@ -342,6 +346,12 @@ fn answers(server: &Server, key: &str) {
                     json!({"check":{"change":change,"measured":{"version":version,"width":390,"height":844,"dark":false,
                         "unknown":1,"total":count,"findings":vec![one; if check["after"] == 20 { 1 } else { count.min(20) }]}}})
                 } else {
+                    // As if somebody drew all the time.
+                    let change = if ask["wants"]["picture"]["large"] == true {
+                        &json!(0)
+                    } else {
+                        change
+                    };
                     json!({"picture":{"change":change,"picture":{"kind":"image/png","data":"AAAA","width":9,"height":9}}})
                 };
                 window(json!({"window":{"answer_canvas_ask":{"ask":ask["id"],"answer":answer}}}));
@@ -469,6 +479,48 @@ fn an_agent_looks_at_its_screen_mends_it_and_says_so() {
         picture(&mut mcp, json!({"note":note,"plain":true}))["data"],
         "cGxhaW4="
     );
+    // Somebody draws faster than a window can. The agent gets the second picture, and is told.
+    let to = agent.folder.join("large.png");
+    let shot = agent.does(&[
+        "canvas",
+        "shot",
+        &canvas,
+        "--large",
+        "--to",
+        to.to_str().unwrap(),
+    ]);
+    assert!(
+        shot.contains("The canvas changed in the meantime"),
+        "{shot}"
+    );
+    let to = agent.folder.join("again.png");
+    let shot = [
+        "canvas",
+        "shot",
+        &canvas,
+        "--large",
+        "--to",
+        to.to_str().unwrap(),
+    ];
+    assert_eq!(agent.ok(&shot)["outdated"], true);
+    // One that no model reads is named as what it is, and not fetched again and again.
+    let (big, _) = server
+        .store
+        .save_blob(&owner, &*vec![0; 20_000_001])
+        .unwrap();
+    let pin = json!({"canvas":{"canvas":canvas.parse::<i64>().unwrap(),"spot":{"change":2,"mark":"whole","on":[]}}});
+    let note = json!({"pin":pin,"body":"Big","for_who":null,"picture":big,"plain":null});
+    let note = server
+        .store
+        .add_note(
+            &nonlinear_core::testing::owner_ctx(),
+            serde_json::from_value(note).unwrap(),
+        )
+        .unwrap();
+    let why = agent
+        .non(&["canvas", "shot", &canvas, "--note", &note.to_string()])
+        .err;
+    assert!(why.contains("non note picture"), "{why}");
 
     let saved = agent.does(&["canvas", "screen", &canvas, "#2", "--html", html]);
     let reply = agent.types(command(&saved, "non note"));

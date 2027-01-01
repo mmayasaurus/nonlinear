@@ -89,6 +89,9 @@ function refusal(status: number, text: string): Refused {
     The standard says so, and one too many fails as if nobody was there. */
 const OUTLIVES = 64 * 1024
 
+/** What this window is called to the server, which knows by it what is over once the window is gone. */
+export const thisWindow = crypto.randomUUID()
+
 /** The carrier of the window: the server that the page came from. */
 export function toTheServer(key: string, here = ''): Carrier {
   const authorization = `Bearer ${key}`
@@ -154,7 +157,7 @@ export function toTheServer(key: string, here = ''): Carrier {
       }
     },
 
-    changes: (at, heard, until) => stream(`/v1/changes?at=${String(at)}`, (value) => { heard(value as Reply | null) }, until),
+    changes: (at, heard, until) => stream(`/v1/changes?at=${String(at)}&window=${thisWindow}`, (value) => { heard(value as Reply | null) }, until),
 
     words: (chats, heard, until) => stream(`/v1/words?chats=${chats.join(',')}`, (value) => { heard(value as Reply | null) }, until),
 

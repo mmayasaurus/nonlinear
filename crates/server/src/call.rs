@@ -717,7 +717,7 @@ pub(crate) async fn answer(
     // Neither must one that waits for a window.
     let seen = match &call.op {
         Ok(op) if allowed(caller, call.needs).is_ok() => {
-            canvas_asks::ask(app, caller.actor(), op).await
+            canvas_asks::ask(app, caller.actor(), op, link).await
         }
         _ => None,
     };

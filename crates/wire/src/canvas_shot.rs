@@ -58,6 +58,9 @@ pub struct CanvasShown {
     pub canvas: i64,
     /// The change that the picture shows.
     pub change: i64,
+    /// Something changed while it was made, twice in a row. So it may not show what is there now.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub outdated: bool,
     pub thing: Option<u32>,
     /// It is a screen with HTML, which can be measured too.
     #[serde(default)]
@@ -82,6 +85,9 @@ pub struct MadePicture {
 pub struct CanvasChecked {
     pub canvas: i64,
     pub change: i64,
+    /// Something changed while it was made, twice in a row. So it may not show what is there now.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub outdated: bool,
     pub thing: u32,
     /// With at most 20 of its findings.
     pub measured: Measured,
@@ -190,7 +196,8 @@ pub enum CanvasAnswer {
 #[serde(deny_unknown_fields)]
 pub struct PointAt {
     pub canvas: i64,
-    /// A word of the window's own: only the one that said it takes it back.
+    /// The word of `/v1/changes?at=5&window=WORD`. Only the window that said it takes it back, and
+    /// it ends with that window.
     pub window: Uuid,
     /// Empty when nothing is selected anymore.
     pub on: Vec<On>,

@@ -31,11 +31,11 @@ export function standalone(html: string, look: ProjectLook | null, dark: boolean
 export const isDark = (shape: Shape) => (shape['customData'] as { dark?: unknown } | undefined)?.dark === true
 
 /** The frame renderer uses HTML inside an SVG. Only its pixels may go into a drawing file. */
-export async function pictureOfScreen(shape: Shape, view: ScreenView, look: ProjectLook | null, scale: number, patience?: number) {
+export async function pictureOfScreen(shape: Shape, view: ScreenView, look: ProjectLook | null, scale: number, patience?: number, isOver = new AbortController().signal) {
   const { x, y, w, h } = placeOf(shape)
   const dark = isDark(shape)
   let words = ''
-  const address = await pictureOfHtml(view.html, cssOf(look, dark), dark, w, h, new AbortController().signal, (text) => { words = text.trim() }, patience)
+  const address = await pictureOfHtml(view.html, cssOf(look, dark), dark, w, h, isOver, (text) => { words = text.trim() }, patience)
   const picture = await imageAt(address, patience)
   const canvas = document.createElement('canvas')
   const size = Math.min(scale, 4096 / Math.max(w, h))

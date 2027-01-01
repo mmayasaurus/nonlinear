@@ -209,7 +209,7 @@ export function measure(doc: Document, parts: ReadonlyMap<string, ScreenPart>, v
     if (el.value !== '') texts.set(el, [{ left, top, right, bottom }])
     else if (el.placeholder && isSeen(el)) unknown += 1
   }
-  for (const el of doc.body.querySelectorAll('*')) {
+  for (const el of [doc.body, ...doc.body.querySelectorAll('*')]) {
     const boxes = texts.get(el)
     const isPressed = el.matches(PRESSED)
     let isCut = false

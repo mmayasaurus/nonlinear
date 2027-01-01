@@ -18,6 +18,8 @@ pub struct CanvasTarget {
     pub thing: Option<u32>,
     /// The last change that it was in.
     pub changed: i64,
+    /// The last change of the whole canvas.
+    pub newest: i64,
     pub look: Option<ProjectLook>,
     /// It is a screen with HTML.
     pub html: bool,
@@ -120,6 +122,7 @@ impl Store {
                 html: item.as_ref().is_some_and(screens::has_html),
                 thing: item.map(|item| item.n),
                 changed,
+                newest: canvas.row.change,
                 look: look::of_project(conn, canvas.project)?,
                 by: by.map(|by| shown(conn, by)).transpose()?,
                 outside: canvas.row.outside,

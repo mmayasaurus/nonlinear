@@ -6,7 +6,8 @@ import type { On } from "./On.ts";
  */
 export type PointAt = { canvas: number, 
 /**
- * A word of the window's own: only the one that said it takes it back.
+ * The word of `/v1/changes?at=5&window=WORD`. Only the window that said it takes it back, and
+ * it ends with that window.
  */
 window: string, 
 /**

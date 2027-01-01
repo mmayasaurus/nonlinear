@@ -122,6 +122,9 @@ fn a_number_that_isnt_one_is_refused() {
         "?at=%31",
         "?at=1&at=2",
         "?at=1&wait=5",
+        "?at=1&window=",
+        "?at=1&window=x",
+        "?window=00000000-0000-0000-0000-000000000001",
         "?wait=5",
         "?at=1;",
         "?AT=1",
@@ -569,11 +572,35 @@ fn an_agent_sees_a_canvas_through_exactly_one_answer_of_an_open_window() {
             one.join().unwrap()
         })
     };
-    let why = waits(&shot, &|ask| {
-        screen("<main><button data-name=keep>Keep</button></main>");
+    // So the window is asked once more.
+    let shown = waits(&shot, &|ask| {
+        let now = screen("<main><button data-name=keep>Keep</button></main>");
         answer(ask, picture(first));
-    });
-    assert!(why.refused(409).contains("changed in the meantime"));
+        answer(&asked()[0], picture(now));
+    })
+    .ok();
+    assert_eq!(
+        (&shown["change"], &shown["outdated"]),
+        (&json!(first + 1), &json!(null))
+    );
+    // That goes for what is drawn on a screen too. Somebody who goes on drawing keeps nobody waiting for ever.
+    let draw = |thing: &str| {
+        let step = json!({"add":{"type":"rectangle","id":thing,"x":1,"y":1,"width":9,"height":9}});
+        let now = agent(json!({"canvas":{"id":canvas}})).ok()["canvas"]["change"].clone();
+        let draw = json!({"canvas_draw":{"canvas":canvas,"seen":now,"steps":[step]}});
+        agent(draw).ok();
+        now.as_i64().unwrap()
+    };
+    let shown = waits(&shot, &|ask| {
+        let before = draw("one");
+        answer(ask, picture(before));
+        answer(&asked()[0], picture(draw("two")));
+    })
+    .ok();
+    assert_eq!(
+        (&shown["change"], &shown["outdated"]),
+        (&json!(first + 2), &json!(true))
+    );
     let mut old = shot.clone();
     old["canvas_shot"]["seen"] = json!(first);
     assert!(agent(old).refused(400).contains("--seen"));
@@ -604,8 +631,10 @@ fn an_agent_sees_a_canvas_through_exactly_one_answer_of_an_open_window() {
     }
 
     // What the owner has selected goes along with a part that moved, and goes when it is let go.
+    let word = |window: &str| format!("00000000-0000-0000-0000-00000000000{window}");
+    let _one = s.follow_as(&word("1"));
     let point = |window: &str, on: serde_json::Value| {
-        let window = format!("00000000-0000-0000-0000-00000000000{window}");
+        let window = word(window);
         json!({"point_at":{"canvas":canvas,"window":window,"on":on}})
     };
     let part = json!({"name":"keep","id":null,"role":"button","text":"Keep","path":"0/0","at":{"x":0.0,"y":0.0,"w":9.0,"h":9.0}});
@@ -619,11 +648,39 @@ fn an_agent_sees_a_canvas_through_exactly_one_answer_of_an_open_window() {
     screen("<main><p>New</p><button data-name=keep>Keep</button></main>");
     let selected = || agent(json!({"canvas":{"id":canvas}})).ok()["pointing"].clone();
     assert_eq!(selected()[0]["part"]["path"], "0/1");
+    // Only what is asked for must not have changed since, and here that is the screen alone.
+    let last = agent(json!({"canvas":{"id":canvas}})).ok()["things"][0]["change"].clone();
+    draw("three");
+    let of = json!({"canvas_shot":{"canvas":canvas,"of":"selected","seen":last}});
+    waits(&of, &|ask| {
+        assert_eq!(ask["wants"]["picture"]["thing"], 1);
+        answer(ask, picture(99));
+    })
+    .ok();
     // Another window has nothing selected, and that says nothing about this one.
     window(point("2", json!([]))).ok();
     assert_eq!(selected()[0]["thing"], 1);
     window(point("1", json!([]))).ok();
     assert!(selected().is_null());
+    // It goes with its window too, and another one that is still open doesn't keep it.
+    let other = s.follow_as(&word("3"));
+    window(point("3", json!([{"thing":1,"within":all}]))).ok();
+    assert_eq!(selected()[0]["thing"], 1);
+    drop(other);
+    until("the selection to go", || selected().is_null());
+
+    // Nobody waits for it anymore, so no window has to make it.
+    let mut gone = s.connect();
+    let (key, body) = (format!("Bearer {a}"), s.call_as_json(&shot));
+    let length = body.len().to_string();
+    let headers = [("Authorization", &*key), ("Content-Length", &*length)];
+    let head = s.head("POST /v1/call", &headers);
+    gone.write_all(&[head.as_bytes(), &body].concat()).unwrap();
+    asked();
+    drop(gone);
+    let since = Instant::now();
+    until("the question to go", || asks() == json!([]));
+    assert!(since.elapsed() < Duration::from_secs(10));
 
     // Whoever may not see the canvas anymore gets nothing, also if the picture was made already.
     let other = nonlinear_core::NewCrew {
@@ -640,4 +697,37 @@ fn an_agent_sees_a_canvas_through_exactly_one_answer_of_an_open_window() {
         answer(ask, picture(99));
     });
     gone.refused(404);
+}
+
+/// The look goes into the picture, and is no change of the canvas.
+#[test]
+fn a_picture_in_the_colors_of_before_isnt_the_picture_of_now() {
+    let s = open();
+    let project = json!({"team":"TST","name":"Cards"});
+    let project = serde_json::from_value(project).unwrap();
+    let project = s.store.add_project(&owner_ctx(), project).unwrap();
+    let call = |op: serde_json::Value| s.call(&s.crew_key(), &op);
+    let canvas = call(json!({"canvas_new":{"of":{"project":project},"title":"Card"}})).ok();
+    call(json!({"canvas_screen":{"canvas":canvas,"name":"Start","html":"<p>Yes</p>"}})).ok();
+    let _follows = s.follow(0);
+    let asked = || s.asks(&json!("canvas_asks")).ok();
+    let answer = |size: serde_json::Value| {
+        until("the question", || {
+            asked()[0]["look"]["sizes"][0]["value"] == size && asked()[0]["id"].is_string()
+        });
+        let picture = json!({"kind":"image/png","data":"AAAA","width":1,"height":1});
+        let answer = json!({"picture":{"change":1,"picture":picture}});
+        s.asks(&json!({"answer_canvas_ask":{"ask":asked()[0]["id"],"answer":answer}}))
+            .ok();
+    };
+    let shown = thread::scope(|scope| {
+        let shown = scope.spawn(|| call(json!({"canvas_shot":{"canvas":canvas,"of":"all"}})));
+        until("the question", || asked()[0]["id"].is_string());
+        let look = json!({"sizes":[{"name":"text","value":"18px"}]});
+        s.window(&json!({"edit":[{"what":{"project":project},"changes":[{"field":"look","from":null,"to":look}]}]})).ok();
+        answer(json!(null));
+        answer(json!("18px"));
+        shown.join().unwrap().ok()
+    });
+    assert_eq!(shown["outdated"], json!(null));
 }

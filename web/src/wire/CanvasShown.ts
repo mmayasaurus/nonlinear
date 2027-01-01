@@ -5,7 +5,11 @@ export type CanvasShown = { canvas: number,
 /**
  * The change that the picture shows.
  */
-change: number, thing: number | null, 
+change: number, 
+/**
+ * Something changed while it was made, twice in a row. So it may not show what is there now.
+ */
+outdated?: boolean, thing: number | null, 
 /**
  * It is a screen with HTML, which can be measured too.
  */

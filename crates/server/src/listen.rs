@@ -18,7 +18,7 @@ use nonlinear_core::CoreError;
 use rustix::net::{RecvFlags, recv};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::{TcpListener, TcpSocket, TcpStream};
-use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore};
 use tokio::time::{Instant, Sleep, sleep, timeout};
 
 /// A Mac lets a program have 256 files open unless told otherwise.
@@ -199,6 +199,8 @@ struct Shared {
     facts: Mutex<Facts>,
     /// Wakes whatever drives the connection.
     driver: AtomicWaker,
+    /// Told whenever a request was answered, or its sender went away before that.
+    left: Notify,
 }
 
 struct Facts {
@@ -305,6 +307,16 @@ impl Link {
         Answering(self.clone())
     }
 
+    /// Ends once the sender has gone away. The work goes on then, and this is for work that is of
+    /// no use to anybody else.
+    pub(crate) async fn left(&self) {
+        // Before the look, or it could go in between.
+        let left = self.0.left.notified();
+        if self.facts().answering.is_some() {
+            left.await;
+        }
+    }
+
     /// Notes that the server works on a request, for as long as what this gives back is
     /// there.
     pub(crate) fn working(&self) -> Working {
@@ -350,6 +362,8 @@ impl Drop for Answering {
         let mut facts = self.0.facts();
         facts.answering = None;
         facts.takes_its_time = false;
+        drop(facts);
+        self.0.0.left.notify_waiters();
     }
 }
 

@@ -114,16 +114,26 @@ fn finding(what: &Finds) -> String {
     }
 }
 
+/// The window was asked twice by then. Whoever is told to try again could do so all day.
+fn overtaken(outdated: bool) -> &'static str {
+    if outdated {
+        "The canvas changed in the meantime, so this may not show the latest changes. "
+    } else {
+        ""
+    }
+}
+
 fn checked(show: &Show, done: &CanvasChecked) -> String {
     let (non, canvas, thing) = (&show.non, done.canvas, done.thing);
     let its = &done.measured;
     let mut text = format!(
-        "Checked #{thing}, version {}, at change {}: {} × {} pixels{}. {}.",
+        "Checked #{thing}, version {}, at change {}: {} × {} pixels{}. {}{}.",
         its.version,
         done.change,
         its.width,
         its.height,
         if its.dark { ", dark" } else { "" },
+        overtaken(done.outdated),
         match its.total {
             0 => "No low-contrast text, cut-off text or undersized controls found".into(),
             total => counted(total as usize, "finding"),
@@ -271,8 +281,11 @@ impl Ready {
                     self.look(command, Op::CanvasShot(shot), |_, shown: CanvasShown| {
                         let what = shown.thing.map(|n| format!(", #{n}")).unwrap_or_default();
                         let text = format!(
-                            "Canvas {canvas}{what} at change {}, {} × {} pixels. {WORDS}",
-                            shown.change, shown.picture.width, shown.picture.height
+                            "Canvas {canvas}{what} at change {}, {} × {} pixels. {}{WORDS}",
+                            shown.change,
+                            shown.picture.width,
+                            shown.picture.height,
+                            overtaken(shown.outdated),
                         );
                         made = Some(shown);
                         text
@@ -280,6 +293,7 @@ impl Ready {
                 let Some(shown) = made else { return Ok(done) };
                 done.ok = json!({
                     "canvas": canvas, "change": shown.change, "thing": shown.thing,
+                    "outdated": shown.outdated,
                     "width": shown.picture.width, "height": shown.picture.height,
                 });
                 if let Some(n) = shown.thing.filter(|_| shown.html) {
@@ -385,7 +399,13 @@ impl Ready {
         self.client
             .fetch(&self.place, &sha, crate::client::WAIT, |from| {
                 bytes.clear();
-                let read = from.take(PICTURE).read_to_end(&mut bytes);
+                let read = from.take(PICTURE + 1).read_to_end(&mut bytes);
+                if bytes.len() as u64 > PICTURE {
+                    return Err(format!(
+                        "The picture of note {id} is too big to show here. Save it with {non} note \
+                         picture {id} FILE"
+                    ));
+                }
                 // Cut off on the way, it comes again from its start.
                 Ok(read
                     .ok()

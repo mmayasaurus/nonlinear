@@ -107,4 +107,9 @@ test('a dark screen without a background of its own is measured and drawn on a d
   const shown = await agent.call({ canvas_shot: { canvas, of: { thing: 'Night' }, seen: null, large: false } })
   // Each browser has a dark of its own.
   expect(Math.max(...await colorAt(page, shown, 0.5, 0.9))).toBeLessThan(64)
+
+  // Words that stand in the page itself, and in no other element.
+  await agent.call({ canvas_screen: { canvas, name: 'Bare', html: '<style>body { background: #ffffff; color: #ffffff }</style>Nobody reads this', part: null, size: [600, 400], seen: null, say: '', note: null } })
+  const { measured } = await agent.call({ canvas_check: { canvas, thing: 'Bare', seen: null, after: 0 } })
+  expect(measured.findings).toEqual([{ part: null, what: { contrast: { is: 1, needs: 4.5 } } }])
 })

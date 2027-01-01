@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
+import { thisWindow } from '../../store/carrier.ts'
 import type { Store } from '../../store/store.ts'
 import type { On } from '../../wire/On.ts'
 
@@ -8,19 +9,18 @@ import type { On } from '../../wire/On.ts'
 /** Somebody who pulls a frame around things selects many on the way. */
 const RESTS = 300
 
-/** `point` gets the selection with a word for this window: only the one that said it takes it back. */
-export type Points = (window: string, on: On[]) => void
+/** Gets what is selected. */
+export type Points = (on: On[]) => void
 
 /** Tells of a selection once it has stood for a moment, and once when it ends. */
 export function usePointing(point: Points | undefined, on: readonly On[]): void {
-  const [window] = useState(() => crypto.randomUUID())
   const said = useRef('[]')
   const now = JSON.stringify(on)
   useEffect(() => {
     if (!point || now === said.current) return
     const say = () => {
       said.current = now
-      point(window, JSON.parse(now) as On[])
+      point(JSON.parse(now) as On[])
     }
     if (now === '[]') {
       say()
@@ -28,19 +28,43 @@ export function usePointing(point: Points | undefined, on: readonly On[]): void 
     }
     const rests = setTimeout(say, RESTS)
     return () => { clearTimeout(rests) }
-  }, [point, window, now])
+  }, [point, now])
   useEffect(() => () => {
     if (!point || said.current === '[]') return
     said.current = '[]'
-    point(window, [])
-  }, [point, window])
+    point([])
+  }, [point])
+  // The red button only hides the first window, and its page stays as it is. What is selected there is over all the
+  // same, until somebody is back in it.
+  useEffect(() => {
+    if (!point || now === '[]') return
+    const say = (its: string) => {
+      if (its === said.current) return
+      said.current = its
+      point(JSON.parse(its) as On[])
+    }
+    const back = () => { say(now) }
+    const leave = ({ detail }: Event & { detail?: unknown }) => {
+      // The store may hear of it after this.
+      queueMicrotask(() => {
+        const { how, state } = (detail ?? {}) as { how?: unknown; state?: unknown }
+        say(how === 'stayed' || state === 'needs_you' ? now : '[]')
+      })
+    }
+    window.addEventListener('nonlinear:leaving', leave)
+    window.addEventListener('focus', back)
+    return () => {
+      window.removeEventListener('nonlinear:leaving', leave)
+      window.removeEventListener('focus', back)
+    }
+  }, [point, now])
 }
 
 /** One after the other, or a slow "nothing" could take back what was selected after it. Nobody waits for it, and a
     selection that doesn't arrive is only one that an agent isn't told of. */
 export function pointsIn(store: Store, canvas: number): Points {
   let before: Promise<unknown> = Promise.resolve()
-  return (window, on) => {
-    before = before.then(() => store.call({ window: { point_at: { canvas, window, on } } })).catch(() => undefined)
+  return (on) => {
+    before = before.then(() => store.call({ window: { point_at: { canvas, window: thisWindow, on } } })).catch(() => undefined)
   }
 }

@@ -45,10 +45,11 @@ async function smallEnough(picture: Blob) {
   return { kind: its.type, data: btoa(text), width, height }
 }
 
-async function answerTo(store: Store, { canvas, wants, look }: CanvasAsk): Promise<CanvasAnswer> {
+/** `isOver`: nobody waits for it anymore. Then it breaks off, and the next question gets its turn. */
+export async function answerTo(store: Store, { canvas, wants, look }: CanvasAsk, isOver: AbortSignal): Promise<CanvasAnswer> {
   if ('picture' in wants) {
     const { thing, area, large } = wants.picture
-    const made = await pictureOfCanvas(store, canvas, thing, look, { within: area, scale: thing === null && area === null ? 1 : 2, most: large ? LARGE : SIDE, patience: PATIENCE })
+    const made = await pictureOfCanvas(store, canvas, thing, look, { within: area, scale: thing === null && area === null ? 1 : 2, most: large ? LARGE : SIDE, patience: PATIENCE, isOver })
     if (!made) throw new NotThere('Nothing is drawn there anymore.')
     return { picture: { change: made.change, picture: await smallEnough(made.picture) } }
   }
@@ -60,7 +61,7 @@ async function answerTo(store: Store, { canvas, wants, look }: CanvasAsk): Promi
   const shape = its.body as unknown as Shape
   const [{ w, h }, dark] = [placeOf(shape), isDark(shape)]
   const parts = new Map(page.parts.map((part) => [part.path, part]))
-  const measured = await inFrame(page.html, cssOf(look, dark), dark, w, h, new AbortController().signal, async (doc) => {
+  const measured = await inFrame(page.html, cssOf(look, dark), dark, w, h, isOver, async (doc) => {
     // Another picture or letters of its own can move everything below.
     await Promise.all([doc.fonts.ready, ...[...doc.images].map((one) => one.decode().catch(() => undefined))])
     return measure(doc, parts, page.version, w, h, dark, after)
@@ -74,35 +75,38 @@ export function ForAgents() {
   const { copy } = useBasics()
   const isBackup = typeof copy === 'object' && 'backup' in copy
   const { answer: asks } = useAnswer(isBackup ? undefined : { window: 'canvas_asks' }, { parts: ['canvas_asks'] })
-  /** The questions that this window has seen, with the timer that begins each. */
-  const begun = useRef(new Map<string, ReturnType<typeof setTimeout>>())
+  /** The questions that this window has seen, each with what stops its work. */
+  const begun = useRef(new Map<string, AbortController>())
   useEffect(() => {
     const open = new Set(asks?.map(({ id }) => id))
-    for (const [id, timer] of begun.current) {
+    for (const [id, over] of begun.current) {
       if (open.has(id)) continue
       // Another window was faster, or nobody waits for it anymore.
-      clearTimeout(timer)
       begun.current.delete(id)
+      over.abort()
     }
     for (const ask of asks ?? []) {
       if (begun.current.has(ask.id)) continue
-      const answer = () => answerTo(store, ask).catch((why: unknown): CanvasAnswer => {
+      const over = new AbortController()
+      begun.current.set(ask.id, over)
+      const answer = () => answerTo(store, ask, over.signal).catch((why: unknown): CanvasAnswer => {
         if (why instanceof NotThere) return { no: why.message }
         throw why
       })
-      begun.current.set(ask.id, setTimeout(() => {
+      const begins = setTimeout(() => {
         answer()
           // An agent can save the screen while it is drawn, and a connection can break once.
-          .catch((why: unknown) => { if (begun.current.has(ask.id)) return answer(); throw why })
+          .catch((why: unknown) => { if (over.signal.aborted) throw why; return answer() })
           .then((said) => store.call({ window: { answer_canvas_ask: { ask: ask.id, answer: said } } }))
           .catch(() => undefined) // Another window may still manage it. If none does, the server says so.
-      }, document.hidden ? LATER : 0))
+      }, document.hidden ? LATER : 0)
+      over.signal.addEventListener('abort', () => { clearTimeout(begins) })
     }
   }, [store, asks])
   useEffect(() => {
     const all = begun.current
     return () => {
-      for (const timer of all.values()) clearTimeout(timer)
+      for (const over of all.values()) over.abort()
       all.clear()
     }
   }, [])

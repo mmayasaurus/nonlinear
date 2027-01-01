@@ -378,6 +378,8 @@ export interface HowToSave {
   most?: number
   /** How long each screen may take, if that isn't as long as usual. */
   patience?: number
+  /** Nobody waits for it anymore. */
+  isOver?: AbortSignal
 }
 /** Of a picture with this longer side, an agent's model sees at most this share of a square undiminished: 1.2
     megapixels for 1,568 pixels. */
@@ -421,12 +423,13 @@ export async function fileOf(all: readonly Shape[], ids: readonly string[] | nul
     if (frame.type !== 'frame') continue
     const thing = byId.get(frame.id)
     if (!thing?.screen?.html) continue
+    how.isOver?.throwIfAborted()
     const page = await screens.getScreen(thing)
     if (page.version !== thing.screen.version) throw new Error('This screen changed. Reopen the dialog and try again.')
     if (how.as === 'html' && ids?.length === 1 && ids[0] === frame.id) {
       return { picture: standalone(page.html, screens.look, isDark(frame)), words: '' }
     }
-    const { dataURL, words, ...place } = await pictureOfScreen(frame, page, screens.look, how.scale, how.patience)
+    const { dataURL, words, ...place } = await pictureOfScreen(frame, page, screens.look, how.scale, how.patience, how.isOver)
     if (words) text.push(words)
     const fileId = crypto.randomUUID()
     files[fileId] = { id: fileId, mimeType: 'image/png', created: 0, dataURL } as unknown as BinaryFileData
@@ -453,6 +456,7 @@ export async function fileOf(all: readonly Shape[], ids: readonly string[] | nul
     const drawn = await (exportToSvg as (of: object) => Promise<SVGSVGElement>)(given)
     return { picture: new Blob([new XMLSerializer().serializeToString(drawn)], { type: 'image/svg+xml' }), words }
   }
+  how.isOver?.throwIfAborted()
   // It cuts a picture off at a frame, and needs only its edges. What lies in another frame would be left out.
   const edges = within && asShapes(convertToExcalidrawElements([{ type: 'rectangle', x: within.x, y: within.y, width: within.w, height: within.h }]))[0]
   const drawn = await (exportToCanvas as (of: object) => Promise<HTMLCanvasElement>)({
