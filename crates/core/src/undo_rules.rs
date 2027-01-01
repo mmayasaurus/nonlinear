@@ -48,6 +48,7 @@ pub(crate) enum Way {
     Fill,
     Pause,
     OfferChoice,
+    KeepConversations,
     WaitsForMe,
     /// The window looks as it did before.
     Wear,
@@ -321,6 +322,12 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
         "chat_lead",
         Err("To change the orchestrator’s chat, open the project’s plan."),
     ),
+    (
+        "bring_in",
+        Err("Choose “Move new copies to Trash” in the import result."),
+    ),
+    ("keep_conversations", Ok(())),
+    ("move_old_conversations", Ok(())),
     ("mac_llama", Err(SETTING)),
     (
         "chat_say",
@@ -474,6 +481,7 @@ pub(crate) fn way(kind: &str) -> Way {
         "team.triage" => Way::Triage,
         "owner.pause" => Way::Pause,
         "chat.offer_choice" => Way::OfferChoice,
+        "chat.keep" => Way::KeepConversations,
         "owner.waits_for_me" => Way::WaitsForMe,
         "look.wear" => Way::Wear,
         "font.name" | "look.name" => Way::Renamed,
@@ -735,7 +743,8 @@ impl Verdict {
                 // on it any more. What had it goes back by itself.
                 if let (true, Some(kind)) = (joined, worn) {
                     *way = Way::Worn(kind);
-                } else if *way != Way::Joined
+                // Keep the setting and the resulting moves in the same undo.
+                } else if !matches!(*way, Way::Joined | Way::KeepConversations)
                     && !way.is_of_the_trash()
                     && !moved.iter().any(|(moved, _)| moved == id)
                 {

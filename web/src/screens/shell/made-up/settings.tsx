@@ -210,7 +210,7 @@ function MadeUpRules() {
 
 export function MadeUpCrew({ page }: ScreenProps) {
   const mode = useSettingsMode()
-  const pageId = page === 'rules' || page === 'accounts' || page === 'hooks' || page === 'folders' || page === 'tools' || page === 'models' ? page : 'crew'
+  const pageId = page === 'rules' || page === 'accounts' || page === 'hooks' || page === 'folders' || page === 'tools' || page === 'models' || page === 'conversations' ? page : 'crew'
   const isLoaded = useLoaded(useSettingsDelay(), pageId)
   if (!isLoaded) return <CrewScreen page={pageId} isLoading />
   if (page === 'rules') return <MadeUpRules />
@@ -259,6 +259,11 @@ export function MadeUpCrew({ page }: ScreenProps) {
   if (page === 'models') return <CrewScreen page="models" action={<Button data-setting="add-model" onPress={nothing}>Add a model</Button>}>
     <Settings label="On this Mac" place="models">
       <SettingsLine name="No models yet" state="Choose a model file and the program that runs it." />
+    </Settings>
+  </CrewScreen>
+  if (page === 'conversations') return <CrewScreen page="conversations">
+    <Settings label="On this Mac" place="keep-conversations">
+      <SettingsLine name="How long to keep conversations" action={<Button data-setting="keep-conversations" onPress={nothing}>For good</Button>} />
     </Settings>
   </CrewScreen>
   if (page === 'folders') return <FoldersInSettings crewHref="/crew" askHref="/waiting?open=ask-" isEmpty={isEmpty} />

@@ -16,6 +16,7 @@ use crate::snippets::{PIECE, of_pieces};
 /// The chats that were looked for, whichever was used last first, each with a few of the
 /// words that it was found by. And how many more are in the trash.
 pub(crate) struct Found {
+    pub total: i64,
     pub chats: Vec<(i64, String)>,
     pub in_trash: u32,
 }
@@ -77,7 +78,12 @@ pub(crate) fn take_out(conn: &Connection, chats: &str) -> Result<(), CoreError> 
 
 /// The chats that have every one of these words in their name or in one message. `typed`
 /// is what was looked for, each piece quoted for the search engine.
-pub(crate) fn found(conn: &Connection, typed: &[String], limit: u32) -> Result<Found, CoreError> {
+pub(crate) fn found(
+    conn: &Connection,
+    typed: &[String],
+    limit: u32,
+    after: Option<i64>,
+) -> Result<Found, CoreError> {
     let query = query_of(typed, " ");
     // Of each chat the row with the highest number that has them: mostly its newest message.
     let mut statement = conn.prepare(
@@ -89,19 +95,30 @@ pub(crate) fn found(conn: &Connection, typed: &[String], limit: u32) -> Result<F
          WHERE chats.emptied_at IS NULL ORDER BY chats.used_at DESC, chats.id DESC",
     )?;
     let mut rows = statement.query([&query])?;
+    let mut past = after.is_none();
+    let mut total = 0;
     let (mut hits, mut in_trash) = (Vec::new(), 0);
     while let Some(row) = rows.next()? {
         if row.get(2)? {
             in_trash += 1;
-        } else if hits.len() < limit as usize {
-            hits.push((row.get(0)?, row.get(1)?));
+        } else {
+            total += 1;
+            let id = row.get(0)?;
+            if past && hits.len() < limit as usize {
+                hits.push((id, row.get(1)?));
+            }
+            past |= after == Some(id);
         }
     }
     let mut chats = Vec::new();
     for (chat, row) in hits {
         chats.push((chat, snippet(conn, row, typed)?));
     }
-    Ok(Found { chats, in_trash })
+    Ok(Found {
+        chats,
+        in_trash,
+        total,
+    })
 }
 
 /// The words around the best match in one row, on one line. A long text is cut into pieces

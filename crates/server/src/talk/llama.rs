@@ -62,7 +62,7 @@ impl Engine for Llama {
             return None;
         };
         let mut bytes = file.metadata().ok()?.len();
-        for extra in model.helper.iter() {
+        for extra in [&model.helper, &model.projector].into_iter().flatten() {
             if let Ok(info) = extra.metadata() {
                 bytes = bytes.saturating_add(info.len());
             }
@@ -199,7 +199,12 @@ impl Started for Llama {
         let ModelAt::File(file) = &model.model else {
             return Err("Choose a local GGUF file.".into());
         };
-        if !file.is_file() || model.helper.as_ref().is_some_and(|path| !path.is_file()) {
+        if !file.is_file()
+            || [&model.helper, &model.projector]
+                .into_iter()
+                .flatten()
+                .any(|path| !path.is_file())
+        {
             return Err("A model file is missing. Choose it again.".into());
         }
         let opt = options(&model.start)?;
@@ -221,6 +226,9 @@ impl Started for Llama {
             ("--sleep-idle-seconds", opt.sleep.to_string()),
         ] {
             args.extend([option.into(), value.into()]);
+        }
+        if let Some(projector) = &model.projector {
+            args.extend(["--mmproj".into(), projector.into()]);
         }
         if let Some(helper) = &model.helper {
             args.extend(["--spec-draft-model".into(), helper.into()]);
@@ -354,7 +362,7 @@ pub(super) fn confine(line: &StartLine) -> io::Result<Vec<std::ffi::OsString>> {
         );
     }
     for (index, pair) in line.args.windows(2).enumerate() {
-        if pair[0] == "--model" || pair[0] == "--spec-draft-model" {
+        if pair[0] == "--model" || pair[0] == "--spec-draft-model" || pair[0] == "--mmproj" {
             for (part, file) in parts(Path::new(&pair[1])).iter().enumerate() {
                 let name = format!("FILE{index}_{part}");
                 parameter(&name, file);
@@ -408,6 +416,7 @@ mod tests {
             name: "model-a".into(),
             model: ModelAt::File(file.clone()),
             helper: None,
+            projector: None,
             start: Tuning::default(),
             usual: Tuning::default(),
             last_start_secs: None,
@@ -437,6 +446,16 @@ mod tests {
             ]
         );
         assert_eq!(llama.size(&model), Some(24));
+        let picture = home.path().join("picture.gguf");
+        std::fs::write(&picture, [1; 12]).unwrap();
+        model.projector = Some(picture.clone());
+        let line = llama.line(&model, &socket, 42).unwrap();
+        assert!(
+            line.args
+                .windows(2)
+                .any(|pair| pair[0] == "--mmproj" && pair[1] == picture)
+        );
+        assert_eq!(llama.size(&model), Some(36));
         model
             .start
             .0

@@ -263,6 +263,8 @@ const deeds: Record<string, string> = {
   'chat.new': 'began a chat',
   'chat.took_offer': 'accepted a proposal in a chat',
   'chat.offer_choice': 'changed a decision about a proposal in a chat',
+  'chat.brought': 'brought in a conversation',
+  'chat.keep': 'changed how long conversations are kept',
   'room.say': 'sent a message in Rooms',
   'room.read': 'read messages in Rooms',
   'room.told': 'delivered a message notification',

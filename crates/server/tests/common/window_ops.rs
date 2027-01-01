@@ -408,10 +408,12 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
         WindowOp::AskAboutFolders { on: false },
         WindowOp::Chats(ChatOp::Models),
         WindowOp::Chats(ChatOp::List(ChatFind {
+            after: None,
             words: word.into(),
             limit: 10,
         })),
         WindowOp::Chats(ChatOp::Open {
+            if_here: None,
             chat: 1,
             before: None,
         }),
@@ -512,6 +514,39 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             folder: format!("/{word}").into(),
         },
         WindowOp::Chats(ChatOp::MacEngines),
+        WindowOp::Chats(ChatOp::BringLook {
+            more: None,
+            words: Some("You: hello".into()),
+        }),
+        WindowOp::Chats(ChatOp::BringFind {
+            batch: String::new(),
+            words: "question".into(),
+        }),
+        WindowOp::Chats(ChatOp::BringForget {
+            batch: String::new(),
+        }),
+        WindowOp::Chats(ChatOp::BringIn {
+            batch: String::new(),
+            choices: vec![0],
+            keep: false,
+        }),
+        WindowOp::Chats(ChatOp::KeepConversations {
+            seen: nonlinear_wire::KeptChats {
+                saved_days: None,
+                saved_also_here: false,
+                revision: 0,
+                paused: false,
+                days: Some(0),
+                also_begun_here: false,
+                count: 0,
+                bytes: 0,
+                due: vec![1],
+            },
+        }),
+        WindowOp::Chats(ChatOp::Kept {
+            days: None,
+            also_begun_here: false,
+        }),
         WindowOp::Chats(ChatOp::MacLlama),
         WindowOp::Chats(ChatOp::MacDiscover {
             more: None,

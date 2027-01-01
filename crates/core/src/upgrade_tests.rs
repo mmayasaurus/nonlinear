@@ -846,6 +846,7 @@ fn an_upgrade_from_each_earlier_version_keeps_what_was_there() {
         new.chat_say(&owner_ctx(), chat, "Said after.", &[])
             .unwrap();
         let find = ChatFind {
+            after: None,
             words: "after".into(),
             limit: 0,
         };

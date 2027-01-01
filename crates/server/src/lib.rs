@@ -5,6 +5,7 @@ mod accounts;
 mod auth;
 mod backups;
 mod blobs;
+mod bring;
 mod call;
 pub mod carry;
 mod chat_folders;

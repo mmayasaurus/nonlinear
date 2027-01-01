@@ -8,4 +8,4 @@ export type ChatList = { chats: Array<ChatRow>,
 /**
  * How many more are in the trash that would be among them.
  */
-in_trash: number, };
+in_trash: number, total: number, };

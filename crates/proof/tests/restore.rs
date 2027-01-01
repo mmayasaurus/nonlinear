@@ -23,7 +23,8 @@ use nonlinear_core::{
 };
 use nonlinear_server::{Source, read_session_files, states};
 use nonlinear_wire::{
-    ChatPurpose, CodeDraft, KeyLimit, KeyLimits, KeySettings, NoteTaken, PauseWhat,
+    BroughtFrom, ChatPurpose, CodeDraft, KeyLimit, KeyLimits, KeySettings, NoteTaken, OldLine,
+    OldTalk, PauseWhat,
 };
 use rusqlite::types::Value as Cell;
 use rusqlite::{Connection, Row};
@@ -93,6 +94,23 @@ fn some_chats(place: &Place) {
         .unwrap();
     assert!(refused.is_empty());
     assert!(store.chat_said(answer, SaidState::Whole).unwrap());
+
+    let copy = OldTalk {
+        source: BroughtFrom::File,
+        their_id: "one".into(),
+        name: "A copy".into(),
+        begun: None,
+        said: vec![OldLine {
+            owner: true,
+            words: "An earlier question".into(),
+            at: None,
+        }],
+    };
+    store
+        .bring_in(&owner_ctx(), "one", &[0], false, [Ok(copy)])
+        .unwrap();
+    let seen = store.kept_chats(Some(30), false).unwrap();
+    store.keep_conversations(&owner_ctx(), &seen).unwrap();
 
     // Only the name and usage are stored here. No provider or key store is involved.
     let settings = KeySettings {
@@ -1040,12 +1058,14 @@ fn a_backup_that_is_put_into_a_new_folder_has_everything() {
     let chats = |place: &Place| {
         let store = open(place);
         let list = store.chats(&ChatFind::default()).unwrap();
-        assert_eq!(list.chats.len(), 2);
+        assert_eq!(list.chats.len(), 3);
         assert_eq!(list.in_trash, 1);
         let ordinary = list
             .chats
             .iter()
-            .find(|chat| chat.lead_project.is_none())
+            .find(|chat| {
+                chat.lead_project.is_none() && matches!(chat.place, ChatPlace::Account { .. })
+            })
             .unwrap();
         let page = store.chat(ordinary.id, None).unwrap();
         let (_, sha) = store.chat_file(page.said[0].files[0].id).unwrap();
@@ -1054,6 +1074,7 @@ fn a_backup_that_is_put_into_a_new_folder_has_everything() {
             CHAT_FILE.as_bytes()
         );
         let find = ChatFind {
+            after: None,
             words: "漢字".into(),
             limit: 0,
         };
@@ -1210,6 +1231,12 @@ fn is_the_same(old: &Look, new: &Look) {
         };
         assert_eq!(is.len(), was.len() + more, "{table}");
         let mut is = is;
+        if table == "chat_retention" {
+            // Putting the backup back pauses its limit and invalidates the old preview.
+            assert_eq!(was[0][3..], [Cell::Integer(1), Cell::Integer(0)]);
+            assert_eq!(is[0][3..], [Cell::Integer(2), Cell::Integer(1)]);
+            is[0][3..].clone_from_slice(&was[0][3..]);
+        }
         if table == "company_keys" {
             assert_eq!(was[0][3], Cell::Text("saved".into()));
             assert_eq!(is[0][3], Cell::Text("paused".into()));

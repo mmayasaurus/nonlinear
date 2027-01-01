@@ -50,6 +50,8 @@ pub struct MacModel {
     pub model: ModelAt,
     /// A second model that makes it quicker.
     pub helper: Option<PathBuf>,
+    /// The GGUF that lets llama.cpp read pictures.
+    pub projector: Option<PathBuf>,
     pub start: Tuning,
     pub usual: Tuning,
     pub last_start_secs: Option<u32>,
@@ -80,11 +82,12 @@ pub enum MacModelChange {
         opens: Vec<String>,
     },
     Helper(Option<PathBuf>),
+    Projector(Option<PathBuf>),
     Away(bool),
 }
 
 const SHOWN: &str = "SELECT m.id, m.name, m.folder, m.file, m.hub, m.their_name, m.helper, m.start,
-        m.usual, m.last_start_secs, m.trashed_at IS NOT NULL, e.id, e.kind, e.name, e.address, e.listens
+        m.usual, m.last_start_secs, m.trashed_at IS NOT NULL, e.id, e.kind, e.name, e.address, e.listens, m.projector
     FROM mac_models m JOIN mac_engines e ON e.id = m.engine WHERE m.emptied_at IS NULL";
 
 impl Store {
@@ -308,6 +311,17 @@ impl Store {
                     }
                     set("helper", &helper.as_deref().map(path_text).transpose()?)?;
                 }
+                MacModelChange::Projector(path) => {
+                    if was.engine.kind != EngineKind::LlamaCpp {
+                        return Err(CoreError::Invalid(
+                            "Choose a llama.cpp model for this picture file.".into(),
+                        ));
+                    }
+                    if was.projector == *path {
+                        return Ok(());
+                    }
+                    set("projector", &path.as_deref().map(path_text).transpose()?)?;
+                }
                 MacModelChange::Away(away) => {
                     if was.is_away == *away {
                         return Ok(());
@@ -527,6 +541,7 @@ fn model_of(row: &Row) -> rusqlite::Result<MacModel> {
         name: row.get(1)?,
         model,
         helper: text(6)?.map(PathBuf::from),
+        projector: text(16)?.map(PathBuf::from),
         start: from_text(&row.get::<_, String>(7)?),
         usual: from_text(&row.get::<_, String>(8)?),
         last_start_secs: row.get(9)?,

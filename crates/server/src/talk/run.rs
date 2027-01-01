@@ -100,7 +100,7 @@ pub(crate) struct Run {
     pub(crate) model: i64,
     pub(crate) since: Ms,
     /// How it was set when it started.
-    pub(crate) with: (Tuning, Option<PathBuf>),
+    pub(crate) with: (Tuning, Option<PathBuf>, Option<PathBuf>),
     pub(crate) reach: Reach,
     is: watch::Sender<Is>,
     stop: AtomicBool,
@@ -202,7 +202,11 @@ impl Runs {
         let run = Arc::new(Run {
             model: model.id,
             since: app.store.now(),
-            with: (model.start.clone(), model.helper.clone()),
+            with: (
+                model.start.clone(),
+                model.helper.clone(),
+                model.projector.clone(),
+            ),
             reach: Reach {
                 door: line.door.clone(),
                 key: Some(Arc::new(Secret::new(key.into_bytes()))),

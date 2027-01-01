@@ -596,7 +596,7 @@ fn chats_look_like_this() {
         "has_open_ask": false,
         "state": "quiet", "found": null,
     });
-    same::<ChatList>(json!([{ "chats": [row], "in_trash": 1 }]));
+    same::<ChatList>(json!([{ "chats": [row], "total": 1, "in_trash": 1 }]));
     same::<ChatState>(json!([
         "quiet", "writes", "starts",
         { "waits": { "limit": { "until": null } } },

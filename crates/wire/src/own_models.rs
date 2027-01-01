@@ -131,6 +131,10 @@ pub struct MacModelView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "types", ts(optional))]
     pub loaded: Option<bool>,
+    // The file name only, never its path.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub projector: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "types", ts(optional))]
     pub pictures: Option<bool>,
@@ -241,6 +245,7 @@ pub enum MacChange {
     Start(Tuning),
     /// The second model that makes it quicker, as it was picked, or `null` for none.
     QuickerBy(Option<u32>),
+    Projector(Option<u32>),
     /// Puts it away, or takes it back.
     Away(bool),
 }

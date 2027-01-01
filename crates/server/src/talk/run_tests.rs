@@ -56,6 +56,7 @@ fn running(model: i64, since: Ms) -> Arc<Run> {
         with: (
             serde_json::from_value(json!({"internet": true})).unwrap(),
             None,
+            None,
         ),
         reach: Reach {
             door: Door::Socket(PathBuf::new()),

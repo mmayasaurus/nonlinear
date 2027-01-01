@@ -64,6 +64,7 @@ export function Chat(props: ChatProps) {
 
 function One({ page, contextSettings, projectName, afterMessage, projectFoot, sendOff, models, isLoading, modelProblem, textOnly = false, accounts, companyKeys, keyPrices, accountsHref, onBrowseKeyModels, onManageKeys, onAddKey, more = {}, moreOfChat, writing, files = [], saving = {}, does, off, pictureOf, panes, putAway, moves, isNow = false, sidebar }: ChatProps) {
   const { chat, said } = page
+  const copy = 'brought' in chat.place
   const modelOff = off ?? sendOff
   const model = modelOf(chat, models)
   const about = model && more[model.id]
@@ -85,7 +86,7 @@ function One({ page, contextSettings, projectName, afterMessage, projectFoot, se
   // The field comes once the menu has given the focus back.
   const begun = useRef('')
   const naming = useAfterMenu(() => { setNaming(true) }, (letters) => { writing.write(NAME, begun.current + letters) }, menu)
-  const place = placeName(chat.place, accounts, about?.runs, companyKeys?.keys)
+  const place = copy ? `From ${chat.model} · Read-only copy` : placeName(chat.place, accounts, about?.runs, companyKeys?.keys)
   const isAway = about?.runs?.is === 'on_computer' && about.runs.away !== undefined
   const words = textOf(writing, WORDS)
   const quotes = opens === 'sees' ? readQuotesDraft(writing) : []
@@ -194,7 +195,7 @@ function One({ page, contextSettings, projectName, afterMessage, projectFoot, se
           </>
         )}
         <span className="chat-panes">
-          {sidebar && (
+          {!copy && sidebar && (
             <SidebarToggle
               isOpen={sidebar.controller.state.open}
               runningCount={sidebar.runningCount}
@@ -217,17 +218,17 @@ function One({ page, contextSettings, projectName, afterMessage, projectFoot, se
           >
             {moves}
             {moves !== undefined && <MenuRule />}
-            <MenuItem icon="write" off={off} onAction={() => {
+            {!copy && <MenuItem icon="write" off={off} onAction={() => {
               begun.current = textOf(writing, NAME)
               naming.begin()
             }}>
               {writing.drafts[NAME] ? 'Go on renaming' : 'Rename'}
-            </MenuItem>
+            </MenuItem>}
             <MenuItem icon="link" onAction={() => { copyLater('the chat link', Promise.resolve(chatHref(chat.id))) }}>Copy link</MenuItem>
             {tools.menu}
-            {does.onAskToo && <MenuItem icon="comment" off={modelOff} onAction={() => { setOpens('too') }}>Ask another model too…</MenuItem>}
-            <MenuItem icon="todo" onAction={() => { does.onMakeIssue(issueFrom(page)) }}>Make an issue from this</MenuItem>
-            {!('mac' in chat.place) && <MenuItem
+            {!copy && does.onAskToo && <MenuItem icon="comment" off={modelOff} onAction={() => { setOpens('too') }}>Ask another model too…</MenuItem>}
+            {!copy && <MenuItem icon="todo" onAction={() => { does.onMakeIssue(issueFrom(page)) }}>Make an issue from this</MenuItem>}
+            {!copy && !('mac' in chat.place) && <MenuItem
               icon="folder"
               off={off ?? (chat.work || model?.can_work ? undefined : noWork(models))}
               onAction={() => { if (chat.work) tools.review(); else { setProject(null); setOpens('work') } }}
@@ -257,6 +258,7 @@ function One({ page, contextSettings, projectName, afterMessage, projectFoot, se
               <Said
                 key={one.id}
                 one={one} {...tools.message(one.id)}
+                outside={copy}
                 model={chat.model}
                 waitsFor={waitsFor(page, moreOfChat, isAway ? place : undefined)}
                 isLast={one === tools.last}
@@ -267,7 +269,7 @@ function One({ page, contextSettings, projectName, afterMessage, projectFoot, se
             ])}
           </ol>
           {/* VoiceOver only reads out what comes into something that it knows. */}
-          <div role="status" className="chat-between" data-first={isFirstStart || undefined}>
+          {!copy && <div role="status" className="chat-between" data-first={isFirstStart || undefined}>
             {!moreOfChat?.line && <Starts page={page} took={moreOfChat?.startTook} runs={about?.runs} isFirst={isFirstStart} />}
             <AllOff value={modelOff}>
               <Trouble
@@ -277,9 +279,11 @@ function One({ page, contextSettings, projectName, afterMessage, projectFoot, se
                 onOther={() => { setOpens('goes_on') }}
               />
             </AllOff>
-          </div>
+          </div>}
         </div>
       </div>
+      {tools.end}
+      {!copy && <>
       <Heard said={said} model={chat.model} />
 
       <div className="chat-lost"><YouWereWriting {...writing} drop={drop} gone={gone} /></div>
@@ -290,7 +294,6 @@ function One({ page, contextSettings, projectName, afterMessage, projectFoot, se
         {nos.map(([what, no], i) => <Refused key={i} what={what}>{no}</Refused>)}
       </div>
 
-      {tools.end}
       <AllOff value={modelOff}>
         <Write said={said}
           to={chat.model}
@@ -327,6 +330,14 @@ function One({ page, contextSettings, projectName, afterMessage, projectFoot, se
           }
         />
       </AllOff>
+      </>}
+      {copy && <div className="chat-nos">
+        <Refused what="Couldn’t move the copy.">{saving.trash?.refused}</Refused>
+        {does.onContinue && <div className="chat-head">
+          <span className="chat-name">{page.more ? 'Show the earlier messages first to include them.' : 'Choose a model, then review the draft before sending.'}</span>
+          <Button off={off} onPress={does.onContinue}>{page.more ? 'Continue with messages shown…' : 'Go on from here…'}</Button>
+        </div>}
+      </div>}
     </div>
   )
 
@@ -340,19 +351,19 @@ function One({ page, contextSettings, projectName, afterMessage, projectFoot, se
       onDragOver={(event) => {
         if (!event.dataTransfer.types.includes('Files')) return
         event.preventDefault()
-        event.dataTransfer.dropEffect = !textOnly && modelOff === undefined && !inSmallWindow(event.target) ? 'copy' : 'none'
+        event.dataTransfer.dropEffect = !copy && !textOnly && modelOff === undefined && !inSmallWindow(event.target) ? 'copy' : 'none'
       }}
       onDrop={(event) => {
         if (!event.dataTransfer.types.includes('Files')) return
         // Or the web view would leave the page and open the file.
         event.preventDefault()
         // What hangs on this chat, as a small window does, isn't the chat.
-        if (inSmallWindow(event.target)) return
+        if (copy || inSmallWindow(event.target)) return
         const { files: dropped, folders } = taken(event.dataTransfer)
         if (mayAttach(dropped, folders, textOnly ? TEXT_ONLY : modelOff)) does.onAddFiles(dropped)
       }}
     >
-      {sidebar ? (
+      {!copy && sidebar ? (
         <SideLayout
           controller={sidebar.controller}
           defaultWidth={sidebar.defaultWidth}

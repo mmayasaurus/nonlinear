@@ -4,6 +4,8 @@ import { useRows, useStore } from '../../store/hooks.tsx'
 import type { CanvasLink } from '../../wire/CanvasLink.ts'
 import type { CanvasRow } from '../../wire/CanvasRow.ts'
 import type { LinkedTo } from '../../wire/LinkedTo.ts'
+import { usePortion } from '../chats/portion.tsx'
+import { useChatList } from '../chats/list.ts'
 import { useLook } from '../find/look.ts'
 import { finishes } from '../issues/flags.ts'
 import { search } from '../issues/search.ts'
@@ -33,7 +35,7 @@ const nameOfChat = (name: string | undefined) => (name === undefined ? 'A chat' 
 const from = ({ id, title }: CanvasRow, { part }: ToSend) => `From canvas ${String(id)}, “${title}”${part.ids === null ? '' : `: ${part.name}`}.`
 
 /** Rooms and pages can point to a canvas without copying its contents or granting access. */
-export function useDestinations(canvas: CanvasRow, typed: string) {
+export function useDestinations(canvas: CanvasRow, typed: string, choosing: boolean) {
   const store = useStore()
   const say = useSaidHere()
   const edit = useNotedEdit()
@@ -43,9 +45,14 @@ export function useDestinations(canvas: CanvasRow, typed: string) {
   const pages = useLook(built('/docs') ? { pages: { project: null, words: typed } } : undefined, { parts: ['pages'] })?.answer
   const hasChats = built('/chats')
   const withLink = ({ text }: ToSend) => [text, `[Open canvas ${String(canvas.id)}](${canvasHref(canvas.id)})`].filter(Boolean).join('\n\n')
-  const chats = useLook(hasChats ? { window: { chats: { list: { words: typed, limit: 20 } } } } : undefined, { parts: ['chats'] })?.answer?.chats
-  // All names, whatever is looked for in "Send to".
-  const named = useLook(hasChats && canvas.links.some(({ to }) => 'chat' in to) ? { window: { chats: { list: { words: '', limit: 0 } } } } : undefined, { parts: ['chats'] })?.answer?.chats
+  const linked = hasChats && canvas.links.some(({ to }) => 'chat' in to)
+  const all = useChatList(linked ? '' : undefined)
+  const useNames = linked && typed === ''
+  const foundChats = useChatList(hasChats && choosing && !useNames ? typed : undefined)
+  const chats = useNames ? all : foundChats
+  const named = all.answer?.chats
+  const matches = choosing ? chats.answer?.chats.filter((row) => !('brought' in row.place)) : undefined
+  const shown = usePortion(matches ?? [], typed, MOST)
   /** Only what is new or goes, so that nobody's other link is touched. */
   const setLinks = (to: { add?: CanvasLink[]; remove?: CanvasLink[] }) => edit([{ what: { canvas: canvas.id }, changes: [{ field: 'links', from: null, to }] }])
   const link = (to: LinkedTo, thing: number | null) => setLinks({ add: [{ to, thing }] })
@@ -81,7 +88,7 @@ export function useDestinations(canvas: CanvasRow, typed: string) {
         if (wrote === 'which_start' || !('done' in wrote)) throw new Error('The page changed. Check the page and try again.')
       }),
     })),
-    ...(chats ?? []).map((row): Destination => ({
+    ...shown.rows.map((row): Destination => ({
       id: `chat ${String(row.id)}`, name: nameOfChat(row.name), note: row.model, icon: 'comment', group: 'Chats',
       linked: 'After a change, your next message includes the latest picture. You can leave it out.',
       send: async (what) => {
@@ -101,6 +108,7 @@ export function useDestinations(canvas: CanvasRow, typed: string) {
   }
   return {
     places,
+    chatFoot: hasChats && choosing && (chats.problem ?? (!matches ? 'Looking for chats…' : shown.buttons && <>Chats · {shown.buttons}</>)),
     links: canvas.links.map((one): LinkRow => ({ link: one, name: nameOf(one), href: 'issue' in one.to ? addressOf('/issue/:issue', { issue: one.to.issue }) : undefined })),
     takeOff: (gone: CanvasLink) => setLinks({ remove: [gone] }),
   }

@@ -391,8 +391,15 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
             drop(book);
             return Ok(json!(list));
         }
-        ChatOp::Open { chat, before } => {
-            let mut page = store.chat(*chat, *before)?;
+        ChatOp::Open {
+            chat,
+            before,
+            if_here,
+        } => {
+            let mut page = match store.chat(*chat, *before) {
+                Err(CoreError::NotFound(_)) if *if_here == Some(true) => return Ok(Value::Null),
+                result => result?,
+            };
             let book = talks.book();
             book.fill_row(&mut page.chat);
             if let Some((at, limit)) = book.limits.get(chat) {
@@ -442,6 +449,30 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
         | ChatOp::Rename { chat, .. }
         | ChatOp::Tune { chat, .. }
         | ChatOp::Model { chat, .. } => *chat,
+        ChatOp::BringLook { .. } => {
+            return Err(Refusal::invalid("Choose the conversations in the window."));
+        }
+        ChatOp::BringIn {
+            batch,
+            choices,
+            keep,
+        } => return crate::bring::bring(app, ctx, batch, choices, *keep),
+        ChatOp::BringFind { batch, words } => return crate::bring::find(app, batch, words),
+        ChatOp::BringForget { batch } => {
+            crate::bring::forget(app, batch);
+            return Ok(Value::Null);
+        }
+        ChatOp::KeepConversations { seen } => {
+            let changes = store.keep_conversations(ctx, seen)?;
+            if !seen.due.is_empty() {
+                app.talks.after_undo(app);
+            }
+            return Ok(json!(changes));
+        }
+        ChatOp::Kept {
+            days,
+            also_begun_here,
+        } => return Ok(json!(store.kept_chats(*days, *also_begun_here)?)),
         ChatOp::MacEngines
         | ChatOp::MacModels
         | ChatOp::MacPick { .. }
@@ -1242,7 +1273,7 @@ fn begin(app: &Arc<App>, chat: i64, request: Request) {
         // A running program can outlive its sign-in. Check before taking
         // another message, while it can still wait untouched in the store.
         let account = match run.place {
-            ChatPlace::Mac { .. } | ChatPlace::Key { .. } => None,
+            ChatPlace::Brought {} | ChatPlace::Mac { .. } | ChatPlace::Key { .. } => None,
             ChatPlace::Account { program, account } => {
                 let find = || {
                     app.store

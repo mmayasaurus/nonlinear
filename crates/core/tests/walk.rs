@@ -875,6 +875,7 @@ impl Chats {
                 continue;
             };
             let find = ChatFind {
+                after: None,
                 words: first.words.split(' ').next().unwrap().to_owned(),
                 limit: 0,
             };

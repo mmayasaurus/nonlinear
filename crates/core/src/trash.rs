@@ -864,7 +864,14 @@ pub(crate) fn take_out(
         TrashKind::Page => "page.put_back",
         TrashKind::Canvas => "canvas.put_back",
         TrashKind::Note => "note.put_back",
-        TrashKind::Chat => "chat.put_back",
+        TrashKind::Chat => {
+            conn.execute(
+                "UPDATE chats SET restored_at=?1 WHERE id=?2 AND EXISTS
+                 (SELECT 1 FROM chat_retention WHERE days IS NOT NULL)",
+                (tx.now, one.id),
+            )?;
+            "chat.put_back"
+        }
         TrashKind::Look => {
             crate::looks::comes_back(conn, one.id)?;
             "look.put_back"

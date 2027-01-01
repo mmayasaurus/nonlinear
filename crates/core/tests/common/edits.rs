@@ -456,6 +456,8 @@ pub fn all_there_is(b: &Bench) -> Value {
         ("fonts", &[], "id"),
         ("font_files", &[], "id"),
         ("chats", &[], "id"),
+        ("other_talks", &[], "chat_id"),
+        ("chat_retention", &["revision"], "id"),
         ("chat_said", &[], "id"),
         ("chat_offers", &["choice_event"], "answer"),
         ("chat_files", &[], "id"),

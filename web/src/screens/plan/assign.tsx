@@ -46,7 +46,7 @@ export function Assign({ project, chat, returnTo, close }: { project: ProjectVie
         {...shared}
         current={project}
         roleChanged={!edit.isSaving && !sameRole(project, seen)}
-        currentChat={currentChat}
+        currentChat={currentChat ?? undefined}
         chatRefused={open.refused}
         {...{ crew, retired, writing, off, returnTo, sending }}
         accountsHref={addressOf('/crew/:page?', { page: 'accounts' })}

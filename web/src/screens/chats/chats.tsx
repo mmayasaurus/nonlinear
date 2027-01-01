@@ -13,7 +13,7 @@ import type { KeyRow } from '../../wire/KeyRow.ts'
 import type { ModelView } from '../../wire/ModelView.ts'
 import type { Tuning } from '../../wire/Tuning.ts'
 import type { KeyModelPrices } from '../keys/chat-keys.ts'
-import { FindChat } from './find.tsx'
+import { FindChat, type FindChatProps } from './find.tsx'
 import { FirstChat } from './first-chat.tsx'
 import type { MoreOfModels } from './not-in-wire.ts'
 import { NewChat } from './pick.tsx'
@@ -36,7 +36,7 @@ export interface ChatsProps {
   starting: Sending
   onSearch: (words: string) => void
   /** What was found, and for which words. */
-  found: { words: string; list: ChatList }
+  found: FindChatProps['found']
   /** Why the server looks for nothing, and for which words it said that. */
   noSearch?: { words: string; says: string } | undefined
   /** The chats that stand on the page. */
@@ -57,6 +57,7 @@ export interface ChatsProps {
   /** The tabs of the open chats, and how they stand. For whoever puts several beside each other. */
   tabs?: ReactNode
   arrange?: ReactNode
+  bring?: (empty: boolean) => ReactNode
   /** Whether what closes `FirstChat` now is this window’s own doing, so keys needn’t rest. */
   isOwn?: (() => boolean) | undefined
   /** The open chats. If none of them shows, the page offers to begin one, and these are still there,
@@ -111,6 +112,7 @@ export function Chats(props: ChatsProps) {
         <div className="chats-tabs">{tabs}</div>
         <IconButton icon="search" label="All chats" size={34} framed onPress={() => { setShows('find') }} />
         {arrange}
+        {!isNone && props.bring?.(false)}
         <Button look="primary" icon="plus" off={off} onPress={() => { setShows('new') }}>
           New chat
         </Button>
@@ -121,6 +123,7 @@ export function Chats(props: ChatsProps) {
         {children}
         {isNone && (
           <FirstChat
+            bring={props.bring?.(true)}
             onAddKey={onAddKey ? () => { onAddKey() } : undefined}
             {...{ models, accounts, companyKeys, more, last, accountsHref, isLoading, modelProblem, off }}
             isPending={starting.isSaving}

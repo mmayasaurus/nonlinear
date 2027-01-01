@@ -85,6 +85,7 @@ fn said(store: &Store, chat: i64) -> Vec<(SaidBy, String, SaidState)> {
 
 fn find(b: &Bench, words: &str) -> Vec<i64> {
     let find = ChatFind {
+        after: None,
         words: words.into(),
         limit: 0,
     };
@@ -374,6 +375,7 @@ fn an_answer_that_was_coming_when_the_app_ended_is_stopped_after_the_start() {
     assert_eq!(told, [("system", "chat.answer", Some(&*ended))]);
     // It is found by what had come.
     let find = ChatFind {
+        after: None,
         words: "note".into(),
         limit: 0,
     };
@@ -1214,6 +1216,7 @@ fn a_chat_is_found_by_its_words_and_an_agent_never_finds_one() {
     b.store.chat_note(without, WORD).unwrap();
 
     let looks_for = |words: &str| ChatFind {
+        after: None,
         words: words.into(),
         limit: 0,
     };
@@ -1251,10 +1254,21 @@ fn a_chat_is_found_by_its_words_and_an_agent_never_finds_one() {
     assert!(all.chats.iter().all(|chat| chat.state == ChatState::Quiet));
     assert_eq!(all.in_trash, 1);
     let two = ChatFind {
+        after: None,
         words: String::new(),
         limit: 2,
     };
-    assert_eq!(b.store.chats(&two).unwrap().chats.len(), 2);
+    let first = b.store.chats(&two).unwrap();
+    assert_eq!(first.chats.len(), 2);
+    let rest = b
+        .store
+        .chats(&ChatFind {
+            after: Some(first.chats[1].id),
+            ..two
+        })
+        .unwrap();
+    assert_eq!((first.total, rest.total), (4, 4));
+    assert_eq!(rest.chats, all.chats[2..]);
 
     // An agent finds none of it, whatever it asks.
     let agent = a.ctx();
@@ -2046,6 +2060,7 @@ fn a_search_without_a_letter_finds_nothing() {
     trash(&b, TrashKind::Chat, gone);
     for words in ["🙂", "*", "-", " - * ", "\"\"", "…"] {
         let find = ChatFind {
+            after: None,
             words: words.into(),
             limit: 0,
         };
@@ -2055,6 +2070,7 @@ fn a_search_without_a_letter_finds_nothing() {
     // Without words it is the list of all of them.
     for words in ["", "  ", "\n"] {
         let find = ChatFind {
+            after: None,
             words: words.into(),
             limit: 0,
         };
@@ -2951,6 +2967,24 @@ fn a_backup_has_the_chats_and_the_models_of_this_mac_but_no_key() {
     fs::create_dir_all(&folder).unwrap();
     fs::write(folder.join("left-by-the-program"), "x").unwrap();
     let before = page(&b.store, chat);
+    let copy = nonlinear_wire::OldTalk {
+        source: nonlinear_wire::BroughtFrom::File,
+        name: "One copy".into(),
+        their_id: String::new(),
+        begun: None,
+        said: vec![nonlinear_wire::OldLine {
+            owner: true,
+            at: None,
+            words: WORD.into(),
+        }],
+    };
+    let copied = b
+        .store
+        .bring_in(&owner_ctx(), "copy", &[0], false, [Ok(copy)])
+        .unwrap()
+        .added[0];
+    let seen = b.store.kept_chats(Some(30), false).unwrap();
+    b.store.keep_conversations(&owner_ctx(), &seen).unwrap();
 
     let agent = b.agent("agent-a", "one");
     common::led_by(&b, agent.id);
@@ -2991,6 +3025,11 @@ fn a_backup_has_the_chats_and_the_models_of_this_mac_but_no_key() {
     assert!(offers.len() == 2 && offers.iter().all(|one|
         matches!(&one.offer.state, nonlinear_wire::OfferState::Over(why) if why.contains("backup"))
     ));
+    let kept = store.kept_chats(Some(30), false).unwrap();
+    assert!(kept.paused);
+    assert_eq!(kept.saved_days, Some(30));
+    assert_eq!(page(&store, copied).said[0].words, WORD);
+    assert!(store.chat_say(&owner_ctx(), copied, "change", &[]).is_err());
     assert_eq!(page(&store, chat), before);
     assert_eq!(
         fs::read(store.blob_path(&sha).unwrap()).unwrap(),
@@ -3024,7 +3063,7 @@ fn a_backup_has_the_chats_and_the_models_of_this_mac_but_no_key() {
             let sql =
                 "SELECT t.name || '.' || c.name FROM sqlite_schema t, pragma_table_info(t.name) c
                        WHERE t.type = 'table' AND t.sql NOT LIKE 'CREATE TABLE ''search%'
-                           AND (t.name LIKE 'chat%' OR t.name IN ('mac_engines', 'mac_models', 'own_tokens', 'tuning_usual'))
+                           AND (t.name LIKE 'chat%' OR t.name IN ('mac_engines', 'mac_models', 'other_talks', 'own_tokens', 'tuning_usual'))
                        ORDER BY 1";
             let mut statement = c.prepare(sql)?;
             let columns = statement.query_map([], |r| r.get(0))?;
@@ -3048,6 +3087,11 @@ fn a_backup_has_the_chats_and_the_models_of_this_mac_but_no_key() {
             "chat_offers.proposal",
             "chat_offers.state",
             "chat_offers.taken",
+            "chat_retention.also_here",
+            "chat_retention.days",
+            "chat_retention.id",
+            "chat_retention.paused",
+            "chat_retention.revision",
             "chat_said.answers",
             "chat_said.at",
             "chat_said.chat_id",
@@ -3073,6 +3117,7 @@ fn a_backup_has_the_chats_and_the_models_of_this_mac_but_no_key() {
             "chats.name",
             "chats.named",
             "chats.program",
+            "chats.restored_at",
             "chats.their_id",
             "chats.trashed_at",
             "chats.tuning",
@@ -3094,10 +3139,17 @@ fn a_backup_has_the_chats_and_the_models_of_this_mac_but_no_key() {
             "mac_models.id",
             "mac_models.last_start_secs",
             "mac_models.name",
+            "mac_models.projector",
             "mac_models.start",
             "mac_models.their_name",
             "mac_models.trashed_at",
             "mac_models.usual",
+            "other_talks.begun_at",
+            "other_talks.brought_at",
+            "other_talks.chat_id",
+            "other_talks.kept_at",
+            "other_talks.source",
+            "other_talks.their_id",
             "own_tokens.day",
             "own_tokens.input",
             "own_tokens.mac_model",
@@ -3250,4 +3302,120 @@ fn who_put_a_chat_in_the_trash_is_found_by_the_index() {
         "{plan:?}"
     );
     let _: fn() -> Ctx = owner_ctx;
+}
+
+#[test]
+fn bringing_in_cannot_send_a_line_overwrite_a_copy_or_expire_a_permanent_one() {
+    use nonlinear_wire::{BroughtFrom, OldLine, OldTalk};
+    let b = Bench::quick();
+    let s = &b.store;
+    let old = s.now() - 60 * DAY;
+    let mut copy = OldTalk {
+        source: BroughtFrom::Codex,
+        their_id: "one".into(),
+        name: "A copy".into(),
+        begun: Some(old),
+        said: vec![OldLine {
+            owner: true,
+            words: format!("{WORD}\u{e0041}"),
+            at: Some(old),
+        }],
+    };
+    let take = |talk: &OldTalk, keep| {
+        s.bring_in(&owner_ctx(), "one", &[2], keep, [Ok(talk.clone())])
+            .unwrap()
+    };
+    // A short read after the first selected chat rolls back the entire batch.
+    assert!(
+        s.bring_in(&owner_ctx(), "short", &[0, 1], false, [Ok(copy.clone())])
+            .is_err()
+    );
+    assert!(find(&b, WORD).is_empty());
+    let id = take(&copy, false).added[0];
+    assert_eq!(page(s, id).said[0].words, WORD);
+    assert_eq!(
+        nonlinear_core::exported_html("<script>hidden</script>visible<style>hidden</style>"),
+        "visible"
+    );
+    assert_eq!(find(&b, WORD), [id]);
+    assert_eq!(take(&copy, false).unchanged, 1);
+    copy.said.push(OldLine {
+        owner: false,
+        words: "Answer".into(),
+        at: Some(old),
+    });
+    assert_eq!(take(&copy, true).extended, 1);
+    copy.said[1].words = "Another one".into();
+    assert_eq!(take(&copy, false).different, 1);
+    assert_eq!(page(s, id).said[1].words, "Answer");
+    assert!(s.chat_say(&owner_ctx(), id, "hello", &[]).is_err());
+    assert!(s.chat_to_run(id).is_err());
+    assert_eq!(s.chat_again(&owner_ctx(), id).unwrap(), None);
+    assert!(s.chat_rename(&owner_ctx(), id, "new").is_err());
+    assert!(
+        s.chat_set_model(&owner_ctx(), id, &ON_AN_ACCOUNT, "model-b")
+            .is_err()
+    );
+    let agent = b.agent("agent-a", "one");
+    forbidden(s.bring_in(&agent.ctx(), "two", &[0], false, [Ok(copy.clone())]));
+    copy.their_id = "two".into();
+    let second = take(&copy, true).added[0];
+    assert!(s.kept_chats(None, true).unwrap().due.is_empty());
+    let seen = s.kept_chats(Some(30), false).unwrap();
+    assert_eq!(seen.due, [second]);
+    take(&copy, false);
+    assert!(s.keep_conversations(&owner_ctx(), &seen).is_err());
+    assert!(s.kept_chats(Some(30), true).unwrap().due.is_empty());
+    copy.their_id = "three".into();
+    let third = take(&copy, true).added[0];
+    let due = s.kept_chats(Some(30), false).unwrap();
+    assert_eq!(due.due, [third]);
+    let events = s.keep_conversations(&owner_ctx(), &due).unwrap();
+    assert!(!events.is_empty());
+    assert!(s.chat(third, None).is_err());
+    assert_eq!(take(&copy, true).unchanged, 1);
+    s.undo(&owner_ctx(), events[0], None).unwrap();
+    assert_eq!(page(s, third).said.len(), 2);
+    let restored = s.kept_chats(Some(30), false).unwrap();
+    assert_eq!(restored.saved_days, None);
+    assert!(restored.due.is_empty());
+    assert!(
+        !s.keep_conversations(&owner_ctx(), &restored)
+            .unwrap()
+            .is_empty()
+    );
+    assert!(s.undo(&owner_ctx(), events[0], None).is_err());
+    s.move_old_conversations().unwrap();
+    assert!(s.chat(third, None).is_ok());
+    b.clock.advance(31 * DAY);
+    s.move_old_conversations().unwrap();
+    assert!(s.chat(third, None).is_err());
+    assert!(s.chat(second, None).is_ok());
+    empty(&b, &[(TrashKind::Chat, &third)]);
+    assert!(s.chat(third, None).is_err());
+    assert!(take(&copy, true).added[0] > third);
+
+    let draft = new_chat(&b);
+    let queued = new_chat(&b);
+    let plain = new_chat(&b);
+    s.chat_their_id(plain, Some("native")).unwrap();
+    copy.their_id = "native".into();
+    assert_eq!(take(&copy, false).unchanged, 1);
+    assert!(page(s, plain).said.is_empty());
+    s.set_draft(
+        &owner_ctx(),
+        &format!("draft.chat-{draft}.words"),
+        None,
+        json!({"from":"", "text":"unfinished"}),
+        None,
+    )
+    .unwrap();
+    say(&b, queued, "waiting");
+    b.clock.advance(31 * DAY);
+    let seen = s.kept_chats(Some(30), true).unwrap();
+    assert!(seen.due.contains(&plain));
+    assert!(!seen.due.contains(&draft));
+    assert!(!seen.due.contains(&queued));
+    assert!(!s.kept_chats(Some(30), false).unwrap().due.contains(&plain));
+    forbidden(s.keep_conversations(&agent.ctx(), &seen));
 }

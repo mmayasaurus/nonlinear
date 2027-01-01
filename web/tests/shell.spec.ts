@@ -136,6 +136,7 @@ for (const { name, ...look } of looks) {
       - main "Waiting on you":
         - heading "Waiting on you" [level=1]
         - button "Change something"
+        - button "Add to Favorites"
         - button "Open guide for this screen"
         - text: A note
         - textbox "A note"

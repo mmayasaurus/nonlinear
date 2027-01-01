@@ -461,6 +461,13 @@ fn every_kind_of_edit_goes_back_and_there_again() {
         &[],
     );
 
+    let time = |days, here| {
+        let seen = b.store.kept_chats(Some(days), here).unwrap();
+        b.store.keep_conversations(&owner_ctx(), &seen).unwrap();
+    };
+    time(90, false);
+    says(&|| time(30, true), &[]);
+
     let missed: Vec<String> = all_kinds()
         .into_iter()
         .filter(|kind| can_go_back(kind) && !OF_THE_TRASH.contains(&**kind))
@@ -480,7 +487,7 @@ const GO_BACK: &str = "canvas.change canvas.link canvas.pick canvas.title accoun
     issue.label issue.milestone issue.not_related issue.order issue.outside issue.owners issue.parent issue.priority issue.project
     issue.proof_level issue.relate issue.snooze issue.starts_on issue.status issue.stuck issue.team issue.title
     issue.touches issue.type issue.unrelate label.color label.group label.join label.name
-    label.pick_one label.unjoin owner.name owner.pause chat.offer_choice owner.waits_for_me look.wear look.name font.name page.move project.agreement project.color project.due_on project.goal project.health project.labels
+    label.pick_one label.unjoin owner.name owner.pause chat.keep chat.offer_choice owner.waits_for_me look.wear look.name font.name page.move project.agreement project.color project.due_on project.goal project.health project.labels
     project.lead project.look project.name project.orchestrator project.orchestrator_face
     project.orchestrator_model project.orchestrator_tuning project.priority project.shown_name
     project.starts_on project.state project.waits_for update.discard milestone.save status.hidden status.position status.rename
@@ -508,7 +515,7 @@ const STAY: &str = "canvas.new canvas.issue note.add note.answer note.issue note
     issue.reaction issue.woke trash.empty trash.finished
     company_key.change company_key.limit company_key.pick
     docs_folder.add docs_folder.change page.new page.version page.change page.check page.wrong page.settle
-    chat.again chat.answer chat.model chat.name chat.new chat.say chat.tune chat.took_offer tuning.usual
+    chat.brought chat.again chat.answer chat.model chat.name chat.new chat.say chat.tune chat.took_offer tuning.usual
     mac_engine.change mac_model.add mac_model.away mac_model.back mac_model.change mac_model.open
     code.save code.heard";
 

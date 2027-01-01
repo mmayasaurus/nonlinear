@@ -2223,11 +2223,12 @@ fn every_column_with_a_text_is_thought_of() {
         ("page_texts", "sha"),
         ("page_beside", "author"),
         ("chats", "program"),
+        ("other_talks", "source their_id"),
         // What the owner set up for all chats: the models of this Mac, and how new chats begin.
         ("mac_engines", "address kind listens name"),
         (
             "mac_models",
-            "file folder helper hub name start their_name usual",
+            "file folder helper hub name projector start their_name usual",
         ),
         // Key settings, chosen models and spending history outlive individual chats.
         ("company_keys", "item settings state models ends_in"),

@@ -1026,8 +1026,22 @@ fn words(
         "note.add" | "note.answer" | "note.issue" | "note.place" | "note.settle" | "note.seen" => {
             number("note").map(|id| format!("Note {id}"))
         }
-        "chat.again" | "chat.model" | "chat.name" | "chat.new" | "chat.say" | "chat.tune"
-        | "chat.offer_choice" | "chat.took_offer" => number("chat").map(chat_number),
+        "chat.keep" => {
+            let mut time = match side["days"].as_u64() {
+                Some(1) => "1 day".into(),
+                Some(days) => format!("{days} days"),
+                None => "For good".into(),
+            };
+            if side["also_here"] == true {
+                time.push_str(", including chats begun here");
+            }
+            if side["paused"] == true {
+                time.push_str(" (paused)");
+            }
+            Some(time)
+        }
+        "chat.brought" | "chat.again" | "chat.model" | "chat.name" | "chat.new" | "chat.say"
+        | "chat.tune" | "chat.offer_choice" | "chat.took_offer" => number("chat").map(chat_number),
         "chat.answer" => number("chat").map(|chat| {
             let how = match side["state"].as_str() {
                 Some("whole") => "the answer is there",

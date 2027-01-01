@@ -65,6 +65,9 @@ import type { Joining } from '../wire/Joining.ts'
 import type { KeptCopies } from '../wire/KeptCopies.ts'
 import type { KeyModels } from '../wire/KeyModels.ts'
 import type { MacModels } from '../wire/MacModels.ts'
+import type { BringPreview } from '../wire/BringPreview.ts'
+import type { Brought } from '../wire/Brought.ts'
+import type { KeptChats } from '../wire/KeptChats.ts'
 import type { MacCatalog } from '../wire/MacCatalog.ts'
 import type { MacPicked } from '../wire/MacPicked.ts'
 import type { ListPreview } from '../wire/ListPreview.ts'
@@ -294,7 +297,7 @@ interface OwnerAnswers extends Record<Name<OwnerOp>, unknown> {
 interface ChatAnswers extends Record<Name<ChatOp>, unknown> {
   models: ModelView[]
   list: ChatList
-  open: ChatPage
+  open: ChatPage | null
   new: number
   say: ChatSent
   go_on: number | null
@@ -306,6 +309,12 @@ interface ChatAnswers extends Record<Name<ChatOp>, unknown> {
   usual: null
   who_works: number[]
   mac_engines: EngineView[]
+  bring_look: BringPreview | null
+  bring_in: Brought
+  bring_find: number[]
+  bring_forget: null
+  keep_conversations: number[]
+  kept: KeptChats
   mac_llama: number
   mac_discover: MacCatalog
   mac_dismiss: null
@@ -683,6 +692,12 @@ const windowKinds = {
     usual: 'changes',
     who_works: 'looks',
     mac_engines: 'looks',
+    bring_look: 'once',
+    bring_in: 'changes',
+    bring_find: 'once',
+    bring_forget: 'once',
+    keep_conversations: 'changes',
+    kept: 'looks',
     mac_llama: 'changes',
     mac_discover: 'once',
     mac_dismiss: 'once',
@@ -874,7 +889,7 @@ export type Look = Looks<Exclude<Op, { owner: OwnerOp } | { window: WindowOp }>,
 /** Those that only the owner can finish, in a dialog of the Mac. They take as long as that. */
 const dialogs: ReadonlySet<string> = new Set<Name<WindowOp> | Name<ChatOp>>([
   'show_docs_item', 'pick_docs_folder', 'code_save',
-  'ask_company_key', 'forget_company_key', 'ask_linear_key', 'export_pages', 'open_tool', 'pick_folder', 'save_as', 'save_made', 'practice_save_report', 'mac_pick', 'mac_discover', 'mac_unload', 'link_non', 'work_pane',
+  'ask_company_key', 'forget_company_key', 'ask_linear_key', 'export_pages', 'open_tool', 'pick_folder', 'save_as', 'save_made', 'practice_save_report', 'bring_look', 'mac_pick', 'mac_discover', 'mac_unload', 'link_non', 'work_pane',
 ])
 
 /** Those that copy a whole backup before they answer. */
@@ -888,7 +903,7 @@ const askOthers: ReadonlySet<string> = new Set<Name<WindowOp> | Name<ChatOp>>([
   'practice_teams', 'practice_start', 'practice_choose', 'practice_stop', 'practice_progress', 'practice_report',
   'practice_save_report', 'practice_discard', 'practice_issue_url',
   'practice_look', 'practice_open', 'practice_agents', 'practice_throw_away',
-  'models', 'mac_models', 'mac_engines', 'mac_before', 'non_link', 'link_non', 'show_kept_copies',
+  'bring_in', 'bring_find', 'models', 'mac_models', 'mac_engines', 'mac_before', 'non_link', 'link_non', 'show_kept_copies',
   'show_docs_item', 'pick_docs_folder', 'add_docs_folder', 'change_docs_folder', 'read_docs_folder',
   'code_look', 'code_file', 'code_tree', 'open_tool', 'code_open', 'code_save', 'code_find',
   'quick', 'running_text', 'stop_running',
@@ -958,6 +973,7 @@ export function dialogFor(op: Op): 'always' | 'maybe' | undefined {
   const chats = chatOf(op)
   const name = chats === undefined ? callName(op) : nameOf(chats)
   if (typeof chats === 'object') {
+    if ('bring_look' in chats && (chats.bring_look.more || chats.bring_look.words !== null)) return undefined
     if ('mac_discover' in chats && chats.mac_discover.more) return undefined
   }
   if (dialogs.has(name)) return 'always'

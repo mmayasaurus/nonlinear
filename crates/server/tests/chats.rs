@@ -1044,7 +1044,13 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                     | ChatOp::Rename { .. }
                     | ChatOp::Usual { .. }
                     | ChatOp::WhoWorks
+                    | ChatOp::BringLook { .. }
                     | ChatOp::MacDismiss { .. }
+                    | ChatOp::BringFind { .. }
+                    | ChatOp::BringForget { .. }
+                    | ChatOp::BringIn { .. }
+                    | ChatOp::KeepConversations { .. }
+                    | ChatOp::Kept { .. }
                     | ChatOp::MacLlama
                     | ChatOp::MacPick { .. }
                     | ChatOp::MacAdd { .. }
@@ -4131,6 +4137,78 @@ fn go_on_waits_for_a_cancelled_start_of_the_same_chat_to_end() {
 
 #[path = "common/account_chats.rs"]
 mod account_chats;
+
+#[tokio::test]
+async fn an_old_conversation_is_private_and_needs_its_own_preview() {
+    let (s, page) = window();
+    let marker = "z".repeat(76);
+    let words = format!("You: {marker} password=zyrkonflux8@5xM2\nAssistant: first answer");
+    let op = chats(json!({"bring_look":{"words":words}}));
+    let preview = s.call(&page, op.clone()).await.ok();
+    assert_eq!(preview["talks"][0]["length"], 2);
+    assert!(!preview.to_string().contains("zyr"));
+    assert_eq!(preview["talks"][0]["hidden"], 1);
+    let find = chats(json!({"bring_find":{"batch":preview["batch"],"words":"FIRST Answer"}}));
+    assert_eq!(s.call(&page, find.clone()).await.ok(), json!([0]));
+    let choose =
+        |batch: &Value| chats(json!({"bring_in":{"batch":batch,"choices":[0],"keep":false}}));
+    s.call(
+        &page,
+        chats(json!({"bring_forget":{"batch":preview["batch"]}})),
+    )
+    .await
+    .ok();
+    s.call(&page, find).await.refused(400);
+    s.call(&page, choose(&preview["batch"])).await.refused(400);
+    assert!(s.store.chat(1, None).is_err());
+    let preview = s.call(&page, op).await.ok();
+    let reply = s.call(&page, choose(&preview["batch"])).await.ok();
+    let id = reply["added"][0].as_i64().unwrap();
+    let chat = page_of(&s, &page, id).await;
+    assert_eq!(chat["chat"]["place"], json!({"brought":{}}));
+    assert!(!chat.to_string().contains("zyrkonflux"));
+    assert_eq!(chat["said"][1]["words"], "first answer");
+    s.call(&page, say(id, "new")).await.refused(400);
+    assert!(!s.lines.all().join(" ").contains("zyrkonflux"));
+}
+
+#[test]
+fn a_file_that_changed_after_the_preview_cannot_substitute_other_words() {
+    let s = common::open::open();
+    let path = s.dir.path().join("chosen.json");
+    let file = |words: &str| {
+        json!([
+            {"id":"first", "messages":[{"role":"user", "content":"leave this out"}]},
+            {"id":"second", "messages":[{"role":"user", "content": words}]}
+        ])
+        .to_string()
+    };
+    let preview = || {
+        s.desk.prepare(nonlinear_server::Answers {
+            file: Some(path.clone()),
+            ..Default::default()
+        });
+        s.window(&chats(json!({"bring_look":{"words":null}}))).ok()
+    };
+    let choose = |seen: &Value| {
+        chats(json!({
+            "bring_in":{"batch":seen["batch"],"choices":[1],"keep":false}
+        }))
+    };
+    fs::write(&path, file("from before")).unwrap();
+    let seen = preview();
+    let original = file("only the second one");
+    fs::write(&path, &original).unwrap();
+    s.window(&choose(&seen)).refused(400);
+    assert!(s.store.chat(1, None).is_err());
+    let done = s.window(&choose(&preview())).ok();
+    assert_eq!(done["added"], json!([1]));
+    assert_eq!(
+        s.store.chat(1, None).unwrap().said[0].words,
+        "only the second one"
+    );
+    assert_eq!(fs::read_to_string(path).unwrap(), original);
+}
 
 #[tokio::test]
 async fn a_project_chat_proposes_only_from_the_owners_words_and_stops_with_the_role() {
