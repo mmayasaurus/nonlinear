@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import type { OutsideChange } from './made-of.ts'
 import { changeInWords, folderOf, kindInWords, propertiesOf, waysTo } from './words.ts'
-import { writtenLines } from './written-lines.ts'
+import { draftOffset, writtenLines } from './written-lines.ts'
 
 const today = '2026-12-29'
 
@@ -52,6 +52,12 @@ test('the lines that the file doesn’t have are found, in short files and in lo
   expect(writtenLines(file, 'a\nb\nx\ny\nc\nD\n')).toEqual([{ from: 2, to: 4 }, { from: 5, to: 6 }])
   // What is gone has no line any more.
   expect(writtenLines(file, 'a\nd\n')).toEqual([])
+  const saved = 'First\r\nSecond\r\nUpdated\r\nLast'
+  const at = saved.indexOf('Updated')
+  expect(draftOffset(saved, at, 'New\nFirst\nSecond\nUpdated\nLast')).toBe('New\nFirst\nSecond\n'.length)
+  expect(draftOffset(saved, at, 'Second\nUpdated\nLast')).toBe('Second\n'.length)
+  expect(draftOffset(saved, at, 'First\nSecond\nLast')).toBe('First\nSecond\n'.length)
+  expect(draftOffset(saved, at, 'First\nSecond\n')).toBe('First\n'.length)
   const long = Array.from({ length: 20_000 }, (_, i) => `line ${String(i)}`)
   const began = performance.now()
   expect(writtenLines(long.join('\n'), long.with(15_000, 'mine').join('\n'))).toEqual([{ from: 15_000, to: 15_001 }])

@@ -268,6 +268,7 @@ pub enum PageHow {
     Joined,
     NotTaken,
     PutBack,
+    Renamed { from: String, name: String },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

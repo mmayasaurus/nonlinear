@@ -26,6 +26,7 @@ import { Folders } from './folders.tsx'
 import { FileActions } from './file-actions.tsx'
 import { Listing } from './listing.tsx'
 import type { Folder, NewFolder } from './made-of.ts'
+import { Edited } from '../docs/edited.tsx'
 import { FolderChanges, MissingText, WriteFile, type LastText } from './write-file.tsx'
 import { Preview } from './preview.tsx'
 import type { Seen } from './tree.tsx'
@@ -215,6 +216,12 @@ function Browse({ place, path, onChoose, onReplace }: { place: DocsPlace; path: 
   const [changes] = useWords('changes')
   const changesHref = hrefOf('') + '&changes=1'
   const isAtChanges = changes === '1'
+  const [version] = useWords('change')
+  const preview = version && Number.isSafeInteger(Number(version)) ? Number(version) : null
+  const note = file?.edited
+  const edited = note && <Edited folder at={note[0]} writer={note[1]} onVersions={() => {
+    go.to(changesHref + (note[2] === null ? '' : `&change=${String(note[2])}`))
+  }} />
   const settingsHref = hrefOf(path) + '&settings=1'
   const onOpen = (to: string) => { go.to(hrefOf(to)) }
   const stamps = useRef(new Map<string, string>())
@@ -391,7 +398,7 @@ function Browse({ place, path, onChoose, onReplace }: { place: DocsPlace; path: 
   const folderLoading = !here && (!path || entry?.kind === 'folder')
   const canOpen = file && file.kind !== 'keys'
   const editable = place.write && file?.text != null && editableKind(file.kind)
-  const contents = isAtChanges ? <FolderChanges {...{ place, hrefOf }} readFile={(item) => store.call(read(id, item))} /> : different ? (
+  const contents = isAtChanges ? <FolderChanges key={preview} {...{ place, hrefOf, preview }} readFile={(item) => store.call(read(id, item))} /> : different ? (
     <div className="folder-column">
       <p role="alert">This looks like a different folder than the one you added.</p>
       <Button off={off} isPending={replacing.isSending} onPress={() => { send('replace', onReplace) }}>Choose the folder again…</Button>
@@ -410,9 +417,9 @@ function Browse({ place, path, onChoose, onReplace }: { place: DocsPlace; path: 
       )}
     </div>
   )
-    : editable && file.text !== null ? <WriteFile key={JSON.stringify([path, place.revision])} {...{ name, path, place, hrefOf }} file={file.text} links={file.links} recovery={file.recovery} changesHref={changesHref} onOpenIn={openIn}
+    : editable && file.text !== null ? <WriteFile key={JSON.stringify([path, place.revision])} {...{ name, path, place, hrefOf, edited }} file={file.text} links={file.links} recovery={file.recovery} changesHref={changesHref} onOpenIn={openIn}
         onSaved={() => { check((n) => n + 1) }} />
-    : <Preview key={answer === 'protected' ? JSON.stringify([path, entry?.at]) : path} {...{ name, answer, reveal, hrefOf }} onClose={() => { onOpen(folderOf(path)) }} />
+    : <Preview key={answer === 'protected' ? JSON.stringify([path, entry?.at]) : path} {...{ name, answer, reveal, hrefOf, edited }} onClose={() => { onOpen(folderOf(path)) }} />
   return (
     <Folders
       {...{ folder, entry, onOpen, seen, onLook, docsHref, settingsHref, hrefOf, onLookAgain, onUnfold, onMore, off, different }}

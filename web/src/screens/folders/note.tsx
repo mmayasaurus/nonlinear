@@ -72,7 +72,7 @@ export function Note({ folder, file, open, page, textOff, off, ...rest }: NotePr
   return (
     <div className="folder-note-page">
       <div className="docs-open">
-        <Article {...rest} {...open} page={page} inside={0} note={{ state, above, properties }} off={off} textOff={textOff ?? off} />
+        <Article {...rest} {...open} page={page} inside={0} note={{ state, above, properties, readOnly: folder.away !== null || !folder.write }} off={off} textOff={textOff ?? off} />
       </div>
       <SaveBar
         right={

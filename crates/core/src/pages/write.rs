@@ -597,6 +597,8 @@ pub(super) fn change(tx: &Tx, page: i64, action: &PageAction) -> Result<(), Core
         }
         _ => return Err(stale()),
     };
-    save(tx, page, Some(&old), &text, "put_back", 0)?;
+    if text != old.text {
+        save(tx, page, Some(&old), &text, "put_back", 0)?;
+    }
     Ok(())
 }
