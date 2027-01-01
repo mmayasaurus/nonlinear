@@ -434,6 +434,15 @@ impl Show {
         if let Some(number) = issue.cycle_number {
             line.push_str(&format!(" Cycle {number}."));
         }
+        if let Some(size) = &issue.size {
+            line.push_str(&format!(" Estimate {size}."));
+        }
+        if let Some((voted, of)) = issue.voted {
+            let agents = if of == 1 { "agent has" } else { "agents have" };
+            line.push_str(&format!(
+                " Vote on the estimate: {voted} of {of} {agents} responded."
+            ));
+        }
         let finished = issue.finished_at.is_some();
         match &issue.claim {
             Some(claim) => line.push_str(&format!(" {}", self.claim(claim))),

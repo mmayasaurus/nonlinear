@@ -3,6 +3,7 @@ import { Picker } from '../../parts/picker.tsx'
 import { Popup } from '../../parts/popup.tsx'
 import { Chip } from '../../parts/tick.tsx'
 import type { ColumnsShown } from './another.ts'
+import { scalesOf } from '../estimates/scale.ts'
 import { words } from './arrange.ts'
 import { shows, type GroupBy, type Known, type Show, type SortBy, type View } from './view.ts'
 
@@ -32,6 +33,7 @@ interface DisplayProps {
 
 const sortNames: Record<SortBy, string> = {
   cycle: 'Cycle',
+  estimate: 'Largest estimate',
   hand: 'By hand', priority: 'Priority', updated: 'Last changed', created: 'Newest', oldest: 'Oldest', due: 'Due', title: 'Title', in_status: 'Longest in status',
 }
 const showNames: Record<Show, string> = {
@@ -50,6 +52,7 @@ function groupings({ labels, fields, teams }: Known, showsProject: boolean): { i
   return [
     plain('status', 'Status'), plain('who', 'Claimed by'), plain('priority', 'Priority'),
     ...(teams.some((team) => team.cycles) ? [plain('cycle', 'Cycle')] : []),
+    ...(scalesOf({ teams }).length > 0 ? [plain('estimate', 'Estimate')] : []),
     ...(showsProject ? [plain('project', 'Project')] : []),
     { id: 'labels', name: 'Label', by: { labels: null } },
     ...groups.map((group) => ({ id: `labels ${group}`, name: `Label: ${group}`, by: { labels: group } })),
@@ -82,7 +85,7 @@ export function DisplayMenu({ view, onView, usual, kept, known, showsProject = f
         <Line name={sortLabel}>
           {/* Sorted by a heading that a list has no order for, it says which one that is. */}
           <Picker
-            label={sortLabel} none={columns?.sortedBy ?? ''} caret width={190} choices={[...pickable(sortNames).filter(({ id }) => id !== 'cycle' || (!columns && known.teams.some((team) => team.cycles))), ...(known.fields ?? []).map((f) => ({ id: `own ${String(f.id)}` as `own ${number}`, name: f.name }))]}
+            label={sortLabel} none={columns?.sortedBy ?? ''} caret width={190} choices={[...pickable(sortNames).filter(({ id }) => id !== 'cycle' || (!columns && known.teams.some((team) => team.cycles))).filter(({ id }) => id !== 'estimate' || scalesOf(known).length > 0), ...(known.fields ?? []).map((f) => ({ id: `own ${String(f.id)}` as `own ${number}`, name: f.name }))]}
             value={columns?.sortedBy == null ? view.sortBy : null}
             onChange={(sortBy) => {
               if (columns) columns.onSortBy(sortBy)

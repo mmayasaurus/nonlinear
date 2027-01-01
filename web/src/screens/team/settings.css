@@ -380,6 +380,26 @@
     > :first-child { background: var(--acc); }
     > :nth-child(2) { background: var(--mut); }
   }
+  .git-rules,
+  .git-repository {
+    display: grid;
+    gap: 16px;
+    overflow-wrap: anywhere;
+
+    .choices-label {
+      font-size: 15px;
+      font-weight: 600;
+    }
+  }
+  .git-repository {
+    .settings-line {
+      flex-wrap: wrap;
+      align-items: center;
+    }
+    .settings-words {
+      flex-basis: 240px;
+    }
+  }
   .team-repos {
     margin: 0;
     padding: 0 13px;

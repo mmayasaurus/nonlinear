@@ -21,6 +21,7 @@ fn it_is_asked_where_it_listens_and_has_the_time_that_it_was_given() {
                 kind: EngineKind::Splash,
                 name: "Splash".into(),
                 address: None,
+                listens: None,
             },
             name: "model-a".into(),
             model: ModelAt::Hub("some/model".into()),

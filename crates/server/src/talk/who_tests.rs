@@ -139,3 +139,20 @@ fn linux_has_a_table_and_the_open_files_of_each_process() {
         assert_eq!(in_hex(theirs), "0100007F:1F90");
     }
 }
+
+#[test]
+fn a_listener_has_to_be_alone_and_belong_to_this_user() {
+    let at = "127.0.0.1:1234".parse().unwrap();
+    let one = "p456\ncserver\nu501\nn127.0.0.1:1234\n";
+    assert_eq!(
+        unique_listener(one, at, 501),
+        Some((456, "server".into(), false))
+    );
+    assert!(unique_listener(one, at, 502).is_none());
+    assert!(unique_listener(&format!("{one}p457\ncu\nu501\nn*:1234"), at, 501).is_none());
+    assert!(
+        unique_listener(&one.replace("127.0.0.1", "*"), at, 501)
+            .unwrap()
+            .2
+    );
+}

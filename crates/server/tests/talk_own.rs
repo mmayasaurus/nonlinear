@@ -46,6 +46,7 @@ struct Says {
     runs: RunsWhere,
     settings: Vec<&'static str>,
     loaded: Vec<EngineModel>,
+    lists: usize,
     is_loaded: Option<bool>,
     /// How long it is silent before it says where it is.
     silent: Duration,
@@ -75,6 +76,7 @@ impl Engine for Another {
         }
     }
     fn models(&self, _: &MacEngine) -> Result<Vec<EngineModel>, EngineError> {
+        self.change(|says| says.lists += 1);
         Ok(self.now().loaded)
     }
     fn is_loaded(&self, _: &MacModel) -> Option<bool> {
@@ -135,6 +137,7 @@ fn bench() -> Bench {
         runs: RunsWhere::ThisMac,
         settings: Vec::new(),
         loaded: Vec::new(),
+        lists: 0,
         is_loaded: None,
         silent: Duration::ZERO,
     })));
@@ -698,7 +701,8 @@ fn where_it_runs_changes_what_is_said_and_never_what_it_may_do() {
         );
         // Another computer's memory is its own business.
         let is_here = matches!(runs, RunsWhere::ThisMac | RunsWhere::MaybeElsewhere);
-        let held = json!([{ "held": { "engine": "Tern", "name": "big", "size": null } }]);
+        let held =
+            json!(["unknown_size", { "held": { "engine": "Tern", "name": "big", "size": null } }]);
         let expected = if is_here { held } else { json!([]) };
         let before = json!({ "mac_before": { "model": 1 } });
         assert_eq!(b.ask(before), expected);
@@ -895,6 +899,60 @@ fn a_silent_engine_holds_up_no_stop() {
     assert!(since.elapsed() < Duration::from_secs(60));
 }
 
+fn pin(b: &Bench) {
+    b.s.store
+        .write(&owner_ctx(), "seed", &(), |tx| {
+            tx.conn
+                .execute("UPDATE mac_engines SET listens='first' WHERE id=2", [])?;
+            tx.event("mac_engine.change", None, Value::Null, json!({}))
+        })
+        .unwrap();
+}
+
+#[test]
+fn a_program_that_does_not_report_loading_needs_no_second_start() {
+    let b = bench();
+    pin(&b);
+    b.another.change(|says| {
+        says.is_loaded = Some(false);
+        says.loaded = vec![EngineModel {
+            name: "their/model".into(),
+            ..EngineModel::default()
+        }];
+    });
+    let chat = b.chat();
+    b.ask(json!({"mac_start":{"model":1}}));
+    assert_eq!(b.hears(chat, "First"), whole());
+    b.say(chat, "Second");
+    until("the next answer", || {
+        let state = b.ask(json!({"open":{"chat":chat,"before":null}}));
+        assert_ne!(state["chat"]["state"]["waits"]["start"]["model"], 1);
+        b.played.asked().len() == 2 && b.last(chat) == whole()
+    });
+}
+
+#[test]
+fn chat_updates_share_a_recent_list_but_a_start_checks_again() {
+    let b = bench();
+    b.another.change(|says| {
+        says.loaded = vec![EngineModel {
+            name: "their/model".into(),
+            size: Some(100),
+            ..EngineModel::default()
+        }]
+    });
+    pin(&b);
+    assert_eq!(b.model(1)["size"], 100);
+    b.ask(json!("mac_engines"));
+    assert_eq!(b.model(1)["size"], 100);
+    assert_eq!(b.another.now().lists, 1);
+    b.ask(json!({"mac_before":{"model":1}}));
+    assert_eq!(b.another.now().lists, 2);
+    b.ask(json!("mac_refresh"));
+    b.model(1);
+    assert_eq!(b.another.now().lists, 3);
+}
+
 #[test]
 fn a_message_that_would_load_a_model_there_is_held_up_like_a_start() {
     let b = bench();
@@ -1009,7 +1067,7 @@ impl Engine for Second {
         None
     }
     fn size(&self, _: &MacModel) -> Option<u64> {
-        None
+        Some(1)
     }
     fn ours(&self) -> Option<&dyn Started> {
         Some(self)
@@ -1073,7 +1131,8 @@ fn a_second_program_that_is_started_gets_what_was_picked_for_it() {
     let played = as_splash(home.path());
     let file = home.path().join("model.gguf");
     fs::write(&file, "x").unwrap();
-    let program = home.path().join(".local/bin/splash");
+    let program = home.path().join(".local/bin/llama-server");
+    std::os::unix::fs::symlink("splash", &program).unwrap();
     let (places, second) = (Places::under(home.path()), Second(program.clone()));
     let s = Open::with(|settings| {
         // Splash is there beside it.
@@ -1105,6 +1164,8 @@ fn a_second_program_that_is_started_gets_what_was_picked_for_it() {
     pick("engine", &program);
     let at = |nth: usize| s.store.mac_engines().unwrap()[nth].address.clone();
     assert_eq!((at(0), at(1)), (None, program.to_str().map(str::to_owned)));
+    // This shell stand-in needs to run the test executable and write its log.
+    ask(json!({"mac_change":{"model":model,"change":{"start":{"outside":true}}}}));
     // It starts with its own line, and answers.
     let all = ask(json!("models"));
     let place = json!({ "mac": { "model": model } });
@@ -1114,7 +1175,9 @@ fn a_second_program_that_is_started_gets_what_was_picked_for_it() {
     ask(json!({ "say": { "chat": chat, "words": "Hello?", "files": [] } }));
     until("the answer", || {
         let said = s.store.chat(chat, None).unwrap().said;
-        said.last().unwrap().state == SaidState::Whole
+        let state = &said.last().unwrap().state;
+        assert!(!matches!(state, SaidState::Failed(_)), "{state:?}");
+        state == &SaidState::Whole
     });
     assert_eq!(played.args()[..2], ["--second", file.to_str().unwrap()]);
 }

@@ -24,7 +24,7 @@ test('what waits for the owner is never here as well', () => {
 test('several of the same are one line that says how many', () => {
   expect(sayInbox(line(1, 'stuck', { count: 3 }))).toBe('agent-a got stuck, 3 times')
   expect(sayInbox(line(1, 'pull_merged', { pull: 29 }))).toBe('Pull request 29 was merged')
-  expect(sayInbox(line(1, 'finished', { by: null }))).toBe('Somebody finished an issue')
+  expect(sayInbox(line(1, 'finished', { by: null }))).toBe('Somebody completed an issue')
 })
 
 test('an issue that an agent checked and that is done went well, and says who checked it', () => {

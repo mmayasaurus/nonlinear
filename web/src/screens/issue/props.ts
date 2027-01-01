@@ -13,6 +13,8 @@ import type { IssueView } from '../../wire/IssueView.ts'
 import type { LabelView } from '../../wire/LabelView.ts'
 import type { Link } from '../../wire/Link.ts'
 import type { ProjectView } from '../../wire/ProjectView.ts'
+import type { PullView } from '../../wire/PullView.ts'
+import type { StartPlace } from '../../wire/StartPlace.ts'
 import type { StatusView } from '../../wire/StatusView.ts'
 import type { FilesProps } from '../files/files.tsx'
 import type { PairView } from '../rooms/made-of.ts'
@@ -220,6 +222,14 @@ export interface StatusTimes {
 /** Everything that the page of an issue needs. It asks for nothing by itself. */
 export interface IssuePageProps {
   tabs?: ReactNode
+  git?: {
+    start: StartPlace | null | undefined
+    where: ReactNode
+    link: ReactNode
+    unlink: (pull: PullView) => ReactNode
+    actions: (pull: PullView, clean: boolean) => ReactNode
+  } | undefined
+  bell?: ReactNode
   issue: IssueView
   /** From `useSameIssue`: it stays the same if the issue gets another ID. Without it the ID counts. */
   name?: string
@@ -319,12 +329,15 @@ export interface IssuePageProps {
 export interface PlanningOfIssue {
   /** Lines of the column: `PlanFacts`. */
   facts?: ReactNode
-  /** Above everything in the column: a vote that runs. */
+  /** Above everything in the column: a vote that runs, and the rounds that are over. */
   beside?: ReactNode
   /** Below the title: how a vote ended, or that the issue is too big. */
   top?: ReactNode
-  /** The number of the vote that runs. What was written for another one is shown as lost. */
-  vote?: number | null
+  /** The number of the vote that runs. What was written for another one is shown as lost.
+      `undefined`: nobody knows yet whether one does. */
+  vote?: number | null | undefined
+  /** The field of the description has closed, with or without a change. */
+  onDescriptionClosed?: (() => void) | undefined
 }
 
 /** The newest version, and who added it. */

@@ -271,7 +271,7 @@ function ByWhat({ unit, tokens, by, onBy, issueHref, shownAbove, onIssueLimit }:
         <Segments label="Total" choices={ways} value={by} onChange={onBy} />
       </div>
       {by === 'issue' ? <ByIssue unit={unit} tokens={tokens} issueHref={issueHref} onIssueLimit={onIssueLimit} /> : (
-        <LongList key={by} label={name} rows={rows} first={9} active={({ counts }) => !!counts?.sessions}>
+        <LongList key={by} label={name} rows={rows} keyOf={(row) => 'key' in row ? row.key ?? row.name : row.name} first={9} active={({ counts }) => !!counts?.sessions}>
           {(shown) => (
             <Numbers label={`${unit === 'prices' ? 'Estimated API cost' : 'Tokens'}, ${name.toLowerCase()}`} heads={[{ name: head }, ...(by === 'agent' ? [{ name: 'Model', width: 88 }] : []), ...counted]}>
               {shown.map((row) => {

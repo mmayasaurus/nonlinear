@@ -150,16 +150,21 @@ fn plays_an_engine() {
         return;
     };
     let played = Played(dir.into());
-    let key = std::env::var("SPLASH_API_KEY").unwrap();
+    let key = std::env::var("SPLASH_API_KEY")
+        .or_else(|_| std::env::var("LLAMA_API_KEY"))
+        .unwrap();
     let host = played.after("--host");
-    let port: u16 = played.after("--port").parse().unwrap();
     let plays = async {
         let app = router(Played(played.0.clone()), Some(key));
-        if let Some(path) = host.strip_prefix("unix:") {
+        if let Some(path) = host
+            .strip_prefix("unix:")
+            .or_else(|| host.ends_with(".sock").then_some(host.as_str()))
+        {
             let listener = tokio::net::UnixListener::bind(path).unwrap();
             axum::serve(listener, app).await.unwrap();
             return;
         }
+        let port: u16 = played.after("--port").parse().unwrap();
         let gone = Played(played.0.clone());
         let is = async |now: bool| {
             while gone.has("gone") != now {
@@ -194,7 +199,7 @@ fn error(status: StatusCode, message: &str) -> Response {
 async fn answer(State(plays): State<Plays>, request: Request) -> Response {
     let (played, key) = &*plays;
     let path = request.uri().path().to_owned();
-    if path == "/ready" {
+    if path == "/ready" || path == "/health" {
         let status = match played.has("loading") {
             false => StatusCode::OK,
             true => StatusCode::SERVICE_UNAVAILABLE,
@@ -206,6 +211,27 @@ async fn answer(State(plays): State<Plays>, request: Request) -> Response {
         if said.is_none_or(|said| *said != format!("Bearer {key}")) {
             return error(StatusCode::UNAUTHORIZED, "no key");
         }
+    }
+    if path == "/api/v1/models" {
+        return json!({ "models": [{
+            "type": "llm", "key": "model-b", "size_bytes": 600,
+            "capabilities": {"vision": false, "trained_for_tool_use": true},
+            "loaded_instances": [{"id": "test-instance", "config": {"context_length": 8192}}]
+        }]})
+        .to_string()
+        .into_response();
+    }
+    if path == "/api/v1/models/unload" {
+        let body = request.into_body().collect().await.unwrap().to_bytes();
+        let body: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(body, json!({"instance_id":"test-instance"}));
+        played.set("unloaded", "");
+        return body.to_string().into_response();
+    }
+    if path == "/props" {
+        return json!({ "is_sleeping": played.has("asleep") })
+            .to_string()
+            .into_response();
     }
     if path == "/status" {
         let status = json!({ "weights": { "released": played.has("asleep") },

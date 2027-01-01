@@ -232,6 +232,7 @@ fn put_there(tx: &Tx, issue: &Found, to: &Place, [had, has]: [&[i64]; 2]) -> Res
         "INSERT INTO issue_aliases(old, issue_id) VALUES(?1, ?2)",
         params![issue.name, issue.id],
     )?;
+    crate::pulls::issue_link_changed(tx, issue.id)?;
     crate::search::refresh_issue(tx.conn, issue.id)?;
     touch(tx, issue.id)?;
     // What the owner has begun to write for it goes along, there and back.

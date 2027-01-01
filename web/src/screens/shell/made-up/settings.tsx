@@ -5,8 +5,10 @@ import { useEffect, useState } from 'react'
 import { accounts, hookPlaces, members, retired } from '../../../gallery/crew-samples.ts'
 import { sampleCompanyKeysEmpty } from '../../../gallery/keys-samples.ts'
 import { PracticeExample } from '../../../gallery/practice.tsx'
-import { FoldersInSettings } from '../../../gallery/screens-waiting.tsx'
+import { FoldersInSettings, WorktreesInSettings } from '../../../gallery/screens-waiting.tsx'
 import { ToolsInSettings } from '../../../gallery/tools.tsx'
+import { Button } from '../../../parts/button.tsx'
+import { Settings, SettingsLine } from '../../../parts/settings.tsx'
 import type { Drafting } from '../../../parts/drafts.ts'
 import { toast } from '../../../parts/toast.tsx'
 import type { Snapshot } from '../../../wire/Snapshot.ts'
@@ -210,7 +212,7 @@ function MadeUpRules() {
 
 export function MadeUpCrew({ page }: ScreenProps) {
   const mode = useSettingsMode()
-  const pageId = page === 'rules' || page === 'accounts' || page === 'hooks' || page === 'folders' || page === 'tools' ? page : 'crew'
+  const pageId = page === 'rules' || page === 'accounts' || page === 'hooks' || page === 'folders' || page === 'tools' || page === 'models' || page === 'worktrees' ? page : 'crew'
   const isLoaded = useLoaded(useSettingsDelay(), pageId)
   if (!isLoaded) return <CrewScreen page={pageId} isLoading />
   if (page === 'rules') return <MadeUpRules />
@@ -256,7 +258,13 @@ export function MadeUpCrew({ page }: ScreenProps) {
       />
     )
   }
+  if (page === 'models') return <CrewScreen page="models" action={<Button data-setting="add-model" onPress={nothing}>Add a model</Button>}>
+    <Settings label="On this Mac" place="models">
+      <SettingsLine name="No models yet" state="Choose a model file and the program that runs it." />
+    </Settings>
+  </CrewScreen>
   if (page === 'folders') return <FoldersInSettings crewHref="/crew" askHref="/waiting?open=ask-" isEmpty={isEmpty} />
+  if (page === 'worktrees') return <WorktreesInSettings empty={isEmpty} />
   if (page === 'tools') return <ToolsInSettings isEmpty={isEmpty} />
   return (
     <CrewPage

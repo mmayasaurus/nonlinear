@@ -37,7 +37,7 @@ for (const { size, ...look } of smallLooks) {
     await page.keyboard.press('Escape')
     await page.getByRole('radio', { name: 'Any number' }).focus()
     await page.keyboard.press('Space')
-    await enter(page, 'Split it above: 8')
+    await enter(page, 'Suggest splitting above: 8')
     await expectGoodInside(page)
   })
 }
@@ -61,7 +61,7 @@ test('what is off takes no room, and comes with one press', async ({ page }) => 
   await open(page, 'TeamPlanningOff')
   await expect(part(page, 'Triage').locator('.switch').first()).toHaveText('Off')
   await expect(part(page, 'Cycles').locator('.switch').first()).toHaveText('Off')
-  await expect(page.locator('main')).not.toContainText('Split an issue')
+  await expect(page.locator('main')).not.toContainText('Suggest splitting issues above')
   await part(page, 'Cycles').getByRole('switch', { name: 'Cycles' }).focus()
   await page.keyboard.press('Space')
   await expect(part(page, 'Cycles')).toContainText('Starts on')
@@ -74,8 +74,8 @@ for (const { what, is, on, then } of [
   { what: 'Triage', is: { triage: { on: false, agents_wait: true, sorted_by: null } }, on: ['switch', 'What agents find waits there first'], then: ['switch', 'Triage'] },
   { what: 'Triage', is: { triage: { on: false, agents_wait: true, sorted_by: null } }, on: ['radio', 'Only me'], then: ['switch', 'Triage'] },
   { what: 'Cycles', is: { cycles: { on: false, weeks: 2, weekday: 1, rest_weeks: 0, ahead: 2, adds_begun: false, adds_done: false } }, on: ['button', /Cycle length$/], then: ['switch', 'Cycles'] },
-  { what: 'Estimates', is: { estimates: { scale: 'off', zero: false, longer: false, split_above: 5 } }, on: ['button', /Split it above$/], then: ['radio', 'Off'] },
-  { what: 'Estimates', is: { estimates: { scale: 'any', zero: false, longer: false, split_above: 5 } }, on: ['button', /Split it above$/], then: ['radio', 'Any number'] },
+  { what: 'Estimates', is: { estimates: { scale: 'off', zero: false, longer: false, split_above: 5 } }, on: ['button', /Suggest splitting above$/], then: ['radio', 'Off'] },
+  { what: 'Estimates', is: { estimates: { scale: 'any', zero: false, longer: false, split_above: 5 } }, on: ['button', /Suggest splitting above$/], then: ['radio', 'Any number'] },
 ] as const) {
   for (const isOpen of on[0] === 'button' ? [false, true] : [false]) {
     test(`${what}: what another window turns off gives the focus back from ${String(on[1])}${isOpen ? ' while its list is open' : ''} to ${then[1]}, and the keys rest`, async ({ page }) => {
@@ -120,21 +120,21 @@ test('an agent may sort only after it was chosen, and then it says what that mea
 
 test('an issue is too big above a step of the scale, above any number, or never', async ({ page }) => {
   await open(page, 'TeamPlanning')
-  await pick(page, /Split it above$/, '13')
+  await pick(page, /Suggest splitting above$/, '13')
   await page.getByRole('radio', { name: 'XS to XL' }).focus()
   await page.keyboard.press('Space')
-  await expect(button(page, /Split it above$/)).toContainText('XXL')
+  await expect(button(page, /Suggest splitting above$/)).toContainText('XXL')
   await page.getByRole('radio', { name: 'Any number' }).focus()
   await page.keyboard.press('Space')
-  await enter(page, 'Split it above: 13')
-  await page.getByRole('textbox', { name: 'Split it above' }).fill('20')
+  await enter(page, 'Suggest splitting above: 13')
+  await page.getByRole('textbox', { name: 'Suggest splitting above' }).fill('20')
   await page.keyboard.press('Enter')
-  await enter(page, 'Split it above: 20')
+  await enter(page, 'Suggest splitting above: 20')
   await enter(page, 'Never')
-  await expect(button(page, 'Split it above: Never')).toBeFocused()
+  await expect(button(page, 'Suggest splitting above: Never')).toBeFocused()
   await page.getByRole('radio', { name: 'Off' }).focus()
   await page.keyboard.press('Space')
-  await expect(page.locator('main')).not.toContainText('Split an issue')
+  await expect(page.locator('main')).not.toContainText('Suggest splitting issues above')
   expect((await saved(page)).map(([, { scale, split_above }]) => [scale, split_above])).toEqual([
     ['fibonacci', 13], ['shirts', 13], ['any', 13], ['any', 20], ['any', null], ['off', null],
   ])
@@ -158,18 +158,18 @@ test('nothing can be changed while Nonlinear doesn’t answer', async ({ page })
   expect(await called(page)).toEqual([])
 })
 
-test('when Nonlinear stops answering while "Split it above" is open, Enter does not submit it', async ({ page }) => {
+test('when Nonlinear stops answering while "Suggest splitting above" is open, Enter does not submit it', async ({ page }) => {
   await open(page, 'TeamPlanning')
   await page.getByRole('radio', { name: 'Any number' }).focus()
   await page.keyboard.press('Space')
-  await enter(page, 'Split it above: 8')
-  const dialog = page.getByRole('dialog', { name: 'Split it above' })
-  const field = dialog.getByRole('textbox', { name: 'Split it above' })
+  await enter(page, 'Suggest splitting above: 8')
+  const dialog = page.getByRole('dialog', { name: 'Suggest splitting above' })
+  const field = dialog.getByRole('textbox', { name: 'Suggest splitting above' })
   await field.fill('20')
 
   await others(page, { off: 'Unavailable while Nonlinear isn’t responding' })
   await expect(dialog).toBeVisible()
-  await expect(dialog.getByRole('button', { name: 'Set estimate' })).toHaveAccessibleDescription('Unavailable while Nonlinear isn’t responding')
+  await expect(dialog.getByRole('button', { name: 'Set limit' })).toHaveAccessibleDescription('Unavailable while Nonlinear isn’t responding')
   // It goes on taking letters, and only sending waits.
   await field.press('End')
   await page.keyboard.type('0')
@@ -179,7 +179,7 @@ test('when Nonlinear stops answering while "Split it above" is open, Enter does 
   expect(await saved(page)).toMatchObject([['estimates', { scale: 'any', split_above: 8 }]])
 
   await others(page, { off: null })
-  await expect(dialog.getByRole('button', { name: 'Set estimate' })).toHaveAccessibleDescription('')
+  await expect(dialog.getByRole('button', { name: 'Set limit' })).toHaveAccessibleDescription('')
   await field.focus()
   await page.keyboard.press('Enter')
   await expect(dialog).toHaveCount(0)

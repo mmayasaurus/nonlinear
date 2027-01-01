@@ -168,8 +168,10 @@ pub(crate) fn note(
         "UPDATE sessions SET companion_heard = NULL WHERE companion_heard IS NOT NULL",
         [],
     )?;
+    end_approvals(&tx)?;
     finding_off(&tx, now, reset)?;
     // Revoke before agents can sign on. A later retry must leave new grants alone.
+    pause_chats(&tx)?;
     tx.execute("UPDATE docs_folders SET agents=0 WHERE agents<>0", [])?;
     // The program's conversation can go further than the backup. Clear `their_id` before any
     // post-start chat can set a new one.
@@ -181,6 +183,7 @@ pub(crate) fn note(
     close_offers(&tx, None)?;
     // A pending second copy from the backup's day is not under way after this restore.
     Lacking::clear_pending(&tx)?;
+    crate::bells::after_restore(&tx)?;
     ReadParts::forget(&tx)?;
     // Leave backup's removed account folders alone immediately so `removed::once_more` can't
     // touch them even if `settle` fails at start.
@@ -360,6 +363,16 @@ fn highest_in_db(conn: &Connection, table: &str) -> rusqlite::Result<i64> {
         .unwrap_or_default())
 }
 
+fn pause_chats(conn: &Connection) -> rusqlite::Result<()> {
+    // A listener, and any permission to send its key, belonged to that
+    // particular running program. The owner can reconnect it explicitly.
+    conn.execute(
+        "UPDATE mac_engines SET listens=NULL WHERE listens IS NOT NULL",
+        [],
+    )?;
+    Ok(())
+}
+
 fn raise_number(conn: &Connection, table: &str, last: i64) -> rusqlite::Result<()> {
     let raised = conn.execute(
         "UPDATE sqlite_sequence SET seq = max(seq, ?2) WHERE name = ?1",
@@ -392,6 +405,16 @@ pub(crate) fn skip_claims_through(conn: &Connection) -> rusqlite::Result<Option<
 pub(crate) fn is_told_otherwise(tx: &Tx) -> Result<(), CoreError> {
     tx.conn
         .execute("DELETE FROM settings WHERE key = ?1", [SETTING])?;
+    Ok(())
+}
+
+// A restored approval ends before the first sign-on. Retrying a delayed
+// settlement must never touch approvals given since that start.
+fn end_approvals(conn: &Connection) -> Result<(), CoreError> {
+    conn.execute(
+        "UPDATE pull_requests SET approved=NULL WHERE approved IS NOT NULL",
+        [],
+    )?;
     Ok(())
 }
 
@@ -460,6 +483,7 @@ pub(crate) struct Settled {
 ///   the history, GitHub's restore mark is set, and finally `settings['put_back']` is cleared.
 pub(crate) fn leave_that_day(tx: &Tx, way: Way<'_>) -> Result<Settled, CoreError> {
     crate::automations::after_restore(tx, None)?;
+    crate::bells::after_restore(tx.conn)?;
     if matches!(way, Way::GoBack { .. }) {
         finding_off(tx.conn, tx.now, true)?;
     }
@@ -523,6 +547,7 @@ pub(crate) fn leave_that_day(tx: &Tx, way: Way<'_>) -> Result<Settled, CoreError
     };
     settled.ended = end_all_after_going_back(&step_tx, &claim_note, claim_through)?;
     crew::end_everybodys(&step_tx, session_ids, after_event)?;
+    crate::votes::end_after_going_back(&step_tx, after_event)?;
     // Finish the gap once, after claims from the backup have ended.
     let saved_at = match &way {
         Way::GoBack { to, .. } => *to,
@@ -545,6 +570,8 @@ pub(crate) fn leave_that_day(tx: &Tx, way: Way<'_>) -> Result<Settled, CoreError
     chat_says::end_coming_through(&step_tx, chat_through)?;
     close_offers(step_tx.conn, chat_through)?;
     if clear_global {
+        end_approvals(step_tx.conn)?;
+        pause_chats(step_tx.conn)?;
         step_tx
             .conn
             .execute("UPDATE docs_folders SET agents=0 WHERE agents<>0", [])?;

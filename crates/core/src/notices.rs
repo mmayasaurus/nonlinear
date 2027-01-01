@@ -139,6 +139,7 @@ impl Store {
         }
         // Three things can be said about each claim.
         if notice.screens.len() > NEWS
+            || notice.overlaps.len() > NEWS
             || notice.code.len() > NEWS
             || notice.pulls.len() > NEWS
             || notice.rooms.len() > NEWS
@@ -167,7 +168,12 @@ impl Store {
                             .iter()
                             .find(|&&(c, r, n, _, _)| (c, r, n) == (claim, repo, number))
                         {
-                            looks.heard(crew, *one);
+                            let rule = serde_json::from_str(&row.get::<_, String>(6)?)?;
+                            let action = next_action(row, &rule, one.4)?;
+                            // A yes or a rule may have changed while this reply was in flight.
+                            if action.is_empty() || notice.line.contains(&action) {
+                                looks.heard(crew, *one, self.now(), action);
+                            }
                         }
                     }
                 }
@@ -206,11 +212,13 @@ impl Store {
                     return Ok(true);
                 }
             }
-            Ok((!notice.screens.is_empty()
-                && by_hand(conn, crew)?
-                    .iter()
-                    .any(|(id, _)| notice.screens.contains(id)))
+            Ok(!notice.votes.is_empty()
+                || (!notice.screens.is_empty()
+                    && by_hand(conn, crew)?
+                        .iter()
+                        .any(|(id, _)| notice.screens.contains(id)))
                 || !notice.notes.is_empty()
+                || !notice.overlaps.is_empty()
                 || !notice.rooms.is_empty()
                 || (!notice.code.is_empty()
                     && saved_files(conn, crew, &recipient)?
@@ -230,6 +238,16 @@ impl Store {
                     }
                 }
             }
+            if !notice.overlaps.is_empty() {
+                for (claim,at,_) in shared_paths(tx.conn,crew,&recipient)? {
+                    if notice.overlaps.contains(&(claim,at)) {
+                        let issue: i64 = tx.conn.query_row(
+                            "UPDATE claims SET overlap_pending=NULL WHERE id=?1 AND overlap_pending=?2 RETURNING issue_id",
+                            [claim,at], |row| row.get(0))?;
+                        tx.event("claim.told", Some(issue), Value::Null, json!({"claim":claim, "crew":crew}))?;
+                    }
+                }
+            }
             if !notice.code.is_empty() {
                 for (event, _) in saved_files(tx.conn, crew, &recipient)? {
                     if notice.code.contains(&event) {
@@ -240,6 +258,7 @@ impl Store {
             }
             crate::notes::heard(tx, crew, &notice.notes)?;
             crate::rooms::told::heard(tx, crew, &notice.rooms)?;
+            crate::votes::heard(tx, crew, &notice.votes)?;
             if !notice.rules.is_empty() {
                 let session = recipient.session.as_deref();
                 crate::house_rules::heard(tx, crew, session, &notice.rules)?;
@@ -429,6 +448,7 @@ fn notice(
         screens.push(id);
         words.push(line);
     }
+    let (votes, vote) = crate::votes::notice(conn, crew)?;
     let mut code = Vec::new();
     for (event, line) in saved_files(conn, crew, &recipient)? {
         code.push(event);
@@ -436,6 +456,46 @@ fn notice(
     }
     let notes = crate::notes::waiting(conn, crew, None)?;
     let (rooms, from_owner) = crate::rooms::told::notice(conn, crew, when.0)?;
+    let mut overlaps = Vec::new();
+    for (claim, at, id) in shared_paths(conn, crew, &recipient)? {
+        let issue = crate::issues::find_issue(conn, &id)?;
+        let order: Option<String> = conn.query_row(
+            "SELECT kind FROM events WHERE id=?1 AND issue_id=?2 AND kind IN ('issue.wait_pull','issue.release_pull')",
+            [at,issue.id],|r|r.get(0)).optional()?;
+        if let Some(kind) = order {
+            let waiting = conn.query_row(
+                &format!("SELECT ?1 IN ({})", crate::relations::WAITING_FOR_PULL),
+                [issue.id],
+                |row| row.get::<_, bool>(0),
+            )?;
+            let what = if waiting {
+                "Wait for the other pull request to merge."
+            } else if kind == "issue.wait_pull" {
+                "Your pull request goes first."
+            } else {
+                "The wait for the pull request ended."
+            };
+            words.push(format!(
+                "{id}: {what} Run `non brief {id}` to check the latest changes."
+            ));
+            overlaps.push((claim, at));
+            continue;
+        }
+        let paths = crate::overlaps::overlaps(conn, &issue, crate::Actor::Crew(crew))?;
+        let others = paths
+            .iter()
+            .filter(|o| o.real)
+            .map(|o| o.issue.as_str())
+            .collect::<Vec<_>>();
+        if !others.is_empty() {
+            words.push(format!(
+                "{id} shares files with {} on GitHub. Run `non brief {id}` to see the paths.",
+                others.join(", ")
+            ));
+        }
+        // A vanished or invisible overlap also needs an acknowledgement.
+        overlaps.push((claim, at));
+    }
     let mut pulls = Vec::new();
     let looks = store.pull_looks();
     if !looks.is_empty() {
@@ -453,11 +513,24 @@ fn notice(
             let Some(one) = looks.get(repo, number, &commit, state) else {
                 continue;
             };
-            let status = one.current(when.0, elapsed);
-            if one.heard.get(&(crew, claim)) == Some(&status.verdict) {
+            let rule: nonlinear_wire::MergeRules = serde_json::from_str(&row.get::<_, String>(6)?)?;
+            let status = one.for_team(when.0, elapsed, rule.no_checks);
+            // Even without a next step, the clean status itself says “Ready to merge”.
+            if status.verdict == nonlinear_wire::PullVerdict::Clean
+                && row.get::<_, bool>("stacked")?
+            {
                 continue;
             }
-            let says = status.standing(when.0, Some(&one.details));
+            let action = next_action(row, &rule, status.verdict)?;
+            if one
+                .heard
+                .get(&(crew, claim))
+                .is_some_and(|heard| heard.verdict == status.verdict && heard.action == action)
+            {
+                continue;
+            }
+            let mut says = status.standing(when.0, Some(&one.details));
+            says.push_str(&action);
             words.push(format!("{issue}, pull request {number}. {says}"));
             pulls.push((claim, repo, number, status.looked_at, status.verdict));
             // Keep the last line short even when a claim has many pull requests.
@@ -469,6 +542,7 @@ fn notice(
     drop(looks);
     let rules = crate::house_rules::unheard(conn, crew, recipient.session.as_deref(), said)?;
     if screens.is_empty()
+        && overlaps.is_empty()
         && code.is_empty()
         && pulls.is_empty()
         && news.is_empty()
@@ -477,6 +551,7 @@ fn notice(
         && notes.is_empty()
         && rooms.is_empty()
         && triage.is_empty()
+        && votes.is_empty()
         && rules.rules.is_empty()
     {
         return Ok(None);
@@ -490,6 +565,7 @@ fn notice(
         let by = if from_owner { " from the owner" } else { "" };
         lines.push(format!("{count} {what}{by} in Rooms. Run `non read new`."));
     }
+    lines.extend((!votes.is_empty()).then_some(vote));
     // One that the answer tells of already has no words here.
     let lost = claims.iter().filter(|one| one.about.ended);
     lines.extend(
@@ -524,6 +600,8 @@ fn notice(
     }
     Ok(Some(Notice {
         screens,
+        overlaps,
+        votes,
         code,
         pulls,
         rules: rules.rules,
@@ -598,18 +676,56 @@ impl<'a> Recipient<'a> {
     }
 }
 
+fn shared_paths(
+    conn: &Connection,
+    crew: i64,
+    recipient: &Recipient,
+) -> Result<Vec<(i64, i64, String)>, CoreError> {
+    let mut q=conn.prepare_cached(&format!("SELECT claims.id,claims.overlap_pending,t.prefix||'-'||i.number,{CLAIM_SHIFT}
+        FROM claims JOIN {SHIFTS} s ON s.id=claims.session_id JOIN issues i ON i.id=claims.issue_id
+        JOIN teams t ON t.id=i.team_id WHERE claims.crew_id=?1 AND claims.ended_at IS NULL
+        AND claims.overlap_pending IS NOT NULL AND i.trashed_at IS NULL AND t.trashed_at IS NULL ORDER BY claims.id"))?;
+    let mut rows = q.query([crew])?;
+    let mut result = Vec::new();
+    while let Some(row) = rows.next()? {
+        if recipient.hears(row)? {
+            result.push((row.get(0)?, row.get(1)?, row.get(2)?));
+        }
+        if result.len() == NEWS {
+            break;
+        }
+    }
+    Ok(result)
+}
+
+fn next_action(
+    row: &rusqlite::Row,
+    rule: &nonlinear_wire::MergeRules,
+    verdict: nonlinear_wire::PullVerdict,
+) -> rusqlite::Result<String> {
+    if verdict == nonlinear_wire::PullVerdict::Clean && row.get::<_, bool>(8)? {
+        return Ok(rule.who.next_step(row.get(3)?, row.get(7)?));
+    }
+    Ok(String::new())
+}
+
 fn claimed_pulls() -> String {
     use crate::pulls::LIVE_REPO;
+    use crate::relations::WAITING_FOR_PULL;
+    let approved = crate::git_work::approved("p");
+    let linked = crate::git_work::team_links_repo("p");
     format!(
         "SELECT claims.id, t.prefix || '-' || i.number, repos.github_id, p.number,
-            p.commit_id, p.state, {CLAIM_SHIFT}
+            p.commit_id, p.state, t.merge_rules,{approved},
+            ip.kind IN ('part','finishes') AND p.counts_here AND NOT p.from_outside AND p.into_default AND NOT p.stacked
+            AND i.id NOT IN ({WAITING_FOR_PULL}), p.stacked, {CLAIM_SHIFT}
          FROM claims JOIN {SHIFTS} s ON s.id = claims.session_id
          JOIN issues i ON i.id=claims.issue_id JOIN teams t ON t.id=i.team_id
          JOIN issue_pulls ip ON ip.issue_id=i.id AND ip.kind <> 'not'
          JOIN pull_requests p ON p.id=ip.pull_id JOIN repos ON repos.id=p.repo_id
          WHERE claims.crew_id=?1 AND claims.ended_at IS NULL AND i.trashed_at IS NULL
          AND t.trashed_at IS NULL AND repos.github_id IS NOT NULL AND p.state IN ('open','draft')
-         AND {LIVE_REPO}
+         AND {LIVE_REPO} AND {linked}
          ORDER BY claims.id, p.number"
     )
 }
