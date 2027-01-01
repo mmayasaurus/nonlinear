@@ -24,7 +24,7 @@ import { allEmoji, marksOn, Reactions } from '../yours/reactions.tsx'
 import { useMedia } from '../appearance/wear.ts'
 import { copyLater } from '../copying.ts'
 import { Beside, useMembers } from '../crew/live-crew.tsx'
-import { doingNow } from '../crew/words.ts'
+import { agentNow } from '../crew/there.ts'
 import { FactInFull } from '../find/fact.tsx'
 import { toIssue } from '../files/live.ts'
 import { onTheirWay } from '../files/on-their-way.ts'
@@ -39,7 +39,7 @@ import { useUndoing } from '../shell/undoing.tsx'
 import { Asking } from '../waiting/waiting.tsx'
 import { Become, withProject } from './become.tsx'
 import { RoomTools } from './find.tsx'
-import type { AgentNow, Line, RoomId, RoomPage, RoomView, SaidId, SaidView } from './made-of.ts'
+import type { Line, RoomId, RoomPage, RoomView, SaidId, SaidView } from './made-of.ts'
 import type { RoomsProps } from './props.ts'
 import { Room, Rooms, type RoomProps } from './rooms.tsx'
 import { hasSettled, lineAt, roomHref, roomKey, saidKey } from './words.ts'
@@ -241,15 +241,7 @@ function useRoom({ room, name }: Pick<RoomView, 'room' | 'name'>) {
   const team = row?.team ?? project?.team
   const available = members.filter(({ crew: { teams, teams_in_trash, name } }) =>
     !team || teams.includes(team) || project?.partner_teams?.some((other) => teams.includes(other)) === true || teams.length + teams_in_trash.length === 0 || name === row?.claim?.crew)
-  const all = available.map(({ crew, work }): AgentNow => ({
-    id: crew.id, name: crew.name, family: crew.family, portrait: crew.portrait,
-    doing: { ...doingNow(work, crew.on_shift), questions: work.waiting_on_you },
-    shift: !crew.on_shift ? 'off' : work.has.length ? { working: work.has.map(({ id }) => id) } : 'free',
-    waiting_on_you: work.waiting_on_you > 0, checks: work.checks[0]?.id ?? null,
-    leads: projects.find(({ lead }) => lead === crew.name)?.name ?? null,
-    stuck: work.has.find(({ flags }) => flags.includes('stuck'))?.id ?? null,
-    finished_at: null, used_up: null,
-  }))
+  const all = available.map((member) => agentNow(member, projects))
   const participants = useMemo(() => new Set(page?.participants), [page])
   const agents = all.filter((a) => {
     if (room === 'everyone' || 'project' in room) return true

@@ -1,3 +1,5 @@
+import type { CrewTalk } from '../../wire/CrewTalk.ts'
+import type { TalkChange } from './agent-talk.tsx'
 import type { Talk, TalkNumbers } from '../rooms/made-of.ts'
 
 // "Talk between agents": its four steps and the numbers behind them, in words.
@@ -6,6 +8,12 @@ import type { Talk, TalkNumbers } from '../rooms/made-of.ts'
 const usual: Record<Talk, Pick<TalkNumbers, 'an_hour' | 'rounds'>> = {
   off: { an_hour: 0, rounds: 0 }, little: { an_hour: 6, rounds: 3 }, more: { an_hour: 20, rounds: 6 }, free: { an_hour: null, rounds: null },
 }
+export function changedTalk(from: CrewTalk, change: TalkChange): CrewTalk {
+  if ('everybody' in change) return { ...from, ...change }
+  if ('numbers' in change) return { ...from, numbers: { ...from.numbers, ...change.numbers } }
+  return { ...from, talk: change.talk, numbers: change.talk === 'off' ? from.numbers : { ...from.numbers, ...usual[change.talk] } }
+}
+
 export const stepNames: Readonly<Record<Talk, string>> = { off: 'Off', little: 'A little', more: 'More', free: 'As much as they like' }
 
 const times = (count: number) => (count === 1 ? 'once' : `${String(count)} times`)

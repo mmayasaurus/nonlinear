@@ -17,7 +17,7 @@ use super::pipe::{Event, Link, Process};
 use super::steps::{self, Outcome, Phase, Steps};
 use super::{Heard, Said, Talk, TalkError};
 use crate::Places;
-use crate::chats::runner::Work;
+use crate::chats::runner::{MemoryCheck, Work};
 use crate::programs::allowances;
 
 pub(crate) const NO_LENGTH: &str =
@@ -841,7 +841,11 @@ impl Workspace<'_> {
             })
         {
             Some("Codex didn’t offer a choice for this step alone. Nonlinear declined.")
-        } else if self.work.permit(to, tool, &input, None, ended)?.is_err() {
+        } else if self
+            .work
+            .permit(to, tool, &input, &MemoryCheck::Other, ended)?
+            .is_err()
+        {
             Some("Not allowed.")
         } else {
             None

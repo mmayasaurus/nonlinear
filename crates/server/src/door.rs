@@ -719,12 +719,13 @@ async fn respond(app: &Arc<App>, request: Request, link: Option<&Link>) -> Respo
                 Some(_) => newest_of(app).await,
                 None => None,
             };
-            let (held, filed) = match beside {
-                Some(Beside::Held(held)) => (Some(held), None),
-                Some(Beside::Filed(filed)) => (None, Some(filed)),
-                None => (None, None),
+            let (held, filed, nearly) = match beside {
+                Some(Beside::Next(held, nearly)) => (held, None, nearly),
+                Some(Beside::Filed(filed)) => (None, Some(filed), false),
+                None => (None, None, false),
             };
             let reply = Reply {
+                nearly,
                 ok,
                 held,
                 filed,

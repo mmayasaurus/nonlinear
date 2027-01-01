@@ -4127,6 +4127,7 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::DecideFrom { .. }
         | WindowOp::ListRoom { .. }
         | WindowOp::SeenRoom { .. }
+        | WindowOp::SetCrewTalk { .. }
         | WindowOp::PreviewUndo { .. }
         | WindowOp::ChangeFinding(_)
         | WindowOp::KeepTabs { .. }
@@ -4165,6 +4166,7 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::TextPageLinks { .. }
         | WindowOp::ProjectFiles { .. }
         | WindowOp::History { .. }
+        | WindowOp::CrewTalk
         | WindowOp::Pauses
         | WindowOp::CanGoBack { .. }
         | WindowOp::HistoryTexts { .. }

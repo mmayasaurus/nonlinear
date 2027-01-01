@@ -13768,6 +13768,85 @@
    "expand": "fill",
    "is_interactive": true
   },
+  "KeepInView.dc.html": {
+   "x": 0,
+   "y": 305640,
+   "w": 1440,
+   "h": 900,
+   "title": "A conversation kept in view beside a board",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "KeepInViewSmall.dc.html": {
+   "x": 1520,
+   "y": 305640,
+   "w": 960,
+   "h": 640,
+   "title": "Kept in view, smallest window: a button at the edge",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "KeepInViewOpen.dc.html": {
+   "x": 2560,
+   "y": 305640,
+   "w": 960,
+   "h": 640,
+   "title": "Kept in view, smallest window: the conversation brought up",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "PopOutMenu.dc.html": {
+   "x": 0,
+   "y": 306770,
+   "w": 1440,
+   "h": 900,
+   "title": "Keep in view and Pop out in the menu of a tab",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "PopOutChats.dc.html": {
+   "x": 0,
+   "y": 307900,
+   "w": 1440,
+   "h": 900,
+   "title": "Chats in a small window in front of Nonlinear",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "PopOutDark.dc.html": {
+   "x": 1520,
+   "y": 307900,
+   "w": 1440,
+   "h": 900,
+   "title": "Chats in a small window, dark",
+   "page": "later",
+   "expand": "fill"
+  },
+  "PopOutWaiting.dc.html": {
+   "x": 0,
+   "y": 309030,
+   "w": 1440,
+   "h": 900,
+   "title": "Waiting on you in front of another app",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "LayoutsSet.dc.html": {
+   "x": 0,
+   "y": 310160,
+   "w": 1440,
+   "h": 900,
+   "title": "Preferences > General: what opens, and the saved layouts",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
   "PhoneAdd.dc.html": {
    "x": 0,
    "y": 1074,
@@ -15973,6 +16052,14 @@
   "OpinionsBackDark.dc.html",
   "OpinionsBackSmall.dc.html",
   "OpinionsBuild.dc.html",
+  "KeepInView.dc.html",
+  "KeepInViewSmall.dc.html",
+  "KeepInViewOpen.dc.html",
+  "PopOutMenu.dc.html",
+  "PopOutChats.dc.html",
+  "PopOutDark.dc.html",
+  "PopOutWaiting.dc.html",
+  "LayoutsSet.dc.html",
   "PhoneAdd.dc.html",
   "PhoneScan.dc.html",
   "PhoneDigits.dc.html",

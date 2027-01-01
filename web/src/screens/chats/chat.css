@@ -377,6 +377,7 @@
 
     > button {
       height: auto;
+      min-height: 28px;
       white-space: normal;
       text-align: left;
     }

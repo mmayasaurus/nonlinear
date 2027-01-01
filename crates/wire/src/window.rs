@@ -905,6 +905,11 @@ pub enum WindowOp {
     },
     Finding,
     ChangeFinding(crate::FindingAction),
+    CrewTalk,
+    SetCrewTalk {
+        from: crate::CrewTalk,
+        to: crate::CrewTalk,
+    },
 }
 
 /// All the page may see of a saved key. Both names are outside text.

@@ -15,7 +15,7 @@ import type { Snapshot } from '../../../wire/Snapshot.ts'
 import { Backups } from '../../backups/backups.tsx'
 import { AccountsPage } from '../../crew/accounts-page.tsx'
 import { SampleCrewContext } from '../../../gallery/crew-context.tsx'
-import { CrewPage } from '../../crew/crew-page.tsx'
+import { WhoIsThere } from '../../crew/who-is-there.tsx'
 import { CrewScreen } from '../../crew/head.tsx'
 import { HooksPage } from '../../crew/hooks-page.tsx'
 import type { CrewLinks } from '../../crew/types.ts'
@@ -274,7 +274,7 @@ export function MadeUpCrew({ page }: ScreenProps) {
   if (page === 'worktrees') return <WorktreesInSettings empty={isEmpty} />
   if (page === 'tools') return <ToolsInSettings isEmpty={isEmpty} />
   return (
-    <CrewPage
+    <WhoIsThere
       contextSettings={<SampleCrewContext />}
       members={members}
       retired={isEmpty ? [] : retired}
@@ -289,6 +289,8 @@ export function MadeUpCrew({ page }: ScreenProps) {
       onRetire={nothing}
       onBringBack={nothing}
       folders={{ ask: true, folders: isEmpty ? 0 : 5, waiting: isEmpty ? 0 : 1, href: '/crew/folders' }}
+      talk="little"
+      talkHref="#talk"
     />
   )
 }

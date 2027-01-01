@@ -322,6 +322,9 @@ pub(crate) fn reverse(
             Way::OfferChoice => said
                 .also
                 .push((None, crate::offers::take_back(tx, &event)?)),
+            Way::CrewTalk => said
+                .also
+                .push((None, crate::crew_talk::take_back(tx, &event)?)),
             Way::KeepConversations => said
                 .also
                 .push((None, crate::other_talks::take_back(tx, &event)?)),

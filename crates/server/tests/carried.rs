@@ -235,7 +235,10 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::RunningCounts
             | WindowOp::RunningText { .. }
             | WindowOp::StopRunning { .. } => a_task_is_private_and_a_late_start_cant_bring_it_back,
-            WindowOp::Pauses | WindowOp::WaitingOnYou => what_is_next,
+            WindowOp::CrewTalk
+            | WindowOp::SetCrewTalk { .. }
+            | WindowOp::Pauses
+            | WindowOp::WaitingOnYou => what_is_next,
             WindowOp::PreviewUndo { .. } => what_is_taken_back,
             WindowOp::Chats(_) => what_is_said_in_a_chat,
             WindowOp::AddLink { .. }
@@ -923,6 +926,21 @@ async fn what_is_next() {
     let saved = other.repeat(&other.reader(), yes, ask.clone()).await.ok();
     assert_eq!(other.repeat(&other.reader(), yes, ask).await.ok(), saved);
     assert_eq!(desk.asked().len(), 2);
+    let talk = other
+        .call(&window, json!({"window":"crew_talk"}))
+        .await
+        .ok();
+    let from = &talk["settings"];
+    let mut to = from.clone();
+    to["everybody"] = json!(true);
+    other
+        .call(
+            &window,
+            json!({"window":{"set_crew_talk":{"from":from,"to":to}}}),
+        )
+        .await
+        .ok();
+    assert!(other.store.crew_talk().unwrap().settings.everybody);
     let paused = other.call(&window, json!({"window":"pauses"})).await.ok();
     assert_eq!(paused[0]["what"], "all");
     other

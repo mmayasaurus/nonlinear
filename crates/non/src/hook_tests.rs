@@ -70,6 +70,14 @@ fn each_event_is_told_for_what_it_is() {
             event("SessionEnd", json!({ "reason": "resume" })),
             Some((Report::Ended, false)),
         ),
+        (
+            event("StopFailure", json!({"error":"rate_limit"})),
+            Some((Report::OutOfPlan, false)),
+        ),
+        (
+            event("StopFailure", json!({"error":"other"})),
+            Some((Report::Working, false)),
+        ),
         (event("SessionEnd", json!({})), Some((Report::Ended, false))),
         (
             event("Stop", json!({ "stop_hook_active": false })),
