@@ -17,7 +17,7 @@ export const tellings = [
   { id: 'reaction', name: 'Agent reaction', usual: false, about: 'An agent added an emoji to an issue or comment.' },
   { id: 'automation', name: 'Automation alerts', usual: false, about: 'An automation sends you a message or Nonlinear turns it off after a problem.' },
   { id: 'update_drafted', name: 'Project update drafts', usual: false, about: 'An agent wrote a project update for you to review.' },
-  { id: 'vote_ended', name: 'Estimate vote ended', usual: false, about: 'A vote on an estimate ended, and you can use the result.' },
+  { id: 'vote_ended', name: 'Estimate vote ended', usual: false, about: 'Voting ended. Open the issue to review the results.' },
 ] as const
 
 export type Telling = (typeof tellings)[number]['id']

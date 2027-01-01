@@ -59,7 +59,7 @@ beforeEach(() => {
   buttons.clear()
 })
 
-test('VoteOver tracks Take and Leave it open with useSentIt so refusals do not count as the owner’s doing', async () => {
+test('VoteOver tracks Set estimate and Dismiss results with useSentIt so refusals do not count as the owner’s doing', async () => {
   let settleTake!: { yes: () => void; no: (why: unknown) => void }
   let settleLeave!: { yes: () => void; no: (why: unknown) => void }
   const onTake = vi.fn(() => new Promise<void>((yes, no) => { settleTake = { yes, no } }))
@@ -71,7 +71,7 @@ test('VoteOver tracks Take and Leave it open with useSentIt so refusals do not c
   expect(isOwn?.()).toBe(false)
 
   // While Take 5 is on its way it is the owner's doing; after a refusal it isn't.
-  press('Take 5')
+  press('Set estimate to 5')
   draw(view())
   expect(isOwn?.()).toBe(true)
   await Promise.resolve()
@@ -80,8 +80,8 @@ test('VoteOver tracks Take and Leave it open with useSentIt so refusals do not c
   draw(view())
   expect(isOwn?.()).toBe(false)
 
-  // Same for Leave it open.
-  press('Leave it open')
+  // Same for Dismiss results.
+  press('Dismiss results')
   draw(view())
   expect(isOwn?.()).toBe(true)
   await Promise.resolve()
@@ -90,8 +90,8 @@ test('VoteOver tracks Take and Leave it open with useSentIt so refusals do not c
   draw(view())
   expect(isOwn?.()).toBe(false)
 
-  // Once the server accepts Take 5, it counts as the owner's doing even after pending clears.
-  press('Take 5')
+  // Once the server accepts Set estimate to 5, it counts as the owner's doing even after pending clears.
+  press('Set estimate to 5')
   draw(view())
   await Promise.resolve()
   settleTake.yes()
@@ -100,18 +100,18 @@ test('VoteOver tracks Take and Leave it open with useSentIt so refusals do not c
   expect(isOwn?.()).toBe(true)
 })
 
-test('VoteOver treats an accepted Leave it open as the owner’s doing, and Ask again as not sending', async () => {
+test('VoteOver treats an accepted Dismiss results action as the owner’s doing, and Start another vote… as not sending', async () => {
   const onLeave = vi.fn(() => Promise.resolve())
   const onAskAgain = vi.fn()
   const view = () => <VoteOver result={few} estimates={estimates} crew={crew} onTake={() => Promise.resolve()} onLeave={onLeave} onAskAgain={onAskAgain} />
 
   draw(view())
-  press('Vote again')
+  press('Start another vote…')
   draw(view())
   expect(onAskAgain).toHaveBeenCalledOnce()
   expect(isOwn?.()).toBe(false)
 
-  press('Leave it open')
+  press('Dismiss results')
   await flush()
   draw(view())
   expect(isOwn?.()).toBe(true)

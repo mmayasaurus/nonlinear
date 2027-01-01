@@ -1,10 +1,11 @@
-import { useState, type ReactNode } from 'react'
+import { use, useId, useState, type ReactNode } from 'react'
 import { When } from '../../parts/ago.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { Button } from '../../parts/button.tsx'
 import { useGoesAway, useSentIt } from '../../parts/hanging.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { number } from '../../parts/number.ts'
+import { AllOff } from '../../parts/off.tsx'
 import { Refused } from '../../parts/refused.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
 import { sizeName } from '../estimates/scale.ts'
@@ -34,7 +35,7 @@ export interface VoteOverProps {
   off?: string | undefined
 }
 
-const words = ['', 'One', 'Both', 'All three', 'All four', 'All five', 'All six', 'All seven', 'All eight', 'All nine', 'All ten']
+const words = ['', 'One agent', 'Both', 'All three', 'All four', 'All five', 'All six', 'All seven', 'All eight', 'All nine', 'All ten']
 
 /** How a vote on an estimate ended. It never says an average, and sets nothing by itself. */
 export function VoteOver({ result, skipped = [], estimates, crew, onTake, onLeave, onAskAgain, earlier, off }: VoteOverProps) {
@@ -62,8 +63,16 @@ export function VoteOver({ result, skipped = [], estimates, crew, onTake, onLeav
       })
   }
   const name = (size: number) => sizeName(size, estimates)
-  const take = (size: number, look: 'primary' | 'secondary') => <Button look={look} off={off} isPending={going === size} onPress={send(size, () => onTake(size))}>{`Take ${name(size)}`}</Button>
-  const leave = <Button off={off} isPending={going === 'leave'} onPress={send('leave', onLeave)}>Leave it open</Button>
+  const take = (size: number, look: 'primary' | 'secondary') => <Button look={look} off={off} isPending={going === size} onPress={send(size, () => onTake(size))}>{`Set estimate to ${name(size)}`}</Button>
+  const note = useId()
+  const dismissal = 'Dismissing the results leaves the estimate unchanged.'
+  const unavailable = off ?? use(AllOff)
+  const leave = (
+    <>
+      <Button aria-describedby={note} off={unavailable === undefined ? undefined : `${dismissal} ${unavailable}`} isPending={going === 'leave'} onPress={send('leave', onLeave)}>Dismiss results</Button>
+      <span id={note} className="plan-quiet">{dismissal}</span>
+    </>
+  )
   const no = <Refused what={refused?.how === 'take' ? 'Not set.' : 'That didn’t work.'}>{refused?.why}</Refused>
   const face = (who: string, size: number) => <Portrait key={who} name={whoName(who)} face={crew.find((one) => one.name === who)?.portrait} owner={who === OWNER} size={size} silent />
   const around = (label: string, children: ReactNode) => <section ref={box} tabIndex={-1} data-vote-over aria-label={label} className="vote-over">{children}<EachSaid said={[]} {...{ skipped, estimates, crew }} />{earlier}</section>
@@ -72,12 +81,12 @@ export function VoteOver({ result, skipped = [], estimates, crew, onTake, onLeav
     const { size, said } = result.all_say
     const first = said.find(({ why }) => why.trim() !== '')
     const rest = said.length - 1
-    return around('Voting ended in agreement', (
+    return around(said.length === 1 ? 'Voting ended with one estimate' : 'Voting ended in agreement', (
       <>
         <div className="vote-same">
           <span className="vote-big" aria-hidden="true">{name(size)}</span>
           <div>
-            <h2>{words[said.length] ?? `All ${number(said.length)}`} {said.length === 1 ? 'says' : 'say'} {name(size)}</h2>
+            <h2>{words[said.length] ?? `All ${number(said.length)}`} voted for {name(size)}</h2>
             <span className="vote-faces">{said.map(({ who }) => face(who, 22))}</span>
           </div>
         </div>
@@ -85,23 +94,22 @@ export function VoteOver({ result, skipped = [], estimates, crew, onTake, onLeav
           <div className="vote-why">
             <p><Words>{`“${first.why}”`}</Words></p>
             {/* The number is all that can be told to be the same. Whether their reasons are, nobody has compared. */}
-            <p className="plan-quiet"><Words>{whoName(first.who)}</Words>.{rest > 0 && ` The other ${rest === 1 ? 'one says' : `${rest === 2 ? 'two' : number(rest)} say`} ${name(size)}, too.`}</p>
+            <p className="plan-quiet"><Words>{whoName(first.who)}</Words>.{rest > 0 && ` The other ${rest === 1 ? 'one' : rest === 2 ? 'two' : number(rest)} voted for ${name(size)}, too.`}</p>
           </div>
         )}
         <div className="vote-ways">{take(size, 'primary')}{leave}</div>
         {no}
-        <p className="vote-note plan-quiet">Your choice takes effect only when you confirm.</p>
       </>
     ))
   }
   if ('too_few' in result) {
     const { said, of } = result.too_few
     const voted = said.filter(({ who }) => who !== OWNER).length
-    return around('Voting ended with too few votes', (
+    return around('Voting ended with too few estimates', (
       <>
-        <h2>{said.length === 0 ? 'Nobody voted' : voted === 0 ? 'No agent voted' : `Only ${number(voted)} of ${number(of)} ${voted === 1 ? 'has' : 'have'} voted`}</h2>
+        <h2>{said.length === 0 ? 'No one gave an estimate.' : voted === 0 ? 'No agent gave an estimate.' : `Only ${number(voted)} of ${number(of)} agents gave an estimate.`}</h2>
         <EachSaid {...{ said, estimates, crew }} />
-        <div className="vote-ways">{onAskAgain && <Button look="primary" off={off} onPress={onAskAgain}>Vote again</Button>}{leave}</div>
+        <div className="vote-ways">{onAskAgain && <Button look="primary" off={off} onPress={onAskAgain}>Start another vote…</Button>}{leave}</div>
         {no}
       </>
     ))
@@ -109,10 +117,10 @@ export function VoteOver({ result, skipped = [], estimates, crew, onTake, onLeav
   const { low, high, others: rest } = result.apart
   return around('Voting ended without agreement', (
     <>
-      <h2>They don’t agree</h2>
-      <p className="vote-about">The description may be unclear. Read both explanations first.</p>
+      <h2>The estimates differ.</h2>
+      <p className="vote-about">Compare the lowest and highest estimates and any reasons given.</p>
       <div className="vote-apart">
-        {([[low, 'The lowest'], [high, 'The highest']] as const).map(([{ who, size, why }, what]) => (
+        {([[low, 'Lowest estimate'], [high, 'Highest estimate']] as const).map(([{ who, size, why }, what]) => (
           <section key={what} aria-label={what}>
             <div className="vote-same">
               <span className="vote-big" aria-hidden="true">{name(size)}</span>
@@ -129,9 +137,9 @@ export function VoteOver({ result, skipped = [], estimates, crew, onTake, onLeav
       {no}
       <EachSaid said={rest} {...{ estimates, crew }} />
       <div className="vote-again">
-        {onAskAgain && <Button look="primary" off={off} onPress={onAskAgain}>Edit description and vote again</Button>}
+        {onAskAgain && <Button look="primary" off={off} onPress={onAskAgain}>Edit description and restart voting…</Button>}
         {leave}
-        <span className="plan-quiet">The first round is saved.</span>
+        <span className="plan-quiet">This round is saved.</span>
       </div>
     </>
   ))
@@ -150,8 +158,8 @@ function EachSaid({ said, skipped = [], estimates, crew }: People & { said: read
   )
   return (
     <ul className="vote-others">
-      {said.map(({ who, size, why }) => line(who, <>{who === OWNER ? 'say' : 'says'} <strong>{sizeName(size, estimates)}</strong></>, why))}
-      {skipped.map(({ who, why }) => line(who, 'can’t say', why))}
+      {said.map(({ who, size, why }) => line(who, <>voted for <strong>{sizeName(size, estimates)}</strong></>, why))}
+      {skipped.map(({ who, why }) => line(who, 'skipped the vote', why))}
     </ul>
   )
 }
@@ -180,14 +188,14 @@ export function EarlierVotes({ rounds, all, onWant, ...people }: EarlierVotesPro
   return (
     <div className="vote-earlier">
       {rounds.slice(0, many).map(({ id, ended_at, result, skipped }) => (
-        <section key={id} aria-label="Earlier vote">
+        <section key={id} aria-label="Earlier round">
           <p className="plan-quiet"><When at={ended_at} form="at" /></p>
-          {'too_few' in result && result.too_few.said.length === 0 && <p>Nobody voted</p>}
+          {'too_few' in result && result.too_few.said.length === 0 && <p>No one gave an estimate.</p>}
           <EachSaid said={'all_say' in result ? result.all_say.said : 'apart' in result ? [result.apart.low, result.apart.high, ...result.apart.others] : result.too_few.said} skipped={skipped} {...people} />
         </section>
       ))}
       <div className="vote-ways">
-        {next > 0 && <Button look="quiet" size="small" onPress={() => { show(many + next) }}>{`Show ${number(next)} more ${next === 1 ? 'vote' : 'votes'}`}</Button>}
+        {next > 0 && <Button look="quiet" size="small" onPress={() => { show(many + next) }}>{`Show ${number(next)} earlier ${next === 1 ? 'round' : 'rounds'}`}</Button>}
         {many > 0 && <Button look="quiet" size="small" onPress={() => { show(0) }}>Show fewer</Button>}
       </div>
     </div>

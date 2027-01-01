@@ -63,11 +63,11 @@ export function AskVote({ crew, suggested, today, issues, onAsk, onDone, off }: 
   }
   return (
     <div ref={box} tabIndex={-1} className="vote-ask">
-      <h3>Who votes?</h3>
+      <h3>Who should vote?</h3>
       <ul ref={useNextLine()}>
         {crew.filter(({ name }) => listed.includes(name)).map(({ name, portrait, family }) => (
           <li key={name} data-key={name}>
-            <Tick label={`${name} votes`} hideLabel isSelected={who.includes(name)} onChange={(on) => { setTicked(on ? [...ticked, name] : ticked.filter((one) => one !== name)) }} />
+            <Tick label={`Ask ${name} to vote`} hideLabel isSelected={who.includes(name)} onChange={(on) => { setTicked(on ? [...ticked, name] : ticked.filter((one) => one !== name)) }} />
             <Portrait name={name} face={portrait} size={22} silent />
             <strong><Words>{name}</Words></strong>
             <span className="plan-quiet"><Words>{family}</Words></span>
@@ -76,7 +76,7 @@ export function AskVote({ crew, suggested, today, issues, onAsk, onDone, off }: 
       </ul>
       {rest.length > 0 && (
         <WhileHere returnTo={() => box.current}>{(back) => (
-          <Menu label="Somebody else" returnTo={back} width={230} search={rest.length >= MANY ? 'Agent' : undefined} button={<Button look="quiet" size="small" icon="plus">Somebody else</Button>}>
+          <Menu label="Add agent…" returnTo={back} width={230} search={rest.length >= MANY ? 'Agent' : undefined} button={<Button look="quiet" size="small" icon="plus">Add agent…</Button>}>
             {rest.map(({ name, portrait, family }) => (
               <MenuItem key={name} text={name} icon={<Portrait name={name} face={portrait} size={20} silent />} right={family} onAction={() => { setListed([...listed, name]); setTicked([...ticked, name]) }}>
                 <Words>{name}</Words>
@@ -89,7 +89,7 @@ export function AskVote({ crew, suggested, today, issues, onAsk, onDone, off }: 
       <div ref={times} className="vote-until">
         <Segments<Until>
           label="Voting deadline"
-          choices={[{ id: 'hour', name: '1 hour' }, { id: 'today', name: 'Today' }, ...(until === 'day' ? [{ id: 'day', name: dayInWords(day, today, 'plain') } as const] : []), { id: 'other', name: 'Other…' }, { id: 'none', name: 'No end' }]}
+          choices={[{ id: 'hour', name: '1 hour' }, { id: 'today', name: 'Today' }, ...(until === 'day' ? [{ id: 'day', name: dayInWords(day, today, 'plain') } as const] : []), { id: 'other', name: 'Other…' }, { id: 'none', name: 'No deadline' }]}
           value={until}
           onChange={(to) => {
             if (to === 'other') setPicking(true)
@@ -115,7 +115,7 @@ export function AskVote({ crew, suggested, today, issues, onAsk, onDone, off }: 
         />
       </div>
       <div className="vote-ask-foot">
-        <span className="plan-quiet">{number(who.length)} {who.length === 1 ? 'agent reads' : 'agents read'} {number(issues)} {issues === 1 ? 'issue' : 'issues'}.</span>
+        <span className="plan-quiet">You’re asking {number(who.length)} {who.length === 1 ? 'agent' : 'agents'} to estimate {number(issues)} {issues === 1 ? 'issue' : 'issues'}.</span>
         <Button look="primary" off={off} isPending={isGoing} isDisabled={who.length === 0} onPress={ask}>Start vote</Button>
       </div>
       <Refused what="Not asked.">{refused}</Refused>

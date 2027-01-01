@@ -189,11 +189,11 @@ export function EstimatesLine({ off, ...of }: LineProps<Estimates>) {
       {scale !== 'off' && (
         // Any number has another button. The row goes with the old one, so the focus isn't lost.
         <OnlyWhileOn row key={String(scale === 'any')}>{(back) => (<>
-          <span>Split an issue into parts first if it is above</span>
+          <span>Suggest splitting issues above</span>
           {scale === 'any' ? <AnySplit returnTo={back} value={split_above} estimates={now} off={off} onChange={(to) => { set({ split_above: to }) }} /> : (
             <Picker
               returnTo={back}
-              label="Split it above"
+              label="Suggest splitting above"
               none=""
               caret
               width={130}
@@ -223,7 +223,7 @@ function AnySplit({ returnTo, value, estimates, off, onChange }: { returnTo: Ret
   const around = use(AllOff)
   const isOff = (off ?? around) !== undefined
   return (
-    <Popup label="Split it above" returnTo={returnTo} side="bottom start" width={260} button={<Button size="snug" off={off}><span className="unseen">Split it above: </span>{value === null ? 'Never' : sizeName(value, estimates)}<span className="picker-caret"><Icon name="chevron" size={12} color="mut" /></span></Button>}>
+    <Popup label="Suggest splitting above" returnTo={returnTo} side="bottom start" width={260} button={<Button size="snug" off={off}><span className="unseen">Suggest splitting above: </span>{value === null ? 'Never' : sizeName(value, estimates)}<span className="picker-caret"><Icon name="chevron" size={12} color="mut" /></span></Button>}>
       {(close) => {
         const take = (to: number | null) => {
           if (isOff) return
@@ -232,7 +232,7 @@ function AnySplit({ returnTo, value, estimates, off, onChange }: { returnTo: Ret
         }
         return (
           <div className="team-split">
-            <Steps label="Split it above" estimates={estimates} value={value} isAboveZero onChange={take} />
+            <Steps label="Suggest splitting above" estimates={estimates} value={value} isAboveZero onChange={take} />
             <Button look="quiet" size="small" onPress={() => { take(null) }}>Never</Button>
           </div>
         )

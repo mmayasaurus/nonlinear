@@ -126,7 +126,7 @@ const calls: Record<string, (id: string) => string> = {
   ask_for_vote: () => 'A vote on an estimate',
   vote: (id) => `Your vote on ${id}`,
   end_vote: () => 'The end of a vote',
-  settle_vote: () => 'What comes of a vote',
+  settle_vote: () => 'Dismissing vote results',
   save_automation: () => 'An automation',
   skip_automation: () => 'Skipping a scheduled issue',
   undo_automation: () => 'Undoing automation runs',

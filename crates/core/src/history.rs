@@ -904,20 +904,20 @@ fn words(
         "vote.ask" => people(conn, &side["asked"])?,
         "vote.say" => side["again"].as_bool().map(|again| {
             if again {
-                "A new vote in place of the first"
+                "Changed vote"
             } else {
-                "A vote"
+                "Response to the vote"
             }
             .to_owned()
         }),
         "vote.end" => number("voted")
             .zip(number("of"))
-            .map(|(n, of)| format!("{n} of {of} voted")),
+            .map(|(n, of)| format!("{n} of {of} responded")),
         "vote.settle" => side["settled"].as_bool().map(|settled| {
             if settled {
-                "Estimate left as it is"
+                "Estimate unchanged"
             } else {
-                "Result not used yet"
+                "Awaiting your decision"
             }
             .to_owned()
         }),

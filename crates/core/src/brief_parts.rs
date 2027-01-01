@@ -273,7 +273,10 @@ impl About<'_> {
             lines.push(format!("Estimate: {size}"));
         }
         if let Some((voted, of)) = view.voted {
-            lines.push(format!("Vote on the estimate: {voted} of {of} have voted"));
+            let agents = if of == 1 { "agent has" } else { "agents have" };
+            lines.push(format!(
+                "Vote on the estimate: {voted} of {of} {agents} responded."
+            ));
         }
         if let Some(milestone) = &view.milestone {
             let note: String = self.conn.query_row(

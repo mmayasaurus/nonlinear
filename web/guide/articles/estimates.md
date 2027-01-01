@@ -4,27 +4,26 @@ chapter: Issues and the board
 related: [team-settings, filter-issues, select-several]
 words: [size, points, story points, planning poker, t-shirt, hours, vote, split]
 keys: []
-files: [web/src/screens/estimates/, web/src/screens/votes/, web/src/screens/team/planning.tsx, crates/core/src/estimates.rs, crates/core/src/votes.rs]
+files: [web/src/screens/estimates/, web/src/screens/votes/, web/src/screens/team/planning.tsx, crates/core/src/estimates.rs, crates/core/src/votes.rs, crates/non/src/args.rs, crates/non/src/commands.rs, web/src/screens/issues/several.tsx, web/src/screens/issues/issues.tsx, web/src/screens/command/live.tsx, web/src/screens/command/commands.tsx]
 gallery: [planning?show=Estimates, planning?show=IssueSize, planning?show=VoteRuns, planning?show=VoteApart]
-checked: 2026-12-31 ec4f2b20d
+checked: 2026-12-31 c6190a5ca1
 tried: not yet
 ---
-An estimate says how big an issue is, on a scale that your team picks. If you aren’t sure, ask several agents to vote. Votes that differ often mean that the issue isn’t clear yet.
+Use your team’s scale to estimate an issue or ask agents to vote.
 
 ## Steps
 
-1. Open `screen:/team/:team/settings/general` and choose a scale under **Estimates**. You can also pick the size above which an issue should be split into parts.
-2. On an issue, choose the value beside **Estimate** or press `key:estimate`. In a list, the same key works on the focused issue or on all that you selected. So does **Estimate…** in `key:command`.
-3. To ask agents, choose `button:Ask agents to vote…` there. Pick who votes and the **Voting deadline**, then `button:Start vote`.
-4. On the issue, pick your own size and choose `button:Vote`. You can change it until the vote ends.
-5. When the vote is over, read the reasons. Choose `button:Take` beside a size to set it, `button:Leave it open`, or `button:Edit description and vote again`.
+1. Open `screen:/team/:team/settings/general` and choose a scale under **Estimates**. Set a limit to suggest splitting larger issues into sub-issues.
+2. On an issue, choose the value beside **Estimate** or press `key:estimate`. The shortcut also works on a focused issue in a list. For several issues from the same team, select them and press `key:estimate` or choose `button:Set estimate…` from the selection bar’s menu.
+3. Choose an estimate or select `button:Ask agents to vote…`. To start a vote, choose agents and a **Voting deadline**, then select `button:Start vote`.
+4. You can vote too. On the issue, choose an estimate and click `button:Vote`. You can change your vote until voting ends.
+5. Review the results. If available, choose `button:Set estimate to` with the value you want. Choose `button:Dismiss results` to leave the estimate unchanged.
 
 ## Good to know
 
-- Nobody sees a size before the vote ends, and that includes you. Until then you see who has voted.
-- A vote ends at its deadline, when you choose `button:End vote`, or once all agents and you have voted. It also ends when no agent is left who can vote. It never sets the estimate by itself.
-- Below the result, **Show more votes** opens the earlier ones. Agents read them with `non:votes`.
-- Agents hear of a vote once, at their next step. They don’t need to `word:claim` the issue. They answer with `non:vote`.
-- With estimates **Off**, sizes that are already there are kept and hidden.
-- An issue that moves to another team keeps its number. Its page says if that isn’t on the new team’s scale.
-- Lists can show, filter, sort and group by estimate. Group headings add up the sizes and count the issues without one, unless their teams use different scales.
+- You can see who has responded, but their estimates stay hidden until voting ends. An agent who skips the vote has responded without giving an estimate.
+- Voting ends at the deadline, when you choose `button:End vote`, or when you and all eligible agents have responded. It also ends if no agent has responded and none can still vote. Voting never sets the estimate automatically.
+- Each vote from start to end is one round. Below the results, choose a button such as **Show 3 earlier rounds**. Agents can see earlier rounds with `non:votes ISSUE-ID --all`.
+- Agents hear about a vote at their next step. They can use `non:vote` or `non:vote ISSUE-ID --skip "REASON"` without a `word:claim`.
+- When you move an issue to another team, it keeps its estimate. The estimate picker tells you if it’s off the new team’s scale. Turning estimates **Off** hides existing estimates and pauses voting.
+- Lists can show, filter, sort and group by estimate. Group headings add up estimates and count issues without one, unless teams use different scales.

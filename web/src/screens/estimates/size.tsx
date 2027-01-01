@@ -53,7 +53,7 @@ function AnyNumber({ label, value, onChange, isAboveZero = false, typing, off }:
   const field = (
     <Field
       label={label} hideLabel look="medium" inputMode="decimal" off={off} value={typed} onChange={typing?.onType ?? setWriting}
-      error={typed.trim() === '' || given !== null ? undefined : isAboveZero ? 'Enter a number above 0, such as 8.' : 'Enter a number, such as 3 or 0.5.'}
+      error={typed.trim() === '' || given !== null ? undefined : isAboveZero ? 'Enter a number from 0.01 to 999,999.99, with up to two decimal places.' : 'Enter a number from 0 to 999,999.99, with up to two decimal places.'}
     />
   )
   if (typing) return field
@@ -73,7 +73,7 @@ function AnyNumber({ label, value, onChange, isAboveZero = false, typing, off }:
       }}
     >
       {field}
-      <Button off={off} isDisabled={given === null} onPress={accept}>Set estimate</Button>
+      <Button off={off} isDisabled={given === null} onPress={accept}>{isAboveZero ? 'Set limit' : 'Set estimate'}</Button>
     </div>
   )
 }
@@ -124,7 +124,7 @@ function Pick({ value, estimates, onEstimate, asks = false, onAsked, off, ...vot
   }
   return (
     <Popup
-      label={open?.step === 'ask' ? 'Ask agents to vote' : 'Estimate size'}
+      label={open?.step === 'ask' ? 'Ask agents to vote' : 'Estimate'}
       side="left top"
       returnTo={() => button.current ?? next()}
       width={open?.step === 'ask' ? 340 : 300}
@@ -164,11 +164,11 @@ export function SizeChoices({ value, estimates, onPick, onAsk }: SizeChoicesProp
           <Size value={value} estimates={estimates} />
           <div>
             <h3>{sizeName(value, estimates)} is not on this team’s scale</h3>
-            <p>This issue already had this estimate or came from another team. The estimate stays until you choose a new one.</p>
+            <p>You can keep this estimate or choose one from the team’s scale.</p>
           </div>
         </div>
-      ) : <h3>Estimate size</h3>}
-      <Steps label="Estimate size" estimates={estimates} value={isOdd ? null : value} onChange={onPick} />
+      ) : <h3>Estimate</h3>}
+      <Steps label="Estimate" estimates={estimates} value={isOdd ? null : value} onChange={onPick} />
       <div className="size-more">
         {onAsk && <MayBeOff className="size-line" onPress={onAsk}><Icon name="crew" size={17} />Ask agents to vote…</MayBeOff>}
         <MayBeOff className="size-line" onPress={() => { onPick(null) }}><Icon name="close" size={15} />No estimate</MayBeOff>
@@ -196,7 +196,7 @@ export function TooBig({ value, estimates, onAddSubIssue, onLeave, off }: TooBig
     <section ref={box} aria-label="Too large for one issue" className="size-big">
       <Size value={value} estimates={estimates} />
       <div>
-        <h2>Estimated size is {sizeName(value, estimates)}. Split it into parts first.</h2>
+        <h2>This issue is estimated at {sizeName(value, estimates)}. Consider splitting it into sub-issues.</h2>
         <p>Agents also see this warning before starting. They can still claim the issue.</p>
         <div className="size-ways">
           <Button off={off} onPress={onAddSubIssue}>Add a sub-issue</Button>

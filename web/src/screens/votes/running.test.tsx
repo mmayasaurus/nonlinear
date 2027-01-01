@@ -16,9 +16,9 @@ const vote: RunningVote = {
   mine: null,
 }
 
-test('a vote that runs says who has voted, and that the numbers come at the end', () => {
+test('a vote that runs says who has responded and when estimates become visible', () => {
   const html = renderToStaticMarkup(<VoteRuns vote={vote} estimates={estimates} crew={crew} writing={writing} onVote={noop} onEnd={noop} />)
-  expect(html).toContain('Has voted')
+  expect(html).toContain('Responded')
   expect(html).toContain('Not yet')
-  expect(html).toContain('All estimates stay hidden until voting ends.')
+  expect(html).toContain('You can see who has responded, but their estimates stay hidden until voting ends.')
 })

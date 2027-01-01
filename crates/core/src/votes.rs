@@ -83,7 +83,7 @@ impl Store {
                 let issue = find_issue(tx.conn, id)?;
                 if estimates::are_off(tx.conn, issue.team)? {
                     return Err(CoreError::Invalid(format!(
-                        "The team of {} doesn’t use estimates. Choose a scale in its settings first.",
+                        "Estimates are off for {}’s team. Choose a scale in team settings.",
                         issue.name
                     )));
                 }
@@ -106,12 +106,14 @@ impl Store {
                 }
                 let cant: Option<String> = tx
                     .conn
-                    .prepare_cached(&format!("SELECT name FROM ({ASKED}) WHERE vote_id = ?1 AND NOT can"))?
+                    .prepare_cached(&format!(
+                        "SELECT name FROM ({ASKED}) WHERE vote_id = ?1 AND NOT can"
+                    ))?
                     .query_row([vote], |r| r.get(0))
                     .optional()?;
                 if let Some(name) = cant {
                     return Err(CoreError::Invalid(format!(
-                        "\"{name}\" doesn’t work in the team of {}. Choose somebody else.",
+                        "“{name}” isn’t on {}’s team. Choose another agent.",
                         issue.name
                     )));
                 }
@@ -199,7 +201,7 @@ impl Store {
     /// Leaves the estimate as it is. The result goes from the page of the issue and stays in its
     /// history. Owner only.
     pub fn settle_vote(&self, ctx: &Ctx, vote: i64) -> Result<Vec<i64>, CoreError> {
-        owners(ctx, "Only the owner can decide what comes of a vote.")?;
+        owners(ctx, "Only the owner can dismiss vote results.")?;
         self.write(ctx, "settle_vote", &vote, |tx| {
             let since = newest_event(tx.conn)?;
             let (_, ended) = there(tx.conn, vote)?;
@@ -292,7 +294,12 @@ fn there(conn: &Connection, vote: i64) -> Result<(i64, bool), CoreError> {
         |r| Ok((r.get(0)?, r.get(1)?)),
     )
     .optional()?
-    .ok_or_else(|| CoreError::NotFound("This vote isn’t there any more.".into()))
+    .ok_or_else(|| {
+        CoreError::NotFound(
+            "This vote is no longer available. Check whether the issue or its team is in Trash."
+                .into(),
+        )
+    })
 }
 
 /// How many of those asked have voted, and how many they are: whoever can vote, or has.
@@ -591,9 +598,9 @@ pub(crate) fn take_back(tx: &Tx, event: &Event) -> Result<String, CoreError> {
     let settled = event.before["settled"] == true;
     settle(tx, vote, settled)?;
     Ok(if settled {
-        "Left the estimate as it is."
+        "Dismissed the vote results. The estimate is unchanged."
     } else {
-        "Restored the result of the vote."
+        "Restored the vote results."
     }
     .into())
 }
@@ -655,14 +662,20 @@ pub(crate) fn notice(conn: &Connection, crew: i64) -> Result<(Vec<i64>, String),
             [issue],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
-        let sizes = estimates::of_team(conn, team)?.steps_in_words();
+        let estimates = estimates::of_team(conn, team)?;
+        let sizes = estimates.steps_in_words();
+        let choice = if estimates.scale == nonlinear_wire::Scale::Any {
+            format!("Choose {sizes}.")
+        } else {
+            format!("Choose from {sizes}.")
+        };
         format!(
-            "Vote on the size of {id}: {sizes}. Read it with `non view {id}`, then run `non vote {id} \
-             SIZE --why \"REASON\"`. You need no claim."
+            "Estimate {id}. {choice} Read the issue with `non view {id}`, then run `non vote {id} \
+             SIZE --why \"REASON\"`. You don’t need to claim the issue."
         )
     } else {
         format!(
-            "{} issues need your vote on their size. Run `non votes`. You need no claim.",
+            "You’ve been asked to vote on estimates for {} issues. Run `non votes`. You don’t need to claim the issues.",
             new.len()
         )
     };

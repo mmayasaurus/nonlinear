@@ -77,7 +77,7 @@ pub(crate) fn warnings(about: &About, overlaps: &[Overlap]) -> Result<Vec<Entry>
         && estimates.is_too_big(size)
     {
         warnings.push(format!(
-            "The estimate is {}. Split it into parts first if you can. You can still claim it.",
+            "This issue is estimated at {}. Consider splitting it into sub-issues. You can still claim it.",
             estimates.name(size)
         ));
     }

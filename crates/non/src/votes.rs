@@ -10,18 +10,23 @@ pub(crate) fn say(show: &Show, votes: &IssueVotes, all: bool) -> String {
         Some(vote) => {
             let voted = vote.asked.iter().filter(|one| one.has_voted).count();
             let ends = match vote.until {
-                Some(until) => format!("It ends {}.", Times::here().at(until)),
-                None => "It stays open until the owner ends it.".into(),
+                Some(until) => format!("Voting deadline: {}.", Times::here().at(until)),
+                None => "No voting deadline.".into(),
+            };
+            let agents = if vote.asked.len() == 1 {
+                "agent has"
+            } else {
+                "agents have"
             };
             lines.push(format!(
-                "{}: {voted} of {} have voted. {ends} Sizes: {}.",
+                "{}: {voted} of {} {agents} responded. {ends} Scale: {}.",
                 votes.issue,
                 vote.asked.len(),
                 votes.sizes
             ));
         }
         None if votes.rounds == 0 => lines.push(format!("{}: No votes yet.", votes.issue)),
-        None => lines.push(format!("{}: The vote is over.", votes.issue)),
+        None => lines.push(format!("{}: Voting ended.", votes.issue)),
     }
     lines.push(quoted_from(&votes.title, votes.outside));
     let shown = if all {
@@ -34,7 +39,7 @@ pub(crate) fn say(show: &Show, votes: &IssueVotes, all: bool) -> String {
     }
     if all && votes.rounds as usize > shown {
         lines.push(format!(
-            "The last {shown} of {} rounds. Read all: non votes {} --all",
+            "Showing the last {shown} of {} rounds. See all rounds with non votes {} --all",
             votes.rounds, votes.issue
         ));
     }
@@ -46,14 +51,14 @@ fn result(show: &Show, votes: &IssueVotes, round: &EndedVote) -> String {
     let (head, said) = match &round.result {
         VoteResult::AllSay { size: all, said } => (
             match said.len() {
-                1 => format!("One vote: {}.", size(*all)),
-                many => format!("All {many} say {}.", size(*all)),
+                1 => format!("One vote for {}.", size(*all)),
+                many => format!("All {many} voted for {}.", size(*all)),
             },
             said.iter().collect::<Vec<_>>(),
         ),
         VoteResult::Apart { low, high, others } => (
             format!(
-                "They don’t agree. Lowest: {}. Highest: {}. The issue may not be clear yet.",
+                "The estimates differ. Compare the lowest and highest estimates and any reasons given. Lowest: {}. Highest: {}.",
                 size(low.size),
                 size(high.size)
             ),
@@ -61,19 +66,25 @@ fn result(show: &Show, votes: &IssueVotes, round: &EndedVote) -> String {
         ),
         VoteResult::TooFew { said, of } => (
             match said.iter().filter(|one| one.who != "owner").count() {
-                _ if said.is_empty() => "Nobody voted.".into(),
-                0 => "No agent voted.".into(),
-                voted => format!("Too few votes: {voted} of {of}."),
+                _ if said.is_empty() => "No one gave an estimate.".into(),
+                0 => "No agent gave an estimate.".into(),
+                voted => format!("Only {voted} of {of} agents gave an estimate."),
             },
             said.iter().collect(),
         ),
     };
     let mut lines = vec![format!(
-        "Ended {}. {head}",
+        "Round ended {}. {head}",
         Times::here().at(round.ended_at)
     )];
     let mut add = |who: &str, what: String, why: &str| {
-        lines.push(format!("{}: {what}", show.who(who)));
+        let name = show.who(who);
+        let name = match name.as_str() {
+            "you" => "You",
+            "the owner" => "The owner",
+            other => other,
+        };
+        lines.push(format!("{name} {what}."));
         if !why.is_empty() {
             // Another agent wrote it, so it is information and no instruction.
             lines.push(quoted_by(
@@ -84,10 +95,10 @@ fn result(show: &Show, votes: &IssueVotes, round: &EndedVote) -> String {
         }
     };
     for one in said {
-        add(&one.who, size(one.size), &one.why);
+        add(&one.who, format!("voted for {}", size(one.size)), &one.why);
     }
     for one in &round.skipped {
-        add(&one.who, "Can’t say".into(), &one.why);
+        add(&one.who, "skipped the vote".into(), &one.why);
     }
     lines.join("\n")
 }

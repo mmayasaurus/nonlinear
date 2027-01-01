@@ -395,7 +395,10 @@ impl Show {
             line.push_str(&format!(" Estimate {size}."));
         }
         if let Some((voted, of)) = issue.voted {
-            line.push_str(&format!(" {voted} of {of} have voted on its size."));
+            let agents = if of == 1 { "agent has" } else { "agents have" };
+            line.push_str(&format!(
+                " Vote on the estimate: {voted} of {of} {agents} responded."
+            ));
         }
         let finished = issue.finished_at.is_some();
         match &issue.claim {

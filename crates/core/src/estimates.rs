@@ -48,7 +48,7 @@ pub(crate) fn in_words(estimates: &Estimates) -> String {
     }
     .to_owned()
         + &match estimates.split_above {
-            Some(most) => format!(" · Split above {}", estimates.name(most)),
+            Some(most) => format!(" · Suggest splitting above {}", estimates.name(most)),
             None => String::new(),
         }
 }

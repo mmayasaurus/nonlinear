@@ -19,7 +19,7 @@ export function goneFrom(
   const voted = voteOfDraft(name)
   if (voted) {
     if (vote === undefined || voted.vote === vote) return null
-    return voted.kind === 'why' ? 'a reason for your size, in a vote that is over' : 'your size, in a vote that is over'
+    return voted.kind === 'why' ? 'your reason for an estimate in a vote that’s no longer open' : 'your estimate in a vote that’s no longer open'
   }
   const ask = askOfDraft(name)
   if (ask !== null) return issue.asks.some(({ id, answer }) => id === ask && answer === null) ? null : 'an answer to a question that is answered now'
@@ -45,7 +45,7 @@ export function placeInWords(name: string): string {
   const checked = checkOfDraft(name)
   if (checked) return checked.kind === 'check' ? 'what you saw, when you checked it' : 'what is missing, when you checked it'
   const voted = voteOfDraft(name)
-  if (voted) return voted.kind === 'why' ? 'a reason for your size, in a vote' : 'your size, in a vote'
+  if (voted) return voted.kind === 'why' ? 'your reason for an estimate in a vote' : 'your estimate in a vote'
   if (/^(new )?line\b/.test(name)) return 'in a line of Done means'
   if (/^tick /.test(name)) return 'what you saw, for a line of Done means'
   if (/^comment/.test(name)) return 'in a comment'

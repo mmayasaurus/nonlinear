@@ -939,11 +939,13 @@ impl Ready {
                     why: why.clone().or(skip.clone()).unwrap_or_default(),
                 },
                 |_, taken: VoteTaken| {
+                    let action = if skip.is_some() { "skipped the vote" } else { "voted" };
                     if taken.ended {
-                        return format!("You voted on {id}, and the vote is over. Read the result with {non} votes {id}");
+                        return format!("You {action} on {id}. Voting ended. See the results with {non} votes {id}");
                     }
+                    let agents = if taken.of == 1 { "agent has" } else { "agents have" };
                     format!(
-                        "You voted on {id}. {} of {} have voted. You can vote again until the vote ends.",
+                        "You {action} on {id}. {} of {} {agents} responded. You can vote again until voting ends.",
                         taken.voted, taken.of
                     )
                 },

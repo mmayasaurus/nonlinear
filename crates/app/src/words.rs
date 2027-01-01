@@ -86,7 +86,7 @@ fn happened(one: &MacNotice) -> String {
         InboxKind::WentInCircles => "Two agents need your help in Rooms".into(),
         InboxKind::Automation => "Automation".into(),
         InboxKind::UpdateDrafted => format!("{who} drafted a project update"),
-        InboxKind::VoteEnded => "A vote on an estimate ended".into(),
+        InboxKind::VoteEnded => "Voting ended. Open the issue to review the results.".into(),
         InboxKind::Triage => "New in Triage".into(),
         InboxKind::PullMerged => "A pull request was merged".into(),
         // Never told: this version has no words for it.

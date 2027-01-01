@@ -77,5 +77,5 @@ export const sizeIn = (known: Teams, size: number) => [...new Set([...scalesOf(k
 export function scaleName(estimates: Estimates): string {
   if (estimates.scale === 'off') return 'off'
   const steps = estimates.scale === 'any' ? 'any number' : stepsOf(estimates).map(({ name }) => name).join(', ')
-  return estimates.split_above === null ? steps : `${steps}, split above ${sizeName(estimates.split_above, estimates)}`
+  return estimates.split_above === null ? steps : `${steps}, suggest splitting above ${sizeName(estimates.split_above, estimates)}`
 }

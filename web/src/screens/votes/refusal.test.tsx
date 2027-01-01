@@ -95,7 +95,7 @@ test('any number is voted as it is typed, and the latest vote stands there while
   expect(buttons.has('Set estimate')).toBe(false)
 })
 
-test('VoteRuns shows the server’s refusal for Vote and End it now, and clears it on the next try', async () => {
+test('VoteRuns shows the server’s refusal for Vote and End vote, and clears it on the next try', async () => {
   let rejectVote!: (why: unknown) => void
   let resolveEnd!: () => void
   const onVote = vi.fn(() => new Promise<undefined>((_, no) => { rejectVote = no }))
@@ -178,10 +178,10 @@ test('AskVote shows the server’s refusal and keeps the dialog open until a lat
 })
 
 for (const [label, result, buttonName, expectedWhat] of [
-  ['all_say take', { all_say: { size: 5, said: [{ who: 'agent-a', size: 5, why: 'Small.' }] } }, 'Take 5', 'Not set.'],
-  ['all_say leave', { all_say: { size: 5, said: [{ who: 'agent-a', size: 5, why: 'Small.' }] } }, 'Leave it open', 'That didn’t work.'],
-  ['too_few leave', { too_few: { said: [], of: 2 } }, 'Leave it open', 'That didn’t work.'],
-  ['apart take', { apart: { low: { who: 'agent-a', size: 3, why: 'One file.' }, high: { who: 'agent-b', size: 8, why: 'Two.' }, others: [] } }, 'Take 8', 'Not set.'],
+  ['all_say take', { all_say: { size: 5, said: [{ who: 'agent-a', size: 5, why: 'Small.' }] } }, 'Set estimate to 5', 'Not set.'],
+  ['all_say leave', { all_say: { size: 5, said: [{ who: 'agent-a', size: 5, why: 'Small.' }] } }, 'Dismiss results', 'That didn’t work.'],
+  ['too_few leave', { too_few: { said: [], of: 2 } }, 'Dismiss results', 'That didn’t work.'],
+  ['apart take', { apart: { low: { who: 'agent-a', size: 3, why: 'One file.' }, high: { who: 'agent-b', size: 8, why: 'Two.' }, others: [] } }, 'Set estimate to 8', 'Not set.'],
 ] satisfies [string, VoteResult, string, string][]) {
   test(`VoteOver (${label}) shows the server’s refusal and clears it on the next try`, async () => {
     const onTake = vi.fn<() => Promise<void>>().mockRejectedValueOnce(new Error('The server said no.')).mockResolvedValueOnce()

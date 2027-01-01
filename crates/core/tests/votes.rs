@@ -44,7 +44,10 @@ fn a_scale_holds_what_is_chosen_and_keeps_what_was_there() {
     let changed = set(&b, &id, Field::Estimate, json!(7), json!(8)).unwrap();
     assert_eq!(view(&id).size.as_deref(), Some("XL"));
     let brief = b.store.brief(&owner_ctx(), &id, None).unwrap();
-    assert!(brief.contains("Estimate: XL") && brief.contains("The estimate is XL. Split it"));
+    assert!(
+        brief.contains("Estimate: XL")
+            && brief.contains("This issue is estimated at XL. Consider splitting it")
+    );
     // What was there before the scale can always come back.
     b.store.undo(&owner_ctx(), changed[0], None).unwrap();
     assert_eq!(view(&id).estimate, Some(7.0));
@@ -88,7 +91,7 @@ fn a_vote_goes_from_the_question_to_an_estimate_that_somebody_sets() {
         ask(None)
             .unwrap_err()
             .to_string()
-            .contains("doesn’t use estimates")
+            .contains("Estimates are off")
     );
     scale(&b, "TST", json!({ "scale": "fibonacci" }));
     let first = ask(Some(b.clock.now() + 60_000)).unwrap()[0];
@@ -113,7 +116,7 @@ fn a_vote_goes_from_the_question_to_an_estimate_that_somebody_sets() {
     };
     let heard = hears(&agents[0]).unwrap();
     assert!(
-        heard.contains("Vote on the size of TST-1: 1, 2, 3, 5 or 8."),
+        heard.contains("Estimate TST-1. Choose from 1, 2, 3, 5 or 8."),
         "{heard}"
     );
     assert_eq!(hears(&agents[0]), None);
@@ -200,8 +203,8 @@ fn a_vote_goes_from_the_question_to_an_estimate_that_somebody_sets() {
     // The same for leaving it, and each way says what it did.
     let mut event = b.store.settle_vote(&owner_ctx(), second).unwrap()[0];
     for says in [
-        "Restored the result of the vote.",
-        "Left the estimate as it is.",
+        "Restored the vote results.",
+        "Dismissed the vote results. The estimate is unchanged.",
     ] {
         let undone = b.store.undo(&owner_ctx(), event, None).unwrap();
         assert_eq!(undone.message, says);

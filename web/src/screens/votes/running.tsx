@@ -43,7 +43,7 @@ function Inside({ vote: { id, until, asked, mine }, estimates, crew, writing, on
   // It can end by itself while somebody chooses or writes here. What came of it has the focus then.
   const box = useGoesAway<HTMLElement>(() => document.querySelector<HTMLElement>('[data-vote-over]') ?? document.querySelector<HTMLElement>('[data-fact=estimate] button'), sentIt.isOwn)
   const [refused, setRefused] = useState<{ how: 'vote' | 'end'; why: string } | null>(null)
-  const ends = useClock((now) => until === null ? 'Voting stays open until you end it.' : `It ends ${dayAt(until) === dayAt(now) ? `at ${when(until, now, 'time')}` : `on ${when(until, now, 'at')}`}.`)
+  const ends = useClock((now) => until === null ? 'No voting deadline.' : `Voting deadline: ${when(until, now, dayAt(until) === dayAt(now) ? 'time' : 'at')}.`)
   const voted = asked.filter(({ has_voted }) => has_voted).length
   const chosen = writing.drafts[sizeDraft(id)]?.text
   /** What was chosen here. Nothing is, before somebody does. */
@@ -74,14 +74,14 @@ function Inside({ vote: { id, until, asked, mine }, estimates, crew, writing, on
   return (
     <section ref={box} tabIndex={-1} data-vote-runs aria-label="Vote on the estimate" className="vote">
       <h2>Vote on the estimate</h2>
-      <p className="plan-quiet">{number(voted)} of {number(asked.length)} {asked.length === 1 ? 'agent has' : 'agents have'} voted. {ends}</p>
+      <p className="plan-quiet">{number(voted)} of {number(asked.length)} {asked.length === 1 ? 'agent has' : 'agents have'} responded. {ends}</p>
       <ul>
         {asked.map(({ crew: name, has_voted }) => (
           <li key={name}>
             <Portrait name={name} face={crew.find((one) => one.name === name)?.portrait} size={22} silent />
             <strong><Words>{name}</Words></strong>
             {has_voted
-              ? <span className="vote-has"><Icon name="check" size={15} color="done" />Has voted</span>
+              ? <span className="vote-has"><Icon name="check" size={15} color="done" />Responded</span>
               : <span className="vote-has plan-quiet">Not yet</span>}
           </li>
         ))}
@@ -91,13 +91,13 @@ function Inside({ vote: { id, until, asked, mine }, estimates, crew, writing, on
         <WhileHere key={String(estimates.scale === 'any')} returnTo={() => box.current}>
           <Steps label="Your estimate" estimates={estimates} value={size} off={off} onChange={(to) => { choose(String(to)) }} typing={{ text: chosen ?? String(mine?.size ?? ''), onType: choose }} />
         </WhileHere>
-        <Field label="Why?" hideLabel look="medium" placeholder="Reason (optional)" off={off} value={why} onChange={(text) => { sentIt.typed(); writing.write(whyDraft(id), text) }} />
+        <Field label="Reason (optional)" hideLabel look="medium" placeholder="Reason (optional)" off={off} value={why} onChange={(text) => { sentIt.typed(); writing.write(whyDraft(id), text) }} />
         <div className="vote-ways">
           <Button
             look="primary"
             isDisabled={size === null}
             isPending={going === 'vote'}
-            off={off ?? (isSame ? 'You’ve already submitted this vote. Choose another size or edit your explanation.' : undefined)}
+            off={off ?? (isSame ? 'You’ve already submitted this vote. Choose another estimate or edit your reason.' : undefined)}
             onPress={() => {
               if (size === null) return
               send('vote', () => onVote(id, size, why), () => {
@@ -112,7 +112,7 @@ function Inside({ vote: { id, until, asked, mine }, estimates, crew, writing, on
         </div>
         <Refused what={refused?.how === 'end' ? 'Not ended.' : 'Not sent.'} isKept={refused?.how === 'vote' && why.trim() !== ''}>{refused?.why}</Refused>
       </div>
-      <p className="vote-note plan-quiet">All estimates stay hidden until voting ends.</p>
+      <p className="vote-note plan-quiet">You can see who has responded, but their estimates stay hidden until voting ends.</p>
     </section>
   )
 }

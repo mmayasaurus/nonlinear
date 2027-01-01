@@ -207,9 +207,9 @@ pub(crate) enum Command {
         #[arg(help = "E.g. 30s or 5m", long = "for", value_name = "TIME")]
         duration: Option<String>,
     },
-    /// Answers, checks, then work. Urgent first, waiting projects last, then current cycle, priority, current milestone, oldest first
+    /// Answers, checks, then work. Urgent issues come first. Within each urgency group, waiting projects come last. Ties go by current cycle, priority, current milestone, then oldest issue
     #[command(
-        about = "Answers, checks, work. Urgent first. Waiting projects last per group. Then current cycle, priority, current milestone, oldest",
+        about = "Answers, checks, then work. Urgent issues come first. Within each urgency group, waiting projects come last. Ties go by current cycle, priority, current milestone, then oldest issue",
         after_help = "Example:\n  non next --area \"voice input\""
     )]
     Next {
@@ -230,32 +230,32 @@ pub(crate) enum Command {
     /// Initiatives and dates
     #[command(after_help = "Example:\n  non roadmap")]
     Roadmap,
-    /// See which issues need your vote on their size, or the votes on one
+    /// List issues awaiting your vote or show voting results for one issue
     #[command(
-        after_help = "Nobody sees a size before the vote ends.\n\nExample:\n  non votes ABC-12"
+        after_help = "Other people’s estimates stay hidden until voting ends.\n\nExample:\n  non votes ABC-12"
     )]
     Votes {
-        /// The issue. Leave it out for all that wait for you
+        /// Omit the issue ID to list pending votes
         id: Option<String>,
-        /// Every round, not only the last ten
+        /// Show all rounds instead of the last ten
         #[arg(long, requires = "id")]
         all: bool,
     },
-    /// Say how big an issue is, if you were asked. You need no claim
+    /// Vote on an issue’s estimate when you were asked. No claim needed
     #[command(
-        after_help = "Vote again to change it, until the vote ends. Nobody sees a size before that.\n\n\
+        after_help = "You can change your vote until voting ends. Other people’s estimates stay hidden until then.\n\n\
                       Example:\n  non vote ABC-12 5 --why \"Two screens and a table\""
     )]
     Vote {
         /// The issue
         id: String,
-        /// A size on the team’s scale
+        /// An estimate on the team’s scale
         #[arg(value_name = "SIZE", value_parser = estimate, required_unless_present = "skip", conflicts_with = "skip")]
         size: Option<f64>,
-        /// Why it is that big
+        /// Explain your estimate
         #[arg(long, value_name = "TEXT", conflicts_with = "skip")]
         why: Option<String>,
-        /// Say that you can’t tell, and why
+        /// Skip the vote and explain why
         #[arg(long, value_name = "TEXT")]
         skip: Option<String>,
     },
@@ -753,7 +753,7 @@ Example:
         /// YYYY-MM-DD
         #[arg(long, value_name = "DAY")]
         due: Option<String>,
-        /// Size on the team’s scale
+        /// Estimate on the team’s scale
         #[arg(long, value_name = "NUMBER", value_parser = estimate)]
         estimate: Option<f64>,
         /// A label
@@ -856,8 +856,8 @@ pub(crate) struct Edits {
     /// YYYY-MM-DD
     #[arg(long, value_name = "DAY")]
     pub due: Option<String>,
-    /// How big it is, on the scale of its team. A size such as L is the number that it stands for
-    #[arg(help = "Size on the team’s scale", long, value_name = "NUMBER", value_parser = estimate)]
+    /// Estimate on the team’s scale. You can enter a size such as L or its number
+    #[arg(help = "Estimate on the team’s scale", long, value_name = "NUMBER", value_parser = estimate)]
     pub estimate: Option<f64>,
     /// The part of the product it is about
     #[arg(long, value_name = "AREA")]

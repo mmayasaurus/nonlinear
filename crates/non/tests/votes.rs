@@ -166,17 +166,17 @@ fn no_number_gets_out_before_the_vote_is_over() {
     assert!(
         heard
             .err
-            .contains("Vote on the size of TST-1: a number from 0 up."),
+            .contains("Estimate TST-1. Choose a number from 0 up."),
         "{heard:?}"
     );
     assert!(
-        !a.non(&["next"]).err.contains("Vote on"),
+        !a.non(&["next"]).err.contains("Estimate TST-1."),
         "it was told twice"
     );
     let streamed = stream(&server, &key);
     let said = a.does(&["vote", &id, SAID[0], "--why", SAID[1]]);
     assert!(
-        said.starts_with("You voted on TST-1. 1 of 2 have voted."),
+        said.starts_with("You voted on TST-1. 1 of 2 agents have responded."),
         "{said}"
     );
     team.owner(json!({ "vote": { "id": id, "size": 314159.5, "why": OWNER_SAID[1] } }));
@@ -215,8 +215,7 @@ fn no_number_gets_out_before_the_vote_is_over() {
     assert_eq!(has(&all), [""; 0]);
     let shown = team.real(&a.does(&["view", &id]));
     assert!(
-        team.plain(&shown)
-            .contains("1 of 2 have voted on its size."),
+        team.plain(&shown).contains("1 of 2 agents have responded."),
         "{shown}"
     );
 
@@ -244,7 +243,7 @@ fn no_number_gets_out_before_the_vote_is_over() {
     // Once it is over, everybody reads all of it.
     team.owner(json!({ "owner": { "end_vote": { "vote": vote } } }));
     let over = b.does(&["votes", &id]);
-    assert!(over.contains("They don’t agree."), "{over}");
+    assert!(over.contains("The estimates differ."), "{over}");
     let after = every_way_out(&server, &team, &key, &id);
     let after = has(&after);
     assert!(

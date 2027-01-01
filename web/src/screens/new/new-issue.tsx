@@ -1173,7 +1173,7 @@ function Picks({ draft, set, basics, more, cycles }: PicksProps) {
         choices={[{ id: 0, name: 'No cycle' }, ...cycles]} value={cycles.find(({ id }) => id === draft.cycle)?.id ?? null}
         onChange={(id) => { set({ cycle: id || null }) }} />}
       {scale && (
-        <Popup label="Estimate size" side="bottom start" width={300} button={
+        <Popup label="Estimate" side="bottom start" width={300} button={
           <Button size="snug" icon="number" look={draft.estimate === undefined ? 'quiet' : 'secondary'}>
             {draft.estimate === undefined ? 'Estimate' : <><span className="unseen">Estimate: </span>{sizeName(draft.estimate, scale)}</>}
           </Button>
