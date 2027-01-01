@@ -113,7 +113,7 @@ export function whoOf({ kind, row, by }: SearchHit): string | undefined {
 }
 
 /** Of anything else it is the shared brain's. */
-export const leads: Record<string, IconName | undefined> = { issue: 'todo', comment: 'comment', file: 'file', page: 'docs', folder_note: 'folder', chat: 'comment', code_note: 'comment' }
+export const hitIcons: Record<string, IconName | undefined> = { issue: 'todo', comment: 'comment', file: 'file', page: 'docs', folder_note: 'folder', chat: 'comment', code_note: 'comment' }
 
 export const reasons: Record<FindHit['why'], string> = {
   words: 'Same words',

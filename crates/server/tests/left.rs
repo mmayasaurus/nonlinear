@@ -69,6 +69,10 @@ fn everything_that_a_real_one_makes_says_that_there_was_a_database() {
     window
         .asks(&json!({ "keep_lately": { "address": "/waiting" } }))
         .ok();
+    window
+        .asks(&json!({"keep_tabs": {"window": 0, "layout": {"active": 1,
+        "tabs": [{"id": 1, "entries": ["/waiting"], "at": 0, "pinned": false}]}}}))
+        .ok();
     let data = window.store.dir().to_owned();
     until("a backup", || has_a_backup(&data.join("backups")));
     // Copied once nothing in there changes any more. Only these two go when a server stops in
@@ -114,6 +118,7 @@ fn everything_that_a_real_one_makes_says_that_there_was_a_database() {
         "files",
         "keys.json",
         "lately.json",
+        "tabs.json",
         "owner.key",
         "read.key",
         SERVER_FILE,

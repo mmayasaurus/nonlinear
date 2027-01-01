@@ -7,6 +7,8 @@ import { articles } from '../../guide/articles.ts'
 import { Icon } from '../../icons/icon.tsx'
 import { Flag, FromOutside, StatusMark } from '../../icons/marks.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
+import { ActionDots, Actions } from '../../parts/actions/actions.tsx'
+import { FoundFileLines } from '../../parts/actions/file.tsx'
 import { When } from '../../parts/ago.tsx'
 import { Button, IconButton } from '../../parts/button.tsx'
 import { Empty } from '../../parts/empty.tsx'
@@ -30,8 +32,10 @@ import { useRowMenu, type RowActions } from '../issues/row-menu.tsx'
 import { nothingKnown } from '../issues/view.ts'
 import { flagsOf } from '../issues/flags.ts'
 import { FlagWords } from '../issues/words.tsx'
+import { Around } from '../shell/around.ts'
+import { leadsTo } from './leads.ts'
 import { MoreFrom } from './short-list.tsx'
-import { aboutFile, countOf, hitChoices, inGroups, leads, nameOf, reasons, saidBy, titleOf, whatShows, whoOf, type Found as FoundHits, type HitChoice, type SearchHit } from './hits.ts'
+import { aboutFile, countOf, hitChoices, inGroups, hitIcons, nameOf, reasons, saidBy, titleOf, whatShows, whoOf, type Found as FoundHits, type HitChoice, type SearchHit } from './hits.ts'
 import { ByWords, CheckedHere, Closest, Preview } from './preview.tsx'
 import './search.css'
 
@@ -70,6 +74,7 @@ export interface SearchProps {
 /** Search, as a whole page. */
 export function Search({ words, onWords, found, problem, marked, onMark, crew, onOpen, onNewIssue, onLeave, issues, ...props }: SearchProps) {
   const today = useToday()
+  const isBuilt = use(Around)?.isBuilt ?? (() => true)
   const [ownChoice, setOwnChoice] = useState<HitChoice>('all')
   const choice = props.choice ?? ownChoice
   const setChoice = props.onChoice ?? setOwnChoice
@@ -133,8 +138,8 @@ export function Search({ words, onWords, found, problem, marked, onMark, crew, o
   const returnTo = () => field.current
   const menu = useRowMenu({
     ...issues, shown, returnTo, known: issues?.known ?? nothingKnown,
-    onOpen: (id) => {
-      const result = issueResults.find(({ hit }) => hit.id === id)
+    onOpen: (id, key) => {
+      const result = issueResults.find((one) => one.hit.id === id && one.key === key)
       if (result) onOpen(result.hit)
     },
   })
@@ -255,21 +260,35 @@ export function Search({ words, onWords, found, problem, marked, onMark, crew, o
                     {name}
                     <span>{some.length}</span>
                   </Header>
-                  {some.map(({ key, hit }) => (
-                    <ListBoxItem
-                      key={key}
-                      id={key}
-                      className="search-hit"
-                      data-issue={issues && hit.kind === 'issue' ? hit.row?.id : undefined}
-                      data-preview={(ranked && current === hit) || undefined}
-                      textValue={titleOf(hit)}
-                      onAction={() => {
-                        onOpen(hit)
-                      }}
-                    >
-                      <Line hit={hit} words={typed} crew={crew} today={today} isBackRef={key === comesBack ? isBack : undefined} lineKey={key} />
-                    </ListBoxItem>
-                  ))}
+                  {some.map(({ key, hit }) => {
+                    const href = leadsTo(hit, isBuilt, typed)
+                    const issue = issues && hit.kind === 'issue' ? hit.row?.id : undefined
+                    const name = titleOf(hit)
+                    return (
+                      <ListBoxItem
+                        key={key}
+                        id={key}
+                        className="search-hit"
+                        data-issue={issue}
+                        data-tab-href={href}
+                        data-actions={!!href || !!issue || undefined}
+                        data-preview={(ranked && current === hit) || undefined}
+                        textValue={name}
+                        onAction={() => { onOpen(hit) }}
+                      >
+                        <Line hit={hit} words={typed} crew={crew} today={today} isBackRef={key === comesBack ? isBack : undefined} lineKey={key} />
+                        {issue ? (
+                          <span className="row-actions" data-takes-press onPointerDown={(event) => { event.stopPropagation() }} onClick={(event) => { event.stopPropagation() }}>
+                            <ActionDots label={`Actions for ${issue}`} open={menu.onMore} />
+                          </span>
+                        ) : href && (hit.kind === 'file' && hit.file !== null && hit.match ? (
+                          <Actions inside name={name} returnTo={returnTo}>
+                            <FoundFileLines id={hit.file} version={hit.match.at.version} href={href} />
+                          </Actions>
+                        ) : <Actions inside name={name} href={href} returnTo={returnTo} />)}
+                      </ListBoxItem>
+                    )
+                  })}
                 </ListBoxSection>
               ))}
               {guide.length > 0 && (
@@ -349,7 +368,7 @@ function Line({ hit, words, crew, today, lineKey, isBackRef }: LineProps) {
   return (
     <>
       <span className="search-lead">
-        {kind === 'issue' && row ? <StatusMark kind={row.status_kind} /> : kind === 'file' ? <Icon name={fileIcon(titleOf(hit))} /> : <Icon name={leads[kind] ?? 'brain'} />}
+        {kind === 'issue' && row ? <StatusMark kind={row.status_kind} /> : kind === 'file' ? <Icon name={fileIcon(titleOf(hit))} /> : <Icon name={hitIcons[kind] ?? 'brain'} />}
       </span>
       <span className="search-words">
         <span className="search-title">

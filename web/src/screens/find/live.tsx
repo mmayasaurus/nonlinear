@@ -92,7 +92,7 @@ export function LiveSearch() {
         crew={basics.crew}
         issues={{ ...actions, known: basics, off, snoozing, onEdit }}
         onOpen={(hit) => {
-          const address = leadsTo(hit, isBuilt, words)
+          const address = leadsTo(hit, isBuilt, typed.trim())
           if (address === undefined && isFact(hit)) {
             setFact(hit)
             return

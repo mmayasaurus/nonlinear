@@ -1,14 +1,12 @@
 import { use, useLayoutEffect, useState, type KeyboardEvent, type MouseEvent } from 'react'
-import { capsFor } from '../../keys.ts'
 import { isWrittenIn, restKeys, type Anchor, type ReturnTo } from '../../parts/hanging.ts'
-import { Keys } from '../../parts/keys.tsx'
-import { MenuItem, MenuRule, MenuSection } from '../../parts/menu.tsx'
+import { activeRow } from '../../parts/actions/keys.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import { IssueMenu } from '../issue/menu.tsx'
 import { Around } from '../shell/around.ts'
 import { addressOf } from '../shell/screen.ts'
 import { SnoozeRow, type Snoozing } from '../yours/snoozed-row.tsx'
-import { ChangeMenu, rowChanges } from './change-menu.tsx'
+import { ChangeMenu } from './change-menu.tsx'
 import { useAsked } from './claim-question.tsx'
 import { toFlagged } from './edits.ts'
 import { rowsFor } from './rows.ts'
@@ -17,6 +15,7 @@ import type { Known } from './view.ts'
 
 export interface RowActions {
   onCopy?: ((ids: string[]) => void) | undefined
+  onCopyBrief?: ((id: string) => void) | undefined
   onCopyBranch?: ((id: string) => void) | undefined
   onTrash?: ((ids: string[]) => void) | undefined
   onMove?: ((ids: string[]) => void) | undefined
@@ -50,7 +49,7 @@ interface RowMenuProps extends RowActions {
   off?: string | undefined
   line?: Anchor
   returnTo: ReturnTo
-  onOpen?: ((id: string) => void) | undefined
+  onOpen?: ((id: string, key?: string) => void) | undefined
   onPreview?: ((id: string) => void) | undefined
   snoozing?: Snoozing | undefined
   snoozeKey?: boolean
@@ -64,6 +63,8 @@ interface Target {
   id: string
   ids: string[]
   element: HTMLElement
+  key: string | undefined
+  href: string | undefined
   crossOffset: number
 }
 
@@ -86,15 +87,13 @@ export function useRowMenu(props: RowMenuProps) {
     }
     if (x === undefined) element.scrollIntoView({ block: 'nearest', inline: 'nearest' })
     const crossOffset = x === undefined ? 0 : x - element.getBoundingClientRect().left
-    setTarget({ id, ids, element, crossOffset, step: 'menu' })
+    const { key, tabHref } = element.dataset
+    setTarget({ id, ids, element, crossOffset, step: 'menu', key, href: tabHref })
     return true
   }
   const show = (event: MouseEvent<HTMLElement> | KeyboardEvent<HTMLElement>) => {
-    let at = event.target
     // In Search the marked option has no DOM focus. Right-click in the field still edits text.
-    if (!props.line && 'key' in event && at instanceof HTMLInputElement && at.selectionStart === at.selectionEnd) {
-      at = document.getElementById(at.getAttribute('aria-activedescendant') ?? '') ?? at
-    }
+    const at = !props.line && 'key' in event && event.target instanceof Element ? activeRow(event.target) : event.target
     if (!(at instanceof Element) || !event.currentTarget.contains(at) || event.defaultPrevented) return
     if (isWrittenIn(at, '') || at.closest('a[href], [contenteditable], [data-dragging]')) return
     const selection = window.getSelection()
@@ -126,7 +125,7 @@ export function useRowMenu(props: RowMenuProps) {
   }
 }
 
-function RowMenu({ target, rows, line, returnTo, known, onOpen, onPreview, onCopy, onCopyBranch, onTrash, onMove, snoozing, snoozeKey = false, off, onClose, setNext }: RowMenuProps & {
+function RowMenu({ target, rows, line, returnTo, known, onOpen, onPreview, onCopy, onCopyBrief, onCopyBranch, onTrash, onMove, snoozing, snoozeKey = false, off, onClose, setNext }: RowMenuProps & {
   target: Target
   setNext: (step: Step) => void
   rows: readonly IssueRow[]
@@ -148,11 +147,11 @@ function RowMenu({ target, rows, line, returnTo, known, onOpen, onPreview, onCop
     <SnoozeRow {...hung} row={first} snoozing={snoozing} onSnooze={(op) => { snoozing.onSnooze(id, op) }} onClose={onClose} />
   )
   const canSnooze = single && snoozing && !snoozing.going.has(id) && first.finished_at === null
-  const title = single ? id : `${String(rows.length)} selected`
   return (
     <IssueMenu
       id={id}
-      row={{ ids, crossOffset, anchor, returnTo, onClose, snoozeKey }}
+      row={{ ids, crossOffset, anchor, returnTo, onClose, snoozeKey, rows, known, caps: !!line, href: target.href,
+        onOpen: onOpen && ((one) => { onOpen(one, target.key) }), onPreview, due: () => { setNext('due_on') } }}
       off={off}
       history={single && around?.isBuilt('/issue/:issue/history') ? addressOf('/issue/:issue/history', { issue: id }) : null}
       isFlagged={toFlagged(rows, true).length === 0}
@@ -160,20 +159,11 @@ function RowMenu({ target, rows, line, returnTo, known, onOpen, onPreview, onCop
       onSnooze={canSnooze ? () => { setNext('snooze') } : undefined}
       onWake={canSnooze && snoozing.of.has(id) ? () => { snoozing.onWake(id) } : undefined}
       onCopyMarkdown={onCopy && (() => { onCopy(ids) })}
+      onCopyBrief={single && onCopyBrief ? () => { onCopyBrief(id) } : undefined}
       onCopyBranch={single && onCopyBranch ? () => { onCopyBranch(id) } : undefined}
       onMoveTeam={onMove && (() => { onMove(ids) })}
       asksTrash={asksTrash}
       onTrash={onTrash && (() => { if (asksTrash) setNext('trash'); else onTrash(ids) })}
-    >
-      <MenuSection title={title}>
-        {single && onOpen && <MenuItem icon="todo" right={<Keys press={capsFor('open')} silent />} onAction={() => { onOpen(id) }}>Open</MenuItem>}
-        {single && onPreview && <MenuItem icon="window" right={<Keys press={capsFor('look')} silent />} onAction={() => { onPreview(id) }}>Preview issue</MenuItem>}
-        {rowChanges(rows, known, 'menu').map(({ what, name, icon, caps }) => (
-          <ChangeMenu key={what} {...hung} rows={rows} what={what} submenu={{ name, icon, ...(line && caps && { caps }) }} />
-        ))}
-        <MenuItem icon="calendar" off={off} onAction={() => { setNext('due_on') }}>Due date…</MenuItem>
-      </MenuSection>
-      <MenuRule />
-    </IssueMenu>
+    />
   )
 }

@@ -787,6 +787,29 @@ test.describe('Search', () => {
     await expect(page).not.toHaveURL(/found=/)
   })
 
+  test('a new tab keeps the matched page passage or issue line and leaves Search in its tab', async ({ nonlinear, openWindow }) => {
+    await file(nonlinear.call, 'Wash the wool', { done_means: ['Rinse twice', 'Use lukewarm water'] })
+    await nonlinear.call({ new_page: { project: null, parent: null, private: false, name: 'Washing', text: 'Rinse twice.\n\nUse lukewarm water.' } })
+    const page = await openWindow({ path: '/search?words=lukewarm' })
+    const tabs = page.getByRole('tablist', { name: 'Window tabs' }).getByRole('tab')
+    const doc = hits(page).filter({ hasText: 'Washing' })
+    await doc.click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Open in new tab' }).click()
+    await expect(tabs).toHaveCount(2)
+    await expect(page.locator('.page-write [data-found-passage]')).toContainText('Use lukewarm water.')
+    await tabs.first().click()
+    await expect(search(page)).toHaveValue('lukewarm')
+    const issue = hits(page).filter({ hasText: 'Wash the wool' })
+    await issue.hover()
+    await issue.locator('[data-action-button]').click()
+    await expect(page.getByRole('menuitem', { name: 'Flag issue' })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(search(page)).toBeFocused()
+    await issue.click({ modifiers: ['Meta'] })
+    await expect(tabs).toHaveCount(3)
+    await expect(page.locator('.issue-line[data-found-passage]')).toContainText('Use lukewarm water')
+  })
+
   test('a near miss stands apart, and more from one outside author wait for a press', async ({ nonlinear, openWindow }) => {
     for (const title of ['Wash the fleece', 'Wash the cups', 'Wash the cloth']) await file(nonlinear.call, title, { outside: true })
     const page = await openWindow({ path: '/search?words=wash+marigolds' })
@@ -1286,7 +1309,8 @@ test.describe('the command menu about issues', () => {
   /** What was opened before has to be gone: the menu opens over nothing else. */
   const openMenu = async (page: Page) => {
     await expect(page.locator('.veil, .pop')).toHaveCount(0)
-    await page.keyboard.press('Meta+k')
+    // With a row focused, ⌘K opens that row’s actions. The window button searches all commands.
+    await page.getByRole('button', { name: 'Command menu', exact: true }).click()
     await expect(menu(page)).toBeVisible()
   }
   const has = (nonlinear: Nonlinear, id: string, what: Partial<Awaited<ReturnType<typeof there>>>) => expect.poll(() => there(nonlinear, id)).toMatchObject(what)
@@ -1409,8 +1433,9 @@ test.describe('the command menu about issues', () => {
     await expect(row(page, id)).toBeVisible()
     // The bar over several asks the same question.
     await page.mouse.move(3, 3)
-    await row(page, id).click({ modifiers: ['Meta'] })
-    await press(page, 'Trash', page.getByRole('toolbar'))
+    await seen(page)
+    await row(page, id).press('x')
+    await press(page, 'Trash', page.getByRole('toolbar', { name: /1 issue selected/ }))
     await expect(ask).toContainText(`agent-a has ${id}. Its claim ends`)
     await agent.call({ unclaim: { id, reason: null } })
     await expect(ask).toHaveCount(0)
@@ -1459,8 +1484,8 @@ test.describe('the command menu about issues', () => {
   test('several that are selected change together, and in one step back', async ({ nonlinear, openWindow }) => {
     const [first, second, third] = [await file(nonlinear.call, 'Dye the wool'), await file(nonlinear.call, 'Card the fleece'), await file(nonlinear.call, 'Spin the yarn')]
     const page = await openList(openWindow)
-    await row(page, first).click({ modifiers: ['Meta'] })
-    await row(page, second).click({ modifiers: ['Meta'] })
+    await row(page, first).press('x')
+    await row(page, second).press('x')
     await openMenu(page)
     await expect(menu(page).getByText(/^2 issues selected: /)).toBeVisible()
     await pick(page, /^Change priority/)
@@ -1470,7 +1495,7 @@ test.describe('the command menu about issues', () => {
     await toast(page).filter({ hasText: 'The priority of 2 issues was changed.' }).getByRole('button', { name: 'Undo' }).click()
     for (const id of [first, second]) await has(nonlinear, id, { priority: 0 })
     await openMenu(page)
-    await pick(page, /^Move them to Trash…/)
+    await pick(page, /^Move to Trash…/)
     await press(page, 'Put in the trash', page.getByRole('dialog', { name: /^Put 2 issues in the trash/ }))
     await expect(row(page, first)).toHaveCount(0)
     await expect(row(page, second)).toHaveCount(0)
@@ -1521,7 +1546,7 @@ test('the list of shortcuts names only keys that do something here, and each doe
   await expect(page.locator('.veil')).toHaveCount(0)
   const leads = ['Waiting on you', 'Inbox', 'My issues', 'All issues', 'Projects', 'Chats', 'Crew and accounts']
   expect(named.filter((name) => leads.includes(name)).sort()).toEqual(leads.filter(isPlace).sort())
-  const chatKeys = ['New chat', 'Next chat that needs you', 'Change model', 'Change effort', 'Find in this chat', 'Go to the end', 'Expand or restore a chat']
+  const chatKeys = ['New chat', 'Next chat that needs you', 'Change model', 'Change effort', 'Find in this chat', 'Go to the end', 'Expand or restore a chat', 'Show or hide the sidebar', 'Reopen a closed chat sidebar tab (when the sidebar has focus)', 'Recall a message in an empty field']
   for (const name of chatKeys) expect(named.includes(name)).toBe(isPlace('Chats'))
   // And what is done to an issue in a list, if there is a list.
   if (!isPlace('All issues') && !isPlace('My issues')) expect(named).not.toContain('Up and down')
@@ -1578,7 +1603,7 @@ test('the list of shortcuts names only keys that do something here, and each doe
     },
   }
   // Those of other screens come with them, and are tried there.
-  const others = [...leads, ...chatKeys, 'Back', 'Forward', 'Add to or remove from Favorites', 'Snooze an open issue', 'Up and down', 'Open the issue', 'Select the issue', 'Select all', 'Preview issue', 'Move a card', 'Save a view', 'Switch between views', 'Search in this view', 'Status', 'Priority', 'Label', 'Owner']
+  const others = [...leads, ...chatKeys, 'Back', 'Forward', 'Next tab', 'Previous tab', 'Move the focused tab', 'Pin or unpin the current page in the sidebar', 'Actions for the focused item', 'Snooze an open issue', 'Up and down', 'Open the issue', 'Select the issue', 'Select all', 'Preview issue', 'Move a card', 'Save a view', 'Switch between views', 'Search in this view', 'Status', 'Priority', 'Label', 'Owner']
   expect(named.filter((name) => !others.includes(name)).sort()).toEqual(Object.keys(does).sort())
   for (const it of Object.values(does)) await it()
 })

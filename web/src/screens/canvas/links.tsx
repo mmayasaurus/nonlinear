@@ -23,7 +23,7 @@ export function Links({ links, onTakeOff, onAdd, onClose, returnTo, off }: {
   const busy = links.some(({ link }) => stateOf(JSON.stringify(link)).isSending)
   return (
     <Dialog
-      title="Linked places"
+      title="Linked issues and chats"
       sub="Issues show the latest drawing. Chats get updates with your next message."
       isOpen
       width={480}

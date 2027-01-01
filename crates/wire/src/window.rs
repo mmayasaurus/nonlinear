@@ -63,6 +63,29 @@ pub enum QuickReply {
     Works(Vec<String>),
 }
 
+/// One tab and the step it is showing. Only addresses go to disk.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(deny_unknown_fields)]
+pub struct WindowTab {
+    pub id: u32,
+    pub entries: Vec<String>,
+    pub at: u32,
+    pub pinned: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(deny_unknown_fields)]
+pub struct WindowTabs {
+    // Page load and save number within that load. Older files have neither.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub revision: Option<(u32, u32)>,
+    pub active: u32,
+    pub tabs: Vec<WindowTab>,
+}
+
 /// Sent as `Op::Window`, with the window's own key. Nobody else may, not even the
 /// owner's key in a test copy.
 ///
@@ -517,6 +540,14 @@ pub enum WindowOp {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         as_it_is: bool,
     },
+    /// A browser without a window number gets one with the answer.
+    Tabs {
+        window: Option<u32>,
+    },
+    KeepTabs {
+        window: u32,
+        layout: WindowTabs,
+    },
     /// Opens another window. `address` is one of our own page, from the first `/` on, such
     /// as `/issues/ABC-12`.
     NewWindow {
@@ -659,6 +690,14 @@ pub enum WindowOp {
     /// another day begins, `Changes` names the part `usage`.
     Tokens {
         days: Option<u32>,
+        /// Local midnight at the start and just after the end, for calendar periods.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "types", ts(optional))]
+        range: Option<[i64; 2]>,
+        // Whether to rank by API cost, and how many issues to show.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "types", ts(optional))]
+        issues: Option<(bool, u32)>,
     },
     /// Answers a list of `SessionFolder`: what would be read if tokens were counted. None in a
     /// copy that doesn't look at the AI programs on this Mac.

@@ -6,6 +6,7 @@ import { TextLink } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { PageHead } from '../../parts/page-head.tsx'
 import { Scroller } from '../../parts/scroller.tsx'
+import { Title } from '../../parts/title.tsx'
 import { toast } from '../../parts/toast.tsx'
 import { useAnswer, useNotNow, useRows, useSend } from '../../store/hooks.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
@@ -45,7 +46,7 @@ export function Profile({ crew, children, onPause, onSignOn }: {
             <p><Words>{account ?? 'No account'}</Words> · <Words>{isLimited(crew) ? teams.join(', ') || 'All teams in Trash' : 'Works in every team'}</Words></p>
             {rules.answer?.last_model && <p>Last model used · <Words>{rules.answer.last_model}</Words></p>}
             <div className="work-actions">
-              {built('/rooms') && <Button look="primary" href={roomHref({ one: id })}>{`Write to ${name}`}</Button>}
+              {built('/rooms') && <Button look="primary" href={roomHref({ one: id })}><Title lines={1}>{`Message ${name}`}</Title></Button>}
               <Give crew={crew} off={off} sending={giving} />
               <Button off={off} onPress={onPause}>Pause new work…</Button>
               <Button onPress={onSignOn}>Sign-on instructions</Button>

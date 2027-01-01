@@ -157,7 +157,6 @@ impl Service {
         key: Option<Secret>,
     ) -> Result<Self, &'static str> {
         let row = company(settings)?;
-        let window = app.settings.window.as_ref().ok_or(NO_TEST)?;
         let mut auth = row.auth;
         let base = if let Some(service) = &settings.service {
             validate(&service.address)?;
@@ -173,6 +172,25 @@ impl Service {
         } else {
             format!("https://{}", row.host)
         };
+        Self::at(app, row, base, auth, key)
+    }
+
+    pub fn public_models(app: &App) -> Result<Self, &'static str> {
+        let row = super::companies::ALL
+            .iter()
+            .find(|row| row.id == "openrouter")
+            .ok_or(BROKEN)?;
+        Self::at(app, row, format!("https://{}", row.host), row.auth, None)
+    }
+
+    fn at(
+        app: &App,
+        row: &'static CompanyRow,
+        base: String,
+        auth: Auth,
+        key: Option<Secret>,
+    ) -> Result<Self, &'static str> {
+        let window = app.settings.window.as_ref().ok_or(NO_TEST)?;
         let base = match window.copy {
             CopyKind::Everyday if app.safe.is_keychain() => base,
             #[cfg(debug_assertions)]

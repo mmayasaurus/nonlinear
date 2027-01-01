@@ -1,4 +1,6 @@
 import { useRef, useState, type ComponentType, type KeyboardEvent, type MouseEvent, type RefObject } from 'react'
+import { offer } from '../../parts/actions/offer.tsx'
+import { lineOf } from '../../parts/actions/keys.ts'
 import { IconButton } from '../../parts/button.tsx'
 import type { ReturnTo } from '../../parts/hanging.ts'
 import type { ProjectView } from '../../wire/ProjectView.ts'
@@ -9,6 +11,7 @@ export interface ActionProps {
   anchor: RefObject<Element | null>
   returnTo: ReturnTo
   onClose: () => void
+  commands?: boolean
   asking: boolean
   onTrash: () => void
 }
@@ -21,6 +24,7 @@ export function useProjectActions(projects: readonly ProjectView[], Actions: Com
   if (open && !project) setOpen(undefined)
 
   const show = (row: HTMLElement) => {
+    lineOf(row)?.focus({ preventScroll: true })
     anchor.current = row
     setOpen({ id: Number(row.dataset['projectId']), asking: false })
   }
@@ -30,9 +34,6 @@ export function useProjectActions(projects: readonly ProjectView[], Actions: Com
     if (!row) return
     event.preventDefault()
     event.stopPropagation()
-    // A right-click needn't have given the line the focus.
-    const target = row.querySelector<HTMLElement>('a') ?? row
-    target.focus({ preventScroll: true })
     if ('key' in event) row.scrollIntoView({ block: 'nearest' })
     show(row)
   }
@@ -44,8 +45,9 @@ export function useProjectActions(projects: readonly ProjectView[], Actions: Com
       },
     },
     more: (one: ProjectView) => Actions && (
-      <span className="project-actions" data-open={one.id === open?.id || undefined}>
-        <IconButton icon="more" size={26} label={`Actions for ${one.name}`} aria-haspopup="menu"
+      <span className="project-actions" data-offer ref={offer(one.name, <Actions commands project={one} {...{ anchor, returnTo }} asking={false}
+        onTrash={() => { setOpen({ id: one.id, asking: true }) }} onClose={() => { setOpen(undefined) }} />)} data-open={one.id === open?.id || undefined}>
+        <IconButton excludeFromTabOrder icon="more" size={26} label={`Actions for ${one.name}`} aria-haspopup="menu"
           aria-expanded={one.id === open?.id && !open.asking}
           onPress={({ target }) => {
             const row = target.closest<HTMLElement>('[data-project-id]')

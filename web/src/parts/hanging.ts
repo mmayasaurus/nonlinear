@@ -52,8 +52,9 @@ export function keepBack(event: KeyboardEvent) {
   if (event.key === 'Escape' || event.key === 'Tab' || event.metaKey || event.ctrlKey || isComposing(event)) return
   // A key that is only held does nothing by itself.
   if (['Shift', 'Alt', 'CapsLock'].includes(event.key)) return
-  // Whoever went to a field meanwhile writes there, and changes nothing else.
-  if (isWrittenIn(event.target, event.key)) return
+  // Whoever went to a field meanwhile writes there, and changes nothing else. A menu's field sends
+  // each key on to its list. Without that copy the field wouldn't take the letter either.
+  if (isWrittenIn(event.target, event.key) || (event.key !== 'Enter' && isWrittenIn(document.activeElement, event.key))) return
   // The first answer to a search somebody just typed belongs to that request.
   if (event.key === 'Enter' && event.target instanceof HTMLInputElement && event.target.type === 'search' &&
     event.target.closest('[data-enter-opens]')) return

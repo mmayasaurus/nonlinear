@@ -45,7 +45,7 @@ export function splitAddress(address: string): { path: string; choices: string }
 }
 
 // These point to a match or ask a question once. They don't name a different page.
-const once = new Set(['go_back', 'away', 'fact', 'post', 'line'])
+const once = new Set(['go_back', 'away', 'fact', 'post', 'line', 'found', 'said'])
 
 /** Drop one-time choices and empty values before keeping a place. */
 export function normalizeAddress(address: string): string {
@@ -60,7 +60,9 @@ export function normalizeAddress(address: string): string {
   }
   let changed = false
   for (const [key, value] of [...params.entries()]) {
-    if (once.has(key) || value === '') {
+    if (once.has(key) || value === '' || (key === 'edit' && path.startsWith('/view/')) ||
+      (key === 'find' && path === '/rooms') || (key === 'panel' && path.startsWith('/canvas/')) ||
+      (key === 'words' && path === '/chats') || ((key === 'note' || key === 'comment') && path.startsWith('/issue/'))) {
       params.delete(key)
       changed = true
     }
@@ -73,9 +75,12 @@ export function normalizeAddress(address: string): string {
 /** Whether `address` fits what the server accepts (`valid` in `crates/server/src/lately.rs`).
     Overly long or non-page addresses are never kept, queued, or offered. */
 export function canKeepAddress(address: string): boolean {
+  // Address::of and is_a_screen apply to the path alone.
+  const { path } = splitAddress(address)
   return (
-    address.startsWith('/') &&
-    !address.startsWith('//') &&
+    !path.includes('//') &&
+    !/^\/(?:v1(?:\/|$)|assets\/|frame$)/.test(path) &&
+    /^\/(?:[a-zA-Z0-9_~/-]|%(?:20|[89a-fA-F][a-fA-F0-9]))*$/.test(path) &&
     address.length <= MAX_ADDRESS &&
     /^[\x21-\x7e]+$/.test(address) &&
     !address.includes('\\')
@@ -235,6 +240,7 @@ export interface LatelyPlace {
 }
 
 export interface ResolveLatelyContext {
+  includeStandalone?: boolean
   built: readonly Built[]
   basics: Known & { crew: readonly CrewView[] }
   rowOf: (id: string) => IssueRow | undefined
@@ -281,7 +287,7 @@ function joinNote(parts: readonly (string | undefined)[]): string | undefined {
   return kept.length > 0 ? kept.join(' · ') : undefined
 }
 
-function matchScreen(built: readonly Built[], basics: Known, path: string) {
+export function matchScreen(built: readonly Built[], basics: Known, path: string) {
   const first = find(built, path)
   if (!first) return undefined
   const leads = lookUp(first.screen, first.parts, basics, path)
@@ -310,7 +316,7 @@ function canonicalIdentity(address: string, built: readonly Built[], basics: Kno
 export function resolveLately(
   addresses: readonly string[],
   current: string,
-  { built, basics, rowOf, calledNow, icons, fileOf, named, folders }: ResolveLatelyContext,
+  { built, basics, rowOf, calledNow, icons, fileOf, named, folders, includeStandalone }: ResolveLatelyContext,
 ): LatelyPlace[] {
   const here = canonicalIdentity(current, built, basics, calledNow)
   const seen = new Set<string>([here])
@@ -331,7 +337,7 @@ export function resolveLately(
     const matched = matchScreen(built, basics, path)
     if (!matched) continue
     const { screen, at, parts } = matched
-    if (screen.over === true || screen.alone === true) continue
+    if (!includeStandalone && (screen.over === true || screen.alone === true)) continue
 
     const keptChoices = meaningfulChoices(choices)
     if (at.issue !== undefined) {
@@ -413,6 +419,10 @@ export function resolveLately(
         continue
       }
       const doc = (screen.address === '/docs' || at.page === 'pages') && params.get('doc')
+      if (doc === 'home' && at.page === 'pages') {
+        if (push({ address: target, words: 'Wiki home', note: at.project?.name, icon: 'docs' })) break
+        continue
+      }
       if (view || doc || (screen.address === '/file/:file' && named)) {
         const line = named?.get(doc ? `${canonicalPath}?doc=${doc}` : canonicalPath)
         if (!line) continue
@@ -447,15 +457,15 @@ export function resolveLately(
   return out
 }
 
-const issueFile = (id: number) => ({ file: { id, version: null } })
-const pageFile = (id: number) => ({ window: { page_file: { id } } })
+const issueFile = ({ id }: { id: number }) => ({ file: { id, version: null } })
+const pageFile = ({ id }: { id: number }) => ({ window: { page_file: { id } } })
 
 export function useLatelyFiles(files: readonly LatelyFile[]) {
-  return useFileAnswers(files, issueFile)
+  return usePlaceAnswers(files, issueFile)
 }
 
 export function useLatelyPageFiles(files: readonly { id: number }[]) {
-  return useFileAnswers(files, pageFile)
+  return usePlaceAnswers(files, pageFile)
 }
 
 export function pageFileNames(pageAnswers: ReturnType<typeof useLatelyPageFiles>) {
@@ -466,15 +476,16 @@ export function pageFileNames(pageAnswers: ReturnType<typeof useLatelyPageFiles>
   return named
 }
 
-/** Watches file metadata for attachments currently listed in Lately, with a stable snapshot. */
-function useFileAnswers<O extends Look & object>(files: readonly { id: number }[], op: (id: number) => O) {
+/** Watch only the places that need a name, with a stable snapshot. */
+export function usePlaceAnswers<T extends { id: number }, O extends Look & object>(places: readonly T[], op: (place: T) => O) {
   type Snapshot = Answered<AnswerTo<O>>
   const store = useStore()
-  const key = JSON.stringify(files)
+  const key = JSON.stringify(places)
   useEffect(() => {
-    const items = JSON.parse(key) as { id: number }[]
-    const stops = items.map(({ id }) => {
-      const what = op(id)
+    const items = JSON.parse(key) as T[]
+    const stops = items.map((item) => {
+      const what = op(item)
+      if ('cycles' in what) return store.watch(what, { team: what.cycles.team, parts: ['teams', 'trash'] })
       return store.watch(what, { parts: 'window' in what ? ['pages', 'trash'] : [] })
     })
     return () => {
@@ -487,8 +498,8 @@ function useFileAnswers<O extends Look & object>(files: readonly { id: number }[
     map: ReadonlyMap<number, Snapshot>
   }>({ key: '[]', snaps: [], map: new Map() })
   return useSyncExternalStore(store.subscribe, () => {
-    const items = JSON.parse(key) as { id: number }[]
-    const snaps = items.map(({ id }) => store.answered(op(id)) as Snapshot)
+    const items = JSON.parse(key) as T[]
+    const snaps = items.map((item) => store.answered(op(item)) as Snapshot)
     const prev = cache.current
     if (prev.key === key && prev.snaps.length === snaps.length && prev.snaps.every((one, i) => one === snaps[i])) {
       return prev.map

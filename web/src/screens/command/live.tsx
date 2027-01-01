@@ -1,4 +1,6 @@
 import { use, useEffect, useMemo, useState } from 'react'
+import { focusedOffer } from '../../parts/actions/keys.ts'
+import { useFocusedCommands } from '../../parts/actions/offer.tsx'
 import type { IconName } from '../../icons/icons.ts'
 import { capsFor, issueViews, mineViews } from '../../keys.ts'
 import { ProjectMark, StatusMark } from '../../icons/marks.tsx'
@@ -12,17 +14,17 @@ import { chatCommandsNow } from '../chats/live.tsx'
 import { useIssueCopies } from '../issues/live-actions.tsx'
 import { useFind, useLook, useSettled, stillReading, WhileReading } from '../find/look.ts'
 import { FactInFull } from '../find/fact.tsx'
-import { aboutFile, alreadyShown, keyOf, kindOf, leads, reasons, titleOf, withPlace, type SearchHit } from '../find/hits.ts'
+import { aboutFile, alreadyShown, keyOf, kindOf, hitIcons, reasons, titleOf, withPlace, type SearchHit } from '../find/hits.ts'
 import { isFact, leadsTo, pageHref, searchFor } from '../find/leads.ts'
 import { toFlagged } from '../issues/edits.ts'
 import { lookNow } from '../issues/look.tsx'
 import { quoteNow, type ActiveQuote } from '../issue/quote.ts'
 import { useNewIssues } from '../new/live.tsx'
-import { useIsBuilt, useTeamShown } from '../shell/around.ts'
+import { Around, useIsBuilt, useTeamShown } from '../shell/around.ts'
 import { activeLead } from '../plan/lead-set.tsx'
 import { LeadPanel } from '../plan/panel.tsx'
 import { useSaidEdit } from '../shell/noted.ts'
-import { find, useAddress, useGo } from '../shell/router.tsx'
+import { find, useAddress, useGo, useTabs } from '../shell/router.tsx'
 import { addressOf, lookUp, type AlwaysProps } from '../shell/screen.ts'
 import { LivePause } from '../crew/live-pause.tsx'
 import { useLastChange, useUndoing } from '../shell/undoing.tsx'
@@ -52,6 +54,8 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
   const { crew } = basics
   const off = useNotNow()
   const go = useGo()
+  const tabs = useTabs()
+  const pin = use(Around)?.favoriteFor
   const { path } = useAddress()
   const isBuilt = useIsBuilt()
   const team = useTeamShown()
@@ -59,9 +63,10 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
   const newIssues = useNewIssues()
 
   // What it is about is decided when it opens, by what has the focus then.
-  const [opened, setOpened] = useState<{ isOpen: boolean; about: About; quote: ActiveQuote | undefined; chat: CommandGroup | undefined }>({ isOpen: false, about: undefined, quote: undefined, chat: undefined })
-  if (opened.isOpen !== isOpen) setOpened({ isOpen, about: isOpen ? aboutNow(path) : opened.about, quote: isOpen ? quoteNow() : opened.quote, chat: isOpen ? chatCommandsNow() : opened.chat })
+  const [opened, setOpened] = useState<{ isOpen: boolean; at?: Element | undefined; about: About; quote: ActiveQuote | undefined; chat: CommandGroup | undefined }>({ isOpen: false, about: undefined, quote: undefined, chat: undefined })
+  if (opened.isOpen !== isOpen) setOpened({ isOpen, at: isOpen ? focusedOffer() : undefined, about: isOpen ? aboutNow(path) : opened.about, quote: isOpen ? quoteNow() : opened.quote, chat: isOpen ? chatCommandsNow() : opened.chat })
   const { about, quote, chat } = opened
+  const { collect, group } = useFocusedCommands(opened.at)
   const [pausing, setPausing] = useState(false)
   const [doing, setDoing] = useState<Do>()
   const doNext = (next: Omit<Do, 'nth'>) => {
@@ -178,7 +183,7 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
   const baseIts = rows.length === 0 ? [] : [
     about && 'selected' in about
       ? onSeveral(rows, withSeveral, off, { canMove: basics.teams.length > 1 })
-      : onIssue(rows[0] as IssueRow, crew, withOne(rows[0] as IssueRow), off, { hasHistory: isBuilt('/issue/:issue/history'), canMove: basics.teams.length > 1, canLook: about !== undefined && 'issue' in about && about.inList === true && lookNow() !== undefined }),
+      : onIssue(rows[0] as IssueRow, crew, withOne(rows[0] as IssueRow), off, { tabs, href: about?.href, pin: rows[0] && pin?.(addressOf('/issue/:issue', { issue: rows[0].id })), hasHistory: isBuilt('/issue/:issue/history'), canMove: basics.teams.length > 1, canLook: about !== undefined && 'issue' in about && about.inList === true && lookNow() !== undefined }),
   ]
   const quoteCommand: Command | undefined =
     quote && offToWrite(off) === undefined
@@ -286,7 +291,7 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
       id: `result ${keyOf(match)}`,
       words: titleOf(hit),
       row,
-      icon: row ? <StatusMark kind={row.status_kind} size={17} /> : leads[hit.kind] ?? 'brain',
+      icon: row ? <StatusMark kind={row.status_kind} size={17} /> : hitIcons[hit.kind] ?? 'brain',
       note: hit.kind === 'file' && match.heading.length === 0 ? aboutFile(hit) : hit.snippet && !['title', 'id'].includes(hit.place) ? `“${hit.snippet}”` : undefined,
       right: why,
       onDo: () => {
@@ -300,11 +305,13 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
       {stillReading(results) && <WhileReading words={words} limit={MOST} expand={false} answer={results} />}
       {fact && <FactInFull hit={fact} onClose={() => { setFact(undefined) }} />}
       {pausing && <LivePause onClose={() => { setPausing(false) }} />}
+      {collect}
       <CommandMenu
         isOpen={isOpen}
         onClose={onClose}
-        isWaiting={isMissing && !isLate}
+        isWaiting={(isMissing && !isLate) || group?.commands.length === 0}
         groups={[
+          ...(group ? [group] : []),
           // Whoever has chosen an issue in a list means that one. Elsewhere Enter goes back.
           ...(isChosen ? [...its, ...latelyGroup] : [...latelyGroup, ...its]),
           ...(canSwitch ? [{

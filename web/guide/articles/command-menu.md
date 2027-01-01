@@ -7,11 +7,13 @@ gallery: [new]
 checked: 2026-12-31 e4364e1540
 tried: not yet
 ---
-The command menu lets you run actions, switch screens, or jump straight to an issue from the keyboard anywhere in Nonlinear. Open it with `key:command` (even while typing in a field) and close it with `key:back`.
+Use the command menu to find issues, open pages, or run actions. Press `key:command` or click **Command menu**. Press `key:back` to close it.
+
+Actions for the item you’re working with appear first. To see only those actions, right-click, click **…**, or press Shift-F10. On your phone, press and hold the row.
 
 ## What appears in it
 
-- **Recent** shows up to eight places you opened, newest first. It excludes the current page. Before typing, press Enter to return to the last place.
+- **Recent** shows up to eight places you opened, newest first. It excludes the current page. Press Enter to open the highlighted page.
 - **Issue actions** apply to the open, focused, or selected issues. You can preview an issue, change fields (including its start and due dates), flag it, end a claim, view history, move it to another team, copy Markdown or a `word:branch` name, or move it to Trash. Select text in a description or comment to use `button:Quote in a comment`.
 - **Switch view** opens another [view](guide:issues) of this team or project.
 - **Anywhere:** `button:New issue`, adding a team or project, `button:Search everything`, `button:Undo last change` (showing the exact change it will take back), and `button:Open guide for this screen`.

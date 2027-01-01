@@ -172,12 +172,12 @@ test('for several selected issues it offers what their bar offers, and says who 
   expect(group.title).toBe('3 issues selected: TST-14, TST-21 and TST-35')
   expect(group.commands.map(({ words }) => words)).toEqual([
     'Change status', 'Change priority', 'Add a label', 'Change project', 'Change owner',
-    'Set milestone…', 'Set start date…', 'Set due date…', 'Move them to Trash…', 'Move them to another team…', 'Flag them', 'Copy as Markdown', 'Deselect all',
+    'Set milestone…', 'Set start date…', 'Set due date…', 'Move to Trash…', 'Move to another team…', 'Flag selected issues', 'Copy as Markdown', 'Deselect all',
   ])
-  const trash = group.commands.find(({ words }) => words === 'Move them to Trash…')
+  const trash = group.commands.find(({ words }) => words === 'Move to Trash…')
   expect(trash?.note).toBe('agent-a has TST-14 and agent-b has TST-21. You’re asked before a claim ends.')
   // The bar asks, so the line itself changes nothing yet. Only the flag does.
-  expect(group.commands.filter(({ changes }) => changes).map(({ words }) => words)).toEqual(['Flag them'])
+  expect(group.commands.filter(({ changes }) => changes).map(({ words }) => words)).toEqual(['Flag selected issues'])
   trash?.onDo()
   expect(did).toHaveBeenLastCalledWith('trash', ['TST-14', 'TST-21', 'TST-35'])
   group.commands[2]?.onDo()
@@ -187,7 +187,7 @@ test('for several selected issues it offers what their bar offers, and says who 
   // Other issues are other lines: they go when the selection changes while the menu is open.
   const fewer = onSeveral(rows.slice(1), did)
   expect(stillTrue([group], [fewer])[0]?.commands).toEqual([])
-  expect(onSeveral([row('TST-35', 'Compare both sides')], did).commands.find(({ words }) => words === 'Move it to Trash…')?.note).toBe('You’re asked first.')
+  expect(onSeveral([row('TST-35', 'Compare both sides')], did).commands.find(({ words }) => words === 'Move to Trash…')?.note).toBe('You’re asked first.')
   // All of them have the flag: offers taking it off. Only some have it: puts it on first.
   const allFlagged = onSeveral([row('TST-35', 'Compare', { flags: ['flagged'] })], did)
   const takeOff = allFlagged.commands.find(({ words }) => words === 'Remove flag')
@@ -197,7 +197,7 @@ test('for several selected issues it offers what their bar offers, and says who 
   // When the flag changes while the menu is open, the old line goes away.
   expect(stillTrue([allFlagged], [onSeveral([row('TST-35', 'Compare')], did)])[0]?.commands.map(({ words }) => words)).not.toContain('Remove flag')
   const mixed = onSeveral([row('TST-35', 'Compare', { flags: ['flagged'] }), row('TST-36', 'Other')], did)
-  expect(mixed.commands.find(({ words }) => words === 'Flag them')?.off).toBeUndefined()
+  expect(mixed.commands.find(({ words }) => words === 'Flag selected issues')?.off).toBeUndefined()
   expect(onSeveral(rows, did, 'Not now').commands.filter(({ off }) => off === undefined).map(({ words }) => words)).toEqual(['Copy as Markdown', 'Deselect all'])
 })
 

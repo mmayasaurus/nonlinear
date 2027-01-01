@@ -195,6 +195,7 @@ export function ProjectPages({ project, docs }: { project: number | null; docs: 
       files={project === null ? [] : (docs.files ?? [])}
       onFile={(file) => { go.to(fileHref(file)) }}
       {...{ folded, onFold }}
+      homeHref={project === null ? '/docs' : projectHref(project) + '?doc=home'}
       homeName={project === null ? 'All docs' : 'Wiki home'}
       isHome={project !== null && chosen === HOME}
       onHome={() => {

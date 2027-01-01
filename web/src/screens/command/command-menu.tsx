@@ -316,7 +316,7 @@ function Open({ onClose, groups, isWaiting = false, onSearch, found, crew, onOpe
         {sections.flatMap(({ title, icon, isQuiet, isGuide, lines }, index) => {
           const section = (
             <MenuSection
-              key={title}
+              key={`${String(index)} ${title}`}
               {...(isQuiet || isGuide ? { label: title } : { title, ...(icon && { icon }) })}
             >
               {isGuide && (

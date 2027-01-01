@@ -190,10 +190,66 @@ pub(crate) fn since(store: &Store, days: Option<u32>) -> Result<Ms, CoreError> {
 }
 
 /// What was read and written on the last so many days.
-pub(crate) fn tokens(app: &App, days: Option<u32>) -> Result<Tokens, CoreError> {
+pub(crate) fn tokens(
+    app: &Arc<App>,
+    days: Option<u32>,
+    range: Option<[Ms; 2]>,
+    issues: Option<(bool, u32)>,
+) -> Result<Tokens, CoreError> {
     let store = &app.store;
-    let from = since(store, days)?;
-    let mut tokens = store.tokens(from, store.now())?;
+    let (from, to) = match range {
+        Some([from, to]) if valid_range(from, to) => (from, to),
+        Some(_) => {
+            return Err(CoreError::Invalid(
+                "Choose a period of up to 3,660 days.".into(),
+            ));
+        }
+        None => (since(store, days)?, store.now()),
+    };
+    let mut tokens = store.tokens_with_issues(&TimeZone::system(), from, to, issues)?;
+    if tokens.is_counting
+        && tokens
+            .models
+            .iter()
+            .filter_map(|m| m.name.as_deref())
+            .any(|name| !nonlinear_core::prices::has_own_price(name))
+        && crate::keys::http::Service::public_models(app).is_ok()
+    {
+        let day = match store.begin_price_check() {
+            Ok(day) => day,
+            Err(why) => {
+                app.settings
+                    .log
+                    .line(format!("Couldn’t start the public price list check. {why}"));
+                None
+            }
+        };
+        if let Some(day) = day {
+            // A slow or missing list must never hold up the page. Unknown prices stay visible.
+            let app = Arc::clone(app);
+            task::spawn_blocking(move || {
+                let rates = match crate::keys::public_prices(&app) {
+                    Ok(rates) => rates,
+                    Err(why) => {
+                        app.settings
+                            .log
+                            .line(format!("Couldn’t read the public price list. {why}"));
+                        return;
+                    }
+                };
+                if app.in_place().is_err() {
+                    return;
+                }
+                match app.store.keep_public_prices(&day, &rates) {
+                    Ok(()) => app.live.name(Part::Usage),
+                    Err(why) => app
+                        .settings
+                        .log
+                        .line(format!("Couldn’t record the public price list. {why}")),
+                }
+            });
+        }
+    }
     let of = app.counting.files.load(Ordering::SeqCst);
     if tokens.is_reading && of > 0 {
         // Some can have gone since they were read, and others have come.
@@ -408,4 +464,27 @@ fn short(folder: &Path, home: &Path) -> String {
         Ok(within) => format!("~/{}", within.display()),
         Err(_) => folder.display().to_string(),
     }
+}
+
+fn valid_range(from: Ms, to: Ms) -> bool {
+    if from <= 0 || to <= from {
+        return false;
+    }
+    let zone = TimeZone::system();
+    let day = |at| {
+        jiff::Timestamp::from_millisecond(at)
+            .ok()
+            .map(|t| t.to_zoned_datetime(zone.clone()).date())
+    };
+    day(from).zip(day(to - 1)).is_some_and(|(start, end)| {
+        start
+            .until(end)
+            .is_ok_and(|span| i64::from(span.get_days()) < i64::from(MOST_DAYS))
+    })
+}
+
+#[test]
+fn a_custom_range_is_at_most_3660_calendar_days() {
+    let day = 86_400_000;
+    assert!(!valid_range(day, 3662 * day));
 }
