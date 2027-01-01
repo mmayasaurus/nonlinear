@@ -17,7 +17,8 @@ interface RefusedProps {
     into something that it knows already. */
 export function Refused({ what = 'Not sent.', isKept = false, children }: RefusedProps) {
   const words = useRef<HTMLSpanElement>(null)
-  const empty = children == null || children === false || children === ''
+  // An empty text is a reason that `what` has given already.
+  const empty = children == null || children === false
   return (
     <p className="refused" data-empty={empty || undefined} role={empty ? 'presentation' : undefined}>
       <span ref={words} role="status">

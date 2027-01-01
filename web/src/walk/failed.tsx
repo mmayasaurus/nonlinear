@@ -72,7 +72,7 @@ export function Theirs({ company, text, onCopy }: TheirsProps) {
           <span>Key and account details are left out when copied</span>
           <Copies onCopy={onCopy}>Copy</Copies>
         </header>
-        <Markdown text={fenced(text)} outside />
+        <Markdown text={fenced(text)} outside isCopiedAround />
       </section>
     </Goes>
   )
