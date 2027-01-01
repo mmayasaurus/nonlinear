@@ -13,7 +13,7 @@ use nonlinear_core::testing::{Bench, owner_ctx};
 use nonlinear_core::{
     CoreError, Edit, Field, InboxFilter, InboxKind, NewIssue, NewProject, TrashKind, What,
 };
-use nonlinear_wire::{CourseWhich, MilestoneForm, ProjectHealth};
+use nonlinear_wire::{CourseWhich, MilestoneForm, ProjectHealth, UpdateWords};
 use serde_json::{Value, json};
 
 #[test]
@@ -357,17 +357,17 @@ fn discarding_a_saved_update_keeps_its_history_and_frees_its_place() {
     assert!(write().is_err());
     assert!(
         b.store
-            .discard_update(&agent.ctx(), project, saved)
+            .discard_update(&agent.ctx(), project, saved, None)
             .is_err()
     );
     assert!(
         b.store
-            .discard_update(&owner_ctx(), project, first)
+            .discard_update(&owner_ctx(), project, first, None)
             .is_err()
     );
     let discard = || {
         b.store
-            .discard_update(&owner_ctx(), project, saved)
+            .discard_update(&owner_ctx(), project, saved, None)
             .unwrap()
     };
     let notice = || {
@@ -392,9 +392,25 @@ fn discarding_a_saved_update_keeps_its_history_and_frees_its_place() {
     b.store.undo(&owner_ctx(), discard(), None).unwrap();
     assert_eq!(notice().done_at, Some(1));
     let event = discard();
-    write().unwrap();
+    let again = write().unwrap();
     assert!(b.store.undo(&owner_ctx(), event, None).is_err());
     assert_eq!(draft().unwrap().text, "First");
+
+    // Words that weren't saved go with it, and come back with it. If it can't go, they aren't saved.
+    let words = UpdateWords {
+        health: ProjectHealth::AtRisk,
+        text: "Third".into(),
+    };
+    let with = |draft| {
+        b.store
+            .discard_update(&owner_ctx(), project, draft, Some(&words))
+    };
+    assert!(with(saved).is_err());
+    assert_eq!(draft().unwrap().text, "First");
+    let event = with(again).unwrap();
+    assert!(draft().is_none());
+    b.store.undo(&owner_ctx(), event, None).unwrap();
+    assert_eq!(draft().unwrap().text, "Third");
 }
 
 #[test]
