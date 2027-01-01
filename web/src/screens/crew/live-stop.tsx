@@ -82,6 +82,11 @@ export function useStopAll(off: string | undefined) {
   }
   const finishing = chats.some((chat) => chat.finishing)
   const asking = choice === 'ask' && answer && (!stopped || finishing)
+  // Another window may have stopped everything, or the Mac menu may have
+  // opened Crew while stopped. Don't reopen the question on resume.
+  useEffect(() => {
+    if (choice && answer?.at != null && !finishing && !isSaving) choose('')
+  }, [choice, answer?.at, finishing, isSaving, choose])
   const event = answer?.event
   return {
     stopped,

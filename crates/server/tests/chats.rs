@@ -4401,6 +4401,9 @@ async fn stop_all_during_two_hundred_starts() {
                 Some("paused")
             );
         }
+        // Give every round a housekeeping tick five seconds later. On the
+        // last one also leave the real dispatcher that long to try again.
+        s.pass(5_000);
         if round == 199 {
             tokio::time::sleep(Duration::from_secs(5)).await;
         }
@@ -4451,7 +4454,12 @@ async fn stop_all_ends_a_stubborn_program_and_its_child_while_the_writer_is_lock
             .unwrap()
             .split_whitespace()
         {
-            common::ai::is_gone(pid.parse().unwrap());
+            let pid = rustix::process::Pid::from_raw(pid.parse().unwrap()).unwrap();
+            assert_eq!(
+                rustix::process::test_kill_process(pid),
+                Err(rustix::io::Errno::SRCH),
+                "a program or its child was still running five seconds after the stop"
+            );
         }
         tokio::time::sleep(Duration::from_secs(5)).await;
         db.execute_batch("ROLLBACK").unwrap();
