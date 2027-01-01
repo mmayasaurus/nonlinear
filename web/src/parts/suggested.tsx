@@ -148,7 +148,7 @@ export function Suggested({ one, isOpen, onOpen, people, useDrafts, showsText = 
         {why && <p><Words>{why}</Words></p>}
         {decided && (
           <p className="suggested-end">
-            {ends[decided.how]} by <Words>{whoIs(decided.by)}</Words> <Ago at={decided.at} />
+            {ends[decided.how]} by <Words>{decided.by === 'owner' ? 'you' : whoIs(decided.by)}</Words> <Ago at={decided.at} />
             {decided.why && <>: <Words>{decided.why}</Words></>}
           </p>
         )}

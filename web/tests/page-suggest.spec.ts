@@ -109,6 +109,10 @@ test('the focus goes on to the next card, and words that changed meanwhile are s
   await window.setViewportSize({ width: 1100, height: 800 })
   await expect.poll(isBelow).toBe(true)
   await review.getByRole('button', { name: 'Accept', exact: true }).press('Enter')
+  // The words from before "Cancel" are still there, until they are discarded.
+  await expect(review.getByText('You accepted this suggestion.')).toBeVisible()
+  await expect(review).toContainText('Mine. ')
+  await review.getByRole('button', { name: 'Discard my draft' }).press('Enter')
   await expect(review).toHaveCount(0)
   await expect(window.locator('body')).not.toBeFocused()
 })
