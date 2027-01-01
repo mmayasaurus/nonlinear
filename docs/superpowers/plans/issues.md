@@ -174,22 +174,24 @@ A task is written `9e/10b`: the plan, then the number. The names of the plans st
 | 8/3 | Put screens and notes on a canvas | 8/2 |
 | 8/4 | | 8/3 |
 | 8/5 | Let the window and agents reach a canvas | 8/2 |
-| 8/6 | | 8/5 |
+| 8/6 | Let agents see, check and read the selected part of a canvas | 8/5 |
 | 8/7 | Draw on a canvas in the window | 8/5 |
-| 8/8 | Working screens on a canvas, which you can try | 8/3, 8/7 |
+| 8/8 | Play through screens and see three widths together | 8/3, 8/7, 8/15 |
+| 8/8a | Check a screen and ask for a fix | 8/8, 8/6 |
 | 8/9 | Mark a spot on the canvas, and write a note there | 8/3, 8/7 |
-| 8/10 | | 8/8, 8/9 |
+| 8/10 | Compare versions and keep the design that was picked | 8/8a, 8/9 |
 | 8/11 | Prove that the canvas loses nothing | 8/4, 8/6, 8/10 |
 | 8/12 | | 8/11, 5/2 to 6 |
-| 8/13 | | 8/12, 6/7 |
+| 8/13 | Use the same chat beside a canvas and in Chats | 8/12, 8/19, 6/7, 12/15c |
 | 8/14 | Agents put pictures and screens on a canvas, and make pictures | 8/3, 8/5, 8/6, 8/8 |
-| 8/15 | Click a section of a screen, and say or draw what should change | 8/9, 8/14 |
-| 8/16 | A look for each project, and opinions from several agents | 8/14 |
+| 8/15 | Change several parts by hand and save one version | 8/6, 8/9 |
+| 8/16 | Bring in the project’s real look and ask for opinions | 8/13 |
+| 8/16a | Start a canvas with a sentence and guide the alternatives | 8/16, 6d/54a |
 | 8/17 | Touch up a picture: background, filters, crop, brush | 8/7 |
 | 8/18 | Save a canvas as a file, and send it to chats, rooms, issues and pages | 8/2, 8/5 |
-| 8/19 | Use a design in Docs, in issues and for building | 8/10, 8/18, 7/7, 7/11 |
+| 8/19 | Build from the picked version and compare what comes back | 8/10, 7/7, 7/11 |
 | 8/20 | Bring a running page onto a canvas | 8/14, watching/4 |
-| 8/21 | Take one real screen the whole way, from idea to built | 8/15 to 19 |
+| 8/21 | Take one real screen the whole way, from idea to built | 8/16a, 8/17, 8/18, 8/19 |
 | 9a/1 | Draw the rest of planning: the small and the dark pages | nothing |
 | 9a/2 | Estimates on a scale, and projects that hold their work back | |
 | 9a/4 | Automations that act when an issue comes in | |
@@ -216,7 +218,7 @@ A task is written `9e/10b`: the plan, then the number. The names of the plans st
 | 9b/14 | Hours and reports in the window | |
 | 9b/16 | Draft the "What is new" of a release from finished work | |
 | 9b/18 | A hill chart: what is still being worked out, and what is only left to do | |
-| 9b/19 | | 9b/6, 6/23, 12/16 |
+| 9b/19 | Start a way of working or ask an agent within the limits of an automation | 9b/6, 6/23, 12/16, 6d/50, 6d/51, 6d/53, 6d/54a |
 | 9b/20 | Prove automation and reports | 9b/6, 9b/8, 9b/11, 9b/14, 9b/17, 9b/18 |
 | 9b/21 | Targets, releases and dashboards for more than one person | 9b/20, 9f/13 |
 | 9c/1 | Draw code review, and try what a reviewing agent can do | nothing |
@@ -2148,6 +2150,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 6d/44
 
 - For: The owner decides which steps a piece of work goes through, and a later change doesn't upset what is running.
+- Done: A way for work without code keeps instructions, agents, inputs, results and bounded returns in order.
 - Done: The ways "Quick", "Usual" and "Careful" are there, and no issue uses one until the owner says so.
 - Done: The three have the steps that the plan names.
 - Done: A way with steps in an order that can't work is refused, and every reason is named at once.
@@ -2193,6 +2196,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 6d/48
 
 - For: The next step of a piece never depends on what an agent remembers.
+- Done: An agent receives the selected outputs, and a failed check goes back only to the chosen step and only as often as allowed.
 - Done: A piece that goes the way "Careful" is led through each step from start to end.
 - Done: Schedule the higher of the way’s review count and the count in Proof, including when there is no way.
 - Done: Without "stop early" all rounds happen, also if one finds nothing.
@@ -2248,6 +2252,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 6d/51
 
 - For: In a goal every piece really goes through the steps that the owner chose for it.
+- Done: One run without an issue creates exactly one issue with its steps, files, usage and history, even after a restart.
 - Done: Proof sets the minimum with Quick, a custom way without review, no way, or a way with reviews. A way can ask for more. Quick says "and your reviews" when enabled.
 - Done: A pull request that can't be opened yet is remembered and opened later.
 - Done: With "plan first" no line of code is written before the plan is there.
@@ -2283,6 +2288,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 6d/54
 
 - For: The owner reads each way of working at a glance and changes it without writing anything technical.
+- Done: The owner can edit an “Ask an agent” step and follow research, writing and checking on the run issue.
 - Done: All thirteen links open “What agents may change in Nonlinear” in Permissions with the right scope selected in the shared “For” picker. Each change shows the effective choice, source, Default and Reset. Only the owner can grant rights or answer a Mac window.
 - Done: Whatever would give an agent more rights waits for the owner, also a change of its team, project, kind of work or AI.
 - Done: The page shows only what is needed at first, and the rest is folded.
@@ -2689,7 +2695,9 @@ Each task has a heading of its own. The first answer is the pick.
 
 ### 8/6
 
-- For: An agent works on a canvas with words alone, without having to see it.
+- For: An agent checks a screen it made and knows what the owner is pointing at.
+- Done: The current selection, measurements, look, short guide and next command are available to the agent.
+- Done: A closed window reports the missing picture and measurements. The tools need no local file.
 - Done: The text of a canvas says what is on it in under 1,500 words, and what it left out.
 - Done: Every text that somebody wrote is quoted.
 - Done: A change that comes too late says what stands there now, and which number to use next.
@@ -2726,9 +2734,17 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: The map of a screen has every button, field, link and heading that can be seen, and nothing hidden.
 - Done: Scripts, frames and addresses from elsewhere are taken out of a screen.
 - Done: Nothing in the frame runs, and it asks nothing of the internet.
-- Done: An agent that didn't build "Try it" has attacked it, and nothing got out.
-- Done: The owner has said yes to "Try it". Without it, that button isn't there.
+- Done: Play follows only local screen links and Exit restores the prior view. “Try it” stays separate.
+- Done: Three widths keep their notes on the correct part, and a screen link returns to that screen.
+- Done: The small window, distant controls, tidy rows and reopening were checked with thirty screens.
 - Done: All other tests that the plan names for this task pass, too.
+
+### 8/8a
+
+- For: The owner can find what is hard to read or press before picking a screen.
+- Done: The count and locations agree with the agent’s check at that width and in that mode.
+- Done: A stray value can be replaced by a named one, previewed and undone.
+- Done: Chosen findings go in one request, and a later edit cannot receive a stale fix.
 
 ### 8/9
 
@@ -2745,6 +2761,9 @@ Each task has a heading of its own. The first answer is the pick.
 ### 8/10
 
 - For: The owner sees what agents changed, compares, and decides for one.
+- Done: The picked version and appearance survive later edits, and the owner sees what changed since picking.
+- Done: Alternatives and versions are distinct, and a reply compares the exact changes it names.
+- Done: A restore shows what will return and refuses a stale preview.
 - Done: An agent's change has its portrait and a soft outline for 4 seconds, and a line in the list.
 - Done: A change can be taken back, and both states are shown if something changed since.
 - Done: "You both changed this" shows the agent's version and can take it.
@@ -2779,12 +2798,16 @@ Each task has a heading of its own. The first answer is the pick.
 ### 8/13
 
 - For: The owner talks about a screen while looking at it, and sees it change.
+- Done: Either view opens the same chat and canvas, and only a requested answer opens the panel by itself.
+- Done: The picker remembers the last chat. A chat with no home asks once where the canvas belongs.
+- Done: Asking starts a canvas-only turn. A Terminal session says when it can hear a note or that it is absent.
+- Done: Four comments can go as one message. Unsupported pictures and delivery failures are visible.
 - Done: The shared “Who does it” picker is used for asking agents to draw on a canvas.
 - Done: The chat stands beside the canvas and shows the issues and pull requests of the agent that is being talked to.
 - Done: What is selected on the canvas stands above the text field and can be taken off.
 - Done: The agent gets it as it was when "Send" was pressed.
 - Done: The reply shows as it is written, and changes to the canvas appear meanwhile.
-- Done: All changes of one reply are one line in the chat with "Take back all".
+- Done: Each change has a line with “Take back”. Stop keeps the changes already made.
 - Done: With two agents in the room only the one that is named answers.
 - Done: The owner has talked with an agent about one screen for 15 minutes, and each place where they stopped is written down.
 - Done: All other tests that the plan names for this task pass, too.
@@ -2806,6 +2829,9 @@ Each task has a heading of its own. The first answer is the pick.
 ### 8/15
 
 - For: The owner points at a part of a screen instead of describing it.
+- Done: Editing in place, spacing, type, corners, borders, pictures and several parts share Before and one Save.
+- Done: A later agent version cannot silently replace a hand edit or move an unfinished note to another button.
+- Done: Unsent notes and strokes survive a reload and a missing picture can be retried.
 - Done: The part below the pointer has an outline and a name, and a click selects it.
 - Done: A part can get a note, a drawing on it, or a wish that goes to an agent.
 - Done: The agent gets the picture of that part with and without the drawing, and the part in words.
@@ -2815,11 +2841,21 @@ Each task has a heading of its own. The first answer is the pick.
 ### 8/16
 
 - For: All screens of a project look as if they belong together.
+- Done: Spacing, shadows, sources and guidance travel with the look, including a DESIGN.md round trip.
+- Done: A dropped HTML file is cleaned, and every agent asked for an opinion has an assignment.
 - Done: The shared “Who does it” picker is used for asking several agents for opinions on a drawing.
 - Done: A project has named colors, fonts, sizes and parts, made by hand, from a picture or from its CSS files.
 - Done: Changing a color changes each screen that uses it.
 - Done: An agent reads the look with one command and finds it in its brief.
 - Done: Several agents can be asked for their opinion of a screen, and they write notes and change nothing.
+
+### 8/16a
+
+- For: The owner can ask for a screen without naming it or describing every state by hand.
+- Done: The first sentence names the canvas, and the owner can change the name.
+- Done: The owner sees who gets each alternative and can answer questions before drawing starts.
+- Done: Starting points, differences, four extra states and bounded sliders work without running screen code.
+- Done: Lasting remarks reach the builder and all screens can be saved in order as one PDF.
 
 ### 8/17
 
@@ -2833,7 +2869,7 @@ Each task has a heading of its own. The first answer is the pick.
 
 - For: What was drawn can be used outside of the canvas, and stays up to date there.
 - Done: A canvas, a frame or a selection can be saved as PNG, SVG and `.excalidraw`, and a screen as HTML.
-- Done: Such files can be dropped onto a canvas.
+- Done: Drawing files can be dropped onto a canvas. The project look task covers HTML import.
 - Done: A canvas can be sent to a chat, a room, an issue or a page, once or linked to its newest state.
 - Done: A chat that a canvas belongs to gets the newest picture with the next message, once for each change, and says so before.
 - Done: An agent never sees a canvas through a chat that it may not see otherwise.
@@ -2841,6 +2877,9 @@ Each task has a heading of its own. The first answer is the pick.
 ### 8/19
 
 - For: A finished design becomes work, and nobody has to explain it again.
+- Done: The exact pick, selected criteria and both links survive filing or attaching to an existing issue.
+- Done: Search and Inbox lead to the right screen. “Not yet” reaches the named agent and waiting ends with a reason.
+- Done: Each destination says what follows changes and what stays fixed.
 - Done: A page in Docs and an issue can show a canvas, a frame or a screen.
 - Done: "Build this" makes an issue with the screen, its picture, the look and the open notes.
 - Done: The agent that takes the issue finds all of that in its brief.
@@ -3131,6 +3170,8 @@ Each task has a heading of its own. The first answer is the pick.
 ### 9b/2
 
 - For: The owner sees what an automation would have done before it does anything.
+- Done: Every interval, calendar choice and valid cron line predicts the same five times that actually run.
+- Done: A new match, pull request event, finished chat or way and renewed allowance each count once.
 - Done: The shared “Who does it” picker is used for giving work to agents by event or on a schedule.
 - Done: Each kind of beginning is set off by its own event and by no other.
 - Done: An issue that begins to fit an automation sets it off once.
@@ -3186,6 +3227,8 @@ Each task has a heading of its own. The first answer is the pick.
 ### 9b/6
 
 - For: The owner builds an automation as a sentence that they can read aloud.
+- Done: The picker always gives five upcoming times in words, including under a valid cron line.
+- Done: Four new starting points stay off and each automation says whether it starts an agent and with what limit.
 - Done: The shared “Who does it” picker is used for choosing who gets an issue in the automation editor.
 - Done: An automation reads as one sentence, and each part of it can be pressed to change it.
 - Done: "What would it have done?" lists the last 30 days, and has to be opened once before the switch works.
@@ -3370,6 +3413,8 @@ Each task has a heading of its own. The first answer is the pick.
 ### 9b/19
 
 - For: Small chores can be done by an agent without the owner starting it, and never at a price they didn't agree to.
+- Done: A saved way starts once, and its steps, usage, limit and reason for stopping are visible.
+- Done: A message goes to the chosen chat or room and only an owner-entered project command approved on the Mac can run.
 - Done: The shared “Who does it” picker is used for starting agents from an automation.
 - Done: It is off until the owner says yes to this one automation.
 - Done: Nothing from outside ever starts an agent.

@@ -399,7 +399,7 @@ def ChatAutomatic():
 
 # ------------------------------------------------ Adding a step
 USUAL = [("Build", "Tests come first", None), ("Your commands", "Tests, style and 1 script have to end well", ""), ("Review", "1 round", JOBS[2][2][:1]), ("Open the pull request", "As a draft, at most 400 changed lines", ""), ("Check that it works", "Somebody who had no part in it", "Madder"), ("Merge", "By itself, when it is clean and proven", "")]
-STEPS = [("Plan first", "Somebody writes down how, before anybody builds"), ("Build", "Somebody writes the code and its tests"), ("Your commands", "Tests, style or a script of yours have to end well"), ("Review", "Somebody tries to prove that the work is wrong"), ("Second opinion", "Another family of models looks at it once"),
+STEPS = [("Ask an agent", "Give instructions and choose what goes to the next step"), ("Plan first", "Somebody writes down how, before anybody builds"), ("Build", "Somebody writes the code and its tests"), ("Your commands", "Tests, style or a script of yours have to end well"), ("Review", "Somebody tries to prove that the work is wrong"), ("Second opinion", "Another family of models looks at it once"),
          ("Show me", "You get pictures or a link before the pull request"), ("Open the pull request", "Nonlinear puts it on GitHub"), ("Comments on GitHub", "Each one is answered before it goes on"), ("Check that it works", "Somebody else tries it out"), ("Merge", "By itself, or after your yes"), ("Afterwards", "Notes, follow-ups, and a tidy folder")]
 assert [s for s, _ in STEPS if s in {n for n, *_ in USUAL}] == [n for n, *_ in USUAL] and {n for n, *_ in CAREFUL} < {s for s, _ in STEPS}, "The steps of a way have to be in the list of steps, in the same order."
 def WayStep():

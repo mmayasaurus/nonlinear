@@ -357,7 +357,7 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `Ways` | Crew: Ways of working workflow list | not built | | Quick includes the reviews set in Proof. |
 | `Way`, `WayDark`, `WaySmall` | One way of working opened with steps | not built | | |
 | `WayMore` | Way of working with all options open | replaced | Replaced by `WayMoreNow` | |
-| `WayStep` | Dialog adding a step to a way | not built | | |
+| `WayStep` | Dialog adding a step to a way | not built | | Choose Ask an agent for `WayAsk`. |
 | `RuleStronger` | Rules banner offering stronger enforcement | not built | | |
 | `RuleStrongerSelf` | Rules banner after automatic stronger enforcement | not built | | |
 | `WishBox` | Top "What should be different?" wish box | not built | | |
@@ -596,7 +596,7 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `CanvasMark`, `CanvasMarkDark` | Marking spot, area, or part with note | `built` | `/canvas/:canvas`, canvas.tsx, tools.tsx | Draft notes have no number. The picture notice and agent status don’t appear together. |
 | `CanvasThread` | Note reply thread with diff and settle | `built` | `/canvas/:canvas`, notes.tsx, canvas.tsx | The screen-change banner is missing. |
 | `CanvasWait` | Small window note recipient picker with statuses | `begun` | `/canvas/:canvas`, canvas.tsx, live.tsx | Shows who is waiting for notes or on shift. No busy or last-seen time, copy shortcut or narrow side rail. |
-| `CanvasTalk`, `CanvasTalkSmall` | Chat beside canvas with selection chip | `begun` | `/canvas/:canvas`, canvas.tsx, talk.tsx | The agent work panel is missing. |
+| `CanvasTalk`, `CanvasTalkSmall` | Chat beside canvas with selection chip | `begun` | `/canvas/:canvas`, canvas.tsx, talk.tsx | The agent work panel is missing. See `CanvasChat` for the current Talk design. |
 | `CanvasTwo` | Two agents working and inline conflict card | `begun` | `/canvas/:canvas`, canvas.tsx | Conflict shows as top banner instead of inline card beside the shape and omits what the agent wrote; missing dual agent presence pills and "Being made" screen placeholder. |
 | `CanvasVersions`, `CanvasVersionsDark` | Comparing screen versions and picking one | `begun` | `/canvas/:canvas`, canvas.tsx, screens.tsx, ask.tsx | Ask for versions and Pick design are live, including the reason. No separate comparison view. |
 | `CanvasChanged` | Side-by-side diff of two screen versions | `begun` | `/canvas/:canvas`, screens.tsx | The screen menu can restore a version. The full comparison and numbered changes are missing. |
@@ -679,11 +679,11 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `CycleDays` | Confirm changed dates | begun | cycles/screen.tsx | Preview the neighboring cycles. The following cycle keeps its end date. |
 | `CycleOver` | Finished cycle: moved-on, done, canceled, past list | built | over.tsx, planning.tsx | Live in Cycles |
 | `PlanEmpty` | Empty states for all Stage 9a planning pages | begun | triage.tsx, templates.tsx, planning.tsx | Triage/Templates/Milestones/Updates/Cycles/Roadmap live. See AutomationsEmpty below. |
-| `Automations`, `AutomationsSmall`, `AutomationsDark` | Team Automations tab with a kind filter | built | `/team/:team/settings/automations` (rules/rules.tsx, rules/live.tsx) | The Long jobs link is drawn only. Each automation belongs to one team. Run limits are set per automation. Saved view bells are unavailable. |
+| `Automations`, `AutomationsSmall`, `AutomationsDark` | Team Automations tab with a kind filter | built | `/team/:team/settings/automations` (rules/rules.tsx, rules/live.tsx) | Long jobs, the agent and limit on each line, and the link to starting points are drawn only. Each automation belongs to one team. Run limits are set per automation. Saved view bells are unavailable. |
 | `LongJobNew` | Do this for each… | not built | Automations | Check the first 3 results before running the other 21. |
 | `LongJobs` | Long jobs | not built | Automations | Progress, Stop, Resume and results. |
 | `AutomationNew`, `AutomationNewSmall`, `AutomationNewDark` | New automation dialog with When, Only if, Then and a preview | built | rules/rule-form.tsx | The shared Who does it picker is drawn only. The name is required. Schedules open their own editor. The engine has no GitHub, saved view or pull request triggers. Sent back twice has a fixed count. |
-| `AutomationBack`, `AutomationBackSmall` | Recurring issue detail with skip, schedule and preview | built | rules/live.tsx, repeats/come-back.tsx | The shared Who does it picker is drawn only. Choose a template and save changes explicitly. Edit templates opens the team’s template list. |
+| `AutomationBack`, `AutomationBackSmall` | Recurring issue detail with skip, schedule and preview | built | rules/live.tsx, repeats/come-back.tsx | The five dates and shared Who does it picker are drawn only. Choose a template and save changes explicitly. Edit templates opens the team’s template list. |
 | `AutomationBell` | Saved view bell popover linking to Automations | not built | | The engine can’t trigger an automation from a saved view yet. |
 | `AutomationDid`, `AutomationDidDark` | Run history with Undo for one run or today’s changes | built | rules/live.tsx | Shows the last 30 days. The menu also holds Move to Trash. |
 | `AutomationsEmpty` | Empty Automations with three suggestions, all off | built | rules/rules.tsx | Uses three supported Inbox notifications. |
@@ -1054,3 +1054,39 @@ The shared “For” and “Who does it” controls are drawn only, including on
 | `HooksClaude` | Preview the Claude Code hooks | not built | choices_more.py |  |
 | `InviteAsk` | Ask about comparing the six digits | not built | choices_more.py |  |
 | `TakeInvitationAsk` | Ask about joining | not built | choices_more.py |  |
+
+## The canvas in Chats and ways started by automations · December 31
+
+| Drawing | What it shows | State | File | Notes |
+|---|---|---|---|---|
+| `CanvasChats` | First visit to Talk, before choosing a chat | not built | canvas_work.py | |
+| `CanvasChatPick` | The same picker over an open chat | not built | canvas_work.py | |
+| `CanvasChat`, `CanvasChatDark`, `CanvasChatSmall` | Chat beside the canvas, with selection, live work and Stop | not built | canvas_work.py | |
+| `CanvasComments` | Four comments, two visible, sent as one message | not built | canvas_work.py | |
+| `CanvasAway` | Terminal agent away, with two ways to ask now | not built | canvas_work.py | |
+| `ChatCanvasTab` | Selection in a Canvas tab beside Changes and Files | not built | canvas_work.py | |
+| `ChatCanvasCard` | A canvas offered without moving the chat | not built | canvas_work.py | |
+| `ChatCanvasBeside` | The offered canvas opened beside the same conversation | not built | canvas_work.py | |
+| `ChatCanvas`, `ChatCanvasDark`, `ChatCanvasSmall` | A requested canvas opens beside its chat | not built | canvas_work.py | |
+| `ChatCanvasHome` | Recent projects when the chat has no project or issue | not built | canvas_work.py | |
+| `CanvasEdit`, `CanvasEditDark`, `CanvasEditSmall` | A selected button and the small panel for changing it | not built | canvas_work.py | |
+| `CanvasWrite` | Editing a label in place | not built | canvas_work.py | |
+| `CanvasSeveral` | Three selected rows with shared controls | not built | canvas_work.py | |
+| `CanvasBefore` | Four edits before saving one version | not built | canvas_work.py | |
+| `CanvasPlay` | Following Quiet hours with Back, Start over and Exit | not built | canvas_work.py | |
+| `CanvasWidths`, `CanvasWidthsSmall` | A note at tablet width beside phone and desktop | not built | canvas_work.py | |
+| `CanvasCheck` | Three findings and Ask for a fix | not built | canvas_work.py | |
+| `CanvasCompare` | Two versions of alternative B and their differences | not built | canvas_work.py | |
+| `CanvasPicked` | A later change beside the picked version | not built | canvas_work.py | |
+| `CanvasBuild` | One issue from the pick, its files and selected notes | not built | canvas_work.py | |
+| `CanvasLook` | Spacing, shadows and the source of each value | not built | canvas_work.py | |
+| `CanvasSentence` | The first sentence, a suggested name and who draws each idea | not built | canvas_work.py | |
+| `CanvasQuestions` | Answer two questions before drawing | not built | canvas_work.py | |
+| `AutomationWeekly`, `AutomationWeeklySmall` | The saved schedule of every Monday at 8:00 AM and the next five times | not built | automation_ways.py | |
+| `AutomationTime`, `AutomationTimeDark`, `AutomationTimeSmall` | Changed to every other week, with the next five times | not built | automation_ways.py | |
+| `AutomationCron`, `AutomationCronDark`, `AutomationCronSmall` | Custom cron line and five upcoming dates and times | not built | automation_ways.py | |
+| `WayAsk` | An Ask an agent step with inputs, output and a bounded return | not built | automation_ways.py | |
+| `WayResearch` | Research, write and check in order | not built | automation_ways.py | |
+| `AutomationWay` | A schedule that starts a way, off until approved | not built | automation_ways.py | |
+| `AutomationRun` | Run issue, progress, results and usage by step | not built | automation_ways.py | |
+| `AutomationStarters` | Four examples with agents and limits, all off | not built | automation_ways.py | |
