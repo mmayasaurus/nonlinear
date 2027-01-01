@@ -5,6 +5,7 @@ import { MenuItem, MenuRule, MenuSection } from '../../parts/menu.tsx'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import { ownName, isRecent, statusesOf, valuesOf, words } from './arrange.ts'
 import { finishes } from './flags.ts'
+import { scalesOf, sizeIn, stepsOf } from '../estimates/scale.ts'
 import { typeName } from '../said/said.ts'
 import { isOwn } from './view.ts'
 import type { Condition, Filter, FilterBy, Known, Value, View } from './view.ts'
@@ -38,6 +39,7 @@ export const filters: Record<FilterBy, { name: string; icon: IconName | ReactEle
   type: { name: 'Type', icon: 'shape' },
   area: { name: 'Area', icon: 'folder' },
   cycle: { name: 'Cycle', icon: 'cycle' },
+  estimate: { name: 'Estimate', icon: 'number' },
   project: { name: 'Project', icon: <ProjectMark color={null} /> },
   milestone: { name: 'Milestone', icon: 'goal' },
 }
@@ -86,6 +88,10 @@ export function choicesFor(by: FilterBy, rows: readonly IssueRow[], known: Known
     case 'label': return [...labelChoices(known), none('No label')]
     case 'cycle': return [...known.teams.flatMap((team) => cycleChoices(team, true).map(({ id, name }) =>
       one(id, known.teams.length > 1 ? `${team.prefix} · ${name}` : name, 'cycle'))), none('No cycle')]
+    case 'estimate': {
+      const sizes = new Set([...scalesOf(known).flatMap((scale) => stepsOf(scale).map(({ value }) => value)), ...rows.flatMap(({ estimate }) => estimate ?? [])])
+      return [...[...sizes].sort((a, b) => a - b).map((size) => one(size, sizeIn(known, size), 'number')), none('No estimate')]
+    }
     case 'project': return [...projectChoices(known), none('No project')]
     case 'milestone': {
       const its = known.projects.filter(({ milestones = [] }) => milestones.length > 0)

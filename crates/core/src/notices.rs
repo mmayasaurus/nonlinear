@@ -211,7 +211,8 @@ impl Store {
                     return Ok(true);
                 }
             }
-            Ok(!notice.notes.is_empty()
+            Ok(!notice.votes.is_empty()
+                || !notice.notes.is_empty()
                 || !notice.overlaps.is_empty()
                 || !notice.rooms.is_empty()
                 || (!notice.code.is_empty()
@@ -244,6 +245,7 @@ impl Store {
             }
             crate::notes::heard(tx, crew, &notice.notes)?;
             crate::rooms::told::heard(tx, crew, &notice.rooms)?;
+            crate::votes::heard(tx, crew, &notice.votes)?;
             if !notice.rules.is_empty() {
                 let session = recipient.session.as_deref();
                 crate::house_rules::heard(tx, crew, session, &notice.rules)?;
@@ -397,6 +399,7 @@ fn notice(
             nonlinear_wire::quoted_by(&body, r.get(3)?, agent.as_deref())
         ));
     }
+    let (votes, vote) = crate::votes::notice(conn, crew)?;
     let mut code = Vec::new();
     for (event, line) in saved_files(conn, crew, &recipient)? {
         code.push(event);
@@ -498,6 +501,7 @@ fn notice(
         && notes.is_empty()
         && rooms.is_empty()
         && triage.is_empty()
+        && votes.is_empty()
         && rules.rules.is_empty()
     {
         return Ok(None);
@@ -511,6 +515,7 @@ fn notice(
         let by = if from_owner { " from the owner" } else { "" };
         lines.push(format!("{count} {what}{by} in Rooms. Run `non read new`."));
     }
+    lines.extend((!votes.is_empty()).then_some(vote));
     // One that the answer tells of already has no words here.
     let lost = claims.iter().filter(|one| one.about.ended);
     lines.extend(
@@ -545,6 +550,7 @@ fn notice(
     }
     Ok(Some(Notice {
         overlaps,
+        votes,
         code,
         pulls,
         rules: rules.rules,

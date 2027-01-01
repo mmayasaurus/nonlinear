@@ -160,6 +160,7 @@ function OneIssue(props: IssuePageProps) {
                 {/* To look at the panel, nothing has to be saved. It says by itself what is off in it. */}
                 <AllOff value={undefined}>{props.ask}</AllOff>
                 {use(Around)?.favorite}
+                {props.bell}
                 <span ref={more} className="issue-head-menu">
                   <IssueMenu
                     id={issue.id}
@@ -261,6 +262,7 @@ function OneIssue(props: IssuePageProps) {
                       onSave={(from, now, then) => {
                         onEdit({ field: 'description', from, to: now }, then)
                       }}
+                      onClosed={planning?.onDescriptionClosed}
                     />
                     {props.yours?.reactions?.onIssue && <Under about={issue.id} what={{ issue: true }} reactions={props.yours.reactions} />}
                     {props.git?.where}

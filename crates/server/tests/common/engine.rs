@@ -150,16 +150,21 @@ fn plays_an_engine() {
         return;
     };
     let played = Played(dir.into());
-    let key = std::env::var("SPLASH_API_KEY").unwrap();
+    let key = std::env::var("SPLASH_API_KEY")
+        .or_else(|_| std::env::var("LLAMA_API_KEY"))
+        .unwrap();
     let host = played.after("--host");
-    let port: u16 = played.after("--port").parse().unwrap();
     let plays = async {
         let app = router(Played(played.0.clone()), Some(key));
-        if let Some(path) = host.strip_prefix("unix:") {
+        if let Some(path) = host
+            .strip_prefix("unix:")
+            .or_else(|| host.ends_with(".sock").then_some(host.as_str()))
+        {
             let listener = tokio::net::UnixListener::bind(path).unwrap();
             axum::serve(listener, app).await.unwrap();
             return;
         }
+        let port: u16 = played.after("--port").parse().unwrap();
         let gone = Played(played.0.clone());
         let is = async |now: bool| {
             while gone.has("gone") != now {
@@ -194,7 +199,7 @@ fn error(status: StatusCode, message: &str) -> Response {
 async fn answer(State(plays): State<Plays>, request: Request) -> Response {
     let (played, key) = &*plays;
     let path = request.uri().path().to_owned();
-    if path == "/ready" {
+    if path == "/ready" || path == "/health" {
         let status = match played.has("loading") {
             false => StatusCode::OK,
             true => StatusCode::SERVICE_UNAVAILABLE,
@@ -207,6 +212,27 @@ async fn answer(State(plays): State<Plays>, request: Request) -> Response {
             return error(StatusCode::UNAUTHORIZED, "no key");
         }
     }
+    if path == "/api/v1/models" {
+        return json!({ "models": [{
+            "type": "llm", "key": "model-b", "size_bytes": 600,
+            "capabilities": {"vision": false, "trained_for_tool_use": true},
+            "loaded_instances": [{"id": "test-instance", "config": {"context_length": 8192}}]
+        }]})
+        .to_string()
+        .into_response();
+    }
+    if path == "/api/v1/models/unload" {
+        let body = request.into_body().collect().await.unwrap().to_bytes();
+        let body: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(body, json!({"instance_id":"test-instance"}));
+        played.set("unloaded", "");
+        return body.to_string().into_response();
+    }
+    if path == "/props" {
+        return json!({ "is_sleeping": played.has("asleep") })
+            .to_string()
+            .into_response();
+    }
     if path == "/status" {
         let status = json!({ "weights": { "released": played.has("asleep") },
             "memory_actual": { "current_bytes": 1234 } });
@@ -214,9 +240,9 @@ async fn answer(State(plays): State<Plays>, request: Request) -> Response {
     }
     let has_it = !played.has("forms") || played.read("forms").lines().any(|one| one == path);
     let form = Form::ALL.into_iter().find(|form| form.path() == path);
-    let Some(form) = form.filter(|_| has_it) else {
+    if !has_it || form.is_none() && path != "/v1/embeddings" {
         return error(StatusCode::NOT_FOUND, "no such page");
-    };
+    }
     let body = request.into_body().collect().await.unwrap().to_bytes();
     let body: Value = serde_json::from_slice(&body).unwrap();
     let line = json!({ "path": path, "body": body });
@@ -230,12 +256,36 @@ async fn answer(State(plays): State<Plays>, request: Request) -> Response {
         let why = json!({"error":{"code":"context_length_exceeded"}});
         return (StatusCode::BAD_REQUEST, why.to_string()).into_response();
     }
+    if path == "/v1/embeddings" && played.has("timed") {
+        let inputs = body["input"].as_array().unwrap();
+        if !inputs[0].as_str().unwrap().starts_with("task:") {
+            while !played.has("release-batch") {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            tokio::time::sleep(Duration::from_millis(80)).await;
+            if inputs
+                .iter()
+                .any(|text| text.as_str().unwrap().contains("unreadable"))
+            {
+                return StatusCode::BAD_REQUEST.into_response();
+            }
+        }
+        let data = (0..inputs.len())
+            .map(|i| json!({"index":i,"embedding":vec![0.5;768]}))
+            .collect::<Vec<_>>();
+        return json!({"model":body["model"],"data":data})
+            .to_string()
+            .into_response();
+    }
     if played.has("answer") {
         let answer = played.read("answer");
         let (status, body) = answer.split_once('\n').unwrap();
         let status = StatusCode::from_u16(status.parse().unwrap()).unwrap();
         return (status, body.to_owned()).into_response();
     }
+    let Some(form) = form else {
+        return error(StatusCode::NOT_FOUND, "no such model");
+    };
     streamed(events(form, &["Here is ", "an answer."]), played.clone())
 }
 

@@ -20,7 +20,9 @@ import type { CrewView } from '../../wire/CrewView.ts'
 import { sizeName, stepsOf } from '../estimates/scale.ts'
 import { Steps } from '../estimates/size.tsx'
 import { useSending } from '../panes/sending.tsx'
-import type { CycleSettings, Estimates, Scale, TeamTriage } from '../planning/made-of.ts'
+import type { Estimates } from '../../wire/Estimates.ts'
+import type { Scale } from '../../wire/Scale.ts'
+import type { CycleSettings, TeamTriage } from '../planning/made-of.ts'
 import { AboutCycles } from '../planning/pieces.tsx'
 import { weekdayName } from '../planning/words.ts'
 import { About } from '../said/about.tsx'
@@ -173,11 +175,11 @@ const scales: readonly { id: Scale; name: string }[] = [
 ]
 const NEVER = 'never'
 
-function EstimatesLine({ off, ...of }: LineProps<Estimates>) {
+export function EstimatesLine({ off, ...of }: LineProps<Estimates>) {
   const { now, set, no } = useSet(of)
   const { scale, split_above } = now
   // One that isn't a step of this scale stays what it is until somebody chooses another one.
-  const steps = [...new Set([...stepsOf({ ...now, longer: true }).map(({ value }) => value), ...(split_above === null ? [] : [split_above])])].sort((a, b) => a - b)
+  const steps = [...new Set([...stepsOf({ ...now, longer: true, zero: false }).map(({ value }) => value), ...(split_above === null ? [] : [split_above])])].sort((a, b) => a - b)
   return (
     <SettingsLine
       name="Estimates"
@@ -187,11 +189,11 @@ function EstimatesLine({ off, ...of }: LineProps<Estimates>) {
       {scale !== 'off' && (
         // Any number has another button. The row goes with the old one, so the focus isn't lost.
         <OnlyWhileOn row key={String(scale === 'any')}>{(back) => (<>
-          <span>Split an issue into parts first if it is above</span>
+          <span>Suggest splitting issues above</span>
           {scale === 'any' ? <AnySplit returnTo={back} value={split_above} estimates={now} off={off} onChange={(to) => { set({ split_above: to }) }} /> : (
             <Picker
               returnTo={back}
-              label="Split it above"
+              label="Suggest splitting above"
               none=""
               caret
               width={130}
@@ -203,17 +205,25 @@ function EstimatesLine({ off, ...of }: LineProps<Estimates>) {
           )}
         </>)}</OnlyWhileOn>
       )}
+      {scale !== 'off' && scale !== 'any' && (
+        <>
+          <OnlyWhileOn row><Switch label={`Add two larger sizes: ${larger(now)}`} off={off} isSelected={now.longer} onChange={(longer) => { set({ longer }) }} /></OnlyWhileOn>
+          <OnlyWhileOn row><Switch label="Allow 0" off={off} isSelected={now.zero} onChange={(zero) => { set({ zero }) }} /></OnlyWhileOn>
+        </>
+      )}
       {no}
     </SettingsLine>
   )
 }
+
+const larger = (estimates: Estimates) => stepsOf({ ...estimates, longer: true }).slice(-2).map(({ name }) => name).join(' and ')
 
 /** With any number as an estimate, any number can be the one above which it is too big. */
 function AnySplit({ returnTo, value, estimates, off, onChange }: { returnTo: ReturnTo; value: number | null; estimates: Estimates; off: string | undefined; onChange: (to: number | null) => void }) {
   const around = use(AllOff)
   const isOff = (off ?? around) !== undefined
   return (
-    <Popup label="Split it above" returnTo={returnTo} side="bottom start" width={260} button={<Button size="snug" off={off}><span className="unseen">Split it above: </span>{value === null ? 'Never' : sizeName(value, estimates)}<span className="picker-caret"><Icon name="chevron" size={12} color="mut" /></span></Button>}>
+    <Popup label="Suggest splitting above" returnTo={returnTo} side="bottom start" width={260} button={<Button size="snug" off={off}><span className="unseen">Suggest splitting above: </span>{value === null ? 'Never' : sizeName(value, estimates)}<span className="picker-caret"><Icon name="chevron" size={12} color="mut" /></span></Button>}>
       {(close) => {
         const take = (to: number | null) => {
           if (isOff) return
@@ -222,7 +232,7 @@ function AnySplit({ returnTo, value, estimates, off, onChange }: { returnTo: Ret
         }
         return (
           <div className="team-split">
-            <Steps label="Split it above" estimates={estimates} value={value} onChange={take} />
+            <Steps label="Suggest splitting above" estimates={estimates} value={value} isAboveZero onChange={take} />
             <Button look="quiet" size="small" onPress={() => { take(null) }}>Never</Button>
           </div>
         )

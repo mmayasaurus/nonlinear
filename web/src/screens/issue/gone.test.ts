@@ -40,10 +40,12 @@ test('the place of a field that somebody added is gone once the issue has no suc
   expect(goneFrom(issue, 900, 'own 5')).toBeNull()
 })
 
-test('both the size and the reason of a vote that is over are found', () => {
+test('both the estimate and the reason of a vote that is over are found', () => {
   expect(goneFrom(issue, null, 'vote 3 why', { vote: 3 })).toBeNull()
   expect(goneFrom(issue, null, 'vote 3 size', { vote: 3 })).toBeNull()
-  expect(goneFrom(issue, null, 'vote 3 why', { vote: null })).toBe('a reason for your size, in a vote that is over')
-  expect(goneFrom(issue, null, 'vote 3 size', { vote: null })).toBe('your size, in a vote that is over')
-  expect(goneFrom(issue, null, 'vote 3 size', { vote: 4 })).toBe('your size, in a vote that is over')
+  expect(goneFrom(issue, null, 'vote 3 why', { vote: null })).toBe('your reason for an estimate in a vote that’s no longer open')
+  expect(goneFrom(issue, null, 'vote 3 size', { vote: null })).toBe('your estimate in a vote that’s no longer open')
+  expect(goneFrom(issue, null, 'vote 3 size', { vote: 4 })).toBe('your estimate in a vote that’s no longer open')
+  // Nobody knows yet whether it runs.
+  expect(goneFrom(issue, null, 'vote 3 size')).toBeNull()
 })

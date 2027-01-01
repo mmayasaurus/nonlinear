@@ -96,6 +96,7 @@ pub fn new_issue(title: &str) -> NewIssue {
         status: None,
         owners: Vec::new(),
         cycle: None,
+        estimate: None,
         starts_on: None,
         due_on: None,
         files: Vec::new(),
@@ -272,7 +273,7 @@ pub fn parts(b: &Bench) -> BTreeMap<Part, String> {
             Part::Rules => format!("{:?}", b.store.house_rules().unwrap()),
             Part::Looks => format!("{:?}", b.store.looks().unwrap()),
             // Kept in `lately.json` by the server, not in the database.
-            Part::Lately | Part::Running | Part::Pulls => String::new(),
+            Part::Lately | Part::Running | Part::Pulls | Part::CanvasAsks => String::new(),
         }
     };
     Part::ALL.map(|part| (part, shown(part))).into()

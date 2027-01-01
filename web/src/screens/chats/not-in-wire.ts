@@ -26,6 +26,8 @@ export interface MoreOfModel {
   note?: string
   /** Whether pictures can go along. Without it nobody knows, and they can be tried. */
   pictures?: boolean
+  /** The program may load this model here or on another computer. */
+  memoryWarning?: string
   /** Those of its switches that cost real money, by their names. `[]`: none does. Without it
       nobody knows, and then each of them may. */
   money?: readonly string[]

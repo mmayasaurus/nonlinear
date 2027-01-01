@@ -1,24 +1,26 @@
-import { useEffect, useEffectEvent, useMemo, useState } from 'react'
+import { use, useEffect, useEffectEvent, useMemo, useState } from 'react'
 import { toast } from '../../parts/toast.tsx'
 import { useBasics, useNotNow, useRows } from '../../store/hooks.tsx'
+import type { Finds } from '../../wire/Finds.ts'
 import type { Hit } from '../../wire/Hit.ts'
 import { useIssueActions } from '../issues/live-actions.tsx'
 import { useSaidEdit } from '../shell/noted.ts'
 import { useSnoozing } from '../yours/live-snooze.ts'
 import { useNewIssues } from '../new/live.tsx'
-import { useIsBuilt, useKept } from '../shell/around.ts'
+import { Around, useIsBuilt, useKept } from '../shell/around.ts'
 import { entryNow, useAddress, useGo, useWords } from '../shell/router.tsx'
-import { hitChoices, MOST, type Found, type HitChoice } from './hits.ts'
+import { hitChoices, MOST, withPlace, type Found, type HitChoice } from './hits.ts'
 import { FactInFull } from './fact.tsx'
 import { isFact, leadsTo, placeOfHit } from './leads.ts'
-import { useLook } from './look.ts'
+import { useOlderRows } from '../history/titles.ts'
+import { useFind, stillReading, WhileReading } from './look.ts'
 import { Search } from './search.tsx'
 
 /** After so long without a letter, in milliseconds, the words are looked for, and stand in the
     address. */
 const PAUSE = 200
 
-const nothing: Found = { words: '', hits: [] }
+const nothing: { words: string; answer?: Finds } = { words: '' }
 
 /** The words around what was found are those of the title, which stands above them already. */
 const saysTitle = ({ kind, place }: Found['hits'][number]) => kind === 'issue' && place === 'title'
@@ -30,6 +32,7 @@ export function LiveSearch() {
   const { step } = useAddress()
   const isBuilt = useIsBuilt()
   const basics = useBasics()
+  const guide = use(Around)?.guide
   const off = useNotNow()
   const snoozing = useSnoozing()
   const onEdit = useSaidEdit()
@@ -37,21 +40,25 @@ export function LiveSearch() {
   const { typed, asked, onType, flush } = useTyped()
 
   const words = asked.trim()
-  // One more than there is room for says that there are more.
-  const said = useLook(words === '' ? undefined : { search: { words, limit: MOST + 1 } }, { anyIssue: true, parts: ['brain', 'pages'] })
+  const [show, setShow] = useKept('find.show', { words, limit: MOST, expand: false })
+  const { limit, expand } = show.words === words ? show : { limit: MOST, expand: false }
+  const said = useFind(words, limit, expand)
   // Until the answer for the new words is there, the last one stays. Each answer belongs to its
   // words, so a late one never takes the place of a newer one.
   const [last, setLast] = useState(nothing)
-  if (words !== '' && said?.answer && (last.words !== words || last.hits !== said.answer)) setLast({ words, hits: said.answer })
+  if (words !== '' && said?.answer && (last.words !== words || last.answer !== said.answer)) setLast({ words, answer: said.answer })
 
   // The window has every open issue. What was finished long ago has to be asked for.
   const rows = useRows()
   const known = useMemo(() => new Map(rows.map((row) => [row.id, row])), [rows])
-  const others = [...new Set(last.hits.filter(({ kind, id }) => kind === 'issue' && !known.has(id)).map(({ id }) => id))].slice(0, MOST)
-  const older = useLook(others.length === 0 ? undefined : { window: { rows: { these: others } } }, { issues: others })?.answer
+  const older = useOlderRows((last.answer?.hits ?? []).flatMap(({ hit }) => hit.kind === 'issue' ? [hit.id] : []))
   const found = useMemo<Found>(() => {
-    const finished = new Map((older?.rows ?? []).map((row) => [row.id, row]))
-    return { words: last.words, hits: last.hits.map((hit) => ({ ...hit, ...(saysTitle(hit) && { snippet: '' }), where: placeOfHit(hit), row: known.get(hit.id) ?? finished.get(hit.id) })) }
+    if (!last.answer) return { words: '', hits: [] }
+    const hits = last.answer.hits.map((match) => {
+      const hit = withPlace(match)
+      return { ...hit, ...(saysTitle(hit) && { snippet: '' }), where: placeOfHit(hit), row: known.get(hit.id) ?? older.get(hit.id) }
+    })
+    return { words: last.words, hits, answer: last.answer, more: last.answer.more > 0 }
   }, [last, known, older])
 
   const { actions, moving } = useIssueActions(found.hits.flatMap((hit) => hit.kind === 'issue' && hit.row ? [hit.row] : []))
@@ -60,19 +67,32 @@ export function LiveSearch() {
   const [fact, setFact] = useState<Hit>()
   return (
     <>
+      {stillReading(said?.answer) && <WhileReading {...{ words, limit, expand }} answer={said.answer} />}
       <Search
+        onShowMore={(sparse) => {
+          // A category can be rare. Grow faster until there’s enough to scroll.
+          setShow({ words, limit: sparse ? limit * 2 : limit + MOST, expand })
+        }}
+        onExpand={() => { setShow({ words, limit, expand: true }) }}
+        onGuide={guide?.open && ((id) => {
+          flush()
+          guide.open?.(id)
+        })}
+        pending={words !== '' && !said?.answer}
+        projects={basics.projects}
+        settings={isBuilt('/preferences/:page?', 'finding') ? '/preferences/finding' : undefined}
         words={typed}
-        onWords={onType}
+        onWords={(now) => { setMarked(undefined); onType(now) }}
         found={found}
         problem={said?.problem}
         marked={marked}
         onMark={setMarked}
         choice={hitChoices.find(({ id }) => id === choice)?.id ?? 'all'}
-        onChoice={setChoice}
+        onChoice={(now) => { setMarked(undefined); setChoice(now) }}
         crew={basics.crew}
         issues={{ ...actions, known: basics, off, snoozing, onEdit }}
         onOpen={(hit) => {
-          const address = leadsTo(hit, isBuilt)
+          const address = leadsTo(hit, isBuilt, typed.trim())
           if (address === undefined && isFact(hit)) {
             setFact(hit)
             return

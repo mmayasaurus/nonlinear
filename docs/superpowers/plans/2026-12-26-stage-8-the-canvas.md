@@ -307,10 +307,12 @@ The drawing, note, undo and wait calls are in `call.rs`. The window uses `Canvas
 ### Task 6: Agents look at their work (package 1)
 
 **Waits for:** 5’s live calls and the script-free frames already in 8.
-- [ ] **Take** the canvas number, optional screen name or thing, area or note, the visible selection and the change seen. **Give** the current picture through `non canvas shot 7 "Sign in"` or inline through `canvas_shot`. Keep `canvas picture` for putting a picture there. Use `pictureOfCanvas` and the measured frame. Check access before rendering and returning it. With the window shut say “Nonlinear’s window is closed. No picture.” If still loading, changed, or timed out, say why and offer another try. No stale substitute.
-- [ ] `non canvas check 7 "Sign in"` and `canvas_check` give up to 20 findings at a time, total and continuation, with part, width, measurement and expected value. Use the same frame measurements and `theme/contrast.ts` for contrast, clipped words and small targets as Task 8a. Unknown backgrounds stay unknown. No measurements with a closed window.
-- [ ] Give the current selection in CLI and MCP, scoped to this canvas and cleared on deselection or expiry. An ask names dimensions, `non canvas look` and one short design guide on stable `data-name`, clean HTML, checks, pictures and replies. After each operation print the applicable next step, including both checks after saving, remaining reserved screens and the reply with the actual change number. A note names original version, measurement time, changes and how to read the part. Distinguish finishing a note from proving an issue.
+- [x] **Take** the canvas number, optional screen name or thing, area or note, the visible selection and the change seen. **Give** the current picture through `non canvas shot 7 "Sign in"` or inline through `canvas_shot`. Keep `canvas picture` for putting a picture there. Use `pictureOfCanvas` and the measured frame. Check access before rendering and returning it. With the window shut say “Nonlinear’s window is closed. No picture.” If still loading, changed, or timed out, say why and offer another try. No stale substitute.
+- [x] `non canvas check 7 "Sign in"` and `canvas_check` give up to 20 findings at a time, total and continuation, with part, width, measurement and expected value. Use the same frame measurements and `theme/contrast.ts` for contrast, clipped words and small targets as Task 8a. Unknown backgrounds stay unknown. No measurements with a closed window.
+- [x] Give the current selection in CLI and MCP, scoped to this canvas and cleared on deselection or expiry. An ask names dimensions, `non canvas look` and one short design guide on stable `data-name`, clean HTML, checks, pictures and replies. After each operation print the applicable next step, including both checks after saving, remaining reserved screens and the reply with the actual change number. A note names original version, measurement time, changes and how to read the part. Distinguish finishing a note from proving an issue.
 - [ ] **Test** a moved part and expired selection, no selection, 21 findings, two callers, denied access, closed and slow windows, marked and plain pictures, and a whole canvas including HTML. MCP returns authorized image content for a note too, never file arguments or instructions to open local files. Follow the printed steps through a second save by CLI and by tools alone.
+
+*(Built on 2026-12-31.)* `Op::CanvasShot` and `Op::CanvasCheck` wait in `crates/server/src/canvas_asks.rs`, in memory only. `Part::CanvasAsks` tells every open window (`for-agents.tsx`), and the first answer counts. The core says before and after who may see it and whether it changed (`canvas/shot.rs`). `measure.ts` finds weak contrast, cut-off text and small buttons, and Task 8a takes the same. `pointing.ts` says what is selected, for ten minutes at most. `canvas look` also prints the short design guide, so that an agent with tools alone can read it. `--note` gives the picture that the note was written with, and says so.
 
 *Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 11 gives `non wait` two more reasons to end: an issue is done, or the checks of a pull request are through.*
 
@@ -319,8 +321,9 @@ The drawing, note, undo and wait calls are in `call.rs`. The window uses `Canvas
 | Command | MCP tool | Does |
 |---|---|---|
 | `canvas 7`, `canvas list [ID]`, `canvas new ID "Title"` | `canvas`, `canvas_list`, `canvas_new` | Reads, lists, starts one |
-| `canvas shot 7 [--note 4 \| --thing 3 \| --area x,y,w,h] [--to FILE] [--large]` | `canvas_shot` | Planned. A picture. Without `--to` in the Mac's folder for temporary files |
-| `canvas check 7 "Name"` | `canvas_check` | Measured problems on a screen |
+| `canvas shot 7 ["Name" \| --note 4 \| --area x,y,w,h \| --selected] [--seen 12] [--large] [--to FILE]` | `canvas_shot` | A picture. Without `--to` in the Mac's folder for temporary files |
+| `canvas check 7 "Name" [--after 20] [--seen 12]` | `canvas_check` | Measured problems on a screen |
+| `canvas look 7` | `canvas_look` | The project's styles, and how to make a screen |
 | `canvas draw 7 --seen 212 --say "…" -` | `canvas_draw` | The shape list, from standard input |
 | `canvas screen 7 "Name" FILE [--part keep] [--size 390x844] [--seen 12]` | `canvas_screen` | Adds a screen, or a new version of the one with that name |
 | `canvas undo 7` | `canvas_undo` | Takes back its own last change still in effect, following any undo and redo |

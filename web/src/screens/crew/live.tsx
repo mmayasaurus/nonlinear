@@ -4,6 +4,7 @@ import { LiveAccounts } from './live-accounts.tsx'
 import { LiveCrew } from './live-crew.tsx'
 import { LiveFolders } from './live-folders.tsx'
 import { LiveHouseRules } from '../house-rules/live.tsx'
+import { OwnModels } from './own-models.tsx'
 import { LiveHooks } from './live-hooks.tsx'
 import { LiveTools } from '../tools/live.tsx'
 import { LiveWorktrees } from './worktrees.tsx'
@@ -16,5 +17,6 @@ export function CrewAndAccounts({ page }: ScreenProps) {
   if (page === 'rules') return <LiveHouseRules />
   if (page === 'worktrees') return <LiveWorktrees />
   if (page === 'tools') return <LiveTools />
+  if (page === 'models') return <OwnModels />
   return page === 'hooks' ? <LiveHooks /> : <LiveCrew />
 }

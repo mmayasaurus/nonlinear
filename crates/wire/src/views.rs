@@ -48,7 +48,17 @@ pub struct IssueView {
     /// Who said why.
     pub stuck_by: Option<String>,
     pub priority: u8,
+    /// It is there too while its team hides estimates.
     pub estimate: Option<f64>,
+    /// The estimate as the team writes it, such as `L`. None while the team hides estimates.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub size: Option<String>,
+    /// While a vote on the estimate runs: how many of those asked have voted, and how many they
+    /// are. `Op::Votes` has the rest.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub voted: Option<(u32, u32)>,
     pub starts_on: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "types", ts(optional))]
@@ -402,6 +412,9 @@ pub struct Notice {
     /// Triage comments to acknowledge after the reply arrives.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub triage: Vec<i64>,
+    /// The votes that it asks the agent for.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub votes: Vec<i64>,
     /// The owner's rules that it tells, each with its version. Zero if the rule doesn't
     /// count for the agent any more.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

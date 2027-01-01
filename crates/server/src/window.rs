@@ -107,6 +107,9 @@ pub(crate) async fn answer(
             &op,
             WindowOp::CanvasSince { .. }
                 | WindowOp::WhoWaits { .. }
+                | WindowOp::CanvasAsks
+                | WindowOp::AnswerCanvasAsk { .. }
+                | WindowOp::PointAt(_)
                 | WindowOp::Rows(_)
                 | WindowOp::FindInRooms { .. }
                 | WindowOp::RoomPage { .. }
@@ -117,6 +120,7 @@ pub(crate) async fn answer(
                 | WindowOp::HouseRules
                 | WindowOp::HouseRuleVersions { .. }
                 | WindowOp::RulesOf { .. }
+                | WindowOp::Bell(_)
                 | WindowOp::SavedViews
                 | WindowOp::Favorites
                 | WindowOp::Snoozed
@@ -216,6 +220,47 @@ pub(crate) async fn answer(
             let desk = window.desk.clone();
             blocking(move || crate::practice::answer(&app, &desk, op)).await?
         }
+        WindowOp::Chats(ChatOp::MacUnload { model }) => {
+            takes_its_time(link);
+            if !matches!(window.copy, nonlinear_wire::CopyKind::Everyday | nonlinear_wire::CopyKind::Test) {
+                return Err(Refusal::forbidden("Unload models in your everyday window."));
+            }
+            let by = ctx.clone();
+            if let Some(reply) = at_the_store(Arc::clone(&app), move |app| own_calls::previous(app, &by, &ChatOp::MacUnload { model })).await? {
+                return Ok(reply);
+            }
+            let turn = app.busy.with_dialog("unload a local model")?;
+            let (row, question) = at_the_store(Arc::clone(&app), move |app| own_calls::unload_question(app, model)).await?;
+            let yes = ask(&app, window, turn, nothing_first, move |desk, ()| Ok(desk.yes(&question, "Unload"))).await?;
+            if !yes { return Err(own_calls::no_yes()); }
+            at_the_store(app, move |app| own_calls::unload(app, &ctx, row)).await
+        }
+        WindowOp::Chats(ChatOp::MacDiscover { kind, address, local, model, with_key, more }) => {
+            if let Some((first, from)) = more {
+                return at_the_store(app, move |app| own_calls::more(app, first, from)).await;
+            }
+            use crate::talk::running;
+            if app.settings.places.is_none() {
+                return Err(Refusal::invalid("Choose a local program in your everyday window."));
+            }
+            let at = running::address(&address, app.here.port).map_err(Refusal::invalid)?;
+            let (row, question) = blocking(move || running::identify(kind, at, local, model).map_err(Refusal::invalid)).await??;
+            takes_its_time(link);
+            let turn = app.busy.with_dialog("look at local models")?;
+            let yes = ask(&app, window, turn, nothing_first, move |desk, ()| {
+                Ok(json!(desk.yes(&question, "Look at models")))
+            }).await?;
+            if yes != json!(true) { return Err(own_calls::no_yes()); }
+            let key = if with_key {
+                if !matches!(window.copy, nonlinear_wire::CopyKind::Everyday | nonlinear_wire::CopyKind::Test) {
+                    return Err(Refusal::forbidden("Enter keys in your everyday window."));
+                }
+                let question = own_calls::key_question(&row)?;
+                let turn = app.busy.with_dialog("enter a local model key")?;
+                Some(ask(&app, window, turn, nothing_first, move |desk, ()| Ok(desk.ask_secret(&question))).await?)
+            } else { None };
+            at_the_store(app, move |app| own_calls::discover(app, row, key)).await
+        }
         WindowOp::Chats(ChatOp::MacPick { engine, what }) => {
             let by = ctx.clone();
             let previous = at_the_store(Arc::clone(&app), move |app| {
@@ -310,6 +355,18 @@ pub(crate) async fn answer(
             })
             .await
         }
+        WindowOp::CanvasAsks => Ok(json!(app.live.canvas_asks.open())),
+        WindowOp::AnswerCanvasAsk { ask, answer } => {
+            let counts = app.live.canvas_asks.answer(ask, answer);
+            if counts {
+                app.live.name(Part::CanvasAsks);
+            }
+            Ok(json!(counts))
+        }
+        WindowOp::PointAt(said) => {
+            app.live.canvas_asks.point_at(said);
+            Ok(Value::Null)
+        }
         WindowOp::FinishShapes {
             canvas,
             seen,
@@ -362,6 +419,7 @@ pub(crate) async fn answer(
         WindowOp::RulesOf { crew, project } => {
             at_the_store(app, move |app| value(app.store.rules_of(crew, project))).await
         }
+        WindowOp::Bell(what) => at_the_store(app, move |app| value(app.store.bell(&what))).await,
         WindowOp::SavedViews => at_the_store(app, move |app| value(app.store.saved_views())).await,
         WindowOp::Favorites => at_the_store(app, move |app| value(app.store.favorites())).await,
         WindowOp::Snoozed => at_the_store(app, move |app| value(app.store.snoozed())).await,
@@ -572,8 +630,19 @@ pub(crate) async fn answer(
             }
             value(Ok(looks))
         }).await,
+        WindowOp::Finding => at_the_store(app, |app| value(Ok(app.finder.state(app)))).await,
+        WindowOp::ChangeFinding(action) => at_the_store(app, move |app| {
+            app.finder.change(app, &ctx, action)?;
+            Ok(Value::Null)
+        }).await,
         WindowOp::SetPref { key, value: to } => {
-            at_the_store(app, move |app| value(app.store.set_pref(&ctx, &key, to))).await
+            at_the_store(app, move |app| {
+                app.store.set_pref(&ctx, &key, to)?;
+                if key.starts_with("finding.") {
+                    app.finder.refresh(app);
+                }
+                Ok(Value::Null)
+            }).await
         }
         WindowOp::SetDraft {
             key,
@@ -1678,13 +1747,13 @@ fn nothing_first(_: &App) -> Result<(), Refusal> {
 /// Asks the Mac for something, once `first` has what is needed for that. This takes no place
 /// among the calls that are worked on, and whatever hangs holds nothing of the server's: not
 /// the data folder, and not the end.
-async fn ask<T: Send + 'static>(
+async fn ask<T: Send + 'static, R: Send + 'static>(
     app: &Arc<App>,
     window: &Window,
     turn: impl Into<Arc<AtIt>>,
     first: impl FnOnce(&App) -> Result<T, Refusal> + Send + 'static,
-    then: impl FnOnce(&dyn Desk, T) -> Result<Value, String> + Send + 'static,
-) -> Result<Value, Refusal> {
+    then: impl FnOnce(&dyn Desk, T) -> Result<R, String> + Send + 'static,
+) -> Result<R, Refusal> {
     let known = {
         let app = Arc::clone(app);
         blocking(move || {

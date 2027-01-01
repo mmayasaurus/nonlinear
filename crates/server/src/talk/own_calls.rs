@@ -14,7 +14,7 @@ use nonlinear_wire::{
 use serde_json::{Value, json};
 use unicode_normalization::UnicodeNormalization;
 
-use super::engine::{Doing, Door, Engine, Opens, StartLine};
+use super::engine::{Doing, Door, Engine, EngineModel, Opens, StartLine};
 use super::own::{as_it_runs, at_once, in_words, line_of, opened};
 use super::reach;
 use super::run::{Is, Run};
@@ -36,10 +36,43 @@ const NO_YES: &str = "Nothing changed. The Mac didn’t receive confirmation. To
 
 /// What the owner chose in the Mac's own window, by the number that the page has for it.
 #[derive(Default)]
-pub(crate) struct Picks(Mutex<BTreeMap<u32, Picked>>);
+pub(crate) struct Picks {
+    choices: Mutex<Choices>,
+    adding: Mutex<()>,
+}
+
+#[derive(Default)]
+struct Choices {
+    next: u32,
+    catalog: Option<nonlinear_wire::MacCatalog>,
+    all: BTreeMap<u32, Picked>,
+    // The native field supplies this for one list only. No key goes in a pick,
+    // its debug output or the reply. Drop it together with the list.
+    key: Option<(String, Arc<crate::Secret>)>,
+}
+
+impl Choices {
+    fn keep(&mut self, picked: Picked) -> u32 {
+        self.next += 1;
+        self.all.insert(self.next, picked);
+        self.next
+    }
+
+    fn clear_list(&mut self) {
+        self.all
+            .retain(|_, pick| !matches!(pick, Picked::Running { .. }));
+        self.catalog = None;
+        self.key = None;
+    }
+}
 
 #[derive(Debug, Clone)]
 enum Picked {
+    Running {
+        engine: MacEngine,
+        model: String,
+        reconnect: Option<(i64, i64)>,
+    },
     Model {
         engine: i64,
         name: String,
@@ -54,17 +87,35 @@ enum Picked {
 }
 
 impl Picks {
+    fn choices(&self) -> std::sync::MutexGuard<'_, Choices> {
+        self.choices.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     fn keep(&self, picked: Picked) -> u32 {
-        let mut all = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        let number = all.last_key_value().map_or(1, |(last, _)| last + 1);
-        all.insert(number, picked);
-        number
+        self.choices().keep(picked)
     }
 
     fn get(&self, number: u32) -> Result<Picked, Refusal> {
-        let all = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        let picked = all.get(&number).cloned();
-        picked.ok_or_else(|| Refusal::invalid(PICK_AGAIN))
+        self.choices()
+            .all
+            .get(&number)
+            .cloned()
+            .ok_or_else(|| Refusal::invalid(PICK_AGAIN))
+    }
+
+    fn key_for(&self, name: &str) -> Option<Arc<crate::Secret>> {
+        self.choices()
+            .key
+            .as_ref()
+            .filter(|(item, _)| item == name)
+            .map(|(_, key)| Arc::clone(key))
+    }
+
+    fn dismiss(&self, number: u32) {
+        let mut choices = self.choices();
+        if matches!(choices.all.get(&number), Some(Picked::Running { .. })) {
+            choices.clear_list();
+        }
     }
 }
 
@@ -129,7 +180,22 @@ pub(crate) fn picked(
     };
     let picked = match what {
         MacPick::Folder => model(ModelAt::Folder(path.into())),
+        MacPick::File
+            if row.kind == nonlinear_wire::EngineKind::LlamaCpp
+                && (!path.is_file()
+                    || !path
+                        .extension()
+                        .is_some_and(|ext| ext.eq_ignore_ascii_case("gguf"))) =>
+        {
+            return Err(Refusal::invalid("Choose a GGUF model file for llama.cpp."));
+        }
         MacPick::File => model(ModelAt::File(path.into())),
+        MacPick::Engine
+            if row.kind == nonlinear_wire::EngineKind::LlamaCpp
+                && path.file_name().is_none_or(|name| name != "llama-server") =>
+        {
+            return Err(Refusal::invalid("Choose llama-server itself."));
+        }
         MacPick::Engine if !crate::programs::can_run(path) => {
             return Err(Refusal::invalid(format!(
                 "This isn't a program. Choose {} itself.",
@@ -196,8 +262,18 @@ const WORD: usize = 120;
 const LINE: usize = 800;
 /// How much of what the yes is about fits into one question, in signs and in lines. None of it
 /// is ever cut. What is more than this isn't asked, and isn't done.
-const SIGNS: usize = 1500;
+pub(super) const SIGNS: usize = 1500;
 const LINES: usize = 30;
+
+/// Merge edits before both the native question and the write under the settings lock.
+fn change_start(model: &mut MacModel, change: &MacChange) -> Tuning {
+    let next = match change {
+        MacChange::Start(all) => all.clone(),
+        MacChange::EditStart(edit) => model.start.changed(edit),
+        _ => unreachable!(),
+    };
+    std::mem::replace(&mut model.start, next)
+}
 
 /// Keep what the change was based on, also when there is nothing new to ask about.
 pub(crate) fn question(app: &App, ctx: &Ctx, op: &ChatOp) -> Result<Option<Question>, Refusal> {
@@ -217,14 +293,14 @@ pub(crate) fn question(app: &App, ctx: &Ctx, op: &ChatOp) -> Result<Option<Quest
                 new_one(app, engine, name, at, helper, start)?,
                 Tuning::default(),
             ),
-            Picked::Engine { .. } => return Ok(None),
+            Picked::Running { .. } | Picked::Engine { .. } => return Ok(None),
         },
         ChatOp::MacChange {
             model,
-            change: MacChange::Start(start),
+            change: change @ (MacChange::Start(_) | MacChange::EditStart(_)),
         } => {
             let mut model = app.store.mac_model(*model)?;
-            let was = std::mem::replace(&mut model.start, start.clone());
+            let was = change_start(&mut model, change);
             // A start finishing or a change to new chats leaves this question the same.
             model.last_start_secs = None;
             model.usual = Tuning::default();
@@ -346,7 +422,7 @@ fn names_a_place(word: &str) -> bool {
 
 /// In quotes and never cut. With letters of other alphabets in it, it stands in a place of its own:
 /// what reads from the right, such as Hebrew, can't move the quotes or what is around them then.
-fn whole(text: &str) -> String {
+pub(super) fn whole(text: &str) -> String {
     let all = written_out(text);
     if all.is_ascii() {
         format!("\"{all}\"")
@@ -426,6 +502,83 @@ fn opened_by(
 /// Everything but the dialogs, which `window.rs` shows first. `approved` is what stood in the
 /// Mac's own window when the owner said yes.
 pub(crate) fn set(
+    app: &Arc<App>,
+    ctx: &Ctx,
+    op: ChatOp,
+    approved: Option<&Question>,
+) -> Result<Value, Refusal> {
+    // An add can race a retry from another window. Never wait for the
+    // Keychain holding the settings lock or a database transaction.
+    let ChatOp::MacAdd { picked } = &op else {
+        return save(app, ctx, op, approved);
+    };
+    if app.store.has_answered(ctx)? {
+        return save(app, ctx, op, approved);
+    }
+    let Picked::Running {
+        engine, reconnect, ..
+    } = app.picks.get(*picked)?
+    else {
+        return save(app, ctx, op, approved);
+    };
+    let _adding =
+        app.picks.adding.try_lock().map_err(|_| {
+            Refusal::invalid("Another model is being added. Try again in a moment.")
+        })?;
+    let before = app.store.mac_engines()?;
+    let retired = reconnect
+        .and_then(|(_, old)| before.iter().find(|one| one.id == old))
+        .and_then(super::running::item);
+    let mut fresh = None;
+    if let Some(item) = super::running::item(&engine) {
+        let key = app
+            .picks
+            .key_for(&item)
+            .ok_or_else(|| Refusal::invalid(PICK_AGAIN))?;
+        let known = before
+            .iter()
+            .any(|old| super::running::item(old).as_ref() == Some(&item));
+        let existing = if known {
+            app.safe.get(&item).map_err(crate::linear_key::keychain)?
+        } else {
+            None
+        };
+        if let Some(existing) = existing {
+            if existing.open() != key.open() {
+                return Err(Refusal::invalid(
+                    "The key differs from the one saved for this program. Check the key or restart the program and reconnect.",
+                ));
+            }
+        } else {
+            if !known {
+                fresh = Some(item.clone());
+            }
+            if let Err(why) = app.safe.put(&item, &key) {
+                forget_unused(app, fresh);
+                return Err(crate::linear_key::keychain(why));
+            }
+        }
+    }
+    let saved = save(app, ctx, op, approved);
+    forget_unused(app, if saved.is_err() { fresh } else { retired });
+    saved
+}
+
+fn forget_unused(app: &App, item: Option<String>) {
+    if let Some(item) = item
+        && let Ok(current) = app.store.mac_engines()
+        && !current
+            .iter()
+            .any(|one| super::running::item(one).as_ref() == Some(&item))
+        && app.safe.take_away(&item).is_err()
+    {
+        app.settings
+            .log
+            .line("An unused local model key couldn’t be removed from the Keychain.");
+    }
+}
+
+fn save(
     app: &Arc<App>,
     ctx: &Ctx,
     op: ChatOp,
@@ -513,6 +666,15 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
             Ok(json!(engines(app)?))
         }
         ChatOp::MacModels => Ok(json!(models(app)?)),
+        ChatOp::MacRefresh => {
+            app.own.clear_lists();
+            Ok(Value::Null)
+        }
+        ChatOp::MacDismiss { picked } => {
+            app.picks.dismiss(picked);
+            Ok(Value::Null)
+        }
+        ChatOp::MacLlama => Ok(json!(store.mac_llama(ctx)?)),
         ChatOp::MacBefore { model } => {
             let model = store.mac_model(model)?;
             Ok(json!(app.own.before(app, &model)?))
@@ -530,6 +692,17 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
         }
         ChatOp::MacAdd { picked } => {
             let added = match app.picks.get(picked) {
+                Ok(Picked::Running {
+                    engine,
+                    model,
+                    reconnect,
+                }) => {
+                    let id = store.mac_running(ctx, &op, &engine, &model, reconnect)?;
+                    app.picks.dismiss(picked);
+                    app.own.forget_connection(id);
+                    app.own.clear_lists();
+                    json!(id)
+                }
                 Ok(Picked::Engine { engine, at }) => {
                     if !store.mac_engine_at_as(ctx, &op, engine, Some(&at))? {
                         return Ok(Value::Null);
@@ -568,27 +741,33 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
             let change = match change.clone() {
                 MacChange::Name(name) => MacModelChange::Name(name),
                 MacChange::Away(away) => MacModelChange::Away(away),
-                MacChange::QuickerBy(None) => MacModelChange::Helper(None),
-                MacChange::QuickerBy(Some(picked)) => match app.picks.get(picked)? {
-                    Picked::Model {
-                        engine,
-                        at: ModelAt::Folder(path) | ModelAt::File(path),
-                        ..
-                    } if engine == store.mac_model(model)?.engine.id => {
-                        MacModelChange::Helper(Some(path))
-                    }
-                    _ => {
-                        return Err(Refusal::invalid(
-                            "Choose a second model for the program that runs this one.",
-                        ));
-                    }
-                },
-                MacChange::Start(start) => {
+                MacChange::QuickerBy(pick) => {
+                    let path = match pick {
+                        None => None,
+                        Some(picked) => match app.picks.get(picked)? {
+                            Picked::Model { engine, at, .. }
+                                if engine == store.mac_model(model)?.engine.id =>
+                            {
+                                match at {
+                                    ModelAt::File(path) | ModelAt::Folder(path) => Some(path),
+                                    _ => return Err(Refusal::invalid(PICK_AGAIN)),
+                                }
+                            }
+                            _ => {
+                                return Err(Refusal::invalid(
+                                    "Choose a file for the program that runs this model.",
+                                ));
+                            }
+                        },
+                    };
+                    MacModelChange::Helper(path)
+                }
+                MacChange::Start(_) | MacChange::EditStart(_) => {
                     let mut now = store.mac_model(model)?;
-                    let was = std::mem::replace(&mut now.start, start.clone());
+                    let was = change_start(&mut now, change);
                     let (opens, _) = opened_by(app, &now, &was)?;
                     MacModelChange::Start {
-                        start,
+                        start: now.start,
                         opens: in_words(opens.iter()),
                     }
                 }
@@ -597,6 +776,7 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
                 return Ok(Value::Null);
             }
             if matches!(change, MacModelChange::Away(true)) {
+                app.own.forget_connection(model);
                 app.own.runs.end(model);
             }
             app.own.look_again();
@@ -623,6 +803,171 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
     }
 }
 
+pub(crate) fn unload_question(app: &App, model: i64) -> Result<(MacModel, String), Refusal> {
+    let row = app.store.mac_model(model)?;
+    let ModelAt::Named(name) = &row.model else {
+        return Err(Refusal::invalid("Choose a model in Ollama or LM Studio."));
+    };
+    if row.is_away || !super::running::can_unload(&row.engine) {
+        return Err(Refusal::invalid(
+            "Choose a model that runs on this Mac in Ollama or LM Studio.",
+        ));
+    }
+    let address = row
+        .engine
+        .address
+        .as_deref()
+        .ok_or_else(|| Refusal::invalid(PICK_AGAIN))?;
+    let count = app.own.chats_with(model).len();
+    let uses = match count {
+        0 => String::new(),
+        1 => "One chat is using it. ".into(),
+        _ => format!("{count} chats are using it. "),
+    };
+    let question = format!(
+        "Unload {} from {} at {address}?\n\n{uses}Another program may be using it. Answers in progress may stop. Your chats stay.",
+        whole(name),
+        whole(&row.engine.name)
+    );
+    if question.chars().count() > SIGNS {
+        return Err(Refusal::invalid(
+            "The name won’t fit in the confirmation. Unload this model in its program.",
+        ));
+    }
+    Ok((row, question))
+}
+
+pub(crate) fn unload(app: &App, ctx: &Ctx, row: MacModel) -> Result<Value, Refusal> {
+    let model = row.id;
+    let engine = engine_of(app, &row)?;
+    if app.store.mac_model(model)? != row {
+        return Err(Refusal::invalid(
+            "The model changed. Check it and try again.",
+        ));
+    }
+    engine.unload(&row).map_err(|error| match error {
+        super::engine::EngineError::Says(why) => Refusal::invalid(why),
+        _ => Refusal::invalid("Nonlinear couldn’t confirm the model was unloaded. Check the program before trying again."),
+    })?;
+    app.own.clear_lists();
+    app.live.name(Part::Chats);
+    Ok(remember(app, ctx, Value::Null))
+}
+
+pub(crate) fn key_question(row: &MacEngine) -> Result<crate::AskFor, Refusal> {
+    if row.kind == nonlinear_wire::EngineKind::Ollama {
+        return Err(Refusal::invalid(
+            "Choose a local model in Ollama without a key.",
+        ));
+    }
+    let address = row
+        .address
+        .as_deref()
+        .ok_or_else(|| Refusal::invalid(PICK_AGAIN))?;
+    Ok(crate::AskFor {
+        title: format!("Enter the key for {}", row.name),
+        why: format!("Only the program you chose at {address} gets this key. It can pass it on."),
+        below: "The key is saved when you add a model. Reconnect if the program restarts.".into(),
+        button: "Use key",
+    })
+}
+
+pub(crate) fn discover(
+    app: &App,
+    mut row: MacEngine,
+    typed: Option<Result<crate::Secret, crate::NotTyped>>,
+) -> Result<Value, Refusal> {
+    app.picks.choices().clear_list();
+    let typed = if let Some(key) = typed {
+        let item = super::running::name_key(&mut row, &app.store.mac_engines()?)
+            .ok_or_else(|| Refusal::invalid(PICK_AGAIN))?;
+        let key = key.and_then(crate::Secret::trimmed);
+        match key {
+            Ok(key) if key.open().iter().all(u8::is_ascii_graphic) => Some((item, Arc::new(key))),
+            Err(crate::NotTyped::Cancelled) => return Err(no_yes()),
+            Err(crate::NotTyped::NotShown(why)) => return Err(Refusal::invalid(why)),
+            _ => return Err(Refusal::invalid("Enter the whole key without spaces.")),
+        }
+    } else {
+        None
+    };
+    let key = typed.as_ref().map(|(_, key)| Arc::clone(key));
+    let catalog = super::running::discover(&row, key).map_err(|error| match error {
+        super::engine::EngineError::Says(why) => Refusal::invalid(why),
+        _ => Refusal::invalid("This program didn’t give a model list. Check its server settings."),
+    })?;
+    app.own.clear_lists();
+    let (exposed, web_access) = super::running::access(&row);
+    let known = app.store.mac_models()?;
+    let mut choices = app.picks.choices();
+    choices.clear_list();
+    if !catalog.models.is_empty() {
+        choices.key = typed;
+    }
+    let mut models: Vec<_> = catalog
+        .models
+        .into_iter()
+        .map(|one| {
+            let reconnect = known
+                .iter()
+                .find(|old| {
+                    !old.is_away
+                        && old.engine.kind == row.kind
+                        && old.engine.address == row.address
+                        && old.engine.listens != row.listens
+                        && matches!(&old.model, ModelAt::Named(name) if *name == one.name)
+                })
+                .map(|old| (old.id, old.engine.id));
+            let picked = choices.keep(Picked::Running {
+                engine: catalog.engine.clone(),
+                model: one.name.clone(),
+                reconnect,
+            });
+            nonlinear_wire::MacOffer {
+                name: one.name,
+                picked,
+                reconnect: reconnect.is_some(),
+                size: one.size,
+                loaded: one.is_loaded,
+                context: one.keeps_in_mind,
+                pictures: one.pictures,
+                tools: one.tools,
+            }
+        })
+        .collect();
+    models.sort_by_key(|one| (!one.reconnect, !one.loaded));
+    let list = nonlinear_wire::MacCatalog {
+        total: models.len(),
+        models,
+        hidden: catalog.hidden,
+        exposed,
+        web_access,
+    };
+    let first = offers(&list, 0);
+    choices.catalog = Some(list);
+    Ok(first)
+}
+
+fn offers(list: &nonlinear_wire::MacCatalog, from: usize) -> Value {
+    json!(nonlinear_wire::MacCatalog {
+        total: list.total,
+        hidden: list.hidden,
+        exposed: list.exposed,
+        web_access: list.web_access,
+        models: list.models.iter().skip(from).take(100).cloned().collect(),
+    })
+}
+
+pub(crate) fn more(app: &App, first: u32, from: usize) -> Result<Value, Refusal> {
+    let choices = app.picks.choices();
+    let catalog = choices
+        .catalog
+        .as_ref()
+        .filter(|list| list.models.first().is_some_and(|one| one.picked == first))
+        .ok_or_else(|| Refusal::invalid("The list changed. Check it again."))?;
+    Ok(offers(catalog, from))
+}
+
 fn engines(app: &App) -> Result<Vec<EngineView>, Refusal> {
     let all = app.store.mac_engines()?.into_iter().map(|row| {
         let engine = app.own.engine(&row);
@@ -644,20 +989,45 @@ fn engines(app: &App) -> Result<Vec<EngineView>, Refusal> {
 
 fn models(app: &App) -> Result<MacModels, Refusal> {
     let store = &app.store;
-    let all = store
-        .mac_models()?
-        .into_iter()
-        .map(|model| view(app, model));
+    // A single list per running program, even if the owner chose many of its models.
+    // Don't contact a program for a model the owner put away.
+    let mut lists = BTreeMap::new();
+    let all = store.mac_models()?.into_iter().map(|model| {
+        let known = if let ModelAt::Named(name) = &model.model
+            && let Some(listens) = &model.engine.listens
+            && !model.is_away
+        {
+            lists
+                .entry(model.engine.id)
+                .or_insert_with(|| app.own.display_list(&model.engine, listens))
+                .iter()
+                .find(|one| one.name == *name)
+        } else {
+            None
+        };
+        view(app, model, known)
+    });
     let at_once = at_once(store)?;
+    let models: Vec<_> = all.collect();
+    let may_load_here = models.iter().any(|model| {
+        model.runs == nonlinear_wire::RunsWhere::MaybeElsewhere
+            && model.loaded == Some(false)
+            && model.size.is_some()
+    });
     Ok(MacModels {
+        free: if may_load_here {
+            (app.settings.free_memory)()
+        } else {
+            None
+        },
         memory: (app.settings.memory)(),
         at_once: u32::try_from(at_once).unwrap_or(u32::MAX),
-        models: all.collect(),
+        models,
         tokens: store.own_tokens(DAYS)?,
     })
 }
 
-fn view(app: &App, model: MacModel) -> MacModelView {
+fn view(app: &App, model: MacModel, known: Option<&EngineModel>) -> MacModelView {
     let engine = app.own.engine(&model.engine);
     let ours = engine.and_then(|engine| engine.ours());
     let run = app.own.runs.of(model.id);
@@ -681,7 +1051,15 @@ fn view(app: &App, model: MacModel) -> MacModelView {
             ModelAt::Hub(name) | ModelAt::Named(name) => name.clone(),
         },
         quicker_by,
-        size: engine.and_then(|engine| engine.size(&model)),
+        size: if model.engine.listens.is_some() {
+            known.and_then(|one| one.size)
+        } else {
+            engine.and_then(|engine| engine.size(&model))
+        },
+        loaded: known.map(|one| one.is_loaded),
+        pictures: known.and_then(|one| one.pictures),
+        context: known.and_then(|one| one.keeps_in_mind),
+        tools: known.and_then(|one| one.tools),
         state,
         runs: engine.map_or(nonlinear_wire::RunsWhere::ThisMac, |one| one.runs(&model)),
         line,

@@ -30,6 +30,8 @@ const hasLines: Readonly<Record<Part, boolean>> = {
   running: false,
   drafts: false,
   lately: false,
+  // A question of an agent to a window, which is over as soon as it is answered.
+  canvas_asks: false,
 }
 
 /** Whatever happens has a line there, so everything makes the answer an old one. */

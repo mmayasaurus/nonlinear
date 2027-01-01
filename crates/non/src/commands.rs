@@ -6,9 +6,9 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use nonlinear_wire::{
-    AskView, Attached, AttachedFile, CommentView, HeldForOwner, Hit, IssueView, ListFilter, Me,
+    AskView, Attached, AttachedFile, CommentView, HeldForOwner, IssueView, ListFilter, Me,
     NameCounts, NewAsk, NewHandoff, NewIssue, NextItem, NotesOf, Notice, Op, Place, ProjectLine,
-    ProofFile, Reply, Saved, for_a_shell, quoted, quoted_from,
+    ProofFile, Reply, Saved, VoteTaken, VotesPage, quoted, quoted_from,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -52,6 +52,7 @@ pub(crate) fn run(given: &[OsString], json: bool) -> u8 {
     let mut command = read.cli.command;
     let changes = changes(&command);
     let mut ending = Ending::new(json, changes);
+    ending.search = matches!(command, Command::Search { .. });
     let agent = read.cli.agent.as_deref();
     let practice = read.cli.practice;
     ending.practice = practice;
@@ -161,6 +162,8 @@ pub(crate) fn changes(command: &Command) -> bool {
                 | Some(
                     args::CanvasCommand::List { .. }
                     | args::CanvasCommand::Html { .. }
+                    | args::CanvasCommand::Shot { .. }
+                    | args::CanvasCommand::Check { .. }
                     | args::CanvasCommand::Look { .. },
                 ),
             ..
@@ -175,6 +178,7 @@ pub(crate) fn changes(command: &Command) -> bool {
         | Command::Next { .. }
         | Command::Fields { .. }
         | Command::Cycles { .. }
+        | Command::Votes { .. }
         | Command::Roadmap
         | Command::Automations { .. }
         | Command::Templates { .. }
@@ -195,6 +199,7 @@ pub(crate) fn changes(command: &Command) -> bool {
         | Command::Rooms
         | Command::Comments { .. }
         | Command::Search { .. }
+        | Command::Map { .. }
         | Command::Brief { .. }
         | Command::Save { .. }
         | Command::Ask {
@@ -228,6 +233,7 @@ pub(crate) fn changes(command: &Command) -> bool {
         | Command::Check { .. }
         | Command::Ask { .. }
         | Command::Triage { what: Some(_), .. }
+        | Command::Vote { .. }
         | Command::Create { .. }
         | Command::Edit { .. }
         | Command::Update { .. }
@@ -336,6 +342,8 @@ pub(crate) struct Ready {
     pub client: Client,
     pub place: Place,
     pub(crate) show: Show,
+    /// What a tool shows beside its words: a kind such as `image/png`, and the picture in base64.
+    pub(crate) picture: Option<(String, String)>,
     /// The agent's name as it was given, if the crew has it.
     name: Result<String, Unnamed>,
     /// What the hooks of this run have noted while the name in a file didn't count yet.
@@ -451,6 +459,7 @@ impl Ready {
             client,
             place,
             show,
+            picture: None,
             name: name.ok_or(if only_reads.is_some() {
                 Unnamed::Refused
             } else {
@@ -588,7 +597,7 @@ impl Ready {
 
     /// The same for a list. It asks for one more than it shows, which says whether
     /// there are more. `all` is the command that shows them all.
-    fn look_at_some<T: DeserializeOwned>(
+    pub(crate) fn look_at_some<T: DeserializeOwned>(
         &mut self,
         command: &Command,
         (limit, all): (usize, String),
@@ -773,7 +782,14 @@ impl Ready {
                     did: *did,
                     change_ref: change.map(|n| n.to_string()),
                 },
-                |_, _: i64| format!("Replied to note {note}."),
+                |_, _: i64| match did {
+                    // An agent that is through with a note often has an issue too.
+                    true => format!(
+                        "Replied to note {note} and marked the work done. Only the owner can resolve the note. \
+                         If the note is linked to an issue, the issue still needs proof. Add it with {non} prove."
+                    ),
+                    false => format!("Replied to note {note}."),
+                },
             ),
             Command::Note { .. } => Err(Failed::new("Enter the note number and your reply.")),
             Command::Wait { canvas, duration } => {
@@ -939,6 +955,55 @@ impl Ready {
                         })
                         .collect::<Vec<_>>()
                         .join("\n")
+                },
+            ),
+            Command::Votes { id, all, after } => {
+                let one = id.is_some();
+                let op = Op::Votes {
+                    id: id.clone(),
+                    rounds: all.then_some(u32::MAX),
+                    after: *after,
+                };
+                self.look(command, op, |show, page: VotesPage| {
+                    let of = page.issues.iter();
+                    let mut lines: Vec<_> =
+                        of.map(|votes| crate::votes::say(show, votes, one)).collect();
+                    if lines.is_empty() {
+                        let more = if page.total > 0 { "other " } else { "" };
+                        return format!("No {more}issue needs your vote.");
+                    }
+                    if let Some(next) = page.next {
+                        lines.push(format!(
+                            "These are {} of {} issues. See more with non votes --after {next}",
+                            lines.len(),
+                            page.total
+                        ));
+                    }
+                    lines.join("\n\n")
+                })
+            }
+            Command::Vote {
+                id,
+                size,
+                why,
+                skip,
+            } => self.change(
+                command,
+                Op::Vote {
+                    id: id.clone(),
+                    size: *size,
+                    why: why.clone().or(skip.clone()).unwrap_or_default(),
+                },
+                |_, taken: VoteTaken| {
+                    let action = if skip.is_some() { "skipped the vote" } else { "voted" };
+                    if taken.ended {
+                        return format!("You {action} on {id}. Voting ended. See the results with {non} votes {id}");
+                    }
+                    let agents = if taken.of == 1 { "agent has" } else { "agents have" };
+                    format!(
+                        "You {action} on {id}. {} of {} {agents} responded. You can vote again until voting ends.",
+                        taken.voted, taken.of
+                    )
                 },
             ),
             Command::Triage { team, what } => {
@@ -1187,24 +1252,12 @@ impl Ready {
                     show.comments(&comments)
                 })
             }
-            Command::Search { words, limit } => {
-                let mut again: Vec<String> = words.iter().map(|word| for_a_shell(word)).collect();
-                if words.iter().any(|word| word.starts_with('-')) {
-                    again.insert(0, "--".into());
-                }
-                let all = format!("{non} search --limit 0 {}", again.join(" "));
-                let op = |limit| Op::Search {
-                    words: words.join(" "),
-                    limit,
-                };
-                self.look_at_some(command, (*limit, all), op, |show, hits: Vec<Hit>, _| {
-                    if hits.is_empty() {
-                        return "No matches. All words must match. Try fewer or different words."
-                            .into();
-                    }
-                    show.hits(&hits)
-                })
-            }
+            Command::Search { words, words_only, limit } => self.find(command, words, *words_only, *limit),
+            Command::Map { name, all } => self.look(
+                command,
+                Op::Map { name: name.clone(), all: *all },
+                |show, map| show.page_map(&map),
+            ),
             Command::Brief { id, part } => {
                 let op = Op::Brief {
                     id: id.clone(),
@@ -1527,6 +1580,7 @@ impl Ready {
             priority,
             start,
             due,
+            estimate,
             labels,
             parent,
             project,
@@ -1560,6 +1614,7 @@ impl Ready {
             status: None,
             owners: Vec::new(),
             cycle: None,
+            estimate: *estimate,
             starts_on: start.clone(),
             due_on: due.clone(),
             files: Vec::new(),

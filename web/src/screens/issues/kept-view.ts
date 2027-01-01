@@ -13,8 +13,8 @@ import { isOwn, dues, shows, sorts, usualView, type Condition, type FilterBy, ty
 
 const layouts = issueViews.map(({ id }) => id)
 const finished = ['none', '2 weeks', 'all'] as const
-const groups = ['status', 'who', 'project', 'cycle', 'priority', 'area', 'parent', 'nothing'] as const
-const fields = ['flag', 'status', 'who', 'priority', 'label', 'due', 'owner', 'type', 'area', 'project', 'milestone', 'cycle', 'in_status'] as const satisfies readonly FilterBy[]
+const groups = ['status', 'who', 'project', 'cycle', 'estimate', 'priority', 'area', 'parent', 'nothing'] as const
+const fields = ['flag', 'status', 'who', 'priority', 'label', 'due', 'owner', 'type', 'area', 'project', 'milestone', 'cycle', 'estimate', 'in_status'] as const satisfies readonly FilterBy[]
 
 const oneOf = <T extends string>(all: readonly T[], value: unknown): T | undefined => all.find((one) => one === value)
 const named = (value: unknown): Partial<Record<string, unknown>> => (typeof value === 'object' && value !== null && !Array.isArray(value) ? value : {})

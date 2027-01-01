@@ -8,6 +8,7 @@
 /crew/crew
 /crew/folders
 /crew/hooks
+/crew/models
 /crew/rules
 /crew/tools
 /crew/worktrees
@@ -27,6 +28,7 @@
 /new
 /preferences
 /preferences/backups
+/preferences/finding
 /preferences/general
 /preferences/look
 /preferences/practice

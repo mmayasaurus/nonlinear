@@ -69,6 +69,10 @@ pulls: Array<PullMark>,
  */
 pulls_in_all: number, starts_on: string | null, cycle?: number, 
 /**
+ * None as well while its team hides estimates.
+ */
+estimate?: number, 
+/**
  * When the first claim to work on this issue began.
  */
 began_at: number | null, 

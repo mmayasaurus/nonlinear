@@ -700,6 +700,9 @@ pub(crate) fn refresh(tx: &Tx, session: &str, sign: Sign) -> Result<(), CoreErro
     } else {
         limit_of(tx, session)?
     };
+    if sign != Sign::Running {
+        crate::bells::before_activity(tx, session)?;
+    }
     for (table, owner) in TIMED {
         tx.conn.execute(
             &format!(

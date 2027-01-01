@@ -168,6 +168,9 @@ pub enum Op {
     CanvasPicture(crate::PutPicture),
     /// The look of the project that a canvas belongs to. Answers `ProjectLook` or `null`.
     CanvasLook(i64),
+    /// Both need an open window, and wait for its answer.
+    CanvasShot(crate::CanvasShot),
+    CanvasCheck(crate::CanvasCheck),
     CanvasUndo {
         canvas: i64,
         change: Option<i64>,
@@ -195,6 +198,27 @@ pub enum Op {
         show: Option<i64>,
     },
     Roadmap,
+    /// The votes on an issue. Without one those that wait for the caller, and for the owner all
+    /// that run or that nothing was made of yet, 20 issues at a time. `rounds`: at most so many
+    /// that are over, and ten without it. `after`: the `next` of the part before. Answers
+    /// `VotesPage`.
+    Votes {
+        id: Option<String>,
+        #[serde(default)]
+        rounds: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "types", ts(optional))]
+        after: Option<i64>,
+    },
+    /// Says how big an issue is, in the vote that runs on it. Without a size the caller can't
+    /// say. It needs no claim, and a second one takes the place of the first. Answers
+    /// `VoteTaken`.
+    Vote {
+        id: String,
+        size: Option<f64>,
+        #[serde(default)]
+        why: String,
+    },
     Automations {
         team: String,
     },
@@ -577,6 +601,18 @@ pub enum Op {
         until: Option<crate::Ms>,
         resume: bool,
     },
+    /// Answers Finds. Zero takes every result, no number uses the owner's choice.
+    Find {
+        words: String,
+        limit: Option<usize>,
+        how: crate::How,
+        #[serde(default)]
+        expand: bool,
+    },
+    Map {
+        name: Option<String>,
+        all: bool,
+    },
 }
 
 /// The list as shown in the trash. If unsent drafts would go, the server answers
@@ -619,6 +655,19 @@ impl<'de> Deserialize<'de> for EmptyTrash {
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum OwnerOp {
+    Follow {
+        what: crate::BellTarget,
+        level: crate::Bell,
+    },
+    ViewBell {
+        view: i64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "types", ts(optional))]
+        begins: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "types", ts(optional))]
+        finished: Option<bool>,
+    },
     SaveView(crate::SavedView),
     SetFavorites(crate::SetFavorites),
     Snooze(crate::Snooze),
@@ -668,6 +717,22 @@ pub enum OwnerOp {
         starts_on: String,
         ends_on: String,
         from: (String, String),
+    },
+    /// Asks these crew members how big each of the issues is, apart from each other. Without
+    /// `until` the vote ends when the owner says so. Answers the numbers of the votes.
+    AskForVote {
+        ids: Vec<String>,
+        who: Vec<String>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        until: Option<Ms>,
+    },
+    EndVote {
+        vote: i64,
+    },
+    /// Leaves the estimate as it is, and the result of the vote goes from the issue. Answers what
+    /// `Op::Edit` does.
+    SettleVote {
+        vote: i64,
     },
     SaveAutomation {
         from: Option<crate::Automation>,

@@ -727,6 +727,7 @@ fn what_was_told_is_said_once_and_briefly() {
     let home = home();
     let notice = Notice {
         overlaps: Vec::new(),
+        votes: Vec::new(),
         code: vec![3],
         pulls: Vec::new(),
         notes: Vec::new(),

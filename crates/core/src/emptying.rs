@@ -585,6 +585,9 @@ impl Store {
         check: BeforePause<'_>,
     ) -> Result<bool, CoreError> {
         self.overwrite_what_goes(true)?;
+        // A hard stop can come at any point. Finish the derived file under
+        // the same durable note as the main file and its log.
+        self.forget_emptied_passages()?;
         // Before the long part: as long as somebody reads the log, nothing can leave it.
         if !self.log_is_empty()? {
             return Ok(false);
@@ -1018,6 +1021,11 @@ fn empty(
 /// The row stays, with its number, who made it and when. A test goes through every column of
 /// the database that has text in it, so nobody can add one and forget it here.
 const BLANK: &[(TrashKind, &str)] = &[
+    // On a live issue the view or project only explains why it was sent.
+    (TrashKind::View, "DELETE FROM inbox WHERE kind='in_view' AND bell_view IN (SELECT value FROM json_each(:these))"),
+    (TrashKind::View, "UPDATE inbox SET bell_view=NULL WHERE bell_view IN (SELECT value FROM json_each(:these))"),
+    (TrashKind::Project, "DELETE FROM inbox WHERE issue_id IS NULL AND bell_project IN (SELECT value FROM json_each(:these))"),
+    (TrashKind::Project, "UPDATE inbox SET bell_project=NULL WHERE bell_project IN (SELECT value FROM json_each(:these))"),
     (TrashKind::OwnField, "UPDATE issue_fields SET value=NULL WHERE field_id IN (SELECT value FROM json_each(:these))"),
     (TrashKind::Issue, "UPDATE issue_fields SET value=NULL WHERE issue_id IN (SELECT value FROM json_each(:these))"),
     (TrashKind::Comment, "UPDATE reactions SET emoji='',taken_back_at=:now WHERE comment_id IN (SELECT value FROM json_each(:these))"),
@@ -1030,7 +1038,8 @@ const BLANK: &[(TrashKind, &str)] = &[
     ),
     (
         TrashKind::View,
-        "UPDATE saved_views SET name='', icon='', view='{}', columns='{}', emptied_at=:now, trashed_at=coalesce(trashed_at,:now)
+        "UPDATE saved_views SET name='', icon='', view='{}', columns='{}', bell=NULL,
+             bell_matches=NULL, bell_day=NULL, bell_due=NULL, emptied_at=:now, trashed_at=coalesce(trashed_at,:now)
          WHERE id IN (SELECT value FROM json_each(:these))",
     ),
     (
@@ -1056,6 +1065,21 @@ const BLANK: &[(TrashKind, &str)] = &[
         "DELETE FROM snoozed WHERE issue_id IN (SELECT value FROM json_each(:these))",
     ),
     (
+        // Why somebody voted can quote the issue. The result goes with it.
+        TrashKind::Issue,
+        "DELETE FROM vote_said WHERE vote_id IN
+             (SELECT id FROM votes WHERE issue_id IN (SELECT value FROM json_each(:these)))",
+    ),
+    (
+        TrashKind::Issue,
+        "DELETE FROM vote_asked WHERE vote_id IN
+             (SELECT id FROM votes WHERE issue_id IN (SELECT value FROM json_each(:these)))",
+    ),
+    (
+        TrashKind::Issue,
+        "DELETE FROM votes WHERE issue_id IN (SELECT value FROM json_each(:these))",
+    ),
+    (
         TrashKind::Issue,
         "UPDATE issues SET found_at = NULL
          WHERE found_at IN (SELECT value FROM json_each(:these)) OR id IN (SELECT value FROM json_each(:these))",
@@ -1073,7 +1097,7 @@ const BLANK: &[(TrashKind, &str)] = &[
     ),
     (
         TrashKind::Issue,
-        "UPDATE issues SET title = '', description = '', type = NULL, area = NULL,
+        "UPDATE issues SET title = '', description = '', type = NULL, area = NULL, bell = NULL,
              stuck_reason = NULL, stuck_at = NULL, stuck_by = NULL, estimate = NULL,
              starts_on = NULL, due_on = NULL, cycle_id = NULL, project_id = NULL, parent_id = NULL, touches = '[]', emptied_at = :now,
              trashed_at = coalesce(trashed_at, :now), trashed_with = NULL
@@ -1193,7 +1217,7 @@ const BLANK: &[(TrashKind, &str)] = &[
     ),
     (
         TrashKind::Project,
-        "UPDATE projects SET name = '', goal = '', color = NULL, starts_on = NULL, due_on = NULL,
+        "UPDATE projects SET name = '', goal = '', bell = NULL, color = NULL, starts_on = NULL, due_on = NULL,
              health = NULL, agreement = '', look = NULL, emptied_at = :now,
              trashed_at = coalesce(trashed_at, :now)
          WHERE id IN (SELECT value FROM json_each(:these))",
@@ -1310,7 +1334,7 @@ const BLANK: &[(TrashKind, &str)] = &[
     (
         // Which agents are limited to it stays, or they could work in every team.
         TrashKind::Team,
-        "UPDATE teams SET name = '', cycles = NULL, related_by_name = 0, repos = '[]', proof_rules = '{}', triage_needs = '[]', emptied_at = :now,
+        "UPDATE teams SET name = '', cycles = NULL, estimates = '{\"longer\":false,\"scale\":\"off\",\"split_above\":null,\"zero\":false}', related_by_name = 0, repos = '[]', proof_rules = '{}', triage_needs = '[]', emptied_at = :now,
              trashed_at = coalesce(trashed_at, :now)
          WHERE id IN (SELECT value FROM json_each(:these))",
     ),
@@ -2440,6 +2464,21 @@ fn blank_the_history(tx: &Tx, going: &Going) -> Result<(), CoreError> {
                  IN (SELECT value FROM json_each(?2))"
         );
         blank(conn, &condition, going.list(kind))?;
+        if matches!(kind, TrashKind::Project | TrashKind::View) {
+            let condition = format!(
+                "kind='bell.set' AND after ->> 'target'='{}'
+                AND after ->> 'id' IN (SELECT value FROM json_each(?2))",
+                table(kind)
+            );
+            blank(conn, &condition, going.list(kind))?;
+        }
+        if kind == TrashKind::View {
+            blank(
+                conn,
+                "kind='bell.arrived' AND after ->> 'view' IN (SELECT value FROM json_each(?2))",
+                going.list(kind),
+            )?;
+        }
     }
     if going.of(TrashKind::Message).next().is_some() {
         blank(

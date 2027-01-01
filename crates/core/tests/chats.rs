@@ -2251,6 +2251,47 @@ fn another_program_with_a_model_of_the_same_name_has_settings_of_its_own() {
 }
 
 #[test]
+fn reconnecting_a_model_does_not_trust_the_new_program_for_other_chats() {
+    use nonlinear_core::MacEngine;
+    use nonlinear_wire::{ChatOp, EngineKind};
+    let b = Bench::quick();
+    let program = |pin: &str| MacEngine {
+        id: 0,
+        name: "program".into(),
+        kind: EngineKind::Address,
+        address: Some("127.0.0.1:7777".into()),
+        listens: Some(pin.into()),
+    };
+    let connect = |pin, model, old| {
+        b.store.mac_running(
+            &owner_ctx(),
+            &ChatOp::MacAdd { picked: 1 },
+            &program(pin),
+            model,
+            old,
+        )
+    };
+    let one = connect("first", "model-a", None).unwrap();
+    let two = connect("first", "model-b", None).unwrap();
+    let other = connect("second", "model-a", None).unwrap();
+    assert_eq!(connect("second", "model-a", None).unwrap(), other);
+    let old = b.store.mac_model(one).unwrap().engine.id;
+    let chat = chat_with(&b, ChatPlace::Mac { model: one }, "model-a");
+    assert_eq!(connect("second", "model-a", Some((one, old))).unwrap(), one);
+    assert!(connect("second", "model-a", Some((one, old))).is_err());
+    assert!(connect("third", "model-a", Some((one, old))).is_err());
+    assert_eq!(
+        page(&b.store, chat).chat.place,
+        ChatPlace::Mac { model: one }
+    );
+    assert_eq!(
+        b.store.mac_model(one).unwrap().engine.listens.as_deref(),
+        Some("second")
+    );
+    assert_eq!(b.store.mac_model(two).unwrap().engine.id, old);
+}
+
+#[test]
 fn nothing_begins_with_a_model_of_this_mac_that_is_in_the_trash() {
     let b = Bench::quick();
     seed(

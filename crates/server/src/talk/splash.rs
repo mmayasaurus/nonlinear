@@ -94,23 +94,7 @@ impl Engine for Splash {
     }
 
     fn field(&self, name: &str, value: &Value) -> Option<(String, Value)> {
-        let value = match (name, value) {
-            (STOP, Value::String(words)) => {
-                let words = words.lines().filter(|line| !line.is_empty());
-                let words: Vec<&str> = words.take(STOPS).collect();
-                if words.is_empty() {
-                    return None;
-                }
-                json!(words)
-            }
-            // A page has only one kind of number. Splash wants some of them whole.
-            (_, Value::Number(number)) => match number.as_f64() {
-                Some(n) if n.fract() == 0.0 && n.abs() < 9e15 => json!(n as i64),
-                _ => value.clone(),
-            },
-            _ => value.clone(),
-        };
-        Some((name.to_owned(), value))
+        shared_field(name, value)
     }
 
     fn size(&self, model: &MacModel) -> Option<u64> {
@@ -309,13 +293,7 @@ impl Started for Splash {
             named(&model.model)?.into(),
         ];
         if let ModelAt::Folder(path) | ModelAt::File(path) = &model.model {
-            if !path.exists() {
-                return Err(
-                    "The model files are missing from their original location. Restore them or add \
-                     the model again."
-                        .into(),
-                );
-            }
+            super::own::check_files(model)?;
             args.extend(["--model-dir".into(), path.into()]);
         }
         if let Some(helper) = &model.helper {
@@ -382,7 +360,7 @@ fn ends_in(set: Option<&str>) -> Duration {
 }
 
 /// What `--model` gets. For files on this Mac it is only the name that Splash gives back.
-fn named(model: &ModelAt) -> Result<String, String> {
+pub(crate) fn named(model: &ModelAt) -> Result<String, String> {
     let path = match model {
         ModelAt::Hub(name) | ModelAt::Named(name) => return Ok(name.clone()),
         ModelAt::Folder(path) | ModelAt::File(path) => path,
@@ -438,3 +416,35 @@ fn why(lines: &[String]) -> &'static str {
 #[cfg(test)]
 #[path = "splash_tests.rs"]
 mod splash_tests;
+
+pub(super) fn shared_field(name: &str, value: &Value) -> Option<(String, Value)> {
+    let value = match (name, value) {
+        (STOP, Value::String(words)) => {
+            let words = words.lines().filter(|line| !line.is_empty());
+            let words: Vec<&str> = words.take(STOPS).collect();
+            if words.is_empty() {
+                return None;
+            }
+            json!(words)
+        }
+        // A page has only one kind of number. Splash wants some of them whole.
+        (_, Value::Number(number)) => match number.as_f64() {
+            Some(n) if n.fract() == 0.0 && n.abs() < 9e15 => json!(n as i64),
+            _ => value.clone(),
+        },
+        _ => value.clone(),
+    };
+    Some((name.to_owned(), value))
+}
+
+pub(super) fn shared_settings() -> Vec<ChatSetting> {
+    settings()
+        .into_iter()
+        .filter(|setting| {
+            matches!(
+                setting.name(),
+                "temperature" | "max_tokens" | "top_p" | "seed" | "stop"
+            )
+        })
+        .collect()
+}
