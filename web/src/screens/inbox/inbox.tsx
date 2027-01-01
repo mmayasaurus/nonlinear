@@ -292,6 +292,7 @@ function NewsMark({ line: { kind } }: { line: NewsLine }) {
     case 'woke': return <Icon name="moon" size={17} />
     case 'reaction': return <Icon name="smile" size={17} />
     case 'update_drafted': return <Icon name="goal" size={17} color="acc" />
+    case 'vote_ended': return <Icon name="number" size={17} />
     case 'automation':
     case 'triage': return <Icon name="triage" size={17} />
     case 'pull_merged': return <Icon name="pr" size={17} color="rev" />

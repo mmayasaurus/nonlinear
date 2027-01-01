@@ -2,7 +2,9 @@ import type { ComponentProps, ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, expect, test, vi } from 'vitest'
 import type { Button as RealButton } from '../../parts/button.tsx'
-import type { Estimates, RunningVote, VoteResult } from '../planning/made-of.ts'
+import type { Estimates } from '../../wire/Estimates.ts'
+import type { RunningVote } from '../../wire/RunningVote.ts'
+import type { VoteResult } from '../../wire/VoteResult.ts'
 import { AskVote } from './ask.tsx'
 import { sizeDraft, whyDraft } from './drafts.ts'
 import { VoteOver } from './over.tsx'
@@ -50,7 +52,6 @@ const crew = [
 const running: RunningVote = {
   id: 3,
   until: null,
-  shows_at_once: false,
   asked: [{ crew: 'agent-a', has_voted: true }, { crew: 'agent-b', has_voted: false }],
   mine: null,
 }

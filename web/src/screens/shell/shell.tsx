@@ -49,6 +49,7 @@ import { afterNavigation, bringSetting, buildSettingsGroups, isSettingsScreen, o
 import { SettingsSide } from './settings-side.tsx'
 import { NARROWEST, ShiftGroup, Sidebar, type SideFold, useSmallWindow, WIDEST } from './sidebar.tsx'
 import { UndoingProvider, useUndoing } from './undoing.tsx'
+import { LiveVotes } from '../votes/live.tsx'
 import './shell.css'
 
 // The window around every screen: the bars, the sidebar, the screen that the address names,
@@ -72,7 +73,7 @@ export function Shell(props: ShellProps) {
         <Router>
           {quick ? <LiveQuick /> : (
             <UndoingProvider>
-              <Window {...props} />
+              <LiveVotes><Window {...props} /></LiveVotes>
             </UndoingProvider>
           )}
         </Router>

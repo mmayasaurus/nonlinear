@@ -13,8 +13,7 @@ import { Segments } from '../../parts/segments.tsx'
 import { Tick } from '../../parts/tick.tsx'
 import { WhileHere } from '../../parts/while-here.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
-import type { VoteAsked, VoteUntil } from '../planning/made-of.ts'
-import { MoreOptions } from '../team/step.tsx'
+import type { VoteAsked, VoteUntil } from './asking.ts'
 import './votes.css'
 
 export interface AskVoteProps {
@@ -40,7 +39,6 @@ export function AskVote({ crew, suggested, today, issues, onAsk, onDone, off }: 
   const [until, setUntil] = useState<Exclude<Until, 'other'>>('today')
   const [day, setDay] = useState(later(today, { days: 1 }))
   const [isPicking, setPicking] = useState(false)
-  const [shows, setShows] = useState<'over' | 'at_once'>('over')
   const [isGoing, setGoing] = useState(false)
   const [refused, setRefused] = useState<string>()
   const box = useRef<HTMLDivElement>(null)
@@ -56,7 +54,7 @@ export function AskVote({ crew, suggested, today, issues, onAsk, onDone, off }: 
     setRefused(undefined)
     setGoing(true)
     Promise.resolve()
-      .then(() => onAsk({ who, until: of[until], shows_at_once: shows === 'at_once' }))
+      .then(() => onAsk({ who, until: of[until] }))
       .then(onDone, (wrong: unknown) => {
         setRefused(wrong instanceof Error && wrong.message ? wrong.message : 'Couldn’t send.')
         setGoing(false)
@@ -114,12 +112,6 @@ export function AskVote({ crew, suggested, today, issues, onAsk, onDone, off }: 
             } else setUntil('today')
           }}
         />
-      </div>
-      <div className="vote-more">
-        <MoreOptions count={1} about="Show votes">
-          <Segments label="Show votes" choices={[{ id: 'over', name: 'When voting ends' }, { id: 'at_once', name: 'Immediately' }]} value={shows} onChange={setShows} />
-          <p className="plan-quiet">Showing votes immediately influences later votes.</p>
-        </MoreOptions>
       </div>
       <div className="vote-ask-foot">
         <span className="plan-quiet">{number(who.length)} {who.length === 1 ? 'agent reads' : 'agents read'} {number(issues)} {issues === 1 ? 'issue' : 'issues'}.</span>

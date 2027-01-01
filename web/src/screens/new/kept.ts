@@ -27,12 +27,13 @@ const LINE = '- '
 export const fileLine = ({ sha, name }: { sha: string; name: string }) => `file ${sha} ${name.replace(/[\r\n]+/g, ' ')}`
 
 /** What is picked, one thing on each line. What comes last on a line can have spaces in it. */
-function picksOf({ team, feedback, cycle, template, project, milestone, parent, status, priority, labels, owners, startsOn, dueOn, kind, area, fields, files, list, listTicks, round }: IssueDraft): string {
+function picksOf({ team, feedback, cycle, estimate, template, project, milestone, parent, status, priority, labels, owners, startsOn, dueOn, kind, area, fields, files, list, listTicks, round }: IssueDraft): string {
   return [
     `team ${team}`,
     feedback !== undefined && `feedback ${JSON.stringify(feedback)}`,
     template !== undefined && `template ${String(template)}`,
     cycle != null && `cycle ${String(cycle)}`,
+    estimate !== undefined && `estimate ${String(estimate)}`,
     project !== null && `project ${String(project)}`,
     milestone !== undefined && `milestone ${String(milestone)}`,
     parent !== null && `parent ${parent}`,
@@ -153,6 +154,7 @@ export function draftIn(id: string, texts: Texts, begins: Begins, before?: Issue
     team: team ?? begins.team,
     ...(team === undefined && begins.cycle && { cycle: begins.cycle }),
     ...(one('cycle') && { cycle: number(one('cycle') ?? '') ?? null }),
+    ...(one('estimate') !== undefined && Number.isFinite(Number(one('estimate'))) && { estimate: Number(one('estimate')) }),
     project: team === undefined ? begins.project : (number(one('project') ?? '') ?? null),
     priority: team === undefined ? begins.priority : (priority ?? (0 satisfies Priority)),
     parent: team === undefined ? begins.parent : (one('parent') ?? null),

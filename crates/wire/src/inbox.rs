@@ -41,6 +41,8 @@ pub enum InboxKind {
     Automation,
     /// An agent wrote an update for a project. It waits as a draft.
     UpdateDrafted,
+    /// A vote on an estimate is over, and the owner didn't end it.
+    VoteEnded,
     /// Something that this version doesn't know, because a later one wrote it. Who did it,
     /// where and when is known all the same, and it stands in the Inbox like the rest.
     Other,
@@ -48,7 +50,7 @@ pub enum InboxKind {
 
 impl InboxKind {
     /// All that this version knows.
-    pub const ALL: [InboxKind; 17] = [
+    pub const ALL: [InboxKind; 18] = [
         InboxKind::Asked,
         InboxKind::Reported,
         InboxKind::Stuck,
@@ -66,6 +68,7 @@ impl InboxKind {
         InboxKind::Triage,
         InboxKind::Automation,
         InboxKind::UpdateDrafted,
+        InboxKind::VoteEnded,
     ];
 
     /// As it is stored, and as it is written here. `Other` is never stored: the line keeps
@@ -88,6 +91,7 @@ impl InboxKind {
             InboxKind::Triage => "triage",
             InboxKind::Automation => "automation",
             InboxKind::UpdateDrafted => "update_drafted",
+            InboxKind::VoteEnded => "vote_ended",
             InboxKind::PullMerged => "pull_merged",
             InboxKind::Other => "other",
         }
@@ -117,6 +121,7 @@ impl InboxKind {
             | InboxKind::Reaction
             | InboxKind::Automation
             | InboxKind::UpdateDrafted
+            | InboxKind::VoteEnded
             | InboxKind::Triage
             | InboxKind::PullMerged
             | InboxKind::NamedYou
@@ -142,6 +147,7 @@ impl InboxKind {
             | InboxKind::Reaction
             | InboxKind::Automation
             | InboxKind::UpdateDrafted
+            | InboxKind::VoteEnded
             | InboxKind::Triage
             | InboxKind::PullMerged
             | InboxKind::NamedYou

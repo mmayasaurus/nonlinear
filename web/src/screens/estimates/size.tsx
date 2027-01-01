@@ -7,7 +7,7 @@ import { useGoesAway } from '../../parts/hanging.ts'
 import { AllOff, type CanBeOff } from '../../parts/off.tsx'
 import { Popup } from '../../parts/popup.tsx'
 import { useGoesOn } from '../panes/goes-on.ts'
-import type { Estimates } from '../planning/made-of.ts'
+import type { Estimates } from '../../wire/Estimates.ts'
 import { AskVote, type AskVoteProps } from '../votes/ask.tsx'
 import { isOnScale, sizeName, stepsOf } from './scale.ts'
 import { Size } from './size-mark.tsx'
@@ -68,6 +68,9 @@ export interface EstimatePickProps extends Pick<AskVoteProps, 'crew' | 'suggeste
   estimates: Estimates
   /** Somebody votes on it now, so nothing is chosen here meanwhile. */
   isVotedOn: boolean
+  /** Another part of the page opens the question who votes here. */
+  asks?: boolean | undefined
+  onAsked?: (() => void) | undefined
   /** `from` is what stood there when the choices opened. It gives back what ends with the server's answer. */
   onEstimate: (to: number | null, from: number | null) => Promise<unknown>
   off?: string | undefined
@@ -79,15 +82,20 @@ export function EstimatePick({ isVotedOn, ...props }: EstimatePickProps) {
 }
 
 /** The vote that runs on this issue. Whatever stood here for it gives the focus to it. */
-const runningVote = () => document.querySelector<HTMLElement>('[data-vote-runs]')
+export const runningVote = () => document.querySelector<HTMLElement>('[data-vote-runs]')
 
-function Pick({ value, estimates, onEstimate, off, ...voting }: Omit<EstimatePickProps, 'isVotedOn'>) {
+function Pick({ value, estimates, onEstimate, asks = false, onAsked, off, ...voting }: Omit<EstimatePickProps, 'isVotedOn'>) {
   const around = use(AllOff)
   const isOff = (off ?? around) !== undefined
   const button = useGoesAway<HTMLButtonElement>(runningVote)
   const { now, sent } = useGoesOn(value)
   /** What stands in the small window, and what stood there when it opened. */
-  const [open, setOpen] = useState<{ step: 'size' | 'ask'; from: number | null } | null>(null)
+  const [chosen, setChosen] = useState<{ step: 'size' | 'ask'; from: number | null } | null>(null)
+  const open = asks && !isOff ? { step: 'ask' as const, from: now } : chosen
+  const setOpen = (to: typeof chosen) => {
+    setChosen(to)
+    onAsked?.()
+  }
   const pick = (to: number | null) => {
     if (isOff) return
     const from = open ? open.from : now
@@ -96,7 +104,6 @@ function Pick({ value, estimates, onEstimate, off, ...voting }: Omit<EstimatePic
     const over = sent(to)
     onEstimate(to, from).then(over, over)
   }
-  const isOdd = now !== null && !isOnScale(now, estimates)
   return (
     <Popup
       label={open?.step === 'ask' ? 'Ask agents to vote' : 'Estimate size'}
@@ -114,24 +121,41 @@ function Pick({ value, estimates, onEstimate, off, ...voting }: Omit<EstimatePic
       {open?.step === 'ask' ? (
         <AskVote key="ask" {...voting} issues={1} onDone={() => { setOpen(null) }} off={off} />
       ) : (
-        <div key="size" className="size-pick">
-          {isOdd ? (
-            <div className="size-odd">
-              <Size value={now} estimates={estimates} />
-              <div>
-                <h3>{sizeName(now, estimates)} is not on this team’s scale</h3>
-                <p>This issue already had this estimate or came from another team. The estimate stays until you choose a new one.</p>
-              </div>
-            </div>
-          ) : <h3>Estimate size</h3>}
-          <Steps label="Estimate size" estimates={estimates} value={isOdd ? null : now} onChange={pick} />
-          <div className="size-more">
-            <MayBeOff className="size-line" onPress={() => { setOpen((one) => one && { ...one, step: 'ask' }) }}><Icon name="crew" size={17} />Ask agents to vote…</MayBeOff>
-            <MayBeOff className="size-line" onPress={() => { pick(null) }}><Icon name="close" size={15} />No estimate</MayBeOff>
-          </div>
-        </div>
+        <SizeChoices key="size" value={now} estimates={estimates} onPick={pick} onAsk={() => { setChosen((one) => one && { ...one, step: 'ask' }) }} />
       )}
     </Popup>
+  )
+}
+
+interface SizeChoicesProps {
+  /** `null`: none, or several issues that differ. */
+  value: number | null
+  estimates: Estimates
+  onPick: (to: number | null) => void
+  /** Goes on to the question who votes. Without it nobody can be asked here. */
+  onAsk?: (() => void) | undefined
+}
+
+/** What is in the small window: the steps, a vote, or none. */
+export function SizeChoices({ value, estimates, onPick, onAsk }: SizeChoicesProps) {
+  const isOdd = value !== null && !isOnScale(value, estimates)
+  return (
+    <div className="size-pick">
+      {isOdd ? (
+        <div className="size-odd">
+          <Size value={value} estimates={estimates} />
+          <div>
+            <h3>{sizeName(value, estimates)} is not on this team’s scale</h3>
+            <p>This issue already had this estimate or came from another team. The estimate stays until you choose a new one.</p>
+          </div>
+        </div>
+      ) : <h3>Estimate size</h3>}
+      <Steps label="Estimate size" estimates={estimates} value={isOdd ? null : value} onChange={onPick} />
+      <div className="size-more">
+        {onAsk && <MayBeOff className="size-line" onPress={onAsk}><Icon name="crew" size={17} />Ask agents to vote…</MayBeOff>}
+        <MayBeOff className="size-line" onPress={() => { onPick(null) }}><Icon name="close" size={15} />No estimate</MayBeOff>
+      </div>
+    </div>
   )
 }
 

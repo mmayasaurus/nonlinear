@@ -1067,6 +1067,9 @@ fn from_the_start(
     if let Some(milestone) = new.milestone {
         change(Field::Milestone, Value::Null, json!(milestone));
     }
+    if let Some(size) = new.estimate {
+        change(Field::Estimate, Value::Null, json!(size));
+    }
     if let Some(day) = &new.starts_on {
         change(Field::StartsOn, Value::Null, json!(day));
     }

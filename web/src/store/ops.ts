@@ -68,11 +68,11 @@ export function claimIn(value: JsonValue): Had | null {
     : null
 }
 
-/** What a change wants once something else stands there. Proof and cycle settings go out as a whole.
+/** What a change wants once something else stands there. Proof, cycle and estimate settings go out as a whole.
     Only the settings picked here replace what another window chose. */
 export function putOnto({ field, from, to }: Change, now: JsonValue): JsonValue {
   const isTable = (one: JsonValue): one is { [key in string]: JsonValue } => typeof one === 'object' && one !== null && !Array.isArray(one)
-  if ((field !== 'proof_rules' && field !== 'cycles') || !isTable(from) || !isTable(to) || !isTable(now)) return to
+  if ((field !== 'proof_rules' && field !== 'cycles' && field !== 'estimates') || !isTable(from) || !isTable(to) || !isTable(now)) return to
   return { ...now, ...Object.fromEntries(Object.entries(to).filter(([kind, level]) => from[kind] !== level)) }
 }
 

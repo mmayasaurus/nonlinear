@@ -4237,6 +4237,7 @@ fn an_imported_address_is_only_a_link_until_the_repository_names_the_issue() {
             prefix: "TST".into(),
             name: "Test".into(),
             highest: 1,
+            estimates: None,
         }],
         statuses: vec![StatusIn {
             theirs: "s".into(),

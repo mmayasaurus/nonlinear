@@ -21,7 +21,7 @@ import { PuttingInTrash } from '../trash/putting.tsx'
 import { LiveAutomations } from '../rules/live.tsx'
 import { LiveTemplates, useTemplates } from '../templates/live.tsx'
 import { TriageSettings } from '../triage/live.tsx'
-import { CyclesLine, More } from './planning.tsx'
+import { CyclesLine, EstimatesLine, More } from './planning.tsx'
 import { Problem } from '../panes/sending.tsx'
 import { General } from './general.tsx'
 import { TeamGitHub } from './github.tsx'
@@ -140,6 +140,8 @@ function GeneralPage({ team }: { team: TeamView }) {
     <>
       <General planning={<>
         <TriageSettings team={team} counts={counts} />
+        <EstimatesLine off={off} value={team.estimates ?? { scale: 'off', longer: false, zero: false, split_above: null }}
+          onChange={(to, from) => edit([{ what: { team: team.prefix }, changes: [{ field: 'estimates', from: { ...from }, to: { ...to } }] }])} />
         <CyclesLine off={off} value={{ on: !!team.cycles, weeks: 2, weekday: 1, ahead: 2, carry: true, rest_weeks: 0, adds_begun: false, adds_done: false, ...team.cycles }}
           onChange={({ on, weeks, weekday, ahead, carry }, was) => edit([{ what: { team: team.prefix }, changes: [{
             field: 'cycles',

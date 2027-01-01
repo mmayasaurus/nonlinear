@@ -740,6 +740,20 @@ fn some_of_everything(place: &Place) -> (Running, Made) {
     let edit = json!([{ "what": { "issue": free }, "changes": [change] }]);
     let event = owner(server, json!({ "edit": edit }))[0].clone();
     owner(server, json!({ "owner": { "undo": { "event": event } } }));
+    // One vote that is over, and one that runs with a number that nobody may see yet.
+    let any = json!({ "field": "estimates", "from": { "scale": "off" }, "to": { "scale": "any" } });
+    owner(
+        server,
+        json!({ "edit": [{ "what": { "team": "TST" }, "changes": [any] }] }),
+    );
+    for id in [&checked, &sent_back] {
+        let ask = json!({ "ids": [id], "who": ["agent-a", "agent-b"], "until": null });
+        let vote = owner(server, json!({ "owner": { "ask_for_vote": ask } }))[0].clone();
+        a.ok(&["vote", id, "4", "--why", "Two places to change"]);
+        if id == &checked {
+            owner(server, json!({ "owner": { "end_vote": { "vote": vote } } }));
+        }
+    }
     sends_a_file(server, "nobody has attached this yet");
     a_pull_request(server, place, &free);
     a_folder_that_was_asked_about(server, place);

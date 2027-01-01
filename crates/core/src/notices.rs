@@ -204,7 +204,7 @@ impl Store {
                     return Ok(true);
                 }
             }
-            Ok(!notice.notes.is_empty() || !notice.rooms.is_empty())
+            Ok(notice.vote.is_some() || !notice.notes.is_empty() || !notice.rooms.is_empty())
         })?;
         if !left {
             return Ok(());
@@ -213,6 +213,9 @@ impl Store {
             crate::notes::heard(tx, crew, &notice.notes)?;
             let recipient = Recipient::new(tx.conn, crew, spot, (tx.now, tx.limits))?;
             crate::rooms::told::heard(tx, crew, &notice.rooms)?;
+            if let Some(vote) = notice.vote {
+                crate::votes::heard(tx, crew, vote)?;
+            }
             if !notice.rules.is_empty() {
                 let session = recipient.session.as_deref();
                 crate::house_rules::heard(tx, crew, session, &notice.rules)?;
@@ -329,6 +332,7 @@ fn notice(
             nonlinear_wire::quoted_by(&body, r.get(3)?, agent.as_deref())
         ));
     }
+    let vote = crate::votes::notice(conn, crew)?;
     let notes = crate::notes::waiting(conn, crew, None)?;
     let (rooms, from_owner) = crate::rooms::told::notice(conn, crew, when.0)?;
     let mut pulls = Vec::new();
@@ -370,6 +374,7 @@ fn notice(
         && notes.is_empty()
         && rooms.is_empty()
         && triage.is_empty()
+        && vote.is_none()
         && rules.rules.is_empty()
     {
         return Ok(None);
@@ -383,6 +388,7 @@ fn notice(
         let by = if from_owner { " from the owner" } else { "" };
         lines.push(format!("{count} {what}{by} in Rooms. Run `non read new`."));
     }
+    lines.extend(vote.as_ref().map(|(_, says)| says.clone()));
     // One that the answer tells of already has no words here.
     let lost = claims.iter().filter(|one| one.about.ended);
     lines.extend(
@@ -416,6 +422,7 @@ fn notice(
         parts.insert(0, rules.line);
     }
     Ok(Some(Notice {
+        vote: vote.map(|(vote, _)| vote),
         pulls,
         rules: rules.rules,
         triage,

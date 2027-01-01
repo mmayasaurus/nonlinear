@@ -2,7 +2,8 @@ import { renderWithHooks, resetHooks, runLayouts } from '../../../scripts/hooks.
 import type { ComponentProps, ReactNode } from 'react'
 import { beforeEach, expect, test, vi } from 'vitest'
 import type { Button as RealButton } from '../../parts/button.tsx'
-import type { Estimates, VoteResult } from '../planning/made-of.ts'
+import type { Estimates } from '../../wire/Estimates.ts'
+import type { VoteResult } from '../../wire/VoteResult.ts'
 import { VoteOver } from './over.tsx'
 
 let isOwn: (() => boolean) | undefined

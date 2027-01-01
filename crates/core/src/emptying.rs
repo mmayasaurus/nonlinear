@@ -1019,6 +1019,21 @@ const BLANK: &[(TrashKind, &str)] = &[
         "DELETE FROM snoozed WHERE issue_id IN (SELECT value FROM json_each(:these))",
     ),
     (
+        // Why somebody voted can quote the issue. The result goes with it.
+        TrashKind::Issue,
+        "DELETE FROM vote_said WHERE vote_id IN
+             (SELECT id FROM votes WHERE issue_id IN (SELECT value FROM json_each(:these)))",
+    ),
+    (
+        TrashKind::Issue,
+        "DELETE FROM vote_asked WHERE vote_id IN
+             (SELECT id FROM votes WHERE issue_id IN (SELECT value FROM json_each(:these)))",
+    ),
+    (
+        TrashKind::Issue,
+        "DELETE FROM votes WHERE issue_id IN (SELECT value FROM json_each(:these))",
+    ),
+    (
         TrashKind::Issue,
         "UPDATE issues SET found_at = NULL
          WHERE found_at IN (SELECT value FROM json_each(:these)) OR id IN (SELECT value FROM json_each(:these))",
@@ -1268,7 +1283,7 @@ const BLANK: &[(TrashKind, &str)] = &[
     (
         // Which agents are limited to it stays, or they could work in every team.
         TrashKind::Team,
-        "UPDATE teams SET name = '', cycles = NULL, related_by_name = 0, repos = '[]', proof_rules = '{}', triage_needs = '[]', emptied_at = :now,
+        "UPDATE teams SET name = '', cycles = NULL, estimates = '{\"longer\":false,\"scale\":\"off\",\"split_above\":null,\"zero\":false}', related_by_name = 0, repos = '[]', proof_rules = '{}', triage_needs = '[]', emptied_at = :now,
              trashed_at = coalesce(trashed_at, :now)
          WHERE id IN (SELECT value FROM json_each(:these))",
     ),

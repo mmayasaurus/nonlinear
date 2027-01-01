@@ -48,6 +48,7 @@ fn batch() -> Batch {
             prefix: "TST".into(),
             name: "Test".into(),
             highest: 0,
+            estimates: None,
         }],
         statuses: vec![StatusIn {
             theirs: "s".into(),
@@ -392,6 +393,7 @@ fn a_project_of_two_teams_is_one_in_each() {
         prefix: "TST2".into(),
         name: "Second".into(),
         highest: 0,
+        estimates: None,
     });
     data.projects.push(ProjectIn {
         theirs: "p".into(),
@@ -2897,6 +2899,7 @@ fn shared() -> Batch {
         prefix: "TST2".into(),
         name: "Second".into(),
         highest: 0,
+        estimates: None,
     });
     d.projects[0].teams.push("o".into());
     d
@@ -2958,6 +2961,7 @@ fn only_a_team_that_is_staying_can_take_the_lead() {
         prefix: "TST3".into(),
         name: "Third".into(),
         highest: 0,
+        estimates: None,
     });
     d.projects[0].teams.push("third".into());
     s.import(&owner_ctx(), d.clone()).unwrap();
@@ -3501,6 +3505,7 @@ fn shared_projects_survive_until_every_team_is_chosen_from_a_fresh_list() {
                 prefix: "TST3".into(),
                 name: "Third".into(),
                 highest: 0,
+                estimates: None,
             });
             d.projects[0].teams.push("third".into());
         }

@@ -13,9 +13,9 @@ import { Refused } from '../../parts/refused.tsx'
 import { WhileHere } from '../../parts/while-here.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
 import { sizeName } from '../estimates/scale.ts'
-import { Size } from '../estimates/size-mark.tsx'
 import { Steps } from '../estimates/size.tsx'
-import type { Estimates, RunningVote } from '../planning/made-of.ts'
+import type { Estimates } from '../../wire/Estimates.ts'
+import type { RunningVote } from '../../wire/RunningVote.ts'
 import { sizeDraft, whyDraft } from './drafts.ts'
 import './votes.css'
 
@@ -37,7 +37,7 @@ export function VoteRuns(props: VoteRunsProps) {
   return <Inside key={props.vote.id} {...props} />
 }
 
-function Inside({ vote: { id, until, shows_at_once, asked, mine }, estimates, crew, writing, onVote, onEnd, off }: VoteRunsProps) {
+function Inside({ vote: { id, until, asked, mine }, estimates, crew, writing, onVote, onEnd, off }: VoteRunsProps) {
   const [going, setGoing] = useState<'vote' | 'end' | null>(null)
   const sentIt = useSentIt(going !== null)
   // It can end by itself while somebody chooses or writes here. What came of it has the focus then.
@@ -73,23 +73,15 @@ function Inside({ vote: { id, until, shows_at_once, asked, mine }, estimates, cr
       <h2>Vote on the estimate</h2>
       <p className="plan-quiet">{number(voted)} of {number(asked.length)} {asked.length === 1 ? 'agent has' : 'agents have'} voted. {ends}</p>
       <ul>
-        {asked.map(({ crew: name, has_voted, said }) => {
-          const shown = shows_at_once && has_voted ? said : null
-          return (
-            <li key={name}>
-              <Portrait name={name} face={crew.find((one) => one.name === name)?.portrait} size={22} silent />
-              <strong><Words>{name}</Words></strong>
-              {shown ? (
-                <span className="vote-has"><Icon name="check" size={15} color="done" /><Size value={shown.size} estimates={estimates} /></span>
-              ) : has_voted ? (
-                <span className="vote-has"><Icon name="check" size={15} color="done" />Has voted</span>
-              ) : (
-                <span className="vote-has plan-quiet">Not yet</span>
-              )}
-              {shown && shown.why.trim() !== '' && <p className="vote-said-why plan-quiet"><Words>{`“${shown.why}”`}</Words></p>}
-            </li>
-          )
-        })}
+        {asked.map(({ crew: name, has_voted }) => (
+          <li key={name}>
+            <Portrait name={name} face={crew.find((one) => one.name === name)?.portrait} size={22} silent />
+            <strong><Words>{name}</Words></strong>
+            {has_voted
+              ? <span className="vote-has"><Icon name="check" size={15} color="done" />Has voted</span>
+              : <span className="vote-has plan-quiet">Not yet</span>}
+          </li>
+        ))}
       </ul>
       <div className="vote-mine">
         <h3>Your estimate</h3>
@@ -117,7 +109,7 @@ function Inside({ vote: { id, until, shows_at_once, asked, mine }, estimates, cr
         </div>
         <Refused what={refused?.how === 'end' ? 'Not ended.' : 'Not sent.'} isKept={refused?.how === 'vote' && why.trim() !== ''}>{refused?.why}</Refused>
       </div>
-      <p className="vote-note plan-quiet">{shows_at_once ? 'Votes are visible as they come in.' : 'All estimates stay hidden until voting ends.'}</p>
+      <p className="vote-note plan-quiet">All estimates stay hidden until voting ends.</p>
     </section>
   )
 }

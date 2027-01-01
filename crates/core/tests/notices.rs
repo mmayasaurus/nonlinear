@@ -497,6 +497,7 @@ fn the_title_of_an_issue_that_was_given_stands_on_lines_of_its_own() {
         status: None,
         owners: Vec::new(),
         cycle: None,
+        estimate: None,
         starts_on: None,
         due_on: None,
         files: Vec::new(),
@@ -561,6 +562,7 @@ fn an_agent_hears_once_that_the_owner_commented_on_an_issue_that_it_has() {
     // Nobody marks comments that aren't there yet: only what there is by then.
     owner_comments(&b, "TST-1", "One more thing.");
     let far = Notice {
+        vote: None,
         news: vec![commented(1000)],
         ..notice
     };

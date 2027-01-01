@@ -27,7 +27,7 @@ const over = (page: Page) => page.locator('[data-vote-over]')
 const size = (page: Page, name: string) => page.getByRole('radio', { name, exact: true })
 const estimate = (page: Page) => page.locator('[data-fact=estimate] button')
 const answerNext = (page: Page, detail?: 'no') => page.evaluate((with_) => { window.dispatchEvent(new CustomEvent('gallery-next', { detail: with_ })) }, detail)
-const running = { id: 3, until: null, shows_at_once: false, asked: [{ crew: 'agent-a', has_voted: true }, { crew: 'agent-b', has_voted: false }], mine: null }
+const running = { id: 3, until: null, asked: [{ crew: 'agent-a', has_voted: true }, { crew: 'agent-b', has_voted: false }], mine: null }
 const five = { all_say: { size: 5, said: [{ who: 'agent-a', size: 5, why: 'Two screens.' }, { who: 'agent-b', size: 5, why: '' }] } }
 
 for (const { size: window, ...look } of smallLooks) {
@@ -40,8 +40,7 @@ for (const { size: window, ...look } of smallLooks) {
       await expectGoodInside(page)
     }
     await enter(page, 'Ask agents to vote…')
-    await enter(page, /^More options/)
-    await expect(page.getByRole('dialog', { name: 'Ask agents to vote' })).toContainText('Immediately')
+    await expect(page.getByRole('dialog', { name: 'Ask agents to vote' })).toBeVisible()
     await expectGoodInside(page)
   })
 }
@@ -356,28 +355,6 @@ test('a size chosen in a vote that ends without a reason is still shown in You w
   await expect(lost).toContainText('8')
 })
 
-test('when votes are shown at once, each agent’s number stands beside its name while the vote runs', async ({ page }) => {
-  await open(page, 'IssueSize')
-  await estimate(page).focus()
-  await page.keyboard.press('Enter')
-  await enter(page, 'Ask agents to vote…')
-  const ask = page.getByRole('dialog', { name: 'Ask agents to vote' })
-  await enter(page, /^More options/)
-  await ask.getByRole('radio', { name: 'Immediately' }).click()
-  await enter(page, 'Start vote')
-  await expect(ask).toHaveCount(0)
-  expect(await called(page)).toEqual(['onAsk {"who":["agent-a","agent-b","agent-c"],"until":{"day":"2026-12-16"},"shows_at_once":true}'])
-  await expect(vote(page)).toContainText('Votes are visible as they come in.')
-  await others(page, {
-    vote: {
-      id: 4, until: null, shows_at_once: true, mine: null,
-      asked: [{ crew: 'agent-a', has_voted: true, said: { size: 5, why: 'Two screens.' } }, { crew: 'agent-b', has_voted: false }],
-    },
-  })
-  await expect(vote(page).getByRole('listitem')).toHaveText(['agent-aEstimate 5“Two screens.”', 'agent-bNot yet'])
-  await expectGoodInside(page, '.issue-aside')
-})
-
 test('when all say the same, the press on "Take 5" sets it, and nothing does before', async ({ page }) => {
   await open(page, 'VoteSame')
   await expect(over(page).getByRole('heading')).toHaveText('All three say 5')
@@ -493,7 +470,7 @@ test('whoever leaves the crew while the question is open isn’t asked, and isn�
   await expect(ask).toContainText('2 agents read 1 issue.')
   await others(page, { crew: crew.slice(1) })
   await enter(page, 'Start vote')
-  expect(await called(page)).toEqual(['onAsk {"who":["agent-b"],"until":{"day":"2026-12-16"},"shows_at_once":false}'])
+  expect(await called(page)).toEqual(['onAsk {"who":["agent-b"],"until":{"day":"2026-12-16"}}'])
 })
 
 test('asking: some are proposed, somebody else can be added, and it says how much is read', async ({ page }) => {
@@ -515,16 +492,14 @@ test('asking: some are proposed, somebody else can be added, and it says how muc
   await page.keyboard.type('Dec 18 2026')
   await page.keyboard.press('Enter')
   await expect(ask.getByRole('radio', { name: 'December 18' })).toBeChecked()
-  await enter(page, /^More options/)
-  await expect(ask).toContainText('Showing votes immediately influences later votes.')
   await enter(page, 'Start vote')
   await expect(ask).toHaveCount(0)
-  expect(await called(page)).toEqual(['onAsk {"who":["agent-b","agent-c","agent-d"],"until":{"day":"2026-12-18"},"shows_at_once":false}'])
+  expect(await called(page)).toEqual(['onAsk {"who":["agent-b","agent-c","agent-d"],"until":{"day":"2026-12-18"}}'])
   await expect(vote(page)).toContainText('0 of 3 agents have voted. Voting stays open until you end it.')
 })
 
 test('a vote that begins takes the focus along, whoever has asked for it', async ({ page }) => {
-  const asks = { id: 9, until: null, shows_at_once: false, asked: [{ crew: 'agent-a', has_voted: false }], mine: null }
+  const asks = { id: 9, until: null, asked: [{ crew: 'agent-a', has_voted: false }], mine: null }
   await open(page, 'IssueSize')
   await estimate(page).focus()
   await others(page, { vote: asks })

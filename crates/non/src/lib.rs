@@ -29,6 +29,7 @@ mod rooms;
 mod run;
 mod save;
 mod tools;
+mod votes;
 mod word;
 mod words;
 

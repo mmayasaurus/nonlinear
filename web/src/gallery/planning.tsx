@@ -16,7 +16,10 @@ import { EstimatePick, TooBig } from '../screens/estimates/size.tsx'
 import { PlanFacts } from '../screens/issue/plan-facts.tsx'
 import { Issues } from '../screens/issues/issues.tsx'
 import { Screen } from '../screens/panes/panes.tsx'
-import type { Estimates, Repeating, RunningVote, VoteResult } from '../screens/planning/made-of.ts'
+import type { Estimates } from '../wire/Estimates.ts'
+import type { Repeating } from '../screens/planning/made-of.ts'
+import type { RunningVote } from '../wire/RunningVote.ts'
+import type { VoteResult } from '../wire/VoteResult.ts'
 import { ComeBack } from '../screens/repeats/come-back.tsx'
 import { Repeats, type RepeatsProps } from '../screens/repeats/repeats.tsx'
 import { TeamGeneral, TeamPlanning, type TeamPlanningProps } from '../screens/team/planning.tsx'
@@ -356,7 +359,7 @@ function Sized(first: Partial<SizedGiven>) {
   const away = isOff ?? undefined
   const onAsk: Parameters<typeof EstimatePick>[0]['onAsk'] = (asked) => {
     called('onAsk', JSON.stringify(asked))
-    return answer(() => { change({ vote: { id: 4, until: null, shows_at_once: asked.shows_at_once, asked: asked.who.map((name) => ({ crew: name, has_voted: false })), mine: null }, result: null }) })
+    return answer(() => { change({ vote: { id: 4, until: null, asked: asked.who.map((name) => ({ crew: name, has_voted: false })), mine: null }, result: null }) })
   }
   return (
     <OneIssue
@@ -406,7 +409,7 @@ function Sized(first: Partial<SizedGiven>) {
     />
   )
 }
-const votes: RunningVote = { id: 3, until: new Date().setHours(18, 0, 0, 0), shows_at_once: false, asked: [{ crew: 'agent-a', has_voted: true }, { crew: 'agent-b', has_voted: true }, { crew: 'agent-c', has_voted: false }], mine: null }
+const votes: RunningVote = { id: 3, until: new Date().setHours(18, 0, 0, 0), asked: [{ crew: 'agent-a', has_voted: true }, { crew: 'agent-b', has_voted: true }, { crew: 'agent-c', has_voted: false }], mine: null }
 const five = { all_say: { size: 5, said: [{ who: 'agent-a', size: 5, why: 'Two screens and a table. The rest is there already.' }, { who: 'agent-b', size: 5, why: 'A table, and what reads it.' }, { who: 'agent-c', size: 5, why: '' }] } }
 const apart = { apart: {
   low: { who: 'agent-a', size: 3, why: 'It is one number in one file. The notes stay with the issue already.' },
@@ -418,8 +421,13 @@ const sizes = new Map([['TST-17', 5], ['TST-23', 3], ['TST-19', 8], ['TST-36', 2
 
 /** A list of issues that says how big they are. */
 function SizedList() {
-  const list = useList(['TST-17', 'TST-23', 'TST-19', 'TST-35', 'TST-36', 'TST-14'].flatMap((id) => madeUp.find((one) => one.id === id) ?? []), <Empty title="Nothing here" icon="list" />)
-  return <Screen title="All issues"><Issues {...list} label="All issues" today={today} estimates={{ of: sizes, as: fibonacci }} {...(off !== undefined && { off })} /></Screen>
+  const list = useList(['TST-17', 'TST-23', 'TST-19', 'TST-35', 'TST-36', 'TST-14'].flatMap((id) => {
+    const row = madeUp.find((one) => one.id === id)
+    const estimate = sizes.get(id)
+    return row ? [{ ...row, ...(estimate !== undefined && { estimate }) }] : []
+  }), <Empty title="Nothing here" icon="list" />)
+  const sized = { ...list.known, teams: list.known.teams.map((team) => ({ ...team, estimates: fibonacci })) }
+  return <Screen title="All issues"><Issues {...list} known={sized} label="All issues" today={today} {...(off !== undefined && { off })} /></Screen>
 }
 
 const bare = { ...claims, project: { ...claims.project, goal: '', lead: null, starts_on: null, due_on: null }, steps: [], all: 0, begun: 0, done: 0 }

@@ -2,7 +2,7 @@ import type { ReactElement, ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, expect, test, vi } from 'vitest'
 import { AllOff } from '../../parts/off.tsx'
-import type { Estimates } from '../planning/made-of.ts'
+import type { Estimates } from '../../wire/Estimates.ts'
 import { EstimatePick, Steps } from './size.tsx'
 
 let popup: { isOpen?: boolean; onOpenChange?: (isOpen: boolean) => void; children?: ReactNode } = {}
@@ -68,7 +68,7 @@ test('Enter on the Take it button is left to the button itself rather than doubl
 
 test('EstimatePick refuses to submit when off is set directly or inherited through AllOff', () => {
   const onEstimate = vi.fn(() => Promise.resolve())
-  type Box = ReactElement<{ children: [unknown, ReactElement<{ onChange: (to: number) => void }>, unknown] }>
+  type Choices = ReactElement<{ onPick: (to: number) => void }>
   for (const element of [
     <EstimatePick
       value={5}
@@ -95,8 +95,8 @@ test('EstimatePick refuses to submit when off is set directly or inherited throu
     </AllOff>,
   ]) {
     renderToStaticMarkup(element)
-    const content = popup.children as Box
-    content.props.children[1].props.onChange(2.5)
+    const content = popup.children as Choices
+    content.props.onPick(2.5)
   }
   expect(onEstimate).not.toHaveBeenCalled()
 })

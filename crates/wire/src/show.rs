@@ -142,7 +142,7 @@ impl Show {
         self.times.at(ms)
     }
 
-    fn is_me(&self, name: &str) -> bool {
+    pub fn is_me(&self, name: &str) -> bool {
         self.me.as_ref() == Some(&name_key(name))
     }
 
@@ -390,6 +390,12 @@ impl Show {
         let mut line = format!("{}: {status}.{priority}", issue.id);
         if let Some(number) = issue.cycle_number {
             line.push_str(&format!(" Cycle {number}."));
+        }
+        if let Some(size) = &issue.size {
+            line.push_str(&format!(" Estimate {size}."));
+        }
+        if let Some((voted, of)) = issue.voted {
+            line.push_str(&format!(" {voted} of {of} have voted on its size."));
         }
         let finished = issue.finished_at.is_some();
         match &issue.claim {

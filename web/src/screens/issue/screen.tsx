@@ -10,6 +10,9 @@ import { toast } from '../../parts/toast.tsx'
 import { PagesAround } from '../../parts/markdown.tsx'
 import { checkPlace, factKeys, isOnItsWay, placeOf, type Choices, type CrewNow, type FoundIssue, type OpenFact, type TieKind, type To, type Writing } from './props.ts'
 import { PlanFacts } from './plan-facts.tsx'
+import { writeDescription } from './in-place.tsx'
+import { estimateButton, runningVote } from '../estimates/size.tsx'
+import { useSizeOfIssue } from '../votes/live.tsx'
 import { cycleChoices } from '../issues/choices.tsx'
 import { useAnswer, useBasics, useCalledNow, useDrafts, useIssue, useLast, useNotNow, useRow, useRows, useSameIssue, useStore, useUnsaved, useWhichData } from '../../store/hooks.tsx'
 import { hadOf, statusNumber, statusSeen } from '../../store/ops.ts'
@@ -272,6 +275,13 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
   useScreenKeys(
     () => 'issue',
     (does) => {
+      if (does === 'estimate') {
+        // While a vote runs, the estimate is chosen there.
+        const button = estimateButton()
+        if (button) button.click()
+        else runningVote()?.focus()
+        return true
+      }
       const fact = factKeys.find(([key]) => key === does)?.[1]
       if (fact === undefined) return false
       if (off === undefined) setOpenFact(fact)
@@ -299,6 +309,12 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
       store.write(id, name, restAfter(store.drafts(id).drafts[name], sent)?.text ?? null)
     },
   }
+
+  const addSubIssue = isBuilt('/new') ? () => {
+    newIssues.opens(id, { team: issue.team, project: issue.project })
+    go.to(`/new?parent=${id}`)
+  } : undefined
+  const { estimate: size, ...sized } = useSizeOfIssue({ issue, writing, onAddSubIssue: addSubIssue, onDescription: writeDescription })
 
   const pending = useRef(new Set<string>())
   const once = (place: string, start: () => Promise<unknown>) => {
@@ -489,7 +505,7 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
             onWake: () => { undoing.sent(send('snooze', null, { owner: { snooze: { id, until: null, end_claim: null, wake: true } } }, saved(nothing)).answer) },
           },
           starts: { on: issue.starts_on, onChange: (from, to) => { edit({ field: 'starts_on', from, to }, nothing) } } }}
-        planning={{ facts: cycleTeam?.cycles && <PlanFacts off={off} cycle={{
+        planning={{ ...sized, facts: (size !== undefined || cycleTeam?.cycles) && <PlanFacts off={off} estimate={size} cycle={cycleTeam?.cycles && {
           value: issue.cycle ?? null, choices: cycleChoices(cycleTeam, true).filter(({ id }) => id === issue.cycle || cycleTeam.cycle_choices?.some(([key, , over]) => key === id && !over)),
           onChange: (to, from) => {
             const answer = store.edit([{ what: { issue: id }, changes: [{ field: 'cycle', from, to }] }], (events) => { undoing.noted(events, [id]) })
@@ -535,10 +551,7 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
         onGive={(next, from) => {
           endClaim(from, next)
         }}
-        onAddSubIssue={isBuilt('/new') ? () => {
-          newIssues.opens(id, { team: issue.team, project: issue.project })
-          go.to(`/new?parent=${id}`)
-        } : undefined}
+        onAddSubIssue={addSubIssue}
         onSearch={setTyped}
         onTie={(kind, other) => {
           if (kind === 'parent') parentOf(id, issue.parent, other)

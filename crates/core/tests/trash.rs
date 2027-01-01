@@ -2199,6 +2199,8 @@ fn every_column_with_a_text_is_thought_of() {
         // One of four words that Nonlinear knows. The line goes with its team all the same.
         ("who_checks", "issues pulls"),
         ("work_places", "run session_id wrapper"),
+        // What somebody said goes, and who voted with it.
+        ("vote_said", "who session_id"),
         // What the owner chose, and what Nonlinear keeps for itself.
         ("prefs", "key value"),
         ("settings", "key value"),
@@ -2449,6 +2451,14 @@ fn every_column_with_a_text_is_thought_of() {
             },
         )
         .unwrap();
+    let any = json!({ "scale": "any" });
+    let team = What::Team("TST".into());
+    change_it(&b, team, Field::Estimates, json!({ "scale": "off" }), any).unwrap();
+    let asked = [id.clone()];
+    b.store
+        .ask_for_vote(&owner_ctx(), &asked, &["agent-a".into()], None)
+        .unwrap();
+    b.store.vote(&owner_ctx(), &id, Some(3.0), WORD).unwrap();
     let initiative = initiative(&b, project);
     change_it(
         &b,

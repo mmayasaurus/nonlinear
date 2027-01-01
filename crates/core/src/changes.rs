@@ -153,6 +153,10 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         }
         "template.trash" | "template.put_back" => (&[Part::Teams, Part::Trash], Others::None),
         "cycle.end" => (&[Part::Teams, Part::Inbox], Others::None),
+        // Each row of the team has its estimate only while the team shows them.
+        "team.estimates" => (&[Part::Teams], Others::OfTeam),
+        "vote.ask" | "vote.say" | "vote.settle" => (&[], Others::None),
+        "vote.end" => (&[Part::Inbox], Others::None),
         "issue.cycle" | "team.cycles" | "cycle.dates" | "team.triage" => {
             (&[Part::Teams], Others::None)
         }
@@ -272,7 +276,7 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         }
         "draft.set" => (&[Part::Drafts], Others::None),
         // Nothing of these is shown.
-        "house_rule.told" | "triage.told" | "claim.ask_handoff" | "claim.told"
+        "house_rule.told" | "triage.told" | "vote.told" | "claim.ask_handoff" | "claim.told"
         | "requests.forget" | "session.watch" => (&[], Others::None),
         // The Mac slept, or its clock was set. For whoever works on or checks something the
         // time stood still meanwhile: what was spent on it isn't what the clock says, and the
@@ -380,6 +384,7 @@ const SINCE: &str = "
             WHEN 'issue.parent' THEN after ->> 'parent'
             WHEN 'team.who_checks' THEN after ->> 'team'
             WHEN 'team.proof_rules' THEN after ->> 'team'
+            WHEN 'team.estimates' THEN after ->> 'team'
             WHEN 'team.trash' THEN after ->> 'team'
             WHEN 'team.put_back' THEN after ->> 'team'
             WHEN 'own_field.save' THEN after ->> 'own_field'

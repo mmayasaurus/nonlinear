@@ -9,8 +9,7 @@ import { toast } from '../../parts/toast.tsx'
 import '../../parts/after-drag.ts'
 import type { Place } from '../../store/store.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
-import { sizeName, summedUp } from '../estimates/scale.ts'
-import type { Estimates } from '../planning/made-of.ts'
+import { scaleOf, sizeName, summedUp } from '../estimates/scale.ts'
 import { MoveGrip, useMoving } from '../table/moving.tsx'
 import { placeIn } from './carry.ts'
 import { statusesOf, type Group } from './arrange.ts'
@@ -45,7 +44,7 @@ export function listLines(groups: readonly Group[], closed?: ReadonlySet<string>
     thousands. The heads of the groups are lines of the same list: an issue that goes to
     another group stays the same element then, and keeps the focus. */
 export function IssueList({ label, folding, onPlace, ...props }: ListProps) {
-  const { groups, chosen, known, today, snoozing, estimates } = props
+  const { groups, chosen, known, today, snoozing } = props
   const waiting = props.show.includes('in_status')
   const open = folding?.open ?? groups
   const { around, list } = useRows({ ...props, groups: open }, false, folding)
@@ -94,7 +93,7 @@ export function IssueList({ label, folding, onPlace, ...props }: ListProps) {
         <Virtualizer layout={ListLayout} layoutOptions={{ estimatedRowSize: 40 }} shouldObserveItemSize>
           <GridList aria-label={label} className="issue-list" data-place="issues"
             data-choosing={chosen.size > 0 || undefined} data-movable={canMove || undefined}
-            items={lines} dependencies={[known, today, snoozing?.of, estimates, waiting, folding?.closed, Boolean(onPlace)]} {...list}
+            items={lines} dependencies={[known, today, snoozing?.of, waiting, folding?.closed, Boolean(onPlace)]} {...list}
             {...(onPlace && moving)}
             disabledKeys={heads} disabledBehavior={folding ? 'selection' : 'all'}
             onAction={(key) => {
@@ -103,7 +102,7 @@ export function IssueList({ label, folding, onPlace, ...props }: ListProps) {
             }}>
             {(line) =>
               'of' in line ? (
-                <GridListItem id={line.id} textValue={[headSaid(line, known), ...(estimates ? [sumSaid(line, estimates.of)] : [])].filter((part) => part !== '').join(', ')} className="issue-group">
+                <GridListItem id={line.id} textValue={[headSaid(line, known), sumSaid(line, known)].filter((part) => part !== '').join(', ')} className="issue-group">
                   {onPlace && <Handle slot="drag" hidden isDisabled />}
                   {folding && (
                     <IconButton icon="chevron" size={26} iconSize={13} aria-expanded={!folding.closed.has(line.id)}
@@ -111,11 +110,11 @@ export function IssueList({ label, folding, onPlace, ...props }: ListProps) {
                       onPress={() => { fold.current?.(line.id) }} />
                   )}
                   <GroupHead group={line} known={known} />
-                  {estimates && <GroupSum group={line} of={estimates.of} />}
+                  <GroupSum group={line} known={known} />
                   {waiting && line === groups[0] && <span className="issue-waited-head">In this status for</span>}
                 </GridListItem>
               ) : (
-                <GridListItem id={line.id} textValue={rowSaid(line, known, today, snoozing?.of.get(line.id), waiting) + sizeSaid(estimates?.of.get(line.id), estimates?.as)} className="issue-row" data-issue={line.id}>
+                <GridListItem id={line.id} textValue={rowSaid(line, known, today, snoozing?.of.get(line.id), waiting) + sizeSaid(line, known)} className="issue-row" data-issue={line.id}>
                   {({ isSelected }) => (
                     <>
                       {onPlace && <MoveGrip name={line.id} />}
@@ -132,16 +131,23 @@ export function IssueList({ label, folding, onPlace, ...props }: ListProps) {
   )
 }
 
-const sizeSaid = (size: number | undefined, as: Estimates | undefined) => (size === undefined || !as ? '' : `, estimate ${sizeName(size, as)}`)
+function sizeSaid({ estimate, team }: IssueRow, known: Known): string {
+  const scale = scaleOf(known, team)
+  return estimate == null || !scale ? '' : `, estimate ${sizeName(estimate, scale)}`
+}
 
-function sumSaid({ rows }: Group, of: ReadonlyMap<string, number>): string {
-  const { points, without } = summedUp(rows.map(({ id }) => id), of)
+/** What a group comes to, of those issues whose team shows estimates. */
+const sumOf = ({ rows }: Group, known: Known) => summedUp(rows.flatMap(({ team, estimate }) => (scaleOf(known, team) ? [estimate] : [])))
+
+function sumSaid(group: Group, known: Known): string {
+  const { points, without } = sumOf(group, known)
   return [points, without].filter((part) => part !== '').join(', and ')
 }
 
 /** "18 points, and 1 without an estimate" */
-function GroupSum({ group: { rows }, of }: { group: Group; of: ReadonlyMap<string, number> }) {
-  const { points, without } = summedUp(rows.map(({ id }) => id), of)
+function GroupSum({ group, known }: { group: Group; known: Known }) {
+  const { points, without } = sumOf(group, known)
+  if (points === '' && without === '') return null
   return <span className="issue-group-sum">{points !== '' && <strong>{points}{without !== '' && ','}</strong>}{points !== '' && without !== '' && ' and '}{without}</span>
 }
 

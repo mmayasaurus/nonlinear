@@ -138,6 +138,7 @@ const all = [
       { words: 'Priority', does: [{ id: 'priority', area: 'issue', keys: ['P'] }] },
       { words: 'Label', does: [{ id: 'label', area: 'issue', keys: ['L'] }] },
       { words: 'Owner', does: [{ id: 'owner', area: 'issue', keys: ['A'] }] },
+      { words: 'Estimate', does: [{ id: 'estimate', area: 'issue', keys: ['⇧E'] }] },
       { words: 'Send or create', does: [{ id: 'send', area: 'issue', keys: ['⌘Enter'], typing: true }] },
     ],
   },

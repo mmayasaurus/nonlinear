@@ -408,6 +408,11 @@ interface TextProps {
   comment?: { id: number; isMine: boolean; whose: string; onTrash: () => void; reply?: ((id: number) => void) | undefined }
 }
 
+/** Opens the description to write in it, as its button does. */
+export const writeDescription = () => {
+  document.querySelector<HTMLElement>('[data-text=description] > .issue-text-tools button, [data-text=description] > button')?.click()
+}
+
 export function TextInPlace({ place, label, text, outside, writing, onSave, none, foot, comment }: TextProps) {
   const off = use(AllOff)
   const [isPreview, setPreview] = useState(false)
@@ -436,7 +441,7 @@ export function TextInPlace({ place, label, text, outside, writing, onSave, none
   const note = <SavingNote place={place} writing={writing} isWriting={it.isWriting} onSave={it.save} onAgain={it.again} />
   if (it.isWriting) {
     return (
-      <div className="issue-text">
+      <div className="issue-text" data-text={place}>
         <div className="issue-text-field" onBlur={it.around.onBlur} onKeyDown={(event) => { it.around.onKeyDown(event) }}>
           {isPreview ? (
             <div className="issue-text-preview">
@@ -469,7 +474,7 @@ export function TextInPlace({ place, label, text, outside, writing, onSave, none
   }
   if (it.shown.trim() === '' && none) {
     return (
-      <div className="issue-text">
+      <div className="issue-text" data-text={place}>
         <StillWrites>
           <Button ref={back} look="quiet" size="small" icon="write" onPress={start}>
             {none}
@@ -480,7 +485,7 @@ export function TextInPlace({ place, label, text, outside, writing, onSave, none
     )
   }
   return (
-    <div className="issue-text">
+    <div className="issue-text" data-text={place}>
       {/* The pointer can press the text itself. The keys have the button beside it. */}
       <div
         className="issue-text-words"

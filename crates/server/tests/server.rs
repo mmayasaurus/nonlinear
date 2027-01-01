@@ -747,6 +747,13 @@ fn owner_ops() -> Vec<OwnerOp> {
             to: common::window_ops::automation("Welcome"),
             before: None,
         },
+        OwnerOp::AskForVote {
+            ids: vec!["TST-1".into()],
+            who: vec!["agent-a".into()],
+            until: None,
+        },
+        OwnerOp::EndVote { vote: 1 },
+        OwnerOp::SettleVote { vote: 1 },
         OwnerOp::SkipAutomation { rule: 1, at: 1 },
         OwnerOp::UndoAutomation {
             anyway: None,
@@ -812,6 +819,7 @@ fn owner_ops() -> Vec<OwnerOp> {
                 status: None,
                 owners: Vec::new(),
                 cycle: None,
+                estimate: None,
                 starts_on: None,
                 due_on: None,
                 files: Vec::new(),
@@ -876,6 +884,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
     let id = || "TST-1".to_owned();
     let text = || "Some words.".to_owned();
     let notice = Notice {
+        vote: None,
         pulls: Vec::new(),
         notes: Vec::new(),
         rules: Vec::new(),
@@ -913,6 +922,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
         status: None,
         owners: Vec::new(),
         cycle: None,
+        estimate: None,
         starts_on: None,
         due_on: None,
         files: Vec::new(),
@@ -939,6 +949,15 @@ fn agent_ops() -> Vec<(Op, bool)> {
             true,
         ),
         (Op::Roadmap, true),
+        (Op::Votes { id: None }, true),
+        (
+            Op::Vote {
+                id: id(),
+                size: None,
+                why: String::new(),
+            },
+            false,
+        ),
         (
             Op::Cycles {
                 team: "TST".into(),
@@ -1539,6 +1558,8 @@ async fn every_call_does_its_work_for_an_agent_and_none_of_it_as_nonlinear() {
         let expected = match op {
             // Nothing to offer before the agent is on shift.
             Op::Next { .. } | Op::Judge { .. } => 400,
+            // No vote runs.
+            Op::Vote { .. } => 400,
             // There is no such folder.
             Op::Folder { .. } => 400,
             // Nothing is kept under that hash, its own work is no work to check,
@@ -1582,6 +1603,7 @@ async fn the_owner_may_do_what_agents_do_and_its_own() {
             | Op::Next { .. }
             | Op::Check { .. }
             | Op::Judge { .. }
+            | Op::Vote { .. }
             | Op::Folder { .. } => 400,
             Op::Attach { .. } | Op::AttachToPage { .. } | Op::CanvasPicture(_) => 404,
             _ => 200,
@@ -1603,8 +1625,9 @@ async fn the_owner_may_do_what_agents_do_and_its_own() {
         }
         let expected = match op {
             OwnerOp::Answer { .. } | OwnerOp::RejectReport { .. } | OwnerOp::Undo { .. } => 404,
-            // Cycles are off.
-            OwnerOp::CycleDates { .. } => 400,
+            // Cycles and estimates are off.
+            OwnerOp::CycleDates { .. } | OwnerOp::AskForVote { .. } => 400,
+            OwnerOp::EndVote { .. } | OwnerOp::SettleVote { .. } => 404,
             // This rule has no schedule or runs yet.
             OwnerOp::SkipAutomation { .. } | OwnerOp::UndoAutomation { .. } => 400,
             // Nobody has worked on the issue in a folder.
@@ -3174,6 +3197,7 @@ async fn the_log_says_how_many_files_a_backup_let_go_and_names_none() {
         status: None,
         owners: Vec::new(),
         cycle: None,
+        estimate: None,
         starts_on: None,
         due_on: None,
         files: vec![nonlinear_core::NewFile {

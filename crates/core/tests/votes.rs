@@ -1,0 +1,246 @@
+//! Estimates on a team's scale, and votes on them.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod common;
+
+use common::edits::{basics, change_it, set};
+use common::new_issue;
+use nonlinear_core::testing::{Agent, Bench, owner_ctx};
+use nonlinear_core::{Actor, Clock, Ctx, Field, InboxKind, SignOn, What};
+use nonlinear_wire::VoteResult;
+use serde_json::{Value, json};
+
+fn scale(b: &Bench, team: &str, to: Value) {
+    let what = What::Team(team.into());
+    let from = basics(b).teams;
+    let from = from.iter().find(|one| one.prefix == team).unwrap();
+    change_it(b, what, Field::Estimates, json!(from.estimates), to).unwrap();
+}
+
+/// A number that is there is never lost: not by a scale, not by switching estimates off, and
+/// not by a move to a team that writes them in another way.
+#[test]
+fn a_scale_holds_what_is_chosen_and_keeps_what_was_there() {
+    let b = Bench::quick();
+    let id = b.issue("An issue");
+    let view = |id: &str| b.store.view_issue(id).unwrap();
+    // Off takes any number, keeps it, and shows nothing.
+    set(&b, &id, Field::Estimate, Value::Null, json!(7)).unwrap();
+    assert_eq!((view(&id).estimate, view(&id).size), (Some(7.0), None));
+
+    scale(&b, "TST", json!({ "scale": "shirts", "split_above": 5 }));
+    assert_eq!(view(&id).size.as_deref(), Some("7"));
+    let refused = set(&b, &id, Field::Estimate, json!(7), json!(4)).unwrap_err();
+    assert_eq!(
+        refused.to_string(),
+        "4 isn’t on this team’s scale. Use 1 (XS), 2 (S), 3 (M), 5 (L) or 8 (XL)."
+    );
+    let mut new = new_issue("Another one");
+    new.estimate = Some(4.0);
+    assert!(b.store.create_issue(&owner_ctx(), new, false).is_err());
+    // Another change leaves it alone, and so does the same number once more.
+    set(&b, &id, Field::Priority, json!(0), json!(2)).unwrap();
+    set(&b, &id, Field::Estimate, json!(7), json!(7)).unwrap();
+    let changed = set(&b, &id, Field::Estimate, json!(7), json!(8)).unwrap();
+    assert_eq!(view(&id).size.as_deref(), Some("XL"));
+    let brief = b.store.brief(&owner_ctx(), &id, None).unwrap();
+    assert!(brief.contains("Estimate: XL") && brief.contains("The estimate is XL. Split it"));
+    // What was there before the scale can always come back.
+    b.store.undo(&owner_ctx(), changed[0], None).unwrap();
+    assert_eq!(view(&id).estimate, Some(7.0));
+
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    scale(&b, "OTH", json!({ "scale": "fibonacci", "zero": true }));
+    let had = Default::default();
+    let moved = b
+        .store
+        .move_to_team(&owner_ctx(), &[id], "OTH", &had)
+        .unwrap();
+    let id = &moved.issues[0].to;
+    assert_eq!(view(id).estimate, Some(7.0));
+    // 0 is an estimate, and none is none.
+    set(&b, id, Field::Estimate, json!(7), json!(0)).unwrap();
+    assert_eq!(view(id).size.as_deref(), Some("0"));
+    scale(&b, "OTH", json!({ "scale": "off" }));
+    let brief = b.store.brief(&owner_ctx(), id, None).unwrap();
+    assert!(!brief.contains("Estimate"), "{brief}");
+    scale(&b, "OTH", json!({ "scale": "any" }));
+    assert_eq!(view(id).estimate, Some(0.0));
+}
+
+/// From asking to what is made of it. What nobody sees before the end is held by the one test in
+/// `crates/non/tests/votes.rs`, which walks every way out.
+#[test]
+fn a_vote_goes_from_the_question_to_an_estimate_that_somebody_sets() {
+    let b = Bench::quick();
+    let agents = [b.agent("agent-a", "one"), b.agent("agent-b", "two")];
+    let [one, two] = agents.each_ref().map(|agent| Ctx {
+        request_id: None,
+        ..agent.ctx()
+    });
+    let names = ["agent-a".to_owned(), "agent-b".to_owned()];
+    let id = b.issue("How big?");
+    let ask = |until| {
+        b.store
+            .ask_for_vote(&owner_ctx(), std::slice::from_ref(&id), &names, until)
+    };
+    assert!(
+        ask(None)
+            .unwrap_err()
+            .to_string()
+            .contains("doesn’t use estimates")
+    );
+    scale(&b, "TST", json!({ "scale": "fibonacci" }));
+    let first = ask(Some(b.clock.now() + 60_000)).unwrap()[0];
+    assert!(
+        ask(None)
+            .unwrap_err()
+            .to_string()
+            .contains("already a vote")
+    );
+    let now = || b.store.votes(Actor::Owner, Some(&id)).unwrap().remove(0);
+
+    // Each hears of it once, with the steps, and needs no claim.
+    let hears = |agent: &Agent| {
+        let notice = b.store.notice_for(agent.id).unwrap()?;
+        b.store.told(agent.id, &notice).unwrap();
+        Some(format!("{notice:?}"))
+    };
+    let heard = hears(&agents[0]).unwrap();
+    assert!(
+        heard.contains("Vote on the size of TST-1: 1, 2, 3, 5 or 8."),
+        "{heard}"
+    );
+    assert_eq!(hears(&agents[0]), None);
+    let refused = b
+        .store
+        .vote(&one, &id, Some(4.0), "")
+        .unwrap_err()
+        .to_string();
+    assert_eq!(
+        refused,
+        "4 isn’t on this team’s scale. Use 1, 2, 3, 5 or 8."
+    );
+    b.store.vote(&one, &id, Some(2.0), "").unwrap();
+    // One run has one vote, whatever it calls itself. It can change it, and that is no second one.
+    let again = b
+        .store
+        .vote(&one, &id, Some(3.0), "Only one place")
+        .unwrap();
+    assert_eq!((again.voted, again.of, again.ended), (1, 2, false));
+    assert!(b.store.view_issue(&id).unwrap().claim.is_none());
+
+    // At its time it is over, with those who have voted, and the owner hears that it is.
+    b.clock.advance(60_000);
+    b.store.tick().unwrap();
+    let over = now();
+    assert!(over.running.is_none());
+    let VoteResult::TooFew { said, of: 2 } = &over.ended[0].result else {
+        panic!("{over:?}");
+    };
+    assert_eq!(
+        (said[0].size, said[0].why.as_str()),
+        (3.0, "Only one place")
+    );
+    let inbox = b
+        .store
+        .inbox(nonlinear_core::InboxFilter::Everything, None, 10)
+        .unwrap();
+    assert_eq!(inbox.lines[0].kind, InboxKind::VoteEnded);
+    assert!(
+        b.store
+            .vote(&two, &id, Some(5.0), "")
+            .unwrap_err()
+            .to_string()
+            .contains("No vote is open")
+    );
+
+    // The next round begins with nobody's number, and the first one stays.
+    let second = ask(None).unwrap()[0];
+    b.store.vote(&one, &id, Some(3.0), "").unwrap();
+    b.store
+        .vote(&two, &id, None, "I don’t know this part.")
+        .unwrap();
+    // Both have voted, and it stays open for the owner.
+    let open = now().running.unwrap();
+    assert!(open.asked.iter().all(|one| one.has_voted) && open.mine.is_none());
+    assert!(
+        b.store
+            .vote(&owner_ctx(), &id, Some(8.0), "")
+            .unwrap()
+            .ended
+    );
+    let over = now();
+    assert_eq!(
+        (over.rounds, over.ended[1].id, over.ended[0].id),
+        (2, first, second)
+    );
+    let VoteResult::Apart { low, high, others } = &over.ended[0].result else {
+        panic!("{over:?}");
+    };
+    assert_eq!(
+        (low.size, high.size, high.who.as_str()),
+        (3.0, 8.0, "owner")
+    );
+    assert!(others.is_empty());
+    assert_eq!(over.ended[0].skipped[0].who, "agent-b");
+
+    // Nothing of this is an estimate until somebody sets one. Taking that back opens it again.
+    assert_eq!(b.store.view_issue(&id).unwrap().estimate, None);
+    assert!(!over.ended[0].settled);
+    let set = set(&b, &id, Field::Estimate, Value::Null, json!(8)).unwrap();
+    assert!(now().ended[0].settled);
+    b.store.undo(&owner_ctx(), set[0], None).unwrap();
+    assert!(!now().ended[0].settled);
+}
+
+/// Two names of one run would say the same thing twice. And whoever votes goes on with the work
+/// that it has.
+#[test]
+fn one_run_has_one_vote_and_keeps_its_claim() {
+    let b = Bench::quick();
+    let names = ["agent-a", "agent-b"];
+    let agents = names.map(|name| b.agent(name, name));
+    let [one, two] = agents.each_ref().map(|agent| {
+        b.store.sign_off(&agent.ctx()).unwrap();
+        let on = SignOn {
+            program: "program".into(),
+            folder: b.dir.path().join(format!("crew-{}", agent.id)),
+            worktree: None,
+            external_id: Some("run-1".into()),
+            hooked: true,
+            wrapped: false,
+            take_over: false,
+        };
+        let without = Ctx {
+            request_id: None,
+            session: None,
+            ..agent.ctx()
+        };
+        let session = b.store.sign_on(&without, on).unwrap();
+        Ctx {
+            session: Some(session),
+            ..without
+        }
+    });
+    scale(&b, "TST", json!({ "scale": "any" }));
+    let (id, work) = (b.issue("How big?"), b.issue("Work"));
+    b.store.claim(&one, &work, false, &[]).unwrap();
+    let asked = names.map(str::to_owned);
+    b.store
+        .ask_for_vote(&owner_ctx(), std::slice::from_ref(&id), &asked, None)
+        .unwrap();
+
+    b.store.vote(&one, &id, Some(3.0), "").unwrap();
+    let refused = b
+        .store
+        .vote(&two, &id, Some(3.0), "")
+        .unwrap_err()
+        .to_string();
+    assert!(refused.contains("one run has one vote"), "{refused}");
+    let votes = b.store.votes(Actor::Owner, Some(&id)).unwrap().remove(0);
+    let voted = votes.running.unwrap().asked;
+    assert_eq!(voted.iter().filter(|one| one.has_voted).count(), 1);
+    let claim = b.store.view_issue(&work).unwrap().claim.unwrap();
+    assert_eq!(claim.crew, "agent-a");
+}

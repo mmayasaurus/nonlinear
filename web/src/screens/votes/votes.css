@@ -33,11 +33,6 @@
       margin-top: 8px;
     }
   }
-  .vote-said-why {
-    flex-basis: 100%;
-    padding: 0 0 4px 31px;
-    line-height: 1.45;
-  }
   .vote-has {
     flex: none;
     display: flex;

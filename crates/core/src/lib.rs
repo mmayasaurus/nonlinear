@@ -53,6 +53,7 @@ mod edit_rules;
 mod emptying;
 mod emptying_ties;
 mod error;
+mod estimates;
 mod events;
 mod favorites;
 pub mod file_states;
@@ -157,6 +158,7 @@ mod undo_since;
 mod updates;
 mod views;
 mod views_saved;
+mod votes;
 mod waits_for_me;
 
 pub use accounts::{Account, LeftFolder, RemovedAccount, held_words};

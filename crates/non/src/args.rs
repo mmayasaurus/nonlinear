@@ -230,6 +230,32 @@ pub(crate) enum Command {
     /// Initiatives and dates
     #[command(after_help = "Example:\n  non roadmap")]
     Roadmap,
+    /// See which issues need your vote on their size, or the votes on one
+    #[command(
+        after_help = "Nobody sees a size before the vote ends.\n\nExample:\n  non votes ABC-12"
+    )]
+    Votes {
+        /// The issue. Leave it out for all that wait for you
+        id: Option<String>,
+    },
+    /// Say how big an issue is, if you were asked. You need no claim
+    #[command(
+        after_help = "Vote again to change it, until the vote ends. Nobody sees a size before that.\n\n\
+                      Example:\n  non vote ABC-12 5 --why \"Two screens and a table\""
+    )]
+    Vote {
+        /// The issue
+        id: String,
+        /// A size on the team’s scale
+        #[arg(value_name = "SIZE", value_parser = estimate, required_unless_present = "skip", conflicts_with = "skip")]
+        size: Option<f64>,
+        /// Why it is that big
+        #[arg(long, value_name = "TEXT", conflicts_with = "skip")]
+        why: Option<String>,
+        /// Say that you can’t tell, and why
+        #[arg(long, value_name = "TEXT")]
+        skip: Option<String>,
+    },
     /// List team automations in run order
     #[command(
         about = "Team automations in run order",
@@ -724,6 +750,9 @@ Example:
         /// YYYY-MM-DD
         #[arg(long, value_name = "DAY")]
         due: Option<String>,
+        /// Size on the team’s scale
+        #[arg(long, value_name = "NUMBER", value_parser = estimate)]
+        estimate: Option<f64>,
         /// A label
         ///
         /// Repeat this option for each value.
@@ -824,8 +853,8 @@ pub(crate) struct Edits {
     /// YYYY-MM-DD
     #[arg(long, value_name = "DAY")]
     pub due: Option<String>,
-    /// How big it is, from 0 up
-    #[arg(help = "Size, 0 or more", long, value_name = "NUMBER", value_parser = estimate)]
+    /// How big it is, on the scale of its team. A size such as L is the number that it stands for
+    #[arg(help = "Size on the team’s scale", long, value_name = "NUMBER", value_parser = estimate)]
     pub estimate: Option<f64>,
     /// The part of the product it is about
     #[arg(long, value_name = "AREA")]
@@ -956,6 +985,7 @@ fn project(text: &str) -> Result<i64, String> {
 /// they would arrive as nothing, and take away what is there.
 fn estimate(text: &str) -> Result<f64, String> {
     let number = text.parse().ok().filter(|number: &f64| number.is_finite());
+    let number = number.or_else(|| nonlinear_wire::shirt_size(text));
     number.ok_or_else(|| "it is a number, such as 3 or 0.5".into())
 }
 

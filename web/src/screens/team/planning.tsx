@@ -20,7 +20,9 @@ import type { CrewView } from '../../wire/CrewView.ts'
 import { sizeName, stepsOf } from '../estimates/scale.ts'
 import { Steps } from '../estimates/size.tsx'
 import { useSending } from '../panes/sending.tsx'
-import type { CycleSettings, Estimates, Scale, TeamTriage } from '../planning/made-of.ts'
+import type { Estimates } from '../../wire/Estimates.ts'
+import type { Scale } from '../../wire/Scale.ts'
+import type { CycleSettings, TeamTriage } from '../planning/made-of.ts'
 import { AboutCycles } from '../planning/pieces.tsx'
 import { weekdayName } from '../planning/words.ts'
 import { About } from '../said/about.tsx'
@@ -173,7 +175,7 @@ const scales: readonly { id: Scale; name: string }[] = [
 ]
 const NEVER = 'never'
 
-function EstimatesLine({ off, ...of }: LineProps<Estimates>) {
+export function EstimatesLine({ off, ...of }: LineProps<Estimates>) {
   const { now, set, no } = useSet(of)
   const { scale, split_above } = now
   // One that isn't a step of this scale stays what it is until somebody chooses another one.
@@ -203,10 +205,18 @@ function EstimatesLine({ off, ...of }: LineProps<Estimates>) {
           )}
         </>)}</OnlyWhileOn>
       )}
+      {scale !== 'off' && scale !== 'any' && (
+        <>
+          <OnlyWhileOn row><Switch label={`Add two larger sizes: ${larger(now)}`} off={off} isSelected={now.longer} onChange={(longer) => { set({ longer }) }} /></OnlyWhileOn>
+          <OnlyWhileOn row><Switch label="Allow 0" off={off} isSelected={now.zero} onChange={(zero) => { set({ zero }) }} /></OnlyWhileOn>
+        </>
+      )}
       {no}
     </SettingsLine>
   )
 }
+
+const larger = (estimates: Estimates) => stepsOf({ ...estimates, longer: true }).slice(-2).map(({ name }) => name).join(' and ')
 
 /** With any number as an estimate, any number can be the one above which it is too big. */
 function AnySplit({ returnTo, value, estimates, off, onChange }: { returnTo: ReturnTo; value: number | null; estimates: Estimates; off: string | undefined; onChange: (to: number | null) => void }) {

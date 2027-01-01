@@ -9,11 +9,16 @@ import type { CrewView } from '../../wire/CrewView.ts'
 import { sizeName } from '../estimates/scale.ts'
 import { estimateButton } from '../estimates/size.tsx'
 import { OWNER, whoName } from '../issues/words.tsx'
-import type { Estimates, VoteResult, VoteSaid } from '../planning/made-of.ts'
+import type { Estimates } from '../../wire/Estimates.ts'
+import type { VoteResult } from '../../wire/VoteResult.ts'
+import type { VoteSaid } from '../../wire/VoteSaid.ts'
+import type { VoteSkipped } from '../../wire/VoteSkipped.ts'
 import './votes.css'
 
 export interface VoteOverProps {
   result: VoteResult
+  /** Who couldn't say. */
+  skipped?: readonly VoteSkipped[]
   estimates: Estimates
   crew: readonly Pick<CrewView, 'name' | 'portrait'>[]
   /** Sets the estimate. Nothing does before this. It gives back what ends with the server's answer. */
@@ -28,7 +33,7 @@ export interface VoteOverProps {
 const words = ['', 'One', 'Both', 'All three', 'All four', 'All five', 'All six', 'All seven', 'All eight', 'All nine', 'All ten']
 
 /** How a vote on an estimate ended. It never says an average, and sets nothing by itself. */
-export function VoteOver({ result, estimates, crew, onTake, onLeave, onAskAgain, off }: VoteOverProps) {
+export function VoteOver({ result, skipped = [], estimates, crew, onTake, onLeave, onAskAgain, off }: VoteOverProps) {
   const [going, setGoing] = useState<number | 'leave' | null>(null)
   const sentIt = useSentIt(going !== null)
   const box = useGoesAway<HTMLElement>(estimateButton, sentIt.isOwn)
@@ -62,7 +67,12 @@ export function VoteOver({ result, estimates, crew, onTake, onLeave, onAskAgain,
       {said.map(({ who, size }) => <li key={who}>{face(who, 20)}<span><Words>{whoName(who)}</Words> {who === OWNER ? 'say' : 'says'} <strong>{name(size)}</strong></span></li>)}
     </ul>
   )
-  const around = (label: string, children: ReactNode) => <section ref={box} tabIndex={-1} data-vote-over aria-label={label} className="vote-over">{children}</section>
+  const without = skipped.length > 0 && (
+    <ul className="vote-others">
+      {skipped.map(({ who, why }) => <li key={who}>{face(who, 20)}<span><Words>{whoName(who)}</Words> can’t say{why.trim() === '' ? '.' : <>: <Words>{`“${why}”`}</Words></>}</span></li>)}
+    </ul>
+  )
+  const around = (label: string, children: ReactNode) => <section ref={box} tabIndex={-1} data-vote-over aria-label={label} className="vote-over">{children}{without}</section>
 
   if ('all_say' in result) {
     const { size, said } = result.all_say

@@ -1,0 +1,268 @@
+//! Nobody sees a number before a vote is over.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod common;
+
+use std::io::{BufRead, BufReader};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use common::{Agent, Server, Team};
+use nonlinear_core::{Home, Store, SystemClock};
+use nonlinear_server::{StandIn, Window};
+use nonlinear_wire::CopyKind;
+use serde_json::{Value, json};
+
+/// What nobody would write by chance, as a number and as a reason.
+const SAID: [&str; 2] = ["271828.25", "zyrkonfluxes"];
+const OWNER_SAID: [&str; 2] = ["314159.5", "quizzaciously"];
+
+fn post(server: &Server, key: &str, op: Value) -> String {
+    let call = json!({
+        "request_id": uuid::Uuid::new_v4(),
+        "place": { "program": "test", "folder": server.home },
+        "op": op,
+    });
+    let at = format!("http://127.0.0.1:{}/v1/call", server.file().port);
+    let mut answer = ureq::post(at)
+        .header("Authorization", format!("Bearer {key}"))
+        .send(call.to_string())
+        .unwrap_or_else(|why| panic!("{op}: {why}"));
+    answer.body_mut().read_to_string().unwrap()
+}
+
+/// Everything that the live stream says, for as long as somebody keeps what this gives back.
+/// A server waits for an open stream before it ends.
+fn stream(server: &Server, key: &str) -> Arc<Mutex<String>> {
+    let at = format!("http://127.0.0.1:{}/v1/changes?at=0", server.file().port);
+    let answer = ureq::get(at)
+        .header("Authorization", format!("Bearer {key}"))
+        .call()
+        .unwrap();
+    let heard = Arc::new(Mutex::new(String::new()));
+    let here = Arc::downgrade(&heard);
+    thread::spawn(move || {
+        let lines = BufReader::new(answer.into_body().into_reader()).lines();
+        for line in lines.map_while(Result::ok) {
+            let Some(here) = here.upgrade() else { break };
+            here.lock().unwrap().push_str(&(line + "\n"));
+        }
+    });
+    heard
+}
+
+/// Every word and every number in a database, but for the one table that is to have them.
+fn all_tables(store: &Store) -> Vec<(String, String)> {
+    let all = store.read(|conn| {
+        let mut found = Vec::new();
+        let mut columns = conn.prepare(
+            "SELECT t.name, c.name FROM pragma_table_list t JOIN pragma_table_info(t.name) c
+             WHERE t.schema = 'main' AND t.type IN ('table', 'shadow') AND t.name <> 'vote_said'",
+        )?;
+        let mut columns = columns.query([])?;
+        while let Some(r) = columns.next()? {
+            let (table, column): (String, String) = (r.get(0)?, r.get(1)?);
+            let sql = format!(
+                "SELECT CAST(group_concat(CAST(\"{column}\" AS TEXT), ' ') AS BLOB) FROM \"{table}\""
+            );
+            let text: Option<Vec<u8>> = conn.query_row(&sql, [], |r| r.get(0))?;
+            let text = String::from_utf8_lossy(&text.unwrap_or_default()).into_owned();
+            found.push((format!("{table}.{column}"), text));
+        }
+        Ok(found)
+    });
+    all.unwrap()
+}
+
+/// Everything that anybody can get out of Nonlinear about this issue.
+fn every_way_out(server: &Server, team: &Team, window: &str, id: &str) -> Vec<(String, String)> {
+    let mut all = Vec::new();
+    let everybody: Vec<(&str, Agent)> = vec![
+        ("the one who voted", known(team, "agent-a")),
+        ("another one who was asked", known(team, "agent-b")),
+        ("one who wasn't asked", known(team, "agent-c")),
+        ("nobody", team.nobody()),
+    ];
+    for (who, agent) in everybody {
+        for words in [
+            &["votes", id][..],
+            &["view", id],
+            &["brief", id],
+            &["comments", id],
+            &["list", "--limit", "0"],
+            &["search", SAID[1]],
+            &["search", SAID[0]],
+            &["search", OWNER_SAID[1]],
+        ] {
+            let what = format!("{who}: non {}", words.join(" "));
+            let said = agent.non(words);
+            // An answer to a search names what was looked for.
+            let names_it = |text: String| match words[0] {
+                "search" => text.replace(words[1], ""),
+                _ => text,
+            };
+            all.push((what.clone(), names_it(format!("{}{}", said.out, said.err))));
+            let (_, json) = agent.json(words);
+            all.push((format!("{what} --json"), names_it(json.to_string())));
+        }
+    }
+    let real = team.real(id);
+    for op in [
+        json!({ "view": { "id": real } }),
+        json!({ "brief": { "id": real, "part": null } }),
+        json!({ "window": "basics" }),
+        json!({ "window": { "rows": { "these": [real] } } }),
+        json!({ "window": { "history": { "issue": real, "before": null, "limit": 100 } } }),
+        json!({ "window": { "history": { "issue": null, "before": null, "limit": 1000 } } }),
+        json!({ "window": { "inbox": { "filter": "everything", "before": null, "limit": 100 } } }),
+        json!({ "window": { "changes_since": { "at": 0 } } }),
+        json!({ "window": { "as_text": { "id": real } } }),
+    ] {
+        all.push((format!("the window: {op}"), post(server, window, op)));
+    }
+    // The owner gets back what they said themselves, and nothing of anybody else.
+    let votes = post(server, window, json!({ "votes": { "id": real } }));
+    let mut votes: Value = serde_json::from_str(&votes).unwrap();
+    votes["ok"][0]["running"]["mine"].take();
+    all.push(("the window: votes".into(), votes.to_string()));
+    all.extend(all_tables(&server.store));
+    all
+}
+
+/// Somebody that the team has already.
+fn known<'a>(team: &'a Team, name: &str) -> Agent<'a> {
+    let mut agent = team.nobody();
+    agent.name = Some(name.into());
+    agent.folder = team.server.folder(&team.real(name));
+    agent
+}
+
+/// A vote is worth something only if nobody can follow another. So this writes a number and a
+/// word that stand nowhere else, and looks for them in every answer, in every table but one, in
+/// the notices and in a backup that is opened to look inside. At the end it has to find them, or
+/// it would have looked in the wrong places.
+#[test]
+fn no_number_gets_out_before_the_vote_is_over() {
+    let window = Window::new(Arc::new(StandIn::default()), CopyKind::Test).unwrap();
+    let key = window.key.clone();
+    let server = Arc::new(Server::with(
+        tempfile::TempDir::new().unwrap(),
+        Some(window),
+    ));
+    let team = Team::on(Arc::clone(&server));
+    let (a, b) = (team.agent("agent-a"), team.agent("agent-b"));
+    team.agent("agent-c");
+    let id = team.issue("How big is this?");
+    let scale = |scale: &str| json!({ "scale": scale });
+    team.owner(json!({ "edit": [{ "what": { "team": "TST" }, "changes": [
+        { "field": "estimates", "from": scale("off"), "to": scale("any") },
+    ] }] }));
+    let ask = json!({ "ids": [id], "who": ["agent-a", "agent-b"], "until": null });
+    let vote = team.owner(json!({ "owner": { "ask_for_vote": ask } }))[0].clone();
+
+    // They hear of it once, with what they can say, and whoever votes reads no number.
+    let heard = a.non(&["next"]);
+    assert!(
+        heard
+            .err
+            .contains("Vote on the size of TST-1: a number from 0 up."),
+        "{heard:?}"
+    );
+    assert!(
+        !a.non(&["next"]).err.contains("Vote on"),
+        "it was told twice"
+    );
+    let streamed = stream(&server, &key);
+    let said = a.does(&["vote", &id, SAID[0], "--why", SAID[1]]);
+    assert!(
+        said.starts_with("You voted on TST-1. 1 of 2 have voted."),
+        "{said}"
+    );
+    team.owner(json!({ "vote": { "id": id, "size": 314159.5, "why": OWNER_SAID[1] } }));
+    let told = b.non(&["next"]);
+    let refused = known(&team, "agent-c").fails(1, &["vote", &id, "3"]);
+    assert!(
+        refused.contains("You weren’t asked to vote on TST-1."),
+        "{refused}"
+    );
+
+    let has = |all: &[(String, String)]| -> Vec<String> {
+        let all = all.iter().filter(|(_, text)| {
+            let text = text.to_lowercase();
+            SAID.iter()
+                .chain(&OWNER_SAID)
+                .any(|said| text.contains(said))
+        });
+        all.map(|(place, _)| place.clone()).collect()
+    };
+    // The stream has told of this change, so it has told of the votes before it.
+    let newest = server.store.newest().unwrap().event;
+    let since = Instant::now();
+    while !streamed
+        .lock()
+        .unwrap()
+        .contains(&format!("\"at\":{newest}"))
+    {
+        assert!(since.elapsed() < Duration::from_secs(20), "{streamed:?}");
+        thread::sleep(Duration::from_millis(50));
+    }
+    let mut all = every_way_out(&server, &team, &key, &id);
+    all.push(("the live stream".into(), streamed.lock().unwrap().clone()));
+    drop(streamed);
+    all.push(("what the one who voted was told".into(), said));
+    all.push(("what the next one heard".into(), format!("{told:?}")));
+    assert_eq!(has(&all), [""; 0]);
+    let shown = team.real(&a.does(&["view", &id]));
+    assert!(
+        team.plain(&shown)
+            .contains("1 of 2 have voted on its size."),
+        "{shown}"
+    );
+
+    // A backup of that moment, opened to look inside.
+    let backup = server.store.back_up().unwrap();
+    let inside = tempfile::TempDir::new().unwrap();
+    let inside = inside.path().canonicalize().unwrap().join("copy");
+    nonlinear_core::restore_into(&backup.dir, &inside).unwrap();
+    let copy = Store::open(Home::open(&inside).unwrap(), Arc::new(SystemClock)).unwrap();
+    let real = team.real(&id);
+    let mut in_it = all_tables(&copy);
+    for who in [
+        nonlinear_core::Actor::Crew(1),
+        nonlinear_core::Actor::ReadOnly,
+    ] {
+        let votes = copy.votes(who, Some(&real)).unwrap();
+        in_it.push((format!("votes for {who:?}"), json!(votes).to_string()));
+    }
+    in_it.push((
+        "view".into(),
+        json!(copy.view_issue(&real).unwrap()).to_string(),
+    ));
+    assert_eq!(has(&in_it), [""; 0]);
+
+    // Once it is over, everybody reads all of it.
+    team.owner(json!({ "owner": { "end_vote": { "vote": vote } } }));
+    let over = b.does(&["votes", &id]);
+    assert!(over.contains("They don’t agree."), "{over}");
+    let after = every_way_out(&server, &team, &key, &id);
+    let after = has(&after);
+    assert!(
+        after.iter().any(|place| place.ends_with("non votes TST-1")),
+        "{after:?}"
+    );
+    assert!(
+        after.iter().any(|place| place == "the window: votes"),
+        "{after:?}"
+    );
+    // And still nowhere else: no history or notice has kept it.
+    assert!(
+        after.iter().all(|place| place.contains("votes")),
+        "{after:?}"
+    );
+    let sizes = b.ok(&["votes", &id]);
+    assert_eq!(
+        sizes[0]["ended"][0]["result"]["apart"]["low"]["size"],
+        271828.25
+    );
+}

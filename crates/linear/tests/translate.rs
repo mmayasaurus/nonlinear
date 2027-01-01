@@ -34,7 +34,10 @@ fn team(raw: &Pages<'_>, key: &str) {
     keep(
         raw,
         Kind::Team,
-        vec![json!({"id":key,"name":key,"key":key,"organization":{"urlKey":"test"}})],
+        vec![
+            json!({"id":key,"name":key,"key":key,"organization":{"urlKey":"test"},
+                    "issueEstimationType":"tShirt"}),
+        ],
     );
     keep(
         raw,
@@ -403,6 +406,15 @@ fn the_copy_and_a_second_read_of_the_same_pages() {
             i.due_on.as_deref()
         ),
         (Some("task"), 2, Some(2.5), Some("2027-01-01"))
+    );
+    // A number of theirs that isn't a size is kept as it came.
+    assert_eq!(i.size.as_deref(), Some("2.5"));
+    assert_eq!(
+        number(
+            s,
+            "SELECT count(*) FROM teams WHERE estimates ->> 'scale' = 'shirts'"
+        ),
+        2
     );
     assert_eq!(i.created_at, -500);
     assert_eq!(i.parent.as_deref(), Some("TST-2"));

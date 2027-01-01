@@ -84,6 +84,7 @@ pub(crate) const MIGRATIONS: &[TableFile] = &[
     TableFile::new(include_str!("migrations/0028_updates.sql")),
     TableFile::new(include_str!("migrations/0029_cycles.sql")),
     TableFile::new(include_str!("migrations/0030_orchestrator.sql")),
+    TableFile::new(include_str!("migrations/0038_estimates_and_votes.sql")),
 ];
 
 /// Who Nonlinear's own doings are recorded as.
@@ -1170,6 +1171,7 @@ fn housekeeping(tx: &Tx) -> Result<(), CoreError> {
         crate::cycles::advance(tx, None)?;
     }
     crate::snooze::wake_due(tx)?;
+    crate::votes::end_due(tx)?;
     claims::catch_up(tx)?;
     match pending {
         Some(None) => Ok(()),

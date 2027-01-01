@@ -69,6 +69,10 @@ pub struct IssueRow {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "types", ts(optional))]
     pub cycle: Option<i64>,
+    /// None as well while its team hides estimates.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub estimate: Option<f64>,
     /// When the first claim to work on this issue began.
     pub began_at: Option<Ms>,
     /// All blockers outside the trash, including finished issues.
@@ -331,7 +335,7 @@ pub enum CopyKind {
     },
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct TeamView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -341,6 +345,10 @@ pub struct TeamView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "types", ts(optional))]
     pub cycle_choices: Option<Vec<(i64, i64, bool)>>,
+    /// Without it they are off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub estimates: Option<crate::Estimates>,
     pub id: i64,
     pub prefix: String,
     pub name: String,
