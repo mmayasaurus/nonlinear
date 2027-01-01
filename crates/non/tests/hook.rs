@@ -1853,6 +1853,59 @@ fn a_program_that_another_one_starts_can_be_an_agent_of_its_own() {
     }
 }
 
+#[test]
+fn the_plan_warning_reaches_next_and_a_limit_hook_stays_silent() {
+    use nonlinear_core::{AiProgram, Limit, WhichAccount, testing::owner_ctx};
+    let team = Team::on(Arc::new(Server::start()));
+    let a = agent(&team, "agent-a");
+    let store = &team.server.store;
+    let crew = store.crew_at_work().unwrap()[0].crew.id;
+    let program = AiProgram::Claude;
+    store
+        .move_crew(&owner_ctx(), &[crew], WhichAccount { program, id: None })
+        .unwrap();
+    let session = claude("run-1");
+    starts(&a, session);
+    let id = team.issue("One");
+    let reset = store.now() + 3_600_000;
+    let read = |used| {
+        store
+            .save_allowances(
+                program,
+                None,
+                &[Limit {
+                    name: "Included".into(),
+                    used,
+                    window: None,
+                    full_again: Some(reset),
+                }
+                .into()],
+            )
+            .unwrap()
+    };
+    read(90.0);
+    let next = a.with(CLAUDE, "run-1").does(&["next"]);
+    assert!(
+        next.contains("Take something small") && next.contains(&id),
+        "{next}"
+    );
+    a.with(CLAUDE, "run-1").does(&["claim", &id]);
+    let mut event = session.used_a_tool(&a.folder);
+    event["hook_event_name"] = json!("StopFailure");
+    event["error"] = json!("rate_limit");
+    assert_eq!(hook(&a, session, &event), None);
+    let plan = store.member_at_work(crew).unwrap().plan.unwrap();
+    assert!(matches!(
+        plan.left,
+        nonlinear_wire::PlanLeft::Out {
+            allowance: None,
+            ..
+        }
+    ));
+    read(100.0);
+    assert_eq!(who_has(&a, &id)["ends_at"], reset + 30 * 60_000);
+}
+
 /// Before a prompt and before a command. What an agent does with either can be to start
 /// another program, and until then nothing would have been heard from it.
 #[test]

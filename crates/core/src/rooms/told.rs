@@ -11,49 +11,21 @@ use std::collections::HashMap;
 const HOUR: Ms = 3_600_000;
 
 fn full(conn: &Connection, crew: i64, now: Ms) -> Result<bool, CoreError> {
-    let hourly: bool = conn
-        .prepare_cached(
-            "SELECT count(DISTINCT batch)>=6 FROM room_names
-        WHERE by_crew IS NOT NULL AND crew_id=?1 AND told_at>?2",
-        )?
-        .query_row((crew, now - HOUR), |r| r.get(0))?;
-    if hourly {
+    let settings = crate::crew_talk::settings(conn)?;
+    if settings.talk == nonlinear_wire::Talk::Off {
         return Ok(true);
     }
-    out_of_room(conn, crew, now, 90)
-}
-
-pub(crate) fn out_of_room(
-    conn: &Connection,
-    crew: i64,
-    now: Ms,
-    share: u8,
-) -> Result<bool, CoreError> {
-    // Use the account the run started on, even if the agent has since moved.
-    let mut runs = conn.prepare_cached(
-        "SELECT s.account, c.family, coalesce((
-            SELECT model FROM run_models WHERE run=coalesce(s.program_run,s.external_id)
-            AND model IS NOT NULL ORDER BY id DESC LIMIT 1), '')
-         FROM sessions s JOIN crew c ON c.id=s.crew_id
-         WHERE s.crew_id=?1 AND s.account IS NOT NULL AND s.ended_at IS NULL
-           AND s.run_ended_at IS NULL AND s.expires_at>=?2",
-    )?;
-    let mut rows = runs.query((crew, now))?;
-    while let Some(row) = rows.next()? {
-        let account: String = row.get(0)?;
-        let Some(known) = Store::allowances_at(conn, &account, now)? else {
-            continue;
-        };
-        let family: String = row.get(1)?;
-        let model: String = row.get(2)?;
-        if matches!(
-            crate::may_begin(&known.allowances, &model, &family, false, share, false, now),
-            crate::MayBegin::NoRoom { .. } | crate::MayBegin::WouldCost { .. }
-        ) {
-            return Ok(true);
-        }
+    if let Some(max) = settings.numbers.an_hour
+        && conn
+            .prepare_cached(
+                "SELECT count(DISTINCT batch)>=?3 FROM room_names
+            WHERE by_crew IS NOT NULL AND crew_id=?1 AND told_at>?2",
+            )?
+            .query_row((crew, now - HOUR, max), |r| r.get::<_, bool>(0))?
+    {
+        return Ok(true);
     }
-    Ok(false)
+    crate::resting::hears_only_owner(conn, crew, now, settings.numbers.nearly)
 }
 
 fn circles(
@@ -63,6 +35,9 @@ fn circles(
     to: i64,
     current: Option<i64>,
 ) -> Result<Option<bool>, CoreError> {
+    let Some(rounds) = crate::crew_talk::settings(tx.conn)?.numbers.rounds else {
+        return Ok(None);
+    };
     // Count changes of speaker, not messages. A status change, handoff, proof
     // or a word from the owner starts a fresh conversation.
     let since: i64 = match place {
@@ -100,14 +75,16 @@ fn circles(
         current
     ])?;
     let mut next = to;
-    let mut turns = 0;
+    let mut turns = 0_u64;
     while let Some(r) = rows.next()? {
-        if r.get::<_, Option<String>>(1)?.as_deref() == Some("rounds") {
-            return Ok(Some(false));
+        match r.get::<_, Option<String>>(1)?.as_deref() {
+            Some("rounds") => return Ok(Some(false)),
+            Some("talk_off") => continue,
+            _ => {}
         }
         if r.get::<_, i64>(0)? == next {
             turns += 1;
-            if turns == 6 {
+            if turns == 2 * u64::from(rounds) {
                 return Ok(Some(true));
             }
             next = if next == to { from } else { to };
@@ -118,10 +95,14 @@ fn circles(
 
 pub(super) fn address(tx: &Tx, place: &Place, id: SaidId, say: &Say) -> Result<(), CoreError> {
     let from = actor_crew(tx.ctx.actor)?;
-    if from.is_some() && say.names.len() > 3 {
-        return Err(CoreError::Invalid(
-            "Choose up to three recipients per message.".into(),
-        ));
+    let settings = crate::crew_talk::settings(tx.conn)?;
+    if from.is_some()
+        && let Some(max) = settings.numbers.names
+        && say.names.len() > max as usize
+    {
+        return Err(CoreError::Invalid(format!(
+            "Choose at most {max} recipients per message."
+        )));
     }
     let mut names = say.names.clone();
     match say.room {
@@ -143,14 +124,15 @@ pub(super) fn address(tx: &Tx, place: &Place, id: SaidId, say: &Say) -> Result<(
     let mut recipients = Vec::new();
     for name in names {
         match name {
-            Name::Everybody if from.is_none() => {
+            Name::Everybody if from.is_none() || settings.everybody => {
                 let mut stmt = tx.conn.prepare(&format!(
                     "SELECT DISTINCT crew_id FROM sessions WHERE {ON_SHIFT}"
                 ))?;
                 for row in stmt.query_map(named_params! {":now":tx.now}, |r| r.get(0))? {
                     let c = row?;
                     match Place::find(tx.conn, Actor::Crew(c), &say.room, false) {
-                        Ok(_) => recipients.push((Name::Crew(c), Some(c))),
+                        Ok(_) if Some(c) != from => recipients.push((Name::Crew(c), Some(c))),
+                        Ok(_) => continue,
                         Err(CoreError::NotFound(_)) => continue,
                         Err(e) => return Err(e),
                     }
@@ -196,16 +178,23 @@ pub(super) fn address(tx: &Tx, place: &Place, id: SaidId, say: &Say) -> Result<(
             Name::Everybody => continue,
         };
         let recipient = if name == Name::Holder { current } else { to };
+        let off =
+            from.is_some() && name != Name::Owner && settings.talk == nonlinear_wire::Talk::Off;
         let circle = match (from, recipient) {
             (Some(a), Some(b)) if a == b => continue,
-            (Some(a), Some(b)) => circles(tx, place, a, b, current)?,
+            (Some(a), Some(b)) if !off => circles(tx, place, a, b, current)?,
             _ => None,
+        };
+        let skipped = if off {
+            Some("talk_off")
+        } else {
+            circle.map(|_| "rounds")
         };
         let (comment, message) = parts(id);
         tx.conn.execute(
             "INSERT INTO room_names(comment_id,message_id,who,crew_id,by_crew,issue_id,room_id,event_id,no_more)
             VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",
-            params![comment, message, who, to, from, place.issue(), place.room(), event, circle.map(|_| "rounds")],
+            params![comment, message, who, to, from, place.issue(), place.room(), event, skipped],
         )?;
         let about = place
             .issue()
@@ -268,8 +257,12 @@ pub(super) fn names(
             Named::Read(at)
         } else if let Some(at) = r.get(2)? {
             Named::Told(at)
-        } else if r.get::<_, Option<String>>(4)?.is_some() {
-            Named::NotTold(NoMore::Rounds)
+        } else if let Some(reason) = r.get::<_, Option<String>>(4)? {
+            Named::NotTold(if reason == "talk_off" {
+                NoMore::TalkOff
+            } else {
+                NoMore::Rounds
+            })
         } else if let Some(c) = to
             && r.get::<_, Option<i64>>(6)?.is_some()
         {
@@ -320,7 +313,11 @@ pub(super) fn pending(
           (n.no_more IS NULL AND (n.told_at IS NULL OR
            (n.by_crew IS NULL AND n.again_at IS NULL AND n.told_at<=?3)))) ORDER BY (NOT ?2 AND n.by_crew IS NOT NULL), n.id"
     ))?;
-    let mut rows = q.query((crew, reading, now - 600_000))?;
+    let remind = crate::crew_talk::settings(conn)?
+        .numbers
+        .remind_after
+        .map(|m| now - i64::from(m) * 60_000);
+    let mut rows = q.query((crew, reading, remind))?;
     let mut all = Vec::new();
     let mut limited = None;
     while let Some(r) = rows.next()? {

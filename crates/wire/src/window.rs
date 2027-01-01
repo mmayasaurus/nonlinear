@@ -882,6 +882,12 @@ pub enum WindowOp {
         #[serde(deserialize_with = "Option::deserialize")]
         same: Option<bool>,
     },
+    /// One memory or rule preference. A missing value is null. Returns the events for Undo.
+    SetChatContext {
+        key: String,
+        from: Value,
+        to: Value,
+    },
     WriteDocsText {
         id: i64,
         revision: i64,
@@ -899,6 +905,11 @@ pub enum WindowOp {
     },
     Finding,
     ChangeFinding(crate::FindingAction),
+    CrewTalk,
+    SetCrewTalk {
+        from: crate::CrewTalk,
+        to: crate::CrewTalk,
+    },
 }
 
 /// All the page may see of a saved key. Both names are outside text.

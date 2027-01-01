@@ -19,7 +19,8 @@ export const crewSearch: Readonly<Record<CrewPageId, SettingsPageMeta & { behind
         words: ['bring back', 'inactive', 'former'],
         ifMissing: 'No retired agents.',
       },
-      { id: 'chat-context', name: 'Memory and rules for all agents', words: ['memory', 'rule files', 'chats', 'read only'] },
+      { id: 'talk', name: 'Talk between agents', words: ['rooms', 'messages', 'resting', 'plan', 'allowance'] },
+      { id: 'chat-context', name: 'Memory and rules for all agents', words: ['memory', 'rule files', 'chats', 'read only', 'ask before saving memories', 'follow chat permissions'] },
     ],
   },
   rules: {

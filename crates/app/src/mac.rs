@@ -627,8 +627,12 @@ pub fn work_pane(
     let target = WorkPress::alloc(main).set_ivars(Cell::new((Instant::now(), None)));
     // SAFETY: Standard NSObject initialization. The target outlives the buttons.
     let target: Retained<WorkPress> = unsafe { msg_send![super(target), init] };
-    let cancel = alert.addButtonWithTitle(&NSString::from_str("Cancel"));
-    let mut buttons = vec![cancel];
+    // For a memory, Escape is the refusal. Keep the tag of each choice the same.
+    let memory = pane.choices.contains(&WorkChoice::SkipMemory);
+    let mut buttons = Vec::new();
+    if !memory {
+        buttons.push(alert.addButtonWithTitle(&NSString::from_str("Cancel")));
+    }
     for choice in &pane.choices {
         let label = match choice {
             WorkChoice::MoreRules(n) => format!("Show {n} more"),
@@ -640,7 +644,7 @@ pub fn work_pane(
     let window = alert.window();
     window.setMovable(false);
     for (index, button) in buttons.iter().enumerate() {
-        button.setTag(index as isize);
+        button.setTag((index + usize::from(memory)) as isize);
         button.setKeyEquivalent(&NSString::from_str(if index == 0 { "\x1b" } else { "" }));
         // SAFETY: Only buttons in this alert send choose: with themselves as NSControl.
         unsafe {

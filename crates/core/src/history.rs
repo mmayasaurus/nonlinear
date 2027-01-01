@@ -881,6 +881,7 @@ fn words(
         }),
         "pull.change" | "pull.new" | "pull.verdict" => about_a_pull(conn, side)?,
         "repo.name" => text("name"),
+        "owner.chat_context" => Some(crate::chat_context::describe(side)),
         "repo.default_branch" => {
             let branch = text("branch");
             let outside = branch.is_some();
@@ -1107,6 +1108,10 @@ fn words(
         "look.wear" => crate::looks::words(side),
         "font.add" | "font.name" | "look.add" | "look.name" => text("name"),
         "owner.name" => text("name"),
+        "crew.talk" => crate::crew_talk::words(side),
+        "claim.rest" => number("expires_at")
+            .map(|ms| format!("Claim kept until {}", nonlinear_wire::Times::here().at(ms))),
+        "run.limit" => crew()?.map(|name| format!("{name} reported a plan limit")),
         "owner.pause" => crate::pause::words(conn, side)?,
         "owner.waits_for_me" => side
             .get("limit")

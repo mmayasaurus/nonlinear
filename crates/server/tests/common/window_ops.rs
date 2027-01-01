@@ -186,6 +186,14 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             limit: 10,
             by: HistoryBy::Agents,
         },
+        WindowOp::CrewTalk,
+        WindowOp::SetCrewTalk {
+            from: Default::default(),
+            to: nonlinear_wire::CrewTalk {
+                everybody: true,
+                ..Default::default()
+            },
+        },
         WindowOp::Pauses,
         WindowOp::PreviewUndo {
             crew: 1,
@@ -679,6 +687,11 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             },
         },
         WindowOp::Tools,
+        WindowOp::SetChatContext {
+            key: "chat-context.work.ask.all".into(),
+            from: Value::Null,
+            to: json!("always"),
+        },
         WindowOp::SameTool {
             pair: nonlinear_wire::ToolPair {
                 one: "a".repeat(64),

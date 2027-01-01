@@ -352,6 +352,11 @@ fn cap(wanted: ChatContext, granted: ChatContext) -> ChatContext {
     let memory = wanted.memory && granted.memory;
     ChatContext {
         memory,
+        ask: if memory && !wanted.read_only && !granted.read_only {
+            wanted.ask.max(granted.ask)
+        } else {
+            Default::default()
+        },
         read_only: memory && (wanted.read_only || granted.read_only),
         rules: wanted.rules && granted.rules,
     }

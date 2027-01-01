@@ -231,7 +231,16 @@ fn assign(tx: &Tx, issue: &Found, record: &mut Record) -> Result<(), CoreError> 
                 }
                 other => other?,
             }
-            if crate::rooms::told::out_of_room(tx.conn, candidate.crew, tx.now, 100)? {
+            if matches!(
+                crate::resting::for_session(
+                    tx.conn,
+                    candidate.crew,
+                    &candidate.session,
+                    tx.now,
+                    None
+                )?,
+                nonlinear_wire::PlanLeft::Out { .. }
+            ) {
                 reason = "has no allowance left";
                 continue;
             }

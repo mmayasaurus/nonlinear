@@ -197,6 +197,10 @@ fn a_new_chat_never_takes_a_folder_of_another_copy_of_the_database() {
 fn a_database_put_back_by_hand_skips_chat_numbers_known_only_to_other_copies() {
     let b = Bench::quick();
     assert_eq!(new_chat(&b), 1);
+    let key = "chat-context.talk.memory.chat.1";
+    b.store
+        .set_chat_context(&owner_ctx(), key, &Value::Null, &json!("read"))
+        .unwrap();
     let older = b.store.back_up().unwrap().dir.join("nonlinear.db");
     b.store.fold_in_the_log().unwrap();
     let with_log = stopped_hard(&b);
@@ -221,6 +225,16 @@ fn a_database_put_back_by_hand_skips_chat_numbers_known_only_to_other_copies() {
     fs::rename(before_start.path(), copies.join("1")).unwrap();
     let next = |dir: &TempDir| open(dir.path()).chat_new(&owner_ctx(), &new).unwrap();
     assert_eq!([next(&restored), next(&with_log)], [3, 3]);
+    let store = open(restored.path());
+    assert!(!store.chat_to_run(1).unwrap().context.memory);
+    assert_eq!(
+        store.pref("chat-context.work.ask.all").unwrap(),
+        Some(json!("always"))
+    );
+    assert_eq!(
+        store.pref("chat-context.work.rules.all").unwrap(),
+        Some(json!("off"))
+    );
 }
 
 #[test]
@@ -1813,18 +1827,24 @@ fn memory_and_rules_follow_the_nearest_choice_for_each_kind_of_chat() {
     let b = Bench::quick();
     let chat = new_chat(&b);
     let agent = b.agent("agent-a", "one").id;
-    let work = |id| b.store.chat_to_run_in(id, Some(7)).unwrap().context;
+    let project = b
+        .store
+        .add_project(&owner_ctx(), common::edits::new_project("One"))
+        .unwrap();
+    let work = |id| b.store.chat_to_run_in(id, Some(project)).unwrap().context;
     let talk = |id| b.store.chat_to_run(id).unwrap().context;
     let set = |key: &str, value: Value| {
+        let key = format!("chat-context.{key}");
+        let from = b.store.pref(&key).unwrap().unwrap_or(Value::Null);
         b.store
-            .set_pref(&owner_ctx(), &format!("chat-context.{key}"), value)
-            .unwrap()
+            .set_chat_context(&owner_ctx(), &key, &from, &value)
+            .unwrap();
     };
     assert!(work(chat).memory && work(chat).rules);
     assert!(!talk(chat).memory && !talk(chat).rules);
     set("work.memory.all", json!("off"));
     assert!(!work(chat).memory && work(chat).rules);
-    set("work.memory.project.7", json!("read"));
+    set(&format!("work.memory.project.{project}"), json!("read"));
     assert!(work(chat).read_only);
     set(&format!("agent.{chat}"), json!(agent));
     set(&format!("work.memory.agent.{agent}"), json!("app"));
@@ -1833,13 +1853,65 @@ fn memory_and_rules_follow_the_nearest_choice_for_each_kind_of_chat() {
     set(&format!("talk.memory.chat.{chat}"), json!("read"));
     assert!(!work(chat).memory && talk(chat).read_only && !talk(chat).rules);
     set(&format!("work.memory.chat.{chat}"), json!("app"));
-    set("work.memory.project.7", json!("off"));
+    set(&format!("work.memory.project.{project}"), json!("off"));
     let next = new_chat(&b);
     assert!(!work(next).memory && !talk(next).memory);
-    set("work.memory.project.7", json!("app"));
+    let other = b
+        .store
+        .add_project(&owner_ctx(), common::edits::new_project("Two"))
+        .unwrap();
+    set("work.memory.all", json!("app"));
+    assert!(
+        b.store
+            .chat_to_run_in(next, Some(other))
+            .unwrap()
+            .context
+            .memory
+    );
+    assert!(!work(next).memory);
+    set(&format!("work.memory.project.{project}"), json!("app"));
     set(&format!("work.memory.agent.{agent}"), json!("off"));
     set(&format!("agent.{next}"), json!(agent));
     assert!(!work(next).memory && work(chat).memory);
+    let claude = chat_with(
+        &b,
+        ChatPlace::Account {
+            program: AiProgram::Claude,
+            account: None,
+        },
+        "model-b",
+    );
+    use nonlinear_core::MemoryAsk::*;
+    assert_eq!(work(claude).ask, Follow);
+    set("work.ask.all", json!("always"));
+    assert_eq!(work(claude).ask, Always);
+    let key = format!("chat-context.work.ask.project.{project}");
+    assert!(
+        b.store
+            .set_pref(&owner_ctx(), &key, json!("never"))
+            .is_err()
+    );
+    let choose = |ctx: &Ctx, to: &str| {
+        b.store
+            .set_chat_context(ctx, &key, &Value::Null, &json!(to))
+    };
+    assert!(choose(&b.agent("agent-b", "two").ctx(), "never").is_err());
+    let event = choose(&owner_ctx(), "follow").unwrap()[0];
+    assert_eq!(work(claude).ask, Follow);
+    let conflict = choose(&owner_ctx(), "never").unwrap_err().to_string();
+    assert!(conflict.contains("Follow chat permissions") && conflict.contains("Never"));
+    b.store.undo(&owner_ctx(), event, None).unwrap();
+    assert_eq!(work(claude).ask, Always);
+    set(&format!("agent.{claude}"), json!(agent));
+    assert!(!work(claude).memory);
+    trash(&b, TrashKind::Crew, agent);
+    assert!(!work(claude).memory);
+    put_back(&b, TrashKind::Crew, agent);
+    assert!(!work(claude).memory);
+    trash(&b, TrashKind::Project, project);
+    assert!(!work(next).memory);
+    put_back(&b, TrashKind::Project, project);
+    assert!(!work(new_chat(&b)).memory);
 }
 
 #[test]

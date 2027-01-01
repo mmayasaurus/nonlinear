@@ -43,6 +43,30 @@ fn plan(kind: &Value) -> bool {
     matches!(kind.as_str(), Some("pro" | "max" | "ultra" | "team"))
 }
 
+fn profile(places: &Places, account: &Account) -> std::path::PathBuf {
+    places
+        .folder_of(account)
+        .or_else(|| places.usual_folder(account.program).map(Path::to_owned))
+        .unwrap_or_else(|| places.home.join(account.program.facts().home))
+}
+
+fn account_rule(profile: &Path, path: &Path) -> bool {
+    if path.as_os_str() == profile.join("CLAUDE.md").as_os_str() {
+        return true;
+    }
+    // Keep the spelling from the program. Path components hide "." and "//".
+    let Some(relative) = path
+        .to_str()
+        .and_then(|s| s.strip_prefix(profile.to_str()?))
+        .and_then(|s| s.strip_prefix('/'))
+    else {
+        return false;
+    };
+    relative.starts_with("rules/")
+        && relative.ends_with(".md")
+        && nonlinear_core::code::Fenced::profile_file(profile, relative)
+}
+
 fn open(
     places: &Places,
     account: &Account,
@@ -78,10 +102,7 @@ fn open(
         if context.memory {
             // DISABLE_CLAUDE_MDS also suppresses the auto-memory index.
             settings["pluginConfigs"] = json!({"cc-plugin-agents-md@builtin":{"options":{"instructionFiles":"managed-only"}}});
-            let profile = places
-                .folder_of(account)
-                .or_else(|| places.usual_folder(account.program).map(Path::to_owned))
-                .unwrap_or_else(|| places.home.join(account.program.facts().home));
+            let profile = profile(places, account);
             settings["claudeMdExcludes"] = json!([
                 "**/CLAUDE.md",
                 "**/CLAUDE.local.md",
@@ -218,8 +239,8 @@ fn start_in(
     let context = control(&process.link, json!({"subtype":"get_context_usage"}), stop)?;
     let memory = work
         .as_ref()
-        .filter(|_| run.context.memory && !run.context.read_only)
         .and_then(|work| work.memory_folder(places, account));
+    let profile = profile(places, account);
     let (Some(tools), Some(files)) = (
         context["mcpTools"].as_array(),
         context["memoryFiles"].as_array(),
@@ -236,12 +257,17 @@ fn start_in(
             let path = Path::new(path);
             match &work {
                 Some(work) => {
-                    memory
-                        .as_ref()
-                        .is_some_and(|dir| path == dir.join("MEMORY.md"))
+                    run.context.memory
+                        && memory.as_ref().is_some_and(|dir| {
+                            path.as_os_str() == dir.join("MEMORY.md").as_os_str()
+                                && work.memory_index(dir)
+                        })
                         || (run.context.rules && work.rule_source(path))
                 }
-                None => run.context.memory && path.ends_with("MEMORY.md"),
+                None => {
+                    (run.context.memory && path.ends_with("MEMORY.md"))
+                        || (run.context.rules && account_rule(&profile, path))
+                }
             }
         })
     {
@@ -656,18 +682,16 @@ fn receive(
                     return Err(invalid());
                 }
                 let ended = || stop.load(Ordering::SeqCst) || link.closed();
-                let preview = memory.and_then(|dir| work.memory_write(to, dir, name, input));
+                let check = work.memory_write(memory, name, input);
+                let preview = check.note();
                 if preview.is_none() && !to.send(Heard::Step(asks)) {
                     return Err(TalkError::Failed);
                 }
-                let answer = work.permit(to, name, input, preview.as_deref(), ended)?;
+                let answer = work.permit(to, name, input, &check, ended)?;
                 if answer.is_ok()
                     && let Some(words) = preview
                 {
-                    saving.insert(use_id.to_owned(), words);
-                }
-                if ended() {
-                    return Err(TalkError::Failed);
+                    saving.insert(use_id.to_owned(), words.preview(false));
                 }
                 let yes = answer.is_ok();
                 let response = match answer {
@@ -678,12 +702,19 @@ fn receive(
                         failed_batches
                             .entry(call.batch.clone())
                             .or_insert_with(std::time::Instant::now);
-                        if !to.send(Heard::Step("Not allowed.")) {
+                        if !to.send(Heard::Step(if preview.is_some() {
+                            "Didn’t save the memory."
+                        } else {
+                            "Not allowed."
+                        })) {
                             return Err(TalkError::Failed);
                         }
                         json!({"behavior":"deny","message":reason})
                     }
                 };
+                if ended() {
+                    return Err(TalkError::Failed);
+                }
                 calls.answer(use_id, yes).ok_or_else(invalid)?;
                 link.send(json!({"type":"control_response","response":{
                     "subtype":"success","request_id":request_id,"response":response

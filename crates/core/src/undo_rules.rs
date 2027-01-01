@@ -43,11 +43,13 @@ pub(crate) enum Way {
     Bell,
     View,
     Favorites,
+    ChatContext,
     SameTool,
     Snooze,
     SaveField,
     Fill,
     Pause,
+    CrewTalk,
     GitWork,
     OfferChoice,
     KeepConversations,
@@ -139,6 +141,7 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("view_bell", Ok(())),
     ("save_view", Ok(())),
     ("set_favorites", Ok(())),
+    ("set_chat_context", Ok(())),
     ("same_tool", Ok(())),
     ("snooze", Ok(())),
     ("save_field", Ok(())),
@@ -193,6 +196,7 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
         "started",
         Err("The work folder is on disk. End the claim to stop working there."),
     ),
+    ("set_crew_talk", Ok(())),
     ("pause", Ok(())),
     ("ask_pause", Ok(())),
     ("undo_since", Ok(())),
@@ -448,6 +452,7 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("run_cleared", Err(OWN)),
     ("run_ended", Err(OWN)),
     ("run_heard", Err(OWN)),
+    ("run_limit", Err(OWN)),
     ("run_started", Err(OWN)),
     ("run_wrapped", Err(OWN)),
     ("session_run", Err(OWN)),
@@ -500,6 +505,7 @@ pub(crate) fn way(kind: &str) -> Way {
         "bell.set" => Way::Bell,
         "view.save" => Way::View,
         "owner.favorites" | "owner.sidebar" => Way::Favorites,
+        "owner.chat_context" => Way::ChatContext,
         "owner.tools" => Way::SameTool,
         "issue.snooze" | "issue.snooze_time" => Way::Snooze,
         "own_field.save" => Way::SaveField,
@@ -526,6 +532,7 @@ pub(crate) fn way(kind: &str) -> Way {
         "team.triage" => Way::Triage,
         "issue.review" => Way::Review,
         "vote.settle" => Way::Settled,
+        "crew.talk" => Way::CrewTalk,
         "owner.pause" => Way::Pause,
         "team.merging"
         | "repo.work"
@@ -703,6 +710,13 @@ impl Verdict {
                     if matches!(source, Some("judge" | "automation_run")) =>
                 {
                     Way::Reason
+                }
+                // Changing the threshold recalculates Waiting, also on Undo and Redo.
+                (_, "ask.new" | "ask.answer")
+                    if matches!(ways.first(), Some((_, Way::CrewTalk)))
+                        && (kind == "ask.new" || row.get(8)?) =>
+                {
+                    Way::None
                 }
                 // Restoring a team can turn off access to Mac folders. Keep its notice.
                 (Some("put_back" | "undo" | "undo_since"), "ask.new") => Way::None,

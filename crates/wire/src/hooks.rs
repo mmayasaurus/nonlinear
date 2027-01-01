@@ -85,7 +85,7 @@ pub fn hook_groups(
         ("SessionEnd", run(3)),
     ];
     match program.facts().hooks {
-        Some(HookFormat::Claude) => {}
+        Some(HookFormat::Claude) => groups.push(("StopFailure", run(5))),
         Some(HookFormat::Codex) => groups.retain(|(event, _)| *event != "PostToolUseFailure"),
         Some(HookFormat::Grok | HookFormat::Muse | HookFormat::Kimi) => {
             // These programs don't all support an asynchronous command before a tool.

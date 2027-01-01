@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { CrewMember } from '../../wire/CrewMember.ts'
 import type { AgentNow, PauseView, StoppedView } from '../rooms/made-of.ts'
-import { groupsThere, isPaused, whatNow, whatStopped } from './there.ts'
+import { allowanceWords, groupsThere, isPaused, whatNow, whatStopped } from './there.ts'
 
 const now = new Date(2026, 11, 29, 14, 55).getTime()
 const HOUR = 60 * 60_000
@@ -30,7 +30,7 @@ describe('who stands in which group', () => {
       null,
     )
     expect(groups.map(({ title, note }) => `${title}: ${note}`)).toEqual([
-      'On shift, 2: ', 'Resting, 1: Its 5 hours are used up. It keeps its issue and comes back by itself.', 'Plan exhausted, 1: The week is used up.', 'Free, 1: ', 'Not on shift, 1: ',
+      'On shift, 3: ', 'Resting, 1: Its 5 hours are used up. It keeps its issue and comes back by itself.', 'Out of plan, 1: This week’s usage is used up.', 'Not on shift, 1: ',
     ])
   })
 
@@ -41,10 +41,19 @@ describe('who stands in which group', () => {
     expect(note(resting(1, '5 hours'), resting(2, '5 hours'))).toBe('Their 5 hours are used up. They keep their issues and come back by themselves.')
     expect(note(resting(1, '5 hours'), resting(2, 'Opus'))).toBe('They keep their issues and come back by themselves.')
     expect(note(resting(1, 'Opus'))).toBe('“Opus” is used up. It comes back by itself.')
+    const mixed = groupsThere([member(1), member(2)], [resting(1, 'Included, This week'), resting(2, 'Model A, This week')], null)
+    expect(mixed[0]?.rows.map((row) => row.usedUp)).toEqual(['This week’s usage is used up.', 'This week’s usage for Model A is used up.'])
+  })
+
+  it('keeps a model’s own allowance distinct from the included one for the same period', () => {
+    const account = 'Plan, account 2'
+    expect(allowanceWords('Included, This week', account).nearly).toBe('This week’s usage of Plan, account 2 is nearly used up')
+    expect(allowanceWords('Model A, This week', account).nearly).toBe('This week’s usage of Plan, account 2 for Model A is nearly used up')
+    expect(allowanceWords('This week, Model A').used).toBe('This week’s usage for Model A is used up.')
   })
 
   it('goes by the crew itself as long as nothing more is known', () => {
-    expect(groupsThere([member(1, { working: true }), member(2), offShift(3)], [], null).map(({ id }) => id)).toEqual(['shift', 'free', 'off'])
+    expect(groupsThere([member(1, { working: true }), member(2), offShift(3)], [], null).map(({ id }) => id)).toEqual(['shift', 'off'])
   })
 
   it('has other groups when everything is stopped, and whoever joined since wasn’t working', () => {
@@ -63,7 +72,7 @@ describe('what each is doing', () => {
   })
 
   it('offers what waits only for somebody who is out of plan', () => {
-    expect(words(1, { shift: { out_of_plan: { until: now, holds: ['TST-34'] } } })).toEqual({ words: 'Had TST-34', color: 'ink', waits: ['TST-34'] })
+    expect(words(1, { shift: { out_of_plan: { until: now, holds: ['TST-34'] } } })).toEqual({ words: 'Has TST-34', color: 'ink', waits: ['TST-34'] })
     expect(words(1, { shift: { resting: { until: null, holds: ['TST-34'] } } }).waits).toEqual([])
   })
 

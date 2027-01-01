@@ -203,10 +203,11 @@ pub fn parts(b: &Bench) -> BTreeMap<Part, String> {
                 let mut crew = basics.crew.clone();
                 crew.iter_mut().for_each(|one| one.on_shift = false);
                 format!(
-                    "{crew:?} {:?} {:?} {:?}",
+                    "{crew:?} {:?} {:?} {:?} {:?}",
                     basics.retired,
                     basics.owner_name,
-                    b.store.pauses().unwrap()
+                    b.store.pauses().unwrap(),
+                    b.store.crew_talk().unwrap().settings
                 )
             }
             Part::Names => rows("SELECT id, name FROM crew ORDER BY id"),

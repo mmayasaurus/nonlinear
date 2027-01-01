@@ -325,6 +325,9 @@ pub(crate) fn reverse(
             Way::OfferChoice => said
                 .also
                 .push((None, crate::offers::take_back(tx, &event)?)),
+            Way::CrewTalk => said
+                .also
+                .push((None, crate::crew_talk::take_back(tx, &event)?)),
             Way::KeepConversations => said
                 .also
                 .push((None, crate::other_talks::take_back(tx, &event)?)),
@@ -397,6 +400,9 @@ pub(crate) fn reverse(
             Way::Favorites => said
                 .also
                 .push((None, crate::favorites::take_back(tx, &event)?)),
+            Way::ChatContext => said
+                .also
+                .push((None, crate::chat_context::take_back(tx, &event)?)),
             Way::SameTool => said
                 .also
                 .push((None, crate::tools_same::take_back(tx, &event)?)),

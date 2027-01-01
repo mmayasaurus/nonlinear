@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react'
 import type { ReturnTo } from '../../parts/hanging.ts'
 import { toast } from '../../parts/toast.tsx'
 import { useAnswer, useBasics, useNotNow, useSend, useStore } from '../../store/hooks.tsx'
-import type { AccountView } from '../../wire/AccountView.ts'
 import type { CrewView } from '../../wire/CrewView.ts'
 import type { PauseView } from '../../wire/PauseView.ts'
 import type { PauseWhat } from '../../wire/PauseWhat.ts'
@@ -10,8 +9,7 @@ import type { UndoAll } from '../../wire/UndoAll.ts'
 import { useNow } from '../rooms/use-now.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import { ACCOUNTS, byCrew, useClosesWithItsData } from './live-asks.ts'
-import { No } from './no.tsx'
-import { PausedBar, PausedList, PauseNew } from './pause.tsx'
+import { PausedBar, PauseNew } from './pause.tsx'
 import { TakeBack } from './take-back.tsx'
 import { sinceChoices } from './times.ts'
 
@@ -31,7 +29,7 @@ export function LivePause({ start = 'all', fixed = false, onClose, returnTo }: {
     }} />
 }
 
-function usePauses() {
+export function usePauses() {
   const { answer, problem } = useAnswer({ window: 'pauses' }, { parts: ['crew', 'projects', 'teams', 'trash'] })
   const undoing = useUndoing()
   const saving = useSend(undoing.sent)
@@ -45,16 +43,6 @@ function usePauses() {
   }
   const off = useNotNow()
   return { pauses: answer ?? [], problem, resume, saving, id, off }
-}
-
-export function LivePaused({ accounts }: { accounts: readonly AccountView[] }) {
-  const { teams, projects, crew } = useBasics()
-  const { pauses, problem, resume, saving, id, off } = usePauses()
-  return <>
-    {problem && <No>{problem}</No>}
-    <PausedList {...{ teams, projects, crew, accounts, pauses }} goingOn={{ [id]: saving }} onGoOn={resume}
-      off={off ?? (saving.isSaving ? 'Resuming new work…' : undefined)} />
-  </>
 }
 
 export function PauseAbove({ team, project }: { team: string | undefined; project: number | undefined }) {
