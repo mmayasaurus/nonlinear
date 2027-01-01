@@ -209,7 +209,7 @@ pub(crate) enum Command {
     },
     /// Answers, checks, then work. Urgent issues come first. Within each urgency group, waiting projects come last. Ties go by current cycle, priority, current milestone, then oldest issue
     #[command(
-        about = "Answers, checks, work. Urgent first. Waiting projects last per group. Then current cycle, priority, current milestone, oldest",
+        about = "Answers, checks, then work. Urgent first, waiting projects last",
         after_help = "Example:\n  non next --area \"voice input\""
     )]
     Next {
