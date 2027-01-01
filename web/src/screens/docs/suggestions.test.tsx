@@ -1,14 +1,28 @@
-import { expect, test, vi } from 'vitest'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { beforeEach, expect, test, vi } from 'vitest'
+import type { Draft } from '../../parts/drafts.ts'
 import type { SuggestionsAnswered } from '../../wire/SuggestionsAnswered.ts'
+import type { SuggestionView } from '../../wire/SuggestionView.ts'
 
 const sent: unknown[] = []
 let said: SuggestionsAnswered
+let waiting: Partial<SuggestionView>[] = []
+let past: SuggestionView[] = []
+let drafts: Record<string, Record<string, Draft>> = {}
+let answers = { waiting, of: new Map<number, unknown>() }
+const nothing = () => undefined
 vi.mock('../../store/hooks.tsx', () => ({
-  useStore: () => ({ whichData: () => 1 }),
+  useStore: () => ({ whichData: () => 1, write: nothing }),
   useNotNow: () => undefined,
   useBasics: () => ({ crew: [], retired: [], owner_name: null }),
-  useDrafts: () => undefined,
-  useAnswer: () => ({ answer: { version: 3, waiting: [{ id: 4, revision: 7 }, { id: 5, revision: 9 }], past: [] } }),
+  useDrafts: (about: string) => ({ drafts: drafts[about] ?? {}, write: nothing, putAway: nothing, throwAway: nothing }),
+  useAllDrafts: () => Object.entries(drafts).flatMap(([about, its]) => Object.entries(its).map(([name, draft]) => ({ about, name, ...draft }))),
+  useAnswer: (op?: { suggestions: { past: number } }) => {
+    // The same answer is the same object, as from the store.
+    if (op && answers.waiting !== waiting) answers = { waiting, of: new Map() }
+    if (op && !answers.of.has(op.suggestions.past)) answers.of.set(op.suggestions.past, { version: 3, text: 'It ends.', marks: [], waiting, past: past.slice(0, op.suggestions.past), past_total: past.length })
+    return { answer: op && answers.of.get(op.suggestions.past) }
+  },
 }))
 vi.mock('../panes/said-here.ts', () => ({
   useSaidHere: () => (op: unknown) => {
@@ -16,7 +30,13 @@ vi.mock('../panes/said-here.ts', () => ({
     return Promise.resolve(said)
   },
 }))
-const { useSuggestions } = await import('./suggestions.tsx')
+const { PageReview, SuggestedInInbox, useSuggestions } = await import('./suggestions.tsx')
+
+beforeEach(() => {
+  waiting = [{ id: 4, revision: 7 }, { id: 5, revision: 9 }]
+  past = []
+  drafts = {}
+})
 
 test('an answer and a reply say which words were read, and what wasn’t applied is a no', async () => {
   const of = useSuggestions(1, 0)
@@ -26,6 +46,34 @@ test('an answer and a reply say which words were read, and what wasn’t applied
   said = { done: [4], skipped: [{ id: 5, reason: 'edited', places: [] }], version: 4 }
   await of.answer([4, 5], 'accept')
   expect(sent.at(-1)).toMatchObject({ answer_suggestions: { revisions: [7, 9] } })
-  await of.reply(5, 'Yes.')
+  await of.reply({ id: 5, revision: 9 }, 'Yes.')
   expect(sent.at(-1)).toMatchObject({ answer_note: { note: 5, change_ref: '9' } })
+})
+
+test('what was being written stays in sight when somebody else answers the suggestion', () => {
+  const one: SuggestionView = {
+    id: 4, revision: 7, author: 'agent-a', at: 0, why: 'Clearer.', refused: false, helped: [], sections: [], changed: [], replies: [], may_decide: true,
+    places: [{ was: 'It ends.', now: 'It expires.' }], decided: { how: 'accepted', by: 'agent-b', at: 0, why: null, version: 3 },
+  }
+  const other: SuggestionView = { ...one, id: 5, why: 'The other one.', decided: null }
+  past = [{ ...one, id: 6, why: 'Nobody wrote here.' }, one]
+  drafts = { 'note-4': { 'edit-0': { from: 'It expires.', text: 'It stops.' }, answer: { from: '', text: 'Why that word?' } }, 'note-99': { answer: { from: '', text: 'To a note.' } } }
+  const page = (isShown: boolean) => renderToStaticMarkup(<PageReview page={1} waiting={waiting.length} isShown={isShown} onShow={nothing} returnTo={() => null} />)
+  const inbox = (isGone: boolean) => renderToStaticMarkup(<SuggestedInInbox page={1} by="agent-a" isGone={isGone} />)
+  const hasWords = (shown: string) => {
+    expect(shown).toContain('accepted this suggestion while you were writing.')
+    expect(shown).toMatch(/It stops\..*Copy draft.*Discard my draft/s)
+    expect(shown).toMatch(/<(textarea|input)[^>]*Why that word\?|>Why that word\?<\/textarea>/)
+    expect(shown).toMatch(/>Reply</)
+    expect(shown).not.toMatch(/Nobody wrote here|To a note/)
+  }
+  // Another one waits still, and then that was the last one.
+  waiting = [other]
+  for (const shown of [page(true), page(false), inbox(false)]) hasWords(shown)
+  expect(page(true)).toContain('The other one.')
+  waiting = []
+  for (const shown of [page(false), inbox(true)]) hasWords(shown)
+  // Without such words nothing is there.
+  drafts = {}
+  expect([page(false), inbox(true)]).toEqual(['', ''])
 })

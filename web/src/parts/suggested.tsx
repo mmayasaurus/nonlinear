@@ -7,6 +7,7 @@ import type { SuggestionView } from '../wire/SuggestionView.ts'
 import { Ago } from './ago.tsx'
 import { Button } from './button.tsx'
 import { plainWords, wordsChanged } from './changed.ts'
+import { copyText } from './copy-button.tsx'
 import type { Drafting } from './drafts.ts'
 import { Field } from './field.tsx'
 import { useGoesAway, useSentIt, type ReturnTo } from './hanging.ts'
@@ -14,6 +15,7 @@ import { Words } from './long-words.tsx'
 import { Markdown, PageLevels } from './markdown.tsx'
 import { Face, type People } from './notes/notes.tsx'
 import { whoIs } from './notes/said.ts'
+import { useThrowAway } from './thrown-away.ts'
 import { YouWereWriting } from './you-were-writing.tsx'
 import './suggested.css'
 
@@ -31,9 +33,12 @@ interface SuggestedProps {
   off?: string | undefined
   /** Where the focus goes when this card goes: the next one, or what stands above them. */
   returnTo?: ReturnTo | undefined
+  /** Discards a draft, for a page that keeps its Undo when this card goes with the draft. */
+  drop?: ((name: string) => void) | undefined
 }
 
 const ends = { accepted: 'Accepted', declined: 'Declined', withdrawn: 'Withdrawn' }
+const did = { accepted: 'accepted', declined: 'declined', withdrawn: 'withdrew' }
 /** What was done with it before, in its thread. */
 const steps: Readonly<Record<string, string>> = { accepted: 'Accepted it.', declined: 'Declined it.', withdrawn: 'Withdrew it.', reopened: 'Opened it again.', edited: 'Edited it. Before that it said:' }
 
@@ -44,9 +49,11 @@ export function suggestionInWords({ why, places, changed }: Pick<SuggestionView,
 }
 
 /** One suggestion with its reason, what others said about it, and its three answers. */
-export function Suggested({ one, isOpen, onOpen, people, useDrafts, showsText = false, onAnswer, onReply, off, returnTo }: SuggestedProps) {
+export function Suggested({ one, isOpen, onOpen, people, useDrafts, showsText = false, onAnswer, onReply, off, returnTo, drop: given }: SuggestedProps) {
   const { id, revision, author, at, why, places, changed, decided, refused, replies, may_decide: mayDecide } = one
   const writing = useDrafts(`note-${String(id)}`)
+  const own = useThrowAway(writing)
+  const drop = given ?? own
   const draft = (name: string) => writing.drafts[name]?.text
   const now = changed.length > 0 ? changed.map(({ text }) => text ?? '') : places.map((place) => place.now)
   const edits = now.map((_, i) => `edit-${String(i)}`)
@@ -170,16 +177,21 @@ export function Suggested({ one, isOpen, onOpen, people, useDrafts, showsText = 
           </Form>
         )}
         {does === null && !decided && (mayDecide ? (
-          <div className="suggested-acts">
+          <Acts returnTo={() => card.current}>
             <Button size="small" off={off ?? (changed.length > 0 ? 'Edit it to fit what the page says now.' : undefined)} isPending={isSending} onPress={() => { answer('accept') }}>Accept</Button>
             <Button size="small" off={off} onPress={() => { open('edit') }}>{isWritten ? 'Continue editing' : 'Edit'}</Button>
             <Button size="small" off={off} onPress={() => { open('decline') }}>Decline</Button>
-          </div>
+          </Acts>
         ) : <p>You can’t answer this any more.</p>)}
-        {decided && mayDecide && <div className="suggested-acts"><Button size="small" icon="undo" off={off} isPending={isSending} onPress={() => { answer('undo') }}>Undo</Button></div>}
+        {decided && mayDecide && <Acts returnTo={() => card.current}><Button size="small" icon="undo" off={off} isPending={isSending} onPress={() => { answer('undo') }}>Undo</Button></Acts>}
         {problem !== undefined && <Refused what="Nothing was changed.">{problem}</Refused>}
-        <YouWereWriting drafts={writing.drafts} write={writing.write} throwAway={writing.throwAway}
-          gone={(name) => (name === 'answer' || (!decided && !(name.startsWith('edit-') && !edits.includes(name))) ? null : 'about this suggestion, before it was answered or changed')} />
+        <YouWereWriting drafts={writing.drafts} write={writing.write} throwAway={writing.throwAway} drop={drop}
+          gone={(name) => {
+            // The very words that are on their way may be the answer in a moment.
+            if (name === 'answer' || isSending) return null
+            if (decided) return `${whoIs(decided.by)} ${did[decided.how]} this suggestion${decided.by === 'owner' ? '' : ' while you were writing'}.`
+            return name.startsWith('edit-') && !edits.includes(name) ? 'about this suggestion, before it was changed' : null
+          }} />
         {said.map(({ id: reply, author: who, at: when, body, change_ref: step }) => (
           <div key={reply} className="suggested-said">
             <Who who={who} at={when} people={people} />
@@ -189,12 +201,16 @@ export function Suggested({ one, isOpen, onOpen, people, useDrafts, showsText = 
         ))}
         <Field label="Reply" hideLabel placeholder="Reply…" value={draft('answer') ?? ''} onChange={(words) => { write('answer', words) }} />
         {draft('answer')?.trim() && (
-          <div className="suggested-acts">
+          <Acts returnTo={() => card.current}>
             <Button size="small" off={off} isPending={reply.isSending} onPress={() => {
               const text = draft('answer') ?? ''
               send('reply', { no: 'Your reply wasn’t sent.' }, () => onReply(text.trim()), () => { writing.putAway('answer', text) })
             }}>Reply</Button>
-          </div>
+            {decided && <>
+              <Button size="small" onPress={() => { copyText(draft('answer') ?? '') }}>Copy draft</Button>
+              <Button size="small" look="quiet" onPress={() => { drop('answer') }}>Discard my draft</Button>
+            </>}
+          </Acts>
         )}
         {reply.problem !== undefined && <Refused what="Your reply wasn’t sent.">{reply.problem}</Refused>}
       </section>
@@ -216,6 +232,12 @@ function Who({ who, at, people }: { who: string; at: number; people: People }) {
 function Form({ children, returnTo }: { children: React.ReactNode; returnTo: () => HTMLElement | null }) {
   const box = useGoesAway<HTMLDivElement>(returnTo, () => true)
   return <div ref={box} className="suggested-form">{children}</div>
+}
+
+/** They go when somebody has answered, here or elsewhere, and the card can stay. */
+function Acts({ children, returnTo }: { children: React.ReactNode; returnTo: () => HTMLElement | null }) {
+  const box = useGoesAway<HTMLDivElement>(returnTo)
+  return <div ref={box} className="suggested-acts">{children}</div>
 }
 
 /** One passage with what would change in it. A row alone is no table, so only its words are shown. */

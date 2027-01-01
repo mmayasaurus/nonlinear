@@ -95,7 +95,7 @@ export interface InboxProps extends Pick<FromStore, 'useSend' | 'useUnsaved' | '
   onGive?: GiveTo
   waitingHref: string
   /** What an agent suggests for a page, with the answers. */
-  suggestions?: ComponentType<{ page: number; by: string | null }> | undefined
+  suggestions?: ComponentType<{ page: number; by: string | null; isGone?: boolean }> | undefined
   /** Where the room is in which two agents went back and forth. */
   roomHref?: (circle: CircleView) => string
   messageHref?: (room: CircleView['room']) => string
@@ -279,11 +279,17 @@ export function Inbox(props: InboxProps) {
 /** A comment that was written here, and whose line went away meanwhile. It is still a draft
     of its issue, and the page of that issue shows it in its own field. Here it would be
     nowhere. Only what had a line during this visit: other drafts belong to other pages. */
-function Lost({ lines, useAllDrafts, write }: InboxProps) {
+function Lost({ lines, useAllDrafts, write, suggestions: Suggestions }: InboxProps) {
   const all = useAllDrafts()
   const now = new Set(lines.flatMap(({ issue }) => issue ?? []))
   const [had, setHad] = useState<ReadonlySet<string>>(now)
   if ([...now].some((issue) => !had.has(issue))) setHad(new Set([...had, ...now]))
+  // The same for what was written about a suggestion that somebody else has answered.
+  const pages = lines.flatMap(({ page_suggested: page, by }) => (page ? [{ page: page.id, by }] : []))
+  const [hadPages, setHadPages] = useState(pages)
+  const isIn = (some: typeof pages, { page, by }: typeof pages[number]) => some.some((one) => one.page === page && one.by === by)
+  const newPages = pages.filter((one) => !isIn(hadPages, one))
+  if (newPages.length > 0) setHadPages([...hadPages, ...newPages])
   const drafts = Object.fromEntries(all.filter(({ name, about }) => name === COMMENT && had.has(about)).map(({ about, from, text }) => [about, { from, text }]))
   return (
     <div className="pane-lost">
@@ -297,6 +303,7 @@ function Lost({ lines, useAllDrafts, write }: InboxProps) {
           write(issue, COMMENT, null)
         }}
       />
+      {Suggestions && hadPages.filter((one) => !isIn(pages, one)).map(({ page, by }) => <Suggestions key={`${String(page)} ${by ?? ''}`} {...{ page, by }} isGone />)}
     </div>
   )
 }

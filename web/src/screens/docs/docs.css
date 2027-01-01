@@ -558,6 +558,9 @@
     border-block: 1px solid var(--line);
     font-size: 14px;
   }
+  .docs-suggestions > .suggested-list {
+    margin-bottom: 18px;
+  }
   .docs-suggestions-show {
     margin-inline-start: auto;
   }

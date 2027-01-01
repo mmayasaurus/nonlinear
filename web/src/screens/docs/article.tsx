@@ -441,8 +441,8 @@ export function Article(props: ArticleProps) {
               setPassage({ version: props.notes.version, from, to: from + quote.trimEnd().split('\n').length - 1 })
               onAbout(true)
             }}>
-              {Review && (waiting > 0 || isReviewed) && (
-                <Review page={id} isShown={isReviewed} off={canMark ? undefined : isAsText ? 'Choose Show as a page first.' : 'Wait for your text to save.'} onShow={setReviews} pages={pages} returnTo={toName} />
+              {Review && (
+                <Review page={id} waiting={waiting} isShown={isReviewed} off={canMark ? undefined : isAsText ? 'Choose Show as a page first.' : 'Wait for your text to save.'} onShow={setReviews} pages={pages} returnTo={toName} />
               )}
               {/* In words that the server doesn't have, nobody knows where a question belongs. */}
               {!canMark && !writes && inText.map((one) => <div key={one.key} className="markdown-slot">{one.show}</div>)}

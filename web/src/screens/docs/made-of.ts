@@ -149,7 +149,7 @@ export interface Passage {
 
 export interface OpenPage {
   /** How many suggestions wait beside it, and what shows them. */
-  suggestions?: { waiting: number; panel: ComponentType<{ page: number; isShown: boolean; off?: string | undefined; onShow: (isShown: boolean) => void; pages?: PageHref | undefined; returnTo: ReturnTo }> }
+  suggestions?: { waiting: number; panel: ComponentType<{ page: number; waiting: number; isShown: boolean; off?: string | undefined; onShow: (isShown: boolean) => void; pages?: PageHref | undefined; returnTo: ReturnTo }> }
   notes?: { version: number; panel: ComponentType<{ page: PageView; readOnly: boolean; at: Passage | null; close: () => void }> }
   /** A title can point to a page that has since been renamed. */
   linked?: ((name: string) => string | undefined) | undefined
