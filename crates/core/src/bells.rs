@@ -298,6 +298,8 @@ pub(crate) fn after_change(tx: &Tx, since: i64) -> Result<(), CoreError> {
             "view.save"
                 | "view.put_back"
                 | "status.hidden"
+                | "team.who_checks"
+                | "team.proof_rules"
                 | "label.trash"
                 | "label.put_back"
                 | "milestone.trash"
@@ -359,8 +361,9 @@ pub(crate) fn before_activity(tx: &Tx, session: &str) -> Result<(), CoreError> {
         "UPDATE saved_views SET bell_due=?1 WHERE bell IS NOT NULL AND whose='owner'
          AND trashed_at IS NULL AND EXISTS(
              SELECT 1 FROM claims c JOIN issues i ON i.id=c.issue_id
+             LEFT JOIN projects p ON p.id=saved_views.project_id
              WHERE c.session_id=?2 AND c.ended_at IS NULL AND c.last_moved<?3
-               AND (saved_views.team_id IS NULL OR saved_views.team_id=i.team_id)
+               AND coalesce(p.team_id,saved_views.team_id,i.team_id)=i.team_id
                AND (saved_views.project_id IS NULL OR saved_views.project_id=i.project_id))
          AND EXISTS(SELECT 1 FROM json_each(view,'$.filter') f, json_each(f.value,'$.any') a
              WHERE f.type='object' AND f.value->>'by'='flag' AND (a.value='running_quiet' OR a.value IS NULL))",
@@ -397,7 +400,7 @@ fn flag_cause<'a>(
             newest = Some(change);
         }
     }
-    Ok(newest.or_else(|| changes.values().max_by_key(|c| c.event)))
+    Ok(newest)
 }
 
 /// Reuse the saved filter, including the local calendar and snoozed issues.
@@ -544,6 +547,9 @@ fn refresh(
         } else {
             None
         };
+        let fallback = change
+            .filter(|_| flags)
+            .and_then(|(_, changes)| changes.values().max_by_key(|c| c.event));
         let mut batch = Vec::new();
         for issue in fits {
             let old = matches.remove(&issue);
@@ -551,6 +557,10 @@ fn refresh(
             let pending = if let Some(old) = old {
                 old
             } else if !baseline && begins {
+                let quiet_at = times
+                    .and_then(|all| all.get(&issue))
+                    .map(|t| t.0)
+                    .filter(|&at| at <= tx.now);
                 let cause = match change {
                     Some((since, changed)) => {
                         let event = if flags {
@@ -558,18 +568,26 @@ fn refresh(
                         } else {
                             changed.get(&issue)
                         };
-                        event.filter(|e| !e.owner).map(|e| (since, e.event))
+                        // An unrelated claim can expire on the tick that first sees
+                        // this claim go quiet. Its event didn't start the minute.
+                        if tx.call.is_none()
+                            && event.is_none()
+                            && quiet_at.zip(old_due).is_some_and(|(at, due)| at >= due)
+                        {
+                            Some((0, 0))
+                        } else {
+                            event
+                                .or(fallback)
+                                .filter(|e| !e.owner)
+                                .map(|e| (since, e.event))
+                        }
                     }
                     None => Some((0, 0)),
                 };
                 match cause {
                     Some((since, event)) if event == 0 || !already_told(tx.conn, issue, since)? => {
                         let began = if event == 0 {
-                            let at = times
-                                .and_then(|all| all.get(&issue))
-                                .map(|t| t.0)
-                                .filter(|&at| at <= tx.now);
-                            at.max(midnight).unwrap_or(tx.now)
+                            quiet_at.max(midnight).unwrap_or(tx.now)
                         } else {
                             tx.now
                         };

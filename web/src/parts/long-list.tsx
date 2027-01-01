@@ -53,6 +53,7 @@ export function LongList<T>({ label, rows, keyOf, first = 5, step = 100, keep, a
     else if (active?.(row)) inUse.push(row)
     else rest.push(row)
   }
+  if (focus && !focus.kept && required.some((row) => row === focused)) setFocus({ ...focus, kept: true })
   const least = Math.max(first, required.length)
   const ordered = keep || active ? [...required, ...inUse, ...rest] : rows
   const end = onFewer ? rows.length : least + extra

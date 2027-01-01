@@ -2695,12 +2695,27 @@ fn a_view_counts_the_minute_from_the_change_not_the_next_tick() {
     use nonlinear_core::{QUIET_UNSEEN, Sign};
     let b = Bench::quick();
     let a = b.agent("agent-a", "one");
-    let id = b.issue("Working");
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    let mut project = new_project("Shared");
+    project.team = "OTH".into();
+    let project = b.store.add_project(&owner_ctx(), project).unwrap();
+    seed(
+        &b,
+        "seed",
+        "INSERT INTO project_teams(project_id,team_id) SELECT p.id,t.id FROM projects p, teams t WHERE t.prefix='TST'",
+    );
+    let mut issue = new_issue("Working");
+    issue.project = Some(project);
+    let id = create(&b, issue);
     b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
     watching(
         &b,
-        json!({"v":2,"filter":[{"by":"flag","is":true,"any":["running_quiet"]}]}),
+        json!({"v":2,"filter":[{"by":"flag","is":true,"any":["running_quiet","blocked"]}]}),
     );
+    let mut saved = b.store.saved_views().unwrap().remove(0);
+    saved.project = Some(project);
+    b.store.save_view(&owner_ctx(), saved).unwrap();
+    trash(&b, TrashKind::Team, "OTH");
     let news = || {
         lines(&b, HAPPENED)
             .iter()
@@ -2727,6 +2742,53 @@ fn a_view_counts_the_minute_from_the_change_not_the_next_tick() {
         b.pass(1);
         assert_eq!(news(), count);
         b.store.heard(&a.session, Sign::FileChange).unwrap();
+        b.store.tick().unwrap();
+        assert_eq!(
+            one::<String>(&b, "SELECT bell_matches FROM saved_views"),
+            "{}"
+        );
+    }
+}
+
+#[test]
+fn changing_review_rules_is_not_news_tomorrow() {
+    for (field, from, to) in [
+        (
+            Field::WhoChecks,
+            common::who("other_kind"),
+            common::who("owner"),
+        ),
+        (
+            Field::ProofRules,
+            json!({"*":"agent","chore":"checks","docs":"checks"}),
+            json!({"*":"owner"}),
+        ),
+    ] {
+        let b = Bench::quick();
+        let a = b.agent("agent-a", "one");
+        let id = b.issue("One");
+        finishes(&b, &a, &id, "Done.");
+        watching(
+            &b,
+            json!({"v":2,"filter":[{"by":"flag","is":true,"any":["needs_your_check"]}]}),
+        );
+        common::edits::change_it(
+            &b,
+            nonlinear_core::What::Team("TST".into()),
+            field,
+            from,
+            to,
+        )
+        .unwrap();
+        assert!(row(&b, &id).flags.contains(&Flag::NeedsYourCheck));
+        b.clock.advance(24 * 60 * MINUTE);
+        b.store.tick().unwrap();
+        b.pass(MINUTE);
+        assert!(
+            !lines(&b, HAPPENED)
+                .iter()
+                .any(|line| line.kind == InboxKind::InView)
+        );
     }
 }
 
