@@ -560,7 +560,7 @@ fn owner_ops() -> Vec<OwnerOp> {
             before: None,
         },
         // The one that the calls of the agents left there.
-        OwnerOp::DiscardUpdate { project: 1, draft: 0 },
+        OwnerOp::DiscardUpdate { project: 1, draft: 0, unsaved: None },
         OwnerOp::PublishUpdate {
             project: 1,
             draft: None,

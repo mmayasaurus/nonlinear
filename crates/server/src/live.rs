@@ -310,6 +310,7 @@ impl Following {
         (self.at, self.named, self.first) = (changes.at, news.named, false);
         self.quiet_until = Instant::now() + PAUSE;
         let message = Reply {
+            filed: None,
             held: None,
             ok: serde_json::to_value(changes).ok()?,
             notice: None,

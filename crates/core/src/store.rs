@@ -1,6 +1,6 @@
 //! Opening and upgrading the database, and the one way to write to it.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::fs::{self, File};
 use std::io;
 use std::path::Path;
@@ -39,6 +39,8 @@ const ONCE_MORE: Duration = Duration::from_secs(3);
 
 /// How many can look at the same time.
 const LOOKS: usize = 4;
+/// So many of these places agents leave free.
+const FOR_WINDOWS: usize = 1;
 
 /// How many pages the log holds when SQLite puts it into the database by itself after a
 /// save. This is SQLite's usual number (sqlite.org: c3ref/wal_autocheckpoint.html).
@@ -189,7 +191,8 @@ pub(crate) struct Call<'a> {
     pub step: i64,
     /// The step that it takes back, if it does that.
     pub undoes: Option<i64>,
-    pub rolled_back: &'a std::cell::Cell<u64>,
+    /// Changes counted by SQLite that need no event: rolled-back writes and page reads.
+    pub without_event: &'a std::cell::Cell<u64>,
 }
 
 /// One change in progress.
@@ -206,7 +209,7 @@ pub struct Tx<'a> {
 
 impl<'a> Tx<'a> {
     // SQLite's total_changes includes writes rolled back to a savepoint.
-    // Subtract only those writes when checking that the call left history.
+    // After a rollback count the whole savepoint once, including any page reads.
     pub(crate) fn try_record<T>(
         &self,
         save: impl FnOnce() -> Result<T, CoreError>,
@@ -220,7 +223,7 @@ impl<'a> Tx<'a> {
         save: impl FnOnce() -> Result<T, CoreError>,
     ) -> Result<T, CoreError> {
         let before = self.conn.total_changes();
-        let already = self.call.map_or(0, |call| call.rolled_back.get());
+        let already = self.call.map_or(0, |call| call.without_event.get());
         let shifts = self.shifts.borrow().len();
         self.conn.execute_batch("SAVEPOINT record")?;
         let result = save();
@@ -233,7 +236,7 @@ impl<'a> Tx<'a> {
             self.conn.execute_batch("ROLLBACK TO record")?;
             self.shifts.borrow_mut().truncate(shifts);
             if let Some(call) = self.call {
-                call.rolled_back
+                call.without_event
                     .set(already + (self.conn.total_changes() - before));
             }
         }
@@ -1081,6 +1084,23 @@ impl Store {
     }
 }
 
+thread_local! {
+    static FOR_AGENT: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Runs work for somebody who isn't a window. Its looks leave `FOR_WINDOWS` places free, so
+/// that no window ever waits until the long looks of agents are over.
+pub fn for_agent<T>(work: impl FnOnce() -> T) -> T {
+    struct Before(bool);
+    impl Drop for Before {
+        fn drop(&mut self) {
+            FOR_AGENT.set(self.0);
+        }
+    }
+    let _before = Before(FOR_AGENT.replace(true));
+    work()
+}
+
 /// The connections that look, all of them opened read-only, so looking can't
 /// change anything. Each one is lent to one look at a time.
 struct Readers {
@@ -1088,6 +1108,9 @@ struct Readers {
     /// The numbers of those that nobody has, the one that is lent next at the end.
     free: Mutex<Vec<usize>>,
     one_is_free: Condvar,
+    /// The same for what runs in `for_agent`. One of each is woken, or an agent that can't
+    /// take the last place could be the only one to hear of it.
+    agents_too: Condvar,
 }
 
 impl Readers {
@@ -1098,17 +1121,24 @@ impl Readers {
             free: Mutex::new((0..all.len()).collect()),
             all,
             one_is_free: Condvar::new(),
+            agents_too: Condvar::new(),
         })
     }
 
     /// Waits for the first one that is free, if none is.
     fn take(&self) -> Taken<'_> {
+        let (left, news) = match FOR_AGENT.get() {
+            true => (FOR_WINDOWS, &self.agents_too),
+            false => (0, &self.one_is_free),
+        };
         let mut free = self.free.lock().unwrap_or_else(PoisonError::into_inner);
         loop {
-            if let Some(number) = free.pop() {
+            if free.len() > left
+                && let Some(number) = free.pop()
+            {
                 return Taken { of: self, number };
             }
-            let woken = self.one_is_free.wait(free);
+            let woken = news.wait(free);
             free = woken.unwrap_or_else(PoisonError::into_inner);
         }
     }
@@ -1136,6 +1166,7 @@ impl Drop for Taken<'_> {
         let mut free = self.of.free.lock().unwrap_or_else(PoisonError::into_inner);
         free.push(self.number);
         self.of.one_is_free.notify_one();
+        self.of.agents_too.notify_one();
     }
 }
 
@@ -1239,9 +1270,9 @@ fn change<T: Serialize>(
 ) -> Result<T, CoreError> {
     let before = tx.conn.total_changes();
     let history = newest_event(tx.conn)?;
-    let rolled_back = std::cell::Cell::new(0);
+    let without_event = std::cell::Cell::new(0);
     let call = Call {
-        rolled_back: &rolled_back,
+        without_event: &without_event,
         op: asked.op,
         step: history + 1,
         undoes: None,
@@ -1264,7 +1295,7 @@ fn change<T: Serialize>(
     }
     let value = outcome?;
     // Ask the table: a row the change added may have been rolled back since.
-    if tx.conn.total_changes() > before + rolled_back.get() && newest_event(tx.conn)? <= history {
+    if tx.conn.total_changes() > before + without_event.get() && newest_event(tx.conn)? <= history {
         return Err(CoreError::Internal(
             "A change was made without saying so in the history, so nothing was saved. \
              This is a bug in Nonlinear."

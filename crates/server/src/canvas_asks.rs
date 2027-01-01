@@ -275,7 +275,7 @@ async fn one_answer(
     };
     let left = async {
         match link {
-            Some(link) => link.left().await,
+            Some(link) => link.has_gone().await,
             None => std::future::pending().await,
         }
     };

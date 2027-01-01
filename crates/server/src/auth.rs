@@ -35,6 +35,10 @@ impl Caller {
             Caller::Crew(id) => Actor::Crew(id),
         }
     }
+
+    pub(crate) fn is_a_window(self) -> bool {
+        matches!(self, Caller::Window | Caller::Quick)
+    }
 }
 
 impl fmt::Display for Caller {
