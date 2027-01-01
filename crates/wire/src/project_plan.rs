@@ -97,6 +97,14 @@ pub struct HealthSaid {
     pub at: Ms,
 }
 
+/// What somebody chose and wrote for an update that isn't saved yet.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct UpdateWords {
+    pub health: ProjectHealth,
+    pub text: String,
+}
+
 /// What was counted between two updates, each with its issues by their IDs of today.
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]

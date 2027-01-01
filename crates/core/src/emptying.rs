@@ -758,13 +758,19 @@ impl Going {
             ),
             (
                 TrashKind::File,
-                "SELECT id FROM attachments
-                 WHERE issue_id IN (SELECT value FROM json_each(:issues))
-                 UNION SELECT f.attachment_id FROM page_files f
+                // A pending alternative keeps its allowed files without granting access to them.
+                // A discarded one can still be the last record of a file whose source is gone.
+                "WITH files(page_id, attachment_id, keeps) AS (
+                   SELECT page_id, attachment_id, 1 FROM page_files
+                   UNION ALL
+                   SELECT b.page_id, j.value, b.settled IS NULL FROM page_beside b,
+                     json_each(iif(json_valid(b.place), b.place, NULL), '$.files') j
+                   WHERE b.settled IS NULL OR b.page_id IN (SELECT value FROM json_each(:pages)))
+                 SELECT id FROM attachments WHERE issue_id IN (SELECT value FROM json_each(:issues))
+                 UNION SELECT f.attachment_id FROM files f
                  WHERE f.page_id IN (SELECT value FROM json_each(:pages))
-                   -- Another page can have it too, and keeps it.
-                   AND NOT EXISTS(SELECT 1 FROM page_files other JOIN pages p ON p.id=other.page_id
-                     WHERE other.attachment_id=f.attachment_id AND p.emptied_at IS NULL
+                   AND NOT EXISTS(SELECT 1 FROM files other JOIN pages p ON p.id=other.page_id
+                     WHERE other.keeps AND other.attachment_id=f.attachment_id AND p.emptied_at IS NULL
                        AND p.id NOT IN (SELECT value FROM json_each(:pages)))",
             ),
             (

@@ -77,6 +77,9 @@ pub const QUIET_UNSEEN: Ms = 120 * 60_000;
 /// Longer than this between ticks means the computer slept.
 pub const GAP: Ms = 2 * 60_000;
 
+/// How far a recent timestamp can be ahead after a small correction.
+pub(crate) const SMALL_CORRECTION: Ms = 5_000;
+
 const KEEP_FREE: u64 = 100_000_000;
 
 #[derive(Debug, Clone, Copy)]

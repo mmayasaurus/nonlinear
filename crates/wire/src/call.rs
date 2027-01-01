@@ -683,10 +683,15 @@ pub enum OwnerOp {
         to: crate::MilestoneForm,
         before: Option<i64>,
     },
-    /// Discards the saved draft the owner saw. Answers the event for Undo.
+    /// Discards the saved draft the owner saw. Answers the event for Undo. `unsaved` is what
+    /// stands in the fields and isn't in the draft yet: it goes into it first, so Undo brings
+    /// that back too.
     DiscardUpdate {
         project: i64,
         draft: i64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "types", ts(optional))]
+        unsaved: Option<crate::UpdateWords>,
     },
     /// Publishes an update. `draft` is the one that it began with.
     PublishUpdate {
