@@ -1,8 +1,12 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
+import { toast } from '../../parts/toast.tsx'
 import { Lost, Refused } from '../../store/carrier.ts'
 import { useStanding, useStore } from '../../store/hooks.tsx'
 import type { Store } from '../../store/store.ts'
 import type { CodeDraft } from '../../wire/CodeDraft.ts'
+import type { CodeEdit } from '../../wire/CodeEdit.ts'
+import { copyLater } from '../copying.ts'
+import { asOneLine } from '../said/folders.ts'
 import { useThrownDrafts } from '../new/thrown-drafts.ts'
 
 export const interrupted = 'This text was being saved when Nonlinear stopped or lost track of the file.'
@@ -147,6 +151,44 @@ export class Drafts {
     if (open.discarded) return 'Draft discarded'
     const writing = this.#pending.get(open.key)
     return writing ? writing.problem ?? 'Saving draft…' : 'Draft saved'
+  }
+
+  // A file save can't be retried automatically. Keep it visible to leave()
+  // even when its editor has gone, independently of the draft write.
+  async save(open: OpenDraft, folder: string, path: string, edit: CodeEdit, here: () => boolean) {
+    const store = this.#store
+    const id = store.calledNow(this.#id)
+    const op = { window: { code_save: { id, folder, path, edit } } }
+    const beside = store.keepsBeside()
+    const stop = store.showsItself((one) => one.key === beside.key)
+    const revision = this.#pending.get(open.key)?.draft?.revision ?? open.seen
+    const waiting = { op, canDrop: false, canAgain: false, mayBeDone: false, again: () => undefined, drop: () => () => undefined }
+    const refused = (says: string) => {
+      // A close already in progress must wait for the owner to read this.
+      beside.is({ ...waiting, state: 'refused', says, needsYou: true })
+      if (!here()) toast({
+        text: `Open Code in ${store.calledNow(id)} to check your draft.`, note: asOneLine(says), wrong: true, stays: true,
+        action: { name: 'Copy draft', onPress: () => { copyLater('the draft', Promise.resolve(edit.to)) } },
+      })
+    }
+    try {
+      beside.is({ ...waiting, state: 'saving', says: 'Saving the file…', needsYou: false })
+      this.flush(open.key)
+      const answer = await store.call(op)
+      if (answer.places.length) refused('The file changed. Choose which lines to keep before saving.')
+      // A reopened editor may already have written a newer revision.
+      else if (!here() && this.#data === store.whichData() && (answer.saved || answer.text === edit.to)
+        && this.#shown.some((one) => one.key === open.key && one.revision === revision && one.edit.to === edit.to)) {
+        this.write(open, null)
+      }
+      return answer
+    } catch (why) {
+      refused(message(why))
+      throw why
+    } finally {
+      beside.is(undefined)
+      stop()
+    }
   }
 
   write(open: OpenDraft, draft: CodeDraft | null) {
