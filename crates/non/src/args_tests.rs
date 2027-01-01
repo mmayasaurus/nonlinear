@@ -402,7 +402,8 @@ fn help_is_there_for_each_command() {
     assert_eq!(top, shown(&["-h"]));
     assert_eq!(top, shown(&[]));
     assert_eq!(top, shown(&["help"]));
-    assert!(top.lines().count() <= 75, "{} lines", top.lines().count());
+    // One line for each command, and what an agent needs before it starts.
+    assert!(top.lines().count() <= 80, "{} lines", top.lines().count());
     let first = "Find, claim and finish issues in Nonlinear, an issue tracker and workspace for\n\
                  agentic AI work.\n";
     assert!(top.starts_with(first), "{top}");
