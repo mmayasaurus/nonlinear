@@ -12,6 +12,7 @@ import { toast } from '../../../parts/toast.tsx'
 import type { Snapshot } from '../../../wire/Snapshot.ts'
 import { Backups } from '../../backups/backups.tsx'
 import { AccountsPage } from '../../crew/accounts-page.tsx'
+import { SampleCrewContext } from '../../../gallery/crew-context.tsx'
 import { CrewPage } from '../../crew/crew-page.tsx'
 import { CrewScreen } from '../../crew/head.tsx'
 import { HooksPage } from '../../crew/hooks-page.tsx'
@@ -259,6 +260,7 @@ export function MadeUpCrew({ page }: ScreenProps) {
   if (page === 'tools') return <ToolsInSettings isEmpty={isEmpty} />
   return (
     <CrewPage
+      contextSettings={<SampleCrewContext />}
       members={members}
       retired={isEmpty ? [] : retired}
       accounts={accounts}

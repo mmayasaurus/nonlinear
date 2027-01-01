@@ -12,7 +12,7 @@ export type ChatSaid = { id: number, by: SaidBy, words: string, files: Array<Cha
 /**
  * The model that answered, by the name that its program gives it.
  */
-model: string | null, at: number, bill?: ChatBill, 
+model: string | null, at: number, bill?: ChatBill, memory?: string, 
 /**
  * A private question. Its answer goes only to this chat.
  */

@@ -5,7 +5,11 @@ mod accounts;
 mod again;
 mod claude;
 mod codex;
+#[cfg(test)]
+mod guard_tests;
 mod pipe;
+mod steps;
+pub use crate::chats::runner::Work;
 pub use accounts::on_accounts;
 pub(crate) use codex::NO_LENGTH;
 pub mod engine;
@@ -27,7 +31,7 @@ pub use stand_in::Prepared;
 use std::fmt::Debug;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, MutexGuard, TryLockError, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, TryLockError, Weak};
 
 use nonlinear_core::{Account, ChatToRun};
 use nonlinear_wire::{ChatFile, ChatState, LimitView, ModelView, SignedIn};
@@ -57,6 +61,16 @@ pub trait TalkWith: Send + Sync + Debug {
     fn models(&self, account: &Account, stop: &AtomicBool) -> Result<Vec<ModelView>, TalkError>;
     /// None if the program isn't installed.
     fn sign_in(&self, account: &Account, stop: &AtomicBool) -> Option<SignedIn>;
+    fn start_work(
+        &self,
+        _: &Account,
+        _: &ChatToRun,
+        _: &AtomicBool,
+        _: Arc<Work>,
+    ) -> Result<Box<dyn Talk>, TalkError> {
+        Err(TalkError::NoProgram)
+    }
+
     fn start(
         &self,
         chat: i64,
@@ -158,4 +172,8 @@ pub enum Heard {
     /// The answer ends here, and this says why, in words for the owner.
     Problem(String),
     Tool(String),
+    /// Only the runner’s own words, never raw tool input or output.
+    Step(&'static str),
+    /// Shown only in the live work pane, never saved with the note.
+    Memory(String),
 }

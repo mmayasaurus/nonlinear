@@ -1,8 +1,10 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Icon } from '../../icons/icon.tsx'
 import { isKeyFor } from '../../keys.ts'
 import { Button } from '../../parts/button.tsx'
 import { isComposing } from '../../parts/composing.ts'
 import { Found } from '../../parts/found.tsx'
+import { Words } from '../../parts/long-words.tsx'
 import { isShown } from '../../parts/stays-shown.ts'
 import { useSettled } from '../find/look.ts'
 import { MatchSteps, ViewSearch } from '../issues/view-search.tsx'
@@ -34,10 +36,12 @@ function placeOf(message: HTMLElement, words: string): DOMRect | undefined {
 }
 
 /** Shared by the page, a separate window and the project panel. */
-export function useChatTools({ page, found, does, off, saving, sendOff }: Pick<ChatProps, 'page' | 'found' | 'does' | 'off' | 'saving' | 'sendOff'>,
+export function useChatTools({ page, found, does, off, saving, sendOff, projectName }: Pick<ChatProps, 'page' | 'found' | 'does' | 'off' | 'saving' | 'sendOff' | 'projectName'>,
   open: (what: 'goes_on' | 'tune') => void) {
   const { chat, said } = page
-  const last = said.at(-1)
+  const review = () => { does.onWork?.(null) }
+  // Steps follow the reply they belong to, even while it is still arriving.
+  const last = said.findLast(({ by }) => by !== 'note')
   // A saved reply has a start time but no end time. Only time a turn we saw
   // arrive and finish without losing the connection or queuing another message.
   const previous = useRef(last?.id)
@@ -57,7 +61,7 @@ export function useChatTools({ page, found, does, off, saving, sendOff }: Pick<C
     }
   }, [last, off, said])
 
-  const { box, away, toEnd, reveal } = useFollowing(said[0]?.id, last?.id, said.findLast(({ by }) => by === 'owner')?.id)
+  const { box, away, toEnd, reveal } = useFollowing(said[0]?.id, said.at(-1)?.id, said.findLast(({ by }) => by === 'owner')?.id)
   const field = () => box.current?.parentElement?.querySelector<HTMLTextAreaElement>('.chat-write textarea')
   const [typed, type] = useState<string | null>(found?.words ?? null)
   const [at, choose] = useState(0)
@@ -170,6 +174,33 @@ export function useChatTools({ page, found, does, off, saving, sendOff }: Pick<C
   const newer = away === undefined ? 0 : said.filter(({ id }) => id > away).length
   return {
     box,
+    last,
+    review,
+    workQuestion: (
+      <div role="status">
+        {chat.work?.asking && (
+          <Goes returnTo={field}>
+            <div className="chat-ask">
+              <Icon name="folder" size={16} />
+              <strong>May I?</strong>
+              <span>Waiting for your answer on this Mac.</span>
+              <Button size="snug" onPress={review} off={off} isPending={saving?.work_pane?.isSaving ?? false}>Review request…</Button>
+            </div>
+          </Goes>
+        )}
+      </div>
+    ),
+    workFoot: chat.work && (
+      <Goes returnTo={field}>
+        <div className="work-foot">
+          <span className="work-project"><Words>{projectName ?? String(chat.work.project)}</Words></span>
+          <span className="work-folder" title={chat.work.path}><Words>{chat.work.folder}</Words></span>
+          {chat.work.branch && <span>Branch <bdi><Words>{chat.work.branch}</Words></bdi></span>}
+          {chat.work.own_copy && <span>Own copy</span>}
+          <Button look="quiet" size="small" onPress={review}>{chat.work.mode}…</Button>
+        </div>
+      </Goes>
+    ),
     menu: <Transcript {...{ page, does, off, find }} />,
     search: typed !== null && (
       <div className="chat-find">

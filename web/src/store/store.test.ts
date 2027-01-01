@@ -932,6 +932,21 @@ test('Nonlinear was started again: this window says so, and keeps what is only h
   expect(store.rows()).toHaveLength(2)
 })
 
+test('changes during one reload take at most two more reloads', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('rows')
+  server.change('TST-1', { priority: 1 })
+  await until('the rows to be asked for', () => server.held.length === 1)
+  const before = server.names().filter((name) => name === 'rows').length
+  for (let i = 1; i <= 500; i++) server.change(`TST-${String(i)}`, { title: String(i) })
+  server.byHand.clear()
+  held(server).answer()
+  await until('the last change', () => store.row('TST-500')?.title === '500')
+  expect(server.names().filter((name) => name === 'rows').length - before).toBeLessThanOrEqual(2)
+  expect(store.rows()).toEqual((await open(server)).rows())
+})
+
 test('after a break the window asks from the last number it saw, and misses nothing', async () => {
   const server = one()
   const store = await open(server)
@@ -1352,12 +1367,12 @@ test('a server whose stream ends at once isn’t asked without a pause', async (
 
 /** Moves the clock on, and has the page look at it. Everything else goes on as usual. */
 function onAClock() {
-  vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+  vi.useFakeTimers({ toFake: ['Date', 'performance', 'setInterval', 'clearInterval'] })
   return (ms: number) => { vi.advanceTimersByTime(ms) }
 }
 const settled = () => new Promise((resolve) => setTimeout(resolve, 5))
 
-test('a connection that has died without a word is noticed by the clock', async () => {
+test.each(['sleep', 'a clock correction'])('a connection that has died without a word is noticed after %s', async (after) => {
   const pass = onAClock()
   const server = one()
   const store = await open(server)
@@ -1381,16 +1396,33 @@ test('a connection that has died without a word is noticed by the clock', async 
   // Only changes had a sign of life. Words must reconnect on their own.
   server.sayNews({ chat: 1, state: 'writes' })
   expect(heard).toHaveBeenCalledWith({ chat: 1, state: 'writes' })
+  const words = vi.spyOn(server, 'words')
+  server.beat()
+  if (after === 'sleep') {
+    vi.setSystemTime(Date.now() + 3_600_000)
+    pass(10_000)
+  } else {
+    vi.setSystemTime(Date.now() - 3_600_000)
+    pass(10_000)
+    expect(words).not.toHaveBeenCalled()
+    expect(asked).toBe(0)
+    pass(50_000)
+  }
+  // Check words before the changes stream can restart both.
+  expect.soft(words).toHaveBeenCalled()
+  await settled()
+  expect(asked).toBe(1)
   stop()
-  pass(60_000)
-  await until('it to ask again', () => asked === 1)
 })
 
 test('when an agent was last heard comes without an event, once a minute', async () => {
   const pass = onAClock()
   const claim = { crew: 'agent-a', kind: 'work', since: 0, last_heard: 1, ends_at: 100, running_quiet: false }
   const server = new Listed([row('TST-1', { claim }), row('TST-2')])
-  const store = await open(server)
+  // The first rows arrive after the clock was set back. The minute must still come.
+  const opening = open(server)
+  vi.setSystemTime(Date.now() - 3_600_000)
+  const store = await opening
   server.rows.set('TST-1', row('TST-1', { claim: { ...claim, last_heard: 2 } }))
   for (let i = 0; i < 5; i++) {
     server.beat()
@@ -1476,12 +1508,38 @@ test('an agent whose session ran out leaves shift without an event, once a minut
   expect(server.names().filter((name) => name === 'accounts').length).toBe(sentBefore + 1)
 })
 
+test.each(['a refresh', 'an edit'])('a finished issue returns when the clock goes back across the cutoff after %s', async (after) => {
+  const pass = onAClock()
+  const now = Date.now()
+  const finished_at = now - 14 * 86_400_000 + 30_000
+  const server = new Listed([row('TST-1', { finished_at, status_kind: 'done' })])
+  const store = await open(server)
+  expect(store.rows()).toHaveLength(1)
+  if (after === 'a refresh') {
+    vi.setSystemTime(now + 3_600_000)
+    server.beat()
+    pass(10_000)
+  } else {
+    pass(40_000)
+    server.change('TST-1', { title: 'Later' })
+    await settled()
+  }
+  expect(store.rows()).toHaveLength(0)
+  vi.setSystemTime(now + 5_000)
+  server.beat()
+  pass(10_000)
+  const fresh = await open(server)
+  expect(store.rows()).toEqual(fresh.rows())
+})
+
 test('without a crew nothing is asked each minute', async () => {
   const pass = onAClock()
   const server = new Listed([row('TST-1')])
   const store = await open(server)
   expect(store.basics()?.crew).toEqual([])
   const asked = server.sent.length
+  vi.setSystemTime(Date.now() - 12_000)
+  pass(10_000)
   for (let i = 0; i < 9; i++) {
     server.beat()
     pass(15_000)

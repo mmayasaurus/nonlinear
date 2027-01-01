@@ -332,6 +332,54 @@ fn an_issue_is_in_a_milestone_of_its_own_project_only() {
 }
 
 #[test]
+fn next_finds_the_present_milestone_once_per_project() {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+    let work = |milestones: usize, issues: usize| {
+        let b = Bench::quick();
+        let agent = b.agent("agent-a", "one");
+        let project = b
+            .store
+            .add_project(&owner_ctx(), new_project("One"))
+            .unwrap();
+        seed(&b, "test.milestones", &format!(
+            "WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x<{milestones})
+             INSERT INTO milestones(id,project_id,name,position) SELECT x,{project},'Part '||x,x FROM n;
+             WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x<{issues})
+             INSERT INTO issues(team_id,number,title,status_id,board_order,created_by,created_at,
+                                updated_at,status_since,project_id,milestone_id)
+             SELECT 1,x,'Issue '||x,(SELECT id FROM statuses WHERE kind=CASE WHEN x<{milestones}
+                THEN 'done' ELSE 'todo' END LIMIT 1),0,'owner',0,0,0,{project},
+                CASE WHEN x={milestones} THEN NULL ELSE min(x,{milestones}) END FROM n;
+             UPDATE teams SET next_number={issues}+1"
+        ));
+        let steps = Arc::new(AtomicUsize::new(0));
+        let count = Arc::clone(&steps);
+        b.store
+            .with_reader(|c| {
+                c.progress_handler(
+                    1000,
+                    Some(move || {
+                        count.fetch_add(1000, Ordering::Relaxed);
+                        false
+                    }),
+                )?;
+                Ok(())
+            })
+            .unwrap();
+        let next = b.store.next_with_hold(&agent.ctx(), None, 1).unwrap();
+        assert_eq!(next.items[0].issue.id, format!("TST-{}", milestones + 1));
+        steps.load(Ordering::Relaxed)
+    };
+    // Doubling both counts should cost about twice as much, not four times.
+    let small = work(50, 200);
+    let large = work(100, 400);
+    assert!(large < 3 * small, "{small} to {large}");
+}
+
+#[test]
 fn discarding_a_saved_update_keeps_its_history_and_frees_its_place() {
     let b = Bench::quick();
     let agent = b.agent("agent-a", "one");

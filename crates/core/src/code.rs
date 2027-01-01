@@ -96,6 +96,11 @@ const READ: OFlags = OFlags::RDONLY
     .union(OFlags::CLOEXEC);
 
 impl CodeRoot {
+    /// Only for a folder chosen in a native dialog. The same checks as an issue’s folder.
+    pub fn picked(path: PathBuf) -> Self {
+        Self(path)
+    }
+
     pub fn open(self, user: Option<&Path>) -> io::Result<Fenced> {
         let path = self.0;
         let user = user.map(|home| home.canonicalize().unwrap_or_else(|_| home.into()));
@@ -139,6 +144,21 @@ pub fn volume(_: &Path) -> Option<String> {
 }
 
 impl Fenced {
+    /// A program's memory is outside git. Walk the profile and the target
+    /// with the same checks as a document, without reading any contents.
+    pub fn memory_target(profile: &Path, relative: &str) -> bool {
+        let Ok(info) = profile.symlink_metadata() else {
+            return false;
+        };
+        let Ok(root) = Self::docs(profile, crate::home::number(&info), None) else {
+            return false;
+        };
+        match root.file(relative) {
+            Ok(_) => true,
+            Err(e) => e.kind() == io::ErrorKind::NotFound,
+        }
+    }
+
     /// Reopen only a directory recorded at save time, without following links.
     /// An absent name counts as gone only while its disk is still there.
     pub fn recorded_directory(
@@ -330,6 +350,61 @@ pub(crate) fn folded(part: &str) -> String {
 pub fn inside(path: &str) -> bool {
     path.split('/')
         .all(|part| !matches!(part, "" | "." | "..") && folded(part) != ".GIT")
+}
+
+/// Original rule text outside Markdown code, with line endings normalized by
+/// the caller. Keep raw spelling (including HTML and escaped spaces in paths).
+/// If a boundary is uncertain the caller must check the entire source instead.
+pub fn rule_prose(text: &str, stopped: &dyn Fn() -> bool) -> Option<String> {
+    use comrak::{Arena, Options, nodes::NodeValue, try_parse_document};
+
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let arena = Arena::new();
+    let mut options = Options::default();
+    // Comrak separates the YAML header before parsing the Markdown beneath it.
+    options.extension.front_matter_delimiter = Some("---".into());
+    let doc = try_parse_document(&arena, text, &options, stopped).ok()?;
+    if text.lines().next().is_some_and(|line| line.trim() == "---")
+        && !doc
+            .first_child()
+            .is_some_and(|n| matches!(n.data().value, NodeValue::FrontMatter(_)))
+    {
+        return None;
+    }
+    let starts: Vec<_> = std::iter::once(0)
+        .chain(text.match_indices('\n').map(|(i, _)| i + 1))
+        .collect();
+    let mut prose = String::new();
+    let mut at = 0;
+    for node in doc.descendants() {
+        let data = node.data();
+        // Claude Code's memory guide, “Import additional files”, excludes
+        // code spans and fenced blocks. Never guess where a broken fence ends.
+        let marker = match &data.value {
+            NodeValue::FrontMatter(_) => "---".to_owned(),
+            NodeValue::Code(span) => "`".repeat(span.num_backticks),
+            NodeValue::CodeBlock(block) if block.fenced && block.closed => {
+                char::from(block.fence_char)
+                    .to_string()
+                    .repeat(block.fence_length)
+            }
+            NodeValue::CodeBlock(_) => return None,
+            _ => continue,
+        };
+        let pos = data.sourcepos;
+        let start =
+            starts.get(pos.start.line.checked_sub(1)?)? + pos.start.column.checked_sub(1)?;
+        let end = starts.get(pos.end.line.checked_sub(1)?)? + pos.end.column;
+        let source = text.get(start..end)?;
+        if !source.starts_with(&marker) || !source.trim_end().ends_with(&marker) {
+            return None;
+        }
+        prose.push_str(text.get(at..start)?);
+        prose.push('\n');
+        at = end;
+    }
+    prose.push_str(text.get(at..)?);
+    Some(prose)
 }
 
 /// Whether a file may hold passwords, by its name and by how it begins.

@@ -105,7 +105,6 @@ function One(props: TalkProps | Panel) {
   const model = modelOf(chat, models)
   const about = model && more[model.id]
   const [opens, setOpens] = useState<'tune' | 'fine' | 'goes_on' | 'too' | 'sees' | null>(null)
-  const last = said.at(-1)
   const { box, ...tools } = useChatTools(props.chat, setOpens)
   // Whoever closes it did so here. Else the keys rest.
   const beside = place.is === 'beside' ? place : undefined
@@ -146,6 +145,7 @@ function One(props: TalkProps | Panel) {
     ['Not changed.', isTuning ? undefined : saving.money?.refused],
     ['It stays with this model.', saving.model?.refused],
     ['Not asked.', saving.ask_too?.refused],
+    ['Access unchanged.', saving.work_pane?.refused],
   ]
   const whyNotNow = opens === 'goes_on' ? undefined : saving.ask_too?.isSaving ? 'Not before the last one has begun' : opens === 'sees' ? whyHeld(files) : undefined
   const away = about?.runs?.is === 'on_computer' && about.runs.away !== undefined ? about.runs.computer : undefined
@@ -220,7 +220,7 @@ function One(props: TalkProps | Panel) {
               const card = { lead, face, off, returnTo: toLine }
               return [
                 tools.day(i, one.at),
-                <Said key={one.id} one={one} {...tools.message(one.id)} model={lead.start} waitsFor={waitsFor(page, moreOfChat, away)} isLast={one === last} pictureOf={pictureOf} />,
+                <Said key={one.id} one={one} {...tools.message(one.id)} model={lead.start} waitsFor={waitsFor(page, moreOfChat, away)} isLast={one === tools.last} pictureOf={pictureOf} />,
                 afterMessage && <AfterMessage key={`after ${String(one.id)}`} id={one.id} render={afterMessage} returnTo={toLine} />,
                 ...(its?.rests ?? []).map((line) => <Rests key={`rests ${line.key}`} line={line} />),
                 ...(its?.steps ?? []).map((step) => <Step key={`step ${step.key}`} step={step} />),
@@ -259,6 +259,7 @@ function One(props: TalkProps | Panel) {
       <div className="chat-lost"><YouWereWriting {...writing} drop={drop} gone={gone} /></div>
 
       <div className="chat-nos">
+        {tools.workQuestion}
         {props.chat.projectFoot}
         {nos.map(([what, no], i) => <Refused key={i} what={what}>{no}</Refused>)}
       </div>
@@ -287,6 +288,7 @@ function One(props: TalkProps | Panel) {
                 <>
                   {chip}
                   <Tune
+                    contextSettings={props.chat.contextSettings}
                     {...{ page, tuner, model, accounts, companyKeys, writing, saving, does }}
                     more={about}
                     isOpen={opens === 'tune'}
@@ -299,9 +301,9 @@ function One(props: TalkProps | Panel) {
               foot={
                 <>
                   <div>{foot}</div>
-                  {afterMessage && ('key' in chat.place
+                  {tools.workFoot ?? (afterMessage && ('key' in chat.place
                     ? <KeyChatFoot place={chat.place} said={page.said} more={page.more} companyKeys={companyKeys} />
-                    : <Where talks={false} place={chat.place} runs={about?.runs} />)}
+                    : <Where talks={false} place={chat.place} runs={about?.runs} />))}
                   {paid !== undefined && <div className="costs-money"><Words>{paid}</Words></div>}
                 </>
               }

@@ -37,7 +37,9 @@ export const Said = memo(function Said({ one, ended, found = false, model, waits
   if (by === 'note') {
     return (
       <li {...here} className="said-note">
-        <Words>{words}</Words> {time}
+        {one.memory === undefined ? <Words>{words}</Words> : (
+          <Memory words={words} text={one.memory} />
+        )}
       </li>
     )
   }
@@ -133,13 +135,28 @@ interface MoreProps {
   children: ReactNode
 }
 
-/** Shows more, and is gone then. Whoever reads goes on reading with the same keys. */
-export function More({ children, ...button }: MoreProps) {
+function useReturnToChat<T extends HTMLElement>() {
   const said = useRef<Element>(null)
-  const box = useGoesAway<HTMLDivElement>(() => (said.current instanceof HTMLElement ? said.current : null))
+  const box = useGoesAway<T>(() => (said.current instanceof HTMLElement ? said.current : null))
   useEffect(() => {
     said.current = box.current?.closest('.chat-said') ?? null
   }, [box])
+  return box
+}
+
+function Memory({ words, text }: { words: string; text: string }) {
+  const box = useReturnToChat<HTMLDetailsElement>()
+  return (
+    <details ref={box}>
+      <summary><Words>{words}</Words></summary>
+      <pre><Words>{text}</Words></pre>
+    </details>
+  )
+}
+
+/** Shows more, and is gone then. Whoever reads goes on reading with the same keys. */
+export function More({ children, ...button }: MoreProps) {
+  const box = useReturnToChat<HTMLDivElement>()
   return (
     <div ref={box} className="said-more">
       <Button look="text" {...button}>{children}</Button>
