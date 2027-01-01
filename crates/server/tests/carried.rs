@@ -5484,6 +5484,7 @@ async fn what_is_said_in_a_chat() {
         &window,
         chats(ChatOp::New {
             model,
+            for_work: None,
             tuning: None,
         }),
     )

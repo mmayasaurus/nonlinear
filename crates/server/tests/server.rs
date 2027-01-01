@@ -3879,6 +3879,8 @@ async fn the_window_key_opens_everything_the_owner_may_do() {
                 | ChatOp::MacKey { .. },
             ) => 404,
             WindowOp::Chats(ChatOp::MacAdd { .. }) => 400,
+            // A window key alone cannot give a test server a native permission pane.
+            WindowOp::Chats(ChatOp::WorkPane { .. }) => 403,
             // A window still needs this project’s current orchestrator.
             WindowOp::Chats(ChatOp::Lead { .. }) => 403,
             WindowOp::Chats(ChatOp::TakeOffer { .. } | ChatOp::LeaveOffer { .. }) => 400,
@@ -3923,7 +3925,8 @@ fn sets_something(op: &WindowOp) -> bool {
             | ChatOp::MacAdd { .. }
             | ChatOp::MacChange { .. }
             | ChatOp::MacStart { .. }
-            | ChatOp::MacStop { .. } => true,
+            | ChatOp::MacStop { .. }
+            | ChatOp::WorkPane { .. } => true,
         },
         WindowOp::CodeDraft { .. }
         | WindowOp::CodeSave { .. }

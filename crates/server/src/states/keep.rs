@@ -8,7 +8,7 @@ use std::time::Instant;
 
 use nonlinear_core::{
     Store,
-    file_states::{Entry, List, Marks, in_time},
+    file_states::{Entry, List, Marks, SaveLimit},
 };
 use rustix::fd::OwnedFd;
 use rustix::fs::{
@@ -112,7 +112,7 @@ impl Found {
         folder: &Path,
         data: (u64, u64),
         check: &dyn Fn() -> Result<(), CantKeep>,
-        until: Option<Instant>,
+        limit: SaveLimit<'_>,
     ) -> Result<(), CantKeep> {
         let mut todo = vec![PathBuf::new()];
         while let Some(parent) = todo.pop() {
@@ -138,7 +138,7 @@ impl Found {
             let mut empty = true;
             let names = Dir::read_from(&dir).map_err(|_| cant_read(&folder.join(&parent)))?;
             for (n, child) in names.enumerate() {
-                in_time(until)?;
+                limit.check()?;
                 // Checking that we still own the data folder reads the disk.
                 if n % 256 == 255 {
                     check()?;
@@ -237,7 +237,7 @@ impl Found {
                 patience,
                 worktree,
             }
-            .ignored(by, files, folders)
+            .ignored_while(by, files, folders, options.stop)
         };
         // Asking by the rules first lets git answer even for worktrees
         // with submodules. Only a folder can go over the limit.
@@ -344,7 +344,11 @@ pub fn keep_with(
     } else {
         None
     };
-    let mut save = store.start_state(until);
+    let deadline = SaveLimit {
+        until,
+        stop: options.stop,
+    };
+    let mut save = store.start_state_with(deadline);
     save.check()?;
     let folder = folder.canonicalize().map_err(|_| cant_read(folder))?;
     let user = options
@@ -379,15 +383,18 @@ pub fn keep_with(
     let previous = std::thread::scope(|scope| {
         let reading = last.and_then(|id| {
             std::thread::Builder::new()
-                .spawn_scoped(scope, move || store.state_for_keep(id, until))
+                .spawn_scoped(scope, move || store.state_for_keep(id, deadline))
                 .ok()
         });
-        found.scan(&root, &folder, data_id, &|| save.check(), until)?;
+        found.scan(&root, &folder, data_id, &|| save.check(), deadline)?;
         save.check()?;
         found.ignored(&folder, options, until)?;
+        save.check()?;
         match reading.and_then(|thread| thread.join().ok()) {
             Some(result) => result.map(Some),
-            None => last.map(|id| store.state_for_keep(id, until)).transpose(),
+            None => last
+                .map(|id| store.state_for_keep(id, deadline))
+                .transpose(),
         }
     })?;
     save.check()?;
@@ -414,7 +421,7 @@ pub fn keep_with(
         .filter(|s| s.whole && look == Look::ByMarks && why != Why::Now);
     let mut list = found.list;
     for (path, info) in found.files {
-        in_time(until)?;
+        deadline.check()?;
         let key = name(&path)?;
         let size = info.st_size as u64;
         let mode = u64::from(info.st_mode) as u32 & 0o7777;
@@ -464,7 +471,7 @@ pub fn keep_with(
         };
         list.paths.insert(key.to_owned(), Entry { kept, marks });
     }
-    in_time(until)?;
+    deadline.check()?;
     // Times and file numbers tell us when to read again. Only a change
     // of contents, rights, names or omissions needs another state.
     let same = |before: &List| {
