@@ -522,7 +522,10 @@ fn an_agent_sees_a_canvas_through_exactly_one_answer_of_an_open_window() {
     let first = screen("<button data-name=keep>Keep</button>");
     let shot = json!({"canvas_shot":{"canvas":canvas,"of":{"thing":"Start"}}});
     let why = agent(shot.clone()).refused(503);
-    assert_eq!(why, "Nonlinear's window is closed. No picture.");
+    assert_eq!(
+        why,
+        "No picture. Ask the owner to open a Nonlinear window, then try again."
+    );
 
     let mut follows = s.follow(newest(&s.store));
     follows.changes();

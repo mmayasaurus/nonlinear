@@ -109,7 +109,7 @@ impl Store {
                     .as_ref()
                     .map_or_else(|| format!("Canvas {id}"), |item| format!("#{}", item.n));
                 return Err(CoreError::Invalid(format!(
-                    "{what} changed after change {seen}. Read it again, then use --seen {changed}."
+                    "{what} has been updated since change {seen}. Review the latest version, then retry with --seen {changed}."
                 )));
             }
             let by = match &item {

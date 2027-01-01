@@ -43,7 +43,7 @@ test('an agent gets a picture of its screen and what is wrong with it, also of w
   const made = await agent.call({ canvas_screen: { canvas, name: 'Sign in', html, part: null, size: [390, 500], seen: null, say: '', note: null } })
   await agent.call({ canvas_draw: { canvas, seen: made.change, say: '', note: null, steps: [{ add: { type: 'rectangle', id: 'a', x: 500, y: 0, width: 200, height: 100, backgroundColor: '#ff0000', fillStyle: 'solid' } }] } })
   const shot = (of: 'all' | 'selected' | { thing: string } | { area: Area }) => agent.call({ canvas_shot: { canvas, of, seen: null, large: false } })
-  await expect(shot('all')).rejects.toThrow('Nonlinear\'s window is closed. No picture.')
+  await expect(shot('all')).rejects.toThrow('No picture. Ask the owner to open a Nonlinear window, then try again.')
 
   // The page of the issue shows no canvas of its own, and answers all the same.
   const page = await openWindow({ path: `/issue/${id}`, mayComplain: true, causes })
@@ -62,7 +62,7 @@ test('an agent gets a picture of its screen and what is wrong with it, also of w
   const part = await shot({ area: { x: 5, y: 476, w: 20, h: 20 } })
   expect([part.picture.width, part.picture.height]).toEqual([40, 40])
   expect(await colorAt(page, part, 0.5, 0.5)).toEqual([44, 74, 134])
-  await expect(shot({ area: { x: 5000, y: 0, w: 10, h: 10 } })).rejects.toThrow('Nothing is drawn in that area.')
+  await expect(shot({ area: { x: 5000, y: 0, w: 10, h: 10 } })).rejects.toThrow('That area is empty. Check the coordinates or choose another area.')
 
   const { measured } = await agent.call({ canvas_check: { canvas, thing: 'Sign in', seen: null, after: 0 } })
   const found = measured.findings.map(({ part, what }) => `${part?.name ?? 'screen'} ${Object.keys(what)[0] ?? ''}`)

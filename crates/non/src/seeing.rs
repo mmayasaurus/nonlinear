@@ -30,9 +30,7 @@ fn area(text: &str) -> Result<Area, Failed> {
     let sides: Option<Vec<f64>> = text.split(',').map(side).collect();
     match sides.unwrap_or_default()[..] {
         [x, y, w, h] => Ok(Area { x, y, w, h }),
-        _ => Err(Failed::new(
-            "Give the area as x,y,width,height, such as 0,0,800,600.",
-        )),
+        _ => Err(Failed::new(nonlinear_wire::BAD_CANVAS_AREA)),
     }
 }
 
@@ -55,20 +53,23 @@ pub(crate) fn selected(
 ) -> String {
     let non = &show.non;
     let all: Vec<_> = on.iter().map(|on| format!("#{}", on.thing)).collect();
-    let see = format!("See it with {non} canvas shot {canvas} --selected");
+    let see = format!("{non} canvas shot {canvas} --selected");
     let Some((thing, part)) = on.iter().find_map(|on| Some((on.thing, on.part.as_ref()?))) else {
-        return format!("The owner has selected {}. {see}.", all.join(", "));
+        return format!(
+            "The owner selected {}. View the selection with {see}.",
+            all.join(", ")
+        );
     };
     let by = by(thing);
     // A hidden part has no size.
     let size = if part.at.w > 0. {
-        format!(", {:.0} × {:.0} pixels", part.at.w, part.at.h)
+        format!("{:.0} × {:.0} pixel ", part.at.w, part.at.h)
     } else {
         String::new()
     };
     format!(
-        "The owner has selected a part of #{thing}{size}. {see}, or read it with {non} canvas html \
-         {canvas} '#{thing}' --part {}.\n{}",
+        "The owner selected a {size}part of #{thing}. View the whole screen with {see} or \
+         read the selected part’s HTML with {non} canvas html {canvas} '#{thing}' --part {}.\n{}",
         part.path,
         with_author(
             &part.called(),
@@ -87,15 +88,24 @@ fn finding(what: &Finds) -> String {
     let ratio = |is: f64| (is * 10.).floor() / 10.;
     match what {
         Finds::Contrast { is, needs } => {
-            format!("Contrast is {}:1. It needs {needs}:1.", ratio(*is))
+            format!("Contrast is {}:1. The minimum is {needs}:1.", ratio(*is))
         }
         Finds::CutOff { side, shows, needs } => format!(
-            "Cut off. It's {needs:.0} pixels {}, and only {shows:.0} of them show.",
-            wide(side)
+            "Cut off. Only {shows:.0} of {} {} visible {}.",
+            counted(needs.round_ties_even() as usize, "pixel"),
+            if shows.round_ties_even() == 1. {
+                "is"
+            } else {
+                "are"
+            },
+            match side {
+                Side::Width => "horizontally",
+                Side::Height => "vertically",
+            }
         ),
         Finds::Overflow { side, shows, needs } => format!(
-            "The content is {needs:.0} pixels {}, and the screen shows {shows:.0}. Make it fit, or \
-             save it with a bigger --size.",
+            "The content is {needs:.0} pixels {}, and the screen shows {shows:.0}. Adjust the layout or \
+             increase the screen size with --size.",
             wide(side)
         ),
         Finds::Small { w, h, needs } => {
@@ -115,7 +125,7 @@ fn checked(show: &Show, done: &CanvasChecked) -> String {
         its.height,
         if its.dark { ", dark" } else { "" },
         match its.total {
-            0 => "No weak contrast, cut-off text or small buttons found".into(),
+            0 => "No low-contrast text, cut-off text or undersized controls found".into(),
             total => counted(total as usize, "finding"),
         }
     );
@@ -125,7 +135,7 @@ fn checked(show: &Show, done: &CanvasChecked) -> String {
         match &one.part {
             Some(part) => parts.push((n, part)),
             None if matches!(one.what, Finds::Overflow { .. }) => (),
-            None => text.push_str(" This part isn't in the screen's list of parts."),
+            None => text.push_str(" No part path is available for this finding."),
         }
     }
     if let Some((_, first)) = parts.first() {
@@ -135,7 +145,7 @@ fn checked(show: &Show, done: &CanvasChecked) -> String {
             .collect();
         let by = done.by.as_deref().and_then(|by| show.another(by));
         text.push_str(&format!(
-            "\nThe parts, each with its path. To read one, run {non} canvas html {canvas} \
+            "\nAffected parts and their paths. To read a part’s HTML, run {non} canvas html {canvas} \
              '#{thing}' --part {}\n{}",
             first.path,
             with_author(&names.join("\n"), done.outside, by)
@@ -143,14 +153,15 @@ fn checked(show: &Show, done: &CanvasChecked) -> String {
     }
     if its.unknown > 0 {
         text.push_str(&format!(
-            "\nContrast not measured for {}. That happens on a picture or out of sight, for example. Check by eye.",
-            counted(its.unknown as usize, "text")
+            "\nCouldn't measure contrast for {}. Text over an image or outside the visible area \
+             may need a visual check.",
+            counted(its.unknown as usize, "text element")
         ));
     }
     let read = u64::from(done.after) + its.findings.len() as u64;
     if read < u64::from(its.total) {
         text.push_str(&format!(
-            "\nThese are {} to {read} of {}. For the next ones, run {non} canvas check {canvas} \
+            "\nShowing findings {}–{read} of {}. To see more, run {non} canvas check {canvas} \
              '#{thing}' --after {read} --seen {}",
             u64::from(done.after) + 1,
             its.total,
@@ -165,7 +176,7 @@ fn checked(show: &Show, done: &CanvasChecked) -> String {
         )
     } else {
         format!(
-            "\nA check doesn't see everything. Look at it too, with {non} canvas shot {canvas} \
+            "\nAutomated checks can miss problems. Review the picture with {non} canvas shot {canvas} \
              '#{thing}'"
         )
     });
@@ -197,8 +208,8 @@ impl Ready {
     ) -> String {
         let non = self.show.non.clone();
         let mut text = format!(
-            "\nNow look at it with {non} canvas shot {canvas} '#{thing}' and measure it with {non} \
-             canvas check {canvas} '#{thing}'."
+            "\nPreview the screen with {non} canvas shot {canvas} '#{thing}'. Add --large for more detail. \
+             Check for layout and readability problems with {non} canvas check {canvas} '#{thing}'."
         );
         let notes = self
             .before::<Vec<NoteView>>(command, Op::Notes(NotesOf::Canvas(canvas)))
@@ -208,7 +219,7 @@ impl Ready {
         };
         text.push_str(&match note.to_fill.first() {
             Some(next) => format!(
-                "\nStill reserved for you: {}. Fill the next one with {non} canvas screen {canvas} \
+                "\nScreens still to create: {}. Create the next screen with {non} canvas screen {canvas} \
                  '#{next}' {}",
                 reserved(&note),
                 html(&self.show)
@@ -367,7 +378,7 @@ impl Ready {
         };
         let sha = sha.ok_or_else(|| {
             Failed::new(format!(
-                "Note {id} has no picture. For the canvas as it is now, run {non} canvas shot {canvas}"
+                "Note {id} has no picture. To see the current canvas, run {non} canvas shot {canvas}"
             ))
         })?;
         let mut bytes = Vec::new();
@@ -389,8 +400,8 @@ impl Ready {
         let mut done = Done {
             ok: json!({ "canvas": canvas, "note": id, "change": change }),
             text: format!(
-                "The picture of note {id}, from change {change} when it was written. For the canvas \
-                 as it is now, run {non} canvas shot {canvas}\n{WORDS}"
+                "Picture saved with note {id} at change {change}. To see the current canvas, \
+                 run {non} canvas shot {canvas}\n{WORDS}"
             ),
             notice: None,
             more: None,
@@ -428,14 +439,14 @@ pub(crate) fn guide(show: &Show) -> String {
     format!(
         "\n\nHow to make a screen\n\
          - Keep all HTML and CSS together. Scripts, web fonts and links to other sites are removed. \
-         Add pictures as data: addresses.\n\
-         - Make it fit the size that was asked for. Nobody sees what stands outside of it.\n\
-         - Give each part that people may talk about its own data-name, such as \
+         Embed images using data URLs.\n\
+         - Fit the design to the requested screen size. Anything outside the screen is cut off.\n\
+         - Give each part that might receive feedback a unique data-name, such as \
          data-name=\"save\". Keep the names in every version, so that notes stay attached.\n\
          - To change one part, save just that part with --part.\n\
-         - After each save, look at it with {non} canvas shot and measure it with {non} canvas \
-         check. Add --large to see more detail.\n\
-         - Then reply to the note with --did and the number of your change. The owner resolves \
-         notes. An issue still needs its own proof."
+         - After each save, preview the screen with {non} canvas shot. Add --large for more detail. \
+         Run {non} canvas check to check for layout and readability problems.\n\
+         - Then reply to the note with --did --change NUMBER. Only the owner can resolve the note. \
+         An issue still needs its own proof."
     )
 }

@@ -1219,50 +1219,51 @@ Example:
         #[arg(long)]
         note: Option<i64>,
     },
-    /// See a canvas, screen, note or area
+    /// Get a canvas or note picture
     #[command(
-        after_help = "Shows it as it is now, so Nonlinear's window has to be open.\nWithout --to the picture goes into a temporary file.\nExample:\n  non canvas shot 7 \"Sign in\""
+        long_about = "Get a picture of a canvas, screen, selection or area, or retrieve a note’s saved picture",
+        after_help = "A Nonlinear window must be open to capture the current canvas. Saved note pictures are available even when the window is closed.\nWithout --to the picture goes into a temporary file.\nExample:\n  non canvas shot 7 \"Sign in\""
     )]
     Shot {
         /// Canvas number
         canvas: i64,
         /// Screen name or number, such as '#3'
         name: Option<String>,
-        /// This note's picture instead
+        /// Get the picture saved with this note
         #[arg(long, conflicts_with_all = ["name", "area", "selected", "seen", "large"])]
         note: Option<i64>,
-        /// Without what was drawn over the note's picture
+        /// Omit annotations from the note’s picture if a plain copy is available
         #[arg(long, requires = "note")]
         plain: bool,
         /// Only this area, as x,y,width,height
         #[arg(long, conflicts_with_all = ["name", "selected"], allow_hyphen_values = true)]
         area: Option<String>,
-        /// What the owner has selected
+        /// Capture the owner’s selection. If a part is selected, capture the whole screen.
         #[arg(long, conflicts_with = "name")]
         selected: bool,
-        /// Last change you saw
+        /// Stop if the content has changed since this change number
         #[arg(long)]
         seen: Option<i64>,
-        /// 2,576 pixels at most, not 1,568
+        /// Increase the maximum image dimension from 1,568 to 2,576 pixels
         #[arg(long)]
         large: bool,
         /// Save it here
         #[arg(long, value_name = "PATH")]
         to: Option<PathBuf>,
     },
-    /// Find faint or cut-off text and small buttons
+    /// Find faint or cut-off text and small controls
     #[command(
-        after_help = "Measures the screen as it is now, so Nonlinear's window has to be open.\nExample:\n  non canvas check 7 \"Sign in\""
+        after_help = "Checks the current screen. A Nonlinear window must be open.\nExample:\n  non canvas check 7 \"Sign in\""
     )]
     Check {
         /// Canvas number
         canvas: i64,
         /// Screen name or number, such as '#3'
         name: String,
-        /// Skip so many findings
+        /// Skip the first COUNT findings
         #[arg(long, value_name = "COUNT")]
         after: Option<u32>,
-        /// Last change you saw
+        /// Stop if the content has changed since this change number
         #[arg(long)]
         seen: Option<i64>,
     },
@@ -1311,7 +1312,7 @@ pub(crate) enum NoteCommand {
         note: i64,
         /// Where to save it
         file: PathBuf,
-        /// Without what was drawn over it
+        /// Omit annotations from the note’s picture if a plain copy is available
         #[arg(long)]
         plain: bool,
     },

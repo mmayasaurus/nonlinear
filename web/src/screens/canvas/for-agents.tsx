@@ -55,7 +55,7 @@ async function answerTo(store: Store, { canvas, wants, look }: CanvasAsk): Promi
   const { thing, after } = wants.check
   const view = await store.call({ canvas: { id: canvas, at: null } })
   const its = view.things.find(({ n }) => n === thing)
-  if (!its?.screen?.version) throw new NotThere('This screen has no HTML anymore.')
+  if (!its?.screen?.version) throw new NotThere('This screen no longer has HTML. Check the canvas for the latest version.')
   const page = await store.call({ canvas_html: { canvas, thing: `#${String(thing)}`, version: its.screen.version, part: null } })
   const shape = its.body as unknown as Shape
   const [{ w, h }, dark] = [placeOf(shape), isDark(shape)]

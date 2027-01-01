@@ -5,6 +5,9 @@ use uuid::Uuid;
 
 use crate::{Area, On, ProjectLook, ScreenPart};
 
+pub const BAD_CANVAS_AREA: &str = "Enter x,y,width,height, for example 0,0,800,600. Values must be \
+    between −1,000,000 and 1,000,000. Width and height must be at least 1.";
+
 /// A picture of a canvas as it is now. Answers `CanvasShown`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]

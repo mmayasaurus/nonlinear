@@ -753,8 +753,8 @@ impl Ready {
                 |_, _: i64| match did {
                     // An agent that is through with a note often has an issue too.
                     true => format!(
-                        "Replied to note {note} and marked it done. Only the owner resolves it. \
-                         If it was for an issue, that still needs proof. Add it with {non} prove."
+                        "Replied to note {note} and marked the work done. Only the owner can resolve the note. \
+                         If the note is linked to an issue, the issue still needs proof. Add it with {non} prove."
                     ),
                     false => format!("Replied to note {note}."),
                 },

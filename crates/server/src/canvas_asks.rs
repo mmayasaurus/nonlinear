@@ -33,7 +33,7 @@ const MOST: usize = 12;
 /// What was selected this long ago isn't what the owner means by "this".
 const SELECTED: Duration = Duration::from_secs(10 * 60);
 
-const CLOSED: &str = "Nonlinear's window is closed.";
+const CLOSED: &str = "Ask the owner to open a Nonlinear window, then try again.";
 
 /// Nothing until there is an answer.
 type Answers = watch::Sender<Option<Arc<CanvasAnswer>>>;
@@ -149,7 +149,7 @@ impl<'a> Waits<'a> {
                 None if open.len() >= MOST => {
                     return Err(Refusal::new(
                         StatusCode::SERVICE_UNAVAILABLE,
-                        "Nonlinear is still making other pictures. Try again in a moment.",
+                        "Nonlinear is busy processing other canvas requests. Try again in a moment.",
                     ));
                 }
                 None => {
@@ -189,7 +189,7 @@ fn nothing(why: &str, op: &Op, then: &str) -> String {
         Op::CanvasCheck(_) => "No measurements.",
         _ => "No picture.",
     };
-    format!("{why} {what}{then}")
+    format!("{what} {why}{then}")
 }
 
 /// Asks the windows, if this call is about something that only they can see. `None` for every other
@@ -211,7 +211,10 @@ async fn asked(app: &Arc<App>, actor: Actor, op: &Op) -> Result<Seen, Refusal> {
     };
     // The window of a backup that is looked into shows another day, and answers nothing.
     if app.is_only_looked_at() {
-        return Err(none("This is only a preview of a backup.", ""));
+        return Err(Refusal::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Canvas pictures and checks aren't available in a backup preview. Try again in the main window.",
+        ));
     }
     let mut waits = Waits::begin(live, ask)?;
     let came = async {
@@ -222,8 +225,8 @@ async fn asked(app: &Arc<App>, actor: Actor, op: &Op) -> Result<Seen, Refusal> {
         came = timeout(PATIENCE, came) => match came.ok().flatten() {
             Some(answer) => Ok(Seen { wants, answer }),
             None => Err(none(
-                "Nonlinear's window didn't answer in 25 seconds.",
-                " It may be busy or asleep. Try again in a moment. If that doesn't help, ask the \
+                "Nonlinear's window didn't respond within 25 seconds.",
+                " Try again in a moment. If that doesn't help, ask the \
                  owner to bring the window to the front.",
             )),
         },
@@ -261,8 +264,8 @@ fn meant(app: &App, actor: Actor, op: &Op) -> Result<CanvasAsk, Refusal> {
                     match &all[..] {
                         [] => {
                             return Err(Refusal::invalid(format!(
-                                "The owner hasn't selected anything on canvas {canvas}. Name a \
-                                 screen, or ask for the whole canvas."
+                                "No selection is available on canvas {canvas}. Specify a screen or \
+                                 omit --selected to capture the whole canvas."
                             )));
                         }
                         [one] => {
@@ -303,9 +306,7 @@ fn fits(area: &Area) -> Result<Area, Refusal> {
     if fine && area.w >= 1. && area.h >= 1. {
         return Ok(area.clone());
     }
-    Err(Refusal::invalid(
-        "Give the area as x,y,width,height, such as 0,0,800,600.",
-    ))
+    Err(Refusal::invalid(nonlinear_wire::BAD_CANVAS_AREA))
 }
 
 /// Hands on what a window said, if this one may still see it and nothing of it has changed since.

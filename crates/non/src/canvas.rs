@@ -152,13 +152,13 @@ fn on_canvas(show: &Show, note: &NoteView, canvas: i64, spot: &Spot, state: &str
     }
     if let Some((was, now)) = note.versions {
         text.push_str(&format!(
-            "\nWritten on version {was}, at change {}. ",
+            "\nNote added to screen version {was} at change {}. ",
             spot.change
         ));
         text.push_str(&if was == now {
-            "It's still that version.".into()
+            "The screen is on the same version.".into()
         } else {
-            format!("The screen is at version {now} now.")
+            format!("The current screen version is {now}.")
         });
         // A part that is lost has no path that leads anywhere.
         if let (Some(part), Some(on), false) = (

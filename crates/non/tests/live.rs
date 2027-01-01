@@ -388,10 +388,10 @@ fn an_agent_looks_at_its_screen_mends_it_and_says_so() {
         "--html",
         "<button data-name=keep>Keep</button>",
     ]);
-    assert!(saved.contains("Still reserved for you: #2"), "{saved}");
+    assert!(saved.contains("Screens still to create: #2"), "{saved}");
     let why = agent.fails(1, &["canvas", "shot", &canvas, "#1"]);
     assert!(
-        why.contains("Nonlinear's window is closed. No picture."),
+        why.contains("No picture. Ask the owner to open a Nonlinear window, then try again."),
         "{why}"
     );
 
@@ -402,11 +402,11 @@ fn an_agent_looks_at_its_screen_mends_it_and_says_so() {
     std::fs::remove_file(path).unwrap();
     let check = agent.types(command(&saved, "non canvas check"));
     assert!(
-        check.contains("20. Contrast is 4.4:1. It needs 4.5:1.") && !check.contains("\n21. "),
+        check.contains("20. Contrast is 4.4:1. The minimum is 4.5:1.") && !check.contains("\n21. "),
         "{check}"
     );
     let rest = agent.types(command(
-        &check[check.find("For the next ones").unwrap()..],
+        &check[check.find("To see more").unwrap()..],
         "non canvas check",
     ));
     assert!(
@@ -422,7 +422,7 @@ fn an_agent_looks_at_its_screen_mends_it_and_says_so() {
     by_the_window(server.file().port, &key, &point);
     let read = agent.does(&["canvas", &canvas]);
     assert!(
-        read.contains("The owner has selected a part of #1, 120 × 40 pixels."),
+        read.contains("The owner selected a 120 × 40 pixel part of #1."),
         "{read}"
     );
     agent.types(command(&read, "non canvas html"));
@@ -442,7 +442,7 @@ fn an_agent_looks_at_its_screen_mends_it_and_says_so() {
     }
     let clean = mcp.does("canvas_check", with(json!({"name":"#2"})));
     assert!(
-        clean.contains("Contrast not measured for 1 text"),
+        clean.contains("Couldn't measure contrast for 1 text element"),
         "{clean}"
     );
     let picture = |mcp: &mut common::mcp::Mcp, given| {
@@ -472,7 +472,10 @@ fn an_agent_looks_at_its_screen_mends_it_and_says_so() {
 
     let saved = agent.does(&["canvas", "screen", &canvas, "#2", "--html", html]);
     let reply = agent.types(command(&saved, "non note"));
-    assert!(reply.contains("Only the owner resolves it."), "{reply}");
+    assert!(
+        reply.contains("Only the owner can resolve the note."),
+        "{reply}"
+    );
     let notes = agent.ok(&["notes", "--canvas", &canvas]);
     let change = agent.ok(&["canvas", &canvas])["canvas"]["change"].to_string();
     assert_eq!(

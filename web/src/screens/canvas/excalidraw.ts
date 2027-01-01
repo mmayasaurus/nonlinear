@@ -412,7 +412,7 @@ export async function fileOf(all: readonly Shape[], ids: readonly string[] | nul
   const { within, most = LONGEST } = how
   const those = shapesOf(all, ids)
   const selected = within ? near(those, within) : those
-  if (within && selected.length === 0) throw new NotThere('Nothing is drawn in that area.')
+  if (within && selected.length === 0) throw new NotThere('That area is empty. Check the coordinates or choose another area.')
   const { shapes: chosen, files } = asGiven(selected, kept)
   const byId = new Map(screens.things.map((thing) => [thing.id, thing]))
   const images: Shape[] = []
