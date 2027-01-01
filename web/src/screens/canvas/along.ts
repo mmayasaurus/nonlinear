@@ -2,6 +2,7 @@ import { counted } from '../said/said.ts'
 import type { Store } from '../../store/store.ts'
 import type { ProjectLook } from '../../wire/ProjectLook.ts'
 import type { ChatDrawing } from '../../wire/ChatDrawing.ts'
+import type { HowToSave } from './excalidraw.ts'
 import { asPicture } from './picture/kind.ts'
 
 // Pictures of a canvas that isn't open, and what goes along with a message in a chat that a canvas belongs
@@ -14,8 +15,9 @@ const dataOf = (blob: Blob) => new Promise<{ type: string; data: string }>((done
   reads.readAsDataURL(blob)
 })
 
-/** The newest picture of a canvas, or of one thing on it by its number. `null`: nothing is drawn there. */
-export async function pictureOfCanvas(store: Store, canvas: number, thing: number | null, look: ProjectLook | null): Promise<{ picture: Blob; words: string; change: number } | null> {
+/** The newest picture of a canvas, or of one thing on it by its number. `null`: nothing is drawn there. `how`: what
+    is different for an agent that asked for it. */
+export async function pictureOfCanvas(store: Store, canvas: number, thing: number | null, look: ProjectLook | null, how?: Partial<HowToSave>): Promise<{ picture: Blob; words: string; change: number } | null> {
   const [its, view] = await Promise.all([import('./excalidraw.ts'), store.call({ canvas: { id: canvas, at: null } })])
   const one = thing === null ? undefined : view.things.find(({ n }) => n === thing)
   if (view.things.length === 0 || (thing !== null && !one)) return null
@@ -23,7 +25,7 @@ export async function pictureOfCanvas(store: Store, canvas: number, thing: numbe
     things: view.things,
     look,
     getScreen: (part) => store.call({ canvas_html: { canvas, thing: `#${String(part.n)}`, version: part.screen?.version ?? null, part: null } }),
-  }, one ? [one.id] : null, async (sha) => dataOf(await asPicture((await store.fetchFile(sha)).blob)))
+  }, one ? [one.id] : null, async (sha) => dataOf(await asPicture((await store.fetchFile(sha)).blob)), how)
   // Also for one screen: what is drawn on it changes without the screen itself.
   return { picture, words, change: view.canvas.change }
 }

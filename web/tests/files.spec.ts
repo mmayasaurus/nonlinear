@@ -316,7 +316,7 @@ test('a PDF has pages, words to copy and a link that only opens by asking the Ma
   const action = `/A << /S /URI /URI (${url}) >>`
   // The second link has no place on the paper. Tab must skip it.
   const link = `<< /Type /Annot /Subtype /Link /Rect [52 510 184 540] ${action} >> << /Type /Annot /Subtype /Link ${action} >>`
-  await attach(nonlinear, id, 'guide.pdf', paper(Array.from({ length: 1000 }, (_, i) => `Sheet ${String(i + 1)}`), link))
+  const { id: attachment } = await attach(nonlinear, id, 'guide.pdf', paper(Array.from({ length: 1000 }, (_, i) => `Sheet ${String(i + 1)}`), link))
   await attach(nonlinear, id, 'guide.pdf', paper(['Fleece', 'Wool'], link))
   const page = await openWindow({ path: `/issue/${id}` })
   const asks: unknown[] = []
@@ -376,6 +376,9 @@ test('a PDF has pages, words to copy and a link that only opens by asking the Ma
   await expect.poll(() => pages.evaluate((at) => at.scrollTop + at.clientHeight < at.scrollHeight)).toBe(true)
   expect(await page.locator('.pdf-page').count()).toBeLessThan(5)
   expect(await canvas.evaluate((one) => (one as HTMLCanvasElement).width)).toBe(0)
+  const found = await openWindow({ path: `/issue/${id}/file/${String(attachment)}?version=1&found=${String(attachment)}.1.145.154.422` })
+  await expect(about(found)).toContainText('Page 422 of 1000')
+  await expect(found.getByText('Sheet 422', { exact: true })).toBeInViewport()
 })
 
 test('a damaged, locked or empty PDF says which, with the usual ways to open a copy', async ({ nonlinear, openWindow }) => {

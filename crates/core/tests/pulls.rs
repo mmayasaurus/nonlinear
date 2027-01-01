@@ -63,6 +63,12 @@ fn pull(number: u32, branch: &str, at: Ms) -> SeenPull {
         state: Open,
         from: Some(REPO.into()),
         by_a_person: true,
+        work: nonlinear_core::SeenWork {
+            viewer: true,
+            author_id: Some("1".into()),
+            checks: Some((1, 0, 0)),
+            ..Default::default()
+        },
         created_at: LINKED + at * 1000,
         merged_at: None,
         closed_at: None,
@@ -797,6 +803,29 @@ fn a_title_with_another_id_ties_it_anew() {
 // ---- What moves an issue ----
 
 #[test]
+fn the_team_can_leave_a_status_alone_or_require_a_check_even_after_success() {
+    let b = bench();
+    let rules = b.store.git_work("TST").unwrap().rules;
+    let mut on = rules.clone();
+    on.on_pull.draft = nonlinear_wire::OpenMove::Progress;
+    on.on_pull.open = nonlinear_wire::OpenMove::Leave;
+    on.on_pull.merged = nonlinear_wire::MergedMove::NeedsCheck;
+    b.store
+        .merge_rules(&owner_ctx(), "TST", &rules, &on)
+        .unwrap();
+    let id = with_lines(&b, "chore", 1, 1);
+    let one = pull(7, &id, later(&b));
+    for (state, expected) in [
+        (Draft, "progress"),
+        (Open, "progress"),
+        (Merged, "needs_check"),
+    ] {
+        look(&b, &[now(&one, state, later(&b))]);
+        assert_eq!(status(&b, &id), expected);
+    }
+}
+
+#[test]
 fn opened_is_in_review() {
     let b = bench();
     let a = b.agent("agent-a", "one");
@@ -835,6 +864,58 @@ fn with_lines(b: &Bench, kind: &str, lines: usize, proven: u32) -> String {
 }
 
 #[test]
+fn a_merge_reports_whether_the_owner_approved_this_work() {
+    let b = bench();
+    let rule = b.store.git_work("TST").unwrap().rules;
+    let mut ask = rule.clone();
+    ask.who = nonlinear_wire::MergeWho::AfterYes;
+    b.store
+        .merge_rules(&owner_ctx(), "TST", &rule, &ask)
+        .unwrap();
+    for (number, change) in [
+        (1, "unchanged"),
+        (2, "commit"),
+        (3, "issue"),
+        (4, "unapproved"),
+    ] {
+        let id = b.issue("First");
+        let mut one = pull(number, &id, later(&b));
+        look(&b, slice::from_ref(&one));
+        if change != "unapproved" {
+            let view = b.store.view_issue(&id).unwrap();
+            let work = view.pulls[0].work.as_ref().unwrap();
+            let target = work.target.as_deref().unwrap();
+            b.store
+                .may_merge(&owner_ctx(), work.id, &one.commit, "main", target, true)
+                .unwrap();
+        }
+        match change {
+            "commit" => one.commit = "another".into(),
+            "issue" => one.body = format!("Fixes {}", b.issue("Second")),
+            _ => {}
+        }
+        look(&b, &[now(&one, Merged, later(&b))]);
+        let page = b.store.inbox(InboxFilter::Everything, None, 20).unwrap();
+        let report = page
+            .lines
+            .iter()
+            .find(|line| {
+                line.kind == InboxKind::PullMerged
+                    && line.pull == Some(number)
+                    && line.issue.as_deref() == Some(&id)
+            })
+            .unwrap();
+        match report.text.as_deref() {
+            None => assert_eq!(change, "unchanged"),
+            Some(warning) => assert!(
+                change != "unchanged" && warning.contains("approved"),
+                "{change}: {warning}"
+            ),
+        }
+    }
+}
+
+#[test]
 fn a_merge_tells_the_owner_which_pull_and_whether_to_check() {
     let b = bench();
     let done = with_lines(&b, "docs", 0, 0);
@@ -842,10 +923,62 @@ fn a_merge_tells_the_owner_which_pull_and_whether_to_check() {
     b.store
         .add_label(&owner_ctx(), &check, "I want to see it")
         .unwrap();
-    let one = pull(17, &done, later(&b));
+    let (view, _) = b
+        .store
+        .save_view(
+            &owner_ctx(),
+            nonlinear_wire::SavedView {
+                id: 0,
+                revision: 0,
+                team: None,
+                project: None,
+                name: "Open".into(),
+                icon: "list".into(),
+                view: json!({"v":2,"filter":[]}),
+                table: json!({}),
+            },
+        )
+        .unwrap();
+    b.store
+        .set_bell(
+            &owner_ctx(),
+            &nonlinear_wire::BellTarget::View(view),
+            nonlinear_wire::Bell::View {
+                begins: false,
+                finished: true,
+            },
+        )
+        .unwrap();
+    b.store
+        .set_pref(&owner_ctx(), "mac_notices.in_view", json!(true))
+        .unwrap();
+    let mut one = pull(17, &done, later(&b));
+    one.body = format!("Part of {done}");
     let two = pull(23, &check, later(&b));
     look(&b, slice::from_ref(&one));
     assert_eq!(b.store.numbers().unwrap().unread, 0);
+    let rule = b.store.git_work("TST").unwrap().rules;
+    let mut ask = rule.clone();
+    ask.who = nonlinear_wire::MergeWho::AfterYes;
+    b.store
+        .merge_rules(&owner_ctx(), "TST", &rule, &ask)
+        .unwrap();
+    // Approval to do part of the work doesn’t cover finishing it in the merge poll.
+    let open = b.store.view_issue(&done).unwrap().pulls[0]
+        .work
+        .clone()
+        .unwrap();
+    b.store
+        .may_merge(
+            &owner_ctx(),
+            open.id,
+            &one.commit,
+            "main",
+            open.target.as_deref().unwrap(),
+            true,
+        )
+        .unwrap();
+    one.body = format!("Fixes {done}");
     let seen = [now(&one, Merged, later(&b)), now(&two, Merged, later(&b))];
     look(&b, &seen);
     look(&b, &seen);
@@ -858,6 +991,11 @@ fn a_merge_tells_the_owner_which_pull_and_whether_to_check() {
             .collect::<Vec<_>>()
     };
     assert_eq!(lines(&done), [(InboxKind::PullMerged, Some(17), 1)]);
+    assert!(
+        page.lines.iter().any(
+            |l| l.pull == Some(17) && l.text.as_deref().is_some_and(|s| s.contains("approved"))
+        )
+    );
     assert_eq!(
         lines(&check),
         [
@@ -868,8 +1006,46 @@ fn a_merge_tells_the_owner_which_pull_and_whether_to_check() {
     let counts = b.store.numbers().unwrap();
     assert_eq!((counts.waiting, counts.unread), (1, 2));
     let notices = b.store.worth_a_notice(0, 10).unwrap();
-    assert_eq!(notices.len(), 1);
-    assert_eq!(notices[0].kind, InboxKind::NeedsYourCheck);
+    assert_eq!(
+        page.lines
+            .iter()
+            .find(|line| line.pull == Some(17))
+            .unwrap()
+            .reason
+            .as_deref(),
+        Some("Completed in “Open”")
+    );
+    assert!(
+        page.lines
+            .iter()
+            .filter(|line| line.pull == Some(23))
+            .all(|line| line.reason.is_none())
+    );
+    assert_eq!(notices.len(), 2);
+    assert!(notices.iter().any(|n| n.kind == InboxKind::PullMerged));
+    assert!(notices.iter().any(|n| n.kind == InboxKind::NeedsYourCheck));
+
+    // The last open pull closes after the merge. There is no new merge line to reuse.
+    let later_done = with_lines(&b, "docs", 0, 0);
+    let other = pull(25, &later_done, later(&b));
+    look(
+        &b,
+        &[
+            now(&pull(24, &later_done, later(&b)), Merged, later(&b)),
+            other.clone(),
+        ],
+    );
+    assert_eq!(status(&b, &later_done), "review");
+    look(&b, &[now(&other, Closed, later(&b))]);
+    assert_eq!(status(&b, &later_done), "done");
+    let last = b
+        .store
+        .inbox(InboxFilter::Happened, None, 1)
+        .unwrap()
+        .lines
+        .remove(0);
+    assert_eq!(last.kind, InboxKind::Finished);
+    assert_eq!(last.reason.as_deref(), Some("Completed in “Open”"));
 }
 
 #[test]
@@ -1337,7 +1513,7 @@ fn a_merge_goes_by_the_base_of_the_stack() {
         let repo = seen_as(REPO, Some(release));
         let since = newest_event(&b);
         assert_eq!(b.store.saw_pulls(&repo, &[merged]).unwrap(), []);
-        assert_eq!(newest_event(&b), since);
+        assert_eq!(newest_event(&b), since + 1); // Only the repository’s default branch.
     }
 }
 
@@ -1458,7 +1634,7 @@ fn another_name_for_the_main_branch_changes_nothing_that_was_merged() {
     let mut bottom = now(&one, Merged, 3);
     bottom.stack_base = Some(bottom.base.clone());
     assert_eq!(b.store.saw_pulls(&trunk, &[bottom]).unwrap(), []);
-    assert_eq!(newest_event(&b), since);
+    assert_eq!(newest_event(&b), since + 1); // Only the repository’s default branch.
     assert_eq!(status(&b, &id), "review");
     let moved = b.store.saw_pulls(&trunk, &[now(&two, Merged, 4)]).unwrap();
     assert_eq!(moved, [followed(&id, 2, "review", "needs_check")]);
@@ -2805,6 +2981,8 @@ fn what_an_agent_hears_of_a_merge_ends_with_the_next_move() {
         b.store.set_status(&owner_ctx(), &id, "todo").unwrap();
         claim(&b, &c, &id);
         b.store.done(&c.ctx(), &id, "In another way.").unwrap();
+        // No pull request for the new work. Even a chore needs a check.
+        let now_is = "needs_check";
         assert_eq!(status(&b, &id), now_is);
         let notice = b.store.notice_for(a.id).unwrap().unwrap();
         let now = match now_is {
@@ -3125,6 +3303,8 @@ fn to_ask(name: &str, known_until: Option<Ms>) -> RepoToAsk {
         whole: known_until.is_none(),
         active: false,
         known_until,
+        waiting_since: None,
+        trust_push: false,
     }
 }
 
@@ -3802,6 +3982,11 @@ fn the_history_tells_github_from_people() {
         ("pull.change", of("was opened again")),
         ("issue.status", moved("In review")),
         ("pull.change", of("was merged")),
+        (
+            "comment.add",
+            "GitHub merged somebody/something#7. 1 of 1 checks passed. 0 failed. 0 still running."
+                .into(),
+        ),
         ("issue.status", moved("Needs a check")),
     ];
     let wanted = wanted.map(|(what, words)| ["system".into(), what.into(), words]);
@@ -4237,6 +4422,7 @@ fn an_imported_address_is_only_a_link_until_the_repository_names_the_issue() {
             prefix: "TST".into(),
             name: "Test".into(),
             highest: 1,
+            estimates: None,
         }],
         statuses: vec![StatusIn {
             theirs: "s".into(),
@@ -4283,9 +4469,26 @@ fn a_claim_does_not_give_access_to_an_unlinked_repository() {
     let b = bench();
     b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
     link(&b, "OTH", &[], &[REPO]);
-    let id = b.issue("One");
+    let mut mine = new_issue("One");
+    mine.touches = vec!["shared".into()];
+    let id = create(&b, mine);
     let agent = common::edits::agent_in(&b, "agent-a", &["TST"]);
     claim(&b, &agent, &id);
+    let mut other = new_issue("Other");
+    other.team = Some("OTH".into());
+    let other_id = create(&b, other);
+    let mut theirs = pull(8, &other_id, 1);
+    theirs.work.files = Some(vec!["shared".into()]);
+    look(&b, &[theirs]);
+    let shares = |row: &nonlinear_wire::IssueRow| {
+        row.flags.iter().any(|flag| {
+        matches!(flag, nonlinear_wire::Flag::SameFiles { with } if with.contains(&other_id))
+    })
+    };
+    assert!(shares(&common::edits::row(&b, &id)));
+    assert!(!shares(
+        &b.store.issues_block(&agent.ctx(), "").unwrap().rows[0]
+    ));
     let one = pull(7, &id, 1);
     look(&b, slice::from_ref(&one));
     b.store
@@ -4298,7 +4501,13 @@ fn a_claim_does_not_give_access_to_an_unlinked_repository() {
     let view = || b.store.view_issue_for(&agent.ctx(), &id).unwrap();
     assert!(view().pulls[0].status.is_some());
     link(&b, "TST", &[REPO], &[]);
-    assert!(b.store.view_issue(&id).unwrap().pulls[0].status.is_some());
+    let owner = b.store.view_issue(&id).unwrap();
+    assert!(owner.pulls[0].status.is_some() && !owner.pulls[0].work.as_ref().unwrap().into_default);
+    let ctx = agent.ctx();
+    let find = |name| b.store.repo_for_work(&ctx, name).unwrap_err().to_string();
+    assert_eq!(find(REPO), find("a/b"));
+    let merge = b.store.to_merge(&ctx, REPO, &id, Some(7)).unwrap_err();
+    assert_eq!(merge.to_string(), find("a/b"));
     let issue = view();
     assert!(issue.pulls[0].status.is_none() && issue.pulls[0].details.is_none());
     let block = b.store.issues_block(&agent.ctx(), "").unwrap();
@@ -4373,10 +4582,128 @@ fn clean_needs_two_looks_at_the_same_commit_and_expires() {
     let before = newest_event(&b);
     see(&one, &facts);
     assert_eq!(newest_event(&b), before);
+    let merge = || b.store.to_merge(&agent.ctx(), REPO, &id, Some(7));
+    assert_eq!(merge().unwrap().commit, one.commit);
+    assert!(merge().unwrap().branch_after.is_none());
+    for kind in [
+        nonlinear_wire::PullKind::Related,
+        nonlinear_wire::PullKind::Part,
+        nonlinear_wire::PullKind::Finishes,
+    ] {
+        b.store.link_pull(&owner_ctx(), &id, REPO, 7, kind).unwrap();
+        assert_eq!(merge().is_ok(), kind != nonlinear_wire::PullKind::Related);
+    }
+    let was = b.store.git_work("TST").unwrap().repos.remove(0);
+    let mut goes = was.clone();
+    goes.remove_branch = true;
+    b.store.work_repo(&owner_ctx(), REPO, &was, &goes).unwrap();
+    assert!(merge().unwrap().branch_after.is_none());
+    let work = b.store.view_issue(&id).unwrap().pulls[0]
+        .work
+        .clone()
+        .unwrap();
+    let rule = b.store.git_work("TST").unwrap().rules;
+    let mut ask = rule.clone();
+    ask.who = nonlinear_wire::MergeWho::AfterYes;
+    b.store
+        .merge_rules(&owner_ctx(), "TST", &rule, &ask)
+        .unwrap();
+    assert!(merge().is_err());
+    let target = work.target.as_deref().unwrap();
+    let approve = || {
+        b.store
+            .may_merge(&owner_ctx(), work.id, &one.commit, "main", target, true)
+    };
+    assert!(
+        b.store
+            .may_merge(&agent.ctx(), work.id, &one.commit, "main", target, true)
+            .is_err()
+    );
+    let preview = nonlinear_wire::GitPage {
+        issue: id.clone(),
+        preview: Some((work.id, work.target.clone().unwrap())),
+        search: String::new(),
+        offset: 0,
+        limit: 5,
+    };
+    let linked = b.store.git_work_page("TST", Some(&preview)).unwrap();
+    assert_eq!(linked.links[0].1, id);
+    assert_eq!(linked.links[0].2, nonlinear_wire::PullKind::Finishes);
+    b.store
+        .link_pull(&owner_ctx(), &id, REPO, 7, nonlinear_wire::PullKind::Part)
+        .unwrap();
+    assert!(b.store.git_work_page("TST", Some(&preview)).is_err());
+    assert!(
+        approve().is_err(),
+        "The owner saw a different set of finishing links"
+    );
+    b.store
+        .link_pull(
+            &owner_ctx(),
+            &id,
+            REPO,
+            7,
+            nonlinear_wire::PullKind::Finishes,
+        )
+        .unwrap();
+    approve().unwrap();
+    assert_eq!(merge().unwrap().commit, one.commit);
+    let mut retargeted = one.clone();
+    retargeted.base = "experiment".into();
+    look(&b, slice::from_ref(&retargeted));
+    assert!(approve().is_err());
+    look(&b, slice::from_ref(&one));
+    assert!(merge().is_err());
+    approve().unwrap();
+    let withdrawn = b
+        .store
+        .may_merge(&owner_ctx(), work.id, &one.commit, "main", target, false)
+        .unwrap();
+    let trunk = RepoFacts {
+        default_branch: "experiment".into(),
+        ..self::facts(5, REPO)
+    };
+    b.store
+        .saw_pulls(&seen_as(REPO, Some(trunk)), &[retargeted])
+        .unwrap();
+    assert!(merge().is_err() && approve().is_err());
+    look(&b, slice::from_ref(&one));
+    assert!(b.store.undo(&owner_ctx(), withdrawn[0], None).is_err());
+    approve().unwrap();
+    link(&b, "TST", &[REPO], &[]);
+    link(&b, "TST", &[], &[REPO]);
+    look(&b, slice::from_ref(&one));
+    assert!(merge().is_err());
+    let again = b.store.view_issue(&id).unwrap().pulls[0]
+        .work
+        .clone()
+        .unwrap();
+    b.store
+        .may_merge(
+            &owner_ctx(),
+            work.id,
+            &one.commit,
+            "main",
+            again.target.as_deref().unwrap(),
+            true,
+        )
+        .unwrap();
     let mut pushed = one.clone();
     pushed.commit = "another".into();
     look(&b, slice::from_ref(&pushed));
     assert!(!brief().contains("Ready to merge"));
+    assert!(merge().is_err());
+    assert!(approve().is_err());
+    assert!(
+        !b.store.view_issue(&id).unwrap().pulls[0]
+            .work
+            .as_ref()
+            .unwrap()
+            .approved
+    );
+    b.store
+        .merge_rules(&owner_ctx(), "TST", &ask, &rule)
+        .unwrap();
     see(&pushed, &facts);
     assert_eq!(verdict(), PullVerdict::Waiting);
     b.clock.advance(46_000);
@@ -4410,6 +4737,14 @@ fn clean_needs_two_looks_at_the_same_commit_and_expires() {
     }
     b.store.told(agent.id, &notice).unwrap();
     assert!(b.store.notice_for(agent.id).unwrap().is_none());
+    assert_eq!(
+        b.store.view_issue(&id).unwrap().pulls[0]
+            .work
+            .as_ref()
+            .unwrap()
+            .told_at,
+        Some(b.store.now())
+    );
     facts.threads_complete = true;
     facts.details.checks[0].result = CheckResult::Passed;
     see(&pushed, &facts);
@@ -4451,5 +4786,426 @@ fn clean_needs_two_looks_at_the_same_commit_and_expires() {
             .unwrap()
             .line
             .contains("Ready to merge")
+    );
+    let mut custom = rule.clone();
+    custom.no_checks = true;
+    b.store
+        .merge_rules(&owner_ctx(), "TST", &rule, &custom)
+        .unwrap();
+    facts.details.checks.clear();
+    see(&pushed, &facts);
+    b.clock.advance(299_999);
+    see(&pushed, &facts);
+    assert!(merge().is_err());
+    b.clock.advance(1);
+    see(&pushed, &facts);
+    assert!(merge().is_ok());
+    let merged = now(&pushed, Merged, later(&b));
+    b.clock.advance(601_000);
+    look(&b, &[merged]);
+    assert_eq!(
+        count(
+            &b,
+            "SELECT count(*) FROM events WHERE after->>'what'='merged'"
+        ),
+        1
+    );
+}
+
+#[test]
+fn only_the_checks_of_the_merged_heads_can_finish_an_issue() {
+    for (at, wait, failed, expected) in [
+        (1, Some(24), false, "done"),
+        (1, Some(24), true, "needs_check"),
+        (25, Some(24), false, "needs_check"),
+        (25, None, false, "done"),
+        (2, Some(1), false, "needs_check"),
+    ] {
+        let b = bench();
+        let a = b.agent("agent-a", "one");
+        let id = with_lines(&b, "chore", 1, 1);
+        let rules = b.store.git_work("TST").unwrap().rules;
+        let mut custom = rules.clone();
+        custom.wait_hours = wait;
+        b.store
+            .merge_rules(&owner_ctx(), "TST", &rules, &custom)
+            .unwrap();
+        claim(&b, &a, &id);
+        let one = pull(7, &id, later(&b));
+        let two = pull(8, &id, later(&b));
+        look(&b, &[one.clone(), two.clone()]);
+        assert!(matches!(
+            b.store.done(&a.ctx(), &id, "All set.").unwrap(),
+            nonlinear_wire::Outcome::WaitsForMerge { .. }
+        ));
+        assert!(b.store.view_issue(&id).unwrap().claim.is_some());
+        let mut one = now(&one, Merged, later(&b));
+        one.commit = "a".repeat(40);
+        one.work.checks = Some((5, 0, 1));
+        let mut two = now(&two, Merged, later(&b));
+        if failed {
+            two.work.checks = Some((0, 1, 0))
+        }
+        look(&b, &[one.clone(), two]);
+        assert_eq!(status(&b, &id), "needs_check");
+        let mut wrong = one.clone();
+        wrong.work.checks = Some((6, 0, 0));
+        wrong.commit = "b".repeat(40);
+        look(&b, &[wrong]);
+        assert_eq!(status(&b, &id), "needs_check");
+        b.clock.advance(at * 60 * 60_000);
+        assert_eq!(
+            b.store.repos_to_ask().unwrap()[0].waiting_since,
+            wait.is_none_or(|hours| at <= i64::from(hours))
+                .then_some(one.updated_at)
+        );
+        one.work.checks = Some((6, 0, 0));
+        look(&b, &[one]);
+        assert_eq!(status(&b, &id), expected);
+    }
+}
+
+#[test]
+fn the_board_word_never_grants_trust_and_a_login_is_not_an_identity() {
+    let b = bench();
+    let a = b.agent("agent-a", "one");
+    let id = with_lines(&b, "chore", 0, 0);
+    let mut one = pull(7, &id, 1);
+    one.work.viewer = false;
+    one.work.login = Some("agent-b".into());
+    look(&b, slice::from_ref(&one));
+    let work = || {
+        b.store.view_issue(&id).unwrap().pulls[0]
+            .work
+            .clone()
+            .unwrap()
+    };
+    assert!(!work().counts);
+    let repo = b.store.repo_for_work(&a.ctx(), REPO).unwrap();
+    one.body = format!("<!-- nonlinear:{} -->", repo.board_word);
+    look(&b, slice::from_ref(&one));
+    assert!(!work().counts);
+    b.store
+        .trust_author(&owner_ctx(), REPO, "1", Some(work().id))
+        .unwrap();
+    assert!(work().counts);
+    one.work.author_id = Some("2".into());
+    look(&b, slice::from_ref(&one));
+    assert!(!work().counts);
+    assert_eq!(
+        b.store.git_work("TST").unwrap().repos[0].trusted[0].author_id,
+        "1"
+    );
+    b.store.trust_author(&owner_ctx(), REPO, "1", None).unwrap();
+    assert!(b.store.git_work("TST").unwrap().repos[0].trusted.is_empty());
+    b.store
+        .trust_author(&owner_ctx(), REPO, "2", Some(work().id))
+        .unwrap();
+    assert!(work().counts);
+    one.body = "<!-- nonlinear:another-board -->".into();
+    look(&b, &[now(&one, Merged, 3)]);
+    assert_eq!(status(&b, &id), "todo");
+    let before = count(&b, "SELECT count(*) FROM inbox WHERE kind='pull_merged'");
+    one.body.clear();
+    look(&b, &[now(&one, Merged, 3)]);
+    assert!(work().counts);
+    assert_eq!(status(&b, &id), "todo");
+    assert_eq!(
+        count(&b, "SELECT count(*) FROM inbox WHERE kind='pull_merged'"),
+        before
+    );
+}
+
+#[test]
+fn an_unclaimed_pull_warns_about_real_files_and_a_draft_keeps_the_plan() {
+    let b = bench();
+    let a = b.agent("agent-a", "one");
+    let mut new = new_issue("Planned");
+    new.touches = vec!["planned".into()];
+    let theirs = create(&b, new);
+    let mut new = new_issue("Overlap");
+    new.touches = vec!["planned".into(), "actual".into(), "Cargo.lock".into()];
+    let mine = create(&b, new);
+    // A previously unlinked draft gets its files immediately on a manual link.
+    let mut p = pull(4, "a-branch", 1);
+    p.title = "The work".into();
+    p.work.files = Some(vec!["actual".into(), "Cargo.lock".into()]);
+    let draft = now(&p, Draft, 2);
+    look(&b, slice::from_ref(&draft));
+    b.store
+        .saw_checks(
+            5,
+            &[draft],
+            [(4, nonlinear_core::PullFacts::default())].into(),
+        )
+        .unwrap();
+    assert!(
+        b.store.git_work("TST").unwrap().pulls.is_empty(),
+        "Team settings loaded the picker"
+    );
+    look(&b, &[pull(5, "another-branch", 3)]);
+    let choices = |offset, search: &str| {
+        b.store
+            .git_work_page(
+                "TST",
+                Some(&nonlinear_wire::GitPage {
+                    issue: theirs.clone(),
+                    preview: None,
+                    search: search.into(),
+                    offset,
+                    limit: 1,
+                }),
+            )
+            .unwrap()
+    };
+    let top = choices(0, "");
+    assert_eq!((top.total, top.pulls.len(), top.pulls[0].number), (2, 1, 5));
+    assert_eq!(choices(1, "").pulls[0].title, p.title);
+    assert_eq!(choices(2, "").total, 2);
+    assert_eq!(choices(0, "#4").pulls[0].title, p.title);
+    b.store
+        .link_pull(
+            &owner_ctx(),
+            &theirs,
+            REPO,
+            4,
+            nonlinear_wire::PullKind::Finishes,
+        )
+        .unwrap();
+    assert_eq!(
+        b.store.view_issue(&theirs).unwrap().pulls[0].branch,
+        p.branch
+    );
+    assert_eq!(choices(0, "").total, 1);
+    p.branch = theirs.clone();
+    let claim = || b.store.claim(&a.ctx(), &mine, false, &[]).unwrap().overlaps;
+    assert_eq!(claim()[0].files, ["actual", "planned"]);
+    look(&b, &[now(&p, Open, 3)]);
+    // Even if the team has two repositories, the plan isn't repeated in
+    // the second one once the branch locates this work in the first.
+    let second = "somebody/second";
+    link(&b, "TST", &[REPO], &[REPO, second]);
+    b.store
+        .saw_pulls(&seen_as(second, Some(facts(6, second))), &[])
+        .unwrap();
+    let shared = claim();
+    assert!(shared[0].real && shared[0].outside);
+    assert_eq!(shared[0].files, ["actual"]);
+    let brief = b.store.brief(&a.ctx(), &mine, None).unwrap();
+    assert!(
+        brief.contains(&theirs) && brief.contains("> actual"),
+        "{brief}"
+    );
+    let other = b.agent("agent-b", "two");
+    b.store.claim(&other.ctx(), &theirs, false, &[]).unwrap();
+    p.work.files = Some(vec!["planned".into()]);
+    look(&b, &[now(&p, Open, 4)]);
+    for agent in [&a, &other] {
+        let notice = b.store.notice_for(agent.id).unwrap().unwrap();
+        assert!(notice.line.contains(&mine) && notice.line.contains(&theirs));
+        b.store.told(agent.id, &notice).unwrap();
+        assert!(b.store.notice_for(agent.id).unwrap().is_none());
+    }
+    b.store.unclaim(&other.ctx(), &theirs, None).unwrap();
+    b.store
+        .link_pull(
+            &owner_ctx(),
+            &theirs,
+            REPO,
+            4,
+            nonlinear_wire::PullKind::Not,
+        )
+        .unwrap();
+    p.commit = "pushed".into();
+    look(&b, &[now(&p, Open, 4)]);
+    assert!(claim().is_empty());
+    assert!(b.store.view_issue(&theirs).unwrap().pulls.is_empty());
+}
+
+#[test]
+fn a_merge_releases_only_the_block_the_owner_made_for_that_pull() {
+    for replaced in [false, true] {
+        let b = bench();
+        let a = b.agent("agent-a", "one");
+        let first = b.issue("First");
+        let second = b.issue("Second");
+        let mut one = pull(8, &first, later(&b));
+        let mut two = pull(9, &second, later(&b));
+        one.work.files = Some(vec!["source".into()]);
+        two.work.files = one.work.files.clone();
+        look(&b, &[one.clone(), two]);
+        let id = b.store.view_issue(&first).unwrap().pulls[0]
+            .work
+            .as_ref()
+            .unwrap()
+            .id;
+        assert!(
+            b.store
+                .goes_first(&a.ctx(), &first, &second, Some(id))
+                .is_err()
+        );
+        let choose = || {
+            b.store
+                .goes_first(&owner_ctx(), &first, &second, Some(id))
+                .unwrap()
+        };
+        if !replaced {
+            b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+            choose();
+            b.store
+                .may_merge(
+                    &owner_ctx(),
+                    id,
+                    &one.commit,
+                    "main",
+                    b.store.view_issue(&first).unwrap().pulls[0]
+                        .work
+                        .as_ref()
+                        .unwrap()
+                        .target
+                        .as_deref()
+                        .unwrap(),
+                    true,
+                )
+                .unwrap();
+            trash(&b, TrashKind::Team, "TST");
+            assert_eq!(
+                count(
+                    &b,
+                    "SELECT (SELECT count(*) FROM relations WHERE until_pull IS NOT NULL)+count(*) FROM pull_requests WHERE approved IS NOT NULL"
+                ),
+                0
+            );
+            put_back(&b, TrashKind::Team, "TST");
+            choose();
+            let moved = b
+                .store
+                .move_to_team(
+                    &owner_ctx(),
+                    slice::from_ref(&first),
+                    "OTH",
+                    &BTreeMap::new(),
+                )
+                .unwrap();
+            assert_eq!(
+                count(
+                    &b,
+                    "SELECT count(*) FROM relations WHERE until_pull IS NOT NULL"
+                ),
+                0
+            );
+            b.store.undo(&owner_ctx(), moved.events[0], None).unwrap();
+        }
+        claim(&b, &a, &second);
+        choose();
+        let waiting = || {
+            b.store.view_issue(&second).unwrap().pulls[0]
+                .work
+                .as_ref()
+                .unwrap()
+                .waiting
+        };
+        assert!(waiting());
+        let mut updated = one.clone();
+        updated.work.files.as_mut().unwrap().push("more".into());
+        look(&b, &[updated]);
+        assert!(
+            b.store
+                .notice_for(a.id)
+                .unwrap()
+                .unwrap()
+                .line
+                .contains("Wait for the other pull request")
+        );
+        if !replaced {
+            let events = b
+                .store
+                .link_pull(&owner_ctx(), &first, REPO, 8, nonlinear_wire::PullKind::Not)
+                .unwrap();
+            assert!(!waiting());
+            b.store.undo(&owner_ctx(), events[0], None).unwrap();
+            assert!(waiting());
+            let mut outside = one.clone();
+            outside.work.viewer = false;
+            outside.work.login = Some("agent-b".into());
+            look(&b, &[outside]);
+            assert!(!waiting());
+            b.store
+                .trust_author(&owner_ctx(), REPO, "1", Some(id))
+                .unwrap();
+            choose();
+            let revoked = b.store.trust_author(&owner_ctx(), REPO, "1", None).unwrap();
+            assert!(!waiting());
+            b.store.undo(&owner_ctx(), revoked[0], None).unwrap();
+            assert!(!waiting());
+            look(&b, slice::from_ref(&one));
+            choose();
+            link(&b, "TST", &[REPO], &[]);
+            assert!(!waiting());
+            link(&b, "TST", &[], &[REPO]);
+            look(&b, slice::from_ref(&one));
+            choose();
+            look(&b, &[now(&one, Closed, later(&b))]);
+            assert!(!waiting());
+            look(&b, &[now(&one, Open, later(&b))]);
+            choose();
+            assert!(waiting());
+        }
+        if replaced {
+            b.store
+                .unrelate(&owner_ctx(), &first, "blocks", &second)
+                .unwrap();
+            b.store
+                .relate(&owner_ctx(), &first, "blocks", &second)
+                .unwrap();
+            assert!(choose().is_empty());
+        }
+        let blocked = || {
+            b.store
+                .view_issue(&second)
+                .unwrap()
+                .blocked_by
+                .contains(&first)
+        };
+        assert!(blocked());
+        look(&b, &[now(&one, Merged, later(&b))]);
+        assert_eq!(status(&b, &first), "needs_check");
+        assert_eq!(blocked(), replaced);
+        assert!(!waiting());
+    }
+}
+
+/// Compare the full board read, including paths from SQLite, on a quiet machine.
+#[test]
+#[ignore = "measure 200 pull requests in a release build"]
+fn two_hundred_pull_requests_with_three_hundred_paths_each() {
+    let b = bench();
+    let mut pulls = Vec::new();
+    for n in 0..200 {
+        let id = b.issue("A change");
+        let mut p = pull(n + 1, &id, later(&b));
+        let mut paths: Vec<_> = (1..300).map(|i| format!("src/{n}/file-{i}.rs")).collect();
+        paths.push(format!("src/shared/{}.rs", n / 2));
+        p.work.files = Some(paths);
+        pulls.push(p);
+    }
+    look(&b, &pulls);
+    let since = std::time::Instant::now();
+    let page = b
+        .store
+        .rows(nonlinear_core::Rows::Current { team: None })
+        .unwrap();
+    let took = since.elapsed();
+    assert_eq!(page.rows.len(), 200);
+    for row in page.rows {
+        assert!(
+            row.flags
+                .iter()
+                .any(|f| matches!(f,nonlinear_core::Flag::SameFiles{with} if with.len()==1))
+        );
+    }
+    assert!(
+        took < std::time::Duration::from_millis(100),
+        "Board read took {took:?}"
     );
 }

@@ -22,6 +22,10 @@ pub struct CodeFolder {
 #[derive(Debug, Serialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct CodeLook {
+    /// Match a merged pull request to this checkout, even if a branch name is reused.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub head: Option<String>,
     /// Nothing if a commit is checked out by itself.
     pub branch: Option<String>,
     /// A few words, such as "Compared with the main branch".

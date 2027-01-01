@@ -106,7 +106,7 @@ export function Listing({ folder, name, entries, hrefOf, settingsHref, onOpen, o
               {problem && <NotLooked onLook={onLook}>{problem}</NotLooked>}
             </>
           ) : (
-            <LongList key={name} label={name} rows={entries} first={10} onMore={onMore} problem={problem}>{table}</LongList>
+            <LongList key={name} label={name} rows={entries} keyOf={(entry) => entry.path} first={10} onMore={onMore} problem={problem}>{table}</LongList>
           )
         )}
         <p className="folder-note">

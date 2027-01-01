@@ -31,7 +31,7 @@ test('a new canvas still has Undo but cannot take another tab at the same addres
   vi.stubGlobal('Image', class { decode() { return Promise.resolve() } })
   const shown = { at: 0, author: 'owner', author_is_person: true, sha: 'a', size: 6, version: 1 }
   try {
-    renderToStaticMarkup(<FileLines file={{ id: 1, name: 'one.svg', outside: false, versions: [shown] }} shown={shown} href={href} changes={['TST-1']} />)
+    renderToStaticMarkup(<FileLines file={{ id: 1, name: 'one.svg' }} shown={shown} href={href} changes={['TST-1']} />)
     add?.()
     await vi.waitFor(() => { expect(send).toHaveBeenCalledOnce() })
     state.key = 'second'

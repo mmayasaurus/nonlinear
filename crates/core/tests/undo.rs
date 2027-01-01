@@ -254,6 +254,33 @@ fn every_kind_of_edit_goes_back_and_there_again() {
         },
         &[],
     );
+    let off = json!({"scale":"off"});
+    let shirts = json!({"scale":"shirts"});
+    says(
+        &|| {
+            drop(
+                change_it(
+                    &b,
+                    team.clone(),
+                    Field::Estimates,
+                    off.clone(),
+                    shirts.clone(),
+                )
+                .unwrap(),
+            )
+        },
+        &[],
+    );
+    let who = ["agent-a".to_owned()];
+    let vote = b
+        .store
+        .ask_for_vote(&owner_ctx(), std::slice::from_ref(&second), &who, None)
+        .unwrap()[0];
+    b.store.end_vote(&owner_ctx(), vote).unwrap();
+    says(
+        &|| drop(b.store.settle_vote(&owner_ctx(), vote).unwrap()),
+        &[],
+    );
     let cycles = b.store.cycles(Actor::Owner, "TST").unwrap();
     says(
         &|| drop(set(&b, &first, Field::Cycle, Value::Null, json!(cycles[0].id)).unwrap()),
@@ -468,6 +495,19 @@ fn every_kind_of_edit_goes_back_and_there_again() {
     time(90, false);
     says(&|| time(30, true), &[]);
 
+    common::edited::git_choices(&b, "a/b", |act| says(act, &[]));
+    says(
+        &|| {
+            b.store
+                .set_bell(
+                    &owner_ctx(),
+                    &nonlinear_wire::BellTarget::Issue(first.clone()),
+                    nonlinear_wire::Bell::Everything,
+                )
+                .unwrap();
+        },
+        &[],
+    );
     let missed: Vec<String> = all_kinds()
         .into_iter()
         .filter(|kind| can_go_back(kind) && !OF_THE_TRASH.contains(&**kind))
@@ -479,14 +519,14 @@ fn every_kind_of_edit_goes_back_and_there_again() {
 }
 
 /// Every kind of event that can be taken back, if somebody made it by hand.
-const GO_BACK: &str = "canvas.change canvas.link canvas.pick canvas.title account.rename brain.check_again_on brain.checked_by brain.text comment.body
+const GO_BACK: &str = "issue.wait_pull issue.release_pull repo.folder team.merging repo.work repo.merge_approval repo.trust pull.link canvas.change canvas.link canvas.pick canvas.title account.rename brain.check_again_on brain.checked_by brain.text comment.body
     crew.account crew.family crew.portrait crew.rename crew.strengths crew.teams
-    initiative.save cycle.dates issue.cycle team.cycles
-    automation.save issue.own issue.snooze_time owner.favorites owner.tools view.save own_field.save
+    initiative.save cycle.dates issue.cycle team.cycles team.estimates
+    automation.save issue.own issue.snooze_time owner.favorites owner.tools bell.set view.save own_field.save
     issue.area issue.description issue.done_means issue.due_on issue.estimate issue.flag
     issue.label issue.milestone issue.not_related issue.order issue.outside issue.owners issue.parent issue.priority issue.project
     issue.proof_level issue.relate issue.snooze issue.starts_on issue.status issue.stuck issue.team issue.title
-    issue.touches issue.type issue.unrelate label.color label.group label.join label.name
+    issue.touches issue.type issue.unrelate vote.settle label.color label.group label.join label.name
     label.pick_one label.unjoin owner.name owner.pause chat.keep chat.offer_choice owner.waits_for_me look.wear look.name font.name page.move project.agreement project.color project.due_on project.goal project.health project.labels
     project.lead project.look project.name project.orchestrator project.orchestrator_face
     project.orchestrator_model project.orchestrator_tuning project.priority project.shown_name
@@ -504,12 +544,12 @@ const OF_THE_TRASH: &str = "canvas.trash canvas.put_back note.trash note.put_bac
 const NOT_OFFERED: &str = "issue.create";
 
 /// And every kind that can't, or only goes along with another one.
-const STAY: &str = "canvas.new canvas.issue note.add note.answer note.issue note.place note.seen note.settle triage.told account.add account.remove ask.answer ask.new ask.over ask.reopen ask.report ask.told attachment.add
-    cycle.end house_rule.told automation.run automation.skip automation.stop automation.tell automation.undo
+const STAY: &str = "vote.ask vote.end vote.say vote.told claim.started canvas.new canvas.issue note.add note.answer note.issue note.place note.seen note.settle triage.told account.add account.remove ask.answer ask.new ask.over ask.reopen ask.report ask.told attachment.add
+    bell.arrived cycle.end house_rule.told automation.run automation.skip automation.stop automation.tell automation.undo
     import.page import.batch link.add backup.not_copied backup.second_folder board.renumber brain.add check.fail
     check.pass check.wait claim.ask_handoff claim.end claim.override claim.start claim.told clock.gap comment.add crew.add
     crew.key look.add font.add draft.set folder.name folders.ask handoff.add hooks.add hooks.take_away inbox.read label.create pref.set project.add
-    proof.add pull.change pull.new pull.verdict repo.name room.hide room.list room.read room.say room.told
+    proof.add pull.change pull.new pull.verdict repo.name repo.default_branch repo.approve room.hide room.list room.read room.say room.told
     requests.forget session.clear session.continue session.end session.lapse session.run
     session.run_end session.start session.take_over session.watch status.add team.add tokens.count update.draft update.publish
     issue.reaction issue.woke trash.empty trash.finished

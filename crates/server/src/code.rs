@@ -235,6 +235,7 @@ impl<'a> Folder<'a> {
         let files = files.collect();
         self.still_there()?;
         Ok(json!(CodeLook {
+            head: self.head.clone(),
             branch,
             compared_with,
             files,

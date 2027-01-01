@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { StatusMark } from '../../icons/marks.tsx'
+import { Words } from '../../parts/long-words.tsx'
 import { PageHead } from '../../parts/page-head.tsx'
 import { Scroller } from '../../parts/scroller.tsx'
 import { preferencesPages, type PreferencesPage } from './settings-search.ts'
@@ -88,7 +89,7 @@ export function Setting({ name, children, hint, about }: SettingProps) {
   return (
     <section className="prefs-line" aria-label={name}>
       <h2>
-        {name}
+        <Words>{name}</Words>
         {about}
       </h2>
       <div className="prefs-value">

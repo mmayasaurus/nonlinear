@@ -3,10 +3,13 @@
 
 mod asked;
 mod automation;
+mod estimates;
+pub use estimates::*;
 mod planning;
 pub use planning::*;
 mod call;
 mod canvas;
+mod canvas_shot;
 pub mod carry;
 mod chats;
 mod code;
@@ -18,6 +21,8 @@ mod hooks;
 mod house_rules;
 mod inbox;
 mod looks;
+mod merge;
+pub use merge::*;
 mod notes;
 mod offers;
 mod old_talks;
@@ -32,6 +37,7 @@ mod process;
 mod programs;
 mod project_plan;
 pub use project_plan::*;
+pub mod pull_facts;
 mod pulls;
 mod quote;
 mod reads;
@@ -51,6 +57,7 @@ mod time;
 pub use template::*;
 mod triage;
 pub use triage::*;
+mod find;
 mod tools_seen;
 mod trash;
 #[cfg(all(test, feature = "types"))]
@@ -61,10 +68,13 @@ mod views;
 mod walk;
 mod window;
 mod words;
+mod worktrees;
 pub use tools_seen::*;
+pub use worktrees::*;
 mod skills;
 pub use skills::WhenGiven;
 mod yours;
+pub use find::*;
 pub use yours::{
     FavoriteItem, FieldKind, Filled, OwnChoice, OwnField, React, Reaction, SavedView, SetFavorites,
     Snooze,
@@ -78,6 +88,7 @@ pub use call::{
     Op, OwnerOp, PLACE_HEADER, Place, Reply, RunsWith, Saved, SettingsOf, names_its_run,
 };
 pub use canvas::*;
+pub use canvas_shot::*;
 pub use chats::{
     BY_ITSELF, ChatFile, ChatFind, ChatList, ChatNews, ChatOp, ChatPage, ChatPlace, ChatPurpose,
     ChatRow, ChatSaid, ChatSent, ChatSetting, ChatState, ChatStep, ChatWait, ChatWork, ModelView,
@@ -100,7 +111,8 @@ pub use folders::{
 };
 pub use hooks::{HOOK, hook_command, hook_groups, is_hook_command};
 pub use inbox::{
-    InboxFilter, InboxKind, InboxLine, InboxPage, Numbers, ReadLines, Waiting, WorthNotice,
+    Bell, BellTarget, InboxFilter, InboxKind, InboxLine, InboxPage, Numbers, ReadLines, Waiting,
+    WorthNotice,
 };
 pub use looks::{
     ColorName, FontFile, FontJob, FontRef, Look, LookColors, LookMode, Looks, OwnFont, RowHeight,
@@ -133,7 +145,7 @@ pub use rows::{
     UndoReason, WhoChecks, WhoChecksLine,
 };
 pub use running::*;
-pub use seen::number_of;
+pub use seen::{number_of, text_mark};
 pub use server_file::{
     ACCOUNTS_FOLDER, CHALLENGE_HEADER, CREW_FILE, CREW_HIGHEST, CREW_NUMBER, EVERYDAY_FOLDER,
     FolderId, Health, LATELY_FILE, NoServer, OWNER_FILE, READ_FILE, SERVER_FILE, ServerFile,

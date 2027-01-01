@@ -107,6 +107,9 @@ pub(crate) async fn answer(
             &op,
             WindowOp::CanvasSince { .. }
                 | WindowOp::WhoWaits { .. }
+                | WindowOp::CanvasAsks
+                | WindowOp::AnswerCanvasAsk { .. }
+                | WindowOp::PointAt(_)
                 | WindowOp::Rows(_)
                 | WindowOp::FindInRooms { .. }
                 | WindowOp::RoomPage { .. }
@@ -117,6 +120,7 @@ pub(crate) async fn answer(
                 | WindowOp::HouseRules
                 | WindowOp::HouseRuleVersions { .. }
                 | WindowOp::RulesOf { .. }
+                | WindowOp::Bell(_)
                 | WindowOp::SavedViews
                 | WindowOp::Favorites
                 | WindowOp::Snoozed
@@ -164,6 +168,7 @@ pub(crate) async fn answer(
                 | WindowOp::DraftsNamed { .. }
                 | WindowOp::GitHub
                 | WindowOp::ReposToChoose
+                | WindowOp::Worktrees
                 | WindowOp::Crew
                 | WindowOp::WorkOf { .. }
                 | WindowOp::WorkStats { .. }
@@ -383,6 +388,18 @@ pub(crate) async fn answer(
             })
             .await
         }
+        WindowOp::CanvasAsks => Ok(json!(app.live.canvas_asks.open())),
+        WindowOp::AnswerCanvasAsk { ask, answer } => {
+            let counts = app.live.canvas_asks.answer(ask, answer);
+            if counts {
+                app.live.name(Part::CanvasAsks);
+            }
+            Ok(json!(counts))
+        }
+        WindowOp::PointAt(said) => {
+            app.live.canvas_asks.point_at(said);
+            Ok(Value::Null)
+        }
         WindowOp::FinishShapes {
             canvas,
             seen,
@@ -435,6 +452,7 @@ pub(crate) async fn answer(
         WindowOp::RulesOf { crew, project } => {
             at_the_store(app, move |app| value(app.store.rules_of(crew, project))).await
         }
+        WindowOp::Bell(what) => at_the_store(app, move |app| value(app.store.bell(&what))).await,
         WindowOp::SavedViews => at_the_store(app, move |app| value(app.store.saved_views())).await,
         WindowOp::Favorites => at_the_store(app, move |app| value(app.store.favorites())).await,
         WindowOp::Snoozed => at_the_store(app, move |app| value(app.store.snoozed())).await,
@@ -645,8 +663,19 @@ pub(crate) async fn answer(
             }
             value(Ok(looks))
         }).await,
+        WindowOp::Finding => at_the_store(app, |app| value(Ok(app.finder.state(app)))).await,
+        WindowOp::ChangeFinding(action) => at_the_store(app, move |app| {
+            app.finder.change(app, &ctx, action)?;
+            Ok(Value::Null)
+        }).await,
         WindowOp::SetPref { key, value: to } => {
-            at_the_store(app, move |app| value(app.store.set_pref(&ctx, &key, to))).await
+            at_the_store(app, move |app| {
+                app.store.set_pref(&ctx, &key, to)?;
+                if key.starts_with("finding.") {
+                    app.finder.refresh(app);
+                }
+                Ok(Value::Null)
+            }).await
         }
         WindowOp::SetDraft {
             key,
@@ -689,6 +718,42 @@ pub(crate) async fn answer(
         }
 
         WindowOp::GitHub => value(Ok(app.github.now(&app).await?)),
+        WindowOp::GitWork {team,page} => at_the_store(app,move |app|value(app.store.git_work_page(&team, page.as_ref()))).await,
+        WindowOp::SharedWork {issue} => at_the_store(app,move |app|value(app.store.shared_work(&issue))).await,
+        WindowOp::WhereItWouldStart {issue} => {
+            if app.is_only_looked_at() || app.is_practice() {return Ok(Value::Null)}
+            blocking(move || {
+                app.in_place()?;
+                let Some((repo,mut plan))=app.store.start_place(&issue)? else {return Ok(Value::Null)};
+                if !plan.started {
+                    let how=&app.settings.watching;
+                    let main=crate::worktrees::main_copy(how,std::path::Path::new(&plan.folder),&repo)?;
+                    plan.folder=crate::worktrees::where_to_start(how,&main,&plan.branch)?.to_str()
+                        .ok_or_else(||Refusal::invalid("Git couldn’t read this folder name. Check the working copy."))?.to_owned();
+                }
+                value(Ok(plan))
+            }).await?
+        }
+        WindowOp::ShowFolder {issue} => {
+            if app.is_only_looked_at() || app.is_practice() {return Err(Refusal::invalid("Open the issue on your working board to see its folder."))}
+            let turn=app.busy.with("show work folder")?;
+            let folder=move |app:&App| {
+                let (repo,place)=app.store.start_place(&issue)?.filter(|(_,p)|p.started)
+                    .ok_or_else(||Refusal::invalid("This claim has no work folder. Check who has the issue."))?;
+                let path=PathBuf::from(place.folder);
+                crate::worktrees::confirm_worktree(&app.settings.watching,&path,&repo,&place.branch)?;
+                Ok(path)
+            };
+            ask(&app,window,turn,folder,|desk,path|desk.show_in_finder(&path).map(|()|Value::Null)).await
+        }
+        WindowOp::Worktrees => {
+            if app.is_only_looked_at() || app.is_practice() {
+                return Ok(json!([]));
+            }
+            takes_its_time(link);
+            // Let an outstanding gh request finish even if the page closes.
+            value_of(task::spawn(crate::worktrees::list(app)).await.map_err(|_|Refusal::crashed())?)
+        }
         WindowOp::ReposToChoose => {
             takes_its_time(link);
             value(Ok(github::to_choose(&app).await?))

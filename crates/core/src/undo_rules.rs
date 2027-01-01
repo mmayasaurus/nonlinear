@@ -40,6 +40,7 @@ pub(crate) enum Way {
     Verdict,
     /// The owner is called again what they were called before.
     Called,
+    Bell,
     View,
     Favorites,
     SameTool,
@@ -47,6 +48,7 @@ pub(crate) enum Way {
     SaveField,
     Fill,
     Pause,
+    GitWork,
     OfferChoice,
     KeepConversations,
     WaitsForMe,
@@ -64,6 +66,8 @@ pub(crate) enum Way {
     Milestone,
     DiscardUpdate,
     Triage,
+    /// The result of a vote stands on the page of its issue again, or goes.
+    Settled,
     // Removing a reason must also undo the decision that came with it.
     Reason,
     /// The labels of something that had them changed when two labels were joined, or when
@@ -130,6 +134,8 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("add_team_like", Ok(())),
     ("check", Ok(())),
     ("call_owner", Ok(())),
+    ("follow", Ok(())),
+    ("view_bell", Ok(())),
     ("save_view", Ok(())),
     ("set_favorites", Ok(())),
     ("same_tool", Ok(())),
@@ -147,6 +153,19 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
         Err("Review the affected issues before repeating this change."),
     ),
     ("save_initiative", Ok(())),
+    (
+        "ask_for_vote",
+        Err("An agent may have heard of this vote already. End the vote instead."),
+    ),
+    (
+        "vote",
+        Err("You can’t undo a vote. Vote again before it ends."),
+    ),
+    (
+        "end_vote",
+        Err("The estimates were shown when this vote ended. Start another vote instead."),
+    ),
+    ("settle_vote", Ok(())),
     ("cycle_dates", Ok(())),
     ("save_template", Ok(())),
     ("save_house_rule", Ok(())),
@@ -161,6 +180,17 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
         Err("Someone may have read this update. Publish a new update to correct it."),
     ),
     ("set_triage_rule", Ok(())),
+    ("merge_rules", Ok(())),
+    ("work_repo", Ok(())),
+    ("trust_author", Ok(())),
+    ("may_merge", Ok(())),
+    ("link_pull", Ok(())),
+    ("work_folder", Ok(())),
+    ("goes_first", Ok(())),
+    (
+        "started",
+        Err("The work folder is on disk. End the claim to stop working there."),
+    ),
     ("pause", Ok(())),
     ("ask_pause", Ok(())),
     ("undo_since", Ok(())),
@@ -447,12 +477,13 @@ pub(crate) fn way(kind: &str) -> Way {
     }
     match kind {
         "canvas.change" => Way::Canvas,
-        "issue.relate" => Way::Untie,
+        "issue.relate" | "issue.wait_pull" => Way::Untie,
         "issue.not_related" => Way::NotRelated,
-        "issue.unrelate" => Way::Tie,
+        "issue.unrelate" | "issue.release_pull" => Way::Tie,
         "issue.team" => Way::Team,
         "account.rename" => Way::Account,
         "owner.name" => Way::Called,
+        "bell.set" => Way::Bell,
         "view.save" => Way::View,
         "owner.favorites" => Way::Favorites,
         "owner.tools" => Way::SameTool,
@@ -479,7 +510,14 @@ pub(crate) fn way(kind: &str) -> Way {
         "milestone.trash" => Way::PutBack,
         "milestone.put_back" => Way::Trash,
         "team.triage" => Way::Triage,
+        "vote.settle" => Way::Settled,
         "owner.pause" => Way::Pause,
+        "team.merging"
+        | "repo.work"
+        | "repo.folder"
+        | "repo.merge_approval"
+        | "repo.trust"
+        | "pull.link" => Way::GitWork,
         "chat.offer_choice" => Way::OfferChoice,
         "chat.keep" => Way::KeepConversations,
         "owner.waits_for_me" => Way::WaitsForMe,
@@ -521,6 +559,8 @@ pub(crate) fn way(kind: &str) -> Way {
         // itself does that.
         "attachment.add" | "board.renumber" | "canvas.issue" | "claim.end" | "draft.set"
         | "label.create" | "note.issue" | "session.end" | "chat.took_offer" => Way::None,
+        // The old history has no destination to check before restoring a yes.
+        "repo.approve" => Way::Never,
         _ => Way::Never,
     }
 }

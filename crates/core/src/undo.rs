@@ -255,6 +255,7 @@ pub(crate) fn reverse(
             Way::Triage => said
                 .also
                 .push((None, crate::triage::take_back(tx, &event)?)),
+            Way::Settled => said.also.push((None, crate::votes::take_back(tx, &event)?)),
             Way::Verdict => {
                 let put_back = event.kind == "comment.trash";
                 let comment = event.after["comment"]
@@ -315,6 +316,9 @@ pub(crate) fn reverse(
                 said.also.push((None, so));
                 exact.extend(mark);
             }
+            Way::GitWork => said
+                .also
+                .push((None, crate::git_work::take_back(tx, &event)?)),
             Way::OfferChoice => said
                 .also
                 .push((None, crate::offers::take_back(tx, &event)?)),
@@ -383,6 +387,7 @@ pub(crate) fn reverse(
                 said.also.push((None, so));
                 went_too.extend(more);
             }
+            Way::Bell => said.also.push((None, crate::bells::take_back(tx, &event)?)),
             Way::View => said
                 .also
                 .push((None, crate::views_saved::take_back(tx, &event)?)),

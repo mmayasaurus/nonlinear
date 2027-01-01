@@ -85,7 +85,7 @@ export function PagesMap({ ways, name, pages, more, problem, hrefOf, folded, onF
                           <Leads href={hrefOf(page)} className="docs-map-name"><Title>{page.name}</Title></Leads>
                           {isFolded && <span className="docs-map-more">{all} more inside</span>}
                         </span>
-                        {begins !== '' && <small><Title lines={1}>{begins}</Title></small>}
+                        {known.has(id) && <small><Title lines={1}>{begins || '(no text yet)'}</Title></small>}
                       </span>
                     </div>
                   </td>

@@ -14,6 +14,8 @@ interface OneOf {
 export interface PlanFactsProps {
   /** The estimate with its choices. Without it the team has none. */
   estimate?: ReactNode
+  /** How far a change of it has come, and why it wasn't taken. */
+  estimateSaid?: ReactNode
   /** A step of its project. Without it the project has none. */
   step?: OneOf | undefined
   /** Without it the team has no cycles. */
@@ -22,13 +24,13 @@ export interface PlanFactsProps {
 }
 
 /** What planning adds to the column of an issue: its size, its step and its cycle. */
-export function PlanFacts({ estimate, step, cycle, off }: PlanFactsProps) {
+export function PlanFacts({ estimate, estimateSaid, step, cycle, off }: PlanFactsProps) {
   return (
     <>
       {estimate !== undefined && (
         <div className="issue-about" data-fact="estimate">
           <dt>Estimate</dt>
-          <dd><span className="issue-value">{estimate}</span></dd>
+          <dd><span className="issue-value">{estimate}</span>{estimateSaid}</dd>
         </div>
       )}
       {step && <Chosen name="Step" {...step} off={off} />}

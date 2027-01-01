@@ -4,7 +4,7 @@
 //! Only a change moves an issue, and only if it came after the last time that somebody moved the
 //! issue by hand. How its pull requests are says nothing alone.
 
-use nonlinear_wire::PullState;
+use nonlinear_wire::{MergedMove, OpenMove, PullState};
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::claims::{self, NEEDS_CHECK, holder, status_kind};
@@ -86,7 +86,16 @@ pub(crate) struct Changed {
     /// The pull request that the history names, by its number on GitHub.
     pub pull: u32,
     pub ready_at: When,
+    pub draft_at: When,
+    pub draft_closed_at: When,
     pub left_at: When,
+}
+
+fn rules_for_issue(conn: &Connection, issue: i64) -> Result<nonlinear_wire::MergeRules, CoreError> {
+    let team = conn.query_row("SELECT team_id FROM issues WHERE id=?1", [issue], |r| {
+        r.get(0)
+    })?;
+    crate::git_work::rules(conn, team)
 }
 
 /// Moves an issue along, if what changed is a reason to.
@@ -113,29 +122,62 @@ pub(crate) fn follow(
         at.is_some_and(|at| by_hand.is_none_or(|then| at > then))
     };
     let all = those_that_count(tx.conn, issue, by_hand, restored)?;
-    let has = |what: Counts| all.iter().any(|(counts, _)| *counts == what);
+    let has = |what: Counts| all.iter().any(|(counts, _, _)| *counts == what);
     let way = Way {
         pull: Some(changed.pull),
         ..Way::default()
     };
-    if has(Counts::Ready) {
-        if !is_early || !is_newer(changed.ready_at) {
+    let on = rules_for_issue(tx.conn, issue)?.on_pull;
+    let open = if has(Counts::Ready) {
+        Some((on.open, changed.ready_at))
+    } else if has(Counts::Draft) && on.draft != OpenMove::Leave && is_newer(changed.draft_at) {
+        Some((on.draft, changed.draft_at))
+    } else {
+        None
+    };
+    if let Some((choice, when)) = open {
+        if !is_newer(when) {
             return Ok(None);
         }
-        move_issue(tx, issue, "review", way)?;
+        let target = match choice {
+            OpenMove::Leave => return Ok(None),
+            OpenMove::Review => "review",
+            OpenMove::Progress => "progress",
+        };
+        if from == target || (!is_early && before_the_pull(tx.conn, issue)?.is_none()) {
+            return Ok(None);
+        }
+        move_issue(tx, issue, target, way)?;
     } else if has(Counts::Merged) {
         // A draft is still to come.
         if has(Counts::Draft) {
             return Ok(None);
         }
         // What changed last may be another one that was closed.
-        let merged = all.iter().filter(|(counts, _)| *counts == Counts::Merged);
-        let merged = merged.map(|(_, number)| *number);
+        let merged = all
+            .iter()
+            .filter(|(counts, _, _)| *counts == Counts::Merged);
+        let ids: Vec<i64> = merged.clone().map(|(_, _, id)| *id).collect();
+        let merged = merged.map(|(_, number, _)| *number);
         let is_it = merged.clone().any(|number| number == changed.pull);
         let last = merged.max().filter(|_| !is_it);
-        finish(tx, issue, way, last.unwrap_or(changed.pull))?;
+        if on.merged == MergedMove::Leave {
+            crate::merged::evidence(tx, issue, &ids)?;
+            return Ok(None);
+        }
+        finish(
+            tx,
+            issue,
+            way,
+            last.unwrap_or(changed.pull),
+            &ids,
+            on.merged,
+        )?;
     } else {
-        if is_early || !is_newer(changed.left_at) {
+        // A draft that never moved the issue cannot undo an earlier review.
+        let draft_closed =
+            on.draft != OpenMove::Leave && !has(Counts::Draft) && is_newer(changed.draft_closed_at);
+        if !is_newer(changed.left_at) && !draft_closed {
             return Ok(None);
         }
         let Some(back) = before_the_pull(tx.conn, issue)? else {
@@ -151,13 +193,13 @@ pub(crate) fn follow(
     }))
 }
 
-/// Where an issue in review goes back to: to where it was before a pull request took it there.
+/// Where an issue goes back to: to where it was before a pull request took it there.
 /// Nothing if that isn't how it came there, because then somebody wants it there.
 fn before_the_pull(conn: &Connection, issue: i64) -> Result<Option<Status>, CoreError> {
     let sql = format!(
         "SELECT id, before ->> 'column', before ->> 'kind',
              events.kind = 'issue.status' AND after ->> 'pull' IS NOT NULL
-                 AND after ->> 'kind' = 'review'
+                 AND after ->> 'kind' IN ('progress','review')
          FROM events WHERE issue_id = ?1 AND {MOVED} ORDER BY id DESC LIMIT 1"
     );
     let last = conn.query_row(&sql, [issue], |r| {
@@ -225,7 +267,7 @@ pub(crate) fn merged_in_triage(conn: &Connection, issue: i64) -> Result<bool, Co
     let (by_hand, restored) = moved_by_hand(conn, issue)?;
     Ok(those_that_count(conn, issue, by_hand, restored)?
         .iter()
-        .any(|(what, _)| *what == Counts::Merged))
+        .any(|(what, _, _)| *what == Counts::Merged))
 }
 
 /// How each pull request that finishes an issue counts, and its number, in the repositories that
@@ -240,12 +282,12 @@ fn those_that_count(
     issue: i64,
     by_hand: Option<Ms>,
     restored: bool,
-) -> Result<Vec<(Counts, u32)>, CoreError> {
+) -> Result<Vec<(Counts, u32, i64)>, CoreError> {
     let mut statement = conn.prepare(
         "SELECT pull_requests.state, into_default, pull_requests.number, from_outside, by_a_person,
-             branch, pull_requests.repo_id
+             branch, pull_requests.repo_id,pull_requests.id
          FROM issue_pulls JOIN pull_requests ON pull_requests.id = pull_id
-         WHERE issue_id = ?1 AND kind = 'finishes'
+         WHERE issue_id = ?1 AND kind = 'finishes' AND pull_requests.counts_here
              AND (issue_pulls.by IS NULL OR pull_requests.state <> 'merged'
                  OR NOT EXISTS(SELECT 1 FROM events WHERE events.issue_id = ?1
                      AND events.kind = 'pull.change' AND events.after ->> 'missed_merge'
@@ -264,7 +306,7 @@ fn those_that_count(
         let (from_outside, by_a_person): (bool, bool) = (row.get(3)?, row.get(4)?);
         let is_own = by_a_person || is_its_branch(conn, &row.get::<_, String>(5)?, issue)?;
         let counts = Counts::of(state, row.get(1)?, from_outside || !is_own);
-        all.push((counts, row.get(2)?));
+        all.push((counts, row.get(2)?, row.get(7)?));
     }
     Ok(all)
 }
@@ -272,8 +314,16 @@ fn those_that_count(
 /// The work is in the main branch. What the issue needs then goes by the same rules as when an
 /// agent says that it is done. Whoever has it by now hasn't said so, and maybe opened another
 /// one or none at all. So its claim ends with a handoff that says what happened.
-fn finish(tx: &Tx, issue: i64, way: Way, merged: u32) -> Result<(), CoreError> {
-    let is_done = nobody_has_to_look(tx.conn, issue)?;
+fn finish(
+    tx: &Tx,
+    issue: i64,
+    way: Way,
+    merged: u32,
+    ids: &[i64],
+    target: MergedMove,
+) -> Result<(), CoreError> {
+    let proven = crate::merged::evidence(tx, issue, ids)?;
+    let is_done = target == MergedMove::Done && proven && nobody_has_to_look(tx.conn, issue)?;
     let to = if is_done { "done" } else { NEEDS_CHECK };
     claims::end_by_a_merge(tx, issue, merged, to)?;
     let way = Way {
@@ -281,8 +331,63 @@ fn finish(tx: &Tx, issue: i64, way: Way, merged: u32) -> Result<(), CoreError> {
         ..way
     };
     move_issue(tx, issue, to, way)?;
-    if !is_done && only_the_owner_checks(tx, issue, &proof_level(tx.conn, issue)?)? {
+    if !is_done && (!proven || only_the_owner_checks(tx, issue, &proof_level(tx.conn, issue)?)?) {
         inbox::tell(tx, InboxKind::NeedsYourCheck, About::issue(issue))?;
+    }
+    Ok(())
+}
+
+/// A late result may complete only the handoff made by the merge. A later
+/// choice, a new claim, a different link or a restore leaves it with the checker.
+pub(crate) fn late(tx: &Tx, issue: i64, pull: i64, number: u32) -> Result<(), CoreError> {
+    if !is_there(tx.conn, issue)?
+        || status_kind(tx.conn, issue)? != NEEDS_CHECK
+        || holder(tx.conn, issue)?.is_some()
+    {
+        return Ok(());
+    }
+    let rules = rules_for_issue(tx.conn, issue)?;
+    let since = rules.wait_hours.map_or(Ms::MIN, |hours| {
+        tx.now.saturating_sub(i64::from(hours) * 3_600_000)
+    });
+    let still_waiting=tx.conn.prepare_cached(
+        "SELECT 1 FROM events e WHERE e.issue_id=?1 AND e.kind='issue.status' AND e.actor='system'
+          AND e.after ->> 'pull' IS NOT NULL AND e.at BETWEEN ?2 AND ?3
+          AND NOT EXISTS(SELECT 1 FROM events newer WHERE newer.issue_id=e.issue_id AND newer.id>e.id
+            AND newer.kind IN ('issue.status','issue.team','claim.start','claim.end','pull.link','issue.trash'))
+          AND e.id>coalesce((SELECT CAST(value AS INTEGER) FROM settings WHERE key='pulls.restore_event'),0)")?
+        .exists(params![issue,since,tx.now])?;
+    if !still_waiting {
+        return Ok(());
+    }
+    let (by_hand, restored) = moved_by_hand(tx.conn, issue)?;
+    let all = those_that_count(tx.conn, issue, by_hand, restored)?;
+    if all
+        .iter()
+        .any(|(c, _, _)| matches!(c, Counts::Draft | Counts::Ready))
+    {
+        return Ok(());
+    }
+    let ids: Vec<i64> = all
+        .iter()
+        .filter(|(c, _, _)| *c == Counts::Merged)
+        .map(|(_, _, id)| *id)
+        .collect();
+    if ids.contains(&pull)
+        && crate::merged::evidence(tx, issue, &ids)?
+        && rules.on_pull.merged == MergedMove::Done
+        && nobody_has_to_look(tx.conn, issue)?
+    {
+        move_issue(
+            tx,
+            issue,
+            "done",
+            Way {
+                pull: Some(number),
+                unstick: true,
+                ..Way::default()
+            },
+        )?;
     }
     Ok(())
 }

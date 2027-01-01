@@ -33,6 +33,7 @@ export const canCarry = ({ layout, groupBy }: View) => layout === 'board' && gro
 
 const orderLead: Record<Exclude<SortBy, 'hand'>, string> = {
   cycle: 'Cards are sorted by cycle.',
+  estimate: 'Cards are sorted by estimate.',
   priority: 'The most urgent ones come first, so cards keep their places.',
   updated: 'The last changed ones come first, so cards keep their places.',
   created: 'The newest ones come first, so cards keep their places.',

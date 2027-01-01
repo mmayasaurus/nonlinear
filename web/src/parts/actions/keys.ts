@@ -1,20 +1,29 @@
 import { useEffect } from 'react'
 import { useHold } from './hold.ts'
+import { hasChosenText } from '../chosen-text.ts'
 import { isWrittenIn } from '../hanging.ts'
 
 const show = (at: Element) => !at.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
 const targets = '[data-actions], [data-window-tab], [data-project-id], [data-issue]'
 function rowOf(at: EventTarget | null) {
   if (!(at instanceof Element) || isWrittenIn(at, '') || at.closest('[contenteditable], .pop, .veil, .picture-editor')) return
-  const selection = window.getSelection()
-  if (selection && !selection.isCollapsed && selection.containsNode(at, true)) return
   const row = at.closest<HTMLElement>(targets)
-  if (row?.matches('header, .page-head, [role=banner]') && at.closest('a[href], button') && !at.closest('[data-action-button]')) return
+  if (!row || hasChosenText(at)) return
+  if (row.matches('header, .page-head, [role=banner]') && at.closest('a[href], button') && !at.closest('[data-action-button]')) return
   return row
 }
 
+/** Autocomplete keeps focus in the field while the arrows choose a result. */
+export function activeRow(at: Element | null) {
+  if (at instanceof HTMLInputElement && at.selectionStart === at.selectionEnd) {
+    const option = document.getElementById(at.getAttribute('aria-activedescendant') ?? '')
+    if (option?.hasAttribute('data-actions')) return option
+  }
+  return at
+}
+
 export function focusedOffer() {
-  const row = rowOf(document.activeElement)
+  const row = rowOf(activeRow(document.activeElement))
   if (row?.matches('[data-offer]')) return row
   const offer = row?.querySelector('[data-offer]')
   return offer && offer.closest(targets) === row ? offer : undefined
@@ -47,8 +56,10 @@ export function useActionKeys() {
     }
     const key = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.metaKey || event.altKey || event.ctrlKey || event.isComposing || document.querySelector('.pop, .veil')) return
-      const row = rowOf(event.target)
-      if (!row || !(event.target instanceof Element)) return
+      if (!(event.target instanceof Element)) return
+      const at = event.key === 'ArrowRight' ? event.target : activeRow(event.target)
+      const row = rowOf(at)
+      if (!row || !at) return
       if (event.key === 'ArrowRight' && !event.shiftKey) {
         // Grids already take the arrow through a line's controls, starting at its move handle.
         if (row.closest('[role=grid], [role=treegrid], [role=tablist], .calendar-day, .issue-column, header')) return
@@ -59,7 +70,7 @@ export function useActionKeys() {
       } else {
         if (row.matches('[data-project-id], [data-issue]')) return
         if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return
-        if (!show(event.target)) return
+        if (!show(at)) return
       }
       event.preventDefault()
       event.stopPropagation()

@@ -80,7 +80,7 @@ test('SettingsToday shows two groups, no top tabs, "Everything is saved", and th
   await expect(foot.getByRole('link', { name: /agent-b.*Stuck/ })).toBeVisible()
 
   // Switching pages updates the heading and current marker, never showing top tabs.
-  for (const pageName of ['Appearance', 'Backups', 'Crew', 'AI accounts', 'Hooks', 'Tools and skills'] as const) {
+  for (const pageName of ['Appearance', 'Backups', 'Finding', 'Crew', 'AI accounts', 'Hooks', 'Tools and skills'] as const) {
     await side.getByRole('link', { name: pageName, exact: true }).click()
     await expect(heading(page, pageName)).toBeVisible()
     await expect(side.getByRole('link', { name: pageName, exact: true })).toHaveAttribute('aria-current', 'page')
@@ -188,6 +188,8 @@ test('with foot and edge: arrows walk list and agents, Tab takes five stops to t
             - link "Appearance"
           - listitem:
             - link "Backups"
+          - listitem:
+            - link "Finding"
       - group "Crew and accounts":
         - heading "Crew and accounts" [level=2]
         - list:
@@ -227,6 +229,8 @@ test('with foot and edge: arrows walk list and agents, Tab takes five stops to t
   await expect(appearance).toBeFocused()
   await page.keyboard.press('ArrowDown')
   await expect(backups).toBeFocused()
+  await page.keyboard.press('ArrowDown')
+  await expect(side.getByRole('link', { name: 'Finding', exact: true })).toBeFocused()
   await page.keyboard.press('ArrowDown')
   await expect(crew).toBeFocused()
   await page.keyboard.press('End')

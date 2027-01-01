@@ -179,6 +179,10 @@ pub struct CanvasView {
     pub things: Vec<CanvasThing>,
     /// Oldest first, up to and including canvas.change.
     pub changes: Vec<CanvasChange>,
+    /// What the owner has selected on it right now. Only agents are told.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "types", ts(optional, as = "Option<Vec<crate::On>>"))]
+    pub pointing: Vec<crate::On>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
