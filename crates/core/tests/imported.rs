@@ -1532,6 +1532,7 @@ fn the_old_prefix_still_finds_its_issues() {
         prefix: "TST".into(),
         name: "Other".into(),
         highest: 0,
+        estimates: None,
     });
     imported.store.import(&owner_ctx(), d).unwrap();
     assert_eq!(
