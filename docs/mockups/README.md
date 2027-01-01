@@ -797,7 +797,7 @@ Stage 9i, Task 22b covers suggestions. Stage 7 and Stage 9f cover sharing. The t
 |---|---|
 | For a setting | `AgentsPick`, `AgentsPickDark`, `AgentsPickSmall`, `AgentsPickProject`, `AgentsPickAI`, `AgentsPickKind`, `AgentsExcept`. Search the whole list. Count each member once, even when choices overlap. |
 | Who gets work | `AgentsPickWork`, `AgentsPickOne`, `AgentsWaiting`, `AgentsPickProjectWork`, `AgentsPickTeamsWork`, `AgentsPickAIWork`, `AgentsPickKindWork`, `AgentsExceptWork`. Whoever is free gets one job. Each of them shows all runs and their plan use first. |
-| Keeping a choice | `AgentsPickTeams`, `TeamNewSmall`, `TeamSave`, `TeamChosen`, `TeamUses`, `TeamTrashUses`, `TeamGone`. Teams can have people, agents and membership rules. Issue letters wait for the first issue. |
+| Keeping a choice | `AgentsPickTeams`, `TeamNewSmall`, `TeamSave`, `AgentsPickTeamNew`, `TeamChosen`, `TeamUses`, `TeamTrashUses`, `TeamGone`. Teams can have people, agents and membership rules. Issue letters wait for the first issue. |
 | Rules, protections, permissions and knowledge | `RulePage`, `RulePagePick`, `CustomBoxGoes`, `WaysMoreNow`, `WatchWebsites`, `AgentsChange`, `AgentsMay`, `ChatGoAheadAll`, `MemoryAgents`, `AgentMayAsk` |
 | Tools, skills, plug-ins and their actions | `ToolsWhere`, `ToolOpenTwoGroups`, `ChatTools`. A change for this chat still belongs to the chat. |
 | Limits, quiet hours, pauses and bells | `TokenUse`, `QuietHours`, `PauseNew`, `AutomationBell` |

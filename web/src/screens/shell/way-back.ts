@@ -126,6 +126,9 @@ export const waysBack: Readonly<Record<ChangeName, 'goes back' | 'passed over' |
   end_claim: wentOn('Give the issue to somebody instead.'),
   // A model may have read it, or begun to answer.
   'chat new': isNew('Move it to Trash instead.'),
+  'chat lead': 'passed over',
+  'chat take_offer': 'goes back',
+  'chat leave_offer': 'goes back',
   // No page of this window shows the owner's own models yet.
   'chat mac_add': isNew(),
   'chat say': isGone,
@@ -167,13 +170,16 @@ const noWay = (op: Op): NoWay | undefined => {
 }
 
 /** `none`: it can't be taken back, and `saysNoWayBack` has the words. */
-export const wayBack = (op: Op): 'none' | 'goes back' | undefined =>
-  noWay(op) ? 'none' : (waysBack as Readonly<Record<string, unknown>>)[changeName(op)] === 'goes back' ? 'goes back' : undefined
+export function wayBack(op: Op, events?: readonly number[]): 'none' | 'goes back' | 'after answer' | undefined {
+  // Only the reply says whether accepting a proposal ended a claim.
+  if (changeName(op) === 'chat take_offer') return events === undefined ? 'after answer' : events.length === 0 ? 'none' : 'goes back'
+  return noWay(op) ? 'none' : (waysBack as Readonly<Record<string, unknown>>)[changeName(op)] === 'goes back' ? 'goes back' : undefined
+}
 
 /** What ⌘Z says of a change that can't be taken back. */
 export function saysNoWayBack(op: Op, basics: SharedBasics | undefined, calledNow?: (id: string) => string): string | undefined {
-  const way = noWay(op)
-  if (!way) return undefined
+  const way = changeName(op) === 'chat take_offer' ? waysBack.end_claim : noWay(op)
+  if (typeof way !== 'object') return undefined
   // Nobody went on from a notice of Nonlinear's own.
   if (insideOf(op)['answer'] === CLOSED) return 'Your last action was closing a notice. There’s nothing to undo.'
   const { last, why, instead } = way

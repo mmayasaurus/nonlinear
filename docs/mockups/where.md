@@ -892,7 +892,7 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `BringRemembers`, `BringRemembersDark` | Review seven lines pasted from Claude | not built | | Choose who gets each note. The email address and another person’s name start unchecked. |
 | `ChatsBringClaude` | Importing a Claude export with drop zone and missing file | not built | | |
 | `ChatsBringMac` | Local Claude Code and Codex chats found on Mac | not built | | |
-| `ChatsBringChoose`, `ChatsBringChooseDark`, `ChatsBringChooseSmall` | Picking chats to import with search and project | not built | | Project agents can search only after opt-in. |
+| `ChatsBringChoose`, `ChatsBringChooseDark`, `ChatsBringChooseSmall` | Picking chats to import with search and project | not built | | The tick counts for the chats chosen here, not for earlier or later ones. |
 | `ChatBrought`, `ChatBroughtDark`, `ChatBroughtSmall` | Imported conversation with missing picture and Go on | not built | | |
 | `ChatsNoneBring` | Empty Chats screen offering Bring in chats | not built | | |
 | `DiskImage` | macOS DMG Finder window dragging app to Applications | not built | | |
@@ -1020,6 +1020,7 @@ The shared “For” and “Who does it” controls are drawn only, including on
 | `AgentsPickTeams` | Teams in the picker | not built | agent_choices.py |  |
 | `TeamNewSmall` | New team over the picker | not built | agent_choices.py |  |
 | `TeamSave` | Save as a team | not built | agent_choices.py |  |
+| `AgentsPickTeamNew` | Back in the picker, with the new team chosen | not built | agent_choices.py |  |
 | `AgentsWaiting` | Nobody is free | not built | agent_choices.py |  |
 | `AgentsPickProject` | Agents in a project | not built | agent_choices.py |  |
 | `AgentsPickAI` | By AI or model | not built | agent_choices.py |  |

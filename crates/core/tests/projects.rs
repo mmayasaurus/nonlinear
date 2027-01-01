@@ -482,6 +482,23 @@ fn an_agent_learns_nothing_of_teams_that_it_may_not_see() {
     .unwrap();
     let a = agent_in(&b, "agent-a", &["TST"]);
     let plan = || b.store.project_plan(&a.ctx(), "Shared");
+    let give = |id| {
+        change_it(
+            &b,
+            What::Project(id),
+            Field::Orchestrator,
+            json!(null),
+            json!(a.id),
+        )
+    };
+    assert!(give(theirs).is_err());
+    give(shared).unwrap();
+    let priority = |id: &str| {
+        let edit = common::edits::edit(What::Issue(id.into()), Field::Priority, json!(0), json!(1));
+        b.store.edit(&a.ctx(), &[edit])
+    };
+    priority(&ours).unwrap();
+    assert!(priority(&hidden).is_err());
     let seen = plan().unwrap();
     assert_eq!(
         (&seen.since.added, seen.since.unseen),
@@ -513,6 +530,7 @@ fn an_agent_learns_nothing_of_teams_that_it_may_not_see() {
 
     // What lies in the trash counts nowhere, and gives nobody a way in.
     trash(&b, TrashKind::Team, "TST");
+    assert!(b.store.orchestrator(shared).unwrap().is_none());
     assert!(matches!(plan(), Err(CoreError::NotFound(_))));
     let all = b.store.project_plan(&owner_ctx(), "Shared").unwrap();
     assert_eq!((all.planned.all, all.since.added.len()), (1, 1));

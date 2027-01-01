@@ -1,14 +1,15 @@
 //! Projects: adding one, and changing its fields.
 
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 
 use crate::crew::readable_name;
 use crate::edit::{Purpose, nobody_knows};
 use crate::edit_forms::{Diff, Side, fits, object};
-use crate::edit_rules::{Kind, Rule};
+use crate::edit_rules::{Kind, Rule, rule_for};
 use crate::issues::{fits_priority, optional};
 use crate::labels::{Labels, On, note_swap, shown_now};
+use crate::orchestrator::assigned;
 use crate::people::{Person, crew_or_nobody, person};
 use crate::sizes::{LONG, NAME, SHORTER, at_most, at_most_if_any};
 use crate::teams::{of_another_team, team_id};
@@ -110,11 +111,16 @@ fn column_of(field: Field, value: &Value) -> Result<Option<(&'static str, Value)
 
 /// A value as it will be kept. See `edit::tidied`.
 pub(crate) fn tidied(field: Field, to: &Value) -> Result<Option<Value>, CoreError> {
-    if field == Field::ShownName {
-        let name = optional(to.as_str()).map(readable_name).transpose()?;
-        return Ok(Some(json!(name)));
-    }
-    Ok(column_of(field, to)?.map(|(_, value)| value))
+    let text = optional(to.as_str());
+    Ok(match field {
+        Field::ShownName => Some(json!(text.map(readable_name).transpose()?)),
+        Field::OrchestratorFace => {
+            crate::crew_settings::fits_portrait(text)?;
+            Some(json!(text))
+        }
+        Field::OrchestratorModel => Some(json!(text.map(crate::chats::model_name).transpose()?)),
+        _ => column_of(field, to)?.map(|(_, value)| value),
+    })
 }
 
 /// The name of a color as it is stored.
@@ -125,15 +131,18 @@ pub(crate) fn clean_color(color: Option<&str>) -> Result<Option<&str>, CoreError
 
 /// What is there, written as an edit takes it.
 pub(crate) fn now(conn: &Connection, project: &Thing, field: Field) -> Result<Value, CoreError> {
-    let role = orchestrator(conn, project)?;
+    let role = || assigned(conn, project.id);
     let named = |crew: Option<i64>| -> Result<Value, CoreError> {
         let person = crew.map(|id| person(conn, &json!(id))).transpose()?;
         Ok(json!(person.map(|person| person.name)))
     };
     Ok(match field {
         Field::Lead => named(project.column(conn, LEAD)?.as_i64())?,
-        Field::Orchestrator => named(role.map(|(crew, _)| crew))?,
-        Field::ShownName => json!(role.and_then(|(_, shown)| shown)),
+        Field::Orchestrator => named(role()?.map(|role| role.crew))?,
+        Field::ShownName => json!(role()?.and_then(|role| role.shown_name)),
+        Field::OrchestratorFace => json!(role()?.and_then(|role| role.face)),
+        Field::OrchestratorModel => json!(role()?.and_then(|role| role.model)),
+        Field::OrchestratorTuning => json!(role()?.map(|role| role.tuning).unwrap_or_default()),
         Field::Labels => shown_now(conn, On::Project(project.id))?,
         Field::WaitsFor => json!(crate::milestones::waits_for(conn, project.id)?),
         Field::Name => project.column(conn, "name")?,
@@ -221,25 +230,17 @@ pub(crate) fn set(
             Ok(())
         }
         Field::Orchestrator => set_orchestrator(tx, project, rule, to, purpose),
-        Field::ShownName => set_shown_name(tx, project, rule, to.as_str()),
+        Field::ShownName
+        | Field::OrchestratorFace
+        | Field::OrchestratorModel
+        | Field::OrchestratorTuning => set_role_field(tx, project, rule, *field, to),
         Field::Labels => set_labels(tx, project, rule, to),
         Field::WaitsFor => crate::milestones::set_waits_for(tx, project, rule, to, purpose),
         _ => Err(nobody_knows(project, *field)),
     }
 }
 
-/// Who gives out the work of a project, and what they are called there.
-fn orchestrator(
-    conn: &Connection,
-    project: &Thing,
-) -> Result<Option<(i64, Option<String>)>, CoreError> {
-    let sql = "SELECT crew_id, shown_name FROM project_roles
-               WHERE project_id = ?1 AND role = 'orchestrator'";
-    let role = conn.query_row(sql, [project.id], |r| Ok((r.get(0)?, r.get(1)?)));
-    Ok(role.optional()?)
-}
-
-/// Somebody else isn't called by the name that the one before had here.
+/// Somebody else doesn't inherit the name, face or settings of the one before.
 fn set_orchestrator(
     tx: &Tx,
     project: &Thing,
@@ -247,14 +248,40 @@ fn set_orchestrator(
     to: &Value,
     purpose: Purpose,
 ) -> Result<(), CoreError> {
-    let before = orchestrator(tx.conn, project)?;
-    let was = before.as_ref().map(|(crew, _)| *crew);
+    let before = assigned(tx.conn, project.id)?;
+    let was = before.as_ref().map(|role| role.crew);
     let after = crew_or_nobody(tx.conn, to)?;
     if after.as_ref().and_then(|person| person.crew) == was {
         return Ok(());
     }
     let after = after.map(|person| person.chosen_for(purpose)).transpose()?;
     let after = after.and_then(|person| person.crew);
+    if let (Some(crew), Some(team), Purpose::Change) = (after, project.team, purpose)
+        && !crate::access::can_see_parent(tx.conn, Actor::Crew(crew), team, Some(project.id))?
+    {
+        return Err(CoreError::Invalid(format!(
+            "Choose someone who can work in a team of {}.",
+            project.name
+        )));
+    }
+    // Keep the existing project.orchestrator event unchanged. On undo the role
+    // comes back first, then its settings, each in its own event.
+    if let Some(role) = &before {
+        for (field, old, empty) in [
+            (Field::OrchestratorFace, json!(role.face), Value::Null),
+            (Field::OrchestratorModel, json!(role.model), Value::Null),
+            (Field::OrchestratorTuning, json!(role.tuning), json!({})),
+        ] {
+            if old != empty {
+                let rule =
+                    rule_for(Kind::Project, field).ok_or_else(|| nobody_knows(project, field))?;
+                project
+                    .said()
+                    .field(field, old, empty)
+                    .save(tx, rule.event)?;
+            }
+        }
+    }
     tx.conn.execute(
         "DELETE FROM project_roles WHERE project_id = ?1 AND role = 'orchestrator'",
         [project.id],
@@ -268,37 +295,46 @@ fn set_orchestrator(
     let mut said = project
         .said()
         .field(Field::Orchestrator, json!(was), json!(after));
-    if let Some((_, Some(shown))) = before {
+    if let Some(shown) = before.and_then(|role| role.shown_name) {
         said = said.field(Field::ShownName, json!(shown), Value::Null);
     }
     said.save(tx, rule.event)
 }
 
-fn set_shown_name(
+fn set_role_field(
     tx: &Tx,
     project: &Thing,
     rule: &Rule,
-    to: Option<&str>,
+    field: Field,
+    to: &Value,
 ) -> Result<(), CoreError> {
-    let role = orchestrator(tx.conn, project)?;
-    let after = to.map(str::to_owned);
-    let before = role.as_ref().and_then(|(_, shown)| shown.clone());
-    if before == after {
+    let before = now(tx.conn, project, field)?;
+    if before == *to {
         return Ok(());
     }
-    if role.is_none() {
+    let (column, text) = match field {
+        Field::ShownName => ("shown_name", to.as_str().map(str::to_owned)),
+        Field::OrchestratorFace => ("face", to.as_str().map(str::to_owned)),
+        Field::OrchestratorModel => ("model", to.as_str().map(str::to_owned)),
+        Field::OrchestratorTuning => {
+            let tuning = serde_json::from_value(to.clone())?;
+            crate::chat_tuning::never_by_itself(&tuning)?;
+            ("tuning", Some(crate::chat_tuning::as_text(&tuning)?))
+        }
+        _ => return Err(nobody_knows(project, field)),
+    };
+    let sql = format!(
+        "UPDATE project_roles SET {column} = ?1 WHERE project_id = ?2 AND role = 'orchestrator'"
+    );
+    if tx.conn.execute(&sql, params![text, project.id])? == 0 {
         return Err(CoreError::Invalid(format!(
             "Nobody gives out the work of {} yet. Choose who does first.",
             project.name
         )));
     }
-    tx.conn.execute(
-        "UPDATE project_roles SET shown_name = ?1 WHERE project_id = ?2 AND role = 'orchestrator'",
-        params![after, project.id],
-    )?;
     project
         .said()
-        .field(Field::ShownName, json!(before), json!(after))
+        .field(field, before, to.clone())
         .save(tx, rule.event)
 }
 

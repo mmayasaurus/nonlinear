@@ -35,7 +35,9 @@ const roomDrafts = {
 
 /** Where the drafts are kept under a name that is put together there. */
 const byItsPlace: Partial<Record<string, { abouts: string[]; fields: string[] }>> = {
-  'screens/chats/live.tsx': { abouts: ['chat-5'], fields: [WORDS, 'picks', CODE_QUOTES_DRAFT, CHAT_NAME, INSTRUCTIONS, lineDraft('stop')] },
+  'screens/chats/live.tsx': { abouts: ['chat-5'], fields: [WORDS, 'picks', CODE_QUOTES_DRAFT, CHAT_NAME, INSTRUCTIONS, lineDraft('stop'), 'about', answerDraft(3)] },
+  'screens/plan/assign.tsx': { abouts: ['project-2'], fields: ['kind', 'name', 'who', 'face', 'place', 'model', 'effort'].map((part) => `lead ${part}`) },
+  'screens/plan/project.tsx': { abouts: ['project-2'], fields: ['lead notes', 'note 4 tick 0', 'note 4 title 0'] },
   'screens/project/plan.tsx': {
     abouts: ['project-2'],
     fields: ['update', 'update health', ...['new milestone', 'milestone 3'].flatMap((one) => ['name', 'note', 'due_on', 'due_by'].map((place) => `${one} ${place}`))],

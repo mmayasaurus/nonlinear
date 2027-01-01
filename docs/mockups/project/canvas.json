@@ -12865,6 +12865,16 @@
    "expand": "fill",
    "is_interactive": true
   },
+  "AgentsPickTeamNew.dc.html": {
+   "x": 6080,
+   "y": 269230,
+   "w": 1440,
+   "h": 900,
+   "title": "Back in the picker, the new team chosen",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
   "AgentsWaiting.dc.html": {
    "x": 0,
    "y": 270360,
@@ -15694,6 +15704,7 @@
   "AgentsPickTeams.dc.html",
   "TeamNewSmall.dc.html",
   "TeamSave.dc.html",
+  "AgentsPickTeamNew.dc.html",
   "AgentsWaiting.dc.html",
   "AgentsPickProject.dc.html",
   "AgentsPickAI.dc.html",

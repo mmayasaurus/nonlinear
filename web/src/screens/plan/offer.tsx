@@ -1,4 +1,4 @@
-import { use, useRef, useState, type RefObject } from 'react'
+import { use, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import type { IconName } from '../../icons/icons.ts'
 import { Portrait } from '../../icons/portraits.tsx'
@@ -59,6 +59,10 @@ const icons = (what: OfferView['what']): IconName =>
 
 interface OfferProps extends CardProps {
   offer: OfferView
+  reviewHref?: string | undefined
+  undone?: boolean
+  created?: number | undefined
+  after?: ReactNode
   /** The name of a crew member, by its number. */
   nameOf: (crew: number) => string
   taking: Sending | undefined
@@ -70,21 +74,22 @@ interface OfferProps extends CardProps {
 
 /** A button that the orchestrator offers. Nonlinear writes the button and what it does. What the
     orchestrator says about it stands below that, as its words. */
-export function Offer({ offer, nameOf, ...rest }: OfferProps) {
+export function Offer({ offer, nameOf, undone, created, after, ...rest }: OfferProps) {
   const { what, state } = offer
   const isOpen = state === 'open'
   // The list itself stands on the page of the plan.
-  if (isOpen && 'make_issues' in what) return null
+  if (isOpen && 'make_issues' in what && !rest.reviewHref) return null
   return (
     <li>
       {isOpen && <Open offer={offer} {...rest} />}
       <div role="status">
         {!isOpen && (
-          <Took icon={state === 'taken' ? 'check' : undefined} says={tookInWords(offer, nameOf)}>
-            {typeof state === 'object' ? state.over : offerTitle(offer)}
+          <Took icon={state === 'taken' && !undone ? 'check' : undefined} says={undone ? 'You undid this change' : tookInWords(offer, nameOf)}>
+            {typeof state === 'object' ? state.over : offerTitle(offer, created)}
           </Took>
         )}
       </div>
+      {!isOpen && after}
     </li>
   )
 }
@@ -102,7 +107,7 @@ function Took({ icon, says, children }: { icon: IconName | undefined; says: stri
   )
 }
 
-function Open({ offer, lead, face, returnTo, off, taking, leaving, onTake, onLeave }: Omit<OfferProps, 'nameOf'>) {
+function Open({ offer, lead, face, returnTo, off, taking, leaving, onTake, onLeave, reviewHref }: Omit<OfferProps, 'nameOf'>) {
   const isGoing = (taking?.isSaving ?? false) || (leaving?.isSaving ?? false)
   // The server has it, and the page doesn't show so yet.
   const [isTaken, setTaken] = useState(false)
@@ -138,7 +143,9 @@ function Open({ offer, lead, face, returnTo, off, taking, leaving, onTake, onLea
         </p>
       )}
       <div className="lead-card-acts">
-        <Button look="primary" isPending={isBusy && last !== 'leave'} isDisabled={isBusy && last === 'leave'} off={off} onPress={send('take', onTake)}>{offer.words.button}</Button>
+        {reviewHref
+          ? <Button look="primary" href={reviewHref}>Review issues…</Button>
+          : <Button look="primary" isPending={isBusy && last !== 'leave'} isDisabled={isBusy && last === 'leave'} off={off} onPress={send('take', onTake)}>{offer.words.button}</Button>}
         <Button isPending={isBusy && last === 'leave'} isDisabled={isBusy && last !== 'leave'} off={off} onPress={send('leave', onLeave)}>Leave it</Button>
       </div>
       <Refused what="Nothing was changed.">{refused}</Refused>

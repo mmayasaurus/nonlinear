@@ -490,11 +490,12 @@ test('the forecast gives the focus to Milestones when the project goes back to p
   await enter(page, /^More options/)
   await page.getByRole('radio', { name: '3 weeks' }).focus()
   // Try the key in the page itself, before the pause can end on a busy Mac.
+  const next: object = { ...planned, project: { ...planned.project, state: 'planned' } }
   const heard = await page.evaluate(async (planned) => {
     window.dispatchEvent(new CustomEvent('gallery-others', { detail: { planned } }))
     while (document.querySelector('.course-more')) await new Promise((go) => { setTimeout(go) })
     return document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'c', bubbles: true, cancelable: true }))
-  }, { ...planned, project: { ...planned.project, state: 'planned' } })
+  }, next)
   await expect(steps(page)).toBeFocused()
   expect(heard).toBe(false)
 })

@@ -28,7 +28,7 @@ def find(p, words):
             f'style="background: none; border: 0; padding: 0; min-width: 0; flex: 1"></label>')
 
 
-def picker(p, work=False, teams=False, small=False, view=""):
+def picker(p, work=False, teams=False, small=False, view="", each=False, saved=""):
     heading = "Who does it" if work else "For"
     def entry(mark, label, note="", to="", on=False):
         tag = "a" if to else "label"
@@ -70,13 +70,16 @@ def picker(p, work=False, teams=False, small=False, view=""):
             items += entry(mark, name, note, on=name in selected if people else i == 0)
     elif teams:
         chosen = "".join(f'<span style="{LINE}; gap: 5px">{p.av(n,19)}{n}</span>' for n in ("Merino", "Madder"))
-        items = (f'<div style="{LINE}; padding: 10px 7px; font-weight: 600">{chosen}{p.ic("cloud",16)}All Gemini agents</div>'
+        chosen = f'{p.ic("crew", 16)}{saved}' if saved else f'{chosen}{p.ic("cloud",16)}All Gemini agents'
+        items = (f'<div style="{LINE}; padding: 10px 7px; font-weight: 600">{chosen}</div>'
                  f'<div style="padding: 6px 8px; {EDGE}; {SMALL}; {MUT}">Teams</div>')
+        if saved:
+            items += entry(p.ic("crew", 16, MUT), saved, "3 agents", on=True)
         for team, count in [("Reviewers", "4 agents · 2 people"), ("Phone", "7 agents"), ("Docs", "3 agents · 5 people"),
                             ("Nonlinear", "9 agents · 25 people")]:
             items += entry(p.ic("crew", 16, MUT), team, count)
         items += (f'<div style="{LINE}; padding: 10px 8px">{p.ic("plus", 15, MUT)}{link("New team…", "TeamNewSmall")}'
-                  f'<span style="margin-left: auto">{link("Save as a team…", "TeamSave")}</span></div>')
+                  + ("" if saved else f'<span style="margin-left: auto">{link("Save as a team…", "TeamSave")}</span>') + '</div>')
         names = ("Merino", "Madder", "Niddy")
     else:
         items = (entry(p.ic("crew", 17, MUT), "All agents", "9") +
@@ -92,12 +95,13 @@ def picker(p, work=False, teams=False, small=False, view=""):
     if work and not single:
         runs = "1 run" if len(names) == 1 else f"{len(names)} runs"
         estimate = "about 2%" if len(names) == 7 else "less than 1%" if len(names) < 4 else "about 1%"
-        methods = "".join(f'<div style="{LINE}; min-height: 32px">{ring(i == 2)}<strong>{name}</strong>'
+        methods = "".join(f'<div style="{LINE}; min-height: 32px">{ring(i == (2 if each else 0))}<strong>{name}</strong>'
                           f'<span style="margin-left: auto; {MUT}">{detail}</span></div>'
                           for i, (name, detail) in enumerate([("Whoever is free", "First setting · one run"),
                               ("A certain agent", "One or several in turn"), ("Each of them", f"{runs} each time")]))
-        methods += (f'<p style="{SMALL}; {MUT}; margin: 2px 0 10px">That takes {estimate} of your weekly plans each time.</p>'
-                    f'<div style="{LINE}; padding-bottom: 10px; {SMALL}">If nobody is free, wait <button style="{SEC}; height: 26px">1 hour{DOWN(p, 11)}</button>'
+        if each:
+            methods += f'<p style="{SMALL}; {MUT}; margin: 2px 0 10px">That takes {estimate} of your weekly plans each time.</p>'
+        methods += (f'<div style="{LINE}; padding-bottom: 10px; {SMALL}">If nobody is free, wait <button style="{SEC}; height: 26px">1 hour{DOWN(p, 11)}</button>'
                     f'<a href="AgentsWaiting.dc.html" style="{LINK}">then tell me</a></div>')
     if single:
         items = items.replace('type="checkbox"', 'type="radio" name="agent"')
@@ -111,7 +115,8 @@ def picker(p, work=False, teams=False, small=False, view=""):
                f'{except_link}</div>'
                f'<div style="{SMALL}; {MUT}; margin: 5px 0">{", ".join(names)}</div>'
                f'<div style="{LINE}; justify-content: space-between"><span style="{SMALL}; {MUT}">{note}</span>'
-               f'<button style="{PRIM}; height: 29px">Done</button></div></div>')
+               + (f'<a href="TeamChosen.dc.html" style="{PRIM}; height: 29px">Done</a>' if saved else
+                  f'<button style="{PRIM}; height: 29px">Done</button>') + '</div></div>')
     return (f'<section role="dialog" aria-label="{heading}" style="{POP}; position: absolute; z-index: 5; '
             f'top: {60 if small else 132}px; left: 50%; transform: translateX(-36%); width: 436px; '
             f'max-height: calc(100% - {80 if small else 156}px); padding: 10px; display: flex; flex-direction: column">'
@@ -120,7 +125,7 @@ def picker(p, work=False, teams=False, small=False, view=""):
             f'<div tabindex="0" style="overflow: auto; margin: 6px 0">{items}</div>{summary}</section>')
 
 
-def pick_page(small=False, mode="Light", teams=False, new="", work=False, view=""):
+def pick_page(small=False, mode="Light", teams=False, new="", work=False, view="", each=False, saved=""):
     import rules_page as rules
     from automations import _automations_body, autoframe
     p = Page()
@@ -131,7 +136,7 @@ def pick_page(small=False, mode="Light", teams=False, new="", work=False, view="
         body += rules.every_section(p, small) + rules.protects_section(p, small, "" if teams else "Project")
         base = rules.settings_frame(p, "crew", "rules", "Rules", rules.column(body, small, wide=840),
                                     right=rules.saved(p), small=small)
-    over = picker(p, work, teams, small, view)
+    over = picker(p, work, teams, small, view, each, saved)
     if new:
         window = title(new) + (f'<div style="padding: 14px 20px 20px"><label style="{LINE}">Name'
                  f'<input value="First readers" style="flex: 1; height: 32px; padding: 0 10px; border: 1px solid var(--acc); '
@@ -140,7 +145,7 @@ def pick_page(small=False, mode="Light", teams=False, new="", work=False, view="
             window += (f'<div style="{LINE}; margin-top: 15px">{choice(p, "All Gemini agents", target="AgentsPickAI")}<a href="AgentsExcept.dc.html" style="{LINK}">Except…</a></div>'
                        f'<p style="{MUT}">Also Merino and Madder. 3 agents now. New Gemini agents join too.</p>'
                        f'<button style="{LINK}">Add people…</button>')
-        window += '</div>' + footer("You can find it in Teams.", "Cancel", f'<a href="TeamChosen.dc.html" style="{PRIM}">Save team</a>')
+        window += '</div>' + footer("You can find it in Teams.", "Cancel", f'<a href="AgentsPickTeamNew.dc.html" style="{PRIM}">Save team</a>')
         over += veil(dialog(new, 470, window), 255).replace("z-index: 3", "z-index: 6")
     return page(new or "Choose agents", p, base + over, small, mode=mode, extra_css=TICKS)
 
@@ -181,7 +186,7 @@ def team_page(state=""):
             f'<button style="{PRIM}">Add</button></div>')
     over = ""
     if state == "trash":
-        box = title("Move Reviewers to the Trash?", "These five places will need a new choice.")
+        box = title("Move Reviewers to the Trash?", "These five places will need a new choice. Until then, its rules still apply to the 4 agents in it.")
         over = veil(dialog("Move Reviewers to the Trash?", 540, box + f'<div style="padding: 16px 20px">{links}</div>' +
                     footer("Nobody gains access.", "Cancel", f'<a href="TeamGone.dc.html" style="{SEC}">Move to Trash</a>')), 180)
     return page("Teams · Reviewers", p, settings_frame(p, "crew", "teams", "Teams", column(body, wide=850).replace("overflow: hidden", "overflow: auto", 1)) + over)
@@ -190,7 +195,7 @@ def team_page(state=""):
 def team_setting(gone=False):
     import rules_page as rules
     p = Page()
-    part = (f'The team Reviewers is in the Trash. <a style="{LINK}" href="AgentsPickTeams.dc.html">Choose again</a>'
+    part = (f'The team Reviewers is in the Trash. Its rules still apply to the 4 agents that were in it. <a style="{LINK}" href="AgentsPickTeams.dc.html">Choose again</a>'
             if gone else choice(p, "First readers", target="AgentsPickTeams") +
             f'<span style="{MUT}">3 agents now · Merino, Madder and Niddy</span>')
     body = (f'<div style="{LINE}; margin-bottom: 12px">{part}</div>'
@@ -204,7 +209,8 @@ picks = [
     [("AgentsPickWork", "Who does it", lambda: pick_page(work=True), False),
      ("AgentsPickTeams", "Teams in the picker", lambda: pick_page(teams=True), False),
      ("TeamNewSmall", "New team over the picker", lambda: pick_page(teams=True, new="New team"), False),
-     ("TeamSave", "Save as a team", lambda: pick_page(teams=True, new="Save as a team"), False)],
+     ("TeamSave", "Save as a team", lambda: pick_page(teams=True, new="Save as a team"), False),
+     ("AgentsPickTeamNew", "Back in the picker, the new team chosen", lambda: pick_page(teams=True, saved="First readers"), False)],
     [("AgentsWaiting", "Nobody is free", waiting, False),
      ("AgentsPickProject", "Agents in a project", lambda: pick_page(view="project"), False),
      ("AgentsPickAI", "By AI or model", lambda: pick_page(view="ai"), False),
@@ -212,7 +218,7 @@ picks = [
      ("AgentsExcept", "Except one agent", lambda: pick_page(view="except"), False),
      ("AgentsPickOne", "A single named agent", lambda: pick_page(work=True, view="single"), False)],
     [("AgentsPickProjectWork", "Who does it · project", lambda: pick_page(work=True, view="project"), False),
-     ("AgentsPickTeamsWork", "Who does it · team", lambda: pick_page(work=True, teams=True), False),
+     ("AgentsPickTeamsWork", "Who does it · team", lambda: pick_page(work=True, teams=True, each=True), False),
      ("AgentsPickAIWork", "Who does it · AI or model", lambda: pick_page(work=True, view="ai"), False),
      ("AgentsPickKindWork", "Who does it · kind of work", lambda: pick_page(work=True, view="kind"), False),
      ("AgentsExceptWork", "Who does it · exceptions", lambda: pick_page(work=True, view="except"), False)],

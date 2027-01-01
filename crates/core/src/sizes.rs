@@ -227,7 +227,7 @@ impl List {
 }
 
 /// A number as people write it, such as `1,000`.
-fn with_commas(number: usize) -> String {
+pub(crate) fn with_commas(number: usize) -> String {
     let digits = number.to_string();
     let mut written = String::new();
     for (place, digit) in digits.chars().enumerate() {

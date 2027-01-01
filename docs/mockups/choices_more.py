@@ -118,7 +118,7 @@ def AgentsChange(scope="All agents", expanded=False):
             f'<div style="{LINE}; margin: 10px 0 18px"><a style="{LINK}" href="{toggle}.dc.html">{more}</a>'
             f'<span style="margin-left: auto; {MUT}">Also see</span>{links}</div>'
             f'{sec_h("Only you can do these")}'
-            f'<p style="line-height: 1.65">Give rights. An agent could otherwise give itself more access.<br>'
+            f'<p style="line-height: 1.65">Give rights. That includes adding an agent to a team or project that has more of them.<br>'
             f'Answer a window of the Mac. Only you can confirm what macOS asks.</p>'
             f'<a style="{LINK}" href="AgentsMay.dc.html">What agents can do without asking</a>')
     return page("What agents may change", p, settings_frame(p, "prefs", "permissions", "Permissions", column(body, wide=840).replace("overflow: hidden", "overflow: auto", 1)))

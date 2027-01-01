@@ -2290,6 +2290,7 @@ Each task has a heading of its own. The first answer is the pick.
 - For: The owner reads each way of working at a glance and changes it without writing anything technical.
 - Done: The owner can edit an “Ask an agent” step and follow research, writing and checking on the run issue.
 - Done: All thirteen links open “What agents may change in Nonlinear” in Permissions with the right scope selected in the shared “For” picker. Each change shows the effective choice, source, Default and Reset. Only the owner can grant rights or answer a Mac window.
+- Done: Whatever would give an agent more rights waits for the owner, also a change of its team, project, kind of work or AI.
 - Done: The page shows only what is needed at first, and the rest is folded.
 - Done: Each of the three ways is a row with its steps in one short line and which issues go it.
 - Done: The number of rounds can be set from 1 upward, and from 4 on a sentence says that more rounds bring more false alarms.
@@ -2304,6 +2305,7 @@ Each task has a heading of its own. The first answer is the pick.
 - For: The owner can use one choice wherever agents are picked.
 - Done: The shared picker shows who counts now, lets the owner search and exclude single agents, and keeps groups when agents join or leave a project or team.
 - Done: New team and Save as a team return with the team chosen. A setting says which members it affects.
+- Done: A team in the Trash gives nobody more: what it allowed ends, and its rules stay for those who were in it until the owner chooses again.
 - Done: “For” shows the nearest setting and its source. “Who does it” offers whoever is free, named agents in turn or each of them, with the number of runs and likely plan use before saving.
 - Done: Work with nobody free waits inside the choice and reaches Waiting on you after the set time.
 - Done: The window, non and the orchestrator use the same words and return the same choices and counts.
@@ -2454,7 +2456,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: What was chosen at the thing itself counts, else what its folder says, else its project.
 - Done: What agents can't see is in no list, search, brief or log of theirs, and nothing there is offered to them.
 - Done: An agent that may only read is refused each change in one sentence.
-- Done: Chats never inherit general project access. The owner must share the chat or explicitly enable access to imported chats in its project.
+- Done: Chats never inherit general project access. The owner must share the chat or, if it was imported, tick it for the agents of its project.
 - Done: "Share…" stands at the head of each thing and in ⌘K, and in words beside it stands what holds, such as "Agents can read it".
 - Done: "Only some…" lets the owner pick agents and groups, including AIs. Unselected agents cannot find or access the page anywhere, including search and the shared brain.
 - Done: "Send to…" sends the owner's line and a link to an agent, chat or room. The link opens the latest version of the page.
