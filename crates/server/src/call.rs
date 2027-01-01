@@ -260,6 +260,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
             ChatOp::Models => ("chat models", Shows),
             ChatOp::Open { .. } => ("open chat", Shows),
             ChatOp::List(_) => ("list chats", Shows),
+            ChatOp::Permissions => ("chat permissions", Shows),
             ChatOp::WhoWorks => ("chat programs", Shows),
             ChatOp::MacEngines => ("own engines", Shows),
             ChatOp::MacModels | ChatOp::MacRefresh => ("own models", Shows),
@@ -2026,6 +2027,11 @@ impl Asked<'_> {
                 value(Ok(done))
             }
             OwnerOp::Undo { event, anyway } => {
+                if !store.has_answered(ctx)?
+                    && let Some(question) = store.permission_undo_question(event)?
+                {
+                    crate::chats::runner::confirm_permissions(self.app, question, false)?;
+                }
                 let undone = keys.undo(store, ctx, event, anyway.as_deref())?;
                 self.app.talks.after_undo(self.app);
                 value(Ok(undone))

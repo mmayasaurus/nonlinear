@@ -92,7 +92,7 @@ pub use canvas_shot::*;
 pub use chats::{
     BY_ITSELF, ChatFile, ChatFind, ChatList, ChatNews, ChatOp, ChatPage, ChatPlace, ChatPurpose,
     ChatRow, ChatSaid, ChatSent, ChatSetting, ChatState, ChatStep, ChatWait, ChatWork, ModelView,
-    NewChat, NewChatFile, SaidBy, SaidState, Tuning,
+    NewChat, NewChatFile, PermissionSettings, SaidBy, SaidState, Tuning,
 };
 pub use code::{
     Against, CodeBuffer, CodeChange, CodeConflict, CodeDraft, CodeDrafts, CodeEdit, CodeFile,

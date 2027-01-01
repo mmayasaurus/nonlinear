@@ -30,6 +30,7 @@ import type { KnownLimits } from '../../wire/KnownLimits.ts'
 import type { MacModelView } from '../../wire/MacModelView.ts'
 import type { ModelView } from '../../wire/ModelView.ts'
 import type { Op } from '../../wire/Op.ts'
+import { ChatPermissionDialog } from '../preferences/permissions.tsx'
 import type { CommandGroup } from '../command/commands.tsx'
 import { programs } from '../crew/words.ts'
 import { useLiveAccounts } from '../crew/live-accounts.tsx'
@@ -86,7 +87,15 @@ const EMPTY_MODELS: readonly ModelView[] = []
 
 /** Commands for the currently active chat pane, read by `LiveCommandMenu` when ⌘K opens. */
 let activeCommands: (() => CommandGroup | undefined) | undefined
-export const chatCommandsNow = (): CommandGroup | undefined => activeCommands?.()
+let permissionCommand: (() => void) | undefined
+export function chatCommandsNow(): CommandGroup | undefined {
+  const group = activeCommands?.()
+  if (!permissionCommand) return group
+  return { title: group?.title ?? 'This chat', commands: [
+    { id: 'chat-permissions', words: 'Go ahead · Bypass permissions · Full Access…', icon: 'folder', onDo: permissionCommand },
+    ...group?.commands ?? [],
+  ] }
+}
 
 // ---------------------------------------------------------------- Shared live data
 
@@ -725,6 +734,15 @@ export function LiveChat({ onCopy, chat, found, takeProject, isLoading, modelPro
     [readyFiles, uploading, pictures, chat],
   )
 
+  const [permissions, showPermissions] = useState<number>()
+  const canChoose = !!page?.chat.work
+  const active = standing?.isActiveSurface ?? !children
+  useEffect(() => {
+    if (!active || !canChoose) return
+    const open = () => { showPermissions(chat) }
+    permissionCommand = open
+    return () => { if (permissionCommand === open) permissionCommand = undefined }
+  }, [active, canChoose, chat])
   const workPane = useSend()
   const openWork = (project: number | null) => { workPane.send({ window: { chats: { work_pane: { chat, project } } } }) }
   const firstWork = useEffectEvent(openWork)
@@ -817,6 +835,7 @@ export function LiveChat({ onCopy, chat, found, takeProject, isLoading, modelPro
 
   const does: ChatDoes = {
     onWork: openWork,
+    ...(canChoose && { onPermissions: () => { showPermissions(chat) } }),
     onSaveMarkdown: (words) => {
       saveMarkdown(store, chat, words).catch((error: unknown) => {
         toast({ text: 'Couldn’t save the chat.', note: error instanceof Error ? error.message : 'Try again.', wrong: true })
@@ -959,6 +978,7 @@ export function LiveChat({ onCopy, chat, found, takeProject, isLoading, modelPro
   return (
     <>
       <ChatBody {...props}>{children}</ChatBody>
+      {permissions === chat && canChoose && <ChatPermissionDialog row={page.chat} close={() => { showPermissions(undefined) }} />}
       {copying && <NewChat justTalk
         {...{ models, accounts, companyKeys, keyPrices, more, isLoading, modelProblem, off, onSignIn, onManageKeys, onAddKey }}
         isPending={startCopy.isSaving}

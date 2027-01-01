@@ -1070,3 +1070,75 @@ async fn codex_needs_its_own_workspace_choice_and_answers_one_request_at_a_time(
             .is_some_and(|row| row["words"] == "inside")
     );
 }
+
+#[tokio::test]
+async fn time_that_ends_while_the_program_runs_makes_the_next_step_ask() {
+    for (program, script) in [
+        ("claude", include_str!("../stand-ins/claude")),
+        ("codex", include_str!("../stand-ins/codex")),
+    ] {
+        check_expiry(program, script).await;
+    }
+}
+
+async fn check_expiry(program: &str, script: &str) {
+    use nonlinear_server::{WorkAnswer, WorkChoice};
+    let desk = Arc::new(StandIn::with_work_pane(|pane| {
+        let choice = if pane.choices.contains(&WorkChoice::Start) {
+            WorkChoice::Start
+        } else if pane.choices.contains(&WorkChoice::Confirm) {
+            WorkChoice::Confirm
+        } else if pane.choices == [WorkChoice::Risky] {
+            WorkChoice::Risky
+        } else if pane.choices.contains(&WorkChoice::Decline) {
+            WorkChoice::Decline
+        } else {
+            WorkChoice::Deny
+        };
+        Some(WorkAnswer {
+            choice,
+            reason: String::new(),
+        })
+    }));
+    let (s, page, home) = with_desk(program, script, 1, desk.clone());
+    let (project, tree) = project_folder(&s, &desk, &home);
+    let chat = begin(&s, &page).await;
+    let pane = |project: Option<i64>| chats(json!({"work_pane":{"chat":chat, "project":project}}));
+    s.call(&page, pane(Some(project))).await.ok();
+    let key = format!("chat-context.work.permission.chat.{chat}");
+    let until = s.store.now() + 60_000;
+    s.call(
+        &page,
+        json!({"window":{"set_chat_context":{"key":key,"from":null,"to":until}}}),
+    )
+    .await
+    .ok();
+    assert_eq!(
+        page_of(&s, &page, chat).await["chat"]["work"]["until"],
+        until
+    );
+    fs::write(home.path().join("mark-work"), "").unwrap();
+    s.call(&page, say(chat, "wait for expiry")).await.ok();
+    let waiting = home.path().join("waiting");
+    tokio::time::timeout(Duration::from_secs(15), async {
+        while !waiting.exists() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    s.clock.advance(60_000);
+    fs::write(home.path().join("elapsed"), "").unwrap();
+    may_i(&s, &page, chat).await;
+    assert_eq!(
+        fs::read_to_string(home.path().join("restarted")).unwrap(),
+        fs::read_to_string(waiting).unwrap()
+    );
+    assert_eq!(
+        page_of(&s, &page, chat).await["chat"]["work"]["expired"],
+        true
+    );
+    s.call(&page, pane(None)).await.ok();
+    ended(&s, chat).await;
+    assert!(!tree.join("worked").exists());
+}

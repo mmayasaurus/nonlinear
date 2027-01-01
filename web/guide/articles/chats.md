@@ -14,7 +14,7 @@ Open `screen:/chats` from the sidebar, with `key:chats`, or through `key:command
 
 ## Good to know
 
-- Nonlinear asks programs to answer without tools. **Work in a project** comes later.
+- Nonlinear asks programs to answer without tools. In the trial app, you can choose **Work in a project** and set [Permissions](guide:permissions).
 - In `screen:/crew/models`, choose `button:Add a model` for Splash, llama.cpp or a running program like Ollama or LM Studio. Local models have no memory of their own.
 - Choose `button:Bring in conversations…` and select copies from a file or pasted text. Originals stay untouched. Choose `button:Go on from here…` in a copy to start a new draft.
 - Set a time limit in `screen:/crew/conversations`. Review how many copies would move to [Trash](guide:trash). You can include chats begun here too.

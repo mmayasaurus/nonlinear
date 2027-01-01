@@ -5,12 +5,16 @@ import { WORD_COUNT } from '../docs/word-count.ts'
 import { tellings } from './telling.ts'
 
 /** The pages of Preferences, shared by `all.ts`, the settings list, and each page's head. */
-export const preferencesPages = { general: 'General', look: 'Appearance', backups: 'Backups', practice: 'Practice', finding: 'Finding', docs: 'Docs' } as const
+export const preferencesPages = { general: 'General', look: 'Appearance', permissions: 'Permissions', backups: 'Backups', practice: 'Practice', finding: 'Finding', docs: 'Docs' } as const
 export type PreferencesPage = keyof typeof preferencesPages
 
 /** Searchable words and settings for each page of Preferences, standing beside its pages so
     changes to switches, fonts, themes, or settings stay in one place. */
 export const preferencesSearch: Readonly<Record<PreferencesPage, SettingsPageMeta>> = {
+  permissions: {
+    words: ['agents', 'without asking', 'project access'],
+    settings: [{ id: 'permissions', name: 'What agents can do without asking', words: ['ask me before anything', 'ask me for the risky things', 'go ahead', 'bypass permissions', 'full access'] }],
+  },
   general: {
     words: ['preferences', 'settings', 'mac'],
     settings: [

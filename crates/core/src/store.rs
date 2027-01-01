@@ -1269,6 +1269,7 @@ fn housekeeping(tx: &Tx) -> Result<(), CoreError> {
         crate::cycles::advance(tx, None)?;
     }
     crate::snooze::wake_due(tx)?;
+    crate::permissions::expire(tx)?;
     crate::votes::end_due(tx)?;
     claims::catch_up(tx)?;
     match pending {

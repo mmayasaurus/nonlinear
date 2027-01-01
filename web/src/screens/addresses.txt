@@ -33,6 +33,7 @@
 /preferences/finding
 /preferences/general
 /preferences/look
+/preferences/permissions
 /preferences/practice
 /project/1
 /project/1/brain

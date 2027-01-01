@@ -598,11 +598,13 @@ fn row_of(r: &Row) -> rusqlite::Result<ChatRow> {
             model: model.unwrap_or_default(),
         },
     };
+    let model: String = r.get(5)?;
     Ok(ChatRow {
+        ai: crate::permissions::family(place, &model).map(str::to_owned),
         id: r.get(0)?,
         name: r.get(1)?,
         place,
-        model: r.get(5)?,
+        model,
         used_at: r.get(6)?,
         // Only the server knows more.
         state: ChatState::Quiet,

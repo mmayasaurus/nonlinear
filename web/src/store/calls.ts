@@ -1,3 +1,4 @@
+import type { PermissionSettings } from '../wire/PermissionSettings.ts'
 import type { CodeBuffer } from '../wire/CodeBuffer.ts'
 import type { CodeDrafts } from '../wire/CodeDrafts.ts'
 import type { CodeHits } from '../wire/CodeHits.ts'
@@ -338,6 +339,7 @@ interface ChatAnswers extends Record<Name<ChatOp>, unknown> {
   model: null
   rename: null
   usual: null
+  permissions: PermissionSettings
   who_works: number[]
   mac_engines: EngineView[]
   bring_look: BringPreview | null
@@ -766,6 +768,7 @@ const windowKinds = {
     model: 'changes',
     rename: 'changes',
     usual: 'changes',
+    permissions: 'looks',
     who_works: 'looks',
     mac_engines: 'looks',
     bring_look: 'once',

@@ -93,7 +93,7 @@ interface Kept {
 }
 const keep = (sample: Sample): Kept => ({
   page: asked.has('may')
-    ? { ...sample.page, chat: { ...sample.page.chat, work: { project: 1, path: '/worktree', branch: 'main', own_copy: true, folder: 'worktree', asking: true, mode: 'Ask me before anything' } } }
+    ? { ...sample.page, chat: { ...sample.page.chat, work: { project: 1, path: '/worktree', branch: 'main', own_copy: true, folder: 'worktree', asking: true, expired: false, mode: 'Ask me before anything' } } }
     : sample.page,
   drafts: sample.typed === undefined ? {} : { [WORDS]: { from: '', text: sample.typed } },
   files: sample.files ?? [], saving: {}, second: {}, known: asked.has('two') ? sample.page : undefined, sample, piece: 0,

@@ -378,6 +378,59 @@ impl App {
     }
 }
 
+// Opening settings must not start a program, ask it about a sign-in, or call a provider.
+// Prefer the model names already offered for each account. Until the first catalog is
+// available, use the programs configured here and installed on this Mac.
+fn permission_settings(app: &App) -> Result<nonlinear_wire::PermissionSettings, CoreError> {
+    use nonlinear_core::permissions::family;
+    let mut ais = std::collections::BTreeSet::new();
+    let places = app.settings.places.as_ref();
+    let catalogs = {
+        let book = app.talks.book();
+        book.models
+            .iter()
+            .filter_map(|m| match m.place {
+                ChatPlace::Account { .. } => Some((m.place, family(m.place, &m.name))),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    for account in app.store.accounts()? {
+        let program = account.program;
+        if app.asked.signed_out(program, account.id) {
+            continue;
+        }
+        let place = ChatPlace::Account {
+            program,
+            account: account.id,
+        };
+        let mut known = catalogs
+            .iter()
+            .filter(|(p, _)| *p == place)
+            .filter_map(|(_, ai)| *ai)
+            .peekable();
+        if known.peek().is_some() {
+            ais.extend(known);
+        } else if places.is_some_and(|p| p.has(program))
+            && let Some(ai) = family(place, "")
+        {
+            ais.insert(ai);
+        }
+    }
+    for (id, model, _) in app.store.key_picks()? {
+        if let Some(ai) = family(ChatPlace::Key { id }, &model) {
+            ais.insert(ai);
+        }
+    }
+    if let Some(model) = app.store.mac_models()?.iter().find(|m| !m.is_away) {
+        ais.extend(family(ChatPlace::Mac { model: model.id }, &model.name));
+    }
+    Ok(nonlinear_wire::PermissionSettings {
+        can_work: runner::trial(app),
+        ais: ais.into_iter().map(str::to_owned).collect(),
+    })
+}
+
 pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Refusal> {
     let talks = &app.talks;
     let store = &app.store;
@@ -386,7 +439,7 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
             let mut list = store.chats(find)?;
             let book = talks.book();
             for row in &mut list.chats {
-                book.fill_row(row);
+                book.fill_row(app, row);
             }
             drop(book);
             return Ok(json!(list));
@@ -401,7 +454,7 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
                 result => result?,
             };
             let book = talks.book();
-            book.fill_row(&mut page.chat);
+            book.fill_row(app, &mut page.chat);
             if let Some((at, limit)) = book.limits.get(chat) {
                 page.limit = Some(limit.clone());
                 page.limit_at = Some(*at);
@@ -418,6 +471,7 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
             }
             return Ok(json!(page));
         }
+        ChatOp::Permissions => return Ok(json!(permission_settings(app)?)),
         ChatOp::WhoWorks => return Ok(json!(talks.book().running.keys().collect::<Vec<_>>())),
         ChatOp::Models => {
             if talks.book().paused || app.is_only_looked_at() {
@@ -758,9 +812,9 @@ fn keep_chat(app: &App) -> Option<Duration> {
 }
 
 impl Book {
-    fn fill_row(&self, row: &mut nonlinear_wire::ChatRow) {
+    fn fill_row(&self, app: &App, row: &mut nonlinear_wire::ChatRow) {
         row.state = self.state(row.id);
-        row.work = self.work.get(&row.id).map(|work| work.view(&self.rights));
+        row.work = self.work.get(&row.id).map(|work| work.view(app));
     }
 
     fn state(&self, chat: i64) -> ChatState {
@@ -1235,6 +1289,7 @@ fn begin(app: &Arc<App>, chat: i64, request: Request) {
         let mut book = talks.book();
         if book.running.get(&chat).is_some_and(|r| {
             reload
+                || work.as_ref().is_some_and(|w| w.needs_restart(app))
                 || r.program.has_ended()
                 || initial.as_ref().is_ok_and(|now| now.context != r.context)
         }) {
@@ -1356,6 +1411,7 @@ fn begin(app: &Arc<App>, chat: i64, request: Request) {
                 let account = account.as_ref().ok_or(TalkError::SignIn)?;
                 let mut working = run.clone();
                 working.their_id = work.session(run.context);
+                work.starting(app);
                 provider.start_work(account, &working, &stop, work.clone())
             } else {
                 match (run.place, provider) {
@@ -1866,7 +1922,7 @@ pub(crate) fn heard(app: &Arc<App>, chat: i64, id: i64, heard: Heard) -> bool {
                     a.append(&mut words);
                     return true;
                 }
-                Heard::TurnEnded | Heard::Stopped(_) => {
+                Heard::TurnEnded | Heard::Stopped(_) | Heard::PermissionsEnded => {
                     let _ = ack.try_send(true);
                 }
                 Heard::Ended(_) | Heard::Problem(_) | Heard::Tool(_) | Heard::SignedOut => {
@@ -1890,6 +1946,9 @@ pub(crate) fn heard(app: &Arc<App>, chat: i64, id: i64, heard: Heard) -> bool {
     {
         return false;
     }
+    let resume = matches!(heard, Heard::PermissionsEnded)
+        && book.work.contains_key(&chat)
+        && book.running.get(&chat).is_some_and(|r| !r.retire);
     let mut wait = None;
     let end = match heard {
         Heard::Started { their_id, model } => {
@@ -1972,6 +2031,12 @@ pub(crate) fn heard(app: &Arc<App>, chat: i64, id: i64, heard: Heard) -> bool {
             SaidState::Failed("The reply is too long. Ask for a shorter reply.".into())
         }
         Heard::TurnEnded => SaidState::Whole,
+        Heard::PermissionsEnded => {
+            if let Some(answer) = book.answers.get_mut(&chat) {
+                answer.note = Some("Go ahead ended. The next step needs your permission.".into());
+            }
+            SaidState::Stopped
+        }
         Heard::Stopped(why) => {
             if let Some(answer) = book.answers.get_mut(&chat) {
                 answer.note = Some(match answer.note.take() {
@@ -2017,7 +2082,7 @@ pub(crate) fn heard(app: &Arc<App>, chat: i64, id: i64, heard: Heard) -> bool {
                 .into(),
         ),
     };
-    if end != SaidState::Whole {
+    if end != SaidState::Whole && !resume {
         cancel(&mut book, chat);
     }
     let retire = end != SaidState::Whole || book.running.get(&chat).is_some_and(|run| run.retire);
@@ -2041,6 +2106,40 @@ pub(crate) fn heard(app: &Arc<App>, chat: i64, id: i64, heard: Heard) -> bool {
     }
     if finish(app, chat, end).is_err() {
         save_failed(app);
+    } else if resume && !app.talks.book().paused && !app.asked.is_over() {
+        // Resume the same conversation, never replay an already executed command.
+        // A newer queued message already starts the next turn in the stricter mode.
+        let owner = Ctx {
+            actor: nonlinear_core::Actor::Owner,
+            session: None,
+            request_id: None,
+        };
+        match app.store.chat_resume(&owner, chat) {
+            Ok((Some(answer), waiting)) if waiting.is_empty() => {
+                // finish can leave no running chat. The clock can have gone away
+                // while chat_resume saved the new answer. Start it under the queue lock.
+                let mut book = app.talks.book();
+                book.enqueue(
+                    chat,
+                    Request::Again {
+                        answer,
+                        go_on: true,
+                    },
+                );
+                if let Err(wait) = book.clock(app) {
+                    drop(book);
+                    failed(app, chat, wait, SaidState::Stopped);
+                }
+            }
+            Err(_) => app.talks.book().set(
+                app,
+                chat,
+                ChatState::Waits(ChatWait::Problem(
+                    "Go ahead ended. Press Continue to resume the chat.".into(),
+                )),
+            ),
+            _ => (),
+        }
     }
     drop(one);
     app.talks.book().wake();

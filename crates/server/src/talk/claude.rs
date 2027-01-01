@@ -657,6 +657,7 @@ fn receive(
                 let name = request["tool_name"].as_str().ok_or_else(invalid)?;
                 let input = &request["input"];
                 let (asks, _) = step(name).ok_or_else(invalid)?;
+                let running = calls.has_running();
                 let call = calls.ask(use_id).ok_or_else(invalid)?;
                 if !requests.insert(request_id.to_owned())
                     || call.name != name
@@ -666,11 +667,20 @@ fn receive(
                     return Err(invalid());
                 }
                 let ended = || stop.load(Ordering::SeqCst) || link.closed();
+                let restart =
+                    work.needs_restart(to.app.upgrade().as_deref().ok_or(TalkError::Failed)?);
+                if restart && !running {
+                    return Ok(Heard::PermissionsEnded);
+                }
                 let preview = memory.and_then(|dir| work.memory_write(dir, name, input));
                 if preview.is_none() && !to.send(Heard::Step(asks)) {
                     return Err(TalkError::Failed);
                 }
-                let answer = work.permit(to, name, input, preview.as_ref(), ended)?;
+                let answer = if restart {
+                    Err("Go ahead ended. Wait for the running step to finish.".into())
+                } else {
+                    work.permit(to, name, input, preview.as_ref(), ended)?
+                };
                 if answer.is_ok()
                     && let Some(words) = &preview
                 {

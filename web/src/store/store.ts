@@ -1838,6 +1838,8 @@ export class Store {
     this.#saveDraft(key)
   }
 
+  readonly preferences = () => this.#seen.prefs
+
   readonly pref = (key: string): JsonValue | undefined => this.#seen.prefs.get(key)
 
   /** Keeps what somebody writes, from the first letter on. `shown` is what the field showed

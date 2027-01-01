@@ -886,17 +886,24 @@ fn empty(
     going.all_chosen(tx.conn, chosen)?;
     for (kind, scope) in [
         (TrashKind::Chat, "chat"),
+        (TrashKind::Team, "team"),
         (TrashKind::Project, "project"),
         (TrashKind::Crew, "agent"),
     ] {
         for id in going.of(kind) {
             for mode in ["work", "talk"] {
-                for field in ["memory", "rules", "ask"] {
+                for field in ["memory", "rules", "ask", "permission"] {
                     tx.conn.execute(
                         "DELETE FROM prefs WHERE key=?1",
                         [format!("chat-context.{mode}.{field}.{scope}.{id}")],
                     )?;
                 }
+            }
+            if kind == TrashKind::Project {
+                tx.conn.execute(
+                    "DELETE FROM prefs WHERE key GLOB ?1",
+                    [format!("{}project.{id}.ai.*", crate::permissions::PREFIX)],
+                )?;
             }
             if kind == TrashKind::Chat {
                 tx.conn.execute(

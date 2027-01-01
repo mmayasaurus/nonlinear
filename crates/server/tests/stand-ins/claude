@@ -72,6 +72,12 @@ for line in sys.stdin:
         send(type="system", subtype="init", model="model-1", apiKeySource="none",
              permissionMode="auto" if text == "wrong mode" else "default",
              cwd=os.getcwd(),tools=["Read","Edit","Write","Bash"],mcp_servers=[])
+        if text == "wait for expiry":
+            import time
+            (home / "waiting").write_text(session)
+            while not (home / "elapsed").exists(): time.sleep(.01)
+        elif (home / "elapsed").exists():
+            (home / "restarted").write_text(session if "--resume" in args else "new")
         tool = "Bash"
         command = "echo test\n\u202ehidden" if text != "different" else "echo other"
         args_in = dict(command=command)

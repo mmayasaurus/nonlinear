@@ -1675,7 +1675,15 @@ pub(crate) async fn answer(
             }
         }
         WindowOp::SetChatContext { key, from, to } => {
-            at_the_store(app, move |app| value(app.store.set_chat_context(&ctx, &key, &from, &to))).await
+            takes_its_time(link);
+            blocking(move || {
+                app.in_place()?;
+                if !app.store.has_answered(&ctx)? && let Some(question) = app.store.permission_question(&key, &from, &to)? {
+                    crate::chats::runner::confirm_permissions(&app, question, key == nonlinear_core::permissions::APPLY)?;
+                }
+                app.in_place()?;
+                value(app.store.set_chat_context(&ctx, &key, &from, &to))
+            }).await?
         }
         WindowOp::SameTool { pair, same } => {
             at_the_store(app, move |app| value(app.store.same_tool(&ctx, &pair, same))).await

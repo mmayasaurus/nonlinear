@@ -1,15 +1,19 @@
 import { useRef, type ComponentType, type ReactNode } from 'react'
+import { clockNow } from '../../parts/clock.ts'
 import { Picker } from '../../parts/picker.tsx'
 import { Refused } from '../../parts/refused.tsx'
-import { useBasics, useNotNow, usePrefValue, useSend } from '../../store/hooks.tsx'
+import { useAnswer, useBasics, useNotNow, usePreferences, usePrefValue, useSend } from '../../store/hooks.tsx'
 import type { AiProgram } from '../../wire/AiProgram.ts'
 import type { ChatRow } from '../../wire/ChatRow.ts'
 import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
+import { isLimited } from '../crew/agent-draft.ts'
 import { About } from '../said/about.tsx'
 import { useUndoing } from '../shell/undoing.tsx'
 import './context.css'
 
-interface Level {
+export interface Level {
+  ai?: string | undefined
+  team?: number | undefined
   project?: number | undefined
   agent?: number | undefined
   chat?: number | undefined
@@ -26,7 +30,7 @@ type Field = keyof typeof labels
 const codex = 'Codex keeps one memory for your whole account on this Mac, so something it learns in one project can come up in another. You can turn it off for a project, but a project can’t have its own.'
 const claude = 'Claude Code keeps a separate memory for each repository.'
 
-function useChange(key: string, value: JsonValue) {
+export function useChange(key: string, value: JsonValue, message = 'Chat settings changed.') {
   const undoing = useUndoing()
   const { send, isSaving, refused } = useSend(undoing.sent)
   const off = useNotNow()
@@ -36,9 +40,10 @@ function useChange(key: string, value: JsonValue) {
     off: off ?? (isSaving ? 'Saving…' : undefined),
     refused,
     onOpenChange: (open: boolean) => { if (open) opened.current = value },
-    change: (to: Choice | number) => {
-      send({ window: { set_chat_context: { key, from: opened.current, to } } }, (events) => {
-        if (events?.length) undoing.changed('Chat settings changed.', events, [])
+    change: (to: JsonValue, from = opened.current, done?: () => void) => {
+      send({ window: { set_chat_context: { key, from, to } } }, (events) => {
+        if (events?.length) undoing.changed(message, events, [])
+        done?.()
       })
     },
   }
@@ -51,29 +56,82 @@ export interface SettingProps {
   children?: ReactNode
 }
 
-function useLayer(key: string, source: string) {
-  const raw = usePrefValue(key) ?? null
-  const value = typeof raw === 'string' && Object.hasOwn(names, raw) ? raw as Choice : undefined
-  return { key, raw, value, source }
+export const conflictKey = 'chat-context.match'
+const explicit = (raw: JsonValue) => raw !== null && raw !== 'above'
+const expired = (raw: JsonValue, now: number) => raw === 'expired' || (typeof raw === 'number' && raw <= now)
+
+// The same ordering as Levels::resolve. Compare the deadline for two timed grants.
+function rank(value: JsonValue, now: number) {
+  if (expired(value, now)) return 0
+  if (value === 'ask' || value === 'off' || value === 'always') return 1
+  if (value === 'risky' || value === 'read' || value === 'follow') return 2
+  return typeof value === 'number' ? value : Number.POSITIVE_INFINITY
 }
 
-// The same order as ChatContext::read. Each field has its own nearest explicit choice.
-function useSetting({ level: { project, agent, chat }, works, field }: SettingProps) {
-  const base = `chat-context.${works ? 'work' : 'talk'}.${field}.`
-  const all = useLayer(base + 'all', 'all agents')
-  const inProject = useLayer(`${base}project.${String(project)}`, 'this project')
-  const forAgent = useLayer(`${base}agent.${String(agent)}`, 'this agent')
-  const here = useLayer(`${base}chat.${String(chat)}`, 'this chat')
-  const first: Choice = field === 'ask' ? 'follow' : works ? 'app' : 'off'
+function chooseAI(here: JsonValue, ai: JsonValue, rule: JsonValue, now: number) {
+  if (!explicit(ai)) return false
+  if (!explicit(here)) return true
+  if (expired(here, now) || expired(ai, now)) return expired(ai, now)
+  return rule === 'ai' || (rule !== 'project' && rank(ai, now) < rank(here, now))
+}
+
+export function useAIs() {
+  const { answer, problem } = useAnswer({ window: { chats: 'permissions' } }, { parts: ['chats', 'crew'] })
+  const ais = answer?.ais ?? []
+  const off = problem ?? (answer?.can_work ? undefined : answer ? 'Comes later' : 'Loading…')
+  return { ais, off }
+}
+
+export function useLayers({ project, agent, chat, team, ai }: Level, base: string, allName: string) {
+  const prefs = usePreferences()
+  const { projects, teams, crew } = useBasics()
+  const permissions = base === 'chat-context.work.permission.'
+  const now = clockNow()
+  function layer(scope: string, source: string) {
+    const key = base + scope
+    return { key, raw: prefs.get(key) ?? null, source }
+  }
+  const all = layer('all', allName)
+  const byAI = ai && layer('ai.' + ai, ai)
   const layers = [all]
-  if (project !== undefined) layers.push(inProject)
-  if (agent !== undefined) layers.push(forAgent)
-  if (chat !== undefined) layers.push(here)
-  const layer = layers.pop() ?? all
-  const parent = layers.reverse().find(({ value }) => value && value !== 'above') ?? all
-  const current = layer.value ?? (layer === all ? first : 'above')
-  const inherited = layer === all ? undefined : { value: parent.value ?? first, source: parent.source }
-  return { ...layer, current, inherited }
+  if (team !== undefined) layers.push(layer(`team.${String(team)}`, 'this team'))
+  if (permissions && team === undefined && (agent !== undefined || project !== undefined || chat !== undefined)) {
+    const member = crew.find((one) => one.id === agent)
+    const projectTeam = projects.find((one) => one.id === project)?.team
+    const choices = teams.filter((one) => member ? !isLimited(member) || member.teams.includes(one.prefix) : one.prefix === projectTeam)
+      .map((one) => layer(`team.${String(one.id)}`, one.name))
+      .filter(({ raw }) => explicit(raw))
+      .sort((a, b) => rank(a.raw, now) - rank(b.raw, now))
+    if (member && isLimited(member) && member.teams.length === 0) {
+      layers.push({ key: '', raw: 'ask', source: 'no available team' })
+    } else if (choices[0]) layers.push(choices[0])
+  }
+  if (project !== undefined) layers.push(layer(`project.${String(project)}`, 'this project'))
+  if (byAI) {
+    const local = layers.slice(1).reverse().find(({ raw }) => explicit(raw))
+    if (layers.length === 1 || (local?.key !== '' && chooseAI(local?.raw ?? null, byAI.raw, prefs.get(conflictKey) ?? null, now))) layers.push(byAI)
+    if (permissions && project !== undefined) layers.push(layer(`project.${String(project)}.ai.${ai}`, `${ai} in this project`))
+  }
+  if (agent !== undefined) layers.push(layer(`agent.${String(agent)}`, 'this agent'))
+  if (chat !== undefined) layers.push(layer(`chat.${String(chat)}`, 'this chat'))
+  const own = layers.pop() ?? all
+  const parent = layers.reverse().find(({ raw }) => explicit(raw)) ?? all
+  return { ...own, parent: own === all ? undefined : parent }
+}
+
+function MemoryByAI() {
+  const { ais } = useAIs()
+  if (ais.length <= 1) return null
+  return <details><summary>By AI</summary>{ais.map((ai) => <details key={ai}><summary>{ai}</summary><ContextDefaults ai={ai} /></details>)}</details>
+}
+
+function useSetting({ level, works, field }: SettingProps) {
+  const { key, raw, parent } = useLayers(level, `chat-context.${works ? 'work' : 'talk'}.${field}.`, 'all agents')
+  const first: Choice = field === 'ask' ? 'follow' : works ? 'app' : 'off'
+  const choice = (value: JsonValue, fallback: Choice) => typeof value === 'string' && Object.hasOwn(names, value) ? value as Choice : fallback
+  const current = choice(raw, parent ? 'above' : first)
+  const inherited = parent && { value: choice(parent.raw, first), source: parent.source }
+  return { key, raw, current, inherited }
 }
 
 function Setting(props: SettingProps) {
@@ -173,6 +231,7 @@ export function CrewContext({ control }: { control?: ComponentType<SettingProps>
     <section className="crew-context" data-setting="chat-context">
       <h2>Memory and rules for all agents</h2>
       <ContextDefaults control={control} />
+      {!control && <MemoryByAI />}
     </section>
   )
 }
@@ -198,11 +257,11 @@ export function ChatContext({ row }: { row: ChatRow }) {
         </div>
       )}
       {missing ? <p>This agent is no longer available. Memory and rule files are off. Choose another agent or No agent to change these settings.</p> :
-        <Pair level={{ project: row.work?.project, agent, chat: row.id, program }} works={!!row.work} />}
+        <Pair level={{ project: row.work?.project, agent, ai: row.ai, chat: row.id, program }} works={!!row.work} />}
       {program === 'claude' && <p>{claude}</p>}
       {program === 'codex' && <><SharedMemory /><p>Memories stay off until you turn them on in Codex.</p></>}
       <p>Changes take effect with your next message. Anything already in the chat stays there.</p>
-      {row.work && <p>To allow more, open the mode below the message box and choose Memory and rule files.</p>}
+      {row.work && <p>To allow more, open Project access… and choose Memory and rule files.</p>}
       <h3>What it can do</h3>
       <p>Helpers, skills, MCP servers and hooks · Not in Nonlinear yet</p>
     </section>

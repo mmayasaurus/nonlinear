@@ -50,6 +50,7 @@ import { useOwnKeys } from './own-keys.ts'
 import { moveOn, nameOfFocus, placeOf, staysHere } from './places.ts'
 import { ChoicesBelow, entryNow, find, isAt, keepInEntry, readEntry, Router, useAddress, useGo, useTabs } from './router.tsx'
 import { addressOf, agentPage, entryOf, homeOf, listOf, isAlways, isBuilt, lookUp, nameOf, reachOf, teamOf, type Built, type Known, type Leads, type Line } from './screen.ts'
+import { useAIs } from '../chats/context.tsx'
 import { afterNavigation, bringSetting, buildSettingsGroups, isSettingsScreen, onShiftFrom, readReturnPlace, settingsTarget, type ReturnPlace, type SettingHit, type SettingTarget } from './settings-find.ts'
 import { SettingsSide } from './settings-side.tsx'
 import { ICONS, NARROWEST, ShiftGroup, Sidebar, type SideFold, useSmallWindow, WIDEST } from './sidebar.tsx'
@@ -918,7 +919,11 @@ function LiveOnShift({ compact, offered, team, shiftFold, isSmall, returnTo }: P
 /** Connects SettingsSide to the store's live crew and "Waiting on you" count while in settings. */
 function LiveSettingsSide({ offered, team, shiftFold, current, onBack, onChoose, width, isUsual, onWidth }: LiveSettingsSideProps) {
   const agents = useOnShift(offered, team)
-  const groups = useMemo(() => buildSettingsGroups(offered), [offered])
+  const { ais } = useAIs()
+  const groups = useMemo(() => buildSettingsGroups(offered).map((group) => ({
+    ...group, pages: group.pages.flatMap((page) => page.id === 'permissions' && ais.length > 1
+      ? [page, { id: 'by-ai', name: 'By AI', href: page.href + '?group=ai' }] : [page]),
+  })), [offered, ais.length])
   const waitingLine = offered.find(({ address }) => address === '/waiting')
   const waitingHref = waitingLine && entryOf(waitingLine, team)
   return (

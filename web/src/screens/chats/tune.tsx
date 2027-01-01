@@ -60,7 +60,7 @@ interface TuneProps {
   more: MoreOfModel | undefined
   writing: Drafting
   saving: ChatSaving
-  does: Pick<ChatDoes, 'onUsual' | 'onMoney' | 'onWork'>
+  does: Pick<ChatDoes, 'onUsual' | 'onMoney' | 'onWork' | 'onPermissions'>
   isOpen: boolean
   onOpen: (isOpen: boolean) => void
   /** Another model for this chat. */
@@ -120,7 +120,7 @@ export function Tune(props: TuneProps) {
             hasDraft={writing.drafts[INSTRUCTIONS] !== undefined}
             textButton={button}
             onText={() => { setText(true) }}
-            onWork={() => { close(); props.does.onWork?.(null) }}
+            onWork={() => { close(); if (props.does.onPermissions) props.does.onPermissions(); else props.does.onWork?.(null) }}
             onOther={() => { close(); props.onOther() }}
             onFine={() => { close(); props.onFine() }}
           />

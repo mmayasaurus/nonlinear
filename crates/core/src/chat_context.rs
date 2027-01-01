@@ -25,6 +25,137 @@ pub enum MemoryAsk {
     Always,
 }
 
+#[path = "chat_permissions.rs"]
+pub mod permissions;
+
+struct Levels {
+    chat: i64,
+    agent: Option<i64>,
+    project: Option<i64>,
+    ai: Option<String>,
+}
+
+// Lower means stricter. A timed grant ends before a permanent one.
+fn rank(value: &Value) -> (u8, i64) {
+    match value.as_str() {
+        Some("expired") => (0, 0),
+        Some("ask" | "off" | "always") => (1, 0),
+        Some("risky" | "read" | "follow") => (2, 0),
+        _ => (3, value.as_i64().unwrap_or(i64::MAX)),
+    }
+}
+
+impl Levels {
+    fn read(
+        conn: &Connection,
+        row: &ChatRow,
+        project: Option<i64>,
+    ) -> Result<Option<Self>, CoreError> {
+        let agent = pref(conn, &format!("chat-context.agent.{}", row.id))?
+            .and_then(|id| id.as_i64())
+            .or(row.lead_crew)
+            .filter(|&id| id != 0);
+        // Losing a stricter agent must not uncover a wider grant.
+        for (scope, id) in [("agent", agent), ("project", project)] {
+            if let Some(id) = id
+                && !active(conn, scope, id)?
+            {
+                return Ok(None);
+            }
+        }
+
+        Ok(Some(Self {
+            chat: row.id,
+            agent,
+            project,
+            ai: row.ai.clone(),
+        }))
+    }
+
+    fn resolve(
+        &self,
+        conn: &Connection,
+        mode: &str,
+        field: &str,
+        now: Ms,
+    ) -> Result<(String, Value), CoreError> {
+        let at = |scope: String| -> Result<Option<(String, Value)>, CoreError> {
+            let value = pref(conn, &format!("chat-context.{mode}.{field}.{scope}"))?;
+            Ok(value.filter(|v| v != "above").map(|v| {
+                let expired = field == "permission" && v.as_i64().is_some_and(|until| until <= now);
+                (scope, if expired { json!("expired") } else { v })
+            }))
+        };
+        if let Some(choice) = at(format!("chat.{}", self.chat))? {
+            return Ok(choice);
+        }
+        if let Some(agent) = self.agent
+            && let Some(choice) = at(format!("agent.{agent}"))?
+        {
+            return Ok(choice);
+        }
+        let work = field == "permission";
+        if work
+            && let (Some(project), Some(ai)) = (self.project, &self.ai)
+            && let Some(choice) = at(format!("project.{project}.ai.{ai}"))?
+        {
+            return Ok(choice);
+        }
+        let mut local = if let Some(project) = self.project {
+            at(format!("project.{project}"))?
+        } else {
+            None
+        };
+        if work && local.is_none() {
+            let teams = if let Some(agent) = self.agent {
+                let teams = crate::teams::available(conn, Some(agent))?;
+                if teams.is_empty() {
+                    return Ok((format!("agent.{agent}"), json!("ask")));
+                }
+                teams.into_iter().map(|(id, _)| id).collect()
+            } else if let Some(project) = self.project {
+                vec![conn.query_row(
+                    "SELECT team_id FROM projects WHERE id=?1",
+                    [project],
+                    |r| r.get::<_, i64>(0),
+                )?]
+            } else {
+                Vec::new()
+            };
+            for team in teams {
+                if let Some(choice) = at(format!("team.{team}"))?
+                    && local
+                        .as_ref()
+                        .is_none_or(|(_, v)| rank(&choice.1) < rank(v))
+                {
+                    local = Some(choice);
+                }
+            }
+        }
+        if let Some(ai) = &self.ai
+            && let Some(by_ai) = at(format!("ai.{ai}"))?
+        {
+            let Some(here) = local else { return Ok(by_ai) };
+            // An expired choice is a stop at its original level, including ties.
+            let tie = pref(conn, permissions::MATCH)?;
+            let use_ai = if here.1 == "expired" || by_ai.1 == "expired" {
+                by_ai.1 == "expired"
+            } else {
+                match tie.as_ref().and_then(Value::as_str) {
+                    Some("project") => false,
+                    Some("ai") => true,
+                    _ => rank(&by_ai.1) < rank(&here.1),
+                }
+            };
+            return Ok(if use_ai { by_ai } else { here });
+        }
+        if let Some(here) = local {
+            return Ok(here);
+        }
+        Ok(at("all".into())?.unwrap_or_else(|| ("all".into(), json!(first(mode, field)))))
+    }
+}
+
 impl ChatContext {
     pub(crate) fn read(
         conn: &Connection,
@@ -40,34 +171,16 @@ impl ChatContext {
         };
         let works = project.is_some();
         let mode = if works { "work" } else { "talk" };
-        let agent = pref(conn, &format!("chat-context.agent.{}", row.id))?
-            .and_then(|id| id.as_i64())
-            .or(row.lead_crew)
-            .filter(|&id| id != 0);
-        // Losing a stricter agent must not uncover a wider grant.
-        for (scope, id) in [("agent", agent), ("project", project)] {
-            if let Some(id) = id
-                && !active(conn, scope, id)?
-            {
-                return Ok(Self::default());
-            }
-        }
-        let scopes = [
-            Some(format!("chat.{}", row.id)),
-            agent.map(|id| format!("agent.{id}")),
-            project.map(|id| format!("project.{id}")),
-            Some("all".to_owned()),
-        ];
+        let Some(levels) = Levels::read(conn, row, project)? else {
+            return Ok(Self::default());
+        };
         let resolve = |field: &str| -> Result<String, CoreError> {
-            for scope in scopes.iter().flatten() {
-                let key = format!("chat-context.{mode}.{field}.{scope}");
-                if let Some(value) = pref(conn, &key)?
-                    && value != "above"
-                {
-                    return Ok(value.as_str().unwrap_or("off").to_owned());
-                }
-            }
-            Ok(first(mode, field).into())
+            Ok(levels
+                .resolve(conn, mode, field, 0)?
+                .1
+                .as_str()
+                .unwrap_or("off")
+                .to_owned())
         };
         let memory = resolve("memory")?;
         let read_only = memory == "read" && (!works || program == AiProgram::Codex);
@@ -90,7 +203,9 @@ impl ChatContext {
 }
 
 fn first(mode: &str, field: &str) -> &'static str {
-    if field == "ask" {
+    if field == "permission" {
+        "ask"
+    } else if field == "ask" {
         "follow"
     } else if mode == "work" {
         "app"
@@ -101,6 +216,7 @@ fn first(mode: &str, field: &str) -> &'static str {
 
 fn active(conn: &Connection, scope: &str, id: i64) -> rusqlite::Result<bool> {
     let sql = match scope {
+        "team" => "SELECT 1 FROM teams WHERE id=?1 AND trashed_at IS NULL",
         "agent" => "SELECT 1 FROM crew WHERE id=?1 AND trashed_at IS NULL",
         "project" => {
             "SELECT 1 FROM projects JOIN teams ON teams.id=projects.team_id
@@ -122,6 +238,9 @@ impl Store {
     ) -> Result<Vec<i64>, CoreError> {
         crate::chats::owner_only(ctx)?;
         self.write(ctx, "set_chat_context", &(key, from, to), |tx| {
+            if key == permissions::APPLY {
+                return permissions::apply(tx, from, to);
+            }
             if !set(tx, key, from, to)? {
                 return Ok(Vec::new());
             }
@@ -131,6 +250,9 @@ impl Store {
 }
 
 fn valid(conn: &Connection, key: &str, to: &Value) -> rusqlite::Result<bool> {
+    if key == permissions::MATCH {
+        return Ok(to.is_null() || matches!(to.as_str(), Some("strict" | "project" | "ai")));
+    }
     let live = |level, n: &str| match n.parse::<i64>() {
         Ok(id) if id > 0 && id.to_string() == n => active(conn, level, id),
         _ => Ok(false),
@@ -144,20 +266,34 @@ fn valid(conn: &Connection, key: &str, to: &Value) -> rusqlite::Result<bool> {
                 None => to.is_null(),
             }),
         ["chat-context", mode @ ("work" | "talk"), field, scope @ ..] => {
-            if !matches!(*field, "memory" | "rules" | "ask") || (*mode == "talk" && *field == "ask")
+            if !matches!(*field, "memory" | "rules" | "ask" | "permission")
+                || (*field == "permission" && *mode != "work")
+                || (*mode == "talk" && *field == "ask")
             {
                 return Ok(false);
             }
             let all = scope == ["all"];
             if !all {
-                let [level, id] = scope else { return Ok(false) };
-                if (*mode == "talk" && *level == "project") || !live(level, id)? {
+                let allowed = match scope {
+                    ["ai", ai] => permissions::known(ai),
+                    ["project", id, "ai", ai] if *field == "permission" => {
+                        permissions::known(ai) && live("project", id)?
+                    }
+                    [level, id] => {
+                        (*level != "team" || *field == "permission")
+                            && (*mode != "talk" || *level != "project")
+                            && live(level, id)?
+                    }
+                    _ => false,
+                };
+                if !allowed {
                     return Ok(false);
                 }
             }
             Ok(to.is_null()
                 || (!all && to == "above")
                 || match *field {
+                    "permission" => permissions::valid(to),
                     "memory" => to == "off" || to == "read" || (*mode == "work" && to == "app"),
                     "rules" => to == "off" || to == "app",
                     "ask" => {
@@ -174,7 +310,12 @@ fn valid(conn: &Connection, key: &str, to: &Value) -> rusqlite::Result<bool> {
 fn set(tx: &Tx, key: &str, from: &Value, to: &Value) -> Result<bool, CoreError> {
     if !valid(tx.conn, key, to)? {
         return Err(CoreError::Invalid(
-            "This setting is no longer available. Open Memory and rules again.".into(),
+            "This setting is no longer available. Reopen the settings and choose again.".into(),
+        ));
+    }
+    if key.starts_with(permissions::PREFIX) && to.as_i64().is_some_and(|until| until <= tx.now) {
+        return Err(CoreError::Invalid(
+            "That time has passed. Choose a later time.".into(),
         ));
     }
     let now = pref(tx.conn, key)?.unwrap_or(Value::Null);
@@ -182,7 +323,12 @@ fn set(tx: &Tx, key: &str, from: &Value, to: &Value) -> Result<bool, CoreError> 
         return Ok(false);
     }
     let side = |value: &Value| json!({"key":key, "value":value});
-    if &now != from {
+    let elapsed = !to.is_number()
+        && to != "risky"
+        && key.starts_with(permissions::PREFIX)
+        && now == "expired"
+        && from.as_i64().is_some_and(|until| until <= tx.now);
+    if &now != from && !elapsed {
         return Err(CoreError::Invalid(format!(
             "Another window changed this setting to “{}”. You chose “{}”. Review both and choose again.",
             describe(&side(&now)),
@@ -190,7 +336,7 @@ fn set(tx: &Tx, key: &str, from: &Value, to: &Value) -> Result<bool, CoreError> 
         )));
     }
     save_pref(tx.conn, tx.now, key, &to.to_string())?;
-    tx.event("owner.chat_context", None, side(from), side(to))?;
+    tx.event("owner.chat_context", None, side(&now), side(to))?;
     Ok(true)
 }
 
@@ -209,20 +355,37 @@ pub(crate) fn describe(side: &Value) -> String {
         };
         return format!("Chat {chat} · {source}");
     }
+    if side["key"] == permissions::MATCH {
+        return format!(
+            "When a project and an AI don’t match · {}",
+            permissions::match_label(value)
+        );
+    }
     let [_, mode, field, scope @ ..] = parts.as_slice() else {
         return "Chat settings".into();
     };
     let label = match *field {
+        "permission" => "Permissions",
         "memory" => "Memory",
         "rules" => "Rule files",
         _ => "Ask before saving memories",
     };
     let who = match scope {
+        ["ai", ai] => ai.to_string(),
+        ["project", id, "ai", ai] => format!("Project {id} · {ai}"),
+        ["all"] if *field == "permission" => "All chats".into(),
+        ["team", id] => format!("Team {id}"),
         ["chat", id] => format!("Chat {id}"),
         ["project", id] => format!("Project {id}"),
         ["agent", id] => format!("Agent {id}"),
         _ => "All agents".into(),
     };
+    if *field == "permission" {
+        return format!(
+            "Permissions · {who} · {}",
+            permissions::describe(side["key"].as_str().unwrap_or_default(), value)
+        );
+    }
     let fallback = if scope == ["all"] {
         first(mode, field)
     } else {
@@ -247,7 +410,18 @@ pub(crate) fn describe(side: &Value) -> String {
 
 pub(crate) fn take_back(tx: &Tx, event: &Event) -> Result<String, CoreError> {
     let key = event.after["key"].as_str().unwrap_or_default();
-    if !set(tx, key, &event.after["value"], &event.before["value"])? {
+    // Undo restores every exception from Apply to all, even if a timer ran
+    // out in the meantime. Never turn the old deadline into a fresh grant.
+    let before = &event.before["value"];
+    let expired = json!("expired");
+    let restore = if key.starts_with(permissions::PREFIX)
+        && before.as_i64().is_some_and(|end| end <= tx.now)
+    {
+        &expired
+    } else {
+        before
+    };
+    if !set(tx, key, &event.after["value"], restore)? {
         return Err(CoreError::Invalid(
             "This setting already has its previous value.".into(),
         ));
@@ -257,6 +431,7 @@ pub(crate) fn take_back(tx: &Tx, event: &Event) -> Result<String, CoreError> {
 
 /// Like folder access, a personal or project exception ends when it goes to Trash.
 pub(crate) fn revoke(tx: &Tx, scope: &str, id: i64) -> rusqlite::Result<()> {
+    permissions::revoke(tx, scope, id)?;
     for (mode, field) in [
         ("work", "memory"),
         ("work", "rules"),
@@ -278,8 +453,9 @@ pub(crate) fn revoke(tx: &Tx, scope: &str, id: i64) -> rusqlite::Result<()> {
 // Restoring an old copy cannot tell us what was switched off since it was made.
 // Keep Default at the narrower levels and close every explicit grant.
 pub(crate) fn pause(conn: &Connection, now: Ms) -> rusqlite::Result<()> {
-    conn.execute("UPDATE prefs SET value=CASE WHEN key GLOB 'chat-context.work.ask.*' THEN '\"always\"' ELSE '\"off\"' END, updated_at=?1
+    conn.execute("UPDATE prefs SET value=CASE WHEN key GLOB 'chat-context.work.permission.*' THEN '\"ask\"' WHEN key GLOB 'chat-context.work.ask.*' THEN '\"always\"' ELSE '\"off\"' END, updated_at=?1
         WHERE (key GLOB 'chat-context.work.*' OR key GLOB 'chat-context.talk.*') AND value<>'\"above\"'", [now])?;
+    save_pref(conn, now, permissions::MATCH, "\"strict\"")?;
     for field in ["memory", "rules", "ask"] {
         let value = if field == "ask" {
             "\"always\""

@@ -1,0 +1,53 @@
+@layer screens {
+  .permission-example { padding: 10px 12px; border-radius: 8px; background: var(--card); }
+  .permissions [data-setting='by-ai'] { display: grid; gap: 12px; }
+
+  .permission-time { display: flex; gap: 8px; align-items: start; }
+  .permission-warning, .permissions .permission-warning { color: var(--prog); font-weight: 600; }
+
+  .permissions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+
+    h2 { font-size: 17px; }
+
+    p, summary span { font-size: 13px; color: var(--mut); }
+    summary { font-weight: 600; cursor: pointer; padding-block: 10px; }
+    summary span { margin-left: 8px; font-weight: 400; }
+  }
+
+  .permission-group {
+    > header {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 8px;
+
+      h3 { font-size: 15px; }
+      span { font-size: 13px; color: var(--mut); }
+    }
+
+    > div {
+      border: 1px solid var(--line);
+      background: var(--card);
+      border-radius: 10px;
+    }
+
+    .permission-line {
+      padding: 5px 16px;
+
+      & + .permission-line { border-top: 1px solid var(--line); }
+    }
+  }
+
+  .permission-line > span {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+}

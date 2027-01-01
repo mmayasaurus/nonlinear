@@ -133,6 +133,12 @@ for line in sys.stdin:
             tell("item/completed",item=dict(id="m",type="agentMessage",text="inside"),**ids)
             tell("turn/completed",threadId=thread,turn=dict(id=ids["turnId"],status="completed"))
             continue
+        if text == "wait for expiry":
+            import time
+            (home / "waiting").write_text(thread)
+            while not (home / "elapsed").exists(): time.sleep(.01)
+        elif (home / "elapsed").exists():
+            (home / "restarted").write_text(thread)
         prompt = dict(itemId=item["id"],**ids)
         if text == "network": prompt["networkApprovalContext"] = dict(protocol="https")
         if text == "other turn": prompt["turnId"] = "old"

@@ -201,6 +201,10 @@ fn a_database_put_back_by_hand_skips_chat_numbers_known_only_to_other_copies() {
     b.store
         .set_chat_context(&owner_ctx(), key, &Value::Null, &json!("read"))
         .unwrap();
+    let grant = "chat-context.work.permission.chat.1";
+    b.store
+        .set_chat_context(&owner_ctx(), grant, &Value::Null, &json!("go"))
+        .unwrap();
     let older = b.store.back_up().unwrap().dir.join("nonlinear.db");
     b.store.fold_in_the_log().unwrap();
     let with_log = stopped_hard(&b);
@@ -227,6 +231,7 @@ fn a_database_put_back_by_hand_skips_chat_numbers_known_only_to_other_copies() {
     assert_eq!([next(&restored), next(&with_log)], [3, 3]);
     let store = open(restored.path());
     assert!(!store.chat_to_run(1).unwrap().context.memory);
+    assert_eq!(store.pref(grant).unwrap(), Some(json!("ask")));
     assert_eq!(
         store.pref("chat-context.work.ask.all").unwrap(),
         Some(json!("always"))
@@ -1820,6 +1825,222 @@ fn in_what_was_said_so_far_no_answer_can_pass_for_the_owners_words() {
             .filter(|line| line.starts_with("The "));
         assert!(labels.count() <= 2, "{most}: {text}");
     }
+}
+
+#[test]
+fn an_agent_never_switches_go_ahead_on() {
+    use nonlinear_core::permissions::{APPLY, PREFIX, Permission};
+    let b = Bench::quick();
+    let chat = new_chat(&b);
+    let agent = b.agent("agent-a", "one");
+    let project = b
+        .store
+        .add_project(&owner_ctx(), common::edits::new_project("One"))
+        .unwrap();
+    let all = format!("{PREFIX}all");
+    let here = format!("{PREFIX}chat.{chat}");
+    let there = format!("{PREFIX}project.{project}");
+    for key in [&here, &there, &all, &format!("{PREFIX}ai.ChatGPT")] {
+        assert!(
+            b.store
+                .set_chat_context(&agent.ctx(), key, &Value::Null, &json!("go"))
+                .is_err()
+        );
+        assert!(b.store.set_pref(&owner_ctx(), key, json!("go")).is_err());
+    }
+    let permissions = || b.store.chat_permission(chat, project).unwrap().mode;
+    assert_eq!(permissions(), Permission::Ask);
+    let mut saved = json!({});
+    for (key, value) in [(&here, "ask"), (&there, "risky"), (&all, "go")] {
+        b.store
+            .set_chat_context(&owner_ctx(), key, &Value::Null, &json!(value))
+            .unwrap();
+        saved[key] = json!(value);
+    }
+    assert_eq!(permissions(), Permission::Ask);
+    assert!(
+        b.store
+            .permission_question(APPLY, &saved, &json!("go"))
+            .unwrap()
+            .unwrap()
+            .contains("(2)")
+    );
+    assert!(
+        b.store
+            .set_chat_context(&agent.ctx(), APPLY, &saved, &json!("go"))
+            .is_err()
+    );
+    let events = b
+        .store
+        .set_chat_context(&owner_ctx(), APPLY, &saved, &json!("go"))
+        .unwrap();
+    assert_eq!(events.len(), 2);
+    assert_eq!(permissions(), Permission::Go);
+    b.store.undo(&owner_ctx(), events[0], None).unwrap();
+    assert_eq!(permissions(), Permission::Ask);
+    assert_eq!(b.store.pref(&there).unwrap(), Some(json!("risky")));
+    let until = json!(b.store.now() + 1);
+    b.store
+        .set_chat_context(&owner_ctx(), &there, &json!("risky"), &until)
+        .unwrap();
+    saved[&there] = until;
+    let events = b
+        .store
+        .set_chat_context(&owner_ctx(), APPLY, &saved, &json!("go"))
+        .unwrap();
+    b.clock.advance(1);
+    b.store.undo(&owner_ctx(), events[0], None).unwrap();
+    assert_eq!(b.store.pref(&there).unwrap(), Some(json!("expired")));
+    assert_eq!(permissions(), Permission::Ask);
+}
+
+#[test]
+fn a_chat_with_its_own_answer_keeps_it_when_all_go_ahead() {
+    use nonlinear_core::permissions::{PREFIX, Permission};
+    let b = Bench::quick();
+    let first = new_chat(&b);
+    let project = b
+        .store
+        .add_project(&owner_ctx(), common::edits::new_project("One"))
+        .unwrap();
+    let here = format!("{PREFIX}chat.{first}");
+    let all = format!("{PREFIX}all");
+    let until = json!(b.store.now() + 60_000);
+    b.store
+        .set_chat_context(&owner_ctx(), &here, &Value::Null, &until)
+        .unwrap();
+    b.store
+        .set_chat_context(&owner_ctx(), &all, &Value::Null, &json!("go"))
+        .unwrap();
+    let read = |chat| b.store.chat_permission(chat, project).unwrap();
+    assert_eq!(read(first).until, until.as_i64());
+    assert_eq!(read(first).source, "This chat");
+    b.clock.advance(60_000);
+    assert_eq!(read(first).mode, Permission::Ask);
+    assert!(read(first).expired);
+    let next = new_chat(&b);
+    assert_eq!(read(next).mode, Permission::Go);
+    assert_eq!(read(next).source, "All chats");
+    assert_eq!(b.store.pref(&here).unwrap(), Some(json!("expired")));
+    assert!(
+        b.store
+            .permission_question(&here, &json!("expired"), &json!("above"))
+            .unwrap()
+            .is_some()
+    );
+}
+
+#[test]
+fn expiry_never_uncovers_another_go_ahead() {
+    use nonlinear_core::permissions::{PREFIX, Permission};
+    let b = Bench::quick();
+    let project = b
+        .store
+        .add_project(&owner_ctx(), common::edits::new_project("One"))
+        .unwrap();
+    let agent = b.agent("agent-a", "one").id;
+    let chat = new_chat(&b);
+    let team = b
+        .store
+        .basics(nonlinear_core::CopyKind::Test)
+        .unwrap()
+        .teams[0]
+        .id;
+    let set = |key: &str, value: Value| {
+        let from = b.store.pref(key).unwrap().unwrap_or(Value::Null);
+        b.store
+            .set_chat_context(&owner_ctx(), key, &from, &value)
+            .unwrap();
+    };
+    set(&format!("chat-context.agent.{chat}"), json!(agent));
+    let choice = |scope: &str, value| set(&format!("{PREFIX}{scope}"), value);
+    let read = || b.store.chat_permission(chat, project).unwrap();
+    let ai = "ai.ChatGPT";
+    let project = format!("project.{project}");
+    let team = format!("team.{team}");
+    let scopes = [
+        "all",
+        ai,
+        &team,
+        &project,
+        &format!("agent.{agent}"),
+        &format!("chat.{chat}"),
+    ];
+    for scope in scopes {
+        choice(scope, json!(b.store.now() + 60_000));
+        assert_eq!(read().mode, Permission::Go, "{scope}");
+        b.clock.advance(60_000);
+        assert!(read().expired, "{scope}");
+        assert_eq!(read().mode, Permission::Ask);
+        choice(scope, json!("go"));
+    }
+    for scope in scopes.into_iter().rev() {
+        choice(scope, Value::Null);
+    }
+    let other = b.store.add_team(&owner_ctx(), "TST2", "Second").unwrap();
+    let second = format!("team.{other}");
+    choice(&team, json!("go"));
+    choice(&second, json!("ask"));
+    assert_eq!(read().mode, Permission::Ask);
+    choice(&second, Value::Null);
+    assert_eq!(read().mode, Permission::Go);
+    choice(&team, Value::Null);
+    for local in [&project, &team] {
+        for (winner, other, tie) in [(ai, local.as_str(), "ai"), (local.as_str(), ai, "project")] {
+            set("chat-context.match", json!(tie));
+            choice(winner, json!("go"));
+            choice(other, json!(b.store.now() + 1));
+            b.clock.advance(1);
+            assert!(read().expired);
+            choice(winner, Value::Null);
+            choice(other, Value::Null);
+        }
+    }
+}
+
+#[test]
+fn each_of_the_three_wins_when_chosen() {
+    use nonlinear_core::permissions::{PREFIX, Permission};
+    let b = Bench::quick();
+    let project = b
+        .store
+        .add_project(&owner_ctx(), common::edits::new_project("One"))
+        .unwrap();
+    // The account is the same. Use the model's family even through a different program.
+    let chat = chat_with(&b, ON_AN_ACCOUNT, "google/gemini-3");
+    let read = || b.store.chat_permission(chat, project).unwrap();
+    let set = |key: &str, to: &str| {
+        let from = b.store.pref(key).unwrap().unwrap_or(Value::Null);
+        b.store
+            .set_chat_context(&owner_ctx(), key, &from, &json!(to))
+            .unwrap();
+    };
+    let local = format!("{PREFIX}project.{project}");
+    let ai = format!("{PREFIX}ai.Gemini");
+    set(&local, "go");
+    set(&ai, "ask");
+    assert_eq!(read().mode, Permission::Ask);
+    assert_eq!(read().source, "set for Gemini");
+    set("chat-context.match", "project");
+    assert_eq!(read().mode, Permission::Go);
+    assert_eq!(read().source, "This project");
+    set("chat-context.match", "ai");
+    assert_eq!(read().mode, Permission::Ask);
+    set(&local, "ask");
+    set(&ai, "go");
+    assert_eq!(read().mode, Permission::Go);
+    set("chat-context.match", "strict");
+    assert_eq!(read().mode, Permission::Ask);
+    // A project can name one AI. A chat's own choice beats both.
+    set(&format!("{local}.ai.Gemini"), "risky");
+    assert_eq!(read().mode, Permission::Risky);
+    assert_eq!(
+        b.store.chat_permission(new_chat(&b), project).unwrap().mode,
+        Permission::Ask
+    );
+    set(&format!("{PREFIX}chat.{chat}"), "go");
+    assert_eq!(read().mode, Permission::Go);
+    assert_eq!(read().source, "This chat");
 }
 
 #[test]

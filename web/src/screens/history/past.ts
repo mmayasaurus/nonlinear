@@ -268,7 +268,7 @@ const deeds: Record<string, string> = {
   'owner.favorites': 'changed sidebar pins',
   'owner.sidebar': 'changed the sidebar',
   'owner.tools': 'changed how tools are grouped',
-  'owner.chat_context': 'changed memory or rule settings',
+  'owner.chat_context': 'changed chat settings',
   'issue.snooze_time': 'changed when the issue comes back',
   'issue.woke': 'brought back a snoozed issue',
   'issue.reaction': 'changed reactions',

@@ -765,7 +765,7 @@ impl Workspace<'_> {
         turn: &str,
         to: &super::ReplyTo,
         stop: &AtomicBool,
-    ) -> Result<(), TalkError> {
+    ) -> Result<Option<Heard>, TalkError> {
         let p = &line["params"];
         let id = &line["id"];
         if !(id.is_i64() || id.as_str().is_some_and(|s| !s.is_empty()))
@@ -776,6 +776,7 @@ impl Workspace<'_> {
             return Err(version());
         }
         let item_id = p["itemId"].as_str().ok_or_else(version)?;
+        let running = self.items.has_running();
         let item = self.items.ask(item_id).ok_or_else(version)?;
         let (tool, input) = match line["method"].as_str() {
             Some("item/commandExecution/requestApproval") if item["type"] == "commandExecution" => {
@@ -818,9 +819,17 @@ impl Workspace<'_> {
             _ => return Err(version()),
         };
         let ended = || stop.load(Ordering::SeqCst) || self.link.closed();
+        let restart = self
+            .work
+            .needs_restart(to.app.upgrade().as_deref().ok_or(TalkError::Failed)?);
+        if restart && !running {
+            return Ok(Some(Heard::PermissionsEnded));
+        }
         // Never answer a grouped network request or grant access to a directory,
         // change a rule, or accept for the session in place of a single step.
-        let refusal = if !p["networkApprovalContext"].is_null() {
+        let refusal = if restart {
+            Some("Go ahead ended. Wait for the running step to finish.")
+        } else if !p["networkApprovalContext"].is_null() {
             Some("Codex asked for network access. Nonlinear doesn’t allow it.")
         } else if !p["grantRoot"].is_null() {
             Some("Codex asked for access to a whole folder. Nonlinear doesn’t allow it.")
@@ -843,7 +852,8 @@ impl Workspace<'_> {
         let yes = refusal.is_none();
         self.items.answer(item_id, yes).ok_or_else(version)?;
         self.link
-            .send(json!({"id":id,"result":{"decision":if yes {"accept"} else {"decline"}}}))
+            .send(json!({"id":id,"result":{"decision":if yes {"accept"} else {"decline"}}}))?;
+        Ok(None)
     }
 }
 
@@ -900,7 +910,9 @@ fn receive(
             let Some(workspace) = access.as_mut() else {
                 return Ok(tool());
             };
-            workspace.approval(&line, turn, to, stop)?;
+            if let Some(end) = workspace.approval(&line, turn, to, stop)? {
+                return Ok(end);
+            }
             continue;
         }
         if scope == Scope::Step {
