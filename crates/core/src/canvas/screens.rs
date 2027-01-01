@@ -592,6 +592,19 @@ impl Store {
         })
     }
 
+    /// The same for a file that leaves Nonlinear.
+    pub fn screen_to_save(
+        &self,
+        actor: Actor,
+        canvas: i64,
+        said: &str,
+        version: Option<u32>,
+    ) -> Result<ScreenView, CoreError> {
+        let mut view = self.screen_view(actor, canvas, said, version, None)?;
+        view.html = html::to_save(&view.html)?;
+        Ok(view)
+    }
+
     /// A picture beside what is there. The name of one that is there means another picture in its place.
     pub fn put_picture(&self, ctx: &Ctx, new: PutPicture) -> Result<Drawn, CoreError> {
         let checked = self.checked(&new.sha);

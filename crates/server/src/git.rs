@@ -244,33 +244,34 @@ impl Git<'_> {
         self.run(command, None, Limit::Whole(limit), until).ok()
     }
 
+    /// Makes an empty repository for `unstaged`, in a folder that nobody else can write to: git starts
+    /// the programs that its settings name.
+    pub(crate) fn make_empty(&self, folder: &Path, format: &str, until: Instant) -> Option<()> {
+        let made = Git {
+            worktree: folder,
+            ..*self
+        };
+        let format = format!("--object-format={format}");
+        let init = ["init", "-q", "--bare", "--template=", &format];
+        made.read(&init, 4096, until).map(drop)
+    }
+
     /// Which files on the disk differ from the index. Even a list of names can run a clean
     /// filter, if a file is as new as the index. So git gets the index in a repository of its own
-    /// that knows of no filter, and never the settings of this one. With `of` it is only about
-    /// these files, and a file that somebody only touched counts then too.
+    /// that knows of no filter, and never the settings of this one. `made` is what `make_empty` made.
+    /// With `of` it is only about these files, and a file that somebody only touched counts then too.
     pub(crate) fn unstaged(
         &self,
+        made: &Path,
         index: &Path,
-        format: &str,
         of: &[&str],
         limit: u64,
         until: Instant,
     ) -> Option<Vec<u8>> {
-        let scratch = tempfile::tempdir().ok()?;
-        let made = Git {
-            worktree: scratch.path(),
-            ..*self
-        };
-        let format = format!("--object-format={format}");
-        made.read(
-            &["init", "-q", "--bare", "--template=", &format],
-            4096,
-            until,
-        )?;
         let ask = |index: &Path, args: &[&str]| {
             let mut command = self.reading();
             command
-                .env("GIT_DIR", scratch.path())
+                .env("GIT_DIR", made)
                 .env("GIT_WORK_TREE", self.worktree)
                 .env("GIT_INDEX_FILE", index)
                 .arg("--literal-pathspecs")
@@ -291,7 +292,7 @@ impl Git<'_> {
         // Git goes by the time of a file, and an agent often writes one anew as it was. So all that
         // look changed are compared once, in a copy: the agent's own index stays as it is.
         if of.is_empty() {
-            let copy = scratch.path().join("index");
+            let copy = made.join("index");
             let refresh = [
                 "update-index",
                 "-q",
@@ -305,7 +306,7 @@ impl Git<'_> {
                     let shared = self.read(&["rev-parse", "--shared-index-path"], 8192, until)?;
                     let name = Path::new(OsStr::from_bytes(shared.trim_ascii_end())).file_name()?;
                     object_id(name.as_bytes().strip_prefix(b"sharedindex.")?)?;
-                    fs::copy(index.with_file_name(name), scratch.path().join(name)).ok()
+                    fs::copy(index.with_file_name(name), made.join(name)).ok()
                 };
                 if (ask(&copy, &refresh).is_some()
                     || (copy_shared().is_some() && ask(&copy, &refresh).is_some()))

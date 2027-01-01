@@ -126,6 +126,7 @@ mod room;
 mod rooms;
 mod rows;
 mod runs;
+mod scratch;
 mod search;
 mod sent;
 mod shape;
@@ -255,6 +256,7 @@ pub use prices::{
 pub use remains::{ENGINES, FOR_OTHERS, Remains, what_remains};
 pub use restore::{Restored, restore_into};
 pub use runs::{Launched, Nameless, Thinks, ToldBy};
+pub use scratch::{clear_scratch, folder_for_terminal, scratch_file, scratch_folder};
 pub use store::{Store, Tx};
 pub use to_tell::{Kept, ToTell};
 pub use tokens::{

@@ -113,7 +113,9 @@ fn no_token_of_the_environment_goes_along() {
 /// sign-in otherwise.
 #[test]
 fn it_is_in_a_group_of_its_own() {
-    let mut running = start(Path::new("/bin/sleep"), &["60".into()], None).unwrap();
+    let data = tempfile::TempDir::new().unwrap();
+    let words = ["60".into()];
+    let mut running = start(Path::new("/bin/sleep"), data.path(), &words, None).unwrap();
     let it = Pid::from_child(&running.child);
     let its_group = getpgid(Some(it));
     running.child.kill().unwrap();

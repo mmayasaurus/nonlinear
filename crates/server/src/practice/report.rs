@@ -100,7 +100,7 @@ pub(crate) fn for_saving(app: &App, since: Ms) -> Result<tempfile::NamedTempFile
     let folder = practice_folder(app.store.dir());
     expect_since(note(&folder)?.as_ref(), Some(since))?;
     // A replacement can happen while the save dialog is open.
-    let mut copy = tempfile::NamedTempFile::new().map_err(super::fill::disk)?;
+    let mut copy = nonlinear_core::scratch_file(app.store.dir())?;
     copy.write_all(markdown(&folder)?.as_bytes())
         .map_err(super::fill::disk)?;
     Ok(copy)

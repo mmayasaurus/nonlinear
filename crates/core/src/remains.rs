@@ -22,13 +22,15 @@ const CHATS: &str = "chats";
 /// Where Nonlinear notes which programs it started for the owner's own models, so that the next
 /// start finds one that outlived a hard stop.
 pub const ENGINES: &str = "engines";
+/// Where Nonlinear writes what another program reads a moment later. See `scratch.rs`.
+pub(crate) const SCRATCH: &str = "scratch";
 /// How the name of every copy begins that was made before an upgrade.
 pub(crate) const BEFORE_UPGRADE: &str = "before-upgrade";
 
 /// Everything in a data folder that Nonlinear only makes once it has a database, but for the
 /// copies from before an upgrade. A test in the server looks at what a real one makes. So whoever
 /// adds something new there finds out that it belongs here.
-const ONCE_THERE_IS_ONE: [&str; 13] = [
+const ONCE_THERE_IS_ONE: [&str; 14] = [
     // In a data folder that a backup was just put into, until the owner is told.
     crate::go_back::NOTE,
     FILES,
@@ -36,6 +38,7 @@ const ONCE_THERE_IS_ONE: [&str; 13] = [
     FOR_OTHERS,
     CHATS,
     ENGINES,
+    SCRATCH,
     BACKUPS,
     COPIES,
     CREW_FILE,

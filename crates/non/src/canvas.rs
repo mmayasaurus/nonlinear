@@ -475,6 +475,7 @@ impl Ready {
                     thing: name.clone(),
                     version: *version,
                     part: part.clone(),
+                    to_save: None,
                 };
                 let mut done = self.look(command, op, |show, view: ScreenView| {
                     let by = view.by.as_deref().and_then(|by| show.another(by));

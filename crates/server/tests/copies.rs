@@ -380,8 +380,11 @@ fn the_next_start_takes_away_what_a_hard_end_has_left() {
     for copy in &untouched {
         assert!(copy.exists());
     }
+    let scratch = s.store.dir().join("scratch");
+    fs::create_dir_all(scratch.join("once-git")).unwrap();
 
     let s = Open::on(s.leave(), CopyKind::Test, |_| ());
+    assert!(!scratch.exists());
     // It does that beside everything else.
     until("the start to be tidied up", || {
         s.lines.all().join("\n").contains("things stay")

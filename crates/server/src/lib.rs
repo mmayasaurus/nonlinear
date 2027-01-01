@@ -154,6 +154,10 @@ pub async fn serve_until(
         let (store, dir) = (Arc::clone(&store), store.dir().to_owned());
         let begun = away(move || {
             let app = App::new(store, port, settings)?;
+            // Nobody has asked for anything yet, so all of it is from before.
+            if app.store.is_in_place() {
+                nonlinear_core::clear_scratch(app.store.dir());
+            }
             save_a_sign_of_life(&app);
             // Last, when whoever finds it can use it. Nobody is to find a backup that is
             // looked into: it is for its own window alone.

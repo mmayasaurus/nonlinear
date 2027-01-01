@@ -1050,6 +1050,57 @@ async fn code_starts_no_program_of_the_repository_and_changes_nothing_in_it() {
     assert!(outside.join("ran").exists());
 }
 
+/// An agent may write into the Mac's temporary folder. What git goes by there could name a program, and
+/// git would start that outside of the agent's sandbox.
+#[tokio::test]
+async fn git_goes_by_no_folder_that_an_agent_can_write_to() {
+    use nonlinear_server::{StandIn, Window};
+    use nonlinear_wire::CopyKind;
+    use std::sync::Arc;
+
+    let dir = TempDir::new().unwrap();
+    let (script, asked) = (dir.path().join("notes-it"), dir.path().join("asked"));
+    stand_in(
+        &script,
+        &format!(
+            "echo \"$GIT_DIR\" >> '{}'\nexec git \"$@\"",
+            asked.display()
+        ),
+    );
+    let window = Window::new(Arc::new(StandIn::default()), CopyKind::Test).unwrap();
+    let key = window.key.clone();
+    let s = Server::with(|settings| {
+        settings.window = Some(window);
+        settings.watching.git = script;
+    });
+    let who = Agent { key, ..s.owner() };
+    let tree = repository(&s);
+    fs::write(tree.join("one.txt"), "before\n").unwrap();
+    commit(&tree);
+    fs::write(tree.join("one.txt"), "now\n").unwrap();
+    let data = s.store.dir().to_owned();
+    let code = Code::at(s, who, &tree).await;
+    assert_eq!(code.look().await["files"][0]["path"], "one.txt");
+    let folders = || {
+        let asked = fs::read_to_string(&asked).unwrap();
+        let named = asked.lines().filter(|line| !line.is_empty());
+        named.map(str::to_owned).collect::<Vec<_>>()
+    };
+    let before = folders();
+    assert!(!before.is_empty());
+    for folder in &before {
+        assert!(Path::new(folder).starts_with(&data), "{folder}");
+    }
+    // If nothing can be written there, it says so and takes no other folder.
+    fs::remove_dir(data.join("scratch")).unwrap();
+    fs::write(data.join("scratch"), "in the way").unwrap();
+    let look = json!({"id": code.id, "folder": code.folder, "against": "start"});
+    let ask = json!({"window": {"code_look": look}});
+    let why = code.s.call(&code.window, ask).await.refused(400);
+    assert!(why.to_string().contains("data folder"), "{why}");
+    assert_eq!(folders(), before);
+}
+
 #[tokio::test]
 async fn a_file_that_may_hold_passwords_is_only_a_name_until_the_owner_wants_to_see_it() {
     let (s, window, _) = talking();
