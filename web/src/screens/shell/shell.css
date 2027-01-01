@@ -21,7 +21,7 @@
     min-height: 0;
 
     /* The same buttons stay under the pointer when the sidebar goes away. */
-    &:has(> .window-tools) {
+    &:has(> .window-bar) {
       --tools-height: 42px;
       display: grid;
       grid-template-columns: auto minmax(0, 1fr);
@@ -33,6 +33,7 @@
     }
 
     &[data-sidebar-hidden] {
+      position: relative;
       > .screen-frame {
         grid-column: 1 / -1;
       }
@@ -109,6 +110,12 @@
 
   /* ---- The sidebar ---- */
 
+  /* The toolbar still needs all its buttons when the rail is only icons. */
+  .window-bar {
+    grid-area: 1 / 1 / 2 / -1;
+    display: flex;
+    min-width: 0;
+  }
   .window-tools {
     display: flex;
     flex: none;
@@ -160,7 +167,7 @@
     min-width: 0;
     min-height: 0;
 
-    .window-tools ~ & > :is(.side, .set-side) {
+    .window-bar ~ & > :is(.side, .set-side) {
       padding-top: 4px;
     }
   }
@@ -175,6 +182,64 @@
     font-family: var(--font-side);
     --ko: var(--side);
   }
+  /* The hidden sidebar comes out over the page. The gutter remains outside the page. */
+  .side-reveal {
+    position: absolute;
+    inset: var(--tools-height, 0) auto 0 0;
+    width: 8px;
+  }
+  .window-body[data-sidebar-hidden] > .side-reveal + .side-frame {
+    position: absolute;
+    z-index: 3;
+    inset: var(--tools-height, 0) auto 0 0;
+    background: var(--side);
+    box-shadow: var(--shadow-menu);
+  }
+  .window-body[data-sidebar-hidden] > .side-reveal:hover + .side-frame,
+  .window-body[data-sidebar-hidden] > .side-reveal + .side-frame:is(:hover, :focus-within, :has([data-offer][data-open])) {
+    display: flex;
+  }
+
+  /* Keep the links, their accessible names and their scroll position at both widths. */
+  .side-frame[data-icons] {
+    --expanded-side: 236px;
+    @media (max-width: 1100px), (max-height: 700px) {
+      --expanded-side: 224px;
+    }
+
+    > .side {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      background: var(--side);
+    }
+    > .side-edge {
+      top: 8px;
+    }
+    &:is(:hover, :focus-within, :has([data-offer][data-open])) {
+      > .side {
+        z-index: 3;
+        width: var(--expanded-side);
+        box-shadow: var(--shadow-menu);
+      }
+      > .side-edge {
+        z-index: 4;
+        right: calc(100% - var(--expanded-side));
+      }
+    }
+    &:not(:hover, :focus-within, :has([data-offer][data-open])) > .side {
+      :is(.side-head, .side-foot, .side-scroll) {
+        min-width: var(--expanded-side);
+      }
+      :is(.side-name, .side-label, .side-count, .side-team, .set-side-agent-name, .favorite-fold, .were-writing) {
+        clip-path: inset(50%);
+      }
+      .favorite[data-inside] {
+        padding-left: 10px;
+      }
+    }
+  }
+
   .side-scroll {
     display: flex;
     flex: 1;

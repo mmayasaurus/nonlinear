@@ -340,7 +340,7 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         "issue.snooze" | "issue.snooze_time" | "issue.woke" => {
             (&[Part::Inbox, Part::Asks, Part::Snooze], Others::None)
         }
-        "owner.favorites" => (&[Part::Views], Others::None),
+        "owner.favorites" | "owner.sidebar" => (&[Part::Views], Others::None),
         "owner.tools" => (&[Part::Prefs], Others::None),
         "view.save" | "view.trash" | "view.put_back" => {
             (&[Part::Views, Part::Trash, Part::Inbox], Others::None)

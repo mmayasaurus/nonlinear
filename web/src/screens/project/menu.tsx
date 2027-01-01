@@ -1,5 +1,5 @@
 import { ProjectLines } from '../../parts/actions/project.tsx'
-import type { RefObject } from 'react'
+import type { ReactNode, RefObject } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Button } from '../../parts/button.tsx'
 import type { ReturnTo } from '../../parts/hanging.ts'
@@ -9,6 +9,7 @@ import type { ProjectView } from '../../wire/ProjectView.ts'
 
 export interface ProjectMenuProps {
   project: ProjectView
+  sidebar?: ReactNode
   onNew?: (() => void) | undefined
   settingsHref?: string | undefined
   rulesHref?: string | undefined

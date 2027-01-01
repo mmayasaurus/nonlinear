@@ -1,5 +1,7 @@
 import { use, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { Icon } from '../../icons/icon.tsx'
+import { BothValues } from '../../parts/both-values.tsx'
+import type { Draft } from '../../parts/drafts.ts'
 import { Field } from '../../parts/field.tsx'
 import { Keys } from '../../parts/keys.tsx'
 import { Words } from '../../parts/long-words.tsx'
@@ -115,3 +117,19 @@ export function saidInTrash(name: string, onUndo: () => void) {
   toast({ text: `${name} is in Trash.`, icon: <Icon name="trash" color="mut" />, action: { name: 'Undo', icon: 'undo', onPress: onUndo } })
 }
 
+/** A resumed draft can be older than the name shown when this dialog opened. */
+export function useNameReview(current: string | undefined, draft: Draft | undefined, off: string | undefined, save: () => void, keep: () => void) {
+  const [open, setOpen] = useState(false)
+  const changed = current !== undefined && draft !== undefined && draft.from !== current && draft.text.trim() !== current
+  if (open && !changed) setOpen(false)
+  const close = () => { setOpen(false) }
+  return {
+    changed,
+    submit: changed ? () => { setOpen(true) } : save,
+    question: changed && <BothValues title="Which name do you want to keep?" isOpen={open} onClose={close}
+      texts={[
+        { title: 'Current name', face: null, note: 'Saved', text: current, press: 'Keep current', onPress: () => { close(); keep() } },
+        { title: 'Your draft', face: null, note: 'Not saved yet', text: draft.text.trim(), press: 'Use mine', off, onPress: () => { close(); save() } },
+      ]} />,
+  }
+}

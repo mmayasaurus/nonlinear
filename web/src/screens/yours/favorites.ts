@@ -10,12 +10,12 @@ export type FavoriteLine =
 type What = FavoriteMove['what']
 
 export const keyOf = (what: What): string => ('folder' in what ? `folder ${String(what.folder)}` : `favorite ${String(what.favorite)}`)
-function whatOf(key: string): What {
+export function whatOf(key: string): What {
   const [kind, id] = key.split(' ')
   return kind === 'folder' ? { folder: Number(id) } : { favorite: Number(id) }
 }
 
-const inOrder = <T extends { position: number; id: number }>(all: readonly T[]) => [...all].sort((a, b) => a.position - b.position || a.id - b.id)
+export const inOrder = <T extends { position: number; id: number }>(all: readonly T[]) => [...all].sort((a, b) => a.position - b.position || a.id - b.id)
 
 /** What stands by itself, and in which order: folders and favorites together. */
 function top(favorites: readonly Favorite[], folders: readonly FavoriteFolder[]) {
@@ -58,6 +58,13 @@ export function hasEnd(lines: readonly FavoriteLine[]): boolean {
   return last?.is === 'favorite' && last.inside !== null
 }
 
+/** A folder’s upper edge is outside it. Its lower edge is inside only
+    when it leads straight into the first visible link. */
+export function destination(line: FavoriteLine, side: DropTarget['dropPosition']) {
+  if (line.is === 'favorite') return line.inside
+  return side === 'on' || (side === 'after' && line.isOpen && line.holds > 0) ? line.folder.id : null
+}
+
 /** Where something goes that is let go there. `end`: below everything, in no folder. Nothing if it
     can't, or if it stands there already. */
 export function placeOf(
@@ -75,15 +82,13 @@ export function placeOf(
   const line = lines.find((one) => one.key === target)
   if (!line || key === target) return null
   const isFolder = it.is === 'folder'
-  let into: number | null
+  const into = destination(line, dropPosition)
   let before: What | null = null
   if (dropPosition === 'on') {
     if (line.is !== 'folder' || isFolder) return null
-    into = line.folder.id
   } else {
     // Behind the line of an open folder is before the first one in it.
-    const isHead = line.is === 'folder' && line.isOpen && line.holds > 0 && dropPosition === 'after'
-    into = isHead ? line.folder.id : line.is === 'favorite' ? line.inside : null
+    const isHead = line.is === 'folder' && into !== null
     if (isFolder && into !== null) return null
     const its = siblings(favorites, folders, into)
     const at = isHead ? -1 : its.indexOf(target)
@@ -113,7 +118,7 @@ function inFront(all: readonly string[], key: string, before: What | null): stri
 const nextOf = (key: string | undefined) => (key === undefined ? null : whatOf(key))
 
 /** The keys of all that stand in one place. */
-function siblings(favorites: readonly Favorite[], folders: readonly FavoriteFolder[], into: number | null): string[] {
+export function siblings(favorites: readonly Favorite[], folders: readonly FavoriteFolder[], into: number | null): string[] {
   if (into === null) return top(favorites, folders).map(({ what }) => keyOf(what))
   return inOrder(favorites.filter(({ folder }) => folder === into)).map(({ id }) => keyOf({ favorite: id }))
 }

@@ -15,8 +15,8 @@ A saved view keeps your filters, grouping, sort order, layout and table columns 
 ## Good to know
 
 - Open a team’s or project’s issues. Choose what to show, then choose `button:Save as a view` beside the filters or in the toolbar.
-- Enter a **View name** and choose an **Icon**. Pick a team or **All teams**. A project view stays in its project. Under **Pin to sidebar**, choose **Top level** or a folder to pin the view. Choose `button:Save`.
-- Open it again under **Saved views** in the sidebar or find it by name in the [command menu](guide:command-menu). Choose [Pin to sidebar](guide:favorites) to keep it at the top.
+- Enter a **View name** and choose an **Icon**. Pick a team or **All teams**. A project view stays in its project. Under **Pin to sidebar**, choose **Pinned** or a section of your own. Choose `button:Save`.
+- A pinned view stands where you pinned it. Every other one stands under **Saved views**. You can also find both by name in the [command menu](guide:command-menu). For an unpinned view, choose [Pin to sidebar](guide:favorites). If it’s already in a section, open the link’s menu and choose **Move to section**, then **Pinned**.
 - After changing the view, choose `button:Unsaved changes`. Choose `button:Save` to update it, `button:Save as new` to keep both or `button:Revert to saved view` to discard your changes.
 - To rename the view, open `button:Saved view actions` (the three dots in the toolbar) and choose `button:Edit saved view…`. In **Edit saved view**, you can also choose `button:Move to Trash`.
 - If the view changed in another window, reopen it to see the latest settings or save your changes as a new view.

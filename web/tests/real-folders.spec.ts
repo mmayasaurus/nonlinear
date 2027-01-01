@@ -196,7 +196,10 @@ test('a folder edit keeps a draft across navigation, joins an outside save and r
   const moved = join(picked, 'elsewhere.txt')
   renameSync(file, moved)
   await page.getByRole('button', { name: 'Preview the previous version of one.txt' }).first().click()
+  // It can come up right under the pointer, and takes no press then.
+  await page.mouse.move(3, 3)
   await page.getByRole('button', { name: 'Show edited version' }).click()
+  await expect(page.getByRole('button', { name: 'Show previous version' })).toBeVisible()
   await page.getByRole('button', { name: 'Compare with current file' }).click()
   await page.getByRole('button', { name: 'Recreate missing file' }).click()
   await expect.poll(() => existsSync(file)).toBe(true)
