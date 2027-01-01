@@ -60,7 +60,7 @@ test('numbers for another span than the one that is chosen are never shown under
   expect(page).toContain('Counting…')
   expect(page).not.toContain('2.8 million')
   expect(page).not.toContain('in 30 days')
-  // "How far back" stays meanwhile, and also while nothing has come yet.
+  // "Date range" stays meanwhile, and also while nothing has come yet.
   expect(page).toContain('Last month Last month Custom Custom Counting…')
   expect(says(null)).toContain('Last month Last month Custom Custom Counting…')
 })
@@ -74,18 +74,18 @@ test('while Nonlinear doesn’t answer, numbers that aren’t here say so, and t
 
 test('what it would have cost keeps unknown models beside the subtotal', () => {
   const mixed = { ...some, would_have_cost: { dollars: 198, without: ['model-b', 'model-c'] } }
-  expect(says(mixed, '7', [], undefined, 'model', 'prices')).toMatch(/\$198 .*No price known for model-b, model-c/)
-  expect(says({ ...some, would_have_cost: { dollars: null, without: ['model-b'] } })).toContain('No price known for model-b')
+  expect(says(mixed, '7', [], undefined, 'model', 'prices')).toMatch(/\$198 .*model-b and model-c are excluded from the estimate because their prices are unavailable\./)
+  expect(says({ ...some, would_have_cost: { dollars: null, without: ['model-b'] } })).toContain('model-b is excluded from the estimate because its price is unavailable.')
   const empty = { ...some, would_have_cost: null, accounts: [], agents: [], models: [], programs: [] }
   const zero = { ...empty, days: [{ ...day(0, 0), would_have_cost: { micros: 0, partial: false } }] }
   expect(says(zero, '7', [], undefined, 'model', 'prices')).toContain('$0.00')
   const unknown = says({ ...empty, days: [day(0, null)] }, '7', [], undefined, 'model', 'prices')
   expect(unknown).toContain('Not counted')
-  expect(unknown).not.toMatch(/\$|No price known/)
+  expect(unknown).not.toMatch(/\$|Price unavailable/)
 })
 
 test('read stands under Read and written under Written, and what is still coming is said', () => {
-  expect(says(some)).toContain('Agent Model Read Written Read again Sessions At API prices agent-a Opus 2.0M 800K 5.0M 9')
+  expect(says(some)).toContain('Agent Model Read Written Read again Sessions Estimated API cost agent-a Opus 2.0M 800K 5.0M 9')
   expect(says(some)).not.toMatch(/still being read|Pieces of words|is text kept from a moment before/)
   expect(says({ ...some, is_reading: true })).toContain('Older files are still being read, so these numbers will grow.')
   expect(says({ ...some, is_reading: true, files: { read: 1200, of: 4300 } })).toContain('will grow. 1,200 of 4,300 files are read.')
@@ -123,9 +123,9 @@ test('what nobody in the crew read stands in its own line, so the table comes to
 
 test('by account: one with nothing says so, and one that nobody reads isn’t counted', () => {
   const page = says(some, '7', ['Gemini'], undefined, 'account')
-  expect(page).toContain('Account Read Written Read again Sessions At API prices Claude 2.0M 800K 0 1 No price known For work Nothing in these 7 days Gemini Not counted')
+  expect(page).toContain('Account Read Written Read again Sessions Estimated API cost Claude 2.0M 800K 0 1 Price unavailable For work No usage in the past 7 days Gemini Not counted')
   expect(page).toContain('Not counted: only the files of Claude and Codex are read. The plan of Gemini is shown above.')
-  expect(says({ ...some, span: 'all' }, 'all', [], undefined, 'account')).toContain('For work Nothing until now')
+  expect(says({ ...some, span: 'all' }, 'all', [], undefined, 'account')).toContain('For work No usage yet')
 })
 
 test('what couldn’t be read is said, and of which program', () => {
@@ -147,10 +147,10 @@ test('switching_units_keeps_every_group_in_step_with_the_days', () => {
   for (const by of ['agent', 'program', 'account', 'model', 'issue'] as const) {
     const tokens = says(usage, '7', [], undefined, by)
     expect(tokens).toContain('2.8M tokens')
-    expect(tokens).toContain('At API prices')
+    expect(tokens).toContain('Estimated API cost')
     expect(tokens.match(/\$28/g)).toHaveLength(2)
     const chart = says(usage, '7', [], undefined, by, 'prices')
-    expect(chart).toContain('At API prices, each day')
+    expect(chart).toContain('Estimated API cost per day')
     expect(chart.match(/\$28/g)).toHaveLength(3)
     const table = says(usage, '7', [], undefined, by, 'prices', true)
     expect(table).toMatch(/\$7 .*\$6 .*\$5 .*\$4 .*\$3 .*\$2 .*\$1 /)
@@ -171,13 +171,13 @@ test('a_pinned_period_compares_the_same_number_of_days', () => {
 })
 
 test('a_plan_price_is_optional_and_only_the_days_shown_count', () => {
-  expect(says(some)).toContain('Add price…')
+  expect(says(some)).toContain('Add plan price…')
   const days = Array.from({ length: 30 }, (_, i) => ({ day: later('2026-11-19', { days: i }), tokens: 1 }))
   expect(monthsShown(days)).toBeCloseTo(12 / 30 + 18 / 31)
   expect(monthsShown(days.map((d, i) => i < 2 ? { ...d, tokens: null } : d))).toBeCloseTo(10 / 30 + 18 / 31)
   const account = { name: 'Claude', key: '1', counts: { ...counts(1, 2), would_have_cost: { micros: 600_000_000, partial: false } } }
   const show = renderToStaticMarkup(<PlanPrice account={account} months={monthsShown(days)} cents={20000} onPrice={nothing} />)
   expect(show).toContain('$200 a month')
-  expect(show).toContain('about 3 times what you pay')
+  expect(show).toContain('API usage would cost about 3 times as much as your plan')
   expect(show).not.toContain('$196')
 })

@@ -301,6 +301,16 @@
     }
   }
 
+  .tokens-all .usage-foot .link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 26px;
+  }
+
+  .usage-current .button-text {
+    min-height: 26px;
+  }
+
   .usage-current,
   .usage-summary,
   .usage-monthly {
@@ -321,7 +331,7 @@
       color: var(--ink);
       font-size: 17px;
     }
-    > :last-child {
+    .usage-coverage {
       margin-left: auto;
       font-size: 13px;
     }
@@ -365,6 +375,7 @@
       width: 80px;
     }
   }
+  .tokens-all .numbers thead th[data-number],
   .tokens-all .numbers td[data-number] {
     overflow-wrap: anywhere;
     white-space: normal;
@@ -384,7 +395,7 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      height: 30px;
+      min-height: 30px;
       margin-bottom: 8px;
       font-size: 13px;
 
@@ -392,6 +403,10 @@
         font-weight: 600;
       }
     }
+  }
+
+  .tokens[data-unit='prices'] .day-chart-says {
+    white-space: normal;
   }
 
   .by-day-table {

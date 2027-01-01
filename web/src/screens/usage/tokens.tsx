@@ -78,6 +78,9 @@ export function Tokens({ unit, onUnit, Price, planDrafts, onIssueLimit, dates, o
   const notCounting = tokens !== null && 'folders' in tokens ? tokens : null
   // Numbers for another span than the one that is chosen would stand under the wrong name.
   const counted = tokens !== null && !('folders' in tokens) && tokens.span === span ? tokens : null
+  const paid = counted?.paid_in_span
+  const remaining = counted?.programs.filter(({ name, counts }) => counts?.sessions && !paid?.includes(name)) ?? []
+  const covered = !!paid && remaining.length > 0 && remaining.every(({ name }) => shownAbove.includes(name))
   return (
     <section aria-label="Tokens" className="tokens-all" ref={section} tabIndex={-1}>
       <div className="usage-head">
@@ -90,7 +93,7 @@ export function Tokens({ unit, onUnit, Price, planDrafts, onIssueLimit, dates, o
           <p>Claude Code also uses a small model for side jobs. That isn’t in these numbers.</p>
         </Explained>
         {notCounting && <p className="usage-sub">Read and written by your agents</p>}
-        {!notCounting && <Segments label="How far back" choices={periods} value={span} onChange={onSpan} />}
+        {!notCounting && <Segments label="Date range" choices={periods} value={span} onChange={onSpan} />}
       </div>
       {planDrafts && <YouWereWriting {...planDrafts.writing} drop={planDrafts.drop} gone={(name, draft) => {
         if (!name.startsWith('monthly ') || (!counted && !notCounting)) return
@@ -100,7 +103,7 @@ export function Tokens({ unit, onUnit, Price, planDrafts, onIssueLimit, dates, o
       {span === 'custom' && dates && onDates && !notCounting && <DayRange most={today} label="Custom dates" button={<Button>Choose dates…</Button>} {...dates} begin="from" isWhole
         onChange={({ from, to }) => { if (from && to) onDates(from, to) }} />}
       <div className="usage-current">
-        {counted && <Summary tokens={counted} unit={unit} />}
+        {counted && <Summary tokens={counted} unit={unit} covered={covered && paid.length === 0} />}
         {/* Quiet, beside what is read, and it costs no line. What was counted stays. */}
         {counted && <Goes to={section}><Button look="text" off={off} isPending={isTurningOff} onPress={() => { onStopCounting() }}>Stop counting</Button></Goes>}
 
@@ -123,9 +126,10 @@ export function Tokens({ unit, onUnit, Price, planDrafts, onIssueLimit, dates, o
           </div>
           <p className="usage-foot">
             {unit === 'tokens' && <span className="usage-sub">{inAll(counted)}. </span>}
-            Read again is priced separately and stays out of the daily token count.
+            Tokens listed under <strong>Read again</strong> have a separate rate and don’t count toward daily token totals.
             <Sources sources={counted.sources} />
-            {counted.paid_in_span?.length ? ` ${listed(counted.paid_in_span)} ran on a paid key in this time, so that part was paid. The rest is in your plans.` : ''}
+            {paid?.length ? ` ${listed(paid)} used a paid API key during this period.` : ''}
+            {paid?.length && covered ? ' Your plans covered the remaining usage.' : ''}
           </p>
         </>
       )}
@@ -168,12 +172,12 @@ function ByDay({ unit, days, asTable, onAsTable }: { unit: Unit; days: Counted['
       from: group[0]?.day ?? '',
       to: group.at(-1)?.day ?? '',
       up: usageSum(group, unit),
-      ...(prices && !known && { unknown: group.some((day) => day.tokens !== null) ? 'No price known' : 'Not counted' }),
+      ...(prices && !known && { unknown: group.some((day) => day.tokens !== null) ? 'Price unavailable' : 'Not counted' }),
       // A week of which only some days were counted is the sum of those, and says so.
-      ...(partial ? { part: 'partial' } : known > 0 && known < group.length && { part: `on ${String(known)} of ${String(group.length)} days` }),
+      ...(partial ? { part: 'some prices unavailable' } : known > 0 && known < group.length && { part: `on ${String(known)} of ${String(group.length)} days` }),
     }
   })
-  const label = prices ? `At API prices, each ${isWeeks ? 'week' : 'day'}` : isWeeks ? 'Tokens read and written per week' : EACH_DAY
+  const label = prices ? `Estimated API cost per ${isWeeks ? 'week' : 'day'}` : isWeeks ? 'Tokens read and written per week' : EACH_DAY
   const values = bars.map(({ up }) => up ?? 0)
   const most = Math.max(0, ...values)
   const { at, top } = ticks(most)
@@ -189,7 +193,7 @@ function ByDay({ unit, days, asTable, onAsTable }: { unit: Unit; days: Counted['
       {!isKnown ? <p className="muted">Nothing was counted on these days.</p> : asTable ? (
         <DayTable prices={prices} label={label} bars={bars} isWeeks={isWeeks} />
       ) : (
-        <DayChart label={label} bars={bars} height={isNarrow ? 124 : 206} top={top} lines={at} say={prices ? money : big} up={prices ? '' : 'tokens'} unknown={prices ? 'no price known or no count' : isWeeks ? 'not counted in this week' : 'not counted on this day'} named={most > 0 ? [...new Set([values.indexOf(most), last])] : []} />
+        <DayChart label={label} bars={bars} height={isNarrow ? 124 : 206} top={top} lines={at} say={prices ? money : big} up={prices ? 'estimated API cost' : 'tokens'} unknown={prices ? 'price unavailable or not counted' : isWeeks ? 'not counted in this week' : 'not counted on this day'} named={most > 0 ? [...new Set([values.indexOf(most), last])] : []} />
       )}
     </figure>
   )
@@ -199,7 +203,7 @@ function DayTable({ prices, label, bars, isWeeks }: { prices: boolean; label: st
   const names = useClock((now) => dayNames(bars, now).join('\n')).split('\n')
   return (
     <Scroller label={label} className="by-day-table" place="usage-days">
-      <Numbers label={label} heads={[{ name: isWeeks ? 'Week' : 'Day' }, { name: prices ? 'At API prices' : 'Read and written', width: 190, isNumber: true }]}>
+      <Numbers label={label} heads={[{ name: isWeeks ? 'Week' : 'Day' }, { name: prices ? 'Estimated API cost' : 'Read and written', width: 190, isNumber: true }]}>
         {bars.map(({ to, up, part, unknown }, i) => (
           <tr key={to}>
             <th scope="row">{names[i]}</th>
@@ -224,7 +228,7 @@ const counted = [
   { name: 'Written', width: 68, isNumber: true },
   { name: 'Read again', width: 88, isNumber: true },
   { name: 'Sessions', width: 70, isNumber: true },
-  { name: 'At API prices', width: 115, isNumber: true },
+  { name: 'Estimated API cost', width: 115, isNumber: true },
 ]
 
 interface ByWhatProps extends Pick<TokensProps, 'issueHref' | 'unit' | 'onIssueLimit'> {
@@ -270,7 +274,7 @@ function ByWhat({ unit, tokens, by, onBy, issueHref, shownAbove, onIssueLimit }:
       </div>
       <UsageRows first={first} limit={shown} more={more} onLimit={by === 'issue' ? onIssueLimit ?? setLimit : setLimit}>
         {by === 'issue' ? <ByIssue unit={unit} tokens={tokens} issueHref={issueHref} /> : (
-          <Numbers label={`${unit === 'prices' ? 'At API prices' : 'Tokens'}, ${name.toLowerCase()}`} heads={[{ name: head }, ...(by === 'agent' ? [{ name: 'Model', width: 88 }] : []), ...counted]}>
+          <Numbers label={`${unit === 'prices' ? 'Estimated API cost' : 'Tokens'}, ${name.toLowerCase()}`} heads={[{ name: head }, ...(by === 'agent' ? [{ name: 'Model', width: 88 }] : []), ...counted]}>
             {by === 'agent'
               ? (
                 <>
@@ -293,7 +297,7 @@ function ByWhat({ unit, tokens, by, onBy, issueHref, shownAbove, onIssueLimit }:
                 <tr key={key ?? row}>
                   <th scope="row"><strong><Words>{row}</Words></strong></th>
                   {by === 'account' && counts?.sessions === 0
-                    ? <td colSpan={5} className="muted">Nothing {tokens.span === 'all' ? 'until now' : tokens.days.length === 1 ? 'on this day' : `in these ${many(tokens.days.length, 'day')}`}</td>
+                    ? <td colSpan={5} className="muted">No usage {tokens.span === 'all' ? 'yet' : ['7', '30', '90'].includes(tokens.span) ? `in the past ${many(tokens.days.length, 'day')}` : 'during this period'}</td>
                     : <CountCells counts={counts} wide={5} />}
                 </tr>
               ))}
@@ -352,7 +356,7 @@ function ByIssue({ unit, tokens, issueHref }: { unit: Unit; tokens: Counted; iss
     ...(no_issue ? [{ name: 'Not on an issue', ...no_issue }] : []),
   ]
   return (
-    <Numbers label={unit === 'prices' ? 'At API prices, by issue' : 'Tokens, by issue'} heads={[{ name: 'Issue' }, { name: 'Who', width: 52 }, { name: 'Read and written', width: 124, isNumber: true }, { name: 'Sessions', width: 70, isNumber: true }, { name: 'At API prices', width: unit === 'prices' ? 156 : 115, isNumber: true }]}>
+    <Numbers label={unit === 'prices' ? 'Estimated API cost, by issue' : 'Tokens, by issue'} heads={[{ name: 'Issue' }, { name: 'Who', width: 52 }, { name: 'Read and written', width: 124, isNumber: true }, { name: 'Sessions', width: 70, isNumber: true }, { name: 'Estimated API cost', width: unit === 'prices' ? 156 : 115, isNumber: true }]}>
       {issues.map(({ id, title, status_kind, agents, tokens: much, sessions, would_have_cost }) => (
         <tr key={id}>
           <th scope="row">

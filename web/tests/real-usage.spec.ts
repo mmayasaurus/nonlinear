@@ -102,7 +102,7 @@ test.describe('AI plans', () => {
     await radio(page, 'By account').click({ force: true })
     await button(page, 'Show as a table').click()
     await expect(tokens(page).locator('.by-what').getByRole('row', { name: /^Claude/ })).toContainText('1K')
-    await expect(tokens(page).locator('.by-what').getByRole('row', { name: /^Codex/ })).toContainText('Nothing in these 7 days')
+    await expect(tokens(page).locator('.by-what').getByRole('row', { name: /^Codex/ })).toContainText('No usage in the past 7 days')
     await expect(tokens(page).getByRole('row', { name: /^Antigravity/ })).toContainText('Not counted')
     expect(Object.fromEntries(new URL(page.url()).searchParams)).toEqual({ days: '7', by: 'account', as: 'table' })
     await page.reload()
