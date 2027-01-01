@@ -178,7 +178,9 @@ test('a folder edit keeps a draft across navigation, joins an outside save and r
   // compared with an outside save, including any changes during review.
   await expect(page.getByRole('checkbox', { name: /one.txt.*restored/ })).toBeVisible()
   writeFileSync(file, 'another edit')
-  await page.getByRole('button', { name: 'Preview the previous version of one.txt' }).first().click()
+  const versions = page.getByRole('button', { name: 'Preview the previous version of one.txt' })
+  const sofar = await versions.count()
+  await versions.first().click()
   await page.getByRole('button', { name: 'Compare with current file' }).click()
   const review = page.getByRole('dialog', { name: 'Compare versions' })
   await expect(review).toContainText('another edit')
@@ -195,7 +197,8 @@ test('a folder edit keeps a draft across navigation, joins an outside save and r
   // Recreate uses the reviewed version, and leaves the moved one alone.
   const moved = join(picked, 'elsewhere.txt')
   renameSync(file, moved)
-  await page.getByRole('button', { name: 'Preview the previous version of one.txt' }).first().click()
+  await expect(versions).toHaveCount(sofar + 1)
+  await versions.first().click()
   // It can come up right under the pointer, and takes no press then.
   await page.mouse.move(3, 3)
   await page.getByRole('button', { name: 'Show edited version' }).click()
