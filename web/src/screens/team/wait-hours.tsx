@@ -21,7 +21,10 @@ export function WaitHours({ quiet = false, hours, off, onChoose }: { quiet?: boo
   useLayoutEffect(() => {
     if (!other && saved.current) {
       saved.current = false
-      choices.current?.querySelector<HTMLElement>('.segment[data-selected]')?.focus()
+      const now = choices.current?.querySelector<HTMLElement>('.segment[data-selected]')
+      // From outside, the group first hands the focus on to the one that had it last, "Other…".
+      now?.focus()
+      now?.focus()
     }
   }, [other])
   const done = () => {
